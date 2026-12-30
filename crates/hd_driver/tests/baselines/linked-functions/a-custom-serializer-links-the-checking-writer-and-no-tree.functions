@@ -57,6 +57,7 @@ std/rt.bytes/impl TextRoom.grow#0
 std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
+std/rt.scan/bytes_index_set#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -104,7 +105,6 @@ rt:panic#4
 rt:release_ref
 rt:new/class-3
 rt:panic#5
-rt:bytes_index_set
 rt:panic#6
 rt:panic#7
 rt:panic#8

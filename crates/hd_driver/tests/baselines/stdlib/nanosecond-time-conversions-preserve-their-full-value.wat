@@ -45,7 +45,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 37 funcref))
+  (import "fixture" "table0" (table $table0 38 funcref))
   (func $checked_point_add (param $t4 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64) (local $t3 i64)
     ;; (no span)
     local.get $t0
@@ -339,7 +339,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 4536 ;; &"0.0000000000025h"
+      i32.const 4548 ;; &"0.0000000000025h"
       i32.const 16 ;; &""
       call $parsed
       local.tee $value
@@ -523,7 +523,7 @@
         if
           i32.const 3418 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
-          i32.const 28
+          i32.const 29
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -603,7 +603,7 @@
           call $"impl StringBuilder.room_text"
           local.get $t8
           local.get $t7
-          i32.const 28
+          i32.const 29
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -615,7 +615,7 @@
           i32.const 16
           i32.const 3497 ;; &"Duration::from_secs_f64 with an infinite value"
           i32.const 46
-          i32.const 24
+          i32.const 25
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -828,7 +828,7 @@
             i32.const 16
             local.get $t8
             local.get $t7
-            i32.const 24
+            i32.const 25
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1076,7 +1076,7 @@
           i32.const 16
           local.get $t8
           local.get $t7
-          i32.const 24
+          i32.const 25
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1425,7 +1425,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 37 funcref))
+  (import "fixture" "table0" (table $table0 38 funcref))
   (func $checked_point_add (param $t4 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64) (local $t3 i64)
     ;; (no span)
     local.get $t0
@@ -1719,7 +1719,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 5140 ;; &"0.0000000000025h"
+      i32.const 5152 ;; &"0.0000000000025h"
       i32.const 16 ;; &""
       call $parsed
       local.tee $value
@@ -1903,7 +1903,7 @@
         if
           i32.const 3850 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
-          i32.const 28
+          i32.const 29
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -1983,7 +1983,7 @@
           call $"impl StringBuilder.room_text"
           local.get $t8
           local.get $t7
-          i32.const 28
+          i32.const 29
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -1995,7 +1995,7 @@
           i32.const 16
           i32.const 3929 ;; &"Duration::from_secs_f64 with an infinite value"
           i32.const 46
-          i32.const 24
+          i32.const 25
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2208,7 +2208,7 @@
             i32.const 16
             local.get $t8
             local.get $t7
-            i32.const 24
+            i32.const 25
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2456,7 +2456,7 @@
           i32.const 16
           local.get $t8
           local.get $t7
-          i32.const 24
+          i32.const 25
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end

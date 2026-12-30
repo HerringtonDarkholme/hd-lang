@@ -8,13 +8,12 @@ app/main/spread
   %3 = Intrinsic Empty [] : ()
   %4 = CallValue %1 [%2] : usize
   %5 = Release %4 Operation arguments #2 : ()
-  %6 = Drop [%2] : ()
-  %7 = Intrinsic ParamOwned [0:i32] : bool
-  %8 = Drop [$0] : ()
-  %9 = Block - : ()
-  %10 = If %7 [%9 -] : ()
-  %11 = Release %12 Exit local $0 #2 : ()
-  %12 = Block %4 : usize
+  %6 = Intrinsic ParamOwned [0:i32] : bool
+  %7 = Drop [$0] : ()
+  %8 = Block - : ()
+  %9 = If %6 [%8 -] : ()
+  %10 = Release %11 Exit local $0 #2 : ()
+  %11 = Block %4 : usize
   exit sub 0 drops [$1]
 == @build: native checked
 app/main/spread
@@ -25,13 +24,12 @@ app/main/spread
   %3 = Intrinsic Empty [] : ()
   %4 = CallValue %1 [%2] : usize
   %5 = Release %4 Operation arguments #2 : ()
-  %6 = Drop [%2] : ()
-  %7 = Intrinsic ParamOwned [0:i32] : bool
-  %8 = Drop [$0] : ()
-  %9 = Block - : ()
-  %10 = If %7 [%9 -] : ()
-  %11 = Release %12 Exit local $0 #2 : ()
-  %12 = Block %4 : usize
+  %6 = Intrinsic ParamOwned [0:i32] : bool
+  %7 = Drop [$0] : ()
+  %8 = Block - : ()
+  %9 = If %6 [%8 -] : ()
+  %10 = Release %11 Exit local $0 #2 : ()
+  %11 = Block %4 : usize
   exit sub 0 drops [$1]
 == @build: native release
 app/main/spread
@@ -42,12 +40,11 @@ app/main/spread
   %3 = Intrinsic Empty [] : ()
   %4 = CallValue %1 [%2] : usize
   %5 = Release %4 Operation arguments #2 : ()
-  %6 = Drop [%2] : ()
-  %7 = Intrinsic ParamOwned [0:i32] : bool
-  %8 = Drop [$0] : ()
-  %9 = Block - : ()
-  %10 = If %7 [%9 -] : ()
-  %11 = Release %12 Exit local $0 #2 : ()
-  %12 = Block %4 : usize
+  %6 = Intrinsic ParamOwned [0:i32] : bool
+  %7 = Drop [$0] : ()
+  %8 = Block - : ()
+  %9 = If %6 [%8 -] : ()
+  %10 = Release %11 Exit local $0 #2 : ()
+  %11 = Block %4 : usize
   exit sub 0 drops [$1]
   summary kept [$1] borrows [$0] writes

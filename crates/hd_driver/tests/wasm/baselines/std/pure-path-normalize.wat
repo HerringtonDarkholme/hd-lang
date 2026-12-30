@@ -14,7 +14,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
@@ -320,7 +320,7 @@
           i32.const 4
           i32.const 51 ;; &"\\??\\"
           i32.const 4
-          call $rt:bytes_mismatch
+          call $bytes_mismatch
           i32.const 4
           i32.eq
           if
@@ -606,7 +606,7 @@
       i32.const 1
       i32.const 49 ;; &"/"
       i32.const 1
-      call $rt:bytes_mismatch
+      call $bytes_mismatch
       i32.const 1
       i32.eq
     else
@@ -946,7 +946,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
@@ -1252,7 +1252,7 @@
           i32.const 4
           i32.const 51 ;; &"\\??\\"
           i32.const 4
-          call $rt:bytes_mismatch
+          call $bytes_mismatch
           i32.const 4
           i32.eq
           if
@@ -1538,7 +1538,7 @@
       i32.const 1
       i32.const 49 ;; &"/"
       i32.const 1
-      call $rt:bytes_mismatch
+      call $bytes_mismatch
       i32.const 1
       i32.eq
     else

@@ -13,10 +13,10 @@ or the spec, the code and the spec win.
 for its imports and header, and parsed on demand into a green tree
 (`hd_base::syntax`). `selfhost/src/modules` maps files to modules, units and packages.
 The front stage's resolver (`selfhost/src/resolve`) builds each unit's
-interface: names, signatures, impl tables and content hashes, which
-`hd_driver::iface` holds for the driver. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
-those interfaces and emits one typed IR (TIR, `hd_driver::tir`) per body; the
-driver's `Coherence` and `InitOrder` tasks add the overlap and
+interface: names, signatures, impl tables and content hashes, whose bytes the
+driver keeps. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
+those interfaces and emits one typed IR (TIR, `selfhost/src/tir`) per body; jobs over
+several modules (`selfhost/src/check/together.hd`) add the overlap and
 initialization-order results. For a program, `selfhost/src/mono` collects the
 reachable instances from the TIR, with the body passes of the pipeline
 that `selfhost/src/opt/pipeline.hd` picks by engine target and level. The driver then instantiates
@@ -50,15 +50,13 @@ Front half:
   text, in the program `hd`.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
   implementations, visibility, and the interface's encoding and hashes, in
-  the front stage's program that `hd_stages` holds.
-- `hd_driver::iface`: what the driver reads of a unit's interface, a row per
-  declaration. [Resolution](resolution.md)
+  the front stage's program that `hd_stages` holds. [Resolution](resolution.md)
 - `selfhost/src/structure`: the bodies the compiler writes itself, as TIR:
   the `Structure` methods of derivations and tuples, `dbg`'s printers, wire
   codecs, the `Unique` walk, and the methods of remote traits. The front
   stage makes a derivation's, the opt stage the others.
 - `selfhost/src/check`: the checker, which gives the errors, typed bodies
-  and facts. `hd_driver::check` reads them. [Type checking](type-checking.md)
+  and facts. [Type checking](type-checking.md)
 - `hd_driver::tir`: a typed body as its bytes, with what the driver asks of one.
   Its builder, verifier and printer are `selfhost/src/tir`. [TIR](tir.md)
 
@@ -130,7 +128,7 @@ Tools and front ends:
   in-memory store. [DESIGN.md](../../crates/hd_web/DESIGN.md)
 - `hd_wat`: the playground's lazily loaded WAT printer; independent of
   the compiler.
-- `hd_testkit`: the determinism matrix, test scratch directories and the
+- `hd_testkit`: the tests' builds of the stages, test scratch directories and the
   `KNOWN_FAILURES.tsv` reader (dev only).
 
 ## Invariants
@@ -140,7 +138,7 @@ Tools and front ends:
   parse.
 - **Deterministic output.** Diagnostics are reported in a sorted order,
   and Wasm bytes do not depend on the executor, the thread count
-  or task order. `hd_testkit`'s matrix compares the bytes.
+  or task order ([testing](testing-the-compiler.md#81-determinism)).
 - **Content-addressed cache keys.** Every key is a hash of a tag and
   content fields, never a run ID. A key must cover everything its entry
   depends on, so that a hit is sound.

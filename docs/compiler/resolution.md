@@ -3,8 +3,8 @@
 Part of the [compiler design](ARCHITECTURE.md).
 
 Name resolution, header lowering and the interface's encoding run in hd:
-`selfhost/src/resolve/`, in the front stage (§4.13). What the driver reads of
-the result is each interface's index: `hd_driver::iface::Items`.
+`selfhost/src/resolve/`, in the front stage (§4.13). The driver keeps the
+result as bytes and reads none of it.
 
 ### 4.7 Discovery, Module Identity And Units
 
@@ -578,8 +578,8 @@ rustc's crates: workers that share encoded interfaces and no heap.
   for.
 - **A file is parsed once a run**, by whichever job needs it first: its
   skim, before units are known, or a job of its unit. The driver marks a
-  file that an instance parses (`skims::FileSkims`), and another that wants
-  it waits for that parse. The driver lets the parse go once no job of
+  file that an instance parses (`ParseCache` in
+  `crates/hd_driver/src/front/host.rs`), and another that wants it waits for that parse. The driver lets the parse go once no job of
   the file's unit is left. A job that reads it later parses it again, such
   as the one that builds std's import index for the store. A check of
   `selfhost` so parses 4 of its 1,118 files twice.
@@ -639,29 +639,11 @@ session (below), what `main` binds, whose interfaces the job may read (those
 its unit's uses lead to), and in which of them an implementation may lie
 that no use shows. The run's texts and what each unit uses are fixed before
 the first job, so nothing in it changes; a session has a project for each
-input. It costs one list of the modules and their uses an instance. The stage asks with
-`Compiler.ask`, a line of words, and takes the answer with
-`Compiler.answer` (`Run::unit_answer`). A path answer is `-` for none, a
-flag `0` or `1`:
-
-| Request | Answer |
-| --- | --- |
-| `source M` | module `M`'s file, then a byte: its text and 0, to parse; its text and 1, to parse and tell (`parsed`); or the parse another instance made (`hd_base::syntax::columns::File::write`) and 2. The byte is last so that the stage takes the text over as it came. A `syntax` job's is its only file, asked for as `source -` |
-| `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
-| `made KIND U`, `broken U`, a line, then a row | nothing: what a job made of unit `U`, a row of the records (`selfhost/src/graph/rows.hd`) or the names that no use may bind |
-| `found WHAT AT`, a line, then diagnostics | nothing: what a job reports |
-| `entry KIND KEY`, `put KIND KEY` | the section of an entry of the store after a `1`; nothing, once it is stored |
-| `index`, a line, then the rows | nothing: std's import index, which the job built |
-| `project` | the run's packages, modules and units (above) |
-| `lines M` | the length of module `M`'s file and where its code lines start, which place what a `check` entry holds |
-| `text M`, `sources P`, `left P PATH`, `manifest` | for `hosts` and `needs`: a module's text, the paths of a package's sources, the text of one that the build leaves out, and the text of the root's `hd.toml` |
-| `outside M` | the file outside the source root that would be module `M`, or nothing |
-| `iface U` | whether unit `U` has an interface, for a job of no unit. A unit's job knows: one that its uses lead to has, and it does not read any other, built by now or not |
-| `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |
-| `deep U` | its deep hash |
-| `index` | std's import index as rows, which an instance asks for once, at its first hint; nothing when no run and no store has it, and the job then builds it and tells it |
-| `loose N` | the units with an implementation that neither its trait nor its type leads to, of those whose interface is there, from the `N`th on. A job reads those that its unit leads to |
-| `settled N` | the units that no job is left of, nor of a module of theirs, from the `N`th on, in the order that the loop said so (`Do.Settled`). An instance asks as it starts a job, and frees what it holds of their files and builds |
+input. It costs one list of the modules and their uses an instance. A stage asks the
+driver with a request whose first byte is its number, then its operands and
+bytes (`selfhost/src/front/protocol.hd`, which `crates/hd_driver/src/front/host.rs`
+mirrors and a test compares). An instance asks for std's import index once,
+at its first hint, and for an interface when it first opens it.
 
 The answer to a job is one column of `Compiler.bytes`. A stage that gives
 none is a compiler bug.
@@ -701,7 +683,7 @@ resolver's tables. `goal scope` gives the names a module binds to the documentat
   its jobs. The loop counts the jobs left of each unit and says when
   there is none (`one_less` in `selfhost/src/graph/run.hd`); an instance
   hears of it when it starts its next job, so an idle one holds what it has,
-  and the driver drops the unit's files (`FileSkims::settle`), but for those
+  and the driver drops the unit's files, but for those
   that a job found something in: the run's report places it there at the end.
   rustc frees the MIR of a body in the same way, once its last reader took
   it (`Steal`). A run that reads its builds after the loop

@@ -11,13 +11,11 @@
 ## by doubling, so a registration is amortized O(1).
 use pkg.emit.code.{I32, I64}
 use pkg.emit.layout.Leaf
-use pkg.emit.op
 use pkg.emit.rt.frame.{CELL_KIND, F_CHILD, F_SAVED, F_STATE, Zeroed}
 use pkg.emit.rt.object.descriptor
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.state.new_zeroed
 use pkg.emit.rt.waits
-use pkg.emit.rt.write.Asm
 use pkg.emit.sym.{Global, Helper, Sym, with_parts}
 use pkg.emit.unit.Unit
 use pkg.low.runtime.Rt
@@ -401,87 +399,3 @@ pub fn wait_signal(p: &Program) -> Unit:
     b.place(none)
     b.set_global(.Rewake, b.number(1))
     b.finish()
-
-# The hand-written forms of `pkg.emit.rt.waits`, for `task.hd` until it has moved.
-
-## Pushes the slot of the handle in local `handle`.
-fn slot(f: &mut Asm, handle: u32) -> void:
-    f.get(handle)
-    f.with_i32(op.I32_AND, SLOT_BITS)
-
-## Pushes whether that slot is in the table.
-pub fn registered(f: &mut Asm, handle: u32) -> void:
-    slot(f, handle)
-    f.global_get(.WakeCap)
-    f.op(op.I32_LT_U)
-
-## Pushes the address of its registration, which is in the table.
-pub fn registration(f: &mut Asm, handle: u32) -> void:
-    f.global_get(.WakeTab)
-    slot(f, handle)
-    f.with_i32(op.I32_MUL, WAKE_STRIDE)
-    f.widen()
-    f.on_addr(op.I32_ADD)
-
-## Links the current waker to the list whose cell's address is on the stack.
-pub fn link_current(f: &mut Asm) -> void:
-    f.global_get(.Waker)
-    f.global_get(.WakeBit)
-    f.run(.WakeLink)
-
-## Registers the blocking leaf in local `leaf`, storage of a call that is
-## still running: the first of a list, as drives nest.
-pub fn register_blocking(f: &mut Asm, p: &Program, leaf: u32) -> void:
-    f.get(leaf)
-    f.global_get(.BlockingWakes)
-    f.store_word(blocking_next(p))
-    f.get(leaf)
-    f.global_set(.BlockingWakes)
-
-## Ends its registration, wherever it is in the list: an outer drive may be
-## cancelled below an inner one.
-pub fn remove_blocking(f: &mut Asm, p: &Program, leaf: u32) -> void:
-    ptr := f.ptr()
-    before := f.local(ptr)
-    at := f.local(ptr)
-    next := f.local(ptr)
-    f.addr(0)
-    f.set(before)
-    f.global_get(.BlockingWakes)
-    f.set(at)
-    f.while_address(at)
-    f.get(at)
-    f.load_word(blocking_next(p))
-    f.set(next)
-    f.get(at)
-    f.get(leaf)
-    f.on_addr(op.I32_EQ)
-    f.then()
-    f.get(before)
-    f.addr_nonzero()
-    f.then()
-    f.get(before)
-    f.get(next)
-    f.store_word(blocking_next(p))
-    f.otherwise()
-    f.get(next)
-    f.global_set(.BlockingWakes)
-    f.end()
-    f.get(at)
-    f.addr(0)
-    f.store_word(blocking_next(p))
-    f.get(at)
-    f.i32(0)
-    f.store32(blocking_ready(p))
-    f.br(2)
-    f.end()
-    f.get(at)
-    f.set(before)
-    f.get(next)
-    f.set(at)
-    f.repeat()
-
-## Pushes the epoch of the cell in local `cell`.
-pub fn cell_epoch(f: &mut Asm, p: &Program, cell: u32) -> void:
-    f.get(cell)
-    f.load32(epoch(p))

@@ -6,7 +6,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl DebugWriter.debug_struct" (func $"impl DebugWriter.debug_struct" (param i32 i32 i32) (result i32 i32 i32)))
@@ -407,7 +407,7 @@
         local.get $expected'1
         local.get $alignment'2
         local.get $alignment'1
-        call $rt:bytes_mismatch
+        call $bytes_mismatch
         local.get $expected'1
         i32.eq
         br_if 1

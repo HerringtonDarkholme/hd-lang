@@ -491,17 +491,18 @@ impl Types:
             return .Owned
         if self.copies(t) == .Yes || !open && self.lay(t).holds(t, THIN): .Lent else: .Owned
 
-    ## Whether the callee takes over the `Drop` of a function value's input.
+    ## Whether the callee takes over the `Drop` of a function value's input. The
+    ## type itself says whether it copies, and not what it strips to: a closure
+    ## strips to a tuple of its captures, whose shared cells would copy.
     pub fn input_transfers(&mut self, t: u32) -> bool:
         u := self.strip(t)
         match self.pool.get(u):
             .Ref(_, _, _) => false
-            _ => self.copies(u) != .Yes
+            _ => self.copies(t) != .Yes
 
-    ## Whether what a function value's input strips to holds a thin reference.
+    ## Whether such an input holds thin references whose counts stay the caller's.
     pub fn input_thin(&mut self, t: u32) -> bool:
-        u := self.strip(t)
-        self.lay(u).holds(u, THIN)
+        self.input_transfers(t) && self.input_mode(t) == .Lent
 
     ## Whether a cold call moves its argument in: it holds a `Drop` value by
     ## value, or may in an instance. A parameter bound by `Copy` holds none.

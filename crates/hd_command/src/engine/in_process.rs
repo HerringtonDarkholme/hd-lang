@@ -40,11 +40,15 @@ pub(super) fn run(
 ) -> Result<RunEnd, String> {
     let io = host::HostIo::process();
     let libraries = libraries(c);
-    let module = match image {
-        hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => wasm,
-        hd_run::artifact::Image::Native(native) => &native.metadata,
+    let named = |profile: Vec<u8>| match image {
+        hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
+            crate::selfhost::name_profile(wasm, &profile)
+        }
+        hd_run::artifact::Image::Native(native) => {
+            let full = native.full_metadata()?;
+            crate::selfhost::name_profile(&full, &profile)
+        }
     };
-    let named = |profile: Vec<u8>| crate::selfhost::name_profile(module, &profile);
     let options = host::RunOptions {
         sample: sampling.map(|path| host::Sample {
             path,

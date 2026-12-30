@@ -32,7 +32,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $saved i32) (local $t5 i32) (local $t6 i32) (local $chunk.items i32) (local $chunk.start i32)
     ;; 25 |     let mut items = ["aa", "ab", "bbb", "cc"]
     global.get $stack
@@ -71,25 +71,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 972 ;; &"aa"
+      i32.const 984 ;; &"aa"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 974 ;; &"ab"
+      i32.const 986 ;; &"ab"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 976 ;; &"bbb"
+      i32.const 988 ;; &"bbb"
       i32.const 3
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 979 ;; &"cc"
+      i32.const 991 ;; &"cc"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
@@ -479,7 +479,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t3
-      i32.const 981 ;; &"new"
+      i32.const 993 ;; &"new"
       i32.const 3
       call $"push_in_room[string]"
       i32.const 0
@@ -617,7 +617,7 @@
       end
       i32.const 0
       local.set $t7
-      i32.const 984 ;; &"empty"
+      i32.const 996 ;; &"empty"
       i32.const 5
       local.set $t3
       local.set $t4
@@ -924,7 +924,7 @@
                   i32.le_u
                   if
                     local.get $self'1
-                    i32.const 9
+                    i32.const 10
                     call_indirect $table0 (param i32)
                     i32.const 0
                     local.set $t3
@@ -1045,7 +1045,7 @@
   (func $compact (param $items i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
     local.get $items
-    i32.const 10
+    i32.const 11
     call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
@@ -1076,7 +1076,7 @@
     block
       local.get $items
       local.get $value
-      i32.const 11
+      i32.const 12
       call $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]"
       local.set $items
       local.set $t1
@@ -1136,7 +1136,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $saved i32) (local $t5 i32) (local $t6 i32) (local $chunk.items i32) (local $chunk.start i32)
     ;; 25 |     let mut items = ["aa", "ab", "bbb", "cc"]
     global.get $stack
@@ -1175,25 +1175,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1576 ;; &"aa"
+      i32.const 1588 ;; &"aa"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1578 ;; &"ab"
+      i32.const 1590 ;; &"ab"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1580 ;; &"bbb"
+      i32.const 1592 ;; &"bbb"
       i32.const 3
       call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1583 ;; &"cc"
+      i32.const 1595 ;; &"cc"
       i32.const 2
       call $"push_in_room[string]"
       i32.const 0
@@ -1583,7 +1583,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t3
-      i32.const 1585 ;; &"new"
+      i32.const 1597 ;; &"new"
       i32.const 3
       call $"push_in_room[string]"
       i32.const 0
@@ -1721,7 +1721,7 @@
       end
       i32.const 0
       local.set $t7
-      i32.const 1588 ;; &"empty"
+      i32.const 1600 ;; &"empty"
       i32.const 5
       local.set $t3
       local.set $t4
@@ -2028,7 +2028,7 @@
                   i32.le_u
                   if
                     local.get $self'1
-                    i32.const 9
+                    i32.const 10
                     call_indirect $table0 (param i32)
                     i32.const 0
                     local.set $t3
@@ -2149,7 +2149,7 @@
   (func $compact (param $items i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
     local.get $items
-    i32.const 10
+    i32.const 11
     call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
@@ -2180,7 +2180,7 @@
     block
       local.get $items
       local.get $value
-      i32.const 11
+      i32.const 12
       call $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]"
       local.set $items
       local.set $t1

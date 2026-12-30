@@ -8,6 +8,8 @@ use std.format.debug
 use std.testing.Choices
 use std.text.Utf8Error
 use std.rt.utf8_valid_len
+use std.rt.memory.string_bytes
+use std.rt.scan as rt_scan
 use std.rt.bytes.{
     bytes_len,
     bytes_at,
@@ -1192,3 +1194,216 @@ tests:
                     reason="split $pattern at the end, wide $wide",
                 )
             wide = wide + 1
+
+    # A view of `len` bytes starting at `offset` inside a buffer whose bytes
+    # immediately before (`0..offset`) and immediately after (`offset+len..`)
+    # are `guard`. Any load outside the view reads `guard`.
+    fn guarded_view(offset: usize, len: usize, fill: u8, guard: u8) -> List[u8]:
+        let mut buf: List[u8] = List::with_capacity(offset + len + 16)
+        for _ in 0..offset:
+            buf.push(guard)
+        for _ in 0..len:
+            buf.push(fill)
+        for _ in 0..16:
+            buf.push(guard)
+        buf
+
+    fn edge_lengths() -> List[usize]:
+        [
+            0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 47, 48, 49, 63, 64, 65, 95, 96, 97,
+            127, 128, 129,
+        ]
+
+    it("bytes_index matches reference around 4/8/16/32..128 bytes at every view offset 0..16"):
+        max_u := 0usize.wrapping_sub(1)
+        let needle: u8 = 0x58
+        for len in &edge_lengths():
+            for offset in 0usize..16:
+                # Miss case: guard bytes immediately before & after the view equal `needle`.
+                miss := bytes_slice(
+                    string_from_bytes(guarded_view(offset, *len, 0x61, needle)),
+                    offset,
+                    offset + *len,
+                )
+                for from in [
+                    0usize,
+                    1,
+                    *len / 2,
+                    if *len > 0:
+                        *len - 1
+                    else:
+                        0
+                    , *len,
+                    *len + 7,
+                ]:
+                    want := reference_index(miss, from, needle)
+                    assert_equal(bytes_index(miss, from, needle), want)
+                    assert_equal(
+                        rt_scan.bytes_index(string_bytes(miss).address, *len, from, needle),
+                        want,
+                    )
+                assert_equal(bytes_index(miss, max_u, needle), *len)
+                # Hit at start, middle, and end (plus a hit before `from`).
+                if *len > 0:
+                    for hit_at in [0usize, *len / 2, *len - 1]:
+                        let mut raw = guarded_view(offset, *len, 0x61, needle)
+                        raw[offset + hit_at] = needle
+                        view_str := bytes_slice(string_from_bytes(raw), offset, offset + *len)
+                        for from in [0usize, hit_at, hit_at + 1, *len]:
+                            want := reference_index(view_str, from, needle)
+                            assert_equal(
+                                rt_scan.bytes_index(
+                                    string_bytes(view_str).address,
+                                    *len,
+                                    from,
+                                    needle,
+                                ),
+                                want,
+                            )
+                            assert_equal(bytes_index(view_str, from, needle), want)
+
+    it("bytes_index_pair matches reference around 4/8/16/32..128 bytes at every view offset 0..16"):
+        max_u := 0usize.wrapping_sub(1)
+        let first: u8 = 0x58
+        let last: u8 = 0x59
+        for len in &edge_lengths():
+            for offset in 0usize..16:
+                # Guard bytes immediately before/after match BOTH `first` and `last` when equal,
+                # and match `first` before / `last` after when distinct.
+                let mut miss_raw = guarded_view(offset, *len, 0x61, first)
+                for k in (offset + *len)..miss_raw.len():
+                    miss_raw[k] = last
+                miss := bytes_slice(string_from_bytes(miss_raw), offset, offset + *len)
+                for gap in [0usize, 1, 2, 7, 15, 16, 17, *len, *len + 5]:
+                    for from in [0usize, 1, *len / 2, *len]:
+                        want := reference_pair(miss, from, first, last, gap)
+                        assert_equal(bytes_index_pair(miss, from, first, last, gap), want)
+                        assert_equal(
+                            rt_scan.bytes_index_pair(
+                                string_bytes(miss).address,
+                                *len,
+                                from,
+                                first,
+                                last,
+                                gap,
+                            ),
+                            want,
+                        )
+                assert_equal(bytes_index_pair(miss, 0, first, last, max_u), *len)
+                assert_equal(bytes_index_pair(miss, max_u, first, last, 1), *len)
+                # Place a true pair at the very start and very end for gaps 0, 1, 5, 16.
+                for gap in [0usize, 1, 5, 16]:
+                    if *len > gap:
+                        limit := *len - gap
+                        for hit_at in [0usize, limit / 2, limit - 1]:
+                            let mut raw = guarded_view(offset, *len, 0x61, first)
+                            for k in (offset + *len)..raw.len():
+                                raw[k] = last
+                            # False decoy: `first` alone at 0 and `last` alone at end.
+                            raw[offset] = first
+                            raw[offset + *len - 1] = last
+                            raw[offset + hit_at] = first
+                            raw[offset + hit_at + gap] = last
+                            s := bytes_slice(string_from_bytes(raw), offset, offset + *len)
+                            for from in [0usize, hit_at, hit_at + 1]:
+                                want := reference_pair(s, from, first, last, gap)
+                                assert_equal(bytes_index_pair(s, from, first, last, gap), want)
+
+    it(
+        "bytes_index_set (ASCII and full 256-bit) matches reference around 4/8/16/32..128 bytes at every view offset 0..16",
+    ):
+        # 1) ASCII-only set (JSON escape: <0x20, '"' 0x22, '\' 0x5C): w2 == 0, w3 == 0.
+        # 2) Non-ASCII set (bytes 0x80, 0xC3, 0xFF and '"'): w2 != 0, w3 != 0.
+        max_u := 0usize.wrapping_sub(1)
+        let sets: List[(u64, u64, u64, u64, u8, u8)] = [
+            (0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0, 0x22, 0x80),
+            (0x0000_0004_0000_0000, 0, 0x0000_0000_0000_0001, 0x8000_0000_0000_0008, 0xFF, 0x61),
+        ]
+        for (w0, w1, w2, w3, hit_byte, plain) in &sets:
+            for len in &edge_lengths():
+                for offset in 0usize..16:
+                    # Miss case: guard bytes are in the set, view bytes are not (including >= 0x80 for ASCII set).
+                    miss := bytes_slice(
+                        string_from_bytes(guarded_view(offset, *len, plain, hit_byte)),
+                        offset,
+                        offset + *len,
+                    )
+                    for from in [0usize, 1, *len / 2, *len, *len + 3]:
+                        want := reference_set(miss, from, w0, w1, w2, w3)
+                        assert_equal(bytes_index_set(miss, from, w0, w1, w2, w3), want)
+                        assert_equal(
+                            rt_scan.bytes_index_set(
+                                string_bytes(miss).address,
+                                *len,
+                                from,
+                                w0,
+                                w1,
+                                w2,
+                                w3,
+                            ),
+                            want,
+                        )
+                    assert_equal(bytes_index_set(miss, max_u, w0, w1, w2, w3), *len)
+                    # Hit at start, middle, end.
+                    if *len > 0:
+                        for hit_at in [0usize, *len / 2, *len - 1]:
+                            let mut raw = guarded_view(offset, *len, plain, hit_byte)
+                            raw[offset + hit_at] = hit_byte
+                            s := bytes_slice(string_from_bytes(raw), offset, offset + *len)
+                            for from in [0usize, hit_at, hit_at + 1, *len]:
+                                want := reference_set(s, from, w0, w1, w2, w3)
+                                assert_equal(bytes_index_set(s, from, w0, w1, w2, w3), want)
+
+    it("bytes_mismatch matches reference around 4/8/16/32..128 bytes at every view offset 0..16"):
+        for len in &edge_lengths():
+            for offset in 0usize..16:
+                other_off := (offset * 5 + 3) % 16
+                # Equal views surrounded by OPPOSITE guards so any overread triggers a false mismatch.
+                let mut left_raw = guarded_view(offset, *len, 0x41, 0x00)
+                let mut right_raw = guarded_view(other_off, *len, 0x41, 0xFF)
+                for k in 0..*len:
+                    b := u8((k * 37 + 13) & 255)
+                    left_raw[offset + k] = b
+                    right_raw[other_off + k] = b
+                left_s := bytes_slice(string_from_bytes(left_raw.clone()), offset, offset + *len)
+                right_s := bytes_slice(
+                    string_from_bytes(right_raw.clone()),
+                    other_off,
+                    other_off + *len,
+                )
+                assert_equal(bytes_mismatch(left_s, right_s), *len)
+                assert_equal(bytes_mismatch(left_s, left_s), *len)
+                assert_equal(
+                    rt_scan.bytes_mismatch(
+                        string_bytes(left_s).address,
+                        *len,
+                        string_bytes(right_s).address,
+                        *len,
+                    ),
+                    *len,
+                )
+                # Differing lengths (shorter prefix): must return shorter length, never overread.
+                if *len > 0:
+                    shorter := bytes_slice(right_s, 0, *len - 1)
+                    assert_equal(bytes_mismatch(left_s, shorter), *len - 1)
+                    assert_equal(bytes_mismatch(shorter, left_s), *len - 1)
+                    # Single-byte mismatch at start, near-start, middle, near-end, and end.
+                    for diff_at in [0usize, 1 % *len, *len / 2, (*len - 1) / 2, *len - 1]:
+                        let mut mod_raw = right_raw.clone()
+                        mod_raw[other_off + diff_at] = mod_raw[other_off + diff_at] ^ 1
+                        mod_s := bytes_slice(
+                            string_from_bytes(mod_raw),
+                            other_off,
+                            other_off + *len,
+                        )
+                        want := reference_mismatch(left_s, mod_s)
+                        assert_equal(
+                            rt_scan.bytes_mismatch(
+                                string_bytes(left_s).address,
+                                *len,
+                                string_bytes(mod_s).address,
+                                *len,
+                            ),
+                            want,
+                        )
+                        assert_equal(bytes_mismatch(left_s, mod_s), want)

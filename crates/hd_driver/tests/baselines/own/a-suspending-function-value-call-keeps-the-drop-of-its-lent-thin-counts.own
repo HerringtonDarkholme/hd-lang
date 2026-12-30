@@ -4,8 +4,8 @@
 # @build: dev checked std | release checked std
 # A function value's input that holds a `*mut` and a unique part moves the
 # unique part into the call and lends the pointer's count, which the
-# caller still releases after it. A suspending call clears no drop flag
-# for it, so that release runs: the box is freed once (#3116).
+# caller still releases after it. The call itself states that release, so
+# no drop flag decides it, and the box is freed once (#3116).
 struct BS:
     xs: List[u8]
 
@@ -53,16 +53,15 @@ pub fn main!() -> void $ Console:
 >   local $1 $ref: List[u8] [read assigned captured captured-assigned]
 >   local $2 $ref: BS [read assigned captured captured-assigned]
 >   local $3 x: R [:= read assigned]
->   local $4 $temporary_owner: bool [read assigned]
->   %0 = Retain %54 Cold row #0 : ()
->   %1 = Retain %54 Materialize row #0 : ()
->   %2 = Release %54 FrameDrop row #2 : ()
->   %3 = Release %54 FrameDrop child #2 : ()
+>   %0 = Retain %48 Cold row #0 : ()
+>   %1 = Retain %48 Materialize row #0 : ()
+>   %2 = Release %48 FrameDrop row #2 : ()
+>   %3 = Release %48 FrameDrop child #2 : ()
 >   %4 = ItemRef std/rt_tests.stage_case/mine [] : fn!(R) -> i32
 >   %5 = Store [$0] %4 : ()
 >   %7 = Box #1 #0 : ()
 >   %18 = Box #2 #1 : ()
->   %54 = Block - : ()
+>   %48 = Block - : ()
     x := R { body: box(BS { xs: [1, 2] }) }
 >   %6 = Call std/iter/FromListLiteral.literal_with_capacity for List[u8] [u8] via Impl (2:usize) : List[u8]
 >   %8 = Store [$1] %6 : ()
@@ -87,40 +86,34 @@ pub fn main!() -> void $ Console:
 >   %27 = Intrinsic Empty [] : ()
 >   %28 = Read move [$3] : R
 >   %29 = Intrinsic Empty [] : ()
->   %30 = FlagSet [%28] #4 : ()
->   %31 = CallValue %26 [%28] : Suspend[i32]
->   %32 = Release %31 Operation arguments #2 : ()
->   %33 = AwaitValue %31 : i32
->   %34 = Release %33 Operation child #2 : ()
->   %35 = Retain %33 Operation child #0 : ()
->   %36 = Drop [%31] : ()
->   %37 = Read copy [$4] : bool
->   %38 = Drop [%28] : ()
->   %39 = Block - : ()
->   %40 = If %37 [%39 -] : ()
->   %41 = FlagClear [%28] #4 : ()
->   %42 = Drop [%26] : ()
->   %43 = Prim Conv [%33] : i64
->   %44 = Call std/text/impl StringBuilder.signed_width[] (%43) : usize
->   %45 = Prim Add overflow [0:usize %44] : usize
->   %46 = Call std/text/impl StringBuilder.value_new[] (%45) : string
->   %47 = Read copy [%46] : string
->   %48 = Retain %47 Value #0 : ()
->   %49 = Call std/text/impl StringBuilder.value_at[] (%47) : usize
->   %50 = Call std/text/impl StringBuilder.room_signed[] (%49, 0:usize, %43, %44) : ()
->   %51 = Read move [%46] : string
->   %52 = Intrinsic Empty [] : ()
->   %53 = Call std/console/println[string] (%51) : ()
->   %61 = Return - #2 : never
+>   %30 = CallValue %26 [%28] : Suspend[i32]
+>   %31 = Release %30 Operation arguments #2 : ()
+>   %32 = AwaitValue %30 : i32
+>   %33 = Release %32 Operation child #2 : ()
+>   %34 = Retain %32 Operation child #0 : ()
+>   %35 = Drop [%30] : ()
+>   %36 = Drop [%26] : ()
+>   %37 = Prim Conv [%32] : i64
+>   %38 = Call std/text/impl StringBuilder.signed_width[] (%37) : usize
+>   %39 = Prim Add overflow [0:usize %38] : usize
+>   %40 = Call std/text/impl StringBuilder.value_new[] (%39) : string
+>   %41 = Read copy [%40] : string
+>   %42 = Retain %41 Value #0 : ()
+>   %43 = Call std/text/impl StringBuilder.value_at[] (%41) : usize
+>   %44 = Call std/text/impl StringBuilder.room_signed[] (%43, 0:usize, %37, %38) : ()
+>   %45 = Read move [%40] : string
+>   %46 = Intrinsic Empty [] : ()
+>   %47 = Call std/console/println[string] (%45) : ()
+>   %51 = Return - #2 : never
 >   storage sub 0: $1 slot, $2 cell
->   cancel %33 releases [%26 %2147483652 %56 %31 %4294967295]
+>   cancel %32 releases [%26 %30 %4294967295]
 == @build: release checked std
 # @dump: own stdout
 # @build: dev checked std | release checked std
 # A function value's input that holds a `*mut` and a unique part moves the
 # unique part into the call and lends the pointer's count, which the
-# caller still releases after it. A suspending call clears no drop flag
-# for it, so that release runs: the box is freed once (#3116).
+# caller still releases after it. The call itself states that release, so
+# no drop flag decides it, and the box is freed once (#3116).
 struct BS:
     xs: List[u8]
 
@@ -258,15 +251,14 @@ pub fn main!() -> void $ Console:
 >   local $33 alignment: usize [read]
 >   local $34 bytes: u64 [:= read assigned]
 >   local $35 block: usize [:= read assigned]
->   local $36 $temporary_owner: bool [read assigned]
->   %0 = Retain %249 Cold row #0 : ()
->   %1 = Retain %249 Materialize row #0 : ()
->   %2 = Release %249 FrameDrop row #2 : ()
->   %3 = Release %249 FrameDrop child #2 : ()
+>   %0 = Retain %243 Cold row #0 : ()
+>   %1 = Retain %243 Materialize row #0 : ()
+>   %2 = Release %243 FrameDrop row #2 : ()
+>   %3 = Release %243 FrameDrop child #2 : ()
 >   %4 = ItemRef std/rt_tests.stage_case/mine [] : fn!(R) -> i32
 >   %5 = Store [$0] %4 : ()
 >   %105 = Box #2 #1 : ()
->   %249 = Block - : ()
+>   %243 = Block - : ()
     x := R { body: box(BS { xs: [1, 2] }) }
 >   %6 = Block - : ()
 >   %7 = Block - : ()
@@ -379,139 +371,133 @@ pub fn main!() -> void $ Console:
 >   %114 = Intrinsic Empty [] : ()
 >   %115 = Read move [$3] : R
 >   %116 = Intrinsic Empty [] : ()
->   %117 = FlagSet [%115] #36 : ()
->   %118 = CallValue %113 [%115] : Suspend[i32]
->   %119 = Release %118 Operation arguments #2 : ()
->   %120 = AwaitValue %118 : i32
->   %121 = Release %120 Operation child #2 : ()
->   %122 = Retain %120 Operation child #0 : ()
->   %123 = Drop [%118] : ()
->   %124 = Read copy [$36] : bool
->   %125 = Drop [%115] : ()
->   %126 = Block - : ()
->   %127 = If %124 [%126 -] : ()
->   %128 = FlagClear [%115] #36 : ()
->   %129 = Drop [%113] : ()
->   %130 = Prim Conv [%120] : i64
->   %131 = Store [$18] %130 : ()
->   %132 = Read copy [$18] : i64
->   %133 = Store [$19] %132 : ()
->   %134 = Read copy [$19] : i64
->   %135 = Prim Lt [%134 0:i64] : bool
+>   %117 = CallValue %113 [%115] : Suspend[i32]
+>   %118 = Release %117 Operation arguments #2 : ()
+>   %119 = AwaitValue %117 : i32
+>   %120 = Release %119 Operation child #2 : ()
+>   %121 = Retain %119 Operation child #0 : ()
+>   %122 = Drop [%117] : ()
+>   %123 = Drop [%113] : ()
+>   %124 = Prim Conv [%119] : i64
+>   %125 = Store [$18] %124 : ()
+>   %126 = Read copy [$18] : i64
+>   %127 = Store [$19] %126 : ()
+>   %128 = Read copy [$19] : i64
+>   %129 = Prim Lt [%128 0:i64] : bool
+>   %130 = Read copy [$19] : i64
+>   %131 = Prim Add wraps [%130 1:i64] : i64
+>   %132 = Prim Neg wraps [%131] : i64
+>   %133 = Prim Conv [%132] : u64
+>   %134 = Prim Add wraps [%133 1:u64] : u64
+>   %135 = Block %134 : u64
 >   %136 = Read copy [$19] : i64
->   %137 = Prim Add wraps [%136 1:i64] : i64
->   %138 = Prim Neg wraps [%137] : i64
->   %139 = Prim Conv [%138] : u64
->   %140 = Prim Add wraps [%139 1:u64] : u64
->   %141 = Block %140 : u64
->   %142 = Read copy [$19] : i64
->   %143 = Prim Conv [%142] : u64
->   %144 = Block %143 : u64
->   %145 = If %135 [%141 %144] : u64
->   %146 = Break L6 %145 : never
->   %147 = Block - : u64
->   %148 = Scope %147 [] : u64
->   %149 = Call std/rt.bytes/unsigned_width[] (%148) : usize
->   %150 = Read copy [$18] : i64
->   %151 = Prim Lt [%150 0:i64] : bool
->   %152 = Prim Select [%151 1:usize 0:usize] : usize
->   %153 = Prim Add wraps [%149 %152] : usize
->   %154 = Break L7 %153 : never
->   %155 = Block - : usize
->   %156 = Scope %155 [] : usize
->   %157 = Prim Add wraps [0:usize %156] : usize
->   %158 = Call std/rt.memory/new_string[] (%157) : string
->   %159 = Read borrow [%158] : string
->   %160 = Store [$17] %159 : ()
->   %161 = Read borrow [$17] : string
->   %162 = Call std/rt.memory/string_bytes[] (%161) : Ptr[u8]
->   %163 = Read copy [%162 .address] : usize
->   %164 = Break L5 %163 : never
->   %165 = Block - : usize
->   %166 = Scope %165 [] : usize
->   %167 = Store [$4] %166 : ()
->   %168 = Block - : ()
->   %169 = Store [$6] %130 : ()
->   %170 = Store [$7] %156 : ()
->   %171 = Read copy [$6] : i64
->   %172 = Read copy [$4] : usize
->   %173 = Block - : ()
->   %174 = Prim Add wraps [%172 0:usize] : usize
->   %175 = NewStruct [%174] : Ptr[u8]
->   %176 = Read copy [$7] : usize
->   %177 = Store [$8] %171 : ()
->   %178 = Store [$9] %175 : ()
->   %179 = Store [$10] %176 : ()
->   %180 = Read copy [$8] : i64
->   %181 = Store [$16] %180 : ()
->   %182 = Read copy [$16] : i64
->   %183 = Prim Lt [%182 0:i64] : bool
+>   %137 = Prim Conv [%136] : u64
+>   %138 = Block %137 : u64
+>   %139 = If %129 [%135 %138] : u64
+>   %140 = Break L6 %139 : never
+>   %141 = Block - : u64
+>   %142 = Scope %141 [] : u64
+>   %143 = Call std/rt.bytes/unsigned_width[] (%142) : usize
+>   %144 = Read copy [$18] : i64
+>   %145 = Prim Lt [%144 0:i64] : bool
+>   %146 = Prim Select [%145 1:usize 0:usize] : usize
+>   %147 = Prim Add wraps [%143 %146] : usize
+>   %148 = Break L7 %147 : never
+>   %149 = Block - : usize
+>   %150 = Scope %149 [] : usize
+>   %151 = Prim Add wraps [0:usize %150] : usize
+>   %152 = Call std/rt.memory/new_string[] (%151) : string
+>   %153 = Read borrow [%152] : string
+>   %154 = Store [$17] %153 : ()
+>   %155 = Read borrow [$17] : string
+>   %156 = Call std/rt.memory/string_bytes[] (%155) : Ptr[u8]
+>   %157 = Read copy [%156 .address] : usize
+>   %158 = Break L5 %157 : never
+>   %159 = Block - : usize
+>   %160 = Scope %159 [] : usize
+>   %161 = Store [$4] %160 : ()
+>   %162 = Block - : ()
+>   %163 = Store [$6] %124 : ()
+>   %164 = Store [$7] %150 : ()
+>   %165 = Read copy [$6] : i64
+>   %166 = Read copy [$4] : usize
+>   %167 = Block - : ()
+>   %168 = Prim Add wraps [%166 0:usize] : usize
+>   %169 = NewStruct [%168] : Ptr[u8]
+>   %170 = Read copy [$7] : usize
+>   %171 = Store [$8] %165 : ()
+>   %172 = Store [$9] %169 : ()
+>   %173 = Store [$10] %170 : ()
+>   %174 = Read copy [$8] : i64
+>   %175 = Store [$16] %174 : ()
+>   %176 = Read copy [$16] : i64
+>   %177 = Prim Lt [%176 0:i64] : bool
+>   %178 = Read copy [$16] : i64
+>   %179 = Prim Add wraps [%178 1:i64] : i64
+>   %180 = Prim Neg wraps [%179] : i64
+>   %181 = Prim Conv [%180] : u64
+>   %182 = Prim Add wraps [%181 1:u64] : u64
+>   %183 = Block %182 : u64
 >   %184 = Read copy [$16] : i64
->   %185 = Prim Add wraps [%184 1:i64] : i64
->   %186 = Prim Neg wraps [%185] : i64
->   %187 = Prim Conv [%186] : u64
->   %188 = Prim Add wraps [%187 1:u64] : u64
->   %189 = Block %188 : u64
->   %190 = Read copy [$16] : i64
->   %191 = Prim Conv [%190] : u64
->   %192 = Block %191 : u64
->   %193 = If %183 [%189 %192] : u64
->   %194 = Break L2 %193 : never
->   %195 = Block - : u64
->   %196 = Scope %195 [] : u64
->   %197 = Read copy [$9] : Ptr[u8]
->   %198 = Read copy [$10] : usize
->   %199 = Store [$11] %196 : ()
->   %200 = Store [$12] %197 : ()
->   %201 = Store [$13] %198 : ()
->   %202 = Read copy [$11] : u64
->   %203 = Store [$14] %202 : ()
->   %204 = Read copy [$12 .address] : usize
->   %205 = Read copy [$13] : usize
->   %206 = Prim Add wraps [%204 %205] : usize
->   %207 = Store [$15] %206 : ()
->   %208 = Read copy [$15] : usize
->   %209 = Prim Sub wraps [%208 1:usize] : usize
->   %210 = Store [$15] %209 : ()
->   %211 = Read copy [$15] : usize
->   %212 = Read copy [$14] : u64
->   %213 = Prim Rem proven [%212 10:u64] : u64
->   %214 = Prim Conv [%213] : u8
->   %215 = Prim Add wraps [%214 48:u8] : u8
->   %216 = Call std/rt.memory/store_u8[] (%211, %215) : ()
->   %217 = Read copy [$14] : u64
->   %218 = Prim Div proven [%217 10:u64] : u64
->   %219 = Store [$14] %218 : ()
->   %220 = Read copy [$14] : u64
->   %221 = Prim Eq [%220 0:u64] : bool
->   %222 = Break L0 - : never
->   %223 = Block - : never
->   %224 = If %221 [%223 -] : ()
->   %225 = Block - : ()
->   %226 = Break L0 - : never
->   %227 = Block - : ()
->   %228 = If 1:bool [%225 %227] : ()
->   %229 = Block - : ()
->   %230 = Loop %229 - : ()
->   %231 = Break L1 - : never
+>   %185 = Prim Conv [%184] : u64
+>   %186 = Block %185 : u64
+>   %187 = If %177 [%183 %186] : u64
+>   %188 = Break L2 %187 : never
+>   %189 = Block - : u64
+>   %190 = Scope %189 [] : u64
+>   %191 = Read copy [$9] : Ptr[u8]
+>   %192 = Read copy [$10] : usize
+>   %193 = Store [$11] %190 : ()
+>   %194 = Store [$12] %191 : ()
+>   %195 = Store [$13] %192 : ()
+>   %196 = Read copy [$11] : u64
+>   %197 = Store [$14] %196 : ()
+>   %198 = Read copy [$12 .address] : usize
+>   %199 = Read copy [$13] : usize
+>   %200 = Prim Add wraps [%198 %199] : usize
+>   %201 = Store [$15] %200 : ()
+>   %202 = Read copy [$15] : usize
+>   %203 = Prim Sub wraps [%202 1:usize] : usize
+>   %204 = Store [$15] %203 : ()
+>   %205 = Read copy [$15] : usize
+>   %206 = Read copy [$14] : u64
+>   %207 = Prim Rem proven [%206 10:u64] : u64
+>   %208 = Prim Conv [%207] : u8
+>   %209 = Prim Add wraps [%208 48:u8] : u8
+>   %210 = Call std/rt.memory/store_u8[] (%205, %209) : ()
+>   %211 = Read copy [$14] : u64
+>   %212 = Prim Div proven [%211 10:u64] : u64
+>   %213 = Store [$14] %212 : ()
+>   %214 = Read copy [$14] : u64
+>   %215 = Prim Eq [%214 0:u64] : bool
+>   %216 = Break L0 - : never
+>   %217 = Block - : never
+>   %218 = If %215 [%217 -] : ()
+>   %219 = Block - : ()
+>   %220 = Break L0 - : never
+>   %221 = Block - : ()
+>   %222 = If 1:bool [%219 %221] : ()
+>   %223 = Block - : ()
+>   %224 = Loop %223 - : ()
+>   %225 = Break L1 - : never
+>   %226 = Block - : ()
+>   %227 = Scope %226 [] : ()
+>   %228 = Read copy [$8] : i64
+>   %229 = Prim Lt [%228 0:i64] : bool
+>   %230 = Read copy [$9 .address] : usize
+>   %231 = Call std/rt.memory/store_u8[] (%230, 45:u8) : ()
 >   %232 = Block - : ()
->   %233 = Scope %232 [] : ()
->   %234 = Read copy [$8] : i64
->   %235 = Prim Lt [%234 0:i64] : bool
->   %236 = Read copy [$9 .address] : usize
->   %237 = Call std/rt.memory/store_u8[] (%236, 45:u8) : ()
+>   %233 = If %229 [%232 -] : ()
+>   %234 = Break L3 - : never
+>   %235 = Block - : ()
+>   %236 = Scope %235 [] : ()
+>   %237 = Break L4 - : never
 >   %238 = Block - : ()
->   %239 = If %235 [%238 -] : ()
->   %240 = Break L3 - : never
->   %241 = Block - : ()
->   %242 = Scope %241 [] : ()
->   %243 = Break L4 - : never
->   %244 = Block - : ()
->   %245 = Scope %244 [] : ()
->   %246 = Call std/console/println[string] (%158) : ()
->   %247 = Retain %246 Operation operand 0 #0 : ()
->   %248 = Drop [%158] start : ()
->   %256 = Return - #2 : never
+>   %239 = Scope %238 [] : ()
+>   %240 = Call std/console/println[string] (%152) : ()
+>   %241 = Retain %240 Operation operand 0 #0 : ()
+>   %242 = Drop [%152] start : ()
+>   %246 = Return - #2 : never
 >   storage sub 0: $2 cell
 >   summary none
->   cancel %120 releases [%113 %2147483684 %251 %118 %4294967295]
+>   cancel %119 releases [%113 %117 %4294967295]

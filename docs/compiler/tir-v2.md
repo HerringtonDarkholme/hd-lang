@@ -61,8 +61,8 @@ from types and use sites. The ownership passes keep those marks
 - **Per instance.** The driver instantiates each instance from its
   item's checked body (`pkg.mono.instance.instantiate`: types substituted, bound
   calls chosen as impl or builtin calls), runs the structure folds and
-  the inliner at its type arguments (`Env::inlined_instance`,
-  `Env::fold_and_inline`), then the passes, so `OwnCx::counted` answers
+  the inliner at its type arguments, in the order of
+  `selfhost/src/opt/steps.hd`, then the passes, so `OwnCx::counted` answers
   on concrete types. Dev and release builds run these stages in the same
   order. A generic local function is lifted to its own instance
   (`selfhost/src/tir/lift.hd`), so no instance body holds a generic
@@ -506,8 +506,8 @@ the passes wrote (`selfhost/src/program/red_green.hd`). After a body edit, the p
 run on the edited bodies, the bodies that read them or their summaries,
 and the instances of either.
 
-Dev and release run the passes from one driver, `Run::owned_bottom_up`:
-the first time collection asks for a body, the walk owns it and what it
+Dev and release run the passes from one coordinator
+(`selfhost/src/program/coordinator.hd`): the first time collection asks for a body, the walk owns it and what it
 calls. One stage job (`pkg.program.walk`) runs the walk: it asks for the
 bodies of each round, which the driver makes on the build's threads, and
 says which to own at once. Release records each body's summary for its
@@ -798,11 +798,11 @@ The owner asks for TIR to carry the program to the end, as Swift's SIL
 does. A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
-- **Phases** (`hd_driver::tir::Phase`). `Checked` is the form the
+- **Phases** (`Body.phase`). A checked body is the form the
   ownership passes take: the checker's output, which may name type
   parameters, and an instance body (`pkg.mono.instance.instantiate`) keeps it.
-  `Elaborated` is a body after its last lowering (`pkg.own.elaborate`):
-  what a backend emits. `Lowered` is a body built already lowered, a
+  `ELABORATED` is a body after its last lowering (`pkg.own.elaborate`):
+  what a backend emits. `LOWERED` is a body built already lowered, a
   per-type count shim (`pkg.layout.shims`), on which no ownership pass
   runs.
 - **The contract** (invariant 25, `owned::lowered`, one walk,
@@ -819,6 +819,13 @@ statement is that an LLVM backend could lower it as written.
   it makes from the body at hand. They keep instruction numbers and write
   their facts as TIR, as LLVM's link-time passes rewrite the merged module
   and not its files.
+- **Arguments of function values** ([inputs.hd](../../selfhost/src/memory/inputs.hd),
+  on the link's copy, before the conventions). A stored body cannot say
+  which arguments a function value only borrows, as an instance's types
+  decide it, so it has the call take each that does not copy and end what
+  was lent. The link writes those ends out as the `Drop`s they are, and
+  the call takes the rest. rustc's `ElaborateDrops` makes a conditional
+  drop static in the same way, once it knows what a call moved.
 - **Conventions** ([borrows.hd](../../selfhost/src/memory/borrows.hd), on
   the link's copy). A stored body states a count on entry for each
   parameter and each capture that it owns (`Retain root Entry local $l`),
@@ -972,7 +979,7 @@ threshold and credits the removed call instruction and penalty,
 as in LLVM's `getCallsiteCost`. The address computations still cost
 their full price. Generated factories remain visible to the facts
 folds. The caller can then drop unread handle records
-(`structure_specialize::drop_unread_records`).
+(`drop_unread_records` in `selfhost/src/opt/structures/specialize.hd`).
 
 A weakened `&mut` parameter (`&self` called
 through it) is that parameter's reference, and the ownership pass sees
