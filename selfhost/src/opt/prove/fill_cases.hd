@@ -1,0 +1,232 @@
+## Tests of `pkg.opt.prove.fill`.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Cx
+use pkg.opt.prove.run.counted
+use pkg.tir.body.{Body, Callee, L_PARAM, Place, READ_COPY, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{BLOCK, BREAK, CALL, CONTINUE, IF, P_ADD, P_GE, P_LE, P_LT, READ, STORE}
+use pkg.tir.topo.{topology, view}
+use pkg.tir.verify.verify_structure
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, U64, USIZE, VOID}
+
+let LIST: u32 = 9001
+let POINTER: u32 = 9003
+let US: u32 = 8
+let FILL: u32 = 5
+
+# A list of a room, a capacity and a length, and its functions.
+struct Lists:
+    checked: bool = false
+    item: u32 = FILL
+
+impl Cx for Lists:
+    fn usize_bits(&self) -> u32:
+        64
+
+    fn tracked(&self, t: u32) -> bool:
+        t == LIST
+
+    fn fill_item(&self) -> u32:
+        self.item
+
+    fn field(&self, t: u32, k: u32) -> u32?:
+        if t == LIST: .Some(US) else: .None
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        v := view(b, w)
+        v.to - v.from == 1 && v.local().is_some() && b.extra[v.from] == room()
+
+    fn checked_arithmetic(&self, b: &Body) -> bool:
+        self.checked
+
+    fn intrinsic(&self, callee: &Callee) -> string:
+        match callee:
+            .Item(3, _) => "ptr_offset"
+            .Item(5, _) => "mem_fill"
+            _ => ""
+
+# The projection word of field 0.
+fn room() -> u32:
+    let mut b = builder(0, 0)
+    l := b.local(LIST, 0, 0, 0)
+    w := b.place(&Place { root: .Local(l), proj: [.Field(0)] })
+    v := view(&b.body, w)
+    b.body.extra[v.from]
+
+# How the loop differs from one that a fill can stand for.
+@derive(Eq, Clone, Debug)
+enum But:
+    Nothing
+    # The list never grows.
+    Kept
+    # `v` is one more on each trip.
+    Varies
+    # The bytes of `v` are not equal.
+    Ragged
+    # `v` has no bytes.
+    Unit
+    # `len += 2`.
+    Strides
+    # `i += 2`.
+    Steps
+    # `i <= n`.
+    Last
+    # A call that may do anything, on each trip.
+    Calls
+    # `if n == len: continue`, a trip that stores nothing.
+    Skips
+    # `if n < len: break`, a second way out.
+    Leaves
+    # `n = len`.
+    Moves
+    # `seen = i`, and a read of it after the loop.
+    Seen
+    # Room for the value before the last.
+    Behind
+    # A growing arm where the capacity is one more than the length.
+    Early
+
+# `for i in from..n: if list.capacity <= list.len: grow(); room[len] = v;
+# len += 1`, `loops` times.
+fn appends(loops: usize, but: But) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    list := b.local(LIST, 0, L_PARAM, 0)
+    n := b.local(US, 0, L_PARAM, 0)
+    from := b.local(US, 0, L_PARAM, 0)
+    seen := b.local(US, 0, 0, 0)
+    one := b.const_value(US, 1)
+    two := b.const_value(US, 2)
+    b.set(seen, one, 0)
+    for _ in 0..loops:
+        i := b.local(US, 0, 0, 0)
+        given := b.get(from, READ_COPY, US, 0)
+        b.set(i, given, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        at := b.get(i, READ_COPY, US, 0)
+        end := b.get(n, READ_COPY, US, 0)
+        inside := b.prim(if but == .Last: P_LE else: P_LT, &[at, end], u32(BOOL), 0)
+        out := b.open_block()
+        _ := b.emit(BREAK, label, NONE, VOID, 0)
+        stop := b.close_block(out, NONE, VOID, 0)
+        going := b.record(&[NONE, stop])
+        _ := b.emit(IF, inside, going, VOID, 0)
+        next := b.prim(P_ADD, &[at, if but == .Steps: two else: one], US, 0)
+        b.set(i, next, 0)
+        if but == .Seen:
+            b.set(seen, at, 0)
+        if but == .Calls:
+            _ := b.call(&.Item(9, 16), &[], &.None, VOID, 0)
+        if but == .Skips || but == .Leaves:
+            len := part(&mut b, list, 2)
+            full := b.prim(P_LT, &[end, len], u32(BOOL), 0)
+            arm := b.open_block()
+            _ := b.emit(if but == .Skips: CONTINUE else: BREAK, label, NONE, VOID, 0)
+            then := b.close_block(arm, NONE, VOID, 0)
+            arms := b.record(&[then, NONE])
+            _ := b.emit(IF, full, arms, VOID, 0)
+        if but != .Kept:
+            capacity := part(&mut b, list, 1)
+            let len = part(&mut b, list, 2)
+            if but == .Early:
+                len = b.prim(P_ADD, &[len, one], US, 0)
+            full := b.prim(P_GE, &[len, capacity], u32(BOOL), 0)
+            arm := b.open_block()
+            _ := b.call(&.Item(9, 16), &[], &.None, VOID, 0)
+            then := b.close_block(arm, NONE, VOID, 0)
+            arms := b.record(&[then, NONE])
+            _ := b.emit(IF, full, arms, VOID, 0)
+        base := part(&mut b, list, 0)
+        let index = part(&mut b, list, 2)
+        if but == .Behind:
+            index = b.prim(P_ADD, &[index, one], US, 0)
+        pointer := b.call(&.Item(3, 16), &[base, index], &.None, POINTER, 0)
+        slot := b.place(&Place { root: .Ptr(pointer), proj: [] })
+        value := match but:
+            .Varies => at
+            .Unit => NONE
+            .Ragged => b.const_value(u32(I32), 7)
+            _ => b.const_value(u32(I32), 0xFFFF_FFFF)
+        _ := b.emit(STORE, slot, value, VOID, 0)
+        len := part(&mut b, list, 2)
+        more := b.prim(P_ADD, &[len, if but == .Strides: two else: one], US, 0)
+        count := b.place(&Place { root: .Local(list), proj: [.Field(2)] })
+        _ := b.emit(STORE, count, more, VOID, 0)
+        if but == .Moves:
+            b.set(n, len, 0)
+        closed := b.close_block(block, NONE, VOID, 0)
+        _ := b.close_loop(label, closed, VOID, 0)
+    last := b.get(seen, READ_COPY, US, 0)
+    _ := b.call(&.Item(9, 16), &[last], &.None, VOID, 0)
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[]).unwrap()
+
+fn part(b: &mut TirBuilder, list: u32, k: u32) -> u32:
+    place := b.place(&Place { root: .Local(list), proj: [.Field(k)] })
+    b.emit(READ, place, READ_COPY, US, 0)
+
+# The fills of `b`, none of which is in a loop.
+fn fills(b: &Body) -> usize:
+    topo := topology(b)
+    let count: usize = 0
+    for i in 0..b.len():
+        callee := if b.tags[i] == CALL: b.callee(i) else: .None
+        match callee:
+            .Some(.Item(5, _)) =>
+                assert_equal(topo.loop_of[i], NONE)
+                count += 1
+            _ => pass
+    count
+
+fn proved(b: &mut Body, cx: Lists) -> usize:
+    work := box(0usize)
+    assert_equal(counted(b, box(cx), true, work), .Ok(()))
+    assert_equal([for e in verify_structure(b) => e.what], [])
+    *work
+
+tests:
+    it("fills the room in front of a loop that appends one value"):
+        for but in [But.Nothing, .Kept]:
+            let mut b = appends(1, but.clone())
+            _ := proved(&mut b, Lists {})
+            assert_equal(fills(&b), 1, reason="${debug(&but)}")
+
+    it("a loop that does more, or less, keeps its trips"):
+        for but in [
+            But.Varies,
+            .Ragged,
+            .Unit,
+            .Strides,
+            .Steps,
+            .Last,
+            .Calls,
+            .Skips,
+            .Leaves,
+            .Moves,
+            .Seen,
+            .Behind,
+            .Early,
+        ]:
+            let mut b = appends(1, but.clone())
+            _ := proved(&mut b, Lists {})
+            assert_equal(fills(&b), 0, reason="${debug(&but)}")
+
+    it("a build that checks arithmetic, or has no fill, keeps its loops"):
+        for cx in [Lists { checked: true }, Lists { item: NONE }]:
+            let mut b = appends(1, .Nothing)
+            before := b.len()
+            _ := proved(&mut b, cx)
+            assert_equal(b.len(), before)
+
+    it("fills for each loop, in linear work"):
+        let previous: usize = 0
+        for k in [8usize, 16]:
+            let mut b = appends(k, .Nothing)
+            before := b.len()
+            work := proved(&mut b, Lists {})
+            assert_equal(fills(&b), k)
+            assert(b.len() <= before + 42 * k)
+            assert(previous == 0 || work <= 2 * previous)
+            previous = work

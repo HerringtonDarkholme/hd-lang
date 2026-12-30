@@ -14,6 +14,9 @@ pub trait Cx:
     ## The name of a hidden local that holds a load taken out of a loop.
     fn load_name(&self) -> u32:
         NONE
+    ## The item of std's `fill`, or `NONE`.
+    fn fill_item(&self) -> u32:
+        NONE
     fn tuple(&self, t: u32) -> bool:
         false
     ## The type reference type `t` refers to, and whether it is fat.
