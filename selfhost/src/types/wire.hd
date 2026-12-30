@@ -11,6 +11,7 @@
 ## with an explicit stack, so the native stack stays flat at any type
 ## depth (#2423).
 use std.cmp.min
+use std.collections.Set
 use std.mem.replace
 use std.ops.Fn
 use std.simd.Simd
@@ -158,6 +159,18 @@ impl Reader:
         at := self.take(n)?
         .Some((&self.bytes, at))
 
+    ## A length-prefixed blob's `(offset, len)` inside the backing bytes,
+    ## moved past without copying.
+    pub fn blob_span(&mut self) -> (usize, usize):
+        n := usize(self.u32())
+        match self.take(n):
+            .Some(at) => (at, n)
+            .None => (0, 0)
+
+    ## The backing byte buffer of this reader, for zero-copy span inspection.
+    pub fn bytes_ref(&self) -> &List[u8]:
+        &self.bytes
+
     ## Gives the bytes away, for a reader that keeps places in them.
     pub fn give(&mut self) -> List[u8]:
         replace(&mut self.bytes, [])
@@ -268,9 +281,27 @@ impl Writer:
         self.u32(u32(b.len()))
         self.raw(b)
 
-    ## `b` with no length before it, sixteen bytes at a time.
+    ## `b` with no length before it, sixteen bytes at a time, directly into
+    ## `self.bytes` with no temporary allocation.
     pub fn raw(&mut self, b: &List[u8]) -> void:
-        self.append(byte_slice(b, 0, b.len()))
+        self.raw_span(b, 0, b.len())
+
+    ## `b[start..end]` with no length before it, sixteen bytes at a time,
+    ## directly into `self.bytes` with no temporary allocation.
+    pub fn raw_span(&mut self, b: &List[u8], start: usize, end: usize) -> void:
+        if end <= start:
+            return
+        n := end - start
+        old := self.bytes.len()
+        make_room(&mut self.bytes, n)
+        self.bytes.resize(old + n, 0)
+        let mut k: usize = 0
+        while k + 16 <= n:
+            Simd::[u8, 16]::load(b, start + k).store(&mut self.bytes, old + k)
+            k += 16
+        while k < n:
+            self.bytes[old + k] = b[start + k]
+            k += 1
 
     ## `bytes` as they are, in one copy.
     pub fn append(&mut self, bytes: List[u8]) -> void:
@@ -562,6 +593,69 @@ fn hashes_named(r: &mut Reader) -> List[Hash128]?:
         else:
             r.skip(4 * n)
     if r.ok(): .Some(out) else: .None
+
+## Which stored names can be read. The store drops entries one by one, so what
+## names a deep type may outlive the type's row, and is then as good as lost.
+pub struct WholeNames:
+    from: *mut dyn DeepRows
+    # The rows that are there with every row they name.
+    rows: Set[Hash128] = Set::new()
+    # The instances whose arguments can be read.
+    instances: Set[Hash128] = Set::new()
+
+pub fn whole_names(from: *mut dyn DeepRows) -> WholeNames:
+    WholeNames { from }
+
+impl WholeNames:
+    ## Whether every deep type that the tables which `r` starts at name has its
+    ## row, at any depth. Cost: a walk of the tables' rows, and one of each row
+    ## not seen before.
+    pub fn tables(&mut self, r: &mut Reader) -> bool:
+        let .Some(asked) = hashes_named(r) else:
+            return false
+        if asked.is_empty():
+            return true
+        # Kept once all are there, so that a row that is kept has those it names.
+        let mut found: Set[Hash128] = Set::new()
+        let mut stack = asked
+        let mut from = self.from
+        while !stack.is_empty():
+            # ruled out: the list has a hash.
+            hash := stack.pop().unwrap()
+            if self.rows.contains(&hash) || !found.insert(hash):
+                continue
+            row := from.take(hash)
+            if xxh3_128(&row) != hash:
+                return false
+            let mut inner = reader(row)
+            let .Some(named) = hashes_named(&mut inner) else:
+                return false
+            stack.extend(named)
+        for hash in found:
+            _ := self.rows.insert(hash)
+        true
+
+    ## Whether each instance that `r` names for a cache entry
+    ## ([`Instances.store`]) can be read. Moves past their rows.
+    pub fn stored(&mut self, r: &mut Reader) -> bool:
+        # An entry holds no rows of deep types.
+        if r.u32() != 0:
+            return false
+        for _ in 0..r.count():
+            id := r.hash()
+            r.skip_blob()
+            let (at, len) = r.blob_span()
+            if !r.ok():
+                return false
+            if len == 0 || self.instances.contains(&id):
+                continue
+            end := r.pos()
+            r.seek(at)
+            if !self.tables(r):
+                return false
+            r.seek(end)
+            _ := self.instances.insert(id)
+        r.ok()
 
 ## `t` and its parts, in the order the writer walks them: the types an
 ## entry keyed on `t` may name by position ([`TableWriter.knowing`]). Cost:
@@ -1912,6 +2006,22 @@ tests:
             gone := box(deep(box(KeptRows {})))
             let mut r = reader(blob.clone())
             assert(read_sharing(&mut r, &mut new_pool(), &mut Paths::new(), gone).is_none())
+            # What the store still has is known without a type: each row is taken once.
+            kept.taken = 0
+            let mut whole = whole_names(kept)
+            for (blob, _, _) in &blobs:
+                assert(whole.tables(&mut reader(blob.clone())))
+            assert_equal(kept.taken, usize(depth) / usize(DEEP_LEVELS))
+            # Without the innermost row only what lies within its levels is left, and a
+            # row found on the way to the lost one does not count as whole.
+            for (hash, row) in kept.rows.clone():
+                if hashes_named(&mut reader(row.clone())).unwrap().is_empty():
+                    _ := kept.rows.remove(&hash)
+            let mut whole = whole_names(kept)
+            for _ in 0..2:
+                left := [for (blob, _, _) in &blobs if whole.tables(&mut reader(blob.clone())) => 1]
+                # Those at levels 2 to 7: `Leaf` is the first level.
+                assert_equal(left.len(), usize(DEEP_LEVELS) - 2)
         assert(spent[1] <= 5 * spent[0])
 
     it("writes a row's keys in content order, whatever order they were interned in"):

@@ -1,41 +1,28 @@
-//! The ownership passes' place in the driver (`docs/compiler/tir-v2.md`,
-//! "Where and when the passes run", "What the passes read"): every body
-//! the program reaches goes through `pkg.own.run` once, after decoding
-//! (`Run::body_of`) or after collection generates it (a supplied or a
-//! `dbg` body); a std body in a dev build is owned once per toolchain
-//! and settings and stored, and a package body once per body, program
-//! declarations and bodies read, and a generic instance once per instance
-//! key, generic body, program declarations and bodies read (the keys are
-//! `pkg.program.stored`'s). Checked and debug
-//! builds, and any build that asks
-//! (`Packages::verify_own`), verify the result
-//! (`pkg.tir.owned.verify`). [`Env`] answers the passes' own
-//! questions from signatures and layouts, and remembers each answer for
-//! the run. Three steps read other bodies, so a body's owned form depends
-//! on its callees' bodies too: the folds and the inliner that run before
-//! the passes ([`Env::fold_and_inline`]) copy callees' checked bodies,
-//! argument promotion ([`Env::promoted_copy`]) reads a callee's owned
-//! body, and a default body's result type is its checked body's root.
+//! Thin Rust host support for the back half (`selfhost/src/program/`):
+//! - opaque cross-worker byte tables (effects, settled summaries, shared
+//!   inliner copies, and deep type rows),
+//! - owned body arena (`kept::Blobs` / `kept::KeptBody`),
+//! - settings fingerprint, body-declaration digest, and test hooks.
+//!
+//! All bottom-up walks, red-green cache verification, recollection, and
+//! component ownership orchestration live in `selfhost/src/program/coordinator.hd`,
+//! `red_green.hd`, and `job.hd`.
 
 use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use crate::tir::Body;
-use hd_base::HashMap;
-use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
+use crate::tables::Tables;
+use crate::tir::{NONE, u32_of};
+use hd_base::append::AppendVec;
+use hd_base::wire::Reader;
+use hd_base::{DefId, Hash128, HashMap, HashSet, StableHasher};
+use hd_cache::EntryKind;
 
-use self::kept::{KeptBody, Named};
-use self::reads::Reads;
-use self::recorded::{Fact, Summaries};
-use super::{CacheSection, Env, LazyBody, ProgramTables, Run, lock};
+use super::{Env, LazyBody, ProgramTables, Run, lock};
 
-pub(super) mod deep;
-pub(super) mod entries;
 pub(super) mod kept;
-pub(super) mod nodes;
-pub(crate) mod reads;
-pub(crate) mod recorded;
-mod rounds;
+#[cfg(feature = "testing")]
+pub(crate) mod test_hooks;
 
 thread_local! {
     /// What a checked count report names the program being built by: a
@@ -56,27 +43,142 @@ pub(super) fn count_report_label() -> String {
     COPY_LABEL.with(|l| l.borrow().clone())
 }
 
-pub(super) use nodes::{Facts, Node};
-
-/// A walked node's inlined body: made in this walk, or the store's bytes,
-/// decoded when its component's passes run ([`Env::inlined_body`]).
-pub(super) enum Form {
-    Body(Box<Body>),
-    Stored(CacheSection),
+/// Summary sections published by the coordinator for `OWN` workers and `Link`.
+#[derive(Clone, Default)]
+pub(super) struct SummarySlots {
+    pub(super) settled: bool,
+    pub(super) memory: Option<Arc<[u8]>>,
+    /// `[exclusive, fields, lent]` once settled.
+    pub(super) rest: Option<[Arc<[u8]>; 3]>,
 }
 
-/// The `own` view's line for the summary of `node`, an item's own body, in
-/// `all`, as the stage wrote it (`pkg.program.job`): empty for a body the
-/// passes did not own.
-pub(super) fn summary_line(node: Node, all: &Summaries) -> String {
-    let view = all.get(node, Fact::View);
-    String::from_utf8_lossy(&view.unwrap_or_default()).into_owned()
+impl SummarySlots {
+    /// Digest of summary section `kind` (`0=Memory, 1=Fields, 2=Exclusive, 3=Lent`).
+    pub(super) fn hash(&self, kind: u8) -> Hash128 {
+        let bytes = match kind {
+            0 => self.memory.as_deref(),
+            1 => self.rest.as_ref().map(|r| &*r[1]),
+            2 => self.rest.as_ref().map(|r| &*r[0]),
+            3 => self.rest.as_ref().map(|r| &*r[2]),
+            _ => None,
+        };
+        match bytes {
+            None => Hash128(0),
+            Some(bytes) => {
+                let mut h = StableHasher::new("summary-section");
+                h.bytes(bytes);
+                h.finish()
+            }
+        }
+    }
+}
+
+/// Opaque cross-worker shared inliner copies (`selfhost/src/program/copies.hd`).
+/// Rust never parses the payload or read bytes; it stores them by instance
+/// `Hash128` and hands out `place: u32` handles for `R_SHARED` rows.
+/// Mirrors `copies.rs` (`AppendVec` + `made: Mutex<HashMap<Hash128, Given>>`):
+/// non-recursive copies have `cycle = NONE`, and recursive cycles are only
+/// published once the whole cycle has writable payloads.
+struct CopyEntry {
+    id: Hash128,
+    payload: Box<[u8]>,
+    reads: Box<[u8]>,
+}
+
+#[derive(Clone, Copy)]
+struct GivenCopy {
+    place: u32,
+    cycle: u32,
+}
+
+pub(super) struct OpaqueCopies {
+    pub(super) shared: bool,
+    told: AppendVec<CopyEntry>,
+    made: Mutex<HashMap<Hash128, GivenCopy>>,
+}
+
+impl OpaqueCopies {
+    pub(super) fn new(threads: usize) -> Self {
+        Self {
+            shared: threads > 1,
+            told: AppendVec::new(),
+            made: Mutex::default(),
+        }
+    }
+
+    pub(super) fn get(&self, id: Hash128) -> Option<(u32, u32, bool, &[u8])> {
+        let GivenCopy { place, cycle } = lock(&self.made).get(&id).copied()?;
+        let entry = self.told.get(place)?;
+        Some((place, cycle, !entry.reads.is_empty(), &entry.payload))
+    }
+
+    pub(super) fn put(
+        &self,
+        id: Hash128,
+        reads: &[u8],
+        cycle_members: Option<&[u32]>,
+        payload: &[u8],
+    ) -> u32 {
+        let place = self.told.push(CopyEntry {
+            id,
+            payload: payload.into(),
+            reads: reads.into(),
+        });
+        if let Some(members) = cycle_members {
+            let cycle = if members.is_empty() { NONE } else { place };
+            let mut whole = Vec::with_capacity(members.len() + 1);
+            whole.extend_from_slice(members);
+            whole.push(place);
+            let all: Option<Vec<&CopyEntry>> = whole.iter().map(|&p| self.told.get(p)).collect();
+            if let Some(all) = all
+                && all.iter().all(|c| !c.payload.is_empty())
+            {
+                let mut made = lock(&self.made);
+                for (entry, p) in all.into_iter().zip(whole) {
+                    made.entry(entry.id)
+                        .or_insert(GivenCopy { place: p, cycle });
+                }
+            }
+        }
+        place
+    }
+
+    pub(super) fn on_cycle(&self, cycle: u32, ids: &[Hash128]) -> u32 {
+        let made = lock(&self.made);
+        ids.iter()
+            .position(|id| made.get(id).is_some_and(|g| g.cycle == cycle))
+            .map_or(NONE, u32_of)
+    }
+
+    pub(super) fn reads_of(&self, place: u32) -> Option<&[u8]> {
+        Some(&self.told.get(place)?.reads)
+    }
+}
+
+/// Thin cross-worker shared byte tables for the back half of one program.
+pub(super) struct SharedBackHalf {
+    pub(super) effects: Mutex<HashMap<Hash128, Arc<[u8]>>>,
+    pub(super) summaries: Mutex<HashMap<Hash128, SummarySlots>>,
+    pub(super) copies: OpaqueCopies,
+    /// Settled non-generic item bodies (`DefId -> KeptBody`) populated by the
+    /// coordinator after each `collect` or `own_roots`.
+    pub(super) owned_items: Mutex<HashMap<DefId, Arc<kept::KeptBody>>>,
+}
+
+impl SharedBackHalf {
+    pub(super) fn new(threads: usize) -> Self {
+        Self {
+            effects: Mutex::default(),
+            summaries: Mutex::default(),
+            copies: OpaqueCopies::new(threads),
+            owned_items: Mutex::default(),
+        }
+    }
 }
 
 impl Env<'_> {
     /// Whether `item` is a root of the entry that only the entry calls:
-    /// `main`, or a test case. Such a root with no suspension point runs
-    /// as a plain function, on its first poll.
+    /// `main`, or a test case.
     pub(super) fn entry_root(&self, item: DefId) -> bool {
         self.run
             .entry_roots
@@ -85,72 +187,8 @@ impl Env<'_> {
     }
 }
 
-impl Env<'_> {
-    /// A lifted generic local function's own body shows as `path#k` in
-    /// the own and WAT views.
-    fn render_lifted(&self, node: Node, owned: &Body) {
-        let lifted = lock(&self.run.lifted).get(&node).cloned();
-        for k in lifted.unwrap_or_default() {
-            let k = u16::try_from(k).unwrap_or(u16::MAX);
-            self.run.render_own(self.p, node.def, k, owned);
-        }
-    }
-
-    /// Generic instance `node`'s body after the passes
-    /// (`Env::instance_body`), as a bottom-up walk ([`Run::owned_bottom_up`])
-    /// owned it, or took it from the store; `None` when it has no body.
-    pub(super) fn owned_instance(&self, node: Node) -> StageResult<Option<Arc<KeptBody>>> {
-        let known = || lock(&self.run.instances).get(&node).cloned();
-        let owned = known().or_else(|| {
-            // No walk owned it, as one ends at the depth limit: its callees are
-            // past the limit too, and are asked for alone. It is not kept, as
-            // each entry would hold its types whole, a level deeper than the
-            // last one's.
-            self.make_alone(node);
-            known()
-        });
-        let owned = owned.transpose()?.flatten();
-        if !self.run.host.render_tir.is_empty()
-            && let Some(owned) = owned.as_ref().and_then(|b| self.run.kept_body(self.p, b))
-        {
-            self.render_lifted(node, owned);
-        }
-        Ok(owned)
-    }
-
-    /// Whether what the summary of instance `node` says is final: it has none,
-    /// as a declaration with no body never does, or its component is owned.
-    pub(super) fn settled(&self, node: Node) -> bool {
-        if !self.has_body(node.def) {
-            return true;
-        }
-        if node.generic {
-            lock(&self.run.instances).contains_key(&node)
-        } else {
-            // How far the walk came is no input of the body that asks.
-            (self.run.lazy_body(self.p, node.def)).is_some_and(|b| b.owned.get().is_some())
-        }
-    }
-}
-
-fn no_body() -> NotImplemented {
-    // ruled out: a job gives a result for each body.
-    NotImplemented::bug(Stage::Collect, "the passes gave no body")
-}
-
-/// Each inlined body of a release walk ([`Run::owned_bottom_up`]).
-type Inlined = HashMap<Node, Form>;
-
-/// What a component's owning gave of one member.
-struct Owned {
-    node: Node,
-    /// Its owned form, or why the passes refused it.
-    made: StageResult<KeptBody>,
-}
-
 impl Run<'_> {
-    /// The body table's entry for `def`. An answer to a stage reads it through
-    /// [`Env::checked_body`], which states that.
+    /// The body table's entry for `def`.
     pub(super) fn lazy_body<'p>(&self, p: &'p ProgramTables, def: DefId) -> Option<&'p LazyBody> {
         p.body_entry(self.paths.hash(hd_base::PathId::from_raw(def.raw())), def)
     }
@@ -160,13 +198,9 @@ impl Run<'_> {
         f(&Env { run: self, p })
     }
 
-    /// What every package body's, instance's and unit's key holds
-    /// besides the unit itself: the toolchain and the
-    /// passes, and the root package's key and settings. The program's
-    /// declarations are not in it: a stored unit's key holds those its
-    /// emission names (`unit_decls`), and a stored owned form records
-    /// those its passes could read ([`Run::reads_with_decls`]), so adding a
-    /// function no body names keeps every entry (#3342).
+    /// What every package body's, instance's and unit's key holds besides the
+    /// unit itself: the toolchain, the passes, and the root package's key and
+    /// settings.
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
         k.hash(self.gates.steps);
@@ -174,22 +208,8 @@ impl Run<'_> {
         k.hash(self.decided.settings);
     }
 
-    /// The stable hashes of the paths inlined body `form` names: its
-    /// stored bytes' tables, or those its encoding writes. `None` when the
-    /// bytes do not read.
-    fn inlined_paths(form: &Form) -> Option<Vec<Hash128>> {
-        match form {
-            Form::Stored(wire) => crate::tir::body::path_hashes(wire),
-            Form::Body(body) => crate::tir::body::path_hashes(body.bytes()),
-        }
-    }
-
     /// The digest of the declarations checked body `lazy`'s stored tables
-    /// name, each by its deep hash ([`unit_decls::Decls::rows`]), once per
-    /// run: what a [`DeclRows`] body row records and a later build
-    /// compares. `None` when the body has no bytes or a declaration it
-    /// names has no wire form. Cost: one hash per path row of its tables
-    /// and one probe per path, on its first ask.
+    /// name, each by its deep hash (`unit_decls::Decls::rows`), once per run.
     pub(super) fn body_decls(&self, p: &ProgramTables, lazy: &LazyBody) -> Option<Hash128> {
         *lazy.decls.get_or_init(|| {
             let (_, entry, at) = lazy.wire.as_ref()?;
@@ -205,108 +225,66 @@ impl Run<'_> {
         })
     }
 
-    /// Counts that the passes own node `n`.
-    fn count_owned(&self, n: Node) {
-        let path = self.paths.path(n.def);
-        let mut counters = lock(&self.counters);
-        let owned = if n.generic {
-            &mut counters.instances_owned
-        } else {
-            &mut counters.bodies_owned
-        };
-        owned.push(path);
+    /// Stores deep type rows from a stage message into RAM and `EntryKind::Deep`.
+    pub(super) fn deep_put(&self, r: &mut Reader<'_>) -> Option<()> {
+        let mut fresh = Vec::new();
+        for _ in 0..r.count() {
+            let hash = r.hash();
+            let row = r.blob();
+            if hd_base::hash128(row) != hash {
+                return None;
+            }
+            let row: Arc<[u8]> = row.into();
+            if lock(&self.deep).insert(hash, Arc::clone(&row)).is_none() {
+                fresh.push((hash, row));
+            }
+        }
+        if !r.ok() {
+            return None;
+        }
+        for (hash, row) in fresh {
+            self.put(EntryKind::Deep, hash, &[&row]);
+        }
+        Some(())
     }
 
-    /// Whether node `n` is owned, or has no body to own.
-    fn is_owned(&self, p: &ProgramTables, n: Node) -> bool {
-        if n.generic {
-            lock(&self.instances).contains_key(&n)
-        } else {
-            self.lazy_body(p, n.def)
-                .is_none_or(|b| b.owned.get().is_some())
+    /// Looks up deep type row `hash` in RAM or `EntryKind::Deep`.
+    pub(super) fn deep_take(&self, hash: Hash128) -> Option<Arc<[u8]>> {
+        if let Some(row) = lock(&self.deep).get(&hash).cloned() {
+            return Some(row);
         }
+        let sec = self.fetch(EntryKind::Deep, hash)?.into_iter().next()?;
+        let row: Arc<[u8]> = Arc::from(&*sec);
+        if hd_base::hash128(&row) != hash {
+            return None;
+        }
+        lock(&self.deep).insert(hash, Arc::clone(&row));
+        Some(row)
     }
 
-    /// Owns the instances `roots` reach by their calls, in the rounds the
-    /// stage asks for (`pkg.program.walk`; `own/rounds.rs` works them).
-    /// Release records each body's summary (`docs/compiler/optimizer.md` §9,
-    /// "Where they are computed"), which its callers' passes read. Dev
-    /// records none, and a body it takes from the store is neither inlined
-    /// nor owned nor walked through (#2106).
-    ///
-    /// Each instance's body is its item's own, or a generic item's at its
-    /// type arguments ([`Env::inlined_instance`]), and the passes run over
-    /// it once: an item's own body is its lazy body's owned entry, a
-    /// generic instance's is kept for collection (`Run::instances`), and so
-    /// is why the passes refuse one, for whoever asks for it.
-    ///
-    /// Collection asks for each body by its own call, and a body taken from
-    /// the store ends its walk at once, so the callees of a stored body are
-    /// probed when it is taken, for the walks collection starts next.
-    /// Cost: one store probe per dev node, or two for one that a walk probed
-    /// before another reached it, and one lock per component.
-    pub(super) fn owned_bottom_up(&self, p: &ProgramTables, roots: &[Node]) {
-        // A walk has nothing to do for a body that is owned, and each walk is
-        // a job of its own.
-        let roots: Vec<Node> = (roots.iter().copied())
-            .filter(|&n| !self.is_owned(p, n))
-            .collect();
-        if roots.is_empty() {
-            return;
-        }
-        let _span = super::phase("collect: own bottom-up");
-        // Every stored form is checked against them, on any thread, and here
-        // the jobs that make them can still divide among the threads.
-        self.decls(p);
-        if let Err(e) = self.with_env(p, |env| env.own_walk(&roots)) {
-            lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
-        }
-    }
-
-    /// Keeps what the passes made of a node, or why they refused it: an
-    /// instance's for collection, an item's own in its lazy body.
-    fn keep_owned(&self, p: &ProgramTables, owned: Owned) {
-        let Owned { node, made } = owned;
-        if node.generic {
-            let made = made.map(|body| Some(Arc::new(body)));
-            lock(&self.instances).insert(node, made);
-        } else if let Some(lazy) = self.lazy_body(p, node.def) {
-            // Two walks may own one body, and make the same of it.
-            let _ = lazy.owned.set(made);
-        }
-    }
-
-    /// Notes that instance `n` has no body.
-    fn keep_bodiless(&self, n: Node) {
-        if n.generic {
-            lock(&self.instances).insert(n, Ok(None));
-        }
-    }
-
-    /// Checks whether a stored body taken from the store must be verified,
-    /// running the Rust metadata hook when armed and returning `true` when the
-    /// stage should run `verify_owned` on it.
-    pub(super) fn needs_stored_verify(&self, p: &ProgramTables, kept: &KeptBody) -> bool {
-        #[cfg(feature = "testing")]
-        let armed = test_hooks::verifies_stored(self);
-        #[cfg(not(feature = "testing"))]
-        let armed = false;
-        if !armed && !self.verifies_cache_hits() && !self.verifies_own() {
-            return false;
-        }
-        let Some(body) = self.kept_body(p, kept) else {
+    /// Whether every deep type row referenced by wire body `wire` (and
+    /// transitively by those rows) is available in RAM or `EntryKind::Deep`.
+    /// Cost: iterative worklist visiting each distinct deep hash at most once.
+    pub(super) fn has_deep_wire(&self, wire: &[u8]) -> bool {
+        let Some(tables) = wire.get(8..) else {
             return false;
         };
-        #[cfg(feature = "testing")]
-        if armed {
-            test_hooks::check_stored(self, p, body);
-        }
-        let verifies =
-            self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(body.item));
-        if !armed && !verifies {
+        let Some(mut stack) = Tables::hashes(&mut Reader::new(tables)) else {
             return false;
+        };
+        let mut seen = HashSet::default();
+        while let Some(hash) = stack.pop() {
+            if !seen.insert(hash) {
+                continue;
+            }
+            let Some(row) = self.deep_take(hash) else {
+                return false;
+            };
+            let Some(nested) = Tables::hashes(&mut Reader::new(&row)) else {
+                return false;
+            };
+            stack.extend(nested);
         }
-        lock(&self.counters).stored_verified += 1;
         true
     }
 }
@@ -316,25 +294,13 @@ impl ProgramTables {
     pub(super) fn note_own_error(&self, text: String) {
         lock(&self.bodies.own_error).get_or_insert(text);
     }
-    /// Keeps what the scans of node `n`'s owned form ask for, for the
-    /// collection of this build; none where only the scan itself can say.
-    pub(super) fn keep_scans(&self, n: Node, scans: &[u8]) {
-        if !scans.is_empty() {
-            lock(&self.scans).insert(n, scans.into());
-        }
-    }
 }
-
-#[cfg(feature = "testing")]
-pub(crate) mod test_hooks;
 
 #[cfg(test)]
 mod room_bytes_tests {
     /// The range proofs bound a list's length by `ROOM_BYTES` of
     /// `selfhost/src/layout/facts.hd`; std's `room_bytes`, which `room`
     /// compares with, is what enforces it.
-    /// A change to either side alone fails here, rather than leave a proof
-    /// that removes a check which can fire.
     #[test]
     fn room_bytes_match_std() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/memory.hd");
@@ -356,7 +322,6 @@ mod room_bytes_tests {
         let bound = bound.and_then(|hex| u64::from_str_radix(&hex, 16).ok());
         assert_eq!(limits, Vec::from_iter(bound), "std's room limit");
         let start = text.find("pub fn room(").expect("std.rt.memory has `room`");
-        // The function's body: its indented lines, up to the next item.
         let tests: Vec<&str> = text[start..]
             .lines()
             .skip(1)
@@ -371,8 +336,7 @@ mod room_bytes_tests {
     }
 
     /// The allocator's owner table has an entry for each page a shared heap
-    /// may have, so `owner_entry` needs no bound check: std's
-    /// `shared_pages` is the back end's declared maximum.
+    /// may have, so `owner_entry` needs no bound check.
     #[test]
     fn shared_pages_match_the_declared_heap() {
         use hd_base::WasmTarget;

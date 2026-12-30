@@ -143,7 +143,11 @@ pub(crate) fn libraries(r: &mut Reader<'_>) -> Vec<CLibrary> {
 
 /// Reads how to run the program, with `module` and the C libraries `c`, ready
 /// to run.
-fn read_next(r: &mut Reader<'_>, module: Module, c: Vec<CLibrary>) -> Result<Next, String> {
+pub(super) fn read_next(
+    r: &mut Reader<'_>,
+    module: Module,
+    c: Vec<CLibrary>,
+) -> Result<Next, String> {
     let program = r.str().to_owned();
     let args = strings(r);
     let engine = engine(r)?;
@@ -180,11 +184,7 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let c = libraries(r);
     // The directory it starts in, when that is not the command's own.
     let start = text(r);
-    let entry = flag(r).then(|| durable::Entry {
-        root: r.str().into(),
-        package: text(r).map(PathBuf::from),
-        file: r.str().to_owned(),
-    });
+    let durable = flag(r).then(|| (r.str(), r.blob()));
     whole(r)?;
     let module = kept().take(module)?;
     // The program `hd` has nothing left to do in its own directory.
@@ -193,11 +193,11 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     }
     let mut next = read_next(&mut Reader::new(asked), module, c)?;
     let mut out = Writer::default();
-    out.u8(entry.is_some().into());
+    out.u8(durable.is_some().into());
     // A durable run is published, and holds its lock, before the program
     // makes its first host call.
-    if let Some(entry) = entry {
-        let (id, held) = durable::start(&next, entry)?;
+    if let Some((root, config)) = durable {
+        let (id, held) = durable::start(&next, root, config)?;
         out.str(&id);
         next.durable = Some(held);
     }

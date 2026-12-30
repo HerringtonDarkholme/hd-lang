@@ -207,10 +207,15 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             out.bytes
         }),
         "exec" => run::exec(&mut r),
-        "runs" => durable::list(&mut r),
-        "cancel" => durable::cancel(&mut r),
-        "pinned" => durable::pinned(&mut r),
         "resume" => durable::resume(&mut r),
+        "sync-dir" => {
+            let path = r.str().to_owned();
+            whole(&r).and_then(|()| {
+                hd_run::durable::files::sync_dir(std::path::Path::new(&path))
+                    .map(|()| Vec::new())
+                    .map_err(|e| e.to_string())
+            })
+        }
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
     // A std that cannot be read fails the command, whatever it found.

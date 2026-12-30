@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use hd_base::HashSet;
 use hd_engine::{Caller, FuncType, Linker, Val, ValType};
-use hd_run::durable::{Before, Call, Engine, Part, Probe, Ticket};
+use hd_run::durable::{Pipe, Probe, Shared, op, tag, unknown_tag};
 use hd_run::journal::{put_float_arg, put_int_arg};
 
 use super::Stop;
@@ -25,7 +25,7 @@ use super::reply::{bytes, put_bytes, usize_arg};
 use super::state::Host;
 
 /// A durable engine as a host holds it, shared with its embedder.
-pub type Wrapped = Arc<Mutex<dyn Engine>>;
+pub type Wrapped = Shared;
 
 /// How a site's import is used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,7 +177,7 @@ where
     Ok(import)
 }
 
-fn lock<'a>(engine: &'a Mutex<dyn Engine + 'static>) -> MutexGuard<'a, dyn Engine + 'static> {
+fn lock(engine: &Mutex<Pipe>) -> MutexGuard<'_, Pipe> {
     engine
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -191,10 +191,10 @@ pub(crate) fn journal_error(error: &std::io::Error) -> hd_engine::Error {
 /// Runs `f` on the engine that wraps `host`, if one does.
 pub(crate) fn with_engine<T>(
     host: &Host,
-    f: impl FnOnce(&mut dyn Engine) -> std::io::Result<T>,
+    f: impl FnOnce(&mut Pipe) -> std::io::Result<T>,
 ) -> hd_engine::Result<Option<T>> {
     match &host.durable {
-        Some(engine) => f(&mut *lock(engine))
+        Some(engine) => f(&mut lock(engine))
             .map(Some)
             .map_err(|e| journal_error(&e)),
         None => Ok(None),
@@ -247,66 +247,108 @@ impl Site {
             let delivery = dispatch(caller, params, out)?;
             return deliver(caller, delivery);
         };
+        if self.form == Form::Release {
+            let delivery = dispatch(caller, params, out)?;
+            return deliver(caller, delivery);
+        }
         // A request that cannot be read fails at the same read in dispatch.
         let Ok(request) = self.request(caller, params) else {
             let delivery = dispatch(caller, params, out)?;
             return deliver(caller, delivery);
         };
-        let call = Call {
-            import: self.import,
-            module: &self.module,
-            name: &self.name,
-            part: self.part(params),
-            request: &request,
-        };
-        let (before, replaying) = {
+        let (part, handle) = self.part(params);
+        let (asked, replaying) = {
             let mut guard = lock(&engine);
-            let before = guard.before(&call, &mut HostProbe(caller.data_mut()));
-            (before, guard.replaying())
+            let asked = guard
+                .before(
+                    self.import,
+                    &self.module,
+                    &self.name,
+                    part,
+                    handle,
+                    &request,
+                    &mut HostProbe(caller.data_mut()),
+                )
+                .map_err(|e| journal_error(&e))?;
+            (asked, guard.replaying())
+        };
+        let Some((site, answer)) = asked else {
+            let delivery = dispatch(caller, params, out)?;
+            return deliver(caller, delivery);
         };
         if !replaying {
             caller.data_mut().end_replay();
         }
-        match before.map_err(|e| journal_error(&e))? {
-            Before::Pass => {
+        let mut r = hd_base::wire::Reader::new(&answer);
+        let (_replaying, kind) = (r.u8(), r.u8());
+        let finish_handle = (part == tag::PART_FINISH).then_some(handle).flatten();
+        let exact = |r: &hd_base::wire::Reader<'_>| {
+            (r.ok() && r.at_end())
+                .then_some(())
+                .ok_or_else(|| journal_error(&hd_run::durable::unreadable()))
+        };
+        match kind {
+            tag::BEFORE_PASS => {
+                exact(&r)?;
                 let delivery = dispatch(caller, params, out)?;
                 deliver(caller, delivery)
             }
-            Before::Refuse(message) => Err(Stop::Unsupported(message).into()),
-            Before::Diverged(message) => Err(Stop::Resume(message).into()),
-            // A replayed step's panic, which its instance reported when it
-            // ran (`cli.durable.step.panic`).
-            Before::Panicked(panic) => {
-                let report = format!("{}: {}\n", panic.category, panic.message);
+            tag::BEFORE_REFUSE => {
+                let msg = r.str().to_owned();
+                exact(&r)?;
+                Err(Stop::Unsupported(msg).into())
+            }
+            tag::BEFORE_DIVERGED => {
+                let why = r.str().to_owned();
+                exact(&r)?;
+                Err(Stop::Resume(lock(&engine).stop(why)).into())
+            }
+            tag::BEFORE_PANICKED => {
+                let report = format!("{}: {}\n", r.str(), r.str());
+                exact(&r)?;
                 Err(Stop::Step(report, Vec::new()).into())
             }
-            Before::Serve(reply) => {
-                // A served `.finish` ends its call: a resume's settled one
-                // holds a placeholder.
-                if let Part::Finish { handle } = call.part {
-                    caller.data_mut().reactor.remove(handle.cast_signed());
+            tag::BEFORE_SERVE => {
+                if let Some(h) = finish_handle {
+                    caller.data_mut().reactor.remove(h.cast_signed());
                 }
-                self.serve(caller, params, out, &reply)
+                self.serve(caller, params, out, r.rest())
             }
-            Before::Dispatch(ticket) => {
-                // A call a resume sent again whose wake the replay gave
-                // already: its `.finish` waits for it.
-                if let Part::Finish { handle } = call.part {
-                    caller.data_mut().reactor.await_woken(handle.cast_signed());
+            tag::BEFORE_DISPATCH => {
+                let ticket = r.u64();
+                exact(&r)?;
+                if let Some(h) = finish_handle {
+                    caller.data_mut().reactor.await_woken(h.cast_signed());
                 }
-                self.dispatch(caller, params, out, dispatch, (&engine, &call, ticket))
+                self.dispatch(
+                    caller,
+                    params,
+                    out,
+                    dispatch,
+                    (&engine, site, (part, handle), ticket),
+                )
             }
-            // A resume's resend: its arguments are the request's.
-            Before::Resend(ticket, request) => {
-                let (args, bytes) = self.rebuild(&request).ok_or_else(|| {
+            tag::BEFORE_RESEND => {
+                let (ticket, resend) = (r.u64(), r.rest());
+                if !r.ok() {
+                    return Err(journal_error(&hd_run::durable::unreadable()));
+                }
+                let (args, bytes) = self.rebuild(resend).ok_or_else(|| {
                     Stop::Internal(format!(
                         "a durable resume cannot send `{}` `{}` again from its request",
                         self.module, self.name
                     ))
                 })?;
                 put_bytes(caller, &bytes)?;
-                self.dispatch(caller, &args, out, dispatch, (&engine, &call, ticket))
+                self.dispatch(
+                    caller,
+                    &args,
+                    out,
+                    dispatch,
+                    (&engine, site, (part, handle), ticket),
+                )
             }
+            other => Err(journal_error(&unknown_tag("before", other))),
         }
     }
 
@@ -356,7 +398,7 @@ impl Site {
         params: &[Val],
         out: &mut [Val],
         dispatch: &D,
-        (engine, call, ticket): (&Wrapped, &Call<'_>, Ticket),
+        (engine, site, (part, handle), ticket): (&Wrapped, u32, (u8, Option<u32>), u64),
     ) -> hd_engine::Result<()>
     where
         D: Fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> hd_engine::Result<Delivery>,
@@ -369,15 +411,18 @@ impl Site {
                 // A guest panic the call raised: a step's ends the step
                 // (`cli.durable.step.panic`). A host failure writes nothing.
                 if let Some(Stop::Step(report, _)) = error.downcast_ref::<Stop>() {
-                    let first = report.lines().next().unwrap_or_default();
-                    let (category, message) = first.split_once(": ").unwrap_or((first, ""));
-                    let panic = hd_run::durable::Panic {
-                        category: category.to_owned(),
-                        message: message.to_owned(),
-                    };
-                    lock(engine)
-                        .panicked(call, ticket, &panic)
-                        .map_err(|e| journal_error(&e))?;
+                    let guard = lock(engine);
+                    if guard.is_main() {
+                        let first = report.lines().next().unwrap_or_default();
+                        let (category, message) = first.split_once(": ").unwrap_or((first, ""));
+                        guard
+                            .tell_op(op::PANICKED, |w| {
+                                w.u64(ticket);
+                                w.str(category);
+                                w.str(message);
+                            })
+                            .map_err(|e| journal_error(&e))?;
+                    }
                 }
                 return Err(error);
             }
@@ -397,14 +442,20 @@ impl Site {
         if !matches!(self.data, Data::Heap(_)) {
             reply.extend_from_slice(delivery.payload.as_deref().unwrap_or_default());
         }
-        lock(engine)
-            .after(call, ticket, &reply)
+        let guard = lock(engine);
+        guard
+            .tell_op(op::AFTER, |w| {
+                guard.put_call(w, site, part, handle);
+                w.u64(ticket);
+                w.bytes.extend_from_slice(&reply);
+            })
             .map_err(|e| journal_error(&e))?;
+        drop(guard);
         deliver(caller, delivery)
     }
 
-    /// The engine's part of a call with `params`.
-    fn part(&self, params: &[Val]) -> Part {
+    /// The engine's wire part tag and optional handle for a call with `params`.
+    fn part(&self, params: &[Val]) -> (u8, Option<u32>) {
         let handle = || {
             params
                 .first()
@@ -416,12 +467,12 @@ impl Site {
                 .unwrap_or(u32::MAX)
         };
         match self.form {
-            Form::Call => Part::Call,
-            Form::Start => Part::Start,
-            Form::Finish => Part::Finish { handle: handle() },
-            Form::Abort => Part::Abort { handle: handle() },
-            Form::Release => Part::Release,
-            Form::Wait => Part::Wait,
+            Form::Call => (tag::PART_CALL, None),
+            Form::Start => (tag::PART_START, None),
+            Form::Finish => (tag::PART_FINISH, Some(handle())),
+            Form::Abort => (tag::PART_ABORT, Some(handle())),
+            Form::Release => (tag::PART_RELEASE, None),
+            Form::Wait => (tag::PART_WAIT, None),
         }
     }
 

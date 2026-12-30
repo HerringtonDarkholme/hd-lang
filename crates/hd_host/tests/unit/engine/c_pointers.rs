@@ -248,49 +248,89 @@ fn a_misaligned_pointer_argument_fails_the_call_and_runs_no_slot() {
 /// A stand-in for replay: each call's request and reply as the first run
 /// made them, then served to a second run while its requests match.
 #[derive(Default)]
-struct Replay {
+struct ReplayState {
+    sites: Vec<String>,
     record: Vec<(Vec<u8>, Vec<u8>)>,
     serving: Option<usize>,
     diverged: bool,
 }
 
-impl hd_run::durable::Engine for Replay {
-    fn before(
+struct Replay(std::sync::Arc<std::sync::Mutex<ReplayState>>);
+
+impl hd_run::durable::Stage for Replay {
+    fn ask(
         &mut self,
-        call: &hd_run::durable::Call<'_>,
+        job: Vec<u8>,
         _: &mut dyn hd_run::durable::Probe,
-    ) -> std::io::Result<hd_run::durable::Before> {
-        use hd_run::durable::{Before, Ticket};
-        let Some(next) = self.serving.as_mut() else {
-            self.record.push((call.request.to_vec(), Vec::new()));
-            return Ok(Before::Dispatch(Ticket(0)));
-        };
-        let (request, reply) = &self.record[*next];
-        *next += 1;
-        if request.as_slice() != call.request {
-            self.diverged = true;
-            return Ok(Before::Refuse(format!("diverged at `{}`", call.name)));
+    ) -> std::io::Result<Vec<u8>> {
+        use hd_base::wire::{Reader, Writer};
+        use hd_run::durable::{op, tag};
+        let mut state = self.0.lock().unwrap();
+        let mut r = Reader::new(&job);
+        match r.u8() {
+            op::SITE => {
+                let _in_step = r.u8();
+                let _module = r.str();
+                let name = r.str().to_owned();
+                let number = u32::try_from(state.sites.len()).unwrap();
+                state.sites.push(name);
+                let mut w = Writer::default();
+                w.u32(number);
+                w.u8(0);
+                Ok(w.bytes)
+            }
+            op::BEFORE => {
+                let (_wall, _mono, _step, _attempt, _polls) =
+                    (r.u64(), r.u64(), r.u64(), r.u32(), r.u64());
+                let site = usize::try_from(r.u32()).unwrap();
+                let part = r.u8();
+                if matches!(part, tag::PART_FINISH | tag::PART_ABORT) {
+                    let _handle = r.u32();
+                }
+                let req = r.rest();
+                let mut w = Writer::default();
+                w.u8(0); // not replaying
+                let Some(next) = state.serving.as_mut() else {
+                    state.record.push((req.to_vec(), Vec::new()));
+                    w.u8(tag::BEFORE_DISPATCH);
+                    w.u64(0);
+                    return Ok(w.bytes);
+                };
+                let idx = *next;
+                *next += 1;
+                let (request, reply) = &state.record[idx];
+                if request.as_slice() != req {
+                    state.diverged = true;
+                    w.u8(tag::BEFORE_REFUSE);
+                    w.str(&format!("diverged at `{}`", state.sites[site]));
+                    return Ok(w.bytes);
+                }
+                w.u8(tag::BEFORE_SERVE);
+                w.bytes.extend_from_slice(reply);
+                Ok(w.bytes)
+            }
+            op::AFTER => {
+                let (_step, _attempt, _polls, _site) = (r.u64(), r.u32(), r.u64(), r.u32());
+                let part = r.u8();
+                if matches!(part, tag::PART_FINISH | tag::PART_ABORT) {
+                    let _handle = r.u32();
+                }
+                let _ticket = r.u64();
+                state.record.last_mut().expect("a recorded call").1 = r.rest().to_vec();
+                Ok(Vec::new())
+            }
+            op::REPAIRS => {
+                let mut w = Writer::default();
+                w.u8(0);
+                w.u32(0);
+                w.u32(0);
+                w.u32(0);
+                Ok(w.bytes)
+            }
+            op::END => Ok(vec![0]),
+            op::WAKE | op::CANCELLED => Ok(Vec::new()),
+            other => Err(std::io::Error::other(format!("unexpected op {other}"))),
         }
-        Ok(Before::Serve(reply.clone()))
-    }
-    fn after(
-        &mut self,
-        _: &hd_run::durable::Call<'_>,
-        _: hd_run::durable::Ticket,
-        reply: &[u8],
-    ) -> std::io::Result<()> {
-        self.record.last_mut().expect("a recorded call").1 = reply.to_vec();
-        Ok(())
-    }
-    fn wake(&mut self, _: &[u32]) -> std::io::Result<()> {
-        Ok(())
-    }
-    fn cancel(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-    fn poll(&mut self) {}
-    fn end(&mut self, _: &hd_run::durable::End) -> std::io::Result<()> {
-        Ok(())
     }
 }
 
@@ -347,8 +387,9 @@ fn bump_then_sum(value: i64) -> Vec<I<'static>> {
 #[test]
 fn a_c_calls_references_are_its_request_and_its_out_buffer_its_reply() {
     let (held, library) = library("c-pointers-durable");
-    let replay = std::sync::Arc::new(std::sync::Mutex::new(Replay::default()));
-    let engine: hd_host::Wrapped = replay.clone();
+    let replay = std::sync::Arc::new(std::sync::Mutex::new(ReplayState::default()));
+    let engine: hd_host::Wrapped =
+        hd_run::durable::Pipe::new(Box::new(Replay(std::sync::Arc::clone(&replay)))).into_shared();
     let (outcome, error) = run_wrapped(&library, &bump_then_sum(41), &engine);
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(calls(&held), 2);
