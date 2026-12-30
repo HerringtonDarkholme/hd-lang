@@ -1,11 +1,11 @@
-## A function's stored form, as a unit and a module's code hold it: the types,
-## then each instruction in two bytes, its operands, and what it has beside them.
-## An operand is how far back its value is, so most take a byte, as in LLVM's
-## bitcode.
+## A function's stored form, as a unit and a module's code hold it: what it costs
+## in place of a call and which functions it calls, as LLVM's summary of a module
+## for ThinLTO has them, so that who picks those reads no body; the types; then
+## each instruction in two bytes, its operands, and what it has beside them. An
+## operand is how far back its value is, so most take a byte, as in LLVM's bitcode.
 ##
-## Cost: one pass over the instructions.
-use pkg.low.func.{Func, NO_VALUE, Op, Ty}
-use pkg.types.bytes_out.{BytesOut, bytes_out}
+## Cost: two passes over the instructions to write, and one to read.
+use pkg.low.func.{Func, Op, Ty}
 
 # The number of an operation, its place in `OPS`.
 fn number(op: Op) -> u8:
@@ -220,9 +220,52 @@ fn tys(out: &mut List[u8], all: &List[Ty]) -> void:
     for ty in all:
         out.push(ty_number(*ty))
 
+# What an instruction costs in place of a call, as `pkg.qbe.uses` counts it for
+# Wasm's: nothing for one that only names a value or a block.
+fn cost(op: Op) -> u32:
+    match op:
+        .Param => 0
+        .Const => 0
+        .Named => 0
+        .Get => 0
+        .Set => 0
+        .Heap => 0
+        .Exchange => 0
+        # An access adds what it is given.
+        .WidenU => 0
+        .Offset => 0
+        .Result => 0
+        .Jump => 0
+        .Return => 0
+        .Stop => 0
+        .Call => 3
+        .CallValue => 3
+        .Copy => 2
+        .Move => 3
+        .Fill => 3
+        .Grow => 3
+        # The program's stack may move.
+        .Slot => 2
+        _ => 1
+
+# Writes what `f` costs in place of a call, and the names of the functions that
+# it calls and goes on after.
+fn weigh(out: &mut List[u8], f: &Func) -> void:
+    let sum: u32 = 0
+    let mut calls: List[u64] = []
+    for i in 0..f.op.len():
+        sum += cost(f.op[i])
+        if f.op[i] == .Call && f.op[i + 1] != .Stop:
+            calls.push(f.imm[i])
+    small(out, u64(sum))
+    small(out, u64(calls.len()))
+    for name in calls:
+        small(out, name)
+
 ## The bytes of `f`.
 pub fn stored(f: &Func) -> List[u8]:
     let mut out: List[u8] = List::with_capacity(4 * f.op.len() + 16)
+    weigh(&mut out, f)
     tys(&mut out, &f.params)
     tys(&mut out, &f.results)
     tys(&mut out, &f.vars)
@@ -281,12 +324,22 @@ impl['a] From['a]:
             shift += 7
         v
 
+    fn weighed(&mut self) -> (u32, List[u32]):
+        (u32(self.small()), [for _ in 0..self.small() => u32(self.small())])
+
     fn tys(&mut self) -> List[Ty]:
         [for _ in 0..self.small() => TYS[usize(self.u8())]]
+
+## What the function that [`stored`] wrote at `at` of `bytes` costs in place of
+## a call, and the names of the functions that it calls and goes on after.
+pub fn weighed(bytes: &List[u8], at: usize) -> (u32, List[u32]):
+    let mut r = From { bytes, at }
+    r.weighed()
 
 ## The function that [`stored`] wrote at `at` of `bytes`.
 pub fn restored(bytes: &List[u8], at: usize) -> Func:
     let mut r = From { bytes, at }
+    _ := r.weighed()
     let mut f = Func { params: r.tys(), results: r.tys(), vars: r.tys() }
     for _ in 0..r.small():
         _ := f.block()
@@ -303,82 +356,18 @@ pub fn restored(bytes: &List[u8], at: usize) -> Func:
             f.imm.push(if second & IMM != 0: r.small() else: 0)
             f.size.push(if second & MORE != 0: r.u8() else: 0)
             f.known.push(if second & MORE != 0: r.u8() else: 0)
-            if op == .Jump || op == .Branch:
-                yes := u32(r.small())
-                no := if op == .Branch: u32(r.small()) else: NO_VALUE
-                f.next[f.next.len() - 1] = (yes, no)
-            if op == .Jump || op == .Branch || op == .Return || op == .Stop:
-                break
-    f
-
-# What an instruction costs in place of a call, as `pkg.qbe.uses` counts it for
-# Wasm's: nothing for one that only names a value or a block.
-fn cost(op: Op) -> u32:
-    match op:
-        .Param => 0
-        .Const => 0
-        .Named => 0
-        .Get => 0
-        .Set => 0
-        .Heap => 0
-        .Exchange => 0
-        # An access adds what it is given.
-        .WidenU => 0
-        .Offset => 0
-        .Result => 0
-        .Jump => 0
-        .Return => 0
-        .Stop => 0
-        .Call => 3
-        .CallValue => 3
-        .Copy => 2
-        .Move => 3
-        .Fill => 3
-        .Grow => 3
-        # The program's stack may move.
-        .Slot => 2
-        _ => 1
-
-## What the function that [`stored`] wrote at `at` of `bytes` costs in place of
-## a call, and the names of the functions that it calls and goes on after.
-##
-## Cost: one pass over the bytes, which makes no function of them.
-pub fn weighed(bytes: &List[u8], at: usize) -> (u32, List[u32]):
-    let mut r = From { bytes, at }
-    for _ in 0..3:
-        types := usize(r.small())
-        r.at += types
-    let sum: u32 = 0
-    let mut calls: List[u32] = []
-    let called: u32? = .None
-    for _ in 0..r.small():
-        while true:
-            op := OPS[usize(r.u8())]
-            second := r.u8()
-            match called:
-                .Some(name) if op != .Stop => calls.push(name)
-                _ => pass
-            called = .None
-            sum += cost(op)
-            few := second >> COUNT
-            for _ in 0..(if few == MANY: r.small() else: u64(few)):
-                _ := r.small()
-            imm := if second & IMM != 0: r.small() else: 0
-            if second & MORE != 0:
-                r.at += 2
+            b := f.next.len() - 1
             match op:
-                .Call => called = .Some(u32(imm))
                 .Jump =>
-                    _ := r.small()
+                    f.next[b]._0 = u32(r.small())
                     break
                 .Branch =>
-                    _ := r.small()
-                    _ := r.small()
+                    f.next[b] = (u32(r.small()), u32(r.small()))
                     break
                 .Return => break
                 .Stop => break
                 _ => pass
-    (sum, calls)
+    f
 
 tests:
     use std.testing.assert_equal

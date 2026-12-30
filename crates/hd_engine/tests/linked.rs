@@ -10,8 +10,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// A module whose `run` gives 7, in the form of `pkg.emit.direct`: no locals,
 /// the mark, how many bytes follow, no bytes of the program's stack, and the
-/// function of `pkg.low.stored`; its names, of which it has none, come before
-/// the end.
+/// function of `pkg.low.stored`, which costs nothing and calls none; its names,
+/// of which it has none, come before the end.
 fn module() -> Vec<u8> {
     let mut types = TypeSection::new();
     types.ty().function([], [ValType::I32]);
@@ -20,7 +20,7 @@ fn module() -> Vec<u8> {
     let mut exports = ExportSection::new();
     exports.export("run", ExportKind::Func, 0);
     let mut low = Function::new([]);
-    low.raw([0xFF, 12, 0, 0, 1, 0, 0, 1, 1, 9, 7, 76, 32, 1, 0x0B]);
+    low.raw([0xFF, 14, 0, 0, 0, 0, 1, 0, 0, 1, 1, 9, 7, 76, 32, 1, 0x0B]);
     let mut code = CodeSection::new();
     code.function(&low);
     let mut module = Module::new();

@@ -11,6 +11,7 @@
 use std.cmp.max
 use std.mem.replace
 use pkg.qbe.ops
+use pkg.qbe.rows
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, Site, V128, il}
 use pkg.qbe.layout.{
     COPY,
@@ -56,36 +57,10 @@ impl Value:
             .Const(k) if self.ty == I64 => .Some(u64(k))
             _ => .None
 
-# Integer comparisons in the order of their instructions, of 32 and of 64
-# bits, and the place of each one's opposite.
-let COMPARISONS: List[u32] = [
-    ops.CEQW,
-    ops.CNEW,
-    ops.CSLTW,
-    ops.CULTW,
-    ops.CSGTW,
-    ops.CUGTW,
-    ops.CSLEW,
-    ops.CULEW,
-    ops.CSGEW,
-    ops.CUGEW,
-    ops.CEQL,
-    ops.CNEL,
-    ops.CSLTL,
-    ops.CULTL,
-    ops.CSGTL,
-    ops.CUGTL,
-    ops.CSLEL,
-    ops.CULEL,
-    ops.CSGEL,
-    ops.CUGEL,
-]
-let OPPOSITES: List[usize] = [1, 0, 8, 9, 6, 7, 4, 5, 2, 3, 11, 10, 18, 19, 16, 17, 14, 15, 12, 13]
-
 # How a temporary was computed, for the code that tests it.
 enum Def:
     Other
-    ## By a comparison, by its place in `COMPARISONS`.
+    ## By a comparison, by its place in `rows.COMPARISONS`.
     Compared(by: usize, a: Arg, b: Arg)
     ## Whether it is zero.
     Not(of: Arg)
@@ -363,7 +338,7 @@ impl Func:
             .Tmp(number) => self.defs[usize(number)]
             _ => .Other
 
-    ## Pushes the comparison `by`, of `COMPARISONS`.
+    ## Pushes the comparison `by`, of `rows.COMPARISONS`.
     pub fn compare(&mut self, by: usize) -> void:
         b := self.pop().arg
         a := self.pop().arg
@@ -371,14 +346,14 @@ impl Func:
 
     fn compare_of(&mut self, by: usize, a: Arg, b: Arg) -> void:
         to := self.temporary()
-        self.il.two(to, I32, COMPARISONS[by], a, b)
+        self.il.two(to, I32, rows.COMPARISONS[by], a, b)
         self.defs[usize(to)] = .Compared(by, a, b)
         self.push(I32, .Tmp(to))
 
     pub fn is_zero(&mut self) -> void:
         a := self.pop()
         match self.def(a.arg):
-            .Compared(by, x, y) => return self.compare_of(OPPOSITES[by], x, y)
+            .Compared(by, x, y) => return self.compare_of(rows.OPPOSITES[by], x, y)
             _ => pass
         to := self.temporary()
         self.il.two(to, I32, if a.ty == I32: ops.CEQW else: ops.CEQL, a.arg, .Const(0))
