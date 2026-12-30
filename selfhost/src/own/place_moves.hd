@@ -49,7 +49,7 @@
 ## Cost: one hashed path per place word, then the two walks of
 ## `pkg.tir.flow` over the bits.
 use pkg.own.cx.OwnCx
-use pkg.own.shape.{arg_of, moves_value}
+use pkg.own.shape.{arg_of, takes_counts}
 use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     Body,
@@ -316,7 +316,7 @@ fn kept_values(b: &Body, cx: *dyn OwnCx, wanted: &List[bool]) -> List[bool]:
                         if !whole || stores[usize(l)] > 1:
                             kept[v] = true
                     .None => kept[v] = true
-            else if moves_value(b, cx, i, op, NONE):
+            else if takes_counts(b, cx, i, op, NONE):
                 kept[v] = true
     for v in 0..b.len():
         if dropped[v]:

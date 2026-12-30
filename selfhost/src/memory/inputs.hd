@@ -1,0 +1,520 @@
+## What a function value takes of its arguments. It is lent one that copies, and
+## takes one that does not, but for the counted references that such a value holds
+## by value: a function that is lent a `&T` there may stand for one of a `*T`, and
+## would end no count of it, so its caller keeps that count
+## (`pkg.program.types.input_mode`). A stored body cannot say which for a type that
+## an instance decides, nor for a tuple whose members fill the parameters: there
+## its call takes the argument, and a `Release` of the call's arguments right after
+## it says that it ends what its callee was only lent. The link's copy knows each
+## type, so the pass writes that end out, as rustc's `Drop` elaboration does once a
+## move is known:
+##
+## - An argument that the callee takes whole stays the call's: nothing ends it.
+## - One that the callee was only lent has its `Drop` right after the call, which no
+##   longer takes it (`Body.takes`).
+## - Where some of it was lent, that part has its `Drop` there: a member of a spread
+##   tuple, or the counted references of the value or of a member (`R_REFERENCES`).
+##   A `LoanEnd` after them takes the rest, which is the callee's.
+##
+## The code of a closure says the same of a parameter that it takes: the count that
+## it states on entry, and in its cold constructor, is of those references alone
+## (`PART_REFERENCES`), and it states none where the parameter holds none.
+##
+## So a backend tests no flag, and asks no type what of an argument is whose.
+##
+## Each instruction keeps its number, and a new one stands past all others.
+##
+## Cost: a pass over the body; where a call may be lent what it takes, or a closure
+## takes a parameter, also one over the block lists, and the arguments and
+## parameters of those.
+use pkg.emit.layout.{Cx, INPUT_THIN, INPUT_TRANSFER}
+use pkg.tir.body.{Body, LOWERED, PROJ_FIELD, ROOT_VALUE, is_const, word}
+use pkg.tir.count.{
+    AT_COLD,
+    AT_ENTRY,
+    AT_OPERATION,
+    PART_ARGUMENTS,
+    PART_LOCAL,
+    PART_REFERENCES,
+    R_LAST_USE,
+    R_REFERENCES,
+    drop_reason,
+    read_info,
+}
+use pkg.tir.splice.{add_inst, push_record, vacate}
+use pkg.tir.tag.{BLOCK, CALL_VALUE, DROP, LOAN_END, RELEASE, RETAIN}
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, VOID}
+
+# What the callee of a call does with one of its arguments.
+enum Input:
+    # It takes it, or it holds no count.
+    Taken
+    # It is lent it.
+    Lent
+    # It takes it but for these parts, which it is lent: the position of a member of
+    # a tuple, `NONE` for the whole, and whether only its references are.
+    Partly(lent: List[(u32, bool)])
+
+# What a function value does with an input of type `t`.
+fn input(cx: &mut Cx, t: u32) -> Input:
+    if !cx.needs_drop(t):
+        .Taken
+    else if !cx.flag(t, INPUT_TRANSFER):
+        .Lent
+    else if cx.flag(t, INPUT_THIN):
+        .Partly([(NONE, true)])
+    else:
+        .Taken
+
+# What the callee of call `i` does with each argument. A tuple that is spread
+# follows the parameters that its members fill. O(arguments + parameters).
+fn inputs(cx: &mut Cx, b: &Body, i: usize) -> Result[List[Input], string]:
+    args := b.call_args(i)
+    let (list, _, _) = cx.function(b.value_ty(b.a[i]).unwrap_or(u32(POISON)))?
+    params := cx.pool.list_items(list)
+    each := params.len() == args.len()
+    let mut out: List[Input] = []
+    let next: usize = 0
+    for r in args:
+        t := b.value_ty(r).unwrap_or(u32(POISON))
+        if each || params.get(next).is_some_and(fn(p): cx.strip(p) == cx.strip(t)):
+            next += 1
+            out.push(input(cx, t))
+            continue
+        members := cx.members(t).tys.clone()
+        let mut parts: List[(u32, bool)] = []
+        let takes = false
+        for k in 0..members.len():
+            m := members[k]
+            if !params.get(next).is_some_and(fn(p): cx.strip(p) == cx.strip(m)):
+                return .Err("a spread argument that fills no whole parameters")
+            next += 1
+            match input(cx, m):
+                .Taken => takes = takes || cx.needs_drop(m)
+                .Lent => parts.push((word(k), false))
+                .Partly(_) =>
+                    takes = true
+                    parts.push((word(k), true))
+        out.push(if parts.is_empty(): .Taken else if takes: .Partly(parts) else: .Lent)
+    if next != params.len():
+        return .Err("a spread argument that leaves parameters unfilled")
+    .Ok(out)
+
+# Whether instruction `i` says that its call ends the arguments it was lent.
+fn ends_lent(b: &Body, i: usize) -> bool:
+    if b.tags[i] != RELEASE:
+        return false
+    match read_info(b, i):
+        .Some(c) => c.at == AT_OPERATION && c.part == PART_ARGUMENTS
+        .None => false
+
+# The end of a value or of a member of it: its tag, the value, the member's
+# position, `NONE` for all of it, and why.
+type End = (u8, u32, u32, u32)
+
+# How what is left with the caller of argument `r`, of which its callee does `x`,
+# ends.
+fn ends_of(r: u32, x: &Input, out: &mut List[End]) -> void:
+    match x:
+        .Taken => pass
+        .Lent => out.push((DROP, r, NONE, R_LAST_USE))
+        .Partly(of) =>
+            for (k, references) in of:
+                out.push((DROP, r, k, if references: R_REFERENCES else: R_LAST_USE))
+            out.push((LOAN_END, r, NONE, R_LAST_USE))
+
+fn place_of(r: u32, k: u32) -> List[u32]:
+    if k == NONE: [ROOT_VALUE, r] else: [ROOT_VALUE, r, PROJ_FIELD | k]
+
+# The counts that closures' code states of the parameters that it takes.
+fn entries(cx: &mut Cx, b: &Body) -> List[u32]:
+    let mut takes: Map[(u32, u32), bool] = {}
+    for sub in 1..b.sub_root.len():
+        for l in &b.sub_param_locals(sub):
+            if cx.flag(b.local_ty[usize(*l)], INPUT_TRANSFER):
+                takes[(b.sub_root[sub], *l)] = true
+    if takes.is_empty():
+        return []
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] != RETAIN:
+            continue
+        match read_info(b, i):
+            .Some(c) if (
+                (c.at == AT_ENTRY || c.at == AT_COLD)
+                && c.part == PART_LOCAL
+                && takes.contains_key(&(b.a[i], c.index))
+            ) => out.push(word(i))
+            _ => pass
+    out
+
+## Writes what each call of a function value in `b` leaves with its caller, and
+## what each closure's code counts of the parameters that it takes.
+pub fn run(cx: &mut Cx, b: &mut Body) -> Result[void, string]:
+    if b.phase == LOWERED:
+        return .Ok(())
+    # What stands in the place of each statement that goes.
+    let mut ends: Map[u32, List[u32]] = {}
+    for i in &entries(cx, b):
+        let .Some(info) = read_info(b, usize(*i)) else:
+            continue
+        if cx.flag(b.local_ty[usize(info.index)], INPUT_THIN):
+            let mut info = info
+            info.part = PART_REFERENCES
+            b.b[usize(*i)] = info.write(b)
+        else:
+            ends[*i] = []
+    said := [for i in 0..b.len() if ends_lent(b, i) => i]
+    # Of each value that its call takes no longer, what does.
+    let mut left: Map[u32, u32] = {}
+    for i in &said:
+        call := b.a[*i]
+        args := b.call_args(usize(call))
+        found := inputs(cx, b, usize(call))?
+        let mut list: List[u32] = []
+        for k in 0..args.len():
+            r := args[k]
+            if r == NONE || is_const(r) || b.taker(r) != call:
+                continue
+            let mut of: List[End] = []
+            ends_of(r, &found[k], &mut of)
+            for (t, r, k, why) in of:
+                at := push_record(b, &place_of(r, k))
+                list.push(add_inst(b, call, t, (at, why), u32(VOID)))
+                left[r] = if t == LOAN_END: list[list.len() - 1] else: NONE
+        ends[word(*i)] = list
+    if ends.is_empty():
+        return .Ok(())
+    for row in &mut b.takes:
+        match left.get(&row._0):
+            .Some(by) => row._1 = *by
+            .None => pass
+    b.takes.retain(fn(row): row._1 != NONE)
+    let mut list: List[u32] = []
+    for blk in 0..b.len():
+        if b.tags[blk] != BLOCK:
+            continue
+        list.clear()
+        let changed = false
+        for i in &b.record(b.a[blk]):
+            match ends.get(i):
+                .Some(of) =>
+                    changed = true
+                    list.extend(of.clone())
+                .None => list.push(*i)
+        if changed:
+            b.a[blk] = push_record(b, &list)
+    let mut gone = [for i in ends.keys() => *i]
+    gone.sort()
+    vacate(b, &gone)
+    .Ok(())
+
+## What is wrong with who ends the arguments of `b`'s calls of function values, and
+## with what its closures count of their parameters, `.None` for nothing. A backend
+## relies on each rule and cannot see it broken: it would end a count twice or
+## never. Cost: as [`run`].
+pub fn check(cx: &mut Cx, b: &Body) -> string?:
+    if b.phase == LOWERED:
+        return .None
+    for i in &entries(cx, b):
+        return .Some("%$i counts all of a parameter that its closure takes")
+    for i in 0..b.len():
+        if ends_lent(b, i):
+            return .Some("%$i leaves open which arguments its call ends")
+        match read_info(b, i):
+            .Some(c) if c.part == PART_REFERENCES =>
+                t := b.local_ty[usize(c.index)]
+                if !cx.flag(t, INPUT_TRANSFER) || !cx.flag(t, INPUT_THIN):
+                    return .Some("%$i counts references that \$${c.index} does not hold")
+            _ => pass
+    if !b.tags.contains(&CALL_VALUE):
+        return .None
+    for blk in 0..b.len():
+        if b.tags[blk] != BLOCK:
+            continue
+        list := b.record(b.a[blk])
+        for at in 0..list.len():
+            i := list[at]
+            if b.tags[usize(i)] != CALL_VALUE:
+                continue
+            match call(cx, b, &list, at):
+                .Some(why) => return .Some("call %$i $why")
+                .None => pass
+    .None
+
+# What is wrong with the arguments of the call at `at` of block list `list`.
+fn call(cx: &mut Cx, b: &Body, list: &List[u32], at: usize) -> string?:
+    i := list[at]
+    args := b.call_args(usize(i))
+    found := match inputs(cx, b, usize(i)):
+        .Ok(found) => found
+        .Err(why) => return .Some("has $why")
+    lends := b.call_lends(usize(i))
+    let mut parts: List[End] = []
+    for k in 0..args.len():
+        r := args[k]
+        if r == NONE || is_const(r) || !cx.needs_drop(b.ty[usize(r)]):
+            continue
+        taken := b.taker(r) == i
+        match &found[k]:
+            .Taken =>
+                if !taken && !(k < 32 && lends >> u32(k) & 1 != 0):
+                    return .Some("gives its callee %$r, which it does not take")
+            .Lent =>
+                if taken:
+                    return .Some("takes %$r, which its callee is only lent")
+            .Partly(_) =>
+                if taken:
+                    return .Some("takes all of %$r, of which its callee is lent a part")
+                ends_of(r, &found[k], &mut parts)
+    let next: usize = 0
+    for k in at + 1..list.len():
+        if next == parts.len():
+            break
+        x := usize(list[k])
+        t := b.tags[x]
+        if t == RETAIN || t == RELEASE:
+            continue
+        if t != DROP && t != LOAN_END:
+            break
+        let (tag, r, part, why) = parts[next]
+        same := t == tag && b.record(b.a[x]) == place_of(r, part)
+        ends := if t == DROP: drop_reason(b, x) == why else: b.taker(r) == word(x)
+        if same && ends:
+            next += 1
+    if next < parts.len():
+        let (_, r, _, _) = parts[next]
+        return .Some("ends not each part of %$r that its callee is lent")
+    .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.own.draft.draft
+    use pkg.tir.count.Info
+    use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, I32, NO_DEPS, STRING, new_pool}
+
+    # Two types that do not copy, which a function value takes: one of a string, and
+    # one that holds a counted reference too.
+    fn types() -> (Cx, u32, u32):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        own := cx.pool.intern_ty(&.Adt(.Declared(5), EMPTY_LIST))
+        cx.env.add(own, own, INPUT_TRANSFER, [], [u32(STRING)])
+        mixed := cx.pool.intern_ty(&.Adt(.Declared(6), EMPTY_LIST))
+        held := cx.pool.reference(u32(I32), false, true)
+        cx.env.add(mixed, mixed, INPUT_TRANSFER | INPUT_THIN, [], [u32(STRING), held])
+        (cx, own, mixed)
+
+    fn tuple(cx: &mut Cx, of: &List[u32]) -> u32:
+        cx.pool.product(cx.pool.list(of), NONE)
+
+    # A stored body that calls a function value of parameters `params` with a value
+    # of each of `args`, which the call takes: the body and the call.
+    fn calls(cx: &mut Cx, params: &List[u32], args: &List[u32]) -> (Body, u32):
+        f := cx.pool.intern_ty(
+            &.Fn(cx.pool.list(params), u32(VOID), EMPTY_ROW, false, FIXED, NO_DEPS),
+        )
+        let mut d = draft()
+        callee := d.copy(d.param(f), f)
+        given := [for t in args => d.make(*t)]
+        record := d.b.call_args_record(&given, &.None)
+        call := d.b.emit(CALL_VALUE, callee, record, u32(VOID), 1)
+        info := Info { at: AT_OPERATION, part: PART_ARGUMENTS, index: 0, reason: R_LAST_USE }
+        _ := d.b.emit(RELEASE, call, info.write(&mut d.b.body), u32(VOID), 1)
+        d.look(callee)
+        let mut b = d.body()
+        b.takes = [for v in &given => (*v, call)]
+        (b, call)
+
+    # What stands between the call and the use after it: the tag of each statement,
+    # its argument's position, the member that it ends, and why.
+    fn after(b: &Body, call: u32) -> List[End]:
+        args := b.call_args(usize(call))
+        list := b.record(b.a[usize(b.sub_root[0])])
+        from := list.position(fn(i): *i == call).unwrap() + 1
+        let mut out: List[End] = []
+        for i in list.slice(from, list.len() - 1):
+            place := b.record(b.a[usize(i)])
+            r := args.position(fn(v): *v == place[1]).unwrap()
+            why := drop_reason(b, usize(i))
+            out.push((b.tags[usize(i)], word(r), place.get(2).unwrap_or(NONE), why))
+        out
+
+    # The body after the pass, with nothing wrong: what ends after the call, and
+    # which of its arguments it still takes.
+    fn written(cx: &mut Cx, params: &List[u32], args: &List[u32]) -> (List[End], List[bool]):
+        let (mut b, call) = calls(cx, params, args)
+        run(cx, &mut b).unwrap()
+        assert_equal(check(cx, &b), .None)
+        (after(&b, call), [for v in &b.call_args(usize(call)) => b.taker(*v) == call])
+
+    it("an argument that copies ends after the call, and one that does not is the callee's"):
+        let (mut cx, own, _) = types()
+        text := u32(STRING)
+        assert_equal(
+            written(&mut cx, &[text, own, u32(I32), text], &[text, own, u32(I32), text]),
+            (
+                [(DROP, 0, NONE, R_LAST_USE), (DROP, 3, NONE, R_LAST_USE)],
+                [false, true, true, false],
+            ),
+        )
+
+    it("the caller keeps the references that one the callee takes holds"):
+        let (mut cx, own, mixed) = types()
+        assert_equal(
+            written(&mut cx, &[mixed, own], &[mixed, own]),
+            (
+                [(DROP, 0, NONE, R_REFERENCES), (LOAN_END, 0, NONE, R_LAST_USE)],
+                [false, true],
+            ),
+        )
+        both := tuple(&mut cx, &[mixed, own, u32(STRING)])
+        assert_equal(
+            written(&mut cx, &[mixed, own, u32(STRING)], &[both]),
+            (
+                [
+                    (DROP, 0, 0, R_REFERENCES),
+                    (DROP, 0, 2, R_LAST_USE),
+                    (LOAN_END, 0, NONE, R_LAST_USE),
+                ],
+                [false],
+            ),
+        )
+
+    it("of a spread tuple only the members that the callee is lent end"):
+        let (mut cx, own, _) = types()
+        text := u32(STRING)
+        n := u32(I32)
+        both := tuple(&mut cx, &[text, n, own, text])
+        assert_equal(
+            written(&mut cx, &[own, text, n, own, text], &[own, both]),
+            (
+                [
+                    (DROP, 1, 0, R_LAST_USE),
+                    (DROP, 1, 3, R_LAST_USE),
+                    (LOAN_END, 1, NONE, R_LAST_USE),
+                ],
+                [true, false],
+            ),
+        )
+        # All of one whose members are all of a kind.
+        lent := tuple(&mut cx, &[text, n, text])
+        let whole: List[End] = [(DROP, 0, NONE, R_LAST_USE)]
+        assert_equal(written(&mut cx, &[text, n, text], &[lent]), (whole.clone(), [false]))
+        given := tuple(&mut cx, &[own, n])
+        assert_equal(written(&mut cx, &[own, n], &[given]), ([], [true]))
+        # And of the one parameter that is a tuple.
+        nested := tuple(&mut cx, &[lent, n])
+        assert_equal(written(&mut cx, &[lent, n], &[nested]), (whole, [false]))
+
+    it("a tuple that does not fill the parameters is refused"):
+        let (mut cx, own, _) = types()
+        text := u32(STRING)
+        pair := tuple(&mut cx, &[text, own])
+        for params in [[text, own, own], [text, text, own], [own, text, own]]:
+            let (mut b, _) = calls(&mut cx, &params, &[pair])
+            assert(run(&mut cx, &mut b).is_err())
+
+    it("a closure counts on entry only the references of a parameter that it takes"):
+        let (mut cx, own, mixed) = types()
+        for (t, part) in [(own, NONE), (mixed, PART_REFERENCES), (u32(STRING), PART_LOCAL)]:
+            let mut d = draft()
+            f := cx.pool.intern_ty(
+                &.Fn(cx.pool.list(&[t]), u32(VOID), EMPTY_ROW, false, FIXED, NO_DEPS),
+            )
+            p := d.param(t)
+            m := d.b.open_sub(&[p])
+            inner := d.b.open_block()
+            let mut states: List[u32] = []
+            for at in [AT_ENTRY, AT_COLD]:
+                info := Info { at, part: PART_LOCAL, index: p, reason: R_LAST_USE }
+                states.push(d.b.emit(RETAIN, 0, info.write(&mut d.b.body), u32(VOID), 1))
+            root := d.b.close_block(inner, NONE, u32(VOID), 1)
+            _ := d.b.close_sub(&m, root, f, 1)
+            let mut b = d.body()
+            for i in &states:
+                b.a[usize(*i)] = b.sub_root[1]
+            stored := b.clone()
+            run(&mut cx, &mut b).unwrap()
+            assert_equal(check(&mut cx, &b), .None)
+            for i in &states:
+                assert_equal(read_info(&b, usize(*i)).map(fn(c): c.part).unwrap_or(NONE), part)
+                listed := b.record(b.a[usize(b.sub_root[1])]).contains(i)
+                assert_equal(listed, part != NONE)
+            assert_equal(check(&mut cx, &stored).is_some(), part != PART_LOCAL)
+            # Nor may it count references that the parameter does not hold.
+            if part == PART_REFERENCES:
+                b.local_ty[usize(p)] = own
+                assert_equal(
+                    check(&mut cx, &b),
+                    .Some("%${states[0]} counts references that \$$p does not hold"),
+                )
+
+    it("the verifier refuses a count that ends twice, or never"):
+        let (mut cx, own, mixed) = types()
+        text := u32(STRING)
+        both := tuple(&mut cx, &[text, own])
+        params := [text, own, text, own, mixed]
+        args := [text, own, both, mixed]
+        # What spoils the body, given the arguments, the call and the first end, of
+        # `%A`; then come two of `%C` and two of `%D`.
+        let spoils: List[(string, fn(&mut Body, &List[u32], u32, usize) -> void)] = [
+            (
+                "takes %A, which its callee is only lent",
+                fn(b, args, call, _e):
+                    b.takes.push((args[0], call))
+                    b.takes.sort()
+            ),
+            (
+                "gives its callee %B, which it does not take",
+                fn(b, args, _call, _e): b.takes.retain(fn(row): row._0 != args[1])
+            ),
+            (
+                "takes all of %C, of which its callee is lent a part",
+                fn(b, args, call, _e):
+                    b.takes.retain(fn(row): row._0 != args[2])
+                    b.takes.push((args[2], call))
+                    b.takes.sort()
+            ),
+            (
+                "ends not each part of %C that its callee is lent",
+                fn(b, _args, _call, end): b.tags[end + 1] = LOAN_END
+            ),
+            (
+                "ends not each part of %C that its callee is lent",
+                fn(b, _args, _call, end): b.tags[end + 2] = DROP
+            ),
+            (
+                "ends not each part of %C that its callee is lent",
+                fn(b, args, _call, _e): b.takes.retain(fn(row): row._0 != args[2])
+            ),
+            (
+                "ends not each part of %D that its callee is lent",
+                fn(b, _args, _call, end): b.b[end + 3] = R_LAST_USE
+            ),
+            (
+                "has a spread argument that fills no whole parameters",
+                fn(b, args, _call, _e): b.ty[usize(args[2])] = b.ty[usize(args[1])]
+            ),
+        ]
+        for (why, spoil) in &spoils:
+            let (mut b, call) = calls(&mut cx, &params, &args)
+            given := b.call_args(usize(call))
+            run(&mut cx, &mut b).unwrap()
+            end := b.len() - 5
+            assert_equal(b.tags[end], DROP)
+            spoil(&mut b, &given, call, end)
+            let mut want = "call %$call $why"
+            for (name, v) in [("%A", given[0]), ("%B", given[1]), ("%C", given[2]), ("%D", given[3])]:
+                want = want.replace(name, "%$v")
+            assert_equal(check(&mut cx, &b), .Some(want))
+
+    it("the verifier refuses a call that leaves open what it ends"):
+        let (mut cx, _, _) = types()
+        text := u32(STRING)
+        let (b, call) = calls(&mut cx, &[text], &[text])
+        assert_equal(
+            check(&mut cx, &b),
+            .Some("%${call + 1} leaves open which arguments its call ends"),
+        )

@@ -15,7 +15,7 @@
 ## what its environment holds, as the emitter does: a copy is a local of
 ## the body's own, a shared capture is the cell, a frame cell is the
 ## frame's, and each parameter takes the argument when the passes say the
-## call gives it away (`pass_value`, as `moves_value` asks) and its body
+## call gives it away (`pass_value`, as `takes_counts` asks) and its body
 ## does not copy it on entry.
 ##
 ## It misses what it does not model: a write a callee makes other than
@@ -29,7 +29,7 @@
 use std.mem.replace
 use pkg.own.shape.provider_ref
 use pkg.own.cx.OwnCx
-use pkg.own.shape.moves_value
+use pkg.own.shape.takes_counts
 use pkg.own.storage.IN_CELL
 use pkg.tir.body.{
     Body,
@@ -1431,7 +1431,7 @@ impl['a] Machine['a]:
                 if owned:
                     held := self.value(v)
                     self.retain(&held)?
-            else if moves_value(b, self.cx, i, &op, NONE) && !owned:
+            else if takes_counts(b, self.cx, i, &op, NONE) && !owned:
                 held := self.value(v)
                 if run != NONE:
                     # The body copies it on entry, and the call ends first.

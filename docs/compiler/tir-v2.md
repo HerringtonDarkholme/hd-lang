@@ -819,6 +819,13 @@ statement is that an LLVM backend could lower it as written.
   it makes from the body at hand. They keep instruction numbers and write
   their facts as TIR, as LLVM's link-time passes rewrite the merged module
   and not its files.
+- **Arguments of function values** ([inputs.hd](../../selfhost/src/memory/inputs.hd),
+  on the link's copy, before the conventions). A stored body cannot say
+  which arguments a function value only borrows, as an instance's types
+  decide it, so it has the call take each that does not copy and end what
+  was lent. The link writes those ends out as the `Drop`s they are, and
+  the call takes the rest. rustc's `ElaborateDrops` makes a conditional
+  drop static in the same way, once it knows what a call moved.
 - **Conventions** ([borrows.hd](../../selfhost/src/memory/borrows.hd), on
   the link's copy). A stored body states a count on entry for each
   parameter and each capture that it owns (`Retain root Entry local $l`),

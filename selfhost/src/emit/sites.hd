@@ -9,46 +9,45 @@ use std.collections.Set
 use pkg.program.build.Build
 use pkg.program.effects.effects
 use pkg.program.owning.{Job, Owning, own_types, owning}
-use pkg.program.sites.{Counts, counts_of, quiet_calls}
+use pkg.program.sites.{quiet_calls, taken_args}
 use pkg.tir.body.Body
 
 # What answers for the callees.
 struct Asked:
     build: Build
     cx: Owning
-    # Whether the build names its counts.
-    named: bool
 
 pub struct Sites:
     # `.None` in a link that a test makes, whose calls take nothing with a
     # count and may all write.
     asked: Asked?
     # By body.
-    counts: Map[u32, *Counts] = {}
+    taken: Map[u32, *List[(u32, u32)]] = {}
     quiet: Map[u32, *List[u32]] = {}
     notes: Map[u32, List[u32]] = {}
 
 ## The answers for the bodies of the link that `build` answers for.
-pub fn sites_of(build: &Build, named: bool) -> Sites:
+pub fn sites_of(build: &Build) -> Sites:
     cx := owning(build, &own_types(effects(build.clone())), Job {})
-    Sites { asked: .Some(Asked { build: build.clone(), cx, named }) }
+    Sites { asked: .Some(Asked { build: build.clone(), cx }) }
 
 pub fn no_sites() -> Sites:
     Sites { asked: .None }
 
 impl Sites:
-    ## What the calls of `b`, the link's body `at`, do with counts.
-    pub fn counts(&mut self, at: u32, b: &Body) -> *Counts:
-        match self.counts.get(&at):
+    ## The arguments that the calls of `b`, the link's body `at`, take.
+    pub fn taken(&mut self, at: u32, b: &Body) -> *List[(u32, u32)]:
+        match self.taken.get(&at):
             .Some(known) => return *known
             .None => pass
+        let none: List[(u32, u32)] = []
         made := box(
             match self.answers():
-                .Some(on) => counts_of(&on.cx, b, on.named)
-                .None => Counts {}
+                .Some(on) => taken_args(&on.cx, b)
+                .None => none
         )
         self.used(at)
-        self.counts[at] = made
+        self.taken[at] = made
         made
 
     ## The calls of `b`, the link's body `at`, that write no memory their
@@ -84,7 +83,7 @@ impl Sites:
     ## Has no call of body `at` take a count, or be known not to write: the
     ## body of a shim, whose counts are its own statements.
     pub fn counts_nothing(&mut self, at: u32) -> void:
-        self.counts[at] = box(Counts {})
+        self.taken[at] = box([])
         self.quiet[at] = box([])
 
     ## Has body `at` make the quiet calls `calls`, as a test says.
@@ -106,6 +105,6 @@ impl Sites:
 
     ## Forgets body `at`.
     pub fn forget(&mut self, at: u32) -> void:
-        _ := self.counts.remove(&at)
+        _ := self.taken.remove(&at)
         _ := self.quiet.remove(&at)
         _ := self.notes.remove(&at)

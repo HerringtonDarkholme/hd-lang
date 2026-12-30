@@ -8,6 +8,7 @@ pub use self.{
     environments,
     flags,
     homes,
+    inputs,
     lent,
     passes,
     reads,

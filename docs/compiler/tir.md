@@ -882,6 +882,16 @@ closure's environment. A function over a task's frame has those bytes in the fra
 which its environment may not outlive. A default argument that gives a new object
 has the counted type in a link's copy, whatever its parameter's type says.
 
+What a function value takes of its arguments is stated too
+(`selfhost/src/memory/inputs.hd`). A stored body has its call take an argument
+that does not copy, with a `Release` of the call's arguments after it. In a link's
+copy no such `Release` is left. An argument that the callee was only lent has its
+`Drop` after the call, which does not take it. Where the callee was lent a part, that
+part has the `Drop`: a member of a spread tuple, or the counted references of the
+value or of a member, for the reason `R_REFERENCES`. A `LoanEnd` then takes the rest.
+The entry statement of a closure's parameter that it takes counts its references alone
+(part `PART_REFERENCES`), or is gone.
+
 An object that lies in the function's frame has no count at all, nor does a copy
 of its address. The same pass takes out each count of one that the ownership
 passes stated, and a local that holds only those ends with a `LoanEnd`.

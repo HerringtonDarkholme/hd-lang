@@ -166,13 +166,13 @@ fn nested[T](x: T) -> T:
 >   local $0 x: T [param read]
 >   local $1 s: nested#1 [param read]
 >   local $3 u: nested#2 [param read]
->   %0 = Retain %33 Entry local $0 #0 : ()
+>   %0 = Retain %31 Entry local $0 #0 : ()
     fn a[S](s: S) -> S:
 >   %1 = Retain %18 Entry local $1 #0 : ()
 >   %18 = Block %15 : nested#1
 >   %19 = Closure #1 : fn(nested#1) -> nested#1
 >   %20 = Drop [%19] : ()
->   %33 = Block %29 : T
+>   %31 = Block %28 : T
 > app/main/nested#1
 >   local $0 s: usize [param read]
 >   %7 = Block %5 : usize
@@ -221,12 +221,10 @@ fn nested[T](x: T) -> T:
 >   %24 = Intrinsic Empty [] : ()
 >   %25 = CallValue %22 [%23] : T
 >   %26 = Release %25 Operation arguments #2 : ()
->   %27 = Drop [%23] : ()
->   %28 = Drop [%22] : ()
->   %29 = CallValue %21 [%25] : T
->   %30 = Release %29 Operation arguments #2 : ()
->   %31 = Drop [%25] : ()
->   %32 = Drop [%21] : ()
+>   %27 = Drop [%22] : ()
+>   %28 = CallValue %21 [%25] : T
+>   %29 = Release %28 Operation arguments #2 : ()
+>   %30 = Drop [%21] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$1]
 >   exit sub 2 drops [$3]

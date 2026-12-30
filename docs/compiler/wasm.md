@@ -1457,7 +1457,8 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   member counted on one side and local on the other
   (`Types.input_mode` of `pkg.program.types`). A noncopy aggregate
   still transfers its native ownership and other owned counts;
-  `pkg.memory.borrows` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
+  `pkg.memory.inputs` states the count of the borrowed references apart
+  (`Retain … references`). Other inputs keep type-selected ownership.
   A cold constructor or fresh entry acquires borrowed inputs'
   counts before keeping them; polling reuses those saved owners.
   A cold frame counts the object of each thin
@@ -1867,8 +1868,9 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   convention above: they acquire borrowed inputs' counts or receive transferred
   owners. Fresh entries use that same convention.
 - **Function-value inputs.** Copy values and references arrive borrowed;
-  noncopy values transfer their native ownership, retaining a borrowed
-  thin-reference count carrier when reference variance requires one.
+  noncopy values transfer their native ownership, but for the thin
+  references they hold by value, whose counts stay with the caller, as
+  reference variance requires.
   `pkg.program.types` answers both once per type, for the passes and for
   the emitter (`Answers.input` of `pkg.emit.layout`).
   An owning declaration adapter or closure entry acquires its own count.
@@ -1880,9 +1882,10 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   function value give each owned argument its count: by a move when the
   call consumes the argument, else by one retain.
   Function-value tuple spreads follow the common input ABI: Copy inputs
-  borrow, and noncopy inputs transfer native ownership. An adjacent release
-  packet names the borrowed reference-count carrier the caller still owns;
-  there is no per-component retain packet. Function-reference adapters bridge
+  borrow, and noncopy inputs transfer native ownership. The link's copy of
+  the body ends what the caller still owns right after the call: a `Drop` of
+  an argument, of a member, or of the references in one (`pkg.memory.inputs`).
+  Function-reference adapters bridge
   the common borrowed inputs to their declaration's ownership, copying only
   what that target owns.
   A synchronous dynamic call hands in a native value that
