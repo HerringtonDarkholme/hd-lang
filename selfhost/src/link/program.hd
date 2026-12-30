@@ -348,6 +348,7 @@ fn prepared(
     previous := replace(&mut job.previous, .None)
     input := Input {
         memory64: job.settings.wasm64,
+        native: job.on(NATIVE) && !job.on(TOOLS | AUDITS),
         optimized: job.has(F_EMIT_OPTIMIZED),
         inline_counts: job.has(F_INLINE_COUNTS),
         double: job.has(F_DOUBLE_ADD),
