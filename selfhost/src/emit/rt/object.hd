@@ -10,7 +10,6 @@
 ## 8 recursive glues and masks it names.
 use pkg.emit.code.{I32, I64}
 use pkg.emit.layout.{HEADER, Leaf}
-use pkg.emit.op
 use pkg.emit.rt.program.{
     BUFFERED,
     CLASS_MASK,
@@ -21,7 +20,7 @@ use pkg.emit.rt.program.{
     MASK_WORDS,
     Program,
 }
-use pkg.emit.rt.write.{Asm, ONES}
+use pkg.emit.rt.write.ONES
 use pkg.emit.sym.{Counted, Helper, Sym}
 use pkg.emit.unit.Unit
 use pkg.low.runtime.Rt
@@ -509,34 +508,6 @@ pub fn descriptor(b: &mut Rt, p: &Program, glue: Sym?, cyclic: bool, kind: u8) -
             told := if p.allocation_kinds && p.checked(): Option.Some(kind) else: .None
             b.descriptor(s, told, if cyclic: CYCLIC else: 0, cyclic)
         .None => b.number(0)
-
-## Pushes a new object's descriptor: its release glue's slot plus one, 0 for
-## none, with the cycle bit for a type that can be in one. `drains` marks a
-## glue that can call itself, for the drain to name.
-pub fn push_desc(f: &mut Asm, glue: Sym?, cyclic: bool, drains: bool) -> void:
-    match glue:
-        .Some(s) =>
-            id := f.symbol(s)
-            f.Code.push(.Glue(id))
-            f.with_i32(op.I32_ADD, if cyclic: CYCLIC + 1 else: 1)
-            if cyclic || drains:
-                f.Code.push(.DrainGlue(id))
-        .None => f.i32(0)
-
-## [`push_desc`] of an object whose glue says its kind to a checked build's
-## report.
-pub fn push_kind(f: &mut Asm, p: &Program, glue: Sym?, cyclic: bool, kind: u8) -> void:
-    if !p.allocation_kinds || !p.checked():
-        push_desc(f, glue, cyclic, false)
-        return
-    match glue:
-        .Some(s) =>
-            id := f.symbol(s)
-            f.Code.push(.Descriptor(id, kind))
-            f.with_i32(op.I32_ADD, if cyclic: CYCLIC + 1 else: 1)
-            if cyclic:
-                f.Code.push(.DrainGlue(id))
-        .None => f.i32(0)
 
 ## The owned-address mask of a release glue over `parts` of the payload
 ## `leaves`, when one says it all: a bit for each payload word that holds a

@@ -299,8 +299,6 @@
     call $room
     local.tee $t4
     local.set $t5
-    i32.const 0
-    local.set $t6
     loop
       local.get $t3
       local.get $t6
@@ -357,7 +355,7 @@
     local.set $t7
     local.set $t8
     local.set $t9
-    local.set $t4
+    local.set $t6
     local.get $t3
     i32.const 0
     local.set $t10
@@ -368,8 +366,8 @@
     local.get $t11
     local.get $t10
     local.set $t3
+    local.set $t4
     local.set $t5
-    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -377,16 +375,16 @@
     i32.const 8
     i32.add
     local.tee $t13
-    local.get $t6
+    local.get $t5
     i32.store $heap
     local.get $t13
-    local.get $t5
+    local.get $t4
     i32.store $heap offset=4
     local.get $t13
     local.get $t3
     i32.store $heap offset=8
     local.get $t13
-    local.get $t4
+    local.get $t6
     local.get $t9
     local.get $t8
     local.get $t7

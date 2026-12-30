@@ -154,7 +154,7 @@
     end
     local.get $t2
   )
-  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32 i64 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t5 i64) (local $t1 i64) (local $t7 i32) (local $t8 i64)
+  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32 i64 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t3 i32) (local $t6 i64) (local $t1 i64) (local $t7 i32) (local $t8 i64)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
@@ -169,25 +169,19 @@
     local.get $t1
     i32.wrap_i64
     local.set $t2
-    i32.const 0
-    local.set $t3
-    i32.const 0
-    local.set $t4
-    i64.const 0
-    local.set $t5
     local.get $t1
     i64.eqz
     if
       local.get $t0
       call $rt:dec'2
       local.set $t0
-      local.set $t6
       local.set $t3
-      local.get $t6
       local.set $t4
-      local.get $t6
-      i64.extend_i32_u
+      local.get $t3
       local.set $t5
+      local.get $t3
+      i64.extend_i32_u
+      local.set $t6
     end
     local.get $t1
     i64.const 1
@@ -207,17 +201,17 @@
       i64.sub
       i64.xor
       local.get $t7
-      local.set $t6
-      local.tee $t5
+      local.set $t3
+      local.tee $t6
       i32.wrap_i64
-      local.set $t4
-      local.get $t6
+      local.set $t5
+      local.get $t3
       local.set $t0
     end
     local.get $t2
-    local.get $t3
     local.get $t4
     local.get $t5
+    local.get $t6
     local.get $t0
   )
   (func $rt:dec'2 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t6 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32)

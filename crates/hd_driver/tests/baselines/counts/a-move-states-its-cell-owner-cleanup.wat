@@ -1042,8 +1042,6 @@
     i32.and
     i32.eqz
     if
-      i32.const 0
-      local.set $t1
       local.get $t0
       i32.load $heap offset=24
       local.tee $t1

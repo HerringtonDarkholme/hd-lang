@@ -22,6 +22,7 @@ use pkg.emit.sym.Reason
 use pkg.emit.unit.{CountAction, Ins, Site}
 use pkg.low.blocks.{Layout, layout}
 use pkg.low.func.{COLD, EXCHANGE, Func, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.lanes.{CONST, SHUFFLE}
 
 ## What a function's names stand for: each some instructions of its unit.
 pub struct Names:
@@ -301,6 +302,8 @@ impl['a] Writer['a]:
                     self.length(f.args[from + 2], self.wide && !self.outside[usize(f.args[from])]),
                 ]
             .Grow => [self.length(f.args[from], self.wide && f.imm[i] == u64(HEAP))]
+            # Two numbers that the instruction itself has.
+            .Vector if holds_bytes(f.imm[i]) => [for k in from..to - 2 => self.operand(f.args[k])]
             _ if self.turns(i) => [self.operand(f.args[from + 1]), self.operand(f.args[from])]
             _ if shifts(f.op[i]) =>
                 by := self.operand(f.args[from + 1])
@@ -422,9 +425,12 @@ impl['a] Writer['a]:
                 self.slots[i] = self.size
                 self.size += (u32(f.imm[i]) + 7) & ~7
         self.vars = List::filled(f.vars.len(), NO_VALUE)
-        if !self.l.loops[0]:
-            let mut seen: List[bool] = List::filled(f.vars.len(), false)
-            for i in 0..f.block_end(0):
+        # In the blocks before any loop, the first that names a variable.
+        let mut seen: List[bool] = List::filled(f.vars.len(), false)
+        for b in &self.l.order.clone():
+            if self.l.loops[usize(*b)]:
+                break
+            for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
                 if f.op[i] != .Set && f.op[i] != .Get:
                     continue
                 x := usize(f.imm[i])
@@ -437,7 +443,7 @@ impl['a] Writer['a]:
                 v := usize(o.of)
                 if o.more != 0:
                     continue
-                if f.op[v] == .Param && reads[usize(f.imm[v])] == 1:
+                if *b == 0 && f.op[v] == .Param && reads[usize(f.imm[v])] == 1:
                     self.vars[x] = u32(f.imm[v])
                     self.skips[i] = true
                 else if f.op[v] == .Const && f.imm[v] == 0:
@@ -894,9 +900,13 @@ impl['a] Writer['a]:
                 if !self.wide || imm == u64(EXCHANGE):
                     self.plain(op.I64_EXTEND_I32_S)
             .Call => self.call(i)
-            .CallValue => self.all(usize(imm))
+            .CallValue => self.call(i)
             .Poll => pass
             .Fence => self.plain(op.ATOMIC_FENCE)
+            .Vector if holds_bytes(imm) =>
+                code := if imm == u64(CONST): op.V128_CONST else: op.I8X16_SHUFFLE
+                let (a, b) = (f.imm[usize(f.args[to - 2])], f.imm[usize(f.args[to - 1])])
+                self.ins(Wasm { code, a, b, simd: 0 })
             # The number, and the lane it names, if any.
             .Vector => self.ins(Wasm { code: op.SIMD, a: imm & 0xFFFF, b: imm >> 16, simd: 0 })
             .Select => self.plain(op.SELECT)
@@ -957,7 +967,9 @@ impl['a] Writer['a]:
         self.ins(mem(code, offset, size.trailing_zeros(), memory))
 
     # A call. One that seldom runs goes through the table, so that an engine
-    # writes none of its body in place of it.
+    # writes none of its body in place of it. One whose results the function
+    # returns at once leaves it first, but where bytes of the function's own are
+    # to be given back after the call, which may read them.
     fn call(&mut self, i: usize) -> void:
         f := self.f
         if f.known[i] & COLD != 0:
@@ -1016,9 +1028,10 @@ impl['a] Writer['a]:
 
     # What call `i` is.
     fn called(&self, i: usize) -> List[Ins]:
-        tail := self.f.known[i] & TAIL != 0
+        tail := self.f.known[i] & TAIL != 0 && self.size == 0
         [for ins in self.names.of(self.f.imm[i]) => match ins:
             .Call(to, site) if tail => .Call(to, Site { at: site.at, tail })
+            .CallIndirect(of, site) if tail => .CallIndirect(of, Site { at: site.at, tail })
             other => other]
 
     # Writes call `i`, a count.
@@ -1137,6 +1150,10 @@ fn atomic(o: Op, size: u32) -> u8:
         .AtomicWake => op.MEMORY_ATOMIC_NOTIFY
         _ => pick(op.I32_ATOMIC_RMW_CMPXCHG, op.I64_ATOMIC_RMW_CMPXCHG)
 
+# Whether the operation of vectors `number` has 16 bytes in its code.
+fn holds_bytes(number: u64) -> bool:
+    number == u64(CONST) || number == u64(SHUFFLE)
+
 # The code of `o`, which gives a value of `class` from ones of class `of`.
 fn arithmetic(o: Op, class: u8, of: u8, size: u32) -> u8:
     pick := fn(w: u8, l: u8, s: u8, d: u8) -> u8:
@@ -1233,14 +1250,15 @@ fn arithmetic(o: Op, class: u8, of: u8, size: u32) -> u8:
 tests:
     use pkg.emit.code.I32 as WORD
     use pkg.emit.layout.{Leaf, VAL_V128}
+    use pkg.emit.rt.probe.key
     use pkg.emit.sym.Helper
     use pkg.low.runtime.{For, Rt, new_rt}
     use pkg.wasm_opt.case.text
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
 
     # A function of `params` words that gives one.
     fn building(params: usize) -> Rt:
-        new_rt("f", &List::filled(params, WORD), &[WORD], For {})
+        new_rt("f", &List::filled(params, WORD), &[WORD], For { retains: key(0) })
 
     fn code_of(b: Rt) -> string:
         text(&b.finish().main)
@@ -1269,9 +1287,30 @@ tests:
             "get 1; get 0; I64Load 4 3 0; Simd 18 0; Simd 29 0; I64Store 4 3 0; get 0",
         )
 
+    it("the sixteen bytes that an operation of vectors has are in its code"):
+        let mut b = building(1)
+        let (low, high) = (b.long(3), b.long(4))
+        v := b.f.add(.Vector, .Some(.V128), &[low, high], imm=u64(CONST))
+        both := b.f.add(.Vector, .Some(.V128), &[v, v, high, low], imm=u64(SHUFFLE))
+        b.store(b.param(0), 0, both)
+        b.give(&[b.param(0)])
+        assert_equal(
+            code_of(b),
+            "V128Const 3 4; set 1; get 0; get 1; get 1; I8x16Shuffle 4 3; SimdMem 11 0 4 0; get 0",
+        )
+
+    it("a function with bytes of its own gives them back after its last call"):
+        given := "get 1; call 0; get 1; i32 8; I32Add; global.set 0"
+        for (own, wanted) in [(false, "get 0; call 0 tail"), (true, given)]:
+            let mut b = building(1)
+            at := if own: b.room(8) else: b.param(0)
+            results := b.call(.Helper(.Alloc), &[at], &[.I32])
+            b.last(&results)
+            assert(code_of(b).ends_with(wanted), wanted)
+
     it("the exchange buffer is a memory with addresses of 32 bits, whatever the heap has"):
         for memory64 in [false, true]:
-            let mut b = new_rt("f", &[WORD], &[WORD], For { memory64 })
+            let mut b = new_rt("f", &[WORD], &[WORD], For { memory64, retains: key(0) })
             at := b.exchange(b.param(0))
             v := b.f.add(.LoadU, .Some(.I32), &[at], imm=3, size=1)
             b.copy(b.size(16), b.past(at, 8), 40)
@@ -1290,6 +1329,24 @@ tests:
         b.give(&[b.pair(.Mul, old, b.get(x))])
         # The variable has the parameter's local.
         assert_equal(code_of(b), "get 0; tee 1; i32 1; I32Add; set 0; get 1; get 0; I32Mul")
+
+    it("a variable that is first 0 has that already, but in a loop"):
+        for around in [false, true]:
+            let mut b = building(1)
+            let (again, no) = (b.label(), b.label())
+            b.leave(b.param(0), no)
+            if around:
+                b.place(again)
+            x := b.starts(b.number(0))
+            some := b.then(b.load(.I32, b.param(0), 0))
+            b.set(x, b.param(0))
+            b.place(some)
+            b.store(b.param(0), 4, b.get(x))
+            if around:
+                b.branch(b.load(.I32, b.param(0), 8), again, no)
+            b.place(no)
+            b.give(&[b.param(0)])
+            assert_equal(code_of(b).contains("i32 0"), around)
 
     it("both ways of a test are an `if` with an `else`"):
         let mut b = building(1)
