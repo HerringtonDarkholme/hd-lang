@@ -327,6 +327,9 @@ pub fn lent_values(b: &Body, cx: *dyn OwnCx, i: usize) -> List[u32]:
         if arg_of(op).is_some() && cx.counted_refs_only(b.ty[usize(op.value)]):
             if !takes_counts(b, cx, i, op, NONE):
                 lend_through(b, op.value, &mut out)
+    # A local function's default may refer to what its closure captured.
+    if tag == CALL_VALUE && !is_const(b.a[i]):
+        lend_through(b, b.a[i], &mut out)
     out
 
 ## The argument position of `op`, for an argument.

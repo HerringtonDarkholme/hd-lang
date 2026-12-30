@@ -4,14 +4,10 @@ exit: 0
 -- stdout
 option counted
 == @build: native checked
-exit: 0
--- stdout
-option counted
+host failed: a native build runs on hd's own engine: test with `--features native`
 == @build: release checked
 exit: 0
 -- stdout
 option counted
 == @build: native release checked
-exit: 0
--- stdout
-option counted
+host failed: a native build runs on hd's own engine: test with `--features native`

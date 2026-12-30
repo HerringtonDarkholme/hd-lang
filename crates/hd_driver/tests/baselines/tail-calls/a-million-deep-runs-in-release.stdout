@@ -7,9 +7,4 @@ true
 384118
 7
 == @build: native release
-exit: 0
--- stdout
-true
-true
-384118
-7
+host failed: a native build runs on hd's own engine: test with `--features native`

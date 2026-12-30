@@ -4,14 +4,10 @@ exit: 0
 -- stdout
 done
 == @build: native checked
-exit: 0
--- stdout
-done
+host failed: a native build runs on hd's own engine: test with `--features native`
 == @build: release checked
 exit: 0
 -- stdout
 done
 == @build: native release checked
-exit: 0
--- stdout
-done
+host failed: a native build runs on hd's own engine: test with `--features native`

@@ -8,14 +8,10 @@ exit: 0
 -- stdout
 static and owning releases preserved
 == @build: std native release
-exit: 0
--- stdout
-static and owning releases preserved
+host failed: a native build runs on hd's own engine: test with `--features native`
 == @build: std release checked
 exit: 0
 -- stdout
 static and owning releases preserved
 == @build: std native release checked
-exit: 0
--- stdout
-static and owning releases preserved
+host failed: a native build runs on hd's own engine: test with `--features native`

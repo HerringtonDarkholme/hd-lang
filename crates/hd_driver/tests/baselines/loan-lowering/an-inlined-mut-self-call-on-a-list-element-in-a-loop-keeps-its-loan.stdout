@@ -30,22 +30,6 @@ global true
 pointer 2
 map true field true tuple true
 == @build: native dev
-exit: 0
--- stdout
-grid true true
-flat true
-nested call 1
-neighbour true
-global true
-pointer 2
-map true field true tuple true
+host failed: a native build runs on hd's own engine: test with `--features native`
 == @build: native release
-exit: 0
--- stdout
-grid true true
-flat true
-nested call 1
-neighbour true
-global true
-pointer 2
-map true field true tuple true
+host failed: a native build runs on hd's own engine: test with `--features native`

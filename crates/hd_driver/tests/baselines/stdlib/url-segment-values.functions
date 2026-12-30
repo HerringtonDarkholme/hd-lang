@@ -365,6 +365,7 @@ std/collections.list/grow_one#0 [(string, string)]
 std/collections.list/grow_one#0 [u8]
 std/collections.list/grow_one#0 [usize]
 std/format/impl Display for string.write#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/url_internal/url_encode_component#0
 std/url_internal/url_decode_component#0

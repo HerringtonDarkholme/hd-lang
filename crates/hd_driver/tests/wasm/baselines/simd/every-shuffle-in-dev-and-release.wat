@@ -194,90 +194,76 @@
     local.get $c.1
     local.get $c.0
   )
-  (func $shuffled (param $a v128) (param $b v128) (param $at v128) (result v128) (local $t0 i32) (local $own v128) (local $t1 v128) (local $t2 v128)
+  (func $shuffled (param $a v128) (param $b v128) (param $at v128) (result v128) (local $own v128) (local $t0 v128) (local $t1 v128)
     ;; 43 |     a.shuffle_dyn(b, at)
     block
-      block
-        i32.const 8
-        local.set $t0
-        br 0
-      end
-      local.get $t0
-      i32.const 255
-      i32.and
+      i32.const 8
       i8x16.splat
       local.set $own
       local.get $at
       local.get $own
       i8x16.lt_u
       local.set $own
-      block
-        i32.const 8
-        local.set $t0
-        br 0
-      end
-      local.get $t0
-      i32.const 255
-      i32.and
+      i32.const 8
       i8x16.splat
-      local.set $t1
+      local.set $t0
       local.get $at
-      local.get $t1
+      local.get $t0
       i8x16.sub
-      local.set $t1
+      local.set $t0
       v128.const i32x4 0x01010000 0x03030202 0x05050404 0x07070606
-      local.set $t2
-      local.get $t1
-      local.get $t2
-      i8x16.swizzle
       local.set $t1
+      local.get $t0
+      local.get $t1
+      i8x16.swizzle
+      local.set $t0
       v128.const i32x4 0x07070707 0x07070707 0x07070707 0x07070707
-      local.set $t2
+      local.set $t1
+      local.get $t0
       local.get $t1
-      local.get $t2
       i8x16.gt_u
-      local.set $t2
+      local.set $t1
+      local.get $t0
       local.get $t1
-      local.get $t2
       v128.or
       i32.const 1
       i8x16.shl
-      local.set $t1
+      local.set $t0
       v128.const i32x4 0x01000100 0x01000100 0x01000100 0x01000100
-      local.set $t2
-      local.get $t1
-      local.get $t2
-      i8x16.add
       local.set $t1
-      local.get $b
+      local.get $t0
       local.get $t1
+      i8x16.add
+      local.set $t0
+      local.get $b
+      local.get $t0
       i8x16.swizzle
       local.set $b
       local.get $own
       i16x8.extend_low_i8x16_s
       local.set $own
       v128.const i32x4 0x01010000 0x03030202 0x05050404 0x07070606
-      local.set $t1
+      local.set $t0
       local.get $at
-      local.get $t1
+      local.get $t0
       i8x16.swizzle
       local.set $at
       v128.const i32x4 0x07070707 0x07070707 0x07070707 0x07070707
-      local.set $t1
+      local.set $t0
       local.get $at
-      local.get $t1
+      local.get $t0
       i8x16.gt_u
-      local.set $t1
+      local.set $t0
       local.get $at
-      local.get $t1
+      local.get $t0
       v128.or
       i32.const 1
       i8x16.shl
       local.set $at
       v128.const i32x4 0x01000100 0x01000100 0x01000100 0x01000100
-      local.set $t1
+      local.set $t0
       local.get $at
-      local.get $t1
+      local.get $t0
       i8x16.add
       local.set $at
       local.get $a

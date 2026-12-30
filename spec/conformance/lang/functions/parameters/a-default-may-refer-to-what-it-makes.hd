@@ -1,0 +1,110 @@
+# test: an omitted argument that refers to a part of a value that its default makes is read whole
+# Spec 07 Default Values: fn.default.eval; Spec 13: ref.dep.scope.temporary, ref.dep.temporary.
+# expect-stdout: made3made1
+# expect-stdout: made3made2
+# expect-stdout: made3made3
+# expect-stdout: made3made4
+# expect-stdout: made3made5
+# expect-stdout: made3made7
+# expect-stdout: made3made8made85
+# expect-stdout: made3made12made13
+# expect-stdout: made3made9
+# expect-stdout: made3ownmade10
+# expect-stdout: made3made11
+# expect-stdout: made3made20made14
+# expect-stdout: made3made21made14
+struct Part:
+    s: string
+
+trait Named:
+    fn name(&self) -> string
+
+struct Tally:
+    part: Part
+
+impl Tally:
+    fn whole(&self) -> &Part:
+        &self.part
+
+impl Named for Tally:
+    fn name(&self) -> string:
+        self.part.s
+
+fn plain(n: i32) -> Tally:
+    Tally { part: Part { s: "made${n}" } }
+
+fn make(n: i32) -> *mut Tally:
+    box(plain(n))
+
+fn named(n: i32) -> *dyn Named:
+    make(n)
+
+# New objects of the same sizes take the room of any that was freed too early.
+fn churn() -> string:
+    junk := [for k in 0..40 => make(k)]
+    junk[3].part.s
+
+struct Seen['a]:
+    at: &'a Part = &make(9).part
+
+struct Pair[T]:
+    v: T
+    part: Part
+
+impl[T] Pair[T]:
+    fn show(&self, own: &Part = &self.part, new: &Part = &make(10).part) -> string:
+        churn() + own.s + new.s
+
+trait Shows:
+    fn show(&self, t: &Part = &make(11).part) -> string:
+        churn() + t.s
+
+impl Shows for Tally:
+    pass
+
+fn field(t: &Part = &make(1).part) -> string:
+    churn() + t.s
+
+fn whole(t: &Tally = &*make(2)) -> string:
+    churn() + t.part.s
+
+fn receiver(t: &Part = make(3).whole()) -> string:
+    churn() + t.s
+
+fn object(t: &dyn Named = named(4)) -> string:
+    churn() + t.name()
+
+fn value(t: &Part = &plain(5).part) -> string:
+    churn() + t.s
+
+fn element(t: &Tally = &*[make(6), make(7)][1]) -> string:
+    churn() + t.part.s
+
+fn later(a: &Part = &make(8).part, b: &Part = a, n: usize = b.s.len()) -> string:
+    churn() + a.s + b.s + "$n"
+
+fn both(t: (&Part, &Part) = (&make(12).part, &plain(13).part)) -> string:
+    churn() + t._0.s + t._1.s
+
+fn given['a](n: i32, t: &'a Part = &make(n).part) -> &'a Part:
+    t
+
+pub fn main() -> void $ Console:
+    println(field())
+    println(whole())
+    println(receiver())
+    println(object())
+    println(value())
+    println(element())
+    println(later())
+    println(both())
+    seen := Seen {}
+    println(churn() + seen.at.s)
+    pair := Pair { v: 1, part: Part { s: "own" } }
+    println(pair.show())
+    println(plain(0).show())
+    # A result that depends on the argument may be used until the suite ends.
+    first := given(14)
+    for k in 20..22:
+        each := given(k)
+        println(churn() + each.s + first.s)

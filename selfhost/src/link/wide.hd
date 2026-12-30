@@ -18,7 +18,7 @@ use pkg.emit.op
 use pkg.emit.op.mem
 pub use pkg.emit.passing.{Type, WIDTH, counts, lowered, wide}
 use pkg.emit.passing.{Frame, Slots, frame_of, slots}
-use pkg.emit.sym.{Global, Sym}
+use pkg.emit.sym.{Global, Import, Sym}
 use pkg.emit.unit.{Func, Ins, Site}
 use pkg.link.linker.Linker
 use pkg.wasm_opt.coalesce.renumber
@@ -96,10 +96,7 @@ impl['a] Frames for Linked['a]:
             .Some(.Some(of)) => return .Ok(.Some(of.clone()))
             _ => pass
         match &self.l.m.names[to]:
-            .Import(i) if wide(&i.params, &i.results) =>
-                .Err(
-                    "the import `${i.module}/${i.name}` has too many parameters or results for a host",
-                )
+            .Import(i) if wide(&i.params, &i.results) => .Err(imported(i))
             _ => .Ok(.None)
 
     fn signature(&self, sig: u32) -> Type:
@@ -126,20 +123,13 @@ pub fn run(l: &mut Linker) -> Result[void, string]:
         types.push(type_)
     for (name, id) in &l.exports:
         if types[id].is_some():
-            return .Err("the export `$name` has too many parameters or results for a host")
+            return .Err(exported(&name))
     any = any || l.m.signatures.any(fn(s): wide(&s._0, &s._1))
     if !any:
         return .Ok(())
     known := names(&mut Linked { l, types: &types })
     for k in 0..l.m.funcs.len():
         if l.m.is_final(k):
-            # One in the low-level IR is lowered but for its type
-            # (`pkg.low.wide`), by which the others call it.
-            address := if l.p.memory64: I64 else: I32
-            match &mut l.m.funcs[k]:
-                .Some(f) if wide(&f.params, &f.results) =>
-                    (f.params, f.results) = lowered(&f.params, &f.results, address)
-                _ => pass
             continue
         let .Some(f) = l.m.funcs[k].take() else:
             continue
@@ -148,6 +138,39 @@ pub fn run(l: &mut Linker) -> Result[void, string]:
         l.m.funcs[k] = .Some(f)
         done?
     .Ok(())
+
+## What a link for the native engine does instead: its functions, all in the
+## low-level IR, are lowered but for their type (`pkg.low.wide`), by which the
+## others call them.
+##
+## Cost: each function's type, and one step for each name in its code.
+pub fn types(l: &mut Linker) -> Result[void, string]:
+    for (name, id) in &l.exports:
+        match &l.m.funcs[id]:
+            .Some(f) if wide(&f.params, &f.results) => return .Err(exported(&name))
+            _ => pass
+    address := if l.p.memory64: I64 else: I32
+    for k in 0..l.m.funcs.len():
+        let .Some(f) = &mut l.m.funcs[k] else:
+            continue
+        if !f.is_low():
+            return .Err("ruled out: `${f.name}` is not in the low-level IR")
+        for i in &f.body:
+            match i:
+                .Call(to, _) =>
+                    match &l.m.names[to]:
+                        .Import(i) if wide(&i.params, &i.results) => return .Err(imported(i))
+                        _ => pass
+                _ => pass
+        if wide(&f.params, &f.results):
+            (f.params, f.results) = lowered(&f.params, &f.results, address)
+    .Ok(())
+
+fn exported(name: &string) -> string:
+    "the export `$name` has too many parameters or results for a host"
+
+fn imported(i: &Import) -> string:
+    "the import `${i.module}/${i.name}` has too many parameters or results for a host"
 
 fn function(
     l: &mut Linker,
@@ -522,6 +545,7 @@ tests:
     use pkg.emit.rt.probe.key
     use pkg.emit.tables.TOOLCHAIN
     use pkg.link.probe.{body, made}
+    use pkg.low.runtime.{For, new_rt}
     use pkg.wasm_opt.case.{case, fill}
     use std.testing.{assert, assert_equal}
 
@@ -563,6 +587,34 @@ tests:
         match run(&mut l):
             .Ok(_) => assert(false)
             .Err(why) => assert(why.starts_with("the export `main`"))
+
+    it("a native link only gives a wide function its lowered type"):
+        # `main`, which calls a function of `width` parameters: another one, or the
+        # host's.
+        given := fn(width: usize, hosts: bool) -> Result[List[u8], string]:
+            wide := List::filled(width, I32)
+            let to: Sym = if hosts:
+                .Import(Import { module: "test", name: "seen", params: wide.clone(), results: [] })
+            else:
+                .Inst(key(1))
+            let mut l = made(&[(0, 0, ""), (0, 0, "")])
+            let mut b = new_rt("main", &[], &[], For { native: true, retains: key(9) })
+            args := [for k in 0..width => b.number(u32(k))]
+            _ := b.call(to, &args, &[])
+            l.merge(0, b.finish(), &[], TOOLCHAIN)
+            l.merge(
+                1,
+                new_rt("f", &wide, &[], For { native: true, retains: key(9) }).finish(),
+                &[],
+                TOOLCHAIN,
+            )
+            types(&mut l)?
+            .Ok(l.func(1).unwrap().params.clone())
+        assert(types(&mut made(&[(0, 0, "")])).unwrap_err().starts_with("ruled out"))
+        assert_equal(given(3, false).unwrap(), [I32, I32, I32])
+        assert_equal(given(70, false).unwrap(), [I32])
+        assert_equal(given(3, true).unwrap().len(), 3)
+        assert(given(70, true).unwrap_err().starts_with("the import `test/seen`"))
 
     it("a function of too many locals keeps them in a frame it gives back"):
         let mut l = made(&[(1, 0, "")])

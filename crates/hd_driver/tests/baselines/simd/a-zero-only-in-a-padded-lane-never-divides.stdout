@@ -12,14 +12,8 @@ exit: 0
 -- stdout
 42 -3 -2147483648 -7 22
 == @build: native dev
-exit: 0
--- stdout
-42 -3 -2147483648 -7 22
+host failed: a native build runs on hd's own engine: test with `--features native`
 == @build: native checked
-exit: 0
--- stdout
-42 -3 -2147483648 -7 22
+host failed: a native build runs on hd's own engine: test with `--features native`
 == @build: native release
-exit: 0
--- stdout
-42 -3 -2147483648 -7 22
+host failed: a native build runs on hd's own engine: test with `--features native`
