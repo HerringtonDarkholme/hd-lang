@@ -64,6 +64,7 @@ use std.rt.{
 }
 use std.meta.{cold, inline}
 use std.float_text_internal.parse_decimal
+use std.int_text_internal.{write_signed_decimal, write_unsigned_decimal}
 use std.rt.{
     bytes_len,
     bytes_at,
@@ -1915,108 +1916,12 @@ impl TextSink for StringBuilder:
         TextSink::append_text(&mut self.bytes, text)
 
     fn append_signed(&mut self, value: i64) -> void:
-        mag := spec_magnitude(value)
-        neg := value < 0
-        width := fast_unsigned_width(mag) + (if neg: 1 else: 0)
-        start := self.bytes.spare(width).address
-        if neg:
-            store_u8(start, 45)
-            write_decimal_unsigned(mag, start + 1, width - 1)
-        else:
-            write_decimal_unsigned(mag, start, width)
-        self.bytes.advance(width)
+        start := self.bytes.spare(20).address
+        self.bytes.advance(write_signed_decimal(value, start))
 
     fn append_unsigned(&mut self, value: u64) -> void:
-        width := fast_unsigned_width(value)
-        start := self.bytes.spare(width).address
-        write_decimal_unsigned(value, start, width)
-        self.bytes.advance(width)
-
-# Fast decimal width for common integers (< 10^6) inline; delegates larger
-# values to `unsigned_width`. cost: O(1), <= 3 comparisons on common values.
-fn fast_unsigned_width(value: u64) -> usize:
-    if value < 10:
-        return 1
-    if value < 100:
-        return 2
-    if value < 10_000:
-        return if value < 1_000: 3 else: 4
-    if value < 1_000_000:
-        return if value < 100_000: 5 else: 6
-    unsigned_width(value)
-
-# Two-digit decimal lookup table ("00".."99") in static memory, modeled on
-# Rust `itoa`, fmtlib `format_decimal`, and Go `strconv`.
-@inline(.Always)
-fn decimal_pairs_addr() -> usize:
-    string_bytes(
-        "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899",
-    )
-        .address
-
-# Writes two ASCII digits packed in little-endian `u16` using `store_u8` so
-# stream-concatenation fusion recognizes every write as a plain byte store.
-@inline(.Always)
-fn store_decimal_pair(at: usize, pair: u16) -> void:
-    store_u8(at, u8(pair))
-    store_u8(at + 1, u8(pair >> 8))
-
-# Out-of-line 64-bit chunking for values > u32::MAX: peels 8-digit (10^8) chunks
-# with u64 division, then formats each 8-digit chunk with u32 arithmetic and the
-# 2-digit table. Returns `(remaining_u32, write_cursor)`.
-@inline(.Never)
-fn write_decimal_large(value: u64, end: usize, table: usize) -> (u32, usize):
-    let big = value
-    let at = end
-    while big > 4294967295:
-        q := big / 100000000
-        chunk := u32(big - q * 100000000)
-        big = q
-        hi := chunk / 10000
-        lo := chunk - hi * 10000
-        lo_q := lo / 100
-        lo_r := lo - lo_q * 100
-        hi_q := hi / 100
-        hi_r := hi - hi_q * 100
-        at -= 2
-        store_decimal_pair(at, load_u16(table + usize(lo_r) * 2))
-        at -= 2
-        store_decimal_pair(at, load_u16(table + usize(lo_q) * 2))
-        at -= 2
-        store_decimal_pair(at, load_u16(table + usize(hi_r) * 2))
-        at -= 2
-        store_decimal_pair(at, load_u16(table + usize(hi_q) * 2))
-    (u32(big), at)
-
-# Writes `value` into exactly `width` bytes starting at `start` using a
-# 2-digit lookup table (`00..99`) and a 32-bit fast path for `<= u32::MAX`.
-# cost: O(digits / 2) divisions, O(1) space.
-fn write_decimal_unsigned(value: u64, start: usize, width: usize) -> void:
-    if value < 10:
-        store_u8(start, u8(value) + 48)
-        return
-    table := decimal_pairs_addr()
-    if value < 100:
-        store_decimal_pair(start, load_u16(table + usize(value) * 2))
-        return
-    let at = start + width
-    let v: u32 = 0
-    if value <= 4294967295:
-        v = u32(value)
-    else:
-        let (rem, next_at) = write_decimal_large(value, at, table)
-        v = rem
-        at = next_at
-    while v >= 100:
-        q := v / 100
-        pair := usize(v - q * 100)
-        v = q
-        at -= 2
-        store_decimal_pair(at, load_u16(table + pair * 2))
-    if v >= 10:
-        store_decimal_pair(start, load_u16(table + usize(v) * 2))
-    else:
-        store_u8(start, u8(v) + 48)
+        start := self.bytes.spare(20).address
+        self.bytes.advance(write_unsigned_decimal(value, start))
 
 # Word-by-word byte equality for in-bounds addresses of equal length.
 fn raw_bytes_eq(a: usize, b: usize, size: usize) -> bool:

@@ -56,6 +56,7 @@ use std.encoding.base64.Base64
 use std.encoding.serde.{inline_kind, has_inline}
 use std.collections.ListIntoIter
 use std.text.StringBuilder
+use std.int_text_internal.{write_signed_decimal, write_unsigned_decimal}
 use std.error.Error
 use std.meta.{cold, inline}
 use std.encoding.{
@@ -71,15 +72,7 @@ use std.encoding.{
     Skip,
 }
 use std.meta.{VariantInfo, Member, Facts, Inspectable}
-use std.rt.{
-    collection_capacity_sum,
-    copy_bytes,
-    store_u8,
-    store_u32,
-    string_bytes,
-    Ptr,
-    unsigned_width,
-}
+use std.rt.{collection_capacity_sum, copy_bytes, store_u8, store_u32, string_bytes}
 use std.rt.{
     load_u16,
     load_u32,
@@ -2705,14 +2698,16 @@ impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L]:
         if L::tree():
             return self.put(.Number(Number::from_i64(value)))
         self.start()?
-        write_json_signed(&mut self.out, value)
+        start := self.out.spare(20).address
+        self.out.len += write_signed_decimal(value, start)
         .Ok(())
 
     fn uint(&mut self, value: u64) -> Result[void, Irregular]:
         if L::tree():
             return self.put(.Number(Number::from_u64(value)))
         self.start()?
-        write_json_unsigned(&mut self.out, value)
+        start := self.out.spare(20).address
+        self.out.len += write_unsigned_decimal(value, start)
         .Ok(())
 
     # A NaN or an infinity writes `null` (r-std-json.std.float-special).
@@ -2822,96 +2817,6 @@ impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L]:
                 self.close(FrameKind.Entries)
             .Entries => self.close(FrameKind.Entries)
             _ => self.close(FrameKind.Record)
-
-# Direct 2-digit decimal formatting into `TextRoom` (modeled on Rust `itoa`
-# and fmtlib): avoids `format_signed`/`copy_bytes` double-copy and uses 32-bit
-# division for values <= u32::MAX. cost: O(digits / 2) divisions, O(1) space.
-@inline(.Always)
-fn json_decimal_pairs() -> usize:
-    string_bytes(
-        "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899",
-    )
-        .address
-
-@inline
-fn json_uint_width(value: u64) -> usize:
-    if value < 10:
-        return 1
-    if value < 100:
-        return 2
-    if value < 10_000:
-        return if value < 1_000: 3 else: 4
-    if value < 1_000_000:
-        return if value < 100_000: 5 else: 6
-    unsigned_width(value)
-
-@inline(.Never)
-fn write_json_large(value: u64, end: usize, table: usize) -> (u32, usize):
-    let big = value
-    let at = end
-    while big > 4294967295:
-        q := big / 100000000
-        chunk := u32(big - q * 100000000)
-        big = q
-        hi := chunk / 10000
-        lo := chunk - hi * 10000
-        lo_q := lo / 100
-        lo_r := lo - lo_q * 100
-        hi_q := hi / 100
-        hi_r := hi - hi_q * 100
-        at -= 2
-        Ptr::[u16] { address: at }.write(load_u16(table + usize(lo_r) * 2))
-        at -= 2
-        Ptr::[u16] { address: at }.write(load_u16(table + usize(lo_q) * 2))
-        at -= 2
-        Ptr::[u16] { address: at }.write(load_u16(table + usize(hi_r) * 2))
-        at -= 2
-        Ptr::[u16] { address: at }.write(load_u16(table + usize(hi_q) * 2))
-    (u32(big), at)
-
-fn write_json_digits(value: u64, start: usize, width: usize) -> void:
-    if value < 10:
-        store_u8(start, u8(value) + 48)
-        return
-    table := json_decimal_pairs()
-    if value < 100:
-        Ptr::[u16] { address: start }.write(load_u16(table + usize(value) * 2))
-        return
-    let at = start + width
-    let v: u32 = 0
-    if value <= 4294967295:
-        v = u32(value)
-    else:
-        let (rem, next_at) = write_json_large(value, at, table)
-        v = rem
-        at = next_at
-    while v >= 100:
-        q := v / 100
-        pair := usize(v - q * 100)
-        v = q
-        at -= 2
-        Ptr::[u16] { address: at }.write(load_u16(table + pair * 2))
-    if v >= 10:
-        Ptr::[u16] { address: start }.write(load_u16(table + usize(v) * 2))
-    else:
-        store_u8(start, u8(v) + 48)
-
-fn write_json_unsigned(out: &mut TextRoom, value: u64) -> void:
-    width := json_uint_width(value)
-    start := out.spare(width).address
-    write_json_digits(value, start, width)
-    out.len += width
-
-fn write_json_signed(out: &mut TextRoom, value: i64) -> void:
-    if value < 0:
-        mag := u64(-(value + 1)) + 1
-        width := json_uint_width(mag) + 1
-        start := out.spare(width).address
-        store_u8(start, 45)
-        write_json_digits(mag, start + 1, width - 1)
-        out.len += width
-    else:
-        write_json_unsigned(out, u64(value))
 
 # Appends the Display text of `value` when it is `n / 10^k` for an
 # integer `n` below 10^15 and a magnitude from 10^-5 up to 10^15, and
