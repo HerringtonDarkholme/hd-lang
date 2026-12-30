@@ -694,6 +694,13 @@ and a data field default at each construction that omits it
 - Lowering is a direct call of the default body's instance. A default
   that is a constant, such as `= 10`, passes the trivial-inlining test
   and costs nothing.
+- A temporary that the default's value may refer to lives in the caller. Its
+  **room** is a caller's local of type `Option[T]`, `.None` before the call; the
+  default takes a `&mut` to it after the earlier arguments, stores `.Some`, and
+  refers to the part there (`selfhost/src/tir/omitted.hd`, which finds the
+  temporaries by one walk back from the value). A default has these parameters
+  in an instance's body, not in the checked one; a local function's default,
+  which is a closure, has them from the check on, in its type.
 
 **Qualified associated calls (`Type::f::[T]()`).** A call whose callee
 spells explicit type arguments resolves in one order: the owner first
@@ -879,8 +886,7 @@ and it ends with a `LoanEnd`, as a local that holds one does.
 A local reference owns nothing, and what one names has an address: a slot, a cell,
 a home, or, by the storage row `IN_ENVIRONMENT`, the bytes of a captured copy in the
 closure's environment. A function over a task's frame has those bytes in the frame,
-which its environment may not outlive. A default argument that gives a new object
-has the counted type in a link's copy, whatever its parameter's type says.
+which its environment may not outlive.
 
 What a function value takes of its arguments is stated too
 (`selfhost/src/memory/inputs.hd`). A stored body has its call take an argument
@@ -1127,6 +1133,8 @@ The verifier checks each of these:
     earlier parameters, in order, and it precedes the call in the block.
     The default body borrows them: after ownership, the call's argument
     may be a whole read of the operand instead of the operand itself.
+    The operands after those are its rooms: each a `Ref mut` of a whole
+    local of the caller that is no parameter.
     A local function's default is a closure, and its `CallValue` lends
     the same way: bit `k` of `Body::call_lends` marks argument `k`, which
     the closure's parameter views (`local_flags::VIEW`). The view owns
@@ -1249,6 +1257,14 @@ The verifier checks each of these:
     elaborated body, and `pkg.own.starts` proves again that every source of
     what it counts is a new allocation or the empty string. A backend finds
     the count at the address, with no search for the block's start.
+30. **A result refers to nothing that its body ends** (`owned::results`):
+    no local reference that a body gives names the storage of a local of
+    its own, nor the object that a local counts which the body drops,
+    unless that object was read from behind a reference parameter. The
+    verifier walks back from each result over the values and the stores
+    that may hold it, once each. What a call gives is the callee's to
+    answer for, so an error behind a call is found in the callee or not
+    at all.
 
 `verify_checked` (`selfhost/src/tir/verify.hd`) checks invariants 1 to 6,
 8 to 16 and 20 to 22, several in part, and `pkg.tir.owned.verify` the

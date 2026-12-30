@@ -1,0 +1,23 @@
+# @dump: tir own
+# `fn.default.eval` and `ref.dep.scope.temporary`: a default's value may refer
+# to a temporary that the default makes, which the caller keeps.
+# expected: `read` has a `$room`, stored `.None` before its call of the
+# default; the default stores `.Some` there and refers to the part in it; and
+# the one `Drop` of `$room` stands after the call that uses the reference.
+struct Part:
+    s: string
+
+struct Tally:
+    n: i32
+    part: Part
+
+fn make(n: i32) -> *Tally:
+    box(Tally { n, part: Part { s: "${n}" } })
+
+# subject
+fn length(n: i32, t: &Part = &make(n).part) -> usize:
+    t.s.len()
+
+# subject
+fn read(n: i32) -> usize:
+    length(n)

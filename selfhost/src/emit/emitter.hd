@@ -1952,7 +1952,7 @@ impl Em:
                     .Some(v) => self.code.scalar(v, bits)
                     .None => pass
                 return self.store(i)
-            .Some(.Default(c, bracket, _)) =>
+            .Some(.Default(c, bracket)) =>
                 let .Instance(at) = c.kind else:
                     return .Err("a default of no function")
                 ret := c.ret

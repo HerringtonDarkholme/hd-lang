@@ -207,6 +207,24 @@ does not copy, in every build, and the default
 body leaves those parameters unowned. The call consumes its arguments as
 any call does: a default takes no count of an earlier argument.
 
+A default's value may refer to a temporary that the default makes, as in
+`t: &Part = make().part()`. The caller keeps that temporary: a local `$room` of
+the caller, an empty `Option`, whose `&mut` the default takes as one more
+argument and fills (`selfhost/src/tir/omitted.hd`). The rules for a local then
+end it after its last use, in a suspending caller too. C++ keeps a default
+argument's temporaries to the end of the caller's full expression, and Rust's
+`super let` names the same place. The cost: one store before the call and one
+drop after it, and none for a default whose value refers to no temporary.
+
+A local function's default is a closure, and its value may also refer to a
+local that the closure captured. So the call of a function value whose result
+holds a local reference lends that function value too (`own/shape.hd`,
+`lent_values`): the value, and what it captured, lives until the last use of
+the result.
+
+A call's receiver that is a counted temporary, as in `make().name()`, gets a
+local of its own where the result may refer to it (`own/temporaries.hd`).
+
 ### Moves Out Of A Place
 
 A counted `copy` read of a place behind a `&mut T` parameter (a field, a variant
@@ -589,7 +607,7 @@ ownership passes keep its root alive until its last use
 (`ref.count.local`, `ref.box.root`). The new object `&e` makes belongs to
 the reference that made it: a hidden local the passes keep alive, a
 static cell in a top-level binding's initializer, or, for a default
-argument's `&mut []`, an object the caller releases after the call. A
+argument's `&mut []`, a local of the caller that the default fills. A
 `Buffer`'s room keeps no count.
 
 A borrowed `&dyn` reference counts nothing too; an owned trait

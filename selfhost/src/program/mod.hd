@@ -19,6 +19,7 @@ pub use self.{
     job,
     loans,
     made,
+    omitted,
     memory,
     owning,
     passes,

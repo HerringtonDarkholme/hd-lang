@@ -38,7 +38,6 @@ use pkg.mono.program.{
     Target,
     TargetKind,
     default_needs_bracket,
-    default_returns_new_object,
     scalar_constant,
 }
 use pkg.mono.rows.rowless
@@ -700,16 +699,14 @@ impl Cx:
     ## body's instance (§13.13).
     pub fn omitted_target(&mut self, def: u32, args: u32, parent: u32) -> Outcome[Target]:
         let bracket = false
-        let owned = false
         match self.env.body(def):
             .Some(body) =>
                 match scalar_constant(body):
                     .Some(bits) => return .Ok(.ConstDefault(bits))
                     .None => pass
                 bracket = default_needs_bracket(body)
-                owned = default_returns_new_object(body)
             .None => pass
-        .Ok(.Default(self.target(def, args, parent)?, bracket, owned))
+        .Ok(.Default(self.target(def, args, parent)?, bracket))
 
     ## Whether a reference's permission matters to `def`'s body: whether it
     ## or a generic callee can observe it. A permission affects identity

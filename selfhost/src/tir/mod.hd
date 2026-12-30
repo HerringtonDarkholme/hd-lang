@@ -21,6 +21,7 @@ pub use self.{
     loans,
     marks,
     nest,
+    omitted,
     opaque,
     owned,
     path_bits,

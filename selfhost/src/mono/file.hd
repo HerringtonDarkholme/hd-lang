@@ -246,8 +246,7 @@ impl ProgramFile:
                 .Some(.CrossingNumber(call, self.s.r.u64()))
             2 =>
                 call := self.call()?
-                bracket := self.flag()
-                .Some(.Default(call, bracket, self.flag()))
+                .Some(.Default(call, self.flag()))
             3 => .Some(.ConstDefault(self.s.r.u64()))
             4 => .Some(.VTable(self.s.r.u32()))
             5 => .Some(.Dyn)
@@ -649,7 +648,7 @@ tests:
         all.calls = [
             {
                 4: .Call(first),
-                6: .Default(size, true, false),
+                6: .Default(size, true),
                 9: .Call(lost),
                 12: .VTable(3),
                 14: .VTable(5),
