@@ -1288,6 +1288,9 @@ impl Em:
     ## place.
     fn end_inst(&mut self, i: u32, was: Here) -> void:
         self.code.f.at = was.at
+        # What a statement says of its counts is of no later one: not of those
+        # that the next function takes on entry.
+        self.starts = false
         if self.code.f.names_counts:
             self.code.f.reason = was.reason
         susp.settle(self, i)
