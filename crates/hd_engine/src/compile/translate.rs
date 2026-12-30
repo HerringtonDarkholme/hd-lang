@@ -287,9 +287,10 @@ fn module(engine: &Engine) -> Result<Module> {
 
 /// What the stage said of itself: its program without the code, its places, and
 /// the words of its functions, in parts that threads share.
-///
-/// cost: one pass over its files.
-pub fn own_words() -> Result<(&'static [u8], Vec<u32>, Vec<Vec<u32>>)> {
+type OwnWords = (&'static [u8], Vec<u32>, Vec<Vec<u32>>);
+
+/// cost: one pass over the stage's files.
+pub fn own_words() -> Result<OwnWords> {
     let cut = || Error::msg("its files are cut");
     let mut rest: &[u8] = include_bytes!(env!("HD_QBE_FILES"));
     let mut next = || {
