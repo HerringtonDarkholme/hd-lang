@@ -343,7 +343,14 @@ mod tests {
         ]);
         let engine = crate::engine::EngineKind::Native;
         let release = hd_driver::BuildProfile::Release;
-        let settings = (release, crate::Pipeline::of(engine, true));
+        // Its image is made of a Wasm module, as that of `hd` itself is.
+        let pipeline = crate::Pipeline {
+            features: Some(hd_driver::HostTargets::fixed(
+                hd_driver::WasmFeatures::default(),
+            )),
+            ..crate::Pipeline::of(engine, true)
+        };
+        let settings = (release, pipeline);
         let store = crate::disk_store();
         let (diags, artifact) = crate::asked::build::artifact(&program, settings, None, &store)?;
         let wasm = artifact.ok_or_else(|| format!("{diags:?}"))?.wasm;

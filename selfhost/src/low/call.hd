@@ -131,7 +131,7 @@ fn called(
         tys := l.tys(ret)?
         vs := call(l, &to, &tys, args)
         if !vs.is_empty() && l.b.tail_calls.binary_search(&i).is_ok():
-            l.f.known[usize(vs[0])] |= TAIL
+            l.note(usize(vs[0]), TAIL)
         l.vals[i] = vs
         return .Ok(())
     room := l.slot(ret)?
@@ -191,7 +191,7 @@ fn function(l: &mut Lower, i: u32, to: &Callee, given: &List[u32]) -> Result[voi
     if to.itself:
         for k in usize(at)..l.f.op.len():
             if l.f.known[k] & TAIL != 0:
-                l.f.known[k] |= OWN
+                l.note(k, OWN)
     if to.forbids:
         l.forbid(0xFFFF_FFFF)
     provider.release(l, i)

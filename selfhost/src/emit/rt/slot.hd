@@ -10,7 +10,8 @@ use pkg.emit.rt.program.Program
 use pkg.emit.sym.{Counted, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts, with_parts}
 use pkg.emit.unit.Unit
 use pkg.hash.xxh3.Hash128
-use pkg.low.build.{Build, ty}
+use pkg.low.runtime.Rt
+use pkg.low.variant.class_ty
 use pkg.low.func.Ty
 
 ## What every slot states of its call.
@@ -46,15 +47,15 @@ pub fn dyn_slot(
     match table:
         .Some(k) => receiver.push(b.table(k))
         .None => pass
-    own_lent(&mut b, p, &c.receiver, &receiver)
-    own_arguments(&mut b, p, c)
+    own_lent(&mut b, &c.receiver, &receiver)
+    own_arguments(&mut b, c)
     let to: Sym = if body: .Part(target, .Body) else: .Inst(target)
     results := call(&mut b, c, &receiver, to)
     follows := counts(&c.result) || !c.given.is_empty()
     if follows:
         given := hold_result(&mut b, c, results)
-        retain_result(&mut b, p, c, &given)
-        release_given(&mut b, p, c)
+        retain_result(&mut b, c, &given)
+        release_given(&mut b, c)
         b.give(&given)
     else if p.optimized:
         # The link jumps to the target where nothing follows the call.
@@ -69,24 +70,24 @@ pub fn dyn_slot(
 pub fn dyn_read(p: &Program, target: Hash128, read: &RefRead, c: &Call) -> Unit:
     let mut b = slot(p, "rt:dyn_read", c)
     data := b.param(0)
-    receiver := load_value(&mut b, p, data, &read.value)
-    own_arguments(&mut b, p, c)
+    receiver := load_value(&mut b, data, &read.value)
+    own_arguments(&mut b, c)
     results := call(&mut b, c, &receiver, .Inst(target))
     given := hold_result(&mut b, c, results)
-    retain_result(&mut b, p, c, &given)
+    retain_result(&mut b, c, &given)
     if !counts(&c.receiver):
-        count(&mut b, p, &read.value.counted, &.Values(receiver), false)
-    release_given(&mut b, p, c)
+        count(&mut b, &read.value.counted, &.Values(&receiver), false)
+    release_given(&mut b, c)
     b.give(&given)
     b.finish()
 
-fn slot(p: &Program, name: string, c: &Call) -> Build:
+fn slot(p: &Program, name: string, c: &Call) -> Rt:
     let mut params: List[u8] = [if p.memory64: I64 else: I32]
     params.extend(c.params.clone())
     p.build(name, params, c.results.clone())
 
 ## The arguments of `own`, whose values follow the receiver.
-fn arguments(b: &Build, own: &List[(u32, Counted)]) -> List[List[u32]]:
+fn arguments(b: &Rt, own: &List[(u32, Counted)]) -> List[List[u32]]:
     let mut out: List[List[u32]] = []
     let first: u32 = 1
     for (n, _) in own:
@@ -94,15 +95,15 @@ fn arguments(b: &Build, own: &List[(u32, Counted)]) -> List[List[u32]]:
         first += n
     out
 
-fn own_arguments(b: &mut Build, p: &Program, c: &Call) -> void:
+fn own_arguments(b: &mut Rt, c: &Call) -> void:
     all := arguments(b, &c.own)
     for k in 0..all.len():
-        own_lent(b, p, &c.own[k]._1, &all[k])
+        own_lent(b, &c.own[k]._1, &all[k])
 
 ## Calls `to` with the receiver, the arguments, and, when the method has a
 ## row, its keys' providers from the context the slot takes last, which goes
 ## on to a target with row parameters.
-fn call(b: &mut Build, c: &Call, receiver: &List[u32], to: Sym) -> List[u32]:
+fn call(b: &mut Rt, c: &Call, receiver: &List[u32], to: Sym) -> List[u32]:
     let mut args = receiver.clone()
     n := c.params.len()
     match &c.ctx:
@@ -116,13 +117,13 @@ fn call(b: &mut Build, c: &Call, receiver: &List[u32], to: Sym) -> List[u32]:
                 args.push(b.load(word, entry, if word == .I64: 32 else: 28))
             if ctx.forward:
                 args.push(b.param(n))
-    let types: List[Ty] = [for v in &c.results => ty(*v)]
+    let types: List[Ty] = [for v in &c.results => class_ty(*v)]
     b.call(to, &args, &types)
 
 ## The result of a call that others follow. One kept by address is in the frame
 ## that the callee just left: it is copied to one of this function, whose bytes
 ## stay as they are until the next call.
-fn hold_result(b: &mut Build, c: &Call, results: List[u32]) -> List[u32]:
+fn hold_result(b: &mut Rt, c: &Call, results: List[u32]) -> List[u32]:
     if c.room == 0:
         return results
     at := b.room(c.room)
@@ -131,13 +132,13 @@ fn hold_result(b: &mut Build, c: &Call, results: List[u32]) -> List[u32]:
 
 ## One count more on a result the target forwarded from an argument, before
 ## any owner of it ends.
-fn retain_result(b: &mut Build, p: &Program, c: &Call, given: &List[u32]) -> void:
-    count(b, p, &c.result, &.Values(given.clone()), true)
+fn retain_result(b: &mut Rt, c: &Call, given: &List[u32]) -> void:
+    count(b, &c.result, &.Values(given), true)
 
-fn release_given(b: &mut Build, p: &Program, c: &Call) -> void:
+fn release_given(b: &mut Rt, c: &Call) -> void:
     all := arguments(b, &c.own)
     for (k, value) in &c.given:
-        count(b, p, &value.counted, &.Values(all[usize(k)].clone()), false)
+        count(b, &value.counted, &.Values(&all[usize(k)]), false)
 
 ## `rt:dyn_trap`: a slot no call can reach.
 pub fn dyn_trap(p: &Program, params: &List[u8], results: &List[u8]) -> Unit:
@@ -186,6 +187,6 @@ pub fn dyn_dispatch(
     for off in steps:
         table = b.widen(b.load(.I32, table, *off))
     given := [for k in 0..params.len() => b.param(k)]
-    let types: List[Ty] = [for v in results => ty(*v)]
+    let types: List[Ty] = [for v in results => class_ty(*v)]
     b.give(&b.call_at(b.load(.I32, table, 4 * word), &given, &types))
     b.finish()
