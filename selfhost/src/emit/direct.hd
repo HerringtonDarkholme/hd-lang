@@ -118,7 +118,7 @@ pub fn lowered(em: &mut Em) -> Result[Direct?, string]:
 
 # Whether the instance's functions are written for the machine.
 fn direct(em: &Em) -> bool:
-    em.link.on(NATIVE) && !em.link.on(ORIGINS) && em.asked.flags & HELD == 0
+    em.link.on(NATIVE) && !em.link.on(ORIGINS)
 
 # What the function of the instance being written is, besides its code.
 fn shape(em: &mut Em) -> Result[Shape, string]:
@@ -221,12 +221,13 @@ pub fn besides(
     em.code.f = one_beside(em, &w, &.Cold, name.clone(), .None)?
     .Ok(())
 
-## The body of a call that a runtime's scenario holds.
+## The body, of symbol `id`, of a call that a runtime's scenario holds.
 pub fn held_there(
     em: &mut Em,
     frame: &Frame,
     transfers: &List[bool],
     name: &string,
+    id: u32,
 ) -> Result[Func, string]:
     ready := em.asked.flags & READY != 0
     w := Beside {
@@ -238,9 +239,10 @@ pub fn held_there(
         ready,
     }
     em.code.f = Func { memory64: em.link.cx.wasm64 }
-    let mut names = Names { em, native: false }
+    native := direct(em)
+    let mut names = Names { em, native }
     f := beside.held_body(&w, &mut names)?
-    written(names, name.clone(), f, .None)
+    written(names, name.clone(), f, .Some(id))
 
 fn one_beside(
     em: &mut Em,
@@ -574,7 +576,12 @@ impl['a] Program for Names['a]:
             "counted reference"
         else:
             self.em.link.shown(t).subject
-        self.names.counts[at] = (subject, self.why.clone())
+        self.names.notes[at] = wasm.Note {
+            action: if retain: .Retain else: .Release,
+            subject,
+            reason: self.why.clone(),
+            source: true,
+        }
         at
 
     fn because(&mut self, why: u32) -> void:

@@ -138,4 +138,4 @@ refused.
 ## Not Covered
 
 The functions of a build that asks for each instruction's place in the source
-(`ORIGINS`), and the one whose polls a test of the runtime holds (`HELD`).
+(`ORIGINS`).

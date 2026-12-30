@@ -54,6 +54,7 @@ use pkg.own.scopes.{Span, place}
 use pkg.own.shape.{consumers, tracked}
 use pkg.own.starts
 use pkg.own.storage.declarations
+use pkg.tir.captures.captured
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -935,11 +936,9 @@ fn frame_drops(
     exit: &List[ExitSet],
     spans: &mut List[Span],
 ) -> Result[List[(u32, u32)], string]:
-    let mut out: List[(u32, u32)] = []
     subs := cold.sub_bodies(b, cx)
-    if subs.is_empty():
-        return .Ok(out)
-    arriving := cold.arriving(b)
+    captures := if subs.is_empty(): Set::new() else: captured(b)
+    let mut out: List[(u32, u32)] = []
     for s in &subs:
         root := b.sub_root[usize(*s)]
         e.syn = b.syn.get(usize(root)).unwrap_or(NONE)
@@ -947,7 +946,11 @@ fn frame_drops(
         e.sub = NONE
         first := word(b.len())
         for (w, count) in &exit[usize(*s)]:
-            if count == NONE && arriving.contains(&(*s, word(local_of(w)))):
+            l := local_of(w)
+            # What the body makes itself, and one of its closures captures, is not
+            # there yet.
+            held := b.local_flags[l] & L_PARAM != 0 || captures.contains(&(*s, word(l)))
+            if count == NONE && held:
                 e.release(b, w, R_CANCELLED, false)?
         if !e.out.is_empty():
             rows := e.take_out()

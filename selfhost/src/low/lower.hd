@@ -28,7 +28,7 @@ use pkg.low.counted.Counts
 use pkg.low.drive.Driven
 use pkg.low.dynamic
 use pkg.low.empty.empty
-use pkg.low.func.{Func, NO_VALUE, OWN, Op, SELDOM, TAIL, Ty}
+use pkg.low.func.{Func, Op, SELDOM, Ty}
 use pkg.low.held.Frame
 use pkg.low.loan
 use pkg.low.loan.Loans

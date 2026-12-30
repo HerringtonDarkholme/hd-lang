@@ -2,35 +2,32 @@
 ## own, with no walk of the control flow: [`decided`], [`lowered`],
 ## [`closed`] and [`wrappers`]. Each is one pass over the instructions,
 ## records and rows.
-use pkg.own.cold
+use std.collections.Set
 use pkg.own.cx.OwnCx
 use pkg.own.drop_flags.{cells, emptied, leaves_no_place, part_read_only}
 use pkg.own.forwards.{forwarding_reads, rc_sources}
 use pkg.own.shape.borrowed_alias
-use pkg.tir.body.{BARE_LOCAL, Body, CHOICE_BOUND, READ_BORROW, READ_MOVE, READ_USE, S_GENERIC, word}
-use pkg.tir.exits.cancel_block
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CHOICE_BOUND,
+    L_PARAM,
+    READ_BORROW,
+    READ_MOVE,
+    READ_USE,
+    S_GENERIC,
+    word,
+}
+use pkg.tir.captures.captured
+use pkg.tir.exits.{cancel_block, cancel_reads}
 use pkg.tir.relations.relations
 use pkg.tir.text_tests.{tested, text_tests}
 use pkg.tir.retype.record_type_words
-use pkg.tir.tag.{
-    BLOCK,
-    BREAK,
-    CALL,
-    CALL_VALUE,
-    DEFER,
-    DROP,
-    FLAG_CLEAR,
-    FLAG_SET,
-    IF,
-    READ,
-    RETURN,
-    SCOPE,
-}
+use pkg.tir.tag.{BLOCK, BREAK, CALL, CALL_VALUE, DEFER, FLAG_CLEAR, FLAG_SET, READ, RETURN, SCOPE}
 use pkg.tir.topo.{Topology, is_await, view}
 use pkg.tir.verify.VerifyError
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
-use std.collections.Set
 
 fn bad(errs: &mut List[VerifyError], invariant: u8, inst: u32, what: string) -> void:
     errs.push(VerifyError { invariant, inst, what })
@@ -78,33 +75,20 @@ pub fn decided(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
         else if before.is_some_and(fn(p): p >= at):
             bad(errs, 23, at, "cancel row %$at is out of order")
         before = .Some(at)
-
-# A frame dropped before its first poll has only what arrived, so the cancel block of
-# a root drops no other local. Cost: the instructions, and the rows of those blocks.
-fn never_there(b: &Body, errs: &mut List[VerifyError]) -> void:
-    let mut arriving: Set[(u32, u32)]? = .None
-    for s in 0..word(b.sub_root.len()):
-        let .Some(blk) = cancel_block(b, b.sub_root[usize(s)]) else:
-            continue
-        there := &*arriving.get_or_insert_with(fn(): cold.arriving(b))
-        let mut stack = [blk]
-        while true:
-            let .Some(at) = stack.pop() else:
-                break
-            for x in &b.record(b.a[usize(at)]):
-                i := usize(*x)
-                if b.tags[i] == IF:
-                    stack.extend(b.record(b.b[i]).filter(fn(arm): *arm != NONE))
-                else if b.tags[i] == DROP:
-                    match view(b, b.a[i]).local():
-                        .Some(l) if !there.contains(&(s, l)) =>
-                            bad(
-                                errs,
-                                25,
-                                *x,
-                                "a frame that never ran drops local $l, which it lacks",
-                            )
-                        _ => pass
+    # Before its first poll a frame holds the parameters and captures alone.
+    roots := [for (at, blk) in &b.cancel if (
+        topo.is_root.get(usize(at)) == .Some(true)
+        && b.tags.get(usize(blk)) == .Some(BLOCK)
+    ) => (at, blk)]
+    captures := if roots.is_empty(): Set::new() else: captured(b)
+    for (at, blk) in &roots:
+        for l in &cancel_reads(b, blk)._1:
+            held := (
+                b.local_flags[usize(*l)] & L_PARAM != 0
+                || captures.contains(&(topo.sub[usize(at)], *l))
+            )
+            if !held:
+                bad(errs, 23, at, "the frame dropped at %$at holds no local $l yet")
 
 ## Invariant 25, what a backend relies on in an elaborated body: no cleanup
 ## scope is left, each suspension point has its cancel block, each flag
@@ -132,7 +116,6 @@ pub fn lowered(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
         else if tag == READ && w == READ_MOVE:
             if !emptied(b, topo, i) && !leaves_no_place(b, &by_parts, i):
                 bad(errs, 25, word(i), "a move with no `Empty` of its place after it")
-    never_there(b, errs)
     # A node runs an earlier node of its sub-body next; the nodes are
     # grouped by sub-body.
     for k in 0..b.exit_tree.len():
@@ -233,6 +216,7 @@ tests:
     use pkg.own.draft.{PAIR, TEXT, draft}
     use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, READ_COPY}
     use pkg.tir.owned.rows_cases.{
+        never_ran,
         accept,
         by_two_breaks,
         chained,
@@ -248,7 +232,7 @@ tests:
         trait_call,
         waiting,
     }
-    use pkg.types.pool.{BOOL, I32, VOID, new_pool}
+    use pkg.types.pool.{BOOL, I32, new_pool}
 
     it("each read has a mode the passes chose"):
         for (mode, what) in &[(READ_COPY, ""), (READ_USE, "left `use`"), (9u32, "unknown mode 9")]:
@@ -288,24 +272,15 @@ tests:
         other.cancel = [(row._1, row._1)]
         rejects(of_rows(&other), "no point's block")
 
+    it("a frame that never ran drops a parameter, and nothing that its body makes"):
+        accept(of_rows(&never_ran(true)))
+        refuse(of_rows(&never_ran(false)), "holds no local 0 yet")
+
     it("an elaborated body has a cancel block at each suspension point"):
         let mut b = waiting()
         accept(of_lowered(&b))
         b.cancel.clear()
         refuse(of_lowered(&b), "a suspension point with no cancel block")
-
-    it("a frame that never ran drops its parameters and captures alone"):
-        # The outer body's own local, which a closure captures.
-        for (sub, arrives) in [(0u32, false), (1, true)]:
-            let mut d = draft()
-            l := d.local(TEXT)
-            d.closure([l])
-            mark := d.b.open_block()
-            _ := d.drop_local(l)
-            blk := d.b.close_block(mark, NONE, u32(VOID), 1)
-            let mut b = d.body()
-            b.cancel.push((b.sub_root[usize(sub)], blk))
-            rejects(of_lowered(&b), if arrives: "" else: "drops local $l, which it lacks")
 
     it("an elaborated body keeps no cleanup scope"):
         let mut d = draft()
