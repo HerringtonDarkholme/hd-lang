@@ -1,6 +1,7 @@
 ## A parsed file as the compiler takes it from a stage and gives it to another
 ## instance: the token and tree columns (`docs/compiler/syntax.md` §4.7).
 use std.ops.Fn
+use std.simd.Simd
 use pkg.hash.le.u32_at
 use pkg.syntax.green.GreenTree
 use pkg.syntax.lexer.{Diagnostic, Edit, Fix, TokenBuf}
@@ -9,21 +10,44 @@ use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 
 ## Every column of a file whose text says `skim` (`pkg.syntax.file_skim`), in
 ## one list: each its length in bytes and its elements, little-endian
-## (`hd_base::syntax::columns::File::of`). Cost: one store per 16 bytes, and
-## the list moves once for each time that it doubles.
+## (`hd_base::syntax::columns::File::of`). Cost: one exact allocation and one
+## store per 16 bytes.
 pub fn file_columns(parsed: &Parse, skim: &List[u8]) -> List[u8]:
-    let mut out = bytes_out(0)
     tokens := &parsed.tokens
     tree := &parsed.tree
+    diags := encode(&parsed.diagnostics)
+    # 19 columns, each preceded by a 4-byte byte-length prefix.
+    exact := (
+        19 * 4
+        + tokens.kind.len()
+        + 4 * (
+            tokens.start.len()
+            + tokens.end.len()
+            + tokens.line_first.len()
+            + tokens.line_start.len()
+            + tokens.line_tok.len()
+            + tokens.com_start.len()
+            + tokens.com_end.len()
+            + tokens.resync.len()
+            + tree.first_token.len()
+            + tree.last_token.len()
+            + tree.subtree_len.len()
+            + parsed.broken.len()
+            + parsed.whole.len()
+        )
+        + 2 * (tokens.line_indent.len() + tree.kind.len())
+        + tokens.line_flags.len()
+        + tokens.com_kind.len()
+        + diags.len()
+        + skim.len()
+    )
+    let mut out = bytes_out(exact)
     bytes_of(&mut out, &tokens.kind)
-    for column in [
-        &tokens.start,
-        &tokens.end,
-        &tokens.line_first,
-        &tokens.line_start,
-        &tokens.line_tok,
-    ]:
-        words_of(&mut out, column)
+    words_of(&mut out, &tokens.start)
+    words_of(&mut out, &tokens.end)
+    words_of(&mut out, &tokens.line_first)
+    words_of(&mut out, &tokens.line_start)
+    words_of(&mut out, &tokens.line_tok)
     halves_of(&mut out, &tokens.line_indent)
     bytes_of(&mut out, &tokens.line_flags)
     words_of(&mut out, &tokens.com_start)
@@ -31,13 +55,19 @@ pub fn file_columns(parsed: &Parse, skim: &List[u8]) -> List[u8]:
     bytes_of(&mut out, &tokens.com_kind)
     words_of(&mut out, &tokens.resync)
     halves_of(&mut out, &tree.kind)
-    for column in [&tree.first_token, &tree.last_token, &tree.subtree_len]:
-        words_of(&mut out, column)
-    bytes_of(&mut out, &encode(&parsed.diagnostics))
-    words_of(&mut out, &nodes(&parsed.broken))
-    words_of(&mut out, &nodes(&parsed.whole))
+    words_of(&mut out, &tree.first_token)
+    words_of(&mut out, &tree.last_token)
+    words_of(&mut out, &tree.subtree_len)
+    bytes_of(&mut out, &diags)
+    usize_words_of(&mut out, &parsed.broken)
+    usize_words_of(&mut out, &parsed.whole)
     bytes_of(&mut out, skim)
     out.done()
+
+fn usize_words_of(out: &mut BytesOut, column: &List[usize]) -> void:
+    out.len(4 * column.len())
+    for k in column:
+        out.u32(u32(*k))
 
 fn bytes_of(out: &mut BytesOut, column: &List[u8]) -> void:
     out.len(column.len())
@@ -80,8 +110,8 @@ pub fn read_file(bytes: List[u8]) -> Parse:
     # The length of the column.
     _ := c.word()
     diagnostics := c.diagnostics()
-    broken := [for n in c.words_of() => usize(n)]
-    whole := [for n in c.words_of() => usize(n)]
+    broken := c.usize_words_of()
+    whole := c.usize_words_of()
     items := build_item_index(&tree)
     Parse { source, tokens, tree, diagnostics, items, broken, whole }
 
@@ -148,24 +178,56 @@ impl Cursor:
         [for _ in 0..self.word() => read(self)]
 
     fn halves_of(&mut self) -> List[u16]:
-        end := self.word() + self.at
-        let mut out: List[u16] = List::with_capacity((end - self.at) / 2)
-        while self.at < end:
-            out.push(u16(self.bytes[self.at]) | (u16(self.bytes[self.at + 1]) << 8))
-            self.at += 2
+        bytes_len := self.word()
+        count := bytes_len / 2
+        if count == 0:
+            return []
+        let mut out: List[u16] = List::filled(count, 0u16)
+        let k: usize = 0
+        let at = self.at
+        while k + 8 <= count:
+            Simd::[u8, 16].load(&self.bytes, at).bitcast::[u16, 8]().store(&mut out, k)
+            at += 16
+            k += 8
+        while k < count:
+            out[k] = u16(self.bytes[at]) | (u16(self.bytes[at + 1]) << 8)
+            at += 2
+            k += 1
+        self.at = at
         out
 
     fn words_of(&mut self) -> List[u32]:
-        end := self.word() + self.at
-        let mut out: List[u32] = List::with_capacity((end - self.at) / 4)
-        while self.at < end:
-            out.push(u32_at(&self.bytes, self.at))
-            self.at += 4
+        bytes_len := self.word()
+        count := bytes_len / 4
+        if count == 0:
+            return []
+        let mut out: List[u32] = List::filled(count, 0u32)
+        let k: usize = 0
+        let at = self.at
+        while k + 4 <= count:
+            Simd::[u8, 16].load(&self.bytes, at).bitcast::[u32, 4]().store(&mut out, k)
+            at += 16
+            k += 4
+        while k < count:
+            out[k] = u32_at(&self.bytes, at)
+            at += 4
+            k += 1
+        self.at = at
         out
 
-# Node indices as the tree columns hold them.
-fn nodes(at: &List[usize]) -> List[u32]:
-    [for k in at => u32(*k)]
+    fn usize_words_of(&mut self) -> List[usize]:
+        bytes_len := self.word()
+        count := bytes_len / 4
+        if count == 0:
+            return []
+        let mut out: List[usize] = List::with_capacity(count)
+        let at = self.at
+        end := at + bytes_len
+        while at < end:
+            out.push(usize(u32_at(&self.bytes, at)))
+            at += 4
+        self.at = at
+        out
 
 ## The diagnostics column: a count, then each after its length as
 ## `pkg.diag.rows` writes one: an error of the file 0, with no label.
@@ -232,3 +294,17 @@ tests:
         assert_equal(&read.tokens.resync, &parsed.tokens.resync)
         assert_equal(&read.tree.kind, &parsed.tree.kind)
         assert_equal(&read.tree.subtree_len, &parsed.tree.subtree_len)
+
+    it("round-trips SIMD words_of and halves_of across 0..17 element boundaries"):
+        for n in [0, 1, 3, 4, 5, 7, 8, 9, 15, 16, 17]:
+            let mut b = bytes_out(0)
+            let mut ws: List[u32] = []
+            let mut hs: List[u16] = []
+            for k in 0..n:
+                ws.push(u32(k * 70001 + 13))
+                hs.push(u16(k * 257 + 5))
+            words_of(&mut b, &ws)
+            halves_of(&mut b, &hs)
+            let mut c = Cursor::new(b.done())
+            assert_equal(c.words_of(), ws)
+            assert_equal(c.halves_of(), hs)

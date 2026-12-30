@@ -3,8 +3,8 @@
 ## columns hold it.
 use pkg.syntax.columns.{file_columns, read_file}
 use pkg.syntax.file_skim.file_skim
-use pkg.syntax.lexer.lex
-use pkg.syntax.parser.{Parse, parse_within}
+use pkg.syntax.lexer.{copied, lex_valid}
+use pkg.syntax.parser.{Parse, parse_within_text}
 
 pub struct File:
     pub parse: *Parse
@@ -16,15 +16,15 @@ impl File:
     ## `chain_limit` links.
     pub fn new(source: List[u8], chain_limit: u32) -> File:
         text := string::from_utf8_lossy(source)
-        lexed := lex(text.to_utf8())
+        lexed := lex_valid(text.to_utf8())
         skim := file_skim(&lexed, text)
-        File { parse: box(parse_within(lexed, chain_limit)), text, skim }
+        File { parse: box(parse_within_text(lexed, text, chain_limit)), text, skim }
 
     ## The file whose parse `bytes` holds: another instance of the front
     ## stage parsed it, and the compiler has its skim.
     pub fn read(bytes: List[u8]) -> File:
         parsed := read_file(bytes)
-        text := string::from_utf8_lossy(parsed.source.clone())
+        text := string::from_utf8_lossy(copied(&parsed.source))
         File { parse: box(parsed), text, skim: [] }
 
     ## The file's columns, for the compiler and other instances.
