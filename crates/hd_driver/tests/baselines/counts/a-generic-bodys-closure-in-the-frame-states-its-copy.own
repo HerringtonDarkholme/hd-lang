@@ -178,8 +178,8 @@ fn twice[T < Display](t: T) -> i32:
 >   %133 = Read borrow [$10] : string
 >   %134 = Read borrow [$11] : string
 >   %135 = Intrinsic StrConcat [%133 %134] : string
->   %136 = Store [$10] %135 : ()
->   %137 = Release %136 Operation #3 : ()
+>   %136 = Release %135 Operation place left #3 : ()
+>   %137 = Store [$10] %135 : ()
 >   %138 = Block - : ()
 >   %139 = If %132 [%138 -] : ()
 >   %140 = Read copy [$12] : usize
@@ -190,8 +190,8 @@ fn twice[T < Display](t: T) -> i32:
 >   %145 = Read borrow [$11] : string
 >   %146 = Read borrow [$11] : string
 >   %147 = Intrinsic StrConcat [%145 %146] : string
->   %148 = Store [$11] %147 : ()
->   %149 = Release %148 Operation #3 : ()
+>   %148 = Release %147 Operation place left #3 : ()
+>   %149 = Store [$11] %147 : ()
 >   %150 = Block - : ()
 >   %151 = If %144 [%150 -] : ()
 >   %152 = Block - : ()
@@ -362,8 +362,8 @@ pub fn main() -> void $ Console:
 >   %76 = Read borrow [$5] : string
 >   %77 = Read borrow [$6] : string
 >   %78 = Intrinsic StrConcat [%76 %77] : string
->   %79 = Store [$5] %78 : ()
->   %80 = Release %79 Operation #3 : ()
+>   %79 = Release %78 Operation place left #3 : ()
+>   %80 = Store [$5] %78 : ()
 >   %81 = Block - : ()
 >   %82 = If %75 [%81 -] : ()
 >   %83 = Read copy [$7] : usize
@@ -374,8 +374,8 @@ pub fn main() -> void $ Console:
 >   %88 = Read borrow [$6] : string
 >   %89 = Read borrow [$6] : string
 >   %90 = Intrinsic StrConcat [%88 %89] : string
->   %91 = Store [$6] %90 : ()
->   %92 = Release %91 Operation #3 : ()
+>   %91 = Release %90 Operation place left #3 : ()
+>   %92 = Store [$6] %90 : ()
 >   %93 = Block - : ()
 >   %94 = If %87 [%93 -] : ()
 >   %95 = Block - : ()

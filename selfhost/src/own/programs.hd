@@ -29,6 +29,8 @@ use pkg.tir.tag.{
     CALL_VALUE,
     DROP,
     IF,
+    INTRINSIC,
+    I_STR_CONCAT,
     MATCH,
     NEW_VARIANT,
     READ,
@@ -37,6 +39,7 @@ use pkg.tir.tag.{
     RELEASE,
     RETAIN,
     RETURN,
+    STORE,
     SWITCH_TAG,
     TO_ARM,
 }
@@ -195,6 +198,28 @@ impl Program:
             return self.d.make(self.world.pair)
         l := self.one(&pairs)
         self.d.b.get(l, READ_COPY, self.world.pair, 1)
+
+    # `x = x + y`, where `x` is a local, a field, or a string behind a counted
+    # reference. `y` may be a call that writes what `x` reaches, and may be
+    # what `x` holds.
+    fn append(&mut self) -> void:
+        w := match self.pick(4):
+            0 =>
+                let path: List[Proj] = [.Field(word(self.pick(2)))]
+                self.d.b.place(&Place { root: .Local(self.one(&self.pairs.clone())), proj: path })
+            1 =>
+                self.d.b.place(
+                    &Place { root: .Local(self.one(&self.text_ptrs.clone())), proj: [.Deref] },
+                )
+            _ => BARE_LOCAL | self.one(&self.texts.clone())
+        left := self.d.b.emit(READ, w, READ_COPY, TEXT, 1)
+        right := match self.pick(4):
+            0 => self.d.call(WRITES, [], TEXT)
+            1 => self.d.b.emit(READ, w, READ_COPY, TEXT, 1)
+            _ => self.text()
+        parts := self.d.b.record(&[left, right])
+        v := self.d.b.emit(INTRINSIC, I_STR_CONCAT, parts, TEXT, 1)
+        _ := self.d.b.emit(STORE, w, v, NOTHING, 1)
 
     # A local reference to a string or a pair.
     fn reference(&mut self) -> u32:
@@ -486,7 +511,10 @@ impl Program:
         texts := self.texts.clone()
         pairs := self.pairs.clone()
         holders := self.holders.clone()
-        k := self.pick(29)
+        k := self.pick(31)
+        if k >= 29:
+            self.append()
+            return
         if k >= 27:
             self.unique()
             return

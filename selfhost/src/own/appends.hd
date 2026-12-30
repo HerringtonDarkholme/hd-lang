@@ -1,0 +1,309 @@
+## `x = x + y` in place. The value that a store replaces is often the left
+## operand of the concatenation it stores: when that one takes the count of the
+## string there, it alone holds the buffer and appends to it. The passes before
+## this one have the store release the old string after the new one is made, so
+## the buffer is shared while it is copied. This one moves the count: a
+## statement of the concatenation, `Release %i Operation place`, says that `%i`
+## takes the count that its store's place holds.
+##
+## The place is any that a store reaches. A read that borrowed the string has
+## nothing between it and the concatenation that changes the place, so the
+## place's count moves as it is. A read that took a count of its own has: a
+## call may have replaced the string, or appended to it. Then the place gives
+## its count up when it still holds the string that was read, which leaves the
+## read's own alone; else the store releases what is there now. The same test
+## decides when the store reads a reference on the way again, which could name
+## another place by then.
+##
+## Swift's `modify` accessor appends in the storage for the same window; an hd
+## store stands apart from its read, so the count moves instead.
+##
+## Cost: nothing for a body that stores no concatenation; else a few passes
+## over the body and, for each such store, its place's steps and the statements
+## from the concatenation to it.
+use std.testing.assert_equal
+use pkg.own.counts
+use pkg.own.draft.{Draft, PAIR, TEXT, draft, table}
+use pkg.own.elaborate.elaborate
+use pkg.own.overwrites
+use pkg.own.places.{fixed_place, same_place}
+use pkg.own.shape.consumers
+use pkg.tir.body.{BARE_LOCAL, Body, Place, READ_BORROW, READ_COPY, is_const}
+use pkg.tir.count.{
+    AT_OPERATION,
+    AT_VALUE,
+    Info,
+    OLD_VALUE,
+    PART_PLACE,
+    PART_RESULT,
+    PLACE_EMPTIED,
+    PLACE_LEFT,
+    PLACE_TESTED,
+    R_OVERWRITTEN,
+    STORE_CHECKS,
+    Stated,
+    boundary,
+    has_info,
+    member,
+    read_info,
+    stated,
+}
+use pkg.tir.slots.{Operand, operand_table, slots}
+use pkg.tir.splice.{Insert, edits}
+use pkg.tir.tag.{
+    DROP,
+    INTRINSIC,
+    I_STR_CONCAT,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    READ,
+    RELEASE,
+    RETAIN,
+    STORE,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{STRING, VOID}
+
+## A concatenation that takes its place's count.
+pub struct Append:
+    pub concat: u32
+    pub store: u32
+    ## How it takes it: an index of `PART_PLACE`.
+    pub how: u32
+
+## The concatenations of elaborated body `b` that may take the count of the
+## place they are stored to, or that say so.
+pub fn found(b: &Body, topo: &Topology) -> List[Append]:
+    stores := stored(b)
+    if stores.is_empty():
+        return []
+    facts := Facts { topo, uses: uses(b), counts: stated(b) }
+    let mut out: List[Append] = []
+    for (concat, store) in &stores:
+        match facts.way(b, concat, store):
+            .Some(how) => out.push(Append { concat, store, how })
+            .None => pass
+    out
+
+# Each concatenation of two parts, the first one a read, whose count a store
+# takes.
+fn stored(b: &Body) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for (v, user) in &b.takes:
+        i := usize(v)
+        if b.tags[i] != INTRINSIC || b.a[i] != I_STR_CONCAT || b.record_len(b.b[i]) != 2:
+            continue
+        left := b.record_at(b.b[i], 0)
+        if b.tags[usize(user)] != STORE || b.b[usize(user)] != v || is_const(left):
+            continue
+        if b.tags[usize(left)] == READ:
+            out.push((v, user))
+    out
+
+# How many uses each value has, its end aside.
+fn uses(b: &Body) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.len(), 0)
+    let mut words: List[Operand] = []
+    for i in 0..b.len():
+        slots(b, i, &mut words)
+        for w in &words:
+            ends := match w.slot:
+                .Dropped => true
+                _ => false
+            if !ends && w.slot.uses_value() && usize(w.value) < out.len():
+                out[usize(w.value)] += 1
+    out
+
+struct Facts['a]:
+    topo: &'a Topology
+    uses: List[u32]
+    counts: Stated
+
+impl['a] Facts['a]:
+    # How concatenation `i` may take the count of the place that `store`
+    # replaces, `.None` for not at all.
+    fn way(&self, b: &Body, i: u32, store: u32) -> u32?:
+        left := b.record_at(b.b[usize(i)], 0)
+        if self.uses[usize(left)] != 1 || !same_place(b, left, store):
+            return .None
+        releases := self.counts.reason(store, RELEASE, AT_OPERATION, PART_RESULT, 0).is_some()
+        if !releases && self.counts.index(i, RELEASE, AT_OPERATION, PART_PLACE).is_none():
+            return .None
+        # In one word, through one value or through one parameter: another
+        # reference that is read twice may name two.
+        p := b.decode_place(b.a[usize(store)])?
+        from := b.decode_place(b.a[usize(left)])?
+        exact := (
+            from.words() == p.words() && from.root.words() == p.root.words()
+            || fixed_place(b, left) && fixed_place(b, store)
+        )
+        mode := b.b[usize(left)]
+        borrowed := mode == READ_BORROW
+        if !borrowed:
+            retained := self.counts.reason(left, RETAIN, AT_VALUE, PART_RESULT, 0).is_some()
+            if mode != READ_COPY || !retained:
+                return .None
+        match self.between(b, i, store):
+            .Unknown => .None
+            .Leaves if borrowed && exact => .Some(PLACE_LEFT)
+            .Closes =>
+                .Some(STORE_CHECKS | (if borrowed && exact: PLACE_EMPTIED else: PLACE_TESTED))
+            _ =>
+                .Some(if borrowed && exact: PLACE_EMPTIED else: PLACE_TESTED)
+
+    # What the statements between `i` and `store` do to the place that `store`
+    # writes.
+    fn between(&self, b: &Body, i: u32, store: u32) -> Between:
+        blk := self.topo.blk[usize(i)]
+        if blk == NONE || self.topo.blk[usize(store)] != blk:
+            return .Unknown
+        root := view(b, b.a[usize(store)]).root
+        list := usize(b.a[usize(blk)]) + 1
+        let out = Between.Leaves
+        for k in self.topo.pos[usize(i)] + 1..self.topo.pos[usize(store)]:
+            s := usize(b.extra[list + usize(k)])
+            t := b.tags[s]
+            if boundary(b, s) || t == LOAN_END:
+                continue
+            if t == LOAN_CLOSE:
+                out = .Closes
+                continue
+            if t != DROP:
+                return .Unknown
+            ty := match (view(b, b.a[s]).root, root):
+                (.Local(l), .Local(own)) if l == own => return .Unknown
+                (.Value(v), .Value(own)) if v == own => return .Unknown
+                (.Local(l), _) => b.local_ty[usize(l)]
+                (.Value(v), _) => b.ty[usize(v)]
+                _ => return .Unknown
+            # The end of a string walks nothing.
+            if ty != u32(STRING) && out != .Closes:
+                out = .Drops
+        out
+
+# What the statements between two of one block do to a place.
+@derive(Eq)
+enum Between:
+    ## Nothing, and no object that holds it is walked.
+    Leaves
+    ## They end other values, whose release may walk the objects of cycles.
+    Drops
+    ## They end a loan too, which may forbid the store until then.
+    Closes
+    ## They may read it or change it.
+    Unknown
+
+## Has each concatenation of elaborated body `b` that may take its place's
+## count say so. The store after one that takes it as it is releases nothing.
+pub fn run(b: &mut Body) -> Result[void, string]:
+    if stored(b).is_empty():
+        return .Ok(())
+    topo := topology(b)
+    let mut ed = edits()
+    for x in &found(b, &topo):
+        i := usize(x.concat)
+        info := Info { at: AT_OPERATION, part: PART_PLACE, index: x.how, reason: R_OVERWRITTEN }
+        record := info.write(b)
+        _ := ed.insert(
+            Insert {
+                block: topo.blk[i],
+                pos: topo.pos[i] + 1,
+                tag: RELEASE,
+                a: x.concat,
+                b: record,
+                ty: VOID,
+                syn: b.syn[i],
+            },
+        )
+        if x.how == PLACE_LEFT:
+            let pos = topo.pos[usize(x.store)] + 1
+            while true:
+                let .Some(m) = member(b, topo.blk[i], pos) else:
+                    break
+                if b.a[usize(m)] != x.store || !boundary(b, usize(m)):
+                    break
+                if has_info(b, usize(m), &OLD_VALUE):
+                    ed.remove(m)
+                pos += 1
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+# `x = x + y` where `x` is what `w` names: `y` is made before `left` is read,
+# `between` writes statements before the store, which goes to `to`.
+fn grown(d: &mut Draft, w: u32, mode: u32, to: u32, between: fn(&mut Draft, u32) -> void) -> void:
+    y := d.make(TEXT)
+    loan := d.b.emit(LOAN_BEGIN, y, 0, u32(VOID), 1)
+    left := d.b.emit(READ, w, mode, TEXT, 1)
+    if mode == READ_COPY:
+        count := d.b.record(&[AT_VALUE, PART_RESULT, 0, 0])
+        _ := d.b.emit(RETAIN, left, count, u32(VOID), 1)
+    parts := d.b.record(&[left, y])
+    v := d.b.emit(INTRINSIC, I_STR_CONCAT, parts, TEXT, 1)
+    between(d, loan)
+    _ := d.b.emit(STORE, to, v, u32(VOID), 1)
+
+# The way each concatenation of the elaborated body says, and how many
+# stores release what was there.
+fn ways(d: Draft) -> (List[u32], usize):
+    let mut b = d.body()
+    cx := box(table())
+    topo := topology(&b)
+    taken_by := consumers(&b, &topo, cx, &operand_table(&b))
+    let mut ed = edits()
+    overwrites.plan(&mut b, cx, &topo, &[], &mut ed)
+    counts.run(&mut b, cx, &topo, &taken_by, ed).unwrap()
+    elaborate(&mut b, cx).unwrap()
+    let mut out: (List[u32], usize) = ([], 0)
+    for i in 0..b.len():
+        match read_info(&b, i):
+            .Some(c) if c.part == PART_PLACE => out._0.push(c.index)
+            .Some(c) if c == OLD_VALUE => out._1 += 1
+            _ => pass
+    out
+
+tests:
+    it("a concatenation takes the count of the place it is stored to"):
+        nothing := fn(_d: &mut Draft, _l: u32): pass
+        text := fn(d: &mut Draft, _l: u32):
+            v := d.make(TEXT)
+            _ := d.drop_value(v)
+        pair := fn(d: &mut Draft, _l: u32):
+            v := d.make(PAIR)
+            _ := d.drop_value(v)
+        loan := fn(d: &mut Draft, l: u32): _ := d.b.emit(LOAN_CLOSE, l, NONE, u32(VOID), 1)
+        call := fn(d: &mut Draft, _l: u32): d.wait()
+        let cases: List[(u32, fn(&mut Draft, u32) -> void, List[u32])] = [
+            (READ_BORROW, nothing, [PLACE_LEFT]),
+            (READ_COPY, nothing, [PLACE_TESTED]),
+            (READ_BORROW, loan, [PLACE_EMPTIED | STORE_CHECKS]),
+            (READ_COPY, loan, [PLACE_TESTED | STORE_CHECKS]),
+            (READ_BORROW, call, []),
+        ]
+        for (mode, between, how) in cases:
+            let mut d = draft()
+            w := BARE_LOCAL | d.local(TEXT)
+            grown(&mut d, w, mode, w, between)
+            let (said, releases) = ways(d)
+            # The first store fills an empty local.
+            assert_equal(releases, if how == [PLACE_LEFT]: 0 else: 1)
+            assert_equal(said, how)
+
+    it("another field is another place"):
+        for other in [false, true]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            w := d.b.place(&Place { root: .Local(l), proj: [.Field(1)] })
+            beside := d.b.place(&Place { root: .Local(l), proj: [.Field(0)] })
+            grown(&mut d, w, READ_BORROW, if other: beside else: w, fn(_d, _l): pass)
+            assert_equal(ways(d), if other: ([], 1) else: ([PLACE_LEFT], 0))
+
+    it("a string that is read again keeps its count"):
+        let mut d = draft()
+        w := BARE_LOCAL | d.local(TEXT)
+        left := d.b.emit(READ, w, READ_BORROW, TEXT, 1)
+        parts := d.b.record(&[left, left])
+        v := d.b.emit(INTRINSIC, I_STR_CONCAT, parts, TEXT, 1)
+        _ := d.b.emit(STORE, w, v, u32(VOID), 1)
+        assert_equal(ways(d), ([], 1))

@@ -34,6 +34,7 @@ use std.cmp.Ordering
 use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
+use pkg.own.appends
 use pkg.own.cold
 use pkg.own.cx.OwnCx
 use pkg.own.drop_flags.{
@@ -880,6 +881,7 @@ pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     relist(b, &mut out)
     place(b, n, &out.spans, &out.gone)?
     b.cancel.sort()
+    appends.run(b)?
     # The last lowering: what is left is the backend's.
     b.phase = ELABORATED
     .Ok(())

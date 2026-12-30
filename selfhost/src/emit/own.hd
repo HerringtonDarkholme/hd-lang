@@ -47,6 +47,7 @@ use pkg.tir.count.{
     AT_VALUE,
     PART_ARGUMENTS,
     PART_OPERAND,
+    PART_PLACE,
     PART_RESULT,
     R_EXIT_DROP,
     R_LAST_PART,
@@ -248,10 +249,13 @@ pub fn release_old(em: &mut Em, lies: &Lies, t: u32) -> Result[void, string]:
     again(em, was)
     .Ok(())
 
-## Whether `Store` `i` gives up the count its place holds: not when an append
-## took it already.
+## Whether `Store` `i` gives up the count its place holds.
 pub fn store_releases(em: &Em, i: u32) -> bool:
-    em.appended.get(&i).copied() != .Some(true) && operation(em, i, tag.RELEASE, PART_RESULT, 0)
+    operation(em, i, tag.RELEASE, PART_RESULT, 0)
+
+## How concatenation `i` takes the count that its place holds, if it does.
+pub fn place_taken(em: &Em, i: u32) -> u32?:
+    em.facts.stated.index(i, tag.RELEASE, AT_OPERATION, PART_PLACE)
 
 ## Whether the function's boundary states `t` of part `part` numbered `index`
 ## at `where`.

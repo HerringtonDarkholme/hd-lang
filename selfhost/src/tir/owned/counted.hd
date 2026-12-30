@@ -5,13 +5,16 @@
 ##
 ## Cost: one hash lookup a count statement, the block lists, and for a sub-body with exit
 ## counts one forward walk with three bits a count.
+use std.collections.Set
 use std.testing.{assert, assert_equal}
+use pkg.own.appends
 use pkg.own.counts
 use pkg.own.counts.{expected, key}
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{PAIR, TEXT, draft, table}
 use pkg.own.drop_flags.{step_words, word_of}
 use pkg.own.elaborate.elaborate
+use pkg.own.overwrites
 use pkg.own.parts.last_parts
 use pkg.own.shape.consumers
 use pkg.tir.bits.BitArena
@@ -22,6 +25,7 @@ use pkg.tir.body.{
     ELABORATED,
     LOWERED,
     PROJ_FIELD,
+    READ_BORROW,
     READ_COPY,
     READ_MOVE,
     word,
@@ -30,17 +34,23 @@ use pkg.tir.count.{
     AT_EXIT,
     AT_OPERATION,
     AT_VALUE,
+    OLD_VALUE,
+    PART_PLACE,
     PART_RESULT,
+    PLACE_EMPTIED,
+    PLACE_LEFT,
+    PLACE_TESTED,
     R_CANCELLED,
     R_LAST_PART,
     R_OVERWRITTEN,
+    STORE_CHECKS,
     member,
     read_info,
 }
 use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.slots.operand_table
 use pkg.tir.splice.edits
-use pkg.tir.tag.{DROP, RELEASE, RETAIN, RETURN}
+use pkg.tir.tag.{DROP, INTRINSIC, I_STR_CONCAT, READ, RELEASE, RETAIN, RETURN, STORE}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.verify.VerifyError
 use pkg.types.intern.NONE
@@ -107,10 +117,48 @@ fn ends(b: &Body, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
             what := "a `Drop` that ends its value names no last part of it"
             errs.push(VerifyError { invariant: 27, inst: word(i), what })
 
+## Invariant 28: a concatenation that takes the count its store's place holds
+## says so once, right after it, in an elaborated body, and in the way that
+## [`appends.found`] gives; its store releases what is there exactly when the
+## place does not keep the bits. Cost: [`appends.found`], and a scan of the
+## tags if no concatenation says it.
+fn taken_places(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
+    let mut said: List[(usize, u32)] = []
+    let mut releases: Set[u32] = Set::new()
+    for i in 0..b.len():
+        if b.tags[i] == RELEASE:
+            match read_info(b, i):
+                .Some(c) if c.part == PART_PLACE => said.push((i, c.index))
+                .Some(c) if c.at == AT_OPERATION && c.part == PART_RESULT =>
+                    _ := releases.insert(b.a[i])
+                _ => pass
+    if said.is_empty():
+        return
+    let mut ways: Map[u32, appends.Append] = {}
+    if b.phase == ELABORATED || b.phase == LOWERED:
+        for x in appends.found(b, topo):
+            ways[x.concat] = x
+    for (i, how) in &said:
+        fits := match ways.get(&b.a[i]):
+            .Some(x) =>
+                kept := how == PLACE_LEFT
+                (
+                    x.how == how
+                    && adjacent(b, topo, x.concat, i)
+                    && releases.contains(&x.store) != kept
+                )
+            .None => false
+        # Said twice, the second finds none.
+        _ := ways.remove(&b.a[i])
+        if !fits:
+            what := "a concatenation takes its place's count in no way that it may"
+            errs.push(VerifyError { invariant: 28, inst: word(i), what })
+
 pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
     taken_by := consumers(b, topo, cx, &operand_table(b))
     takes(b, &taken_by, errs)
     ends(b, cx, errs)
+    taken_places(b, topo, errs)
     all := expected(b, cx, topo, &taken_by)
     let mut index: Map[Key, usize] = {}
     for k in 0..all.len():
@@ -128,6 +176,10 @@ pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[Verify
             continue
         if b.ty[i] != u32(VOID):
             err(errs, word(i), "a count statement has a value type")
+        if info.at == AT_OPERATION && info.part == PART_PLACE:
+            if info.reason != R_OVERWRITTEN:
+                err(errs, word(i), "a count without its operation fact")
+            continue
         if info.at == AT_VALUE || info.at == AT_OPERATION && info.part == PART_RESULT:
             # A value is retained, or released by a cancel block; an
             # operation releases what its store overwrote.
@@ -251,7 +303,9 @@ fn stated(b: Body, ends: bool) -> Body:
     let mut b = b
     topo := topology(&b)
     taken_by := consumers(&b, &topo, facts(), &operand_table(&b))
-    counts.run(&mut b, facts(), &topo, &taken_by, edits()).unwrap()
+    let mut ed = edits()
+    overwrites.plan(&mut b, facts(), &topo, &[], &mut ed)
+    counts.run(&mut b, facts(), &topo, &taken_by, ed).unwrap()
     if ends:
         elaborate(&mut b, facts()).unwrap()
     b
@@ -282,6 +336,7 @@ fn restate(b: &mut Body, x: usize, again: bool) -> void:
     b.extra.extend(out)
 
 let ABSENT: string = "a required boundary count is absent or repeated"
+let PLACE: string = "a concatenation takes its place's count in no way that it may"
 let LAST: string = "a `Drop` that ends its value names no last part of it"
 let WAY_OUT: string = "a boundary count is absent or repeated on a way out"
 
@@ -385,6 +440,48 @@ tests:
         early.phase = CHECKED
         early.takes.clear()
         assert(findings(&early).contains(&LAST))
+
+    it("a concatenation takes its place's count in the one way it may"):
+        # `x = x + y`, where the read of `x` borrows it.
+        let mut d = draft()
+        w := BARE_LOCAL | d.local(TEXT)
+        y := d.make(TEXT)
+        left := d.b.emit(READ, w, READ_BORROW, TEXT, 1)
+        parts := d.b.record(&[left, y])
+        v := d.b.emit(INTRINSIC, I_STR_CONCAT, parts, TEXT, 1)
+        _ := d.b.emit(STORE, w, v, u32(VOID), 1)
+        b := stated(d.body(), true)
+        assert_equal(findings(&b), [])
+        x := statements(&b).find(fn(i): read_info(&b, *i).unwrap().part == PART_PLACE).unwrap()
+        record := usize(b.b[x])
+        assert_equal(b.extra[record + 3], PLACE_LEFT)
+        for how in [PLACE_EMPTIED, PLACE_TESTED, STORE_CHECKS | PLACE_LEFT]:
+            let mut wrong = b.clone()
+            wrong.extra[record + 3] = how
+            assert_equal(findings(&wrong), [PLACE])
+        # Another operation's, a count twice, and one that the store ends too.
+        let mut other = b.clone()
+        other.a[x] -= 1
+        assert(findings(&other).contains(&PLACE))
+        let mut twice = b.clone()
+        restate(&mut twice, x, true)
+        assert_equal(findings(&twice), [PLACE])
+        let mut both = b.clone()
+        store := both.tags.iter().enumerate().filter(fn(p): p._1 == STORE).last().unwrap()._0
+        record_of := OLD_VALUE.write(&mut both)
+        both.a.push(word(store))
+        both.b.push(record_of)
+        both.tags.push(RELEASE)
+        both.ty.push(u32(VOID))
+        both.syn.push(0)
+        assert(findings(&both).contains(&PLACE))
+        # No other reason, and none before the exits are elaborated.
+        let mut why = b.clone()
+        why.extra[record + 4] = 0
+        assert(findings(&why).contains(&"a count without its operation fact"))
+        let mut early = b.clone()
+        early.phase = CHECKED
+        assert(findings(&early).contains(&PLACE))
 
     it("refuses a count record no operation states"):
         let mut b = stated(handed(false), false)

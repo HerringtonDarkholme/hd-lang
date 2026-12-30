@@ -1,5 +1,6 @@
 pub use self.{
     addresses,
+    appends,
     call_row,
     capture_env,
     cold,

@@ -1168,6 +1168,12 @@ The verifier checks each of these:
     an elaborated body and names the one counted part that the `move`
     reads and `Drop`s of parts before it in its block leave of a value. A
     backend relies on it to test no variant on the way.
+28. **A concatenation takes its place's count in the way it may**
+    (`owned::counted`): a `Release` whose part is `place` names a string
+    concatenation, once and right after it, in an elaborated body; its index
+    is the way that `pkg.own.appends` finds for that concatenation, its read
+    and its store; and the store releases what its place holds exactly when
+    the way is not `left`. A backend appends to the string where it lies.
 
 `verify_checked` (`selfhost/src/tir/verify.hd`) checks invariants 1 to 6,
 8 to 16 and 20 to 22, several in part, and `pkg.tir.owned.verify` the
