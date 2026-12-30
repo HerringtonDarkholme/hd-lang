@@ -4,8 +4,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $possibly_infinite (param $n i32) (local $i i32)
-    ;; 21 |     while i < n:
+  (func $finite (param $n i32) (local $i i32)
+    ;; 17 |     while i < n:
     block
       loop
         local.get $i
@@ -13,18 +13,37 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 22 |         i += 2
+    ;; 18 |         i += 1
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i
+    ;; 17 |     while i < n:
+        br 0
+      end
+    end
+  )
+  (func $possibly_infinite (param $n i32) (local $i i32)
+    ;; 22 |     while i < n:
+    block
+      loop
+        local.get $i
+        local.get $n
+        i32.lt_u
+        i32.eqz
+        br_if 1
+    ;; 23 |         i += 2
         local.get $i
         i32.const 2
         i32.add
         local.set $i
-    ;; 21 |     while i < n:
+    ;; 22 |     while i < n:
         br 0
       end
     end
   )
   (func $observed (param $n i32) (result i32) (local $i i32)
-    ;; 26 |     while i < n:
+    ;; 27 |     while i < n:
     block
       loop
         local.get $i
@@ -32,20 +51,20 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 27 |         i += 1
+    ;; 28 |         i += 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 26 |     while i < n:
+    ;; 27 |     while i < n:
         br 0
       end
     end
-    ;; 28 |     i
+    ;; 29 |     i
     local.get $i
   )
   (func $discard_strings (param $items i32) (local $index i32) (local $t0 i32)
-    ;; 12 |     items.drop()
+    ;; 13 |     items.drop()
     block
       loop
         local.get $index

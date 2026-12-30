@@ -1959,9 +1959,10 @@ impl[T, I < Iterable[T], 'a] Drop for ListSplice[T, I, 'a]:
     fn drop(&mut self) -> void:
         match self.drain.items:
             .Some(items) =>
-                while self.drain.at < self.drain.end:
-                    _ := items.buffer.at(self.drain.at).read()
-                    self.drain.at += 1
+                if needs_drop::[T]():
+                    while self.drain.at < self.drain.end:
+                        _ := items.buffer.at(self.drain.at).read()
+                        self.drain.at += 1
                 start := self.drain.tail_start
                 while items.len < start:
                     match self.replacement.next():

@@ -398,6 +398,8 @@ impl[T] Run[T]:
 # The values still held drop first; the buffer field then frees the room.
 impl[T] Drop for Run[T]:
     fn drop(&mut self) -> void:
+        if !needs_drop::[T]():
+            return
         let index = self.at
         while index < self.end:
             _ := self.buffer.at(index).read()
