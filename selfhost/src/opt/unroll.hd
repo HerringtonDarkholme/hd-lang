@@ -6,13 +6,31 @@
 ## Cost: the budget is the body's own size, shared by every loop, and an
 ## attempted copy spends its cost even on failure. One pass over the
 ## candidate loops and one reorder of the body.
+use std.collections.Set
 use std.mem.swap
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Plain
-use pkg.opt.prove.facts.facts
+use pkg.opt.prove.facts.{facts, prim_op}
 use pkg.opt.prove.trips.{Trip, exact, may_count}
-use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_COPY, is_call, is_const, word}
+use pkg.opt.select.usize_max
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_COPY_CAPTURE,
+    L_PARAM,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_COPY,
+    is_call,
+    is_const,
+    word,
+}
 use pkg.tir.builder.builder
+use pkg.tir.copy.local_words
 use pkg.tir.facts.{anchor, scope_forwarders}
 use pkg.tir.labels.compact_labels
 use pkg.tir.nest.{Nest, nest}
@@ -22,6 +40,7 @@ use pkg.tir.tag.{
     BLOCK,
     BREAK,
     CALL,
+    CALL_VALUE,
     CLOSURE,
     COERCE,
     CONTINUE,
@@ -30,6 +49,8 @@ use pkg.tir.tag.{
     IF,
     ITEM_REF,
     LOOP,
+    NEW_STRUCT,
+    NEW_TUPLE,
     OPS_A,
     OPS_B,
     OP_BLOCKS,
@@ -40,11 +61,19 @@ use pkg.tir.tag.{
     PRIM,
     PROVIDER_GET,
     P_ADD,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
     P_LT,
+    P_NE,
+    P_SUB,
+    READ,
     SCOPE,
+    STORE,
     SWITCH_INT,
 }
-use pkg.tir.topo.{Topology, is_await, topology}
+use pkg.tir.topo.{Topology, is_await, topology, view}
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
@@ -52,7 +81,24 @@ use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
 ## Expands `b`'s proven loops. Whether there was one; an error is a region
 ## that could not be copied, a malformed body.
 pub fn run(b: &mut Body, usize_bits: u32) -> Result[bool, string]:
-    if !may_count(b):
+    run_inner(b, usize_bits, false, fn(_def): false)
+
+## Expands `b`'s proven loops, using `is_intrinsic` to distinguish intrinsic
+## calls from real function calls when pricing non-specializing unrolling.
+pub fn run_with(
+    b: &mut Body,
+    usize_bits: u32,
+    is_intrinsic: fn(u32) -> bool,
+) -> Result[bool, string]:
+    run_inner(b, usize_bits, true, is_intrinsic)
+
+fn run_inner(
+    b: &mut Body,
+    usize_bits: u32,
+    skip_calls: bool,
+    is_intrinsic: fn(u32) -> bool,
+) -> Result[bool, string]:
+    if !has_candidate(b, usize_bits):
         return .Ok(false)
     let mut p = facts(b, box(Plain { bits: usize_bits }), box(0))
     p.count()
@@ -63,7 +109,234 @@ pub fn run(b: &mut Body, usize_bits: u32) -> Result[bool, string]:
                 .Some(trip) => loops.push(trip)
                 .None => pass
     swap(b, &mut p.b)
-    if loops.is_empty(): .Ok(false) else: expand(b, &p.topo, &p.nest, &loops)
+    if loops.is_empty():
+        .Ok(false)
+    else:
+        expand(b, &p.topo, &p.nest, &loops, skip_calls, is_intrinsic)
+
+fn field_bit(k: u32) -> u64:
+    1u64 << (if k < 63: k else: 63)
+
+fn is_usize_const(b: &Body, v: u32) -> bool:
+    match b.const_of(v):
+        .Some((ty, _)) => ty == u32(USIZE)
+        .None => false
+
+fn is_usize_zero(b: &Body, v: u32, mask: u64) -> bool:
+    match b.const_of(v):
+        .Some((ty, bits)) => ty == u32(USIZE) && (bits & mask) == 0
+        .None => false
+
+# Cheap O(N) pre-check before building `Facts` and `FieldStores`: whether `b`
+# has a `VOID` `LOOP` (`b.b == NONE`), both `0usize` and `1usize` constants,
+# a `usize` unit step (`P_ADD` or `P_SUB`), and a `usize` comparison whose
+# operands can resolve (through `COERCE`, `SCOPE`, `READ`, or struct/tuple
+# fields) to `usize` literals. Distinguishes struct fields with a 64-bit mask
+# so `for i in 0..n:` (`Range { start: 0, end: n }`) skips `facts()`.
+fn has_candidate(b: &Body, usize_bits: u32) -> bool:
+    mask := usize_max(usize_bits)
+    let has_zero = false
+    let has_one = false
+    for (ty, bits) in &b.consts:
+        if ty == u32(USIZE):
+            if (bits & mask) == 0:
+                has_zero = true
+            if bits == 1:
+                has_one = true
+    if !has_zero || !has_one:
+        return false
+    n := b.len()
+    let has_loop = false
+    for i in 0..n:
+        if b.tags[i] == LOOP && b.b[i] == NONE && b.ty[i] == VOID:
+            has_loop = true
+            break
+    if !has_loop:
+        return false
+    m := b.local_ty.len()
+    let mut val_lit: List[bool] = List::filled(n, false)
+    let mut val_fields: List[u64] = List::filled(n, 0)
+    let mut local_lit: List[bool] = List::filled(m, false)
+    let mut local_fields: List[u64] = List::filled(m, 0)
+    let mut read_seen: List[bool] = List::filled(m, false)
+    let mut break_lit: List[bool] = List::filled(n, false)
+    let mut break_fields: List[u64] = List::filled(n, 0)
+    for _pass in 0..2:
+        let has_add = false
+        let has_sub = false
+        let has_asc_cmp = false
+        let has_desc_cmp = false
+        let out_of_order = false
+        for i in 0..n:
+            tag := b.tags[i]
+            if tag == COERCE:
+                if b.same_value_coercion(i):
+                    a := b.a[i]
+                    val_lit[i] = if is_const(a):
+                        is_usize_const(b, a)
+                    else if usize(a) < n:
+                        val_lit[usize(a)]
+                    else:
+                        false
+                    val_fields[i] = if !is_const(a) && usize(a) < n: val_fields[usize(a)] else: 0
+            else if tag == BREAK:
+                v := b.b[i]
+                if v != NONE:
+                    target := usize(b.label_inst.get(usize(b.a[i])).unwrap_or(NONE))
+                    if target < n:
+                        if is_const(v):
+                            if is_usize_const(b, v):
+                                break_lit[target] = true
+                        else if usize(v) < n:
+                            if val_lit[usize(v)]:
+                                break_lit[target] = true
+                            break_fields[target] |= val_fields[usize(v)]
+            else if tag == SCOPE:
+                blk := usize(b.a[i])
+                if blk < n:
+                    let lit = break_lit[blk]
+                    let flds = break_fields[blk]
+                    if b.tags[blk] == BLOCK && b.b[blk] != NONE:
+                        tail := b.b[blk]
+                        if is_const(tail):
+                            if is_usize_const(b, tail):
+                                lit = true
+                        else if usize(tail) < n:
+                            lit = lit || val_lit[usize(tail)]
+                            flds |= val_fields[usize(tail)]
+                    val_lit[i] = lit
+                    val_fields[i] = flds
+            else if tag == NEW_STRUCT || tag == NEW_TUPLE:
+                let flds: u64 = 0
+                rec := b.b[i]
+                len := b.record_len(rec)
+                at := usize(rec) + 1
+                for k in 0..len:
+                    v := b.extra[at + k]
+                    has := if is_const(v):
+                        is_usize_const(b, v)
+                    else if usize(v) < n:
+                        val_lit[usize(v)] || val_fields[usize(v)] != 0
+                    else:
+                        false
+                    if has:
+                        flds |= field_bit(word(k))
+                val_fields[i] = flds
+            else if tag == STORE:
+                p := view(b, b.a[i])
+                match p.root:
+                    .Local(l) if usize(l) < m =>
+                        k := usize(l)
+                        v := b.b[i]
+                        v_lit := if is_const(v):
+                            is_usize_const(b, v)
+                        else if usize(v) < n:
+                            val_lit[usize(v)]
+                        else:
+                            false
+                        v_flds := if !is_const(v) && usize(v) < n: val_fields[usize(v)] else: 0
+                        old_lit := local_lit[k]
+                        old_flds := local_fields[k]
+                        if p.whole():
+                            if v_lit:
+                                local_lit[k] = true
+                            local_fields[k] |= v_flds
+                        else if p.from < p.to && b.extra[p.from] & PROJ_KIND == PROJ_FIELD:
+                            if v_lit || v_flds != 0:
+                                local_fields[k] |= field_bit(b.extra[p.from] & PROJ_INDEX)
+                        if read_seen[k] && (local_lit[k] != old_lit || local_fields[k] != old_flds):
+                            out_of_order = true
+                    _ => pass
+            else if tag == READ:
+                p := view(b, b.a[i])
+                match p.root:
+                    .Local(l) if usize(l) < m =>
+                        k := usize(l)
+                        read_seen[k] = true
+                        if p.whole():
+                            val_lit[i] = local_lit[k]
+                            val_fields[i] = local_fields[k]
+                        else if p.from < p.to && b.extra[p.from] & PROJ_KIND == PROJ_FIELD:
+                            if local_fields[k] & field_bit(b.extra[p.from] & PROJ_INDEX) != 0:
+                                val_lit[i] = true
+                                val_fields[i] = 0xFFFF_FFFF_FFFF_FFFF
+                    .Value(base) if usize(base) < n =>
+                        if p.to - p.from == 1 && b.extra[p.from] & PROJ_KIND == PROJ_FIELD:
+                            if (
+                                val_fields[usize(base)] & field_bit(b.extra[p.from] & PROJ_INDEX)
+                                != 0
+                            ):
+                                val_lit[i] = true
+                                val_fields[i] = 0xFFFF_FFFF_FFFF_FFFF
+                    _ => pass
+            else if tag == PRIM:
+                if b.record_len(b.b[i]) != 2:
+                    continue
+                op := prim_op(b, i)
+                x := b.extra[usize(b.b[i]) + 1]
+                y := b.extra[usize(b.b[i]) + 2]
+                if op == P_ADD && b.ty[i] == u32(USIZE):
+                    x_lit := if is_const(x):
+                        is_usize_const(b, x)
+                    else if usize(x) < n:
+                        val_lit[usize(x)]
+                    else:
+                        false
+                    y_lit := if is_const(y):
+                        is_usize_const(b, y)
+                    else if usize(y) < n:
+                        val_lit[usize(y)]
+                    else:
+                        false
+                    if x_lit || y_lit:
+                        has_add = true
+                else if op == P_SUB && b.ty[i] == u32(USIZE):
+                    y_lit := if is_const(y):
+                        is_usize_const(b, y)
+                    else if usize(y) < n:
+                        val_lit[usize(y)]
+                    else:
+                        false
+                    if y_lit:
+                        has_sub = true
+                else if (
+                    (op == P_LT || op == P_LE || op == P_GT || op == P_GE)
+                    && b.value_ty(x) == .Some(u32(USIZE))
+                ):
+                    x_lit := if is_const(x):
+                        is_usize_const(b, x)
+                    else if usize(x) < n:
+                        val_lit[usize(x)]
+                    else:
+                        false
+                    y_lit := if is_const(y):
+                        is_usize_const(b, y)
+                    else if usize(y) < n:
+                        val_lit[usize(y)]
+                    else:
+                        false
+                    if x_lit && y_lit:
+                        has_asc_cmp = true
+                else if (op == P_EQ || op == P_NE) && b.value_ty(x) == .Some(u32(USIZE)):
+                    x_lit := if is_const(x):
+                        is_usize_const(b, x)
+                    else if usize(x) < n:
+                        val_lit[usize(x)]
+                    else:
+                        false
+                    y_lit := if is_const(y):
+                        is_usize_const(b, y)
+                    else if usize(y) < n:
+                        val_lit[usize(y)]
+                    else:
+                        false
+                    if (is_usize_zero(b, y, mask) && x_lit) || (is_usize_zero(b, x, mask) && y_lit):
+                        has_desc_cmp = true
+        if (has_asc_cmp && has_add) || (has_desc_cmp && has_sub):
+            return true
+        if !out_of_order:
+            return false
+    true
 
 # A switch on the counter: the read's ordinal offset, its arms and the
 # default.
@@ -77,17 +350,22 @@ struct Index:
     arms: (u32, u32)
     reads: Map[u32, u32]
     switches: Map[u32, Dispatch]
+    ## Whether a non-header `If` tests a pure function of counter values and
+    ## constants (so unrolling specializes and folds that branch per trip).
+    counter_branch: bool
     terminal_arms: Map[u32, bool]
     # Each block's members, without the arms of decided switches: the
     # chosen one is put back before its owner in each iteration.
     blocks: Map[u32, List[u32]]
 
-# One copy: its instructions in order, each block's live members, and the
-# arm each decided switch takes.
+# One copy: its instructions in order, each block's live members, the
+# arm each decided switch takes, and blocks/scopes whose `NEVER` type
+# becomes `VOID` after pruning fallthrough breaks.
 struct Iteration:
     rows: List[u32] = []
     blocks: List[(u32, List[u32])] = []
     chosen: List[(u32, u32)] = []
+    void_ty: List[u32] = []
 
 fn index(
     b: &Body,
@@ -101,10 +379,14 @@ fn index(
     # A scope can run effects before it yields the ordinal, so it is not
     # itself replaced by a constant.
     let mut selectors: Map[u32, u32] = {}
+    let mut counter_const: Set[u32] = Set::new()
+    let mut counter_locals: Set[u32] = Set::new()
     for (r, offset) in &trip.reads:
         reads[r] = offset
         selectors[r] = offset
+        _ := counter_const.insert(r)
     let mut switches: Map[u32, Dispatch] = {}
+    let counter_branch = false
     for r in rows:
         i := usize(*r)
         tag := b.tags[i]
@@ -122,6 +404,37 @@ fn index(
             match selectors.get(&alias).copied():
                 .Some(offset) => selectors[*r] = offset
                 .None => pass
+            if is_const(alias) || counter_const.contains(&alias):
+                _ := counter_const.insert(*r)
+        else if tag == STORE:
+            p := view(b, b.a[i])
+            match p.root:
+                .Local(l) if p.whole() =>
+                    if selectors.contains_key(&b.b[i]):
+                        _ := counter_locals.insert(l)
+                    else:
+                        _ := counter_locals.remove(&l)
+                _ => pass
+        else if tag == READ:
+            p := view(b, b.a[i])
+            match p.root:
+                .Local(l) if p.whole() && counter_locals.contains(&l) =>
+                    _ := counter_const.insert(*r)
+                _ => pass
+        else if tag == PRIM:
+            let all_const = true
+            let any_counter = false
+            for op in b.record(b.b[i]):
+                if counter_const.contains(&op):
+                    any_counter = true
+                else if !is_const(op):
+                    all_const = false
+                    break
+            if all_const && any_counter:
+                _ := counter_const.insert(*r)
+        else if tag == IF && *r != trip.test:
+            if counter_const.contains(&b.a[i]):
+                counter_branch = true
         if tag == SWITCH_INT:
             match selectors.get(&b.a[i]).copied():
                 .Some(offset) =>
@@ -158,6 +471,7 @@ fn index(
             arms: (arms.get(0)?, arms.get(1).unwrap_or(NONE)),
             reads,
             switches,
+            counter_branch,
             terminal_arms,
             blocks,
         },
@@ -178,6 +492,8 @@ impl Index:
     # `.None` once it is spent.
     fn select(
         &self,
+        b: &Body,
+        topo: &Topology,
         block: u32,
         k: u32,
         costs: &List[(usize, usize)],
@@ -222,6 +538,12 @@ impl Index:
                         out.chosen.push((*m, self.trip.terminal._1))
                         decided[*m] = true
                         break
+                if !final:
+                    match &self.trip.threaded:
+                        .Some(th) if th.owner != NONE && row == th.parent && *m == th.owner =>
+                            live.push(*m)
+                            break
+                        _ => pass
                 if *m == self.trip.test:
                     arm := if self.second(k): self.arms._1 else: self.arms._0
                     if arm != NONE:
@@ -240,12 +562,266 @@ impl Index:
                         decided[*m] = true
                     .None => pass
                 live.push(*m)
+                if final:
+                    match &self.trip.threaded:
+                        .Some(th) =>
+                            if th.final_stop != NONE && row == th.target && *m == th.final_stop:
+                                break
+                            if th.stop != NONE && row == block && *m == th.stop:
+                                break
+                        .None => pass
             let at = live.len()
             while at > 0:
                 at -= 1
                 stack.push((live[at], false))
             out.blocks.push((row, live))
+        prune_fallthrough_breaks(b, topo, block, self.trip.at, final, &mut out)
         .Some(out)
+
+# Removes void `Break` instructions at the tail of an unrolled iteration's
+# block when every enclosing plain `Scope` or void/never `If` up to the break
+# target has no live statements after it (so falling through lands at the
+# exact same point). Keeps the emitted code straight-line for post-unroll
+# folding and eliminates redundant nested `block`/`br` shells.
+fn prune_fallthrough_breaks(
+    b: &Body,
+    topo: &Topology,
+    root: u32,
+    loop_at: u32,
+    final: bool,
+    out: &mut Iteration,
+) -> void:
+    let mut last: Map[u32, u32] = {}
+    for (blk, live) in &out.blocks:
+        let k = live.len()
+        while k > 0:
+            k -= 1
+            m := live[k]
+            if b.tags[usize(m)] != BLOCK:
+                last[blk] = m
+                break
+    let mut pruned: Set[u32] = Set::new()
+    for i in 0..out.blocks.len():
+        blk := out.blocks[i]._0
+        let .Some(x) = last.get(&blk).copied() else:
+            continue
+        if b.tags[usize(x)] != BREAK || b.b[usize(x)] != NONE:
+            continue
+        dest := b.label_inst.get(usize(b.a[usize(x)])).unwrap_or(NONE)
+        if dest == NONE:
+            continue
+        let mut cur = blk
+        let mut chain: List[u32] = []
+        let mut hit = false
+        while true:
+            if b.b[usize(cur)] != NONE || (b.ty[usize(cur)] != VOID && b.ty[usize(cur)] != NEVER):
+                break
+            chain.push(cur)
+            if cur == dest || (final && dest == loop_at && cur == root):
+                hit = true
+                break
+            cur_owner := topo.owner[usize(cur)]
+            if cur_owner == NONE:
+                break
+            ot := b.tags[usize(cur_owner)]
+            ok_owner := (ot == SCOPE && b.record_len(b.b[usize(cur_owner)]) == 0) || ot == IF
+            if !ok_owner || (b.ty[usize(cur_owner)] != VOID && b.ty[usize(cur_owner)] != NEVER):
+                break
+            outer := topo.blk[usize(cur_owner)]
+            if outer == NONE || last.get(&outer).copied() != .Some(cur_owner):
+                break
+            chain.push(cur_owner)
+            cur = outer
+        if hit:
+            _ := pruned.insert(x)
+            out.blocks[i]._1.retain(fn(m: &u32) -> bool: *m != x)
+            _ := last.remove(&blk)
+            let k = out.blocks[i]._1.len()
+            while k > 0:
+                k -= 1
+                m := out.blocks[i]._1[k]
+                if b.tags[usize(m)] != BLOCK:
+                    last[blk] = m
+                    break
+            for r in &chain:
+                out.void_ty.push(*r)
+    if !pruned.is_empty():
+        out.rows.retain(fn(r: &u32) -> bool: !pruned.contains(r))
+
+# Whether instruction `i` is a real (non-diverging, non-intrinsic) call that
+# should not be duplicated across iterations of a non-switch loop (as LLVM's
+# `LoopUnrollPass` penalizes non-intrinsic calls in plain full unrolling).
+fn has_real_call(b: &Body, rows: &List[u32], is_intrinsic: fn(u32) -> bool) -> bool:
+    for r in rows:
+        i := usize(*r)
+        tag := b.tags[i]
+        if tag == CALL_VALUE:
+            if b.ty[i] != NEVER:
+                return true
+        else if tag == CALL:
+            if b.ty[i] == NEVER:
+                continue
+            match b.callee(i):
+                .Some(.Item(def, _)) if is_intrinsic(def) => pass
+                _ => return true
+    false
+
+# Per-body classification of loop-private locals and `inlined.borrowed` rows
+# for unrolling. Any non-parameter, non-captured local whose every reference
+# (instructions and fallback) lies inside one candidate loop `L` is cloned per
+# unrolled iteration (`owner[l] == L`), turning per-iteration bindings (such
+# as loop variables and inlined borrowed parameters) into single-store SSA
+# locals for post-unroll folding and ownership. Any named borrowed parameter
+# that cannot be cloned pins its argument (`pinned[arg] == true`) to at most
+# one copy.
+let UNSEEN: u32 = NONE
+let SHARED: u32 = NONE - 1
+
+struct Borrowed:
+    owner: List[u32] = []
+    arg: List[u32] = []
+    external_arg: List[bool] = []
+    pinned: List[bool] = []
+
+fn record_loop(owner: &mut List[u32], l: u32, lp: u32) -> void:
+    k := usize(l)
+    if k >= owner.len():
+        return
+    cur := owner[k]
+    if cur == SHARED:
+        return
+    if lp == NONE:
+        owner[k] = SHARED
+    else if cur == UNSEEN:
+        owner[k] = lp
+    else if cur != lp:
+        owner[k] = SHARED
+
+fn analyze_borrowed(b: &Body, topo: &Topology, loops: &List[Trip]) -> Borrowed:
+    n := b.len()
+    m := b.local_ty.len()
+    if m == 0:
+        return Borrowed {}
+    let mut arg: List[u32] = List::filled(m, NONE)
+    let mut owner: List[u32] = List::filled(m, UNSEEN)
+    for (parameter, argument) in &b.inlined.borrowed:
+        if parameter != NONE && usize(parameter) < m:
+            if argument == NONE:
+                owner[usize(parameter)] = SHARED
+            else:
+                arg[usize(parameter)] = argument
+    for l in 0..m:
+        if b.local_flags[l] & (L_PARAM | L_CAPTURED | L_CAPTURED_ASSIGNED | L_COPY_CAPTURE) != 0:
+            owner[l] = SHARED
+    for sub in 0..b.sub_params.len():
+        for l in &b.sub_param_locals(sub):
+            if usize(*l) < m:
+                owner[usize(*l)] = SHARED
+    for l in &b.cap_local:
+        if usize(*l) < m:
+            owner[usize(*l)] = SHARED
+    for (_, snapshot, creator) in &b.inlined.captures:
+        if usize(snapshot) < m:
+            owner[usize(snapshot)] = SHARED
+        if usize(creator) < m:
+            owner[usize(creator)] = SHARED
+    for i in 0..n:
+        lp := topo.loop_of[i]
+        local_words(b, i, fn(l: u32) -> void:
+            if usize(l) < m:
+                record_loop(&mut owner, l, lp)
+        )
+    for (inst, l) in &b.fallback:
+        if l != 0 && usize(inst) < n:
+            k := l - 1
+            if usize(k) < m:
+                record_loop(&mut owner, k, topo.loop_of[usize(inst)])
+    let mut candidate: List[bool] = List::filled(n, false)
+    for trip in loops:
+        if usize(trip.at) < n:
+            candidate[usize(trip.at)] = true
+    # Any local owned by a non-candidate loop is not cloned.
+    for l in 0..m:
+        lp := owner[l]
+        if lp != UNSEEN && lp != SHARED && !candidate[usize(lp)]:
+            owner[l] = SHARED
+    let mut external_arg: List[bool] = List::filled(m, false)
+    let mut pinned: List[bool] = List::filled(n, false)
+    let has_pinned = false
+    for (parameter, argument) in &b.inlined.borrowed:
+        if parameter == NONE || usize(parameter) >= m || argument == NONE:
+            continue
+        l := usize(parameter)
+        arg_lp := if is_const(argument) || usize(argument) >= n:
+            NONE
+        else:
+            topo.loop_of[usize(argument)]
+        if owner[l] == UNSEEN:
+            if arg_lp != NONE && candidate[usize(arg_lp)]:
+                owner[l] = arg_lp
+            else:
+                owner[l] = SHARED
+        else if owner[l] != SHARED:
+            lp := owner[l]
+            if arg_lp == lp:
+                pass
+            else if arg_lp != NONE && candidate[usize(arg_lp)]:
+                owner[l] = SHARED
+            else:
+                external_arg[l] = true
+        if owner[l] == SHARED && !is_const(argument) && usize(argument) < n:
+            pinned[usize(argument)] = true
+            has_pinned = true
+    if !has_pinned:
+        pinned = []
+    Borrowed { owner, arg, external_arg, pinned }
+
+fn clone_borrowed_local(
+    scratch: &Body,
+    out: &mut Body,
+    borrowed: &Borrowed,
+    loop_at: u32,
+    locals: &mut Map[u32, u32],
+    l: u32,
+) -> void:
+    k := usize(l)
+    if k >= borrowed.owner.len() || borrowed.owner[k] != loop_at:
+        return
+    if locals.contains_key(&l):
+        return
+    fresh := word(out.local_ty.len())
+    out.local_ty.push(scratch.local_ty[k])
+    out.local_name.push(scratch.local_name[k])
+    out.local_syn.push(scratch.local_syn[k])
+    out.local_flags.push(scratch.local_flags[k])
+    locals[l] = fresh
+    if borrowed.external_arg[k]:
+        out.inlined.borrowed.push((fresh, borrowed.arg[k]))
+
+fn iteration_locals(
+    scratch: &Body,
+    out: &mut Body,
+    copies: &Regions,
+    borrowed: &Borrowed,
+    loop_at: u32,
+    rows: &List[u32],
+) -> Map[u32, u32]:
+    let mut locals: Map[u32, u32] = {}
+    if borrowed.owner.is_empty():
+        return locals
+    for r in rows:
+        local_words(
+            scratch,
+            usize(*r),
+            fn(l: u32) -> void:
+                clone_borrowed_local(scratch, out, borrowed, loop_at, &mut locals, l)
+        )
+        copies.side_locals(
+            *r,
+            fn(l: u32) -> void:
+                clone_borrowed_local(scratch, out, borrowed, loop_at, &mut locals, l)
+        )
+    locals
 
 # Copies one iteration's live records. `scratch` has the original numbers
 # and this iteration's record offsets; its counter and branch instructions
@@ -255,6 +831,8 @@ fn append(
     out: &mut Body,
     topo: &Topology,
     copies: &Regions,
+    borrowed: &Borrowed,
+    loop_at: u32,
     ix: &Index,
     k: u32,
     chosen: &Iteration,
@@ -277,9 +855,18 @@ fn append(
                 scratch.a[i] = c
                 scratch.b[i] = identity
             .None => pass
-    copies.append(scratch, topo, &chosen.rows, out)?
+    let mut saved_ty: List[(usize, u32)] = []
+    for r in &chosen.void_ty:
+        ri := usize(*r)
+        if scratch.ty[ri] != VOID:
+            saved_ty.push((ri, scratch.ty[ri]))
+            scratch.ty[ri] = VOID
+    locals := iteration_locals(scratch, out, copies, borrowed, loop_at, &chosen.rows)
+    res := copies.append(scratch, topo, &chosen.rows, &locals, out)
+    for (ri, ty) in &saved_ty:
+        scratch.ty[ri] = ty
     scratch.extra.truncate(extra)
-    .Ok(())
+    res
 
 # The words a copy of instruction `i` writes.
 fn price(b: &Body, i: usize) -> usize:
@@ -311,7 +898,14 @@ struct Plan:
 # Replaces each loop with a labelled scope of one scope an iteration. The
 # header runs one final time, with the exit path's effects; a break keeps
 # its destination, now the outer scope's block.
-fn expand(b: &mut Body, topo: &Topology, nst: &Nest, loops: &List[Trip]) -> Result[bool, string]:
+fn expand(
+    b: &mut Body,
+    topo: &Topology,
+    nst: &Nest,
+    loops: &List[Trip],
+    skip_calls: bool,
+    is_intrinsic: fn(u32) -> bool,
+) -> Result[bool, string]:
     n := b.len()
     copies := regions(b)
     let mut costs: List[(usize, usize)] = List::with_capacity(n)
@@ -323,13 +917,10 @@ fn expand(b: &mut Body, topo: &Topology, nst: &Nest, loops: &List[Trip]) -> Resu
     forwarders := scope_forwarders(b)
     # At most one body's worth of growth, with the region it replaces.
     let mut budget: usize = 2 * total
-    # Copies share local storage, and a named borrowed parameter records one
-    # argument: its definition cannot be repeated.
-    let mut named: List[bool] = List::filled(n, false)
-    for (parameter, argument) in &b.inlined.borrowed:
-        if parameter != NONE && usize(argument) < n:
-            named[usize(argument)] = true
-    let mut repeated: List[bool] = List::filled(n, false)
+    # Loop-private named borrowed parameters are cloned per iteration; any
+    # other named borrowed parameter pins its argument to a single copy.
+    borrowed := analyze_borrowed(b, topo, loops)
+    let mut repeated: List[bool] = List::filled(if borrowed.pinned.is_empty(): 0 else: n, false)
     let mut plans: List[Plan] = []
     for trip in loops:
         at := usize(trip.at)
@@ -340,20 +931,30 @@ fn expand(b: &mut Body, topo: &Topology, nst: &Nest, loops: &List[Trip]) -> Resu
             || usize(trip.trips) >= budget
         ):
             continue
-        let .Some(ix) = index(b, topo, &nst.own(trip.at), trip, &forwarders) else:
+        own := nst.own(trip.at)
+        let .Some(ix) = index(b, topo, &own, trip, &forwarders) else:
+            continue
+        if (
+            skip_calls
+            && ix.switches.is_empty()
+            && !ix.counter_branch
+            && trip.trips > 1
+            && has_real_call(b, &own, is_intrinsic)
+        ):
             continue
         let mut iterations: List[Iteration] = []
         let whole = true
         for k in 0..=trip.trips:
-            let .Some(copy) = ix.select(b.a[at], k, &costs, &mut budget) else:
+            let .Some(copy) = ix.select(b, topo, b.a[at], k, &costs, &mut budget) else:
                 whole = false
                 break
-            for r in &copy.rows:
-                if named[usize(*r)]:
-                    if repeated[usize(*r)]:
-                        whole = false
-                        break
-                    repeated[usize(*r)] = true
+            if !borrowed.pinned.is_empty():
+                for r in &copy.rows:
+                    if borrowed.pinned[usize(*r)]:
+                        if repeated[usize(*r)]:
+                            whole = false
+                            break
+                        repeated[usize(*r)] = true
             if !whole:
                 break
             iterations.push(copy)
@@ -377,7 +978,17 @@ fn expand(b: &mut Body, topo: &Topology, nst: &Nest, loops: &List[Trip]) -> Resu
         let mut members: List[u32] = []
         first := b.len()
         for k in 0..plan.copies.len():
-            append(&mut scratch, b, topo, &copies, &plan.index, word(k), &plan.copies[k])?
+            append(
+                &mut scratch,
+                b,
+                topo,
+                &copies,
+                &borrowed,
+                word(at),
+                &plan.index,
+                word(k),
+                &plan.copies[k],
+            )?
             copied := word(b.len() - 1)
             members.push(copied)
             members.push(word(b.len()))
@@ -395,6 +1006,18 @@ fn expand(b: &mut Body, topo: &Topology, nst: &Nest, loops: &List[Trip]) -> Resu
         b.ty[block] = VOID
         b.a[block] = push_record(b, &members)
         b.b[block] = NONE
+    if !borrowed.owner.is_empty():
+        let mut unrolled: List[bool] = List::filled(n, false)
+        for plan in &plans:
+            unrolled[plan.at] = true
+        b.inlined.borrowed.retain(fn(row: &(u32, u32)) -> bool:
+            p := usize(row._0)
+            (
+                p >= borrowed.owner.len()
+                || borrowed.owner[p] >= word(n)
+                || !unrolled[usize(borrowed.owner[p])]
+            )
+        )
     let mut order: List[u32] = List::with_capacity(b.len())
     for i in 0..n:
         match before.get(&i):
@@ -531,7 +1154,7 @@ fn bounded(called: bool, stored: bool) -> Body:
 fn expanded(b: &mut Body, trip: &Trip) -> bool:
     topo := topology(b)
     nst := nest(b, &topo)
-    expand(b, &topo, &nst, &[trip.clone()]).unwrap()
+    expand(b, &topo, &nst, &[trip.clone()], false, fn(_def): true).unwrap()
 
 fn tagged(b: &Body, tag: u8) -> usize:
     [for t in &b.tags if *t == tag => 1].len()
@@ -587,7 +1210,7 @@ tests:
             costs := [for i in 0..b.len() => (price(&b, i), 0usize)]
             for k in 0..3u32:
                 let mut budget: usize = 2 * (b.len() + b.extra.len())
-                picked := ix.select(b.a[usize(trip.at)], k, &costs, &mut budget).unwrap()
+                picked := ix.select(&b, &topo, b.a[usize(trip.at)], k, &costs, &mut budget).unwrap()
                 assert_equal(picked.chosen.len(), 1)
                 let (switch, arm) = picked.chosen[0]
                 assert_equal(ix.switches.get(&switch).unwrap().arms.get(&k).copied(), .Some(arm))
@@ -616,3 +1239,360 @@ tests:
             if local != NONE:
                 assert_equal(b.inlined.borrowed.len(), 1)
                 assert(b.tags.contains(&LOOP))
+
+    it("unrolls a 0..4 loop with an inlined borrowed parameter"):
+        us := u32(USIZE)
+        let mut b = builder(1, 0)
+        rb := b.open_block()
+        index := b.local(us, 0, 0, 0)
+        param := b.local(us, 0, 0, 0)
+        zero := b.const_value(us, 0)
+        one := b.const_value(us, 1)
+        end := b.const_value(us, 4)
+        # Surrounding work so the body's unroll budget covers all 4 trips.
+        let pad = zero
+        for _ in 0..40:
+            pad = b.prim(P_ADD, &[pad, one], us, 0)
+        b.set(index, zero, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        current := b.get(index, READ_COPY, us, 0)
+        c := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+        yes := b.open_block()
+        stay := b.close_block(yes, NONE, VOID, 0)
+        no := b.open_block()
+        _ := b.emit(BREAK, label, NONE, NEVER, 0)
+        leave := b.close_block(no, NONE, NEVER, 0)
+        arms := b.record(&[stay, leave])
+        _ := b.emit(IF, c, arms, VOID, 0)
+        arg := b.call(&.Item(9, 16), &[current], &.None, us, 0)
+        b.set(param, arg, 0)
+        used := b.get(param, READ_COPY, us, 0)
+        _ := b.call(&.Item(9, 17), &[used], &.None, VOID, 0)
+        next := b.prim(P_ADD, &[current, one], us, 0)
+        b.set(index, next, 0)
+        done := b.close_block(block, NONE, VOID, 0)
+        _ := b.close_loop(label, done, VOID, 0)
+        root := b.close_block(rb, NONE, VOID, 0)
+        let mut body = b.finish(root, &[], &[]).unwrap()
+        body.inlined.borrowed.push((param, arg))
+        assert_equal(run_with(&mut body, 64, fn(_def): true), .Ok(true))
+        assert(!body.tags.contains(&LOOP))
+        assert_equal(body.inlined.borrowed.len(), 4)
+        let mut seen_params: Set[u32] = Set::new()
+        let mut seen_args: Set[u32] = Set::new()
+        for (p, a) in &body.inlined.borrowed:
+            assert(p != NONE && p != param)
+            assert(seen_params.insert(p))
+            assert(seen_args.insert(a))
+        body.anchors = []
+        assert(verify_checked(&body).is_empty())
+
+    it("unrolls a loop-private borrowed parameter whose argument is outside the loop"):
+        us := u32(USIZE)
+        let mut b = builder(1, 0)
+        rb := b.open_block()
+        index := b.local(us, 0, 0, 0)
+        param := b.local(us, 0, 0, 0)
+        zero := b.const_value(us, 0)
+        one := b.const_value(us, 1)
+        end := b.const_value(us, 4)
+        let pad = zero
+        for _ in 0..40:
+            pad = b.prim(P_ADD, &[pad, one], us, 0)
+        outer_arg := b.call(&.Item(9, 15), &[], &.None, us, 0)
+        b.set(index, zero, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        current := b.get(index, READ_COPY, us, 0)
+        c := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+        yes := b.open_block()
+        stay := b.close_block(yes, NONE, VOID, 0)
+        no := b.open_block()
+        _ := b.emit(BREAK, label, NONE, NEVER, 0)
+        leave := b.close_block(no, NONE, NEVER, 0)
+        arms := b.record(&[stay, leave])
+        _ := b.emit(IF, c, arms, VOID, 0)
+        b.set(param, outer_arg, 0)
+        used := b.get(param, READ_COPY, us, 0)
+        _ := b.call(&.Item(9, 17), &[used], &.None, VOID, 0)
+        next := b.prim(P_ADD, &[current, one], us, 0)
+        b.set(index, next, 0)
+        done := b.close_block(block, NONE, VOID, 0)
+        _ := b.close_loop(label, done, VOID, 0)
+        root := b.close_block(rb, NONE, VOID, 0)
+        let mut body = b.finish(root, &[], &[]).unwrap()
+        body.inlined.borrowed.push((param, outer_arg))
+        assert_equal(run_with(&mut body, 64, fn(_def): true), .Ok(true))
+        assert(!body.tags.contains(&LOOP))
+        assert_equal(body.inlined.borrowed.len(), 4)
+        let mut seen_params: Set[u32] = Set::new()
+        for (p, a) in &body.inlined.borrowed:
+            assert(p != NONE && p != param)
+            assert(seen_params.insert(p))
+            assert_equal(a, outer_arg)
+        body.anchors = []
+        assert(verify_checked(&body).is_empty())
+
+    it("refuses unrolling when a borrowed parameter is shared outside the loop"):
+        us := u32(USIZE)
+        let mut b = builder(1, 0)
+        rb := b.open_block()
+        index := b.local(us, 0, 0, 0)
+        param := b.local(us, 0, 0, 0)
+        zero := b.const_value(us, 0)
+        one := b.const_value(us, 1)
+        end := b.const_value(us, 4)
+        let pad = zero
+        for _ in 0..40:
+            pad = b.prim(P_ADD, &[pad, one], us, 0)
+        b.set(index, zero, 0)
+        b.set(param, zero, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        current := b.get(index, READ_COPY, us, 0)
+        c := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+        yes := b.open_block()
+        stay := b.close_block(yes, NONE, VOID, 0)
+        no := b.open_block()
+        _ := b.emit(BREAK, label, NONE, NEVER, 0)
+        leave := b.close_block(no, NONE, NEVER, 0)
+        arms := b.record(&[stay, leave])
+        _ := b.emit(IF, c, arms, VOID, 0)
+        arg := b.call(&.Item(9, 16), &[current], &.None, us, 0)
+        b.set(param, arg, 0)
+        next := b.prim(P_ADD, &[current, one], us, 0)
+        b.set(index, next, 0)
+        done := b.close_block(block, NONE, VOID, 0)
+        _ := b.close_loop(label, done, VOID, 0)
+        _ := b.get(param, READ_COPY, us, 0)
+        root := b.close_block(rb, NONE, VOID, 0)
+        let mut body = b.finish(root, &[], &[]).unwrap()
+        body.inlined.borrowed.push((param, arg))
+        assert_equal(run_with(&mut body, 64, fn(_def): true), .Ok(false))
+        assert(body.tags.contains(&LOOP))
+        assert_equal(body.inlined.borrowed.clone(), [(param, arg)])
+        assert(verify_checked(&body).is_empty())
+
+    it("clones borrowed parameters per chosen arm in linear locals"):
+        for width in [100u32, 1000]:
+            us := u32(USIZE)
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            counter := b.local(us, 0, 0, 0)
+            zero := b.const_value(us, 0)
+            one := b.const_value(us, 1)
+            end := b.const_value(us, u64(width))
+            b.set(counter, zero, 0)
+            label := b.open_loop()
+            block := b.open_block()
+            current := b.get(counter, READ_COPY, us, 0)
+            cond := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+            first := b.open_block()
+            yes := b.close_block(first, NONE, VOID, 0)
+            second := b.open_block()
+            _ := b.emit(BREAK, label, NONE, NEVER, 0)
+            no := b.close_block(second, NONE, NEVER, 0)
+            sides := b.record(&[yes, no])
+            _ := b.emit(IF, cond, sides, VOID, 0)
+            let mut cases: List[u32] = []
+            let mut pairs: List[(u32, u32)] = []
+            for k in 0..width:
+                arm := b.open_block()
+                p := b.local(us, 0, 0, 0)
+                operand := b.const_value(us, u64(k))
+                let arg = current
+                for _ in 0..16:
+                    arg = b.prim(P_ADD, &[arg, operand], us, 0)
+                b.set(p, arg, 0)
+                _ := b.get(p, READ_COPY, us, 0)
+                pairs.push((p, arg))
+                cases.push(b.const_value(us, u64(k)))
+                cases.push(b.close_block(arm, NONE, VOID, 0))
+            other := b.open_block()
+            cases.push(b.close_block(other, NONE, VOID, 0))
+            list := b.record(&cases)
+            _ := b.emit(SWITCH_INT, current, list, VOID, 0)
+            next := b.prim(P_ADD, &[current, one], us, 0)
+            b.set(counter, next, 0)
+            done := b.close_block(block, NONE, VOID, 0)
+            _ := b.close_loop(label, done, VOID, 0)
+            last := b.close_block(root, NONE, VOID, 0)
+            let mut body = b.finish(last, &[], &[22]).unwrap()
+            body.inlined.borrowed = pairs
+            before_locals := body.local_ty.len()
+            assert_equal(run(&mut body, 64), .Ok(true))
+            assert(!body.tags.contains(&LOOP))
+            assert_equal(body.inlined.borrowed.len(), usize(width))
+            assert_equal(body.local_ty.len() - before_locals, usize(width))
+            body.anchors = []
+            assert(verify_checked(&body).is_empty())
+
+    it("pre-check rejects dynamic range bounds and accepts constant bounds"):
+        assert(has_candidate(&counted_loop(4), 64))
+        assert(has_candidate(&dispatch(3, 0, 5)._0, 64))
+        # A `Range { start: 0, end: call() }` loop compares `r.0 < r.1`:
+        # `has_candidate` distinguishes field 0 from field 1 and rejects it,
+        # while accepting `Range { start: 0, end: 4 }`.
+        for constant in [false, true]:
+            us := u32(USIZE)
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            rng := b.local(us, 0, 0, 0)
+            zero := b.const_value(us, 0)
+            one := b.const_value(us, 1)
+            end := if constant: b.const_value(us, 4) else: b.call(&.Item(9, 16), &[], &.None, us, 0)
+            fields := b.record(&[zero, end])
+            made := b.emit(NEW_TUPLE, NONE, fields, us, 0)
+            b.set(rng, made, 0)
+            label := b.open_loop()
+            block := b.open_block()
+            start_place := b.record(&[0, rng, PROJ_FIELD | 0])
+            end_place := b.record(&[0, rng, PROJ_FIELD | 1])
+            cur := b.emit(READ, start_place, READ_COPY, us, 0)
+            lim := b.emit(READ, end_place, READ_COPY, us, 0)
+            _ := b.prim(P_LT, &[cur, lim], u32(BOOL), 0)
+            next := b.prim(P_ADD, &[cur, one], us, 0)
+            _ := b.emit(STORE, start_place, next, VOID, 0)
+            done := b.close_block(block, NONE, VOID, 0)
+            _ := b.close_loop(label, done, VOID, 0)
+            last := b.close_block(root, NONE, VOID, 0)
+            body := b.finish(last, &[], &[]).unwrap()
+            assert_equal(has_candidate(&body, 64), constant)
+
+    it("does not duplicate non-intrinsic calls in a plain multi-trip loop"):
+        us := u32(USIZE)
+        for (diverging, intrinsic) in [(false, false), (false, true), (true, false)]:
+            let mut b = builder(1, 0)
+            rb := b.open_block()
+            index := b.local(us, 0, 0, 0)
+            zero := b.const_value(us, 0)
+            one := b.const_value(us, 1)
+            end := b.const_value(us, 4)
+            let pad = zero
+            for _ in 0..40:
+                pad = b.prim(P_ADD, &[pad, one], us, 0)
+            b.set(index, zero, 0)
+            label := b.open_loop()
+            block := b.open_block()
+            current := b.get(index, READ_COPY, us, 0)
+            c := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+            yes := b.open_block()
+            stay := b.close_block(yes, NONE, VOID, 0)
+            no := b.open_block()
+            _ := b.emit(BREAK, label, NONE, NEVER, 0)
+            leave := b.close_block(no, NONE, NEVER, 0)
+            arms := b.record(&[stay, leave])
+            _ := b.emit(IF, c, arms, VOID, 0)
+            _ := b.call(&.Item(9, 16), &[current], &.None, if diverging: NEVER else: VOID, 0)
+            next := b.prim(P_ADD, &[current, one], us, 0)
+            b.set(index, next, 0)
+            done := b.close_block(block, NONE, VOID, 0)
+            _ := b.close_loop(label, done, VOID, 0)
+            root := b.close_block(rb, NONE, VOID, 0)
+            let mut body = b.finish(root, &[], &[]).unwrap()
+            got := run_with(&mut body, 64, fn(def): intrinsic && def == 9).unwrap()
+            assert_equal(got, diverging || intrinsic)
+            assert_equal(!body.tags.contains(&LOOP), diverging || intrinsic)
+
+    it("unrolls a multi-trip loop with calls when a branch specializes on the counter"):
+        us := u32(USIZE)
+        let mut b = builder(1, 0)
+        rb := b.open_block()
+        index := b.local(us, 0, 0, 0)
+        zero := b.const_value(us, 0)
+        one := b.const_value(us, 1)
+        end := b.const_value(us, 3)
+        let pad = zero
+        for _ in 0..40:
+            pad = b.prim(P_ADD, &[pad, one], us, 0)
+        b.set(index, zero, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        current := b.get(index, READ_COPY, us, 0)
+        c := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+        yes := b.open_block()
+        stay := b.close_block(yes, NONE, VOID, 0)
+        no := b.open_block()
+        _ := b.emit(BREAK, label, NONE, NEVER, 0)
+        leave := b.close_block(no, NONE, NEVER, 0)
+        arms := b.record(&[stay, leave])
+        _ := b.emit(IF, c, arms, VOID, 0)
+        gt := b.prim(P_GT, &[current, one], u32(BOOL), 0)
+        hit_b := b.open_block()
+        _ := b.call(&.Item(9, 16), &[current], &.None, VOID, 0)
+        hit := b.close_block(hit_b, NONE, VOID, 0)
+        hit_arms := b.record(&[hit, NONE])
+        _ := b.emit(IF, gt, hit_arms, VOID, 0)
+        next := b.prim(P_ADD, &[current, one], us, 0)
+        b.set(index, next, 0)
+        done := b.close_block(block, NONE, VOID, 0)
+        _ := b.close_loop(label, done, VOID, 0)
+        root := b.close_block(rb, NONE, VOID, 0)
+        let mut body = b.finish(root, &[], &[]).unwrap()
+        assert_equal(run_with(&mut body, 64, fn(_def): false), .Ok(true))
+        assert(!body.tags.contains(&LOOP))
+        body.anchors = []
+        assert(verify_checked(&body).is_empty())
+
+    it("prunes redundant fallthrough breaks when unrolling a threaded loop"):
+        us := u32(USIZE)
+        let mut b = builder(1, 0)
+        rb := b.open_block()
+        index := b.local(us, 0, 0, 0)
+        zero := b.const_value(us, 0)
+        one := b.const_value(us, 1)
+        end := b.const_value(us, 3)
+        let pad = zero
+        for _ in 0..40:
+            pad = b.prim(P_ADD, &[pad, one], us, 0)
+        b.set(index, zero, 0)
+        loop_lbl := b.open_loop()
+        loop_blk := b.open_block()
+        parent_s := b.open_scope()
+        parent_blk := b.open_block()
+        parent_lbl := word(b.body.label_inst.len())
+        b.body.label_inst.push(NONE)
+        target_s := b.open_scope()
+        target_blk := b.open_block()
+        target_lbl := word(b.body.label_inst.len())
+        b.body.label_inst.push(NONE)
+        inner_s := b.open_scope()
+        inner_blk := b.open_block()
+        inner_lbl := word(b.body.label_inst.len())
+        b.body.label_inst.push(NONE)
+        current := b.get(index, READ_COPY, us, 0)
+        cond := b.prim(P_GE, &[current, end], u32(BOOL), 0)
+        fail_b := b.open_block()
+        _ := b.emit(BREAK, target_lbl, NONE, NEVER, 0)
+        fail := b.close_block(fail_b, NONE, NEVER, 0)
+        test_arms := b.record(&[fail, NONE])
+        _ := b.emit(IF, cond, test_arms, VOID, 0)
+        next := b.prim(P_ADD, &[current, one], us, 0)
+        b.set(index, next, 0)
+        _ := b.emit(BREAK, inner_lbl, NONE, NEVER, 0)
+        inner_done := b.close_block(inner_blk, NONE, NEVER, 0)
+        b.body.label_inst[usize(inner_lbl)] = inner_done
+        _ := b.close_scope(inner_s, inner_done, VOID, 0)
+        _ := b.prim(P_ADD, &[current, one], us, 0)
+        _ := b.emit(BREAK, parent_lbl, NONE, NEVER, 0)
+        target_done := b.close_block(target_blk, NONE, NEVER, 0)
+        b.body.label_inst[usize(target_lbl)] = target_done
+        _ := b.close_scope(target_s, target_done, VOID, 0)
+        exit_s := b.open_scope()
+        exit_b := b.open_block()
+        _ := b.emit(BREAK, loop_lbl, NONE, NEVER, 0)
+        exit_done := b.close_block(exit_b, NONE, NEVER, 0)
+        _ := b.close_scope(exit_s, exit_done, VOID, 0)
+        parent_done := b.close_block(parent_blk, NONE, VOID, 0)
+        b.body.label_inst[usize(parent_lbl)] = parent_done
+        _ := b.close_scope(parent_s, parent_done, VOID, 0)
+        loop_done := b.close_block(loop_blk, NONE, VOID, 0)
+        _ := b.close_loop(loop_lbl, loop_done, VOID, 0)
+        root := b.close_block(rb, NONE, VOID, 0)
+        let mut body = b.finish(root, &[], &[]).unwrap()
+        assert_equal(run_with(&mut body, 64, fn(_def): false), .Ok(true))
+        assert(!body.tags.contains(&LOOP))
+        assert(!body.tags.contains(&BREAK))
+        body.anchors = []
+        assert(verify_checked(&body).is_empty())

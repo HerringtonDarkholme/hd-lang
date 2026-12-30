@@ -2,52 +2,73 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $b i32) (param $y i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $total (param $b i32) (param $y i32) (result i64) (local $s i64) (local $t0 i32) (local $key i32)
     ;; ...
     if
-    ;; 13 |         for k in 0..3usize:
+    ;; 14 |             s = s + b.xs[(y + k) & (b.xs.len() - 1)]
       local.get $b
       i32.load $heap
-      local.set $b
-      block
-        loop
-          local.get $t0
-          i32.const 3
-          i32.ge_u
-          br_if 1
-          local.get $t0
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t0
-    ;; 14 |             s = s + b.xs[(y + k) & (b.xs.len() - 1)]
-          local.get $y
-          local.get $value
-          i32.add
-          local.get $t1
-          i32.const 1
-          i32.sub
-          i32.and
-          local.tee $value
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $s
-          local.get $b
-          local.get $value
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          i64.add
-          local.set $s
-    ;; 13 |         for k in 0..3usize:
-          br 0
-        end
+      local.tee $b
+      local.get $y
+      local.get $t0
+      i32.const 1
+      i32.sub
+      i32.and
+      local.tee $key
+      local.get $t0
+      i32.ge_u
+      if
+        call $rt:panic
+        unreachable
       end
+      local.get $key
+      i32.const 8
+      i32.mul
+      i32.add
+      i64.load $heap
+      local.get $y
+      i32.const 1
+      i32.add
+      local.get $t0
+      i32.const 1
+      i32.sub
+      i32.and
+      local.tee $key
+      local.get $t0
+      i32.ge_u
+      if
+        call $rt:panic
+        unreachable
+      end
+      local.get $b
+      local.get $key
+      i32.const 8
+      i32.mul
+      i32.add
+      i64.load $heap
+      i64.add
+      local.get $y
+      i32.const 2
+      i32.add
+      local.get $t0
+      i32.const 1
+      i32.sub
+      i32.and
+      local.tee $y
+      local.get $t0
+      i32.ge_u
+      if
+        call $rt:panic
+        unreachable
+      end
+      local.get $b
+      local.get $y
+      i32.const 8
+      i32.mul
+      i32.add
+      i64.load $heap
+      i64.add
+      local.set $s
     end
     ;; ...
   )

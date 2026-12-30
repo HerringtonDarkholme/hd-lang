@@ -2,9 +2,10 @@
 ## `hd_driver::tir::repeat`. As LLVM's `cloneBasicBlock` and
 ## `RemapInstruction`, every copied instruction has a destination before
 ## an operand is mapped. A region is a list of instructions in evaluation
-## order. Local storage is shared by the copies; a label defined inside
-## the region is private to each copy, and an exit to an outer label keeps
-## its destination.
+## order. Local storage is shared by the copies unless `locals` maps a
+## region-private local to a fresh copy; a label defined inside the region is
+## private to each copy, and an exit to an outer label keeps its destination.
+use std.ops.FnMut
 use pkg.tir.body.{Body, CHECKED, is_const, word}
 use pkg.tir.copy.{Remap, SideRows, copy_rows, grow, side_groups}
 use pkg.tir.topo.Topology
@@ -62,17 +63,33 @@ impl Regions:
             n += 1 + s.path.len()
         n
 
+    ## Calls `f` with each local a side row attached to instruction `row`
+    ## names: a borrowed parameter or a panic-fallback local.
+    pub fn side_locals(&self, row: u32, mut f: impl FnMut(u32) -> void) -> void:
+        g := usize(self.group[usize(row)])
+        if g == 0:
+            return
+        side := &self.side[g]
+        for (parameter, _) in &side.borrowed:
+            if parameter != NONE:
+                f(parameter)
+        for (_, l) in &side.fallback:
+            if l != 0:
+                f(l - 1)
+
     ## Appends one copy of `rows` to `out`, which began as a copy of
     ## `source` and still agrees with it on the old numbers, constants,
-    ## locals and labels; only the live records may differ. The caller
-    ## reorders all the copies in one batch. An error is a source past the
-    ## ownership passes, an instruction named twice or out of range, or a
-    ## word with no copy; `out` is then unusable.
+    ## locals and labels; only the live records may differ. Locals named in
+    ## `locals` map to their fresh copies in `out`. The caller reorders all
+    ## the copies in one batch. An error is a source past the ownership
+    ## passes, an instruction named twice or out of range, or a word with no
+    ## copy; `out` is then unusable.
     pub fn append(
         &self,
         source: &Body,
         topo: &Topology,
         rows: &List[u32],
+        locals: &Map[u32, u32],
         out: &mut Body,
     ) -> Result[void, string]:
         if !self.checked || source.phase != CHECKED:
@@ -80,7 +97,7 @@ impl Regions:
         if out.len() < source.len():
             return .Err("region output must retain the source instruction prefix")
         start := out.len()
-        let mut map = RegionMap {}
+        let mut map = RegionMap { locals }
         let mut copies: List[(u32, u32)] = List::with_capacity(rows.len())
         for k in 0..rows.len():
             row := rows[k]
@@ -103,11 +120,12 @@ impl Regions:
                 self.side[g].copy(out, &mut map)?
         .Ok(())
 
-struct RegionMap:
+struct RegionMap['a]:
     rows: Map[u32, u32] = {}
     labels: Map[u32, u32] = {}
+    locals: &'a Map[u32, u32]
 
-impl Remap for RegionMap:
+impl['a] Remap for RegionMap['a]:
     fn inst(&self, w: u32) -> u32?:
         .Some(self.rows.get(&w).copied().unwrap_or(w))
 
@@ -115,7 +133,7 @@ impl Remap for RegionMap:
         .Some(c)
 
     fn local(&self, l: u32) -> u32?:
-        .Some(l)
+        if self.locals.is_empty(): .Some(l) else: .Some(self.locals.get(&l).copied().unwrap_or(l))
 
     fn label(&mut self, _out: &mut Body, l: u32) -> u32?:
         .Some(self.labels.get(&l).copied().unwrap_or(l))

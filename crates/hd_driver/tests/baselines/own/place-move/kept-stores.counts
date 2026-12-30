@@ -77,6 +77,10 @@ fn carried_round_a_loop(xs: &mut List[Big], i: usize) -> void:
         xs[i] = c
 >   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
+>   retain app.main.Big [name.0, items] (stored)
+>   release app.main.Big [name.0, items] (last use)
+>   retain app.main.Big [name.0, items] (stored)
+>   release app.main.Big [name.0, items] (last use)
         c.name = "next"
 >   release string (overwritten)
 

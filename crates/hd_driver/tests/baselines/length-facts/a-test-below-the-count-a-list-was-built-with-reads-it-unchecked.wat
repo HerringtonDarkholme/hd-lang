@@ -1137,7 +1137,7 @@
     i32.add
     global.set $stack
   )
-  (func $constant (result i32) (local $t1 i32) (local $block i32) (local $t0 i32) (local $size i32) (local $s i32) (local $t2 i32) (local $value i32) (local $t i32) (local $t3 i32) (local $t4 i32)
+  (func $constant (result i32) (local $t1 i32) (local $block i32) (local $t0 i32) (local $size i32) (local $s i32) (local $t2 i32) (local $value i32) (local $t3 i32)
     ;; 51 |     n := N
     global.get $stack
     global.get $stack_limit
@@ -1308,9 +1308,11 @@
       end
     end
     local.get $block
+    local.set $t2
+    local.get $t2
     if
       local.get $size
-      local.get $block
+      local.get $t2
       i32.const 4
       i32.mul
       call $free_room
@@ -1404,86 +1406,167 @@
     i32.load $heap offset=40
     local.set $t1
     local.set $t2
-    local.set $t3
-    ;; 58 |     for j in 0..10:
-    i32.const 9
+    local.tee $t3
+    ;; 59 |         t += ys[j]
+    i32.const 0
     local.get $t1
-    i32.lt_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $t4
-          i32.const 10
-          i32.ge_u
-          br_if 1
-          local.get $t4
-          local.tee $block
-          i32.const 1
-          i32.add
-          local.set $t4
-    ;; 59 |         t += ys[j]
-          local.get $t
-          local.get $t3
-          local.get $block
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $t
+      call $rt:panic'4
+      unreachable
+    end
+    i32.load $heap
     ;; 58 |     for j in 0..10:
-          br 0
-        end
-      end
-    else
-      block
-        loop
-          local.get $t4
-          i32.const 10
-          i32.ge_u
-          br_if 1
-          local.get $t4
-          local.tee $block
-          i32.const 1
-          i32.add
-          local.set $t4
+    i32.const 1
     ;; 59 |         t += ys[j]
-          local.get $block
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t
-          local.get $t3
-          local.get $block
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $t
-    ;; 58 |     for j in 0..10:
-          br 0
-        end
-      end
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
     end
     local.get $t3
-    local.get $t2
+    ;; 58 |     for j in 0..10:
+    i32.load $heap offset=4
+    ;; 59 |         t += ys[j]
+    i32.add
+    ;; 58 |     for j in 0..10:
+    i32.const 2
+    ;; 59 |         t += ys[j]
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t3
+    ;; 58 |     for j in 0..10:
+    i32.load $heap offset=8
+    ;; 59 |         t += ys[j]
+    i32.add
+    ;; 58 |     for j in 0..10:
+    i32.const 3
+    ;; 59 |         t += ys[j]
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t3
+    ;; 58 |     for j in 0..10:
+    i32.load $heap offset=12
+    ;; 59 |         t += ys[j]
+    i32.add
+    ;; 58 |     for j in 0..10:
+    i32.const 4
+    ;; 59 |         t += ys[j]
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t3
+    ;; 58 |     for j in 0..10:
+    i32.load $heap offset=16
+    ;; 59 |         t += ys[j]
+    i32.add
+    ;; 58 |     for j in 0..10:
+    i32.const 5
+    ;; 59 |         t += ys[j]
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t3
+    ;; 58 |     for j in 0..10:
+    i32.const 20
+    ;; 59 |         t += ys[j]
+    i32.add
+    i32.load $heap
+    i32.add
+    ;; 58 |     for j in 0..10:
+    i32.const 6
+    ;; 59 |         t += ys[j]
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t3
+    ;; 58 |     for j in 0..10:
+    i32.const 24
+    ;; 59 |         t += ys[j]
+    i32.add
+    i32.load $heap
+    i32.add
+    ;; 58 |     for j in 0..10:
+    i32.const 7
+    ;; 59 |         t += ys[j]
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t3
+    ;; 58 |     for j in 0..10:
+    i32.const 28
+    ;; 59 |         t += ys[j]
+    i32.add
+    i32.load $heap
+    i32.add
+    ;; 58 |     for j in 0..10:
+    i32.const 8
+    ;; 59 |         t += ys[j]
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t3
+    ;; 58 |     for j in 0..10:
+    i32.const 32
+    ;; 59 |         t += ys[j]
+    i32.add
+    i32.load $heap
+    i32.add
+    ;; 58 |     for j in 0..10:
+    i32.const 9
+    ;; 59 |         t += ys[j]
+    local.get $t1
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $t3
+    ;; 58 |     for j in 0..10:
+    i32.const 36
+    ;; 59 |         t += ys[j]
+    i32.add
+    i32.load $heap
+    i32.add
     local.set $block
+    ;; 58 |     for j in 0..10:
+    local.get $t3
     local.set $size
-    local.get $block
+    local.get $t2
     if
       local.get $size
-      local.get $block
+      local.get $t2
       i32.const 4
       i32.mul
       call $free_room
     end
     ;; 60 |     s + t
     local.get $s
-    local.get $t
+    local.get $block
     i32.add
     ;; 51 |     n := N
     local.get $t0
@@ -1491,7 +1574,7 @@
     i32.add
     global.set $stack
   )
-  (func $literal (result i32) (local $block i32) (local $t0 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $s i32) (local $t1 i32) (local $value i32)
+  (func $literal (result i32) (local $block i32) (local $t0 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32)
     ;; 63 |     xs := [3, 4, 5]
     global.get $stack
     global.get $stack_limit
@@ -1552,71 +1635,45 @@
     i32.load $heap offset=16
     local.set $block
     local.set $xs.buffer.capacity
-    local.set $xs.buffer.ptr
+    local.tee $xs.buffer.ptr
+    ;; 66 |         s += xs[j]
+    i32.const 0
+    local.get $block
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    i32.load $heap
+    ;; 65 |     for j in 0..3:
+    i32.const 1
+    ;; 66 |         s += xs[j]
+    local.get $block
+    i32.ge_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    local.get $xs.buffer.ptr
+    ;; 65 |     for j in 0..3:
+    i32.load $heap offset=4
+    ;; 66 |         s += xs[j]
+    i32.add
     ;; 65 |     for j in 0..3:
     i32.const 2
+    ;; 66 |         s += xs[j]
     local.get $block
-    i32.lt_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $t1
-          i32.const 3
-          i32.ge_u
-          br_if 1
-          local.get $t1
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t1
-    ;; 66 |         s += xs[j]
-          local.get $s
-          local.get $xs.buffer.ptr
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $s
-    ;; 65 |     for j in 0..3:
-          br 0
-        end
-      end
-    else
-      block
-        loop
-          local.get $t1
-          i32.const 3
-          i32.ge_u
-          br_if 1
-          local.get $t1
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t1
-    ;; 66 |         s += xs[j]
-          local.get $value
-          local.get $block
-          i32.ge_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $s
-          local.get $xs.buffer.ptr
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $s
-    ;; 65 |     for j in 0..3:
-          br 0
-        end
-      end
+      call $rt:panic'4
+      unreachable
     end
+    local.get $xs.buffer.ptr
+    ;; 65 |     for j in 0..3:
+    i32.load $heap offset=8
+    ;; 66 |         s += xs[j]
+    i32.add
+    ;; 65 |     for j in 0..3:
     local.get $xs.buffer.capacity
     if
       local.get $xs.buffer.ptr
@@ -1625,8 +1682,6 @@
       i32.mul
       call $free_room
     end
-    ;; 67 |     s
-    local.get $s
     ;; 63 |     xs := [3, 4, 5]
     local.get $t0
     i32.const 24
