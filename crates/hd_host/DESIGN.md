@@ -495,7 +495,7 @@ exit retains its meaning even when its code matches a host status.
 - Portable-Wasm compiled modules are cached in process, keyed by their
   bytes (`cache.rs`); their machine code persists function by function in
   `clpack` entries (`code_cache.rs`). Release builds for `native` separately
-  publish reusable `.cwasm` native artifacts. Their loader maps the open
+  publish reusable `.native` native artifacts. Their loader maps the open
   image through `Module::deserialize_open_file`, confining the unsafe
   contract to that artifact boundary. See
   [compile caches](../../docs/compiler/engines-and-test-runner.md#182-compile-caches).

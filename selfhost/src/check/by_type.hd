@@ -3,6 +3,7 @@
 ## without allocating a flat array up to the global pool's high-water mark for
 ## each module. A type of a body's own tier has none, and neither has one that
 ## nothing was told of.
+use std.meta.inline
 use pkg.types.pool.is_local
 use pkg.types.room.make_room
 
@@ -21,6 +22,7 @@ pub fn by_type[T < Copy](none: T) -> ByType[T]:
     ByType { none, pages: [], data: [] }
 
 impl[T < Copy] ByType[T]:
+    @inline
     pub fn get(&self, t: u32) -> T:
         page := usize(t >> PAGE_SHIFT)
         if page >= self.pages.len():

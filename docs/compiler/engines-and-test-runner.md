@@ -34,8 +34,8 @@ give it. `hd_host::EngineConfig` holds these settings.
   (`selfhost/src/link/image.hd`), with the functions in the low-level IR, into
   the section `hd.program` of a file that has no Wasm code. Of a Wasm file from
   elsewhere, which the engine checks, its stage makes one. The translation to
-  QBE's input and the engine read the same tables, and a `.cwasm` keeps them
-  without the code.
+  QBE's input and the engine read the same tables, and a `.native` image
+  keeps them without the code.
 - **Parallel compilation.** Single-program CLI runs and a package's
   single test-module compile use the `--jobs` budget. Conformance and
   fixture pools compile serially within each module, since their callers
@@ -48,7 +48,7 @@ give it. `hd_host::EngineConfig` holds these settings.
 - **Modules, in process only.** `hd_host::cache` keeps compiled
   modules for the life of the process: a 128-entry LRU per engine, keyed
   by the module bytes, for dev and test execution.
-- **Native release artifacts.** Builds and installs for `native` emit `.cwasm`
+- **Native release artifacts.** Builds and installs for `native` emit `.native`
   through `Engine::precompile_module`, which holds the output and one function
   per thread.
   Dev, Node, and explicit `--format wasm` builds retain portable Wasm.
@@ -87,7 +87,7 @@ give it. `hd_host::EngineConfig` holds these settings.
   (`docs/compiler/wasm.md`, "Numbers that stay"). A different chunk order can cost hits. The
   in-process module cache still compares the complete Wasm bytes.
 - **One pack per release artifact.** `hd build --release` compiles
-  its `.cwasm` through a pack keyed by the output path instead, so a
+  its `.native` through a pack keyed by the output path instead, so a
   rebuild after an edit compiles only the functions whose QBE input changed.
   The body of a small function is in its callers too, so its edit compiles
   those again. The image is byte-identical to a cold compile's.

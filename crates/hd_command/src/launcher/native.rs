@@ -355,7 +355,7 @@ mod tests {
         let (diags, artifact) = crate::asked::build::artifact(&program, settings, None, &store)?;
         let wasm = artifact.ok_or_else(|| format!("{diags:?}"))?.wasm;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
-        let image = dir.join("locks.cwasm");
+        let image = dir.join("locks.native");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;
         std::fs::write(&image, bytes).map_err(|e| e.to_string())?;
         let said = dir.join("out.txt");

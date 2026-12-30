@@ -340,7 +340,8 @@ impl Passing:
         *ran += 1
         let mut body = b
         nested_takes.run(&mut body, cx)?
-        owned := own_body(&mut body, cx, self.build.pool)?
+        checks := verifies() && self.gates.verifies()
+        owned := own_body(&mut body, cx, self.build.pool, checks)?
         .Ok(Half { body, owned })
 
     # The rest of the passes: the proofs and the conditional moves; the
@@ -361,7 +362,7 @@ impl Passing:
             match finding("the ownership passes' output", &verify_owned(&out.body, cx, pool)):
                 .Some(why) => return .Err(why)
                 .None => pass
-        elaborate(&mut out.body, cx)?
+        elaborate(&mut out.body, cx, checks)?
         if checks && silent:
             if self.types.effects.writes_in(&out.body, fn(c: &Callee): OwnCx.call_writes(&*cx, c)):
                 return .Err("writes after the passes")

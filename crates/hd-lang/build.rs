@@ -73,7 +73,7 @@ fn main() {
 
 /// Installs the packaged stage `.wasm` modules and `hd-stages.manifest` into
 /// `$HD_HOME/stages/<digest>/`, and (when building for the host with `images`)
-/// precompiles the `.cwasm` images of programs `hd_native` does not hold as
+/// precompiles the `.native` images of programs `hd_native` does not hold as
 /// machine code. Images are for this machine's kind, so cross-builds make none
 /// and their `hd` makes them on first use.
 fn install_stages(home: &Path) -> Result<(), String> {

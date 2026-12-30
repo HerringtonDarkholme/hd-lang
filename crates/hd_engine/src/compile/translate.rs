@@ -245,7 +245,7 @@ pub fn stage_image() -> Result<(String, Vec<u8>)> {
 
 /// The name has the hash of the stage and of all that made its code.
 fn file_name(engine: &Engine) -> String {
-    format!("qbe-{:016x}.cwasm", engine.compatibility())
+    format!("qbe-{:016x}.native", engine.compatibility())
 }
 
 /// The stage, compiled and with its imports. cost: the map of a file, or about a

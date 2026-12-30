@@ -1,0 +1,13 @@
+# test: a list comprehension that gives references to a temporary of each iteration is not usable after the loop
+# Spec 13 Reference Scopes: ref.dep.scope.loop, ref.dep.scope.temporary.
+struct User:
+    name: string
+
+fn make(n: i32) -> User:
+    User { name: "user${n}" }
+
+fn second(users: &List[&User]) -> string:
+    users[1].name
+
+pub fn main() -> void $ Console:
+    println(second(&[for n in 0..3 => &make(n)])) # diagnostic: local-reference-outlives-local

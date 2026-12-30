@@ -8,7 +8,7 @@ use pkg.tir.copy.{Remap, SideRows, copy_rows, grow, local_words, push_frame, sid
 use pkg.tir.facts.{RecursiveBindings, Rows, buckets, params, recursive_bindings}
 use pkg.tir.splice.push_record
 use pkg.tir.tag.{BLOCK, CLOSURE}
-use pkg.tir.topo.topology
+use pkg.tir.topo.{subs, topology}
 use pkg.types.intern.NONE
 use pkg.types.pool.{STRING, VOID}
 
@@ -34,7 +34,7 @@ pub struct Index:
 ## Cost: the instructions and side rows once, however many copies follow.
 pub fn index(b: &Body) -> Index:
     n := b.sub_root.len()
-    subs := topology(b).sub
+    subs := subs(b)
     let mut shared: List[List[u32]] = [for _ in 0..n => []]
     for (sub, capture) in &b.inlined.shared:
         shared[usize(sub)].push(capture)

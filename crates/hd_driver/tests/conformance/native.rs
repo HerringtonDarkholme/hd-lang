@@ -26,9 +26,14 @@ fn setup() -> HostSetup {
 /// Does `work` on `wasm`, with the fixture hosts of `profile`. A failure of the engine is an error, never a
 /// run on Node.
 pub fn run(wasm: &[u8], named: Option<&str>, work: &Work) -> Result<Ran, String> {
+    // A program's entry is compiled as `hd run` compiles it, without the epoch
+    // checks that a scenario's deadline and a test's time limit need.
     let config = EngineConfig {
         linked: true,
-        ..EngineConfig::default()
+        ..match work {
+            Work::Entry { scenario: None } => EngineConfig::run(None, false),
+            _ => EngineConfig::default(),
+        }
     };
     let profile = || RuntimeProfile::from_name(named.unwrap_or("default"));
     let failed = |why| format!("native: {why}");

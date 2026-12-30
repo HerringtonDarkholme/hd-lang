@@ -1,0 +1,31 @@
+# test: a default does not refer to a value that its arm names, which another path of the arm moves
+# Spec 07 Default Values: fn.default.eval; Spec 13 Reference Scopes: ref.dep.scope.binding.
+struct Part:
+    s: string
+
+struct Whole:
+    part: Part
+
+FIXED := Part { s: "fixed" }
+
+fn make() -> Whole:
+    Whole { part: Part { s: "made" } }
+
+fn taken(w: Whole) -> bool:
+    w.part.s == ""
+
+fn show(
+    go: bool,
+    p: &Part = match make(): # diagnostic: local-reference-outlives-local
+        t =>
+            if go:
+                _ := taken(t)
+                &FIXED
+            else:
+                &t.part
+) -> string:
+    p.s
+
+pub fn main() -> void $ Console:
+    println(show(true))
+    println(show(false))

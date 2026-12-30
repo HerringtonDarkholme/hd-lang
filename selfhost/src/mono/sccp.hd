@@ -184,6 +184,7 @@ pub fn values(b: &Body, facts: &Facts) -> Values:
     for (l, value) in &facts.seeds:
         if writes[usize(l)] == 0 && b.local_flags[usize(l)] & L_CAPTURED_ASSIGNED == 0:
             seeded[usize(l)] = .Some(value)
+    let has_breaks = !b.label_inst.is_empty() && b.tags.contains(&BREAK)
     let mut out = Values {
         val: List::filled(n, .None),
         decision: List::filled(n, NONE),
@@ -192,18 +193,21 @@ pub fn values(b: &Body, facts: &Facts) -> Values:
         bytes: [],
         tag: List::filled(n, NONE),
         finishes: List::filled(n, true),
-        arms: arms(b),
+        arms: if has_breaks: arms(b) else: empty_arms(),
         writes,
         assigned,
         seeded,
         work: 0,
     }
     # The `Break`s to each block, grouped by their target.
-    let mut targets: List[u32] = List::filled(n, NONE)
-    for i in 0..n:
-        if b.tags[i] == BREAK:
-            targets[i] = b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
-    breaks := buckets(n, &targets)
+    let breaks = if has_breaks:
+        let mut targets: List[u32] = List::filled(n, NONE)
+        for i in 0..n:
+            if b.tags[i] == BREAK:
+                targets[i] = b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+        buckets(n, &targets)
+    else:
+        Rows {}
     let fields: FieldStores? = if facts.arithmetic: .Some(field_stores(b)) else: .None
     # A body with no closure captures nothing, whatever its checker flags
     # say (a template's derived body).
@@ -222,6 +226,23 @@ pub fn values(b: &Body, facts: &Facts) -> Values:
 fn local_values(b: &Body) -> (List[u32], List[u32]):
     let mut writes: List[u32] = List::filled(b.local_ty.len(), 0)
     let mut assigned: List[u32] = List::filled(b.local_ty.len(), NONE)
+    has_ref := b.tags.contains(&REF)
+    if !has_ref:
+        for i in 0..b.len():
+            if b.tags[i] == STORE:
+                a := b.a[i]
+                if a & BARE_LOCAL != 0:
+                    k := usize(a & ~BARE_LOCAL)
+                    writes[k] += 1
+                    assigned[k] = b.b[i]
+                else:
+                    match local_in_place(b, a):
+                        .Some(l) =>
+                            k := usize(l)
+                            writes[k] += 1
+                            assigned[k] = if view(b, a).whole(): b.b[i] else: NONE
+                        .None => pass
+        return (writes, assigned)
     # The local each reference value lends, through same-value coercions.
     let mut lent: List[u32] = List::filled(b.len(), NONE)
     for i in 0..b.len():
@@ -272,6 +293,7 @@ impl Values:
         tag := b.tags[i]
         # What this instruction copies whole, or `NONE`.
         let copied = NONE
+        let read_reach: u32? = .None
         let block_tag = NONE
         let v: Value? = .None
         if tag == BLOCK:
@@ -287,10 +309,18 @@ impl Values:
                 .Some(f) => v = f(i)
                 .None => pass
         else if tag == READ:
-            match reaching(fields, i):
-                .Some(x) => v = self.word(b, x)
-                .None => v = self.read(b, i, unread)
             copied = self.source(b, i, unread)
+            read_reach = reaching(fields, i)
+            match read_reach:
+                .Some(x) => v = self.word(b, x)
+                .None =>
+                    let seeded_v: Value? = if a & BARE_LOCAL != 0:
+                        self.seeded[usize(a & ~BARE_LOCAL)]
+                    else:
+                        .None
+                    v = match seeded_v:
+                        .Some(sv) => .Some(sv)
+                        .None => self.word(b, copied)
         else if tag == NEW_VARIANT:
             if no_payload(b, i):
                 v = .Some(.Variant(a))
@@ -307,7 +337,8 @@ impl Values:
             v = self.decide(b, i)
         else if tag == SWITCH_TAG || tag == SWITCH_INT:
             selected := self.switched(b, i)
-            self.arms.chosen[i] = selected.unwrap_or(NONE)
+            if !self.arms.chosen.is_empty():
+                self.arms.chosen[i] = selected.unwrap_or(NONE)
             self.finishes[i] = self.finishes_by(b, i, selected)
             match selected:
                 .Some(k) => self.decision[i] = self.decision[usize(k)]
@@ -341,7 +372,7 @@ impl Values:
                 if tag == NEW_VARIANT:
                     a
                 else if tag == READ:
-                    self.tag_of(reaching(fields, i).unwrap_or(copied))
+                    self.tag_of(read_reach.unwrap_or(copied))
                 else if tag == SCOPE || tag == COERCE:
                     self.tag_of(copied)
                 else if tag == BLOCK:
@@ -393,6 +424,11 @@ impl Values:
                 stop = m
                 break
         tail := b.b[i]
+        if breaks.items.is_empty() || breaks.from(i) == breaks.to(i):
+            self.finishes[i] = stop == NONE && self.finishes_word(tail)
+            if tail != NONE && stop == NONE:
+                return (self.word(b, tail), self.tag_of(tail))
+            return (.None, NONE)
         let mut words: List[u32] = []
         if tail != NONE && stop == NONE:
             words.push(tail)
@@ -491,7 +527,8 @@ impl Values:
     # its every arm makes.
     fn decide(&mut self, b: &Body, i: usize) -> Value?:
         chosen := self.chosen(b, i)
-        self.arms.chosen[i] = chosen.unwrap_or(NONE)
+        if !self.arms.chosen.is_empty():
+            self.arms.chosen[i] = chosen.unwrap_or(NONE)
         self.finishes[i] = self.finishes_by(b, i, chosen)
         match chosen:
             # A scalar-pattern decision can be an `If` chain as well as a
@@ -622,6 +659,8 @@ impl Values:
 
     # The one vector a block's tail and every live `Break` to it have.
     fn block_vector(&mut self, b: &Body, i: usize, breaks: &Rows) -> (u32, u32):
+        if breaks.items.is_empty() || breaks.from(i) == breaks.to(i):
+            return if b.b[i] != NONE: self.vector(b.b[i]).unwrap_or(NO_VECTOR) else: NO_VECTOR
         let mut words: List[u32] = []
         if b.b[i] != NONE:
             words.push(b.b[i])
@@ -683,25 +722,15 @@ impl Values:
         first := usize(at) + 1
         for k in first..first + b.record_len(at):
             p = p & self.pure_word(b.extra[k])
+            if p == 0:
+                return 0
         p
 
     # Erasure and copy flags from operands.
     fn pure_at(&self, b: &Body, i: usize) -> u8:
+        tag := b.tags[i]
         a := b.a[i]
         w := b.b[i]
-        tag := b.tags[i]
-        if tag == BLOCK:
-            let p = self.pure_word(w)
-            first := usize(a) + 1
-            for k in first..first + b.record_len(a):
-                m := usize(b.extra[k])
-                if b.tags[m] == BLOCK:
-                    continue
-                own := b.tags[m] == BREAK && b.label_inst.get(usize(b.a[m])) == .Some(word(i))
-                p = p & (if own: self.pure_word(b.b[m]) else: self.pure[m])
-            return p
-        if tag == SCOPE:
-            return if b.record_len(w) == 0: self.pure_word(a) else: 0
         if tag == READ:
             if a & BARE_LOCAL != 0:
                 return if self.val[i].is_some(): BOTH else: PURE
@@ -721,19 +750,39 @@ impl Values:
                 .Value(v) => PURE & self.pure_word(v)
                 .Const(_) => PURE
                 _ => 0
-        if tag == NEW_VARIANT && no_payload(b, i):
-            return BOTH
-        if tag == NEW_STRUCT || tag == NEW_VARIANT:
+        if tag == BLOCK:
+            let p = self.pure_word(w)
+            if p == 0:
+                return 0
+            first := usize(a) + 1
+            for k in first..first + b.record_len(a):
+                m := usize(b.extra[k])
+                if b.tags[m] == BLOCK:
+                    continue
+                own := b.tags[m] == BREAK && b.label_inst.get(usize(b.a[m])) == .Some(word(i))
+                p = p & (if own: self.pure_word(b.b[m]) else: self.pure[m])
+                if p == 0:
+                    return 0
+            return p
+        if tag == PRIM:
+            return if total_primitive(a) || self.known(i): self.pure_record(b, w) else: 0
+        if tag == COERCE:
+            return if transparent(b, i): self.pure_word(a) else: 0
+        if tag == SCOPE:
+            return if b.record_len(w) == 0: self.pure_word(a) else: 0
+        if tag == NEW_VARIANT:
+            if no_payload(b, i):
+                return BOTH
+            return LITERAL & self.pure_record(b, w)
+        if tag == NEW_STRUCT:
             return LITERAL & self.pure_record(b, w)
         if tag == NEW_TUPLE:
             return LITERAL & self.pure_word(a) & self.pure_record(b, w)
-        if tag == COERCE:
-            return if transparent(b, i): self.pure_word(a) else: 0
-        if tag == PRIM:
-            return if total_primitive(a) || self.known(i): self.pure_record(b, w) else: 0
+        if tag == AND || tag == OR:
+            return self.pure_word(a) & self.pure_word(w)
         if tag == VECTOR:
             return if self.known(i): self.pure_record(b, w) else: 0
-        if tag == AND || tag == OR: self.pure_word(a) & self.pure_word(w) else: 0
+        0
 
 # The stored value that reaches copy read `i`, where fields are tracked.
 fn reaching(fields: &(FieldStores?), i: usize) -> u32?:
@@ -775,6 +824,9 @@ struct Arms:
     jump: List[u32]
     # The blocks of the walk in progress.
     seen: List[u32]
+
+fn empty_arms() -> Arms:
+    Arms { parent: [], decision: [], chosen: [], jump: [], seen: [] }
 
 fn arms(b: &Body) -> Arms:
     n := b.len()

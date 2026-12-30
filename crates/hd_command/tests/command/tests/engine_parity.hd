@@ -120,10 +120,10 @@ it("runs a native artifact without translating and reuses it", timeout=10minutes
     at := case!("wasm-build-profile", "native")
     at.own_objects!()
     exits(&on!(&at, "native", ["build", "--release"]), 0)
-    image := at.root.join("build/release/profile.cwasm")
+    image := at.root.join("build/release/profile.native")
     assert(!at.has!("build/release/profile.wasm"))
     before := stat!(image).unwrap().expect("a native image").modified
-    for args in [["build/release/profile.cwasm"], ["run", "--release"]]:
+    for args in [["build/release/profile.native"], ["run", "--release"]]:
         let (ran, events) = traced!(&at, args)
         assert_equal((ran.status, ran.stdout), (0, "module profile\n"), ran.stderr)
         assert(events.contains(&"native map image"), "${debug(&events)}")
@@ -146,14 +146,14 @@ it("runs a native artifact without translating and reuses it", timeout=10minutes
     # second word of the image (`Header` in `crates/hd_engine/src/code.rs`).
     let mut foreign = read_bytes!(image).unwrap()
     foreign[8] = foreign[8] ^ 1
-    write_bytes!(at.root.join("foreign.cwasm"), foreign).unwrap()
-    refused := on!(&at, "native", ["foreign.cwasm"])
+    write_bytes!(at.root.join("foreign.native"), foreign).unwrap()
+    refused := on!(&at, "native", ["foreign.native"])
     assert(refused.status != 0, refused.stdout)
     for part in ["of another version", "rebuild with `hd build --release`", "--format wasm"]:
         assert(refused.stderr.contains(part), refused.stderr)
     # A standalone artifact runs with the sources absent.
     rename!(at.root.join("src"), at.root.join("hidden-src")).unwrap()
-    kept := on!(&at, "native", ["build/release/profile.cwasm"])
+    kept := on!(&at, "native", ["build/release/profile.native"])
     assert_equal((kept.status, kept.stdout), (0, "module profile\n"), kept.stderr)
 
 # A release rebuild after a one-function edit compiles only what the edit
@@ -176,7 +176,7 @@ it("compiles only the edited function in a release rebuild", timeout=10minutes):
         (
             compiled.parse().unwrap(),
             reused.parse().unwrap(),
-            at.bytes!("build/release/rebuild.cwasm"),
+            at.bytes!("build/release/rebuild.native"),
         )
     let (cold, _, _) = build!(&at)
     at.write!([("src/main.hd", source.replace("x * 7", "x * 9"))])
@@ -188,7 +188,7 @@ it("compiles only the edited function in a release rebuild", timeout=10minutes):
     fresh.own_objects!()
     remove_dir_all!(at.root.join("build")).unwrap()
     assert(build!(&fresh)._2 == image, "a cold cache builds the same image")
-    ran := on!(&at, "native", ["build/release/rebuild.cwasm"])
+    ran := on!(&at, "native", ["build/release/rebuild.native"])
     assert_equal(ran.stdout, "0\n9\n18\n", ran.stderr)
 
 it("runs the samples as Node does", timeout=10minutes):
@@ -571,7 +571,7 @@ it("builds for `native` what every engine runs", timeout=5minutes):
         exits(&at.hd!(["build", how...]), 0)
     for (engine, module) in [
         ("native", "build/debug/shop.wasm"),
-        ("native", "build/release/shop.cwasm"),
+        ("native", "build/release/shop.native"),
         ("node", "build/debug/shop.wasm"),
     ]:
         ran := at.hd!(["--engine", engine, module])
