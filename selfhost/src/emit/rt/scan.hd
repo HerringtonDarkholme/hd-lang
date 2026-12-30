@@ -406,9 +406,9 @@ pub fn mismatch(p: &Program) -> Unit:
     by_sixteen(&mut b, &s)
     # Fewer than 16 bytes, of which none is read yet.
     for (size, ty) in [(8u32, Ty.I64), (4, Ty.I32)]:
-        less := b.label()
-        few := b.with(.LessU, n, u64(size))
-        b.leave(few, less)
+        k := b.size(u64(size))
+        enough := b.pair(.LessEqualU, k, n)
+        less := b.then(enough)
         starts := [zero, b.with(.Sub, n, u64(size))]
         for from in starts:
             left_at := b.pair(.Add, at, from)
