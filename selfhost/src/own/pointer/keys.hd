@@ -90,11 +90,7 @@ pub fn name_pointers(
     subs: &mut List[Found],
 ) -> void:
     let mut n = Naming { b, paths: Paths { starts: List::filled(b.local_ty.len(), false) } }
-    n.lent_parameters(cx, begins)
-    for (_, snapshot, creator) in &b.inlined.captures:
-        if whole_pointer(cx, b.local_ty[usize(snapshot)]).is_some():
-            path := n.whole(creator)
-            n.stand(snapshot, path)
+    n.standing(cx, begins)
     if (
         subs.iter()
             .any(fn(f):
@@ -255,16 +251,40 @@ impl['t] Naming['t]:
         n := p.to - p.from
         self.upto(&p, if erased_at(cx, self.b, v).is_some(): n - 1 else: n)
 
-    # Finds the inlined parameters that take a lent argument's pointer: an
-    # access through one is the argument's loan's own.
-    fn lent_parameters(&mut self, cx: *dyn PointerCx, begins: &List[u32]) -> void:
+    # Finds what each snapshot and lent parameter stands for. A parameter may
+    # be lent a snapshot, and a snapshot may be of a parameter, but what a
+    # local stands for precedes it, so one pass in their order closes every
+    # chain.
+    fn standing(&mut self, cx: *dyn PointerCx, begins: &List[u32]) -> void:
         b := self.b
+        # Each local with its creator's local or its argument, one of them `NONE`.
+        let mut rows = [for (l, v) in &self.lent_parameters(cx, begins) => (l, NONE, v)]
+        for (_, snapshot, creator) in &b.inlined.captures:
+            if whole_pointer(cx, b.local_ty[usize(snapshot)]).is_some():
+                rows.push((snapshot, creator, NONE))
+        rows.sort()
+        for (l, creator, v) in &rows:
+            if v == NONE:
+                path := self.whole(creator)
+                self.stand(l, path)
+                continue
+            path := self.pointer_of(cx, v)
+            if view(b, b.a[usize(v)]).at_value():
+                _ := self.values.insert(path)
+            _ := self.lent.insert(l)
+            self.stand(l, path)
+
+    # The inlined parameters that take a lent argument's pointer, each with
+    # the value: an access through one is the argument's loan's own.
+    fn lent_parameters(&mut self, cx: *dyn PointerCx, begins: &List[u32]) -> List[(u32, u32)]:
+        b := self.b
+        let mut out: List[(u32, u32)] = []
         let mut argument: Map[u32, u32] = {}
         for (l, a) in &b.inlined.borrowed:
             if l != NONE:
                 argument[l] = a
         if argument.is_empty():
-            return
+            return out
         let mut sites: Set[u32] = Set::new()
         for begin in begins:
             _ := sites.insert(b.a[usize(*begin)])
@@ -294,13 +314,9 @@ impl['t] Naming['t]:
             if self.paths.root(&p.root) == NONE || !forwarded && !sites.contains(&word(v)):
                 continue
             _ := taken.insert(l)
-            if whole_pointer(cx, b.local_ty[usize(l)]).is_none():
-                continue
-            path := self.pointer_of(cx, word(v))
-            if p.at_value():
-                _ := self.values.insert(path)
-            _ := self.lent.insert(l)
-            self.stand(l, path)
+            if whole_pointer(cx, b.local_ty[usize(l)]).is_some():
+                out.push((l, word(v)))
+        out
 
 fn names_binding(root: &Root) -> bool:
     match root:
@@ -386,3 +402,20 @@ tests:
         # The first two are the arguments' own loans', which hold the object.
         assert_equal([for a in &writes => a.keys.clone()], [[0], [1], [0], []])
         assert_equal([for a in &writes => a.argument], [true, true, false, false])
+
+    it("a parameter lent a snapshot is the pointer that the closure's creator has"):
+        let mut lent = (0u32, 0u32)
+        let mut snapshot: u32 = 0
+        let mut b = function(fn(d, p, _q):
+            snapshot = d.binding(POINTER)
+            d.b.set(snapshot, d.copy(p, POINTER), 1)
+            lent = lent_to(d, snapshot, [], POINTER)
+            write(d, lent._0)
+            write(d, p)
+        )
+        b.inlined.borrowed = [lent]
+        b.inlined.captures = [(0, snapshot, 0)]
+        facts := found(&[b], &Facts {})._0[0]
+        assert_equal([for l in &facts.loans => l.key], [0])
+        writes := facts.accesses.iter().filter(fn(a): a.writes).collect::[List[&Access]]()
+        assert_equal([for a in &writes => a.keys.clone()], [[0], [0]])
