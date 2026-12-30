@@ -21,4 +21,9 @@ before invalid second access
 -- stderr
 panic: index-out-of-bounds: list index out of bounds
 == @build: native release
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 3
+-- stdout
+3
+before invalid second access
+-- stderr
+panic: index-out-of-bounds: list index out of bounds

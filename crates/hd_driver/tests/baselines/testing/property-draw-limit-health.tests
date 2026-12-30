@@ -18,4 +18,4 @@ oversized generator: {"overruns":"20 cases dropped past the draw limits: 256 dra
 -- plan
 it_prop_with "oversized generator" main.hd:13
 -- results
-host failed: a native build runs on hd's own engine: test with `--features native`
+oversized generator: {"overruns":"20 cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes","status":1,"trapped":false,"stdout":"","stderr":"the property exceeded the draw limits (256 draws or 16,384 draw-buffer bytes) in 20 cases after 0 valid cases; raise the draw limit or draw less per case\n"}
