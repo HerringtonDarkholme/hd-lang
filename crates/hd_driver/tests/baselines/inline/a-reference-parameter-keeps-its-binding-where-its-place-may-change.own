@@ -448,10 +448,10 @@ fn shared_local() -> f64:
 >   %82 = Intrinsic Empty [] : ()
 >   %83 = Box #1 #1 : ()
 >   %84 = Store [$1] %81 : ()
+>   %85 = Retain %126 Entry local $1 #0 : ()
 >   %196 = Drop [$1] : ()
 >   %197 = Block %193 : f64
     let get = fn() -> f64: list[0]
->   %85 = Retain %126 Entry captures #0 : ()
 >   %86 = Ref local [$1] : &List[f64]
 >   %87 = LoanBegin %86 #0 : ()
 >   %88 = Store [$17] %86 : ()
@@ -1032,10 +1032,10 @@ fn shared_struct() -> f64:
 >   %83 = NewStruct [%81 2:usize] : Bag
 >   %84 = Box #1 #1 : ()
 >   %85 = Store [$1] %83 : ()
+>   %86 = Retain %127 Entry local $1 #0 : ()
 >   %197 = Drop [$1] : ()
 >   %198 = Block %194 : f64
     let get = fn() -> f64: bag.items[0]
->   %86 = Retain %127 Entry captures #0 : ()
 >   %87 = Ref local [$1 .items] : &List[f64]
 >   %88 = LoanBegin %87 #0 : ()
 >   %89 = Store [$17] %87 : ()

@@ -830,6 +830,6 @@ pub fn main() -> void $ Console:
 >   %260 = Drop [$4] : ()
 >   %261 = Call std/console/println[string] (%170) : ()
 >   %262 = Retain %261 Operation operand 0 #0 : ()
->   %263 = Drop [%170] : ()
+>   %263 = Drop [%170] start : ()
 >   storage sub 0: $1 cell, $42 slot
 >   summary kept [] writes
