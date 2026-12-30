@@ -113,18 +113,13 @@ impl Bodies:
         self.to.row(REFERS, names)
         self.add(code, 0, code.len(), u32(names.len() / REFER_ROW))
 
-    ## Adds a function in Wasm.
-    pub fn wasm(&mut self, code: &List[u8]) -> void:
-        self.add(code, 0, code.len(), NONE)
-
     # Adds the function whose code is from `from` up to `to` of `bytes`, and which has
     # `names` names.
     fn add(&mut self, bytes: &List[u8], from: usize, to: usize, names: u32) -> void:
         at := self.to.bytes(CODE, bytes, from, to)
-        size := u32(to - from)
-        self.to.row(CODES, &[at, size, self.next, names])
+        self.to.row(CODES, &[at, u32(to - from), self.next, names])
         self.starts.push(self.next)
-        self.next += if names == NONE: size else: names + 1
+        self.next += names + 1
 
     # The text `s`, as the place and the size that a row has.
     fn text(&mut self, s: &string) -> List[u32]:
@@ -294,11 +289,11 @@ fn data_rows(
     out
 
 ## A function that takes the place of another: which it is of those that the program
-## defines, its code, and the rows of what it names, if it is no Wasm.
+## defines, its code, and the rows of what it names, which Wasm has none of.
 pub struct Fresh:
     pub at: u32
     pub code: List[u8]
-    pub names: List[u32]?
+    pub names: List[u32] = []
 
 ## A number that a function names and that is another now: which function that is,
 ## which of its names, and the number's words.
@@ -336,12 +331,9 @@ pub fn changed(
     for k in 0..codes.len() / CODE_ROW:
         row := CODE_ROW * k
         count := codes[row + 3]
-        size := if count == NONE: 0 else: 4 * REFER_ROW * usize(count)
+        size := 4 * REFER_ROW * usize(count)
         if new < fresh.len() && usize(fresh[new].at) == k:
-            f := &fresh[new]
-            match &f.names:
-                .Some(names) => out.low(&f.code, names)
-                .None => out.wasm(&f.code)
+            out.low(&fresh[new].code, &fresh[new].names)
             new += 1
         else:
             first := out.to.size(REFERS) / 4
@@ -360,7 +352,7 @@ pub fn changed(
 tests:
     use std.testing.assert_equal
 
-    # A program of three functions, of which the second is in Wasm, and its data.
+    # A program of three functions, of which the second names nothing, and its data.
     fn whole(
         first: (List[u8], List[u32]),
         last: u32,
@@ -370,24 +362,24 @@ tests:
         out.to.start = 1
         _ := out.to.bytes(TEXT, &"name".to_utf8(), 0, 4)
         out.low(&first._0, &first._1)
-        out.wasm(&[9, 9, 9])
+        out.low(&[9, 9, 9], &[])
         out.low(&[3], &[FUNCTION, 0, 0, NUMBER, last, 0])
         out.data(data._0, data._1, .None, false, false)
         (out.to.done(), out.starts)
 
     it("a changed program is the one that a link writes"):
         let (was, starts) = whole(([1, 2], [NUMBER, 5, 0]), 7, (&[4, 5, 6], &[(0, 3)]))
-        assert_equal(starts, [0, 2, 5])
+        assert_equal(starts, [0, 2, 3])
         data := (&[4u8, 5, 6, 0, 7], &[(0usize, 2usize), (4, 5)])
         let code: (List[u8], List[u32]) = (
             [8, 8, 8, 8, 8],
             [HELD, 2, 0, NUMBER, 5, 0, FUNCTION, 1, 0],
         )
-        fresh := [Fresh { at: 0, code: code._0.clone(), names: .Some(code._1.clone()) }]
+        fresh := [Fresh { at: 0, code: code._0.clone(), names: code._1.clone() }]
         moved := [Moved { at: 2, name: 1, low: 11, high: 0 }]
         # It may come after something else.
         let mut file: List[u8] = [1, 2, 3]
         file.extend(was)
         made := changed(&file, 3, &fresh, &moved, data, false, false)
-        assert_equal(made._1.clone(), [0, 4, 7])
+        assert_equal(made._1.clone(), [0, 4, 5])
         assert_equal(made, whole(code, 11, data))

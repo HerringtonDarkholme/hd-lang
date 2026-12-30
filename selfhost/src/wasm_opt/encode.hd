@@ -225,7 +225,7 @@ let CODES: List[(u8, u32, string)] = [
     (0, 120, "ii>i"),
     (0, 137, "II>I"),
     (0, 138, "II>I"),
-    (252, 22, "II>II"),
+    (252, 8, "aii>"),
 ]
 
 ## Parameter and result classes.
@@ -824,6 +824,9 @@ fn operation(o: &mut Out, f: &Func, p: &Op, first_block: usize, blocks: &List[u3
             o.u8(u8(p.b))
     else if c == op.ATOMIC_FENCE:
         o.u8(0)
+    else if c == op.MEMORY_INIT:
+        o.unsigned(p.a)
+        o.unsigned(p.b)
     else if c == op.MEMORY_COPY:
         # The operation names the source first, the module the destination.
         o.unsigned(p.b)

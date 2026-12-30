@@ -97,6 +97,7 @@ fn number(op: Op) -> u8:
         .AtomicWake => 84
         .LoadBit => 85
         .Exchange => 86
+        .Data => 87
 
 let OPS: List[Op] = [
     Op.Param,
@@ -186,6 +187,7 @@ let OPS: List[Op] = [
     Op.AtomicWake,
     Op.LoadBit,
     Op.Exchange,
+    Op.Data,
 ]
 
 let TYS: List[Ty] = [.I32, .I64, .F32, .F64, .V128, .Ptr]
@@ -244,6 +246,7 @@ fn cost(op: Op) -> u32:
         .Move => 3
         .Fill => 3
         .Grow => 3
+        .Data => 3
         # The program's stack may move.
         .Slot => 2
         _ => 1

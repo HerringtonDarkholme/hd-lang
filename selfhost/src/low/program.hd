@@ -71,8 +71,9 @@ pub let SIGNATURES: usize = 14
 pub let FUNCTIONS: usize = 15
 ## The code of each function that is no import: where in [`CODE`] it is, its
 ## bytes, what its locations count from, and how many rows of [`REFERS`] are its,
-## which come in the order of the functions. Code in Wasm has [`NONE`] there. The
-## others are in the low-level IR: a number of seven bits a byte, then the
+## which come in the order of the functions. The functions of a program that is
+## read from a Wasm file are in Wasm, with [`NONE`] there (`pkg.qbe.wasm`). Those of
+## any other are in the low-level IR: a number of seven bits a byte, then the
 ## function (`pkg.low.stored`). That number is one more than the place among its
 ## names of the first of three, if it has bytes on the program's stack: the
 ## stack's variable, its limit, and the function that says that it ran out. A
