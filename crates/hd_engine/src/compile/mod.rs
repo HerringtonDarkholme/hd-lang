@@ -235,7 +235,6 @@ fn translated(
         let program = Program::of(&bytes)?;
         let rest = program.without_code()?;
         let meta = Meta::read(program)?;
-        meta.has_numbers()?;
         let end = end_of(&meta)?;
         let parts = cut(program, meta.imported_funcs)?;
         let count = parts.len() + 1;
@@ -336,9 +335,10 @@ const NOWHERE: u32 = u32::MAX;
 /// all constants.
 fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
     let mut code = Code::default();
-    // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, then
-    // the requests.
-    let mut places = vec![NOWHERE; meta.funcs.len() + meta.types.len() + EVERY_REQUEST.len()];
+    // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, of which
+    // the imports have none, then the requests.
+    let functions = meta.functions as usize;
+    let mut places = vec![NOWHERE; functions + meta.known.len() + EVERY_REQUEST.len()];
     let add = |code: &mut Code, bytes: &[u8]| {
         let at = align(&mut code.image, crate::arch::CODE_PAD)?;
         code.image.extend(bytes);
@@ -441,12 +441,8 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
         }
     }
     code.frames.sort_stable_by_key(|frame| frame.offset);
-    let entries = &places[meta.funcs.len()..][..meta.types.len()];
-    code.entries = (0..)
-        .zip(entries)
-        .map(|(ty, _)| entries[meta.canonical(ty) as usize])
-        .collect();
-    places.truncate(meta.funcs.len());
+    code.entries = places[functions..][..meta.known.len()][meta.imported_funcs as usize..].to_vec();
+    places.truncate(functions);
     // An address is of the last function that starts at it or before it, which
     // is none of these.
     let mut next = hot;

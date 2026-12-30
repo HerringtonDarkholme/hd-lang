@@ -9,27 +9,27 @@ use crate::{Error, Result};
 const MAGIC: [u8; 4] = *b"hdp1";
 
 /// The parts, by number.
-pub const SIGNATURES: usize = 0;
-pub const FUNCTIONS: usize = 1;
-pub const IMPORTS: usize = 2;
-pub const TABLES: usize = 3;
-pub const MEMORIES: usize = 4;
-pub const GLOBALS: usize = 5;
-pub const STEPS: usize = 6;
-pub const ELEMENTS: usize = 7;
-pub const ITEMS: usize = 8;
-pub const DATA: usize = 9;
-pub const EXPORTS: usize = 10;
-pub const NAMES: usize = 11;
-pub const TEXT: usize = 12;
-pub const BYTES: usize = 13;
+pub const KNOWN: usize = 0;
+pub const IMPORTS: usize = 1;
+pub const TABLES: usize = 2;
+pub const MEMORIES: usize = 3;
+pub const GLOBALS: usize = 4;
+pub const STEPS: usize = 5;
+pub const ELEMENTS: usize = 6;
+pub const ITEMS: usize = 7;
+pub const DATA: usize = 8;
+pub const EXPORTS: usize = 9;
+pub const NAMES: usize = 10;
+pub const TEXT: usize = 11;
+pub const BYTES: usize = 12;
 /// This part and those after it are for the translation alone.
-const COUNTS: usize = 14;
-pub const CODES: usize = 15;
-const PARTS: usize = 17;
+const COUNTS: usize = 13;
+pub const CODES: usize = 16;
+const PARTS: usize = 18;
 
-/// Where the places of the parts start.
-const PLACES: usize = 8;
+/// Where the sizes of the parts are, after which the parts come.
+const SIZES: usize = 12;
+const HEAD: usize = SIZES + 4 * PARTS;
 
 pub fn cut() -> Error {
     Error::msg("the program is cut")
@@ -57,10 +57,19 @@ impl<'a> Program<'a> {
         Ok(Some(word(self.0, 4)?).filter(|start| *start != u32::MAX))
     }
 
-    /// Where a part is.
+    /// How many functions it has, the imports included.
+    pub fn functions(self) -> Result<u32> {
+        word(self.0, 8)
+    }
+
+    /// Where a part is: after those before it, each up to a whole word.
     pub fn place(self, part: usize) -> Result<std::ops::Range<usize>> {
-        let at = word(self.0, PLACES + 8 * part)? as usize;
-        Ok(at..at + word(self.0, PLACES + 8 * part + 4)? as usize)
+        let mut at = HEAD;
+        for before in 0..part {
+            let size = word(self.0, SIZES + 4 * before)? as usize;
+            at += size.next_multiple_of(4);
+        }
+        Ok(at..at + word(self.0, SIZES + 4 * part)? as usize)
     }
 
     fn part(self, part: usize) -> Result<&'a [u8]> {
@@ -93,9 +102,46 @@ impl<'a> Program<'a> {
     pub fn without_code(self) -> Result<Vec<u8>> {
         let kept = self.0.get(..self.place(COUNTS)?.start);
         let mut out = kept.ok_or_else(cut)?.to_vec();
-        for part in COUNTS..PARTS {
-            out[PLACES + 8 * part + 4..][..4].fill(0);
-        }
+        let sizes = out.get_mut(SIZES + 4 * COUNTS..HEAD);
+        sizes.ok_or_else(cut)?.fill(0);
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program whose parts have these sizes, all of zeros.
+    fn program(sizes: [u32; PARTS]) -> Vec<u8> {
+        let mut out = MAGIC.to_vec();
+        out.extend([u32::MAX, 0].map(u32::to_le_bytes).as_flattened());
+        out.extend(sizes.map(u32::to_le_bytes).as_flattened());
+        let all: u32 = sizes.iter().map(|size| size.next_multiple_of(4)).sum();
+        out.resize(out.len() + all as usize, 0);
+        out
+    }
+
+    #[test]
+    fn a_program_that_is_cut_is_an_error() {
+        let mut sizes = [0; PARTS];
+        (sizes[TEXT], sizes[BYTES], sizes[CODES]) = (3, 5, 12);
+        let whole = program(sizes);
+        let of = Program::of(&whole).unwrap();
+        assert_eq!(of.place(CODES).unwrap(), HEAD + 12..HEAD + 24);
+        let kept = of.without_code().unwrap();
+        assert_eq!(kept.len(), HEAD + 12);
+        assert_eq!(
+            Program::of(&kept).unwrap().rows::<3>(CODES).unwrap().len(),
+            0
+        );
+        for length in MAGIC.len()..HEAD + 12 {
+            let cut = Program::of(&whole[..length]).unwrap();
+            assert!(cut.without_code().is_err(), "{length} bytes");
+        }
+        // A size that is past the end of all.
+        let mut wrong = whole;
+        wrong[SIZES..SIZES + 4].fill(0xFF);
+        assert!(Program::of(&wrong).unwrap().without_code().is_err());
     }
 }

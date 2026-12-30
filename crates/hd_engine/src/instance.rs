@@ -9,7 +9,7 @@ use crate::compile::meta::{self, Constant, Step};
 use crate::layout::is_beside;
 use crate::memory::{Heap, SharedMemory, WASM_PAGE};
 use crate::store::{
-    AsContext, AsContextMut, Core, GlobalData, Inner, InstanceData, Link, TableData,
+    AsContext, AsContextMut, Core, Entry, GlobalData, Inner, InstanceData, Link, TableData,
 };
 use crate::types::{GlobalType, MemoryType, Ref, TableType, Val, ValType};
 use crate::{Error, Func, Result, Trap, TypedFunc, WasmParams, WasmResults};
@@ -303,8 +303,8 @@ impl Table {
         let core = &mut store.as_context_mut().0.core;
         let Ref::Func(func) = value;
         let entry = match func.map(|func| func.place) {
-            None => core.entry_of(0, None),
-            Some(Place::Code { instance, func }) => core.entry_of(instance, Some(func)),
+            None => Entry::default(),
+            Some(Place::Code { instance, known }) => core.entry_of_known(instance, known),
             Some(Place::Host(_)) => return Err(Error::msg("a table takes functions of instances")),
         };
         let old = core.tables[self.table as usize].grow(count, entry);
@@ -349,13 +349,13 @@ impl Instance {
         let data = self.data(core);
         let store = self.store;
         match place {
-            meta::Extern::Func(func) => match data.funcs.get(func as usize) {
+            meta::Extern::Func(known) => match data.funcs.get(known as usize) {
                 Some(import) => Extern::Func(*import),
                 None => Extern::Func(Func {
                     store,
                     place: Place::Code {
                         instance: self.index,
-                        func,
+                        known,
                     },
                 }),
             },
@@ -536,7 +536,7 @@ impl Instance {
         let start = inner
             .meta
             .start
-            .map(|func| instance.export(core, meta::Extern::Func(func)));
+            .map(|known| instance.export(core, meta::Extern::Func(known)));
         Ok((instance, start.and_then(Extern::into_func)))
     }
 
@@ -582,7 +582,8 @@ impl Instance {
                 return Err(Trap::TableOutOfBounds.into());
             }
             for (k, item) in (offset as u32..).zip(&element.items) {
-                let entry = core.entry_of(self.index, *item);
+                let entry = item.map(|(func, number)| core.entry_of(self.index, func, number));
+                let entry = entry.unwrap_or_default();
                 core.tables[table].set(k, entry)?;
             }
         }
@@ -661,14 +662,11 @@ fn link<T: 'static>(
         funcs.push(func);
         let host = match func.place {
             Place::Host(host) => Arc::clone(&store.hosts[host as usize]),
-            Place::Code {
-                instance,
-                func: other,
-            } => {
+            Place::Code { instance, known } => {
                 let place = module.0.layout.function(own as usize);
                 if store.core.instances[instance as usize].heap == heap {
-                    let code = store.core.code_of(instance, other);
-                    store.core.heaps[heap as usize].set(place, code);
+                    let entry = store.core.entry_of_known(instance, known);
+                    store.core.heaps[heap as usize].set(place, entry.code);
                     continue;
                 }
                 // Its code wants its own heap's address.
@@ -710,12 +708,12 @@ fn check<T: 'static>(core: &Core, wants: &crate::ExternType, given: &Given<T>) -
         (Ty::Func(ty), Given::Extern(Extern::Func(func))) => {
             store(func.store)?;
             match func.place {
-                Place::Code { instance, func } => {
+                Place::Code { instance, known } => {
                     ty == core.instances[instance as usize]
                         .module
                         .0
                         .meta
-                        .signature(func)
+                        .signature(known)
                 }
                 Place::Host(_) => true,
             }

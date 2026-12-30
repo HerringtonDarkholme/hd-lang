@@ -1,16 +1,17 @@
 ## A linked program, as the machine code backend and its engine take it: what the
 ## code can name, in tables, and the code of the functions as it is.
 ##
-## First come [`MAGIC`] and the number of the function that runs as an instance
-## starts, or [`NONE`]. Then come, for each part, its place in the program and how
-## many bytes it has. Each number is a word, 32 bits with the low ones first, and
-## each part starts at a word.
+## First come [`MAGIC`], the number of the function that runs as an instance
+## starts, or [`NONE`], and how many functions there are. Then comes how many
+## bytes each part has, and the parts, one after the other. Each number is a word,
+## 32 bits with the low ones first, and each part starts at a word.
 ##
 ## The rows of a table have as many words each, so a reader finds one by its
 ## number and copies nothing. Go's object files are made alike
 ## (`cmd/internal/goobj`), so that its linker reads them in place. An engine reads
 ## the same tables (`crates/hd_engine/src/compile/meta.rs`), and keeps them with
-## the machine code, without the last three parts.
+## the machine code, up to [`COUNTS`]: the parts from there on are for the
+## translation alone.
 ##
 ## Cost: a write is one pass over what is written.
 use pkg.types.bytes_out.{BytesOut, bytes_out}
@@ -22,58 +23,66 @@ pub let MAGIC: u32 = 0x31706468
 pub let NONE: u32 = 0xFFFFFFFF
 
 # The parts, by number, and the words of a row. A text is two words: where in
-# `TEXT` it starts and its bytes. A value is the three words of the one step that
-# gives it, or [`STEPPED`], the first of its steps in `STEPS`, and how many.
+# `TEXT` it starts and its bytes. A signature is three: where in `TEXT` the types
+# of the parameters are, before those of the results, and how many both are. A
+# value is the two words of the one step that gives it, whose operation is the
+# upper half of the row's first word, or with [`STEPPED`] there, the first of its
+# steps in `STEPS` and how many.
 
-## Where in [`TEXT`] the types of the parameters are, before those of the
-## results, how many both are, the number that a call through a table compares,
-## and the first signature that is equal.
-pub let SIGNATURES: usize = 0
-## The signature of each function, the imports first.
-pub let FUNCTIONS: usize = 1
-## The module and the name, each a text, the kind, one of [`FUNCTION`] and those
-## after it, and the number among those of its kind.
-pub let IMPORTS: usize = 2
+## The functions that the outside knows, by number: the function and its
+## signature. They are the imports, then those that are exported or run first. An
+## engine enters no other, so it needs to know the type of no other.
+pub let KNOWN: usize = 0
+## The module and the name, each a text, and the kind, one of [`FUNCTION`] and
+## those after it. The first of a kind is the number 0 of that kind.
+pub let IMPORTS: usize = 1
 ## The tables, the imports first: a table's flags, its least length and its
 ## most, two words each. So are the memories, in pages.
-pub let TABLES: usize = 3
-pub let MEMORIES: usize = 4
+pub let TABLES: usize = 2
+pub let MEMORIES: usize = 3
 ## The variables of an instance, the imports first: the type, plus [`CHANGES`] if
 ## it does, and its first value, which one of an import is not.
-pub let GLOBALS: usize = 5
+pub let GLOBALS: usize = 4
 ## What gives a value: an operation, numbered as in Wasm, and two words for what
 ## follows it. One that takes two values takes those of the steps before it. A
 ## vector constant is two steps, its low half first.
-pub let STEPS: usize = 6
+pub let STEPS: usize = 5
 ## Functions that a table gets: 1 if an instance starts with them there, the
 ## table, the value that says where, the first of [`ITEMS`], and how many.
-pub let ELEMENTS: usize = 7
-## A function for each, or [`NONE`].
-pub let ITEMS: usize = 8
+pub let ELEMENTS: usize = 6
+## A function for each and its signature's number, or [`NONE`] and 0.
+pub let ITEMS: usize = 7
 ## Bytes that a memory gets: 1 if an instance starts with them there, the memory,
 ## the value that says where, and where in [`BYTES`] they are and how many.
-pub let DATA: usize = 9
+pub let DATA: usize = 8
 ## The name, a text, the kind and the number.
-pub let EXPORTS: usize = 10
+pub let EXPORTS: usize = 9
 ## The functions that have a name, by number: the function, and the name, a text.
-pub let NAMES: usize = 11
-pub let TEXT: usize = 12
-pub let BYTES: usize = 13
+pub let NAMES: usize = 10
+pub let TEXT: usize = 11
+pub let BYTES: usize = 12
 ## How often the code ran when that was recorded (`pkg.qbe.module`).
-pub let COUNTS: usize = 14
+pub let COUNTS: usize = 13
+## The signatures that code names, each with the number that a call through a
+## table compares. No two others have one number.
+pub let SIGNATURES: usize = 14
+## Which of those each function has, the imports first.
+pub let FUNCTIONS: usize = 15
 ## The code of each function that is no import: where in [`CODE`] it is, its
 ## bytes, and what its locations count from.
-pub let CODES: usize = 15
-pub let CODE: usize = 16
-pub let PARTS: usize = 17
+pub let CODES: usize = 16
+pub let CODE: usize = 17
+pub let PARTS: usize = 18
 
 ## The words of a row of each table.
-pub let SIGNATURE_ROW: usize = 5
-pub let IMPORT_ROW: usize = 6
+pub let KNOWN_ROW: usize = 4
+pub let IMPORT_ROW: usize = 5
 pub let LIMITS_ROW: usize = 5
-pub let GLOBAL_ROW: usize = 4
+pub let GLOBAL_ROW: usize = 3
 pub let STEP_ROW: usize = 3
+pub let ITEM_ROW: usize = 2
 pub let EXPORT_ROW: usize = 4
+pub let SIGNATURE_ROW: usize = 4
 pub let CODE_ROW: usize = 3
 
 ## The kinds of what a program imports and exports.
@@ -95,7 +104,11 @@ pub let CHANGES: u32 = 0x100
 pub let STEPPED: u32 = 0
 
 # The words before the first part.
-let HEAD: usize = 2 + 2 * PARTS
+let HEAD: usize = 3 + PARTS
+
+# The size of a part with what comes after it up to a word.
+fn up(size: usize) -> usize:
+    (size + 3) & ~3
 
 ## A program that is being written.
 pub struct Making:
@@ -125,10 +138,10 @@ impl Making:
 
     pub fn done(self) -> List[u8]:
         let at = 4 * HEAD
-        let mut head: List[u32] = [MAGIC, self.start]
+        let mut head: List[u32] = [MAGIC, self.start, u32(self.size(FUNCTIONS) / 4)]
         for part in &self.parts:
-            head.extend([u32(at), u32(part.written())])
-            at += (part.written() + 3) & ~3
+            head.push(u32(part.written()))
+            at += up(part.written())
         let mut out = bytes_out(at)
         out.words(&head, 0, head.len())
         for part in &self.parts:
@@ -154,13 +167,13 @@ fn word(bytes: &List[u8], at: usize) -> u32:
 pub fn program_at(bytes: &List[u8], at: usize) -> Program:
     if word(bytes, at) != MAGIC:
         panic("not a linked program")
-    Program {
-        start: word(bytes, at + 4),
-        parts: [for k in 0..PARTS => (
-            at + usize(word(bytes, at + 8 + 8 * k)),
-            usize(word(bytes, at + 12 + 8 * k)),
-        )],
-    }
+    let mut parts: List[(usize, usize)] = []
+    let next = at + 4 * HEAD
+    for k in 0..PARTS:
+        size := usize(word(bytes, at + 12 + 4 * k))
+        parts.push((next, size))
+        next += up(size)
+    Program { start: word(bytes, at + 4), parts }
 
 impl Program:
     ## The first byte of `part` and how many it has.
@@ -182,14 +195,14 @@ tests:
         assert_equal(program.bytes(TEXT, &text, 0, 3), 0)
         assert_equal(program.bytes(TEXT, &text, 1, 4), 3)
         program.row(EXPORTS, &[3, 3, FUNCTION, 7])
-        program.row(ITEMS, &[NONE])
+        program.row(ITEMS, &[NONE, 0])
         # It may come after something else.
         let mut bytes: List[u8] = [1, 2, 3]
         bytes.extend(program.done())
         read := program_at(&bytes, 3)
         assert_equal(read.start, 7)
         assert_equal(read.words(&bytes, EXPORTS), [3, 3, FUNCTION, 7])
-        assert_equal(read.words(&bytes, ITEMS), [NONE])
+        assert_equal(read.words(&bytes, ITEMS), [NONE, 0])
         assert(read.words(&bytes, CODE).is_empty())
         let (at, size) = read.part(TEXT)
         assert_equal(bytes.slice(at, at + size), "namame".to_utf8())
