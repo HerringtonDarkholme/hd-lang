@@ -29,6 +29,7 @@ use pkg.low.drive.Driven
 use pkg.low.dynamic
 use pkg.low.empty.empty
 use pkg.low.func.{Func, NO_VALUE, OWN, Op, SELDOM, TAIL, Ty}
+use pkg.low.held.Frame
 use pkg.low.loan
 use pkg.low.loan.Loans
 use pkg.low.once
@@ -37,7 +38,7 @@ use pkg.low.own
 use pkg.low.provider
 use pkg.low.refer.refer
 use pkg.low.suspend
-use pkg.low.suspend.{Frame, Machine}
+use pkg.low.suspend.Machine
 use pkg.low.tag_map
 use pkg.low.tail
 use pkg.low.text
@@ -110,8 +111,9 @@ pub enum Word:
 pub trait Program:
     ## What call `i` of `b` reaches.
     fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]
-    ## Where top-level binding `def` of type `t` is.
-    fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]
+    ## Where top-level binding `def` of type `t` is. `lies` asks for its place in
+    ## memory, also of one that is a known number.
+    fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[Binding, string]
     ## The name that reads variable `id` of the instance's, or that writes it.
     fn variable(&mut self, id: u32, writes: bool) -> u32
     ## The body stores to that binding.
@@ -147,6 +149,13 @@ pub trait Program:
     fn on(&self, bit: u32) -> bool
     ## The function `s`, as instruction `i` calls it.
     fn symbol(&mut self, i: u32, s: Sym) -> u32
+    ## The same of a call that counts a value of type `t`, or a reference where that is
+    ## `NONE`, of which it takes `width` values.
+    fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32
+    ## Has the counts from here on be for the reason `why` (`pkg.tir.count`).
+    fn because(&mut self, why: u32) -> void
+    ## Whether the function is written for the machine, and not as Wasm.
+    fn native(&self) -> bool
     ## The function of `std.num` that is the power of two `f64`, the remainder of
     ## them, or the power of two `f32`: 0, 1 or 2.
     fn float_op(&self, which: usize) -> Result[Sym, string]
@@ -310,8 +319,9 @@ pub struct Lower['a]:
     # The labels where the program stops, each with its reason and the
     # instruction that stops it.
     stops: List[(u32, string, u32)] = []
-    # The instruction whose code is written.
+    # The instruction whose code is written, and the type of the value that it counts.
     pub now: u32 = NONE
+    pub counted: u32 = NONE
     pub result: u32
 
 ## The function of a sub-body, besides its code.
@@ -333,15 +343,14 @@ pub struct Shape:
     ## What its frame holds from the start, if it runs over one.
     pub frame: Frame? = .None
 
-## The function of body `b` that `shape` says. A parameter in memory is a reference
-## to it, which its caller keeps as it is while the call runs.
-pub fn lower(
+## The start of a function of body `b`.
+pub fn new_lower['a](
     b: *Body,
     facts: *Facts,
-    program: &mut dyn Program,
+    program: &'a mut dyn Program,
     counting: bool,
     shape: &Shape,
-) -> Result[Func, string]:
+) -> Lower['a]:
     let mut l = Lower {
         b,
         facts,
@@ -354,6 +363,18 @@ pub fn lower(
         targets: b.label_inst.clone().into_iter().collect(),
     }
     l.machine.plan = shape.plan
+    l
+
+## The function of body `b` that `shape` says. A parameter in memory is a reference
+## to it, which its caller keeps as it is while the call runs.
+pub fn lower(
+    b: *Body,
+    facts: *Facts,
+    program: &mut dyn Program,
+    counting: bool,
+    shape: &Shape,
+) -> Result[Func, string]:
+    let mut l = new_lower(b, facts, program, counting, shape)
     match &shape.frame:
         .Some(fr) => return suspend.body(&mut l, shape, fr)
         .None => pass
@@ -417,7 +438,7 @@ impl['a] Counts for Lower['a]:
         &mut self.Build
 
     fn in_place(&self) -> bool:
-        self.program.on(OPTIMIZED) && !self.program.on(CHECKED)
+        self.program.native() && self.program.on(OPTIMIZED) && !self.program.on(CHECKED)
 
     fn holds(&mut self, g: Global, ty: Ty) -> u32:
         self.global(g, ty)
@@ -426,7 +447,9 @@ impl['a] Counts for Lower['a]:
         self.program.runtime().retain
 
     fn count(&mut self, to: Sym, args: &List[u32], retain: bool, of: Of?) -> void:
-        self.call(to, args)
+        symbol := self.program.count(self.now, to, self.counted, args.len(), retain, of)
+        given := [for v in args => self.referred(*v)]
+        _ := self.f.add(.Call, .None, &given, imm=u64(symbol))
 
 impl['a] Lower['a]:
     # The types of the values that a value of type `t` is.
@@ -765,8 +788,7 @@ impl['a] Lower['a]:
             .Some((t, bits)) =>
                 if self.program.cx().strip(t) == u32(pool.STRING):
                     return self.text(usize(bits))
-                n := self.num(t)?
-                return .Ok([self.constant(&n, bits)])
+                return self.constant(t, bits)
             .None => pass
         # A part's flag is read where it is used.
         let flag: (usize, u32)? = if r == NONE: .None else: self.b.cell_flag_place(usize(r))
@@ -782,17 +804,31 @@ impl['a] Lower['a]:
         tys := self.tys(self.b.value_ty(r).unwrap_or(NONE))?
         if tys.is_empty():
             return .Ok([])
-        first := self.slots.get(&r).copied().ok_or("%$r has no value")?
+        let .Some(first) = self.slots.get(&r).copied() else:
+            return self.unmade(r, &tys)
         .Ok([for k in 0..u32(tys.len()) => self.get(first + k)])
 
-    # The number whose bits in a body are `bits`. An `f32` is there as the `f64`
-    # that it equals, and an integer as its own value extends.
-    pub fn constant(&mut self, n: &Num, bits: u64) -> u32:
-        kept := match n.ty:
+    # The value of `r`, which no path has given. That of a block is read only by
+    # code that never runs, after a call that takes a `never`: any will do.
+    fn unmade(&mut self, r: u32, tys: &List[Ty]) -> Result[List[u32], string]:
+        t := self.b.tags[usize(r)]
+        if t != tag.BLOCK && !gives_from_blocks(t):
+            return .Err("%$r has no value")
+        if tys.first() == .Some(.Ptr):
+            return .Ok([self.slot(self.b.ty[usize(r)])?])
+        .Ok([for ty in tys => self.f.number(*ty, 0)])
+
+    # The `t` value whose bits in a body are `bits`, or none if a `t` is no value.
+    # An `f32` is there as the `f64` that it equals, and an integer as its own
+    # value extends.
+    pub fn constant(&mut self, t: u32, bits: u64) -> Result[List[u32], string]:
+        let .Some(ty) = self.tys(t)?.first() else:
+            return .Ok([])
+        kept := match ty:
             .F32 => u64(f32(f64::from_bits(bits)).to_bits())
-            _ =>
-                if n.bits == 64: bits else: bits & 0xFFFF_FFFF
-        self.f.number(n.ty, kept)
+            .I32 => bits & 0xFFFF_FFFF
+            _ => bits
+        .Ok([self.f.number(ty, kept)])
 
     # String `k` of the body: a reference to its bytes and how many they are.
     fn text(&mut self, k: usize) -> Result[List[u32], string]:
@@ -1445,6 +1481,10 @@ impl['a] Lower['a]:
     # Cost: O(steps), and the values of each type on the way.
     pub fn walk(&mut self, p: &Place) -> Result[(At, u32), string]:
         let (at, ty) = self.root(p)?
+        self.down(at, ty, p)
+
+    # What the steps of place `p` name from its root's `ty` at `at`, and its type.
+    pub fn down(&mut self, at: At, ty: u32, p: &Place) -> Result[(At, u32), string]:
         let mut at = at
         let ty = ty
         let k: usize = 0
@@ -1473,19 +1513,19 @@ impl['a] Lower['a]:
                 vs := self.values(v)?
                 in_memory := !vs.is_empty() && self.mem(ty)?.is_block()
                 .Ok((if in_memory: .Mem(vs[0], 0) else: .Values(vs), ty))
-            .Global(def, t) =>
-                at := match self.program.binding(def, t)?:
-                    .Number(bits) =>
-                        n := self.num(t)?
-                        At.Values([self.constant(&n, bits)])
-                    .At(data) =>
-                        At.Mem(self.f.add(.Named, .Some(self.reference()), &[], imm=u64(data)), 0)
-                    .Parts(names) => At.Globals(names)
-                .Ok((at, t))
+            .Global(def, t) => .Ok((self.binding(def, t, false)?, t))
             .Ptr(v) =>
                 if !p.proj.is_empty():
                     return .Err("a part behind a raw pointer")
                 .Ok((.Mem(self.one(v)?, 0), NONE))
+
+    # Where the top-level binding `def` of type `t` is: in memory, if it `lies`.
+    pub fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[At, string]:
+        match self.program.binding(def, t, lies)?:
+            .Number(bits) => .Ok(.Values(self.constant(t, bits)?))
+            .At(data) =>
+                .Ok(.Mem(self.f.add(.Named, .Some(self.reference()), &[], imm=u64(data)), 0))
+            .Parts(names) => .Ok(.Globals(names))
 
     # Step `k` of `proj` from the `ty` at `at`: what it names, its type, and how
     # many steps that took.
@@ -1996,7 +2036,7 @@ tests:
         fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]:
             .Ok(.Dead)
 
-        fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
+        fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[Binding, string]:
             .Err("no bindings")
 
         fn variable(&mut self, id: u32, writes: bool) -> u32:
@@ -2043,6 +2083,15 @@ tests:
 
         fn symbol(&mut self, i: u32, s: Sym) -> u32:
             panic("no body here asks for it")
+
+        fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32:
+            0
+
+        fn because(&mut self, why: u32) -> void:
+            pass
+
+        fn native(&self) -> bool:
+            true
 
         fn runtime(&self) -> Runtime:
             panic("no body here asks for it")

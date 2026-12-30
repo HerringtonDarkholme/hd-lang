@@ -39,7 +39,6 @@ use pkg.emit.provider
 use pkg.emit.susp
 use pkg.emit.susp.Susp
 use pkg.emit.susp_end
-use pkg.emit.susp_end.Made
 use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
@@ -63,18 +62,14 @@ use pkg.emit.op
 use pkg.emit.request.{
     Adapts,
     CHECKED,
-    COINDUCTIVE,
     DOUBLE_ADD,
     NATIVE,
-    HELD,
-    HELD_ACTIVE,
     INIT,
     Inst,
     Link,
     OPEN_WORLD,
     OPTIMIZED,
     ORIGINS,
-    READY,
     ROW_PARAMS,
     SUSPENDS,
     THREADS,
@@ -249,6 +244,8 @@ pub struct Em:
     pub borrows: Borrows
     ## The state machine of a suspending body (`susp.hd`).
     pub susp: Susp
+    ## What was asked of the function being written, but for its calls.
+    pub asked: Inst
     pub guards: Guards
     pub texts: Texts
     ## The matches being decided, the innermost last.
@@ -536,6 +533,7 @@ pub fn new_em(link: Link) -> Em:
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
         susp: Susp::none(),
+        asked: Inst.of_body("", NONE, NEVER),
         guards: Guards::none(),
         texts: Texts::none(),
         deciding: [],
@@ -674,20 +672,19 @@ impl Em:
     ## Writes the function of `inst` as the code of a new unit: for the native
     ## engine in the low-level IR, else in Wasm.
     pub fn function(&mut self, inst: Inst) -> Result[void, string]:
-        let mut inst = inst
-        of := self.started(&mut inst)?
-        if !self.link.on(NATIVE) || self.link.on(ORIGINS):
-            return self.wasm(&inst, &of)
-        if !of.suspending:
-            return direct.write(self, &inst)
-        self.wasm(&inst, &of)?
-        direct.over_frame(self, &inst)
+        of := self.started(inst)?
+        if !direct.native(self):
+            return self.wasm(&of)
+        _ := cell.open(self)
+        self.counting = self.ends_at_exit(&of.params)
+        if of.suspending: direct.waiting(self) else: direct.write(self)
 
     # Starts the unit of `inst`: which body it is of and what that body's calls
     # reach, what is known of both, and what the function takes and gives.
     #
     # Cost: O(instructions) of its sub-body, and its parameters.
-    fn started(&mut self, inst: &mut Inst) -> Result[Own, string]:
+    fn started(&mut self, inst: Inst) -> Result[Own, string]:
+        let mut inst = inst
         let .Some(at) = inst.body else:
             return .Err("no body")
         let .Some(b) = self.bodies.get(&at).copied() else:
@@ -759,34 +756,35 @@ impl Em:
         let mut answers = of.results.clone()
         if of.suspending:
             answers.push(address)
-        self.code = new_code(inst.name, params, answers, self.link.on(WASM64))
-        self.frame_of.clear()
-        self.last_frame = (NONE, NONE, NONE)
-        self.frame_index = {}
-        self.frame_paths = {}
+        self.code = new_code(inst.name.clone(), params, answers, self.link.on(WASM64))
+        self.no_frames()
         self.counts.start_unit()
+        self.asked = inst
         .Ok(of)
 
     # Writes the function that [`Em.started`] began in Wasm (`body_func`).
-    fn wasm(&mut self, inst: &Inst, of: &Own) -> Result[void, string]:
+    fn wasm(&mut self, of: &Own) -> Result[void, string]:
         root := self.b.sub_root[usize(self.sub)]
         let (ret, suspending, points) = (of.ret, of.suspending, of.points)
         results := of.results.clone()
         plocals := of.params.clone()
         gives := !results.is_empty()
-        cell.plan(self, suspending && points)?
         self.homes = Homes::new()
         self.homes.result = of.there.map(fn(at): (at, ret))
         self.susp.results = results.clone()
         self.trace()
         if self.link.on(ORIGINS):
-            self.name_params(&inst.args, suspending, of.context)
+            args := self.asked.args.clone()
+            self.name_params(&args, suspending, of.context)
         self.vals.clear()
         self.ctl = []
         self.ctl_at = {}
         self.work = []
         self.texts = Texts::none()
         self.deciding = []
+        if suspending:
+            self.susp.frame = direct.frame(self)?
+        cell.plan(self, suspending && points)?
         self.moved.clear()
         self.loans.clear()
         self.ended.clear()
@@ -805,20 +803,18 @@ impl Em:
         indirect.open(self)?
         if names:
             closure.keep_named(self)?
-        if suspending:
-            susp.keep_arrivals(self, &arrivals)?
         loan.open(self)?
         self.prologue = 0
         self.spill = .None
         self.call_area = .None
         self.pinned = false
         # A flag method on a call cycle has a flag of its own.
-        flagged := self.sub == 0 && inst.flags & COINDUCTIVE != 0
+        flagged := onces.flagged(self)
         if flagged:
             onces.enter_flagged(self)
         once := onces.applies(self)
         if once:
-            self.name_cell(inst.key, "once")
+            self.name_cell(self.key, "once")
             onces.enter(self, &results, ret)?
         if suspending:
             susp.open(self)
@@ -833,18 +829,13 @@ impl Em:
             closure.enter(self, if suspending: 1 else: 0)?
             if suspending:
                 self.code.op(op.END)
-        self.counting = (
-            once
-            || flagged
-            || self.counts_anything()
-            || suspending && self.lends_any(&plocals)
-        )
+        self.counting = self.ends_at_exit(&plocals)
         if self.counting:
             self.ret = [for v in &results => self.code.local(*v)]
         # A resumed body has its locals, which hold their counts, in the
         # frame: only a fresh start takes its parameters' counts.
         if suspending:
-            susp.open_resumed(self)
+            susp.open_resumed(self)?
         # A body that never waits has no frame of its own to find them in.
         framed := !suspending || points
         if framed:
@@ -855,16 +846,16 @@ impl Em:
             own.enter(self)?
             cell.box_params(self, root)?
         if self.sub == 0 && self.b.kind == KIND_INIT:
-            constant.aggregates(self, &inst.aggregates)?
-            place.constants(self, &inst.consts)?
+            of := replace(&mut self.asked.aggregates, [])
+            constant.aggregates(self, &of)?
+            consts := replace(&mut self.asked.consts, [])
+            place.constants(self, &consts)?
         if suspending:
             self.code.op(op.END)
             if !framed:
                 indirect.take_params(self, &arrivals)?
-                if names:
-                    closure.lay_named(self)?
             if self.counting:
-                susp.hold_referents(self, &plocals)?
+                susp.hold_referents(self)
         provider.enter(self, root)?
         if self.counting:
             own.open_exit(self)
@@ -903,18 +894,8 @@ impl Em:
         if suspending:
             susp.exit_frame(self)
             susp.close_park(self)?
-            let held: bool? = if self.sub == 0 && inst.flags & HELD != 0:
-                .Some(inst.flags & HELD_ACTIVE != 0)
-            else:
-                .None
-            made := Made {
-                plocals,
-                ret,
-                transfers: inst.transfers.clone(),
-                ready: inst.flags & READY != 0,
-                held,
-            }
-            return susp_end.finish(self, &made)
+            transfers := replace(&mut self.asked.transfers, [])
+            return susp_end.finish(self, transfers)
         # A call may read an area of the frame by its address: none leaves
         # the frame as a tail call.
         shares := self.pinned || self.spill.is_some() || self.susp.drive_buffer.is_some()
@@ -924,8 +905,15 @@ impl Em:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
         if of.there.is_some():
-            indirect.wrap(self, inst.key, ret)?
+            indirect.wrap(self, self.key, ret)?
         .Ok(())
+
+    ## Has the function in `code.f`, a new one, no inlined frames yet.
+    pub fn no_frames(&mut self) -> void:
+        self.frame_of.clear()
+        self.last_frame = (NONE, NONE, NONE)
+        self.frame_index = {}
+        self.frame_paths = {}
 
     ## Notes for the function being written what development tools ask, and
     ## the counts that a checked build names.
@@ -1044,9 +1032,18 @@ impl Em:
         _ := self.counted_bodies.remove(&at)
         _ := self.settled.remove(&at)
 
-    ## Whether the function holds a value that ends with work anywhere, its loans
-    ## among them, once [`cell.open`] ran.
-    pub fn counts_anything(&mut self) -> bool:
+    # Whether the function, whose parameters are `ls`, has work at its end and so
+    # leaves by its one exit. Its cells are known by then ([`cell.open`]).
+    fn ends_at_exit(&mut self, ls: &List[u32]) -> bool:
+        (
+            onces.applies(self)
+            || onces.flagged(self)
+            || self.counts_anything()
+            || self.susp.on && self.lends_any(ls)
+        )
+
+    ## Whether the function holds a value that ends with work anywhere.
+    fn counts_anything(&mut self) -> bool:
         if !self.cells.is_empty() || loan.any(self):
             return true
         match self.counted_bodies.get(&self.body_at):

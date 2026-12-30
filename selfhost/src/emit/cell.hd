@@ -31,7 +31,6 @@ use pkg.emit.own.{count_locals, count_value, release_known}
 use pkg.emit.place
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.request.{CHECKED, THREADS}
-use pkg.emit.rt.frame.F_SAVED
 use pkg.emit.slots.{CELL, Node, SLOT, STATIC, Slots}
 use pkg.emit.susp
 use pkg.emit.sym.{Counted, DataAddr, Helper, Sym, with_parts}
@@ -183,7 +182,7 @@ pub fn plan(em: &mut Em, framed: bool) -> Result[void, string]:
     if slots.is_empty():
         return .Ok(())
     b := em.b
-    let size: u32 = if framed: F_SAVED else: 0
+    let size: u32 = if framed: em.susp.frame.start else: 0
     for l in &slots:
         # An unread slot of a loop needs no header, only an address of its
         # own.
