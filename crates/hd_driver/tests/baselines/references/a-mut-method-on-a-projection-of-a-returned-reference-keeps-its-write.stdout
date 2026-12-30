@@ -24,6 +24,18 @@ read 2
 lend 1 1
 temporary 0
 == @build: native dev
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+field 2 tuple 1 index 1
+nested 1 list 1 calls 6
+read 2
+lend 1 1
+temporary 0
 == @build: native release
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+field 2 tuple 1 index 1
+nested 1 list 1 calls 6
+read 2
+lend 1 1
+temporary 0
