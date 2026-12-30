@@ -8,7 +8,7 @@
 ## Cost: one pass over those sections, and two lookups for each import.
 use pkg.host_abi.c.{Table, decode as decode_tables}
 use pkg.host_abi.schema.{Contract, decode as decode_contract}
-use pkg.host_abi.table.{PRIMITIVES, RUNTIME_IMPORTS, RUNTIME_MODULES, TABLE}
+use pkg.host_abi.table.{PRIMITIVES, RUNTIME_IMPORTS, RUNTIME_MODULES, host_table}
 use pkg.host_abi.sections.{EXPORTS, IMPORTS, CUT, Section, imports, name}
 use pkg.types.wire.reader
 use std.collections.Set
@@ -88,16 +88,22 @@ impl Said:
     ## The host traits of std whose methods it imports, by their names in a
     ## grant, in the order of the table.
     pub fn needs(&self) -> List[string]:
+        if self.imports.is_empty():
+            return []
         let mut modules: Set[string] = Set::new()
         for (module, _) in &self.imports:
             _ := modules.insert(module)
-        [for t in &TABLE.traits if modules.contains(&"hd:${t.key}") => t.key]
+        table := host_table()
+        [for t in &table.traits if modules.contains(&"hd:${t.key}") => t.key]
 
     ## The first import that neither `hd` nor a package host trait of the
     ## module has.
     pub fn unknown(&self) -> (string, string)?:
+        if self.imports.is_empty():
+            return .None
         let mut known: Set[(string, string)] = Set::new()
-        for t in TABLE.traits.iter().chain(&TABLE.handles):
+        table := host_table()
+        for t in table.traits.iter().chain(&table.handles):
             for method in &t.methods:
                 known.extend(calls("hd:${t.key}", method.name, method.waits))
         for name in &RUNTIME_IMPORTS:
@@ -190,7 +196,7 @@ tests:
         assert_equal(&found.exports, &["hd.init", "hd.poll"])
         assert(found.optimized)
         # Each once, as the table has them.
-        both := [for t in &TABLE.traits if t.key == "Net" || t.key == "Clock" => t.key]
+        both := [for t in &host_table().traits if t.key == "Net" || t.key == "Clock" => t.key]
         assert_equal(found.needs(), both)
 
     it_each("the first import that `hd` lacks is told", [

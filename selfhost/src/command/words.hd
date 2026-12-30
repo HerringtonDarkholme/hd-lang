@@ -214,17 +214,34 @@ fn profile(word: string) -> Result[string?, string]:
         .Some("") => .Err("`--profile=FILE` needs a nonempty FILE")
         found => .Ok(found)
 
-## The commands that read `--format`, or say that they do not take it.
-let FORMATTED: List[string] = [
-    "build", "run", "test", "check", "lint", "doc", "new", "add", "update", "remove", "fetch",
-    "release", "clean", "fmt", "cache",
-]
+## Whether `name` is a command that reads `--format`, or says that it does not
+## take it.
+fn is_formatted(name: string) -> bool:
+    match name:
+        "build" => true
+        "run" => true
+        "test" => true
+        "check" => true
+        "lint" => true
+        "doc" => true
+        "new" => true
+        "add" => true
+        "update" => true
+        "remove" => true
+        "fetch" => true
+        "release" => true
+        "clean" => true
+        "fmt" => true
+        "cache" => true
+        _ => false
 
 ## The command line `list` with a `--format` that is written before the
 ## command's name moved after it, where the command reads it. Before a FILE
 ## it stays, since `hd FILE` reads it there.
 pub fn format_after_command(list: List[string]) -> List[string]:
     let .Some(first) = list.first() else:
+        return list
+    if !first.starts_with("--format"):
         return list
     let mut words = Words::new(list.clone())
     _ := words.next()
@@ -233,7 +250,7 @@ pub fn format_after_command(list: List[string]) -> List[string]:
         _ => return list
     let .Some(command) = words.next() else:
         return list
-    if !FORMATTED.contains(&command):
+    if !is_formatted(command):
         return list
     flag := words.at - 1
     let mut out = [command]

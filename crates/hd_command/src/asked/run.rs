@@ -306,10 +306,14 @@ impl Next {
         match ended.report(|text| eprint!("{text}")) {
             Ok(code) => {
                 if let RunEnd::Panic { frames, .. } = ended {
-                    eprint!(
-                        "{}",
-                        crate::selfhost::frame_lines(&self.module.wasm, &frames)
-                    );
+                    let full;
+                    let wasm = if let Some(native) = &self.module.native {
+                        full = native.full_metadata().unwrap_or_default();
+                        full.as_slice()
+                    } else {
+                        &self.module.wasm
+                    };
+                    eprint!("{}", crate::selfhost::frame_lines(wasm, &frames));
                 }
                 reporter.finish(code)
             }

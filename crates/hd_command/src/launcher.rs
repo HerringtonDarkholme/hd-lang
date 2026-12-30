@@ -173,6 +173,9 @@ impl Answer {
 fn launcher(asked: Asked, desk: &Arc<Desk>) -> Answer {
     let desk = Arc::clone(desk);
     match asked {
+        Asked::Compile(job) if crate::asked::is_sync(&job) => {
+            Answer::Now(crate::asked::answer(&job, &desk).map(Value::Bytes))
+        }
         Asked::Compile(job) => Answer::Later(Box::new(move || {
             crate::asked::answer(&job, &desk).map(Value::Bytes)
         })),

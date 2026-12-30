@@ -63,31 +63,48 @@ pub(crate) fn fail(message: &str) -> ExitCode {
     ExitCode::from(HD_FAILURE)
 }
 
-/// Runs the command on a thread with a pool worker's stack
-/// (`hd_driver::sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
-/// which run on this thread, take the chains a worker takes
-/// (`grammar.limit.chain`). A main thread gets 8 MiB from the OS, and a
-/// chain of 10,000 calls needs more. Untouched stack pages cost no memory.
+/// Runs the command. On Unix the OS main thread has an 8 MiB stack, while
+/// `hd.cwasm` and user programs run on `hd_engine`'s guarded 16 MiB stack and
+/// compiling driver jobs run on 32 MiB `WORKER_STACK` threads (`asked::deep`,
+/// `launcher::Answer::later`), so spawning an extra main thread is unnecessary
+/// and would dirty an extra TLS block and allocator segment. On Windows (where
+/// default main-thread stacks are 1 MiB), non-`--version` commands keep the
+/// dedicated `WORKER_STACK` thread.
 pub fn main() -> ExitCode {
     work::return_freed_memory();
     let work = work::start();
     let trace = work::start_trace();
-    let status = match std::thread::Builder::new()
+    let status = run_main();
+    join_publishing();
+    selfhost::finish();
+    work::finish(work);
+    work::finish_trace(trace);
+    status
+}
+
+#[cfg(not(windows))]
+fn run_main() -> ExitCode {
+    command_main()
+}
+
+#[cfg(windows)]
+fn run_main() -> ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--version")) && args.next().is_none() {
+        println!("hd {}", disk::TOOLCHAIN);
+        return ExitCode::SUCCESS;
+    }
+    match std::thread::Builder::new()
         .name("main".to_owned())
         .stack_size(hd_driver::sched::pool::WORKER_STACK)
-        // cost: one thread per `hd` process, whatever the input.
+        // cost: one thread per `hd` process on Windows, whatever the input.
         .spawn(command_main)
     {
         Ok(thread) => thread
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         Err(_) => command_main(),
-    };
-    join_publishing();
-    selfhost::finish();
-    work::finish(work);
-    work::finish_trace(trace);
-    status
+    }
 }
 
 /// The threads publishing a build's cache entries while its program

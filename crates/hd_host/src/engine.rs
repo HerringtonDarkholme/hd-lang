@@ -103,6 +103,26 @@ impl NativeEngine {
     }
 
     pub(crate) fn package(&self, wasm: &[u8]) -> Result<Option<Arc<package::Package>>, LoadError> {
+        let imports = hd_run::module_imports(wasm).map_err(LoadError::NotHd)?;
+        self.package_with_imports(wasm, imports.iter().map(|(m, n)| (m.as_str(), n.as_str())))
+    }
+
+    /// Reads the package host contract from `wasm` and validates every import
+    /// of an already-loaded `hd_engine::Module` without re-parsing the Wasm
+    /// import section or allocating import strings.
+    pub(crate) fn package_for(
+        &self,
+        wasm: &[u8],
+        module: &hd_engine::Module,
+    ) -> Result<Option<Arc<package::Package>>, LoadError> {
+        self.package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
+    }
+
+    fn package_with_imports<'a>(
+        &self,
+        wasm: &[u8],
+        mut imports: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Option<Arc<package::Package>>, LoadError> {
         // The package imports the contract describes are resolved at
         // instantiation, against the embedder's registry, if any.
         let metadata = hd_host_abi::schema::module_metadata(wasm)
@@ -111,8 +131,7 @@ impl NativeEngine {
         let package = metadata
             .contract
             .map(|contract| Arc::new(package::Package::new(contract, c_tables)));
-        let imports = hd_run::module_imports(wasm).map_err(LoadError::NotHd)?;
-        if let Some((m, n)) = imports.iter().find(|(m, n)| {
+        if let Some((m, n)) = imports.find(|&(m, n)| {
             !supported(m, n, self.profile) && !package.as_ref().is_some_and(|p| p.describes(m, n))
         }) {
             return Err(LoadError::Engine(unsupported_message(m, n)));
@@ -150,7 +169,7 @@ impl NativeEngine {
         io: HostIo,
         bindings: crate::native::Bindings,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host_of(setup, io), Some(bindings), Entry::Main)
+        self.instantiate_native(m, host_of(setup, io), Some(bindings), Entry::Main, true)
     }
 
     /// [`NativeEngine::instantiate_with`], with the run's cancellation,
@@ -181,7 +200,8 @@ impl NativeEngine {
             host.interrupt = Some(Arc::clone(&interrupt.flag));
         }
         let bindings = options.bindings.map(|make| make());
-        let mut inst = self.instantiate_native(m, host, bindings, Entry::Main)?;
+        let mut inst =
+            self.instantiate_native(m, host, bindings, Entry::Main, options.engine.is_some())?;
         if let Some((interrupt, bound)) = options.cancel {
             *interrupt
                 .waker
@@ -204,7 +224,7 @@ impl NativeEngine {
         m: &Module,
         host: Host,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host, None, Entry::Main)
+        self.instantiate_native(m, host, None, Entry::Main, true)
     }
 
     /// A worker instance of `m` (`std-remote.workers.serve`): `hd.init`,
@@ -214,7 +234,7 @@ impl NativeEngine {
         m: &Module,
         host: Host,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host, None, Entry::Worker)
+        self.instantiate_native(m, host, None, Entry::Worker, false)
     }
 
     /// A step instance of `m` (`std-remote.steps.export`): `hd.init`, then
@@ -224,7 +244,7 @@ impl NativeEngine {
         m: &Module,
         host: Host,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host, None, Entry::Step)
+        self.instantiate_native(m, host, None, Entry::Step, false)
     }
 
     fn instantiate_native(
@@ -233,6 +253,7 @@ impl NativeEngine {
         mut host: Host,
         bindings: Option<crate::native::Bindings>,
         entry: Entry,
+        keep_linker: bool,
     ) -> Result<NativeInstance, StartError> {
         let poll = match entry {
             Entry::Main => "hd.poll",
@@ -299,8 +320,11 @@ impl NativeEngine {
             poll,
         )?;
         // A durable resume calls imports to send calls again
-        // (`resume_durable`); keeping the definitions costs no lookup.
-        run.linker = Some(linker);
+        // (`resume_durable`); ordinary runs drop the linker immediately so its
+        // import maps and closures are freed before `hd.init` runs.
+        if keep_linker {
+            run.linker = Some(linker);
+        }
         run.report.clone_from(&m.1);
         Ok(run)
     }

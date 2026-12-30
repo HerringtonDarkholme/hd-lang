@@ -52,60 +52,61 @@ fn command!(
         .None => ()
     machine := host_machine()
     status := $.with(Machine=machine):
-        named!(&list)
+        named!(list)
     machine.finish!()
     status
 
-# The commands that do not compile, for which a wrong cap of the compiled
-# entries is no error.
-let APART: List[string] = [
-    "add",
-    "cache",
-    "clean",
-    "fetch",
-    "fix",
-    "fmt",
-    "help",
-    "--help",
-    "new",
-    "remove",
-    "uninstall",
-    "update",
-    "--worker",
-]
+# Whether `name` is a command that does not compile, for which a wrong cap of
+# the compiled entries is no error.
+fn is_apart(name: string) -> bool:
+    match name:
+        "add" => true
+        "cache" => true
+        "clean" => true
+        "fetch" => true
+        "fix" => true
+        "fmt" => true
+        "help" => true
+        "--help" => true
+        "new" => true
+        "remove" => true
+        "uninstall" => true
+        "update" => true
+        "--worker" => true
+        _ => false
 
 fn named!(
-    list: &List[string],
+    list: List[string],
 ) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Random + Sys:
-    let rest: List[string] = list.iter().skip(1).copied().collect()
-    if list.first().is_some_and(fn(name): !APART.contains(&name)):
+    if list.first().is_some_and(fn(name): !is_apart(name)):
         for why in cache.cap().err():
             return fail(why)
-    match list.first():
-        .Some("add") => add.run!(rest)
-        .Some("build") => build.run!(rest)
-        .Some("cache") => cache.run!(rest)
-        .Some("check") => check.run!("check", rest)
-        .Some("clean") => clean.run!(rest)
-        .Some("doc") => doc.run!(rest)
-        .Some("fetch") => fetch.run!(rest)
+    let first = list.first()
+    match first:
+        .Some("add") => add.run!(list.slice(1, list.len()))
+        .Some("build") => build.run!(list.slice(1, list.len()))
+        .Some("cache") => cache.run!(list.slice(1, list.len()))
+        .Some("check") => check.run!("check", list.slice(1, list.len()))
+        .Some("clean") => clean.run!(list.slice(1, list.len()))
+        .Some("doc") => doc.run!(list.slice(1, list.len()))
+        .Some("fetch") => fetch.run!(list.slice(1, list.len()))
         # Once a command, so the answer is not the list of them alone.
         .Some("fix") => help.run!(["fix"])
-        .Some("fmt") => fmt.run!(rest)
-        .Some("help") => help.run!(rest)
-        .Some("--help") => help.run!(rest)
-        .Some("install") => install.run!(rest)
-        .Some("lint") => check.run!("lint", rest)
-        .Some("lsp") => lsp.run!(rest)
-        .Some("new") => new.run!(rest)
-        .Some("release") => release.run!(rest)
-        .Some("remove") => remove.run!(rest)
-        .Some("resume") => resume.run!(rest)
-        .Some("run") => run.run!(rest)
-        .Some("test") => test.run!(rest)
-        .Some("uninstall") => install.uninstall!(rest)
-        .Some("update") => update.run!(rest)
-        .Some("--repl") => repl.run!(rest)
+        .Some("fmt") => fmt.run!(list.slice(1, list.len()))
+        .Some("help") => help.run!(list.slice(1, list.len()))
+        .Some("--help") => help.run!(list.slice(1, list.len()))
+        .Some("install") => install.run!(list.slice(1, list.len()))
+        .Some("lint") => check.run!("lint", list.slice(1, list.len()))
+        .Some("lsp") => lsp.run!(list.slice(1, list.len()))
+        .Some("new") => new.run!(list.slice(1, list.len()))
+        .Some("release") => release.run!(list.slice(1, list.len()))
+        .Some("remove") => remove.run!(list.slice(1, list.len()))
+        .Some("resume") => resume.run!(list.slice(1, list.len()))
+        .Some("run") => run.run!(list.slice(1, list.len()))
+        .Some("test") => test.run!(list.slice(1, list.len()))
+        .Some("uninstall") => install.uninstall!(list.slice(1, list.len()))
+        .Some("update") => update.run!(list.slice(1, list.len()))
+        .Some("--repl") => repl.run!(list.slice(1, list.len()))
         # The launcher starts a session on a terminal so, and a worker; neither
         # is a command that a user can type.
         .Some("--terminal") => repl.terminal!()
@@ -113,10 +114,10 @@ fn named!(
             serve!(work)
             0
         # The launcher of an installed program starts it so.
-        .Some("--installed") => install.launched!(rest)
+        .Some("--installed") => install.launched!(list.slice(1, list.len()))
         # The launcher's word for no command line, and no terminal to type at.
         .Some("--stdin") => run.stdin!()
-        _ => run.file!(list.clone())
+        _ => run.file!(list)
 
 ## A worker's answer to a job.
 fn work(name: Work, i: &mut In) -> List[u8]?:

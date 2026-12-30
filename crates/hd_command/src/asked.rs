@@ -96,6 +96,37 @@ pub(crate) fn ask_of(kind: u8) -> Result<Ask, String> {
     }
 }
 
+/// Whether `job` is a fast synchronous host request that never runs deep
+/// compiler passes or waits on external I/O, so the launcher can answer it
+/// inline without spawning a 32 MiB `WORKER_STACK` thread.
+pub(crate) fn is_sync(job: &[u8]) -> bool {
+    let mut r = Reader::new(job);
+    matches!(
+        r.str(),
+        "std"
+            | "page-files"
+            | "close"
+            | "write"
+            | "prebuilt"
+            | "paths"
+            | "node"
+            | "hd"
+            | "exec"
+            | "sync-dir"
+            | "compiler"
+            | "found"
+            | "keep"
+            | "single"
+            | "programs"
+            | "test kept"
+            | "test keep"
+            | "test classes"
+            | "test source"
+            | "tested"
+            | "source"
+    )
+}
+
 /// The answer to `job`, or why it has none. `desk` has the program's session
 /// of a REPL.
 pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {

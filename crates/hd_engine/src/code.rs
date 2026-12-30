@@ -11,23 +11,40 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 use sha2::{Digest as _, Sha256};
 
-use crate::compile::meta::{Extern, Meta};
+use crate::compile::meta::{Constant, Data, Element, Extern, Import, Meta, Step};
 use crate::compile::qbe::{FRAMED, INLINED, NO_LOC, Site};
 use crate::compile::units::Units;
 use crate::compile::{self, Code};
 use crate::layout::{Layout, is_beside};
 use crate::os::{Map, page_size};
-use crate::types::{ExportType, ExternType, ImportType};
+use crate::types::{
+    ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType, TableType, ValType,
+};
 use crate::{CodeStore, Engine, Error, Result};
 
 /// A compiled module.
 #[derive(Clone)]
 pub struct Module(pub(crate) Arc<Inner>);
 
+/// Byte ranges inside a mapped image for runtime metadata and its lazy
+/// instantiation tables (`starts` and `elements`), avoiding both Wasm parsing
+/// and per-global/per-element heap allocations on load.
+#[derive(Clone)]
+pub(crate) struct MappedMeta {
+    /// Whole serialized binary metadata blob (copied verbatim by `Module::serialize`).
+    whole: Range<usize>,
+    /// Encoded global initializer stream, streamed directly in `Instance::fill`.
+    starts: Range<usize>,
+    /// Encoded element segment stream, streamed directly in `Instance::fill`.
+    elements: Range<usize>,
+}
+
 pub(crate) struct Inner {
     pub engine: Engine,
     pub meta: Meta,
     pub layout: Layout,
+    /// Pre-parsed binary metadata ranges inside `map` when loaded from an image.
+    mapped_meta: Option<MappedMeta>,
     /// The module's bytes without its code.
     rest: Bytes,
     map: Map,
@@ -198,7 +215,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin5");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin6");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.
@@ -218,12 +235,15 @@ struct Header {
     image: u64,
     text: u64,
     frames: u64,
+    /// Flat binary runtime metadata (`encode_meta`), eliminating Wasm parsing
+    /// at load time.
+    meta: u64,
 }
 
-const HEADER: usize = 13 * 8;
+const HEADER: usize = 14 * 8;
 
 impl Header {
-    fn words(&self) -> [u64; 13] {
+    fn words(&self) -> [u64; 14] {
         [
             self.magic,
             self.compatibility,
@@ -238,6 +258,7 @@ impl Header {
             self.image,
             self.text,
             self.frames,
+            self.meta,
         ]
     }
 
@@ -261,11 +282,13 @@ impl Header {
             image: word(10)?,
             text: word(11)?,
             frames: word(12)?,
+            meta: word(13)?,
         })
     }
 
-    /// Where the numbers, the module and the code start, and where all ends.
-    fn places(&self) -> Option<[usize; 4]> {
+    /// Where the numbers, binary metadata, raw module bytes, and code start,
+    /// and where all ends.
+    fn places(&self) -> Option<[usize; 5]> {
         let numbers = self
             .places
             .checked_add(self.funcs)?
@@ -274,14 +297,16 @@ impl Header {
             .checked_add(self.locs.checked_mul(2)?)?
             .checked_add(self.sites.checked_mul(Site::WORDS as u64)?)?
             .checked_add(self.frames.checked_mul(2)?)?;
-        let rest = usize::try_from(numbers.checked_mul(4)?)
+        let meta = usize::try_from(numbers.checked_mul(4)?)
             .ok()?
             .checked_add(HEADER)?;
+        let rest = meta.checked_add(usize::try_from(self.meta).ok()?)?;
         let image = rest
             .checked_add(usize::try_from(self.rest).ok()?)?
             .checked_next_multiple_of(page_size())?;
         Some([
             HEADER,
+            meta,
             rest,
             image,
             image.checked_add(usize::try_from(self.image).ok()?)?,
@@ -376,6 +401,7 @@ impl Module {
             engine: engine.clone(),
             meta,
             layout,
+            mapped_meta: None,
             rest: Bytes::Own(rest.into()),
             map,
             code: 0..text as usize,
@@ -409,6 +435,13 @@ impl Module {
     /// The module as bytes that [`Module::deserialize`] takes.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         let inner = &*self.0;
+        let owned_meta: Vec<u8>;
+        let meta_bytes: &[u8] = if let Some(mapped) = &inner.mapped_meta {
+            inner.map_range(mapped.whole.clone())
+        } else {
+            owned_meta = encode_meta(&inner.meta);
+            &owned_meta
+        };
         let count = |n: usize| n as u64;
         let header = Header {
             magic: MAGIC,
@@ -424,17 +457,19 @@ impl Module {
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
             frames: count(inner.rows::<2>(FRAMES).len()),
+            meta: count(meta_bytes.len()),
         };
         let starts = header
             .places()
             .ok_or_else(|| Error::msg("the module is too large"))?;
-        let mut out = Vec::with_capacity(starts[3]);
+        let mut out = Vec::with_capacity(starts[4]);
         out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
         let places = inner.layout.places.iter();
         out.extend(places.flat_map(|place| place.to_le_bytes()));
         out.extend(inner.bytes(&inner.numbers));
+        out.extend(meta_bytes);
         out.extend(inner.rest());
-        out.resize(starts[2], 0);
+        out.resize(starts[3], 0);
         // SAFETY: the code and its constants are mapped to read.
         out.extend(unsafe {
             std::slice::from_raw_parts(inner.address(0), inner.end - inner.code.start)
@@ -486,8 +521,8 @@ impl Module {
         // Something else may follow the image.
         let starts = header
             .places()
-            .filter(|starts| starts[3] <= length && header.text <= header.image);
-        let [numbers, rest, code, end] = starts.ok_or_else(|| refuse("cut"))?;
+            .filter(|starts| starts[4] <= length && header.text <= header.image);
+        let [numbers, meta_at, rest, code, end] = starts.ok_or_else(|| refuse("cut"))?;
         let part_end = header.end.cast_signed();
         if is_beside(part_end) {
             return Err(refuse(
@@ -511,14 +546,16 @@ impl Module {
             .iter()
             .map(|word| i32::from_le_bytes(*word))
             .collect();
-        let numbers = numbers.end..rest;
+        let numbers = numbers.end..meta_at;
+        let (meta, mapped_meta) = decode_meta(&bytes[meta_at..rest], meta_at, header.rest as usize)
+            .ok_or_else(|| refuse("cut"))?;
         let rest = rest..rest + header.rest as usize;
-        let meta = Meta::read(&bytes[rest.clone()])?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
             layout,
+            mapped_meta: Some(mapped_meta),
             rest: Bytes::Mapped(rest),
             map,
             code: code..code + header.text as usize,
@@ -591,13 +628,31 @@ impl Inner {
         self.bytes(&self.rest)
     }
 
+    fn map_range(&self, range: Range<usize>) -> &[u8] {
+        // SAFETY: every validated image range stays inside `self.map` and lives as long as `self`.
+        unsafe { std::slice::from_raw_parts(self.map.first().add(range.start), range.len()) }
+    }
+
+    /// Mapped global-initializer byte stream when loaded from an image,
+    /// avoiding per-global `Box<[Step]>` heap allocations at load time.
+    pub(crate) fn mapped_starts(&self) -> Option<&[u8]> {
+        self.mapped_meta
+            .as_ref()
+            .map(|m| self.map_range(m.starts.clone()))
+    }
+
+    /// Mapped element-segment byte stream when loaded from an image,
+    /// avoiding `Vec<Option<u32>>` heap allocations at load time.
+    pub(crate) fn mapped_elements(&self) -> Option<&[u8]> {
+        self.mapped_meta
+            .as_ref()
+            .map(|m| self.map_range(m.elements.clone()))
+    }
+
     fn bytes<'a>(&'a self, of: &'a Bytes) -> &'a [u8] {
         match of {
             Bytes::Own(bytes) => bytes,
-            // SAFETY: the mapping holds the range, to read, as long as `self`.
-            Bytes::Mapped(range) => unsafe {
-                std::slice::from_raw_parts(self.map.first().add(range.start), range.len())
-            },
+            Bytes::Mapped(range) => self.map_range(range.clone()),
         }
     }
 
@@ -709,4 +764,515 @@ impl Drop for Inner {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&end);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Flat binary runtime metadata codec (`hdengin6`)
+//
+// Serializes the pre-parsed `Meta` tables needed at runtime into a compact
+// little-endian byte stream so `Module::of_image` skips `wasmparser`,
+// canonical type hashing, and per-global/per-element heap allocations.
+// Cost: O(meta) at serialize; O(types + imports + funcs + globals) at load,
+// with zero heap allocations for `starts` and `elements`.
+// ---------------------------------------------------------------------------
+
+const CONST_I32_ZERO: u8 = 0x80;
+const CONST_I64_ZERO: u8 = 0x81;
+const CONST_I32: u8 = 0x82;
+const CONST_I64: u8 = 0x83;
+const CONST_F32: u8 = 0x84;
+const CONST_F64: u8 = 0x85;
+const CONST_STEPS: u8 = 0x86;
+
+fn encode_val_type(ty: ValType) -> u8 {
+    match ty {
+        ValType::I32 => 0,
+        ValType::I64 => 1,
+        ValType::F32 => 2,
+        ValType::F64 => 3,
+        ValType::V128 => 4,
+    }
+}
+
+fn decode_val_type(tag: u8) -> Option<ValType> {
+    match tag {
+        0 => Some(ValType::I32),
+        1 => Some(ValType::I64),
+        2 => Some(ValType::F32),
+        3 => Some(ValType::F64),
+        4 => Some(ValType::V128),
+        _ => None,
+    }
+}
+
+fn encode_extern(out: &mut Vec<u8>, place: Extern) {
+    let (tag, idx) = match place {
+        Extern::Func(i) => (0u8, i),
+        Extern::Table(i) => (1u8, i),
+        Extern::Memory(i) => (2u8, i),
+        Extern::Global(i) => (3u8, i),
+    };
+    out.push(tag);
+    out.extend_from_slice(&idx.to_le_bytes());
+}
+
+fn encode_str(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+    out.extend_from_slice(s.as_bytes());
+}
+
+fn encode_constant(out: &mut Vec<u8>, steps: &[Step]) {
+    match steps {
+        [Step::I32(0)] => out.push(CONST_I32_ZERO),
+        [Step::I64(0)] => out.push(CONST_I64_ZERO),
+        [Step::I32(v)] => {
+            out.push(CONST_I32);
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        [Step::I64(v)] => {
+            out.push(CONST_I64);
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        [Step::F32(v)] => {
+            out.push(CONST_F32);
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        [Step::F64(v)] => {
+            out.push(CONST_F64);
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        _ => {
+            out.push(CONST_STEPS);
+            out.extend_from_slice(&(steps.len() as u32).to_le_bytes());
+            for step in steps {
+                match *step {
+                    Step::I32(v) => {
+                        out.push(0);
+                        out.extend_from_slice(&v.to_le_bytes());
+                    }
+                    Step::I64(v) => {
+                        out.push(1);
+                        out.extend_from_slice(&v.to_le_bytes());
+                    }
+                    Step::F32(v) => {
+                        out.push(2);
+                        out.extend_from_slice(&v.to_le_bytes());
+                    }
+                    Step::F64(v) => {
+                        out.push(3);
+                        out.extend_from_slice(&v.to_le_bytes());
+                    }
+                    Step::V128(v) => {
+                        out.push(4);
+                        out.extend_from_slice(&v.to_le_bytes());
+                    }
+                    Step::Global(g) => {
+                        out.push(5);
+                        out.extend_from_slice(&g.to_le_bytes());
+                    }
+                    Step::Func(f) => {
+                        out.push(6);
+                        out.extend_from_slice(&f.to_le_bytes());
+                    }
+                    Step::Null => out.push(7),
+                    Step::I32Add => out.push(8),
+                    Step::I32Sub => out.push(9),
+                    Step::I32Mul => out.push(10),
+                    Step::I64Add => out.push(11),
+                    Step::I64Sub => out.push(12),
+                    Step::I64Mul => out.push(13),
+                }
+            }
+        }
+    }
+}
+
+fn encode_meta(meta: &Meta) -> Vec<u8> {
+    let mut out = Vec::with_capacity(
+        64 + meta.funcs.len() * 4 + meta.globals.len() * 4 + meta.imports.len() * 24,
+    );
+    let push_u32 = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
+    let push_u64 = |out: &mut Vec<u8>, v: u64| out.extend_from_slice(&v.to_le_bytes());
+
+    push_u32(&mut out, meta.types.len() as u32);
+    push_u32(&mut out, meta.imports.len() as u32);
+    push_u32(&mut out, meta.funcs.len() as u32);
+    push_u32(&mut out, meta.tables.len() as u32);
+    push_u32(&mut out, meta.memories.len() as u32);
+    push_u32(&mut out, meta.globals.len() as u32);
+    push_u32(&mut out, meta.imported_funcs);
+    push_u32(&mut out, meta.imported_tables);
+    push_u32(&mut out, meta.imported_memories);
+    push_u32(&mut out, meta.imported_globals);
+    push_u32(&mut out, meta.exports.len() as u32);
+    push_u32(&mut out, meta.data.len() as u32);
+    push_u32(&mut out, meta.start.unwrap_or(u32::MAX));
+
+    for ty in &meta.types {
+        push_u32(&mut out, ty.params().len() as u32);
+        push_u32(&mut out, ty.results().len() as u32);
+        out.extend(ty.params().map(encode_val_type));
+        out.extend(ty.results().map(encode_val_type));
+    }
+    for import in &meta.imports {
+        encode_str(&mut out, &import.module);
+        encode_str(&mut out, &import.name);
+        encode_extern(&mut out, import.ty);
+    }
+    for &f in &meta.funcs {
+        push_u32(&mut out, f);
+    }
+    for ty in &meta.tables {
+        push_u64(&mut out, ty.minimum());
+        match ty.maximum() {
+            Some(max) => {
+                out.push(1);
+                push_u64(&mut out, max);
+            }
+            None => out.push(0),
+        }
+    }
+    for ty in &meta.memories {
+        push_u64(&mut out, ty.minimum());
+        let flags = u8::from(ty.maximum().is_some())
+            | (u8::from(ty.is_64()) << 1)
+            | (u8::from(ty.is_shared()) << 2);
+        out.push(flags);
+        if let Some(max) = ty.maximum() {
+            push_u64(&mut out, max);
+        }
+    }
+    for ty in &meta.globals {
+        out.push(encode_val_type(*ty.content()));
+        out.push(u8::from(ty.mutable()));
+    }
+    for (name, place) in &meta.exports {
+        encode_str(&mut out, name);
+        encode_extern(&mut out, *place);
+    }
+    for seg in &meta.data {
+        match &seg.active {
+            Some((mem, offset)) => {
+                out.push(1);
+                push_u32(&mut out, *mem);
+                encode_constant(&mut out, offset);
+            }
+            None => out.push(0),
+        }
+        push_u64(&mut out, seg.bytes.start as u64);
+        push_u64(&mut out, seg.bytes.end as u64);
+    }
+
+    // Length-prefixed `starts` stream (read directly in `Instance::fill`).
+    let starts_len_at = out.len();
+    push_u32(&mut out, 0);
+    let starts_body = out.len();
+    push_u32(&mut out, meta.starts.len() as u32);
+    for constant in &meta.starts {
+        encode_constant(&mut out, constant);
+    }
+    let starts_len = (out.len() - starts_body) as u32;
+    out[starts_len_at..starts_len_at + 4].copy_from_slice(&starts_len.to_le_bytes());
+
+    // Length-prefixed `elements` stream (read directly in `Instance::fill`).
+    let elems_len_at = out.len();
+    push_u32(&mut out, 0);
+    let elems_body = out.len();
+    push_u32(&mut out, meta.elements.len() as u32);
+    for Element { active, items } in &meta.elements {
+        match active {
+            Some((table, offset)) => {
+                out.push(1);
+                push_u32(&mut out, *table);
+                encode_constant(&mut out, offset);
+            }
+            None => out.push(0),
+        }
+        push_u32(&mut out, items.len() as u32);
+        for item in items {
+            let encoded = item.and_then(|f| f.checked_add(1)).unwrap_or(0);
+            push_u32(&mut out, encoded);
+        }
+    }
+    let elems_len = (out.len() - elems_body) as u32;
+    out[elems_len_at..elems_len_at + 4].copy_from_slice(&elems_len.to_le_bytes());
+
+    out
+}
+
+pub(crate) struct BinReader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> BinReader<'a> {
+    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, at: 0 }
+    }
+
+    pub(crate) fn u8(&mut self) -> Option<u8> {
+        let b = *self.bytes.get(self.at)?;
+        self.at += 1;
+        Some(b)
+    }
+
+    pub(crate) fn u32(&mut self) -> Option<u32> {
+        let slice = self.take(4)?;
+        Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+    }
+
+    pub(crate) fn u64(&mut self) -> Option<u64> {
+        let slice = self.take(8)?;
+        Some(u64::from_le_bytes(slice.try_into().ok()?))
+    }
+
+    pub(crate) fn u128(&mut self) -> Option<u128> {
+        let slice = self.take(16)?;
+        Some(u128::from_le_bytes(slice.try_into().ok()?))
+    }
+
+    pub(crate) fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        let end = self.at.checked_add(len)?;
+        let slice = self.bytes.get(self.at..end)?;
+        self.at = end;
+        Some(slice)
+    }
+
+    fn string(&mut self) -> Option<String> {
+        let len = self.u32()? as usize;
+        let bytes = self.take(len)?;
+        std::str::from_utf8(bytes).ok().map(str::to_owned)
+    }
+
+    fn ext(&mut self) -> Option<Extern> {
+        let tag = self.u8()?;
+        let idx = self.u32()?;
+        match tag {
+            0 => Some(Extern::Func(idx)),
+            1 => Some(Extern::Table(idx)),
+            2 => Some(Extern::Memory(idx)),
+            3 => Some(Extern::Global(idx)),
+            _ => None,
+        }
+    }
+
+    /// Evaluates an encoded constant expression directly without allocating
+    /// a `Box<[Step]>`. Only falls back to a small stack `Vec` for multi-step
+    /// constant expressions.
+    pub(crate) fn eval_constant(
+        &mut self,
+        mut eval: impl FnMut(&[Step]) -> Result<crate::Val>,
+    ) -> Result<crate::Val> {
+        let cut = || Error::msg("the image is cut");
+        match self.u8().ok_or_else(cut)? {
+            CONST_I32_ZERO => Ok(crate::Val::I32(0)),
+            CONST_I64_ZERO => Ok(crate::Val::I64(0)),
+            CONST_I32 => Ok(crate::Val::I32(self.u32().ok_or_else(cut)?.cast_signed())),
+            CONST_I64 => Ok(crate::Val::I64(self.u64().ok_or_else(cut)?.cast_signed())),
+            CONST_F32 => Ok(crate::Val::F32(self.u32().ok_or_else(cut)?)),
+            CONST_F64 => Ok(crate::Val::F64(self.u64().ok_or_else(cut)?)),
+            CONST_STEPS => {
+                let len = self.u32().ok_or_else(cut)? as usize;
+                let mut steps = Vec::with_capacity(len);
+                for _ in 0..len {
+                    steps.push(self.step().ok_or_else(cut)?);
+                }
+                eval(&steps)
+            }
+            _ => Err(cut()),
+        }
+    }
+
+    fn constant(&mut self) -> Option<Constant> {
+        match self.u8()? {
+            CONST_I32_ZERO => Some(Box::new([Step::I32(0)])),
+            CONST_I64_ZERO => Some(Box::new([Step::I64(0)])),
+            CONST_I32 => Some(Box::new([Step::I32(self.u32()?)])),
+            CONST_I64 => Some(Box::new([Step::I64(self.u64()?)])),
+            CONST_F32 => Some(Box::new([Step::F32(self.u32()?)])),
+            CONST_F64 => Some(Box::new([Step::F64(self.u64()?)])),
+            CONST_STEPS => {
+                let len = self.u32()? as usize;
+                let mut steps = Vec::with_capacity(len);
+                for _ in 0..len {
+                    steps.push(self.step()?);
+                }
+                Some(steps.into_boxed_slice())
+            }
+            _ => None,
+        }
+    }
+
+    fn step(&mut self) -> Option<Step> {
+        match self.u8()? {
+            0 => Some(Step::I32(self.u32()?)),
+            1 => Some(Step::I64(self.u64()?)),
+            2 => Some(Step::F32(self.u32()?)),
+            3 => Some(Step::F64(self.u64()?)),
+            4 => Some(Step::V128(self.u128()?)),
+            5 => Some(Step::Global(self.u32()?)),
+            6 => Some(Step::Func(self.u32()?)),
+            7 => Some(Step::Null),
+            8 => Some(Step::I32Add),
+            9 => Some(Step::I32Sub),
+            10 => Some(Step::I32Mul),
+            11 => Some(Step::I64Add),
+            12 => Some(Step::I64Sub),
+            13 => Some(Step::I64Mul),
+            _ => None,
+        }
+    }
+}
+
+fn decode_meta(bytes: &[u8], base_offset: usize, rest_len: usize) -> Option<(Meta, MappedMeta)> {
+    let mut r = BinReader::new(bytes);
+    let types_len = r.u32()? as usize;
+    let imports_len = r.u32()? as usize;
+    let funcs_len = r.u32()? as usize;
+    let tables_len = r.u32()? as usize;
+    let memories_len = r.u32()? as usize;
+    let globals_len = r.u32()? as usize;
+    let imported_funcs = r.u32()?;
+    let imported_tables = r.u32()?;
+    let imported_memories = r.u32()?;
+    let imported_globals = r.u32()?;
+    let exports_len = r.u32()? as usize;
+    let data_len = r.u32()? as usize;
+    let start_raw = r.u32()?;
+    let start = (start_raw != u32::MAX).then_some(start_raw);
+
+    let mut types = Vec::with_capacity(types_len);
+    for _ in 0..types_len {
+        let p_len = r.u32()? as usize;
+        let r_len = r.u32()? as usize;
+        let p_bytes = r.take(p_len)?;
+        let r_bytes = r.take(r_len)?;
+        let params: Box<[ValType]> = p_bytes
+            .iter()
+            .map(|&b| decode_val_type(b))
+            .collect::<Option<_>>()?;
+        let results: Box<[ValType]> = r_bytes
+            .iter()
+            .map(|&b| decode_val_type(b))
+            .collect::<Option<_>>()?;
+        types.push(FuncType::of(params, results));
+    }
+
+    let mut imports = Vec::with_capacity(imports_len);
+    for _ in 0..imports_len {
+        let module = r.string()?;
+        let name = r.string()?;
+        let ty = r.ext()?;
+        imports.push(Import { module, name, ty });
+    }
+
+    let funcs_bytes = r.take(funcs_len.checked_mul(4)?)?;
+    let funcs: Vec<u32> = funcs_bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
+        .collect();
+
+    let mut tables = Vec::with_capacity(tables_len);
+    for _ in 0..tables_len {
+        let min = r.u64()?;
+        let has_max = r.u8()?;
+        let max = match has_max {
+            0 => None,
+            1 => Some(r.u64()?),
+            _ => return None,
+        };
+        tables.push(TableType::of(min, max));
+    }
+
+    let mut memories = Vec::with_capacity(memories_len);
+    for _ in 0..memories_len {
+        let min = r.u64()?;
+        let flags = r.u8()?;
+        if flags & !0b111 != 0 {
+            return None;
+        }
+        let max = if flags & 1 != 0 { Some(r.u64()?) } else { None };
+        let is_64 = flags & 2 != 0;
+        let shared = flags & 4 != 0;
+        memories.push(MemoryType::of(min, max, is_64, shared));
+    }
+
+    let globals_bytes = r.take(globals_len.checked_mul(2)?)?;
+    let mut globals = Vec::with_capacity(globals_len);
+    for pair in globals_bytes.as_chunks::<2>().0 {
+        let ty = decode_val_type(pair[0])?;
+        let mutable = match pair[1] {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        globals.push(GlobalType::of(ty, mutable));
+    }
+
+    let mut exports = Vec::with_capacity(exports_len);
+    for _ in 0..exports_len {
+        let name = r.string()?;
+        let place = r.ext()?;
+        exports.push((name, place));
+    }
+
+    let mut data = Vec::with_capacity(data_len);
+    for _ in 0..data_len {
+        let active = match r.u8()? {
+            0 => None,
+            1 => {
+                let mem = r.u32()?;
+                let offset = r.constant()?;
+                Some((mem, offset))
+            }
+            _ => return None,
+        };
+        let start_at = usize::try_from(r.u64()?).ok()?;
+        let end_at = usize::try_from(r.u64()?).ok()?;
+        if start_at > end_at || end_at > rest_len {
+            return None;
+        }
+        data.push(Data {
+            active,
+            bytes: start_at..end_at,
+        });
+    }
+
+    let starts_len = r.u32()? as usize;
+    let starts_from = base_offset.checked_add(r.at)?;
+    r.take(starts_len)?;
+    let starts_range = starts_from..starts_from.checked_add(starts_len)?;
+
+    let elems_len = r.u32()? as usize;
+    let elems_from = base_offset.checked_add(r.at)?;
+    r.take(elems_len)?;
+    let elems_range = elems_from..elems_from.checked_add(elems_len)?;
+
+    if r.at != bytes.len() {
+        return None;
+    }
+
+    let mut meta = Meta::default();
+    meta.types = types;
+    meta.imports = imports;
+    meta.funcs = funcs;
+    meta.tables = tables;
+    meta.memories = memories;
+    meta.globals = globals;
+    meta.imported_funcs = imported_funcs;
+    meta.imported_tables = imported_tables;
+    meta.imported_memories = imported_memories;
+    meta.imported_globals = imported_globals;
+    meta.exports = exports;
+    meta.data = data;
+    meta.start = start;
+
+    let mapped = MappedMeta {
+        whole: base_offset..base_offset.checked_add(bytes.len())?,
+        starts: starts_range,
+        elements: elems_range,
+    };
+    Some((meta, mapped))
 }

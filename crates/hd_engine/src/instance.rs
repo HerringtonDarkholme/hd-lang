@@ -549,6 +549,18 @@ impl Instance {
             _ => None,
         });
         let own = inner.meta.imported_globals as usize;
+        let mut mapped_starts = match inner.mapped_starts() {
+            Some(bytes) => {
+                let mut reader = crate::code::BinReader::new(bytes);
+                let count = reader.u32().ok_or_else(|| Error::msg("the image is cut"))? as usize;
+                if count != inner.meta.globals.len().saturating_sub(own) {
+                    return Err(Error::msg("the image is cut"));
+                }
+                Some(reader)
+            }
+            None => None,
+        };
+        core.instances[at].globals.reserve(inner.meta.globals.len());
         for (k, ty) in inner.meta.globals.iter().enumerate() {
             let heap = core.instances[at].heap as usize;
             let place = core.heaps[heap]
@@ -561,7 +573,10 @@ impl Instance {
                 unsafe { place.cast::<u64>().write(data.place as u64) };
                 data
             } else {
-                let value = self.value(core, &inner.meta.starts[k - own])?;
+                let value = match &mut mapped_starts {
+                    Some(reader) => reader.eval_constant(|steps| self.value(core, steps))?,
+                    None => self.value(core, &inner.meta.starts[k - own])?,
+                };
                 // SAFETY: as above, and a value for one of its own.
                 unsafe { write(&value, place) };
                 GlobalData {
@@ -571,19 +586,59 @@ impl Instance {
             };
             core.instances[at].globals.push(data);
         }
-        for element in &inner.meta.elements {
-            let Some((table, offset)) = &element.active else {
-                continue;
-            };
-            let offset = self.offset(core, offset)?;
-            let table = core.instances[at].tables[*table as usize] as usize;
-            let end = offset.saturating_add(element.items.len() as u64);
-            if end > u64::from(core.tables[table].length) {
-                return Err(Trap::TableOutOfBounds.into());
+        if let Some(bytes) = inner.mapped_elements() {
+            let cut = || Error::msg("the image is cut");
+            let mut reader = crate::code::BinReader::new(bytes);
+            let count = reader.u32().ok_or_else(cut)? as usize;
+            for _ in 0..count {
+                let active = match reader.u8().ok_or_else(cut)? {
+                    0 => None,
+                    1 => {
+                        let table = reader.u32().ok_or_else(cut)?;
+                        let val = reader.eval_constant(|steps| self.value(core, steps))?;
+                        let offset = match val {
+                            Val::I32(k) => u64::from(k.cast_unsigned()),
+                            Val::I64(k) => k.cast_unsigned(),
+                            _ => return Err(Error::msg("a segment's offset is no integer")),
+                        };
+                        Some((table, offset))
+                    }
+                    _ => return Err(cut()),
+                };
+                let items_len = reader.u32().ok_or_else(cut)? as usize;
+                let items_bytes = reader
+                    .take(items_len.checked_mul(4).ok_or_else(cut)?)
+                    .ok_or_else(cut)?;
+                let Some((table, offset)) = active else {
+                    continue;
+                };
+                let table = core.instances[at].tables[table as usize] as usize;
+                let end = offset.saturating_add(items_len as u64);
+                if end > u64::from(core.tables[table].length) {
+                    return Err(Trap::TableOutOfBounds.into());
+                }
+                for (k, word) in (offset as u32..).zip(items_bytes.as_chunks::<4>().0) {
+                    let raw = u32::from_le_bytes(*word);
+                    let item = raw.checked_sub(1);
+                    let entry = core.entry_of(self.index, item);
+                    core.tables[table].set(k, entry)?;
+                }
             }
-            for (k, item) in (offset as u32..).zip(&element.items) {
-                let entry = core.entry_of(self.index, *item);
-                core.tables[table].set(k, entry)?;
+        } else {
+            for element in &inner.meta.elements {
+                let Some((table, offset)) = &element.active else {
+                    continue;
+                };
+                let offset = self.offset(core, offset)?;
+                let table = core.instances[at].tables[*table as usize] as usize;
+                let end = offset.saturating_add(element.items.len() as u64);
+                if end > u64::from(core.tables[table].length) {
+                    return Err(Trap::TableOutOfBounds.into());
+                }
+                for (k, item) in (offset as u32..).zip(&element.items) {
+                    let entry = core.entry_of(self.index, *item);
+                    core.tables[table].set(k, entry)?;
+                }
             }
         }
         for (k, data) in inner.meta.data.iter().enumerate() {
@@ -607,7 +662,7 @@ impl Instance {
     }
 
     /// The value of a constant expression.
-    fn value(self, core: &Core, steps: &Constant) -> Result<Val> {
+    fn value(self, core: &Core, steps: &[Step]) -> Result<Val> {
         let bad = || Error::msg("a global's first value is no number");
         let mut stack: Vec<Val> = Vec::new();
         for step in steps {
