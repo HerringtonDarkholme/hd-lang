@@ -9,7 +9,8 @@
 ## code that is not written yet, until something reads it or would change it.
 ##
 ## An address is what a reference holds, as the heap starts at 0, and what is
-## added to it is the offset of the access.
+## added to it is the offset of the access. The exchange buffer is a memory of its
+## own, with addresses of 32 bits.
 ##
 ## Cost: O(instructions), with their operands. Each value waits once, and is
 ## written once.
@@ -17,15 +18,25 @@ use std.mem.replace
 use pkg.emit.code.{Code, F32, F64, HEAP, I32, I64, V128, vector_load, vector_store}
 use pkg.emit.op
 use pkg.emit.op.{Op as Wasm, mem, plain, with}
-use pkg.emit.unit.{Ins, Site}
+use pkg.emit.sym.Reason
+use pkg.emit.unit.{CountAction, Ins, Site}
 use pkg.low.blocks.{Layout, layout}
-use pkg.low.func.{COLD, Func, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.func.{COLD, EXCHANGE, Func, NO_VALUE, Op, TAIL, Ty}
 
 ## What a function's names stand for: each some instructions of its unit.
 pub struct Names:
     pub ins: List[Ins] = []
     ## Where the instructions of each start.
     pub from: List[u32] = []
+    ## What a tool is told of the count that a call is, by its name.
+    pub notes: Map[u32, Note] = {}
+
+## What a count does, to what and why, as
+## [`Func.note_runtime_count`](pkg.emit.unit.Func) has it.
+pub struct Note:
+    pub action: CountAction
+    pub subject: string
+    pub reason: Reason
 
 impl Names:
     pub fn add(&mut self, of: List[Ins]) -> u32:
@@ -79,6 +90,8 @@ enum Step:
     Br(code: u8, label: u32)
     # A call `i` that seldom runs.
     Cold(i: u32)
+    # The call just before has a note by this name.
+    Noted(name: u32)
 
 # What is left to write of an operand.
 enum Part:
@@ -110,6 +123,8 @@ struct Writer['a]:
     # The value that each is but for what is added to it.
     root: List[u32]
     more: List[u64]
+    # Whether each value is an address in the exchange buffer.
+    outside: List[bool]
     # Whether something reads or runs it, how often it is still read, and the
     # block that does, or `MANY`.
     live: List[bool]
@@ -153,6 +168,7 @@ pub fn write(f: &Func, names: &Names, code: &mut Code) -> void:
         wide: code.f.memory64,
         root: [for i in 0..n => u32(i)],
         more: List::filled(n, 0),
+        outside: List::filled(n, false),
         live: List::filled(n, false),
         left: List::filled(n, 0),
         user: List::filled(n, NO_VALUE),
@@ -194,6 +210,8 @@ impl['a] Writer['a]:
                 if self.wide: I64 else: I32
 
     fn class_of(&self, v: u32) -> u8:
+        if self.outside[usize(v)]:
+            return I32
         self.class(self.f.ty[usize(v)].unwrap_or(.I32))
 
     # Finds what each value is but for what is added to it, which its uses add.
@@ -203,16 +221,19 @@ impl['a] Writer['a]:
             for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
                 self.home[i] = *b
                 let (from, to) = f.operands(i)
+                self.outside[i] = f.op[i] == .Exchange
                 if f.op[i] == .RefOf:
                     self.alias(i, f.args[from], 0)
                 if f.op[i] != .Offset || to - from != 2:
                     continue
                 let (at, by) = (f.args[from], usize(f.args[from + 1]))
-                if f.op[usize(at)] == .Heap:
-                    if self.wide:
-                        self.alias(i, u32(by), 0)
-                    else if f.op[by] == .WidenU:
-                        self.alias(i, f.args[f.operands(by)._0], 0)
+                outside := self.outside[usize(at)]
+                self.outside[i] = outside
+                starts := f.op[usize(at)] == .Heap || f.op[usize(at)] == .Exchange
+                if starts && f.op[by] == .WidenU && (outside || !self.wide):
+                    self.alias(i, f.args[f.operands(by)._0], 0)
+                else if starts && !outside && self.wide:
+                    self.alias(i, u32(by), 0)
                 else if f.op[by] == .Const && self.more[usize(at)] + f.imm[by] <= 0x7FFF_FFFF:
                     self.alias(i, at, f.imm[by])
 
@@ -223,12 +244,13 @@ impl['a] Writer['a]:
     fn operand(&self, v: u32) -> Operand:
         Operand { of: self.root[usize(v)], more: self.more[usize(v)] }
 
-    # The number of bytes or distance `v`, an `I64`, as an address.
-    fn length(&self, v: u32) -> Operand:
+    # The number of bytes or distance `v`, an `I64`, as an address that has 64 bits
+    # if it is `wide`.
+    fn length(&self, v: u32, wide: bool) -> Operand:
         f := self.f
-        if !self.wide && f.op[usize(v)] == .WidenU:
+        if !wide && f.op[usize(v)] == .WidenU:
             return self.operand(f.args[f.operands(usize(v))._0])
-        Operand { ...self.operand(v), cut: !self.wide }
+        Operand { ...self.operand(v), cut: !wide }
 
     # Whether instruction `i` is a test for 0, which takes one operand.
     fn tests_zero(&self, i: usize) -> bool:
@@ -260,20 +282,23 @@ impl['a] Writer['a]:
                 let mut all = [for k in from + 1..to => self.operand(f.args[k])]
                 all.push(self.operand(f.args[from]))
                 all
-            .Offset => [self.operand(f.args[from]), self.length(f.args[from + 1])]
+            .Offset =>
+                wide := self.wide && !self.outside[i]
+                [self.operand(f.args[from]), self.length(f.args[from + 1], wide)]
             .Move =>
+                out := self.outside[usize(f.args[from])] || self.outside[usize(f.args[from + 1])]
                 [
                     self.operand(f.args[from]),
                     self.operand(f.args[from + 1]),
-                    self.length(f.args[from + 2]),
+                    self.length(f.args[from + 2], self.wide && !out),
                 ]
             .Fill =>
                 [
                     self.operand(f.args[from]),
                     self.operand(f.args[from + 1]),
-                    self.length(f.args[from + 2]),
+                    self.length(f.args[from + 2], self.wide && !self.outside[usize(f.args[from])]),
                 ]
-            .Grow => [self.length(f.args[from])]
+            .Grow => [self.length(f.args[from], self.wide && f.imm[i] == u64(HEAP))]
             _ if self.turns(i) => [self.operand(f.args[from + 1]), self.operand(f.args[from])]
             _ if shifts(f.op[i]) =>
                 by := self.operand(f.args[from + 1])
@@ -287,6 +312,7 @@ impl['a] Writer['a]:
             .Const => self.f.ty[usize(v)] != .Some(.V128)
             .Param => true
             .Heap => true
+            .Exchange => true
             .Slot => true
             .Named =>
                 match self.names.of(self.f.imm[usize(v)]).first_ref():
@@ -429,6 +455,11 @@ impl['a] Writer['a]:
     # An operation on addresses.
     fn on_address(&mut self, narrow: u8, wide: u8) -> void:
         self.plain(if self.wide: wide else: narrow)
+
+    # Adds `k` to the address of class `class` on the stack.
+    fn add(&mut self, class: u8, k: u64) -> void:
+        self.constant(class, k, class == I32)
+        self.plain(if class == I64: op.I64_ADD else: op.I32_ADD)
 
     fn address(&mut self, k: u64) -> void:
         self.ins(if self.wide: with(op.I64_CONST, k) else: with(op.I32_CONST, k & 0xFFFF_FFFF))
@@ -745,8 +776,7 @@ impl['a] Writer['a]:
                     if o.long && self.f.op[usize(o.of)] != .Const:
                         self.plain(op.I64_EXTEND_I32_U)
                     if o.more != 0:
-                        self.address(o.more)
-                        self.on_address(op.I32_ADD, op.I64_ADD)
+                        self.add(if o.cut: I32 else: self.class_of(o.of), o.more)
 
     # An `I64` on the stack as an `I32`.
     fn cut(&mut self) -> void:
@@ -775,6 +805,7 @@ impl['a] Writer['a]:
             .Param => self.get(u32(f.imm[v]), false)
             .Get => self.get(self.vars[usize(f.imm[v])], false)
             .Heap => self.address(0)
+            .Exchange => self.constant(I32, 0, true)
             .Named => self.all(usize(f.imm[v]))
             .Slot =>
                 self.out.push(.Get(self.frame))
@@ -819,7 +850,7 @@ impl['a] Writer['a]:
         f := self.f
         let (from, to) = f.operands(i)
         imm := f.imm[i]
-        class := self.class(f.ty[i].unwrap_or(.I32))
+        class := self.class_of(u32(i))
         # The class of the first operand.
         of := if to > from: self.class_of(f.args[from]) else: I32
         size := u32(f.size[i])
@@ -835,28 +866,28 @@ impl['a] Writer['a]:
             .Narrow => self.cut()
             .WidenS => self.plain(op.I64_EXTEND_I32_S)
             .WidenU => self.plain(op.I64_EXTEND_I32_U)
-            .Offset => self.on_address(op.I32_ADD, op.I64_ADD)
-            .LoadS => self.load(class, size, imm + self.more[usize(f.args[from])], true)
-            .LoadU => self.load(class, size, imm + self.more[usize(f.args[from])], false)
-            .LoadBit => self.load(class, size, imm + self.more[usize(f.args[from])], false)
-            .Store =>
-                self.store(
-                    self.class_of(f.args[from + 1]),
-                    size,
-                    imm + self.more[usize(f.args[from])],
-                )
+            .Offset =>
+                self.plain(if class == I64: op.I64_ADD else: op.I32_ADD)
+            .LoadS => self.load(class, size, f.args[from], imm, true)
+            .LoadU => self.load(class, size, f.args[from], imm, false)
+            .LoadBit => self.load(class, size, f.args[from], imm, false)
+            .Store => self.store(self.class_of(f.args[from + 1]), size, f.args[from], imm)
             .Copy =>
-                self.address(imm)
-                self.ins(with(op.MEMORY_COPY, u64(HEAP)))
-            .Move => self.ins(with(op.MEMORY_COPY, u64(HEAP)))
-            .Fill => self.ins(with(op.MEMORY_FILL, u64(HEAP)))
+                out := self.outside[usize(f.args[from])] || self.outside[usize(f.args[from + 1])]
+                if out:
+                    self.constant(I32, imm, true)
+                else:
+                    self.address(imm)
+                self.copy(f.args[from], f.args[from + 1])
+            .Move => self.copy(f.args[from], f.args[from + 1])
+            .Fill => self.ins(with(op.MEMORY_FILL, u64(self.memory(f.args[from]))))
             .Pages =>
-                self.ins(with(op.MEMORY_SIZE, u64(HEAP)))
-                if !self.wide:
+                self.ins(with(op.MEMORY_SIZE, imm))
+                if !self.wide || imm == u64(EXCHANGE):
                     self.plain(op.I64_EXTEND_I32_U)
             .Grow =>
-                self.ins(with(op.MEMORY_GROW, u64(HEAP)))
-                if !self.wide:
+                self.ins(with(op.MEMORY_GROW, imm))
+                if !self.wide || imm == u64(EXCHANGE):
                     self.plain(op.I64_EXTEND_I32_S)
             .Call => self.call(i)
             .CallValue => self.all(usize(imm))
@@ -872,8 +903,21 @@ impl['a] Writer['a]:
             _ if orders(o) => self.plain(order(o, of, self.turns(i), false))
             _ => self.plain(arithmetic(o, class, of, size))
 
-    fn load(&mut self, class: u8, size: u32, offset: u64, signed: bool) -> void:
+    # The memory that address `at` is in.
+    fn memory(&self, at: u32) -> u32:
+        if self.outside[usize(at)]: EXCHANGE else: HEAP
+
+    fn copy(&mut self, to: u32, from: u32) -> void:
+        let (to, from) = (self.memory(to), self.memory(from))
+        self.ins(Wasm { code: op.MEMORY_COPY, a: u64(from), b: u64(to), simd: 0 })
+
+    # Loads what is `by` bytes past address `at`.
+    fn load(&mut self, class: u8, size: u32, at: u32, by: u64, signed: bool) -> void:
+        let (offset, memory) = (by + self.more[usize(at)], self.memory(at))
         if class == V128:
+            # ruled out: no vector crosses the boundary.
+            if memory != HEAP:
+                panic("a vector in the exchange buffer")
             self.ins(vector_load(size, u32(offset), size.trailing_zeros()))
             return
         code := match (class, size, signed):
@@ -885,12 +929,16 @@ impl['a] Writer['a]:
             (_, 2, false) => op.I32_LOAD16_U
             (_, 8, _) => op.I64_LOAD
             _ => op.I32_LOAD
-        self.ins(mem(code, offset, size.trailing_zeros(), HEAP))
+        self.ins(mem(code, offset, size.trailing_zeros(), memory))
         if class == I64 && size < 8:
             self.plain(if signed: op.I64_EXTEND_I32_S else: op.I64_EXTEND_I32_U)
 
-    fn store(&mut self, class: u8, size: u32, offset: u64) -> void:
+    fn store(&mut self, class: u8, size: u32, at: u32, by: u64) -> void:
+        let (offset, memory) = (by + self.more[usize(at)], self.memory(at))
         if class == V128:
+            # ruled out: no vector crosses the boundary.
+            if memory != HEAP:
+                panic("a vector in the exchange buffer")
             self.ins(vector_store(size, u32(offset), size.trailing_zeros()))
             return
         if class == I64 && size < 8:
@@ -902,7 +950,7 @@ impl['a] Writer['a]:
             (_, 2) => op.I32_STORE16
             (_, 8) => op.I64_STORE
             _ => op.I32_STORE
-        self.ins(mem(code, offset, size.trailing_zeros(), HEAP))
+        self.ins(mem(code, offset, size.trailing_zeros(), memory))
 
     # A call. One that seldom runs goes through the table, so that an engine
     # writes none of its body in place of it.
@@ -920,6 +968,8 @@ impl['a] Writer['a]:
                         other => other
                 )
             )
+        if self.names.notes.contains_key(&u32(f.imm[i])):
+            self.out.push(.Noted(u32(f.imm[i])))
 
     # Ends the function: gives each `block` that something leaves its depth, and
     # each local that something reads its number, those of a class together.
@@ -964,6 +1014,14 @@ impl['a] Writer['a]:
                         code.op(op.END)
                 .Ins(i) => code.push(i)
                 .Cold(i) => self.through(usize(i), code)
+                .Noted(name) =>
+                    note := &self.names.notes[&name]
+                    code.f.note_runtime_count(
+                        code.f.body.len() - 1,
+                        note.action.clone(),
+                        note.subject.clone(),
+                        note.reason.clone(),
+                    )
 
     # Calls the function that call `i` names by its slot of the table.
     fn through(&self, i: usize, code: &mut Code) -> void:
@@ -1197,6 +1255,19 @@ tests:
             code_of(b),
             "get 1; get 0; I64Load 4 3 0; Simd 18 0; Simd 29 0; I64Store 4 3 0; get 0",
         )
+
+    it("the exchange buffer is a memory with addresses of 32 bits, whatever the heap has"):
+        for memory64 in [false, true]:
+            let mut b = new_rt("f", &[WORD], &[WORD], For { memory64 })
+            at := b.exchange(b.param(0))
+            v := b.f.add(.LoadU, .Some(.I32), &[at], imm=3, size=1)
+            b.copy(b.size(16), b.past(at, 8), 40)
+            b.give(&[v])
+            to := if memory64: "i64 16" else: "i32 16"
+            assert_equal(
+                code_of(b),
+                "get 0; I32Load8U 3 0 1; set 1; $to; get 0; i32 8; I32Add; i32 40; MemoryCopy 1 0; get 1",
+            )
 
     it("a variable is read before it changes"):
         let mut b = building(1)
