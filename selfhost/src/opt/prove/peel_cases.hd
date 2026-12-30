@@ -120,6 +120,31 @@ fn row_loops(loops: usize, between: Between) -> Body:
     block := b.close_block(root, NONE, VOID, 0)
     b.finish(block, &[], &[]).unwrap()
 
+# `while i < @9: i += 1`, or `while i < *@9 .0`.
+fn bounded(through: bool) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    i := b.local(US, 0, 0, 0)
+    zero := b.const_value(US, 0)
+    one := b.const_value(US, 1)
+    b.set(i, zero, 0)
+    label := b.open_loop()
+    block := b.open_block()
+    at := b.get(i, READ_COPY, US, 0)
+    end := if through:
+        part(&mut b, &.Global(9, ROW), 0)
+    else:
+        place := b.place(&Place { root: .Global(9, US), proj: [] })
+        b.emit(READ, place, READ_COPY, US, 0)
+    done := b.prim(P_GE, &[at, end], u32(BOOL), 0)
+    arm(&mut b, done, BREAK, label)
+    next := b.prim(P_ADD, &[at, one], US, 0)
+    b.set(i, next, 0)
+    closed := b.close_block(block, NONE, VOID, 0)
+    _ := b.close_loop(label, closed, VOID, 0)
+    out := b.close_block(root, NONE, VOID, 0)
+    b.finish(out, &[], &[]).unwrap()
+
 fn part(b: &mut TirBuilder, root: &PlaceRoot, k: u32) -> u32:
     place := b.place(&Place { root: root.clone(), proj: [.Deref, .Field(k)] })
     b.emit(READ, place, READ_COPY, US, 0)
@@ -175,6 +200,13 @@ tests:
             let mut b = row_loops(1, between.clone())
             _ := proved(&mut b)
             assert_equal(loads(&b), (1, 1, 0), reason="${debug(&between)}")
+
+    it("copies no trip to read a module's binding"):
+        for through in [false, true]:
+            let mut b = bounded(through)
+            before := b.len()
+            _ := proved(&mut b)
+            assert_equal(b.len() > before, through)
 
     it("copies each loop once, in linear work"):
         let previous: usize = 0

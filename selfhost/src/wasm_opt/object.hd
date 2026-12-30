@@ -18,7 +18,7 @@ use std.ops.FnMut
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.encode.{instruction, locals}
 use pkg.emit.op
-use pkg.emit.unit.{Func, Ins, LOW, Packed}
+use pkg.emit.unit.{Func, Ins, Packed}
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 use pkg.wasm_opt.ins.{TABLE_SLOT, arg, call_anchor, code, code_at, opens}
 
@@ -180,23 +180,19 @@ pub fn pack(f: &mut Func) -> void:
                     body.push(f.body[k])
                     places.push(.Some(u32(bytes.len())))
                 at += n
-    f.packed = .Some(Packed { bytes, head, locals: u32(f.locals.len()) })
+    f.packed = .Some(.Wasm(bytes, head, u32(f.locals.len())))
     f.body = body
     f.origins = .Some(places)
     f.labels = []
 
-# The object of `f`, which is in the low-level IR: its code behind the mark, and a
+# The object of `f`, whose code in the low-level IR is `code`: that, and a
 # relocation for each of its names, whose number is where it is. A number that a
 # step of the link put in place of a name is one too. The place of a piece of a
 # later module's data in a session is the sum of two, which have one name's.
 #
-# Cost: a step a name, and one copy of the code.
-fn low_object(f: &Func, code: &Packed) -> Object:
-    # The mark, then how many bytes follow.
-    let from = usize(code.head) + 1
-    while code.bytes[from] >= 0x80:
-        from += 1
-    let mut o = Object { bytes: code.bytes.slice(from + 1, code.bytes.len()), low: true }
+# Cost: a step a name.
+fn low_object(f: &Func, code: List[u8]) -> Object:
+    let mut o = Object { bytes: code, low: true }
     let mut last: u32? = .None
     let (at, name) = (0usize, 0u32)
     while at < f.body.len():
@@ -228,8 +224,9 @@ fn low_object(f: &Func, code: &Packed) -> Object:
 ## Cost: a step an instruction of the body, and one copy of the bytes when they
 ## change.
 pub fn patched(f: &Func, code: Packed) -> Object:
-    if code.bytes[usize(code.head)] == LOW:
-        return low_object(f, &code)
+    let (code, head, had) = match code:
+        .Low(code) => return low_object(f, code)
+        .Wasm(code, head, had) => (code, head, had)
     let mut o = Object {}
     let .Some(places) = &f.origins else:
         panic("a packed function has the places of its body")
@@ -239,10 +236,10 @@ pub fn patched(f: &Func, code: Packed) -> Object:
     let from: usize = 0
     # What an instruction is, before it goes there.
     let mut one: List[u8] = []
-    if f.locals.len() != usize(code.locals):
+    if f.locals.len() != usize(had):
         locals(&mut one, f)
         out = .Some(begun(&one, &code, f.body.len()))
-        from = usize(code.head)
+        from = usize(head)
     let mut last: u32? = .None
     let at: usize = 0
     while at < f.body.len():
@@ -255,7 +252,7 @@ pub fn patched(f: &Func, code: Packed) -> Object:
             out = .Some(begun(&[], &code, f.body.len()))
         match &mut out:
             .Some(out) =>
-                out.bytes(&code.bytes, from, place)
+                out.bytes(&code, from, place)
                 from = place
             .None => pass
         match i:
@@ -287,15 +284,15 @@ pub fn patched(f: &Func, code: Packed) -> Object:
     o.bytes = match out:
         .Some(out) =>
             let mut out = out
-            out.bytes(&code.bytes, from, code.bytes.len())
+            out.bytes(&code, from, code.len())
             out.done()
-        .None => replace(&mut code.bytes, [])
+        .None => replace(&mut code, [])
     o
 
 # The bytes of a patched `code` with `more` instructions, which begin with
 # `head`.
-fn begun(head: &List[u8], code: &Packed, more: usize) -> BytesOut:
-    let mut out = bytes_out(head.len() + code.bytes.len() + 2 * more)
+fn begun(head: &List[u8], code: &List[u8], more: usize) -> BytesOut:
+    let mut out = bytes_out(head.len() + code.len() + 2 * more)
     out.bytes(head, 0, head.len())
     out
 

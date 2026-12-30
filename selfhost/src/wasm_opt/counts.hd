@@ -6,8 +6,8 @@ use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{CountOrigin, Func, Ins}
+use pkg.low.stored.opened
 use pkg.wasm_opt.facts.{Env, facts, stack}
-use pkg.wasm_opt.low_code.does_nothing
 use pkg.wasm_opt.ins.{
     NONE,
     NOWHERE,
@@ -164,6 +164,13 @@ impl Coded for Summary:
 
     fn get(i: &mut In) -> Summary?:
         .Some(Summary { eligible: read(i)?, params: read(i)?, calls: read(i)? })
+
+# Whether `f` is in the low-level IR and does nothing: it names nothing, and has no
+# instruction that says or changes anything.
+fn does_nothing(f: &Func) -> bool:
+    let .Some(.Low(packed)) = &f.packed else:
+        return false
+    f.body.is_empty() && opened(packed)._0.op.all(fn(o): *o == .Return || *o == .Const)
 
 ## The summary of `f`, which is an init if `is_init` says so, or a function whose
 ## counts stay plain calls ([`plain`]) if `keeps` does.
@@ -363,6 +370,8 @@ fn inlined(f: &mut Func, origin: u32?) -> u32?:
     .Some(base + u32(f.count_origins.len()) - 1)
 
 tests:
+    use pkg.low.func.Func as Code
+    use pkg.low.stored.closed
     use pkg.wasm_opt.case.{case, text}
 
     fn paired(body: string) -> string:
@@ -423,3 +432,18 @@ tests:
         )
         let mut g = case(1, 0, "get 0; release 4")
         assert(!inline(&mut g, &Env {}, false))
+
+    # An init that has 7, and stores it if `stores`.
+    fn init(stores: bool) -> Func:
+        let mut c = Code {}
+        _ := c.block()
+        seven := c.number(.I32, 7)
+        if stores:
+            _ := c.add(.SetNamed, .None, &[seven], imm=0)
+        _ := c.add(.Return, .None, &[])
+        Func { body: if stores: [.GlobalSet(1)] else: [], packed: .Some(.Low(closed(&c, 0))) }
+
+    it("an init in the low-level IR with nothing but constants and its return is quiet"):
+        assert(summary(false, true, &init(false)).eligible)
+        assert(!summary(false, false, &init(false)).eligible)
+        assert(!summary(false, true, &init(true)).eligible)

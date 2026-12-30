@@ -140,7 +140,7 @@ fn emitted(em: &mut Em) -> Result[usize, string]:
     main := em.instance(Inst::of_body("main", 0, VOID), .None)?.main
     .Ok(
         match &main.packed:
-            .Some(code) => code.bytes.len()
+            .Some(code) => code.bytes().len()
             .None => main.body.len()
     )
 
