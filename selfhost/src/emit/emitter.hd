@@ -109,6 +109,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.count.{boundary, drop_reason, starts}
 use pkg.tir.tag
+use pkg.tir.topo.is_await
 use pkg.tir.tag.{
     COERCIONS,
     INTRINSIC_OPS,
@@ -625,7 +626,7 @@ fn lowers(t: u8) -> bool:
         || t == tag.OWN_LOANS
         || t == tag.IS
         || t == tag.GUARD
-        || susp.is_point(t)
+        || is_await(t)
     )
 
 impl Em:
@@ -696,8 +697,11 @@ impl Em:
         root := self.b.sub_root[usize(self.sub)]
         suspending := self.census.framed[usize(self.sub)]
         gives_there := self.sub == 0 && self.census.gives_there
-        let mut state = susp.plan(self, root)
-        points := !state.states.is_empty()
+        let mut state = Susp.none()
+        match self.b.suspends.get(usize(self.sub)):
+            .Some(plan) => state.plan = plan
+            .None => pass
+        points := suspending && state.plan.waits()
         let ret = inst.ret
         let mut plocals = self.facts.params.clone()
         address := if self.link.on(WASM64): I64 else: I32
@@ -711,9 +715,6 @@ impl Em:
         if suspending:
             params.push(address)
             state.on = true
-        else:
-            state.states = {}
-            state.ranges = {}
         self.susp = state
         cell.plan(self, suspending && points)?
         self.locals.clear()
@@ -1598,7 +1599,7 @@ impl Em:
             # A cleanup suite is a forbidden context
             # (`req.drive.block-on.indirect`). One that holds a bang call is
             # shielded instead, and that call is refused where it is lowered.
-            if w == NONE && self.susp.bangs.contains_key(&i):
+            if w == NONE && self.susp.plan.bangs.contains_key(&i):
                 self.susp.shield += 1
                 self.work.push(.Unshield)
             else if w == NONE:
@@ -1683,7 +1684,7 @@ impl Em:
             self.work.push(.Tested(a, to))
             self.enter(a, a)
             return .Ok(())
-        if susp.is_point(t):
+        if is_await(t):
             return susp.await(self, i, a, w)
         if t == tag.IS:
             self.comp(a, 0)?

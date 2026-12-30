@@ -17,13 +17,14 @@ use pkg.emit.type_counts.REFERENT
 use pkg.emit.emitter.Em
 use pkg.emit.frame.reserve
 use pkg.emit.indirect
+use pkg.emit.loan
 use pkg.emit.op
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.own
 use pkg.emit.own.{again, because, count_locals, count_portion, lent_portion}
 use pkg.emit.place.memory
 use pkg.emit.request.{CHECKED, READY}
-use pkg.emit.resident.{Saved, initial, live_after, load_op, resident, save_area, store_op}
+use pkg.emit.resident.{Saved, initial, load_op, resident, save_area, store_op}
 use pkg.emit.rt.frame.{
     ACTIVE,
     DONE,
@@ -94,7 +95,7 @@ impl Frame:
 ## Ends suspending function `em.code.f` and defines the frame's functions
 ## beside it, leaving the cold constructor as the unit's own.
 pub fn finish(em: &mut Em, made: &Made) -> Result[void, string]:
-    points := !em.susp.states.is_empty()
+    points := !em.susp.plan.states.is_empty()
     let start = F_SAVED
     for end in [em.susp.slots, em.susp.cold]:
         if end > start:
@@ -102,7 +103,7 @@ pub fn finish(em: &mut Em, made: &Made) -> Result[void, string]:
     let mut classes = em.code.f.params.clone()
     classes.extend(em.code.f.locals.clone())
     let (flags, owned) = cold_reads(em)
-    kept := saved(em, made, classes.len(), &flags)?
+    kept := saved(em, made, classes.len(), &flags)
     let (area, size) = save_area(&classes, &kept, start)
     em.code.unit.edits.push(.Frame(em.key, size))
     let mut slots: List[(u32, u8)?] = List::filled(classes.len(), .None)
@@ -187,21 +188,29 @@ fn taken(em: &mut Em) -> Func:
 ## Whether each of the function's `n` locals has a slot: those that a
 ## resume may read, and what the other functions read of a frame that never
 ## ran, its arguments, providers and captures.
-fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> Result[List[bool], string]:
-    let at: usize? = .None
-    for k in 0..em.code.f.body.len():
-        match &em.code.f.body[k]:
-            .Op(o) if o.code == LOAD_ALL =>
-                at = .Some(k)
-                break
-            _ => pass
+fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> List[bool]:
     let mut out: List[bool] = List::filled(n, false)
-    match at:
-        .Some(k) =>
-            let .Some(live) = live_after(&em.code.f, k) else:
-                return .Err("a suspending body of unmatched labels")
-            out = live
-        .None => pass
+    if em.code.f.body.any(resumes):
+        for v in &em.susp.plan.values:
+            match em.held(*v):
+                .Some(ls) =>
+                    for x in &*ls:
+                        out[usize(*x)] = true
+                .None => pass
+            match em.ended.get(v).map(fn(e): e.flag):
+                .Some(flag) => out[usize(flag)] = true
+                .None => pass
+        for l in &em.susp.plan.locals:
+            for x in &*em.computed_local(*l):
+                out[usize(*x)] = true
+        for x in &loan.kept(em):
+            out[usize(*x)] = true
+        for all in em.susp.alls.values():
+            out[usize(all.done)] = true
+            out[usize(all.node)] = true
+            for (_, ls, _) in &all.parts:
+                for x in ls:
+                    out[usize(*x)] = true
     for l in 1..em.code.f.params.len():
         out[l] = true
     for l in &em.susp.provs:
@@ -234,7 +243,13 @@ fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> Result[List[b
         skipped.extend((*(*ls)).clone())
     for l in &skipped:
         out[usize(*l)] = false
-    .Ok(out)
+    out
+
+# Whether `i` is where a frame's values are loaded.
+fn resumes(i: &Ins) -> bool:
+    match i:
+        .Op(o) => o.code == LOAD_ALL
+        _ => false
 
 fn is_captured(em: &Em, l: u32) -> bool:
     em.facts.captured.contains_key(&l)
