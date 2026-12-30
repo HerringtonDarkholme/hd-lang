@@ -279,7 +279,7 @@ pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
         path.is_file()
     }
     #[cfg(feature = "native")]
-    hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
+    hd_run::artifact::Native::open_key(path).is_ok_and(|found| found == key)
 }
 
 #[cfg(test)]

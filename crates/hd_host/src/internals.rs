@@ -72,7 +72,7 @@ impl NativeInstanceExt for NativeInstance {
 
 pub use crate::engine::engine_config;
 pub use crate::precompiled::load_image;
-pub use crate::run::Shared;
+pub use crate::run::{PANICKED, Shared, caught};
 
 pub use crate::session::SessionRetention;
 

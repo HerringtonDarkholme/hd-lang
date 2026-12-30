@@ -171,6 +171,12 @@ fn run_image(
     io: HostIo,
     options: &RunOptions<'_>,
 ) -> Result<RunEnd, String> {
+    // An image's code runs on a stack that the engine maps, so its run needs no
+    // thread of its own, which costs a stack, its thread-local storage and a
+    // segment of the allocator.
+    if matches!(image, hd_run::artifact::Image::Native(_)) {
+        return caught(|| run_image_here(config, image, setup, io, options));
+    }
     // A storage test's trace follows the run to its thread.
     let traced = crate::fs::durable::inherit();
     std::thread::scope(|scope| {
@@ -179,64 +185,82 @@ fn run_image(
             .stack_size(thread_stack(&config))
             .spawn_scoped(scope, move || {
                 traced();
-                let (engine, module) = match image {
-                    hd_run::artifact::Image::Wasm(wasm) => {
-                        let engine = NativeEngine::new_with_profile(config, options.profile)?;
-                        let module = engine
-                            .load(wasm, &hd_cache::MemoryStore::default())
-                            .map_err(|e| match e {
-                                LoadError::NotHd(m) | LoadError::Engine(m) => m,
-                            })?;
-                        (engine, module)
-                    }
-                    hd_run::artifact::Image::Native(native) => {
-                        // SAFETY: Native reaches this private function only
-                        // through the native entry points, whose callers guarantee the image.
-                        unsafe {
-                            if options.of_hd {
-                                crate::precompiled::load_stage(native)?
-                            } else {
-                                crate::precompiled::load(native)?
-                            }
-                        }
-                    }
-                };
-                let sampling = options
-                    .sample
-                    .map(|sample| {
-                        crate::sampling::Sampling::start(&engine, &module, &setup.program, sample)
-                    })
-                    .transpose()?;
-                let started = engine.instantiate_run(
-                    &module,
-                    setup,
-                    io,
-                    options,
-                    sampling
-                        .as_ref()
-                        .map(|sampling| std::sync::Arc::clone(&sampling.profiler)),
-                );
-                let mut inst = started.map_err(|e| match e {
-                    StartError::Refused(m) | StartError::Engine(m) => m,
-                })?;
-                if let Some(engine) = options.engine {
-                    inst.wrap(std::sync::Arc::clone(engine));
-                    inst.resume_durable()?;
-                }
-                let outcome = match inst.init() {
-                    RunEnd::Exit(0) => hd_run::drive(&mut inst, usize::MAX),
-                    other => other,
-                };
-                if options.engine.is_some() {
-                    inst.end_durable(&outcome)?;
-                }
-                if let Some(sampling) = sampling {
-                    sampling.finish()?;
-                }
-                Ok(outcome)
+                caught(|| run_image_here(config, image, setup, io, options))
             })
             .map_err(|e| e.to_string())?
             .join()
-            .map_err(|_| "the engine's thread panicked".to_owned())?
+            .unwrap_or_else(|_| Err(PANICKED.to_owned()))
     })
+}
+
+/// What a run says that a panic of the engine or the host ended.
+pub const PANICKED: &str = "the engine panicked";
+
+/// What `run` gives, or that it panicked: the caller has its own work to end.
+pub fn caught(run: impl FnOnce() -> Result<RunEnd, String>) -> Result<RunEnd, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+        .unwrap_or_else(|_| Err(PANICKED.to_owned()))
+}
+
+#[allow(unsafe_code)]
+fn run_image_here(
+    config: EngineConfig,
+    image: hd_run::artifact::Image<'_>,
+    setup: &HostSetup,
+    io: HostIo,
+    options: &RunOptions<'_>,
+) -> Result<RunEnd, String> {
+    let (engine, module) = match image {
+        hd_run::artifact::Image::Wasm(wasm) => {
+            let engine = NativeEngine::new_with_profile(config, options.profile)?;
+            let module = engine
+                .load(wasm, &hd_cache::MemoryStore::default())
+                .map_err(|e| match e {
+                    LoadError::NotHd(m) | LoadError::Engine(m) => m,
+                })?;
+            (engine, module)
+        }
+        hd_run::artifact::Image::Native(native) => {
+            // SAFETY: Native reaches this private function only
+            // through the native entry points, whose callers guarantee the image.
+            unsafe {
+                if options.of_hd {
+                    crate::precompiled::load_stage(native)?
+                } else {
+                    crate::precompiled::load(native)?
+                }
+            }
+        }
+    };
+    let sampling = options
+        .sample
+        .map(|sample| crate::sampling::Sampling::start(&engine, &module, &setup.program, sample))
+        .transpose()?;
+    let started = engine.instantiate_run(
+        &module,
+        setup,
+        io,
+        options,
+        sampling
+            .as_ref()
+            .map(|sampling| std::sync::Arc::clone(&sampling.profiler)),
+    );
+    let mut inst = started.map_err(|e| match e {
+        StartError::Refused(m) | StartError::Engine(m) => m,
+    })?;
+    if let Some(engine) = options.engine {
+        inst.wrap(std::sync::Arc::clone(engine));
+        inst.resume_durable()?;
+    }
+    let outcome = match inst.init() {
+        RunEnd::Exit(0) => hd_run::drive(&mut inst, usize::MAX),
+        other => other,
+    };
+    if options.engine.is_some() {
+        inst.end_durable(&outcome)?;
+    }
+    if let Some(sampling) = sampling {
+        sampling.finish()?;
+    }
+    Ok(outcome)
 }
