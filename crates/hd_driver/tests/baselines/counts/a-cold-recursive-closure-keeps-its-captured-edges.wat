@@ -1544,23 +1544,23 @@
         else
           local.get $t1
           i32.load $heap offset=16
-          local.tee $env
+          local.tee $ctx
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $env
+            local.get $ctx
             call $retain
           end
           local.get $t1
           i32.load $heap offset=12
-          local.tee $env
+          local.tee $ctx
           if
-            local.get $env
+            local.get $ctx
             i32.const 8
             i32.sub
             i32.load $heap
             if
-              local.get $env
+              local.get $ctx
               call $retain_known
             end
           end
@@ -1573,15 +1573,11 @@
             local.get $t1
             i32.load $heap offset=4
             i32.eqz
-            local.set $env
-            local.get $t1
-            local.get $env
-            i32.store $heap offset=24
+            local.set $t4
     ;; 5 |     read := fn!(n: usize) -> string:
           end
     ;; 6 |         if n == 0: value else: read!(n - 1)
-          local.get $t1
-          i32.load $heap offset=24
+          local.get $t4
           i32.const 0
           local.get $t3
           i32.eqz
@@ -1617,7 +1613,7 @@
               local.set $env
               local.get $t1
               local.get $env
-              i32.store $heap offset=28
+              i32.store $heap offset=24
             end
             block
               block
@@ -1642,7 +1638,7 @@
                   local.set $t3
                 else
                   local.get $t1
-                  i32.load $heap offset=28
+                  i32.load $heap offset=24
                   local.set $n
                   i32.const 0
                   local.set $t3
@@ -1738,7 +1734,7 @@
                 end
               end
               local.get $t1
-              i32.load $heap offset=28
+              i32.load $heap offset=24
               local.tee $n
               if
                 local.get $n
@@ -1754,7 +1750,7 @@
               end
               local.get $t1
               i32.const 0
-              i32.store $heap offset=28
+              i32.store $heap offset=24
               local.get $t1
               i32.load $heap offset=16
               local.tee $n
@@ -1787,7 +1783,7 @@
               br 2
             end
             local.get $t1
-            i32.load $heap offset=28
+            i32.load $heap offset=24
             local.tee $t4
             if
               local.get $t4
@@ -1803,7 +1799,7 @@
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=28
+            i32.store $heap offset=24
             local.get $t1
             i32.load $heap offset=16
             local.tee $t4

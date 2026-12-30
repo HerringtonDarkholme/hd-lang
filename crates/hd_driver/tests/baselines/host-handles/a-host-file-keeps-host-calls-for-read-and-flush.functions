@@ -144,8 +144,9 @@ rt:entry_poll
 rt:panic#9
 rt:alloc_class/2
 rt:alloc_class/3
-rt:alloc_class/7
+rt:alloc_class/5
 rt:alloc_class/1
+rt:alloc_class/6
 rt:host_cancel
 rt:free_class_loaded
 rt:memory_fill/0/0
@@ -297,10 +298,12 @@ rt:dec#11
 rt:panic#12
 rt:entry_poll
 rt:panic#13
-rt:new/class-7
+rt:new/class-6
 rt:alloc_class/2
-rt:alloc_class/7
+rt:new/class-5
+rt:alloc_class/5
 rt:alloc_class/1
+rt:alloc_class/6
 rt:host_cancel
 rt:free_class_loaded
 rt:free_class
