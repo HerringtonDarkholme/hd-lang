@@ -25,7 +25,6 @@ use pkg.emit.op
 use pkg.emit.op.{plain, with}
 use pkg.emit.own
 use pkg.emit.place
-use pkg.emit.provider
 use pkg.emit.request.{
     CHECKED,
     COINDUCTIVE,
@@ -120,7 +119,7 @@ fn shape(em: &mut Em) -> Result[Shape, string]:
             sub: em.sub,
             params: em.b.sub_param_locals(usize(em.sub)),
             context: true,
-            result: provider.signature(&em.link.cx, em.ty_of(made))?._0,
+            result: em.link.cx.function(em.ty_of(made))?._1,
         }
     else:
         s.providers = of.row.len()
@@ -624,7 +623,7 @@ impl['a] Program for Names['a]:
         self.name(.VTable(at))
 
     fn function(&mut self, t: u32) -> Result[(List[u32], u32, bool), string]:
-        let (list, result, suspends) = provider.function(&self.em.link.cx, t)?
+        let (list, result, suspends) = self.em.link.cx.function(t)?
         .Ok((self.em.link.cx.pool.list_items(list), result, suspends))
 
     fn adapter(&mut self, i: u32, a: u32) -> Result[Sym, string]:

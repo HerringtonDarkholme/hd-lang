@@ -7,21 +7,19 @@
 ##
 ## Cost: O(1) an argument, plus the values of a spread one, the entries of a
 ## context and the steps of a walk over vtables.
-use pkg.emit.layout.{COUNTED, INPUT_OWNED, INPUT_THIN, INPUT_TRANSFER}
+use pkg.emit.layout.{COUNTED, INPUT_OWNED}
 use pkg.emit.signed.DynCall
-use pkg.emit.type_counts.{ALL, THIN}
-use pkg.low.count.{address, count, portion}
+use pkg.low.count.{address, count}
 use pkg.low.drive
 use pkg.low.dynamic
 use pkg.low.func.{OWN, TAIL, Ty}
 use pkg.low.intrinsic.{builtin, intrinsic}
-use pkg.low.lower.{At, Lower}
+use pkg.low.lower.Lower
 use pkg.low.own
 use pkg.low.provider
 use pkg.low.suspend.Cold
 use pkg.low.variant.class_of
-use pkg.tir.body.is_const
-use pkg.tir.count.{AT_OPERATION, PART_ARGUMENTS, PART_DYNAMIC_RECEIVER}
+use pkg.tir.count.{AT_OPERATION, PART_DYNAMIC_RECEIVER}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool
@@ -54,14 +52,6 @@ pub struct Callee:
     pub first: u64? = .None
     ## Whether it may not suspend.
     pub forbids: bool = false
-
-## An argument that a function value's code ends only if the call comes to it: the
-## variable that says so, and the portions that the caller counts all the same,
-## each a type and where it lies, by value or by byte.
-@derive(Clone)
-pub struct Ended:
-    pub flag: u32
-    lent: List[(u32, u32, u8)]
 
 ## The operand that stands for the address 0 in what the runtime's function takes:
 ## the frame that a cold call has none of yet.
@@ -269,121 +259,7 @@ pub fn value(l: &mut Lower, i: u32, callee: u32) -> Result[void, string]:
     called(l, i, to, &args, ret, false)?
     if !l.open:
         return .Ok(())
-    if ends_arguments(l, i):
-        for r in &given:
-            match l.ended.get(r).map(fn(e): e.flag):
-                .Some(flag) =>
-                    one := l.f.number(.I32, 1)
-                    l.set(flag, one)
-                .None => pass
     provider.release(l, i)
-
-fn ends_arguments(l: &Lower, i: u32) -> bool:
-    l.facts.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_ARGUMENTS, 0).is_some()
-
-## Gives each argument that a call of a function value ends its variable.
-##
-## Cost: O(instructions), and the arguments of those calls.
-pub fn plan(l: &mut Lower) -> Result[void, string]:
-    facts := l.facts
-    b := l.b
-    for i in &facts.rows[usize(l.sub)]:
-        if b.tags[usize(*i)] != tag.CALL_VALUE || !ends_arguments(l, *i):
-            continue
-        callee := b.value_ty(b.a[usize(*i)]).unwrap_or(NONE)
-        args := b.call_args(usize(*i))
-        lent := lent_parts(l, callee, &args)?
-        for k in 0..args.len():
-            r := args[k]
-            if is_const(r) || r == NONE || l.ended.contains_key(&r):
-                continue
-            if l.cx().flag(b.ty[usize(r)], INPUT_TRANSFER):
-                flag := l.f.var_(.I32)
-                l.clear_vars(&[flag])
-                l.ended[r] = Ended { flag, lent: lent[k].clone() }
-    .Ok(())
-
-# The portion of a function value's input of type `t` that its caller keeps
-# counting.
-fn lent_portion(l: &mut Lower, t: u32) -> u8?:
-    if !l.cx().flag(t, INPUT_TRANSFER):
-        .Some(ALL)
-    else if l.cx().flag(t, INPUT_THIN):
-        .Some(THIN)
-    else:
-        .None
-
-# What the caller keeps counting of each of `args`, passed to a function value of
-# type `callee`. A spread tuple follows the parameters that it fills, so its lent
-# fields stay with the caller while the unique ones beside them move.
-fn lent_parts(
-    l: &mut Lower,
-    callee: u32,
-    args: &List[u32],
-) -> Result[List[List[(u32, u32, u8)]], string]:
-    let (params, _, _) = l.program.function(callee)?
-    whole := params.len() == args.len()
-    let mut out: List[List[(u32, u32, u8)]] = []
-    let next: usize = 0
-    for r in args:
-        t := l.b.value_ty(*r).unwrap_or(NONE)
-        # Each parameter that it fills, and where that lies.
-        let mut fills: List[(u32, u32)] = []
-        if whole || params.get(next) == .Some(t):
-            fills.push((0, t))
-            next += 1
-        else if l.is_block(t)?:
-            members := l.cx().members(t)
-            for k in 0..members.tys.len():
-                fills.push((members.parts[k].offset, members.tys[k]))
-            next += members.tys.len()
-        else:
-            width := l.tys(t)?.len()
-            let at: usize = 0
-            while next < params.len():
-                n := l.tys(params[next])?.len()
-                if n > width - at:
-                    break
-                fills.push((u32(at), params[next]))
-                at += n
-                next += 1
-            if at != width:
-                return .Err("a spread argument that fills no whole parameters")
-        let mut lent: List[(u32, u32, u8)] = []
-        for (at, ty) in fills:
-            match lent_portion(l, ty):
-                .Some(of) => lent.push((at, ty, of))
-                .None => pass
-        out.push(lent)
-    .Ok(out)
-
-## Gives up value `v`, `vs`, by `rest`; or, once its call came to its code, only
-## what the caller still counts of it.
-pub fn end_argument(
-    l: &mut Lower,
-    v: u32,
-    vs: &List[u32],
-    rest: fn(&mut Lower) -> Result[void, string],
-) -> Result[void, string]:
-    let .Some(e) = l.ended.get(&v).map(fn(e): e.clone()) else:
-        return rest(l)
-    in_memory := l.is_block(l.b.ty[usize(v)])?
-    let (yes, no, after) = (l.label(), l.label(), l.label())
-    l.branch(l.get(e.flag), yes, no)
-    l.place(yes)
-    for (from, ty, of) in &e.lent:
-        at := if in_memory:
-            At.Mem(vs[0], from)
-        else:
-            n := l.tys(ty)?.len()
-            At.Values(vs.slice(usize(from), usize(from) + n))
-        portion(l, ty, of, &at, false, false)?
-    l.clear_vars(&[e.flag])
-    l.jump(after)
-    l.place(no)
-    rest(l)?
-    l.place(after)
-    .Ok(())
 
 # Methods.
 

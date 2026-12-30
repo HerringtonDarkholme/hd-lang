@@ -19,7 +19,7 @@ use pkg.emit.unit.Of
 use pkg.hash.xxh3.Hash128
 use pkg.low.build.{Build, new_build}
 use pkg.low.call
-use pkg.low.call.{Ended, Target}
+use pkg.low.call.Target
 use pkg.low.cell
 use pkg.low.cell.Cell
 use pkg.low.closure
@@ -305,8 +305,6 @@ pub struct Lower['a]:
     pub machine: Machine = suspend.none()
     # The bytes of the images that its calls take.
     pub image_at: u32? = .None
-    # The arguments that a function value's code may have ended.
-    pub ended: Map[u32, Ended] = {}
     # The first of the variables of each local of the body.
     locals: Map[u32, u32] = {}
     # The blocks and loops that a `Break` leaves, and the labels after them;
@@ -414,7 +412,6 @@ pub fn lower(
         l.set_all(&to, vs)
     if counting:
         own.enter(&mut l, &given)?
-        call.plan(&mut l)?
         l.nodes = [for _ in &b.exit_tree => l.label()]
     for (p, vs) in &given:
         if l.cells.contains_key(&p):

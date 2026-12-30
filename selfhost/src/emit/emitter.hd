@@ -42,7 +42,6 @@ use pkg.emit.susp_end
 use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
-use pkg.emit.own.Ended
 use pkg.emit.facts.{Facts, dead_from, facts, live_tail, statements}
 use pkg.emit.frame.reserve
 use pkg.emit.place
@@ -230,12 +229,9 @@ pub struct Em:
     census_of: Map[u32, *Census]
     pub census: *Census
     ## The operands whose counts moved into the instruction that reads
-    ## them, the values that hold no count (`Body.lent_values`), and
-    ## the local references that own the object they name (`own.hd`).
+    ## them, and the values that hold no count (`Body.lent_values`).
     pub moved: Dense[bool]
     pub loans: Dense[bool]
-    ## The arguments that a call through a value ends.
-    pub ended: Dense[Ended]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Dense[Lazy]
     ## `Read [ptr %p]` instructions whose value is immediately dropped in place.
@@ -528,7 +524,6 @@ pub fn new_em(link: Link) -> Em:
         census: box(Census::none()),
         moved: new_dense(),
         loans: new_dense(),
-        ended: new_dense(),
         lazies: new_dense(),
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
@@ -725,7 +720,7 @@ impl Em:
         let mut params: List[u8] = []
         if self.sub != 0:
             made_by := self.facts.made_by[usize(self.sub)]
-            of.ret = provider.signature(&self.link.cx, self.ty_of(made_by))?._0
+            of.ret = self.link.cx.function(self.ty_of(made_by))?._1
             of.params = self.b.sub_param_locals(usize(self.sub))
             params.push(address)
         # A suspending body takes its frame first.
@@ -791,7 +786,6 @@ impl Em:
         cell.plan(self, suspending && points)?
         self.moved.clear()
         self.loans.clear()
-        self.ended.clear()
         self.lazies.clear()
         self.pointed_drops.clear()
         self.entered = []
@@ -863,7 +857,6 @@ impl Em:
         provider.enter(self, root)?
         if self.counting:
             own.open_exit(self)
-            own.classify(self)?
         indirect.plan(self)?
         self.enter(root, NONE)
         self.run()?
@@ -988,9 +981,9 @@ impl Em:
         let mut b = b
         # Why the ownership passes copied, which they decided on this body.
         if self.link.on(CHECKED) || self.link.on(ORIGINS):
-            counts := self.link.sites.counts(at, &b)
+            taken := self.link.sites.taken(at, &b)
             quiet := self.link.sites.quiet(at, &b)
-            found := copied.reasons(&mut self.link.cx, &b, &*counts, &*quiet)
+            found := copied.reasons(&mut self.link.cx, &b, &*taken, &*quiet)
             self.copy_reasons[at] = box(found)
         found := linked.run(&mut self.link, at, &mut b, asks)?
         self.know(at, b, found)
@@ -1398,9 +1391,6 @@ impl Em:
     pub fn store(&mut self, i: u32) -> Result[void, string]:
         ls := self.slot(i)?
         self.set_all(ls)
-        match self.ended.get(&i).map(fn(e): e.flag):
-            .Some(flag) => self.code.zero(flag)
-            .None => pass
         .Ok(())
 
     pub fn set_all(&mut self, ls: &List[u32]) -> void:
@@ -1891,7 +1881,6 @@ impl Em:
             && !self.is_cell(l)
             && !self.facts.whole[usize(i)]
             && !self.vals.contains_key(&i)
-            && !self.ended.contains_key(&i)
         ):
             self.vals[i] = value.held_in(ls)
             return .Ok(())

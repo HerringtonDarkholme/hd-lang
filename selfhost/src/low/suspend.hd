@@ -219,7 +219,6 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         l.own_result = true
         l.result_at = .Some(l.slot(shape.result)?)
     if l.counting:
-        call.plan(l)?
         l.nodes = [for _ in &b.exit_tree => l.label()]
     joins(l)?
     l.end = l.label()

@@ -1,5 +1,7 @@
-//! Native artifacts keep hd's metadata after the engine's native image.
-//! The fixed tail locates the metadata without reading the native code.
+//! Native artifacts keep hd's metadata after the engine's native image:
+//! startup sections first, then cold debug/position sections, with both
+//! lengths in a fixed 40-byte tail so startup does one read of the first part
+//! and panic/profile symbolization does one read of both.
 
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
@@ -8,35 +10,44 @@ use std::path::Path;
 use hd_base::Hash128;
 
 /// The last bytes of an image: machine code of hd's own engine
-/// (`crates/hd_engine`).
-const MAGIC: &[u8; 8] = b"HDNATIV1";
+/// (`crates/hd_engine`), with split startup/cold metadata lengths in the tail.
+const MAGIC: &[u8; 8] = b"HDNATIV2";
 
-/// The last bytes of an image that hd 0.0.16 or an older one made, whose
-/// machine code no engine here runs.
-const OLD_MAGIC: &[u8; 8] = b"HDCWASM1";
+/// Older native artifact magics that this build no longer runs.
+const OLD_MAGICS: &[[u8; 8]] = &[*b"HDCWASM1", *b"HDNATIV1"];
 
-const TAIL: usize = 32;
+/// `[key: 16][startup_len: 8][cold_len: 8][magic: 8]`.
+const TAIL: usize = 40;
 
-/// An open native image and the hd metadata that describes that same file.
+/// An open native image and the hd startup metadata that describes that same
+/// file. Cold debug/position sections (`hd.code.starts`, `hd.lines`,
+/// `hd.positions`, `hd.names`, `name`) stay on disk until
+/// [`Native::full_metadata`] is requested (on a panic trace or profile).
 /// Holding the file also lets a running installation survive replacement.
 pub struct Native {
     file: File,
     pub metadata: Vec<u8>,
     pub key: Hash128,
+    meta_start: u64,
+    startup_len: u64,
+    cold_len: u64,
 }
 
 impl Native {
-    /// Reads only the 32-byte fixed tail and validates the magic and metadata
+    /// Reads only the 40-byte fixed tail and validates the magic and metadata
     /// bounds, returning the artifact key without reading or parsing metadata.
     ///
-    /// cost: one open, one seek, one 32-byte read, zero heap allocations.
+    /// cost: one open, one seek, one 40-byte read, zero heap allocations.
     pub fn open_key(path: &Path) -> Result<Hash128, String> {
         let mut file = File::open(path).map_err(|e| e.to_string())?;
-        let (_, key, _) = read_tail(&mut file)?;
+        let (_, key, _, _) = read_tail(&mut file)?;
         Ok(key)
     }
 
-    /// Reads a fixed tail and the metadata, never the native image.
+    /// Reads the fixed tail and the startup metadata prefix in one read,
+    /// leaving cold panic-position and symbol sections on disk.
+    ///
+    /// cost: one open, two seeks, two reads (40-byte tail + startup metadata).
     pub fn open(path: &Path) -> Result<Self, String> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
@@ -49,21 +60,25 @@ impl Native {
             options.access_mode(FILE_GENERIC_READ | FILE_GENERIC_EXECUTE);
         }
         let mut file = options.open(path).map_err(|e| e.to_string())?;
-        let (start, key, len) = read_tail(&mut file)?;
-        let len = usize::try_from(len).map_err(|e| e.to_string())?;
-        let mut metadata = Vec::new();
-        metadata.try_reserve_exact(len).map_err(|e| e.to_string())?;
-        metadata.resize(len, 0);
-        file.seek(SeekFrom::Start(start))
-            .and_then(|_| file.read_exact(&mut metadata))
-            .map_err(|e| e.to_string())?;
+        let (meta_start, key, startup_len, cold_len) = read_tail(&mut file)?;
+        let metadata = read_range(&mut file, meta_start, startup_len)?;
         crate::module_imports(&metadata)?;
         crate::module_exports(&metadata)?;
         Ok(Self {
             file,
             metadata,
             key,
+            meta_start,
+            startup_len,
+            cold_len,
         })
+    }
+
+    /// Reads the complete metadata projection (startup + cold debug/position
+    /// sections) from the underlying file in one read.
+    pub fn full_metadata(&self) -> Result<Vec<u8>, String> {
+        let mut file = self.file.try_clone().map_err(|e| e.to_string())?;
+        read_range(&mut file, self.meta_start, self.startup_len + self.cold_len)
     }
 
     /// A handle to the same image that supplied the metadata.
@@ -72,42 +87,68 @@ impl Native {
     }
 }
 
-fn read_tail(file: &mut File) -> Result<(u64, Hash128, u64), String> {
+fn read_range(file: &mut File, start: u64, len: u64) -> Result<Vec<u8>, String> {
+    let len = usize::try_from(len).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(len).map_err(|e| e.to_string())?;
+    buf.resize(len, 0);
+    file.seek(SeekFrom::Start(start))
+        .and_then(|_| file.read_exact(&mut buf))
+        .map_err(|e| e.to_string())?;
+    Ok(buf)
+}
+
+fn read_tail(file: &mut File) -> Result<(u64, Hash128, u64, u64), String> {
     let end = file
-        .seek(SeekFrom::End(-32))
+        .seek(SeekFrom::End(-40))
         .map_err(|_| "not an hd native artifact")?;
     let mut tail = [0; TAIL];
     file.read_exact(&mut tail).map_err(|e| e.to_string())?;
-    if tail[24..] == *OLD_MAGIC {
+    if OLD_MAGICS.iter().any(|magic| tail[32..] == *magic) {
         return Err("an older hd made this native artifact".into());
     }
-    if tail[24..] != *MAGIC {
+    if tail[32..] != *MAGIC {
         return Err("not an hd native artifact".into());
     }
     let key = Hash128(u128::from_le_bytes(
         tail[..16].try_into().map_err(|_| "invalid native key")?,
     ));
-    let len = u64::from_le_bytes(
+    let startup_len = u64::from_le_bytes(
         tail[16..24]
             .try_into()
             .map_err(|_| "invalid native metadata size")?,
     );
+    let cold_len = u64::from_le_bytes(
+        tail[24..32]
+            .try_into()
+            .map_err(|_| "invalid native cold metadata size")?,
+    );
+    let total = startup_len
+        .checked_add(cold_len)
+        .ok_or("native metadata size overflows")?;
     let start = end
-        .checked_sub(len)
+        .checked_sub(total)
         .ok_or("native metadata extends before the image")?;
     if start == 0 {
         return Err("native artifact has no code image".into());
     }
-    Ok((start, key, len))
+    Ok((start, key, startup_len, cold_len))
 }
 
-/// Adds the existing Wasm metadata projection and its build-input key.
+/// Adds the split Wasm metadata projection (startup sections, then cold
+/// debug/position sections) and its build-input key.
 pub fn encode(mut native: Vec<u8>, wasm: &[u8], key: Hash128) -> Result<Vec<u8>, String> {
-    let metadata = crate::metadata_projection(wasm)?;
-    native.extend_from_slice(&metadata);
+    let (startup, cold) = crate::imports::metadata_projection_parts(wasm)?;
+    native.extend_from_slice(&startup);
+    native.extend_from_slice(&cold);
     native.extend_from_slice(&key.0.to_le_bytes());
     native.extend_from_slice(
-        &u64::try_from(metadata.len())
+        &u64::try_from(startup.len())
+            .map_err(|e| e.to_string())?
+            .to_le_bytes(),
+    );
+    native.extend_from_slice(
+        &u64::try_from(cold.len())
             .map_err(|e| e.to_string())?
             .to_le_bytes(),
     );
@@ -128,7 +169,7 @@ pub enum Image<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Native, OLD_MAGIC, encode};
+    use super::{Native, OLD_MAGICS, encode};
     use hd_base::Hash128;
 
     #[test]
@@ -142,20 +183,69 @@ mod tests {
         std::fs::write(&ok_path, &bytes).expect("write");
         assert_eq!(Native::open_key(&ok_path), Ok(key));
 
-        let mut old = bytes.clone();
-        let len = old.len();
-        old[len - 8..].copy_from_slice(OLD_MAGIC);
-        let old_path = dir.join("old.cwasm");
-        std::fs::write(&old_path, &old).expect("write");
-        assert!(
-            Native::open_key(&old_path)
-                .unwrap_err()
-                .contains("older hd")
-        );
+        for (i, magic) in OLD_MAGICS.iter().enumerate() {
+            let mut old = bytes.clone();
+            let len = old.len();
+            old[len - 8..].copy_from_slice(magic);
+            let old_path = dir.join(format!("old-{i}.cwasm"));
+            std::fs::write(&old_path, &old).expect("write");
+            assert!(
+                Native::open_key(&old_path)
+                    .unwrap_err()
+                    .contains("older hd")
+            );
+        }
 
         let short_path = dir.join("short.cwasm");
         std::fs::write(&short_path, b"tiny").expect("write");
         assert!(Native::open_key(&short_path).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_skips_cold_sections_and_full_metadata_restores_them() {
+        let dir = std::env::temp_dir().join(format!("hd-artifact-cold-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let mut wasm = b"\0asm\x01\0\0\0".to_vec();
+        let mut push_custom = |name: &str, payload: &[u8]| {
+            let mut body = Vec::new();
+            hd_base::leb::put(&mut body, name.len() as u64);
+            body.extend_from_slice(name.as_bytes());
+            body.extend_from_slice(payload);
+            wasm.push(0);
+            hd_base::leb::put(&mut wasm, body.len() as u64);
+            wasm.extend_from_slice(&body);
+        };
+        push_custom("hd.positions", &vec![0xAB; 32_768]);
+        push_custom("hd.build", b"\x01\x02");
+        push_custom("hd.lines", &vec![0xCD; 16_384]);
+        push_custom("name", &vec![0xEF; 4_096]);
+        let key = Hash128(42);
+        let bytes = encode(vec![1, 2, 3, 4], &wasm, key).expect("encode");
+        let path = dir.join("cold.cwasm");
+        std::fs::write(&path, &bytes).expect("write");
+
+        let native = Native::open(&path).expect("open");
+        assert_eq!(native.key, key);
+        assert!(
+            native.metadata.len() < 128,
+            "cold sections should stay on disk: {} B",
+            native.metadata.len()
+        );
+        let startup = crate::sections_of(&native.metadata, &[], &["hd.build", "hd.positions"])
+            .expect("startup sections");
+        assert_eq!(startup.len(), 1);
+
+        let full = native.full_metadata().expect("full metadata");
+        assert_eq!(full.len(), wasm.len());
+        let all = crate::sections_of(
+            &full,
+            &[],
+            &["hd.build", "hd.positions", "hd.lines", "name"],
+        )
+        .expect("all sections");
+        assert_eq!(all.len(), 4);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

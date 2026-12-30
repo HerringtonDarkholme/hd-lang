@@ -23,5 +23,6 @@ fn quick!(wait: i64) -> usize $ Clock:
     0
 
 pub fn main!() -> void $ Console + Clock:
-    for at in [1, 15, 25, 100]:
+    # The last is far past what `slow` waits, so that a busy machine has it win too.
+    for at in [1, 15, 25, 5000]:
         println("${race!(slow(10), quick(at))}")

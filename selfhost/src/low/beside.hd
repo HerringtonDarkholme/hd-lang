@@ -14,7 +14,7 @@
 ## Cost: O(parameters, captures and flags), plus the statements of the block that a
 ## cancellation of the whole body runs.
 use pkg.emit.facts.Facts
-use pkg.emit.layout.{INPUT_THIN, INPUT_TRANSFER}
+use pkg.emit.layout.INPUT_TRANSFER
 use pkg.emit.request.CHECKED
 use pkg.emit.rt.frame.{ACTIVE, DONE, EXITED, F_CHILD, F_FLAGS, F_STATE, RUNNING, UNWINDING}
 use pkg.emit.sym.Helper
@@ -36,6 +36,7 @@ use pkg.tir.count.{
     PART_CAPTURES,
     PART_CHILD,
     PART_LOCAL,
+    PART_REFERENCES,
     PART_REFERENT,
     PART_ROW,
     R_BY_DESIGN,
@@ -139,13 +140,12 @@ pub fn cold(w: &Beside, program: &mut dyn Program, lent: bool) -> Result[Func, s
     for k in 0..given.len():
         let (p, vs) = &given[k]
         t := w.param_ty(k)
+        lent := w.stated(tag.RETAIN, AT_COLD, PART_REFERENCES, p)
         why := w.stated(tag.RETAIN, AT_COLD, PART_LOCAL, p)
-        if w.transferred(l, k):
-            # The part that the caller of a function value keeps counting.
-            if l.sub != 0 && l.cx().flag(t, INPUT_THIN):
-                states(l, why)?
-                portion(l, t, THIN, &.Values(vs.clone()), true, false)?
-        else if why.is_some() && !l.cx().holds_drop(t):
+        if lent.is_some():
+            states(l, lent)?
+            portion(l, t, THIN, &.Values(vs.clone()), true, false)?
+        else if why.is_some() && !w.transferred(l, k) && !l.cx().holds_drop(t):
             states(l, why)?
             count(l, t, &.Values(vs.clone()), true, false)?
     if !lent:

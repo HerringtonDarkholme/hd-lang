@@ -803,29 +803,18 @@ String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
   `lib/std/cmp.hd`). Integer
   text is written backward into a 20-byte string buffer and is its tail.
   `char_scalar`, `char_from_scalar` and the float bit casts are inline.
-- **Scans.** `bytes_index_set` calls `rt:bytes_index_set` (`emit/rt/scan.hd`),
-  linked only when reached, one per constant set. A constant set
-  that a few compares cover (flipped blocks, spans, single bytes, chosen
-  greedily) tests each lane with them; std.encoding.json's escape set is
-  `(b ^ 2) < 0x21 | b == 0x5C`. Any other set looks each byte up in its
-  32-byte bit table with three swizzles. It reads 16 bytes per step with
-  `v128.load` and `i8x16.bitmask` while 16 remain, then the string's last
-  16 bytes once with the lanes before the start shifted out; a string
-  under 16 bytes goes byte by byte. No load leaves the view.
-  `bytes_index` (`rt:bytes_index`) is the same loop with `i8x16.splat` and
-  `i8x16.eq` of one byte. `bytes_mismatch` (`rt:bytes_mismatch`) loads 16
-  bytes from each view, compares them with `i8x16.eq` and takes the
-  bitmask of the lanes that differ, over the shorter length; the views may
-  start at different alignments. `rt:str_eq` (equal lengths, then no
-  mismatch before the end) and std's `string_order` (the bytes at the
-  mismatch decide, else the lengths) call it. `bytes_index_pair`
-  (`rt:bytes_index_pair`) steps over candidate offsets `i < len - gap`: it
-  loads 16 bytes at `i` and 16 at `i + gap`, compares them with splats of
-  `first` and `last`, ands the masks and takes the bitmask; the last 16
-  candidates are loaded once, from `len - gap - 16`, and fewer than 16 go
-  byte by byte. No load leaves the view. A release loop of any source
-  that only steps an index over bytes until one is in a constant set or
-  equals an invariant byte gets the same 16-byte test in place, before
+- **Scans.** `bytes_index`, `bytes_index_pair`, `bytes_index_set` and
+  `bytes_mismatch` call the functions of those names in `lib/std/rt/scan.hd`,
+  which are hd over `std.simd`, so each backend compiles the same source. A
+  scan compares 16 bytes a step while 16 remain, then the view's last 16 with
+  the lanes before the start shifted out; a view under 16 bytes goes byte by
+  byte, or in overlapping words for `bytes_mismatch`. No load leaves the
+  view. A set looks each byte up in its 32-byte bit table: with one swizzle
+  when it holds ASCII alone, else with two. `rt:str_eq` (equal lengths, then
+  no mismatch before the end) and std's `string_order` (the bytes at the
+  mismatch decide, else the lengths) use `bytes_mismatch`. A release loop of any
+  source that only steps an index over bytes until one is in a constant set
+  or equals an invariant byte gets the same 16-byte test in place, before
   its backedge, while 16 bytes remain below its limits; fewer, and its
   exits, stay the loop's own (`opt::byte_search`).
 - **Host primitives.** Float text, `to_fixed`, `lower`, `upper`, float
@@ -1003,7 +992,7 @@ runtime code knows them; their operations are hd in
   (`ref.dep.call`), and the frame polls the tasks in place and holds no
   count (§23.21). An `all` frame's results are one std room that
   `all_list!` adopts as a list.
-- **The map seed.** `map_hash_seed` is `Helper::MapSeed`: the host's
+- **The map seed.** `map_hash_seed` is `std.rt.text.map_seed`: the host's
   recorded `hd:rt.hash_seed` mixed with a per-run counter, so a replay, which supplies the same run seed, iterates maps in the same order (`std-hash.map.foldhash-fast`).
 - **Cold calls.** The panics that format a string (`rt:panic_str`,
   `rt:panic_with`), the exchange buffer's growth failure in `rt:to_buf`,
@@ -1380,7 +1369,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   stays live through a reference's last use, and takes references to
   locals and elements in a loop, checking that the heap does not grow after a warm-up.
 - **Host providers behind references.** A key whose trait has a `&self`
-  or `&mut self` method, as `Console` has since `write_line!` takes
+  or `&mut self` method, as `Console` has since `write!` takes
   `&mut self`, gets its host provider behind a reference (`req.ref.host.reference-values`):
   the entry's poll builds the host trait value, no data beside the
   vtable of host stubs, and calls the driver's `std.rt.host_provider`
@@ -1464,7 +1453,8 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   member counted on one side and local on the other
   (`Types.input_mode` of `pkg.program.types`). A noncopy aggregate
   still transfers its native ownership and other owned counts;
-  `pkg.memory.borrows` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
+  `pkg.memory.inputs` states the count of the borrowed references apart
+  (`Retain … references`). Other inputs keep type-selected ownership.
   A cold constructor or fresh entry acquires borrowed inputs'
   counts before keeping them; polling reuses those saved owners.
   A cold frame counts the object of each thin
@@ -1881,8 +1871,9 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   convention above: they acquire borrowed inputs' counts or receive transferred
   owners. Fresh entries use that same convention.
 - **Function-value inputs.** Copy values and references arrive borrowed;
-  noncopy values transfer their native ownership, retaining a borrowed
-  thin-reference count carrier when reference variance requires one.
+  noncopy values transfer their native ownership, but for the thin
+  references they hold by value, whose counts stay with the caller, as
+  reference variance requires.
   `pkg.program.types` answers both once per type, for the passes and for
   the emitter (`Answers.input` of `pkg.emit.layout`).
   An owning declaration adapter or closure entry acquires its own count.
@@ -1894,9 +1885,10 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   function value give each owned argument its count: by a move when the
   call consumes the argument, else by one retain.
   Function-value tuple spreads follow the common input ABI: Copy inputs
-  borrow, and noncopy inputs transfer native ownership. An adjacent release
-  packet names the borrowed reference-count carrier the caller still owns;
-  there is no per-component retain packet. Function-reference adapters bridge
+  borrow, and noncopy inputs transfer native ownership. The link's copy of
+  the body ends what the caller still owns right after the call: a `Drop` of
+  an argument, of a member, or of the references in one (`pkg.memory.inputs`).
+  Function-reference adapters bridge
   the common borrowed inputs to their declaration's ownership, copying only
   what that target owns.
   A synchronous dynamic call hands in a native value that

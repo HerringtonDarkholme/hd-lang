@@ -11,7 +11,7 @@ fn call[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args: Args) -> O $ R:
 > app/main/call
 >   local $0 f: Fn[Args, O, $ R] [param read]
 >   local $1 args: Args [param read]
->   %0 = Retain %14 Entry local $1 #0 : ()
+>   %0 = Retain %13 Entry local $1 #0 : ()
     f(args...)
 >   %1 = Read borrow [$0] : Fn[Args, O, $ R]
 >   %2 = Read move [$1] : Args
@@ -20,13 +20,12 @@ fn call[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args: Args) -> O $ R:
 >   %5 = Retain %4 Operation row #0 : ()
 >   %6 = Release %4 Operation row #2 : ()
 >   %7 = Release %4 Operation arguments #2 : ()
->   %8 = Drop [%2] : ()
->   %9 = Intrinsic ParamOwned [0:i32] : bool
->   %10 = Drop [$0] : ()
->   %11 = Block - : ()
->   %12 = If %9 [%11 -] : ()
->   %13 = Release %14 Exit local $0 #2 : ()
->   %14 = Block %4 : O
+>   %8 = Intrinsic ParamOwned [0:i32] : bool
+>   %9 = Drop [$0] : ()
+>   %10 = Block - : ()
+>   %11 = If %8 [%10 -] : ()
+>   %12 = Release %13 Exit local $0 #2 : ()
+>   %13 = Block %4 : O
 >   exit sub 0 drops [$1]
 >   summary kept [$1] borrows [$0] writes
 
@@ -42,16 +41,15 @@ fn spread(f: fn(string, List[i32]) -> usize $ Tag, values: (string, List[i32])) 
 >   %4 = Retain %3 Operation row #0 : ()
 >   %5 = Release %3 Operation row #2 : ()
 >   %6 = Release %3 Operation arguments #2 : ()
->   %7 = Drop [%1] : ()
->   %8 = Break L0 %3 : never
->   %9 = Block - : usize
->   %10 = Scope %9 [] : usize
->   %11 = Intrinsic ParamOwned [0:i32] : bool
->   %12 = Drop [$0] : ()
->   %13 = Block - : ()
->   %14 = If %11 [%13 -] : ()
->   %15 = Release %16 Exit local $0 #2 : ()
->   %16 = Block %10 : usize
+>   %7 = Break L0 %3 : never
+>   %8 = Block - : usize
+>   %9 = Scope %8 [] : usize
+>   %10 = Intrinsic ParamOwned [0:i32] : bool
+>   %11 = Drop [$0] : ()
+>   %12 = Block - : ()
+>   %13 = If %10 [%12 -] : ()
+>   %14 = Release %15 Exit local $0 #2 : ()
+>   %15 = Block %9 : usize
 >   exit sub 0 drops [$1]
 >   summary kept [$1] borrows [$0] writes
 
