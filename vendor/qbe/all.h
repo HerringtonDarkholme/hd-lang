@@ -1131,6 +1131,7 @@ void gcm(Fn *);
 /* hd.c */
 int anylane(Fn *);
 int movebytes(Fn *);
+int fieldaddrs(Fn *);
 int hdopt(Fn *);
 void splitpaths(Fn *);
 void hdlayout(Fn *);

@@ -485,6 +485,104 @@ movebytes(Fn *fn)
 	return any;
 }
 
+/* What a reference and up to this many bytes, added in 32 bits, wraps to is an
+ * address that no program of hd's reads or writes: its data starts there
+ * (STATIC_BASE). */
+enum { HeapGap = 16 };
+
+/* What *r is the sum of beside constants above 0, of class cls, that are no
+ * more than n in all: it goes to *r. Returns the constants' sum. */
+static int64_t
+constsum(Fn *fn, Ref *r, int cls, int64_t n)
+{
+	Ins *i;
+	int64_t v, sum;
+	int k;
+
+	sum = 0;
+	while ((i = defby(fn, *r, Oadd, Oadd)) && i->cls == cls) {
+		for (k=0; k<2; k++)
+			if (isconbits(fn, i->arg[k], &v)
+			&& v > 0 && v <= n - sum)
+				break;
+		if (k == 2)
+			break;
+		sum += v;
+		*r = i->arg[!k];
+	}
+	return sum;
+}
+
+/* A load or a store of heap + extuw(x + c) + d is one of heap + extuw(x) +
+ * (c + d) for a small c + d, which its operand holds, where x + c needs an
+ * instruction and a register. LLVM moves an addition that it knows not to wrap
+ * (X86DAGToDAGISel::matchAddress). Returns 0 if there is none. O(I) */
+int
+fieldaddrs(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *x, *a, *ni;
+	Ref r, w, h, to;
+	int64_t c, d;
+	uint nins;
+	int k, any;
+
+	any = 0;
+	for (b=fn->start; b; b=b->link) {
+		ni = 0;
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			c = d = 0;
+			h = R;
+			if (isload(i->op) || isstore(i->op)) {
+				r = i->arg[isstore(i->op)];
+				d = constsum(fn, &r, Kl, HeapGap);
+				if ((a = defby(fn, r, Oadd, Oadd)))
+				for (k=0; k<2; k++)
+					if (defby(fn, a->arg[k], Oheap, Oheap)
+					&& (x = defby(fn, a->arg[!k], Oextuw, Oextuw))) {
+						h = a->arg[k];
+						r = x->arg[0];
+						c = constsum(fn, &r, Kw, HeapGap - d);
+						break;
+					}
+			}
+			if (!c) {
+				if (ni)
+					addins(&ni, &nins, i);
+				continue;
+			}
+			if (!ni) {
+				ni = vnew(0, sizeof ni[0], PHeap);
+				for (x=b->ins; x<i; x++)
+					addins(&ni, &nins, x);
+			}
+			w = newtmp("fld", Kl, fn);
+			addins(&ni, &nins, &(Ins){.op = Oextuw, .cls = Kl,
+				.to = w, .arg = {r}});
+			to = newtmp("fld", Kl, fn);
+			addins(&ni, &nins, &(Ins){.op = Oadd, .cls = Kl,
+				.to = to, .arg = {h, w}});
+			w = to;
+			to = newtmp("fld", Kl, fn);
+			addins(&ni, &nins, &(Ins){.op = Oadd, .cls = Kl,
+				.to = to, .arg = {w, getcon(c + d, fn)}});
+			addins(&ni, &nins, i);
+			ni[nins-1].arg[isstore(i->op)] = to;
+		}
+		if (ni) {
+			idup(b, ni, nins);
+			vfree(ni);
+			any = 1;
+			/* the old ones' memory may hold the new ones */
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (!req(i->to, R))
+					fn->tmp[i->to.val].def = i;
+		}
+	}
+	return any;
+}
+
 /* "is a bit set in the lanes that are not 0?" asks for a bit of the vector:
  * vany(vxor(veq(x, 0), ones)) is vany(x). It comes before T.legal() expands
  * the operations. LLVM and Cranelift do the same. */
