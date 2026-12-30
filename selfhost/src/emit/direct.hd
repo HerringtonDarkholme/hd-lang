@@ -13,7 +13,7 @@ use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.constant
 use pkg.emit.constant.Piece
-use pkg.emit.code.{ABSOLUTE, F32, F64, I32, I64, V128}
+use pkg.emit.code.{ABSOLUTE, F32, F64, I32, I64, V128, new_code}
 use pkg.emit.drive
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
@@ -26,10 +26,12 @@ use pkg.emit.op.{plain, with}
 use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.request.{
+    CHECKED,
     COINDUCTIVE,
     HELD,
     HELD_ACTIVE,
     NATIVE,
+    OPTIMIZED,
     ORIGINS,
     READY,
     ROW_PARAMS,
@@ -44,20 +46,18 @@ use pkg.hash.xxh3.Hash128
 use pkg.link.wide.{counts, lowered as passed}
 use pkg.low.beside
 use pkg.low.beside.Beside
-use pkg.low.build.new_build
 use pkg.low.func as low
 use pkg.low.call.{Callee, Target}
 use pkg.low.held.{Frame, held}
 use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
+use pkg.low.runtime.{For, Rt, over as builder}
 use pkg.low.stored.{small, stored}
 use pkg.low.suspend.Cold
-use pkg.low.variant.class_ty
 use pkg.low.wasm
 use pkg.low.wide
 use pkg.tir.body.{Body, KIND_INIT}
 use pkg.types.intern.NONE
-use std.cmp.max
 use std.mem.replace
 
 struct Names['a]:
@@ -77,42 +77,7 @@ pub fn native(em: &Em) -> bool:
 ## Writes the function that [`Em.function`] started, which never waits.
 pub fn write(em: &mut Em) -> Result[void, string]:
     s := shape(em)?
-    function(em, &s)?
-    if s.gives: wrap(em, s.result) else: .Ok(())
-
-# Makes the function just written the instance's worker, which writes its result,
-# a `ret` kept in memory, where its caller says. The instance's own gives the
-# address of bytes of its own with that, which its caller reads before anything
-# writes over them.
-fn wrap(em: &mut Em, ret: u32) -> Result[void, string]:
-    m := place.memory(em, ret)?
-    let mut b = new_build(em.link.cx.wasm64)
-    n := em.code.f.params.len() - 1
-    b.f.params = [for k in 0..n => class_ty(em.code.f.params[k])]
-    b.f.results = [b.reference()]
-    let mut args: List[u32] = []
-    for k in 0..n:
-        args.push(b.f.add(.Param, .Some(b.f.params[k]), &[], imm=u64(k)))
-    at := b.bytes(m.size, max(m.align, 1))
-    to := b.referred(at)
-    args.push(to)
-    outer := Func {
-        name: "${em.code.f.name}#leaves",
-        params: em.code.f.params.slice(0, n),
-        results: [em.code.ptr()],
-        memory64: em.code.f.memory64,
-    }
-    worker := Sym.Part(em.key, .Indirect)
-    id := em.code.symbol(worker.clone())
-    inner := replace(&mut em.code.f, outer)
-    em.code.unit.defines.push((id, inner))
-    let mut names = Names { em, native: true }
-    name := names.call(worker)
-    _ := b.f.add(.Call, .None, &args, imm=u64(name))
-    _ := b.f.add(.Return, .None, &[to])
-    b.settle()
-    names.keep(replace(&mut b.f, low.Func {}))
-    .Ok(())
+    function(em, &s)
 
 ## Writes the functions of the instance that [`Em.function`] started, whose body may
 ## wait: that body, which runs over a frame, and those beside it.
@@ -250,6 +215,25 @@ fn one_beside(em: &mut Em, w: &Beside, which: &Which, name: string) -> Result[Fu
         .Lent => beside.cold(w, &mut names, true)?
         .Cold => beside.cold(w, &mut names, false)?
     .Ok(written(names, name, f))
+
+## A function of no body: `f` has its name, its parameters and its results, and `write`
+## builds its code.
+pub fn made(em: &mut Em, f: Func, write: fn(&mut Rt) -> void) -> Func:
+    machine := native(em)
+    program := For {
+        memory64: em.link.cx.wasm64,
+        native: machine,
+        in_place: machine && em.link.on(OPTIMIZED) && !em.link.on(CHECKED),
+        retains: em.link.runtime.retain,
+    }
+    let mut code = replace(&mut em.code, new_code("", [], [], false))
+    name := f.name.clone()
+    code.f = f
+    let mut b = builder(code, program)
+    write(&mut b)
+    let (f, names, code) = b.built()
+    em.code = code
+    written(Names { em, names, native: machine }, name, f)
 
 # The function `f` that asked for `names`, for the machine or in Wasm.
 fn written(names: Names, name: string, f: low.Func) -> Func:

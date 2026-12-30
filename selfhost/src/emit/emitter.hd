@@ -639,7 +639,11 @@ impl Em:
         optimized := self.link.on(OPTIMIZED)
         match adapts:
             .Some(gives) => adapter.write(self, inst, gives)?
-            .None => self.function(inst)?
+            .None =>
+                self.function(inst)?
+                # Its own function calls the worker that this is.
+                if self.census.gives_there && self.sub == 0 && !self.susp.on:
+                    indirect.wrap(self)?
         done := replace(&mut self.code, new_code("", [], [], false))
         self.steps += u64(done.f.body.len())
         let mut unit = done.finish()
@@ -902,8 +906,6 @@ impl Em:
         match self.frame:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
-        if of.there.is_some():
-            indirect.wrap(self, self.key, ret)?
         .Ok(())
 
     ## Has the function in `code.f`, a new one, no inlined frames yet.
