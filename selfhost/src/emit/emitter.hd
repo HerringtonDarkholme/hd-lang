@@ -50,7 +50,6 @@ use pkg.emit.place
 use pkg.emit.place.Lazy
 use pkg.emit.share
 use pkg.emit.shim
-use pkg.emit.short
 use pkg.emit.signed.DynCall
 use pkg.emit.tagmap
 use pkg.emit.text
@@ -238,21 +237,16 @@ pub struct Em:
     census_of: Map[u32, *Census]
     pub census: *Census
     ## The operands whose counts moved into the instruction that reads
-    ## them, the values and locals that hold a loan and so no count, and
+    ## them, the values that hold no count (`Body.lent_values`), and
     ## the local references that own the object they name (`own.hd`).
     pub moved: Dense[bool]
     pub loans: Dense[bool]
-    pub loan_locals: Dense[u32]
     ## Single-pass classification of frame-promoted values and single-store
     ## locals (`Body.frame_objects`), whose count is zero and needs no retain
     ## or release.
     pub frame_objects: FrameObjects
     ## The arguments that a call through a value ends.
     pub ended: Dense[Ended]
-    ## The short loans' own instructions, and the values that hold one: a
-    ## copy of such a value takes no count either.
-    pub short_origins: Dense[bool]
-    pub short_holders: Dense[bool]
     pub owned_refs: Dense[bool]
     pub owned_locals: Dense[bool]
     ## The values that took their stated count before they were written.
@@ -301,7 +295,6 @@ pub struct Em:
     ## have Wasm classes.
     pub body_at: u32
     pub uses_of: Map[u32, List[u32]]
-    pub short_uses: Map[u32, *short.Uses]
     ## In a build that names its counts, why each copy is copied
     ## (`copied.hd`).
     pub copy_reasons: Map[u32, *Map[u32, Reason]]
@@ -547,11 +540,8 @@ pub fn new_em(link: Link) -> Em:
         census: box(Census::none()),
         moved: new_dense(),
         loans: new_dense(),
-        loan_locals: new_dense(),
         frame_objects: no_frame_objects(),
         ended: new_dense(),
-        short_origins: new_dense(),
-        short_holders: new_dense(),
         owned_refs: new_dense(),
         owned_locals: new_dense(),
         pre_retained: new_dense(),
@@ -577,7 +567,6 @@ pub fn new_em(link: Link) -> Em:
         body_at: 0,
         starts: false,
         uses_of: {},
-        short_uses: {},
         copy_reasons: {},
         homes: Homes::new(),
         counted_bodies: {},
@@ -774,11 +763,8 @@ impl Em:
         self.counts.start_unit()
         self.moved.clear()
         self.loans.clear()
-        self.loan_locals.clear()
         self.frame_objects = no_frame_objects()
         self.ended.clear()
-        self.short_origins.clear()
-        self.short_holders.clear()
         self.owned_refs.clear()
         self.owned_locals.clear()
         self.pre_retained.clear()
@@ -852,8 +838,7 @@ impl Em:
         provider.enter(self, root)?
         if self.counting:
             own.open_exit(self)
-            own.bind_loans(self)?
-            short.bind(self)
+            own.classify(self)?
         indirect.plan(self)?
         self.enter(root, NONE)
         self.run()?
@@ -1024,7 +1009,6 @@ impl Em:
         _ := self.facts_of.remove(&at)
         _ := self.census_of.remove(&at)
         _ := self.uses_of.remove(&at)
-        _ := self.short_uses.remove(&at)
         _ := self.copy_reasons.remove(&at)
         self.link.sites.forget(at)
         _ := self.counted_bodies.remove(&at)
@@ -1665,7 +1649,7 @@ impl Em:
         if t == tag.LOAN_CLOSE:
             return loan.close(self, a, w)
         if t == tag.LOAN_END:
-            return own.loan_end(self, a)
+            return own.loan_end(self, a, drop_reason(self.b, at))
         if t == tag.FLAG_SET || t == tag.FLAG_CLEAR:
             return cell.flag(self, a, w, t == tag.FLAG_SET)
         if t == tag.BOX:

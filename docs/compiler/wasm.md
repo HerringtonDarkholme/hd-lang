@@ -1249,7 +1249,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   and unchanged (`ref.elem.access.*`).
 - **Short loans.** A reference from a `ptr_ref` intrinsic whose every
   holder ends before anything could write or drop what it points into
-  lives on that object's own count (`selfhost/src/emit/short.hd`): it takes no count.
+  lives on that object's own count (`selfhost/src/memory/short.hd`): it takes no count, and
+  `selfhost/src/memory/lent.hd` takes out those that the body states.
   Its holders are the values and locals it flows into: a variant
   around it, a block tail its owner takes, a `break` value, a local
   stored once from it, a read of a part that is the reference again.
