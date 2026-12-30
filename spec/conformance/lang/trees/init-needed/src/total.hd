@@ -1,0 +1,12 @@
+use pkg.level.{base}
+
+fn add() -> i32:
+    let mut sum = +0
+    match &base:
+        .Some(scale) =>
+            for step in scale.steps.iter():
+                sum += *step
+        .None => pass
+    sum
+
+pub let total: i32 = add()

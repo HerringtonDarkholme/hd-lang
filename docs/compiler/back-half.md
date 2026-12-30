@@ -469,6 +469,14 @@ module, the distinct call targets, the instances' digests for their unit keys
 A worklist walk, as rustc's collector does:
 
 1. Push the roots with no type arguments.
+   A module's init that only gives its module's bindings their values is
+   no root (`pkg.mono.waiting`): the first instance that names a binding
+   of the module pushes it, as LLVM's `GlobalDCE` keeps an internal
+   global, and what its initializer names, only while something uses it.
+   An operation that may panic, a call, a loop, a `Drop` and a write of
+   another module's binding are effects, whose init is a root. So is the
+   entry's, and each init of a REPL session, whose later inputs may read
+   any binding.
 2. Pop an instance. Map its module's TIR (a section of its `check`
    entry). Scan the body (`pkg.mono.effects`): a pure pass over the `tags`
    column that returns the body's ordered requests. They are its calls,

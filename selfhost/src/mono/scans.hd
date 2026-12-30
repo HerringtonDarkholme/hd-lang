@@ -122,7 +122,7 @@ pub fn write_scans(
     for (sub, trace) in scans:
         w.u32(sub)
         w.u32(trace.closed)
-        w.u8(if trace.derived: 1 else: 0)
+        w.u8((if trace.derived: 1 else: 0) | (if trace.only_stores: 2 else: 0))
         for defs in [&trace.defs, &trace.defaults]:
             w.len(defs.len())
             for d in defs:
@@ -161,7 +161,9 @@ pub fn read_scans(
     let mut out: List[(u32, Trace)] = []
     for _ in 0..asks.count():
         sub := asks.u32()
-        let mut trace = Trace { closed: asks.u32(), derived: asks.u8() != 0 }
+        closed := asks.u32()
+        flags := asks.u8()
+        let mut trace = Trace { closed, derived: flags & 1 != 0, only_stores: flags & 2 != 0 }
         trace.defs = column(&mut asks, &named)
         trace.defaults = column(&mut asks, &named)
         trace.types = column(&mut asks, &named)

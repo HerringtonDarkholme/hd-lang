@@ -19,6 +19,7 @@ use pkg.mono.program.Collected
 use pkg.mono.rows.open_row
 use pkg.mono.scan.scan_instance
 use pkg.mono.vtables.{exclusive_slots, fold_slot_facts}
+use pkg.mono.waiting.only_stores
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID}
 
@@ -27,7 +28,8 @@ pub struct Roots:
     ## The entry; `.None` for development fixtures, which have no host
     ## boundary.
     pub entry: u32? = .None
-    ## The init bodies of the groups it reaches, in initialization order.
+    ## The init bodies of the groups it reaches, in initialization order. One
+    ## that only stores values is no root (`pkg.mono.waiting`).
     pub inits: List[u32] = []
     ## Further roots, each at its type arguments.
     pub extra: List[Item] = []
@@ -73,9 +75,12 @@ fn run(cx: &mut Cx, roots: &Roots) -> Outcome[void]:
     match roots.entry:
         .Some(entry) => _ := cx.push(entry, .Body(0), EMPTY_LIST, NONE)?
         .None => pass
-    for def in &roots.inits:
-        key := cx.push(*def, .Body(0), EMPTY_LIST, NONE)?
-        cx.out.inits.push(key)
+    waits := waiting(cx, roots)
+    for (k, def) in roots.inits.iter().enumerate():
+        if waits[k]:
+            cx.waiting.get_or_insert(cx.paths.def_module(*def), []).push(*def)
+        else:
+            _ := cx.push(*def, .Body(0), EMPTY_LIST, NONE)?
     for (def, args) in &roots.extra:
         target := cx.target(def, args, NONE)?
         cx.out.extra.push(target.key)
@@ -121,6 +126,10 @@ fn run(cx: &mut Cx, roots: &Roots) -> Outcome[void]:
     while exclusive_slots(cx)?:
         drain(cx)?
     specialize_facts(cx, drain)?
+    for (k, def) in roots.inits.iter().enumerate():
+        match cx.out.table.find(*def, .Body(0), EMPTY_LIST, &[], &[]):
+            .Some(id) => cx.out.inits.push(cx.out.table.key[usize(id)])
+            .None => cx.out.unread.push(k)
     # A key that a context holds is one that some code looks up, or one that no
     # step can use.
     if cx.out.step.is_some():
@@ -128,6 +137,24 @@ fn run(cx: &mut Cx, roots: &Roots) -> Outcome[void]:
             for key in cx.env.row_keys(cx.pool, cx.out.table.item[k], cx.out.table.args[k]):
                 cx.out.context_keys.insert(key)
     .Ok(())
+
+# Which of the roots' inits wait until something names a binding of theirs. A
+# session's later inputs may, and a fixture shows each one.
+fn waiting(cx: &mut Cx, roots: &Roots) -> List[bool]:
+    if roots.entry.is_none() || roots.open_world || roots.joined_inputs:
+        return [for _ in &roots.inits => false]
+    # One question for all of them.
+    cx.env.prepare(cx.pool, &[for def in &roots.inits => (*def, EMPTY_LIST)], &[])
+    let mut out: List[bool] = []
+    for def in &roots.inits:
+        stores := match cx.env.trace(*def, EMPTY_LIST, 0, false):
+            .Some((_, trace)) => trace.only_stores
+            .None =>
+                match cx.checked(*def):
+                    .Some(of) => only_stores(of.body, cx.env, cx.paths)
+                    .None => false
+        out.push(stores && roots.entry != .Some(*def))
+    out
 
 fn serve(cx: &mut Cx, def: u32, args: u32) -> Outcome[Hash128]:
     note_boundary_codecs(cx, &[(def, args)])?
@@ -208,6 +235,7 @@ fn dispatcher(cx: &mut Cx, def: u32, args: u32, suspends: bool) -> Outcome[void]
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.mono.collect_cases.{
+        Program,
         calls_of,
         closure_call,
         code_values,
@@ -221,11 +249,15 @@ tests:
         random_graph,
         reached,
         sorted_rows,
+        stores,
         trait_calls,
     }
     use pkg.mono.env.CrossingItems
+    use pkg.mono.names.{Fresh, nothing_met}
+    use pkg.mono.scans.read_scans
     use pkg.mono.table_env.Sig
     use pkg.types.pool.{EMPTY_ROW, FIXED, I32, NO_DEPS, STRING}
+    use pkg.types.wire.reader
 
     it("a generic function is one instance per distinct argument"):
         let mut p = program()
@@ -259,6 +291,89 @@ tests:
                         _ => panic("a call without a call target")
                 assert_equal(keys, [c.table.key[1], c.table.key[2], c.table.key[1]])
             .Err(e) => panic("${debug(&e)}")
+
+    # `main`, which reads the bindings `read`, and the inits of modules `a` to
+    # `e`: `a` and `b` only store values, `b` one that it reads in `a`; `c`
+    # calls `say`; `d` stores what it reads in `b`; and `e` stores in `a`.
+    # The names of the instances, and the places of the inits that none needs.
+    fn reached_from(
+        read: List[string],
+        traced: bool,
+        open: bool = false,
+    ) -> (List[string], List[usize]):
+        build := fn() -> (Program, Map[string, u32]):
+            let mut p = program()
+            let mut at: Map[string, u32] = {}
+            for m in ["a", "b", "c", "d", "e"]:
+                at[m] = p.def_in(m, "init")
+                at["${m}x"] = p.def_in(m, "x")
+            for name in ["main", "say"]:
+                at[name] = p.def(name)
+            say := at[&"say"]
+            p.function(say, [], VOID, empty(say))
+            let froms: List[(string, string, string?, u32?)] = [
+                ("a", "ax", .None, .None),
+                ("b", "bx", .Some("ax"), .None),
+                ("c", "cx", .None, .Some(say)),
+                ("d", "dx", .Some("bx"), .None),
+                ("e", "ax", .None, .None),
+            ]
+            for (m, to, from, calls) in froms:
+                let mut given: List[u32] = []
+                match from:
+                    .Some(name) => given.push(at[&name])
+                    .None => pass
+                p.function(at[&m], [], VOID, stores(at[&m], &[at[&to]], &given, calls))
+            main := at[&"main"]
+            local := p.def("local")
+            wanted := [for name in &read => *at.get(name).unwrap()]
+            p.function(main, [], VOID, stores(main, &[for _ in &wanted => local], &wanted))
+            (p, at)
+        let (p, at) = build()
+        let mut p = p
+        inits := [for m in ["a", "b", "c", "d", "e"] => at[&m]]
+        if traced:
+            let mut wanted = inits.clone()
+            wanted.extend([at[&"main"], at[&"say"]])
+            asked := build()._0.scanned(&[for def in &wanted => (*def, EMPTY_LIST, false)])
+            for (k, bytes) in asked.iter().enumerate():
+                scans := read_scans(
+                    &mut reader(bytes.clone()),
+                    &mut p.pool,
+                    &mut p.paths,
+                    &mut nothing_met(),
+                    &mut Fresh {},
+                )
+                    .unwrap()
+                for (sub, trace) in scans:
+                    p.tables.traces[(wanted[k], EMPTY_LIST, sub)] = box(trace)
+                _ := p.tables.bodies.remove(&wanted[k])
+        c := p.from(Roots { entry: .Some(at[&"main"]), inits: inits.clone(), open_world: open })
+        let mut names: List[string] = []
+        for item in &c.table.item:
+            for (name, def) in &at:
+                if *def == *item:
+                    names.push(name.clone())
+        # The inits that run keep their order.
+        order := [for key in &c.inits => c.table
+            .item[c.table.key.iter().position(fn(k): *k == key).unwrap()]]
+        assert_equal(
+            order,
+            [for (k, def) in inits.iter().enumerate() if !c.unread.contains(&k) => *def],
+        )
+        (names, c.unread)
+
+    it("an init that only stores values is reached from who reads a binding of its module"):
+        for traced in [false, true]:
+            # `c` calls something, and `e` writes another module's binding.
+            assert_equal(reached_from([], traced), (["main", "c", "e", "say", "a"], [1, 3]))
+            assert_equal(
+                reached_from(["dx"], traced),
+                (["main", "c", "e", "d", "say", "a", "b"], []),
+            )
+            assert_equal(reached_from(["bx"], traced), (["main", "c", "e", "b", "say", "a"], [3]))
+            # A later input may read each one.
+            assert_equal(reached_from([], traced, open=true)._1, [])
 
     it("a function that calls itself at a larger type stops at the limit"):
         let mut p = program()
