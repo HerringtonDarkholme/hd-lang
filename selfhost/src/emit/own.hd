@@ -16,12 +16,11 @@ use pkg.emit.type_counts.{ALL, Count, THIN, runs_hooks}
 use pkg.emit.decide.holds
 use pkg.emit.emitter.{Ctl, Em, Task}
 use pkg.emit.indirect
-use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
+use pkg.emit.layout.COUNTED
 use pkg.emit.op
 use pkg.emit.op.with
 use pkg.emit.place
 use pkg.emit.place.flat_of
-use pkg.emit.provider
 use pkg.emit.susp
 use pkg.emit.sym.{Counted, Reason}
 use pkg.emit.unit.{CountAction, Func, Ins}
@@ -31,7 +30,6 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     LOWERED,
-    L_PARAM,
     Place,
     PlaceRoot,
     Proj,
@@ -43,13 +41,15 @@ use pkg.tir.body.{
 use pkg.tir.count.{
     AT_ENTRY,
     AT_OPERATION,
-    PART_ARGUMENTS,
+    PART_LOCAL,
     PART_OPERAND,
     PART_PLACE,
+    PART_REFERENCES,
     PART_RESULT,
     R_EXIT_DROP,
     R_LAST_PART,
     R_OVERWRITTEN,
+    R_REFERENCES,
     STARTS,
     drop_reason,
 }
@@ -74,6 +74,7 @@ pub fn from_word(w: u32) -> Reason:
         8 => .ByDesign
         9 => .LastUse
         10 => .LastUse
+        11 => .LastUse
         _ => .Conservative("drop")
 
 ## Gives the counts written from here on reason `why`, and answers the one
@@ -250,10 +251,6 @@ fn boundary_reason(em: &Em, t: u8, where: u32, part: u32, index: u32) -> u32?:
     root := em.b.sub_root[usize(em.sub)]
     em.facts.stated.reason(root, t, where, part, index)
 
-## Whether a function value takes its input of type `t` with its count.
-pub fn input_transfers(em: &Em, t: u32) -> bool:
-    em.link.cx.flag(t, INPUT_TRANSFER)
-
 ## How a `t` value counts, whole, for the glue the link writes.
 pub fn counted(em: &mut Em, t: u32) -> Result[Counted, string]:
     em.counts.glue(&mut em.link.cx, &mut em.code.unit.shims, t)
@@ -267,136 +264,27 @@ pub fn enter(em: &mut Em) -> Result[void, string]:
     for x in &em.census.lends[usize(em.sub)]:
         em.loans[*x] = true
     root := b.sub_root[usize(em.sub)]
-    for (l, why) in em.facts.stated.locals(root, tag.RETAIN, AT_ENTRY):
+    arrive := if em.sub == 0: [] else: b.sub_param_locals(usize(em.sub))
+    for (l, why) in em.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_LOCAL):
         let .Some(ls) = em.locals.get(&l).copied() else:
             continue
         t := b.local_ty[usize(l)]
-        param := b.local_flags[usize(l)] & L_PARAM != 0
         was := because(em, from_word(why))
-        if param && em.sub != 0 && input_transfers(em, t):
-            # The native owner came with this argument: only the counts its
-            # caller lent are taken.
-            count_portion(em, &Lies.Locals(ls.clone()), t, THIN, true)?
-        else if !param && em.is_cell(l):
+        # A parameter of its own comes as a value, and goes into its cell after
+        # this. A cell that it captures may hold a parameter of another.
+        if em.sub != 0 && em.is_cell(l) && !arrive.contains(&l):
             em.code.get(ls[0])
             count.count_address(&mut em.code, em.link.runtime.retain, true, true)
         else:
             count_locals(em, ls, t, true)?
         again(em, was)
-    .Ok(())
-
-## A part of a function value's argument whose count stays with the caller:
-## where its values start, or its bytes in an argument kept by address, its
-## type and the portion of its counts (`Carried`).
-struct Lent:
-    at: u32
-    ty: u32
-    portion: u8
-
-## An argument whose `Drop` ownership goes to the callee: the flag local
-## that says it has, and what the caller still counts then.
-pub struct Ended:
-    pub flag: u32
-    lent: List[Lent]
-
-## Finds the arguments that a call through a value ends.
-pub fn classify(em: &mut Em) -> Result[void, string]:
-    b := em.b
-    rows := em.facts.rows[usize(em.sub)].clone()
-    em.steps += u64(rows.len())
-    for row in &rows:
-        i := usize(*row)
-        if b.tags[i] == tag.CALL_VALUE && operation(em, *row, tag.RELEASE, PART_ARGUMENTS, 0):
-            end_arguments(em, b.a[i], &b.call_args(i))?
-    .Ok(())
-
-## Gives each of `args` that a call of function value `callee` ends a flag.
-fn end_arguments(em: &mut Em, callee: u32, args: &List[u32]) -> Result[void, string]:
-    lent := input_carriers(em, callee, args)?
-    for k in 0..args.len():
-        r := args[k]
-        if is_const(r) || r == NONE || em.ended.contains_key(&r):
+    for (l, why) in em.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_REFERENCES):
+        let .Some(ls) = em.locals.get(&l).copied() else:
             continue
-        if em.link.cx.flag(em.ty_of(r), INPUT_TRANSFER):
-            em.ended[r] = Ended { flag: em.code.local(I32), lent: lent[k].clone() }
+        was := because(em, from_word(why))
+        count_portion(em, &Lies.Locals(ls.clone()), b.local_ty[usize(l)], THIN, true)?
+        again(em, was)
     .Ok(())
-
-## The portion of a function value's input of type `t` that its caller keeps
-## counting.
-pub fn lent_portion(em: &Em, t: u32) -> u8?:
-    if !em.link.cx.flag(t, INPUT_TRANSFER):
-        .Some(ALL)
-    else if em.link.cx.flag(t, INPUT_THIN):
-        .Some(THIN)
-    else:
-        .None
-
-## What the caller keeps counting of each of `args`, passed to function value
-## `callee`. A spread tuple follows the parameters it fills, so its lent
-## fields stay with the caller while the unique ones beside them move.
-## O(arguments + parameters).
-fn input_carriers(em: &mut Em, callee: u32, args: &List[u32]) -> Result[List[List[Lent]], string]:
-    let (list, _, _) = provider.function(&em.link.cx, em.ty_of(callee))?
-    params := em.link.cx.pool.list_items(list)
-    em.steps += u64(args.len() + params.len())
-    let mut out: List[List[Lent]] = []
-    if params.len() == args.len():
-        for r in args:
-            ty := em.ty_of(*r)
-            out.push(
-                match lent_portion(em, ty):
-                    .Some(portion) => [Lent { at: 0, ty, portion }]
-                    .None => []
-            )
-        return .Ok(out)
-    let next: usize = 0
-    for r in args:
-        of := em.ty_of(*r)
-        if em.link.cx.is_block(of):
-            # The one parameter it is, or one for each member.
-            whole := params.get(next) == .Some(of)
-            tys := if whole: [of] else: em.link.cx.members(of).tys.clone()
-            let mut lent: List[Lent] = []
-            for k in 0..tys.len():
-                if params.get(next) != .Some(tys[k]):
-                    return .Err("a spread argument that fills no whole parameters")
-                at := if whole: 0u32 else: em.link.cx.members(of).parts[k].offset
-                match lent_portion(em, tys[k]):
-                    .Some(portion) => lent.push(Lent { at, ty: tys[k], portion })
-                    .None => pass
-                next += 1
-            out.push(lent)
-            continue
-        width := em.classes_of(of)?.len()
-        let at: usize = 0
-        let mut lent: List[Lent] = []
-        while next < params.len():
-            ty := params[next]
-            len := em.classes_of(ty)?.len()
-            if len > width - at:
-                break
-            match lent_portion(em, ty):
-                .Some(portion) => lent.push(Lent { at: u32(at), ty, portion })
-                .None => pass
-            at += len
-            next += 1
-        if at != width:
-            return .Err("a spread argument that fills no whole parameters")
-        out.push(lent)
-    if next != params.len():
-        return .Err("a spread argument that leaves parameters unfilled")
-    .Ok(out)
-
-## After call `i` through a value: what it ended of `args` is the callee's.
-pub fn arguments_ended(em: &mut Em, i: u32, args: &List[u32]) -> void:
-    if !operation(em, i, tag.RELEASE, PART_ARGUMENTS, 0):
-        return
-    for r in args:
-        match em.ended.get(r).map(fn(e): e.flag):
-            .Some(flag) =>
-                em.code.i32(1)
-                em.code.set(flag)
-            .None => pass
 
 ## Opens the function's one exit and, inside it, a block for each node of its
 ## exit chains, the oldest outermost.
@@ -565,7 +453,7 @@ pub fn drop(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
         t := em.b.local_ty[usize(l)]
         # What a store overwrites in a cell is the value there.
         if reason == R_OVERWRITTEN && em.is_cell(l):
-            return drop_part(em, &Place { root: .Local(l), proj: [] })
+            return drop_part(em, &Place { root: .Local(l), proj: [] }, ALL)
         if indirect.release(em, l)?:
             return .Ok(())
         stays := keeps_bits(reason)
@@ -583,8 +471,10 @@ pub fn drop(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
         return .Ok(())
     let .Some(p) = em.b.decode_place(w) else:
         return .Err("a malformed place")
+    if reason == R_REFERENCES:
+        return drop_part(em, &p, THIN)
     if !p.proj.is_empty() && reason != R_LAST_PART:
-        return drop_part(em, &p)
+        return drop_part(em, &p, ALL)
     let .Value(v) = p.root else:
         return .Err("a drop of no local or value")
     if reason == R_LAST_PART:
@@ -616,10 +506,10 @@ fn drop_last(em: &mut Em, v: u32, proj: &List[Proj]) -> Result[void, string]:
         em.code.zero(ls[usize(*s)])
     .Ok(())
 
-## `Drop` of part `p` of a local or a value: of its values in the root's
+## `Drop` of `portion` of part `p` of a local or a value: of its values in the root's
 ## locals, or loaded from what the local's reference names, while each enum on
 ## the way holds the variant the path takes.
-fn drop_part(em: &mut Em, p: &Place) -> Result[void, string]:
+fn drop_part(em: &mut Em, p: &Place, portion: u8) -> Result[void, string]:
     let base: (u32, u32)? = .None
     let ls: *List[u32] = box([])
     let root = NONE
@@ -655,7 +545,7 @@ fn drop_part(em: &mut Em, p: &Place) -> Result[void, string]:
         open = 1
         base = .Some((ls[0], 0))
     match base:
-        .Some((at, off)) => return drop_at(em, at, off, root, &proj, open)
+        .Some((at, off)) => return drop_at(em, at, off, root, &proj, portion, open)
         .None => pass
     let mut path = Path::new(&mut em.link.cx, root)
     let k: usize = 0
@@ -679,10 +569,10 @@ fn drop_part(em: &mut Em, p: &Place) -> Result[void, string]:
         k = path.step(&mut em.link.cx, &proj, k).ok_or("a drop of a part out of its value")?
     em.steps += u64(proj.len() + path.width)
     values := [for x in 0..path.width => ls[usize(path.slot(x))]]
-    count_locals(em, &values, path.ty, false)?
+    release_portion(em, &Lies.Locals(values), path.ty, portion)?
     end_ifs(em, open)
 
-## [`drop_part`] of the part at `proj` of the `root` value `off` bytes past
+## [`drop_part`] of `portion` of the part at `proj` of the `root` value `off` bytes past
 ## the address in local `at`, inside `open` tests. A variant's test loads its
 ## enum's one cell, so a part costs its own values and not its owner's.
 fn drop_at(
@@ -691,6 +581,7 @@ fn drop_at(
     off: u32,
     root: u32,
     proj: &List[Proj],
+    portion: u8,
     open: i32,
 ) -> Result[void, string]:
     let open = open
@@ -727,8 +618,14 @@ fn drop_at(
                 k += 1
             .Deref => return .Err("a drop of a part out of its value")
     leaves := place.memory(em, ty)?.leaves.clone()
-    count_value(em, &Lies.Mem(at, off, leaves), ty, false)?
+    release_portion(em, &Lies.Mem(at, off, leaves), ty, portion)?
     end_ifs(em, open)
+
+fn release_portion(em: &mut Em, lies: &Lies, t: u32, portion: u8) -> Result[void, string]:
+    if portion == ALL:
+        count_value(em, lies, t, false)
+    else:
+        count_portion(em, lies, t, portion, false)
 
 fn end_ifs(em: &mut Em, open: i32) -> Result[void, string]:
     for _ in 0..open:
@@ -751,28 +648,7 @@ pub fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
     t := em.ty_of(v)
     if !em.needs_drop(t):
         return .Ok(())
-    ended := em.ended.get(&v).map(fn(e): e.clone())
-    match &ended:
-        .Some(e) =>
-            em.code.get(e.flag)
-            em.code.block(op.IF)
-            spread := em.link.cx.is_block(t)
-            for part in &e.lent:
-                lies := if spread:
-                    leaves := place.memory(em, part.ty)?.leaves.clone()
-                    Lies.Mem(ls[0], part.at, leaves)
-                else:
-                    n := em.classes_of(part.ty)?.len()
-                    Lies.Locals(ls.slice(usize(part.at), usize(part.at) + n))
-                count_portion(em, &lies, part.ty, part.portion, false)?
-            em.code.op(op.ELSE)
-        .None => pass
     count_locals(em, ls, t, false)?
-    match &ended:
-        .Some(e) =>
-            em.code.op(op.END)
-            em.code.zero(e.flag)
-        .None => pass
     em.steps += u64(ls.len())
     for x in &*ls:
         em.code.zero(*x)

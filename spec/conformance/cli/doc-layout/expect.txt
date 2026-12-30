@@ -2,6 +2,7 @@
 run: hd doc --out site
 file: site/style.css
 file: site/assets/doc.js
+file: site/assets/favicon.svg
 file: site/fonts/inter-latin.woff2
 file: site/fonts/dm-mono-latin.woff2
 same-text: site/pkg/trait.Six.html want/trait.Six.html.txt

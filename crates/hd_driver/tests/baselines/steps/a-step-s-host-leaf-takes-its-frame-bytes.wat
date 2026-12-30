@@ -7,8 +7,7 @@
     i32.const 44
     i32.const 10
     call $rt:new
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     i32.const 0
     i32.const 44
     memory.fill $heap

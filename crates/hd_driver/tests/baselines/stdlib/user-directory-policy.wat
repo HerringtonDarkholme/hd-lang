@@ -1617,7 +1617,7 @@
   (import "fixture" "impl Env for ScriptedEnv.get" (func $"impl Env for ScriptedEnv.get" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -2659,7 +2659,7 @@
             i32.const 1
             i32.const 305 ;; &"/"
             i32.const 1
-            call $rt:bytes_mismatch
+            call $bytes_mismatch
             i32.const 1
             i32.eq
           else

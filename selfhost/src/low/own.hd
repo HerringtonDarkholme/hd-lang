@@ -5,21 +5,22 @@
 ## type that counts hold no count: a loan's.
 ##
 ## Cost: O(1) a statement, plus the steps of its place and the values it counts.
-use pkg.emit.layout.{COUNTED, INPUT_TRANSFER}
 use pkg.emit.type_counts.{ALL, THIN}
-use pkg.low.call.end_argument
 use pkg.low.cell
-use pkg.low.count.{address, count, portion, unless_null}
+use pkg.low.count.{address, count, portion}
 use pkg.low.lower.Lower
 use pkg.low.variant
-use pkg.tir.body.{BARE_LOCAL, L_PARAM, Place, READ_BY_TAG, is_const}
+use pkg.tir.body.{BARE_LOCAL, Place, READ_BY_TAG, is_const}
 use pkg.tir.count.{
     AT_ENTRY,
     AT_OPERATION,
+    PART_LOCAL,
     PART_OPERAND,
+    PART_REFERENCES,
     R_EXIT_DROP,
     R_LAST_PART,
     R_OVERWRITTEN,
+    R_REFERENCES,
     drop_reason,
     starts,
 }
@@ -33,7 +34,7 @@ use pkg.types.intern.NONE
 pub fn enter(l: &mut Lower, given: &List[(u32, List[u32])]) -> Result[void, string]:
     b := l.b
     root := b.sub_root[usize(l.sub)]
-    for (p, why) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY):
+    for (p, why) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_LOCAL):
         l.program.because(why)
         t := b.local_ty[usize(p)]
         of := given.iter().find(fn(g): g._0 == p).map(fn(g): g._1.clone())
@@ -45,11 +46,12 @@ pub fn enter(l: &mut Lower, given: &List[(u32, List[u32])]) -> Result[void, stri
                 at := l.at_local(p)?
                 count(l, t, &at, true, false)?
             continue
-        # The caller of a function value gives the counts of such an argument that
-        # it does not lend.
-        param := b.local_flags[usize(p)] & L_PARAM != 0
-        lent := param && l.sub != 0 && l.cx().flag(t, INPUT_TRANSFER)
-        portion(l, t, if lent: THIN else: ALL, &.Values(vs), true, false)?
+        count(l, t, &.Values(vs), true, false)?
+    for (p, why) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_REFERENCES):
+        l.program.because(why)
+        let .Some((_, vs)) = given.iter().find(fn(g): g._0 == p) else:
+            return .Err("an entry that counts the references of no parameter")
+        portion(l, b.local_ty[usize(p)], THIN, &.Values(vs.clone()), true, false)?
     .Ok(())
 
 ## Whether the count of value `r` moves into `user`, which reads it.
@@ -100,8 +102,9 @@ pub fn drop(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
     if w & BARE_LOCAL != 0:
         return drop_local(l, w & ~BARE_LOCAL, reason, at_start)
     p := l.b.decode_place(w).ok_or("a malformed place")?
-    if !p.proj.is_empty():
-        return drop_part(l, &p, reason == R_LAST_PART, at_start)
+    of := if reason == R_REFERENCES: THIN else: ALL
+    if !p.proj.is_empty() || of != ALL:
+        return drop_part(l, &p, of, reason == R_LAST_PART, at_start)
     let .Value(v) = p.root else:
         return .Err("a drop of no local or value")
     if is_const(v) || !l.made(v) || by_tag(l, v): .Ok(()) else: end_value(l, v, at_start)
@@ -114,7 +117,7 @@ pub fn end_value(l: &mut Lower, v: u32, at_start: bool) -> Result[void, string]:
     if !l.cx().needs_drop(t):
         return .Ok(())
     vs := l.values(v)?
-    end_argument(l, v, &vs, fn(l): count(l, t, &.Values(vs.clone()), false, at_start))
+    count(l, t, &.Values(vs), false, at_start)
 
 # Whether value `v` only decides on the tag of an enum where that lies.
 fn by_tag(l: &Lower, v: u32) -> bool:
@@ -156,10 +159,10 @@ fn drop_local(l: &mut Lower, p: u32, reason: u32, at_start: bool) -> Result[void
         l.clear_vars(&vars)
     .Ok(())
 
-# `Drop` of part `p` of a local or a value, while each enum on the way holds the
+# `Drop` of portion `of` of part `p` of a local or a value, while each enum on the way holds the
 # variant that the path takes. The `last` part that a value holds ends it, and
 # nothing tests for the variants on the way.
-fn drop_part(l: &mut Lower, p: &Place, last: bool, at_start: bool) -> Result[void, string]:
+fn drop_part(l: &mut Lower, p: &Place, of: u8, last: bool, at_start: bool) -> Result[void, string]:
     match p.root:
         .Local(_) => pass
         .Value(v) =>
@@ -191,7 +194,7 @@ fn drop_part(l: &mut Lower, p: &Place, last: bool, at_start: bool) -> Result[voi
         ty = t
         k += steps
     if l.open:
-        count(l, ty, &at, false, at_start)?
+        portion(l, ty, of, &at, false, at_start)?
     l.place(after)
     .Ok(())
 

@@ -207,7 +207,7 @@ fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, *List[u32])?, string]:
 ## locals: a borrow outlives no part of its value, and one that counts nothing
 ## is never released.
 fn names_part(em: &mut Em, i: u32, whole: u32) -> bool:
-    if em.susp.on || em.ended.contains_key(&i):
+    if em.susp.on:
         return false
     em.b.read_mode(usize(i)) == READ_BORROW || !em.needs_drop(em.ty_of(whole))
 
@@ -472,7 +472,7 @@ pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, strin
 ## copies each value once.
 pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     borrowed := em.loans.contains_key(&i)
-    fresh := !borrowed && !em.susp.on && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
+    fresh := !borrowed && !em.susp.on && !em.vals.contains_key(&i)
     m := em.link.cx.members(em.ty_of(i))
     let mut kept: List[bool] = []
     let any = false

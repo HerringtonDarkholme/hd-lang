@@ -59,7 +59,6 @@ fn read_conditional(callback: fn(Conditional) -> usize, value: Conditional) -> u
     callback(value)
 > std/rt_tests.stage_case/read_conditional
 >   release counted reference (last use)
->   release std.rt_tests.stage_case.Conditional (last use)
 >   release fn(std.rt_tests.stage_case.Conditional) -> usize (last use)
 
 @inline(.Never)
@@ -67,7 +66,6 @@ fn read(callback: fn(Resource) -> usize, value: Resource) -> usize:
     callback(value)
 > std/rt_tests.stage_case/read
 >   release counted reference (last use)
->   release std.rt_tests.stage_case.Resource [seen] (last use)
 >   release fn(std.rt_tests.stage_case.Resource) -> usize (last use)
 
 @inline(.Never)
@@ -75,7 +73,6 @@ fn identity(callback: fn(Resource) -> Resource, value: Resource) -> Resource:
     callback(value)
 > std/rt_tests.stage_case/identity
 >   release counted reference (last use)
->   release std.rt_tests.stage_case.Resource [seen] (last use)
 >   release fn(std.rt_tests.stage_case.Resource) -> std.rt_tests.stage_case.Resource (last use)
 
 fn keep(value: Resource) -> Resource:
@@ -150,8 +147,7 @@ fn read_spread[Args < Tuple](callback: Fn[Args, usize, $()], value: Args) -> usi
     callback(value...)
 > std/rt_tests.stage_case/read_spread
 >   release counted reference (last use)
->   release counted reference (last use)
->   release (std.rt_tests.stage_case.EmptyResource, std.rt_tests.stage_case.Resource, (), string, std.rt_tests.stage_case.EmptyResource) [1.seen, 3.0] (last use)
+>   release string (last use)
 >   release fn(std.rt_tests.stage_case.EmptyResource, std.rt_tests.stage_case.Resource, (), string, std.rt_tests.stage_case.EmptyResource) -> usize (last use)
 
 fn mixed_size(
@@ -214,12 +210,11 @@ fn delayed_size!(value: Resource) -> usize $ Clock:
 fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
     let constructor = delayed_size
 > std/rt_tests.stage_case/prepared_native
->   release counted reference (last use)
->   release std.rt_tests.stage_case.Resource [seen] (last use)
 >   release fn!(std.rt_tests.stage_case.Resource) -> usize $ std.time.Clock (last use)
     if literal:
         constructor = fn!(value: Resource) -> usize $ Clock:
 > std/rt_tests.stage_case/prepared_native
+>   retain counted reference (stored)
 >   release counted reference (last use)
 > std/rt_tests.stage_case/prepared_native
 >   release counted reference (cancelled)
@@ -241,6 +236,7 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
     owned.push(23)
     constructor(Resource { seen: seen, owned: owned })
 >   retain counted reference (stored)
+>   release counted reference (last use)
 >   release counted reference (last use)
 
 pub fn main!() -> void $ Clock:

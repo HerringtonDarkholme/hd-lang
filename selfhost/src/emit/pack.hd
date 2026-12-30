@@ -114,7 +114,6 @@ fn settled(f: &Func, env: &Env, called: &Called) -> bool?:
     if (
         !f.coalesced
         || f.raw.is_some()
-        || f.is_low()
         || read_whole(f, false)
         || wide.wide(&f.params, &f.results)
         || !bulk.alone(f)
@@ -305,7 +304,7 @@ tests:
             if runtime(&em, at).is_some():
                 known.push((at, u32(of.params.len()), of.results))
         # All that `clean.runtime` names, and the operators.
-        assert_equal(known.len(), 16)
+        assert_equal(known.len(), 20)
         of := Unit { names: [for (at, _, _) in &known => .Inst(at)] }
         env := environment(&mut em, &of).unwrap()
         for k in 0..known.len():

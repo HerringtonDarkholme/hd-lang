@@ -10,6 +10,7 @@
 //!
 //! cost: a module's bytes go to its file, never through the program.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -27,7 +28,8 @@ use crate::{Pipeline, disk, engine};
 
 /// A module, or a native image with its metadata.
 pub(crate) struct Module {
-    /// The module, or of an image the sections that say what it is.
+    /// The module's Wasm bytes, or empty when [`Self::native`] holds an open
+    /// native image.
     pub(crate) wasm: Vec<u8>,
     /// Whether hd linked it, in this command.
     pub(crate) linked: bool,
@@ -48,10 +50,25 @@ impl Module {
 
     pub(crate) fn native(native: Native) -> Module {
         Module {
-            wasm: native.metadata.clone(),
+            wasm: Vec::new(),
             linked: false,
             key: native.key,
             native: Some(native),
+        }
+    }
+
+    /// Startup metadata sections (imports, exports, host contract), without
+    /// reading cold panic-position sections from disk.
+    pub(crate) fn metadata(&self) -> &[u8] {
+        self.native.as_ref().map_or(&self.wasm, |n| &n.metadata)
+    }
+
+    /// Complete Wasm bytes or full native metadata projection (including cold
+    /// panic-position sections).
+    pub(crate) fn full_metadata(&self) -> Result<Cow<'_, [u8]>, String> {
+        match &self.native {
+            Some(native) => native.full_metadata().map(Cow::Owned),
+            None => Ok(Cow::Borrowed(&self.wasm)),
         }
     }
 }
@@ -338,7 +355,7 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 /// says of itself.
 fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Option<Vec<u8>>) {
     out.u8(module.native.is_some().into());
-    put_said(out, &module.wasm);
+    put_said(out, module.metadata());
     put_text(out, text);
     put_c_tables(out, c_tables);
     out.u64(kept().add(module));
@@ -443,14 +460,27 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 
 /// The module or image that a file has (Prebuilt Modules, `cli.wasm.*`):
 /// what it says of itself, or why it cannot be read. The program judges that.
-pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+/// Opening a native image reads only its 40-byte tail and small startup
+/// sections, so it runs inline; reading a raw `.wasm` file can read megabytes
+/// so it runs on a worker thread.
+pub(super) fn dispatch_prebuilt(r: &mut Reader<'_>) -> super::Dispatch {
     let path = PathBuf::from(r.str());
     let image = flag(r);
-    whole(r)?;
-    let module = if image {
-        Native::open(&path).map(Module::native)
+    if let Err(why) = whole(r) {
+        return super::Dispatch::Now(Err(why));
+    }
+    if image {
+        super::Dispatch::Now(Ok(prebuilt_open(&path, true)))
     } else {
-        std::fs::read(&path)
+        super::Dispatch::Later(Box::new(move || Ok(prebuilt_open(&path, false))))
+    }
+}
+
+fn prebuilt_open(path: &Path, image: bool) -> Vec<u8> {
+    let module = if image {
+        Native::open(path).map(Module::native)
+    } else {
+        std::fs::read(path)
             .map(Module::wasm)
             .map_err(|e| e.to_string())
     };
@@ -459,12 +489,12 @@ pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     match module {
         Ok(module) => {
             out.u8(module.native.is_some().into());
-            put_said(&mut out, &module.wasm);
+            put_said(&mut out, module.metadata());
             out.u64(kept().add(module));
         }
         Err(why) => out.str(&why),
     }
-    Ok(out.bytes)
+    out.bytes
 }
 
 /// The real path of each path, as far as it exists
