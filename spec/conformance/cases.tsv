@@ -1848,8 +1848,11 @@ std/collections/map-methods/map-properties.hd	runtime	accept	std/collections.md#
 lang/modules/prelude/map-remove-absent-key.hd	runtime	accept	std/collections.md#r-std-collections.core.methods
 lang/functions/parameters/defaults-reference-earlier-parameters.hd	runtime	accept	lang/07-functions.md#default-values
 lang/functions/parameters/a-default-may-refer-to-what-it-makes.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/a-default-may-gather-references-to-what-it-makes.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/a-default-may-not-refer-to-each-iterations-temporary.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.scope.loop
 lang/functions/parameters/a-waiting-call-keeps-what-a-default-refers-to.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
 lang/functions/parameters/a-local-function-default-may-refer-to-what-it-makes-or-captures.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/a-bang-call-of-a-local-function-may-omit-arguments.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
 lang/functions/parameters/default-later-parameter-earlier-twin.hd	type	reject	lang/07-functions.md#default-values
 lang/expressions/primary-expressions/copy-update-source-order-observed.hd	runtime	accept	lang/05-expressions.md#data-expressions
 lang/expressions/primary-expressions/copy-update-reads-source-at-spread.hd	runtime	accept	lang/05-expressions.md#r-expr.update.copy-time
@@ -6013,6 +6016,8 @@ lang/references/dependent-results/dependent-result-generic-enum.hd	type	accept	l
 lang/references/dependent-results/origins/dependent-result-try.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.origin.try
 lang/references/dependent-results/dependent-result-call.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.call
 lang/references/dependent-results/a-receiver-that-only-a-result-refers-to-stays-alive.hd	runtime	accept	lang/13-values-and-references.md#r-ref.dep.temporary
+lang/references/dependent-results/a-list-of-references-to-each-iterations-temporary-outlives-them.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.scope.loop
+lang/references/dependent-results/a-comprehension-may-give-references-to-the-list-it-reads.hd	runtime	accept	lang/13-values-and-references.md#r-ref.dep.scope.temporary
 lang/references/dependent-results/a-returned-function-parameter-takes-no-capturing-closure.hd	type	reject	lang/13-values-and-references.md#r-ref.local.escape.fn-capture
 lang/references/dependent-results/dependent-result-capture-static.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.static.fn-conjunction
 lang/references/dependent-results/dependent-result-trait.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.trait

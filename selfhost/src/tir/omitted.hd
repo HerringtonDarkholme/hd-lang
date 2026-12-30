@@ -24,6 +24,10 @@
 ## The default of a local function's parameter is a closure in a local of its own, which
 ## only calls name, so [`keep_local`] adds the same parameters to the closure's type.
 ##
+## A list of references is filled by calls that take a `&mut` to it. So where the value
+## may hold one that is changed through a reference, all that the default gives to a
+## call or stores behind a reference counts as a part of it.
+##
 ## Cost: [`rooms`] follows each value and local that may reach a default's value once,
 ## for all of the body's defaults; the rewrites are one pass over the body.
 use pkg.tir.body.{
@@ -38,6 +42,7 @@ use pkg.tir.body.{
     PROJ_FIELD,
     PROJ_VARIANT,
     READ_COPY,
+    READ_MOVE,
     REF_LOCAL,
     REF_MUT,
     ROOT_LOCAL,
@@ -91,11 +96,30 @@ pub fn rooms(pool: &Pool, b: &Body, defaults: &List[u32]) -> List[List[Room]]:
     walk.kept_locals = List::filled(b.local_ty.len(), false)
     walk.stores = [for _ in &b.local_ty => []]
     walk.breaks = {}
+    walk.changed_locals = List::filled(b.local_ty.len(), false)
+    walk.moved = List::filled(b.local_ty.len(), false)
+    walk.changed_values = List::filled(b.len(), false)
+    walk.behind = [for _ in &b.sub_root => []]
     for i in 0..b.len():
         if b.tags[i] == STORE:
-            match view(b, b.a[i]).local():
+            to := view(b, b.a[i])
+            match to.local():
                 .Some(l) => walk.stores[usize(l)].push((walk.sub[i], b.b[i]))
                 .None => pass
+            if to.has_deref(b):
+                walk.behind[usize(walk.sub[i])].push(b.b[i])
+        else if b.tags[i] == REF && b.b[i] & REF_MUT != 0:
+            match view(b, b.a[i]).root:
+                .Local(l) => walk.changed_locals[usize(l)] = true
+                .Value(v) => walk.changed_values[usize(v)] = true
+                _ => pass
+        else if b.tags[i] == READ && b.b[i] == READ_MOVE:
+            from := view(b, b.a[i])
+            match from.local():
+                .Some(l) if !from.has_deref(b) => walk.moved[usize(l)] = true
+                _ => pass
+        else if b.tags[i] == CALL || b.tags[i] == CALL_VALUE:
+            walk.behind[usize(walk.sub[i])].extend(b.call_args(i))
         else if b.tags[i] == BREAK && b.b[i] != NONE:
             to := b.label_inst[usize(b.a[i])]
             let mut from = walk.breaks.remove(&to).unwrap_or([])
@@ -104,6 +128,7 @@ pub fn rooms(pool: &Pool, b: &Body, defaults: &List[u32]) -> List[List[Room]]:
     let mut out: List[List[Room]] = []
     for sub in defaults:
         walk.at = *sub
+        walk.followed = false
         walk.reach(b.sub_root[usize(*sub)])
         walk.run()
         # A sub-body's values and locals are its own, so each is found once.
@@ -133,6 +158,15 @@ struct Walk['a]:
     # those that leave a block early.
     stores: List[List[(u32, u32)]] = []
     breaks: Map[u32, List[u32]] = {}
+    # The locals and values that a reference may change, and by sub-body the values
+    # that may be stored through a reference, by a `Store` or by a call.
+    changed_locals: List[bool] = []
+    changed_values: List[bool] = []
+    behind: List[List[u32]] = []
+    # The locals that a read moves out of, whose value nothing refers to any more.
+    moved: List[bool] = []
+    # Whether those of the default at hand are followed.
+    followed: bool = false
     work: List[u32] = []
 
 impl['a] Walk['a]:
@@ -143,11 +177,27 @@ impl['a] Walk['a]:
             return
         self.values[usize(v)] = true
         self.work.push(v)
+        if self.changed_values[usize(v)]:
+            self.follow()
+
+    # A list or another value that holds references is changed through a reference to
+    # it, as each element of `[&a, &b]` is pushed. What the default stores behind any
+    # reference or gives to any call may be there.
+    fn follow(&mut self) -> void:
+        if self.followed:
+            return
+        self.followed = true
+        for v in self.behind[usize(self.at)].clone():
+            if !is_const(v):
+                self.lent(usize(v))
+            self.reach(v)
 
     fn reach_local(&mut self, l: u32) -> void:
         if self.locals[usize(l)]:
             return
         self.locals[usize(l)] = true
+        if self.changed_locals[usize(l)] && self.pool.ref_slots(self.b.local_ty[usize(l)]) != 0:
+            self.follow()
         for (sub, v) in self.stores[usize(l)].clone():
             if sub == self.at:
                 self.reach(v)
@@ -157,10 +207,11 @@ impl['a] Walk['a]:
             self.kept_values[v] = true
             self.found._1.push(word(v))
 
-    # A local that another sub-body stores into, which this one captures, is not its own.
+    # A local that another sub-body stores into, which this one captures, is not its own,
+    # and one that moved on holds nothing.
     fn keep_local(&mut self, l: usize) -> void:
         own := self.stores[l].iter().any(fn(row): row._0 == self.at)
-        if own && !self.kept_locals[l]:
+        if own && !self.moved[l] && !self.kept_locals[l]:
             self.kept_locals[l] = true
             self.found._0.push(word(l))
 
@@ -563,6 +614,17 @@ tests:
             v := c.make(c.counted)
             c.t.call(&.Item(8, 0), &[v], &.None, c.near, 1)
         , ["%0 *Own"])
+        judge("what a call puts into a list, which moves on", fn(c: &mut Case) -> u32:
+            all := c.pool.intern_ty(&.Adt(.Declared(6), c.pool.list(&[c.near])))
+            made := c.make(all)
+            l := c.hold(made, all)
+            v := c.make(c.counted)
+            part := c.refer(.Value(v), [.Deref])
+            to := c.pool.reference(all, true, false)
+            into := c.t.emit(REF, BARE_LOCAL | l, REF_LOCAL | REF_MUT, to, 1)
+            _ := c.t.call(&.Item(8, 0), &[into, part], &.None, u32(VOID), 1)
+            c.t.get(l, READ_MOVE, all, 1)
+        , ["%2 *Own"])
         judge("what a trait value is made of", fn(c: &mut Case) -> u32:
             v := c.make(c.counted)
             l := c.hold(c.refer(.Value(v), [.Deref]), c.near)
