@@ -14,7 +14,7 @@ fn add(stock: &mut Stock, n: i32) -> void:
 >   local $1 n: i32 [param read]
 >   %0 = Read copy [*$0 .count] : i32
 >   %1 = Read copy [$1] : i32
->   %2 = Prim Add [%0 %1] : i32
+>   %2 = Prim Add overflow [%0 %1] : i32
 >   %3 = Store [*$0 .count] %2 : ()
 >   %4 = Block - : ()
 

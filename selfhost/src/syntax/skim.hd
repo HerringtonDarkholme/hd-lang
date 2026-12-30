@@ -10,7 +10,6 @@
 ## depth).
 
 use std.cmp.{max, min}
-use std.collections.Set
 use std.simd.Simd
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.lexer.{Lexed, NONE, PLAIN, TokenBuf}
@@ -176,23 +175,36 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
         words: words(source, tokens),
     }
 
+let HANDLE_CALL_BYTES: List[u8] = [0x68, 0x61, 0x6E, 0x64, 0x6C, 0x65, 0x5F, 0x63, 0x61, 0x6C, 0x6C]
+
 # The names after a `.` or a `::`, which may be methods', and `handle_call`,
 # whose call reads what it does not name: each as [`word_of`] has it, in order.
-# Cost: one look at each token.
+# Cost: one look at each token, reusing one scratch buffer (zero Set / slice
+# heap allocations per member).
 fn words(source: &List[u8], tokens: &TokenBuf) -> List[u32]:
-    remote := HANDLE_CALL.to_utf8()
-    let mut met: Set[List[u8]] = Set::new()
-    for k in 0..tokens.len():
+    count := tokens.kind.len()
+    let mut out: List[u32] = List::with_capacity(count / 8 + 8)
+    let mut scratch: List[u8] = List::with_capacity(64)
+    let prev: u8 = 0
+    for k in 0..count:
         kind := tokens.kind[k]
-        if kind != IDENT && kind != RAW_IDENT:
-            continue
-        let (mut lo, mut hi) = (usize(tokens.start[k]), usize(tokens.end[k]))
-        if kind == RAW_IDENT:
-            (lo, hi) = (lo + 1, hi - 1)
-        member := k > 0 && (tokens.kind[k - 1] == DOT || tokens.kind[k - 1] == COLON_COLON)
-        if member || hi - lo == remote.len() && source.slice(lo, hi) == remote:
-            _ := met.insert(source.slice(lo, hi))
-    let mut out = [for word in &met => hashed(word)]
+        if kind == IDENT || kind == RAW_IDENT:
+            member := prev == DOT || prev == COLON_COLON
+            if member:
+                let (mut lo, mut hi) = (usize(tokens.start[k]), usize(tokens.end[k]))
+                if kind == RAW_IDENT:
+                    (lo, hi) = (lo + 1, hi - 1)
+                scratch.clear()
+                for i in lo..hi:
+                    scratch.push(source[i])
+                out.push(hashed(&scratch))
+            else:
+                let (mut lo, mut hi) = (tokens.start[k], tokens.end[k])
+                if kind == RAW_IDENT:
+                    (lo, hi) = (lo + 1, hi - 1)
+                if word_is(source, lo, hi, &HANDLE_CALL_BYTES):
+                    out.push(hashed(&HANDLE_CALL_BYTES))
+        prev = kind
     out.sort()
     out.dedup()
     out
@@ -229,7 +241,7 @@ fn word_is(source: &List[u8], start: u32, end: u32, bytes: &List[u8]) -> bool:
 # The logical lines (`lex.line.logical`): each line whose first token is
 # outside brackets, with the lines inside brackets that it continues.
 fn logical_lines(source: &List[u8], tokens: &TokenBuf) -> List[Logical]:
-    let mut out: List[Logical] = []
+    let mut out: List[Logical] = List::with_capacity(tokens.line_start.len())
     let depth: u32 = 0
     let line: usize = 0
     # Of the line so far: whether it has a suite's opener, or an `impl`.
@@ -312,7 +324,7 @@ fn header_kind(kind: u8) -> u8:
 fn next_outdent(tokens: &TokenBuf, logical: &List[Logical]) -> List[usize]:
     count := logical.len()
     let mut out = List::filled(count, count)
-    let mut stack: List[usize] = []
+    let mut stack: List[usize] = List::with_capacity(32)
     let n = count
     while n > 0:
         n -= 1
@@ -325,7 +337,7 @@ fn next_outdent(tokens: &TokenBuf, logical: &List[Logical]) -> List[usize]:
     out
 
 fn body_ranges(source: &List[u8], tokens: &TokenBuf, logical: &List[Logical]) -> List[BodyRange]:
-    let mut ranges: List[BodyRange] = []
+    let mut ranges: List[BodyRange] = List::with_capacity(logical.len() / 8 + 4)
     outdent := next_outdent(tokens, logical)
     for n in 0..logical.len():
         line := logical[n].line
@@ -470,7 +482,7 @@ pub fn code_line_starts(tokens: &TokenBuf) -> List[u32]:
 # The code lines: each line on which a token or a documentation comment
 # starts, as (line start, content end).
 fn code_lines(tokens: &TokenBuf, ends: &List[usize]) -> List[(u32, u32)]:
-    let mut out: List[(u32, u32)] = []
+    let mut out: List[(u32, u32)] = List::with_capacity(tokens.line_start.len())
     let doc: usize = 0
     comments := tokens.com_kind.len()
     while doc < comments && tokens.com_kind[doc] == PLAIN:
@@ -712,7 +724,13 @@ fn text_hash(
 ) -> Hash128:
     let mut hidden = hidden_spans
     hidden.sort()
-    let mut bytes = joined(source.len() + tokens.len())
+    # When hidden ranges skip most function bodies, avoid zeroing the full
+    # `source.len() + tokens.len()` upfront; `Joined.reserve` grows if needed.
+    initial := if hidden.is_empty():
+        source.len() + tokens.len()
+    else:
+        max(256, (source.len() + tokens.len()) / 4)
+    let mut bytes = joined(initial)
     let mut indents: List[u16] = [0]
     let h: usize = 0
     let l: usize = 0
@@ -829,6 +847,12 @@ tests:
         # An interpolation holds code, and a plain string none.
         assert_equal(words("\"a.b \${x.one(\"\${y.two()}\")} \$x.no\""), of(["one", "two"]))
         assert_equal(words("handle_call!(x)"), of([HANDLE_CALL]))
+        # Boundaries: duplicate member names dedup, near-miss `handle_call`
+        # spellings are excluded, and raw `handle_call` is matched.
+        assert_equal(
+            words("x.one().one().`one`() + handle_calls(1) + handle_cal(2) + `handle_call`(3)"),
+            of(["one", HANDLE_CALL]),
+        )
 
     it("joins more bytes than it had room for"):
         source := List::filled(100, u8(7))

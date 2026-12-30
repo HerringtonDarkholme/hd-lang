@@ -35,7 +35,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $maybe_change (param $alias i32) (param $change i32) (local $value.1 i32) (local $value.0 i32) (local $size i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $maybe_change (param $alias i32) (param $change i32) (local $value.0 i32) (local $value.1 i32) (local $size i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 18 |     if change:
     block
       local.get $change
@@ -48,10 +48,6 @@
         i32.load $heap
         i32.const 2097152
         i32.and
-        local.get $value.1
-        i32.const 2097152
-        i32.and
-        i32.ne
         if
           call $rt:panic'1
           unreachable
@@ -63,8 +59,6 @@
           i32.load $heap
           i32.const 4128768
           i32.and
-          local.get $value.1
-          i32.ne
           if
             call $rt:panic'2
             unreachable
@@ -481,11 +475,6 @@
           i32.load $heap
           i32.const 2097152
           i32.and
-          local.get $t1
-          i32.load $heap offset=28
-          i32.const 2097152
-          i32.and
-          i32.ne
           if
             call $rt:panic'1
             unreachable
@@ -499,9 +488,6 @@
             i32.load $heap
             i32.const 4128768
             i32.and
-            local.get $t1
-            i32.load $heap offset=28
-            i32.ne
             if
               call $rt:panic'2
               unreachable
@@ -2046,11 +2032,6 @@
           i32.load $heap
           i32.const 2097152
           i32.and
-          local.get $t1
-          i32.load $heap offset=28
-          i32.const 2097152
-          i32.and
-          i32.ne
           if
             call $rt:panic'1
             unreachable
@@ -2064,9 +2045,6 @@
             i32.load $heap
             i32.const 4128768
             i32.and
-            local.get $t1
-            i32.load $heap offset=28
-            i32.ne
             if
               call $rt:panic'2
               unreachable

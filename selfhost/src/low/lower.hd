@@ -14,26 +14,24 @@ use pkg.low.intrinsic.{builtin, intrinsic}
 use pkg.low.variant
 use pkg.tir.body.{Body, Place, PlaceRoot, Proj, REF_MUT}
 use pkg.tir.tag
+use pkg.tir.tag.{
+    IN_RANGE,
+    NONNEG,
+    ON_OVERFLOW,
+    ON_SHIFT,
+    ON_ZERO,
+    OVERFLOW_PANIC,
+    PRIM_OP,
+    SHIFT_PANIC,
+    WRAPS,
+    ZERO_PANIC,
+}
 use pkg.types.intern.NONE
 use pkg.types.pool
 use std.cmp.max
 use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
-
-## Why the program stops, the `imm` of a `Stop`.
-pub let OVERFLOW: u64 = 0
-pub let ZERO_DIVISOR: u64 = 1
-pub let NEVER_RUN: u64 = 2
-pub let WRONG_SHIFT: u64 = 3
-
-# The proof bits of an operator word (`PrimOp`).
-let NONNEG: u32 = 0x8000_0000
-let EXACT: u32 = 0x4000_0000
-let OPERATOR: u32 = 0x3FFF_FFFF
-
-# The bit of an index's intrinsic word that a proof set: it is in range.
-let IN_RANGE: u32 = 0x8000_0000
 
 # Where the value of the root block goes: it is the function's.
 let RESULT: u32 = NONE - 1
@@ -77,10 +75,9 @@ pub trait Program:
     ) -> Result[(u32, List[(usize, usize)]), string]
     ## What the build knows value `v` to be, a `bool`.
     fn known(&mut self, v: u32) -> bool?
-    ## The symbol of the function that says why instruction `i` stops the
-    ## program, for one of the reasons above, and does not return; `.None`
-    ## where a trap is enough.
-    fn stops(&mut self, i: u32, reason: u64) -> u32?
+    ## The symbol of the function that stops the program for `why` at
+    ## instruction `i`, and does not return.
+    fn stops(&mut self, i: u32, why: string) -> u32
     ## The layouts of types.
     fn cx(&mut self) -> &mut Cx
 
@@ -145,17 +142,15 @@ pub struct Lower['a]:
     reached: List[bool] = []
     # The labels where the program stops, each with its reason and the
     # instruction that stops it.
-    stops: List[(u32, u64, u32)] = []
+    stops: List[(u32, string, u32)] = []
     # The instruction whose code is written.
     now: u32 = NONE
     # Whether code may run here: not after what ends a block.
     open: bool = true
     result: u32
-    wraps: bool
 
 ## Body `b`'s own function, whose parameters are the locals `params` and whose
-## result has type `result`. With `wraps`, its
-## integers wrap where a number has no place in its type.
+## result has type `result`.
 ##
 ## Its parameters are the values of `b`'s, and a value in memory is a reference
 ## to it, which its caller keeps as it is while the call runs. A result in
@@ -165,13 +160,11 @@ pub fn lower(
     program: &mut dyn Program,
     params: &List[u32],
     result: u32,
-    wraps: bool,
 ) -> Result[Func, string]:
     let mut l = Lower {
         b,
         wasm64: program.cx().wasm64,
         program,
-        wraps,
         result,
         targets: b.label_inst.clone().into_iter().collect(),
     }
@@ -344,7 +337,7 @@ impl['a] Lower['a]:
 
     # Stops the program for `reason` if `on` is not 0. The checks of one
     # instruction for one reason stop at one place, which a trace names.
-    fn stop_if(&mut self, on: u32, reason: u64) -> void:
+    fn stop_if(&mut self, on: u32, reason: string) -> void:
         last := self.stops.last()
         at := match last:
             .Some((at, why, i)) if why == reason && i == self.now => at
@@ -360,10 +353,9 @@ impl['a] Lower['a]:
     fn finish(&mut self) -> Result[Func, string]:
         for (at, reason, i) in &replace(&mut self.stops, []):
             self.place(at)
-            match self.program.stops(i, reason):
-                .Some(symbol) => _ := self.f.add(.Call, .None, &[], imm=u64(symbol))
-                .None => pass
-            _ := self.f.add(.Stop, .None, &[], imm=reason)
+            symbol := self.program.stops(i, reason)
+            _ := self.f.add(.Call, .None, &[], imm=u64(symbol))
+            _ := self.f.add(.Stop, .None, &[])
             self.open = false
         if self.open:
             return .Err("a body that does not end")
@@ -684,7 +676,7 @@ impl['a] Lower['a]:
             self.vals[i] = [self.two(.Equal, .I32, x, y)]
             return .Ok(())
         if t == tag.UNREACHABLE:
-            _ := self.f.add(.Stop, .None, &[], imm=NEVER_RUN)
+            _ := self.f.add(.Stop, .None, &[])
             self.open = false
             return .Ok(())
         if t == tag.CALL:
@@ -692,7 +684,7 @@ impl['a] Lower['a]:
             let mut args: List[u32] = []
             symbol := match self.program.callee(&*self.b, i)?:
                 .Dead =>
-                    _ := self.f.add(.Stop, .None, &[], imm=NEVER_RUN)
+                    _ := self.f.add(.Stop, .None, &[])
                     self.open = false
                     return .Ok(())
                 .Number(bits) =>
@@ -732,7 +724,7 @@ impl['a] Lower['a]:
                 vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
             self.vals[i] = vs
             if self.b.ty[at] == pool.NEVER:
-                _ := self.f.add(.Stop, .None, &[], imm=NEVER_RUN)
+                _ := self.f.add(.Stop, .None, &[])
                 self.open = false
             return .Ok(())
         .Err("no lowering yet of ${tag.TAG_NAMES[usize(t)]}")
@@ -886,7 +878,7 @@ impl['a] Lower['a]:
             match other:
                 .Some(label) => self.jump(label)
                 .None =>
-                    _ := self.f.add(.Stop, .None, &[], imm=NEVER_RUN)
+                    _ := self.f.add(.Stop, .None, &[])
                     self.open = false
             return
         ty := self.f.ty[usize(v)].unwrap_or(.I32)
@@ -1112,7 +1104,7 @@ impl['a] Lower['a]:
     # Arithmetic.
 
     fn prim(&mut self, i: u32, word: u32, ops: &List[u32]) -> Result[u32, string]:
-        p := word & OPERATOR
+        p := word & PRIM_OP
         n := self.num(self.b.value_ty(ops[0]).ok_or("an operand of no type")?)?
         if p == tag.P_NEG || p == tag.P_NOT:
             x := self.one(ops[0])?
@@ -1139,13 +1131,13 @@ impl['a] Lower['a]:
 
     # The negative of `x`, or its bits the other way.
     fn unary(&mut self, word: u32, t: u32, n: &Num, x: u32) -> u32:
-        p := word & OPERATOR
+        p := word & PRIM_OP
         float := n.ty == .F32 || n.ty == .F64
         if p == tag.P_NEG:
             if float:
                 return self.f.add(.Neg, .Some(n.ty), &[x])
             zero := self.f.number(n.ty, 0)
-            return self.exact(.Sub, n, zero, x, word & EXACT != 0)
+            return self.exact(.Sub, n, zero, x, word)
         # A bool's one bit, or every bit of the type.
         bool_ := match self.program.cx().stripped(t):
             .Prim(q) => q == pool.BOOL
@@ -1167,7 +1159,7 @@ impl['a] Lower['a]:
         .Some(if n.bits == 64: bits else: bits & ((u64(1) << n.bits) - 1))
 
     fn binary(&mut self, word: u32, n: &Num, x: u32, y: u32, divisor: u64?) -> Result[u32, string]:
-        p := word & OPERATOR
+        p := word & PRIM_OP
         float := n.ty == .F32 || n.ty == .F64
         let arithmetic: Op? = if p == tag.P_ADD:
             .Some(.Add)
@@ -1179,16 +1171,16 @@ impl['a] Lower['a]:
             .None
         match arithmetic:
             .Some(op) if float => return .Ok(self.two(op, n.ty, x, y))
-            .Some(op) => return .Ok(self.exact(op, n, x, y, word & EXACT != 0))
+            .Some(op) => return .Ok(self.exact(op, n, x, y, word))
             .None => pass
         if p == tag.P_DIV && float:
             return .Ok(self.two(.DivS, n.ty, x, y))
         if (p == tag.P_DIV || p == tag.P_REM) && !float:
-            return self.divide(p == tag.P_REM, n, x, y, word & NONNEG != 0, divisor)
+            return self.divide(p == tag.P_REM, n, x, y, word, divisor)
         if p == tag.P_SHL || p == tag.P_SHR:
-            return .Ok(self.shift(p == tag.P_SHL, n, x, y))
+            return .Ok(self.shift(p == tag.P_SHL, n, x, y, word))
         if p == tag.P_POW && !float:
-            return .Ok(self.power(n, x, y))
+            return .Ok(self.power(n, x, y, word))
         less := if n.signed: Op.LessS else: Op.LessU
         most := if n.signed: Op.LessEqualS else: Op.LessEqualU
         let test: (Op, u32, u32)? = if p == tag.P_EQ:
@@ -1231,19 +1223,19 @@ impl['a] Lower['a]:
         ones := self.f.number(n.ty, (u64(1) << n.bits) - 1)
         self.two(.And, n.ty, v, ones)
 
-    # The count is below the bits of the number shifted, or the program stops;
-    # its low bits count where numbers wrap.
-    fn shift(&mut self, left: bool, n: &Num, x: u32, y: u32) -> u32:
+    # A count that is not below the bits of the number shifted stops the program,
+    # or its low bits count, or `mode` says that there is none.
+    fn shift(&mut self, left: bool, n: &Num, x: u32, y: u32, mode: u32) -> u32:
         # The count's type may be another integer.
         of := self.f.ty[usize(y)].unwrap_or(.I32)
         let count = y
-        if self.wraps:
+        if mode & WRAPS != 0:
             ones := self.f.number(of, u64(n.bits) - 1)
             count = self.two(.And, of, y, ones)
-        else:
+        else if mode & ON_SHIFT != 0:
             most := self.f.number(of, u64(n.bits))
             over := self.two(.LessEqualU, .I32, most, y)
-            self.stop_if(over, WRONG_SHIFT)
+            self.stop_if(over, SHIFT_PANIC)
         # Its high half is 0, and no shift reads it.
         if of == .I64:
             count = self.f.add(.Narrow, .Some(.I32), &[count])
@@ -1252,7 +1244,7 @@ impl['a] Lower['a]:
         if left: self.cut(r, n) else: r
 
     # `base` to the power `times`, by squares: a step for each bit of it.
-    fn power(&mut self, n: &Num, base: u32, times: u32) -> u32:
+    fn power(&mut self, n: &Num, base: u32, times: u32, mode: u32) -> u32:
         of := self.f.ty[usize(times)].unwrap_or(.I32)
         let (square, left, acc) = (self.f.var_(n.ty), self.f.var_(of), self.f.var_(n.ty))
         one := self.f.number(n.ty, 1)
@@ -1275,7 +1267,7 @@ impl['a] Lower['a]:
         self.branch(is_odd, odd, next)
         self.place(odd)
         let (a, b) = (self.get(acc), self.get(square))
-        made := self.exact(.Mul, n, a, b, false)
+        made := self.exact(.Mul, n, a, b, mode)
         self.set(acc, made)
         self.place(next)
         k1 := self.get(left)
@@ -1287,7 +1279,7 @@ impl['a] Lower['a]:
         self.branch(goes, more, end)
         self.place(more)
         s := self.get(square)
-        up := self.exact(.Mul, n, s, s, false)
+        up := self.exact(.Mul, n, s, s, mode)
         self.set(square, up)
         self.jump(head)
         self.place(end)
@@ -1327,15 +1319,13 @@ impl['a] Lower['a]:
             return x
         self.cut(x, m)
 
-    # `x op y` of integers, which stops the program where the type has no
-    # such number, unless it is `proved` to have it. Below 64 bits the sum is
-    # made in more bits, where it is exact, and must be what its low bits say.
-    fn exact(&mut self, op: Op, n: &Num, x: u32, y: u32, proved: bool) -> u32:
-        if proved:
-            return self.two(op, n.ty, x, y)
-        if self.wraps:
+    # `x op y` of integers. Where the type has no such number, `mode` says if
+    # the program stops or the low bits count. Below 64 bits a tested sum is made
+    # in more bits, where it is exact, and must be what its low bits say.
+    fn exact(&mut self, op: Op, n: &Num, x: u32, y: u32, mode: u32) -> u32:
+        if mode & ON_OVERFLOW == 0:
             r := self.two(op, n.ty, x, y)
-            return self.cut(r, n)
+            return if mode & WRAPS != 0: self.cut(r, n) else: r
         if n.bits < 32:
             r := self.two(op, .I32, x, y)
             most := self.f.number(.I32, u64(1) << n.bits)
@@ -1346,7 +1336,7 @@ impl['a] Lower['a]:
                 half := self.f.number(.I32, u64(1) << (n.bits - 1))
                 from = self.two(.Add, .I32, r, half)
             over := self.two(.LessEqualU, .I32, most, from)
-            self.stop_if(over, OVERFLOW)
+            self.stop_if(over, OVERFLOW_PANIC)
             return r
         if n.bits == 32:
             wider := if n.signed: Op.WidenS else: Op.WidenU
@@ -1356,7 +1346,7 @@ impl['a] Lower['a]:
             r := self.f.add(.Narrow, .Some(.I32), &[wide])
             again := self.f.add(wider, .Some(.I64), &[r])
             over := self.two(.Unequal, .I32, again, wide)
-            self.stop_if(over, OVERFLOW)
+            self.stop_if(over, OVERFLOW_PANIC)
             return r
         r := self.two(op, .I64, x, y)
         zero := self.f.number(.I64, 0)
@@ -1376,7 +1366,7 @@ impl['a] Lower['a]:
             b := self.two(.Xor, .I64, if op == .Add: y else: x, r)
             both := self.two(.And, .I64, a, b)
             self.two(.LessS, .I32, both, zero)
-        self.stop_if(over, OVERFLOW)
+        self.stop_if(over, OVERFLOW_PANIC)
         r
 
     fn divide(
@@ -1385,17 +1375,16 @@ impl['a] Lower['a]:
         n: &Num,
         x: u32,
         y: u32,
-        nonneg: bool,
+        word: u32,
         known: u64?,
     ) -> Result[u32, string]:
-        signed := n.signed && !nonneg
-        if known.unwrap_or(0) == 0:
+        signed := n.signed && word & NONNEG == 0
+        if word & ON_ZERO != 0:
             zero := self.f.number(n.ty, 0)
             none := self.two(.Equal, .I32, y, zero)
-            self.stop_if(none, ZERO_DIVISOR)
+            self.stop_if(none, ZERO_PANIC)
         # Only -1 takes the least number out of its type.
-        minus := if n.bits == 64: u64(0xFFFF_FFFF_FFFF_FFFF) else: (u64(1) << n.bits) - 1
-        if signed && !rest && known.unwrap_or(minus) == minus:
+        if word & ON_OVERFLOW != 0:
             of_type := if n.bits == 64: u64(0xFFFF_FFFF_FFFF_FFFF) else: 0xFFFF_FFFF
             one := self.f.number(n.ty, of_type)
             # The least number, its sign extended in the value.
@@ -1403,7 +1392,7 @@ impl['a] Lower['a]:
             a := self.two(.Equal, .I32, x, low)
             b := self.two(.Equal, .I32, y, one)
             both := self.two(.And, .I32, a, b)
-            self.stop_if(both, OVERFLOW)
+            self.stop_if(both, OVERFLOW_PANIC)
         let op: Op = if rest:
             if signed: .RemS else: .RemU
         else:
@@ -1444,8 +1433,8 @@ tests:
         fn known(&mut self, v: u32) -> bool?:
             .None
 
-        fn stops(&mut self, i: u32, reason: u64) -> u32?:
-            .None
+        fn stops(&mut self, i: u32, why: string) -> u32:
+            0
 
         fn cx(&mut self) -> &mut Cx:
             &mut self.layouts
@@ -1459,7 +1448,7 @@ tests:
         root := b.close_block(block, v, result, 0)
         body := box(b.close(root, &[]))
         let mut program = Texts { asked: [], layouts: new_cx(new_pool(), new_env(), false) }
-        f := lower(body, &mut program, &[], result, false).unwrap()
+        f := lower(body, &mut program, &[], result).unwrap()
         assert_equal(f.verify(), .None)
         (f, program.asked)
 

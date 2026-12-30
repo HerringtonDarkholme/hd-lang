@@ -73,7 +73,7 @@
         unreachable
       end
       local.get $alias
-      i32.const 392 ;; &"b"
+      i32.const 360 ;; &"b"
       i32.const 1
       local.set $t1
       local.set $t3
@@ -196,7 +196,7 @@
         unreachable
       end
       local.get $alias
-      i32.const 392 ;; &"b"
+      i32.const 360 ;; &"b"
       i32.const 1
       local.set $t
       local.set $held
@@ -224,7 +224,7 @@
               local.get $t
               i32.const 0
               local.set $t
-              i32.const 368
+              i32.const 336
               local.set $t
               local.set $t
               br 1
@@ -432,7 +432,7 @@
         unreachable
       end
       local.get $alias
-      i32.const 392 ;; &"b"
+      i32.const 360 ;; &"b"
       i32.const 1
       local.set $held.1
       local.set $t2

@@ -53,7 +53,7 @@ fn evens(n: usize) -> List[usize]:
 >   %35 = Store [$6] %34 : ()
 >   %36 = Read copy [$6] : usize
 >   %37 = Prim Conv [1:usize] : usize
->   %38 = Prim Add [%36 %37] : usize
+>   %38 = Prim Add overflow [%36 %37] : usize
 >   %39 = Store [*$5 .at] %38 : ()
 >   %40 = Read copy [$6] : usize
 >   %41 = NewVariant #1 [%40] : usize?
@@ -78,7 +78,7 @@ fn evens(n: usize) -> List[usize]:
 >   %60 = Prim Conv [1:usize] : usize
 >   %61 = Block %60 : usize
 >   %62 = If %57 [%59 %61] : usize
->   %63 = Prim Add [%56 %62] : usize
+>   %63 = Prim Add overflow [%56 %62] : usize
 >   %64 = Store [*$5 .at] %63 : ()
 >   %65 = Read copy [$7] : usize
 >   %66 = NewVariant #1 [%65] : usize?
@@ -86,7 +86,7 @@ fn evens(n: usize) -> List[usize]:
 >   %68 = Block - : usize?
 >   %69 = Scope %68 [] : usize?
 >   %70 = Read copy [$4] : usize
->   %71 = Prim Rem [%70 2:usize] : usize
+>   %71 = Prim Rem proven [%70 2:usize] : usize
 >   %72 = Prim Eq [%71 0:usize] : bool
 >   %73 = Read copy [$4] : usize
 >   %74 = Ref mut local frame [$1] : &mut List[usize]
@@ -179,12 +179,12 @@ fn counted(n: usize) -> List[usize]:
 >   %48 = Read copy [$11] : u64
 >   %49 = Block %48 : u64
 >   %50 = Read copy [$11] : u64
->   %51 = Prim Sub [%50 1:u64] : u64
+>   %51 = Prim Sub overflow [%50 1:u64] : u64
 >   %52 = Block %51 : u64
 >   %53 = If %47 [%49 %52] : u64
 >   %54 = Read copy [$10] : usize
 >   %55 = Coerce 1:u64 [Identity -] : u64
->   %56 = Prim Div [%53 %55] : u64
+>   %56 = Prim Div zero [%53 %55] : u64
 >   %57 = Store [$13] %56 : ()
 >   %58 = Read copy [$13] : u64
 >   %59 = Call std/num/Integer.max_value for usize [] via Impl () : usize
@@ -198,7 +198,7 @@ fn counted(n: usize) -> List[usize]:
 >   %67 = If %61 [%66 -] : ()
 >   %68 = Read copy [$13] : u64
 >   %69 = Prim Conv [%68] : usize
->   %70 = Prim Add [%69 1:usize] : usize
+>   %70 = Prim Add overflow [%69 1:usize] : usize
 >   %71 = Store [$14] %70 : ()
 >   %72 = Read copy [$14] : usize
 >   %73 = Read copy [$14] : usize
@@ -229,7 +229,7 @@ fn counted(n: usize) -> List[usize]:
 >   %98 = Store [$6] %97 : ()
 >   %99 = Read copy [$6] : usize
 >   %100 = Prim Conv [1:usize] : usize
->   %101 = Prim Add [%99 %100] : usize
+>   %101 = Prim Add overflow [%99 %100] : usize
 >   %102 = Store [*$5 .at] %101 : ()
 >   %103 = Read copy [$6] : usize
 >   %104 = NewVariant #1 [%103] : usize?
@@ -254,7 +254,7 @@ fn counted(n: usize) -> List[usize]:
 >   %123 = Prim Conv [1:usize] : usize
 >   %124 = Block %123 : usize
 >   %125 = If %120 [%122 %124] : usize
->   %126 = Prim Add [%119 %125] : usize
+>   %126 = Prim Add overflow [%119 %125] : usize
 >   %127 = Store [*$5 .at] %126 : ()
 >   %128 = Read copy [$7] : usize
 >   %129 = NewVariant #1 [%128] : usize?

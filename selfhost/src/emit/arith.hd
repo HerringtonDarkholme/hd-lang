@@ -1,5 +1,8 @@
-## Scalar operators: checked, wrapping and proven integer arithmetic,
-## comparisons, shifts and casts (`types.arith.*`, `types.cast.*`).
+## Scalar operators: integer arithmetic at the mode its word states
+## (`pkg.tir.tag.MODE`), comparisons, shifts and casts (`types.arith.*`,
+## `types.cast.*`). The mode says whether an operation wraps, needs no test,
+## or tests, and for which panic; what is chosen here is the instructions, by
+## the operands' width and their constants.
 ##
 ## A bound is a 64-bit word read as the type's own signedness, and range
 ## arithmetic saturates there. That gives the bounds that exact arithmetic
@@ -13,20 +16,20 @@ use pkg.emit.request.MUL_DIVIDE
 use pkg.emit.sym.Sym
 use pkg.tir.body.is_const
 use pkg.tir.tag
-use pkg.tir.tag.PRIM_OPS
+use pkg.tir.tag.{
+    MODE,
+    NONNEG,
+    ON_OVERFLOW,
+    ON_SHIFT,
+    ON_ZERO,
+    OVERFLOW_PANIC,
+    PRIM_OP,
+    PRIM_OPS,
+    SHIFT_PANIC,
+    WRAPS,
+    ZERO_PANIC,
+}
 use pkg.types.pool
-
-pub let OVERFLOW: string = "integer-overflow: integer overflow"
-pub let ZERO: string = "integer-division-by-zero: division by zero"
-pub let SHIFT: string = "invalid-shift: shift count out of range"
-
-## The proof bits of an operator word (`PrimOp`): nonnegative operands,
-## and a result exact in its type.
-let NONNEG: u32 = 0x8000_0000
-let EXACT: u32 = 0x4000_0000
-
-## The operator of an operator word, without its proofs.
-pub let OPERATOR: u32 = 0x3FFF_FFFF
 
 ## The type `bool`, whose number is its primitive's.
 let BOOL_TY: u32 = 11
@@ -63,35 +66,26 @@ pub fn num(em: &Em, t: u32) -> Num:
 
 ## Pushes operator word `word` of `ops`, for instruction `i`'s value.
 pub fn operate(em: &mut Em, i: u32, word: u32, ops: &List[u32]) -> Result[void, string]:
-    p := word & OPERATOR
+    p := word & PRIM_OP
     if p == tag.P_SELECT:
         return select(em, i, ops)
     n := num(em, em.ty_of(ops[0]))
     if n.float && p != tag.P_CONV:
         return float(em, p, ops, n.bits == 32)
     wide := n.wide()
-    if p == tag.P_ADD || p == tag.P_SUB || p == tag.P_MUL || p == tag.P_NEG:
-        if em.wraps:
-            native(em, p, ops, wide)?
+    mode := word & MODE
+    if mode != 0:
+        if p == tag.P_DIV || p == tag.P_REM:
+            return divide(em, p == tag.P_DIV, ops, &n, word)
+        if p == tag.P_POW:
+            return power(em, ops, &n, mode)
+        if p == tag.P_SHL || p == tag.P_SHR:
+            return shift(em, p == tag.P_SHL, ops, &n, mode)
+        if mode & ON_OVERFLOW != 0:
+            return checked(em, p, ops, &n)
+        native(em, p, ops, wide)?
+        if mode & WRAPS != 0:
             wrap_to(em, n.bits, n.signed)
-            return .Ok(())
-        if word & EXACT != 0:
-            return native(em, p, ops, wide)
-        return checked(em, p, ops, &n, word & NONNEG != 0)
-    if p == tag.P_DIV || p == tag.P_REM:
-        return checked(em, p, ops, &n, word & NONNEG != 0)
-    if p == tag.P_POW:
-        return power(em, ops, &n)
-    if p == tag.P_SHL || p == tag.P_SHR:
-        shift(em, ops, n.bits, wide)?
-        if p == tag.P_SHL:
-            em.code.op(if wide: op.I64_SHL else: op.I32_SHL)
-            if !wide:
-                wrap_to(em, n.bits, n.signed)
-        else if n.signed:
-            em.code.op(if wide: op.I64_SHR_S else: op.I32_SHR_S)
-        else:
-            em.code.op(if wide: op.I64_SHR_U else: op.I32_SHR_U)
         return .Ok(())
     if p == tag.P_NOT:
         em.comp(ops[0], 0)?
@@ -110,7 +104,7 @@ pub fn operate(em: &mut Em, i: u32, word: u32, ops: &List[u32]) -> Result[void, 
     if code == op.UNREACHABLE:
         code = bitwise(p, wide)
     if code == op.UNREACHABLE:
-        return .Err("Prim ${PRIM_OPS[usize(p)]}")
+        return .Err("Prim ${PRIM_OPS[usize(p)]} without a mode")
     for r in ops:
         em.comp(*r, 0)?
     em.code.op(code)
@@ -223,7 +217,7 @@ pub fn extend(em: &mut Em, signed: bool) -> void:
 ## Traps when the divisor on the stack is zero.
 fn zero_check(em: &mut Em, wide: bool) -> void:
     em.code.op(if wide: op.I64_EQZ else: op.I32_EQZ)
-    em.code.trap_if(ZERO)
+    em.code.trap_if(ZERO_PANIC)
 
 fn float(em: &mut Em, p: u32, ops: &List[u32], single: bool) -> Result[void, string]:
     code := if p == tag.P_NEG:
@@ -284,60 +278,86 @@ pub fn native(em: &mut Em, p: u32, ops: &List[u32], wide: bool) -> Result[void, 
     em.code.op(arithmetic(p, wide))
     .Ok(())
 
-## Checked integer arithmetic (`types.arith.checked`): sub-word widths
-## compute exactly in `i32` and 32-bit widths in `i64`, each checked
+## Checked `+`, `-`, `*` or unary `-` (`types.arith.checked`): sub-word
+## widths compute exactly in `i32` and 32-bit widths in `i64`, each checked
 ## against the type's range; 64-bit widths test the native result.
-fn checked(em: &mut Em, p: u32, ops: &List[u32], n: &Num, nonneg: bool) -> Result[void, string]:
-    wide := n.wide()
-    division := p == tag.P_DIV || p == tag.P_REM
-    if division && (nonneg || (!n.signed && n.bits <= 32)):
-        return unsigned_divide(em, p == tag.P_DIV, ops, wide, nonneg && n.bits <= 32)
-    if p == tag.P_DIV && n.signed:
-        match const_int(em, ops[1], n.bits, true)?:
-            .Some(c) =>
-                if c != 0 && c != ALL:
-                    em.comp(ops[0], 0)?
-                    em.comp(ops[1], 0)?
-                    em.code.op(if wide: op.I64_DIV_S else: op.I32_DIV_S)
-                    return .Ok(())
-            .None => pass
-    if p == tag.P_REM:
-        nonzero := const_word(em, ops[1], wide)?.unwrap_or(0) != 0
-        em.comp(ops[0], 0)?
-        if nonzero:
-            em.comp(ops[1], 0)?
-        else:
-            y := em.code.local(if wide: I64 else: I32)
-            em.comp(ops[1], 0)?
-            em.code.set(y)
-            em.code.get(y)
-            zero_check(em, wide)
-            em.code.get(y)
-        em.code.op(pick(wide, n.signed, op.I32_REM_S, op.I32_REM_U, op.I64_REM_S, op.I64_REM_U))
+fn checked(em: &mut Em, p: u32, ops: &List[u32], n: &Num) -> Result[void, string]:
+    if checked_by_constant(em, p, ops, n)?:
         return .Ok(())
-    if !division && checked_by_constant(em, p, ops, n)?:
-        return .Ok(())
+    let (x, y) = exact_operands(em, if p == tag.P_NEG: .None else: .Some(ops[0]), ops, n)?
     in64 := n.bits >= 32
-    exact := if in64: I64 else: I32
-    x := em.code.local(exact)
-    y := em.code.local(exact)
-    r := em.code.local(exact)
-    if p == tag.P_NEG:
-        em.code.int(in64, 0)
-    else:
-        em.comp(ops[0], 0)?
-        if n.bits == 32:
-            extend(em, n.signed)
-    em.code.set(x)
-    em.comp(ops[if p == tag.P_NEG: 0 else: 1], 0)?
+    r := em.code.local(if in64: I64 else: I32)
+    em.code.get(x)
+    em.code.get(y)
+    em.code.op(arithmetic(p, in64))
+    in_range(em, p, n, x, y, r)
+    .Ok(())
+
+## Locals of the word that holds every result but a 64-bit type's: `left`,
+## or 0, and the last of `ops`.
+fn exact_operands(em: &mut Em, left: u32?, ops: &List[u32], n: &Num) -> Result[(u32, u32), string]:
+    in64 := n.bits >= 32
+    x := em.code.local(if in64: I64 else: I32)
+    y := em.code.local(if in64: I64 else: I32)
+    for (r, to) in [(left, x), (ops.get(ops.len() - 1), y)]:
+        match r:
+            .Some(r) =>
+                em.comp(r, 0)?
+                if n.bits == 32:
+                    extend(em, n.signed)
+            .None => em.code.int(in64, 0)
+        em.code.set(to)
+    .Ok((x, y))
+
+## Traps when the result `x p y` on the stack is not in the type's range,
+## and pushes it at the type's word. `r` is a local for it.
+fn in_range(em: &mut Em, p: u32, n: &Num, x: u32, y: u32, r: u32) -> void:
+    em.code.set(r)
+    overflowed(em, p, n, x, y, r)
+    em.code.trap_if(OVERFLOW_PANIC)
+    em.code.get(r)
     if n.bits == 32:
-        extend(em, n.signed)
-    em.code.set(y)
-    if division:
+        em.code.op(op.I32_WRAP_I64)
+
+## `/` (`div`) or `%` as `word` states it. Operands that are not negative
+## divide unsigned.
+fn divide(em: &mut Em, div: bool, ops: &List[u32], n: &Num, word: u32) -> Result[void, string]:
+    wide := n.wide()
+    nonneg := word & NONNEG != 0
+    signed := n.signed && !nonneg
+    tested := if wide && !nonneg: ON_OVERFLOW | ON_ZERO else: ON_OVERFLOW
+    if div && word & tested != 0:
+        return tested_quotient(em, ops, n, word)
+    if (nonneg || !n.signed && !wide) && divided_by_constant(em, div, ops, wide, nonneg)?:
+        return .Ok(())
+    em.comp(ops[0], 0)?
+    em.comp(ops[1], 0)?
+    if word & ON_ZERO != 0:
+        y := em.code.local(if wide: I64 else: I32)
+        em.code.set(y)
+        em.code.get(y)
+        zero_check(em, wide)
+        em.code.get(y)
+    em.code.op(
+        if div:
+            pick(wide, signed, op.I32_DIV_S, op.I32_DIV_U, op.I64_DIV_S, op.I64_DIV_U)
+        else:
+            pick(wide, signed, op.I32_REM_S, op.I32_REM_U, op.I64_REM_S, op.I64_REM_U)
+    )
+    .Ok(())
+
+## A `/` that may overflow, or a 64-bit one by what may be zero: both
+## operands are in locals, so none waits on the stack behind a test.
+fn tested_quotient(em: &mut Em, ops: &List[u32], n: &Num, mode: u32) -> Result[void, string]:
+    wide := n.wide()
+    in64 := n.bits >= 32
+    let (x, y) = exact_operands(em, .Some(ops[0]), ops, n)?
+    if mode & ON_ZERO != 0:
         em.code.get(y)
         zero_check(em, in64)
-    # `MIN / -1` is tested before `i64.div_s`, which would trap.
-    if wide && n.signed && division:
+    overflows := mode & ON_OVERFLOW != 0
+    if wide && overflows:
+        # Tested before `i64.div_s`, which would trap.
         em.code.get(x)
         em.code.i64(0x8000_0000_0000_0000)
         em.code.op(op.I64_EQ)
@@ -345,76 +365,54 @@ fn checked(em: &mut Em, p: u32, ops: &List[u32], n: &Num, nonneg: bool) -> Resul
         em.code.i64(ALL)
         em.code.op(op.I64_EQ)
         em.code.op(op.I32_AND)
-        em.code.trap_if(OVERFLOW)
+        em.code.trap_if(OVERFLOW_PANIC)
     em.code.get(x)
     em.code.get(y)
-    if division:
-        em.code.op(pick(in64, n.signed, op.I32_DIV_S, op.I32_DIV_U, op.I64_DIV_S, op.I64_DIV_U))
-    else:
-        em.code.op(arithmetic(p, in64))
-    em.code.set(r)
-    overflowed(em, p, n, x, y, r)
-    em.code.trap_if(OVERFLOW)
-    em.code.get(r)
-    if n.bits == 32:
-        em.code.op(op.I32_WRAP_I64)
+    em.code.op(pick(in64, n.signed, op.I32_DIV_S, op.I32_DIV_U, op.I64_DIV_S, op.I64_DIV_U))
+    if !wide:
+        r := em.code.local(if in64: I64 else: I32)
+        in_range(em, tag.P_DIV, n, x, y, r)
     .Ok(())
 
-## An unsigned `/` or `%`: only a divisor that may be zero is checked, a
-## power of two is a shift or a mask, and where the dividend is below 2^31
-## (`small`) and the pipeline asks, another constant divisor is a multiply
-## and shift ([`magic31`]).
-fn unsigned_divide(
+## An unsigned `/` (`div`) or `%` by a constant: a power of two is a shift
+## or a mask, and where the dividend is below 2^31, for it is not negative
+## (`nonneg`), and the pipeline asks, another is a multiply and shift
+## ([`magic31`]). Whether it did.
+fn divided_by_constant(
     em: &mut Em,
     div: bool,
     ops: &List[u32],
     wide: bool,
-    small: bool,
-) -> Result[void, string]:
+    nonneg: bool,
+) -> Result[bool, string]:
     c := const_word(em, ops[1], wide)?.unwrap_or(0)
-    code := if div:
-        if wide: op.I64_DIV_U else: op.I32_DIV_U
-    else:
-        if wide: op.I64_REM_U else: op.I32_REM_U
     if c == 0:
-        y := em.code.local(if wide: I64 else: I32)
-        em.comp(ops[0], 0)?
-        em.comp(ops[1], 0)?
-        em.code.set(y)
-        em.code.get(y)
-        zero_check(em, wide)
-        em.code.get(y)
-        em.code.op(code)
-        return .Ok(())
+        return .Ok(false)
     if c & (c - 1) == 0:
         em.comp(ops[0], 0)?
         em.code.int(wide, if div: u64(c.trailing_zeros()) else: c - 1)
         em.code.op(pick(wide, div, op.I32_SHR_U, op.I32_AND, op.I64_SHR_U, op.I64_AND))
-        return .Ok(())
-    if small && em.link.on(MUL_DIVIDE):
-        match magic31(c):
-            .Some((m, s)) =>
-                x := em.code.local(I32)
-                em.comp(ops[0], 0)?
-                if !div:
-                    em.code.op1(op.LOCAL_TEE, x)
-                    em.code.get(x)
-                em.code.op(op.I64_EXTEND_I32_U)
-                em.code.i64(m)
-                em.code.op(op.I64_MUL)
-                em.code.i64(s)
-                em.code.op(op.I64_SHR_U)
-                em.code.op(op.I32_WRAP_I64)
-                if !div:
-                    em.code.i32(u32(c))
-                    em.code.op(op.I32_MUL)
-                    em.code.op(op.I32_SUB)
-                return .Ok(())
-            .None => pass
+        return .Ok(true)
+    if !nonneg || wide || !em.link.on(MUL_DIVIDE):
+        return .Ok(false)
+    let .Some((m, s)) = magic31(c) else:
+        return .Ok(false)
+    x := em.code.local(I32)
     em.comp(ops[0], 0)?
-    em.code.int(wide, c)
-    em.code.op(code)
-    .Ok(())
+    if !div:
+        em.code.op1(op.LOCAL_TEE, x)
+        em.code.get(x)
+    em.code.op(op.I64_EXTEND_I32_U)
+    em.code.i64(m)
+    em.code.op(op.I64_MUL)
+    em.code.i64(s)
+    em.code.op(op.I64_SHR_U)
+    em.code.op(op.I32_WRAP_I64)
+    if !div:
+        em.code.i32(u32(c))
+        em.code.op(op.I32_MUL)
+        em.code.op(op.I32_SUB)
+    .Ok(true)
 
 ## The multiplier `m` and shift `s` with `x / c == (x * m) >> s` for every
 ## `x` below 2^31 (Granlund and Montgomery). `m * c` stays below `2^s + c`, so 64 bits hold it.
@@ -516,7 +514,7 @@ fn checked_by_constant(em: &mut Em, p: u32, ops: &List[u32], n: &Num) -> Result[
             em.code.op(if wide: op.I64_SUB else: op.I32_SUB)
             em.code.int(wide, hi.wrapping_sub(lo))
             em.code.op(if wide: op.I64_GT_U else: op.I32_GT_U)
-        em.code.trap_if(OVERFLOW)
+        em.code.trap_if(OVERFLOW_PANIC)
     if c_left:
         em.code.int(wide, c)
         em.code.get(x)
@@ -545,10 +543,6 @@ fn overflowed(em: &mut Em, p: u32, n: &Num, x: u32, y: u32, r: u32) -> void:
 fn wide_overflow(em: &mut Em, p: u32, signed: bool, x: u32, y: u32, r: u32) -> void:
     if p == tag.P_MUL:
         return wide_product(em, signed, x, y, r)
-    if p == tag.P_DIV || p == tag.P_REM:
-        # `MIN / -1` was tested before the division, and nothing else is out.
-        em.code.i32(0)
-        return
     add := p == tag.P_ADD
     if signed:
         # The operands agree in sign (`+`) or differ (`-`), and the
@@ -606,8 +600,8 @@ fn narrow(em: &mut Em, signed: bool, v: u32) -> void:
         em.code.op(op.I64_ADD)
 
 ## Integer power by repeated squaring, checking only the products needed
-## for the result.
-fn power(em: &mut Em, ops: &List[u32], n: &Num) -> Result[void, string]:
+## for the result where `mode` checks.
+fn power(em: &mut Em, ops: &List[u32], n: &Num, mode: u32) -> Result[void, string]:
     exact := if n.bits >= 32: I64 else: I32
     base := em.code.local(exact)
     acc := em.code.local(exact)
@@ -632,7 +626,7 @@ fn power(em: &mut Em, ops: &List[u32], n: &Num) -> Result[void, string]:
     em.code.op(op.I64_EQZ)
     em.code.op(op.I32_EQZ)
     em.code.block(op.IF)
-    power_step(em, n, acc, base, product)
+    power_step(em, n, mode, acc, base, product)
     em.code.get(product)
     em.code.set(acc)
     em.code.op(op.END)
@@ -643,7 +637,7 @@ fn power(em: &mut Em, ops: &List[u32], n: &Num) -> Result[void, string]:
     em.code.get(exponent)
     em.code.op(op.I64_EQZ)
     em.code.op1(op.BR_IF, 1)
-    power_step(em, n, base, base, product)
+    power_step(em, n, mode, base, base, product)
     em.code.get(product)
     em.code.set(base)
     em.code.op1(op.BR, 0)
@@ -652,41 +646,46 @@ fn power(em: &mut Em, ops: &List[u32], n: &Num) -> Result[void, string]:
     em.code.get(acc)
     if n.bits == 32:
         em.code.op(op.I32_WRAP_I64)
-    if em.wraps:
+    if mode & WRAPS != 0:
         wrap_to(em, n.bits, n.signed)
     .Ok(())
 
-fn power_step(em: &mut Em, n: &Num, x: u32, y: u32, r: u32) -> void:
+fn power_step(em: &mut Em, n: &Num, mode: u32, x: u32, y: u32, r: u32) -> void:
     em.code.get(x)
     em.code.get(y)
     em.code.op(arithmetic(tag.P_MUL, n.bits >= 32))
     em.code.set(r)
-    if !em.wraps:
+    if mode & ON_OVERFLOW != 0:
         overflowed(em, tag.P_MUL, n, x, y, r)
-        em.code.trap_if(OVERFLOW)
+        em.code.trap_if(OVERFLOW_PANIC)
 
-## Pushes a shift's value, then its count, below the value's width in a
-## checked build and masked to it in a release one
+## `<<` (`left`) or `>>`: a count that is not below the width panics or is
+## masked to it, which Wasm's shift does from 32 bits
 ## (`types.arith.shift-count.*`).
-fn shift(em: &mut Em, ops: &List[u32], bits: u32, wide: bool) -> Result[void, string]:
+fn shift(em: &mut Em, left: bool, ops: &List[u32], n: &Num, mode: u32) -> Result[void, string]:
+    wide := n.wide()
     em.comp(ops[0], 0)?
     count := em.classes_of(em.ty_of(ops[1]))?[0]
-    n := em.code.local(count)
-    em.comp(ops[1], 0)?
-    em.code.set(n)
-    em.code.get(n)
     c64 := count == I64
-    if em.wraps:
-        if bits < 32:
-            em.code.int(c64, u64(bits) - 1)
-            em.code.op(if c64: op.I64_AND else: op.I32_AND)
-    else:
-        em.code.int(c64, u64(bits))
+    em.comp(ops[1], 0)?
+    if mode & ON_SHIFT != 0:
+        by := em.code.local(count)
+        em.code.set(by)
+        em.code.get(by)
+        em.code.int(c64, u64(n.bits))
         em.code.op(if c64: op.I64_GE_U else: op.I32_GE_U)
-        em.code.trap_if(SHIFT)
-        em.code.get(n)
+        em.code.trap_if(SHIFT_PANIC)
+        em.code.get(by)
+    else if mode & WRAPS != 0 && n.bits < 32:
+        em.code.int(c64, u64(n.bits) - 1)
+        em.code.op(if c64: op.I64_AND else: op.I32_AND)
     if c64 != wide:
         em.code.op(if wide: op.I64_EXTEND_I32_U else: op.I32_WRAP_I64)
+    if !left:
+        em.code.op(pick(wide, n.signed, op.I32_SHR_S, op.I32_SHR_U, op.I64_SHR_S, op.I64_SHR_U))
+        return .Ok(())
+    em.code.op(if wide: op.I64_SHL else: op.I32_SHL)
+    wrap_to(em, n.bits, n.signed)
     .Ok(())
 
 ## A numeric cast of `x` to instruction `i`'s type; no cast panics.

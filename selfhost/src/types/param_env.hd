@@ -75,6 +75,19 @@ struct Clause:
     trait_: u32
     args: u32
 
+# Hash indexes and elaboration state for a non-empty `ParamEnv`, allocated
+# lazily so an empty environment constructs and drops zero maps.
+struct EnvIndex:
+    by_self: Map[u32, List[usize]] = {}
+    first_trait: Map[(u32, u32), usize] = {}
+    present: Map[Clause, usize] = {}
+    # The projections whose bounds are elaborated, in order, each with the
+    # clause count once it was.
+    done: List[(u32, usize)] = []
+    done_set: Set[u32] = Set::new()
+    walk: WalkMemo[u32, Wait] = walk_memo()
+    waits: Map[u32, Wait] = {}
+
 pub struct ParamEnv:
     # The key of each clause prefix the last renewal covered.
     keys: List[u32]
@@ -83,15 +96,7 @@ pub struct ParamEnv:
     pub clause_trait: List[u32]
     pub clause_args: List[u32]
     pub clause_bindings: List[List[(u32, u32)]]
-    by_self: Map[u32, List[usize]]
-    first_trait: Map[(u32, u32), usize]
-    present: Map[Clause, usize]
-    # The projections whose bounds are elaborated, in order, each with the
-    # clause count once it was.
-    done: List[(u32, usize)]
-    done_set: Set[u32]
-    walk: WalkMemo[u32, Wait]
-    waits: Map[u32, Wait]
+    idx: EnvIndex?
     truncations: u64
     merges: usize
 
@@ -102,18 +107,20 @@ pub fn param_env() -> ParamEnv:
         clause_trait: [],
         clause_args: [],
         clause_bindings: [],
-        by_self: {},
-        first_trait: {},
-        present: {},
-        done: [],
-        done_set: Set::new(),
-        walk: walk_memo(),
-        waits: {},
+        idx: .None,
         truncations: 0,
         merges: 0,
     }
 
 impl ParamEnv:
+    fn ensure_idx(&mut self) -> void:
+        if self.idx.is_none():
+            self.idx = .Some(EnvIndex {})
+
+    ## Whether no clause or elaboration state has been recorded yet.
+    pub fn is_fresh(&self) -> bool:
+        self.idx.is_none() && self.clause_self.is_empty()
+
     ## The number of truncations that dropped clauses so far: a reader's
     ## index of the clauses is valid while it is unchanged, and covers a
     ## prefix of each self type's list.
@@ -144,9 +151,13 @@ impl ParamEnv:
         args: u32,
         bindings: List[(u32, u32)],
     ) -> bool:
+        self.ensure_idx()
         i := self.clause_self.len()
         clause := Clause { self_ty, trait_, args }
-        match self.present.get(&clause).copied():
+        let existing: usize? = match &self.idx:
+            .Some(idx) => idx.present.get(&clause).copied()
+            .None => .None
+        match existing:
             .Some(c) =>
                 merged := merge_bindings(&mut self.clause_bindings[c], bindings)
                 if merged:
@@ -154,10 +165,13 @@ impl ParamEnv:
                     self.keys.truncate(c)
                 return merged
             .None => pass
-        self.present[clause] = i
-        self.by_self.get_or_insert(self_ty, []).push(i)
-        if !self.first_trait.contains_key(&(self_ty, trait_)):
-            self.first_trait[(self_ty, trait_)] = i
+        match &mut self.idx:
+            .Some(idx) =>
+                idx.present[clause] = i
+                idx.by_self.get_or_insert(self_ty, []).push(i)
+                if !idx.first_trait.contains_key(&(self_ty, trait_)):
+                    idx.first_trait[(self_ty, trait_)] = i
+            .None => pass
         self.clause_self.push(self_ty)
         self.clause_trait.push(trait_)
         self.clause_args.push(args)
@@ -167,8 +181,11 @@ impl ParamEnv:
 
     # The projections that wait on this clause are walked again.
     fn wake(&mut self, base: u32, trait_: u32, args: u32) -> void:
-        self.walk.changed(Wait { base, trait_, args: .Some(args) })
-        self.walk.changed(Wait { base, trait_, args: .None })
+        match &mut self.idx:
+            .Some(idx) =>
+                idx.walk.changed(Wait { base, trait_, args: .Some(args) })
+                idx.walk.changed(Wait { base, trait_, args: .None })
+            .None => pass
 
     ## The environment's key, if every clause is keyed: `.None` after a
     ## change until [`ParamEnv.renew_key`].
@@ -179,6 +196,8 @@ impl ParamEnv:
 
     ## Keys the clauses added since the longest prefix still keyed.
     pub fn renew_key(&mut self, envs: &mut EnvKeys) -> u32:
+        if self.clause_self.is_empty():
+            return EMPTY_ENV
         while self.keys.len() < self.len():
             parent := self.keys.last().unwrap_or(EMPTY_ENV)
             k := envs.link(parent, self, self.keys.len())
@@ -187,21 +206,29 @@ impl ParamEnv:
 
     ## Whether a clause on `self_ty`, `trait_` and `args` is present.
     pub fn contains(&self, self_ty: u32, trait_: u32, args: u32) -> bool:
-        self.present.contains_key(&Clause { self_ty, trait_, args })
+        match &self.idx:
+            .Some(idx) => idx.present.contains_key(&Clause { self_ty, trait_, args })
+            .None => false
 
     ## The indices of the clauses on `self_ty`, in order.
     pub fn clauses_of(&self, self_ty: u32) -> (&List[usize])?:
-        self.by_self.get(&self_ty)
+        match &self.idx:
+            .Some(idx) => idx.by_self.get(&self_ty)
+            .None => .None
 
     ## The first clause on this self type and trait, whatever its
     ## arguments: one probe, as insertion and truncation keep the order.
     pub fn first_clause(&self, self_ty: u32, trait_: u32) -> usize?:
-        self.first_trait.get(&(self_ty, trait_)).copied()
+        match &self.idx:
+            .Some(idx) => idx.first_trait.get(&(self_ty, trait_)).copied()
+            .None => .None
 
     ## Drops the clauses from index `n` on, and the record of each
     ## projection elaborated into them. A self type's clause indices
     ## ascend, so the dropped ones are the tail of its list.
     pub fn truncate(&mut self, n: usize) -> void:
+        if self.idx.is_none():
+            return
         if n < self.len():
             self.truncations += 1
         let k = n
@@ -211,61 +238,86 @@ impl ParamEnv:
             a := self.clause_args[k]
             k += 1
             self.wake(s, t, a)
-            _ := self.present.remove(&Clause { self_ty: s, trait_: t, args: a })
-            match self.first_trait.get(&(s, t)).copied():
-                .Some(i) if i >= n => _ := self.first_trait.remove(&(s, t))
-                _ => pass
-            let gone = false
-            match self.by_self.get_mut(&s):
-                .Some(list) =>
-                    _ := list.pop()
-                    gone = list.is_empty()
+            match &mut self.idx:
+                .Some(idx) =>
+                    _ := idx.present.remove(&Clause { self_ty: s, trait_: t, args: a })
+                    match idx.first_trait.get(&(s, t)).copied():
+                        .Some(i) if i >= n => _ := idx.first_trait.remove(&(s, t))
+                        _ => pass
+                    let gone = false
+                    match idx.by_self.get_mut(&s):
+                        .Some(list) =>
+                            _ := list.pop()
+                            gone = list.is_empty()
+                        .None => pass
+                    if gone:
+                        _ := idx.by_self.remove(&s)
                 .None => pass
-            if gone:
-                _ := self.by_self.remove(&s)
         self.clause_self.truncate(n)
         self.clause_trait.truncate(n)
         self.clause_args.truncate(n)
         self.clause_bindings.truncate(n)
         self.keys.truncate(n)
-        while true:
-            let .Some((p, end)) = self.done.last() else:
-                break
-            if end <= n:
-                break
-            _ := self.done.pop()
-            _ := self.done_set.remove(&p)
-            self.walk.forget(p)
+        match &mut self.idx:
+            .Some(idx) =>
+                while true:
+                    let .Some((p, end)) = idx.done.last() else:
+                        break
+                    if end <= n:
+                        break
+                    _ := idx.done.pop()
+                    _ := idx.done_set.remove(&p)
+                    idx.walk.forget(p)
+            .None => pass
 
     ## Whether the bounds of projection `p` are already elaborated.
     pub fn elaborated(&self, p: u32) -> bool:
-        self.done_set.contains(&p)
+        match &self.idx:
+            .Some(idx) => idx.done_set.contains(&p)
+            .None => false
 
     ## Records that the bounds of projection `p` are now elaborated.
     pub fn mark_elaborated(&mut self, p: u32) -> void:
-        match self.waits.remove(&p):
-            .Some(base) => self.walk.unwatch(base, p)
+        self.ensure_idx()
+        n := self.len()
+        match &mut self.idx:
+            .Some(idx) =>
+                match idx.waits.remove(&p):
+                    .Some(base) => idx.walk.unwatch(base, p)
+                    .None => pass
+                if idx.done_set.insert(p):
+                    idx.done.push((p, n))
             .None => pass
-        if self.done_set.insert(p):
-            self.done.push((p, self.len()))
 
     ## Starts a bounds walk only when its previous walk is not valid.
     pub fn projection_scan_enter(&mut self, ty: u32) -> bool:
-        self.walk.enter(ty)
+        self.ensure_idx()
+        match &mut self.idx:
+            .Some(idx) => idx.walk.enter(ty)
+            .None => true
 
     ## A subtype's bounds walk is a dependency of its containing type's.
     pub fn projection_scan_child(&mut self, child: u32, parent: u32) -> void:
-        self.walk.link(child, parent)
+        self.ensure_idx()
+        match &mut self.idx:
+            .Some(idx) => idx.walk.link(child, parent)
+            .None => pass
 
     ## Completes a bounds walk unless a child became stale during it.
     pub fn projection_scan_done(&mut self, ty: u32) -> void:
-        self.walk.finish(ty)
+        match &mut self.idx:
+            .Some(idx) => idx.walk.finish(ty)
+            .None => pass
 
     ## A missing clause on `base` must wake this projection's bounds walk.
     pub fn projection_scan_wait(&mut self, ty: u32, base: u32, trait_: u32, args: u32?) -> void:
+        self.ensure_idx()
         key := Wait { base, trait_, args }
-        self.waits[ty] = key
-        self.walk.watch(key, ty)
+        match &mut self.idx:
+            .Some(idx) =>
+                idx.waits[ty] = key
+                idx.walk.watch(key, ty)
+            .None => pass
 
 # Adds to `have` the bindings of `more` it lacks: whether it grew.
 fn merge_bindings(have: &mut List[(u32, u32)], more: List[(u32, u32)]) -> bool:

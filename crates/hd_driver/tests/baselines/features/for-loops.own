@@ -48,7 +48,7 @@ fn over_value(xs: List[string]) -> usize:
 >   %17 = Break L1 %16 : never
 >   %18 = Block - : usize
 >   %19 = Scope %18 [] : usize
->   %20 = Prim Add [%14 %19] : usize
+>   %20 = Prim Add wraps [%14 %19] : usize
 >   %21 = Store [$1] %20 : ()
     n
 >   %39 = Read copy [$1] : usize
@@ -103,7 +103,7 @@ fn over_ref(xs: &List[string]) -> usize:
 >   %32 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%31, 1:usize) : Ptr[string]
 >   %33 = Store [$2 .front] %32 : ()
 >   %34 = Read copy [$2 .remaining] : usize
->   %35 = Prim Sub [%34 1:usize] : usize
+>   %35 = Prim Sub wraps [%34 1:usize] : usize
 >   %36 = Store [$2 .remaining] %35 : ()
 >   %37 = Read copy [$7] : Ptr[string]
 >   %38 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%37) : &string
@@ -135,7 +135,7 @@ fn over_ref(xs: &List[string]) -> usize:
 >   %49 = Break L1 %48 : never
 >   %50 = Block - : usize
 >   %51 = Scope %50 [] : usize
->   %52 = Prim Add [%45 %51] : usize
+>   %52 = Prim Add wraps [%45 %51] : usize
 >   %53 = Store [$1] %52 : ()
     n
 >   %68 = Read copy [$1] : usize
@@ -191,7 +191,7 @@ fn over_mut(xs: &mut List[string]) -> void:
 >   %36 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%35, 1:usize) : Ptr[string]
 >   %37 = Store [$1 .front] %36 : ()
 >   %38 = Read copy [$1 .remaining] : usize
->   %39 = Prim Sub [%38 1:usize] : usize
+>   %39 = Prim Sub wraps [%38 1:usize] : usize
 >   %40 = Store [$1 .remaining] %39 : ()
 >   %41 = Read copy [$5] : Ptr[string]
 >   %42 = Call std/rt.memory/impl[T] Ptr[T].as_mut[string] (%41) : &mut string
@@ -345,14 +345,14 @@ fn keep_each(xs: List[string]) -> List[string]:
 >   %90 = Block - : ()
 >   %91 = Prim Not [0:usize] : usize
 >   %92 = Read copy [$11] : usize
->   %93 = Prim Sub [%91 %92] : usize
+>   %93 = Prim Sub wraps [%91 %92] : usize
 >   %94 = Prim Gt [1:usize %93] : bool
 >   %95 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %96 = Block - : never
 >   %97 = If %94 [%96 -] : ()
 >   %98 = Read copy [$11] : usize
 >   %99 = Block - : ()
->   %100 = Prim Add [%98 1:usize] : usize
+>   %100 = Prim Add wraps [%98 1:usize] : usize
 >   %101 = Break L2 %100 : never
 >   %102 = Block - : usize
 >   %103 = Scope %102 [] : usize
@@ -382,7 +382,7 @@ fn keep_each(xs: List[string]) -> List[string]:
 >   %127 = Store [ptr %124] %125 : ()
 >   %128 = Release %127 Operation #3 : ()
 >   %129 = Read copy [$8] : usize
->   %130 = Prim Add [%129 1:usize] : usize
+>   %130 = Prim Add wraps [%129 1:usize] : usize
 >   %131 = Store [$2 .len] %130 : ()
 >   %132 = Break L5 - : never
 >   %133 = Block - : ()
@@ -431,7 +431,7 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   %11 = Block - : ()
 >   %12 = Read copy [$2 .end] : usize
 >   %13 = Read copy [$2 .at] : usize
->   %14 = Prim Sub [%12 %13] : usize
+>   %14 = Prim Sub wraps [%12 %13] : usize
 >   %15 = Break L8 %14 : never
 >   %16 = Block - : usize
 >   %17 = Scope %16 [] : usize
@@ -459,7 +459,7 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   %39 = Prim Conv [%38] : u64
 >   %40 = Read copy [$12] : usize
 >   %41 = Prim Conv [%40] : u64
->   %42 = Prim Mul [%39 %41] : u64
+>   %42 = Prim Mul wraps [%39 %41] : u64
 >   %43 = Store [$14] %42 : ()
 >   %44 = Read copy [$14] : u64
 >   %45 = Prim Eq [%44 0:u64] : bool
@@ -477,16 +477,16 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   %57 = If %54 [%56 -] : ()
 >   %58 = Read copy [$14] : u64
 >   %59 = Prim Conv [%58] : usize
->   %60 = Prim Add [%59 8:usize] : usize
+>   %60 = Prim Add wraps [%59 8:usize] : usize
 >   %61 = Call std/rt.alloc/alloc[] (%60) : usize
 >   %62 = Store [$15] %61 : ()
 >   %63 = Read copy [$15] : usize
 >   %64 = Call std/rt.memory/store_u32[] (%63, 1:u32) : ()
 >   %65 = Read copy [$15] : usize
->   %66 = Prim Add [%65 4:usize] : usize
+>   %66 = Prim Add wraps [%65 4:usize] : usize
 >   %67 = Call std/rt.memory/store_u32[] (%66, 0:u32) : ()
 >   %68 = Read copy [$15] : usize
->   %69 = Prim Add [%68 8:usize] : usize
+>   %69 = Prim Add wraps [%68 8:usize] : usize
 >   %70 = Break L4 %69 : never
 >   %71 = Block - : usize
 >   %72 = Scope %71 [] : usize
@@ -534,14 +534,14 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   %114 = Block - : ()
 >   %115 = Prim Not [0:usize] : usize
 >   %116 = Read copy [$26] : usize
->   %117 = Prim Sub [%115 %116] : usize
+>   %117 = Prim Sub wraps [%115 %116] : usize
 >   %118 = Prim Gt [1:usize %117] : bool
 >   %119 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %120 = Block - : never
 >   %121 = If %118 [%120 -] : ()
 >   %122 = Read copy [$26] : usize
 >   %123 = Block - : ()
->   %124 = Prim Add [%122 1:usize] : usize
+>   %124 = Prim Add wraps [%122 1:usize] : usize
 >   %125 = Break L12 %124 : never
 >   %126 = Block - : usize
 >   %127 = Scope %126 [] : usize
@@ -569,7 +569,7 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   %149 = Read copy [$22] : usize
 >   %150 = Store [ptr %148] %149 : ()
 >   %151 = Read copy [$23] : usize
->   %152 = Prim Add [%151 1:usize] : usize
+>   %152 = Prim Add wraps [%151 1:usize] : usize
 >   %153 = Store [$1 .len] %152 : ()
 >   %154 = Break L15 - : never
 >   %155 = Block - : ()

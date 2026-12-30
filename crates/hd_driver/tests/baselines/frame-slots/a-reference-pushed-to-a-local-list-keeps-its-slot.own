@@ -21,7 +21,7 @@ app/main/first
   %13 = LoanEnd [%11] : ()
   %14 = LoanEnd [%10] : ()
   %15 = Read copy [$0] : i32
-  %16 = Prim Add [%15 50:i32] : i32
+  %16 = Prim Add overflow [%15 50:i32] : i32
   %17 = Call app/main/make[] (%16) : User
   %18 = Store [$4] %17 : ()
   %19 = Ref local frame [$2] : &List[&User]
@@ -32,11 +32,11 @@ app/main/first
   %24 = Drop [%20] : ()
   %25 = Read copy [*%22 .age] : i32
   %26 = Drop [%22] : ()
-  %27 = Prim Mul [%25 1000:i32] : i32
+  %27 = Prim Mul overflow [%25 1000:i32] : i32
   %28 = Drop [$2] : ()
   %29 = Drop [$3] : ()
   %30 = Read copy [$4 .age] : i32
   %31 = Drop [$4] : ()
-  %32 = Prim Add [%27 %30] : i32
+  %32 = Prim Add overflow [%27 %30] : i32
   %33 = Block %32 : i32
   storage sub 0: $2 slot, $3 slot

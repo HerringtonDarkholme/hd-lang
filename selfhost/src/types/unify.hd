@@ -22,6 +22,7 @@ use pkg.types.intern.NONE
 use pkg.types.pool.{
     AdtId,
     Pool,
+    PRIMS,
     RowData,
     TyData,
     TyMap,
@@ -34,6 +35,7 @@ use pkg.types.pool.{
     F64,
     is_integer,
     is_float,
+    is_local,
 }
 use pkg.types.walk_memo.{WalkMemo, walk_memo}
 
@@ -60,13 +62,11 @@ pub fn literal_default(kind: u8) -> u32?:
 # Poison accepts otherwise disjoint kinds. `never` has no value, a literal's
 # neither (`types.never.assignable`).
 fn accepts_kind(pool: &Pool, kind: u8, t: u32) -> bool:
-    if kind == GENERAL:
+    if kind == GENERAL || t == POISON:
         return true
-    match pool.get(t):
-        .Poison => true
-        .Prim(p) =>
-            if kind == FLOAT_LIT: is_float(p) else: is_integer(p)
-        _ => false
+    if t < u32(PRIMS):
+        return if kind == FLOAT_LIT: is_float(u8(t)) else: is_integer(u8(t))
+    false
 
 # The kind of a class joining two of these kinds; `.None` when they clash.
 fn merge_kinds(left: u8, right: u8) -> u8?:
@@ -124,6 +124,20 @@ fn dep_var(v: u32) -> u64:
 fn dep_ty(t: u32) -> u64:
     (1u64 << 32) | u64(t)
 
+# Open-resolution tracking inside `Closed`, allocated lazily on the first open
+# resolution so bodies resolving only closed types pay zero map overhead.
+struct OpenClosed:
+    # Each open key's result and the trail length it was resolved at.
+    open: Map[u32, (u32, usize)] = {}
+    # The open entries a dependency's change kills.
+    users: Map[u64, List[u32]] = {}
+    edges: Map[(u64, u32), bool] = {}
+    # Each edge in the order added, with its entry's trail length.
+    edge_log: List[(usize, u64, u32)] = []
+    # Killed open entries in kill order: the trail length at the kill,
+    # the key, its result and the trail length it was resolved at.
+    killed: List[(usize, u32, u32, usize)] = []
+
 ## The resolutions kept across calls (`Closed`). A closed one, with no
 ## variable left (#1891), depends only on the bindings made before it, all
 ## on the trail, so it stays valid until a rollback undoes one of them or a
@@ -144,74 +158,74 @@ fn dep_ty(t: u32) -> u64:
 struct Closed:
     map: Map[u32, u32]
     ## The row of each computed row result's type.
-    row_ids: Map[u32, u32]
-    ## Each open key's result and the trail length it was resolved at.
-    open: Map[u32, (u32, usize)]
+    row_ids: Map[u32, u32]?
     ## Each kept key, the trail length it was resolved at, and whether it
     ## went to `open`.
     log: List[(usize, u32, bool)]
-    ## The open entries a dependency's change kills.
-    users: Map[u64, List[u32]]
-    edges: Map[(u64, u32), bool]
-    ## Each edge in the order added, with its entry's trail length.
-    edge_log: List[(usize, u64, u32)]
-    ## Killed open entries in kill order: the trail length at the kill,
-    ## the key, its result and the trail length it was resolved at.
-    killed: List[(usize, u32, u32, usize)]
+    open: OpenClosed?
 
 fn closed() -> Closed:
-    Closed {
-        map: {},
-        row_ids: {},
-        open: {},
-        log: [],
-        users: {},
-        edges: {},
-        edge_log: [],
-        killed: [],
-    }
+    Closed { map: {}, row_ids: .None, log: [], open: .None }
 
 impl Closed:
+    fn ensure_open(&mut self) -> void:
+        if self.open.is_none():
+            self.open = .Some(OpenClosed {})
+
     # Drops what was resolved above trail length `s` and the edges it
     # added, then revives what was killed above it and resolved at or
     # below it.
     fn drop_above(&mut self, s: usize) -> void:
-        while !self.edge_log.is_empty() && self.edge_log[self.edge_log.len() - 1]._0 > s:
-            let (_, d, t) = self.edge_log.pop().unwrap()
-            _ := self.edges.remove(&(d, t))
-            # Edges leave in the reverse of the order they came, so each is
-            # the last of its dependency's users.
-            let empty = false
-            match self.users.get_mut(&d):
-                .Some(ts) =>
-                    _ := ts.pop()
-                    empty = ts.is_empty()
-                .None => pass
-            if empty:
-                _ := self.users.remove(&d)
+        match &mut self.open:
+            .Some(op) =>
+                while !op.edge_log.is_empty() && op.edge_log[op.edge_log.len() - 1]._0 > s:
+                    let (_, d, t) = op.edge_log.pop().unwrap()
+                    _ := op.edges.remove(&(d, t))
+                    # Edges leave in the reverse of the order they came, so each is
+                    # the last of its dependency's users.
+                    let empty = false
+                    match op.users.get_mut(&d):
+                        .Some(ts) =>
+                            _ := ts.pop()
+                            empty = ts.is_empty()
+                        .None => pass
+                    if empty:
+                        _ := op.users.remove(&d)
+            .None => pass
         while !self.log.is_empty() && self.log[self.log.len() - 1]._0 > s:
-            let (_, t, open) = self.log.pop().unwrap()
-            if open:
-                _ := self.open.remove(&t)
+            let (_, t, is_open) = self.log.pop().unwrap()
+            if is_open:
+                match &mut self.open:
+                    .Some(op) => _ := op.open.remove(&t)
+                    .None => pass
             else:
                 _ := self.map.remove(&t)
-        while !self.killed.is_empty() && self.killed[self.killed.len() - 1]._0 > s:
-            let (_, t, r, made) = self.killed.pop().unwrap()
-            if made <= s:
-                self.open[t] = (r, made)
+        match &mut self.open:
+            .Some(op) =>
+                while !op.killed.is_empty() && op.killed[op.killed.len() - 1]._0 > s:
+                    let (_, t, r, made) = op.killed.pop().unwrap()
+                    if made <= s:
+                        op.open[t] = (r, made)
+            .None => pass
 
     # Records that the open entry `t`, resolved at trail length `stamp`,
     # read each of `deps` directly.
     fn depend(&mut self, deps: &List[u64], from: usize, t: u32, stamp: usize) -> void:
-        for k in from..deps.len():
-            d := deps[k]
-            if self.edges.contains_key(&(d, t)):
-                continue
-            self.edges[(d, t)] = true
-            if !self.users.contains_key(&d):
-                self.users[d] = []
-            self.users[&d].push(t)
-            self.edge_log.push((stamp, d, t))
+        if from >= deps.len():
+            return
+        self.ensure_open()
+        match &mut self.open:
+            .Some(op) =>
+                for k in from..deps.len():
+                    d := deps[k]
+                    if op.edges.contains_key(&(d, t)):
+                        continue
+                    op.edges[(d, t)] = true
+                    if !op.users.contains_key(&d):
+                        op.users[d] = []
+                    op.users[&d].push(t)
+                    op.edge_log.push((stamp, d, t))
+            .None => pass
 
 ## A trial's rollback point: the trail and the variable count. Rolling
 ## back to it also drops the variables the trial made.
@@ -248,12 +262,14 @@ pub struct InferTable:
     kind: List[u8]
     trail: List[Undo]
     # The variables whose class is marked, each class's root among them.
-    marked: Set[u32]
+    marked: Set[u32]?
     ## Per variable, the holds flags its binding's type holds itself.
     held: List[u8]
-    ## The live bindings holding each holds flag, by bit.
-    held_count: List[u32]
-    closed: Closed
+    ## The live bindings holding each holds flag, as scalars (no heap List).
+    held_poison: u32
+    held_proj: u32
+    held_opaque: u32
+    closed: Closed?
     ## Type nodes walked, one per node no memo answered.
     pub work: u64
     ## The share of `work` that resolving takes (`resolve_node`).
@@ -266,10 +282,12 @@ pub fn infer_table() -> InferTable:
         binding: [],
         kind: [],
         trail: [],
-        marked: Set::new(),
+        marked: .None,
         held: [],
-        held_count: [0, 0, 0],
-        closed: closed(),
+        held_poison: 0,
+        held_proj: 0,
+        held_opaque: 0,
+        closed: .None,
         work: 0,
         resolve_work: 0,
     }
@@ -308,13 +326,19 @@ impl TyMap for ResolvedChildren:
 impl InferTable:
     ## A new variable of `kind`.
     pub fn fresh(&mut self, pool: &mut Pool, kind: u8) -> u32:
+        if self.parent.is_empty():
+            self.parent.reserve(32)
+            self.rank.reserve(32)
+            self.binding.reserve(32)
+            self.held.reserve(32)
+            self.kind.reserve(32)
         v := u32(self.parent.len())
         self.parent.push(v)
         self.rank.push(0)
         self.binding.push(NONE)
         self.held.push(0)
         self.kind.push(kind)
-        pool.intern_ty(&.Infer(v))
+        pool.intern_infer(v)
 
     ## Kills the open resolutions that read the unbound root `v`, which a
     ## binding or union just changed, and those above them: each entry
@@ -322,22 +346,26 @@ impl InferTable:
     ## entry, so a rollback to before the change revives them.
     fn kill(&mut self, v: u32) -> void:
         at := self.trail.len()
-        if self.closed.open.is_empty():
-            return
-        let mut todo: List[u64] = [dep_var(v)]
-        while true:
-            let .Some(d) = todo.pop() else:
-                break
-            let users: List[u32] = match self.closed.users.get(&d):
-                .Some(ts) => ts.clone()
-                .None => []
-            for t in &users:
-                self.work += 1
-                match self.closed.open.remove(t):
-                    .Some((r, made)) =>
-                        self.closed.killed.push((at, *t, r, made))
-                        todo.push(dep_ty(*t))
-                    .None => pass
+        match &mut self.closed:
+            .Some(cl) =>
+                match &mut cl.open:
+                    .Some(op) if !op.open.is_empty() =>
+                        let mut todo: List[u64] = [dep_var(v)]
+                        while true:
+                            let .Some(d) = todo.pop() else:
+                                break
+                            let users: List[u32] = match op.users.get(&d):
+                                .Some(ts) => ts.clone()
+                                .None => []
+                            for t in &users:
+                                self.work += 1
+                                match op.open.remove(t):
+                                    .Some((r, made)) =>
+                                        op.killed.push((at, *t, r, made))
+                                        todo.push(dep_ty(*t))
+                                    .None => pass
+                    _ => return
+            .None => return
 
     fn root(&self, v0: u32) -> u32:
         let v = v0
@@ -349,14 +377,18 @@ impl InferTable:
     fn hold(&mut self, v: u32, h: u8) -> void:
         self.unhold(v)
         self.held[usize(v)] = h
-        for bit in 0..3:
-            self.held_count[bit] += u32((h >> u8(bit)) & 1)
+        if h != 0:
+            self.held_poison += u32(h & 1)
+            self.held_proj += u32((h >> 1) & 1)
+            self.held_opaque += u32((h >> 2) & 1)
 
     fn unhold(&mut self, v: u32) -> void:
         h := self.held[usize(v)]
-        self.held[usize(v)] = 0
-        for bit in 0..3:
-            self.held_count[bit] -= u32((h >> u8(bit)) & 1)
+        if h != 0:
+            self.held[usize(v)] = 0
+            self.held_poison -= u32(h & 1)
+            self.held_proj -= u32((h >> 1) & 1)
+            self.held_opaque -= u32((h >> 2) & 1)
 
     ## Whether `t` resolved may hold one of the holds flags `mask`: `t`
     ## holds it itself, or `t` has a variable and some live binding's type
@@ -366,9 +398,12 @@ impl InferTable:
             return true
         if !pool.has_infer(t):
             return false
-        for bit in 0..3:
-            if self.held_count[bit] > 0 && (mask >> u8(bit)) & 1 != 0:
-                return true
+        if (mask & HOLDS_POISON) != 0 && self.held_poison > 0:
+            return true
+        if (mask & HOLDS_PROJECTION) != 0 && self.held_proj > 0:
+            return true
+        if (mask & HOLDS_OPAQUE) != 0 && self.held_opaque > 0:
+            return true
         false
 
     ## `t` shallowly resolved, or fully when its full resolution is already
@@ -377,8 +412,11 @@ impl InferTable:
         t := self.shallow(pool, t0)
         if !pool.has_infer(t):
             return t
-        match self.closed.map.get(&t):
-            .Some(r) => *r
+        match &self.closed:
+            .Some(cl) =>
+                match cl.map.get(&t):
+                    .Some(r) => *r
+                    .None => t
             .None => t
 
     ## A rollback point (the one rollback contract, §3.5): the trail length.
@@ -395,11 +433,16 @@ impl InferTable:
                 .Parent(v, old) => self.parent[usize(v)] = old
                 .Rank(v, old) => self.rank[usize(v)] = old
                 .Kind(v, k) => self.kind[usize(v)] = k
-                .Marked(v) => _ := self.marked.remove(&v)
+                .Marked(v) =>
+                    match &mut self.marked:
+                        .Some(m) => _ := m.remove(&v)
+                        .None => pass
                 .Rebind(v, old, h) =>
                     self.binding[usize(v)] = old
                     self.hold(v, h)
-        self.closed.drop_above(from)
+        match &mut self.closed:
+            .Some(cl) => cl.drop_above(from)
+            .None => pass
 
     pub fn trial_mark(&self) -> TrialMark:
         TrialMark { trail: self.trail.len(), vars: self.parent.len() }
@@ -416,14 +459,14 @@ impl InferTable:
     ## Replaces a bound variable's solution with `t`, undoably: the
     ## permission join of several arguments lowers `mut X` to `X`.
     pub fn rebind(&mut self, pool: &mut Pool, var: u32, t: u32) -> void:
-        let .Infer(v) = pool.get(var) else:
+        let .Some(v) = pool.infer_var(var) else:
             return
         r := self.root(v)
         self.trail.push(.Rebind(r, self.binding[usize(r)], self.held[usize(r)]))
         self.binding[usize(r)] = t
         self.hold(r, holds_of(pool, t))
         # A replaced binding may change any closed resolution through it.
-        self.closed = closed()
+        self.closed = .None
 
     ## Binds the unbound variable `var` to `t`, a type outside its class,
     ## without joining their classes.
@@ -436,6 +479,8 @@ impl InferTable:
 
     ## Replaces bound variables at the top of `t`.
     pub fn shallow(&self, pool: &mut Pool, t0: u32) -> u32:
+        if !is_local(t0):
+            return t0
         let t = t0
         # A global type holds no inference variable.
         while true:
@@ -448,7 +493,7 @@ impl InferTable:
             else if root == v:
                 return t
             else:
-                return pool.intern_ty(&.Infer(root))
+                return pool.intern_infer(root)
         t
 
     ## The class of the variable `t` itself names, bound or not.
@@ -458,31 +503,38 @@ impl InferTable:
     ## Marks the class of the variable `v`, and each class it joins.
     pub fn mark(&mut self, v: u32) -> void:
         root := self.root(v)
-        if self.marked.insert(root):
-            self.trail.push(.Marked(root))
+        if self.marked.is_none():
+            self.marked = .Some(Set::new())
+        match &mut self.marked:
+            .Some(m) =>
+                if m.insert(root):
+                    self.trail.push(.Marked(root))
+            .None => pass
 
     ## Whether `t` itself names a variable of a marked class. Cost: one
     ## lookup.
     pub fn is_marked(&self, pool: &Pool, t: u32) -> bool:
-        if self.marked.is_empty():
+        let .Some(m) = &self.marked else:
             return false
-        match pool.get(t):
-            .Infer(v) => self.marked.contains(&self.root(v))
-            _ => false
+        if m.is_empty():
+            return false
+        match pool.infer_var(t):
+            .Some(v) => m.contains(&self.root(v))
+            .None => false
 
     # Where one of `a` and `b`, which are to be equal, names a variable of a
     # marked class that has a type, and the other an unbound variable, marks
     # that one's too: it would have joined the class before.
     fn share_mark(&mut self, pool: &mut Pool, a: u32, b: u32) -> void:
-        if self.marked.is_empty():
+        if self.marked.is_none():
             return
         marked := self.is_marked(pool, a)
         if marked == self.is_marked(pool, b):
             return
         other := self.shallow(pool, if marked: b else: a)
-        match pool.get(other):
-            .Infer(v) => self.mark(v)
-            _ => pass
+        match pool.infer_var(other):
+            .Some(v) => self.mark(v)
+            .None => pass
 
     ## The kind of an unbound variable, if `t` is one.
     pub fn kind_of(&self, pool: &mut Pool, t: u32) -> u8?:
@@ -498,7 +550,7 @@ impl InferTable:
     pub fn open_literals_since(&self, pool: &mut Pool, start: usize) -> List[(u32, u8)]:
         let mut out: List[(u32, u8)] = []
         for v in start..self.parent.len():
-            t := pool.intern_ty(&.Infer(u32(v)))
+            t := pool.intern_infer(u32(v))
             match self.kind_of(pool, t):
                 .Some(k) =>
                     if k != GENERAL:
@@ -509,7 +561,7 @@ impl InferTable:
     ## Marks an unbound integer literal class as holding a signed literal.
     pub fn mark_signed(&mut self, pool: &mut Pool, t: u32) -> void:
         s := self.shallow(pool, t)
-        let .Infer(v) = pool.get(s) else:
+        let .Some(v) = pool.infer_var(s) else:
             return
         r := self.root(v)
         if self.kind[usize(r)] == INT_LIT:
@@ -901,7 +953,7 @@ impl InferTable:
                 let (child, root) = if rx > ry: (y, x) else: (x, y)
                 self.trail.push(.Parent(child, self.parent[usize(child)]))
                 self.parent[usize(child)] = root
-                if self.marked.contains(&child):
+                if self.marked.as_ref().is_some_and(fn(m): m.contains(&child)):
                     self.mark(root)
                 if rx == ry:
                     self.trail.push(.Rank(root, ry))
@@ -1093,7 +1145,12 @@ impl InferTable:
         resolved := self.resolve(pool, raw)
         if pool.has_infer(resolved):
             if !memo.walk.active():
-                memo.killed = self.closed.killed.len()
+                memo.killed = match &self.closed:
+                    .Some(cl) =>
+                        match &cl.open:
+                            .Some(op) => op.killed.len()
+                            .None => 0
+                    .None => 0
             memo.walk.watch(raw, pair)
 
     # The answer to `t` already known: a variable-free type, a variable
@@ -1101,16 +1158,21 @@ impl InferTable:
     fn known(&mut self, rs: &mut Resolve, pool: &Pool, t: u32) -> u32?:
         if !pool.has_infer(t):
             return .Some(t)
-        match pool.get(t):
-            .Infer(v) =>
+        match pool.infer_var(t):
+            .Some(v) =>
                 rs.deps.push(dep_var(v))
                 return .Some(t)
-            _ => pass
-        let r: u32 = match self.closed.map.get(&t):
+            .None => pass
+        let .Some(cl) = &self.closed else:
+            return .None
+        let r: u32 = match cl.map.get(&t):
             .Some(r) => *r
             .None =>
-                match self.closed.open.get(&t):
-                    .Some((r, _)) => r
+                match &cl.open:
+                    .Some(op) =>
+                        match op.open.get(&t):
+                            .Some((r, _)) => r
+                            .None => return .None
                     .None => return .None
         if pool.has_infer(r):
             rs.deps.push(dep_ty(t))
@@ -1123,26 +1185,43 @@ impl InferTable:
         mark := rs.deps.len()
         let found: u32? = match self.known(rs, pool, t):
             .Some(ty) =>
-                match self.closed.row_ids.get(&ty):
-                    .Some(r) => .Some(*r)
+                match &self.closed:
+                    .Some(cl) =>
+                        match &cl.row_ids:
+                            .Some(ids) => ids.get(&ty).copied()
+                            .None => .None
                     .None => .None
             .None => .None
         if found.is_none():
             rs.deps.truncate(mark)
         found
 
+    fn ensure_closed(&mut self) -> void:
+        if self.closed.is_none():
+            self.closed = .Some(closed())
+
     fn keep(&mut self, rs: &mut Resolve, pool: &Pool, t: u32, r: u32, mark: usize) -> void:
         stamp := self.trail.len()
+        self.ensure_closed()
         if pool.has_infer(r):
-            self.closed.depend(&rs.deps, mark, t, stamp)
+            match &mut self.closed:
+                .Some(cl) =>
+                    cl.depend(&rs.deps, mark, t, stamp)
+                    cl.ensure_open()
+                    match &mut cl.open:
+                        .Some(op) => op.open[t] = (r, stamp)
+                        .None => pass
+                    cl.log.push((stamp, t, true))
+                .None => pass
             rs.deps.truncate(mark)
-            self.closed.open[t] = (r, stamp)
-            self.closed.log.push((stamp, t, true))
             rs.deps.push(dep_ty(t))
         else:
             rs.deps.truncate(mark)
-            self.closed.map[t] = r
-            self.closed.log.push((stamp, t, false))
+            match &mut self.closed:
+                .Some(cl) =>
+                    cl.map[t] = r
+                    cl.log.push((stamp, t, false))
+                .None => pass
 
     # The resolve walk (`Resolve::run`): each type after its children and
     # its row, on an explicit stack; the answers of the first type and
@@ -1236,7 +1315,15 @@ impl InferTable:
                         keys.push(types[k])
                     row := pool.row(&RowData { keys, params: data.params })
                     result := pool.intern_ty(&.Row(row))
-                    self.closed.row_ids[result] = row
+                    self.ensure_closed()
+                    match &mut self.closed:
+                        .Some(cl) =>
+                            if cl.row_ids.is_none():
+                                cl.row_ids = .Some({})
+                            match &mut cl.row_ids:
+                                .Some(ids) => ids[result] = row
+                                .None => pass
+                        .None => pass
                     self.keep(rs, pool, t, result, mark)
                     rows[out] = row
         (types[0], rows[0])
@@ -1246,7 +1333,11 @@ impl InferTable:
 fn memo_sync(memo: &mut UnifyMemo, table: &InferTable) -> void:
     if !memo.walk.active():
         return
-    killed := &table.closed.killed
+    let .Some(cl) = &table.closed else:
+        return
+    let .Some(op) = &cl.open else:
+        return
+    killed := &op.killed
     for k in memo.killed..killed.len():
         memo.walk.changed(killed[k]._1)
     memo.killed = killed.len()
@@ -1521,7 +1612,7 @@ tests:
             t.rollback(mark)
             assert_equal(&t.parent, &old_parent)
             assert_equal(&t.rank, &old_rank)
-            assert_equal(&t.held_count, &[0u32, 0, 0])
+            assert_equal((t.held_poison, t.held_proj, t.held_opaque), (0u32, 0u32, 0u32))
             assert_equal(t.resolve(&mut p, product), before)
             work
         small := measure(100)

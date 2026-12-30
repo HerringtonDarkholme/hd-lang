@@ -28,8 +28,8 @@ rt:release_ref
 rt:panic_str
 rt:panic#0
 rt:panic#1
-rt:panic#2
 rt:panic_with
+rt:panic#2
 rt:entry_init
 rt:collect_poll
 rt:to_buf

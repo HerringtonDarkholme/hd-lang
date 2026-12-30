@@ -37,7 +37,7 @@ app/main/aliases
   %26 = Scope %25 [] : usize
   %27 = LoanEnd [$5] : ()
   %28 = Drop [$1] : ()
-  %29 = Prim Add [%20 %26] : usize
+  %29 = Prim Add overflow [%20 %26] : usize
   %30 = Block %29 : usize
   storage sub 0: $1 slot
 == @build: release checked
@@ -67,7 +67,7 @@ app/main/aliases
   %18 = Block - : usize
   %19 = Scope %18 [] : usize
   %20 = Drop [$1] : ()
-  %21 = Prim Add [%15 %19] : usize
+  %21 = Prim Add wraps [%15 %19] : usize
   %22 = Block %21 : usize
   storage sub 0: $1 slot
   summary kept []

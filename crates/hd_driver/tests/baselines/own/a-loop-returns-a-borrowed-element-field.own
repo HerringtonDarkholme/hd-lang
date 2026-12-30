@@ -46,7 +46,7 @@ app/main/impl Value.get
   %33 = Call std/rt.memory/impl[T] Ptr[T].offset[(string, Value)] (%32, 1:usize) : Ptr[(string, Value)]
   %34 = Store [$3 .front] %33 : ()
   %35 = Read copy [$3 .remaining] : usize
-  %36 = Prim Sub [%35 1:usize] : usize
+  %36 = Prim Sub wraps [%35 1:usize] : usize
   %37 = Store [$3 .remaining] %36 : ()
   %38 = Read copy [$8] : Ptr[(string, Value)]
   %39 = Call std/rt.memory/impl[T] Ptr[T].as_ref[(string, Value)] (%38) : &(string, Value)

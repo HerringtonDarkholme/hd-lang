@@ -53,6 +53,7 @@ use pkg.tir.tag.{
     STORE,
 }
 use pkg.tir.topo.{topology, view}
+use pkg.types.few.Few
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, STRING, Pool, U64, U8, VOID}
 
@@ -83,11 +84,11 @@ pub struct Lifted:
 
 ## The crossing parameters of `sig` by their index. One whose marker is in
 ## error (`fn.crossing.parameter.marker`) is as any other.
-pub fn crossings_of(u: *mut Unit, sig: &FnSig) -> Map[usize, Crossing]:
-    let mut out: Map[usize, Crossing] = {}
+pub fn crossings_of(u: *mut Unit, sig: &FnSig) -> Few[usize, Crossing]:
+    let mut out: Few[usize, Crossing] = Few::new()
     for c in &sig.crossing:
         if c.marker != NONE && is_marker(u, c.marker):
-            out[usize(c.param)] = c.clone()
+            out.set(usize(c.param), c.clone())
     out
 
 fn is_marker(u: *mut Unit, trait_: u32) -> bool:

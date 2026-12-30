@@ -17,7 +17,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $p i32) (param $alias i32) (local $t4 i32) (local $self.end i32) (local $self.inclusive i32) (local $self.start i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t5 i32) (local $t6 i32)
+  (func $probe (param $p i32) (param $alias i32) (local $t4 i32) (local $self.end i32) (local $self.inclusive i32) (local $self.start i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t5 i32)
     ;; 26 |     for round in 0..2:
     global.get $stack
     global.get $stack_limit
@@ -347,8 +347,6 @@
       i32.load $heap
       i32.const 4128768
       i32.and
-      local.get $t6
-      i32.ne
       if
         call $rt:panic'3
         unreachable

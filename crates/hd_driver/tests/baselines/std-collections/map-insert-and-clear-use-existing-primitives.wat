@@ -2,9 +2,7 @@
 == @build: release
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[i32, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[i32, i32]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
-  (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]" (param i32)))
   (func $insert (param $values i32) (param $key i32) (param $value i32) (result i32 i32)
     ;; 5 |     values.insert(key, value)
     local.get $values
@@ -12,56 +10,16 @@
     local.get $value
     return_call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[i32, i32]"
   )
-  (func $clear (param $values i32) (local $t0 i32)
+  (func $clear (param $values i32)
     ;; 8 |     values.clear()
-    block
-      local.get $values
-      i32.load $heap offset=20
-      if
-        local.get $values
-        call $rt:map_seed
-        i64.store $heap offset=8
-      end
-      local.get $values
-      i32.load $heap offset=24
-      i32.eqz
-      br_if 0
-      local.get $values
-      i32.const 0
-      i32.store $heap offset=20
-      local.get $values
-      i32.const 0
-      i32.store $heap offset=24
-      block
-        local.get $values
-        i32.load $heap offset=16
-        local.tee $t0
-        i32.eqz
-        br_if 1
-        local.get $values
-        i32.load $heap
-        local.get $t0
-        i32.const 16
-        i32.mul
-        i32.add
-        i32.const 128
-        local.get $t0
-        i32.const 2
-        i32.shr_u
-        i32.const 40
-        i32.mul
-        call $rt:memory_fill/0/0
-        return
-      end
-    end
+    local.get $values
+    return_call $"impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]"
   )
 )
 == @build: release checked
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[i32, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[i32, i32]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
-  (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]" (param i32)))
   (func $insert (param $values i32) (param $key i32) (param $value i32) (result i32 i32)
     ;; 5 |     values.insert(key, value)
     local.get $values
@@ -69,47 +27,9 @@
     local.get $value
     return_call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[i32, i32]"
   )
-  (func $clear (param $values i32) (local $t0 i32)
+  (func $clear (param $values i32)
     ;; 8 |     values.clear()
-    block
-      local.get $values
-      i32.load $heap offset=20
-      if
-        local.get $values
-        call $rt:map_seed
-        i64.store $heap offset=8
-      end
-      local.get $values
-      i32.load $heap offset=24
-      i32.eqz
-      br_if 0
-      local.get $values
-      i32.const 0
-      i32.store $heap offset=20
-      local.get $values
-      i32.const 0
-      i32.store $heap offset=24
-      block
-        local.get $values
-        i32.load $heap offset=16
-        local.tee $t0
-        i32.eqz
-        br_if 1
-        local.get $values
-        i32.load $heap
-        local.get $t0
-        i32.const 16
-        i32.mul
-        i32.add
-        i32.const 128
-        local.get $t0
-        i32.const 2
-        i32.shr_u
-        i32.const 40
-        i32.mul
-        call $rt:memory_fill/0/0
-        return
-      end
-    end
+    local.get $values
+    return_call $"impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]"
   )
 )

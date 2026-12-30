@@ -30,12 +30,12 @@ fn arith(x: &i64, y: &i64) -> i64:
 >   local $0 x: &i64 [param read]
 >   local $1 y: &i64 [param read]
 >   %0 = Read copy [*$0] : i64
->   %1 = Prim Mul [%0 2:i64] : i64
->   %2 = Prim Add [%1 1:i64] : i64
+>   %1 = Prim Mul wraps [%0 2:i64] : i64
+>   %2 = Prim Add wraps [%1 1:i64] : i64
 >   %5 = Block %4 : i64
     total += y
 >   %3 = Read copy [*$1] : i64
->   %4 = Prim Add [%2 %3] : i64
+>   %4 = Prim Add wraps [%2 %3] : i64
 >   summary kept []
     total
 
@@ -169,7 +169,7 @@ fn list_eq(a: &List[string], b: &List[string]) -> bool:
 >   %84 = Block - : never
 >   %85 = If %82 [%84 -] : ()
 >   %86 = Read copy [$4] : usize
->   %87 = Prim Add [%86 1:usize] : usize
+>   %87 = Prim Add wraps [%86 1:usize] : usize
 >   %88 = Store [$4] %87 : ()
 >   %89 = Block - : ()
 >   %90 = Break L0 - : never

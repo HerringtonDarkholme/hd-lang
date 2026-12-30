@@ -67,7 +67,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %27 = Store [$35] %26 : ()
 >   %28 = Read copy [$35] : usize
 >   %29 = Coerce 1:usize [Identity -] : usize
->   %30 = Prim Add [%28 %29] : usize
+>   %30 = Prim Add wraps [%28 %29] : usize
 >   %31 = Store [$4 .at] %30 : ()
 >   %32 = Read copy [$35] : usize
 >   %33 = Store [$6] %32 : ()
@@ -113,7 +113,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %63 = Read copy [$3] : i32
 >   %64 = Read borrow [$2] : fn() -> i32
 >   %65 = CallValue %64 [] : i32
->   %66 = Prim Add [%63 %65] : i32
+>   %66 = Prim Add wraps [%63 %65] : i32
 >   %67 = Store [$3] %66 : ()
         for i in 0..xs.len():
 >   %68 = Block - : ()
@@ -154,7 +154,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %106 = Store [$29] %105 : ()
 >   %107 = Read copy [$29] : usize
 >   %108 = Coerce 1:usize [Identity -] : usize
->   %109 = Prim Add [%107 %108] : usize
+>   %109 = Prim Add wraps [%107 %108] : usize
 >   %110 = Store [$7 .at] %109 : ()
 >   %111 = Read copy [$29] : usize
 >   %112 = Store [$9] %111 : ()
@@ -290,7 +290,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %241 = Scope %240 [] : &i32
 >   %242 = Read copy [*%241] : i32
 >   %243 = LoanEnd [%241] : ()
->   %244 = Prim Add [%209 %242] : i32
+>   %244 = Prim Add wraps [%209 %242] : i32
 >   %245 = Store [$3] %244 : ()
     total
 >   %258 = Read copy [$3] : i32

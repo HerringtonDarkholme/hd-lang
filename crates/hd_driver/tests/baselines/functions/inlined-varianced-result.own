@@ -63,7 +63,7 @@ fn use_view(value: *i32) -> i32:
 >   %9 = Read borrow [$0] : *i32
 >   %10 = CallValue %8 [%9] : i32
 >   %11 = Drop [%8] : ()
->   %12 = Prim Add [%6 %10] : i32
+>   %12 = Prim Add wraps [%6 %10] : i32
 >   %13 = Intrinsic ParamOwned [0:i32] : bool
 >   %14 = Drop [$0] : ()
 >   %15 = Block - : ()

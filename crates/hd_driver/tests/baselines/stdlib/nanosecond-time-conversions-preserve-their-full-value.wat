@@ -26,13 +26,13 @@
   (import "fixture" "impl[N < Integer] N.checked_sub[i64]" (func $"impl[N < Integer] N.checked_sub[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl f64.to_bits" (func $"impl f64.to_bits" (param f64) (result i64)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl Display for f64.to_string" (func $"impl Display for f64.to_string" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rounded_duration" (func $rounded_duration (param i64 i32 i32) (result i64)))
   (import "fixture" "impl Timestamp.checked_add" (func $"impl Timestamp.checked_add" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "impl[T] T? #2.unwrap[std.time.Timestamp]" (func $"impl[T] T? #2.unwrap[std.time.Timestamp]" (param i32 i64 i32) (result i64 i32)))
@@ -467,7 +467,7 @@
     local.get $t6
     local.get $t3
   )
-  (func $"impl Duration.from_secs_f64" (param $t2 f64) (result i64) (local $t1 i32) (local $t0 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i64) (local $t11 i64)
+  (func $"impl Duration.from_secs_f64" (param $t2 f64) (result i64) (local $t1 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i64) (local $t11 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -499,35 +499,27 @@
         call $"impl f64.to_bits"
         local.tee $t3
         i32.const 52
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
         i64.const 2047
         i64.and
-        local.tee $t5
+        local.tee $t4
         local.get $t3
         i64.const 4503599627370495
         i64.and
-        local.set $t6
+        local.set $t5
         i64.const 2047
         i64.eq
         if
-          local.get $t6
+          local.get $t5
           i64.const 0
           i64.ne
-          local.set $t4
+          local.set $t6
         else
           i32.const 0
-          local.set $t4
+          local.set $t6
         end
-        local.get $t4
+        local.get $t6
         if
           i32.const 3418 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
@@ -537,14 +529,6 @@
         end
         local.get $t3
         i32.const 63
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
         i64.const 1
@@ -553,51 +537,51 @@
           local.get $t3
           i64.const -9223372036854775808
           i64.ne
-          local.set $t4
+          local.set $t6
         else
           i32.const 0
-          local.set $t4
+          local.set $t6
         end
-        local.get $t4
+        local.get $t6
         if
           local.get $t1
           call $"impl Display for f64.to_string"
           local.set $t0
           local.tee $t1
-          local.tee $t4
+          local.tee $t6
           call $retain
           i32.const 0
           local.set $t7
-          local.get $t4
+          local.get $t6
           local.get $t0
           call $"impl StringBuilder.text_width"
           i32.const 0
-          local.tee $t4
+          local.tee $t6
           i32.const -48
           i32.gt_u
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $t4
+          local.get $t6
           i32.const 47
           i32.add
-          local.tee $t4
+          local.tee $t6
+          i64.extend_i32_u
+          local.set $t4
           i64.extend_i32_u
           local.set $t5
-          i64.extend_i32_u
-          local.set $t6
+          local.get $t4
           local.get $t5
-          local.get $t6
           i64.add
-          local.tee $t5
+          local.tee $t4
           i64.const 4294967295
           i64.gt_u
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $t5
+          local.get $t4
           i32.wrap_i64
           call $"impl StringBuilder.value_new"
           local.set $t7
@@ -613,7 +597,7 @@
           i32.const 47
           call $"impl StringBuilder.room_text"
           local.get $t9
-          local.get $t4
+          local.get $t6
           local.get $t1
           local.get $t0
           call $"impl StringBuilder.room_text"
@@ -623,7 +607,7 @@
           call_indirect $table0 (param i32 i32)
           unreachable
         end
-        local.get $t5
+        local.get $t4
         i64.const 2047
         i64.eq
         if
@@ -635,38 +619,53 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t5
+        local.get $t4
         i64.const 0
         i64.eq
         if
         else
-          local.get $t6
+          local.get $t5
           i64.const 4503599627370496
           i64.or
-          local.set $t6
+          local.set $t5
         end
-        local.get $t6
         local.get $t5
+        local.get $t4
         i64.const 0
         i64.eq
         if
           i64.const -1074
           local.set $t3
         else
-          local.get $t5
+          local.get $t4
           i64.const -9223372036854774733
           i64.lt_s
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $t5
+          local.get $t4
           i64.const 1075
           i64.sub
           local.set $t3
         end
         i64.const 4294967295
         i64.and
+        local.tee $t4
+        i64.const 18446744073
+        i64.gt_u
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.get $t4
+        i64.const 1000000000
+        i64.mul
+        local.tee $t4
+        local.get $t5
+        i32.const 32
+        i64.extend_i32_u
+        i64.shr_u
         local.tee $t5
         i64.const 18446744073
         i64.gt_u
@@ -677,42 +676,11 @@
         local.get $t5
         i64.const 1000000000
         i64.mul
-        local.tee $t5
-        local.get $t6
+        local.set $t5
         i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
-        local.tee $t6
-        i64.const 18446744073
-        i64.gt_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t6
-        i64.const 1000000000
-        i64.mul
-        local.set $t6
-        i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
-        i64.extend_i32_u
-        i64.shr_u
-        local.get $t6
+        local.get $t5
         i64.const 4294967295
         i64.and
         local.set $t10
@@ -727,55 +695,31 @@
           unreachable
         end
         local.get $t10
-        local.get $t5
+        local.get $t4
         i64.const 4294967295
         i64.and
-        local.set $t5
+        local.set $t4
         i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shl
         local.set $t11
-        local.get $t5
+        local.get $t4
         local.get $t11
         i64.or
-        local.set $t5
-        local.get $t6
+        local.set $t4
+        local.get $t5
         i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
         local.get $t10
         i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
-        local.set $t6
+        local.set $t5
         local.tee $t10
-        local.get $t6
+        local.get $t5
         i64.add
-        local.tee $t6
+        local.tee $t5
         local.get $t10
         i64.lt_u
         if
@@ -793,18 +737,18 @@
           i64.ge_s
           i32.eqz
           if
-            local.get $t6
+            local.get $t5
             i64.const 0
             i64.ne
-            local.set $t4
+            local.set $t6
           else
             i32.const 1
-            local.set $t4
+            local.set $t6
           end
-          local.get $t4
+          local.get $t6
           i32.eqz
           if
-            local.get $t5
+            local.get $t4
             local.get $t10
             local.get $t3
             i64.const 64
@@ -816,42 +760,42 @@
             local.get $t3
             i64.shr_u
             i64.gt_u
-            local.set $t4
+            local.set $t6
           else
             i32.const 1
-            local.set $t4
+            local.set $t6
           end
-          local.get $t4
+          local.get $t6
           if
             local.get $t1
             call $"impl Display for f64.to_string"
             local.set $t0
             local.tee $t1
-            local.tee $t4
+            local.tee $t6
             call $retain
             i32.const 0
             local.set $t7
-            local.get $t4
+            local.get $t6
             local.get $t0
             call $"impl StringBuilder.text_width"
             i32.const 0
-            local.tee $t4
+            local.tee $t6
             i32.const -36
             i32.gt_u
             if
               call $rt:panic'1
               unreachable
             end
-            local.get $t4
+            local.get $t6
             i32.const 35
             i32.add
-            local.tee $t4
+            local.tee $t6
             i64.extend_i32_u
             local.set $t3
             i64.extend_i32_u
-            local.set $t5
+            local.set $t4
             local.get $t3
-            local.get $t5
+            local.get $t4
             i64.add
             local.tee $t3
             i64.const 4294967295
@@ -876,7 +820,7 @@
             i32.const 35
             call $"impl StringBuilder.room_text"
             local.get $t9
-            local.get $t4
+            local.get $t6
             local.get $t1
             local.get $t0
             call $"impl StringBuilder.room_text"
@@ -888,7 +832,7 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t5
+          local.get $t4
           local.get $t3
           i64.const 64
           i64.ge_u
@@ -935,7 +879,7 @@
           i64.sub
           local.tee $t3
           local.set $t10
-          local.get $t6
+          local.get $t5
           local.get $t10
           i64.const 64
           i64.ge_u
@@ -946,7 +890,7 @@
           local.get $t10
           i64.shr_u
           local.set $t10
-          local.get $t6
+          local.get $t5
           i64.const 1
           local.get $t3
           i64.const 64
@@ -1001,7 +945,7 @@
             local.get $t3
             i64.eq
             if
-              local.get $t5
+              local.get $t4
               i64.const 0
               i64.gt_u
               local.set $t1
@@ -1017,16 +961,16 @@
           local.get $t3
           i64.eq
           if
-            local.get $t5
+            local.get $t4
             i64.const 0
             i64.eq
-            local.set $t4
+            local.set $t6
           else
             i32.const 0
-            local.set $t4
+            local.set $t6
           end
           local.get $t1
-          local.get $t4
+          local.get $t6
           call $rounded_duration
           local.set $t11
           br 2
@@ -1037,18 +981,18 @@
         if
           i64.const -9223372036854775808
           local.set $t11
-          local.get $t6
           local.get $t5
+          local.get $t4
           local.get $t11
           i64.gt_u
-          local.get $t5
+          local.get $t4
           local.get $t11
           i64.eq
           call $rounded_duration
           local.set $t11
           br 2
         end
-        local.get $t6
+        local.get $t5
         local.get $t10
         local.get $t3
         i64.const 64
@@ -1075,31 +1019,31 @@
           call $"impl Display for f64.to_string"
           local.set $t0
           local.tee $t1
-          local.tee $t4
+          local.tee $t6
           call $retain
           i32.const 0
           local.set $t7
-          local.get $t4
+          local.get $t6
           local.get $t0
           call $"impl StringBuilder.text_width"
           i32.const 0
-          local.tee $t4
+          local.tee $t6
           i32.const -36
           i32.gt_u
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $t4
+          local.get $t6
           i32.const 35
           i32.add
-          local.tee $t4
+          local.tee $t6
           i64.extend_i32_u
           local.set $t3
           i64.extend_i32_u
-          local.set $t5
+          local.set $t4
           local.get $t3
-          local.get $t5
+          local.get $t4
           i64.add
           local.tee $t3
           i64.const 4294967295
@@ -1124,7 +1068,7 @@
           i32.const 35
           call $"impl StringBuilder.room_text"
           local.get $t9
-          local.get $t4
+          local.get $t6
           local.get $t1
           local.get $t0
           call $"impl StringBuilder.room_text"
@@ -1138,7 +1082,7 @@
         end
         i32.const 0
         local.set $t1
-        local.get $t6
+        local.get $t5
         local.get $t3
         i64.const 64
         i64.gt_u
@@ -1158,7 +1102,7 @@
         end
         local.get $t11
         i64.shl
-        local.get $t5
+        local.get $t4
         local.get $t3
         i64.const 64
         i64.ge_u
@@ -1170,7 +1114,7 @@
         i64.shr_u
         i64.or
         local.set $t11
-        local.get $t5
+        local.get $t4
         i64.const 1
         local.get $t3
         i64.const 64
@@ -1181,18 +1125,18 @@
         end
         local.get $t3
         i64.shl
-        local.tee $t5
+        local.tee $t4
         i64.const 1
         i64.lt_u
         if
           call $rt:panic'1
           unreachable
         end
-        local.get $t5
+        local.get $t4
         i64.const 1
         i64.sub
         i64.and
-        local.set $t5
+        local.set $t4
         local.get $t3
         i64.const 1
         i64.lt_u
@@ -1216,10 +1160,10 @@
         i64.shl
         local.set $t3
         local.get $t11
-        local.get $t5
+        local.get $t4
         local.get $t3
         i64.gt_u
-        local.get $t5
+        local.get $t4
         local.get $t3
         i64.eq
         call $rounded_duration
@@ -1327,11 +1271,6 @@
       local.get $t7
       local.get $t9
       i64.div_s
-      i32.const 0
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.tee $t7
       local.set $t9
       local.get $t3
@@ -1372,11 +1311,6 @@
       local.get $t2
       local.get $t8
       i64.div_s
-      i32.const 0
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.get $t3
       local.get $t7
       i64.eqz
@@ -1397,11 +1331,6 @@
       local.get $t3
       local.get $t7
       i64.div_s
-      i32.const 0
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.set $t3
       local.tee $t7
       local.get $t3
@@ -1477,13 +1406,13 @@
   (import "fixture" "impl[N < Integer] N.checked_sub[i64]" (func $"impl[N < Integer] N.checked_sub[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl f64.to_bits" (func $"impl f64.to_bits" (param f64) (result i64)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl Display for f64.to_string" (func $"impl Display for f64.to_string" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rounded_duration" (func $rounded_duration (param i64 i32 i32) (result i64)))
   (import "fixture" "impl Timestamp.checked_add" (func $"impl Timestamp.checked_add" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "impl[T] T? #2.unwrap[std.time.Timestamp]" (func $"impl[T] T? #2.unwrap[std.time.Timestamp]" (param i32 i64 i32) (result i64 i32)))
@@ -1918,7 +1847,7 @@
     local.get $t6
     local.get $t3
   )
-  (func $"impl Duration.from_secs_f64" (param $t2 f64) (result i64) (local $t1 i32) (local $t0 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i64) (local $t11 i64)
+  (func $"impl Duration.from_secs_f64" (param $t2 f64) (result i64) (local $t1 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i64) (local $t11 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1950,35 +1879,27 @@
         call $"impl f64.to_bits"
         local.tee $t3
         i32.const 52
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
         i64.const 2047
         i64.and
-        local.tee $t5
+        local.tee $t4
         local.get $t3
         i64.const 4503599627370495
         i64.and
-        local.set $t6
+        local.set $t5
         i64.const 2047
         i64.eq
         if
-          local.get $t6
+          local.get $t5
           i64.const 0
           i64.ne
-          local.set $t4
+          local.set $t6
         else
           i32.const 0
-          local.set $t4
+          local.set $t6
         end
-        local.get $t4
+        local.get $t6
         if
           i32.const 3850 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
@@ -1988,14 +1909,6 @@
         end
         local.get $t3
         i32.const 63
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
         i64.const 1
@@ -2004,51 +1917,51 @@
           local.get $t3
           i64.const -9223372036854775808
           i64.ne
-          local.set $t4
+          local.set $t6
         else
           i32.const 0
-          local.set $t4
+          local.set $t6
         end
-        local.get $t4
+        local.get $t6
         if
           local.get $t1
           call $"impl Display for f64.to_string"
           local.set $t0
           local.tee $t1
-          local.tee $t4
+          local.tee $t6
           call $retain
           i32.const 0
           local.set $t7
-          local.get $t4
+          local.get $t6
           local.get $t0
           call $"impl StringBuilder.text_width"
           i32.const 0
-          local.tee $t4
+          local.tee $t6
           i32.const -48
           i32.gt_u
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $t4
+          local.get $t6
           i32.const 47
           i32.add
-          local.tee $t4
+          local.tee $t6
+          i64.extend_i32_u
+          local.set $t4
           i64.extend_i32_u
           local.set $t5
-          i64.extend_i32_u
-          local.set $t6
+          local.get $t4
           local.get $t5
-          local.get $t6
           i64.add
-          local.tee $t5
+          local.tee $t4
           i64.const 4294967295
           i64.gt_u
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $t5
+          local.get $t4
           i32.wrap_i64
           call $"impl StringBuilder.value_new"
           local.set $t7
@@ -2064,7 +1977,7 @@
           i32.const 47
           call $"impl StringBuilder.room_text"
           local.get $t9
-          local.get $t4
+          local.get $t6
           local.get $t1
           local.get $t0
           call $"impl StringBuilder.room_text"
@@ -2074,7 +1987,7 @@
           call_indirect $table0 (param i32 i32)
           unreachable
         end
-        local.get $t5
+        local.get $t4
         i64.const 2047
         i64.eq
         if
@@ -2086,38 +1999,53 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t5
+        local.get $t4
         i64.const 0
         i64.eq
         if
         else
-          local.get $t6
+          local.get $t5
           i64.const 4503599627370496
           i64.or
-          local.set $t6
+          local.set $t5
         end
-        local.get $t6
         local.get $t5
+        local.get $t4
         i64.const 0
         i64.eq
         if
           i64.const -1074
           local.set $t3
         else
-          local.get $t5
+          local.get $t4
           i64.const -9223372036854774733
           i64.lt_s
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $t5
+          local.get $t4
           i64.const 1075
           i64.sub
           local.set $t3
         end
         i64.const 4294967295
         i64.and
+        local.tee $t4
+        i64.const 18446744073
+        i64.gt_u
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.get $t4
+        i64.const 1000000000
+        i64.mul
+        local.tee $t4
+        local.get $t5
+        i32.const 32
+        i64.extend_i32_u
+        i64.shr_u
         local.tee $t5
         i64.const 18446744073
         i64.gt_u
@@ -2128,42 +2056,11 @@
         local.get $t5
         i64.const 1000000000
         i64.mul
-        local.tee $t5
-        local.get $t6
+        local.set $t5
         i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
-        local.tee $t6
-        i64.const 18446744073
-        i64.gt_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t6
-        i64.const 1000000000
-        i64.mul
-        local.set $t6
-        i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
-        i64.extend_i32_u
-        i64.shr_u
-        local.get $t6
+        local.get $t5
         i64.const 4294967295
         i64.and
         local.set $t10
@@ -2178,55 +2075,31 @@
           unreachable
         end
         local.get $t10
-        local.get $t5
+        local.get $t4
         i64.const 4294967295
         i64.and
-        local.set $t5
+        local.set $t4
         i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shl
         local.set $t11
-        local.get $t5
+        local.get $t4
         local.get $t11
         i64.or
-        local.set $t5
-        local.get $t6
+        local.set $t4
+        local.get $t5
         i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
         local.get $t10
         i32.const 32
-        local.tee $t4
-        i32.const 64
-        i32.ge_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t4
         i64.extend_i32_u
         i64.shr_u
-        local.set $t6
+        local.set $t5
         local.tee $t10
-        local.get $t6
+        local.get $t5
         i64.add
-        local.tee $t6
+        local.tee $t5
         local.get $t10
         i64.lt_u
         if
@@ -2244,18 +2117,18 @@
           i64.ge_s
           i32.eqz
           if
-            local.get $t6
+            local.get $t5
             i64.const 0
             i64.ne
-            local.set $t4
+            local.set $t6
           else
             i32.const 1
-            local.set $t4
+            local.set $t6
           end
-          local.get $t4
+          local.get $t6
           i32.eqz
           if
-            local.get $t5
+            local.get $t4
             local.get $t10
             local.get $t3
             i64.const 64
@@ -2267,42 +2140,42 @@
             local.get $t3
             i64.shr_u
             i64.gt_u
-            local.set $t4
+            local.set $t6
           else
             i32.const 1
-            local.set $t4
+            local.set $t6
           end
-          local.get $t4
+          local.get $t6
           if
             local.get $t1
             call $"impl Display for f64.to_string"
             local.set $t0
             local.tee $t1
-            local.tee $t4
+            local.tee $t6
             call $retain
             i32.const 0
             local.set $t7
-            local.get $t4
+            local.get $t6
             local.get $t0
             call $"impl StringBuilder.text_width"
             i32.const 0
-            local.tee $t4
+            local.tee $t6
             i32.const -36
             i32.gt_u
             if
               call $rt:panic'1
               unreachable
             end
-            local.get $t4
+            local.get $t6
             i32.const 35
             i32.add
-            local.tee $t4
+            local.tee $t6
             i64.extend_i32_u
             local.set $t3
             i64.extend_i32_u
-            local.set $t5
+            local.set $t4
             local.get $t3
-            local.get $t5
+            local.get $t4
             i64.add
             local.tee $t3
             i64.const 4294967295
@@ -2327,7 +2200,7 @@
             i32.const 35
             call $"impl StringBuilder.room_text"
             local.get $t9
-            local.get $t4
+            local.get $t6
             local.get $t1
             local.get $t0
             call $"impl StringBuilder.room_text"
@@ -2339,7 +2212,7 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t5
+          local.get $t4
           local.get $t3
           i64.const 64
           i64.ge_u
@@ -2386,7 +2259,7 @@
           i64.sub
           local.tee $t3
           local.set $t10
-          local.get $t6
+          local.get $t5
           local.get $t10
           i64.const 64
           i64.ge_u
@@ -2397,7 +2270,7 @@
           local.get $t10
           i64.shr_u
           local.set $t10
-          local.get $t6
+          local.get $t5
           i64.const 1
           local.get $t3
           i64.const 64
@@ -2452,7 +2325,7 @@
             local.get $t3
             i64.eq
             if
-              local.get $t5
+              local.get $t4
               i64.const 0
               i64.gt_u
               local.set $t1
@@ -2468,16 +2341,16 @@
           local.get $t3
           i64.eq
           if
-            local.get $t5
+            local.get $t4
             i64.const 0
             i64.eq
-            local.set $t4
+            local.set $t6
           else
             i32.const 0
-            local.set $t4
+            local.set $t6
           end
           local.get $t1
-          local.get $t4
+          local.get $t6
           call $rounded_duration
           local.set $t11
           br 2
@@ -2488,18 +2361,18 @@
         if
           i64.const -9223372036854775808
           local.set $t11
-          local.get $t6
           local.get $t5
+          local.get $t4
           local.get $t11
           i64.gt_u
-          local.get $t5
+          local.get $t4
           local.get $t11
           i64.eq
           call $rounded_duration
           local.set $t11
           br 2
         end
-        local.get $t6
+        local.get $t5
         local.get $t10
         local.get $t3
         i64.const 64
@@ -2526,31 +2399,31 @@
           call $"impl Display for f64.to_string"
           local.set $t0
           local.tee $t1
-          local.tee $t4
+          local.tee $t6
           call $retain
           i32.const 0
           local.set $t7
-          local.get $t4
+          local.get $t6
           local.get $t0
           call $"impl StringBuilder.text_width"
           i32.const 0
-          local.tee $t4
+          local.tee $t6
           i32.const -36
           i32.gt_u
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $t4
+          local.get $t6
           i32.const 35
           i32.add
-          local.tee $t4
+          local.tee $t6
           i64.extend_i32_u
           local.set $t3
           i64.extend_i32_u
-          local.set $t5
+          local.set $t4
           local.get $t3
-          local.get $t5
+          local.get $t4
           i64.add
           local.tee $t3
           i64.const 4294967295
@@ -2575,7 +2448,7 @@
           i32.const 35
           call $"impl StringBuilder.room_text"
           local.get $t9
-          local.get $t4
+          local.get $t6
           local.get $t1
           local.get $t0
           call $"impl StringBuilder.room_text"
@@ -2589,7 +2462,7 @@
         end
         i32.const 0
         local.set $t1
-        local.get $t6
+        local.get $t5
         local.get $t3
         i64.const 64
         i64.gt_u
@@ -2609,7 +2482,7 @@
         end
         local.get $t11
         i64.shl
-        local.get $t5
+        local.get $t4
         local.get $t3
         i64.const 64
         i64.ge_u
@@ -2621,7 +2494,7 @@
         i64.shr_u
         i64.or
         local.set $t11
-        local.get $t5
+        local.get $t4
         i64.const 1
         local.get $t3
         i64.const 64
@@ -2632,18 +2505,18 @@
         end
         local.get $t3
         i64.shl
-        local.tee $t5
+        local.tee $t4
         i64.const 1
         i64.lt_u
         if
           call $rt:panic'1
           unreachable
         end
-        local.get $t5
+        local.get $t4
         i64.const 1
         i64.sub
         i64.and
-        local.set $t5
+        local.set $t4
         local.get $t3
         i64.const 1
         i64.lt_u
@@ -2667,10 +2540,10 @@
         i64.shl
         local.set $t3
         local.get $t11
-        local.get $t5
+        local.get $t4
         local.get $t3
         i64.gt_u
-        local.get $t5
+        local.get $t4
         local.get $t3
         i64.eq
         call $rounded_duration
@@ -2778,11 +2651,6 @@
       local.get $t7
       local.get $t9
       i64.div_s
-      i32.const 0
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.tee $t7
       local.set $t9
       local.get $t3
@@ -2823,11 +2691,6 @@
       local.get $t2
       local.get $t8
       i64.div_s
-      i32.const 0
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.get $t3
       local.get $t7
       i64.eqz
@@ -2848,11 +2711,6 @@
       local.get $t3
       local.get $t7
       i64.div_s
-      i32.const 0
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.set $t3
       local.tee $t7
       local.get $t3

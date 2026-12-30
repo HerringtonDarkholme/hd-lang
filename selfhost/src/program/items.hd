@@ -59,6 +59,20 @@ use pkg.resolve.item.{
 use pkg.types.intern.{HIDDEN, NONE, Paths}
 use pkg.types.pool.{EMPTY_ROW, Pool}
 use pkg.tir.body.{Body, KIND_DEFAULT, KIND_FACT, KIND_INIT}
+use pkg.tir.tag.{
+    P_ADD,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_DIV,
+    P_MUL,
+    P_NEG,
+    P_NOT,
+    P_REM,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+}
 use pkg.tir.facts.params
 use pkg.tir.wire.{read_body, tir_hash}
 use pkg.types.wire.Reader
@@ -210,6 +224,23 @@ fn read_through(pool: &Pool, sig: &FnSig) -> u64?:
             _ => pass
     .Some(mask)
 
+# The operator of each builtin operation that has one and takes values, in
+# the order of `hd_base::BuiltinOp`, whose first those are.
+let OPERATORS: List[u32] = [
+    P_ADD,
+    P_SUB,
+    P_MUL,
+    P_DIV,
+    P_REM,
+    P_NEG,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_NOT,
+    P_SHL,
+    P_SHR,
+]
+
 ## The facts of `def`, which the driver answered `raw` for: `owner` is the
 ## declaration whose parameters its types use, and `above` what that is a
 ## member of, where they have one.
@@ -324,7 +355,10 @@ pub fn item_facts(
             if call.builtin.is_some() && raw.flags & BODY == 0:
                 out.builtin = call.builtin
                 match item.sig():
-                    .Some(sig) => out.reads = read_through(pool, sig)
+                    .Some(sig) =>
+                        out.reads = read_through(pool, sig)
+                        if out.reads == .Some(0):
+                            out.operator = OPERATORS.get(usize(call.builtin.unwrap_or(0)))
                     .None => pass
         .None => pass
     match value_attrs(&*item):

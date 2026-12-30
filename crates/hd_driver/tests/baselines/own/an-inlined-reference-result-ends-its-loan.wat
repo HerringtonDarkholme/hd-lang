@@ -36,7 +36,7 @@
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $seen.0 i32) (local $t0 i32) (local $t1 i32)
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $seen.0 i32) (local $t1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     block
       local.get $p
@@ -45,10 +45,6 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $seen.0
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'1
         unreachable

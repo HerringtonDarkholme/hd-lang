@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $total_len (param $t0 i32) (param $t2 i32) (param $front i32) (result i32) (local $n i32) (local $t5 i32) (local $t3 i32) (local $t1 i32) (local $t4 i32)
@@ -108,7 +108,7 @@
         i32.load $heap offset=4
         i32.const 341 ;; &"!"
         i32.const 1
-        call $rt:str_append
+        call $str_append
         local.set $t2
         i32.store $heap
         local.get $front

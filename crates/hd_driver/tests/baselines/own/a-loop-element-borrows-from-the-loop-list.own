@@ -17,7 +17,7 @@ app/main/count
   %11 = Call app/main/note[] (%10) : ()
   %12 = Read borrow [$4] : string
   %13 = Read copy [$1] : usize
-  %14 = Prim Add [%13 1:usize] : usize
+  %14 = Prim Add overflow [%13 1:usize] : usize
   %15 = Store [$1] %14 : ()
   %16 = Block - : ()
   %17 = Block - : ()

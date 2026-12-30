@@ -6,13 +6,13 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i32 i32 i64 f64)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 51 funcref))
+  (import "fixture" "table0" (table $table0 55 funcref))
   (func $$test0 (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 f64) (local $value i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; ...
     block
       ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
-      i32.const 8598 ;; &"[1]"
+      i32.const 8582 ;; &"[1]"
       i32.const 3
       call $read
       local.set $t0
@@ -41,7 +41,7 @@
       local.get $t1
       i64.store $heap offset=16
       local.get $value
-      i32.const 8601 ;; &"a"
+      i32.const 8585 ;; &"a"
       i32.const 1
       call $"impl Json.get"
       local.set $t0
@@ -128,7 +128,7 @@
       local.set $t9
       i32.eqz
       if
-        i32.const 7608 ;; &"assertion-failed"
+        i32.const 7595 ;; &"assertion-failed"
         i32.const 16 ;; &""
         local.get $t9
         local.get $t8
@@ -222,11 +222,11 @@
   (import "fixture" "release_value[std.encoding.json.Json]" (func $"release_value[std.encoding.json.Json]" (param i32)))
   (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i32 i32 i64 f64)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 30 funcref))
+  (import "fixture" "table0" (table $table0 32 funcref))
   (func $$test0 (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64) (local $t6 i32)
     ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
-    i32.const 7174 ;; &"[1]"
+    i32.const 7162 ;; &"[1]"
     i32.const 3
     call $parse
     drop
@@ -271,7 +271,7 @@
     local.get $t6
     i32.const 104
     i32.add
-    i32.const 7177 ;; &"a"
+    i32.const 7165 ;; &"a"
     i32.const 1
     call $"impl Json.get"
     drop
@@ -338,11 +338,11 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 7158 ;; &"assertion-failed"
+      i32.const 7146 ;; &"assertion-failed"
       i32.const 16 ;; &""
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 28
+      i32.const 30
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

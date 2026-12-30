@@ -48,7 +48,7 @@ app/main/grow
   %40 = Read copy [$5] : i64
   %41 = Store [ptr %38] %40 : ()
   %42 = Read copy [$6] : usize
-  %43 = Prim Add [%42 1:usize] : usize
+  %43 = Prim Add overflow [%42 1:usize] : usize
   %44 = Store [*$4 .len] %43 : ()
   %45 = Break L0 - : never
   %46 = Block - : ()

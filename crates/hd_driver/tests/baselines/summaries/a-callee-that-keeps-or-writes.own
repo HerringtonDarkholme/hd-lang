@@ -44,14 +44,14 @@ fn remember(all: &mut List[Member], m: Member) -> void:
 >   %21 = Block - : ()
 >   %22 = Prim Not [0:usize] : usize
 >   %23 = Read copy [$7] : usize
->   %24 = Prim Sub [%22 %23] : usize
+>   %24 = Prim Sub wraps [%22 %23] : usize
 >   %25 = Prim Gt [1:usize %24] : bool
 >   %26 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %27 = Block - : never
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Read copy [$7] : usize
 >   %30 = Block - : ()
->   %31 = Prim Add [%29 1:usize] : usize
+>   %31 = Prim Add wraps [%29 1:usize] : usize
 >   %32 = Break L1 %31 : never
 >   %33 = Block - : usize
 >   %34 = Scope %33 [] : usize
@@ -72,7 +72,7 @@ fn remember(all: &mut List[Member], m: Member) -> void:
 >   %49 = Store [ptr %46] %47 : ()
 >   %50 = Release %49 Operation #3 : ()
 >   %51 = Read copy [$4] : usize
->   %52 = Prim Add [%51 1:usize] : usize
+>   %52 = Prim Add wraps [%51 1:usize] : usize
 >   %53 = Store [*$2 .len] %52 : ()
 >   %54 = Break L4 - : never
 >   %55 = Block - : ()
@@ -94,8 +94,8 @@ fn rename(target: &mut Member, m: Member) -> void:
 >   local $8 result: string [read]
 >   %0 = Read borrow [$1 .name] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
->   %2 = Prim Add [0:usize %1] : usize
->   %3 = Prim Add [%2 1:usize] : usize
+>   %2 = Prim Add wraps [0:usize %1] : usize
+>   %3 = Prim Add wraps [%2 1:usize] : usize
 >   %4 = Call std/rt.memory/new_string_after[] (%3, %0, %1) : string
 >   %5 = Read borrow [%4] : string
 >   %6 = Store [$8] %5 : ()
@@ -116,7 +116,7 @@ fn rename(target: &mut Member, m: Member) -> void:
 >   %22 = Store [$4] "!" : ()
 >   %23 = Read copy [$2] : usize
 >   %24 = Read copy [$3] : usize
->   %25 = Prim Add [%23 %24] : usize
+>   %25 = Prim Add wraps [%23 %24] : usize
 >   %26 = Read borrow [$4] : string
 >   %27 = Call std/rt.memory/string_bytes[] (%26) : Ptr[u8]
 >   %28 = Read copy [%27 .address] : usize
@@ -146,7 +146,7 @@ impl Tally:
 >   %0 = Retain %6 Entry local $0 #0 : ()
         self.count = self.count + 1
 >   %1 = Read copy [*$0 .count] : usize
->   %2 = Prim Add [%1 1:usize] : usize
+>   %2 = Prim Add wraps [%1 1:usize] : usize
 >   %3 = Store [*$0 .count] %2 : ()
 >   %6 = Block %4 : *mut Tally
         self

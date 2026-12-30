@@ -76,7 +76,7 @@ impl Slots:
 >   %31 = Store [$8] %30 : ()
 >   %32 = Read copy [$8] : usize
 >   %33 = Prim Conv [1:usize] : usize
->   %34 = Prim Add [%32 %33] : usize
+>   %34 = Prim Add overflow [%32 %33] : usize
 >   %35 = Store [*$7 .at] %34 : ()
 >   %36 = Read copy [$8] : usize
 >   %37 = NewVariant #1 [%36] : usize?
@@ -101,7 +101,7 @@ impl Slots:
 >   %56 = Prim Conv [1:usize] : usize
 >   %57 = Block %56 : usize
 >   %58 = If %53 [%55 %57] : usize
->   %59 = Prim Add [%52 %58] : usize
+>   %59 = Prim Add overflow [%52 %58] : usize
 >   %60 = Store [*$7 .at] %59 : ()
 >   %61 = Read copy [$9] : usize
 >   %62 = NewVariant #1 [%61] : usize?
@@ -123,7 +123,7 @@ impl Slots:
             self.items.push("new-" + "x".repeat(40 + round))
 >   %66 = Ref mut local [*$0 .items] : &mut List[string]
 >   %67 = Read copy [$3] : usize
->   %68 = Prim Add [40:usize %67] : usize
+>   %68 = Prim Add overflow [40:usize %67] : usize
 >   %69 = Call std/text/impl string.repeat[] ("x", %68) : string
 >   %70 = Intrinsic StrConcat ["new-" %69] : string
 >   %71 = Drop [%69] : ()
@@ -153,7 +153,7 @@ impl Slots:
 >   %95 = Store [ptr %91] %93 : ()
 >   %96 = Release %95 Operation #3 : ()
 >   %97 = Read copy [$6] : usize
->   %98 = Prim Add [%97 1:usize] : usize
+>   %98 = Prim Add overflow [%97 1:usize] : usize
 >   %99 = Store [*$4 .len] %98 : ()
 >   %100 = Break L1 - : never
 >   %101 = Block - : ()

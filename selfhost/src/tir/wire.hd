@@ -8,8 +8,10 @@
 ## that passes a body on, as the driver does (`hd_driver::tir::body`), writes the
 ## lists against its own tables and copies the block.
 ##
-## Small indices take one byte, as in rustc's opaque codec: 0 to 252 is
-## the word, 253 is `NONE`, 254 leads two bytes and 255 four.
+## Small indices take one byte: a lead of 0 to 223 is the word. One of 224 to
+## 252 begins a word of two bytes, up to 7,647, as SQLite's variable-length
+## integers have it, since most ids of a longer body lie there. 253 is `NONE`,
+## 254 leads two bytes and 255 four.
 ##
 ## Cost: one pass over the body's words to write or read it, and one table
 ## lookup per id word.
@@ -466,8 +468,16 @@ fn compact(b: &Body, refs: &mut Refs) -> Laid?:
             .Const(c) => out.consts[c] = (out.consts[c]._0, u64(to))
     .Some(out)
 
+# The largest word of one byte, and of two.
+let ONE_BYTE: u32 = 223
+let TWO_BYTES: u32 = 7647
+
 fn put_long(w: &mut BytesOut, value: u32) -> void:
-    if value == NONE:
+    if value <= TWO_BYTES:
+        past := value - ONE_BYTE - 1
+        w.u8(u8(ONE_BYTE + 1 + (past >> 8)))
+        w.u8(u8(past & 0xFF))
+    else if value == NONE:
         w.u8(253)
     else if value <= 0xFFFF:
         w.u8(254)
@@ -485,7 +495,7 @@ fn put_col(w: &mut BytesOut, words: &List[u32]) -> void:
     if words.is_empty():
         return
     w.len(words.len())
-    w.small_words(words, 252, put_long)
+    w.small_words(words, u8(ONE_BYTE), put_long)
     w.set_u32(start, word(w.written() - start - 4))
 
 # The words of a column of `width`-word rows; `.None` when malformed.
@@ -512,8 +522,14 @@ fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
             return .None
         lead := u32(bytes[at])
         at += 1
-        if lead < 253:
+        if lead <= ONE_BYTE:
             out.push(lead)
+            continue
+        if lead < 253:
+            if at == end:
+                return .None
+            out.push(ONE_BYTE + 1 + ((lead - ONE_BYTE - 1) << 8 | u32(bytes[at])))
+            at += 1
             continue
         if lead == 253:
             out.push(NONE)
@@ -531,7 +547,7 @@ fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
 # How a body's columns lie in the bytes.
 @derive(Clone, Eq)
 enum Form:
-    # As stored: each word in one, three or five bytes (`put_word`), and
+    # As stored: each word in one, two, three or five bytes (`put_word`), and
     # empty columns at the end left out, since a stored byte is hashed,
     # written and read back.
     Packed
@@ -1175,11 +1191,15 @@ fn call_body(paths: &mut Paths, lead: usize) -> Body:
 tests:
     use pkg.types.wire.deep_alone
 
-    it("packs a word in one, three or five bytes, and none past the end"):
+    it("packs a word in one, two, three or five bytes, and none past the end"):
         for (value, size) in [
             (0u32, 1usize),
-            (252, 1),
-            (253, 3),
+            (223, 1),
+            (224, 2),
+            (479, 2),
+            (480, 2),
+            (7647, 2),
+            (7648, 3),
             (65535, 3),
             (65536, 5),
             (0xFFFFFFFE, 5),

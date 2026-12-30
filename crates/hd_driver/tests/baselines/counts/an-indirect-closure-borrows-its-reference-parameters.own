@@ -40,7 +40,7 @@ fn difference(reverse: bool, left: &i32, right: &i32) -> i32:
 >   %2 = Retain %8 Entry local $4 #0 : ()
 >   %3 = Read copy [*$4] : i32
 >   %4 = Read copy [*$3] : i32
->   %5 = Prim Sub [%3 %4] : i32
+>   %5 = Prim Sub wraps [%3 %4] : i32
 >   %6 = Drop [$3] : ()
 >   %7 = Drop [$4] : ()
 >   %8 = Block %5 : i32
@@ -50,7 +50,7 @@ fn difference(reverse: bool, left: &i32, right: &i32) -> i32:
 >   %12 = Retain %18 Entry local $6 #0 : ()
 >   %13 = Read copy [*$5] : i32
 >   %14 = Read copy [*$6] : i32
->   %15 = Prim Sub [%13 %14] : i32
+>   %15 = Prim Sub wraps [%13 %14] : i32
 >   %16 = Drop [$5] : ()
 >   %17 = Drop [$6] : ()
 >   %18 = Block %15 : i32

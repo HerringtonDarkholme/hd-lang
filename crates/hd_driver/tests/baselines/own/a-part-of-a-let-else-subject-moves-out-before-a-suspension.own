@@ -28,7 +28,7 @@ impl C:
         self.total += q.n
 >   %7 = Read copy [*$0 .total] : i64
 >   %8 = Read copy [*$1 .n] : i64
->   %9 = Prim Add [%7 %8] : i64
+>   %9 = Prim Add overflow [%7 %8] : i64
 >   %10 = Drop [$1] : ()
 >   %11 = Store [*$0 .total] %9 : ()
 >   %12 = Drop [$0] : ()

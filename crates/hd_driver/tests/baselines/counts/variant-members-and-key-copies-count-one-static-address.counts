@@ -16,6 +16,7 @@ fn keep(vs: &mut List[Variant[Point]], v: Variant[Point], ks: &mut List[Key[Poin
 > app/main/keep
 >   release *std.meta.KeyRecord[app.main.Point]? (last use)
     match members.at(0):
+>   retain *std.meta.KeyRecord[app.main.Point] (stored)
         .Some(key) => ks.push(key)
 >   retain *std.meta.KeyRecord[app.main.Point] (stored)
         .None => pass

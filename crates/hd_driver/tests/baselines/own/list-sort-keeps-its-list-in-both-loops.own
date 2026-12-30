@@ -64,7 +64,7 @@ fn sort(items: &mut List[i32]) -> void:
 >   %34 = Store [$19] %33 : ()
 >   %35 = Read copy [$19] : usize
 >   %36 = Prim Conv [1:usize] : usize
->   %37 = Prim Add [%35 %36] : usize
+>   %37 = Prim Add overflow [%35 %36] : usize
 >   %38 = Store [*$18 .at] %37 : ()
 >   %39 = Read copy [$19] : usize
 >   %40 = NewVariant #1 [%39] : usize?
@@ -89,7 +89,7 @@ fn sort(items: &mut List[i32]) -> void:
 >   %59 = Prim Conv [1:usize] : usize
 >   %60 = Block %59 : usize
 >   %61 = If %56 [%58 %60] : usize
->   %62 = Prim Add [%55 %61] : usize
+>   %62 = Prim Add overflow [%55 %61] : usize
 >   %63 = Store [*$18 .at] %62 : ()
 >   %64 = Read copy [$20] : usize
 >   %65 = NewVariant #1 [%64] : usize?
@@ -130,7 +130,7 @@ fn sort(items: &mut List[i32]) -> void:
             if items[j - 1] <= key:
 >   %80 = Read borrow [$0] : &mut List[i32]
 >   %81 = Read copy [$5] : usize
->   %82 = Prim Sub [%81 1:usize] : usize
+>   %82 = Prim Sub overflow [%81 1:usize] : usize
 >   %83 = Coerce %80 [Weaken -] : &List[i32]
 >   %84 = Call std/ops/Index.index for List[i32] [usize] via Impl (%83, %82) : &i32
 >   %85 = Read copy [*%84] : i32
@@ -146,7 +146,7 @@ fn sort(items: &mut List[i32]) -> void:
 >   %92 = Read copy [$5] : usize
 >   %93 = Read borrow [$0] : &mut List[i32]
 >   %94 = Read copy [$5] : usize
->   %95 = Prim Sub [%94 1:usize] : usize
+>   %95 = Prim Sub overflow [%94 1:usize] : usize
 >   %96 = Coerce %93 [Weaken -] : &List[i32]
 >   %97 = Call std/ops/Index.index for List[i32] [usize] via Impl (%96, %95) : &i32
 >   %98 = Read copy [*%97] : i32
@@ -188,7 +188,7 @@ fn sort(items: &mut List[i32]) -> void:
 >   %134 = Scope %133 [] : ()
             j = j - 1
 >   %135 = Read copy [$5] : usize
->   %136 = Prim Sub [%135 1:usize] : usize
+>   %136 = Prim Sub overflow [%135 1:usize] : usize
 >   %137 = Store [$5] %136 : ()
         items[j] = key
 >   %144 = Read copy [$5] : usize

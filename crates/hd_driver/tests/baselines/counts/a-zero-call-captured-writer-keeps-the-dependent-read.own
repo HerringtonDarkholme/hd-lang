@@ -67,7 +67,7 @@ fn repeat[F < FnMut() -> void](n: usize, mut f: F) -> void:
 >   %32 = Store [$5] %31 : ()
 >   %33 = Read copy [$5] : usize
 >   %34 = Prim Conv [1:usize] : usize
->   %35 = Prim Add [%33 %34] : usize
+>   %35 = Prim Add overflow [%33 %34] : usize
 >   %36 = Store [*$4 .at] %35 : ()
 >   %37 = Read copy [$5] : usize
 >   %38 = NewVariant #1 [%37] : usize?
@@ -92,7 +92,7 @@ fn repeat[F < FnMut() -> void](n: usize, mut f: F) -> void:
 >   %57 = Prim Conv [1:usize] : usize
 >   %58 = Block %57 : usize
 >   %59 = If %54 [%56 %58] : usize
->   %60 = Prim Add [%53 %59] : usize
+>   %60 = Prim Add overflow [%53 %59] : usize
 >   %61 = Store [*$4 .at] %60 : ()
 >   %62 = Read copy [$6] : usize
 >   %63 = NewVariant #1 [%62] : usize?

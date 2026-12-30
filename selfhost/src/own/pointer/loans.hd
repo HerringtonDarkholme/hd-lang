@@ -17,8 +17,9 @@ use pkg.types.intern.NONE
 
 @derive(Eq, Debug)
 pub struct Loan:
-    ## The value lent.
+    ## The value lent, and its `LoanBegin`.
     pub at: u32
+    pub begin: u32 = NONE
     ## The instructions at which it may be live.
     pub from: u32
     pub to: u32
@@ -32,13 +33,33 @@ pub struct Loan:
     pub is_ref: bool
     pub crossed: Crossed
     pub writes: bool
-    ## The whole objects that `at` itself points to.
+    ## The whole objects that `at` itself points to, and the pointer that `at`
+    ## is, by its number (`pkg.own.pointer.keys`), or `NONE`.
     pub whole: Object?
+    pub key: u32 = NONE
+    ## An inlined parameter takes it, so a loan of it that the program needs
+    ## no more leaves its call's checks to the function itself.
+    pub inlined: bool = false
     ## The labels of the owner that `at` begins, whose accesses are its
     ## holder's.
     pub scope: (u32, u32)?
 
-## The loans among the instructions `rows`, in order.
+## The loans that a call hands on with its result, which one `LoanBegin` takes,
+## and the instructions at which it may hold them.
+@derive(Eq, Debug)
+pub struct Guards:
+    pub begin: u32
+    pub from: u32
+    pub to: u32
+
+# What a `LoanBegin` holds, from its site to its last `LoanClose`.
+struct Span:
+    at: u32
+    from: u32
+    to: u32
+
+## The loans among the instructions `rows`, in order, and those that calls
+## hand on.
 ##
 ## A loan is live from its site to its last `LoanClose`, or the body's end
 ## with none, and from the start of each loop that it outlives a round of.
@@ -51,11 +72,12 @@ pub fn loans(
     pointers: &Set[u32],
     rows: &List[u32],
     work: &mut usize,
-) -> List[Loan]:
+) -> (List[Loan], List[Guards]):
     let mut ends: Map[u32, u32] = {}
     let mut escaping: Set[u32] = Set::new()
     let mut activated: Set[u32] = Set::new()
     let mut begins: List[u32] = []
+    let mut results: List[u32] = []
     for at in rows:
         i := usize(*at)
         if b.tags[i] == LOAN_CLOSE:
@@ -67,12 +89,22 @@ pub fn loans(
                 _ := activated.insert(b.a[i])
             else if b.b[i] & LOAN_RESULT == 0:
                 begins.push(*at)
+            else:
+                results.push(*at)
+    let mut spans: List[Span] = []
+    for list in [&begins, &results]:
+        for begin in list:
+            site := b.a[usize(*begin)]
+            to := ends.get(begin).copied().unwrap_or(word(b.len()))
+            spans.push(Span { at: site, from: site, to })
+    widen(&pre.topo, &mut spans, work)
     let mut out: List[Loan] = []
-    for begin in &begins:
-        at := b.a[usize(*begin)]
+    for k in 0..begins.len():
+        begin := begins[k]
+        at := b.a[usize(begin)]
         v := usize(at)
         two_phase := activated.contains(&at)
-        unique := b.b[usize(*begin)] & LOAN_EXCL != 0 || two_phase
+        unique := b.b[usize(begin)] & LOAN_EXCL != 0 || two_phase
         dynamic := erased_at(cx, b, at)
         is_ref := b.tags[v] == REF
         # A value that is forwarded has no place of its own.
@@ -88,9 +120,10 @@ pub fn loans(
         out.push(
             Loan {
                 at,
-                from: at,
-                to: ends.get(begin).copied().unwrap_or(word(b.len())),
-                escapes: escaping.contains(begin),
+                begin,
+                from: spans[k].from,
+                to: spans[k].to,
+                escapes: escaping.contains(&begin),
                 activated: two_phase,
                 unique,
                 is_ref,
@@ -98,20 +131,22 @@ pub fn loans(
                 # Only a `&mut`'s last crossing is lent exclusively.
                 writes: is_ref && dynamic.is_none() && mutable(cx, b.ty[v]),
                 whole,
-                scope: .None,
+                inlined: pre.arguments.contains(&at),
+                scope: pre.owners.scope(at, spans[k].from),
             },
         )
-    widen(&pre.topo, &mut out, work)
-    for loan in &mut out:
-        loan.scope = pre.owners.scope(loan.at, loan.from)
-    out
+    let mut guards: List[Guards] = []
+    for k in 0..results.len():
+        span := &spans[begins.len() + k]
+        guards.push(Guards { begin: results[k], from: span.from, to: span.to })
+    (out, guards)
 
 # Starts each loan at the outermost loop that it lives past the end of, for
 # it may be live in that loop's next round. A loop's instruction follows its
 # body, so the loops around a value end in order, and the loops that a loan
 # outlives are outlived by every loan with a later end: taken by their ends,
 # loans share the climb, with a union-find over the loops passed.
-fn widen(topo: &Topology, loans: &mut List[Loan], work: &mut usize) -> void:
+fn widen(topo: &Topology, loans: &mut List[Span], work: &mut usize) -> void:
     let mut order: List[(u32, u32)] = [for k in 0..loans.len() => (loans[k].to, word(k))]
     order.sort()
     let mut up: Map[u32, u32] = {}

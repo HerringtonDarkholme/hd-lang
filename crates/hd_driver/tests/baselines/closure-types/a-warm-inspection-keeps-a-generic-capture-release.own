@@ -118,7 +118,7 @@ fn fixed(seed: i32) -> i32:
 >   local $0 seed: i32 [param read]
 >   local $1 token: i32 [:= read assigned captured]
 >   %0 = Read copy [$0] : i32
->   %1 = Prim Add [%0 1:i32] : i32
+>   %1 = Prim Add overflow [%0 1:i32] : i32
 >   %2 = Store [$1] %1 : ()
 >   %13 = Drop [$1] : ()
 >   %14 = Block %12 : i32
@@ -285,7 +285,7 @@ fn fixed(seed: i32) -> i32:
 >   local $1 token: i32 [:= read assigned captured]
 >   local $2 self: i32 [read]
 >   %0 = Read copy [$0] : i32
->   %1 = Prim Add [%0 1:i32] : i32
+>   %1 = Prim Add wraps [%0 1:i32] : i32
 >   %2 = Store [$1] %1 : ()
 >   %16 = Block %13 : i32
     invoke(fn() -> i32: token.number())

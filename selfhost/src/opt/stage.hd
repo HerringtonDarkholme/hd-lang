@@ -17,14 +17,13 @@ use pkg.opt.fact_specialize
 use pkg.opt.fact_specialize.Facts
 use pkg.opt.pipeline.{F_RELEASE_PROOFS, pipeline}
 use pkg.opt.prove.cx.{Cx, Plain}
-use pkg.opt.prove.facts.NONNEG
 use pkg.opt.prove.run as prove
 use pkg.opt.select
 use pkg.opt.steps.{CLONE_COPY_WALK, Gates, H_WALK_COPIED, PROVE, SELECT, STREAM_PIECES, gates}
 use pkg.opt.structures.specialize.specialize_calls
 use pkg.tir.body.{Body, L_ASSIGNED, READ_COPY}
 use pkg.tir.builder.builder
-use pkg.tir.tag.{IF, P_ADD, P_LT, P_REM}
+use pkg.tir.tag.{IF, NONNEG, P_ADD, P_LT, P_REM}
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, I32, Pool, VOID}

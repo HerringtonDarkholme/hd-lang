@@ -1,0 +1,289 @@
+## Invariant 19: what each integer operation of an elaborated body does
+## where its operands have no result, and each cleared range test.
+##
+## The rule is one function, [`mode_of`], which `pkg.opt.modes` writes and
+## this verifier asks again. So a later pass that changes an operand or a
+## proof, or a body made at the other address width, is a finding.
+##
+## Cost: O(1) an instruction.
+use pkg.own.cx.{Integer, OwnCx}
+use pkg.tir.body.{Body, word}
+use pkg.tir.tag.{
+    CALL,
+    EXACT,
+    INTRINSIC,
+    IN_RANGE,
+    I_CELL_FLAG,
+    I_STR_INDEX,
+    MODE,
+    MODE_NAMES,
+    NONNEG,
+    ON_OVERFLOW,
+    ON_SHIFT,
+    ON_ZERO,
+    PRIM,
+    PRIM_OP,
+    PRIM_OPS,
+    PROVEN,
+    P_ADD,
+    P_DIV,
+    P_MUL,
+    P_NEG,
+    P_POW,
+    P_REM,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+    WRAPS,
+}
+use pkg.tir.verify.VerifyError
+
+## The mode of `Prim` `i`: 0 for an operation that has a result for all
+## operands, as a comparison or a float's or a vector's arithmetic.
+pub fn mode_of(b: &Body, i: usize, cx: *dyn OwnCx) -> u32:
+    op := b.a[i] & PRIM_OP
+    overflows := op == P_ADD || op == P_SUB || op == P_MUL || op == P_NEG || op == P_POW
+    divides := op == P_DIV || op == P_REM
+    if !overflows && !divides && op != P_SHL && op != P_SHR:
+        return 0
+    let .Some(n) = operand_type(b, i, cx) else:
+        return 0
+    second := constant(b, i, cx)
+    if divides:
+        checks := division(b.a[i], &n, second)
+        return if checks == 0: PROVEN else: checks
+    proven := if overflows:
+        b.a[i] & EXACT != 0
+    else:
+        second.is_some_and(fn(count): count < u64(n.bits))
+    if proven:
+        PROVEN
+    else if !cx.checks_overflow():
+        WRAPS
+    else if overflows:
+        ON_OVERFLOW
+    else:
+        ON_SHIFT
+
+# What division `op` by `divisor` tests, in every build
+# (`types.arith.min-remainder`): `MIN % -1` is 0, and `MIN / -1` overflows.
+fn division(op: u32, n: &Integer, divisor: u64?) -> u32:
+    least := n.signed && op & NONNEG == 0 && op & PRIM_OP == P_DIV
+    match divisor:
+        .Some(0) => ON_ZERO
+        .Some(c) =>
+            if least && c == low(n.bits): ON_OVERFLOW else: 0
+        .None =>
+            if least: ON_ZERO | ON_OVERFLOW else: ON_ZERO
+
+# The integer type of `Prim` `i`'s first operand.
+fn operand_type(b: &Body, i: usize, cx: *dyn OwnCx) -> Integer?:
+    cx.integer(b.value_ty(b.record_get(b.b[i], 0)?)?)
+
+# `Prim` `i`'s second operand when it is a constant, as the low bits of its
+# own type's width.
+fn constant(b: &Body, i: usize, cx: *dyn OwnCx) -> u64?:
+    let (t, bits) = b.const_of(b.record_get(b.b[i], 1)?)?
+    .Some(bits & low(cx.integer(t)?.bits))
+
+fn low(bits: u32) -> u64:
+    0xFFFF_FFFF_FFFF_FFFF >> (64 - bits)
+
+## The operator that `Call` `i` applies to values of a primitive type; it is
+## a `Prim` in an elaborated body.
+pub fn operator_call(b: &Body, i: usize, cx: *dyn OwnCx) -> u32?:
+    cx.operator(&b.chosen_method(i)?)
+
+## A mode's names, or `none`.
+pub fn mode_text(word: u32) -> string:
+    names := [for k in 0..MODE_NAMES.len() if word & WRAPS << u32(k) != 0 => MODE_NAMES[k]]
+    if names.is_empty(): "none" else: names.join(" ")
+
+## The findings of an elaborated body.
+pub fn modes(b: &Body, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
+    for i in 0..b.len():
+        tag := b.tags[i]
+        a := b.a[i]
+        if tag == PRIM:
+            found := a & MODE
+            mode := mode_of(b, i, cx)
+            if found != mode:
+                name := PRIM_OPS.get(usize(a & PRIM_OP)).unwrap_or("?")
+                bad(errs, i, "`$name` has mode ${mode_text(found)}, not ${mode_text(mode)}")
+        else if tag == INTRINSIC:
+            op := a & ~IN_RANGE
+            if a != op && op != I_STR_INDEX && op != I_CELL_FLAG:
+                bad(errs, i, "an operation with no range test says that its index is in range")
+        else if tag == CALL:
+            match operator_call(b, i, cx):
+                .Some(op) => bad(errs, i, "a call of `${PRIM_OPS[usize(op)]}`, a `Prim` here")
+                .None => pass
+            if b.call_check_cleared(i) && !b.callee(i).is_some_and(fn(c): cx.range_checked(&c)):
+                bad(errs, i, "a call with no range test says that its arguments are in range")
+
+fn bad(errs: &mut List[VerifyError], i: usize, what: string) -> void:
+    errs.push(VerifyError { invariant: 19, inst: word(i), what })
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.test_cx.TestCx
+    use pkg.tir.body.{
+        CHOICE_BOUND,
+        CHOICE_BUILTIN,
+        CHOICE_IMPL,
+        Callee,
+        ELABORATED,
+        KIND_FN,
+        READ_COPY,
+    }
+    use pkg.tir.builder.builder
+    use pkg.tir.owned.rows_cases.rejects
+    use pkg.tir.tag.{I_STR_EQ, P_BIT_AND, P_CONV, P_LT}
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{BOOL, F64, I16, I32, I64, I8, STRING, U32, U64, U8, USIZE, VOID}
+
+    ## `Prim` `a` on a value of `ty`, and on `with`: another, or a constant.
+    fn prim(a: u32, ty: u8, with: (u8, u64?)) -> Body:
+        let mut b = builder(4, KIND_FN)
+        mark := b.open_block()
+        l := b.local(u32(ty), NONE, 0, 1)
+        r := b.local(u32(with._0), NONE, 0, 1)
+        x := b.get(l, READ_COPY, u32(ty), 1)
+        y := match with._1:
+            .Some(bits) => b.const_value(u32(with._0), bits)
+            .None => b.get(r, READ_COPY, u32(with._0), 1)
+        _ := b.prim(a, &[x, y], u32(ty), 1)
+        _ := b.close_block(mark, NONE, u32(VOID), 1)
+        b.body.phase = ELABORATED
+        b.body
+
+    ## The names of the mode of `Prim` `a`.
+    fn mode(a: u32, ty: u8, with: (u8, u64?), cx: TestCx) -> string:
+        b := prim(a, ty, with)
+        for i in 0..b.len():
+            if b.tags[i] == PRIM:
+                return mode_text(mode_of(&b, i, box(cx)))
+        "no Prim"
+
+    fn found(b: &Body, cx: TestCx) -> List[string]:
+        let mut errs: List[VerifyError] = []
+        modes(b, box(cx), &mut errs)
+        for e in &errs:
+            assert_equal(e.invariant, 19)
+        [for e in errs => e.what]
+
+    it("adds, multiplies and powers wrap, test, or are proven exact"):
+        let operands: List[u64?] = [.None, .Some(0), .Some(1)]
+        for op in [P_ADD, P_SUB, P_MUL, P_NEG, P_POW]:
+            for ty in [I8, I16, I32, I64, U8, U32, U64, USIZE]:
+                for with in operands.clone():
+                    assert_equal(mode(op, ty, (ty, with), TestCx {}), "wraps")
+                    assert_equal(mode(op, ty, (ty, with), TestCx { checks: true }), "overflow")
+                    exact := mode(op | EXACT, ty, (ty, with), TestCx { checks: true })
+                    assert_equal(exact, "proven")
+
+    it("a division tests what its operands may be, in every build"):
+        let minus: u64? = .Some(0xFFFF_FFFF_FFFF_FFFF)
+        for checks in [false, true]:
+            cx := TestCx { checks }
+            for ty in [I8, I16, I32, I64]:
+                assert_equal(mode(P_DIV, ty, (ty, .None), cx.clone()), "overflow zero")
+                assert_equal(mode(P_DIV, ty, (ty, .Some(0)), cx.clone()), "zero")
+                assert_equal(mode(P_DIV, ty, (ty, minus), cx.clone()), "overflow")
+                assert_equal(mode(P_DIV | NONNEG, ty, (ty, .None), cx.clone()), "zero")
+                assert_equal(mode(P_REM, ty, (ty, minus), cx.clone()), "proven")
+            for ty in [U8, U32, U64, USIZE]:
+                assert_equal(mode(P_DIV, ty, (ty, .None), cx.clone()), "zero")
+                assert_equal(mode(P_DIV, ty, (ty, minus), cx.clone()), "proven")
+            for ty in [I8, I32, I64, U8, U64, USIZE]:
+                assert_equal(mode(P_REM, ty, (ty, .None), cx.clone()), "zero")
+                assert_equal(mode(P_REM, ty, (ty, .Some(0)), cx.clone()), "zero")
+                assert_equal(mode(P_DIV, ty, (ty, .Some(7)), cx.clone()), "proven")
+                assert_equal(mode(P_REM, ty, (ty, .Some(7)), cx.clone()), "proven")
+        # Bits past the type's width are not the divisor's.
+        assert_equal(mode(P_REM, U8, (U8, .Some(0x100)), TestCx {}), "zero")
+
+    it("a shift is proven by a constant below the width"):
+        checks := TestCx { checks: true }
+        for (ty, bits) in [(I8, 8u64), (I16, 16), (U32, 32), (I64, 64)]:
+            for op in [P_SHL, P_SHR]:
+                assert_equal(mode(op, ty, (U32, .None), checks.clone()), "shift")
+                assert_equal(mode(op, ty, (U32, .None), TestCx {}), "wraps")
+                assert_equal(mode(op, ty, (U32, .Some(bits - 1)), TestCx {}), "proven")
+                assert_equal(mode(op, ty, (U32, .Some(bits - 1)), checks.clone()), "proven")
+                assert_equal(mode(op, ty, (U32, .Some(bits)), checks.clone()), "shift")
+                assert_equal(mode(op, ty, (U32, .Some(bits)), TestCx {}), "wraps")
+
+    it("reads `usize` at the target's width"):
+        for (usize_bits, shifted, divided) in [(32u32, "shift", "zero"), (64, "proven", "proven")]:
+            cx := TestCx { usize_bits, checks: true }
+            assert_equal(mode(P_SHL, USIZE, (U32, .Some(40)), cx.clone()), shifted)
+            assert_equal(mode(P_DIV, USIZE, (USIZE, .Some(1u64 << 32)), cx), divided)
+
+    it("an operation with a result for all operands has no mode"):
+        for (op, ty) in [(P_LT, I32), (P_BIT_AND, U8), (P_CONV, I64), (P_ADD, F64), (P_DIV, F64)]:
+            assert_equal(mode(op, ty, (ty, .None), TestCx { checks: true }), "none")
+
+    it("refuses a mode that is not the operation's"):
+        checks := true
+        for (word, what) in [
+            (P_ADD | ON_OVERFLOW, ""),
+            (P_ADD, "`Add` has mode none, not overflow"),
+            (P_ADD | PROVEN, "`Add` has mode proven, not overflow"),
+            (P_ADD | EXACT | ON_OVERFLOW, "`Add` has mode overflow, not proven"),
+            (P_ADD | WRAPS, "`Add` has mode wraps, not overflow"),
+            (P_ADD | ON_OVERFLOW | WRAPS, "`Add` has mode wraps overflow, not overflow"),
+            (P_ADD | ON_ZERO, "`Add` has mode zero, not overflow"),
+            (P_DIV | ON_ZERO, "`Div` has mode zero, not overflow zero"),
+            (P_DIV | NONNEG | ON_ZERO | ON_OVERFLOW, "`Div` has mode overflow zero, not zero"),
+            (P_REM | PROVEN, "`Rem` has mode proven, not zero"),
+            (P_SHL | ON_OVERFLOW, "`Shl` has mode overflow, not shift"),
+            (P_LT | PROVEN, "`Lt` has mode proven, not none"),
+        ]:
+            rejects(found(&prim(word, I32, (I32, .None)), TestCx { checks }), what)
+        # A body whose arithmetic wraps tests for no overflow, but divides so.
+        for (word, what) in [
+            (P_MUL | WRAPS, ""),
+            (P_MUL | ON_OVERFLOW, "`Mul` has mode overflow, not wraps"),
+            (P_DIV | ON_ZERO | ON_OVERFLOW, ""),
+            (P_DIV | WRAPS, "`Div` has mode wraps, not overflow zero"),
+        ]:
+            rejects(found(&prim(word, I32, (I32, .None)), TestCx {}), what)
+
+    ## A call of a text, its argument test cleared or not.
+    fn call(callee: Callee, cleared: bool) -> Body:
+        let mut b = builder(4, KIND_FN)
+        mark := b.open_block()
+        l := b.local(u32(STRING), NONE, 0, 1)
+        x := b.get(l, READ_COPY, u32(STRING), 1)
+        at := b.call(&callee, &[x], &.None, u32(BOOL), 1)
+        _ := b.close_block(mark, NONE, u32(VOID), 1)
+        b.body.phase = ELABORATED
+        if cleared:
+            footer := b.body.call_footer(usize(at)).unwrap()
+            b.body.extra[footer + 2] = 1
+        b.body
+
+    it("refuses an operator left as a call, and a cleared test that is none"):
+        cx := TestCx { operators: { 7: P_ADD }, ranged: [8] }
+        rejects(found(&call(.Item(8, 0), true), cx.clone()), "")
+        rejects(found(&call(.Item(9, 0), false), cx.clone()), "")
+        rejects(found(&call(.Item(9, 0), true), cx.clone()), "a call with no range test says")
+        for (method, choice, what) in [
+            (7, CHOICE_BOUND, ""),
+            (9, CHOICE_IMPL, ""),
+            (7, CHOICE_IMPL, "a call of `Add`, a `Prim` here"),
+            (7, CHOICE_BUILTIN, "a call of `Add`, a `Prim` here"),
+        ]:
+            callee := Callee.TraitMethod(6, method, u32(I32), 0, choice, 0)
+            rejects(found(&call(callee, false), cx.clone()), what)
+        for (op, what) in [
+            (I_STR_INDEX, ""),
+            (I_CELL_FLAG, ""),
+            (I_STR_EQ, "an operation with no range test says"),
+        ]:
+            let mut b = prim(P_LT, I32, (I32, .None))
+            i := b.len() - 2
+            b.tags[i] = INTRINSIC
+            b.a[i] = op | IN_RANGE
+            rejects(found(&b, TestCx {}), what)

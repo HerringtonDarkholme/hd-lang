@@ -1,5 +1,6 @@
 ## The token kinds of the lexer, by number. [`NAMES`] holds each one's name,
 ## which the `tokens` view of a stage case prints.
+use std.meta.inline
 
 pub let ERROR: u8 = 0
 pub let IDENT: u8 = 1
@@ -204,50 +205,121 @@ pub let KW_START: List[u16] = [
 ]
 
 ## The kind of the reserved word `bytes[start..end]`, or `0` when it is
-## an identifier. One byte picks at most four candidates, each compared
-## by length and then byte by byte: O(length).
+## an identifier. Dispatches directly on length and first byte for O(length)
+## exact matching with zero table loops (matching rustc_lexer / oxc).
 pub fn keyword(bytes: &List[u8], start: usize, end: usize) -> u8:
     size := end - start
     if size < 2 || size > 8:
         return 0
-    let (first, past) = match bytes[start]:
-        0x53 => (0, 1) # S
-        0x62 => (1, 2) # b
-        0x63 => (2, 3) # c
-        0x64 => (3, 4) # d
-        0x65 => (4, 6) # e
-        0x66 => (6, 9) # f
-        0x69 => (9, 13) # i
-        0x6C => (13, 14) # l
-        0x6D => (14, 16) # m
-        0x70 => (16, 18) # p
-        0x72 => (18, 19) # r
-        0x73 => (19, 21) # s
-        0x74 => (21, 25) # t
-        0x77 => (25, 26) # w
-        _ => return 0
-    let k: usize = first
-    while k < past:
-        at := usize(KW_START[k])
-        if usize(KW_START[k + 1]) - at == size:
-            let i: usize = 1
-            while i < size && bytes[start + i] == KW_TEXT[at + i]:
-                i += 1
-            if i == size:
-                return KW_SELF_TYPE + u8(k)
-        k += 1
+    b0 := bytes[start]
+    if size == 2:
+        b1 := bytes[start + 1]
+        if b0 == 0x69: # i
+            if b1 == 0x66:
+                return KW_IF
+            if b1 == 0x6E:
+                return KW_IN
+            if b1 == 0x73:
+                return KW_IS
+        else if b0 == 0x66 && b1 == 0x6E: # fn
+            return KW_FN
+        return 0
+    if size == 3:
+        b1 := bytes[start + 1]
+        b2 := bytes[start + 2]
+        if b0 == 0x6C && b1 == 0x65 && b2 == 0x74: # let
+            return KW_LET
+        if b0 == 0x6D && b1 == 0x75 && b2 == 0x74: # mut
+            return KW_MUT
+        if b0 == 0x70 && b1 == 0x75 && b2 == 0x62: # pub
+            return KW_PUB
+        if b0 == 0x66 && b1 == 0x6F && b2 == 0x72: # for
+            return KW_FOR
+        if b0 == 0x64 && b1 == 0x79 && b2 == 0x6E: # dyn
+            return KW_DYN
+        return 0
+    if size == 4:
+        b1 := bytes[start + 1]
+        b2 := bytes[start + 2]
+        b3 := bytes[start + 3]
+        if b0 == 0x73 && b1 == 0x65 && b2 == 0x6C && b3 == 0x66: # self
+            return KW_SELF_VALUE
+        if b0 == 0x65: # else / enum
+            if b1 == 0x6C && b2 == 0x73 && b3 == 0x65:
+                return KW_ELSE
+            if b1 == 0x6E && b2 == 0x75 && b3 == 0x6D:
+                return KW_ENUM
+            return 0
+        if b0 == 0x74: # true / type
+            if b1 == 0x72 && b2 == 0x75 && b3 == 0x65:
+                return KW_TRUE
+            if b1 == 0x79 && b2 == 0x70 && b3 == 0x65:
+                return KW_TYPE
+            return 0
+        if b0 == 0x69 && b1 == 0x6D && b2 == 0x70 && b3 == 0x6C: # impl
+            return KW_IMPL
+        if b0 == 0x53 && b1 == 0x65 && b2 == 0x6C && b3 == 0x66: # Self
+            return KW_SELF_TYPE
+        if b0 == 0x70 && b1 == 0x61 && b2 == 0x73 && b3 == 0x73: # pass
+            return KW_PASS
+        return 0
+    if size == 5:
+        b1 := bytes[start + 1]
+        b2 := bytes[start + 2]
+        b3 := bytes[start + 3]
+        b4 := bytes[start + 4]
+        if b0 == 0x66 && b1 == 0x61 && b2 == 0x6C && b3 == 0x73 && b4 == 0x65: # false
+            return KW_FALSE
+        if b0 == 0x6D && b1 == 0x61 && b2 == 0x74 && b3 == 0x63 && b4 == 0x68: # match
+            return KW_MATCH
+        if b0 == 0x77 && b1 == 0x68 && b2 == 0x69 && b3 == 0x6C && b4 == 0x65: # while
+            return KW_WHILE
+        if b0 == 0x62 && b1 == 0x72 && b2 == 0x65 && b3 == 0x61 && b4 == 0x6B: # break
+            return KW_BREAK
+        if b0 == 0x74: # tests / trait
+            if b1 == 0x65 && b2 == 0x73 && b3 == 0x74 && b4 == 0x73:
+                return KW_TESTS
+            if b1 == 0x72 && b2 == 0x61 && b3 == 0x69 && b4 == 0x74:
+                return KW_TRAIT
+        return 0
+    if size == 6:
+        b1 := bytes[start + 1]
+        b2 := bytes[start + 2]
+        b3 := bytes[start + 3]
+        b4 := bytes[start + 4]
+        b5 := bytes[start + 5]
+        if b0 == 0x72 && b1 == 0x65 && b2 == 0x74 && b3 == 0x75 && b4 == 0x72 && b5 == 0x6E: # return
+            return KW_RETURN
+        if b0 == 0x73 && b1 == 0x74 && b2 == 0x72 && b3 == 0x75 && b4 == 0x63 && b5 == 0x74: # struct
+            return KW_STRUCT
+        return 0
+    if (
+        size == 8
+        && b0 == 0x63
+        && bytes[start + 1] == 0x6F
+        && bytes[start + 2] == 0x6E
+        && bytes[start + 3] == 0x74
+        && bytes[start + 4] == 0x69
+        && bytes[start + 5] == 0x6E
+        && bytes[start + 6] == 0x75
+        && bytes[start + 7] == 0x65
+    ): # continue
+        return KW_CONTINUE
     0
 
 ## Whether `kind` is a reserved word. The parser's value for no token is
 ## past the last one, and is none.
+@inline
 pub fn is_keyword(kind: u8) -> bool:
     kind >= KW_SELF_TYPE && kind < KW_SELF_TYPE + 26
 
 ## Whether `kind` opens a bracket: `(`, `[` or `{`.
+@inline
 pub fn is_open_delimiter(kind: u8) -> bool:
     kind == L_PAREN || kind == L_BRACKET || kind == L_BRACE
 
 ## Whether `kind` closes a bracket: `)`, `]` or `}`.
+@inline
 pub fn is_close_delimiter(kind: u8) -> bool:
     kind == R_PAREN || kind == R_BRACKET || kind == R_BRACE
 
@@ -267,6 +339,46 @@ tests:
         for k in 0..spellings.len():
             bytes := spellings[k].to_utf8()
             assert_equal(keyword(&bytes, 0, bytes.len()), KW_SELF_TYPE + u8(k))
-        for word in ["selfs", "Sel", "x", "whilst", "types", "tru", "_", "defer", "mutt"]:
+            # Subslice boundary inside a larger buffer.
+            padded := "xx${spellings[k]}yy".to_utf8()
+            assert_equal(keyword(&padded, 2, 2 + bytes.len()), KW_SELF_TYPE + u8(k))
+        for word in [
+            "",
+            "x",
+            "i",
+            "f",
+            "it",
+            "fo",
+            "fi",
+            "fn2",
+            "lett",
+            "mutt",
+            "pubb",
+            "dynn",
+            "Sel",
+            "selfs",
+            "els",
+            "enums",
+            "tru",
+            "types",
+            "imp",
+            "passes",
+            "fals",
+            "matches",
+            "whilst",
+            "breaks",
+            "test",
+            "traits",
+            "returns",
+            "structs",
+            "continu",
+            "continues",
+            "1234567",
+            "_",
+            "defer",
+            "const",
+            "using",
+            "where",
+        ]:
             bytes := word.to_utf8()
-            assert_equal(keyword(&bytes, 0, bytes.len()), 0)
+            assert_equal(keyword(&bytes, 0, bytes.len()), 0, reason=word)

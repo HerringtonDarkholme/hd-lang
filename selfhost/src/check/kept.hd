@@ -385,7 +385,7 @@ pub fn module_given(
         errors,
         poisoned: if unexplained: e.poison else: .None,
         bodies: done,
-        whole: if whole: .Some((body_section(&mut e.bodies), frame_section(&e, &items))) else: .None,
+        whole: if whole: .Some((body_section(&mut e.bodies), frame_section(&mut e, &items))) else: .None,
         open: e.open,
         broken: e.broken,
     }
@@ -516,13 +516,13 @@ fn body_section(bodies: &mut List[Whole]) -> List[u8]:
         w.take_blob(replace(&mut b.bytes, []))
     w.bytes
 
-fn frame_section(e: &Entry, items: &List[*Item]) -> List[u8]:
+fn frame_section(e: &mut Entry, items: &List[*Item]) -> List[u8]:
     let mut w = writer()
-    framed := [for b in &e.bodies => Framed {
+    framed := [for b in &mut e.bodies => Framed {
         def: b.framed.def,
         profile: b.framed.profile,
-        nodes: b.framed.nodes.clone(),
-        fallback: b.framed.fallback.clone(),
+        nodes: replace(&mut b.framed.nodes, .None),
+        fallback: replace(&mut b.framed.fallback, []),
     }]
     write_frames(e.names, items, e.src, e.lines, &framed, &mut w)
     w.bytes

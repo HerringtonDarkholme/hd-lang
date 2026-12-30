@@ -39,7 +39,7 @@ fn read_user(u: User) -> usize:
 >   %20 = Block - : usize
 >   %21 = Scope %20 [] : usize
 >   %22 = Drop [$2] : ()
->   %23 = Prim Add [%16 %21] : usize
+>   %23 = Prim Add wraps [%16 %21] : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -96,7 +96,7 @@ fn pair(p: (string, string)) -> usize:
 >   %16 = Break L0 %15 : never
 >   %17 = Block - : usize
 >   %18 = Scope %17 [] : usize
->   %19 = Prim Add [%13 %18] : usize
+>   %19 = Prim Add wraps [%13 %18] : usize
 >   summary kept [] borrows [$0]
 
 fn present(o: string?) -> usize:

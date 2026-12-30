@@ -7,7 +7,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
+  (import "fixture" "map_seed" (func $map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (param i32 i32 i32 i64) (result i32 i64)))
   (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
@@ -191,7 +191,7 @@
     i32.store $heap offset=28
     local.get $t0
     i32.const 1
-    call $rt:map_seed
+    call $map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
     local.set $t2
     local.set $block
@@ -410,7 +410,7 @@
     local.get $t0
     ;; 54 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     i32.const 1
-    call $rt:map_seed
+    call $map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
     local.set $t2
     local.set $t1
@@ -840,7 +840,7 @@
     i32.store $heap offset=40
     local.get $t0
     i32.const 1
-    call $rt:map_seed
+    call $map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
     local.set $t2
     local.set $block

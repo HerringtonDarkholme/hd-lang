@@ -74,7 +74,7 @@ fn tagged!(value: Input[(&i32, i32)]) -> i32:
         .Present(pair) => *pair._0 + pair._1
 >   %10 = Read copy [$1 .0 *] : i32
 >   %11 = Read copy [$1 .1] : i32
->   %12 = Prim Add [%10 %11] : i32
+>   %12 = Prim Add wraps [%10 %11] : i32
 >   %13 = Block %12 : i32
 >   %21 = Read borrow [%8 as #1 .0] : (&i32, i32)
 >   %22 = Store [$1] %21 : ()

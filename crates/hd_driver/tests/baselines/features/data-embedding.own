@@ -73,7 +73,7 @@ fn promoted(p: Post) -> usize:
 >   %16 = Break L2 %15 : never
 >   %17 = Block - : usize
 >   %18 = Scope %17 [] : usize
->   %19 = Prim Add [%6 %18] : usize
+>   %19 = Prim Add wraps [%6 %18] : usize
 >   %20 = Read borrow [$0 .title] : string
 >   %21 = Store [$1] %20 : ()
 >   %22 = Read borrow [$1] : string
@@ -81,7 +81,7 @@ fn promoted(p: Post) -> usize:
 >   %24 = Break L0 %23 : never
 >   %25 = Block - : usize
 >   %26 = Scope %25 [] : usize
->   %27 = Prim Add [%19 %26] : usize
+>   %27 = Prim Add wraps [%19 %26] : usize
 >   %28 = Intrinsic ParamOwned [0:i32] : bool
 >   %29 = Drop [$0] : ()
 >   %30 = Block - : ()

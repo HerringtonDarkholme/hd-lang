@@ -52,7 +52,7 @@ impl['a] Cursor['a]:
 >   %41 = Block - : ()
             self.at += 1
 >   %8 = Read copy [$5] : usize
->   %9 = Prim Add [%8 1:usize] : usize
+>   %9 = Prim Add wraps [%8 1:usize] : usize
 >   %10 = Store [*$0 .at] %9 : ()
             match self.items.slots.at(index).as_ref():
 >   %11 = Ref local [*%3 .slots] : &Buffer[Slot]

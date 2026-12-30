@@ -6,7 +6,6 @@
 ## its code is.
 ##
 ## Cost: a walk of the body, and one of what it was made to.
-use pkg.emit.arith.{OVERFLOW, SHIFT, ZERO}
 use pkg.emit.code.{ABSOLUTE, V128}
 use pkg.emit.emitter.Em
 use pkg.emit.frame.EXHAUSTED
@@ -20,7 +19,6 @@ use pkg.emit.sym.{DataAddr, Global, Helper, Part, Sym}
 use pkg.emit.unit.{Func, Ins, LOCAL, LOW, Packed, Site, Unit}
 use pkg.low.func as low
 use pkg.low.lower.{Binding, Program, Target, lower as to_low}
-use pkg.low.lower.{OVERFLOW as OVERFLOWS, WRONG_SHIFT, ZERO_DIVISOR}
 use pkg.low.stored.{small, stored}
 use pkg.tir.body.{Body, KIND_INIT}
 use pkg.types.intern.NONE
@@ -58,7 +56,7 @@ pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
     if (
         em.counting
         || em.susp.on
-        || em.borrows.on
+        || em.borrows.any()
         || em.sub != 0
         || of.rows
         || of.makes
@@ -87,9 +85,8 @@ pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
 fn function(em: &mut Em, ret: u32, worker: bool) -> Result[Direct, string]:
     b := em.b
     params := em.facts.params.clone()
-    wraps := em.wraps
     let mut names = Names { em, names: [] }
-    f := to_low(b, &mut names, &params, ret, wraps)?
+    f := to_low(b, &mut names, &params, ret)?
     let mut bytes: List[u8] = []
     if f.op.contains(&low.Op.Slot):
         # The three names of the program's stack come last.
@@ -207,17 +204,9 @@ impl['a] Program for Names['a]:
     fn known(&mut self, v: u32) -> bool?:
         self.em.guards.value(v, self.em.link.on(THREADS))
 
-    fn stops(&mut self, i: u32, reason: u64) -> u32?:
-        why := if reason == OVERFLOWS:
-            OVERFLOW
-        else if reason == ZERO_DIVISOR:
-            ZERO
-        else if reason == WRONG_SHIFT:
-            SHIFT
-        else:
-            return .None
+    fn stops(&mut self, i: u32, why: string) -> u32:
         self.em.anchor_at(i)
-        .Some(self.call(.Helper(.Panic(why))))
+        self.call(.Helper(.Panic(why)))
 
     fn cx(&mut self) -> &mut Cx:
         &mut self.em.link.cx

@@ -23,7 +23,7 @@ app/main/caller
   %13 = Read copy [$6] : usize
   %14 = Prim Gt [%13 0:usize] : bool
   %15 = Read copy [$6] : usize
-  %16 = Prim Rem [%15 2:usize] : usize
+  %16 = Prim Rem proven [%15 2:usize] : usize
   %17 = Prim Eq [%16 1:usize] : bool
   %18 = Read borrow [$4] : string
   %19 = Read borrow [$5] : string
@@ -33,7 +33,7 @@ app/main/caller
   %23 = Block - : ()
   %24 = If %17 [%23 -] : ()
   %25 = Read copy [$6] : usize
-  %26 = Prim Div [%25 2:usize] : usize
+  %26 = Prim Div proven [%25 2:usize] : usize
   %27 = Store [$6] %26 : ()
   %28 = Read copy [$6] : usize
   %29 = Prim Gt [%28 0:usize] : bool

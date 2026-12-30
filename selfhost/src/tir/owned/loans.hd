@@ -1,0 +1,199 @@
+## Every pointer loan that a body begins has ended on each way out (invariant
+## 23): at a `Return`, and where a path falls out of a sub-body. A
+## `LoanBegin` that activates a loan does so while the loan may be held.
+##
+## Two ways out have no `LoanClose`. A panic leaves nothing to end. The
+## cancelled way out of a suspension ends what that point may hold, which
+## [`held_at_waits`] gives: the pass that decides the loans states it there
+## (`pkg.own.pointer.enforce`), for only it knows which ones the program
+## keeps.
+##
+## A second `LoanClose` on a path is sound: it ends what the path holds, and a
+## path may come to one from before the loan.
+##
+## Cost: a forward walk of each sub-body that begins a loan, a bit a loan, and
+## at a suspension the loans of its sub-body.
+use pkg.tir.bits.BitArena
+use pkg.tir.body.{Body, LOAN_ACTIVATE, word}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
+use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE}
+use pkg.tir.topo.{Topology, is_await}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+
+struct Walk:
+    # The begins of the sub-body, and each one's place among them; per site
+    # its begin.
+    begins: List[u32] = []
+    bit: List[u32]
+    begin_of: Map[u32, u32] = {}
+    held: List[(u32, u32)] = []
+    reported: List[bool]
+    errs: List[VerifyError] = []
+
+## Reports each broken rule of the module's doc in `b`.
+pub fn loans(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
+    let mut walk = walked(b, topo)
+    errs.append(&mut walk.errs)
+
+## Each suspension of `b` with the `LoanBegin`s whose loans it may hold, in no
+## order, a pair once.
+pub fn held_at_waits(b: &Body, topo: &Topology) -> List[(u32, u32)]:
+    let mut held = walked(b, topo).held
+    held.sort()
+    held.dedup()
+    held
+
+fn walked(b: &Body, topo: &Topology) -> Walk:
+    n := b.len()
+    let mut walk = Walk { bit: List::filled(n, NONE), reported: List::filled(n, false) }
+    let mut subs: List[List[u32]] = List::filled(b.sub_root.len(), [])
+    for i in 0..n:
+        if b.tags[i] == LOAN_BEGIN && b.b[i] & LOAN_ACTIVATE == 0:
+            subs[usize(topo.sub[i])].push(word(i))
+            walk.begin_of[b.a[i]] = word(i)
+    for sub in 0..subs.len():
+        if subs[sub].is_empty():
+            continue
+        walk.begins = subs[sub].clone()
+        for k in 0..walk.begins.len():
+            walk.bit[usize(walk.begins[k])] = word(k)
+        let mut fl = flow(walk.begins.len())
+        st := fl.arena.alloc()
+        root := b.sub_root[sub]
+        if forward(b, topo, &mut fl, &mut walk, root, st):
+            walk.out(root, &fl.arena, st)
+        for begin in &walk.begins:
+            walk.bit[usize(*begin)] = NONE
+    walk
+
+impl Walk:
+    fn out(&mut self, x: u32, s: &BitArena, st: usize) -> void:
+        for k in 0..self.begins.len():
+            begin := self.begins[k]
+            if s.get(st, word(k)) && !self.reported[usize(begin)]:
+                self.reported[usize(begin)] = true
+                what := "the loan of %$begin may be held where %$x leaves the function"
+                self.errs.push(VerifyError { invariant: 23, inst: begin, what })
+
+impl Forward for Walk:
+    fn suites_from(&self) -> Suites:
+        .FromExits
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        if is_await(b.tags[i]):
+            for k in 0..self.begins.len():
+                if s.get(st, word(k)):
+                    self.held.push((x, self.begins[k]))
+        else if b.tags[i] == LOAN_CLOSE:
+            bit := self.bit[usize(b.a[i])]
+            if bit != NONE:
+                s.set(st, bit, false)
+        else if self.bit[i] != NONE:
+            s.set(st, self.bit[i], true)
+        else if b.tags[i] == LOAN_BEGIN && b.b[i] & LOAN_ACTIVATE != 0:
+            bit := self.begin_of.get(&b.a[i]).map(fn(at): self.bit[usize(*at)]).unwrap_or(NONE)
+            if (bit == NONE || !s.get(st, bit)) && !self.reported[i]:
+                self.reported[i] = true
+                what := "%$x activates a loan of %${b.a[i]} that no path to it holds"
+                self.errs.push(VerifyError { invariant: 23, inst: x, what })
+
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+
+    fn exit(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.out(x, s, st)
+
+    fn cancel(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        for k in 0..self.begins.len():
+            s.set(st, word(k), false)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{Draft, TEXT, draft}
+    use pkg.tir.body.READ_BORROW
+    use pkg.tir.tag.RETURN
+    use pkg.tir.topo.topology
+    use pkg.types.pool.{BOOL, NEVER, VOID}
+
+    fn begin(d: &mut Draft, v: u32, word: u32) -> u32:
+        d.b.emit(LOAN_BEGIN, v, word, u32(VOID), 1)
+
+    fn close(d: &mut Draft, begun: u32) -> void:
+        _ := d.b.emit(LOAN_CLOSE, begun, NONE, u32(VOID), 1)
+
+    fn found(b: &Body) -> List[string]:
+        let mut errs: List[VerifyError] = []
+        loans(b, &topology(b), &mut errs)
+        [for e in errs => e.what]
+
+    # A loan, then an early return where a parameter holds, closed before the
+    # return if `early` and at the end if `late`.
+    fn returns(early: bool, late: bool) -> Body:
+        let mut d = draft()
+        p := d.param(TEXT)
+        c := d.param(u32(BOOL))
+        v := d.b.get(p, READ_BORROW, TEXT, 1)
+        l := begin(&mut d, v, 0)
+        d.choose(
+            c,
+            fn(d):
+                if early:
+                    close(d, l)
+                _ := d.b.emit(RETURN, NONE, NONE, u32(NEVER), 1)
+            , fn(_d): pass
+        )
+        if late:
+            close(&mut d, l)
+        d.body()
+
+    it("a loan ends on every way out"):
+        assert_equal(found(&returns(true, true)), [])
+        for (early, late) in [(false, true), (true, false)]:
+            errs := found(&returns(early, late))
+            assert_equal(errs.len(), 1)
+            assert_equal(errs[0].contains("may be held where"), true)
+
+    it("a loan that a loop's round begins ends in the round, or after the loop"):
+        for (inside, after) in [(true, false), (false, true), (false, false)]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            c := d.param(u32(BOOL))
+            let l: u32 = 0
+            d.repeat(c, fn(d):
+                v := d.b.get(p, READ_BORROW, TEXT, 1)
+                l = begin(d, v, 0)
+                if inside:
+                    close(d, l)
+            )
+            if after:
+                close(&mut d, l)
+            assert_equal(found(&d.body()).len(), if inside || after: 0 else: 1)
+
+    it("an activation needs a loan that is held"):
+        for ended in [false, true]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            v := d.b.get(p, READ_BORROW, TEXT, 1)
+            l := begin(&mut d, v, 0)
+            if ended:
+                close(&mut d, l)
+            _ := begin(&mut d, v, LOAN_ACTIVATE)
+            if !ended:
+                close(&mut d, l)
+            errs := found(&d.body())
+            assert_equal(errs.len(), if ended: 1 else: 0)
+
+    it("a suspension holds the loans begun before it and not ended"):
+        let mut d = draft()
+        p := d.param(TEXT)
+        v := d.b.get(p, READ_BORROW, TEXT, 1)
+        a := begin(&mut d, v, 0)
+        w := d.b.get(p, READ_BORROW, TEXT, 1)
+        b := begin(&mut d, w, 0)
+        close(&mut d, a)
+        d.wait()
+        close(&mut d, b)
+        body := d.body()
+        assert_equal([for (_, l) in held_at_waits(&body, &topology(&body)) => l], [b])

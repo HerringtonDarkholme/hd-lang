@@ -170,7 +170,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 515 ;; &"b"
+    i32.const 481 ;; &"b"
     i32.const 1
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
     i32.const 24 ;; &names

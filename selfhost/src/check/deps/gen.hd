@@ -258,7 +258,7 @@ pub struct Gen['a]:
     pinned: Seen[u32] = Seen::new()
     lifetime_at: Map[(u32, u32), u32] = {}
     # Where what each read of a counted reference refers to lies.
-    lying: *mut Map[u32, At]
+    lying: *mut (Map[u32, At]?)
     ## The slots of closure parameters that are at a call's lifetime, and
     ## the nodes of the closure (`fn.closure.lifetime.call`).
     pub bound: Map[(u32, usize), (u32, u32)] = {}
@@ -327,7 +327,7 @@ impl['a] Gen['a]:
     ## The generator with a variable per slot of each local and value.
     pub fn new(f: Facts['a], ls: *mut Layouts) -> Gen['a]:
         locals := word(f.b.local_ty.len())
-        let mut g = Gen { f, ls, locals, lying: box({}) }
+        let mut g = Gen { f, ls, locals, lying: box(.None) }
         for l in 0..g.f.b.local_ty.len():
             g.t.push(ls.regions(g.f.b.local_ty[l]))
         for i in 0..g.f.b.len():
@@ -648,17 +648,26 @@ impl['a] Gen['a]:
                 .Read(v) =>
                     # Each read of a chain of counted references asks for the
                     # rest of the chain.
-                    match self.lying.get(&v):
-                        .Some(known) =>
-                            found = *known
+                    let known: At? = match &*self.lying:
+                        .Some(m) => m.get(&v).copied()
+                        .None => .None
+                    match known:
+                        .Some(found_at) =>
+                            found = found_at
                             break
                         .None => pass
                     read.push(v)
                     self.ls.u.work += 1
                     at = v
                     w = self.f.b.a[usize(v)]
-        for v in read:
-            self.lying[v] = found
+        if !read.is_empty():
+            if self.lying.is_none():
+                *self.lying = .Some({})
+            match &mut *self.lying:
+                .Some(m) =>
+                    for v in read:
+                        m[v] = found
+                .None => pass
         found
 
     # What the place `w` of instruction `i` starts from. A binding is static

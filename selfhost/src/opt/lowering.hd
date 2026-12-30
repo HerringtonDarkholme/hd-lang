@@ -1,15 +1,17 @@
 ## An elaborated body as a backend emits it and the store keeps it: its
-## decisions as switches and maps, its vectors legalized and its tail calls
-## marked.
+## decisions as switches and maps, its vectors legalized, its arithmetic's modes
+## written and its tail calls marked.
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.opt.census.{added, census}
 use pkg.opt.decisions
+use pkg.opt.modes.modes
 use pkg.opt.simd_legalize.{Refused, Vectors, simd_legalize, vector_at}
 use pkg.opt.steps.{
     CENSUS,
     DECISIONS,
     Gates,
     H_VECTORS,
+    MODES,
     SIMD_LEGALIZE,
     TAIL_CALLS,
     VERIFY_ELABORATED,
@@ -56,6 +58,8 @@ pub fn lowering[T < Types](
         match simd_legalize(b, &mut *pool, vectors):
             .Ok(_) => pass
             .Err(why) => return .Err(.Refused(why))
+    if gates.runs(MODES):
+        modes(b, cx)
     # Last, as every statement after a call is final (#2422).
     if optimizes() && gates.runs(TAIL_CALLS):
         _ := mark(b, cx, gates.reads(TAIL_CALLS, .Release))

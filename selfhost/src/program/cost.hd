@@ -42,6 +42,7 @@ use pkg.tir.tag.{
     COPY_STRUCT,
     DEFAULT_CALL,
     INTRINSIC,
+    IN_RANGE,
     I_EMPTY,
     I_STR_INDEX,
     I_TAG_MAP,
@@ -54,6 +55,7 @@ use pkg.tir.tag.{
     OP_VALUE,
     OP_VALUES,
     PRIM,
+    PRIM_OP,
     P_DIV,
     P_MAX,
     P_MIN,
@@ -282,10 +284,6 @@ let MEMORY_COPY: usize = 4
 let SUSPEND: usize = 24
 # A discriminant cell's read with the largest niche decode.
 let TAG_READ: usize = 15
-# The bit of a `StrIndex` whose index a proof kept in range, and of a
-# `Prim` whose result one did; and a `Prim`'s other proof bit.
-let PROVED: u32 = 0x8000_0000
-let EXACT: u32 = 0x4000_0000
 
 ## The lowering of intrinsic `key`; `.None` for one the emitter does not
 ## lower.
@@ -356,7 +354,7 @@ fn address(b: &Body, w: u32) -> usize:
 # division's zero check, a negation's or a complement's constant, a
 # minimum's compare and `select`, a saturating add's overflow test.
 fn operator(a: u32) -> usize:
-    op := a & ~(PROVED | EXACT)
+    op := a & PRIM_OP
     if op == P_NEG || op == P_NOT || op == P_SHL || op == P_SHR:
         return 2
     if op == P_DIV || op == P_REM || op == P_MIN || op == P_MAX:
@@ -367,7 +365,7 @@ fn operator(a: u32) -> usize:
 # first encode its plan.
 fn constants(b: &Body, i: usize) -> usize:
     tag := b.tags[i]
-    if tag == INTRINSIC && b.a[i] & ~PROVED == I_TAG_MAP:
+    if tag == INTRINSIC && b.a[i] & ~IN_RANGE == I_TAG_MAP:
         return one_if(constant(b.record_first(b.b[i]).unwrap_or(NONE)))
     operand(b, OPS_A[usize(tag)], b.a[i]) + operand(b, OPS_B[usize(tag)], b.b[i])
 
@@ -540,7 +538,7 @@ impl[S < Sizes] Lowered[S]:
         if cost == CALLS: 1 else: usize(cost)
 
     fn operation(&self, b: &Body, i: usize) -> usize:
-        op := b.a[i] & ~PROVED
+        op := b.a[i] & ~IN_RANGE
         # The discriminant's conversion, then a fixed expression or one
         # indexed load.
         if op == I_TAG_MAP:
@@ -549,7 +547,7 @@ impl[S < Sizes] Lowered[S]:
                 .None => 16
         # A bounds check and a byte load.
         if op == I_STR_INDEX:
-            return if b.a[i] & PROVED != 0: 2 else: 5
+            return if b.a[i] & IN_RANGE != 0: 2 else: 5
         if op == I_EMPTY: self.size(b.ty[i]).scalars else: 1
 
     # A flat local's values, or the loads at the place's address.

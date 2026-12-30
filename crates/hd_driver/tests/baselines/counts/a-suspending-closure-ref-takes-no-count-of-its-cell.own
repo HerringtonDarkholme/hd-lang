@@ -25,7 +25,7 @@ fn bump!(t: &mut Tally) -> void:
 >   %20 = Block - : ()
     t.n += 1
 >   %8 = Read copy [*$0 .n] : i64
->   %9 = Prim Add [%8 1:i64] : i64
+>   %9 = Prim Add wraps [%8 1:i64] : i64
 >   %10 = Store [*$0 .n] %9 : ()
 >   %11 = Drop [$0] : ()
 >   exit sub 0 drops [$0]

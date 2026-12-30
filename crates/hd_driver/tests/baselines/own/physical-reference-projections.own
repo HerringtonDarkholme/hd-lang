@@ -42,7 +42,7 @@ app/main/impl Probes.new_object
   %11 = Block - : usize
   %12 = Scope %11 [] : usize
   %13 = Drop [$1] : ()
-  %14 = Prim Add [%7 %12] : usize
+  %14 = Prim Add wraps [%7 %12] : usize
   %15 = Intrinsic ParamOwned [0:i32] : bool
   %16 = Drop [$0] : ()
   %17 = Block - : ()

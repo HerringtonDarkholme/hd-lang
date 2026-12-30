@@ -295,6 +295,9 @@ impl[T] List[T]:
     ## ```
     pub fn extend[I < Iterable[T]](&mut self, other: I) -> void:
         let mut cursor = other.into_iter()
+        let (lower, _) = cursor.size_hint()
+        if lower > 0:
+            self.reserve(lower)
         while true:
             match cursor.next():
                 .Some(item) => self.push(item)
@@ -2158,10 +2161,19 @@ impl[T, 'a] Iterable[&'a mut T] for &'a mut List[T]:
     fn into_iter(self) -> ListIterMut[T, 'a]:
         self.iter_mut()
 
+# Preallocate from `Iterator.size_hint`, as Rust's `Vec::from_iter` and
+# `RawVec::MIN_NON_ZERO_CAP` do: exact-size iterators get exact room once;
+# inexact nonzero hints start at least at 4 to avoid 1 -> 2 -> 4 doublings.
 impl[T] FromIterator[T] for List[T]:
     fn from_iter[I < Iterator[T]](items: I) -> List[T]:
         let mut cursor = items
-        let mut out = List::[T].new()
+        let (lower, upper) = cursor.size_hint()
+        let mut out = if lower == 0:
+            List::[T].new()
+        else if upper == .Some(lower) || lower >= 4:
+            List::[T].with_capacity(lower)
+        else:
+            List::[T].with_capacity(4)
         while true:
             match cursor.next():
                 .Some(item) => out.push(item)

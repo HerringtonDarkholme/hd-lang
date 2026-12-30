@@ -192,6 +192,9 @@ pub struct Paths:
     kind: List[u8]
     hash: List[Hash128]
     def_module: List[u32]
+    # Dotted module path for `PACKAGE` and `MODULE` nodes (`""` for others),
+    # computed once at intern time so `Names.module_of` is O(1).
+    dotted: List[string]
     index: Map[Key, u32]
     ## The names declared type and row parameters are written with, by
     ## owner and position, for messages (the trie holds no parameter
@@ -207,6 +210,7 @@ impl Paths:
             kind: [],
             hash: [],
             def_module: [],
+            dotted: [],
             index: {},
             param_names: {},
             symbols: Symbols::new(),
@@ -234,9 +238,18 @@ impl Paths:
         self.parent.push(parent)
         self.seg.push(symbol)
         self.kind.push(kind)
-        self.hash.push(child_hash(parent_hash, kind, self.symbols.resolve(symbol)))
+        seg_text := self.symbols.resolve(symbol)
+        self.hash.push(child_hash(parent_hash, kind, seg_text))
         module := if kind == PACKAGE || kind == MODULE: id else: self.def_module(parent)
         self.def_module.push(module)
+        if kind == PACKAGE:
+            self.dotted.push(seg_text)
+        else if kind == MODULE:
+            self.dotted.push(
+                if parent == NONE: seg_text else: "${self.dotted[usize(parent)]}.$seg_text"
+            )
+        else:
+            self.dotted.push("")
         self.index[key] = id
         id
 
@@ -278,6 +291,11 @@ impl Paths:
     ## `NONE` for `NONE`.
     pub fn def_module(&self, id: u32) -> u32:
         if id == NONE: NONE else: self.def_module[usize(id)]
+
+    ## The dotted path of the module or package node `id`, computed once when
+    ## the node was interned.
+    pub fn module_dotted(&self, id: u32) -> string:
+        if id == NONE: "" else: self.dotted[usize(id)]
 
     pub fn len(&self) -> usize:
         self.parent.len()

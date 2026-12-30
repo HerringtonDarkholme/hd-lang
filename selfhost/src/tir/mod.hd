@@ -9,6 +9,7 @@ pub use self.{
     cuts,
     driven,
     edits,
+    enforced,
     exits,
     facts,
     finish,

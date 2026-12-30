@@ -25,7 +25,7 @@ fn add(cells: List[i32], at: usize, amount: i32) -> List[i32]:
 >   %7 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%6, %4) : &mut i32
 >   %8 = LoanEnd [%6] : ()
 >   %9 = Read copy [*%7] : i32
->   %10 = Prim Add [%9 %5] : i32
+>   %10 = Prim Add overflow [%9 %5] : i32
 >   %11 = Store [*%7] %10 : ()
 >   %12 = Drop [%7] : ()
     cells
@@ -116,7 +116,7 @@ fn add(cells: List[i32], at: usize, amount: i32) -> List[i32]:
 >   %32 = Block - : &mut i32
 >   %33 = Scope %32 [] : &mut i32
 >   %34 = Read copy [*%33] : i32
->   %35 = Prim Add [%34 %1] : i32
+>   %35 = Prim Add wraps [%34 %1] : i32
 >   %36 = Store [*%33] %35 : ()
 >   %37 = LoanEnd [%33] : ()
     cells
@@ -161,7 +161,7 @@ pub fn main() -> void $ Console:
 >   %12 = Coerce 2:u64 [Identity -] : u64
 >   %13 = Read copy [$28] : usize
 >   %14 = Prim Conv [%13] : u64
->   %15 = Prim Mul [%12 %14] : u64
+>   %15 = Prim Mul wraps [%12 %14] : u64
 >   %16 = Store [$30] %15 : ()
 >   %17 = Read copy [$30] : u64
 >   %18 = Prim Eq [%17 0:u64] : bool
@@ -179,16 +179,16 @@ pub fn main() -> void $ Console:
 >   %30 = If %27 [%29 -] : ()
 >   %31 = Read copy [$30] : u64
 >   %32 = Prim Conv [%31] : usize
->   %33 = Prim Add [%32 8:usize] : usize
+>   %33 = Prim Add wraps [%32 8:usize] : usize
 >   %34 = Call std/rt.alloc/alloc[] (%33) : usize
 >   %35 = Store [$31] %34 : ()
 >   %36 = Read copy [$31] : usize
 >   %37 = Call std/rt.memory/store_u32[] (%36, 1:u32) : ()
 >   %38 = Read copy [$31] : usize
->   %39 = Prim Add [%38 4:usize] : usize
+>   %39 = Prim Add wraps [%38 4:usize] : usize
 >   %40 = Call std/rt.memory/store_u32[] (%39, 0:u32) : ()
 >   %41 = Read copy [$31] : usize
->   %42 = Prim Add [%41 8:usize] : usize
+>   %42 = Prim Add wraps [%41 8:usize] : usize
 >   %43 = Break L12 %42 : never
 >   %44 = Block - : usize
 >   %45 = Scope %44 [] : usize
@@ -267,7 +267,7 @@ pub fn main() -> void $ Console:
 >   %118 = Block - : &mut i32
 >   %119 = Scope %118 [] : &mut i32
 >   %120 = Read copy [*%119] : i32
->   %121 = Prim Add [%120 3:i32] : i32
+>   %121 = Prim Add wraps [%120 3:i32] : i32
 >   %122 = Store [*%119] %121 : ()
 >   %123 = LoanEnd [%119] : ()
 >   %124 = Read move [$9] : List[i32]

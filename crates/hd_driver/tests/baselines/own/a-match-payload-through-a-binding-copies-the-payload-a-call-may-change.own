@@ -93,7 +93,7 @@ fn lower(program: List[Inst]) -> List[i32]:
 >   %37 = Read copy [$18] : i32
 >   %38 = Store [ptr %35] %37 : ()
 >   %39 = Read copy [$19] : usize
->   %40 = Prim Add [%39 1:usize] : usize
+>   %40 = Prim Add overflow [%39 1:usize] : usize
 >   %41 = Store [*$17 .len] %40 : ()
 >   %42 = Break L4 - : never
 >   %43 = Block - : ()
@@ -161,7 +161,7 @@ fn lower(program: List[Inst]) -> List[i32]:
 >   %80 = Read copy [$15] : i32
 >   %81 = Store [ptr %78] %80 : ()
 >   %82 = Read copy [$16] : usize
->   %83 = Prim Add [%82 1:usize] : usize
+>   %83 = Prim Add overflow [%82 1:usize] : usize
 >   %84 = Store [*$14 .len] %83 : ()
 >   %85 = Break L3 - : never
 >   %86 = Block - : ()
@@ -193,7 +193,7 @@ fn lower(program: List[Inst]) -> List[i32]:
 >   %128 = Read copy [$12] : i32
 >   %129 = Store [ptr %126] 0:i32 : ()
 >   %130 = Read copy [$13] : usize
->   %131 = Prim Add [%130 1:usize] : usize
+>   %131 = Prim Add overflow [%130 1:usize] : usize
 >   %132 = Store [*$11 .len] %131 : ()
 >   %133 = Break L2 - : never
 >   %134 = Block - : ()

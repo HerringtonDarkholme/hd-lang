@@ -32,7 +32,7 @@ std/rt_tests.stage_case/sum
   %18 = Read copy [$2 .at] : usize
   %19 = Store [$7] %18 : ()
   %20 = Read copy [$2 .at] : usize
-  %21 = Prim Add [%20 1:usize] : usize
+  %21 = Prim Add wraps [%20 1:usize] : usize
   %22 = Store [$2 .at] %21 : ()
   %23 = Ref local [$2 .items * .slots] : &Buffer[MapSlot[usize, usize]]
   %24 = LoanBegin %23 #0 : ()
@@ -48,7 +48,7 @@ std/rt_tests.stage_case/sum
   %34 = LoanEnd [%23] : ()
   %35 = Call std/rt.memory/impl[T] Ptr[T].as_ref[MapSlot[usize, usize]] (%32) : &MapSlot[usize, usize]
   %36 = Read copy [$2 .left] : usize
-  %37 = Prim Sub [%36 1:usize] : usize
+  %37 = Prim Sub wraps [%36 1:usize] : usize
   %38 = Store [$2 .left] %37 : ()
   %39 = Read move [$8] : &usize
   %40 = Intrinsic Empty [] : ()
@@ -83,8 +83,8 @@ std/rt_tests.stage_case/sum
   %72 = Read copy [$1] : usize
   %73 = Read copy [*$4] : usize
   %74 = Read copy [*$5] : usize
-  %75 = Prim Add [%73 %74] : usize
-  %76 = Prim Add [%72 %75] : usize
+  %75 = Prim Add wraps [%73 %74] : usize
+  %76 = Prim Add wraps [%72 %75] : usize
   %77 = Store [$1] %76 : ()
   %78 = Block - : ()
   %79 = Break L0 - : never

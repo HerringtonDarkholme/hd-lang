@@ -16,13 +16,13 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $through_struct (param $p i32) (param $alias i32) (result i32 i32) (local $held i32) (local $value.1 i32) (local $t0 i32) (local $value.0 i32) (local $self i32) (local $size i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $through_struct (param $p i32) (param $alias i32) (result i32 i32) (local $held i32) (local $self i32) (local $t0 i32) (local $value.1 i32) (local $value.0 i32) (local $size i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 43 |     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
     block
       local.get $p
       i32.const 4
       i32.sub
-      local.tee $value.1
+      local.tee $self
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -39,7 +39,7 @@
       if
         local.get $held
         i32.load $heap
-        local.tee $value.0
+        local.tee $value.1
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -49,7 +49,7 @@
           call $loan_unshare
         else
           local.get $held
-          local.get $value.0
+          local.get $value.1
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -59,10 +59,10 @@
         i32.sub
         local.set $t0
       end
-      local.get $value.1
+      local.get $self
       local.tee $held
       i32.load $heap
-      local.tee $value.1
+      local.tee $self
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -72,7 +72,7 @@
         call $loan_share
       else
         local.get $held
-        local.get $value.1
+        local.get $self
         i32.const 65536
         i32.add
         i32.store $heap
@@ -85,35 +85,29 @@
       i32.const 540 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
-      local.set $value.1
+      local.set $self
       i32.const 42
-      local.get $value.1
+      local.get $self
       call $"unwrap[&string]"
     ;; 44 |     alias.items.push("grown")
       local.get $alias
       i32.const 4
       i32.sub
-      local.tee $value.1
+      local.tee $self
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $self
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'1
         unreachable
       end
       local.get $alias
-      local.get $value.1
+      local.get $self
       if
-        local.get $value.1
+        local.get $self
         i32.load $heap
         i32.const 4128768
         i32.and
-        local.get $self
-        i32.ne
         if
           call $rt:panic'2
           unreachable
@@ -235,13 +229,13 @@
     ;; 30 |     value.value
     local.get $value.value
   )
-  (func $through_optional (param $p i32) (param $q i32) (param $alias i32) (result i32 i32) (local $held i32) (local $t2 i32) (local $value.1 i32) (local $t0 i32) (local $value.0 i32) (local $t1 i32) (local $self i32) (local $size i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
+  (func $through_optional (param $p i32) (param $q i32) (param $alias i32) (result i32 i32) (local $held i32) (local $t2 i32) (local $self i32) (local $t0 i32) (local $value.1 i32) (local $t1 i32) (local $value.0 i32) (local $size i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
     ;; 38 |     held := optional(.Some(p.get_ref().expect("slot")), q.get_ref().expect("slot"))
     block
       local.get $p
       i32.const 4
       i32.sub
-      local.tee $value.1
+      local.tee $self
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -258,7 +252,7 @@
       if
         local.get $held
         i32.load $heap
-        local.tee $value.0
+        local.tee $value.1
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -268,7 +262,7 @@
           call $loan_unshare
         else
           local.get $held
-          local.get $value.0
+          local.get $value.1
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -278,10 +272,10 @@
         i32.sub
         local.set $t0
       end
-      local.get $value.1
+      local.get $self
       local.tee $held
       i32.load $heap
-      local.tee $value.1
+      local.tee $self
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -291,7 +285,7 @@
         call $loan_share
       else
         local.get $held
-        local.get $value.1
+        local.get $self
         i32.const 65536
         i32.add
         i32.store $heap
@@ -307,7 +301,7 @@
       local.get $q
       i32.const 4
       i32.sub
-      local.tee $value.1
+      local.tee $self
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -324,7 +318,7 @@
       if
         local.get $t2
         i32.load $heap
-        local.tee $value.0
+        local.tee $value.1
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -334,7 +328,7 @@
           call $loan_unshare
         else
           local.get $t2
-          local.get $value.0
+          local.get $value.1
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -344,10 +338,10 @@
         i32.sub
         local.set $t1
       end
-      local.get $value.1
+      local.get $self
       local.tee $t2
       i32.load $heap
-      local.tee $value.1
+      local.tee $self
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -357,7 +351,7 @@
         call $loan_share
       else
         local.get $t2
-        local.get $value.1
+        local.get $self
         i32.const 65536
         i32.add
         i32.store $heap
@@ -372,32 +366,26 @@
       call $"impl[T] T?.expect[&string]"
       call $"optional[&string]"
       i32.const 0
-      local.set $value.1
+      local.set $self
     ;; 39 |     alias.items.push("grown")
       local.get $alias
       i32.const 4
       i32.sub
-      local.tee $value.1
+      local.tee $self
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $self
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'1
         unreachable
       end
       local.get $alias
-      local.get $value.1
+      local.get $self
       if
-        local.get $value.1
+        local.get $self
         i32.load $heap
         i32.const 4128768
         i32.and
-        local.get $self
-        i32.ne
         if
           call $rt:panic'2
           unreachable
@@ -565,7 +553,7 @@
     end
     local.get $value
   )
-  (func $through_generic (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $held.1 i32) (local $t0 i32) (local $held.0 i32) (local $value.1 i32) (local $value.0 i32) (local $size i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
+  (func $through_generic (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $held.1 i32) (local $t0 i32) (local $held.0 i32) (local $value.0 i32) (local $value.1 i32) (local $size i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
     ;; 33 |     held := keep((42, p.get_ref().expect("slot")))
     block
       local.get $p
@@ -648,10 +636,6 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $value.1
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'1
         unreachable
@@ -663,8 +647,6 @@
         i32.load $heap
         i32.const 4128768
         i32.and
-        local.get $value.1
-        i32.ne
         if
           call $rt:panic'2
           unreachable

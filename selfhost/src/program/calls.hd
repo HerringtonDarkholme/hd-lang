@@ -155,15 +155,8 @@ impl Calls:
                         kind = CHOICE_IMPL
                         of = def
                     _ => pass
-        while kind == CHOICE_IMPL && build.newtype_impl(of):
-            base := build.types().strip(on)
-            if base == on:
-                break
-            match build.choice(trait_, base, args):
-                .Some(.Impl(def)) =>
-                    on = base
-                    of = def
-                _ => break
+        if kind == CHOICE_IMPL:
+            (on, of) = build.forwarded(trait_, on, args, of)
         .TraitMethod(trait_, method, on, args, kind, of)
 
     # The parameter `k` of `item`, one of `n`, as the backend reads it: past

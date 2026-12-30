@@ -14,7 +14,16 @@ use pkg.mono.links.Link
 use pkg.mono.rows.slot_methods
 use pkg.hash.stable.ZERO
 use pkg.mono.subst.subst
-use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, Callee, KIND_FN, L_PARAM, READ_MOVE, is_const}
+use pkg.tir.body.{
+    Body,
+    CHOICE_IMPL,
+    CHOICE_TRAIT_VALUE,
+    Callee,
+    KIND_FN,
+    L_PARAM,
+    READ_MOVE,
+    is_const,
+}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{
     AWAIT,
@@ -526,14 +535,25 @@ pub fn adapter_call_body(
     target: &Target,
 ) -> Outcome[Body]:
     let callee: Callee = .Item(item, args)
-    if *target == .Dyn:
-        let .Some((trait_, _)) = env.parent(item) else:
-            return bug("a dynamic function reference to a method outside a trait")
-        all := pool.list_items(args)
-        if all.is_empty():
-            return bug("a trait member reference without `Self`")
-        targs := pool.list(&[for k in 1..all.len() => all[k]])
-        callee = .TraitMethod(trait_, item, all[0], targs, CHOICE_TRAIT_VALUE, 0)
+    # How a trait's method was chosen, as a call's callee says it: a table's,
+    # or the implementation whose operation the target runs.
+    let chosen: (u32, u32)? = match target:
+        .Dyn => .Some((CHOICE_TRAIT_VALUE, 0))
+        .Call(c) if c.item != item =>
+            match (&c.kind, env.parent(c.item)):
+                (.Builtin(_, _), .Some((by, _))) => .Some((CHOICE_IMPL, by))
+                _ => .None
+        _ => .None
+    match chosen:
+        .Some((choice, by)) =>
+            let .Some((trait_, _)) = env.parent(item) else:
+                return bug("a function reference to a trait's method outside a trait")
+            all := pool.list_items(args)
+            if all.is_empty():
+                return bug("a trait member reference without `Self`")
+            targs := pool.list(&[for k in 1..all.len() => all[k]])
+            callee = .TraitMethod(trait_, item, all[0], targs, choice, by)
+        .None => pass
     let ty = subst(pool, env, item, args, env.ret(item).unwrap_or(VOID))
     if env.suspends(item):
         one := pool.list(&[ty])

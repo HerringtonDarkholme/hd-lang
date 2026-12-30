@@ -560,7 +560,8 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   branches out to its arm.
 - **Integer code** follows §13.15 of
   docs/compiler/back-half.md: the same checks, the same wrapping in a
-  release build, the same panic messages.
+  release build, the same panic messages. Which of these an operation
+  does is in its TIR word (docs/compiler/tir.md, invariant 19).
 
 ### 23.12 Memory Intrinsics And Runtime Tests
 
@@ -1250,8 +1251,10 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   (`Map.insert`'s probe). Other references keep their normal
   ownership and lifetime handling.
 - **Pointer loans and borrow-state checks** (model A of
-  [docs/compiler/ownership.md](ownership.md#pointer-loans-model-a), `selfhost/src/emit/loan.hd`,
-  and `selfhost/src/own/pointer` for what the program decides). A
+  [docs/compiler/ownership.md](ownership.md#pointer-loans-model-a)).
+  `selfhost/src/emit/loan.hd` translates the rows that
+  `selfhost/src/own/pointer/enforce.hd` decides
+  ([What A Backend Reads](ownership.md#what-a-backend-reads)). A
   reference a binding, struct, tuple or option holds takes a shared loan
   on each `*T` object its place crosses and, on the last, a shared one for
   `&` or an exclusive one for `&mut`: the store into the holder adds them

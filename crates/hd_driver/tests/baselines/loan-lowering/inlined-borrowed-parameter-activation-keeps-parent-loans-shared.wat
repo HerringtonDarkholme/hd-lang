@@ -4,12 +4,11 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $holder i32) (result i32) (local $held i32) (local $holder_copy i32) (local $t0 i32) (local $t1 i32) (local $self i32) (local $t2 i64)
+  (func $probe (param $holder i32) (result i32) (local $held i32) (local $holder_copy i32) (local $self i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
     ;; 28 |     held := &holder.other
     block
       local.get $holder
@@ -23,7 +22,7 @@
       if
         local.get $held
         i32.load $heap
-        local.tee $t0
+        local.tee $self
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -33,19 +32,19 @@
           call $loan_unshare
         else
           local.get $held
-          local.get $t0
+          local.get $self
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t1
+        local.get $t0
         i32.const 65536
         i32.sub
-        local.set $t1
+        local.set $t0
       end
       local.tee $held
       i32.load $heap
-      local.tee $t0
+      local.tee $self
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -55,15 +54,15 @@
         call $loan_share
       else
         local.get $held
-        local.get $t0
+        local.get $self
         i32.const 65536
         i32.add
         i32.store $heap
       end
-      local.get $t1
+      local.get $t0
       i32.const 65536
       i32.add
-      local.set $t1
+      local.set $t0
       local.get $holder_copy
     ;; 29 |     holder_copy := holder
       local.get $holder
@@ -71,20 +70,6 @@
       local.get $holder
       local.tee $holder_copy
     ;; 30 |     seen := holder_copy.a.inspect()
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      local.get $self
-      i32.const 2097152
-      i32.and
-      i32.ne
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $holder_copy
       i32.load $heap
       local.set $self
       block
@@ -103,14 +88,14 @@
       i32.const 0
       call $maybe_change
     ;; 32 |     seen + *held
-      local.set $self
-      i32.load $heap
       local.set $holder_copy
+      i32.load $heap
+      local.set $self
       local.get $held
       if
         local.get $held
         i32.load $heap
-        local.tee $t0
+        local.tee $t1
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -120,30 +105,30 @@
           call $loan_unshare
         else
           local.get $held
-          local.get $t0
+          local.get $t1
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t1
+        local.get $t0
         i32.const 65536
         i32.sub
-        local.set $t1
+        local.set $t0
         i32.const 0
         local.set $held
       end
       i32.const 0
       local.set $held
-      local.get $self
-      i64.extend_i32_u
       local.get $holder_copy
+      i64.extend_i32_u
+      local.get $self
       i64.extend_i32_u
       i64.add
       local.tee $t2
       i64.const 4294967295
       i64.gt_u
       if
-        call $rt:panic'2
+        call $rt:panic
         unreachable
       end
       local.get $t2
@@ -161,12 +146,11 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $holder i32) (result i32) (local $held i32) (local $holder_copy i32) (local $t0 i32) (local $t1 i32) (local $self i32) (local $t2 i64)
+  (func $probe (param $holder i32) (result i32) (local $held i32) (local $holder_copy i32) (local $self i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
     ;; 28 |     held := &holder.other
     block
       local.get $holder
@@ -180,7 +164,7 @@
       if
         local.get $held
         i32.load $heap
-        local.tee $t0
+        local.tee $self
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -190,19 +174,19 @@
           call $loan_unshare
         else
           local.get $held
-          local.get $t0
+          local.get $self
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t1
+        local.get $t0
         i32.const 65536
         i32.sub
-        local.set $t1
+        local.set $t0
       end
       local.tee $held
       i32.load $heap
-      local.tee $t0
+      local.tee $self
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -212,15 +196,15 @@
         call $loan_share
       else
         local.get $held
-        local.get $t0
+        local.get $self
         i32.const 65536
         i32.add
         i32.store $heap
       end
-      local.get $t1
+      local.get $t0
       i32.const 65536
       i32.add
-      local.set $t1
+      local.set $t0
       local.get $holder_copy
     ;; 29 |     holder_copy := holder
       local.get $holder
@@ -228,20 +212,6 @@
       local.get $holder
       local.tee $holder_copy
     ;; 30 |     seen := holder_copy.a.inspect()
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      local.get $self
-      i32.const 2097152
-      i32.and
-      i32.ne
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $holder_copy
       i32.load $heap
       local.set $self
       block
@@ -260,14 +230,14 @@
       i32.const 0
       call $maybe_change
     ;; 32 |     seen + *held
-      local.set $self
-      i32.load $heap
       local.set $holder_copy
+      i32.load $heap
+      local.set $self
       local.get $held
       if
         local.get $held
         i32.load $heap
-        local.tee $t0
+        local.tee $t1
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -277,30 +247,30 @@
           call $loan_unshare
         else
           local.get $held
-          local.get $t0
+          local.get $t1
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t1
+        local.get $t0
         i32.const 65536
         i32.sub
-        local.set $t1
+        local.set $t0
         i32.const 0
         local.set $held
       end
       i32.const 0
       local.set $held
-      local.get $self
-      i64.extend_i32_u
       local.get $holder_copy
+      i64.extend_i32_u
+      local.get $self
       i64.extend_i32_u
       i64.add
       local.tee $t2
       i64.const 4294967295
       i64.gt_u
       if
-        call $rt:panic'2
+        call $rt:panic
         unreachable
       end
       local.get $t2
@@ -316,7 +286,6 @@
 == @build: release
 (module
   (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -349,20 +318,11 @@
     ;; 29 |     holder_copy := holder
     local.get $holder
     ;; 30 |     seen := holder_copy.a.inspect()
-    i32.const 4
-    i32.sub
     i32.load $heap
-    i32.const 2097152
-    i32.and
-    if
-      call $rt:panic
-      unreachable
-    end
+    i32.load $heap
+    ;; 29 |     holder_copy := holder
     local.get $holder
-    i32.load $heap
-    i32.load $heap
     ;; 31 |     maybe_change(holder_copy, false)
-    local.get $holder
     i32.const 0
     call $maybe_change
     ;; 32 |     seen + *held
@@ -400,7 +360,6 @@
 == @build: native release
 (module
   (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -433,20 +392,11 @@
     ;; 29 |     holder_copy := holder
     local.get $holder
     ;; 30 |     seen := holder_copy.a.inspect()
-    i32.const 4
-    i32.sub
     i32.load $heap
-    i32.const 2097152
-    i32.and
-    if
-      call $rt:panic
-      unreachable
-    end
+    i32.load $heap
+    ;; 29 |     holder_copy := holder
     local.get $holder
-    i32.load $heap
-    i32.load $heap
     ;; 31 |     maybe_change(holder_copy, false)
-    local.get $holder
     i32.const 0
     call $maybe_change
     ;; 32 |     seen + *held

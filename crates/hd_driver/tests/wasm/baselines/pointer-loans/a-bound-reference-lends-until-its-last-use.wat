@@ -60,7 +60,7 @@
         unreachable
       end
       local.get $p
-      i32.const 357 ;; &"b"
+      i32.const 323 ;; &"b"
       i32.const 1
       local.set $seen.0
       local.set $t1
@@ -113,7 +113,7 @@
         unreachable
       end
       local.get $alias
-      i32.const 358 ;; &"c"
+      i32.const 324 ;; &"c"
       i32.const 1
       local.set $r
       local.set $t0

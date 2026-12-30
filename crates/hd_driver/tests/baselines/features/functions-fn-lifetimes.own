@@ -58,7 +58,7 @@ fn demo(a: &User) -> usize:
 >   %11 = Call app/main/apply[] (%9, %10) : usize
 >   %12 = Retain %11 Operation operand 0 #0 : ()
 >   %13 = Drop [%9] : ()
->   %14 = Prim Add [%2 %11] : usize
+>   %14 = Prim Add wraps [%2 %11] : usize
 >   %15 = Block %14 : usize
 >   exit sub 1 drops [$1]
 >   summary kept [] writes

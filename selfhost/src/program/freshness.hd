@@ -16,6 +16,7 @@ use std.collections.Set
 use std.testing.{assert, assert_equal}
 
 use pkg.inline.allocations.CallMemory
+use pkg.opt.prove.facts.prim_op
 use pkg.own.memory_effects.Origin
 use pkg.program.sources.{Sources, sources_of}
 use pkg.tir.body.{
@@ -171,7 +172,7 @@ fn rooms_of(b: &Body, s: &Sources, ask: &dyn Addresses) -> List[Origin]:
         else if tag == COERCE:
             if b.row_adaptation(i).is_none():
                 rooms[i] = room(&rooms, a)
-        else if keeps_address(b, i) || tag == PRIM && a == P_CONV:
+        else if keeps_address(b, i) || tag == PRIM && prim_op(b, i) == P_CONV:
             # An offset or a capacity points into no room.
             operands(b, i, &mut scratch, &mut ops)
             let found: Origin? = .None
@@ -204,7 +205,8 @@ fn derived(b: &Body, i: usize, ask: &dyn Addresses) -> u32?:
 fn keeps_address(b: &Body, i: usize) -> bool:
     tag := b.tags[i]
     if tag == PRIM:
-        return b.a[i] == P_ADD || b.a[i] == P_SUB
+        op := prim_op(b, i)
+        return op == P_ADD || op == P_SUB
     tag == NEW_STRUCT || tag == NEW_TUPLE || tag == COPY_STRUCT
 
 fn graph_of(b: &Body, s: &Sources, ask: &dyn Addresses) -> Graph:

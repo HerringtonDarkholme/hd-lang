@@ -61,14 +61,14 @@ fn local_capture(prefix: string, xs: List[string]) -> usize:
 >   %22 = Break L2 %21 : never
 >   %23 = Block - : usize
 >   %24 = Scope %23 [] : usize
->   %25 = Prim Add [%19 %24] : usize
+>   %25 = Prim Add wraps [%19 %24] : usize
 >   %26 = Block - : ()
 >   %27 = Block - : ()
 >   %28 = Scope %27 [] : ()
 >   %29 = Break L0 %25 : never
 >   %30 = Block - : usize
 >   %31 = Scope %30 [] : usize
->   %32 = Prim Add [%14 %31] : usize
+>   %32 = Prim Add wraps [%14 %31] : usize
 >   %33 = Store [$2] %32 : ()
     total
 >   %51 = Read copy [$2] : usize

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "str_eq" (func $str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $eq_lit (param $name i32) (result i32) (local $t0 i32)
     ;; 10 |     name == "ada"
@@ -125,7 +125,7 @@
     i32.load $heap
     local.get $b
     i32.load $heap offset=4
-    call $rt:str_eq
+    call $str_eq
   )
   (func $arith (param $x i32) (param $y i32) (result i64)
     ;; 13 |     let total = x * 2 + 1

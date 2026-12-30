@@ -74,7 +74,7 @@ fn total(head: *Chain?) -> usize:
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = LoanClose %8 : ()
->   %16 = Prim Add [%6 %14] : usize
+>   %16 = Prim Add wraps [%6 %14] : usize
 >   %17 = Store [$1] %16 : ()
 >   %22 = Block - : ()
                 cur = c.next

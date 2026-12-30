@@ -27,8 +27,8 @@ impl Shape:
             .Rect(a, b) => 2 * (a + b)
 >   %1 = Read copy [$1] : i64
 >   %2 = Read copy [$2] : i64
->   %3 = Prim Add [%1 %2] : i64
->   %4 = Prim Mul [2:i64 %3] : i64
+>   %3 = Prim Add wraps [%1 %2] : i64
+>   %4 = Prim Mul wraps [2:i64 %3] : i64
 >   %5 = Block %4 : i64
 >   %10 = Read copy [*%0] : Shape
 >   %11 = Read copy [*%0 as #2 .0] : i64
@@ -39,7 +39,7 @@ impl Shape:
 >   %23 = SwitchTag %10 [#2 %16 #1 %20 %22] : never
             .Circle(r) => 6 * r
 >   %6 = Read copy [$3] : i64
->   %7 = Prim Mul [6:i64 %6] : i64
+>   %7 = Prim Mul wraps [6:i64 %6] : i64
 >   %8 = Block %7 : i64
 >   %17 = Read copy [*%0 as #1 .0] : i64
 >   %18 = Store [$3] %17 : ()
@@ -67,8 +67,8 @@ pub fn measure(x: Shape) -> i64:
 >   %4 = Read borrow [$1] : &Shape
 >   %5 = Read copy [$2] : i64
 >   %6 = Read copy [$3] : i64
->   %7 = Prim Add [%5 %6] : i64
->   %8 = Prim Mul [2:i64 %7] : i64
+>   %7 = Prim Add wraps [%5 %6] : i64
+>   %8 = Prim Mul wraps [2:i64 %7] : i64
 >   %9 = Block %8 : i64
 >   %10 = Unreachable  : never
 >   %12 = Block - : i64

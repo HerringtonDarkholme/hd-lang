@@ -11,7 +11,7 @@ fn twice(n: i32) -> i32:
 > app/main/twice
 >   local $0 n: i32 [param read]
 >   %0 = Read copy [$0] : i32
->   %1 = Prim Mul [%0 2:i32] : i32
+>   %1 = Prim Mul overflow [%0 2:i32] : i32
 >   %2 = Block %1 : i32
 
 fn fill(n: usize) -> List[usize]:
@@ -48,7 +48,7 @@ fn fill(n: usize) -> List[usize]:
 >   %93 = Block %91 : List[usize]
     xs[1] = n * 2
 >   %13 = Read copy [$0] : usize
->   %14 = Prim Mul [%13 2:usize] : usize
+>   %14 = Prim Mul overflow [%13 2:usize] : usize
 >   %15 = Ref mut local frame [$2] : &mut List[usize]
 >   %16 = Store [$9] %15 : ()
 >   %17 = Store [$10] 1:usize : ()
@@ -89,7 +89,7 @@ fn fill(n: usize) -> List[usize]:
 >   %51 = Read copy [$0] : usize
 >   %52 = Call app/main/twice[] (1:i32) : i32
 >   %53 = Prim Conv [%52] : usize
->   %54 = Prim Add [%51 %53] : usize
+>   %54 = Prim Add overflow [%51 %53] : usize
 >   %55 = Ref mut local frame [$2] : &mut List[usize]
 >   %56 = Store [$3] %55 : ()
 >   %57 = Store [$4] 0:usize : ()
@@ -139,7 +139,7 @@ fn bump(counts: &mut List[i32]) -> void:
 >   %1 = Read borrow [$0] : &mut List[i32]
 >   %2 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%1, 1:usize) : &mut i32
 >   %3 = Read copy [*%2] : i32
->   %4 = Prim Add [%3 %0] : i32
+>   %4 = Prim Add overflow [%3 %0] : i32
 >   %5 = Store [*%2] %4 : ()
 >   %6 = Drop [%2] : ()
 >   %7 = Block - : ()

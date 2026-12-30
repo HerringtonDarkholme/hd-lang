@@ -138,7 +138,7 @@ fn first_index(xs: List[string]) -> usize:
 >   %51 = Block - : never
         i += 1
 >   %53 = Read copy [$1] : usize
->   %54 = Prim Add [%53 1:usize] : usize
+>   %54 = Prim Add wraps [%53 1:usize] : usize
 >   %55 = Store [$1] %54 : ()
     else:
         xs.len()

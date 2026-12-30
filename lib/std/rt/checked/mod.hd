@@ -301,6 +301,13 @@ pub fn release_known_acyclic(address: usize) -> usize:
     known_payload(address)
     release_acyclic(address)
 
+## Releases a string's buffer, as `std.rt.alloc.release_text` does, auditing
+## its count and poisoning it on the last one.
+pub fn release_text(address: usize) -> void:
+    block := release_acyclic(address)
+    if block != 0:
+        free_acyclic(block)
+
 ## How many bytes the blocks that are allocated and not yet freed hold.
 pub fn live_bytes() -> usize:
     if threaded(): atomic_load_usize(shared_live_bytes()) else: held_bytes

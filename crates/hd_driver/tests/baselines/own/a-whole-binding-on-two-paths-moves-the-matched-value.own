@@ -219,7 +219,7 @@ fn guarded(small: Photo?) -> u32:
 >   %28 = Break L0 %27 : never
 >   %29 = Block - : u32
 >   %30 = Scope %29 [] : u32
->   %31 = Prim Add [%30 100:u32] : u32
+>   %31 = Prim Add wraps [%30 100:u32] : u32
 >   %32 = Block %31 : u32
 >   %38 = Read move [$0] : Photo?
 >   %39 = Intrinsic Empty [] : ()
@@ -345,7 +345,7 @@ fn made(w: u32) -> u32:
 >   %93 = Break L0 %92 : never
 >   %94 = Block - : u32
 >   %95 = Scope %94 [] : u32
->   %96 = Prim Add [%95 100:u32] : u32
+>   %96 = Prim Add wraps [%95 100:u32] : u32
 >   %97 = Block %96 : u32
 >   %103 = Read move [$1] : Photo?
 >   %104 = Intrinsic Empty [] : ()

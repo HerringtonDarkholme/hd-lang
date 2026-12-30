@@ -186,9 +186,9 @@ pub fn main!() -> void $ Console + Clock:
 >   %23 = Drop [$0] : ()
 >   %24 = Prim Conv [%19] : u64
 >   %25 = Call std/text/impl StringBuilder.unsigned_width[] (%24) : usize
->   %26 = Prim Add [0:usize %10] : usize
->   %27 = Prim Add [%26 1:usize] : usize
->   %28 = Prim Add [%27 %25] : usize
+>   %26 = Prim Add overflow [0:usize %10] : usize
+>   %27 = Prim Add overflow [%26 1:usize] : usize
+>   %28 = Prim Add overflow [%27 %25] : usize
 >   %29 = Call std/text/impl StringBuilder.value_new[] (%28) : string
 >   %30 = Read copy [%29] : string
 >   %31 = Retain %30 Value #0 : ()

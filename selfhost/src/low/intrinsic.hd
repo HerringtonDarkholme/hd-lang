@@ -186,29 +186,10 @@ fn count(l: &mut Lower, op: Op, n: &Num, x: u32) -> u32:
         return l.two(.Sub, .I32, r, above)
     r
 
-let B_NEG: u8 = 5
-let B_NOT: u8 = 9
+let B_EQ: u8 = 12
 let B_CMP: u8 = 13
 let B_PARTIAL_CMP: u8 = 14
 let B_COPYSIGN: u8 = 21
-
-## The operator of each operation that has one, in the order of
-## `hd_base::BuiltinOp`.
-let OPERATORS: List[u32] = [
-    tag.P_ADD,
-    tag.P_SUB,
-    tag.P_MUL,
-    tag.P_DIV,
-    tag.P_REM,
-    tag.P_NEG,
-    tag.P_BIT_AND,
-    tag.P_BIT_OR,
-    tag.P_BIT_XOR,
-    tag.P_NOT,
-    tag.P_SHL,
-    tag.P_SHR,
-    tag.P_EQ,
-]
 
 ## The values of call `i` of operation `b` of the primitive type `self_ty`,
 ## whose operands are references where `reads` has a bit.
@@ -230,8 +211,8 @@ pub fn builtin(
                 .Some((target, false)) if reads >> k & 1 != 0 => l.load(&.Mem(v, 0), target)?[0]
                 _ => v
         )
-    if usize(b) < OPERATORS.len():
-        return .Ok([l.operate(OPERATORS[usize(b)], self_ty, &n, &vs)?])
+    if b == B_EQ:
+        return .Ok([l.operate(tag.P_EQ, self_ty, &n, &vs)?])
     float := n.ty == .F32 || n.ty == .F64
     let unary: Op? = match b:
         15 => .Some(.Abs)

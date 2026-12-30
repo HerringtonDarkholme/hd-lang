@@ -22,7 +22,7 @@ impl Bag:
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
 >   %5 = Read copy [*$0 .n] : usize
->   %6 = Prim Add [%4 %5] : usize
+>   %6 = Prim Add wraps [%4 %5] : usize
 >   %7 = Block %6 : usize
 >   summary kept []
 
@@ -49,7 +49,7 @@ impl Bag:
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
 >   %7 = Read copy [*$0 .n] : usize
->   %8 = Prim Add [%6 %7] : usize
+>   %8 = Prim Add wraps [%6 %7] : usize
 >   %9 = Break L2 %8 : never
 >   %10 = Block - : usize
 >   %11 = Scope %10 [] : usize
@@ -61,7 +61,7 @@ impl Bag:
 >   %17 = Break L0 %15 : never
 >   %18 = Block - : usize
 >   %19 = Scope %18 [] : usize
->   %20 = Prim Add [%11 %19] : usize
+>   %20 = Prim Add wraps [%11 %19] : usize
 >   %21 = Store [*$0 .n] %20 : ()
 >   %23 = Block %22 : usize
         self.n

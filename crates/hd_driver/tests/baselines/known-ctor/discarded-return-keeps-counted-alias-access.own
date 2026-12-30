@@ -32,7 +32,7 @@ fn bump(t: &Team, alias: *mut User) -> i32:
 >   %4 = Store [$3] %3 : ()
     *m += 1
 >   %5 = Read copy [*$2] : i32
->   %6 = Prim Add [%5 1:i32] : i32
+>   %6 = Prim Add overflow [%5 1:i32] : i32
 >   %7 = Store [*$2] %6 : ()
 >   %8 = LoanClose %1 : ()
 >   %9 = LoanEnd [$2] : ()
@@ -99,7 +99,7 @@ fn bump(t: &Team, alias: *mut User) -> i32:
 >   %4 = Store [$3] %3 : ()
     *m += 1
 >   %5 = Read copy [*$2] : i32
->   %6 = Prim Add [%5 1:i32] : i32
+>   %6 = Prim Add wraps [%5 1:i32] : i32
 >   %7 = Store [*$2] %6 : ()
 >   %8 = LoanClose %1 : ()
 >   %9 = LoanEnd [$2] : ()
@@ -138,7 +138,7 @@ pub fn main() -> void:
 >   %15 = Read copy [*$4 .age] : i32
 >   %16 = Store [$6] %15 : ()
 >   %17 = Read copy [*$5] : i32
->   %18 = Prim Add [%17 1:i32] : i32
+>   %18 = Prim Add wraps [%17 1:i32] : i32
 >   %19 = Store [*$5] %18 : ()
 >   %20 = LoanClose %13 : ()
 >   %21 = LoanEnd [$5] : ()
@@ -184,7 +184,7 @@ fn bump(t: &Team, alias: *mut User) -> i32:
 >   %4 = Store [$3] %3 : ()
     *m += 1
 >   %5 = Read copy [*$2] : i32
->   %6 = Prim Add [%5 1:i32] : i32
+>   %6 = Prim Add wraps [%5 1:i32] : i32
 >   %7 = Store [*$2] %6 : ()
 >   %8 = LoanClose %1 : ()
 >   %9 = LoanEnd [$2] : ()
@@ -223,7 +223,7 @@ pub fn main() -> void:
 >   %15 = Read copy [*$4 .age] : i32
 >   %16 = Store [$6] %15 : ()
 >   %17 = Read copy [*$5] : i32
->   %18 = Prim Add [%17 1:i32] : i32
+>   %18 = Prim Add wraps [%17 1:i32] : i32
 >   %19 = Store [*$5] %18 : ()
 >   %20 = LoanClose %13 : ()
 >   %21 = LoanEnd [$5] : ()

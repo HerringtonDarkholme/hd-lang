@@ -50,14 +50,14 @@ impl Disposable for Res:
 >   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$6] : usize
->   %29 = Prim Sub [%27 %28] : usize
+>   %29 = Prim Sub wraps [%27 %28] : usize
 >   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$6] : usize
 >   %35 = Block - : ()
->   %36 = Prim Add [%34 1:usize] : usize
+>   %36 = Prim Add wraps [%34 1:usize] : usize
 >   %37 = Break L1 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
@@ -78,7 +78,7 @@ impl Disposable for Res:
 >   %54 = Store [ptr %51] %52 : ()
 >   %55 = Release %54 Operation #3 : ()
 >   %56 = Read copy [$3] : usize
->   %57 = Prim Add [%56 1:usize] : usize
+>   %57 = Prim Add wraps [%56 1:usize] : usize
 >   %58 = Store [*$1 .len] %57 : ()
 >   %59 = Break L4 - : never
 >   %60 = Block - : ()
@@ -117,7 +117,7 @@ fn must(s: string, n: i32) -> usize:
 >   %5 = Read borrow [$2] : string
 >   %6 = Call std/core/bytes_len[] (%5) : usize
 >   %7 = Coerce 10:usize [Identity -] : usize
->   %8 = Prim Add [%7 %6] : usize
+>   %8 = Prim Add wraps [%7 %6] : usize
 >   %9 = Call std/rt.memory/new_string[] (%8) : string
 >   %10 = Read borrow [%9] : string
 >   %11 = Store [$10] %10 : ()
@@ -132,7 +132,7 @@ fn must(s: string, n: i32) -> usize:
 >   %20 = Store [$9] "negative: " : ()
 >   %21 = Read copy [$7] : usize
 >   %22 = Block - : ()
->   %23 = Prim Add [%21 0:usize] : usize
+>   %23 = Prim Add wraps [%21 0:usize] : usize
 >   %24 = Read borrow [$9] : string
 >   %25 = Call std/rt.memory/string_bytes[] (%24) : Ptr[u8]
 >   %26 = Read copy [%25 .address] : usize
@@ -149,7 +149,7 @@ fn must(s: string, n: i32) -> usize:
 >   %37 = Store [$6] %36 : ()
 >   %38 = Read copy [$4] : usize
 >   %39 = Read copy [$5] : usize
->   %40 = Prim Add [%38 %39] : usize
+>   %40 = Prim Add wraps [%38 %39] : usize
 >   %41 = Read borrow [$6] : string
 >   %42 = Call std/rt.memory/string_bytes[] (%41) : Ptr[u8]
 >   %43 = Read copy [%42 .address] : usize

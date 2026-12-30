@@ -54,11 +54,14 @@ use pkg.tir.tag.{
     C_ROW_ADAPT,
     DEFAULT_CALL,
     DROP,
+    EXACT,
     INTRINSIC,
     INTRINSIC_OPS,
     ITEM_REF,
     LOAN_BEGIN,
     LOAN_CLOSE,
+    MODE_NAMES,
+    NONNEG,
     OPS_A,
     OPS_B,
     OP_BLOCK,
@@ -69,6 +72,7 @@ use pkg.tir.tag.{
     OP_PLACE,
     OP_VALUE,
     PRIM,
+    PRIM_OP,
     PRIM_OPS,
     PROVIDER_GET,
     READ,
@@ -81,6 +85,7 @@ use pkg.tir.tag.{
     VECTOR,
     VEC_KEYS,
     WITH,
+    WRAPS,
 }
 use pkg.types.intern.NONE
 use pkg.types.pool.{F32, F64, STRING}
@@ -363,9 +368,9 @@ impl['a, 'b] Printer['a, 'b]:
 
     fn meta(&mut self, i: usize, side: u8, w: u32, out: &mut List[string]) -> void:
         tag := self.b.tags[i]
-        if tag == PRIM && usize(w & 0x3FFFFFFF) < PRIM_OPS.len():
-            out.push(PRIM_OPS[usize(w & 0x3FFFFFFF)])
-            nonneg_and_exact(w, out)
+        if tag == PRIM && usize(w & PRIM_OP) < PRIM_OPS.len():
+            out.push(PRIM_OPS[usize(w & PRIM_OP)])
+            facts_of(w, out)
         else if tag == INTRINSIC && usize(w & 0x7FFFFFFF) < INTRINSIC_OPS.len():
             out.push(INTRINSIC_OPS[usize(w & 0x7FFFFFFF)])
         else if tag == VECTOR && usize(w & 0x7FFFFFFF) < VEC_KEYS.len():
@@ -546,11 +551,15 @@ fn exit_block(b: &Body, k: u32) -> string:
         .Some((_, blk, _)) => "%$blk"
         .None => "out"
 
-fn nonneg_and_exact(w: u32, out: &mut List[string]) -> void:
-    if w & 0x80000000 != 0:
+# What the passes say of `Prim` word `w`: its proofs and its mode.
+fn facts_of(w: u32, out: &mut List[string]) -> void:
+    if w & NONNEG != 0:
         out.push("nonneg")
-    if w & 0x40000000 != 0:
+    if w & EXACT != 0:
         out.push("exact")
+    for k in 0..MODE_NAMES.len():
+        if w & WRAPS << u32(k) != 0:
+            out.push(MODE_NAMES[k])
 
 ## One line per local, sub-body and instruction, then the ownership
 ## columns when the body has them.

@@ -41,7 +41,7 @@
       local.get $value
       local.set $seed
     ;; 11 |     value = ._1("changed")
-      i32.const 304 ;; &"changed"
+      i32.const 268 ;; &"changed"
       i32.const 7
       local.set $t0
       local.set $t1

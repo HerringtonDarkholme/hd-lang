@@ -170,18 +170,20 @@ pub let ELABORATE: usize = 35
 pub let DECISIONS: usize = 36
 ## Vector values legalized for the target.
 pub let SIMD_LEGALIZE: usize = 37
+## Each integer operation's mode, and each builtin operator's call as one.
+pub let MODES: usize = 38
 ## Calls lowered as tail calls.
-pub let TAIL_CALLS: usize = 38
+pub let TAIL_CALLS: usize = 39
 ## The owned verifier on the elaborated form.
-pub let VERIFY_ELABORATED: usize = 39
+pub let VERIFY_ELABORATED: usize = 40
 ## The body passes' plans (`pipeline.plan`).
-pub let PLAN: usize = 40
+pub let PLAN: usize = 41
 ## Fact lookups proved and folded.
-pub let FACT_PROOFS: usize = 41
+pub let FACT_PROOFS: usize = 42
 ## Small read-only reference arguments passed by value.
-pub let ARG_PROMOTE: usize = 42
-## Emission, with its optimized forms and its arithmetic.
-pub let EMIT: usize = 43
+pub let ARG_PROMOTE: usize = 43
+## Emission, with its optimized forms.
+pub let EMIT: usize = 44
 
 ## Every step, in the order a body meets them.
 pub let STEPS: List[StepInfo] = [
@@ -343,6 +345,7 @@ pub let STEPS: List[StepInfo] = [
     StepInfo { name: "Elaborate", origin: O_OWN, gate: [], reads: [], dirty: .Always },
     StepInfo { name: "Decisions", origin: O_OWN, gate: [], reads: [], dirty: .Always },
     StepInfo { name: "SimdLegalize", origin: O_OWN, gate: [], reads: [], dirty: .All(H_VECTORS) },
+    StepInfo { name: "Modes", origin: O_OWN, gate: [], reads: [.Release], dirty: .Always },
     StepInfo {
         name: "TailCalls",
         origin: O_OWN,

@@ -22,7 +22,7 @@ fn map_add(m: &mut Map[string, i64], k: string) -> void:
 >   %6 = Drop [$1] : ()
 >   %7 = LoanBegin %4 result : ()
 >   %8 = Read copy [*%4] : i64
->   %9 = Prim Add [%8 1:i64] : i64
+>   %9 = Prim Add wraps [%8 1:i64] : i64
 >   %10 = Store [*%4] %9 : ()
 >   %11 = LoanClose %7 : ()
 >   %12 = Drop [%4] : ()

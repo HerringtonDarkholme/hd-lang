@@ -12,6 +12,6 @@ app/main/total
   %193 = Call std/text/impl string.len[] (%192) : usize
   %194 = Drop [%192] : ()
   %195 = Drop [%190] : ()
-  %196 = Prim Add [%187 %193] : usize
+  %196 = Prim Add overflow [%187 %193] : usize
   %197 = Store [$6] %196 : ()
   storage sub 0: $2 slot, $3 slot, $7 slot

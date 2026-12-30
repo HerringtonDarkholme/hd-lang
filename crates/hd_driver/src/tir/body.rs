@@ -246,7 +246,7 @@ impl Body {
 }
 
 /// A column of words as a stage packs a stored body: a byte length, a count,
-/// then each word in one, three or five bytes (`get_col` in
+/// then each word in one, two, three or five bytes (`get_col` in
 /// `selfhost/src/tir/wire.hd`).
 fn packed(r: &mut Reader<'_>) -> Option<Vec<u32>> {
     let mut bytes = r.blob();
@@ -262,8 +262,14 @@ fn packed(r: &mut Reader<'_>) -> Option<Vec<u32>> {
     for _ in 0..count {
         let (&lead, rest) = bytes.split_first()?;
         let size = match lead {
-            0..=252 => {
+            0..=223 => {
                 out.push(u32::from(lead));
+                bytes = rest;
+                continue;
+            }
+            224..=252 => {
+                let (&low, rest) = rest.split_first()?;
+                out.push(224 + (u32::from(lead - 224) << 8 | u32::from(low)));
                 bytes = rest;
                 continue;
             }
