@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "free_room" (func $free_room (param i32 i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -418,7 +418,7 @@
     local.get $t3
     local.get $t2
   )
-  (func $answer.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $answer.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 39 |     handle_call!(home, rooted, frame)
     local.get $t0
     i32.load $heap offset=12
@@ -433,14 +433,40 @@
       i32.load $heap offset=36
       local.set $t2
       local.get $t0
+      i32.load $heap offset=40
+      local.set $t3
+      local.get $t0
       i32.load $heap offset=44
       if
-        local.get $t2
+        global.get $stack
+        global.get $stack_limit
+        i32.sub
+        i32.const 16
+        i32.lt_u
         if
-          local.get $t1
-          local.get $t2
-          call $free_room
+          call $rt:panic
+          unreachable
         end
+        global.get $stack
+        i32.const 16
+        i32.sub
+        local.tee $t4
+        global.set $stack
+        local.get $t4
+        local.get $t1
+        i32.store $heap
+        local.get $t4
+        local.get $t2
+        i32.store $heap offset=4
+        local.get $t4
+        local.get $t3
+        i32.store $heap offset=8
+        local.get $t4
+        call $"impl[T] Drop for Buffer[T].drop[u8]"
+        local.get $t4
+        i32.const 16
+        i32.add
+        global.set $stack
       end
       local.get $t0
       i32.load $heap offset=48
@@ -480,7 +506,7 @@
       end
     end
   )
-  (func $answer.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $answer.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 39 |     handle_call!(home, rooted, frame)
     global.get $ab_seen
     i32.const 0
@@ -506,9 +532,9 @@
         i32.const 0
         call $answer'1
         local.set $t2
-        drop
         local.set $t3
         local.set $t4
+        local.set $t5
         local.get $t2
         i32.eqz
         if
@@ -518,12 +544,35 @@
           i32.const -17
           i32.and
           i32.store $heap offset=12
-          local.get $t3
+          global.get $stack
+          global.get $stack_limit
+          i32.sub
+          i32.const 16
+          i32.lt_u
           if
-            local.get $t4
-            local.get $t3
-            call $free_room
+            call $rt:panic
+            unreachable
           end
+          global.get $stack
+          i32.const 16
+          i32.sub
+          local.tee $t2
+          global.set $stack
+          local.get $t2
+          local.get $t5
+          i32.store $heap
+          local.get $t2
+          local.get $t4
+          i32.store $heap offset=4
+          local.get $t2
+          local.get $t3
+          i32.store $heap offset=8
+          local.get $t2
+          call $"impl[T] Drop for Buffer[T].drop[u8]"
+          local.get $t2
+          i32.const 16
+          i32.add
+          global.set $stack
         end
       end
     end

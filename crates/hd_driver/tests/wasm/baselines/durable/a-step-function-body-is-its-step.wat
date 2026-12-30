@@ -1409,6 +1409,16 @@
     i32.const 1
     local.get $t2
   )
+  (func $checkout.drop (param $t0 i32)
+    ;; 19 |     charge!(1999)
+    local.get $t0
+    i32.load $heap offset=16
+    local.tee $t0
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
+  )
   (func $checkout.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 19 |     charge!(1999)
     call $rt:cancel_enter
@@ -2925,6 +2935,21 @@
     i32.store $heap offset=12
     i32.const 1
     local.get $t2
+  )
+  (func $checkout.drop (param $t0 i32)
+    ;; 19 |     charge!(1999)
+    local.get $t0
+    i32.load $heap offset=16
+    local.tee $t0
+    if
+      local.get $t0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t0
+        call $rt:release_ref
+      end
+    end
   )
   (func $checkout.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 19 |     charge!(1999)

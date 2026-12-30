@@ -932,19 +932,20 @@
   )
   (func $rt:entry_poll'1 (param $t0 i32) (result i32) (local $t1 i32)
     ;; (no span)
+    local.get $t0
+    i32.const 1
+    i32.add
+    local.set $t0
     global.get $root
     i32.eqz
     if
       call $rt:root_start'1
       global.set $root
       local.get $t0
-      i32.const 1
-      i32.add
       global.set $owner
     end
     global.get $root
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i32.load $heap offset=12
     i32.const 1
     i32.and
@@ -962,97 +963,90 @@
     end
     global.get $owner
     local.get $t0
-    i32.const 1
-    i32.add
     i32.ne
     if
       call $rt:panic'4
       unreachable
     end
-    loop
-      i32.const 0
-      global.set $rewake
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 8
-      i32.and
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=4
-        call_indirect $table0 (param i32)
-        i32.const 0
-        local.set $t0
-      else
-        local.get $t1
-        local.get $t1
-        i32.load $heap
-        call_indirect $table0 (param i32) (result i32)
-        local.set $t0
+    block
+      block
+        loop
+          i32.const 0
+          global.set $rewake
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const 8
+          i32.and
+          i32.eqz
+          if
+            local.get $t1
+            local.get $t1
+            i32.load $heap
+            call_indirect $table0 (param i32) (result i32)
+            br_if 2
+          else
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=4
+            call_indirect $table0 (param i32)
+          end
+          global.get $rewake
+          br_if 0
+          br 2
+        end
       end
-      local.get $t0
-      i32.eqz
-      global.get $rewake
-      i32.and
-      br_if 0
+      local.get $t1
+      call $rt:release_ref
+      i32.const 0
+      global.set $root
+      i32.const 0
+      global.set $owner
+      i32.const 0
+      return
     end
     local.get $t1
     i32.load $heap offset=12
-    i32.const 8
+    i32.const 24
     i32.and
+    i32.const 8
+    i32.eq
     if
       local.get $t1
       i32.load $heap offset=12
-      i32.const 16
+      i32.const 32
       i32.and
-      i32.eqz
-      if
-        i32.const -2
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const 32
-        i32.and
-        i32.const 0
-        i32.ne
-        i32.sub
-        global.get $root
-        call $rt:release_ref
-        i32.const 0
-        global.set $root
-        i32.const 0
-        global.set $owner
-        return
-      end
-    end
-    local.get $t0
-    i32.eqz
-    if
-      i32.const -1
+      i32.const 0
+      i32.ne
+      local.set $t0
+      local.get $t1
+      call $rt:release_ref
+      i32.const 0
+      global.set $root
+      i32.const 0
+      global.set $owner
+      i32.const -2
+      local.get $t0
+      i32.sub
       return
     end
-    global.get $root
-    call $rt:release_ref
-    i32.const 0
-    global.set $root
-    i32.const 0
-    global.set $owner
-    i32.const 0
+    i32.const -1
   )
   (func $rt:entry_poll'2 (param $t0 i32) (result i32) (local $t1 i32)
     ;; (no span)
+    local.get $t0
+    i32.const 1
+    i32.add
+    local.set $t0
     global.get $root
     i32.eqz
     if
       call $rt:root_start'2
       global.set $root
       local.get $t0
-      i32.const 1
-      i32.add
       global.set $owner
     end
     global.get $root
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i32.load $heap offset=12
     i32.const 1
     i32.and
@@ -1070,80 +1064,72 @@
     end
     global.get $owner
     local.get $t0
-    i32.const 1
-    i32.add
     i32.ne
     if
       call $rt:panic'4
       unreachable
     end
-    loop
-      i32.const 0
-      global.set $rewake
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 8
-      i32.and
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=4
-        call_indirect $table0 (param i32)
-        i32.const 0
-        local.set $t0
-      else
-        local.get $t1
-        local.get $t1
-        i32.load $heap
-        call_indirect $table0 (param i32) (result i32)
-        local.set $t0
+    block
+      block
+        loop
+          i32.const 0
+          global.set $rewake
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const 8
+          i32.and
+          i32.eqz
+          if
+            local.get $t1
+            local.get $t1
+            i32.load $heap
+            call_indirect $table0 (param i32) (result i32)
+            br_if 2
+          else
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=4
+            call_indirect $table0 (param i32)
+          end
+          global.get $rewake
+          br_if 0
+          br 2
+        end
       end
-      local.get $t0
-      i32.eqz
-      global.get $rewake
-      i32.and
-      br_if 0
+      local.get $t1
+      call $rt:release_ref
+      i32.const 0
+      global.set $root
+      i32.const 0
+      global.set $owner
+      i32.const 0
+      return
     end
     local.get $t1
     i32.load $heap offset=12
-    i32.const 8
+    i32.const 24
     i32.and
+    i32.const 8
+    i32.eq
     if
       local.get $t1
       i32.load $heap offset=12
-      i32.const 16
+      i32.const 32
       i32.and
-      i32.eqz
-      if
-        i32.const -2
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const 32
-        i32.and
-        i32.const 0
-        i32.ne
-        i32.sub
-        global.get $root
-        call $rt:release_ref
-        i32.const 0
-        global.set $root
-        i32.const 0
-        global.set $owner
-        return
-      end
-    end
-    local.get $t0
-    i32.eqz
-    if
-      i32.const -1
+      i32.const 0
+      i32.ne
+      local.set $t0
+      local.get $t1
+      call $rt:release_ref
+      i32.const 0
+      global.set $root
+      i32.const 0
+      global.set $owner
+      i32.const -2
+      local.get $t0
+      i32.sub
       return
     end
-    global.get $root
-    call $rt:release_ref
-    i32.const 0
-    global.set $root
-    i32.const 0
-    global.set $owner
-    i32.const 0
+    i32.const -1
   )
 )
