@@ -753,17 +753,24 @@ deadedge(Blk *p, Blk *b, char *dead)
 /* Leaves the edges that no run takes out of b's phis, for what a constant jump
  * decided to be seen below it: a phi with one value left is that value, as in
  * the conditional constant propagation of Wegman and Zadeck. Returns 1 if b has
- * no edge left. O(edges + arguments of the phis there) */
+ * no edge left but those from blocks that only b leads to, as the head of a loop
+ * that no run enters. Without one that is seen to be live, but with one from
+ * elsewhere, the phis stay. O(edges + arguments of the phis there) */
 static int
 livephis(Blk *b, char *dead)
 {
 	Phi *p;
-	uint n, n0;
+	uint n, n0, own, live;
 
-	for (n=n0=0; n<b->npred; n++)
-		n0 += deadedge(b->pred[n], b, dead);
-	if (n0 == 0 || n0 == b->npred)
-		return n0 > 0;
+	for (n=n0=own=live=0; n<b->npred; n++)
+		if (deadedge(b->pred[n], b, dead))
+			n0++;
+		else if (b->pred[n]->id < b->id)
+			live++;
+		else if (dom(b, b->pred[n]))
+			own++;
+	if (n0 == 0 || live == 0)
+		return n0 > 0 && n0 + own == b->npred;
 	for (p=b->phi; p; p=p->link) {
 		for (n=n0=0; n<p->narg; n++)
 			if (!deadedge(p->blk[n], b, dead)) {
