@@ -220,7 +220,7 @@ pub fn release_owned(
     parts: &List[(u32, Counted)],
     given: &List[u32],
 ) -> void:
-    first := b.named_so_far()
+    first := b.f.op.len()
     for (from, way) in parts:
         count(b, &way, &.Values(&given.slice(usize(from), given.len())), false)
     if p.tools:
