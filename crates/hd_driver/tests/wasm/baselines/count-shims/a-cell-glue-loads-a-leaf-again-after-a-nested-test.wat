@@ -61,38 +61,13 @@
     end
     local.get $name.0
   )
-  (func $show.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $show.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 25 |     let value = make!(name)
-    local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
     local.get $t0
     call $rt:poll_check
     if
       i32.const 0
       i32.const 0
-      local.get $t0
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
       return
     end
     local.get $t0
@@ -102,11 +77,22 @@
     i32.or
     i32.store $heap offset=12
     local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
+    i32.and
+    local.set $t1
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
+    i32.or
+    i32.store $heap offset=12
+    local.get $t0
     i32.load $heap offset=24
     local.get $t0
     i32.load $heap offset=28
     call $show'1
-    local.set $t1
+    local.set $t2
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -119,19 +105,16 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t1
     local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t1
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t2
   )
   (func $show.drop (param $t0 i32) (local $t1 i32)
     ;; 25 |     let value = make!(name)
@@ -153,17 +136,10 @@
       local.set $t1
     end
     local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-    end
-    local.get $t0
     i32.load $heap offset=16
+    local.tee $t0
     if
       local.get $t0
-      i32.load $heap offset=16
       call $rt:release_ref
     end
   )
@@ -189,22 +165,8 @@
     local.get $name.1
     i32.const 0
   )
-  (func $make.poll (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $make.poll (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 19 |     .Text(name)
-    local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
     local.get $t0
     call $rt:poll_check
     if
@@ -213,17 +175,6 @@
       i32.const 0
       i32.const 0
       i32.const 0
-      local.get $t0
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
       return
     end
     local.get $t0
@@ -233,11 +184,22 @@
     i32.or
     i32.store $heap offset=12
     local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
+    i32.and
+    local.set $t1
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
+    i32.or
+    i32.store $heap offset=12
+    local.get $t0
     i32.load $heap offset=24
     local.get $t0
     i32.load $heap offset=28
     call $make'1
-    local.set $t1
+    local.set $t2
     local.set $t3
     local.set $t4
     local.set $t5
@@ -253,24 +215,21 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t1
+    i32.or
+    i32.store $heap offset=12
     i32.const 1
     local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t1
-    local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
+    local.get $t2
   )
-  (func $make.drop (param $t0 i32) (local $t1 i32)
+  (func $make.drop (param $t0 i32)
     ;; 19 |     .Text(name)
     local.get $t0
     i32.load $heap offset=12
@@ -280,21 +239,7 @@
     if
       local.get $t0
       i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=28
-      local.set $t1
       call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
-    end
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
     end
   )
   (func $make'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)

@@ -58,9 +58,8 @@ pub struct Beside:
 
 impl Beside:
     fn lower['a](&self, program: &'a mut dyn Program) -> Lower['a]:
-        let mut l = new_lower(self.b, self.facts, program, true, &self.shape)
-        l.now = self.root()
-        l
+        # What they do stands for no place in the source, but for a cancel block's.
+        new_lower(self.b, self.facts, program, true, &self.shape)
 
     fn root(&self) -> u32:
         self.b.sub_root[usize(self.shape.sub)]
@@ -110,11 +109,13 @@ fn give(l: &mut Lower, vs: &List[u32]) -> void:
     l.open = false
 
 # Finds the parameters and captures kept by address in the frame that `at` names, and
-# opens the cells of those that others may share.
+# opens the cells of those that others may share. The bytes of a capture that has
+# places too are the body's alone.
 fn over(l: &mut Lower, fr: &Frame, at: u32) -> Result[void, string]:
     start := l.address(at)
     for (p, off) in &fr.bytes:
-        l.homes[p] = l.past(start, off)
+        if fr.of(p).is_none():
+            l.homes[p] = l.past(start, off)
     cell.of(l, .Some(&fr.index))
 
 # The cold frame.
@@ -179,6 +180,9 @@ pub fn cold(w: &Beside, program: &mut dyn Program, lent: bool) -> Result[Func, s
         offs := fr.of(p).ok_or("a local of no place")?
         for k in 0..offs.len():
             store(l, at, offs[k], vs[k])
+        match fr.byte_place(p):
+            .Some(off) => l.write(l.address(at), off, l.b.local_ty[usize(p)], vs)?
+            .None => pass
     for (p, offs) in &fr.locals:
         if l.cells.contains_key(&p):
             there := cell.place(l, p)
@@ -295,7 +299,7 @@ pub fn drop(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
         .Some(blk) =>
             l.program.because(R_CANCELLED)
             l.effects(blk)?
-            l.now = w.root()
+            l.now = NONE
         .None => pass
     for r in &fr.referents:
         states(l, w.stated(tag.RELEASE, AT_FRAME_DROP, PART_REFERENT, r.of))?

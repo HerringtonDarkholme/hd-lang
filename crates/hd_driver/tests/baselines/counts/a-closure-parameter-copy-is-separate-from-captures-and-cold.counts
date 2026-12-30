@@ -15,11 +15,11 @@ fn cold_capture(captured: string) -> (fn!(string) -> (string, string)):
 >   retain string (stored)
 >   retain string (stored)
 > app/main/cold_capture
->   release (string, string) [0.0, 1.0] (cancelled)
-> app/main/cold_capture
 >   release string (cancelled)
 >   release string (cancelled)
 >   release counted reference (last use)
+> app/main/cold_capture
+>   release (string, string) [0.0, 1.0] (cancelled)
 > app/main/cold_capture
 >   retain string (stored)
 >   retain counted reference (stored)

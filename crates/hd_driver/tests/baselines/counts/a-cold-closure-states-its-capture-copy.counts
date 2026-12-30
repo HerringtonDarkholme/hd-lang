@@ -8,9 +8,9 @@ fn text(value: string) -> fn!() -> string:
 >   retain string (stored)
 > app/main/text
 >   release string (cancelled)
+>   release counted reference (last use)
 > app/main/text
 >   release string (cancelled)
->   release counted reference (last use)
 > app/main/text
 >   retain counted reference (stored)
 >   retain string (stored)

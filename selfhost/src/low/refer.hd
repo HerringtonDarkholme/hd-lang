@@ -42,11 +42,16 @@ fn address_of(l: &mut Lower, i: u32, p: &Place, fat: bool) -> Result[void, strin
             l.vals[i] = [l.f.add(.Named, .Some(l.reference()), &[], imm=u64(name))]
             return .Ok(())
         _ => pass
-    let (at, t) = match p.root:
-        .Global(def, root) =>
-            at := l.binding(def, root, true)?
-            l.down(at, root, p)?
-        _ => l.walk(p)?
+    to := l.b.ty[usize(i)]
+    lent := l.cx().local_ref(to, fat)
+    root := match p.root:
+        .Global(def, of) => (l.binding(def, of, true)?, of)
+        .Local(x) if lent =>
+            match l.fields.get(&x).copied():
+                .Some(field) => (At.Mem(field, 0), l.b.local_ty[usize(x)])
+                .None => l.root(p)?
+        _ => l.root(p)?
+    let (at, t) = l.walk_from(p, root)?
     # A reference to a trait value is its two values.
     if fat:
         vs := l.load(&at, t)?
