@@ -1,6 +1,5 @@
 ## Entry-local tables (`docs/compiler/data-structures.md` §3.20.2), over the
-## little-endian codec of `hd_base::wire`. The driver reads and
-## writes the paths of the same tables (`crates/hd_driver/src/tables.rs`).
+## little-endian codec of `hd_base::wire`.
 ##
 ## Run ids never reach a cache entry. A writer collects the stable paths,
 ## types, type lists and symbols one blob mentions and gives each a row;

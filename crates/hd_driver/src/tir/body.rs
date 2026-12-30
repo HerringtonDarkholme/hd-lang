@@ -1,21 +1,15 @@
-//! A body as the driver has it: the bytes a stage wrote, which it stores and
-//! passes on and never decodes (`selfhost/src/tir/wire.hd` has the form).
-//!
-//! The bytes start with the tables of what they name, which the driver never
-//! reads. Before the columns they hold what the driver asks of a body: its
-//! outline (`pkg.tir.body_ids.outline`).
+//! Stored TIR body header helpers (`selfhost/src/tir/wire.hd`): the driver
+//! never decodes a body's columns in Rust; it only hashes its content, slices
+//! its outline prefix, or reads its syntax nodes for tooling.
 //!
 //! Precedent: a linker copies a section without reading it; rustc moves a
 //! crate's encoded MIR as bytes and decodes a body where a pass reads it.
 //!
-//! Cost: a body read or written costs one copy of its bytes, or one pass over
-//! them for the store.
+//! Cost: a header read or outline slice is O(1); `tir_hash` is linear in the
+//! covered bytes; `nodes` is linear in the instruction count.
 
-use std::sync::Arc;
-
-use crate::tables::Tables;
 use hd_base::wire::Reader;
-use hd_base::{DefId, Hash128, NodeIdx, hash128};
+use hd_base::{Hash128, NodeIdx, hash128};
 
 use crate::tir::NONE;
 
@@ -40,73 +34,19 @@ pub enum BodyKind {
     Handle,
 }
 
-/// Where a syntax node of a body stands, for a diagnostic: node `node` of
-/// the parse of the module that holds the body's source. That is the
-/// module of the body's item, but for a derive instance, whose body is
-/// its template method's, checked at the opt-in
-/// (`annot.template.instance`): its nodes are the template's, in the
-/// module that declares the template (`annot.template.module`).
-/// `NodeIdx::NONE` asks for the item's declaration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SourceAt {
-    pub item: DefId,
-    /// Whether the body is a derive instance: its nodes are its
-    /// template method's.
-    pub derived: bool,
-    pub node: NodeIdx,
-}
-
-impl SourceAt {
-    /// The declaration of `item`.
-    #[must_use]
-    pub fn decl(item: DefId) -> Self {
-        Self {
-            item,
-            derived: false,
-            node: NodeIdx::NONE,
-        }
-    }
-}
-
-/// One body.
-#[derive(Clone, Debug)]
-pub struct Body {
-    pub item: DefId,
-    pub kind: BodyKind,
-    /// As a stage gives and takes it: the header, its tables, its lists of
-    /// IDs, then its block, no part of it packed.
-    wire: Arc<[u8]>,
-    /// Where the block starts.
-    block: usize,
-}
-
-/// Where the block has what the driver reads: the form's byte, the kind's, the
-/// phase's and the instance mark's; the item; where the locations start; and
-/// the outline, a count and its words.
+/// Where the block has what the driver reads: the kind byte, where the
+/// locations start, and the outline (a count and its words).
 mod at {
     pub(super) const KIND: usize = 1;
-    pub(super) const PHASE: usize = 2;
-    /// 1 for an instance's, and 2 where the tables name a deep type by hash.
-    pub(super) const INSTANCE: usize = 3;
     pub(super) const NODES: usize = 8;
     pub(super) const OUTLINE: usize = 12;
 }
 
-/// The words of the outline's head (`pkg.tir.body_ids.outline`): counts, the
-/// type of the result, whether an instruction stands for an error, and where
-/// each part starts.
+/// The words of the outline's head (`pkg.tir.body_ids.outline`).
 mod seen {
     pub(super) const LEN: usize = 0;
     pub(super) const POISONED: usize = 3;
-    pub(super) const UNMADE: usize = 6;
-    /// The hash of which instructions share a syntax node, two words that only
-    /// the hash of the body reads.
-    pub(super) const HEAD: usize = 12;
 }
-
-/// The phase of a body that the ownership passes finished (`ELABORATED` in
-/// `selfhost/src/tir/body.hd`).
-const ELABORATED: u8 = 2;
 
 const KINDS: [BodyKind; 7] = [
     BodyKind::Fn,
@@ -122,127 +62,6 @@ const KINDS: [BodyKind; 7] = [
 fn word(bytes: &[u8], at: usize) -> Option<u32> {
     let bytes = bytes.get(at..at.checked_add(4)?)?;
     Some(u32::from_le_bytes(bytes.try_into().ok()?))
-}
-
-/// The item of the body that `bytes` hold, which its tables name.
-#[cfg(feature = "testing")]
-#[must_use]
-pub fn item(bytes: &[u8], paths: &crate::paths::PathTable) -> Option<DefId> {
-    let mut r = Reader::new(bytes.get(HEADER..)?);
-    let t = Tables::read(&mut r, paths)?;
-    let defs: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-    let body = Body::of(DefId::NONE, bytes)?;
-    t.def(*defs.get(word(body.block(), 4)? as usize)?)
-}
-
-impl Body {
-    /// The body of `item` that `bytes` hold, as a stage gave it or the store
-    /// keeps it; `None` when they are malformed. It reads no table. Cost: one
-    /// copy of them.
-    #[must_use]
-    pub fn of(item: DefId, bytes: &[u8]) -> Option<Self> {
-        let block = HEADER.checked_add(word(bytes, 4)? as usize)?;
-        let wire: Arc<[u8]> = bytes.into();
-        let at = |at| word(&wire, block + at);
-        let kind = *KINDS.get(usize::from(*wire.get(block + at::KIND)?))?;
-        let words = at(at::OUTLINE)? as usize;
-        let columns = words.checked_mul(4)?.checked_add(at::OUTLINE + 4)?;
-        let nodes = at(at::NODES)? as usize;
-        (words >= seen::HEAD && columns <= nodes && nodes <= wire.len() - block).then_some(Self {
-            item,
-            kind,
-            wire,
-            block,
-        })
-    }
-
-    fn block(&self) -> &[u8] {
-        self.wire.get(self.block..).unwrap_or_default()
-    }
-
-    /// The body as a stage reads it (`pkg.tir.wire.read_body`).
-    #[must_use]
-    pub fn bytes(&self) -> &[u8] {
-        &self.wire
-    }
-
-    /// The body as the store keeps it: the stage already emits packed wire
-    /// form (`pkg.tir.wire.write_sharing`).
-    #[must_use]
-    pub fn stored(&self) -> Vec<u8> {
-        self.wire.to_vec()
-    }
-
-    /// The body up to its columns: what a stage reads of one that it only names
-    /// (`pkg.tir.wire.read_outline`).
-    #[must_use]
-    pub fn outline(&self) -> &[u8] {
-        let words = word(self.block(), at::OUTLINE).unwrap_or_default() as usize;
-        &self.wire[..self.block + at::OUTLINE + 4 + 4 * words]
-    }
-
-    /// Word `k` of the outline, whose head [`Self::of`] found.
-    fn seen(&self, k: usize) -> u32 {
-        word(self.block(), at::OUTLINE + 4 + 4 * k).unwrap_or(NONE)
-    }
-
-    fn nodes_at(&self) -> usize {
-        word(self.block(), at::NODES).unwrap_or_default() as usize
-    }
-
-    /// How many instructions it has.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.seen(seen::LEN) as usize
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Where the rows of a part of the outline are, and how many it has.
-    fn part(&self, head: usize) -> (usize, usize) {
-        let at = self.seen(head) as usize;
-        (at + 1, self.seen(at) as usize)
-    }
-
-    /// The sub-bodies of its generic local functions that no code of it
-    /// takes at type arguments.
-    pub fn unmade(&self) -> impl Iterator<Item = u32> + '_ {
-        let (at, n) = self.part(seen::UNMADE);
-        (at..at + n).map(|k| self.seen(k))
-    }
-
-    /// Whether the ownership passes finished it.
-    #[must_use]
-    pub fn elaborated(&self) -> bool {
-        self.block().get(at::PHASE) == Some(&ELABORATED)
-    }
-
-    /// Whether it is one instance's body, not a generic item's own.
-    #[must_use]
-    pub fn instance(&self) -> bool {
-        self.marked(1)
-    }
-
-    /// Whether its tables name a deep type by hash (`pkg.types.wire.Deep`).
-    #[must_use]
-    pub fn names_deep(&self) -> bool {
-        self.marked(2)
-    }
-
-    fn marked(&self, bit: u8) -> bool {
-        (self.block().get(at::INSTANCE)).is_some_and(|mark| mark & bit != 0)
-    }
-
-    /// The syntax node of each instruction.
-    #[must_use]
-    pub fn nodes(&self) -> Vec<NodeIdx> {
-        let packed = self.block().first() == Some(&0);
-        let mut r = Reader::new(self.block().get(self.nodes_at()..).unwrap_or_default());
-        nodes(&mut r, packed).unwrap_or_default()
-    }
 }
 
 /// A column of words as a stage packs a stored body: a byte length, a count,
@@ -315,7 +134,7 @@ pub fn tir_hash(bytes: &[u8]) -> Hash128 {
 /// as a run without the read gives them. Cost: one hash per path row.
 #[must_use]
 pub fn path_hashes(bytes: &[u8]) -> Option<Vec<Hash128>> {
-    Tables::read_path_hashes(&mut Reader::new(bytes.get(HEADER..)?))
+    crate::own::read_path_hashes(&mut Reader::new(bytes.get(HEADER..)?))
 }
 
 /// The kind of the body that `bytes` hold, and how many instructions it has;
@@ -327,8 +146,8 @@ pub fn outline(bytes: &[u8]) -> Option<(BodyKind, usize)> {
     Some((kind, word(block, at::OUTLINE + 4 + 4 * seen::LEN)? as usize))
 }
 
-/// The outline prefix of stored body `bytes` (`Body::outline`), without
-/// cloning or decoding the whole body.
+/// The outline prefix of stored body `bytes`, without cloning or decoding the
+/// whole body.
 #[must_use]
 pub fn outline_bytes(bytes: &[u8]) -> Option<&[u8]> {
     let block_at = HEADER.checked_add(word(bytes, 4)? as usize)?;
@@ -361,6 +180,17 @@ impl<'b> Stored<'b> {
             bytes,
             block,
         })
+    }
+
+    /// How many instructions the stored body has.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        word(self.bytes, self.block + at::OUTLINE + 4 + 4 * seen::LEN).unwrap_or_default() as usize
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// Each instruction's syntax node.

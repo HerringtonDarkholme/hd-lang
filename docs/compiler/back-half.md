@@ -447,7 +447,7 @@ trait values (§13.5).
 | REPL input | the input's top-level statements as an init body |
 
 `selfhost/src/mono/starts.hd` works the roots out, with the init order, from
-what `crates/hd_driver/src/starts.rs` says of the modules.
+what the coordinator says of the modules (`selfhost/src/program/build_run.hd`).
 
 Only reachable items are compiled, so dead std code never reaches the
 binary, and the import list holds only reachable host methods
@@ -459,8 +459,8 @@ Collection runs in the optimizer's stage (`pkg.mono.collect`, in
 `selfhost/src/mono/collect.hd`), which asks the driver for bodies and
 selections (`pkg.mono.asked`), many at a time. It gives the collected
 program twice (`pkg.mono.told`): as one file, which each later job reads its
-own rows of (`pkg.mono.file`), and as what the driver itself keeps
-(`crates/hd_driver/src/collected.rs`): of each instance its item, type
+own rows of (`pkg.mono.file`), and as what the coordinator keeps
+(`selfhost/src/program/build_run.hd`): of each instance its item, type
 arguments, first request and which body it runs, and those bodies
 (`pkg.mono.order`). The file holds the instances' keys and their order in the
 module, the distinct call targets, the instances' digests for their unit keys

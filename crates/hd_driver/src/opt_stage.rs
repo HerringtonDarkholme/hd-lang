@@ -1,37 +1,28 @@
 //! The optimizer's stage (#3384): warm worker pool (`Instances`), parallel
 //! worker dispatch (`par_opt_batch`), and the long-lived coordinator instance
-//! (`run_coordinator`) that orchestrates collection, bottom-up walks, and
+//! (`run_coordinator`) that orchestrates collection, bottom-up walks,
+//! declaration deep hashing, fixture discovery, link job packaging, and
 //! red-green verification in `selfhost/src/program/`.
 //!
 //! Precedent: hd's `front/board.rs` coordinator-and-workers pattern. Rust
 //! holds only warm stage instances and answers opaque byte/cache queries; all
-//! walk scheduling, red-green verification, and recollection live in hd.
+//! walk scheduling, red-green verification, recollection, and link packaging
+//! live in hd.
 
 use std::sync::{Mutex, PoisonError};
 
-use crate::tir::{Body, u32_of};
+use crate::tir::u32_of;
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{Hash128, NotImplemented, StableHasher, Stage, StageResult, WasmTarget};
 
 use super::Env;
-use super::opt_answers::Question;
+use super::opt_answers::{Question, back_op};
 use super::selfhost::{self, Front};
-
-/// What a job asks for (`pkg.program.job`).
-#[cfg(feature = "testing")]
-pub(super) const PRICE: u8 = 4;
-const SITES: u8 = 9;
-#[cfg(feature = "fixtures")]
-pub(super) const LAYOUTS: u8 = 12;
-const FINGERPRINTS: u8 = 15;
-const DEEP: u8 = 16;
-pub(super) const COORDINATOR_COLLECT: u8 = 20;
-pub(super) const COORDINATOR_OWN_ROOTS: u8 = 21;
 
 /// Warm instances of the `opt` stage for one run: parallel workers in `idle`,
 /// plus the single long-lived `coordinator` instance that holds walk/owned
-/// state across `collect` and split test chunks.
+/// state across collection, split test chunks, and link preparation.
 #[derive(Default)]
 pub(crate) struct Instances {
     idle: Mutex<Vec<Box<dyn Front>>>,
@@ -39,9 +30,15 @@ pub(crate) struct Instances {
 }
 
 impl Instances {
-    /// Ends all warm stage instances once collection finishes.
-    pub(super) fn end(&self) {
+    /// Drops idle worker instances before `code_stage` runs so linking has
+    /// their memory while keeping the coordinator alive for span resolution.
+    pub(super) fn end_idle(&self) {
         drop(std::mem::take(&mut *super::lock(&self.idle)));
+    }
+
+    /// Ends all warm stage instances once the back half finishes.
+    pub(super) fn end(&self) {
+        self.end_idle();
         drop(super::lock(&self.coordinator).take());
     }
 }
@@ -64,60 +61,20 @@ fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
 }
 
 impl Env<'_> {
-    /// Each argument a call of finished `body` may keep past it, as (call,
-    /// argument value) (`pkg.program.sites`).
-    pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
+    /// Each argument a call of finished wire body `wire` may keep past it, as
+    /// (call, argument value) (`pkg.program.sites`).
+    pub(super) fn kept_args(&self, wire: &[u8]) -> StageResult<Vec<(u32, u32)>> {
         plain(
             "the calls of a body",
             self.run_job(
                 |w| {
-                    w.u8(SITES);
+                    w.u8(back_op::JOB_SITES);
                     w.u32(0);
-                    w.blob(body.bytes());
+                    w.blob(wire);
                 },
                 |r| Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect()),
             ),
         )
-    }
-
-    /// What each item of some modules names and is, for [`Env::deep_hashes`].
-    pub(super) fn fingerprints(&self, part: &[(bool, &[u8])]) -> StageResult<Vec<u8>> {
-        self.silent_job(
-            "a program's items",
-            |w| {
-                w.u8(FINGERPRINTS);
-                w.len_of(part);
-                for (replaces, items) in part {
-                    w.u8(u8::from(*replaces));
-                    w.blob(items);
-                }
-            },
-            |r| Some(r.blob().to_vec()),
-        )
-    }
-
-    /// The program's deep hashes, from what [`Env::fingerprints`] gave.
-    pub(super) fn deep_hashes(&self, read: &[Vec<u8>]) -> StageResult<(usize, Vec<u8>)> {
-        self.silent_job(
-            "a program's declarations",
-            |w| {
-                w.u8(DEEP);
-                w.len_of(read);
-                for part in read {
-                    w.bytes.extend_from_slice(part);
-                }
-            },
-            |r| Some((r.u32() as usize, r.blob().to_vec())),
-        )
-    }
-
-    fn silent_job<T>(
-        &self,
-        what: &str,
-        write: impl FnOnce(&mut Writer),
-        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
-    ) -> StageResult<T> {
-        plain(what, self.talk(write, &mut |_| Vec::new(), read))
     }
 
     /// The settings an instance starts with (`selfhost/src/program/settings.hd`).
@@ -195,9 +152,7 @@ impl Env<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .pop()
             .map_or_else(|| self.new_instance(), Ok)?;
-        let given = stage.run(job, &mut |request| {
-            Question::read(request).map_or_default(|asked| self.worker_answer(asked))
-        });
+        let given = stage.run(job, &mut |request| self.answer_raw(request, false));
         let [result, ..] = given?;
         hd_base::work::add(Counter::StageCalls, 1);
         hd_base::work::add(Counter::StageOptJobs, 1);
@@ -222,16 +177,14 @@ impl Env<'_> {
         })
     }
 
-    /// Runs a coordinator job (`COORDINATOR_COLLECT` or `COORDINATOR_OWN_ROOTS`)
-    /// on the run's single long-lived coordinator instance.
+    /// Runs the unified back-half coordinator job (`JOB_COORDINATOR_BUILD`) on
+    /// the run's single long-lived coordinator instance.
     pub(super) fn run_coordinator(&self, job: Vec<u8>) -> Result<Vec<u8>, String> {
         let mut stage = (self.run.opt.coordinator.lock())
             .unwrap_or_else(PoisonError::into_inner)
             .take()
             .map_or_else(|| self.new_instance(), Ok)?;
-        let given = stage.run(job, &mut |request| {
-            Question::read(request).map_or_default(|asked| self.coordinator_answer(asked))
-        });
+        let given = stage.run(job, &mut |request| self.answer_raw(request, true));
         let [result, ..] = given?;
         hd_base::work::add(Counter::StageCalls, 1);
         hd_base::work::add(Counter::StageOptJobs, 1);
@@ -253,25 +206,13 @@ impl Env<'_> {
         write: impl FnOnce(&mut Writer),
         read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
     ) -> Result<Made<T>, String> {
-        self.talk(write, &mut |asked| self.worker_answer(asked), read)
-    }
-
-    /// Runs a one-shot job on a warm worker instance with custom `answer`.
-    pub(super) fn talk<T>(
-        &self,
-        write: impl FnOnce(&mut Writer),
-        answer: &mut dyn FnMut(Question<'_>) -> Vec<u8>,
-        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
-    ) -> Result<Made<T>, String> {
         let mut stage = (self.run.opt.idle.lock())
             .unwrap_or_else(PoisonError::into_inner)
             .pop()
             .map_or_else(|| self.new_instance(), Ok)?;
         let mut w = Writer::default();
         write(&mut w);
-        let given = stage.run(w.bytes, &mut |request| {
-            Question::read(request).map_or_default(&mut *answer)
-        });
+        let given = stage.run(w.bytes, &mut |request| self.answer_raw(request, false));
         let [result, ..] = given?;
         hd_base::work::add(Counter::StageCalls, 1);
         hd_base::work::add(Counter::StageOptJobs, 1);
@@ -291,5 +232,20 @@ impl Env<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .push(stage);
         Ok(Made::Done(done))
+    }
+
+    /// Parses and dispatches a raw stage request, recording a stage bug on any
+    /// unreadable or unknown request rather than silently answering empty.
+    fn answer_raw(&self, request: &[u8], is_coordinator: bool) -> Vec<u8> {
+        let Some(asked) = Question::read(request) else {
+            self.p
+                .note_own_error("the back-half stage sent an unreadable host request".to_owned());
+            return Vec::new();
+        };
+        if is_coordinator {
+            self.coordinator_answer(asked)
+        } else {
+            self.worker_answer(asked)
+        }
     }
 }

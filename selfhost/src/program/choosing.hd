@@ -16,14 +16,16 @@
 use std.collections.Set
 use std.mem.replace
 use std.ops.FnMut
+use pkg.hash.xxh3.Hash128
 use pkg.program.build.Build
 use pkg.program.facts.ItemFacts
+use pkg.program.protocol.intern_module
 use pkg.resolve.impl_table.{Callables, add_rows}
 use pkg.resolve.item.Item
 use pkg.types.answer.{Evidence, proofs}
 use pkg.types.canon.TraitRef
 use pkg.types.impl_rows.read_plan
-use pkg.types.wire.table_writer
+use pkg.types.wire.writer
 use pkg.types.impls.{
     ImplRef,
     ImplTable,
@@ -263,29 +265,30 @@ impl Choosing:
     # Learns which units declare `defs`; or, for none, each unit with an
     # implementation that no goal leads to (`reaches_out` of
     # `pkg.resolve.impl_table`); and gives their numbers. The answer has a count
-    # of units: each its number, the path of each of its modules, and the numbers
-    # of the sections that hold its declarations.
+    # of units: each its number, the dotted path of each of its modules, and the
+    # numbers of the sections that hold its declarations.
     fn read_units(&mut self, defs: &List[u32]) -> List[u32]:
         build := &self.build
-        let mut tables = table_writer()
-        let mut words: List[u32] = []
+        let mut mod_hashes: List[Hash128] = []
         for d in defs:
             module := build.paths.def_module(*d)
             if !self.modules.contains_key(&module):
                 # The answer replaces it, where a unit has the module.
                 self.modules[module] = NONE
-                words.push(tables.def(&*build.paths, *d))
+                mod_hashes.push(build.paths.hash(module))
         let mut out: List[u32] = []
-        if words.is_empty() && !defs.is_empty():
+        if mod_hashes.is_empty() && !defs.is_empty():
             return out
-        let mut r = build.ask("impls", &tables, &words)
-        let .Some(t) = build.read(&mut r) else:
-            build.decline("implementations the driver does not know")
-            return out
+        let mut req = writer()
+        req.len(mod_hashes.len())
+        for h in &mod_hashes:
+            req.hash(*h)
+        let mut r = build.ask_body("impls", &req.bytes)
+        let mut paths = build.paths
         for _ in 0..r.count():
             unit := r.u32()
             for _ in 0..r.count():
-                module := t.def(r.u32()).unwrap_or(NONE)
+                module := intern_module(&mut *paths, r.str())
                 self.modules[module] = unit
                 self.view.owners.insert(module, unit)
             sections := [for _ in 0..r.count() => r.u32()]
@@ -294,7 +297,7 @@ impl Choosing:
                 continue
             table := box(impl_table())
             view := &mut *self.view
-            impls := box(unit_impls(unit, table, &*build.pool, &*build.paths, &view.owners))
+            impls := box(unit_impls(unit, table, &*build.pool, &*paths, &view.owners))
             view.units[unit] = impls
             self.units[unit] = UnitRows { sections, table, impls }
         if !r.ok():
@@ -346,9 +349,12 @@ impl Choosing:
         if wanted.is_empty():
             return
         build := &self.build
-        let mut tables = table_writer()
-        words := [for d in &wanted => tables.def(&*build.paths, *d)]
-        let mut r = build.ask("plans", &tables, &words)
+        let mut req = writer()
+        req.len(wanted.len())
+        for d in &wanted:
+            req.hash(build.paths.hash(*d))
+            req.hash(build.paths.hash(build.paths.def_module(*d)))
+        let mut r = build.ask_body("plans", &req.bytes)
         let (mut pool, mut paths) = (build.pool, build.paths)
         for d in &wanted:
             match read_plan(&mut r, &mut *pool, &mut *paths):
