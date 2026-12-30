@@ -3,10 +3,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $call_unrelated (param $action i32) (result i32)
     ;; 15 |     action()
@@ -106,21 +103,6 @@
     i32.add
   )
   (func $unrelated_closure (param $delta i32) (result i32) (local $action.1 i32) (local $t0 i32)
-    ;; 18 |     let mut record = Record { enabled: true, value: delta }
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
     ;; 19 |     action := fn() -> i32: delta + 1
     local.get $delta
     local.set $action.1
@@ -133,20 +115,29 @@
         i32.eqz
         br_if 1
     ;; 22 |             record.value += call_unrelated(action)
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
+        i32.const 8
+        i32.const 0
+        call $rt:new/class-1
+        local.tee $t0
         i32.const 1
-        i32.store $heap offset=8
+        i32.store $heap
         local.get $t0
         local.get $action.1
-        i32.store $heap offset=12
+        i32.store $heap offset=4
         local.get $delta
         local.get $t0
-        i32.const 8
-        i32.add
         call $call_unrelated
+        local.get $t0
+        if
+          local.get $t0
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
+            local.get $t0
+            call $rt:release_known
+          end
+        end
         i32.add
         local.set $delta
     ;; 20 |     while record.value < 20:
@@ -155,10 +146,5 @@
     end
     ;; 25 |     record.value
     local.get $delta
-    ;; 18 |     let mut record = Record { enabled: true, value: delta }
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
 )

@@ -26,7 +26,7 @@ use pkg.own.origins.{
     origin_bit,
     origins_of,
 }
-use pkg.own.shape.{arg_of, keeps_arg, lending_coercion, lending_read}
+use pkg.own.shape.{arg_count, arg_of, keeps_arg, lending_coercion, lending_read}
 use pkg.own.shared.{LoanRow, Named, Shared, no_names}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -132,6 +132,9 @@ pub struct Reach:
     pub undecided: bool = false
     ## Frame cells only: the local a closure's coercion reads, or `NONE`.
     pub coerce_src: List[u32] = []
+    ## Frame cells only: candidate bits for promoted `box(e)` locals, which
+    ## may be captured by non-escaping non-suspending closures.
+    pub box_bits: Origins = NOWHERE
     ## The verifier's query, of loans alone: a number lives on nothing,
     ## whatever it was counted from or read out of. A pass must take it for
     ## a possible address of that storage.
@@ -238,6 +241,16 @@ impl Reach:
     pub fn of(&self, v: u32) -> Origins:
         if is_const(v): NOWHERE else: self.fact(F_VALUE, usize(v))
 
+    ## The candidates local `l` may hold.
+    pub fn held_of(&self, l: usize) -> Origins:
+        self.fact(F_HELD, l)
+
+    # Whether a value of `ty` may carry an origin for this solve: a reference
+    # or suspension, or any counted type when solving for promoted `box(e)`
+    # locals (which may sit inside non-generic structs/enums holding `*T`).
+    fn carries_origin(&self, cx: *dyn OwnCx, ty: u32) -> bool:
+        holds(cx, ty) || !self.box_bits.is_empty() && cx.counted(ty)
+
     # What value `v` lives on or points into.
     fn lives_on(&self, v: u32) -> Origins:
         if is_const(v):
@@ -295,9 +308,13 @@ impl Reach:
                 held = self.of(v)
             .Const(_) => pass
             # The memory a pointer addresses lies in no local's storage, and
-            # holds what the locals the pointer points into hold.
+            # holds what the locals the pointer points into hold. Under
+            # `self.cells`, `addressed(v)` may already carry candidate origins
+            # held inside a non-candidate local (matching `PROJ_DEREF`), so
+            # preserve `addr` alongside `holdings(&addr)`.
             .Ptr(v) =>
-                held = self.holdings(&self.addressed(v))
+                addr := self.addressed(v)
+                held = if self.cells: addr.with(self.holdings(&addr)) else: self.holdings(&addr)
                 match self.at.addresses.owner_of(v):
                     .Some(l) => held = held.with(self.fact(F_HELD, usize(l)))
                     .None => pass
@@ -308,7 +325,12 @@ impl Reach:
             # Through a reference: where it points, and what is there.
             if !held.is_empty():
                 lies = held
-                held = self.holdings(&held)
+                # Under `self.cells`, `Ref` merges non-candidate storage into
+                # `held` (`found._0.with(found._1)`), so a dereference may
+                # peel off a non-candidate indirection (`&*T`, `&Holder`,
+                # `**T`) and still yield the candidate itself, or enter the
+                # candidate's own fields.
+                held = if self.cells: held.with(self.holdings(&held)) else: self.holdings(&held)
             else if self.targeted:
                 return .Some((lies, held))
             else:
@@ -391,7 +413,7 @@ impl Reach:
         let mut inert: List[usize] = []
         for k in 0..self.cands.len():
             l := usize(self.cands[k])
-            if l >= b.local_ty.len() || holds(cx, b.local_ty[l]):
+            if l >= b.local_ty.len() || self.carries_origin(cx, b.local_ty[l]):
                 continue
             if l >= places.len() || places[l].is_empty():
                 inert.push(k)
@@ -466,7 +488,7 @@ impl Reach:
         let derived = k < 256 && cx.call_memory(&c) == .Derive(k)
         if !derived && cx.plain_result(&c):
             derived = cx.raw_addresses(&c) == (if k < 32: 1u32 << usize(k) else: 0)
-        derived && holds(cx, b.ty[i]) && !self.owns_referents(b, cx, i)
+        derived && self.carries_origin(cx, b.ty[i]) && !self.owns_referents(b, cx, i)
 
     # What the value of `i` lives on.
     fn depends(&self, b: &Body, cx: *dyn OwnCx, i: usize, blocks: &mut List[u32]) -> Origins:
@@ -497,14 +519,17 @@ impl Reach:
             if !through:
                 return root
             match self.place(b, b.a[i]):
-                .Some(found) => return root.with(found._0)
+                .Some(found) =>
+                    if self.cells && address:
+                        return root.with(found._0).with(found._1)
+                    return root.with(found._0)
                 .None => return root
         if tag == COERCE:
             value := self.lives_on(b.a[i])
             return value.with(self.lent_from(b, i))
         if tag == STORE || tag == BREAK || self.owns_referents(b, cx, i):
             return NOWHERE
-        if !holds(cx, b.ty[i]) && !self.at.addresses.addr[i]:
+        if !self.carries_origin(cx, b.ty[i]) && !self.at.addresses.addr[i]:
             return NOWHERE
         # A value that may hold a reference, made from others, lives on what
         # they live on; so does arithmetic on an address.
@@ -572,14 +597,21 @@ impl Reach:
                 if l != NONE:
                     m = m.with(self.bit[usize(l)])
             return self.grow_fact(F_VALUE, i, m)
-        if tag == READ && holds(cx, b.ty[i]):
+        if tag == READ && self.carries_origin(cx, b.ty[i]):
             let .Some(found) = self.place(b, a) else:
                 return false
-            m := if lending_read(b, cx, i): found._0.with(found._1) else: found._1
+            m := if (
+                lending_read(b, cx, i)
+                || (!self.box_bits.is_empty() && cx.trait_value(b.ty[i]))
+            ):
+                found._0.with(found._1)
+            else:
+                found._1
             return self.grow_fact(F_VALUE, i, m)
         if tag == STORE:
             m := self.of(w)
-            if m.is_empty():
+            addr_w := !self.box_bits.is_empty() && !is_const(w) && self.at.addresses.addr[usize(w)]
+            if m.is_empty() && !addr_w:
                 return false
             let (direct, holders) = self.slot_holders(b, a)
             # Only a candidate whose value may hold a reference can hold
@@ -587,9 +619,17 @@ impl Reach:
             # store keeps its old holders.
             typed := holders.without(&self.inert)
             kept := if direct != NONE || !typed.is_empty(): typed else: holders
-            return self.stored(direct, kept, m)
+            let changed = if m.is_empty(): false else: self.stored(direct, kept, m)
+            # Storing a promoted box through a dereference (`direct == NONE`)
+            # may write into a non-candidate local (`&mut h`) or heap memory.
+            if direct == NONE && !self.box_bits.is_empty():
+                if !m.is_empty() && self.escapes(m.within(&self.box_bits)):
+                    changed = true
+                if addr_w && self.escapes(self.addressed(w).within(&self.box_bits)):
+                    changed = true
+            return changed
         if tag == CLOSURE:
-            return self.closure(b, i)
+            return self.closure(b, cx, i)
         if tag == BREAK:
             m := self.of(w)
             x := b.label_inst.get(usize(a)).unwrap_or(NONE)
@@ -597,19 +637,42 @@ impl Reach:
                 return false
             return self.grow_fact(F_VALUE, usize(x), m)
         # Most instructions make a plain value and keep no operand.
-        if keeps_nothing(tag) && !holds(cx, b.ty[i]):
+        if keeps_nothing(tag) && !self.carries_origin(cx, b.ty[i]):
             return false
         named := self.at
         ops := &*named.operands
         let mut m = NOWHERE
         let mut consumed = NOWHERE
+        # When a call returns no local reference or suspension, a `&T` / `&mut T`
+        # argument can only hand back counted references held inside `T`, never
+        # the referent `box(e)` cell itself.
+        counted_result := (
+            !self.box_bits.is_empty()
+            && is_call_tag(tag)
+            && !cx.holds_local_ref(b.ty[i])
+            && !cx.holds_suspension(b.ty[i])
+        )
         for k in ops.at(i):
-            o := self.of(ops.uses[k].value)
-            if ops.uses[k].role == .Consume:
+            op := &ops.uses[k]
+            o := self.of(op.value)
+            if op.role == .Consume:
                 consumed = consumed.with(o)
-            match self.unlent_arg(b, i, &ops.uses[k]):
+            match self.unlent_arg(b, i, op):
                 .Some(held) => m = m.with(held)
-                .None => m = m.with(o)
+                .None =>
+                    if counted_result:
+                        match arg_of(op):
+                            .Some(a) =>
+                                m = m.with(
+                                    o.without(&self.box_bits)
+                                        .with(
+                                            self.local_ref_escape(b, cx, i, op, a)
+                                                .within(&self.box_bits),
+                                        ),
+                                )
+                            .None => m = m.with(o)
+                    else:
+                        m = m.with(o)
         # A result that depends on a counted reference the call lends points
         # where that reference lies.
         if is_call_tag(tag):
@@ -618,13 +681,18 @@ impl Reach:
         # planning keeps a candidate whose reference is awaited in its cell.
         call := is_call_tag(tag) || is_await(tag) && self.targeted
         if tag == RETURN || is_await(tag) && !call:
+            if !self.box_bits.is_empty():
+                for k in ops.at(i):
+                    v := ops.uses[k].value
+                    if !is_const(v) && named.addresses.addr[usize(v)]:
+                        m = m.with(self.addressed(v).within(&self.box_bits))
             return self.escapes(m)
         let changed = false
         if self.cells:
             changed = self.kept_by(b, cx, i, ops)
         if call && self.passed(b, cx, i, ops):
             changed = true
-        if !holds(cx, b.ty[i]) || self.owns_referents(b, cx, i):
+        if !self.carries_origin(cx, b.ty[i]) || self.owns_referents(b, cx, i):
             if !is_call_tag(tag) && tag != DROP && self.escapes(consumed):
                 changed = true
             return changed
@@ -645,7 +713,7 @@ impl Reach:
                 m = m.with(more)
         self.grow_fact(F_VALUE, i, m) || changed
 
-    fn closure(&mut self, b: &Body, i: usize) -> bool:
+    fn closure(&mut self, b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
         rec := usize(b.b[i]) + 1
         start := usize(b.extra[rec])
         end := start + usize(b.extra[rec + 1])
@@ -655,13 +723,63 @@ impl Reach:
         if !self.cells:
             # The closure points where the references it captured do.
             return self.grow_fact(F_VALUE, i, m)
-        # A frame cell's closure captured by another escapes; the closure
-        # points into the cells it shares and the locals it copies.
+        # A frame cell's closure captured by another escapes; a non-suspending
+        # closure capturing a box candidate carries its origin into the closure
+        # value so it escapes iff the closure does.
         let mut cells = NOWHERE
         for c in start..end:
             cells = cells.with(self.bit[usize(b.cap_local[c])])
-        grew := self.escapes(m)
-        self.grow_fact(F_VALUE, i, cells) || grew
+        let mut stay = NOWHERE
+        let mut escape = m
+        if !self.box_bits.is_empty() && !cx.function_suspends(b.ty[i]):
+            stay = m.within(&self.box_bits)
+            escape = m.without(&self.box_bits)
+        grew := self.escapes(escape)
+        self.grow_fact(F_VALUE, i, cells.with(stay)) || grew
+
+    # What a non-suspending call may escape from a `&T` / `&mut T` argument:
+    # never the referent cell of a `box(e)` itself (a local ref cannot yield a
+    # counted `*T`), only counted references held inside the referent.
+    fn local_ref_escape(&self, b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, k: u32) -> Origins:
+        v := usize(op.value)
+        if cx.holds_suspension(b.ty[i]):
+            return self.of(op.value)
+        # A non-suspending `&self`/`&mut self` trait-value method dispatch
+        # receives only a borrowed local ref to the referent payload, never
+        # a counted `*dyn Trait` wrapper: only counted fields held inside
+        # the payload can escape.
+        if borrowed_trait_receiver(b, cx, i, op.value, k):
+            o := self.of(op.value)
+            return self.holdings(&o)
+        if !cx.plain_reference(b.ty[v]):
+            return self.of(op.value)
+        if b.tags[i] == CALL:
+            match b.callee(i):
+                .Some(c) =>
+                    raw := k < 32 && (cx.raw_addresses(&c) >> k) & 1 != 0
+                    # Any call that takes a raw address (`mem_ref_address`) or
+                    # consumes a raw address keeps any candidate in that storage
+                    # or holder on the heap.
+                    if cx.call_memory(&c) == .Address(k) || raw:
+                        return self.of(op.value)
+                .None => return self.of(op.value)
+        match cx.reference_target(b.ty[v]):
+            .Some(t) if !self.carries_origin(cx, t) => return NOWHERE
+            _ => pass
+        tag := b.tags[v]
+        if tag == REF && b.b[v] & REF_LOCAL != 0:
+            return match self.place(b, b.a[v]):
+                .Some(found) => found._1
+                .None => NOWHERE
+        if (
+            tag == COERCE
+            && lending_coercion(b, cx, v)
+            && !is_const(b.a[v])
+            && !cx.plain_reference(b.ty[usize(b.a[v])])
+        ):
+            o := self.of(b.a[v])
+            return self.holdings(&o)
+        self.of(op.value)
 
     # What a frame cell's closure is passed to may keep it.
     fn kept_by(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &OperandTable) -> bool:
@@ -669,15 +787,41 @@ impl Reach:
         let changed = false
         for x in ops.at(i):
             op := &ops.uses[x]
-            let kept = tag == INTRINSIC
-            if is_call_tag(tag):
+            let mut o = NOWHERE
+            if tag == INTRINSIC:
+                o = self.of(op.value)
+            else if is_call_tag(tag):
                 match arg_of(op):
-                    .Some(k) => kept = keeps_arg(b, cx, i, k) && !self.derives_result(b, cx, i, k)
-                    .None => pass
-            if kept:
-                o := self.of(op.value)
-                if self.escapes(o):
-                    changed = true
+                    .Some(k) if keeps_arg(b, cx, i, k) && !self.derives_result(b, cx, i, k) =>
+                        full := self.of(op.value)
+                        o = if self.box_bits.is_empty():
+                            full
+                        else:
+                            let mut box_esc = self.local_ref_escape(b, cx, i, op, k)
+                            if (
+                                !is_const(op.value)
+                                && self.at.addresses.addr[usize(op.value)]
+                                && !(
+                                    tag == CALL
+                                    && b.callee(i)
+                                        .is_some_and(fn(c): cx.call_reads_storage_only(&c))
+                                )
+                            ):
+                                box_esc = box_esc.with(self.addressed(op.value))
+                            full.without(&self.box_bits).with(box_esc.within(&self.box_bits))
+                    .Some(_) if (
+                        !self.box_bits.is_empty()
+                        && !is_const(op.value)
+                        && is_counted_dyn(cx, b.ty[usize(op.value)])
+                    ) =>
+                        # A `noescape` callee taking `*dyn Trait` may still
+                        # dispatch `&self` methods that escape counted fields
+                        # held inside the concrete struct (e.g. via `*mut`).
+                        v := self.of(op.value)
+                        o = self.holdings(&v).within(&self.box_bits)
+                    _ => pass
+            if !o.is_empty() && self.escapes(o):
+                changed = true
         changed
 
     # A call may store what its other arguments point into through a
@@ -698,7 +842,7 @@ impl Reach:
                 o := &ops.uses[y]
                 if o.value == op.value:
                     continue
-                if !made && !cx.holds_ref(b.ty[usize(o.value)]):
+                if !made && !self.carries_origin(cx, b.ty[usize(o.value)]):
                     continue
                 if tag == CALL && !may_store(b, cx, i, op, o):
                     continue
@@ -706,15 +850,16 @@ impl Reach:
             if others.is_empty():
                 continue
             for k in self.of(op.value).bits():
-                l := usize(self.cands[k])
-                if holds(cx, b.local_ty[l]) && self.grow_fact(F_HELD, l, others):
+                c := self.cands[k]
+                l := usize(c)
+                if self.carries_origin(cx, b.local_ty[l]) && self.hold(c, others):
                     changed = true
             if !made:
                 continue
             match local_in_place(b, b.a[v]):
                 .Some(local) =>
                     l := usize(local)
-                    if holds(cx, b.local_ty[l]) && self.grow_fact(F_HELD, l, others):
+                    if self.carries_origin(cx, b.local_ty[l]) && self.hold(local, others):
                         changed = true
                 .None => pass
         changed
@@ -736,7 +881,7 @@ impl Reach:
         if tag == CLOSURE || named.lends(i):
             return false
         # What an instruction that runs blocks gives is its blocks'.
-        !may_run(tag) || !holds(cx, b.ty[i]) && !named.addresses.addr[i]
+        !may_run(tag) || !self.carries_origin(cx, b.ty[i]) && !named.addresses.addr[i]
 
     # Notes that the sweep passed over instruction `i`, which names a local
     # that carries nothing yet: it runs once the local does.
@@ -802,7 +947,13 @@ impl Reach:
     # A returned value outlives the body.
     fn escape_exits(&mut self, b: &Body) -> void:
         for r in &b.sub_root:
-            m := self.val.get(usize(*r)).unwrap_or(NOWHERE)
+            let mut m = self.val.get(usize(*r)).unwrap_or(NOWHERE)
+            if (
+                !self.box_bits.is_empty()
+                && usize(*r) < self.at.addresses.addr.len()
+                && self.at.addresses.addr[usize(*r)]
+            ):
+                m = m.with(self.addressed(*r).within(&self.box_bits))
             self.escapes(m)
 
     ## The candidates instruction `i` uses through what may point into
@@ -839,6 +990,29 @@ impl Reach:
         if raw.is_empty():
             return (access, raw)
         (access.with(raw), raw.without(&access))
+
+## Whether `ty` is a counted trait value (`dyn Trait`, `*dyn Trait`,
+## `*mut dyn Trait`), whose runtime RC uses `known = false` (`block_of`).
+pub fn is_counted_dyn(cx: *dyn OwnCx, ty: u32) -> bool:
+    if !cx.counted(ty):
+        return false
+    cx.trait_value(ty) || cx.reference(ty).is_some_and(fn(r): r._1)
+
+## Whether argument `k` (`v`) of call `i` is the borrowed `&self` / `&mut self`
+## receiver of a non-suspending trait-value method dispatch (never counted).
+pub fn borrowed_trait_receiver(b: &Body, cx: *dyn OwnCx, i: usize, v: u32, k: u32) -> bool:
+    if (
+        k != 0
+        || b.tags[i] != CALL
+        || is_const(v)
+        || cx.holds_suspension(b.ty[i])
+        || !cx.trait_value(b.ty[usize(v)])
+    ):
+        return false
+    match b.callee(i):
+        .Some(.TraitMethod(_, method, _, _, _, _)) =>
+            !cx.suspending(method) && cx.local_ref_param(method, 0, arg_count(b, i))
+        _ => false
 
 # Whether an instruction of `tag` neither keeps an operand nor hands one on,
 # but in its value.

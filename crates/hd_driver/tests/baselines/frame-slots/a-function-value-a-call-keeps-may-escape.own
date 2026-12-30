@@ -149,6 +149,7 @@ fn run(xs: List[string], g: fn(fn() -> void) -> void) -> usize:
 >   %63 = Closure #2 : fn() -> ()
 >   %64 = Retain %63 Operation captures #0 : ()
 >   %65 = Call app/main/keep[] (%63) : fn() -> ()
+>   %65 keeps %63
 >   %66 = LoanEnd [%63] : ()
 >   %67 = Store [$4] %65 : ()
     later()

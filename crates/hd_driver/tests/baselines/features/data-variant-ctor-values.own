@@ -429,6 +429,7 @@ fn as_value(errors: List[FsError]) -> List[SyncError]:
 >   %6 = Block %5 : SyncError
 >   %7 = Closure #1 : fn(FsError) -> SyncError
 >   %8 = Call app/main/wrap_with[] (%0, %7) : List[SyncError]
+>   %8 keeps %7
 >   %9 = Retain %8 Operation operand 1 #0 : ()
 >   %10 = Drop [%7] : ()
 >   %11 = Block %8 : List[SyncError]

@@ -243,9 +243,9 @@ fn local_part() -> usize:
 >   %70 = LoanEnd [%61] : ()
 >   %71 = Read move [$0] : List[i64]
 >   %72 = Intrinsic Empty [] : ()
->   %73 = Box #1 #1 : ()
+>   %73 = Box #1 #0 : ()
 >   %74 = Store [$1] %71 : ()
->   %75 = Ref take mut [$1] : *mut List[i64]
+>   %75 = Ref mut frame [$1] : *mut List[i64]
 >   %76 = Coerce %75 [Weaken -] : *List[i64]
 >   %77 = Block - : ()
 >   %78 = Block - : ()
@@ -266,14 +266,14 @@ fn local_part() -> usize:
 >   %93 = LoanEnd [%91] : ()
 >   %94 = Read move [$2] : Map[string, i64]
 >   %95 = Intrinsic Empty [] : ()
->   %96 = Box #3 #1 : ()
+>   %96 = Box #3 #0 : ()
 >   %97 = Store [$3] %94 : ()
->   %98 = Ref take mut [$3] : *mut Map[string, i64]
+>   %98 = Ref mut frame [$3] : *mut Map[string, i64]
 >   %99 = Coerce %98 [Weaken -] : *Map[string, i64]
 >   %100 = NewStruct [%76 %99 0:usize] : Item
 >   %101 = NewStruct [%100 "t"] : Outer
 >   %102 = Store [$4] %101 : ()
->   %123 = Block %122 : usize
+>   %125 = Block %122 : usize
     o.item = Item { ...o.item, r: o.item.r + 1 }
 >   %103 = Read borrow [$4 .item] : Item
 >   %104 = Read move [$4 .item .batches] : *List[i64]
@@ -296,7 +296,9 @@ fn local_part() -> usize:
 >   %120 = LoanClose %115 : ()
 >   %121 = Drop [$4] : ()
 >   %122 = Prim Add [%113 %119] : usize
->   storage sub 0: $0 slot, $1 cell, $2 slot, $3 cell
+>   %123 = Drop [$3] : ()
+>   %124 = Drop [$1] : ()
+>   storage sub 0: $0 slot, $1 slot, $2 slot, $3 slot
 >   summary kept [] writes
 
 fn replaced(p: &mut Item) -> void:
@@ -993,10 +995,10 @@ pub fn main() -> void $ Console:
 >   %175 = Box #5 #0 : ()
 >   %176 = Store [$5] %173 : ()
 >   %292 = Box #7 #0 : ()
->   %306 = Box #8 #1 : ()
+>   %306 = Box #8 #0 : ()
 >   %322 = Box #9 #0 : ()
->   %329 = Box #10 #1 : ()
->   %433 = Block - : ()
+>   %329 = Box #10 #0 : ()
+>   %435 = Block - : ()
     shared := items.clone()
 >   %177 = Ref local frame [$5] : &List[Item]
 >   %178 = Read borrow [%177] : &List[Item]
@@ -1130,7 +1132,7 @@ pub fn main() -> void $ Console:
 >   %304 = Read move [$7] : List[i64]
 >   %305 = Intrinsic Empty [] : ()
 >   %307 = Store [$8] %304 : ()
->   %308 = Ref take mut [$8] : *mut List[i64]
+>   %308 = Ref mut frame [$8] : *mut List[i64]
 >   %309 = Coerce %308 [Weaken -] : *List[i64]
 >   %310 = Block - : ()
 >   %311 = Block - : ()
@@ -1151,7 +1153,7 @@ pub fn main() -> void $ Console:
 >   %327 = Read move [$9] : Map[string, i64]
 >   %328 = Intrinsic Empty [] : ()
 >   %330 = Store [$10] %327 : ()
->   %331 = Ref take mut [$10] : *mut Map[string, i64]
+>   %331 = Ref mut frame [$10] : *mut Map[string, i64]
 >   %332 = Coerce %331 [Weaken -] : *Map[string, i64]
 >   %333 = NewStruct [%309 %332 0:usize] : Item
 >   %334 = NewStruct [%333 "t"] : Outer
@@ -1219,43 +1221,45 @@ pub fn main() -> void $ Console:
 >   %392 = Read copy [$11 .item .r] : usize
 >   %393 = Drop [$11] : ()
 >   %394 = Prim Add [%389 %392] : usize
->   %395 = Block - : ()
->   %396 = Block - : ()
->   %397 = Store [$18] 0:usize : ()
->   %398 = Read copy [$18] : usize
->   %399 = Break L2 %398 : never
->   %400 = Block - : usize
->   %401 = Scope %400 [] : usize
->   %402 = Store [$14] %401 : ()
->   %403 = Read copy [$14] : usize
->   %404 = Block - : ()
->   %405 = Read copy [$6 .len] : usize
->   %406 = Break L1 %405 : never
->   %407 = Block - : usize
->   %408 = Scope %407 [] : usize
->   %409 = Prim Ge [%403 %408] : bool
->   %410 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
->   %411 = Block - : never
->   %412 = If %409 [%411 -] : ()
->   %413 = Block - : ()
->   %414 = Read copy [$14] : usize
->   %415 = Store [$16] %414 : ()
->   %416 = Read copy [$6 .buffer .ptr] : Ptr[Item]
->   %417 = Read copy [$16] : usize
->   %418 = Call std/rt.memory/impl[T] Ptr[T].offset[Item] (%416, %417) : Ptr[Item]
->   %419 = Break L0 %418 : never
->   %420 = Block - : Ptr[Item]
->   %421 = Scope %420 [] : Ptr[Item]
->   %422 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Item] (%421) : &Item
->   %423 = Break L3 %422 : never
->   %424 = Block - : &Item
->   %425 = Scope %424 [] : &Item
->   %426 = Read copy [*%425 .r] : usize
->   %427 = LoanEnd [%425] : ()
->   %428 = Prim Add [%394 %426] : usize
->   %429 = Drop [$6] : ()
->   %430 = Call app/main/local_part[] () : usize
->   %431 = Prim Add [%428 %430] : usize
->   %432 = Call std/console/println[usize] (%431) tail : ()
->   storage sub 0: $0 slot, $1 slot, $2 cell, $3 slot, $4 cell, $5 slot, $7 slot, $8 cell, $9 slot, $10 cell
+>   %395 = Drop [$10] : ()
+>   %396 = Drop [$8] : ()
+>   %397 = Block - : ()
+>   %398 = Block - : ()
+>   %399 = Store [$18] 0:usize : ()
+>   %400 = Read copy [$18] : usize
+>   %401 = Break L2 %400 : never
+>   %402 = Block - : usize
+>   %403 = Scope %402 [] : usize
+>   %404 = Store [$14] %403 : ()
+>   %405 = Read copy [$14] : usize
+>   %406 = Block - : ()
+>   %407 = Read copy [$6 .len] : usize
+>   %408 = Break L1 %407 : never
+>   %409 = Block - : usize
+>   %410 = Scope %409 [] : usize
+>   %411 = Prim Ge [%405 %410] : bool
+>   %412 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %413 = Block - : never
+>   %414 = If %411 [%413 -] : ()
+>   %415 = Block - : ()
+>   %416 = Read copy [$14] : usize
+>   %417 = Store [$16] %416 : ()
+>   %418 = Read copy [$6 .buffer .ptr] : Ptr[Item]
+>   %419 = Read copy [$16] : usize
+>   %420 = Call std/rt.memory/impl[T] Ptr[T].offset[Item] (%418, %419) : Ptr[Item]
+>   %421 = Break L0 %420 : never
+>   %422 = Block - : Ptr[Item]
+>   %423 = Scope %422 [] : Ptr[Item]
+>   %424 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Item] (%423) : &Item
+>   %425 = Break L3 %424 : never
+>   %426 = Block - : &Item
+>   %427 = Scope %426 [] : &Item
+>   %428 = Read copy [*%427 .r] : usize
+>   %429 = LoanEnd [%427] : ()
+>   %430 = Prim Add [%394 %428] : usize
+>   %431 = Drop [$6] : ()
+>   %432 = Call app/main/local_part[] () : usize
+>   %433 = Prim Add [%430 %432] : usize
+>   %434 = Call std/console/println[usize] (%433) tail : ()
+>   storage sub 0: $0 slot, $1 slot, $2 cell, $3 slot, $4 cell, $5 slot, $7 slot, $8 slot, $9 slot, $10 slot
 >   summary kept [] writes

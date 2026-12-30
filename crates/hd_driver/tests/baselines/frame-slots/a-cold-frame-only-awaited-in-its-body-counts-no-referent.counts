@@ -82,6 +82,8 @@ fn first!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/first
 >   release string (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/first
 >   release counted reference (last use)
 >   release counted reference (last use)

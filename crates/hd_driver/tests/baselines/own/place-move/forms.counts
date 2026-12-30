@@ -76,6 +76,7 @@ fn local_field(n: i64) -> i64:
     let mut h = Holder { big: Big { a: n, name: "x", items: box::[List[string]]([]) }, n: 0 }
 > app/main/local_field
 >   release app.main.Holder [big.name.0, big.items] (last use)
+>   release List[string] (last use)
     let mut c = h.big
     c.a += 1
     h.big = c

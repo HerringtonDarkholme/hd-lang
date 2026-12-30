@@ -87,6 +87,7 @@ fn use_lent(value: *i32) -> i32:
 >   %0 = Call app/main/lend_view[] () : fn(*i32) -> i32
 >   %1 = Read borrow [$0] : *i32
 >   %2 = Call app/main/invoke[*i32] (%0, %1) : i32
+>   %2 keeps %0
 >   %3 = Retain %2 Operation operand 0 #0 : ()
 >   %4 = Retain %2 Operation operand 1 #0 : ()
 >   %5 = Drop [%0] : ()

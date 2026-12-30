@@ -1,5 +1,11 @@
 use std.meta.inline
 
 @inline(.Never)
+fn same(x: string) -> string:
+    x
+
+@inline(.Never)
 pub fn pick(s: string, t: string) -> string:
+    if same(t).is_empty():
+        panic("empty")
     s

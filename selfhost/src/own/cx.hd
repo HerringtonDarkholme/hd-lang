@@ -122,6 +122,9 @@ pub trait OwnCx:
     fn function_lends_counts(&self, fn_ty: u32, k: usize, n: usize) -> bool
     ## Whether a call may keep its argument `k` of `n` past the call.
     fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool
+    ## Whether a direct callee's summary proves it only borrows argument `k`
+    ## of `n` (never copies, retains, releases, stores, captures, or returns it).
+    fn noescape_arg(&self, callee: &Callee, k: usize, n: usize) -> bool
     ## Whether the call may store origins from argument `from` through `into`.
     fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool
     ## Whether a call may reach memory outside its arguments.
