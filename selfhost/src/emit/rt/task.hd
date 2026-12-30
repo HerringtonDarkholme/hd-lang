@@ -8,35 +8,31 @@
 ##
 ## Cost: O(the arguments and the results) a call; a poll of a leaf that
 ## still waits is one table lookup.
-use pkg.emit.code.{HEAP, I32, I64}
-use pkg.emit.count.{Lies, emit, emit_at}
+use pkg.emit.code.{I32, I64}
 use pkg.emit.layout.{HEADER, Leaf}
-use pkg.emit.op
-use pkg.emit.op.mem
-use pkg.emit.rt.boundary.{arg_classes, classes, stored}
-use pkg.emit.rt.context.{begin_roots, push_context, push_providers, release_all, root_rows}
+use pkg.emit.rt.boundary.{arg_classes, classes, pass_args, receive, release_owned}
+use pkg.emit.rt.count.count
 use pkg.emit.rt.entry.Root
 use pkg.emit.rt.frame.{
     ABANDONED,
     CANCELLED,
     DONE,
-    F_CANCEL,
     F_CHILD,
-    F_FLAGS,
     F_POLL,
     F_SAVED,
-    F_STATE,
     UNWINDING,
     Zeroed,
-    abandon_by,
-    abandoned,
     answer,
+}
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.state.{
     call_cancel,
     call_poll,
+    cancel,
     check_poll,
-    flags,
     guard,
     has,
+    leave,
     leave_ended,
     mark,
     mark_cancelled,
@@ -46,10 +42,7 @@ use pkg.emit.rt.frame.{
     set_cancel,
     set_slot,
 }
-use pkg.emit.rt.program.Program
-use pkg.emit.rt.wake.{
-    WAKE_LIST,
-    blocking_ready,
+use pkg.emit.rt.waits.{
     cell_epoch,
     link_current,
     register_blocking,
@@ -57,9 +50,12 @@ use pkg.emit.rt.wake.{
     registration,
     remove_blocking,
 }
-use pkg.emit.rt.write.{Asm, BUF}
-use pkg.emit.sym.{Counted, Elem, Helper, HostArg, HostCounts, HostRes, LTy, Sym, with_parts}
+use pkg.emit.rt.wake.{WAKE_LIST, blocking_ready}
+use pkg.emit.sym.{Counted, Elem, Helper, HostArg, HostCounts, HostRes, Sym, with_parts}
 use pkg.emit.unit.Unit
+use pkg.low.func.Ty
+use pkg.low.runtime.Rt
+use pkg.low.variant.types
 
 ## A leaf's arguments, after its handle at [`F_SAVED`], laid out as one
 ## record.
@@ -102,136 +98,76 @@ impl['a] HostLeaf['a]:
             ),
         )
 
-    ## Pushes the arguments that `lies` holds and calls the operation's
-    ## `start`, which leaves whether it waits and its handle or its answer's
-    ## length.
-    fn start(&self, f: &mut Asm, lies: &Lies) -> void:
-        params := push_args(f, self.args, lies)
-        f.import(self.module.clone(), "${*self.method}.start", params, [I32, I32])
+    ## The parameters of a call: the provider's data, then the arguments.
+    fn params(&self, ptr: u8) -> List[u8]:
+        let mut out: List[u8] = [ptr]
+        out.extend(arg_classes(self.args, ptr))
+        out
 
-    ## The parameters in locals from 1 on.
-    fn given(&self, f: &Asm) -> Lies:
-        .Locals([for k in 0..arg_classes(self.args, f.ptr()).len() => u32(k + 1)])
+    ## Calls the operation's `start` with the arguments `given`: whether it
+    ## waits, and its handle or its answer's length.
+    fn start(&self, b: &mut Rt, given: &List[u32]) -> (u32, u32):
+        passed := pass_args(b, self.args, given)
+        said := b.import(self.module.clone(), "${*self.method}.start", &passed, &[.I32, .I32])
+        (said[0], said[1])
 
-## Writes the structured ones of `args`, whose values `lies` holds, to the
-## exchange buffer, then pushes the import's arguments: the scalars in
-## order, and the buffer's length when it has one. The import's parameters.
-fn push_args(f: &mut Asm, args: &List[HostArg], lies: &Lies) -> List[u8]:
-    ptr := f.ptr()
-    length := f.local(I32)
-    let mut encoded = false
-    let mut k: u32 = 0
-    let mut scalars: List[(u32, &HostArg)] = []
-    for a in args:
-        match a:
-            .Str =>
-                lies.push(&mut f.Code, k)
-                lies.push(&mut f.Code, k + 1)
-                f.run(.ToBuf)
-                f.set(length)
-                encoded = true
-                k += 2
-            .Buf(t) =>
-                f.get(length)
-                n := u32(classes(t).len())
-                for i in 0..n:
-                    lies.push(&mut f.Code, k + i)
-                f.run(with_parts(.Enc(t.clone())))
-                f.set(length)
-                encoded = true
-                k += n
-            _ =>
-                scalars.push((k, a))
-                k += 1
-    let mut params: List[u8] = []
-    for (at, a) in scalars:
-        lies.push(&mut f.Code, at)
-        match a:
-            .Scalar(v) => params.push(v)
-            .Usize =>
-                f.narrow()
-                params.push(I32)
-            .Span((base, len)) =>
-                f.inst(base)
-                lies.push(&mut f.Code, at)
-                f.inst(len)
-                params.extend([ptr, ptr])
-            # ruled out: the first loop wrote these.
-            _ => panic("a structured argument among the scalars")
-    if encoded:
-        f.get(length)
-        params.push(I32)
-    params
+    ## A finished operation's results, whose bytes in the exchange buffer are
+    ## `length` in number.
+    fn results(&self, b: &mut Rt, length: u32) -> List[u32]:
+        match self.res:
+            .Void => []
+            .Tags =>
+                # The variant's index, then its payload's, when it has one.
+                index := buffer_byte(b, 0)
+                payload := b.starts(b.number(0))
+                after := b.then(b.pair(.LessS, b.number(1), length))
+                b.set(payload, buffer_byte(b, 1))
+                b.place(after)
+                [index, b.get(payload)]
+            .Buf(t) => receive(b, t)
 
-## One count less on `parts` of a call's arguments, which `given` holds. The
-## results may lie on the stack.
-fn release_arguments(f: &mut Asm, p: &Program, parts: &List[(u32, Counted)], given: &Lies) -> void:
-    let .Locals(ls) = given else:
-        panic("arguments that are no parameters")
-    start := f.Code.f.body.len()
-    for (first, way) in parts:
-        emit(&mut f.Code, p.runtime.retain, &way, &ls.slice(usize(first), ls.len()), false)
-    if p.tools:
-        f.Code.f.note_runtime_count(start, .Release, "host arguments", .LastUse)
+fn buffer_byte(b: &mut Rt, at: u32) -> u32:
+    from := b.exchange(b.number(0))
+    b.f.add(.LoadU, .Some(.I32), &[from], imm=u64(at), size=1)
 
-## Decodes the result of type `t` at the buffer's start onto the stack. One
-## kept by address goes in a frame of this function's, whose address and
-## bytes these are, for [`hand_on`].
-fn receive(f: &mut Asm, t: &LTy) -> (u32, u32)?:
-    match stored(t):
-        .Some(size) =>
-            bytes := (size + 7) / 8 * 8
-            base := f.enter(bytes)
-            f.i32(0)
-            f.get(base)
-            f.run(with_parts(.Dec(t.clone())))
-            f.op(op.DROP)
-            .Some((base, bytes))
-        .None =>
-            f.i32(0)
-            f.run(with_parts(.Dec(t.clone())))
-            f.op(op.DROP)
-            .None
-
-## Ends the frame that [`receive`] made, after the last call of this function,
-## and pushes the address: the caller copies the value before it calls more.
-fn hand_on(f: &mut Asm, held: (u32, u32)?) -> void:
-    match held:
-        .Some((base, bytes)) =>
-            f.leave(base, bytes)
-            f.get(base)
-        .None => pass
+## The leaves of a leaf's arguments, from the frame's start.
+fn placed(area: &Elem) -> List[Leaf]:
+    [for l in &area.leaves => l.after(LEAF_ARGS)]
 
 ## The glue that releases `parts` of a leaf's arguments; `.None` for none.
 fn leaf_drop(area: &Elem, parts: &List[(u32, Counted)]) -> Sym?:
     if parts.is_empty():
         return .None
-    leaves := [for l in &area.leaves => Leaf { ...l.clone(), offset: l.offset + LEAF_ARGS }]
-    .Some(.Helper(with_parts(.DropParts(leaves, parts.clone()))))
+    .Some(.Helper(with_parts(.DropParts(placed(area), parts.clone()))))
 
-## Fills the zeroed leaf in local `at` with the parameters. It has no handle
+## Fills the zeroed leaf `at` with the arguments `given`. It has no handle
 ## yet, which is a negative one.
-fn fill(f: &mut Asm, p: &Program, at: u32, leaf: &HostLeaf, blocking: bool) -> void:
-    set_slot(f, at, F_POLL, leaf.poll(blocking))
-    set_cancel(f, p, at, .Helper(.HostCancel))
-    f.get(at)
-    f.i32(0xFFFF_FFFF)
-    f.store32(F_SAVED)
-    for k in 0..leaf.area.leaves.len():
-        f.get(at)
-        f.get(u32(k) + 1)
-        f.store_leaf(&leaf.area.leaves[k], LEAF_ARGS)
+fn fill(
+    b: &mut Rt,
+    p: &Program,
+    at: u32,
+    leaf: &HostLeaf,
+    given: &List[u32],
+    blocking: bool,
+) -> void:
+    set_slot(b, at, F_POLL, leaf.poll(blocking))
+    set_cancel(b, p, at, .Helper(.HostCancel))
+    b.store(at, F_SAVED, b.number(0xFFFF_FFFF))
+    b.write_leaves(at, &placed(leaf.area), given)
+
+## The values that a poll or a drive gives for results `tys` it does not have.
+fn zeros(b: &mut Rt, tys: &List[Ty]) -> List[u32]:
+    [for ty in tys => b.f.number(*ty, 0)]
 
 ## `rt:MODULE/METHOD(data, arguments) -> frame`: a leaf not yet started. It
 ## outlives its caller, so it takes a count of each borrowed argument, and
 ## the counts of the others.
 pub fn host_cold(p: &Program, leaf: &HostLeaf, counts: &HostCounts) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut params: List[u8] = [ptr]
-    params.extend(arg_classes(leaf.args, ptr))
-    let mut f = p.func("rt:${*leaf.module}/${*leaf.method}", params, [ptr])
+    ptr := p.pointer()
+    let mut b = p.build("rt:${*leaf.module}/${*leaf.method}", leaf.params(ptr), [ptr])
+    given := b.params().slice(1, leaf.area.leaves.len() + 1)
     at := new_zeroed(
-        &mut f,
+        &mut b,
         p,
         Zeroed {
             size: LEAF_ARGS + leaf.area.size,
@@ -239,92 +175,63 @@ pub fn host_cold(p: &Program, leaf: &HostLeaf, counts: &HostCounts) -> Unit:
             cyclic: leaf.area.cyclic,
         },
     )
-    fill(&mut f, p, at, leaf, false)
-    given := [for k in 0..leaf.area.leaves.len() => u32(k + 1)]
+    fill(&mut b, p, at, leaf, &given, false)
     for (first, way) in &counts.borrowed:
-        own := given.slice(usize(first), given.len())
-        emit(&mut f.Code, p.runtime.retain, &way, &own, true)
-    f.get(at)
-    f.finish()
+        count(&mut b, &way, &.Values(&given.slice(usize(first), given.len())), true)
+    b.give(&[at])
+    b.finish()
 
 ## `rt:MODULE/METHOD.poll(frame) -> (ready, results)`. The first poll starts
 ## the operation; a later one is Pending until the wake table, or the
 ## blocking leaf's own word, says it completed.
 pub fn host_poll(p: &Program, blocking: bool, leaf: &HostLeaf) -> Unit:
-    ptr := if p.memory64: I64 else: I32
+    ptr := p.pointer()
     results := result_classes(leaf.res)
     what := if blocking: "block_poll" else: "poll"
-    let mut f = p.func("rt:${*leaf.module}/${*leaf.method}.$what", [ptr], answer(&results))
-    length := f.local(I32)
-    handle := f.local(I32)
-    check_poll(&mut f, &results)
-    f.get(0)
-    f.load32(F_SAVED)
-    f.set(handle)
-    if blocking:
-        f.get(0)
-        f.load32(blocking_ready(p))
-        f.op(op.I32_EQZ)
-        f.then()
-        pending(&mut f, &results)
-        f.end()
-        remove_blocking(&mut f, p, 0)
+    let mut b = p.build("rt:${*leaf.module}/${*leaf.method}.$what", [ptr], answer(&results))
+    frame := b.param(0)
+    check_poll(&mut b)
+    before := guard(&mut b)
+    handle := b.load(.I32, frame, F_SAVED)
+    length := if blocking:
+        completed := b.then(b.is_zero(b.load(.I32, frame, blocking_ready(p))))
+        pending(&mut b, .Some(before))
+        b.place(completed)
+        remove_blocking(&mut b, p, frame)
+        finished(&mut b, leaf, handle)
     else:
-        f.get(handle)
-        f.with_i32(op.I32_LT_S, 0)
-        f.then()
-        leaf.start(&mut f, &.Mem(0, LEAF_ARGS, leaf.area.leaves.clone()))
-        f.set(length)
-        f.then()
-        f.get(0)
-        f.get(length)
-        f.store32(F_SAVED)
-        f.get(length)
-        f.run(.WakeRegister)
-        pending(&mut f, &results)
-        f.end()
-        f.otherwise()
-        f.get(handle)
-        f.run(.WakeRegister)
-        f.get(handle)
-        f.run(.WakeTake)
-        f.op(op.I32_EQZ)
-        f.then()
-        pending(&mut f, &results)
-        f.end()
-    f.get(handle)
-    f.import(leaf.module.clone(), "${*leaf.method}.finish", [I32], [I32])
-    f.set(length)
-    if !blocking:
-        f.end()
-    mark(&mut f.Code, 0, DONE, true)
-    f.i32(1)
-    held := push_result(&mut f, leaf.res, length)
-    guard(&mut f.Code)
-    hand_on(&mut f, held)
-    f.finish()
+        length := b.var_(.I32)
+        let (first, later) = (b.label(), b.label())
+        let (waits, done) = (b.label(), b.label())
+        b.branch(b.with(.LessS, handle, 0), first, later)
+        b.place(first)
+        given := b.leaves(frame, LEAF_ARGS, &leaf.area.leaves)
+        let (wait, said) = leaf.start(&mut b, &given)
+        b.set(length, said)
+        completed := b.then(wait)
+        b.store(frame, F_SAVED, said)
+        b.run(.WakeRegister, &[said])
+        b.jump(waits)
+        b.place(completed)
+        b.jump(done)
+        b.place(later)
+        b.run(.WakeRegister, &[handle])
+        b.leave(b.is_zero(b.ask(.WakeTake, &[handle], .I32)), waits)
+        b.set(length, finished(&mut b, leaf, handle))
+        b.jump(done)
+        b.place(waits)
+        pending(&mut b, .Some(before))
+        b.place(done)
+        b.get(length)
+    mark(&mut b, frame, DONE, true)
+    let mut vs = [b.number(1)]
+    vs.extend(leaf.results(&mut b, length))
+    leave(&mut b, before, &vs)
+    b.finish()
 
-fn buffer_byte(f: &mut Asm, at: u64) -> void:
-    f.i32(0)
-    f.put(mem(op.I32_LOAD8_U, at, 0, BUF))
-
-## Pushes a finished operation's results from the exchange buffer, whose
-## bytes local `length` counts. What [`hand_on`] then takes.
-fn push_result(f: &mut Asm, res: &HostRes, length: u32) -> (u32, u32)?:
-    match res:
-        .Void => .None
-        .Tags =>
-            # The variant's index, then its payload's, when it has one.
-            buffer_byte(f, 0)
-            f.get(length)
-            f.with_i32(op.I32_GT_S, 1)
-            f.if_giving(I32)
-            buffer_byte(f, 1)
-            f.otherwise()
-            f.i32(0)
-            f.end()
-            .None
-        .Buf(b) => receive(f, b)
+## Ends the completed operation `handle`: the length of its answer.
+fn finished(b: &mut Rt, leaf: &HostLeaf, handle: u32) -> u32:
+    b.import(leaf.module.clone(), "${*leaf.method}.finish", &[handle], &[.I32])[0]
 
 ## `rt:MODULE/METHOD.drive(data, arguments) -> (frame, results)`: starts the
 ## operation and hands on its results with frame 0, or, when it waits, a
@@ -332,71 +239,57 @@ fn push_result(f: &mut Asm, res: &HostRes, length: u32) -> (u32, u32)?:
 ## in its caller's stack frame, under a header no count changes; the caller
 ## keeps the borrowed arguments, and the leaf holds the glue of the others.
 pub fn host_drive(p: &Program, blocking: bool, leaf: &HostLeaf, counts: &HostCounts) -> Unit:
-    ptr := if p.memory64: I64 else: I32
+    ptr := p.pointer()
     results := result_classes(leaf.res)
-    let mut params: List[u8] = [ptr]
-    params.extend(arg_classes(leaf.args, ptr))
-    storage := u32(params.len())
+    let mut params = leaf.params(ptr)
+    storage := params.len()
     if blocking:
         params.push(ptr)
     let mut returns: List[u8] = [ptr]
     returns.extend(results.clone())
     what := if blocking: "block_drive" else: "drive"
-    let mut f = p.func("rt:${*leaf.module}/${*leaf.method}.$what", params, returns)
-    length := f.local(I32)
-    at := f.local(ptr)
-    given := leaf.given(&f)
-    leaf.start(&mut f, &given)
-    f.set(length)
-    f.then()
-    if blocking:
-        f.get(storage)
-        f.tee(at)
-        f.with_addr(op.I32_SUB, HEADER)
-        f.i32(0)
-        f.addr(HEADER + LEAF_ARGS + leaf.area.size)
-        f.fill(HEAP)
-        fill(&mut f, p, at, leaf, true)
-        mark(&mut f.Code, at, HOST_BORROWED, true)
-        f.get(at)
-        match leaf_drop(leaf.area, &counts.owned):
-            .Some(glue) => f.table_slot(glue)
-            .None => f.i32(0xFFFF_FFFF)
-        f.store32(borrowed_drop(p))
+    let mut b = p.build("rt:${*leaf.module}/${*leaf.method}.$what", params, returns)
+    passed := b.params().slice(0, storage)
+    given := passed.slice(1, storage)
+    let (wait, said) = leaf.start(&mut b, &given)
+    completed := b.then(wait)
+    at := if blocking:
+        at := b.param(storage)
+        size := b.size(u64(HEADER + LEAF_ARGS + leaf.area.size))
+        b.fill(b.header(b.address(at)), b.number(0), size)
+        fill(&mut b, p, at, leaf, &given, true)
+        mark(&mut b, at, HOST_BORROWED, true)
+        drop := match leaf_drop(leaf.area, &counts.owned):
+            .Some(glue) => b.slot(glue)
+            .None => b.number(0xFFFF_FFFF)
+        b.store(at, borrowed_drop(p), drop)
+        at
     else:
-        for k in 0..storage:
-            f.get(k)
-        f.run(
-            with_parts(
-                .HostCold(
-                    leaf.module.clone(),
-                    leaf.method.clone(),
-                    leaf.args.clone(),
-                    leaf.area.clone(),
-                    box(counts.clone()),
-                    leaf.res.clone(),
-                ),
+        cold := with_parts(
+            .HostCold(
+                leaf.module.clone(),
+                leaf.method.clone(),
+                leaf.args.clone(),
+                leaf.area.clone(),
+                box(counts.clone()),
+                leaf.res.clone(),
             ),
         )
-        f.set(at)
-    f.get(at)
-    f.get(length)
-    f.store32(F_SAVED)
+        b.ask(cold, &passed, b.reference())
+    b.store(at, F_SAVED, said)
     if blocking:
-        register_blocking(&mut f, p, at)
+        register_blocking(&mut b, p, at)
     else:
-        f.get(length)
-        f.run(.WakeRegister)
-    f.get(at)
-    for v in &results:
-        f.push_zero(*v)
-    f.give()
-    f.end()
-    f.addr(0)
-    held := push_result(&mut f, leaf.res, length)
-    release_arguments(&mut f, p, &counts.owned, &given)
-    hand_on(&mut f, held)
-    f.finish()
+        b.run(.WakeRegister, &[said])
+    let mut waits = [at]
+    waits.extend(zeros(&mut b, &types(&results)))
+    b.give(&waits)
+    b.place(completed)
+    let mut vs = [b.size(0)]
+    vs.extend(leaf.results(&mut b, said))
+    release_owned(&mut b, p, &counts.owned, &given)
+    b.give(&vs)
+    b.finish()
 
 ## `rt:drive(params) -> (frame, results)`: calls slot `cold` and polls its
 ## frame once, so that a provider written in hd acts as a host one does. A
@@ -409,13 +302,15 @@ pub fn drive(
     results: &List[u8],
     room: u32,
 ) -> Unit:
-    ptr := if p.memory64: I64 else: I32
+    ptr := p.pointer()
     let mut takes = params.clone()
     if blocking:
         takes.push(ptr)
     let mut returns: List[u8] = [ptr]
     returns.extend(results.clone())
-    let mut f = p.func(if blocking: "rt:block_drive" else: "rt:drive", takes, returns)
+    let mut b = p.build(if blocking: "rt:block_drive" else: "rt:drive", takes, returns)
+    given := b.params().slice(0, params.len())
+    tys := types(results)
     let ready = match cold:
         .Shaped(of) =>
             match &*of:
@@ -423,79 +318,53 @@ pub fn drive(
                 _ => false
         _ => false
     if ready:
-        f.addr(0)
-    for k in 0..params.len():
-        f.get(u32(k))
-    f.run(cold.clone())
-    if ready:
-        return f.finish()
-    at := f.local(ptr)
-    got := f.new_locals(results)
-    f.set(at)
-    call_poll(&mut f, at, results)
-    for k in 0..got.len():
-        f.set(got[got.len() - 1 - k])
-    f.then()
-    held := f.hold(&got, room)
-    f.get(at)
-    f.run(.ReleaseRef)
-    f.let_go(&got, held)
-    f.addr(0)
-    for l in &got:
-        f.get(*l)
-    f.give()
-    f.end()
-    f.get(at)
-    for v in results:
-        f.push_zero(*v)
-    f.finish()
+        let mut vs = [b.size(0)]
+        vs.extend(b.call(.Helper(cold.clone()), &given, &tys))
+        b.give(&vs)
+        return b.finish()
+    at := b.ask(cold.clone(), &given, b.reference())
+    let mut got = call_poll(&mut b, at, &tys)
+    waits := b.then(got.remove(0))
+    got = b.hold(got, room)
+    b.run(.ReleaseRef, &[at])
+    got.insert(0, b.size(0))
+    b.give(&got)
+    b.place(waits)
+    let mut vs = [at]
+    vs.extend(zeros(&mut b, &tys))
+    b.give(&vs)
+    b.finish()
 
 ## `rt:host_cancel(frame)`: marks the leaf cancelled and ends the operation
 ## on the host. No completion will wake who waited on it, so they are
 ## signalled here and the driver is asked for another poll.
 pub fn host_cancel(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:host_cancel", [ptr], [])
-    handle := f.local(I32)
-    at := f.local(ptr)
-    has(&mut f.Code, 0, DONE | CANCELLED)
-    f.then()
-    f.give()
-    f.end()
-    f.get(0)
-    flags(&mut f.Code, 0)
-    f.with_i32(op.I32_OR, CANCELLED)
-    abandoned(&mut f)
-    f.op(op.I32_OR)
-    f.store32(F_FLAGS)
-    f.get(0)
-    f.load32(F_SAVED)
-    f.tee(handle)
-    f.with_i32(op.I32_GE_S, 0)
-    f.then()
-    has(&mut f.Code, 0, HOST_BORROWED)
-    f.then()
-    remove_blocking(&mut f, p, 0)
-    f.end()
-    f.get(handle)
-    f.host("abort", [I32], [])
-    has(&mut f.Code, 0, HOST_BORROWED)
-    f.op(op.I32_EQZ)
-    f.then()
-    registered(&mut f, handle)
-    f.then()
-    registration(&mut f, handle)
-    f.tee(at)
-    f.load_word(WAKE_LIST)
-    f.run(.WakeNotify)
-    f.get(handle)
-    f.run(.WakeRemove)
-    f.end()
-    f.end()
-    f.assign(.Rewake, 1)
-    f.end()
-    guard(&mut f.Code)
-    f.finish()
+    let mut b = p.build("rt:host_cancel", [p.pointer()], [])
+    frame := b.param(0)
+    goes_on := b.then(has(&mut b, frame, DONE | CANCELLED))
+    b.give(&[])
+    b.place(goes_on)
+    before := guard(&mut b)
+    cancel(&mut b, frame)
+    handle := b.load(.I32, frame, F_SAVED)
+    end := b.label()
+    b.leave(b.with(.LessS, handle, 0), end)
+    borrowed := has(&mut b, frame, HOST_BORROWED)
+    abort := b.then(borrowed)
+    remove_blocking(&mut b, p, frame)
+    b.place(abort)
+    _ := b.host("abort", &[handle], &[])
+    again := b.label()
+    b.leave(borrowed, again)
+    b.leave(b.is_zero(registered(&mut b, handle)), again)
+    at := registration(&mut b, handle)
+    b.run(.WakeNotify, &[b.load(b.reference(), at, WAKE_LIST)])
+    b.run(.WakeRemove, &[handle])
+    b.place(again)
+    b.set_global(.Rewake, b.number(1))
+    b.place(end)
+    leave(&mut b, before, &[])
+    b.finish()
 
 ## What `hd.poll` answers for a root that waits, and for one that ended
 ## cancelled: one less when its cleanup was cut short.
@@ -505,309 +374,215 @@ let ENDED: u32 = 0xFFFF_FFFE
 ## `hd.poll(ctx) -> status` of a root that suspends. The first poll makes
 ## its frame and claims it for this driver; each polls it, again while an
 ## abandon, an aborted operation or a signal asks for it.
-pub fn root_poll(p: &Program, r: &Root, results: &List[u8]) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:entry_poll", [I32], [I32])
-    root := f.local(ptr)
-    ready := f.local(I32)
-    got := f.new_locals(results)
-    f.global_get(.Root)
-    f.on_addr(op.I32_EQZ)
-    f.then()
-    let mut rows = root_rows(r.providers)
-    match r.context:
-        .Some(entries) => rows += root_rows(entries)
-        .None => pass
-    let mut roots = begin_roots(&mut f, p, rows)
-    owned := push_providers(&mut f, p, r.providers, &mut roots)
-    let made: u32? = match r.context:
-        .Some(entries) => push_context(&mut f, p, entries, &mut roots)
-        .None => .None
-    f.inst(r.main)
-    f.global_set(.Root)
-    release_all(&mut f, &owned)
-    match made:
-        .Some(context) => release_all(&mut f, &[context])
-        .None => pass
-    f.get(0)
-    f.with_i32(op.I32_ADD, 1)
-    f.global_set(.Owner)
-    f.end()
-    f.global_get(.Root)
-    f.set(root)
-    refuse(&mut f, root, false)
-    f.global_get(.Owner)
-    f.get(0)
-    f.with_i32(op.I32_ADD, 1)
-    f.op(op.I32_NE)
-    f.then()
-    f.run(
-        .Panic(
-            "suspension-competing-driver: a suspension was polled by a driver that does not own it",
-        ),
+pub fn root_poll(p: &Program, r: &Root) -> Unit:
+    let mut b = p.build("rt:entry_poll", [I32], [I32])
+    word := b.reference()
+    me := b.with(.Add, b.param(0), 1)
+    made := b.then(b.is_zero(b.global(.Root, word)))
+    start := with_parts(.RootStart(r.main, r.providers.clone(), r.context.clone()))
+    b.set_global(.Root, b.ask(start, &[], word))
+    b.set_global(.Owner, me)
+    b.place(made)
+    root := b.global(.Root, word)
+    refuse(&mut b, root, false)
+    b.stop_if(
+        b.pair(.Unequal, b.global(.Owner, .I32), me),
+        "suspension-competing-driver: a suspension was polled by a driver that does not own it",
     )
-    f.end()
-    f.again()
-    f.assign(.Rewake, 0)
-    has(&mut f.Code, root, CANCELLED)
-    f.then()
-    call_cancel(&mut f, root)
-    f.i32(0)
-    f.set(ready)
-    f.otherwise()
-    call_poll(&mut f, root, results)
-    for k in 0..got.len():
-        f.set(got[got.len() - 1 - k])
-    f.set(ready)
-    f.end()
+    let (again, polls) = (b.label(), b.label())
+    let (waits, ready) = (b.label(), b.label())
+    b.place(again)
+    b.set_global(.Rewake, b.number(0))
+    b.leave(b.is_zero(has(&mut b, root, CANCELLED)), polls)
+    call_cancel(&mut b, root)
+    b.jump(waits)
+    b.place(polls)
+    let mut got = call_poll(&mut b, root, &types(r.results))
+    b.leave(got.remove(0), ready)
+    b.place(waits)
     if p.idle:
         # Every task waits: the hook runs before the host waits.
-        f.get(ready)
-        f.global_get(.Rewake)
-        f.op(op.I32_OR)
-        f.op(op.I32_EQZ)
-        f.then()
-        f.run(.IdleWake)
-        f.end()
-    f.get(ready)
-    f.op(op.I32_EQZ)
-    f.global_get(.Rewake)
-    f.op(op.I32_AND)
-    f.br_if(0)
-    f.end()
-    has(&mut f.Code, root, CANCELLED)
-    f.then()
-    has(&mut f.Code, root, UNWINDING)
-    f.op(op.I32_EQZ)
-    f.then()
-    f.i32(ENDED)
-    has(&mut f.Code, root, ABANDONED)
-    f.with_i32(op.I32_NE, 0)
-    f.op(op.I32_SUB)
-    end_root(&mut f)
-    f.give()
-    f.end()
-    f.end()
-    f.get(ready)
-    f.op(op.I32_EQZ)
-    f.then()
-    f.i32(WAITS)
-    f.give()
-    f.end()
-    held := f.hold(&got, r.room)
-    end_root(&mut f)
-    match r.report:
-        .Some(report) =>
-            for l in &got:
-                f.get(*l)
-            f.inst(report)
-        .None => f.i32(0)
-    f.let_go(&got, held)
-    f.finish()
+        b.leave(b.global(.Rewake, .I32), again)
+        b.run(.IdleWake, &[])
+    b.leave(b.global(.Rewake, .I32), again)
+    state := has(&mut b, root, CANCELLED | UNWINDING)
+    goes_on := b.then(b.with(.Equal, state, u64(CANCELLED)))
+    cut := b.with(.Unequal, has(&mut b, root, ABANDONED), 0)
+    end_root(&mut b, root)
+    b.give(&[b.pair(.Sub, b.number(ENDED), cut)])
+    b.place(goes_on)
+    b.give(&[b.number(WAITS)])
+    # No cancel reaches a frame while it is polled, so one that is ready is not
+    # cancelled.
+    b.place(ready)
+    got = b.hold(got, r.room)
+    end_root(&mut b, root)
+    status := match r.report:
+        .Some(report) => b.ask_inst(report, &got, .I32)
+        .None => b.number(0)
+    b.give(&[status])
+    b.finish()
 
 ## Releases the root's frame and its driver's claim.
-fn end_root(f: &mut Asm) -> void:
-    f.global_get(.Root)
-    f.run(.ReleaseRef)
-    f.addr(0)
-    f.global_set(.Root)
-    f.assign(.Owner, 0)
+fn end_root(b: &mut Rt, root: u32) -> void:
+    b.run(.ReleaseRef, &[root])
+    b.set_global(.Root, b.size(0))
+    b.set_global(.Owner, b.number(0))
 
 ## `rt:entry_cancel()`: cancels the root, if one runs.
 pub fn entry_cancel(p: &Program, abandon: bool) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:entry_cancel", [], [])
-    root := f.local(ptr)
-    f.global_get(.Root)
-    f.tee(root)
-    f.addr_nonzero()
-    f.then()
+    let mut b = p.build("rt:entry_cancel", [], [])
+    root := b.global(.Root, b.reference())
+    after := b.then(b.nonzero(root))
     if abandon:
-        abandon_by(&mut f.Code, 1)
-    call_cancel(&mut f, root)
+        abandon_by(&mut b, 1)
+    call_cancel(&mut b, root)
     if abandon:
-        abandon_by(&mut f.Code, 0xFFFF_FFFF)
-    f.end()
-    f.finish()
+        abandon_by(&mut b, 0xFFFF_FFFF)
+    b.place(after)
+    b.finish()
 
-## Makes a frame of `size` bytes whose child is local 0, with a count of its
-## own.
+## Adds `by` to the depth of `abandon()`.
+fn abandon_by(b: &mut Rt, by: u64) -> void:
+    depth := b.global(.Aband, .I32)
+    b.set_global(.Aband, b.with(.Add, depth, by))
+
+## Makes a frame of `size` bytes whose child is parameter 0, with a count of
+## its own.
 fn over_child(
-    f: &mut Asm,
+    b: &mut Rt,
     p: &Program,
     size: u32,
     cyclic: bool,
     poll: Helper,
     cancel: Helper,
 ) -> u32:
-    at := new_zeroed(f, p, Zeroed { size, glue: .Some(.Helper(.ChildDrop)), cyclic })
-    set_slot(f, at, F_POLL, .Helper(poll))
-    set_cancel(f, p, at, .Helper(cancel))
-    f.get(at)
-    f.get(0)
-    f.store_word(F_CHILD)
-    f.get(0)
-    f.run(.RetainAny)
+    at := new_zeroed(b, p, Zeroed { size, glue: .Some(.Helper(.ChildDrop)), cyclic })
+    set_slot(b, at, F_POLL, .Helper(poll))
+    set_cancel(b, p, at, .Helper(cancel))
+    child := b.param(0)
+    b.store(at, F_CHILD, child)
+    b.run(.RetainAny, &[child])
     at
 
 ## `rt:cleanup_cold(task) -> frame`: `cancel!`'s cleanup of `task`.
 pub fn cleanup_cold(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:cleanup_cold", [ptr], [ptr])
-    at := over_child(&mut f, p, F_SAVED, true, .CleanupPoll, .CleanupCancel)
-    f.get(at)
-    f.finish()
+    ptr := p.pointer()
+    let mut b = p.build("rt:cleanup_cold", [ptr], [ptr])
+    b.give(&[over_child(&mut b, p, F_SAVED, true, .CleanupPoll, .CleanupCancel)])
+    b.finish()
 
-## Starts or continues the cleanup of the frame's task: a new local that is
-## set while the task unwinds.
-fn continue_cleanup(f: &mut Asm) -> u32:
-    task := f.local(f.ptr())
-    wait := f.local(I32)
-    f.get(0)
-    f.load_word(F_CHILD)
-    f.set(task)
-    call_cancel(f, task)
-    has(&mut f.Code, task, UNWINDING)
-    f.with_i32(op.I32_NE, 0)
-    f.set(wait)
-    wait
+## Starts or continues the cleanup of the frame's task: the task, and whether
+## it unwinds.
+fn continue_cleanup(b: &mut Rt) -> (u32, u32):
+    task := b.load(b.reference(), b.param(0), F_CHILD)
+    call_cancel(b, task)
+    (task, b.with(.Unequal, has(b, task, UNWINDING), 0))
 
 ## `rt:cleanup_poll(frame) -> (ready, abandoned)`: Pending while the task
 ## unwinds, then whether its cleanup was cut short.
 pub fn cleanup_poll(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:cleanup_poll", [ptr], [I32, I32])
-    task := f.local(ptr)
-    check_poll(&mut f, &[I32])
-    wait := continue_cleanup(&mut f)
-    f.get(wait)
-    f.then()
-    pending(&mut f, &[I32])
-    f.end()
-    mark(&mut f.Code, 0, DONE, true)
-    f.i32(1)
-    f.get(0)
-    f.load_word(F_CHILD)
-    f.set(task)
-    has(&mut f.Code, task, ABANDONED)
-    f.with_i32(op.I32_NE, 0)
-    guard(&mut f.Code)
-    f.finish()
+    ptr := p.pointer()
+    let mut b = p.build("rt:cleanup_poll", [ptr], [I32, I32])
+    check_poll(&mut b)
+    before := guard(&mut b)
+    let (task, wait) = continue_cleanup(&mut b)
+    ended := b.then(wait)
+    pending(&mut b, .Some(before))
+    b.place(ended)
+    frame := b.param(0)
+    mark(&mut b, frame, DONE, true)
+    cut := b.with(.Unequal, has(&mut b, task, ABANDONED), 0)
+    ready := b.number(1)
+    leave(&mut b, before, &[ready, cut])
+    b.finish()
 
 ## `rt:cleanup_cancel(frame)`: continues the cleanup too, and unwinds while
 ## the task does.
 pub fn cleanup_cancel(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:cleanup_cancel", [ptr], [])
-    leave_ended(&mut f, false)
-    wait := continue_cleanup(&mut f)
-    mark_cancelled(&mut f, wait)
-    guard(&mut f.Code)
-    f.finish()
+    let mut b = p.build("rt:cleanup_cancel", [p.pointer()], [])
+    leave_ended(&mut b, false)
+    before := guard(&mut b)
+    let (_, wait) = continue_cleanup(&mut b)
+    mark_cancelled(&mut b, wait)
+    leave(&mut b, before, &[])
+    b.finish()
 
 ## `rt:pending_cold() -> frame`: a task that never completes, for std's
 ## `timeout!`. Nothing wakes it, so its poll registers nothing.
 pub fn pending_cold(p: &Program, results: &List[u8]) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:pending_cold", [], [ptr])
-    at := new_zeroed(&mut f, p, Zeroed { size: F_SAVED, glue: .None })
-    set_slot(&mut f, at, F_POLL, .Helper(with_parts(.PendingPoll(results.clone()))))
-    set_cancel(&mut f, p, at, .Helper(.PendingCancel))
-    f.get(at)
-    f.finish()
+    let mut b = p.build("rt:pending_cold", [], [p.pointer()])
+    at := new_zeroed(&mut b, p, Zeroed { size: F_SAVED, glue: .None })
+    set_slot(&mut b, at, F_POLL, .Helper(with_parts(.PendingPoll(results.clone()))))
+    set_cancel(&mut b, p, at, .Helper(.PendingCancel))
+    b.give(&[at])
+    b.finish()
 
 pub fn pending_poll(p: &Program, results: &List[u8]) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:pending_poll", [ptr], answer(results))
-    f.get(0)
-    f.run(.PollCheck)
-    f.op(op.DROP)
-    f.i32(0)
-    for v in results:
-        f.push_zero(*v)
-    guard(&mut f.Code)
-    f.finish()
+    ptr := p.pointer()
+    let mut b = p.build("rt:pending_poll", [ptr], answer(results))
+    _ := b.ask(.PollCheck, &[b.param(0)], .I32)
+    pending(&mut b, .None)
+    b.finish()
 
 pub fn pending_cancel(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:pending_cancel", [ptr], [])
-    f.get(0)
-    f.run(.CancelCheck)
-    f.op(op.DROP)
-    guard(&mut f.Code)
-    f.finish()
+    let mut b = p.build("rt:pending_cancel", [p.pointer()], [])
+    _ := b.ask(.CancelCheck, &[b.param(0)], .I32)
+    b.finish()
 
 ## `rt:wait_cold(cell) -> frame`: a wait for the cell's next signal after
 ## this call. A signal before the first poll raises the epoch it compares.
 pub fn wait_cold(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:wait_cold", [ptr], [ptr])
-    at := over_child(&mut f, p, F_SAVED + 4, false, .WaitPoll, .PendingCancel)
-    f.get(at)
-    cell_epoch(&mut f, p, 0)
-    f.store32(F_SAVED)
-    f.get(at)
-    f.finish()
+    ptr := p.pointer()
+    let mut b = p.build("rt:wait_cold", [ptr], [ptr])
+    at := over_child(&mut b, p, F_SAVED + 4, false, .WaitPoll, .PendingCancel)
+    cell := b.param(0)
+    b.store(at, F_SAVED, cell_epoch(&mut b, p, cell))
+    b.give(&[at])
+    b.finish()
 
 pub fn wait_poll(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:wait_poll", [ptr], [I32])
-    cell := f.local(ptr)
-    check_poll(&mut f, &[])
-    f.get(0)
-    f.load_word(F_CHILD)
-    f.set(cell)
-    cell_epoch(&mut f, p, cell)
-    f.get(0)
-    f.load32(F_SAVED)
-    f.op(op.I32_NE)
-    f.then()
-    mark(&mut f.Code, 0, DONE, true)
-    f.i32(1)
-    f.give()
-    f.end()
-    f.get(cell)
-    link_current(&mut f)
-    f.i32(0)
-    guard(&mut f.Code)
-    f.finish()
+    let mut b = p.build("rt:wait_poll", [p.pointer()], [I32])
+    frame := b.param(0)
+    check_poll(&mut b)
+    before := guard(&mut b)
+    cell := b.load(b.reference(), frame, F_CHILD)
+    now := cell_epoch(&mut b, p, cell)
+    waits := b.then(b.pair(.Unequal, now, b.load(.I32, frame, F_SAVED)))
+    mark(&mut b, frame, DONE, true)
+    ready := b.number(1)
+    leave(&mut b, before, &[ready])
+    b.place(waits)
+    link_current(&mut b, cell)
+    pending(&mut b, .Some(before))
+    b.finish()
 
 ## `rt:idle_hook(hook)`: installs std's idle hook, a top-level function's
 ## value, whose static object has no count.
 pub fn idle_hook(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:idle_hook", [ptr], [])
-    f.get(0)
-    f.global_set(.IdleHook)
-    f.finish()
+    let mut b = p.build("rt:idle_hook", [p.pointer()], [])
+    b.set_global(.IdleHook, b.param(0))
+    b.finish()
 
 ## `rt:idle_wake()`: runs the hook where every task waits. It signals the
 ## cells of what it made ready, which asks for another poll.
 pub fn idle_wake(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:idle_wake", [], [])
-    f.global_get(.IdleHook)
-    f.addr_nonzero()
-    f.then()
-    f.global_get(.IdleHook)
-    f.addr(0)
-    f.global_get(.IdleHook)
-    f.load32(0)
-    f.call_indirect([ptr, ptr], [])
-    f.end()
-    f.finish()
+    let mut b = p.build("rt:idle_wake", [], [])
+    hook := b.global(.IdleHook, b.reference())
+    after := b.then(b.nonzero(hook))
+    _ := b.call_at(b.load(.I32, hook, 0), &[hook, b.size(0)], &[])
+    b.place(after)
+    b.finish()
 
 ## `rt:idle_block() -> completions`: `block_on`'s wait. Work the hook made
 ## ready is polled at once, so no completion is taken for it.
 pub fn idle_block(p: &Program) -> Unit:
-    let mut f = p.func("rt:idle_block", [], [I32])
+    let mut b = p.build("rt:idle_block", [], [I32])
     if p.idle:
-        f.run(.IdleWake)
-        f.global_get(.Rewake)
-        f.then()
-        f.assign(.Rewake, 0)
-        f.i32(0)
-        f.give()
-        f.end()
-    f.host("block", [], [I32])
-    f.finish()
+        b.run(.IdleWake, &[])
+        waits := b.then(b.global(.Rewake, .I32))
+        b.set_global(.Rewake, b.number(0))
+        b.give(&[b.number(0)])
+        b.place(waits)
+    b.give(&b.host("block", &[], &[.I32]))
+    b.finish()

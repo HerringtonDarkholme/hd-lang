@@ -88,13 +88,11 @@ pub fn narrow_length(b: &mut Rt, v: u32) -> u32:
 
 ## Copies `n` bytes from reference `from` to `at` in the exchange buffer.
 pub fn copy_out(b: &mut Rt, at: u32, from: u32, n: u32) -> void:
-    let (to, from) = (b.exchange(at), b.address(from))
-    _ := b.f.add(.Move, .None, &[to, from, b.long_of(n)])
+    b.move_(b.exchange(at), from, n)
 
 ## Copies `n` bytes from `at` in the exchange buffer to reference `to`.
 pub fn copy_in(b: &mut Rt, to: u32, at: u32, n: u32) -> void:
-    let (to, from) = (b.address(to), b.exchange(at))
-    _ := b.f.add(.Move, .None, &[to, from, b.long_of(n)])
+    b.move_(to, b.exchange(at), n)
 
 ## Grows the exchange buffer to hold `len` bytes, by the 64-KiB pages it needs
 ## past its size. Sizes are compared in pages: a full buffer's bytes do not fit

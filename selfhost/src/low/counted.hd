@@ -10,7 +10,7 @@
 ##
 ## Cost: O(1) for a count, but for the values that a shim takes.
 use pkg.emit.layout.Leaf
-use pkg.emit.sym.{Counted, Global, Helper, ShimSyms, Skip, Sym}
+use pkg.emit.sym.{Counted, Global, Helper, ShimSyms, Skip, Sym, with_parts}
 use pkg.emit.unit.Of
 use pkg.hash.xxh3.Hash128
 use pkg.low.build.Build
@@ -21,6 +21,10 @@ pub trait Counts:
     fn build(&mut self) -> &mut Build
     ## Whether its counts are done in place.
     fn in_place(&self) -> bool
+    ## Whether it writes a value that a hook takes to bytes of its own frame. Else a
+    ## function of the runtime does, as a frame takes a test of the stack's end where
+    ## the machine has none.
+    fn spills(&self) -> bool
     ## The value of variable `g` of the instance's, of type `ty`.
     fn holds(&mut self, g: Global, ty: Ty) -> u32
     ## Std's function that retains a reference.
@@ -158,10 +162,14 @@ fn shims[C < Counts](c: &mut C, s: &ShimSyms, lies: &Lies, retain: bool) -> void
     if home != NO_VALUE:
         c.count(.Shim(key, retain, 1, hooked), &[home], retain, place)
     else:
+        spills := c.spills()
         b := c.build()
         vs := [for k in 0..s.width => lies.part(b, k)]
         match &s.in_place:
             # A hook takes a reference.
+            .Some((size, leaves)) if hooked && !spills =>
+                to := with_parts(.ReleaseSpilled(size, leaves.clone(), key))
+                c.count(.Helper(to), &vs, retain, .None)
             .Some((size, leaves)) if hooked =>
                 at := b.bytes(size, 8)
                 b.write_leaves(at, leaves, &vs)

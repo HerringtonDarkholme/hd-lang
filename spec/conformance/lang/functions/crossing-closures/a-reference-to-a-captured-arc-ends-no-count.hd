@@ -1,0 +1,73 @@
+# test: a reference to a captured `Arc` ends no count of it, in a Send crossing closure and on a thread
+# Rules: fn.crossing.mode.move, fn.crossing.move-out.
+# expect-stdout: ok
+use std.meta.{Send, inline}
+use std.sync.Arc
+use std.testing.assert_equal
+use std.thread.{Scope, scope}
+
+struct Held:
+    name: string
+    n: usize
+
+fn run[T < Send](code: fn() -> T + Send) -> T:
+    code()
+
+fn skip(_code: fn() -> usize + Send) -> usize:
+    0
+
+@inline(.Never)
+fn numbers(n: usize) -> List[i32]:
+    [for i in 0..n => i32(i)]
+
+# Takes the memory of what was freed too early.
+@inline(.Never)
+fn reused(n: usize) -> List[List[i32]]:
+    [for _ in 0..8 => [for _ in 0..n => 77]]
+
+fn count(of: &Arc[List[i32]]) -> usize:
+    of.get().len()
+
+fn once(early: bool) -> void:
+    shared := Arc::new(numbers(5))
+    reader := shared.clone()
+    read := run(fn() -> usize:
+        r := &reader
+        if early:
+            return r.get().len()
+        count(r) + reader.get().len()
+    )
+    assert_equal(read, if early: 5 else: 10)
+    assert_equal(Arc::strong_count(&shared), 1)
+    mover := shared.clone()
+    held := run(fn() -> Arc[List[i32]]:
+        assert_equal(count(&mover), 5)
+        mover
+    )
+    assert_equal(Arc::strong_count(&shared), 2)
+    unused := shared.clone()
+    _ := skip(fn() -> usize: unused.get().len())
+    assert_equal(Arc::strong_count(&shared), 2)
+    others := reused(5)
+    assert_equal(held.get().clone(), [0, 1, 2, 3, 4])
+    assert_equal(shared.get().clone(), [0, 1, 2, 3, 4])
+    assert_equal(others.len(), 8)
+
+fn threads() -> void:
+    shared := Arc::new(numbers(5))
+    for k in 0..3:
+        got := scope(fn(s: &mut Scope) -> usize:
+            mine := shared.clone()
+            s.spawn(fn() -> usize: mine.get().len() + k).join()
+        )
+        assert_equal(got, 5 + k)
+        others := reused(5)
+        assert_equal(others.len(), 8)
+        assert_equal(Arc::strong_count(&shared), 1)
+        assert_equal(shared.get().clone(), [0, 1, 2, 3, 4])
+
+pub fn main() -> void $ Console:
+    once(true)
+    once(false)
+    threads()
+    println("ok")

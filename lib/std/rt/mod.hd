@@ -125,7 +125,7 @@ pub use std.rt.hint.{InlineHint, inline, Cold, cold}
 # `wait` name the modules; the functions above keep those names for every
 # other `use std.rt.{...}`. The browser build drops the checked runtime's
 # files, and with them the line that names them (crates/hd_driver/build.rs).
-pub use std.rt.{alloc, bytes, cycle, hash, memory, text, thread, wait}
+pub use std.rt.{alloc, bytes, cycle, hash, memory, scan, text, thread, wait}
 pub use std.rt.{checked, checked_report} # not in the browser build
 
 ## The standard library's final-release hook. Release glue calls `drop` before releasing the value's fields.

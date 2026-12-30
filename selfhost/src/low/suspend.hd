@@ -35,6 +35,7 @@ use pkg.low.count.{address, count, portion, unless_null}
 use pkg.low.dynamic
 use pkg.low.frame.{Kept, bytes_of, over}
 use pkg.low.func.{Func, NO_VALUE, Ty}
+use pkg.low.held.Frame
 use pkg.low.loan
 use pkg.low.lower.{At, Lower, Shape}
 use pkg.low.own
@@ -47,26 +48,6 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool
 use std.mem.replace
-
-## What the frame of a function holds before its body starts, by offsets that its
-## maker and its glue know too.
-pub struct Frame:
-    pub key: Hash128
-    ## The values of its parameters, captures and flags; for a local that lies in
-    ## memory, its address.
-    pub locals: List[(u32, List[u32])]
-    ## The bytes of those kept by address.
-    pub bytes: List[(u32, u32)]
-    ## The values that it takes for its row, and those that the frame counts.
-    pub row: List[u32]
-    pub counted: List[usize]
-    ## The objects that its reference parameters name and that the frame counts, each
-    ## a reference, or the address of a value of a type whose references do.
-    pub objects: List[(u32, u32?)]
-    ## The end of its places.
-    pub size: u32
-    ## Whether a type of the body holds a local reference where a call may write one.
-    pub stores: bool
 
 ## A suspending function that a call reaches: by its key, how it takes each argument,
 ## and whether it always completes at once.
@@ -143,15 +124,15 @@ fn set_child(l: &mut Lower, of: u32, v: u32) -> void:
     at := l.address(of)
     _ := l.f.add(.Store, .None, &[at, v], imm=u64(F_CHILD), size=word(l))
 
-# Sets or clears flags `bits` of a frame.
-fn mark(l: &mut Lower, of: u32, bits: u32, on: bool) -> void:
+## Sets or clears flags `bits` of a frame.
+pub fn mark(l: &mut Lower, of: u32, bits: u32, on: bool) -> void:
     old := field(l, of, F_FLAGS)
     by := number(l, if on: bits else: ~bits)
     new := l.two(if on: .Or else: .And, .I32, old, by)
     set_field(l, of, F_FLAGS, new)
 
-# Whether a frame has one of the flags `bits`.
-fn has(l: &mut Lower, of: u32, bits: u32) -> u32:
+## The flags of a frame that are in `bits`.
+pub fn has(l: &mut Lower, of: u32, bits: u32) -> u32:
     old := field(l, of, F_FLAGS)
     l.two(.And, .I32, old, number(l, bits))
 
@@ -189,7 +170,9 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     m.on = true
     m.key = fr.key
     m.counted = fr.counted.clone()
-    m.objects = fr.objects.clone()
+    for r in &fr.referents:
+        for off in &r.places:
+            m.objects.push((*off, r.block.map(fn(b): b._0)))
     let mut vars: List[u32] = []
     for ty in [ref_, .I32, .I32, .I32, ref_, .I32]:
         vars.push(l.f.var_(ty))
@@ -225,14 +208,10 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     for (p, off) in &fr.bytes:
         at := l.slot(b.local_ty[usize(p)])?
         bytes[at] = off
-        l.homes[p] = at
-    # The environment of a closure may go before its task ends.
-    let mut apart: Map[u32, u32] = {}
-    for p in &closure.named(l):
-        if !l.homes.contains_key(p):
-            at := l.slot(b.local_ty[usize(*p)])?
-            apart[*p] = at
-            l.homes[*p] = at
+        if fr.of(p).is_none():
+            l.homes[p] = at
+        else:
+            l.fields[p] = at
     l.open_homes(&[])?
     l.clear_locals()?
     closure.plan(l)?
@@ -240,7 +219,6 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         l.own_result = true
         l.result_at = .Some(l.slot(shape.result)?)
     if l.counting:
-        call.plan(l)?
         l.nodes = [for _ in &b.exit_tree => l.label()]
     joins(l)?
     l.end = l.label()
@@ -260,6 +238,9 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
             .None =>
                 to := l.local(p)?
                 l.set_all(&to, vs)
+                match l.fields.get(&p).copied():
+                    .Some(at) => l.write(at, 0, t, vs)?
+                    .None => pass
     for k in 0..passed.len():
         l.set(l.machine.row[k], passed[k])
     if l.counting:
@@ -270,17 +251,6 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     l.jump(start)
     l.place(cold)
     for (p, offs) in &fr.locals:
-        match apart.get(&p).copied():
-            .Some(to) =>
-                t := b.local_ty[usize(p)]
-                tys := l.tys(t)?
-                at := l.address(from)
-                vs := [for k in 0..tys.len() => at_frame(l, at, tys[k], offs[k])]
-                l.write(to, 0, t, &vs)?
-                continue
-            .None => pass
-        if l.homes.contains_key(&p):
-            continue
         into := match l.cells.get(&p).map(fn(c): c.held):
             .Some(held) => [held]
             .None => l.local(p)?
@@ -308,7 +278,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     let (moves, leaves, resumed) = (l.label(), l.label(), resumes)
     waits := l.goes_to(l.machine.park)
     if waits:
-        leave_waiting(l, fr, from, moves, leaves)
+        leave_waiting(l, from, moves, leaves)
         resume(l, resumed)
     else if l.goes_to(resumed):
         l.place(resumed)
@@ -323,7 +293,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         leaves: if waits: l.block_of(leaves) else: NO_VALUE,
         resumes: if waits: l.block_of(resumed) else: NO_VALUE,
         places: if waits: places else: [],
-        zeros: if waits: [for (off, _) in &fr.objects => off] else: [],
+        zeros: if waits: [for (off, _) in &l.machine.objects => off] else: [],
         bytes,
         fresh: vars,
         given: [l.machine.child],
@@ -371,7 +341,7 @@ fn ensure(l: &mut Lower) -> void:
     l.place(after)
 
 # The block that every wait goes to.
-fn leave_waiting(l: &mut Lower, fr: &Frame, from: u32, moves: u32, leaves: u32) -> void:
+fn leave_waiting(l: &mut Lower, from: u32, moves: u32, leaves: u32) -> void:
     l.place(l.machine.park)
     ensure(l)
     l.branch(l.nonzero(from), leaves, moves)
@@ -379,14 +349,6 @@ fn leave_waiting(l: &mut Lower, fr: &Frame, from: u32, moves: u32, leaves: u32) 
     l.jump(leaves)
     l.place(leaves)
     at := frame(l)
-    to := l.address(at)
-    size := word(l)
-    for (p, offs) in &fr.locals:
-        match l.homes.get(&p).copied():
-            .Some(home) =>
-                what := l.referred(home)
-                _ := l.f.add(.Store, .None, &[to, what], imm=u64(offs[0]), size=size)
-            .None => pass
     set_child(l, at, l.get(l.machine.child))
     set_field(l, at, F_STATE, l.get(l.machine.state))
     restore_running(l, at)

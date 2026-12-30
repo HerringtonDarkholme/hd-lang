@@ -330,12 +330,12 @@ fn operation(b: &Body, cx: *dyn OwnCx, i: usize, out: &mut List[Wanted]) -> void
         if cx.counted(b.ty[usize(b.a[i])]):
             out.push(wanted(RETAIN, at, AT_OPERATION, PART_OPERAND, 0, 0))
     else if tag == CALL_VALUE:
-        # The callback takes the parts of an owned argument, and the call
-        # still holds the carrier of its borrowed counts.
+        # The call takes such an argument whole. In an instance whose callee is
+        # only lent it, or parts of a spread one, it ends those after it runs.
         ty := b.value_ty(b.a[i]).unwrap_or(u32(POISON))
         n := b.call_args(i).len()
         for k in 0..n:
-            if cx.pass_value(ty, k, n) == .Owned && cx.function_lends_counts(ty, k, n):
+            if cx.pass_value(ty, k, n) == .Owned && cx.may_only_lend(ty, k, n):
                 out.push(wanted(RELEASE, at, AT_OPERATION, PART_ARGUMENTS, 0, R_LAST_USE))
                 break
     else if tag == AWAIT_ALL:

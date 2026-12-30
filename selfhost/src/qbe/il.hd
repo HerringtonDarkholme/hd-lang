@@ -337,9 +337,9 @@ impl Il:
                 self.arg(value)
             .None => self.out.u32(RETURN)
 
-    ## Stops with the trap of an `unreachable`.
-    pub fn stop(&mut self) -> void:
-        self.out.u32(STOP)
+    ## Stops with the trap of an `unreachable`, or says that no way leads here.
+    pub fn stop(&mut self, unreached: bool = false) -> void:
+        self.out.u32(STOP | (if unreached: 1 << 13 else: 0))
 
     ## The code that follows is of the instruction at `offset` of the body.
     pub fn at(&mut self, offset: u32) -> void:

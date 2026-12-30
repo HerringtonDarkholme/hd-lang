@@ -18,8 +18,8 @@ std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
@@ -79,10 +79,10 @@ rt:panic_with
 rt:release_spilled
 rt:frame_ensure
 rt:cancel_child
-rt:frame
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
+rt:frame
 rt:entry_init
 rt:collect_poll
 rt:wake_mark
@@ -112,6 +112,7 @@ rt:cycle_release
 rt:cycle_free
 rt:dec#3
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:alloc_class/1
 rt:alloc_class/3

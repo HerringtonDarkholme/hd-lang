@@ -186,15 +186,16 @@
       global.set $forbid
       local.get $t1
       i32.load $heap offset=8
+      local.tee $t0
       local.get $t1
       i32.const 0
-      local.get $t1
-      i32.load $heap offset=8
+      local.get $t0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32)
       global.get $wake_tab
+      local.tee $t0
       if
-        global.get $wake_tab
+        local.get $t0
         call $free_block
         i32.const 0
         global.set $wake_tab
@@ -203,20 +204,23 @@
       end
       local.get $t1
       i32.load $heap offset=12
+      local.tee $t0
       local.get $t1
       i32.const 0
-      local.get $t1
-      i32.load $heap offset=12
+      local.get $t0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32)
     else
       local.get $t1
+      i32.const 16
+      i32.add
+      local.tee $t0
       i32.const 3
-      i32.atomic.rmw.add offset=16
+      i32.atomic.rmw.add
       drop
-      local.get $t1
+      local.get $t0
       i32.const -1
-      memory.atomic.notify $heap offset=16
+      memory.atomic.notify $heap
       drop
     end
   )

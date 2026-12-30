@@ -1,0 +1,151 @@
+## What the runtime's functions do with a task's frame, whose layout and flags are
+## [`pkg.emit.rt.frame`]'s: they make one, read and mark its state, and poll and
+## cancel it through its two function slots.
+##
+## Cost: O(1) code and time each, but for [`new_zeroed`], which is linear in the
+## frame.
+use pkg.emit.layout.HEADER
+use pkg.emit.rt.frame.{
+    ABANDONED,
+    ACTIVE,
+    CANCELLED,
+    DONE,
+    F_CANCEL,
+    F_FLAGS,
+    F_POLL,
+    INVALID,
+    REENTRANT,
+    RUNNING,
+    UNWINDING,
+    Zeroed,
+}
+use pkg.emit.rt.object.{descriptor, new_helper}
+use pkg.emit.rt.program.Program
+use pkg.emit.sym.Sym
+use pkg.low.func.Ty
+use pkg.low.runtime.Rt
+
+## Makes `z`. One in cycle collection is tagged, as the collector enters it only
+## while its slots are stable.
+pub fn new_zeroed(b: &mut Rt, p: &Program, z: Zeroed) -> u32:
+    tagged := z.cyclic && z.glue.is_some()
+    let known: u32? = if z.fixed && !p.checked() && z.size + HEADER <= 2048:
+        .Some(z.size)
+    else:
+        .None
+    what := descriptor(b, p, z.glue.clone(), z.cyclic, z.kind)
+    size := b.size(u64(z.size))
+    at := b.ask(new_helper(p, known, tagged), &[size, what], b.reference())
+    if tagged:
+        b.run(.Opaque, &[at])
+    to := b.address(at)
+    zero := b.number(0)
+    _ := b.f.add(.Fill, .None, &[to, zero, b.long(u64(z.size))])
+    at
+
+## Sets `field` of `frame` to the slot of the function `to`.
+pub fn set_slot(b: &mut Rt, frame: u32, field: u32, to: Sym) -> void:
+    slot := b.slot(to)
+    b.store(frame, field, slot)
+
+## Sets the cancel of `frame`, in a program that can cancel: else nothing calls it,
+## and its body is not linked.
+pub fn set_cancel(b: &mut Rt, p: &Program, frame: u32, to: Sym) -> void:
+    if p.cancellable:
+        set_slot(b, frame, F_CANCEL, to)
+
+pub fn call_cancel(b: &mut Rt, frame: u32) -> void:
+    slot := b.load(.I32, frame, F_CANCEL)
+    _ := b.call_at(slot, &[frame], &[])
+
+## Polls `frame`: whether it is ready, then its results, of the types `tys`.
+pub fn call_poll(b: &mut Rt, frame: u32, tys: &List[Ty]) -> List[u32]:
+    slot := b.load(.I32, frame, F_POLL)
+    let mut all: List[Ty] = [.I32]
+    all.extend(tys.clone())
+    b.call_at(slot, &[frame], &all)
+
+# The flags.
+
+pub fn flags(b: &mut Rt, frame: u32) -> u32:
+    b.load(.I32, frame, F_FLAGS)
+
+pub fn set_flags(b: &mut Rt, frame: u32, to: u32) -> void:
+    b.store(frame, F_FLAGS, to)
+
+## The flags of `frame` that are in `bits`.
+pub fn has(b: &mut Rt, frame: u32, bits: u32) -> u32:
+    b.with(.And, flags(b, frame), u64(bits))
+
+## Sets or clears flags `bits` of `frame`.
+pub fn mark(b: &mut Rt, frame: u32, bits: u32, on: bool) -> void:
+    old := flags(b, frame)
+    set_flags(b, frame, b.with(if on: .Or else: .And, old, u64(if on: bits else: ~bits)))
+
+## [`ABANDONED`] under `abandon()`, else 0.
+pub fn abandoned(b: &mut Rt) -> u32:
+    outside := b.is_zero(b.global(.Aband, .I32))
+    b.with(.Shl, b.is_zero(outside), u64(ABANDONED.trailing_zeros()))
+
+## Marks `frame` cancelled, and abandoned under `abandon()`.
+pub fn cancel(b: &mut Rt, frame: u32) -> void:
+    marked := b.with(.Or, flags(b, frame), u64(CANCELLED))
+    set_flags(b, frame, b.pair(.Or, marked, abandoned(b)))
+
+## Panics when `frame` is active, or, for a poll, done.
+pub fn refuse(b: &mut Rt, frame: u32, cancels: bool) -> void:
+    b.stop_if(has(b, frame, ACTIVE), REENTRANT)
+    if !cancels:
+        b.stop_if(has(b, frame, DONE), INVALID)
+
+# A poll or a cancel of the frame that is the function's first parameter.
+
+## Answers Pending at once when the frame is not to be polled.
+pub fn check_poll(b: &mut Rt) -> void:
+    goes := b.then(b.ask(.PollCheck, &[b.param(0)], .I32))
+    pending(b, .None)
+    b.place(goes)
+
+## Returns, with 0 when `answers`, from the cancel of a frame that is done, or
+## cancelled and no longer unwinding.
+pub fn leave_ended(b: &mut Rt, answers: bool) -> void:
+    all := has(b, b.param(0), DONE | CANCELLED | UNWINDING)
+    # One of the two, without the last.
+    ended := b.then(b.with(.LessU, b.with(.Sub, all, 1), u64(UNWINDING - 1)))
+    if answers:
+        b.give(&[b.number(0)])
+    else:
+        b.give(&[])
+    b.place(ended)
+
+## Marks the frame cancelled, and unwinding if `wait`, which is 0 or 1.
+pub fn mark_cancelled(b: &mut Rt, wait: u32) -> void:
+    frame := b.param(0)
+    kept := b.with(.Or, has(b, frame, ~UNWINDING), u64(CANCELLED))
+    unwinds := b.with(.Shl, wait, u64(UNWINDING.trailing_zeros()))
+    set_flags(b, frame, b.pair(.Or, kept, unwinds))
+
+## Keeps the collector out of the frame from here to [`leave`], which takes what
+## this gives: a function on the way here may have marked it already, so the mark
+## goes back to what it was.
+pub fn guard(b: &mut Rt) -> u32:
+    frame := b.param(0)
+    all := flags(b, frame)
+    before := b.with(.And, all, u64(RUNNING))
+    set_flags(b, frame, b.with(.Or, all, u64(RUNNING)))
+    before
+
+## Returns `vs` from a function that had [`guard`] give `before`.
+pub fn leave(b: &mut Rt, before: u32, vs: &List[u32]) -> void:
+    frame := b.param(0)
+    rest := has(b, frame, ~RUNNING)
+    set_flags(b, frame, b.pair(.Or, rest, before))
+    b.give(vs)
+
+## Returns Pending, with zeros for the results.
+pub fn pending(b: &mut Rt, before: u32?) -> void:
+    tys := b.f.results.clone()
+    none := [for ty in &tys => b.f.number(*ty, 0)]
+    match before:
+        .Some(before) => leave(b, before, &none)
+        .None => b.give(&none)

@@ -15,14 +15,14 @@ std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
-app/main/impl Read for Pending.read#0.cancel
 app/main/impl Read for Pending.read#0.drop
+app/main/impl Read for Pending.read#0.cancel
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 std/rt.alloc/full#0
 app/main/impl Read for Ready.read#0.poll
 app/main/impl Read for Ready.read#0.drop
@@ -59,18 +59,18 @@ rt:drive#0
 rt:dyn_slot#1
 rt:drive#1
 rt:hd:Console/write_sync
-rt:frame#0
 rt:poll_check
-rt:cancel_check
-rt:cancel_leave
+rt:frame#0
 rt:release_known
 rt:panic#0
 rt:panic_with
 rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
-rt:frame#1
 rt:panic#1
+rt:cancel_check
+rt:cancel_leave
+rt:frame#1
 rt:frame_ensure#1
 rt:frame#2
 rt:frame#3
@@ -136,16 +136,16 @@ std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
-app/main/impl Read for Pending.read#0.cancel
 app/main/impl Read for Pending.read#0.drop
+app/main/impl Read for Pending.read#0.cancel
 app/main/impl Read for Pending.read#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 app/main/main#0
 std/rt.cycle/item#0
 std/rt.alloc/full#0
@@ -237,11 +237,8 @@ rt:drive#0
 rt:dyn_slot#1
 rt:drive#1
 rt:hd:Console/write_sync
-rt:frame#0
 rt:poll_check
-rt:cancel_enter
-rt:cancel_check
-rt:cancel_leave
+rt:frame#0
 rt:release_known
 rt:panic#0
 rt:panic_with
@@ -249,8 +246,11 @@ rt:release_ref
 rt:retain_known
 rt:frame_ensure#0
 rt:cancel_child
-rt:frame#1
 rt:panic#1
+rt:cancel_enter
+rt:cancel_check
+rt:cancel_leave
+rt:frame#1
 rt:new
 rt:frame_ensure#1
 rt:frame#2
@@ -284,6 +284,7 @@ rt:opaque
 rt:panic#7
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:pending_cancel
 rt:memory_fill/0/0
@@ -304,14 +305,14 @@ std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
-app/main/impl Read for Pending.read#0.cancel
 app/main/impl Read for Pending.read#0.drop
+app/main/impl Read for Pending.read#0.cancel
 app/main/impl Read for Pending.read#0
 std/rt.alloc/release#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 app/main/impl Read for Ready.read#0.poll
 app/main/impl Read for Ready.read#0.drop
 app/main/impl Read for Ready.read#0
@@ -344,18 +345,18 @@ rt:dyn_slot#0
 rt:drive#0
 rt:dyn_slot#1
 rt:drive#1
-rt:frame#0
 rt:poll_check
-rt:cancel_check
-rt:cancel_leave
+rt:frame#0
 rt:panic#0
 rt:panic#1
 rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
 rt:release_known
-rt:frame#1
 rt:panic#2
+rt:cancel_check
+rt:cancel_leave
+rt:frame#1
 rt:new/class-1
 rt:frame_ensure#1
 rt:frame#2
@@ -389,6 +390,7 @@ rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:entry_poll
+rt:root_start
 rt:panic#10
 rt:new/class-4
 rt:new
@@ -425,15 +427,15 @@ std/rt.alloc/settle#0
 std/rt.checked/retain#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
-app/main/impl Read for Pending.read#0.cancel
 app/main/impl Read for Pending.read#0.drop
+app/main/impl Read for Pending.read#0.cancel
 app/main/impl Read for Pending.read#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 app/main/main#0
 app/main/impl Read for Ready.read#0
 app/main/impl Read for Ready.read#0.poll
@@ -479,11 +481,8 @@ rt:drive#0
 rt:dyn_slot#1
 rt:drive#1
 rt:hd:Console/write_sync
-rt:frame#0
 rt:poll_check
-rt:cancel_enter
-rt:cancel_check
-rt:cancel_leave
+rt:frame#0
 rt:panic#0
 rt:str
 rt:release_ref
@@ -493,8 +492,11 @@ rt:release_known
 rt:panic#1
 rt:frame_ensure#0
 rt:cancel_child
-rt:frame#1
 rt:panic#2
+rt:cancel_enter
+rt:cancel_check
+rt:cancel_leave
+rt:frame#1
 rt:new
 rt:frame_ensure#1
 rt:frame#2
@@ -528,6 +530,7 @@ rt:opaque
 rt:panic#10
 rt:panic#11
 rt:entry_poll
+rt:root_start
 rt:panic#12
 rt:pending_cancel
 rt:memory_copy/0/0

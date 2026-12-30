@@ -71,16 +71,6 @@ impl Homes:
 fn round8(x: u32) -> u32:
     x.saturating_add(7) & ~7
 
-## Gives the local where each of `plocals` kept by address arrives, and its
-## home when they differ.
-pub fn moved_in(em: &Em, plocals: &List[u32]) -> List[(u32, (u32, u32))]:
-    let mut out: List[(u32, (u32, u32))] = []
-    for l in plocals:
-        match em.homes.locals.get(l).copied():
-            .Some(home) => out.push((*l, home))
-            .None => pass
-    out
-
 ## Pushes the address in local `at` plus `off`.
 pub fn address(em: &mut Em, at: u32, off: u32) -> void:
     em.code.get(at)
@@ -323,7 +313,8 @@ pub fn holds_any(em: &mut Em, plocals: &List[u32]) -> bool:
 
 ## Gives each local kept by address the bytes that its storage row says. A
 ## parameter or a capture that the body only reads stays where it came, but in
-## a body that waits, which its caller's frame may not outlive.
+## a body that waits, which its caller's frame may not outlive: its frame has bytes
+## for each.
 pub fn open(em: &mut Em) -> Result[void, string]:
     rows := em.facts.storage[usize(em.sub)].clone()
     for (l, kind) in rows:
@@ -334,8 +325,9 @@ pub fn open(em: &mut Em) -> Result[void, string]:
         else if kind == NAMES_ANOTHER:
             named(em, l)?
         else:
-            size := memory(em, em.b.local_ty[usize(l)])?.size
-            room(em, size)
+            match em.susp.place(l):
+                .Some(at) if em.susp.slots != 0 => at
+                _ => room(em, memory(em, em.b.local_ty[usize(l)])?.size)
     .Ok(())
 
 ## The bytes of local `l`, which only names fields of another: the one its

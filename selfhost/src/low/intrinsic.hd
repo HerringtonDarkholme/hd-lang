@@ -5,7 +5,8 @@
 ## Cost: O(1) a call.
 use pkg.emit.code.I64
 use pkg.emit.layout.COUNTED
-use pkg.emit.sym.{Import, Sym, with_parts}
+use pkg.emit.sym.Import
+use pkg.hash.xxh3.Hash128
 use pkg.low.func.{Op, Ty}
 use pkg.low.count.count
 use pkg.low.dynamic
@@ -165,7 +166,10 @@ fn text_call(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[Li
         "string_from_bytes" => text.of_bytes(l, args)?
         "mem_new_string" => text.new_text(l, args)?
         "char_from_scalar" => text.char_from_scalar(l, l.b.ty[usize(i)], args[0])?
-        "bytes_index_set" => index_set(l, args)?
+        "bytes_index" => scan(l, l.program.runtime().bytes_index, args)?
+        "bytes_index_pair" => scan(l, l.program.runtime().bytes_index_pair, args)?
+        "bytes_index_set" => scan(l, l.program.runtime().bytes_index_set, args)?
+        "bytes_mismatch" => scan(l, l.program.runtime().bytes_mismatch, args)?
         "format_int" => format_int(l, args)?
         "map_hash_seed" =>
             seed := Import { module: "hd:rt", name: "hash_seed", params: [], results: [I64] }
@@ -194,25 +198,13 @@ fn counted(l: &mut Lower, r: u32, retain: bool) -> Result[List[u32], string]:
         count(l, l.b.ty[usize(r)], &.Values(vs), retain, false)?
     .Ok([])
 
-# The place of the first byte of `args[0]`, from `args[1]` on, that is in the set
-# of the four words after them. A constant set gets a scan of its own.
-fn index_set(l: &mut Lower, args: &List[u32]) -> Result[List[u32], string]:
-    text := l.values(args[0])?
-    let mut given = [text[0], text[1], l.one(args[1])?]
-    let mut words: List[u32] = []
-    let fixed = true
-    for a in args.slice(2, 6):
-        w := l.one(a)?
-        fixed = fixed && l.f.op[usize(w)] == .Const
-        words.push(w)
-    let set: (u64, u64, u64, u64)? = .None
-    if fixed:
-        of := [for w in &words => l.f.imm[usize(*w)]]
-        set = .Some((of[0], of[1], of[2], of[3]))
-    else:
-        given.extend(words)
+# A scan of `std.rt.scan` over the values of `args`: the place that it finds.
+fn scan(l: &mut Lower, code: Hash128, args: &List[u32]) -> Result[List[u32], string]:
+    let mut given: List[u32] = []
+    for a in args:
+        given.extend(l.values(*a)?)
     ty := l.reference()
-    .Ok(l.given(.Helper(with_parts(.BytesIndexSet(set))), &[ty], &given))
+    .Ok(l.given(.Inst(code), &[ty], &given))
 
 # `Ptr[T]`'s sizes and offsets: a `T` there has the layout of a list's element
 # (`module.rt.ptr.*`).

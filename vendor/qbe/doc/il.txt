@@ -575,7 +575,7 @@ to the loop block.
         'jmp' @IDENT               # Unconditional
       | 'jnz' VAL, @IDENT, @IDENT  # Conditional
       | 'ret' [VAL]                # Return
-      | 'hlt'                      # Termination
+      | 'hlt' [INT]                # Termination
 
 A jump instruction ends every block and transfers the
 control to another program location.  The target of
@@ -610,6 +610,10 @@ the following list.
     when it is expected that the execution never reaches
     the end of the block it closes; for example, after
     having called a function such as `exit()`.
+
+    With an integer, no way leads to the block, so the jump
+    to it needs no test: `x < n` before it says that x is
+    less than n.
 
 - 7. Instructions
 -----------------
