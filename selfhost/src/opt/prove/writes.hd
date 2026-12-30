@@ -20,7 +20,8 @@
 ##   parameters' referents are apart when one is `&mut`
 ##   (`ref.excl.params.disjoint`), and so are two fields of one.
 ## - **A room**: a write through a `Ptr` that is offset from the room of a
-##   `Buffer` which a local or a parameter's referent holds. A room never
+##   `Buffer` which a local or a parameter's referent holds, or a store of a
+##   vector's lanes into such a list. A room never
 ##   holds the values that hold its buffer (`module.rt.ptr.offset.in-room`),
 ##   and another parameter's is apart.
 ## - **Anything**: any other write, a call and a release included. What a
@@ -43,7 +44,7 @@ use pkg.tir.body.{
     PROJ_VARIANT,
     is_const,
 }
-use pkg.tir.tag.{CALL, READ, RETAIN, STORE}
+use pkg.tir.tag.{CALL, READ, RETAIN, STORE, VECTOR}
 use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
 
@@ -156,6 +157,11 @@ impl Written:
             pointer := raw_pointer(p, x)
             if pointer != NONE:
                 unknown = !self.in_room(p, d, pointer, x)
+            else if p.b.tags[i] == VECTOR:
+                # The lanes go into the room of the list it names.
+                unknown = match d.referent(p, p.b.record_get(p.b.b[i], 1).unwrap_or(NONE)):
+                    .Some(def) => def.mem_at != NONE || !holds_room(p, d, def.key, x)
+                    .None => true
             else if p.b.tags[i] == STORE:
                 unknown = !self.stored(p, d, x)
         self.any.push(self.any[i] + (if any: 1u32 else: 0u32))
@@ -229,6 +235,10 @@ impl Written:
     pub fn reaches(&self, x: u32) -> bool:
         self.unknown[usize(x)] != self.unknown[usize(x) + 1]
 
+    ## Whether an instruction from `lo` to `hi` writes memory.
+    pub fn any(&self, lo: u32, hi: u32) -> bool:
+        self.any[usize(lo)] != self.any[usize(hi) + 1]
+
     ## Whether an instruction from `lo` to `hi` may write what a load of
     ## `class` below parameter `root` reads.
     pub fn kills(&self, p: &Facts, root: u32, class: u32, lo: u32, hi: u32) -> bool:
@@ -254,9 +264,9 @@ impl Written:
 # Whether the buffer at `key` is a local's, or a reference parameter's
 # referent's.
 fn holds_room(p: &Facts, d: &Defs, key: u32, x: u32) -> bool:
-    if site(p, d, key) == .Own:
-        return true
     root := usize(d.root_of(key))
+    if site(p, d, key) == .Own || (d.deref_count(key) == 0 && p.cell(x, root)):
+        return true
     ty := p.b.local_ty[root]
     (
         d.deref_count(key) == 1

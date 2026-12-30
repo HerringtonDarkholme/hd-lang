@@ -152,11 +152,13 @@ impl Base64:
         cut26 := Simd::[u8, 16]::splat(26)
         class13 := Simd::[u8, 16]::splat(13)
         sub51 := Simd::[u8, 16]::splat(51)
+        room := codes.len()
         let index: usize = 0
         let at: usize = 0
         # 2x unrolled (24 bytes -> 32 symbols) for multi-vector ILP; each step
-        # reads 16 bytes, so `index + 28 <= size` keeps both loads in bounds.
-        while size - index >= 28:
+        # reads 16 bytes, so `index + 28 <= size` keeps both loads in bounds. The
+        # symbols always have room; asked once a step, no store asks again.
+        while size - index >= 28 && room - at >= 32:
             w0 := Simd::[u8, 16]::load(input, index).swizzle_dyn(spread).bitcast::[u32, 4]()
             w1 := Simd::[u8, 16]::load(input, index + 12).swizzle_dyn(spread).bitcast::[u32, 4]()
             l0 := (w0 & mask_left).bitcast::[u16, 8]() * times
@@ -171,7 +173,7 @@ impl Base64:
             (f1 + lookup16(offsets, c1)).store(codes, at + 16)
             index += 24
             at += 32
-        while size - index >= 16:
+        while size - index >= 16 && room - at >= 16:
             word := Simd::[u8, 16]::load(input, index).swizzle_dyn(spread).bitcast::[u32, 4]()
             # Fields 1 and 3 by a multiply per 16-bit half, 0 and 2 by
             # shifts: each lands in its own byte.
@@ -240,8 +242,7 @@ impl Base64:
     # `encode_vectors`.
     @inline(.Never)
     fn decode_vectors(self, text: string, end: usize) -> Result[List[u8], DecodeError]:
-        out_size := end * 6 / 8
-        let mut room = List::[u8]::filled(out_size, 0)
+        let mut room = List::[u8]::filled(end * 6 / 8, 0)
         low_bad := self.low_nibble_classes()
         # Per high nibble, its class bit: 0x01 for 0x2_, 0x02 for 0x3_, 0x04
         # for 0x4_ and 0x6_, 0x08 for 0x5_, 0x20 for 0x7_, else 0x10.
@@ -264,13 +265,16 @@ impl Base64:
         low_mask := Simd::[u8, 16]::splat(15)
         zero := Simd::[u8, 16]::splat(0)
         pack_mask := Simd::[u16, 8]::splat(0x0fc0)
+        # `end <= size`: asked once a step, no load asks again.
+        size := text.len()
+        out_size := room.len()
         let from: usize = 0
         let to: usize = 0
         # 4x unrolled (64 symbols -> 48 bytes, last 16-byte store covers to+36..to+52)
         # with one combined error check per 64 symbols, as in Muła & Lemire (2018).
         # On any bad symbol, break before advancing so the 1x loop + byte loop locate
         # the exact first bad byte.
-        while end - from >= 64 && out_size - to >= 52:
+        while size - from >= 64 && end - from >= 64 && out_size - to >= 52:
             c0 := Simd::[u8, 16]::load_str(text, from)
             c1 := Simd::[u8, 16]::load_str(text, from + 16)
             c2 := Simd::[u8, 16]::load_str(text, from + 32)
@@ -319,7 +323,7 @@ impl Base64:
                 .store(&mut room, to + 36)
             from += 64
             to += 48
-        while end - from >= 16 && out_size - to >= 16:
+        while size - from >= 16 && end - from >= 16 && out_size - to >= 16:
             code := Simd::[u8, 16]::load_str(text, from)
             high := code >> 4
             bad := lookup16(low_bad, code & low_mask) & lookup16(high_bad, high)
