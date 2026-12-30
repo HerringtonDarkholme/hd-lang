@@ -1,0 +1,515 @@
+## A loop that appends one value whose bytes are all equal, as `for _ in 0..n:
+## flags.push(true)`, made one fill of the room its list has. As LLVM's
+## `LoopIdiomRecognize` (`processLoopStridedStore`), with a version test in
+## front as its `LoopVersioning`:
+##
+##     if i < n && len < capacity && n - i <= capacity - len:
+##         fill(room + len * width, byte, (n - i) * width)
+##         len, i = len + (n - i), n
+##     loop: ..
+##
+## The loop stays behind the fill as it was. It runs no trip after one, and
+## every trip where the room does not suffice, so its growing arm can do
+## anything. A loop that never grows its list has no test of the capacity.
+##
+## Such a loop does three things on the way to its next trip: it steps its
+## induction by one, stores the value at the room's place `len`, and steps `len`
+## by one. All else is a value or a local that lives inside one trip, or the
+## arm that runs when `len` has met the capacity. The room holds neither the
+## list's own fields nor a local (`module.rt.ptr.offset.in-room`), so the
+## store leaves what the loop reads alone.
+##
+## A build that checks arithmetic keeps its loops: the sums of the test wrap.
+##
+## Cost: one look at each store; the loop of one that fits is walked three
+## times, and gains at most 40 instructions. One pass over the body finds the
+## locals that live inside one loop.
+use pkg.opt.prove.facts.{Facts, prim_op}
+use pkg.opt.prove.memory.is_pure
+use pkg.opt.prove.trip.{ON, Trip, lead, private, put_before, trip}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    Callee,
+    PROJ_FIELD,
+    PROJ_KIND,
+    READ_BORROW,
+    READ_COPY,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.facts.stored_local
+use pkg.tir.splice.{add_inst, push_record}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    CONTINUE,
+    IF,
+    LOOP,
+    PRIM,
+    P_ADD,
+    P_AND,
+    P_CONV,
+    P_DIV,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MUL,
+    P_POW,
+    P_REM,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+    READ,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use std.mem.replace
+use pkg.types.pool.{BOOL, CHAR, EMPTY_LIST, F32, F64, I16, I32, I8, U16, U32, U64, U8, USIZE, VOID}
+
+# A loop to fill for. Each value is a constant, or one from before the loop, or
+# a read in the loop that gives the same in front of it.
+struct Fill:
+    l: u32
+    # The stores of the induction, of the value, and of the length.
+    step: u32
+    value: u32
+    len: u32
+    # The induction's bound, the room's pointer, and its capacity, or `NONE`
+    # where the list never grows.
+    bound: u32
+    room: u32
+    capacity: u32
+    width: u64
+    byte: u64
+    # The other locals that the loop stores.
+    own: List[u32]
+
+# The width of a value of scalar type `ty` and its one byte, when all the bytes
+# of `bits` are equal.
+fn splat(ty: u32, bits: u64, usize_bits: u32) -> (u64, u64)?:
+    width := if ty == u32(U8) || ty == u32(I8) || ty == u32(BOOL):
+        1u64
+    else if ty == u32(U16) || ty == u32(I16):
+        2
+    else if ty == u32(I32) || ty == u32(U32) || ty == u32(F32) || ty == u32(CHAR):
+        4
+    else if ty == u32(USIZE):
+        u64(usize_bits) / 8
+    else if ty < u32(USIZE) || ty == u32(F64):
+        8
+    else:
+        return .None
+    byte := bits & 0xFF
+    for k in 1..width:
+        if bits >> (8 * k) & 0xFF != byte:
+            return .None
+    .Some((width, byte))
+
+# The loops of `p` to fill for, each from the store of its value.
+fn plans(p: &Facts) -> List[Fill]:
+    b := &p.b
+    let mut out: List[Fill] = []
+    p.scan(b.len())
+    for i in 0..b.len():
+        if b.tags[i] != STORE || p.topo.loop_of[i] == NONE:
+            continue
+        v := view(b, b.a[i])
+        let .Ptr(pointer) = v.root else:
+            continue
+        if !v.whole() || p.waits[usize(p.topo.loop_of[i])]:
+            continue
+        value := p.counters.source(b.b[i])
+        # A unit value is `NONE`.
+        if value == NONE || !is_const(value):
+            continue
+        let (ty, bits) = b.consts[usize(value & ~CONST_BIT)]
+        let .Some((width, byte)) = splat(ty, bits, p.cx.usize_bits()) else:
+            continue
+        match plan(p, p.topo.loop_of[i], word(i), pointer, width, byte):
+            .Some(found) => out.push(found)
+            .None => pass
+    out
+
+# What a pass over the ways to the next trip of a loop finds.
+struct Path:
+    t: Trip
+    # The store of the length, and the arm that grows the list with the
+    # capacity its test compares.
+    len: u32 = NONE
+    grows: u32 = NONE
+    capacity: u32 = NONE
+    own: List[u32] = []
+
+# The fill for loop `l`, whose `value` store goes through `pointer`.
+fn plan(p: &Facts, l: u32, value: u32, pointer: u32, width: u64, byte: u64) -> Fill?:
+    b := &p.b
+    rows := p.nest.own(l)
+    t := trip(p, l, &rows)?
+    ind := p.induction_of(l)?
+    let mut path = Path { t }
+    if !path.walk(p, &rows, ind.test, ind.step, value) || path.len == NONE:
+        return .None
+    # Each trip runs the test first, then the three stores.
+    for x in [ind.step, value, path.len]:
+        if path.t.skips(x) || x < ind.test:
+            return .None
+    if path.t.skips(ind.test):
+        return .None
+    # `len = len + 1`, from the length that the trip began with.
+    let (one, was) = sum(p, b.b[usize(path.len)])?
+    offset := p.counters.source(pointer)
+    if one != 1 || !path.length(p, was) || is_const(offset) || p.intrinsic(offset) != "ptr_offset":
+        return .None
+    args := b.call_args(usize(offset))
+    if args.len() != 2 || !path.length(p, p.counters.source(args[1])):
+        return .None
+    # The room's pointer is a field of what holds the length.
+    room := path.before(p, args[0], ind.step)?
+    if (
+        is_const(room)
+        || b.tags[usize(room)] != READ
+        || !p.cx.room_pointer(b, b.a[usize(room)])
+        || view(b, b.a[usize(room)]).root != view(b, b.a[usize(path.len)]).root
+    ):
+        return .None
+    # The test is the comparison alone, not a part of a longer condition.
+    let (low, high) = less(p, b.a[usize(ind.test)], ind.outcome)?
+    if p.counters.source(high) != ind.len || p.counters.place(b, p.counters.source(low)).is_none():
+        return .None
+    bound := path.before(p, high, ind.step)?
+    let capacity = NONE
+    if path.grows != NONE:
+        if path.t.skips(path.grows):
+            return .None
+        capacity = path.before(p, path.capacity, ind.step)?
+    .Some(
+        Fill {
+            l,
+            step: ind.step,
+            value,
+            len: path.len,
+            bound,
+            room,
+            capacity,
+            width,
+            byte,
+            own: path.own,
+        },
+    )
+
+# The operands of the strict `a < z` that condition `c` says by coming out
+# `outcome`.
+fn less(p: &Facts, c: u32, outcome: bool) -> (u32, u32)?:
+    at := p.counters.source(c)
+    if is_const(at):
+        return .None
+    op := prim_op(&p.b, usize(at))
+    args := if op >= P_LT && op <= P_GE: p.b.record(p.b.b[usize(at)]) else: []
+    if args.len() != 2:
+        return .None
+    if (op == P_LT && outcome) || (op == P_GE && !outcome):
+        return .Some((args[0], args[1]))
+    if (op == P_GT && outcome) || (op == P_LE && !outcome):
+        return .Some((args[1], args[0]))
+    .None
+
+# The constant that `v` adds, and what to.
+fn sum(p: &Facts, v: u32) -> (u64, u32)?:
+    at := p.counters.source(v)
+    if is_const(at) || prim_op(&p.b, usize(at)) != P_ADD:
+        return .None
+    args := p.b.record(p.b.b[usize(at)])
+    if args.len() != 2:
+        return .None
+    let (x, y) = (p.counters.source(args[0]), p.counters.source(args[1]))
+    match p.const_usize(y):
+        .Some(n) => .Some((n, x))
+        .None => .Some((p.const_usize(x)?, y))
+
+impl Path:
+    # Takes the instructions that run on the way to the next trip, the last
+    # first, so an arm is known before what it holds. Whether each does only
+    # what a fill does too.
+    fn walk(&mut self, p: &Facts, rows: &List[u32], test: u32, step: u32, value: u32) -> bool:
+        b := &p.b
+        # Nothing from here on runs: the start of an arm that is not taken.
+        let away = NONE
+        let n = rows.len()
+        while n > 0:
+            n -= 1
+            x := rows[n]
+            i := usize(x)
+            if away != NONE && x >= away || !self.t.goes_on(x):
+                continue
+            tag := b.tags[i]
+            fits := if tag == BLOCK || tag == BREAK || tag == CONTINUE:
+                true
+            else if tag == READ:
+                b.b[i] == READ_COPY || b.b[i] == READ_BORROW
+            else if tag == PRIM:
+                quiet(prim_op(b, i))
+            else if tag == COERCE:
+                b.same_value_coercion(i)
+            else if tag == SCOPE:
+                b.record_len(b.b[i]) == 0
+            else if tag == CALL:
+                is_pure(p.intrinsic(x))
+            else if tag == STORE:
+                x == step || x == value || self.stores(p, x)
+            else if tag == IF && x != test:
+                match self.untaken(p, x):
+                    .Some(arm) =>
+                        away = if arm == NONE: away else: p.topo.first[usize(arm)]
+                        true
+                    .None => false
+            else:
+                tag == IF
+            if !fits:
+                return false
+        true
+
+    # Whether store `x` is the length's, or of a local that owns nothing.
+    fn stores(&mut self, p: &Facts, x: u32) -> bool:
+        b := &p.b
+        match stored_local(b, usize(x)):
+            .Some((l, true)) =>
+                self.own.push(l)
+                !p.cx.tracked(b.local_ty[usize(l)])
+            _ =>
+                first := self.len == NONE
+                self.len = x
+                first && b.value_ty(b.b[usize(x)]) == .Some(u32(USIZE))
+
+    # The arm of `x` that no trip of a fill runs: that of a constant condition,
+    # or the one where the length has met the capacity.
+    fn untaken(&mut self, p: &Facts, x: u32) -> u32?:
+        b := &p.b
+        cond := b.a[usize(x)]
+        arms := b.record(b.b[usize(x)])
+        if arms.len() != 2:
+            return .None
+        if is_const(cond):
+            return .Some(arms[if b.consts[usize(cond & ~CONST_BIT)]._1 != 0: 1usize else: 0])
+        if self.grows != NONE:
+            return .None
+        for (arm, stays) in [(0usize, false), (1, true)]:
+            if arms[1 - arm] != NONE:
+                continue
+            match less(p, cond, stays):
+                .Some((len, capacity)) if self.length(p, p.counters.source(len)) =>
+                    self.grows = x
+                    self.capacity = capacity
+                    return .Some(arms[arm])
+                _ => pass
+        .None
+
+    # Whether `v` is the length that the trip began with. The walk has met its
+    # store, the last thing a trip does with it.
+    fn length(&self, p: &Facts, v: u32) -> bool:
+        b := &p.b
+        (
+            self.len != NONE
+            && !is_const(v)
+            && self.t.first <= v
+            && v < self.len
+            && b.tags[usize(v)] == READ
+            && b.b[usize(v)] == READ_COPY
+            && same(b, b.a[usize(v)], b.a[usize(self.len)])
+        )
+
+    # Value `v` as one to have in front of the loop: itself, or a read in the
+    # loop to repeat there.
+    fn before(&self, p: &Facts, v: u32, step: u32) -> u32?:
+        for x in [v, p.counters.source(v)]:
+            if is_const(x) || p.dominates(x, self.t.l) || self.repeats(p, x, step):
+                return .Some(x)
+        .None
+
+    # Whether `x` reads a place of a local that no trip stores into, in the
+    # loop. A dereference is one of what holds the length, whose fields the
+    # room does not hold.
+    fn repeats(&self, p: &Facts, x: u32, step: u32) -> bool:
+        b := &p.b
+        i := usize(x)
+        if x < self.t.first || x > self.t.l || b.tags[i] != READ || b.b[i] != READ_COPY:
+            return false
+        v := view(b, b.a[i])
+        let .Some(l) = v.local() else:
+            return false
+        len := b.a[usize(self.len)]
+        for k in v.from..v.to:
+            if b.extra[k] & PROJ_KIND != PROJ_FIELD && view(b, len).local() != .Some(l):
+                return false
+        !self.own.contains(&l) && apart(b, b.a[i], len) && apart(b, b.a[i], b.a[usize(step)])
+
+# Whether operator `op` gives a value and does nothing else in a build that
+# checks no arithmetic.
+fn quiet(op: u32) -> bool:
+    op != P_DIV && op != P_REM && op != P_SHL && op != P_SHR && op != P_POW
+
+fn same(b: &Body, x: u32, y: u32) -> bool:
+    let (v, w) = (view(b, x), view(b, y))
+    v.root == w.root && b.extra.slice(v.from, v.to) == b.extra.slice(w.from, w.to)
+
+# Whether places `x` and `y` share nothing: they start at two locals, or part at
+# two fields.
+fn apart(b: &Body, x: u32, y: u32) -> bool:
+    let (v, w) = (view(b, x), view(b, y))
+    if v.root != w.root:
+        return true
+    for k in 0..v.to - v.from:
+        if w.from + k >= w.to:
+            return false
+        let (s, t) = (b.extra[v.from + k], b.extra[w.from + k])
+        if s != t:
+            return s & PROJ_KIND == PROJ_FIELD && t & PROJ_KIND == PROJ_FIELD
+    false
+
+## Puts the fills in front of the loops of `p`, whose facts are stale then.
+## Whether there are any; an error is a malformed body.
+pub fn run(p: &mut Facts) -> Result[bool, string]:
+    if p.cx.checked_arithmetic(&p.b):
+        return .Ok(false)
+    let mut found = plans(p)
+    if found.is_empty():
+        return .Ok(false)
+    fill := p.cx.fill_item()
+    if fill == NONE:
+        return .Ok(false)
+    n := p.b.len()
+    let mut loop_of: List[u32] = List::filled(n, 0)
+    for k in 0..found.len():
+        for x in p.nest.own(found[k].l):
+            loop_of[usize(x)] = word(k) + 1
+    owner := private(&p.b, &loop_of)
+    p.scan(n)
+    let mut before: Map[u32, List[u32]] = {}
+    for k in 0..found.len():
+        f := &found[k]
+        if f.own.any(fn(l): owner[usize(*l)] != word(k) + 1):
+            continue
+        at := usize(f.l)
+        body := p.b.a[at]
+        let mut code = Code { b: &mut p.b, of: f.l, loop_: p.topo.first[at] }
+        code.fill(f, fill)
+        let (rows, members) = (code.rows, code.members)
+        before[p.topo.first[at]] = rows
+        before[body] = lead(&mut p.b, p.topo.label_of[at], f.l, &members)
+    if before.is_empty():
+        return .Ok(false)
+    put_before(&mut p.b, n, &mut before)?
+    .Ok(true)
+
+# Instructions to go in front of loop `of`, whose first is `loop_`: all in their
+# order, and the statements of the block being written.
+struct Code['a]:
+    b: &'a mut Body
+    of: u32
+    loop_: u32
+    rows: List[u32] = []
+    members: List[u32] = []
+
+impl['a] Code['a]:
+    fn put(&mut self, tag: u8, words: (u32, u32), ty: u32) -> u32:
+        x := add_inst(self.b, self.of, tag, words, ty)
+        self.rows.push(x)
+        self.members.push(x)
+        x
+
+    fn prim(&mut self, op: u32, args: &List[u32], ty: u8) -> u32:
+        record := push_record(self.b, args)
+        self.put(PRIM, (op, record), u32(ty))
+
+    fn number(&mut self, ty: u8, bits: u64) -> u32:
+        self.b.consts.push((u32(ty), bits))
+        word(self.b.consts.len() - 1) | CONST_BIT
+
+    # A place word for the place of `x`.
+    fn place(&mut self, x: u32) -> u32:
+        w := self.b.a[usize(x)]
+        if w & BARE_LOCAL != 0:
+            return w
+        words := self.b.record(w)
+        push_record(self.b, &words)
+
+    fn read(&mut self, x: u32) -> u32:
+        place := self.place(x)
+        ty := if self.b.tags[usize(x)] == READ:
+            self.b.ty[usize(x)]
+        else:
+            self.b.value_ty(self.b.b[usize(x)]).unwrap_or(NONE)
+        self.put(READ, (place, READ_COPY), ty)
+
+    # A value of the loop's in front of it.
+    fn value(&mut self, v: u32) -> u32:
+        if is_const(v) || v < self.loop_: v else: self.read(v)
+
+    # `v * width` in a `usize`.
+    fn scaled(&mut self, v: u32, width: u64) -> u32:
+        if width == 1:
+            return v
+        by := self.number(USIZE, width)
+        self.prim(P_MUL, &[v, by], USIZE)
+
+    fn fill(&mut self, f: &Fill, item: u32) -> void:
+        at := self.read(f.step)
+        bound := self.value(f.bound)
+        runs := self.prim(P_LT, &[at, bound], BOOL)
+        let outer = replace(&mut self.members, [])
+        # Widened by its own sign, so that the difference is exact.
+        end := self.prim(P_CONV, &[bound], U64)
+        start := self.prim(P_CONV, &[at], U64)
+        trips := self.prim(P_SUB, &[end, start], U64)
+        len := self.read(f.len)
+        if f.capacity == NONE:
+            self.append(f, item, trips, bound, len)
+        else:
+            capacity := self.value(f.capacity)
+            some := self.prim(P_LT, &[len, capacity], BOOL)
+            top := self.prim(P_CONV, &[capacity], U64)
+            used := self.prim(P_CONV, &[len], U64)
+            free := self.prim(P_SUB, &[top, used], U64)
+            fits := self.prim(P_LE, &[trips, free], BOOL)
+            both := self.prim(P_AND, &[some, fits], BOOL)
+            checks := replace(&mut self.members, [])
+            self.append(f, item, trips, bound, len)
+            self.when(both, checks)
+        self.when(runs, outer)
+
+    # The fill itself, and what the trips it stands for leave behind.
+    fn append(&mut self, f: &Fill, item: u32, trips: u32, bound: u32, len: u32) -> void:
+        count := self.prim(P_CONV, &[trips], USIZE)
+        room := self.value(f.room)
+        address := push_record(self.b, &[ROOT_VALUE, room, PROJ_FIELD])
+        base := self.put(READ, (address, READ_COPY), u32(USIZE))
+        offset := self.scaled(len, f.width)
+        to := self.prim(P_ADD, &[base, offset], USIZE)
+        byte := self.number(U8, f.byte)
+        bytes := self.scaled(count, f.width)
+        callee := push_record(self.b, &Callee.Item(item, EMPTY_LIST).words())
+        # The arguments, and a footer that names no provider.
+        args := push_record(self.b, &[to, byte, bytes, 0, 0, 0])
+        _ := self.put(CALL, (callee, args), VOID)
+        sum := self.prim(P_ADD, &[len, count], USIZE)
+        let place = self.place(f.len)
+        _ := self.put(STORE, (place, sum), VOID)
+        place = self.place(f.step)
+        _ := self.put(STORE, (place, bound), VOID)
+
+    # Makes the statements so far the arm that runs when `cond` holds, after
+    # the statements `outer`.
+    fn when(&mut self, cond: u32, outer: List[u32]) -> void:
+        members := replace(&mut self.members, outer)
+        list := push_record(self.b, &members)
+        arm := add_inst(self.b, self.of, BLOCK, (list, NONE), VOID)
+        self.rows.push(arm)
+        arms := push_record(self.b, &[arm, NONE])
+        _ := self.put(IF, (cond, arms), VOID)

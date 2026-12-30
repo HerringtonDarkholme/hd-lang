@@ -6,10 +6,12 @@
 ## overflow check.
 ##
 ## A sub-body with an await is left alone, since a resume enters it in the
-## middle.
+## middle, but for the loads of its loops that hold none: no resume enters
+## those, nor comes between such a loop and what goes in front of it.
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Cx
 use pkg.opt.prove.facts.facts
+use pkg.opt.prove.fill
 use pkg.opt.prove.load_reuse
 use pkg.opt.prove.loop_loads
 use pkg.opt.prove.signs
@@ -66,7 +68,13 @@ pub fn counted(b: &mut Body, cx: *dyn Cx, release: bool, work: *mut usize) -> Re
     # moves a load.
     let mut done: Result[bool, string] = .Ok(false)
     if release && loops:
-        done = loop_loads.run(&mut p)
+        done = fill.run(&mut p)
+        if done == .Ok(true):
+            swap(b, &mut p.b)
+            p = facts(b, cx, work)
+            p.count()
+        if done.is_ok():
+            done = loop_loads.run(&mut p)
         if done == .Ok(true):
             swap(b, &mut p.b)
             p = facts(b, cx, work)
