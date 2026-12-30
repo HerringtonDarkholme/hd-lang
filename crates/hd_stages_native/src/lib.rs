@@ -163,9 +163,10 @@ pub fn holds(program: Program, expected: hd_base::Hash128) -> bool {
     }
 }
 
-/// Writes the image of each of `programs` from `stages` to the folder `dir`,
-/// where an `hd` finds it (`crates/hd_command/src/selfhost.rs`), and gives the
-/// files. One that is there whole stays. `jobs` threads compile.
+/// Writes the image of each of `programs` from `stages`, and that of the engine's
+/// own stage, to the folder `dir`, where an `hd` finds them
+/// (`crates/hd_command/src/selfhost.rs`), and gives the files. One that is there
+/// whole stays. `jobs` threads compile.
 ///
 /// # Errors
 /// Why an image cannot be made or written.
@@ -194,6 +195,13 @@ pub fn write_images(
         }
         files.push(path);
     }
+    // The engine's own stage, which makes QBE's input.
+    let (name, image) = hd_host::stage_image().map_err(|e| format!("{e:#}"))?;
+    let path = dir.join(name);
+    if !path.is_file() {
+        hd_stages::publish(&path, &image)?;
+    }
+    files.push(path);
     Ok(files)
 }
 
