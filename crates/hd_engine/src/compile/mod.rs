@@ -21,6 +21,7 @@ use meta::{Meta, bad};
 use program::Program;
 use qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
 use translate::{Made, Part, Work, words};
+pub use translate::{StageFiles, keep_stage, stage_image};
 use units::{Asks, Translated, Unit, Units};
 
 /// The choices that a module's code depends on.

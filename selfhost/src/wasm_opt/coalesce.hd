@@ -202,6 +202,7 @@ impl Bundles:
                     break
                 if u32(id >> 32) > end:
                     break
+                self.probed += 1
                 if self.clash(u32(id >> 32), def, small):
                     return false
                 from = id + 1
@@ -263,7 +264,12 @@ fn bundles(f: &Func, ranges: &List[(u32, u32, u32)], sources: &List[(u32, usize)
     for (x, start, end) in ranges:
         b.held[x].insert(u64(start), end)
         if start == 0:
-            b.defs[x].insert(key(0, x), if usize(x) < np: .Param else: .Zero)
+            # Every local that is no parameter holds the one zero of the entry, so
+            # a bundle has it once, past any parameter's value.
+            if usize(x) < np:
+                b.defs[x].insert(key(0, x), .Param)
+            else:
+                b.defs[x].insert(key(0, NONE), .Zero)
     # The copies between two locals, the copied one second.
     let mut copies: List[u64] = []
     for at in 0..f.body.len():
@@ -513,4 +519,21 @@ tests:
             b := bundles(&f, &l.ranges(&f), &copy_sources(&f.body, n + 2))
             assert_equal(b.refused.len(), 1)
             assert(before == 0 || b.probed <= 2 * before + 16)
+            before = b.probed
+
+    it("a bundle probes the zero of the entry once, however many of its locals hold it"):
+        # A body that waits in `n` places: its entry jumps past any of the writes
+        # of `1..=n`, each of which is copied into local `n + 1`.
+        let before: usize = 0
+        for n in [100, 200, 400]:
+            blocks := "Block; ".repeat(n)
+            jumps := [for i in 0..n => "get 0; BrIf $i"].join("; ")
+            parts := [for i in 1..=n => "call 0; set $i; End; get $i; set ${n + 1}"].join("; ")
+            f := case(1, n + 1, "$blocks$jumps; $parts; get ${n + 1}; Drop")
+            let .Some(l) = live(&f, .None) else:
+                panic("no liveness")
+            let mut b = bundles(&f, &l.ranges(&f), &copy_sources(&f.body, n + 2))
+            root := b.find(1)
+            assert_equal(b.members[root].len(), n + 1)
+            assert(before == 0 || b.probed <= 2 * before + 16, reason="${b.probed} past $before")
             before = b.probed

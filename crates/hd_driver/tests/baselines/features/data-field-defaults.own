@@ -15,7 +15,6 @@ struct Config:
 > app/main/Config.tags
 >   local $2 capacity: usize [read]
 >   local $3 capacity: usize [read]
->   local $5 size: usize [read]
 >   local $6 alignment: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
@@ -23,31 +22,30 @@ struct Config:
 >   %3 = Read copy [$2] : usize
 >   %4 = Store [$3] %3 : ()
 >   %5 = Block - : ()
->   %6 = Call std/rt.memory/size_of[string] () : usize
->   %7 = Call std/rt.memory/align_of[string] () : usize
+>   %7 = Block - : ()
 >   %8 = Block - : ()
->   %9 = Store [$5] %6 : ()
->   %10 = Store [$6] %7 : ()
->   %11 = Block - : ()
+>   %9 = Break L1 4:usize : never
+>   %10 = Block - : usize
+>   %11 = Scope %10 [] : usize
 >   %12 = Block - : ()
->   %13 = Read copy [$5] : usize
->   %14 = Prim Conv [%13] : u64
+>   %13 = Block - : ()
+>   %14 = Store [$6] %11 : ()
 >   %15 = Block - : ()
 >   %16 = Block - : ()
 >   %17 = Block - : ()
 >   %18 = Block - : ()
->   %19 = Read copy [$6] : usize
->   %20 = Break L0 %19 : never
->   %21 = Block - : never
->   %22 = Scope %21 [] : never
->   %23 = Block - : ()
->   %25 = Block - : ()
->   %26 = Block - : ()
+>   %19 = Block - : ()
+>   %20 = Block - : ()
+>   %21 = Block - : ()
+>   %22 = Block - : ()
+>   %23 = Read copy [$6] : usize
+>   %24 = Break L0 %23 : never
+>   %25 = Block - : never
+>   %26 = Scope %25 [] : never
 >   %27 = Block - : ()
 >   %29 = Block - : ()
 >   %30 = Block - : ()
 >   %31 = Block - : ()
->   %32 = Block - : ()
 >   %33 = Block - : ()
 >   %34 = Block - : ()
 >   %35 = Block - : ()
@@ -59,22 +57,26 @@ struct Config:
 >   %41 = Block - : ()
 >   %42 = Block - : ()
 >   %43 = Block - : ()
->   %44 = Block - : usize
->   %45 = Scope %44 [] : usize
->   %46 = NewStruct [%45] : Ptr[string]
->   %47 = Read copy [$3] : usize
->   %48 = NewStruct [%46 %47] : Buffer[string]
->   %49 = Break L1 %48 : never
->   %50 = Block - : Buffer[string]
->   %51 = Scope %50 [] : Buffer[string]
->   %52 = NewStruct [%51 0:usize] : List[string]
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %47 = Block - : ()
+>   %48 = Block - : usize
+>   %49 = Scope %48 [] : usize
+>   %50 = NewStruct [%49] : Ptr[string]
+>   %51 = Read copy [$3] : usize
+>   %52 = NewStruct [%50 %51] : Buffer[string]
 >   %53 = Break L2 %52 : never
->   %54 = Block - : List[string]
->   %55 = Scope %54 [] : List[string]
->   %56 = Break L3 %55 : never
->   %57 = Block - : List[string]
->   %58 = Scope %57 [] : List[string]
->   %59 = Block %58 : List[string]
+>   %54 = Block - : Buffer[string]
+>   %55 = Scope %54 [] : Buffer[string]
+>   %56 = NewStruct [%55 0:usize] : List[string]
+>   %57 = Break L3 %56 : never
+>   %58 = Block - : List[string]
+>   %59 = Scope %58 [] : List[string]
+>   %60 = Break L4 %59 : never
+>   %61 = Block - : List[string]
+>   %62 = Scope %61 [] : List[string]
+>   %63 = Block %62 : List[string]
 >   summary kept []
     name: string
 

@@ -142,7 +142,7 @@ pub struct Call:
 pub enum Target:
     Call(call: Call)
     CrossingNumber(call: Call, number: u64)
-    Default(call: Call, bracket: bool, owned: bool)
+    Default(call: Call, bracket: bool)
     ConstDefault(bits: u64)
     VTable(id: u64)
     ## A slot of a vtable, which its body's emission finds, or a function
@@ -540,7 +540,7 @@ impl Reached:
         match t:
             .Call(c) => .Call(self.call(&c))
             .CrossingNumber(c, number) => .CrossingNumber(self.call(&c), number)
-            .Default(c, bracket, owned) => .Default(self.call(&c), bracket, owned)
+            .Default(c, bracket) => .Default(self.call(&c), bracket)
             .ConstDefault(bits) => .ConstDefault(bits)
             .VTable(id) => .VTable(u64(id))
             .Dyn => .Dyn(.None)

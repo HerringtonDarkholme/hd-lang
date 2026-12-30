@@ -148,14 +148,12 @@ impl Teller:
                 row = self.call_of(&c)
                 self.out.u64(number)
                 h.u64(number)
-            .Default(c, bracket, owned) =>
+            .Default(c, bracket) =>
                 tag = 2
                 self.out.u8(2)
                 row = self.call_of(&c)
                 self.flag(bracket)
-                self.flag(owned)
                 h.u8(if bracket: 1 else: 0)
-                h.u8(if owned: 1 else: 0)
             .ConstDefault(bits) =>
                 tag = 3
                 self.out.u8(3)

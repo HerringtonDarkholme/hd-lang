@@ -360,7 +360,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 637 ;; &"value="
+    i32.const 599 ;; &"value="
     i32.const 6
     call $"impl TextSink for TextRoom.append_text"
     ;; 10 |     let mut second = first

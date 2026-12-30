@@ -76,6 +76,19 @@ impl Facts:
     pub fn uses(&self, b: &Body, v: u32) -> u32:
         self.operands[operand_at(b, v)]
 
+    ## The place word of the move that `Empty` `i` follows, past that move's
+    ## counts.
+    pub fn emptied(&self, b: &Body, i: u32) -> u32:
+        list := b.a[usize(self.blk[usize(i)])]
+        let k = usize(self.pos[usize(i)])
+        while k > 0:
+            k -= 1
+            x := usize(b.record_at(list, k))
+            t := b.tags[x]
+            if t != tag.RETAIN && t != tag.RELEASE:
+                return b.a[x]
+        b.a[usize(i)]
+
     ## Takes `rows` for where the locals live.
     pub fn place(&mut self, rows: &List[(u32, u32, u8)]) -> void:
         for ls in &mut self.storage:

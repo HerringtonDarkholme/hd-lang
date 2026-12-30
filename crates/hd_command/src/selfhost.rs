@@ -462,6 +462,31 @@ fn published(
     Ok(dir.join(name))
 }
 
+/// The image `name` of the engine's own stage: the release's, or the cache's. Its
+/// name says what made it.
+///
+/// cost: one look for each.
+#[cfg(feature = "native")]
+pub(crate) fn found(name: &str) -> Option<PathBuf> {
+    if let Some(shipped) = stages().ok().map(|dir| dir.root().join(name))
+        && shipped.is_file()
+    {
+        return Some(shipped);
+    }
+    let kept = images_dir().join(name);
+    mark_used(&kept);
+    kept.is_file().then_some(kept)
+}
+
+/// Keeps the image `name` of the engine's own stage. A cache that takes none
+/// changes nothing but the time of the next command, and `keep` warns of it.
+#[cfg(feature = "native")]
+pub(crate) fn keep_image(name: &str, image: &[u8]) {
+    if let Ok(dir) = keep(|dir| crate::publish(&dir.join(name), image)) {
+        remove_unused(&dir);
+    }
+}
+
 /// How long an image stays after its last use, and how old the time of that
 /// use may be on it: as Go's build cache trims itself, so that a warm run
 /// writes nothing.
