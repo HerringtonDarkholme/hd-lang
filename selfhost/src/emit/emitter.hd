@@ -90,7 +90,7 @@ use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.opt.builds.optimizes
-use pkg.own.shape.is_lent_provider
+use pkg.own.shape.{is_call_image, is_lent_provider}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -295,13 +295,15 @@ pub struct Em:
     ## function's row, then its context (`provider.hd`).
     pub hidden: List[u32]
     ## How many statements of its root block ran at the function's entry
-    ## (`provider.enter`).
+    ## (`closure.enter`, then `provider.enter`).
     pub prologue: u32
-    ## The captures held by value, each at its offset in the environment;
-    ## the frame's one area for the images calls pass as environments; and
-    ## whether the frame holds an object a call may read.
+    ## The captures whose storage is their field, each at its offset in the
+    ## environment; the frame's one area for the images calls pass as
+    ## environments; the area of the next call alone, its address and its size;
+    ## and whether the frame holds an object a call may read.
     pub captured: Map[u32, u32]
     pub spill: u32?
+    pub call_area: (u32, u32)?
     pub pinned: bool
     ## The signature of each closure that the code calls directly, by key, in a
     ## build that is not optimized (`pkg.emit.pack`).
@@ -590,6 +592,7 @@ pub fn new_em(link: Link) -> Em:
         prologue: 0,
         captured: {},
         spill: .None,
+        call_area: .None,
         pinned: false,
         closures: {},
         body_at: 0,
@@ -618,7 +621,10 @@ fn lowers(t: u8) -> bool:
         || t == tag.RETAIN
         || t == tag.RELEASE
         || t == tag.DROP
-        || t == tag.CLOSURE
+        || t == tag.ENV_NEW
+        || t == tag.ENV_OF
+        || t == tag.CAPTURE
+        || t == tag.ENV_TAKEN
         || t == tag.ITEM_REF
         || t == tag.CALL_VALUE
         || t == tag.LOAN_END
@@ -813,7 +819,7 @@ impl Em:
         # What a suspended body holds in memory lies in its own frame.
         let mut arrivals = plocals.clone()
         if self.sub != 0:
-            arrivals.extend(closure.arrivals(self, made_by))
+            arrivals.extend(closure.arrivals(self))
         if suspending && points && indirect.holds_any(self, &arrivals):
             susp.keep_blocks(self)
         indirect.open(self)?
@@ -821,7 +827,9 @@ impl Em:
             susp.keep_arrivals(self, &arrivals)?
         loan.open(self, inst.kept, inst.lent)?
         self.captured = {}
+        self.prologue = 0
         self.spill = .None
+        self.call_area = .None
         self.pinned = false
         # A flag method on a call cycle has a flag of its own.
         flagged := self.sub == 0 && inst.flags & COINDUCTIVE != 0
@@ -840,7 +848,7 @@ impl Em:
                 self.code.get(susp.FRAME)
                 self.code.addr_op(op.I32_EQZ, op.I64_EQZ)
                 self.code.block(op.IF)
-            closure.load_captures(self, made_by, env)?
+            closure.enter(self, env)?
             if suspending:
                 self.code.op(op.END)
         self.counting = (
@@ -917,7 +925,6 @@ impl Em:
             made := Made {
                 plocals,
                 ret,
-                closure: if self.sub != 0: .Some(made_by) else: .None,
                 transfers: inst.transfers,
                 ready: inst.flags & READY != 0,
                 held,
@@ -1066,7 +1073,13 @@ impl Em:
         for t in &b.local_ty:
             counts = counts || self.needs_drop(*t)
         for i in 0..b.len():
-            counts = counts || self.needs_drop(b.ty[i]) && !is_lent_provider(b, u32(i))
+            counts = (
+                counts
+                || self.needs_drop(b.ty[i]) && !is_lent_provider(b, u32(i)) && !is_call_image(
+                    b,
+                    u32(i),
+                )
+            )
         self.counted_bodies[self.body_at] = counts
         counts
 
@@ -1495,7 +1508,9 @@ impl Em:
             self.code.block(op.BLOCK)
             self.open(.Brk(blk))
         let mut items = statements(&*self.b, blk)
-        if self.facts.provides:
+        # A function's own block starts with what it read at its entry.
+        entered := self.prologue != 0 && blk == self.b.sub_root[usize(self.sub)]
+        if self.facts.provides || entered:
             items = items.filter(fn(i): provider.stands(self, *i))
         let mut tail = self.b.b[usize(blk)]
         match dead_from(&*self.b, &items, tail):
@@ -1744,8 +1759,10 @@ impl Em:
             return .Ok(())
         if t == tag.REF_IDENTITY:
             return value.identity(self, i, a)
-        if t == tag.CLOSURE:
+        if t == tag.ENV_NEW:
             return closure.make(self, i)
+        if t == tag.ENV_OF:
+            return closure.image(self, i, a, w)
         if t == tag.CALL_VALUE:
             start := self.code.f.body.len()
             closure.call(self, i, a)?
@@ -1780,7 +1797,7 @@ impl Em:
             if self.b.wraps_some(at):
                 return value.new_variant(self, i, 1, &[a])
             if kind == tag.C_CLOSURE_TO_FN:
-                return closure.to_fn(self, i, a)
+                return closure.same_object(self, i, a)
             if kind == tag.C_SUPERTRAIT || kind == tag.C_REF_TO_TRAIT_VALUE:
                 match self.calls.get(&i):
                     .Some(.VTable(_)) => return dyn_value.trait_value(self, i, a)

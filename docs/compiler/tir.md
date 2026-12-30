@@ -850,9 +850,10 @@ count there.
 | `With` | a: `[(key, provider value)]`, b: body `Block` | the block's type (`$.with`). Each value is a trait value of its key; a pair whose key is a context type spreads that context value |
 | `ContextNew` | a: `[(key, provider value)]`, as for `With` | the reusable context's type (`$.context`) |
 
-A link's copy has none of `With`, `ProviderGet` and `ContextNew`:
+A link's copy has none of `With`, `ProviderGet`, `ContextNew` and `Closure`:
 `selfhost/src/evidence/arguments.hd` makes providers ordinary values there, and
-no stored body has one of the tags below.
+`selfhost/src/memory/environments.hd` makes each closure's environment one. No
+stored body has one of the tags below.
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
@@ -860,6 +861,15 @@ no stored body has one of the tags below.
 | `ContextFind` | a: context, b: key | `key`: the context's nearest provider of it, lent |
 | `ContextEntry` | a: context, b: position in the context type's row | the key there, lent |
 | `ContextMake` | a: base context or `NONE`, b: `[(provider value, key, given)]` | a counted context: the entries, then the base's. An entry that is `given` moves its count in, and the `Retain` after the instruction counts the others |
+| `EnvNew` | a: sub-body, b: `[place, a fill for each field]` | the closure: an object, or its own type's value. The place is `static` (no field), `object`, `frame` or `value`. A field is filled by `copy`, which the `Retain` after the instruction counts, by `take`, which ends the local, or by `lend`, in each field of an environment that a frame outlives |
+| `EnvOf` | a: a value of a closure's own type, b: place | its signature's function type: an `object`, which takes the value's counts, an object in the `frame`, or the image that the one call right after it reads, in the function's area for `calls` or in one for that `call` |
+| `Capture` | a: local, b: field, or `NONE` | `void`; the captured local has that field of the environment, or, for a closure's own name inside itself, is the environment. At the function's entry alone, each field once and in order |
+| `EnvTaken` | none | `void`; after the `Capture`s of a body that runs once: it owns the fields now, and the environment holds none |
+
+`Body.environments` lists the fields of each sub-body's environment: the local,
+and whether the field holds the value or the address of a shared cell. The
+closure's code comes before them. Their offsets are the layout's, for the
+target's address width.
 
 **Control flow and cleanup**
 

@@ -32,7 +32,7 @@ use pkg.own.call_row.transfers
 use pkg.tir.body.{Body, READ_BORROW, READ_COPY, ROOT_VALUE, has_footer, word}
 use pkg.tir.count.{AT_OPERATION, PART_OPERAND, PART_ROW, read_info}
 use pkg.tir.slots.for_blocks
-use pkg.tir.splice.push_record
+use pkg.tir.splice.{add_inst, push_record}
 use pkg.tir.tag
 use pkg.tir.topo.Topology
 use pkg.types.intern.NONE
@@ -211,15 +211,7 @@ impl Pass:
 
     # A new instruction with the source of `of`, which no block lists yet.
     fn new(&mut self, of: u32, t: u8, words: (u32, u32), ty: u32) -> u32:
-        b := &mut self.b
-        b.tags.push(t)
-        b.a.push(words._0)
-        b.b.push(words._1)
-        b.ty.push(ty)
-        b.syn.push(b.syn[usize(of)])
-        if !b.anchors.is_empty():
-            b.anchors.push(b.anchors.get(usize(of)).unwrap_or(NONE))
-        word(b.len() - 1)
+        add_inst(&mut self.b, of, t, words, ty)
 
     fn mark(&mut self, i: u32) -> Result[void, string]:
         blk := self.topo.blk[usize(i)]

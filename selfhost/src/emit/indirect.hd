@@ -33,7 +33,7 @@ use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
 use pkg.emit.unit.Func
 use pkg.own.shape.borrowed_alias
 use pkg.hash.xxh3.Hash128
-use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER}
+use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
 use pkg.tir.body.{PlaceRoot, Proj, READ_IN_PLACE, STORED_IN, is_const}
 use pkg.tir.tag
@@ -331,7 +331,7 @@ pub fn holds_any(em: &mut Em, plocals: &List[u32]) -> bool:
 pub fn open(em: &mut Em) -> Result[void, string]:
     rows := em.facts.storage[usize(em.sub)].clone()
     for (l, kind) in rows:
-        if kind & STORED_IN < IN_HOME:
+        if kind & STORED_IN < IN_HOME || kind == IN_ENVIRONMENT:
             continue
         em.homes.locals[l] = if kind == GIVEN && em.susp.slots == 0:
             (em.locals[&l][0], 0)

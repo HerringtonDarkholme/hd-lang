@@ -1,17 +1,20 @@
 ## Bodies of one shape and any size, and what the emitter does with them, for
 ## `bin/emit_steps.hd`. Each shape is one block of `n` instructions, or one
-## record of `n` words, that the emitter asks about once for each of them.
+## record of `n` words, that the emitter asks about once for each of them; or `n`
+## closures, or captures of one, that the link's passes make environments of.
 use pkg.emit.decide
 use pkg.emit.drive.{block_on_of, closed_before}
 use pkg.emit.emitter.{Em, em_of_body}
 use pkg.emit.request.{Call, CallKind, Inst, Target}
 use pkg.inline.price.RowCost
+use pkg.memory.borrows.Convention
+use pkg.memory.passes
 use pkg.program.cost.{Lowered, ONE, Size, Sizes}
-use pkg.tir.body.{Body, Callee, ELABORATED, KIND_FN, Place, READ_MOVE}
+use pkg.tir.body.{Body, CAP_COPY, Callee, ELABORATED, KIND_FN, Place, READ_MOVE}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, I32, NEVER, STRING, VOID}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, I32, NEVER, NO_DEPS, STRING, TyData, VOID}
 
 # The body that `rows` fills the one block of.
 fn body(rows: fn(&mut TirBuilder) -> void) -> Body:
@@ -70,6 +73,51 @@ fn breaks(n: usize) -> Body:
     b.label_inst[0] = b.sub_root[0]
     b
 
+# `closures` closures of their own types over the same `fields` numbers, each of
+# which reads and refers to every one, and is called once; as a link has them.
+fn closures_of(closures: usize, fields: usize) -> Result[usize, string]:
+    let mut em = em_of_body(body(fn(_t): pass))
+    cx := &mut em.link.cx
+    let code: TyData = .Fn(EMPTY_LIST, VOID, EMPTY_ROW, false, FIXED, NO_DEPS)
+    signature := cx.pool.intern_ty(&code)
+    number := cx.pool.reference(u32(I32), false, false)
+    let mut tys = List::filled(fields, u32(I32))
+    held := cx.pool.list(&tys)
+    tys.insert(0, signature)
+    parts := cx.pool.list(&tys)
+    tuple := cx.pool.product(parts, NONE)
+    owns := [for k in 0..closures => cx.pool.intern_ty(
+        &.Closure(0, u32(k + 1), EMPTY_LIST, signature, held, false),
+    )]
+    for own in &owns:
+        cx.env.add(*own, tuple, 0, [], [])
+    let mut b = body(fn(t):
+        ls := [for _ in 0..fields => t.local(u32(I32), NONE, 0, NONE)]
+        for own in &owns:
+            m := t.open_sub(&[])
+            for l in &ls:
+                t.capture(&m, *l)
+            inner := t.open_block()
+            for l in &ls:
+                at := t.place(&Place { root: .Local(*l), proj: [] })
+                _ := t.emit(tag.REF, at, 0, number, NONE)
+            root := t.close_block(inner, NONE, VOID, NONE)
+            made := t.close_sub(&m, root, *own, NONE)
+            args := t.call_args_record(&[], &.None)
+            _ := t.emit(tag.CALL_VALUE, made, args, VOID, NONE)
+    )
+    b.cap_mode = List::filled(b.cap_local.len(), CAP_COPY)
+    functions := [for sub in 0..b.sub_root.len() => Convention {
+        sub: u32(sub),
+        lends: 0,
+        framed: false,
+        by_type: false,
+    }]
+    _ := passes.run(cx, &mut b, &functions)?
+    match passes.check(cx, &b, &functions):
+        .Some(why) => .Err(why)
+        .None => .Ok(b.len())
+
 struct Plain: pass
 
 impl Sizes for Plain:
@@ -123,6 +171,10 @@ fn priced(b: &Body) -> usize:
 ## `on` off, the size of the body alone.
 pub fn run(shape: string, n: usize, on: bool) -> Result[usize, string]:
     b := match shape:
+        "closures" =>
+            return closures_of(if on: n else: 1, 2)
+        "captures" =>
+            return closures_of(2, if on: n else: 1)
         "moves" => moves(n)
         "drives" => drives(n)
         "texts" => texts(n)

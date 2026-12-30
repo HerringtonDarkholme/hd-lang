@@ -44,7 +44,7 @@ pub fn run(
     let mut fills: Map[(u32, u32), bool] = {}
     for (sub, l, kind) in &b.storage:
         lies := kind & STORED_IN
-        if lies == IN_SLOT || lies >= IN_HOME && lies != NAMES_ANOTHER:
+        if lies == IN_SLOT || lies >= IN_HOME && lies < NAMES_ANOTHER:
             if cx.is_block(b.local_ty[usize(l)]):
                 fills[(sub, l)] = true
     let mut p = Pass { cx, b, f, fills, placed: {} }

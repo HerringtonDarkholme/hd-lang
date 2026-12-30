@@ -509,7 +509,8 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   literal's object layout has its own descriptor, whose
   release and trace know the captures. A closure whose value never
   outlives its maker's frame (a
-  `ClosureToFn` whose evidence says so; `pkg.own.frame` rule 8)
+  `ClosureToFn` whose evidence says so, an `EnvOf` in the frame in the link's
+  copy; `pkg.own.frame` rule 8)
   is the same object in a slot of that frame, with count and descriptor
   words zero, so every retain and release of it skips it as a static
   object's; its captures are stored with no count, and the ownership
@@ -1004,8 +1005,10 @@ runtime code knows them; their operations are hd in
 
 ### 23.19 Closure And Trait Values
 
-Closure environments and function-value calls are in
-`selfhost/src/emit/closure.hd`. Trait values use `dyn_value.hd` there, and the
+`selfhost/src/memory/environments.hd` writes each closure's environment in the
+link's copy of a body: its fields, how each is filled, where it lies, and what
+the closure's code reads of it at its entry (docs/compiler/tir.md, `EnvNew`).
+`selfhost/src/emit/closure.hd` translates that, and calls of function values. Trait values use `dyn_value.hd` there, and the
 link asks for their vtables in one job (`selfhost/src/tables/slots.hd`, §23.8).
 
 - **Function values.** The address of a closure object whose offset 0

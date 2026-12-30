@@ -9,6 +9,7 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     CONST_BIT,
+    ENV_OBJECT,
     RETURN_BORROWED,
     ROOT_LOCAL,
     ROOT_PTR,
@@ -26,6 +27,7 @@ use pkg.tir.tag.{
     COPY_STRUCT,
     DEFER,
     DROP,
+    ENV_OF,
     FLAG_CLEAR,
     FLAG_SET,
     INTRINSIC,
@@ -119,7 +121,7 @@ fn layout_a(tag: u8) -> Layout:
         return .Opaque
     if tag == RETURN:
         return .Returned
-    if tag == COERCE:
+    if tag == COERCE || tag == ENV_OF:
         return .Coerced
     if tag == NEW_TUPLE:
         return .OneConsume
@@ -214,8 +216,11 @@ let NAMES_A: List[bool] = [for layout in &LAYOUT_A => names(layout)]
 let NAMES_B: List[bool] = [for layout in &LAYOUT_B => names(layout)]
 
 # A same-value coercion and `.Some(v)` take the operand's count; a row
-# adapter and a closure's function value own what they wrap.
+# adapter, a closure's function value and a counted object of a closure's image
+# own what they wrap.
 fn coercion_takes(b: &Body, i: usize) -> bool:
+    if b.tags[i] == ENV_OF:
+        return b.b[i] == ENV_OBJECT
     (
         b.same_value_coercion(i)
         || b.row_adaptation(i).is_some()

@@ -301,7 +301,8 @@ impl['a] Pass['a]:
         t := self.b.tags[usize(user)]
         if t == tag.NEW_STRUCT:
             return self.cx.newtype(self.b.ty[usize(user)]).is_none()
-        if t == tag.NEW_TUPLE || t == tag.NEW_VARIANT || t == tag.DROP:
+        # An image of a closure is a copy of its bytes.
+        if t == tag.NEW_TUPLE || t == tag.NEW_VARIANT || t == tag.DROP || t == tag.ENV_OF:
             return true
         if t == tag.READ:
             return !self.cx.is_block(self.b.ty[usize(user)])
@@ -358,6 +359,9 @@ pub fn effects(t: u8) -> (bool, bool):
         || t == tag.CONTEXT_FIND
         || t == tag.CONTEXT_ENTRY
         || t == tag.CONTEXT_MAKE
+        || t == tag.ENV_OF
+        || t == tag.CAPTURE
+        || t == tag.ENV_TAKEN
     )
     if still:
         return (false, false)

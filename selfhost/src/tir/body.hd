@@ -137,6 +137,29 @@ pub let L_VIEW: u16 = 256
 pub let L_COPY_CAPTURE: u16 = 512
 pub let L_UNREAD_SLOT: u16 = 1024
 
+## Where a link's own copy makes the environment of a closure or of a function
+## value (`pkg.memory.environments`). An `EnvNew` makes a static object, which has
+## no field; a counted object; an object in the function's frame; or a value, the
+## tuple that the closure's own type is. An `EnvOf` makes an object, one in the
+## frame, or for a call alone the image that it passes: in the area that the
+## frame has for all of them, or in one that the call's end gives back.
+pub let ENV_STATIC: u32 = 0
+pub let ENV_OBJECT: u32 = 1
+pub let ENV_FRAME: u32 = 2
+pub let ENV_VALUE: u32 = 3
+pub let ENV_CALLS: u32 = 4
+pub let ENV_CALL: u32 = 5
+## Each one's name in the text form.
+pub let ENV_NAMES: List[string] = ["static", "object", "frame", "value", "calls", "call"]
+
+## How an `EnvNew` fills a field: with one more count of what the local holds, with
+## the local's own, which leaves it empty, or with none, as the environment only
+## borrows it.
+pub let FILL_COPY: u32 = 0
+pub let FILL_TAKE: u32 = 1
+pub let FILL_LEND: u32 = 2
+pub let FILL_NAMES: List[string] = ["copy", "take", "lend"]
+
 ## The sub-body flags (`sub_flags`).
 pub let S_GENERIC: u8 = 1
 pub let S_EXCLUSIVE: u8 = 2
@@ -451,6 +474,11 @@ pub struct Body:
     ## (`pkg.memory.built`), a function's rows together and each value's after
     ## those of what it is a part of.
     pub built: List[Built] = []
+    ## In a link's own copy, the fields of each sub-body's environment, past its
+    ## code: the local that each one captures, and whether it holds the address
+    ## of that local's cell, not its value (`pkg.memory.environments`). Empty in
+    ## a body that makes no closure.
+    pub environments: List[List[(u32, bool)]] = []
 
 ## Where a function builds value `value`, which one write fills. With `constant`,
 ## all of its bytes are known before the program runs.

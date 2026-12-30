@@ -7,7 +7,7 @@ use std.cmp.min
 use pkg.emit.facts.{Facts, facts, live_tail, parts}
 use pkg.emit.layout.Cx
 use pkg.memory.built.makes
-use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER, holds_blocks}
+use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER, holds_blocks}
 use pkg.memory.borrows.{Convention, by_sub}
 use pkg.memory.reads.effects
 use pkg.memory.ways.last_through
@@ -22,8 +22,9 @@ use pkg.tir.body.{
     READ_IN_PLACE,
     STORED_IN,
     is_const,
+    word,
 }
-use pkg.tir.facts.{local_in_place, shares}
+use pkg.tir.facts.local_in_place
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag
 use pkg.tir.topo.{Topology, subs, topology, view}
@@ -37,19 +38,16 @@ pub fn check(cx: &mut Cx, b: &Body) -> string?:
         .or_else(fn(): lasts(cx, b))
 
 # A local whose storage a thin reference takes has a row that says where it
-# lives, in the sub-body of the reference. A closure's own copy of a capture
-# lies in its environment and has none.
+# lives, in the sub-body of the reference. That of a captured value depends on
+# how the function runs (`environments.check`).
 fn stored(cx: &Cx, b: &Body) -> string?:
     let mut rows: Map[(u32, u32), bool] = {}
     for (sub, l, _) in &b.storage:
         rows[(sub, l)] = true
-    for i in 0..b.len():
-        if b.tags[i] != tag.CLOSURE:
-            continue
-        row := b.record(b.b[i])
-        for c in usize(row[0])..usize(row[0] + row[1]):
-            if !shares(b.cap_mode[c]):
-                rows[(b.a[i], b.cap_local[c])] = true
+    for s in 1..b.environments.len():
+        for (l, cell) in &b.environments[s]:
+            if !cell:
+                rows[(word(s), l)] = true
     sub := subs(b)
     for i in 0..b.len():
         if b.tags[i] != tag.REF:
@@ -113,7 +111,7 @@ fn housed(cx: &mut Cx, b: &Body) -> string?:
     let homes = false
     for (sub, l, kind) in &b.storage:
         kinds[(sub, l)] = kind & STORED_IN
-        if kind & STORED_IN >= IN_HOME:
+        if kind & STORED_IN >= IN_HOME && kind & STORED_IN != IN_ENVIRONMENT:
             homes = true
             if !cx.is_block(b.local_ty[usize(l)]):
                 return .Some("\$$l has a home and fits registers")
@@ -142,7 +140,7 @@ fn housed(cx: &mut Cx, b: &Body) -> string?:
         kind := kinds[&(sub, l)]
         none := Writes {}
         w := writes.get(&(sub, l)).unwrap_or(&none)
-        if kind == GIVEN && (w.whole != 0 || w.part != NONE):
+        if (kind == GIVEN || kind == IN_ENVIRONMENT) && (w.whole != 0 || w.part != NONE):
             return .Some("\$$l is written in the memory it was given in")
         if kind != NAMES_ANOTHER:
             continue

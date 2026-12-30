@@ -65,7 +65,6 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
         return .Err("two functions of one sub-body")
     made_by := if asks.any(fn(a): a.inst.sub != 0): makers(b) else: []
     given := rows(link, b, asks, &made_by)?
-    provides := given.any
     let wants: Rows? = if link.verifies(): .Some(given.clone()) else: .None
     arguments.run(&mut link.cx, b, given)?
     match &wants:
@@ -83,8 +82,6 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
         match passes.check(&mut link.cx, b, &functions):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
-    let mut facts = facts
-    facts.provides = provides
     .Ok(Linked { facts, blocks, functions })
 
 # Whether an instruction of a tag may read a row: a scope, a read of a provider, a

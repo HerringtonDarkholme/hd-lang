@@ -829,6 +829,13 @@ statement is that an LLVM backend could lower it as written.
   $l`). No `ParamOwned` is left, and a backend runs the entry statements
   it finds. Swift's `OwnershipModelEliminator` lowers a function's
   ownership to its final convention in the same way.
+- **Environments** ([environments.hd](../../selfhost/src/memory/environments.hd),
+  on the link's copy, after the conventions, which settle what each closure
+  moves). A closure is an `EnvNew`: its fields, how each is filled and where
+  the environment lies. Its code reads each field once, at its entry
+  (`Capture`), and a call takes a closure of its own type as the image that an
+  `EnvOf` makes. No `Closure` is left. OCaml's `Closure` and GHC's STG convert
+  closures before they make code, for every backend at once, in the same way.
 - **Layout** is `pkg.emit.layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([layout.hd](../../selfhost/src/emit/layout.hd)).

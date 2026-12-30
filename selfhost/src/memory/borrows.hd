@@ -28,6 +28,7 @@ use pkg.tir.body.{
     CAP_COPY,
     CAP_MOVE,
     CONST_BIT,
+    FILL_TAKE,
     LOWERED,
     L_PARAM,
     READ_BORROW,
@@ -53,8 +54,10 @@ use pkg.tir.slots.for_blocks
 use pkg.tir.splice.push_record
 use pkg.tir.tag.{
     BLOCK,
+    CAPTURE,
     CLOSURE,
     DROP,
+    ENV_NEW,
     IF,
     INTRINSIC,
     I_EMPTY,
@@ -482,9 +485,9 @@ fn members(b: &Body, blk: u32, work: &mut List[u32]) -> void:
 
 ## Writes into `b` what each of `functions` does with the counts of its
 ## parameters and captures.
-pub fn run(cx: &mut Cx, b: &mut Body, functions: &List[Convention]) -> Result[void, string]:
+pub fn run(cx: &mut Cx, b: &mut Body, functions: &List[Convention]) -> Result[Closures?, string]:
     if b.phase == LOWERED || !concerns(cx, b):
-        return .Ok(())
+        return .Ok(.None)
     shared := Shared::of(cx, b)
     let mut plan = Plan { borrows: List::filled(b.len(), false) }
     for f in functions:
@@ -495,7 +498,13 @@ pub fn run(cx: &mut Cx, b: &mut Body, functions: &List[Convention]) -> Result[vo
         if f.sub != 0 && !f.framed:
             shared.captures(cx, b, f.sub, &mut plan)
     write(b, &shared, &plan)
-    .Ok(())
+    .Ok(.Some(Closures { sub: shared.sub, names: shared.recursive }))
+
+## What [`run`] read of a body's closures, which its writes leave as it was: the
+## sub-body of each instruction, and the names that closures have inside themselves.
+pub struct Closures:
+    pub sub: List[u32]
+    pub names: RecursiveBindings
 
 # Whether a function of `b` may have a count to take: some parameter counts,
 # some closure captures, or the body asks what it owns.
@@ -533,13 +542,16 @@ pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
                 if taken && !shared.exits.contains_key(&(f.sub, ps[k])):
                     return .Some("function ${f.sub} takes a count of \$${ps[k]} and never ends it")
                 holds[(f.sub, ps[k])] = arrives || taken || cx.holds_drop(t)
-        made := shared.made_by[usize(f.sub)]
-        if f.sub == 0 || made == NONE:
+        if f.sub == 0:
             continue
-        for c in captures_of(b, usize(made)):
-            l := b.cap_local[c]
-            if shares(b.cap_mode[c]) || cx.needs_drop(b.local_ty[usize(l)]):
-                once := b.sub_flags[usize(f.sub)] & S_ONCE != 0 && !shares(b.cap_mode[c])
+        # What its code reads of its environment first: its own name, or a field.
+        for i in &b.record(b.a[usize(b.sub_root[usize(f.sub)])]):
+            if b.tags[usize(*i)] != CAPTURE:
+                break
+            let (l, k) = (b.a[usize(*i)], b.b[usize(*i)])
+            kept := k == NONE || b.environments[usize(f.sub)][usize(k)]._1
+            if kept || cx.needs_drop(b.local_ty[usize(l)]):
+                once := b.sub_flags[usize(f.sub)] & S_ONCE != 0 && !kept
                 holds[(f.sub, l)] = once || shared.stated.contains_key(&(f.sub, l))
     for (sub, l) in &b.exit_drops:
         if holds.get(&(sub, l)) == .Some(&false):
@@ -549,10 +561,12 @@ pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
         t := b.tags[i]
         if t == INTRINSIC && b.a[i] == I_PARAM_OWNED && asked.contains_key(&sub):
             return .Some("%$i asks what function $sub owns")
-        if t == CLOSURE:
-            for c in captures_of(b, i):
-                if b.cap_mode[c] == CAP_MOVE && holds.get(&(sub, b.cap_local[c])) == .Some(&false):
-                    return .Some("%$i moves \$${b.cap_local[c]}, of which it holds no count")
+        if t == ENV_NEW:
+            fields := &b.environments[usize(b.a[i])]
+            for k in 0..fields.len():
+                l := fields[k]._0
+                if b.record_at(b.b[i], k + 1) == FILL_TAKE && holds.get(&(sub, l)) == .Some(&false):
+                    return .Some("%$i moves \$$l, of which it holds no count")
         if t != DROP && (t != READ || b.read_mode(i) != READ_MOVE):
             continue
         p := view(b, b.a[i])
@@ -570,8 +584,9 @@ pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.emit.layout.{new_cx, new_env}
+    use pkg.memory.environments
     use pkg.own.draft.{Draft, TEXT, draft}
-    use pkg.tir.body.{BARE_LOCAL, L_PARAM, READ_COPY}
+    use pkg.tir.body.{BARE_LOCAL, FILL_COPY, L_PARAM, READ_COPY}
     use pkg.tir.count.PART_RESULT
     use pkg.types.pool.new_pool
 
@@ -642,13 +657,18 @@ tests:
     fn framed() -> Convention:
         Convention { sub: 0, lends: 0, framed: true, by_type: false }
 
+    # The pass, and the one after it, on whose captures the verifier looks.
+    fn both(cx: &mut Cx, b: &mut Body, functions: &List[Convention]) -> void:
+        closures := run(cx, b, functions).unwrap()
+        environments.run(cx, b, functions, closures).unwrap()
+
     # `r` after the pass for one function `f`, which the verifier passes, and
     # what the function's flag starts as.
     fn after(r: Reads, f: Convention) -> (Reads, u64):
         let mut r = r
         let mut cx = types()._0
         functions := [f]
-        run(&mut cx, &mut r.b, &functions).unwrap()
+        both(&mut cx, &mut r.b, &functions)
         assert_equal(check(&mut cx, &r.b, &functions), .None)
         store := r.b.tags.position(fn(t): *t == STORE).unwrap()
         assert_equal(r.b.a[store], BARE_LOCAL | r.flag)
@@ -749,7 +769,7 @@ tests:
             let mut cx = types()._0
             let (mut b, l) = closed(flags)
             functions := [Convention { sub: f.sub, lends: 0, framed: f.framed, by_type: f.by_type }]
-            run(&mut cx, &mut b, &functions).unwrap()
+            both(&mut cx, &mut b, &functions)
             assert_equal(check(&mut cx, &b, &functions), .None)
             last := b.record(b.a[usize(b.sub_root[1])]).last().unwrap()
             assert_equal(b.tags[usize(last)], ends)
@@ -799,9 +819,11 @@ tests:
     it("a closure that moves in a parameter that the function borrows is refused, and copies it"):
         captures := fn(d: &mut Draft, l: u32) -> void:
             d.modes = [CAP_MOVE]
-            d.closure([l])
+            d.closure_as(TEXT, [l])
         let mut cx = types()._0
         let (mut r, _) = after(reads(captures), plain(1))
         assert_equal(&r.b.cap_mode, &[CAP_COPY])
-        r.b.cap_mode[0] = CAP_MOVE
+        new := r.b.tags.position(fn(t): *t == ENV_NEW).unwrap()
+        assert_equal(r.b.record_at(r.b.b[new], 1), FILL_COPY)
+        r.b.extra[usize(r.b.b[new]) + 2] = FILL_TAKE
         assert(check(&mut cx, &r.b, &[plain(1)]).unwrap().contains("moves \$0"))

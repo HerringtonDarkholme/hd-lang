@@ -16,6 +16,7 @@ use pkg.emit.signed.Row
 use pkg.emit.susp
 use pkg.emit.sym.{Helper, Reason}
 use pkg.emit.value.held_in
+use pkg.own.shape.is_call_image
 use pkg.tir.body.is_const
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -72,8 +73,8 @@ fn address_bytes(em: &Em) -> u32:
 pub fn enter(em: &mut Em, root: u32) -> Result[void, string]:
     b := em.b
     list := b.a[usize(root)]
-    em.prologue = 0
-    for k in 0..b.record_len(list):
+    # A closure's captures come first (`closure.enter`).
+    for k in usize(em.prologue)..b.record_len(list):
         i := b.record_at(list, k)
         at := usize(i)
         if b.tags[at] == tag.GIVEN:
@@ -119,7 +120,7 @@ fn is_passed(em: &Em, v: u32) -> bool:
     for k in usize(em.facts.pos[usize(v)]) + 1..em.b.record_len(list):
         i := em.b.record_at(list, k)
         t := em.b.tags[usize(i)]
-        if t == tag.RETAIN && em.b.a[usize(i)] == v:
+        if t == tag.RETAIN && em.b.a[usize(i)] == v || is_call_image(em.b, i):
             continue
         return made(em, i) == .Some(v)
     false

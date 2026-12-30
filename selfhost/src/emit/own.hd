@@ -9,7 +9,6 @@
 ## facts (`facts.hd`) are one pass over it, shared by its instances.
 use std.mem.replace
 use pkg.emit.cell
-use pkg.emit.closure
 use pkg.emit.code.I32
 use pkg.emit.count
 use pkg.emit.count.{Lies, count_in_place, emit_at}
@@ -32,6 +31,7 @@ use pkg.own.shape.{is_lent, loan_read}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
+    ENV_FRAME,
     LOWERED,
     L_PARAM,
     Place,
@@ -41,6 +41,7 @@ use pkg.tir.body.{
     READ_COPY,
     READ_MOVE,
     REF_FRAME,
+    S_FRAME_ENV,
     is_const,
 }
 use pkg.tir.count.{
@@ -365,7 +366,7 @@ pub fn bind_loans(em: &mut Em) -> Result[void, string]:
             in_root[usize(*row)] = true
         fo := b.frame_objects(
             &in_root,
-            fn(i: usize) -> bool: closure.in_frame(em, u32(i)) || (b.tags[i] == tag.REF && b.b[i] & REF_FRAME != 0) || b.dyn_in_frame(i),
+            fn(i: usize) -> bool: in_frame(&*b, i) || (b.tags[i] == tag.REF && b.b[i] & REF_FRAME != 0) || b.dyn_in_frame(i),
             fn(_i: usize) -> bool: false,
             fn(i: usize) -> bool:
                 match em.link.cx.pool.get(em.ty_of(u32(i))):
@@ -374,6 +375,13 @@ pub fn bind_loans(em: &mut Em) -> Result[void, string]:
         )
         em.frame_objects = fo
     .Ok(())
+
+# Whether value `i` is a closure, or an object of one's image, that lies in the
+# frame and holds no count.
+fn in_frame(b: &Body, i: usize) -> bool:
+    if b.tags[i] == tag.ENV_NEW:
+        return b.sub_flags[usize(b.a[i])] & S_FRAME_ENV != 0
+    b.tags[i] == tag.ENV_OF && b.b[i] == ENV_FRAME
 
 ## Gives each of `args` that a call of function value `callee` ends a flag.
 fn end_arguments(em: &mut Em, callee: u32, args: &List[u32]) -> Result[void, string]:

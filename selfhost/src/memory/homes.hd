@@ -13,8 +13,8 @@
 ## Cost: one pass over the body, and a sort of the locals found.
 use pkg.emit.facts.Facts
 use pkg.emit.layout.Cx
-use pkg.tir.body.{Body, CAP_MOVE, READ_BORROW, is_const}
-use pkg.tir.facts.{only_fields, shares}
+use pkg.tir.body.{Body, FILL_TAKE, READ_BORROW, is_const, word}
+use pkg.tir.facts.only_fields
 use pkg.tir.tag
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
@@ -23,6 +23,9 @@ use pkg.types.intern.NONE
 pub let IN_HOME: u8 = 3
 pub let GIVEN: u8 = 4
 pub let NAMES_ANOTHER: u8 = 5
+## The row of a captured local that registers hold and a reference names: its field
+## of the closure's environment (`pkg.memory.environments`).
+pub let IN_ENVIRONMENT: u8 = 6
 
 # What a function does with one such local: its whole stores and the last one,
 # whether it writes or empties a part, reads or refers to all of it, takes its
@@ -70,21 +73,20 @@ pub fn run(
         for l in &params:
             if lies_bare(cx, b, kept, sub, *l):
                 seen[(sub, *l)] = Seen { given: true }
+    for sub in 1..b.environments.len():
+        for (l, cell) in &b.environments[sub]:
+            if !cell && lies_bare(cx, b, kept, word(sub), l):
+                seen[(word(sub), l)] = Seen { given: true }
     for i in 0..b.len():
         t := b.tags[i]
         sub := f.sub[i]
-        if t == tag.CLOSURE:
-            itself := f.self_local.get(&u32(i)).copied()
-            row := b.record(b.b[i])
-            for c in usize(row[0])..usize(row[0] + row[1]):
-                l := b.cap_local[c]
-                if itself == .Some(l):
-                    continue
-                shared := shares(b.cap_mode[c]) && !f.recursive.contains_key(&l)
-                if !shared && lies_bare(cx, b, kept, b.a[i], l):
-                    seen.get_or_insert((b.a[i], l), Seen {}).given = true
-                # A capture that takes the count leaves zeros.
-                if b.cap_mode[c] == CAP_MOVE && lies_bare(cx, b, kept, sub, l):
+        if t == tag.ENV_NEW:
+            fields := &b.environments[usize(b.a[i])]
+            for k in 0..fields.len():
+                l := fields[k]._0
+                # A field that takes the count leaves zeros.
+                takes := b.record_at(b.b[i], k + 1) == FILL_TAKE
+                if takes && lies_bare(cx, b, kept, sub, l):
                     seen.get_or_insert((sub, l), Seen {}).parts = true
             continue
         if t != tag.READ && t != tag.STORE && t != tag.REF && t != tag.DROP && t != tag.LOAN_END:
@@ -153,10 +155,11 @@ tests:
     use std.testing.assert_equal
     use pkg.emit.facts.facts
     use pkg.emit.layout.{DROP, new_cx, new_env}
+    use pkg.memory.environments
     use pkg.memory.verify.check
-    use pkg.own.draft.{Draft, draft}
+    use pkg.own.draft.{Draft, TEXT, draft}
     use pkg.own.storage.{IN_CELL, IN_SLOT}
-    use pkg.tir.body.{FLAG_PATHS, READ_COPY}
+    use pkg.tir.body.{CAP_MOVE, FLAG_PATHS, READ_COPY}
     use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool}
 
     # Seventeen `i32`s, which no register holds, and that with an `i32` after it.
@@ -267,8 +270,9 @@ tests:
         let mut d = draft()
         l := d.local(wide)
         d.modes = [CAP_MOVE]
-        d.closure([l])
+        d.closure_as(TEXT, [l])
         let mut b = d.body()
+        environments.run(&mut cx, &mut b, &[], .None).unwrap()
         f := facts(&b)
         still := run(&mut cx, &mut b, &f, &{})
         assert_equal(&b.storage, &[(0, l, IN_HOME), (1, l, GIVEN)])
