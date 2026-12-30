@@ -494,9 +494,6 @@ fn reached[N < Names](m: &Module, settings: &Settings, names: &N) -> List[bool]:
         let .Some(k) = to.work.pop() else:
             break
         names.name(k, &mut to)
-        # No worker reads a packed one.
-        if m.is_packed(usize(k)):
-            m.funcs.name(k, &mut to)
     to.seen
 
 # Folds what the inits store. An init's release of its binding's old value
@@ -517,8 +514,8 @@ fn init_constants(m: &mut Module, is_init: &List[bool], checked: bool, env: &Env
         m.folded.extend(more)
 
 # Which parameters of each function hold only constants. A root, a function in
-# a vtable, one that a packed function names, and a suspended body, which
-# resumes with what its frame holds, have callers that no body shows.
+# a vtable, and a suspended body, which resumes with what its frame holds, have
+# callers that no body shows.
 fn fixed(m: &Module, settings: &Settings, facts: &mut List[Values?]) -> List[List[bool]]:
     let mut open: List[u32] = m.roots.clone()
     for v in &m.vtables:
@@ -528,14 +525,6 @@ fn fixed(m: &Module, settings: &Settings, facts: &mut List[Values?]) -> List[Lis
         for id in &v.drives:
             if *id != NONE:
                 open.push(*id)
-    for f in &m.funcs:
-        match f:
-            .Some(f) if f.packed.is_some() =>
-                for i in &f.body:
-                    match symbol(i):
-                        .Some(id) => open.push(id)
-                        .None => pass
-            _ => pass
     if settings.open:
         open.extend(0..u32(m.names.len()))
     else:

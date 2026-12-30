@@ -4,10 +4,14 @@ exit: 0
 -- stdout
 enum counted
 == @build: native checked
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+enum counted
 == @build: release checked
 exit: 0
 -- stdout
 enum counted
 == @build: native release checked
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+enum counted
