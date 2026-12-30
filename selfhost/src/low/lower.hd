@@ -111,8 +111,9 @@ pub enum Word:
 pub trait Program:
     ## What call `i` of `b` reaches.
     fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]
-    ## Where top-level binding `def` of type `t` is.
-    fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]
+    ## Where top-level binding `def` of type `t` is. `lies` asks for its place in
+    ## memory, also of one that is a known number.
+    fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[Binding, string]
     ## The name that reads variable `id` of the instance's, or that writes it.
     fn variable(&mut self, id: u32, writes: bool) -> u32
     ## The body stores to that binding.
@@ -790,8 +791,7 @@ impl['a] Lower['a]:
             .Some((t, bits)) =>
                 if self.program.cx().strip(t) == u32(pool.STRING):
                     return self.text(usize(bits))
-                n := self.num(t)?
-                return .Ok([self.constant(&n, bits)])
+                return self.constant(t, bits)
             .None => pass
         # A part's flag is read where it is used.
         let flag: (usize, u32)? = if r == NONE: .None else: self.b.cell_flag_place(usize(r))
@@ -807,17 +807,31 @@ impl['a] Lower['a]:
         tys := self.tys(self.b.value_ty(r).unwrap_or(NONE))?
         if tys.is_empty():
             return .Ok([])
-        first := self.slots.get(&r).copied().ok_or("%$r has no value")?
+        let .Some(first) = self.slots.get(&r).copied() else:
+            return self.unmade(r, &tys)
         .Ok([for k in 0..u32(tys.len()) => self.get(first + k)])
 
-    # The number whose bits in a body are `bits`. An `f32` is there as the `f64`
-    # that it equals, and an integer as its own value extends.
-    pub fn constant(&mut self, n: &Num, bits: u64) -> u32:
-        kept := match n.ty:
+    # The value of `r`, which no path has given. That of a block is read only by
+    # code that never runs, after a call that takes a `never`: any will do.
+    fn unmade(&mut self, r: u32, tys: &List[Ty]) -> Result[List[u32], string]:
+        t := self.b.tags[usize(r)]
+        if t != tag.BLOCK && !gives_from_blocks(t):
+            return .Err("%$r has no value")
+        if tys.first() == .Some(.Ptr):
+            return .Ok([self.slot(self.b.ty[usize(r)])?])
+        .Ok([for ty in tys => self.f.number(*ty, 0)])
+
+    # The `t` value whose bits in a body are `bits`, or none if a `t` is no value.
+    # An `f32` is there as the `f64` that it equals, and an integer as its own
+    # value extends.
+    pub fn constant(&mut self, t: u32, bits: u64) -> Result[List[u32], string]:
+        let .Some(ty) = self.tys(t)?.first() else:
+            return .Ok([])
+        kept := match ty:
             .F32 => u64(f32(f64::from_bits(bits)).to_bits())
-            _ =>
-                if n.bits == 64: bits else: bits & 0xFFFF_FFFF
-        self.f.number(n.ty, kept)
+            .I32 => bits & 0xFFFF_FFFF
+            _ => bits
+        .Ok([self.f.number(ty, kept)])
 
     # String `k` of the body: a reference to its bytes and how many they are.
     fn text(&mut self, k: usize) -> Result[List[u32], string]:
@@ -1469,12 +1483,11 @@ impl['a] Lower['a]:
     #
     # Cost: O(steps), and the values of each type on the way.
     pub fn walk(&mut self, p: &Place) -> Result[(At, u32), string]:
-        root := self.root(p)?
-        self.walk_from(p, root)
+        let (at, ty) = self.root(p)?
+        self.down(at, ty, p)
 
-    ## The same from the root that `from` says and its type.
-    pub fn walk_from(&mut self, p: &Place, from: (At, u32)) -> Result[(At, u32), string]:
-        let (at, ty) = from
+    # What the steps of place `p` name from its root's `ty` at `at`, and its type.
+    pub fn down(&mut self, at: At, ty: u32, p: &Place) -> Result[(At, u32), string]:
         let mut at = at
         let ty = ty
         let k: usize = 0
@@ -1503,19 +1516,19 @@ impl['a] Lower['a]:
                 vs := self.values(v)?
                 in_memory := !vs.is_empty() && self.mem(ty)?.is_block()
                 .Ok((if in_memory: .Mem(vs[0], 0) else: .Values(vs), ty))
-            .Global(def, t) =>
-                at := match self.program.binding(def, t)?:
-                    .Number(bits) =>
-                        n := self.num(t)?
-                        At.Values([self.constant(&n, bits)])
-                    .At(data) =>
-                        At.Mem(self.f.add(.Named, .Some(self.reference()), &[], imm=u64(data)), 0)
-                    .Parts(names) => At.Globals(names)
-                .Ok((at, t))
+            .Global(def, t) => .Ok((self.binding(def, t, false)?, t))
             .Ptr(v) =>
                 if !p.proj.is_empty():
                     return .Err("a part behind a raw pointer")
                 .Ok((.Mem(self.one(v)?, 0), NONE))
+
+    # Where the top-level binding `def` of type `t` is: in memory, if it `lies`.
+    pub fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[At, string]:
+        match self.program.binding(def, t, lies)?:
+            .Number(bits) => .Ok(.Values(self.constant(t, bits)?))
+            .At(data) =>
+                .Ok(.Mem(self.f.add(.Named, .Some(self.reference()), &[], imm=u64(data)), 0))
+            .Parts(names) => .Ok(.Globals(names))
 
     # Step `k` of `proj` from the `ty` at `at`: what it names, its type, and how
     # many steps that took.
@@ -2026,7 +2039,7 @@ tests:
         fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]:
             .Ok(.Dead)
 
-        fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
+        fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[Binding, string]:
             .Err("no bindings")
 
         fn variable(&mut self, id: u32, writes: bool) -> u32:
