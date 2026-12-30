@@ -16,10 +16,10 @@
 ## the frame from the start, which a new run then makes at once. The others stay
 ## where they were.
 ##
-## Cost: a pass for the dominators, one for the uses, for each variable that no block
-## sets before a block reads it the blocks between that one and the nearest wait
-## or set, a union of the values that an address may be among, and a pass to write
-## the function.
+## Cost: a pass for the dominators, one for the uses, a search back over the blocks
+## for each 64 of the variables that a block reads where none that dominates it set
+## them, a union of the values that an address may be among, and a pass to write the
+## function.
 use pkg.low.func.{Func, NO_VALUE, Op, Ty, within}
 use std.cmp.{max, min}
 use std.mem.replace
@@ -145,61 +145,92 @@ fn values_past(f: &Func, block: &List[u32], span: &List[(u32, u32)]) -> List[boo
                 out[v] = true
     out
 
-# The variables that something may read after block `resumes`, before it sets them.
+# The variables that something may read after block `resumes`, before it sets them, and
+# how many blocks the search for them left.
 #
-# Cost: for each block that reads one before it sets it, where none that dominates it
-# does, the blocks from there back to those that set it, or up to one that a resumed
-# run comes to.
-fn vars_past(f: &Func, order: &List[u32], span: &List[(u32, u32)], resumes: u32) -> List[bool]:
+# Cost: a search back from the blocks that read one before they set it, where none that
+# dominates them does, to those that set it, or up to one that a resumed run comes to.
+# One search answers for 64 variables, as a word of their bits, and leaves a block
+# once, and once more for each loop that brings it a new one.
+fn vars_past(
+    f: &Func,
+    order: &List[u32],
+    span: &List[(u32, u32)],
+    resumes: u32,
+) -> (List[bool], usize):
     n := f.blocks.len()
     let mut out: List[bool] = List::filled(f.vars.len(), false)
-    let mut into: List[List[u32]] = [for _ in 0..n => []]
-    for b in order:
-        let (yes, no) = f.next[usize(*b)]
+    let mut place: List[u32] = List::filled(n, NO_VALUE)
+    for k in 0..order.len():
+        place[usize(order[k])] = u32(k)
+    # What comes before each block, by their places in `order`.
+    let mut into: List[List[u32]] = [for _ in order => []]
+    for k in 0..order.len():
+        let (yes, no) = f.next[usize(order[k])]
         for to in [yes, no]:
             if to != NO_VALUE:
-                into[usize(to)].push(*b)
+                into[usize(place[usize(to)])].push(u32(k))
     # The blocks that read each variable first, those that set it, and the last of
     # them that dominated all since.
     let mut reads: List[List[u32]] = [for _ in &f.vars => []]
     let mut sets: List[List[u32]] = [for _ in &f.vars => []]
     let mut above: List[u32] = List::filled(f.vars.len(), NO_VALUE)
-    for b in order:
-        at := span[usize(*b)]
-        for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+    for k in 0..order.len():
+        b := usize(order[k])
+        let here: u32? = .Some(u32(k))
+        for i in usize(f.blocks[b])..f.block_end(b):
             if f.op[i] != .Get && f.op[i] != .Set:
                 continue
             x := usize(f.imm[i])
-            has := above[x] != NO_VALUE && under(at, span[usize(above[x])])
+            has := above[x] != NO_VALUE && under(span[b], span[usize(above[x])])
             if f.op[i] == .Set:
                 if !has:
-                    above[x] = *b
-                if sets[x].last() != .Some(*b):
-                    sets[x].push(*b)
-            else if !has && reads[x].last() != .Some(*b):
-                reads[x].push(*b)
-    let mut mark: List[u32] = List::filled(n, NO_VALUE)
-    let mut ends_at: List[u32] = List::filled(n, NO_VALUE)
-    for x in 0..f.vars.len():
-        if reads[x].is_empty():
-            continue
-        for b in &sets[x]:
-            ends_at[usize(*b)] = u32(x)
-        let mut work = replace(&mut reads[x], [])
-        while !out[x]:
-            let .Some(b) = work.pop() else:
-                break
-            for from in into[usize(b)].iter().map(fn(b): *b):
-                if ends_at[usize(from)] == u32(x) || mark[usize(from)] == u32(x):
+                    above[x] = u32(b)
+                if sets[x].last() != here:
+                    sets[x].push(u32(k))
+            else if !has && reads[x].last() != here:
+                reads[x].push(u32(k))
+    asked := [for x in 0..f.vars.len() if !reads[x].is_empty() => x]
+    let left: usize = 0
+    let first: usize = 0
+    while first < asked.len():
+        some := asked.slice(first, min(first + 64, asked.len()))
+        first += 64
+        # The variables that each block reads or passes on, those that it sets, and
+        # those that the search went on with from there.
+        let mut needs: List[u64] = List::filled(order.len(), 0)
+        let mut has: List[u64] = List::filled(order.len(), 0)
+        let mut seen: List[u64] = List::filled(order.len(), 0)
+        for j in 0..some.len():
+            bit := 1u64 << u64(j)
+            for k in &reads[some[j]]:
+                needs[usize(*k)] |= bit
+            for k in &sets[some[j]]:
+                has[usize(*k)] |= bit
+        let past: u64 = 0
+        let more = true
+        while more:
+            more = false
+            for at in 0..order.len():
+                k := order.len() - 1 - at
+                new := needs[k] & ~seen[k] & ~past
+                if new == 0:
                     continue
-                # Only a resumed run comes from a block that the one that resumes
-                # dominates.
-                if under(span[usize(from)], span[usize(resumes)]):
-                    out[x] = true
-                    break
-                mark[usize(from)] = u32(x)
-                work.push(from)
-    out
+                seen[k] |= new
+                left += 1
+                for from in &into[k]:
+                    p := usize(*from)
+                    on := new & ~has[p] & ~past
+                    # Only a resumed run comes from a block that the one that resumes
+                    # dominates.
+                    if on != 0 && under(span[usize(order[p])], span[usize(resumes)]):
+                        past |= on
+                        continue
+                    more = more || p >= k && on & ~needs[p] != 0
+                    needs[p] |= on
+        for j in 0..some.len():
+            out[some[j]] = (past >> u64(j)) & 1 != 0
+    (out, left)
 
 # The slots whose bytes something may still name past a wait.
 #
@@ -471,7 +502,10 @@ pub fn over(f: &Func, k: &mut Kept) -> Func:
     past := if stays:
         Past { values: List::filled(n, false), vars: List::filled(f.vars.len(), false) }
     else:
-        Past { values: values_past(f, &block, &span), vars: vars_past(f, &order, &span, k.resumes) }
+        Past {
+            values: values_past(f, &block, &span),
+            vars: vars_past(f, &order, &span, k.resumes)._0,
+        }
     let mut slots: Map[u32, u32] = {}
     let (low, size) = (k.size, k.size)
     kept := slots_past(f, k, &past)
@@ -691,6 +725,9 @@ tests:
         number_at(f, at, seven)
         at
 
+    fn nothings(f: &mut Func, vs: &List[u32]) -> void:
+        pass
+
     fn uses(f: &mut Func, v: u32) -> void:
         _ := asked(f, .I64, &[v])
 
@@ -907,3 +944,109 @@ tests:
         assert_equal(out.verify(), .None)
         assert_equal(count(&out, .Const), 0)
         assert_equal(out.next, [(1, NO_VALUE), (2, NO_VALUE), (NO_VALUE, NO_VALUE)])
+
+    # A function of `n` waits, each in a block of its own, over a frame that it makes or
+    # goes on in. `starts` comes before all of them, `each` before each, and `ends`,
+    # which may add blocks, after all. Blocks: 0 looks whether there is a frame, 1
+    # makes that of a new run, 2 has one, 3 is `starts`, the next `n` wait, and one
+    # goes to `ends`; then one where a new run has a frame, one that leaves, and `n`
+    # that find where a run resumes.
+    fn waits(
+        n: u32,
+        vars: List[Ty],
+        starts: fn(&mut Func) -> List[u32],
+        each: fn(&mut Func, &List[u32]) -> void,
+        ends: fn(&mut Func, &List[u32]) -> void,
+    ) -> (Func, Kept):
+        let mut f = Func { params: [.I32], vars: [.I32] }
+        f.vars.extend(vars)
+        _ := f.block()
+        from := f.add(.Param, .Some(.I32), &[])
+        _ := f.add(.Set, .None, &[from], imm=0)
+        f.branch(from, 2, 1)
+        _ := f.block()
+        made := f.add(.Call, .Some(.I32), &[], imm=9)
+        _ := f.add(.Set, .None, &[made], imm=0)
+        f.jump(3)
+        _ := f.block()
+        head := 4u32
+        moves := head + n + 1
+        f.branch(from, 3, moves + 2)
+        _ := f.block()
+        vs := starts(&mut f)
+        f.jump(head)
+        for k in 0..n:
+            _ := f.block()
+            each(&mut f, &vs)
+            on := asked(&mut f, .I32, &[])
+            f.branch(on, moves, head + k + 1)
+        _ := f.block()
+        f.jump(moves + 2 + n)
+        _ := f.block()
+        f.branch(from, moves + 1, moves + 1)
+        _ := f.block()
+        _ := f.add(.Return, .None, &[])
+        for k in 0..n:
+            _ := f.block()
+            f.branch(from, head + k + 1, if k + 1 == n: head + n else: moves + 3 + k)
+        _ := f.block()
+        ends(&mut f, &vs)
+        _ := f.add(.Return, .None, &[])
+        k := Kept {
+            at: 0,
+            makes: 1,
+            there: 2,
+            start: 3,
+            moves,
+            leaves: moves + 1,
+            resumes: moves + 2,
+            size: 24,
+        }
+        (f, k)
+
+    it("the code of a function is linear in its waits, whatever lives over them all"):
+        size := fn(n: u32) -> usize:
+            let (f, mut k) = waits(
+                n,
+                [],
+                fn(f): [for _ in 0..5 => asked(f, .I64, &[])],
+                fn(f, vs): uses(f, vs[0]),
+                fn(f, vs):
+                    for v in vs:
+                        uses(f, *v)
+            )
+            out := over(&f, &mut k)
+            assert_equal((out.verify(), k.size), (.None, 24 + 5 * 8))
+            out.op.len()
+        let (few, many) = (size(50), size(200))
+        # One wait costs the same in both.
+        assert_equal(size(350) - many, many - few)
+        assert(many <= 16 * 200)
+
+    it("one search answers for 64 variables that are set on branches alone"):
+        # Both arms of a branch set each variable, after all the waits, and all the reads
+        # come after all the branches.
+        searched := fn(n: u32) -> (usize, usize, usize):
+            branches := fn(f: &mut Func, vs: &List[u32]) -> void:
+                for x in 1..=n:
+                    head := u32(f.blocks.len())
+                    f.branch(asked(f, .I32, &[]), head, head + 1)
+                    for _ in 0..2:
+                        _ := f.block()
+                        _ := f.add(.Set, .None, &[asked(f, .I64, &[])], imm=u64(x))
+                        f.jump(head + 2)
+                    _ := f.block()
+                for x in 1..=n:
+                    uses(f, f.add(.Get, .Some(.I64), &[], imm=u64(x)))
+            vars := [for _ in 0..n => Ty.I64]
+            let (f, mut k) = waits(n, vars, fn(f): [], nothings, branches)
+            let (past, left) = vars_past(&f, &reached(&f), &within(&f.next), k.resumes)
+            assert_equal(past, [for _ in 0..=n => false])
+            out := over(&f, &mut k)
+            assert_equal((out.verify(), k.size), (.None, 24))
+            (left, f.blocks.len(), out.op.len())
+        let (few, _, small) = searched(64)
+        let (many, blocks, large) = searched(256)
+        assert(few < blocks / 4)
+        assert(many < 4 * blocks)
+        assert(large <= 4 * small)
