@@ -108,15 +108,14 @@ rt:panic#7
 rt:panic#8
 rt:new
 rt:panic#9
+rt:alloc_class/3
 rt:alloc_class/4
-rt:alloc_class/5
 rt:list_buf
 rt:copy_elems
 rt:panic#10
 rt:drop_elems
 rt:alloc_class/1
 rt:alloc_class/2
-rt:alloc_class/3
 rt:pending_cancel
 rt:free_class_loaded
 rt:memory_copy/0/0

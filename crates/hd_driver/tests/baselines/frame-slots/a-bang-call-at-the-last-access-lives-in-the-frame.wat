@@ -95,12 +95,18 @@
             local.get $frame
             i32.const 32
             i32.add
-            local.tee $provider0
+            i32.store $heap offset=8
+            local.get $t1
+            i32.load $heap offset=8
             i64.const 0
             i64.store $heap
     ;; 18 |     bump!(&mut tally)
+            local.get $t1
+            i32.load $heap offset=8
+            local.set $provider0
+            local.get $t1
             local.get $provider0
-            i32.store $heap offset=8
+            i32.store $heap offset=12
     ;; 17 |     let mut tally = Tally { n: 0 }
           end
     ;; 18 |     bump!(&mut tally)
@@ -128,7 +134,7 @@
               end
               local.get $provider0
               local.get $t1
-              i32.load $heap offset=8
+              i32.load $heap offset=12
               local.get $t1
               i32.load $heap
               local.get $t1
@@ -206,12 +212,15 @@
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=8
+            i32.store $heap offset=12
             i32.const 1
             local.set $t6
             br 1
           end
     ;; 17 |     let mut tally = Tally { n: 0 }
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=12
           local.get $t1
           i32.const 0
           i32.store $heap offset=8

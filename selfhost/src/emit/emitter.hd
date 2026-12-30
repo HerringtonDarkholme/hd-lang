@@ -105,6 +105,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.count.{boundary, drop_reason, starts}
 use pkg.tir.tag
+use pkg.tir.topo.is_await
 use pkg.tir.tag.{
     COERCIONS,
     INTRINSIC_OPS,
@@ -616,7 +617,7 @@ fn lowers(t: u8) -> bool:
         || t == tag.OWN_LOANS
         || t == tag.IS
         || t == tag.GUARD
-        || susp.is_point(t)
+        || is_await(t)
     )
 
 impl Em:
@@ -679,8 +680,11 @@ impl Em:
         root := self.b.sub_root[usize(self.sub)]
         suspending := self.census.framed[usize(self.sub)]
         gives_there := self.sub == 0 && self.census.gives_there
-        let mut state = susp.plan(self, root)
-        points := !state.states.is_empty()
+        let mut state = Susp.none()
+        match self.b.suspends.get(usize(self.sub)):
+            .Some(plan) => state.plan = plan
+            .None => pass
+        points := suspending && state.plan.waits()
         let ret = inst.ret
         let mut plocals = self.facts.params.clone()
         address := if self.link.on(WASM64): I64 else: I32
@@ -694,9 +698,6 @@ impl Em:
         if suspending:
             params.push(address)
             state.on = true
-        else:
-            state.states = {}
-            state.ranges = {}
         self.susp = state
         cell.plan(self, suspending && points)?
         self.locals.clear()
@@ -1585,7 +1586,7 @@ impl Em:
             # A cleanup suite is a forbidden context
             # (`req.drive.block-on.indirect`). One that holds a bang call is
             # shielded instead, and that call is refused where it is lowered.
-            if w == NONE && self.susp.bangs.contains_key(&i):
+            if w == NONE && self.susp.plan.bangs.contains_key(&i):
                 self.susp.shield += 1
                 self.work.push(.Unshield)
             else if w == NONE:
@@ -1670,7 +1671,7 @@ impl Em:
             self.work.push(.Tested(a, to))
             self.enter(a, a)
             return .Ok(())
-        if susp.is_point(t):
+        if is_await(t):
             return susp.await(self, i, a, w)
         if t == tag.IS:
             self.comp(a, 0)?
@@ -1703,7 +1704,7 @@ impl Em:
             if a == I_TAG_MAP:
                 return tagmap.write(self, i)
             if a == I_EMPTY:
-                return value.empty(self, self.emptied(i))
+                return value.empty(self, self.facts.emptied(self.b, i))
             if a & ~IN_RANGE == I_STR_INDEX:
                 args := self.b.record(w)
                 return text.at(self, i, args[0], args[1], a & IN_RANGE == 0)
@@ -1739,20 +1740,6 @@ impl Em:
         # `Unreachable`, the last tag [`lowers`] takes.
         self.code.op(op.UNREACHABLE)
         .Ok(())
-
-    ## The place word of the move that `Empty` `i` follows, past that move's
-    ## counts.
-    pub fn emptied(&self, i: u32) -> u32:
-        blk := self.facts.blk[usize(i)]
-        list := self.b.a[usize(blk)]
-        let k = usize(self.facts.pos[usize(i)])
-        while k > 0:
-            k -= 1
-            x := usize(self.b.record_at(list, k))
-            t := self.b.tags[x]
-            if t != tag.RETAIN && t != tag.RELEASE:
-                return self.b.a[x]
-        self.b.a[usize(i)]
 
     ## `Match` `i` whose decision and arms are `blocks`: a block for each arm
     ## around the decision, which leaves for one of them, and one around all
