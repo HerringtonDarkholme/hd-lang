@@ -1,0 +1,181 @@
+## Signatures of many values, over the program's stack. A struct passes as its
+## fields, so one of a thousand fields is a thousand parameters. As in
+## `pkg.emit.passing`, whose rule and places these are, a function of more
+## parameters than `WIDTH` takes the address of a frame that holds them, and one
+## of more results takes, as its last parameter, the address of the frame to
+## write them to. LLVM passes such values by `byval` and `sret`.
+##
+## The caller makes the frame. The callee reads its parameters before anything
+## else runs, since its results go to the same bytes.
+##
+## Cost: one pass over the instructions, and what a wide signature adds is linear
+## in it.
+use pkg.emit.code.{I32, I64}
+use pkg.emit.passing.{counts, frame_of, lowered}
+use pkg.low.func.{Func, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.variant.{class_of, class_ty}
+
+fn classes(tys: &List[Ty]) -> List[u8]:
+    [for t in tys => class_of(*t)]
+
+# What call `i` takes and gives, but for the slot of a `CallValue`: the types of
+# its operands and of its results.
+fn called(f: &Func, i: usize) -> (List[Ty], List[Ty]):
+    let (from, to) = f.operands(i)
+    skip := if f.op[i] == .Call: 0usize else: 1
+    params := [for k in from + skip..to => f.ty[usize(f.args[k])].unwrap_or(.I32)]
+    let mut results: List[Ty] = []
+    let k = i
+    while k < f.op.len() && (k == i || f.op[k] == .Result):
+        match f.ty[k]:
+            .Some(ty) => results.push(ty)
+            .None => pass
+        k += 1
+    (params, results)
+
+fn is_wide(params: &List[Ty], results: &List[Ty]) -> bool:
+    counts(u32(params.len()), u32(results.len()))
+
+## Whether `f` is or calls a function of so many values.
+pub fn needed(f: &Func) -> bool:
+    if is_wide(&f.params, &f.results):
+        return true
+    for i in 0..f.op.len():
+        if f.op[i] == .Call || f.op[i] == .CallValue:
+            let (params, results) = called(f, i)
+            if is_wide(&params, &results):
+                return true
+    false
+
+fn bytes(ty: Ty) -> u8:
+    match ty:
+        .I32 => 4
+        .F32 => 4
+        .V128 => 16
+        _ => 8
+
+# The value of type `ty` at `off` bytes past `at`, and its next one there.
+fn load(out: &mut Func, ty: Ty, at: u32, off: u32) -> u32:
+    out.add(.LoadU, .Some(ty), &[at], imm=u64(off), size=bytes(ty))
+
+fn store(out: &mut Func, ty: Ty, at: u32, off: u32, v: u32) -> void:
+    _ := out.add(.Store, .None, &[at, v], imm=u64(off), size=bytes(ty))
+
+## `f` with every wide signature, its own and those that it calls, over the
+## stack. A reference is a `reference`.
+pub fn run(f: &Func, reference: Ty) -> Func:
+    let mut out = Func { vars: f.vars.clone() }
+    word := if reference == .I64: I64 else: I32
+    own := is_wide(&f.params, &f.results)
+    let mut frame = frame_of(&[], &[])
+    if own:
+        let (params, results) = (classes(&f.params), classes(&f.results))
+        frame = frame_of(&params, &results)
+        let (params, results) = lowered(&params, &results, word)
+        out.params = [for c in params => class_ty(c)]
+        out.results = [for c in results => class_ty(c)]
+    else:
+        out.params = f.params.clone()
+        out.results = f.results.clone()
+    many := !frame.params.classes.is_empty()
+    # The new value of each, the address of the function's own frame, and the
+    # parameters that lie there.
+    let mut now: List[u32] = List::with_capacity(f.op.len())
+    let base = NO_VALUE
+    let mut given: List[u32] = []
+    let next: usize = 0
+    let mut results: List[u32] = []
+    for i in 0..f.op.len():
+        if next < f.blocks.len() && usize(f.blocks[next]) == i:
+            _ := out.block()
+            next += 1
+            if i == 0 && own:
+                last := u64(out.params.len() - 1)
+                at := out.add(.Param, .Some(reference), &[], imm=last)
+                wide := if reference == .I64: at else: out.add(.WidenU, .Some(.I64), &[at])
+                heap := out.add(.Heap, .Some(.Ptr), &[])
+                base = out.add(.Offset, .Some(.Ptr), &[heap, wide])
+                for k in 0..frame.params.classes.len():
+                    given.push(load(&mut out, f.params[k], base, frame.params.offsets[k]))
+        op := f.op[i]
+        let (from, to) = f.operands(i)
+        args := [for k in from..to => now[usize(f.args[k])]]
+        if op == .Param && many:
+            now.push(given[usize(f.imm[i])])
+            continue
+        if op == .Return && !frame.results.classes.is_empty():
+            for k in 0..args.len():
+                store(&mut out, f.results[k], base, frame.results.offsets[k], args[k])
+            now.push(out.add(.Return, .None, &[]))
+            continue
+        if op == .Result && !results.is_empty():
+            now.push(results[usize(f.imm[i])])
+            continue
+        results = []
+        if op == .Call || op == .CallValue:
+            let (takes, gives) = called(f, i)
+            if is_wide(&takes, &gives):
+                skip := if op == .Call: 0usize else: 1
+                room := frame_of(&classes(&takes), &classes(&gives))
+                at := out.add(.Slot, .Some(.Ptr), &[], imm=room.bytes, size=u8(room.align))
+                let mut passed = args.slice(0, skip)
+                if room.params.classes.is_empty():
+                    passed.extend(args.slice(skip, args.len()))
+                else:
+                    for k in 0..takes.len():
+                        store(&mut out, takes[k], at, room.params.offsets[k], args[skip + k])
+                passed.push(out.add(.RefOf, .Some(reference), &[at]))
+                over := !room.results.classes.is_empty()
+                v := out.add(op, if over: .None else: f.ty[i], &passed, imm=f.imm[i])
+                # The frame is this function's, so the call can't take its place.
+                out.known[usize(v)] = f.known[i] & ~TAIL
+                if over:
+                    for k in 0..gives.len():
+                        results.push(load(&mut out, gives[k], at, room.results.offsets[k]))
+                now.push(if over: results[0] else: v)
+                continue
+        v := out.add(op, f.ty[i], &args, imm=f.imm[i], size=f.size[i])
+        out.known[usize(v)] = f.known[i]
+        now.push(v)
+    out.next = f.next.clone()
+    out
+
+tests:
+    use pkg.emit.passing.WIDTH
+    use std.testing.{assert, assert_equal}
+
+    # A function of `n` parameters that returns them all, by a call of itself.
+    fn through(n: usize) -> Func:
+        tys := List::filled(n, Ty.I64)
+        let mut f = Func { params: tys.clone(), results: tys }
+        _ := f.block()
+        args := [for k in 0..n => f.add(.Param, .Some(.I64), &[], imm=u64(k))]
+        let mut vs = [f.add(.Call, .Some(.I64), &args, imm=0)]
+        for k in 1..n:
+            vs.push(f.add(.Result, .Some(.I64), &[], imm=u64(k)))
+        _ := f.add(.Return, .None, &vs)
+        f
+
+    it("a wide function and its callers pass a frame"):
+        f := through(WIDTH + 1)
+        assert(needed(&f))
+        assert_equal(f.verify(), .None)
+        g := run(&f, .I32)
+        assert_equal(g.verify(), .None)
+        assert_equal((g.params.clone(), g.results.clone()), ([.I32], []))
+        assert(!needed(&g))
+        # The one address that the call takes is that of its frame.
+        at := g.op.position(fn(op): *op == .Call).unwrap()
+        let (from, to) = g.operands(at)
+        assert_equal(to - from, 1)
+        assert_equal(g.op[usize(g.args[from])], .RefOf)
+        loads := g.op.iter().filter(fn(op): *op == .LoadU).count()
+        assert_equal(loads, 2 * (WIDTH + 1))
+
+    it("the parameters are read before anything else runs"):
+        g := run(&through(WIDTH + 1), .I64)
+        first := g.op.position(fn(op): *op == .Store).unwrap()
+        assert_equal(g.op.iter().take(first).filter(fn(op): *op == .LoadU).count(), WIDTH + 1)
+
+    it("the most values that pass by themselves stay as they are"):
+        assert(!needed(&through(WIDTH)))

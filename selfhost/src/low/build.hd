@@ -12,11 +12,13 @@ use pkg.emit.frame.EXHAUSTED
 use pkg.emit.layout.{Leaf, outermost}
 use pkg.emit.op
 use pkg.emit.op.with
+use pkg.emit.passing.{counts, lowered}
 use pkg.emit.sym.{DataAddr, Global, Helper, Sym}
 use pkg.emit.unit.{Count, Ins, LOCAL, LOW, Of, Packed, Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.low.func.{COLD, Func, NO_VALUE, Op, SELDOM, TAIL, Ty}
 use pkg.low.stored.{small, stored}
+use pkg.low.wide
 use pkg.low.wasm.{Names, write}
 
 pub struct Build:
@@ -94,6 +96,8 @@ impl Build:
             let (yes, no) = b.f.next[k]
             b.f.next[k] = (b.block_of(yes), b.block_of(no))
         b.f.clear_unset()
+        if b.native && wide.needed(&b.f):
+            b.f = wide.run(&b.f, b.reference())
         slots := b.f.op.contains(&Op.Slot)
         first := b.names.from.len()
         if slots:
@@ -472,10 +476,11 @@ impl Build:
 
     ## Calls the function at `slot` of the table.
     pub fn call_at(&mut self, slot: u32, args: &List[u32], tys: &List[Ty]) -> List[u32]:
-        of := self.code.signature(
-            [for v in args => class(self.ty(*v))],
-            [for t in tys => class(*t)],
-        )
+        let mut params = [for v in args => class(self.ty(*v))]
+        let mut results = [for t in tys => class(*t)]
+        if self.native && counts(u32(params.len()), u32(results.len())):
+            (params, results) = lowered(&params, &results, class(self.reference()))
+        of := self.code.signature(params, results)
         name := self.names.add([.CallIndirect(of, Site { at: .None, tail: false })])
         let mut all = [slot]
         all.extend(args.clone())

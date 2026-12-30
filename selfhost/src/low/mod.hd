@@ -1,1 +1,18 @@
-pub use self.{blocks, build, call, func, intrinsic, lower, once, stored, tail, text, variant, wasm}
+pub use self.{
+    blocks,
+    build,
+    call,
+    func,
+    host,
+    intrinsic,
+    lanes,
+    lower,
+    once,
+    stored,
+    tail,
+    text,
+    variant,
+    vector,
+    wasm,
+    wide,
+}
