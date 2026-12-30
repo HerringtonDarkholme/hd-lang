@@ -708,6 +708,22 @@ isreg(Ref r)
 {
 	return rtype(r) == RTmp && r.val < Tmp0;
 }
+
+/* When neither successor of a conditional branch is the fallthrough block,
+ * prefer placing the hotter successor on the conditional jump (1 branch
+ * taken) and the colder successor on the trailing unconditional jump
+ * (2 branches). Also avoids arm64 cold stubs when only s2 is cold. */
+static inline int
+prefer_cond(Blk *b, Blk *s1, Blk *s2)
+{
+	if (s1->cold != s2->cold)
+		return !s1->cold;
+	if (s1->weight >= 0 && s2->weight >= 0 && s1->weight != s2->weight)
+		return s1->weight > s2->weight;
+	if (s1->loop != s2->loop)
+		return s1->loop > s2->loop;
+	return s1->id <= b->id && s2->id > b->id;
+}
 static inline int
 iscmp(int op, int *pk, int *pc)
 {

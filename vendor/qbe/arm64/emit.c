@@ -55,6 +55,7 @@ static struct {
 	{ Oand,    Ki, "and %=, %0, %1" },
 	{ Oor,     Ki, "orr %=, %0, %1" },
 	{ Oxor,    Ki, "eor %=, %0, %1" },
+	{ Oxandn,  Ki, "bic %=, %1, %0" },
 	{ Osar,    Ki, "asr %=, %0, %1" },
 	{ Oshr,    Ki, "lsr %=, %0, %1" },
 	{ Oshl,    Ki, "lsl %=, %0, %1" },
@@ -272,7 +273,10 @@ emitf(char *s, Ins *i, E *e)
 				pc = &e->fn->con[r.val];
 				n = pc->bits.i;
 				assert(pc->type == CBits);
-				if (i->op == Oafcmp) {
+				if (isxsel(i->op)) {
+					assert(KBASE(k) == 0 && n == 0);
+					fputs(k == Kl ? "xzr" : "wzr", e->f);
+				} else if (i->op == Oafcmp) {
 					assert(k == Kd ? n == 0 : (uint32_t)n == 0);
 					fputs("#0.0", e->f);
 				} else if (i->op == Oand || i->op == Oor || i->op == Oxor || i->op == Oatst) {
@@ -318,7 +322,8 @@ emitf(char *s, Ins *i, E *e)
 							m->offset.bits.i);
 				} else {
 					int sxtw = m->scale < 0;
-					int sc = sxtw ? -m->scale : m->scale;
+					int uxtw = m->scale >= 16;
+					int sc = sxtw ? -m->scale : (uxtw ? m->scale - 16 : m->scale);
 					int sh = 0;
 					assert(isreg(m->index));
 					if (sc == 2)
@@ -331,14 +336,16 @@ emitf(char *s, Ins *i, E *e)
 						assert(sc <= 1);
 					fprintf(e->f, "[%s, ",
 						rname(m->base.val, Kl));
-					if (sxtw) {
+					if (sxtw || uxtw) {
+						const char *extn = sxtw ? "sxtw" : "uxtw";
 						if (sh)
-							fprintf(e->f, "%s, sxtw #%d]",
+							fprintf(e->f, "%s, %s #%d]",
 								rname(m->index.val, Kw),
-								sh);
+								extn, sh);
 						else
-							fprintf(e->f, "%s, sxtw]",
-								rname(m->index.val, Kw));
+							fprintf(e->f, "%s, %s]",
+								rname(m->index.val, Kw),
+								extn);
 					} else if (sh)
 						fprintf(e->f, "%s, lsl #%d]",
 							rname(m->index.val, Kl),
@@ -611,6 +618,19 @@ emitins(Ins *i, E *e)
 		break;
 	case Onop:
 		break;
+	case Oaadd: case Oasub: case Oaand: case Oaor: case Oaxor: case Oabic: {
+		static const char *const mn[6] = {"add", "sub", "and", "orr", "eor", "bic"};
+		static const char *const shn[4] = {"lsl", "lsr", "asr", "ror"};
+		int st = (i->imm >> 6) & 3;
+		int sh = i->imm & 63;
+		char r0[8], r1[8], r2[8];
+		strcpy(r0, rname(i->to.val, i->cls));
+		strcpy(r1, rname(i->arg[0].val, i->cls));
+		strcpy(r2, rname(i->arg[1].val, i->cls));
+		fprintf(e->f, "\t%s\t%s, %s, %s, %s #%d\n",
+			mn[i->op - Oaadd], r0, r1, r2, shn[st], sh);
+		break;
+	}
 	case Oswap:
 		if (!isreg(i->arg[0]) || !isreg(i->arg[1]))
 			die("arm64: invalid Oswap operand");
@@ -1017,12 +1037,14 @@ arm64_w32_mask(const Ins *i, uint32_t mask)
 	return mask & ~bit;
 }
 
-/* The registers live after each block. Blocks go last to first, so that
- * one pass does all but the loops. */
+/* The registers live after each block. Precompute each block's exact
+ * transfer function in[b] = gen[b] | (out[b] & keep[b]) in one linear
+ * instruction pass, then run the backward dataflow fixpoint on bitmasks
+ * alone (O(I + V * iters) instead of O(I * iters)). */
 uint64_t *
 arm64_compute_gpr_out(Fn *fn)
 {
-	uint64_t *in, *out;
+	uint64_t *in, *out, *gen, *keep, *base_out;
 	uint64_t call_pres = 0, all_reg = 0;
 	int r, changed;
 	uint n;
@@ -1031,6 +1053,9 @@ arm64_compute_gpr_out(Fn *fn)
 
 	in = alloc(fn->nblk * sizeof *in);
 	out = alloc(fn->nblk * sizeof *out);
+	gen = alloc(fn->nblk * sizeof *gen);
+	keep = alloc(fn->nblk * sizeof *keep);
+	base_out = alloc(fn->nblk * sizeof *base_out);
 	for (r = R19; r <= LR; r++)
 		call_pres |= BIT(r);
 	call_pres |= BIT(SP);
@@ -1042,75 +1067,88 @@ arm64_compute_gpr_out(Fn *fn)
 	for (r = V0; r <= V30; r++)
 		all_reg |= BIT(r);
 
+	for (n = 0; n < fn->nblk; n++) {
+		uint64_t g = 0, k = all_reg, bo = 0;
+		b = fn->rpo[n];
+		if (b->jmp.type == Jret0) {
+			bo = call_pres;
+			if (rtype(b->jmp.arg) == RCall)
+				bo |= arm64_retregs(b->jmp.arg, 0) & all_reg;
+			else if (fn->retok == 1) {
+				if (rtype(fn->retarg) == RCall)
+					bo |= arm64_retregs(fn->retarg, 0) & all_reg;
+			} else
+				bo |= BIT(R0) | BIT(R1) | BIT(V0) | BIT(V1) | BIT(V2) | BIT(V3);
+		} else if (b->jmp.type == Jtail) {
+			bo = call_pres;
+		}
+		if (isreg(b->jmp.arg) && (all_reg & BIT(b->jmp.arg.val)))
+			bo |= BIT(b->jmp.arg.val);
+		base_out[b->id] = bo;
+
+		for (ins = &b->ins[b->nins]; ins > b->ins;) {
+			int j;
+			--ins;
+			if (ins->op == Ocall) {
+				uint64_t args;
+				if (rtype(ins->arg[1]) == RCall)
+					args = arm64_argregs(ins->arg[1], 0) & all_reg;
+				else
+					args = BIT(R0) | BIT(R1) | BIT(R2) | BIT(R3) | BIT(R4) | BIT(R5) | BIT(R6) | BIT(R7) | BIT(R8)
+						| BIT(V0) | BIT(V1) | BIT(V2) | BIT(V3) | BIT(V4) | BIT(V5) | BIT(V6) | BIT(V7);
+				if (isreg(ins->arg[0]) && (all_reg & BIT(ins->arg[0].val)))
+					args |= BIT(ins->arg[0].val);
+				g = (g & call_pres) | args;
+				k &= call_pres;
+				continue;
+			}
+			if (arm64_llsc(ins->op))
+				g |= BIT(R0) | BIT(R1);
+			if (isreg(ins->to) && (all_reg & BIT(ins->to.val))
+			&& ins->op != Osel0 && !isxsel(ins->op)) {
+				uint64_t db = ~BIT(ins->to.val);
+				g &= db;
+				k &= db;
+			}
+			for (j = 0; j < 2; j++) {
+				Ref a = ins->arg[j];
+				if (isreg(a) && (all_reg & BIT(a.val)))
+					g |= BIT(a.val);
+				else if (rtype(a) == RMem) {
+					Mem *m = &fn->mem[a.val];
+					if (isreg(m->base) && (all_reg & BIT(m->base.val)))
+						g |= BIT(m->base.val);
+					if (isreg(m->index) && (all_reg & BIT(m->index.val)))
+						g |= BIT(m->index.val);
+				}
+			}
+		}
+		gen[b->id] = g;
+		keep[b->id] = k;
+	}
+
 	do {
 		changed = 0;
 		for (n = fn->nblk; n-- > 0;) {
-			uint64_t live = 0;
 			b = fn->rpo[n];
-			if (b->jmp.type == Jret0) {
-				live = call_pres;
-				if (rtype(b->jmp.arg) == RCall)
-					live |= arm64_retregs(b->jmp.arg, 0) & all_reg;
-				else if (fn->retok == 1) {
-					/* simpljmp saved the original return before merging. */
-					if (rtype(fn->retarg) == RCall)
-						live |= arm64_retregs(fn->retarg, 0) & all_reg;
-				} else
-					live |= BIT(R0) | BIT(R1) | BIT(V0) | BIT(V1) | BIT(V2) | BIT(V3);
-			} else if (b->jmp.type == Jtail) {
-				/* its call comes first */
-				live = call_pres;
-			} else if (b->jmp.type == Jhlt) {
-				live = 0;
-			} else if (b->jmp.type == Jjtbl) {
+			uint id = b->id;
+			uint64_t live = base_out[id];
+			if (b->jmp.type == Jjtbl) {
 				uint32_t j;
 				if (b->s1)
 					live |= in[b->s1->id];
 				for (j = 0; j < b->njtbl; j++)
 					live |= in[b->jtbl[j]->id];
-			} else {
+			} else if (b->jmp.type != Jret0 && b->jmp.type != Jtail && b->jmp.type != Jhlt) {
 				if (b->s1)
 					live |= in[b->s1->id];
 				if (b->s2)
 					live |= in[b->s2->id];
 			}
-			if (isreg(b->jmp.arg) && (all_reg & BIT(b->jmp.arg.val)))
-				live |= BIT(b->jmp.arg.val);
-			out[b->id] = live;
-			for (ins = &b->ins[b->nins]; ins > b->ins;) {
-				int j;
-				--ins;
-				if (ins->op == Ocall) {
-					live &= call_pres;
-					if (rtype(ins->arg[1]) == RCall)
-						live |= arm64_argregs(ins->arg[1], 0) & all_reg;
-					else
-						live |= BIT(R0) | BIT(R1) | BIT(R2) | BIT(R3) | BIT(R4) | BIT(R5) | BIT(R6) | BIT(R7) | BIT(R8)
-							| BIT(V0) | BIT(V1) | BIT(V2) | BIT(V3) | BIT(V4) | BIT(V5) | BIT(V6) | BIT(V7);
-					if (isreg(ins->arg[0]) && (all_reg & BIT(ins->arg[0].val)))
-						live |= BIT(ins->arg[0].val);
-					continue;
-				}
-				if (arm64_llsc(ins->op))
-					live |= BIT(R0) | BIT(R1);
-				if (isreg(ins->to) && (all_reg & BIT(ins->to.val))
-				&& ins->op != Osel0 && !isxsel(ins->op))
-					live &= ~BIT(ins->to.val);
-				for (j = 0; j < 2; j++) {
-					Ref a = ins->arg[j];
-					if (isreg(a) && (all_reg & BIT(a.val)))
-						live |= BIT(a.val);
-					else if (rtype(a) == RMem) {
-						Mem *m = &fn->mem[a.val];
-						if (isreg(m->base) && (all_reg & BIT(m->base.val)))
-							live |= BIT(m->base.val);
-						if (isreg(m->index) && (all_reg & BIT(m->index.val)))
-							live |= BIT(m->index.val);
-					}
-				}
-			}
-			if (live != in[b->id]) {
-				in[b->id] = live;
+			out[id] = live;
+			uint64_t bi = gen[id] | (live & keep[id]);
+			if (bi != in[id]) {
+				in[id] = bi;
 				changed = 1;
 			}
 		}
@@ -1152,10 +1190,34 @@ arm64_ubfx(Fn *fn, Ins *i, Ins *u, Ins *end, uint64_t live_out, ArmUbfx *out)
 	Con *c;
 	uint64_t m;
 
-	if (i->op != Oshr || KBASE(i->cls) || !isreg(i->to) || i->to.val == SP
+	if ((i->op != Oshr && i->op != Oand) || KBASE(i->cls) || !isreg(i->to) || i->to.val == SP
 	|| !isreg(i->arg[0]) || i->arg[0].val == SP || rtype(i->arg[1]) != RCon
 	|| !req(u->arg[0], i->to) || !isreg(u->to) || u->to.val == SP)
 		return 0;
+	if (i->op == Oand) {
+		Con *cs;
+		if (u->op != Oshr || u->cls != i->cls || rtype(u->arg[1]) != RCon)
+			return 0;
+		c = &fn->con[i->arg[1].val];
+		cs = &fn->con[u->arg[1].val];
+		if (c->type != CBits || cs->type != CBits
+		|| cs->bits.i < 1 || cs->bits.i >= bits)
+			return 0;
+		out->lsb = (uint)cs->bits.i;
+		m = (uint64_t)c->bits.i;
+		if (bits == 32)
+			m &= UINT32_MAX;
+		m >>= out->lsb;
+		if (!m || (m & (m+1)))
+			return 0;
+		width = 0;
+		while (m) {
+			width++;
+			m >>= 1;
+		}
+		out->width = width;
+		return req(u->to, i->to) || arm64_reg_dead_after(fn, u+1, end, i->to, live_out);
+	}
 	c = &fn->con[i->arg[1].val];
 	if (c->type != CBits || c->bits.i < 1 || c->bits.i >= bits)
 		return 0;
@@ -1569,13 +1631,13 @@ arm64_emitfn(Fn *fn, FILE *out)
 	};
 	static THREAD int id0;
 	int s, n, c, lbl, far, *r;
-	Blk *b, *s1, *s2, *t;
+	Blk *b, *s1, *s2, *t, *prev_blk = 0;
 	Ins *i;
 	E *e;
 	TailPlan tp = {0};
 	TailCost tc;
 	uchar *tbzp;
-	Ins *carry = 0;
+	Ins *carry = 0, *carry_cmp = 0;
 
 	if (objmode) {
 		arm64_encfn(fn);
@@ -1689,13 +1751,19 @@ Body:
 		if (tp.dead && tp.dead[b->id]) {
 			/* empty return block only tail calls led to */
 			lbl = 1;
+			carry_cmp = 0;
 			continue;
 		}
 		if (lbl || b->npred > 1)
 			fprintf(e->f, "%s%d:\n", T.asloc, id0+b->id);
+		Ins *last_cmp = (!lbl && b->npred == 1 && b->pred[0] == prev_blk)
+			? carry_cmp : 0;
+		carry_cmp = 0;
+		prev_blk = b;
 		for (i=b->ins; i!=&b->ins[b->nins]; i++) {
 			if (i == cbz_ins || i == flag_ins || i == tail) {
 				w32_mask = 0;
+				last_cmp = 0;
 				continue;
 			}
 			if (arm64_moveback(b->ins, i, mov64)) {
@@ -1705,7 +1773,7 @@ Body:
 			&& isreg(i->to) && i->to.val >= R0 && i->to.val <= LR && (w32_mask & W32BIT(i->to.val)))
 				continue;
 			ArmUbfx ub;
-			if (i->op == Oshr && i+1 < b->ins+b->nins && i+1 != cbz_ins
+			if ((i->op == Oshr || i->op == Oand) && i+1 < b->ins+b->nins && i+1 != cbz_ins
 			&& i+1 != flag_ins && i+1 != tail
 			&& arm64_ubfx(fn, i, i+1, b->ins+b->nins, live_out, &ub)) {
 				uint32_t bit = W32BIT(i[1].to.val);
@@ -1714,6 +1782,8 @@ Body:
 				fprintf(e->f, "\tubfx\t%s, %s, #%u, #%u\n", rd,
 					rname(i->arg[0].val, i->cls), ub.lsb, ub.width);
 				w32_mask = ub.width <= 32 ? w32_mask | bit : w32_mask & ~bit;
+				if (last_cmp && arm64_clobbers_cmp(i+1, last_cmp))
+					last_cmp = 0;
 				i++;
 				continue;
 			}
@@ -1723,6 +1793,8 @@ Body:
 			&& arm64_pageoff_ls(fn, i, i+1, &b->ins[b->nins], live_out, &pl)) {
 				emit_pageoff_ls(e->f, &pl);
 				w32_mask = arm64_w32_mask(i+1, arm64_w32_mask(i, w32_mask));
+				if (last_cmp && (arm64_clobbers_cmp(i, last_cmp) || arm64_clobbers_cmp(i+1, last_cmp)))
+					last_cmp = 0;
 				i++;
 				continue;
 			}
@@ -1741,6 +1813,8 @@ Body:
 						strcpy(ra, rname(i1->arg[0].val, i->cls));
 						fprintf(e->f, "\tmsub\t%s, %s, %s, %s\n", rd, rn, rm, ra);
 						w32_mask = arm64_w32_mask(i1, w32_mask);
+						if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
+							last_cmp = 0;
 						i++;
 						continue;
 					}
@@ -1755,6 +1829,8 @@ Body:
 						strcpy(ra, rname(ra_ref.val, i->cls));
 						fprintf(e->f, "\tmadd\t%s, %s, %s, %s\n", rd, rn, rm, ra);
 						w32_mask = arm64_w32_mask(i1, w32_mask);
+						if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
+							last_cmp = 0;
 						i++;
 						continue;
 					}
@@ -1778,8 +1854,11 @@ Body:
 							i1->op == Osub && i->op != Orotr ? "sub" :
 							i1->op == Oand ? "and" :
 							i1->op == Oor ? "orr" :
-							i1->op == Oxor ? "eor" : 0;
-						Ref ra_ref = req(i1->arg[1], i->to) ? i1->arg[0]
+							i1->op == Oxor ? "eor" :
+							i1->op == Oxandn ? "bic" : 0;
+						Ref ra_ref =
+							i1->op == Oxandn ? (req(i1->arg[0], i->to) ? i1->arg[1] : R)
+							: req(i1->arg[1], i->to) ? i1->arg[0]
 							: i1->op != Osub && req(i1->arg[0], i->to) ? i1->arg[1] : R;
 						if (opname && isreg(ra_ref)
 						&& ra_ref.val != SP && !req(ra_ref, i->to)) {
@@ -1789,6 +1868,8 @@ Body:
 							strcpy(rsh, rname(i->arg[0].val, i->cls));
 							fprintf(e->f, "\t%s\t%s, %s, %s, %s #%u\n", opname, rd, rbase, rsh, shname, sh);
 							w32_mask = arm64_w32_mask(i1, w32_mask);
+							if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
+								last_cmp = 0;
 							i++;
 							continue;
 						}
@@ -1805,6 +1886,8 @@ Body:
 				fprintf(e->f, "\t%s\t%s, %s, [x29, #%u]\n",
 					pair.load ? "ldp" : "stp", lo, hi, pair.offset);
 				w32_mask = arm64_w32_mask(i+1, arm64_w32_mask(i, w32_mask));
+				if (last_cmp && (arm64_clobbers_cmp(i, last_cmp) || arm64_clobbers_cmp(i+1, last_cmp)))
+					last_cmp = 0;
 				i++;
 				continue;
 			}
@@ -1842,6 +1925,8 @@ Body:
 							else
 								fprintf(e->f, "\tldp\t%s, %s, [%s, #%"PRIi64"]\n", r1, r2, rb, lo_off);
 							w32_mask = arm64_w32_mask(i+1, arm64_w32_mask(i, w32_mask));
+							if (last_cmp && (arm64_clobbers_cmp(i, last_cmp) || arm64_clobbers_cmp(i+1, last_cmp)))
+								last_cmp = 0;
 							i++;
 							continue;
 						}
@@ -1925,10 +2010,14 @@ Body:
 						if (inv >= 0) {
 							char rbuf[4];
 							int cc_idx = (int)i2->op - Oxsel;
-							emitins(i1, e);
+							if (!last_cmp || !arm64_samecmp(fn, last_cmp, i1)) {
+								Ins ctmp = *i1;
+								emitins(&ctmp, e);
+							}
 							strcpy(rbuf, rname(ra.val, i2->cls));
 							fprintf(e->f, "\tcinc\t%s, %s, %s\n", rbuf, rbuf, ctoa[cc_idx][inv]);
 							w32_mask = arm64_w32_mask(i2, w32_mask);
+							last_cmp = arm64_clobbers_cmp(i2, i1) ? 0 : i1;
 							i += 2;
 							continue;
 						}
@@ -1937,6 +2026,13 @@ Body:
 			}
 			if (b->jmp.type == Jtail && i == lastcall(b))
 				break;
+			if (arm64_iscmp(i->op)) {
+				if (last_cmp && arm64_samecmp(fn, last_cmp, i))
+					continue;
+				last_cmp = i;
+			} else if (last_cmp && arm64_clobbers_cmp(i, last_cmp)) {
+				last_cmp = 0;
+			}
 			uint32_t next_w32 = arm64_w32_mask(i, w32_mask);
 			Ins tmp = *i;
 			emitins(&tmp, e);
@@ -1998,6 +2094,7 @@ Body:
 			else {
 				lbl = 0;
 				carry = arm64_lastcopy(b->ins, &b->ins[b->nins], mov64);
+				carry_cmp = last_cmp;
 			}
 			break;
 		}
@@ -2011,7 +2108,7 @@ Body:
 			s1 = b->s1;
 			s2 = b->s2;
 			if (b->link == s2
-			|| (b->link != s1 && s1->id <= b->id && s2->id > b->id)) {
+			|| (b->link != s1 && prefer_cond(b, s1, s2))) {
 				t = s1;
 				s1 = s2;
 				s2 = t;
@@ -2082,8 +2179,10 @@ Body:
 					"\tb\t%s%d\n",
 					T.asloc, id0+s1->id
 				);
-			else
+			else {
 				lbl = 0;
+				carry_cmp = last_cmp;
+			}
 			break;
 		}
 	}

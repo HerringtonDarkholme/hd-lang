@@ -161,8 +161,7 @@ compile(Fn *fn, FILE *outf)
 	}
 	if (fuse_rotate(fn))
 		filluse(fn);
-	if (hdopt(fn))
-		filluse(fn);
+	hdopt(fn);
 	if (T.gpr0 == 1 && !T.arm64) {
 		splitpaths(fn);
 		freefp(fn);
@@ -184,7 +183,6 @@ compile(Fn *fn, FILE *outf)
 			arm64_hoist_consts(fn);
 	}
 	filllive(fn);
-	fillloop(fn);
 	if (loopsplit(fn)) {
 		fillcfg(fn);
 		filllive(fn);

@@ -672,18 +672,100 @@ typedef struct {
 	double cost;  /* of the stores below */
 } Site;
 
-static int
-sitecmp(const void *pa, const void *pb)
+static inline int
+site_lt(const Site *a, const Site *b)
 {
-	const Site *a, *b;
-
-	a = pa;
-	b = pb;
-	if (a->t != b->t)
-		return a->t < b->t ? -1 : 1;
 	if (a->pre != b->pre)
-		return a->pre < b->pre ? -1 : 1;
-	return a->read - b->read;
+		return a->pre < b->pre;
+	return a->read < b->read;
+}
+
+typedef struct { uint lo, hi, depth; } SiteFrame;
+
+static void
+sort_site_bucket(Site *a, uint n)
+{
+	SiteFrame stk[64];
+	int sp = 0;
+	uint d = 0, m = n;
+
+	if (n <= 1)
+		return;
+	while (m > 1) {
+		d += 2;
+		m >>= 1;
+	}
+	stk[sp++] = (SiteFrame){0, n, d};
+	while (sp > 0) {
+		uint lo = stk[--sp].lo;
+		uint hi = stk[sp].hi;
+		uint dl = stk[sp].depth;
+		while (hi - lo > 16) {
+			if (dl == 0) {
+				uint start = (hi - lo) / 2, end = hi - lo;
+				Site *h = a + lo;
+				while (end > 1) {
+					uint root;
+					if (start > 0) {
+						start--;
+					} else {
+						Site tmp = h[0];
+						end--;
+						h[0] = h[end];
+						h[end] = tmp;
+					}
+					root = start;
+					while (2 * root + 1 < end) {
+						uint ch = 2 * root + 1;
+						if (ch + 1 < end && site_lt(&h[ch], &h[ch + 1]))
+							ch++;
+						if (site_lt(&h[root], &h[ch])) {
+							Site tmp = h[root];
+							h[root] = h[ch];
+							h[ch] = tmp;
+							root = ch;
+						} else
+							break;
+					}
+				}
+				lo = hi;
+				break;
+			}
+			dl--;
+			uint mid = lo + ((hi - lo) >> 1);
+			if (site_lt(&a[mid], &a[lo])) { Site t = a[lo]; a[lo] = a[mid]; a[mid] = t; }
+			if (site_lt(&a[hi-1], &a[lo])) { Site t = a[lo]; a[lo] = a[hi-1]; a[hi-1] = t; }
+			if (site_lt(&a[hi-1], &a[mid])) { Site t = a[mid]; a[mid] = a[hi-1]; a[hi-1] = t; }
+			Site piv = a[mid];
+			uint i = lo, j = hi;
+			for (;;) {
+				while (site_lt(&a[i], &piv)) i++;
+				do { j--; } while (site_lt(&piv, &a[j]));
+				if (i >= j) break;
+				Site t = a[i]; a[i] = a[j]; a[j] = t;
+				i++;
+			}
+			uint cut = j + 1;
+			if (cut - lo < hi - cut) {
+				if (hi - cut > 1)
+					stk[sp++] = (SiteFrame){cut, hi, dl};
+				hi = cut;
+			} else {
+				if (cut - lo > 1)
+					stk[sp++] = (SiteFrame){lo, cut, dl};
+				lo = cut;
+			}
+		}
+		for (uint i = lo + 1; i < hi; i++) {
+			Site v = a[i];
+			uint j = i;
+			while (j > lo && site_lt(&v, &a[j - 1])) {
+				a[j] = a[j - 1];
+				j--;
+			}
+			a[j] = v;
+		}
+	}
 }
 
 static void
@@ -710,17 +792,16 @@ haslive(int *live, int n, int t)
 
 /* reads of values from their slots on the edge from b to s */
 static void
-edgesites(Blk *b, Blk *s, Site **st, uint *nst, char *one, uint *pre)
+edgesites(Blk *b, Blk *s, Site **st, uint *nst, char *one, uint *pre,
+	const uint *out_stamp, uint stamp)
 {
 	Phi *p;
-	int i, j, t;
+	int j, t;
 	uint a;
 
-	for (i=0, j=0; j<s->nlivein_t; j++) {
+	for (j=0; j<s->nlivein_t; j++) {
 		t = s->livein_t[j];
-		while (i < b->nliveout_t && b->liveout_t[i] < t)
-			i++;
-		if (one[t] && (i == b->nliveout_t || b->liveout_t[i] != t))
+		if (one[t] && out_stamp[t] != stamp)
 			addsite(st, nst, t, b, pre, 1);
 	}
 	for (p=s->phi; p; p=p->link)
@@ -728,7 +809,7 @@ edgesites(Blk *b, Blk *s, Site **st, uint *nst, char *one, uint *pre)
 			if (p->blk[a] != b || rtype(p->arg[a]) != RTmp)
 				continue;
 			t = p->arg[a].val;
-			if (one[t] && !haslive(b->liveout_t, b->nliveout_t, t))
+			if (one[t] && out_stamp[t] != stamp)
 				addsite(st, nst, t, b, pre, 1);
 		}
 }
@@ -864,6 +945,8 @@ placestores(Fn *fn_)
 
 	st = vnew(0, sizeof st[0], PFn);
 	nst = 0;
+	uint *out_stamp = alloc(fn->ntmp * sizeof out_stamp[0]);
+	uint stamp = 0;
 	for (b=fn->start; b; b=b->link) {
 		for (k=0; k<b->nlivein_t; k++)
 			if (one[b->livein_t[k]])
@@ -889,16 +972,40 @@ placestores(Fn *fn_)
 				if (one[t])
 					addsite(&st, &nst, t, b, pre, 1);
 			}
-		if (b->s1)
-			edgesites(b, b->s1, &st, &nst, one, pre);
-		if (b->s2 && b->s2 != b->s1)
-			edgesites(b, b->s2, &st, &nst, one, pre);
-		for (n=0; n<(int)b->njtbl; n++)
-			if (firstto(b, n))
-				edgesites(b, b->jtbl[n], &st, &nst, one, pre);
+		if (b->s1 || b->s2 || b->njtbl) {
+			stamp++;
+			for (k=0; k<b->nliveout_t; k++)
+				out_stamp[b->liveout_t[k]] = stamp;
+			if (b->s1)
+				edgesites(b, b->s1, &st, &nst, one, pre, out_stamp, stamp);
+			if (b->s2 && b->s2 != b->s1)
+				edgesites(b, b->s2, &st, &nst, one, pre, out_stamp, stamp);
+			for (n=0; n<(int)b->njtbl; n++)
+				if (firstto(b, n))
+					edgesites(b, b->jtbl[n], &st, &nst, one, pre, out_stamp, stamp);
+		}
 	}
 
-	qsort(st, nst, sizeof st[0], sitecmp);
+	/* Counting-sort sites by temp t (O(nst + ntmp)), then sort each
+	 * temp's small bucket by (pre, read). */
+	if (nst > 1) {
+		uint *cnt = alloc((size_t)(fn->ntmp + 1) * sizeof cnt[0]);
+		Site *st2 = alloc((size_t)nst * sizeof st2[0]);
+		for (m=0; m<nst; m++)
+			cnt[st[m].t + 1]++;
+		for (t=1; t<=fn->ntmp; t++)
+			cnt[t] += cnt[t - 1];
+		uint *pos = alloc((size_t)fn->ntmp * sizeof pos[0]);
+		memcpy(pos, cnt, (size_t)fn->ntmp * sizeof pos[0]);
+		for (m=0; m<nst; m++)
+			st2[pos[st[m].t]++] = st[m];
+		for (t=0; t<fn->ntmp; t++) {
+			uint s0 = cnt[t], s1 = cnt[t + 1];
+			if (s1 - s0 > 1)
+				sort_site_bucket(st2 + s0, s1 - s0);
+		}
+		st = st2;
+	}
 	add = vnew(0, sizeof add[0], PFn);
 	nadd = 0;
 	for (m=0; m<nst; m=e) {
