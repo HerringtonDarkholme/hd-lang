@@ -5,6 +5,7 @@ pub use self.{
     load_reuse,
     loop_loads,
     memory,
+    narrow,
     peel,
     places,
     readback,

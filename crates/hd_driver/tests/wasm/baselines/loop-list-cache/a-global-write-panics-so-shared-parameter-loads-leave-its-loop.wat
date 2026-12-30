@@ -12,148 +12,76 @@
     local.get $read
     i32.load $heap
     local.set $read
-    i32.const 5
-    local.get $t0
-    i32.lt_u
-    if
-      block
-        loop
-          local.get $t1
-          i32.const 3
-          i32.ge_u
-          br_if 1
-          local.get $t1
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t1
+    block
+      loop
+        local.get $t1
+        i32.const 3
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
     ;; 11 |         GLOBAL.push(i)
-          i32.const 44 ;; &GLOBAL
-          i32.load $heap offset=8
-          local.set $size
-          i32.const 44 ;; &GLOBAL
-          i32.load $heap offset=4
-          local.get $size
-          i32.le_u
-          if
-            i32.const 1
-            i32.const -1
-            local.get $size
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            i32.const 44 ;; &GLOBAL
-            local.get $size
-            i32.const 1
-            i32.add
-            call $"impl[T] List[T].reserve_for[usize]"
-          end
-          i32.const 44 ;; &GLOBAL
-          i32.load $heap
-          local.get $size
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $value
-          i32.store $heap
-          i32.const 44 ;; &GLOBAL
-          local.get $size
+        i32.const 44 ;; &GLOBAL
+        i32.load $heap offset=8
+        local.set $size
+        i32.const 44 ;; &GLOBAL
+        i32.load $heap offset=4
+        local.get $size
+        i32.le_u
+        if
           i32.const 1
-          i32.add
-          i32.store $heap offset=8
-    ;; 12 |         total += read[3 + i]
-          i32.const 3
-          local.get $value
-          i32.add
-          local.set $value
-          local.get $total
-          local.get $read
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total
-    ;; 10 |     for i in 0..3:
-          br 0
-        end
-      end
-    else
-      block
-        loop
-          local.get $t1
-          i32.const 3
-          i32.ge_u
-          br_if 1
-          local.get $t1
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t1
-    ;; 11 |         GLOBAL.push(i)
-          i32.const 44 ;; &GLOBAL
-          i32.load $heap offset=8
-          local.set $size
-          i32.const 44 ;; &GLOBAL
-          i32.load $heap offset=4
+          i32.const -1
           local.get $size
-          i32.le_u
+          i32.sub
+          i32.gt_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $size
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            i32.const 44 ;; &GLOBAL
-            local.get $size
-            i32.const 1
-            i32.add
-            call $"impl[T] List[T].reserve_for[usize]"
-          end
-          i32.const 44 ;; &GLOBAL
-          i32.load $heap
-          local.get $size
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $value
-          i32.store $heap
-          i32.const 44 ;; &GLOBAL
-          local.get $size
-          i32.const 1
-          i32.add
-          i32.store $heap offset=8
-    ;; 12 |         total += read[3 + i]
-          i32.const 3
-          local.get $value
-          i32.add
-          local.tee $value
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic'2
+            call $rt:panic'1
             unreachable
           end
-          local.get $total
-          local.get $read
-          local.get $value
-          i32.const 4
-          i32.mul
+          i32.const 44 ;; &GLOBAL
+          local.get $size
+          i32.const 1
           i32.add
-          i32.load $heap
-          i32.add
-          local.set $total
-    ;; 10 |     for i in 0..3:
-          br 0
+          call $"impl[T] List[T].reserve_for[usize]"
         end
+        i32.const 44 ;; &GLOBAL
+        i32.load $heap
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        i32.const 44 ;; &GLOBAL
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=8
+    ;; 12 |         total += read[3 + i]
+        i32.const 3
+        local.get $value
+        i32.add
+        local.tee $value
+        local.get $t0
+        i32.ge_u
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $total
+        local.get $read
+        local.get $value
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $total
+    ;; 10 |     for i in 0..3:
+        br 0
       end
     end
     ;; ...

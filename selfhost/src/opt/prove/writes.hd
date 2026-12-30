@@ -116,9 +116,9 @@ fn site(p: &Facts, d: &Defs, key: u32) -> Site:
 fn exclusive_formal(p: &Facts, l: u32, x: u32) -> bool:
     p.cx.mutable_ref(p.b.local_ty[usize(l)]) && p.fixed(x, usize(l))
 
-# The value of the pointer that raw write `x` goes through, when it writes
-# only where that points; `NONE` for a write of another kind.
-fn raw_pointer(p: &Facts, x: u32) -> u32:
+## The value of the pointer that raw write `x` goes through, when it writes
+## only where that points; `NONE` for a write of another kind.
+pub fn raw_pointer(p: &Facts, x: u32) -> u32:
     b := &p.b
     i := usize(x)
     if b.tags[i] == CALL:
@@ -224,6 +224,10 @@ impl Written:
         for row in &path:
             self.rooms[*row] = found
         found
+
+    ## Whether instruction `x` may write any parameter's referent.
+    pub fn reaches(&self, x: u32) -> bool:
+        self.unknown[usize(x)] != self.unknown[usize(x) + 1]
 
     ## Whether an instruction from `lo` to `hi` may write what a load of
     ## `class` below parameter `root` reads.

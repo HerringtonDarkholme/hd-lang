@@ -7,63 +7,44 @@
     ;; ...
     ;; 14 |     for x in 0..e:
     local.get $t0
+    local.tee $n
     local.get $t1
-    i32.le_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $t2
-          local.get $t0
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $n
-          i32.const 1
-          i32.add
-          local.set $t2
+      local.get $t1
+      local.set $n
+    end
+    block
+      loop
+        local.get $t2
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t2
+        local.tee $wide
+        i32.const 1
+        i32.add
+        local.set $t2
     ;; 15 |         found += usize(counts[x])
-          local.get $found
-          local.get $alignment
-          local.get $n
-          i32.add
-          i32.load8_u $heap
-          i32.add
-          local.set $found
+        local.get $found
+        local.get $alignment
+        local.get $wide
+        i32.add
+        i32.load8_u $heap
+        i32.add
+        local.set $found
     ;; 14 |     for x in 0..e:
-          br 0
-        end
+        br 0
       end
-    else
-      block
-        loop
-          local.get $t2
-          local.get $t0
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $n
-          i32.const 1
-          i32.add
-          local.set $t2
+    end
+    local.get $t2
+    local.get $t0
+    i32.lt_u
+    if
     ;; 15 |         found += usize(counts[x])
-          local.get $n
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $found
-          local.get $alignment
-          local.get $n
-          i32.add
-          i32.load8_u $heap
-          i32.add
-          local.set $found
+      call $rt:panic
+      unreachable
     ;; 14 |     for x in 0..e:
-          br 0
-        end
-      end
     end
     local.get $capacity
     if

@@ -105,6 +105,12 @@ impl Trip:
     pub fn goes_on(&self, x: u32) -> bool:
         self.next[self.slot(x)] & ON != 0
 
+    ## Whether the loop may be left right after instruction `x`, or from the start
+    ## of block `x`.
+    pub fn leaves(&self, p: &Facts, x: u32) -> bool:
+        k := self.slot(x)
+        (if p.b.tags[usize(x)] == BLOCK: self.ways[k] else: self.next[k]) & OUT != 0
+
     pub fn slot(&self, x: u32) -> usize:
         usize(x - self.first)
 

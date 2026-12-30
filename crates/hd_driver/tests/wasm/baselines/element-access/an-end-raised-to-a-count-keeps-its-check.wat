@@ -3,72 +3,53 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $widened (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $alignment i32) (local $t1 i32) (local $found i32) (local $t2 i32)
+  (func $widened (param $n i32) (result i32) (local $t0 i32) (local $capacity'2 i32) (local $capacity'1 i32) (local $alignment i32) (local $t1 i32) (local $found i32) (local $t2 i32)
     ;; ...
     ;; 12 |     for x in 0..e:
     local.get $t0
+    local.tee $n
     local.get $t1
-    i32.le_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $t2
-          local.get $t0
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $n
-          i32.const 1
-          i32.add
-          local.set $t2
+      local.get $t1
+      local.set $n
+    end
+    block
+      loop
+        local.get $t2
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t2
+        local.tee $capacity'1
+        i32.const 1
+        i32.add
+        local.set $t2
     ;; 13 |         found += usize(counts[x])
-          local.get $found
-          local.get $alignment
-          local.get $n
-          i32.add
-          i32.load8_u $heap
-          i32.add
-          local.set $found
+        local.get $found
+        local.get $alignment
+        local.get $capacity'1
+        i32.add
+        i32.load8_u $heap
+        i32.add
+        local.set $found
     ;; 12 |     for x in 0..e:
-          br 0
-        end
-      end
-    else
-      block
-        loop
-          local.get $t2
-          local.get $t0
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $n
-          i32.const 1
-          i32.add
-          local.set $t2
-    ;; 13 |         found += usize(counts[x])
-          local.get $n
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $found
-          local.get $alignment
-          local.get $n
-          i32.add
-          i32.load8_u $heap
-          i32.add
-          local.set $found
-    ;; 12 |     for x in 0..e:
-          br 0
-        end
+        br 0
       end
     end
-    local.get $capacity
+    local.get $t2
+    local.get $t0
+    i32.lt_u
+    if
+    ;; 13 |         found += usize(counts[x])
+      call $rt:panic
+      unreachable
+    ;; 12 |     for x in 0..e:
+    end
+    local.get $capacity'2
     if
       local.get $alignment
-      local.get $capacity
+      local.get $capacity'2
       call $free_room
     end
     ;; ...

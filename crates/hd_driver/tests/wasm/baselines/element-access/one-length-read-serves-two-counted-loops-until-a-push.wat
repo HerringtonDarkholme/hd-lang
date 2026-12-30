@@ -205,74 +205,53 @@
     i32.add
     i32.store $heap offset=8
     ;; 15 |     for i in 0..n:
+    local.get $n
     local.get $xs
     i32.load $heap offset=8
     local.set $t4
     local.get $xs
     i32.load $heap
     local.set $xs
-    local.get $n
+    local.tee $t5
     local.get $t4
-    i32.le_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $t6
-          local.get $n
-          i32.ge_u
-          br_if 1
-          local.get $t6
-          local.tee $t5
-          i32.const 1
-          i32.add
-          local.set $t6
+      local.get $t4
+      local.set $t5
+    end
+    block
+      loop
+        local.get $t6
+        local.get $t5
+        i32.ge_u
+        br_if 1
+        local.get $t6
+        local.tee $t4
+        i32.const 1
+        i32.add
+        local.set $t6
     ;; 16 |         s = s + xs[i]
-          local.get $s
-          local.get $xs
-          local.get $t5
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          i64.add
-          local.set $s
+        local.get $s
+        local.get $xs
+        local.get $t4
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        i64.add
+        local.set $s
     ;; 15 |     for i in 0..n:
-          br 0
-        end
+        br 0
       end
-    else
-      block
-        loop
-          local.get $t6
-          local.get $n
-          i32.ge_u
-          br_if 1
-          local.get $t6
-          local.tee $t5
-          i32.const 1
-          i32.add
-          local.set $t6
+    end
+    local.get $t6
+    local.get $n
+    i32.lt_u
+    if
     ;; 16 |         s = s + xs[i]
-          local.get $t5
-          local.get $t4
-          i32.ge_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $s
-          local.get $xs
-          local.get $t5
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          i64.add
-          local.set $s
+      call $rt:panic'3
+      unreachable
     ;; 15 |     for i in 0..n:
-          br 0
-        end
-      end
     end
     ;; 17 |     s
     local.get $s

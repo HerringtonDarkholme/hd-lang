@@ -22,7 +22,7 @@ use pkg.tir.tag.{
     SCOPE,
     STORE,
 }
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{Root, topology, view}
 use pkg.tir.verify.verify_structure
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
@@ -68,6 +68,8 @@ enum Between:
     Skips
     # `row = i`: another row on the next trip.
     Moves
+    # It adds a global number, and loads no row.
+    Global
 
 # `for i in 0..n: if row >= *xs .0: panic; ..; sum += *ptr_ref(*xs .1 + row) .0`,
 # `loops` times: one after the other, or each `nested` in the one before, behind
@@ -112,10 +114,14 @@ fn row_loops(loops: usize, between: Between, nested: bool = false) -> Body:
             .Leaves => arm(&mut b, asked, RETURN, 0)
             .Skips => arm(&mut b, asked, CONTINUE, label)
             .Moves => b.set(row, at, 0)
+            .Global => pass
         rows := part(&mut b, &.Local(xs), 1)
         room := b.call(&.Item(3, 16), &[rows, index], &.None, POINTER, 0)
         found := b.call(&.Item(4, 16), &[room], &.None, ROW, 0)
-        value := part(&mut b, &.Value(found), 0)
+        value := if between == .Global:
+            b.read_global(7, READ_COPY, US, 0)
+        else:
+            part(&mut b, &.Value(found), 0)
         so_far := b.get(sum, READ_COPY, US, 0)
         total := b.prim(P_ADD, &[so_far, value], US, 0)
         b.set(sum, total, 0)
@@ -164,6 +170,11 @@ fn loads(b: &Body) -> (usize, usize, usize):
                     inside += 1
     (all, inside, decided)
 
+fn is_global(root: &Root) -> bool:
+    match root:
+        .Global(_, _) => true
+        _ => false
+
 fn proved(b: &mut Body) -> usize:
     work := box(0usize)
     assert_equal(counted(b, box(Rows {}), true, work), .Ok(()))
@@ -182,6 +193,14 @@ tests:
             let mut b = row_loops(1, between.clone())
             _ := proved(&mut b)
             assert_equal(loads(&b), (1, 1, 0), reason="${debug(&between)}")
+
+    it("reads a global number on each trip, which costs no copy"):
+        let mut b = row_loops(1, .Global)
+        _ := proved(&mut b)
+        reads := [for i in 0..b.len() if b.tags[i] == READ && is_global(
+            &view(&b, b.a[i]).root,
+        ) => i]
+        assert_equal(reads.len(), 1)
 
     it("copies each loop once, in linear work"):
         let previous: usize = 0

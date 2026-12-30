@@ -185,128 +185,87 @@
     end
     ;; 11 |     while j < n:
     local.get $n
+    local.tee $t2
     local.get $t1
-    i32.le_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $j
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+      local.get $t1
+      local.set $t2
+    end
+    block
+      loop
+        local.get $j
+        local.get $t2
+        i32.lt_u
+        i32.eqz
+        br_if 1
     ;; 12 |         flags[j] = true
-          local.get $alignment
-          local.get $j
-          i32.add
-          i32.const 1
-          i32.store8 $heap
+        local.get $alignment
+        local.get $j
+        i32.add
+        i32.const 1
+        i32.store8 $heap
     ;; 13 |         j += step
-          local.get $j
-          local.get $step
-          i32.add
-          local.set $j
+        local.get $j
+        local.get $step
+        i32.add
+        local.set $j
     ;; 11 |     while j < n:
-          br 0
-        end
+        br 0
       end
-    else
-      block
-        loop
-          local.get $j
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+    end
+    local.get $j
+    local.get $n
+    i32.lt_u
+    if
     ;; 12 |         flags[j] = true
-          local.get $j
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $alignment
-          local.get $j
-          i32.add
-          i32.const 1
-          i32.store8 $heap
-    ;; 13 |         j += step
-          local.get $j
-          local.get $step
-          i32.add
-          local.set $j
+      call $rt:panic'4
+      unreachable
     ;; 11 |     while j < n:
-          br 0
-        end
-      end
     end
     ;; 16 |     while k < n:
     local.get $n
+    local.tee $step
     local.get $t1
-    i32.le_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $k
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+      local.get $t1
+      local.set $step
+    end
+    block
+      loop
+        local.get $k
+        local.get $step
+        i32.lt_u
+        i32.eqz
+        br_if 1
     ;; 18 |             count += 1
-          local.get $count
+        local.get $count
     ;; 17 |         if flags[k]:
-          local.get $alignment
-          local.get $k
-          i32.add
-          i32.load8_u $heap
+        local.get $alignment
+        local.get $k
+        i32.add
+        i32.load8_u $heap
     ;; 18 |             count += 1
-          i32.add
-          local.set $count
+        i32.add
+        local.set $count
     ;; 19 |         k += 1
-          local.get $k
-          i32.const 1
-          i32.add
-          local.set $k
+        local.get $k
+        i32.const 1
+        i32.add
+        local.set $k
     ;; 16 |     while k < n:
-          br 0
-        end
+        br 0
       end
-    else
-      block
-        loop
-          local.get $k
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+    end
+    local.get $k
+    local.get $n
+    i32.lt_u
+    if
     ;; 17 |         if flags[k]:
-          local.get $k
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-    ;; 18 |             count += 1
-          local.get $count
-    ;; 17 |         if flags[k]:
-          local.get $alignment
-          local.get $k
-          i32.add
-          i32.load8_u $heap
-    ;; 18 |             count += 1
-          i32.add
-          local.set $count
-    ;; 19 |         k += 1
-          local.get $k
-          i32.const 1
-          i32.add
-          local.set $k
+      call $rt:panic'4
+      unreachable
     ;; 16 |     while k < n:
-          br 0
-        end
-      end
     end
     local.get $capacity'1
     if
