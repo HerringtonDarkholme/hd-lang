@@ -35,6 +35,13 @@ impl Build:
         self.reached.push(false)
         u32(self.labels.len() - 1)
 
+    ## Whether code goes to `label`, and has some go there.
+    pub fn goes_to(&self, label: u32) -> bool:
+        self.reached[usize(label)]
+
+    pub fn reach(&mut self, label: u32) -> void:
+        self.reached[usize(label)] = true
+
     ## Code goes on at `label`, if any goes there.
     pub fn place(&mut self, label: u32) -> void:
         self.jump(label)
@@ -74,7 +81,8 @@ impl Build:
             self.f.next[k] = (self.block_of(yes), self.block_of(no))
         self.f.clear_unset()
 
-    fn block_of(&self, label: u32) -> u32:
+    ## The block of `label`, once it has one.
+    pub fn block_of(&self, label: u32) -> u32:
         if label == NO_VALUE: label else: self.labels[usize(label)]
 
     ## What follows runs if `on` is not 0, up to where the label it gives is

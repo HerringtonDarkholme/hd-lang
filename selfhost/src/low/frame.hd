@@ -1,0 +1,909 @@
+## What a function that waits keeps in its frame, decided on the low-level IR as
+## LLVM's coroutine split does it (`CoroFrame.cpp`). Lowering writes such a function
+## as any other, but for two blocks: every wait goes to the one that leaves, and a
+## resumed run starts at the other and goes on where it waited. So the way from a
+## wait to what follows it passes no code that set a value before it.
+##
+## Each value and variable that is read past such a way has a slot. It is written
+## where the value is given or the variable set, and a block reads it back unless
+## one that dominates it did, or set it: between two waits it is in a register. So
+## neither a wait nor a resumed run costs more for what lives over it. A value that
+## costs nothing to work out again is worked out again.
+##
+## The slots are the frame's. A new run has none until it waits, so its slots are on
+## the stack first, and move into the frame that it makes then. Bytes of the
+## function's own that something may still name past a wait cannot move: they lie in
+## the frame from the start, which a new run then makes at once. The others stay
+## where they were.
+##
+## Cost: a pass for the dominators, one for the uses, for each variable that no block
+## sets before a block reads it the blocks between that one and the nearest wait
+## or set, a union of the values that an address may be among, and a pass to write
+## the function.
+use pkg.low.func.{Func, NO_VALUE, Op, Ty, within}
+use std.cmp.{max, min}
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+
+## How lowering wrote the function.
+pub struct Kept:
+    ## The variable that holds the reference to the frame, 0 for none.
+    pub at: u32
+    ## The block that makes the frame of a new run before anything lies there, which
+    ## goes when nothing does, and the one that a run over a frame starts in.
+    pub makes: u32
+    pub there: u32
+    ## The block where the two meet with what the function starts with; the one
+    ## where a new run that waits has a frame, but its slots on the stack; the one
+    ## that leaves; and the one that resumes. The last three are `NO_VALUE` in a
+    ## function that never leaves.
+    pub start: u32
+    pub moves: u32
+    pub leaves: u32
+    pub resumes: u32
+    ## The variables that have a place in every frame, and that place.
+    pub places: List[(u32, u32)] = []
+    ## The words of a frame that only its maker writes, which are 0 in a new run's.
+    pub zeros: List[u32] = []
+    ## The slots that have a place in every frame.
+    pub bytes: Map[u32, u32] = {}
+    ## The variables that each run sets before it reads them, new or resumed.
+    pub fresh: List[u32] = []
+    ## The variables that the function gives to what outlives a wait.
+    pub given: List[u32] = []
+    ## The slots that no wait comes after.
+    pub last: List[u32] = []
+    ## Whether a call may write one argument to where another leads.
+    pub stores: bool = false
+    ## The end of the frame's places.
+    pub size: u32
+
+fn up(x: u32, by: u32) -> u32:
+    (x + by - 1) / by * by
+
+## How many bytes a value of type `ty` takes in memory.
+pub fn bytes_of(ty: Ty) -> u32:
+    match ty:
+        .I32 => 4
+        .F32 => 4
+        .V128 => 16
+        _ => 8
+
+# Whether a value of type `ty` may be an address.
+fn carries(ty: Ty?) -> bool:
+    ty == .Some(.I32) || ty == .Some(.I64) || ty == .Some(.Ptr)
+
+# The sets of values and variables that one address may be among.
+struct Sets:
+    up: List[u32]
+
+impl Sets:
+    fn root(&mut self, x: usize) -> usize:
+        let at = x
+        while usize(self.up[at]) != at:
+            self.up[at] = self.up[usize(self.up[at])]
+            at = usize(self.up[at])
+        at
+
+    fn join(&mut self, x: usize, y: usize) -> void:
+        let (a, b) = (self.root(x), self.root(y))
+        self.up[max(a, b)] = u32(if a < b: a else: b)
+
+# What is read past a way from the block that resumes.
+struct Past:
+    # Of each value whether, and of each variable.
+    values: List[bool]
+    vars: List[bool]
+
+# The block of each instruction.
+fn block_of(f: &Func) -> List[u32]:
+    let mut out: List[u32] = List::with_capacity(f.op.len())
+    for b in 0..f.blocks.len():
+        for _ in usize(f.blocks[b])..f.block_end(b):
+            out.push(u32(b))
+    out
+
+# The blocks that something reaches, each after those that dominate it: the reverse
+# of the order in which a search leaves them.
+fn reached(f: &Func) -> List[u32]:
+    let mut seen: List[bool] = List::filled(f.blocks.len(), false)
+    let mut out: List[u32] = []
+    # Each open block, and how many of its next ones the search has seen.
+    let mut open: List[(u32, u8)] = [(0, 0)]
+    seen[0] = true
+    while true:
+        let .Some((b, k)) = open.pop() else:
+            break
+        if k == 2:
+            out.push(b)
+            continue
+        open.push((b, k + 1))
+        # The last one seen comes first.
+        to := if k == 0: f.next[usize(b)]._1 else: f.next[usize(b)]._0
+        if to != NO_VALUE && !seen[usize(to)]:
+            seen[usize(to)] = true
+            open.push((to, 0))
+    out.reverse()
+    out
+
+# Whether a block of dominators' numbers `at` comes after `by` on every way.
+fn under(at: (u32, u32), by: (u32, u32)) -> bool:
+    by._0 <= at._0 && at._0 <= by._1
+
+# A value that lowering set before each use is read past the block that resumes
+# where its block no longer dominates the use's.
+fn values_past(f: &Func, block: &List[u32], span: &List[(u32, u32)]) -> List[bool]:
+    let mut out: List[bool] = List::filled(f.op.len(), false)
+    for i in 0..f.op.len():
+        at := span[usize(block[i])]
+        if at._0 == 0:
+            continue
+        let (from, to) = f.operands(i)
+        for k in from..to:
+            v := usize(f.args[k])
+            if !under(at, span[usize(block[v])]):
+                out[v] = true
+    out
+
+# The variables that something may read after block `resumes`, before it sets them.
+#
+# Cost: for each block that reads one before it sets it, where none that dominates it
+# does, the blocks from there back to those that set it, or up to one that a resumed
+# run comes to.
+fn vars_past(f: &Func, order: &List[u32], span: &List[(u32, u32)], resumes: u32) -> List[bool]:
+    n := f.blocks.len()
+    let mut out: List[bool] = List::filled(f.vars.len(), false)
+    let mut into: List[List[u32]] = [for _ in 0..n => []]
+    for b in order:
+        let (yes, no) = f.next[usize(*b)]
+        for to in [yes, no]:
+            if to != NO_VALUE:
+                into[usize(to)].push(*b)
+    # The blocks that read each variable first, those that set it, and the last of
+    # them that dominated all since.
+    let mut reads: List[List[u32]] = [for _ in &f.vars => []]
+    let mut sets: List[List[u32]] = [for _ in &f.vars => []]
+    let mut above: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+    for b in order:
+        at := span[usize(*b)]
+        for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+            if f.op[i] != .Get && f.op[i] != .Set:
+                continue
+            x := usize(f.imm[i])
+            has := above[x] != NO_VALUE && under(at, span[usize(above[x])])
+            if f.op[i] == .Set:
+                if !has:
+                    above[x] = *b
+                if sets[x].last() != .Some(*b):
+                    sets[x].push(*b)
+            else if !has && reads[x].last() != .Some(*b):
+                reads[x].push(*b)
+    let mut mark: List[u32] = List::filled(n, NO_VALUE)
+    let mut ends_at: List[u32] = List::filled(n, NO_VALUE)
+    for x in 0..f.vars.len():
+        if reads[x].is_empty():
+            continue
+        for b in &sets[x]:
+            ends_at[usize(*b)] = u32(x)
+        let mut work = replace(&mut reads[x], [])
+        while !out[x]:
+            let .Some(b) = work.pop() else:
+                break
+            for from in into[usize(b)].iter().map(fn(b): *b):
+                if ends_at[usize(from)] == u32(x) || mark[usize(from)] == u32(x):
+                    continue
+                # Only a resumed run comes from a block that the one that resumes
+                # dominates.
+                if under(span[usize(from)], span[usize(resumes)]):
+                    out[x] = true
+                    break
+                mark[usize(from)] = u32(x)
+                work.push(from)
+    out
+
+# The slots whose bytes something may still name past a wait.
+#
+# An address goes along every operation that makes one of it, through variables,
+# to where it is written, and from an argument of a call to its results. A call
+# writes an argument nowhere else, but in a function where a type says that it
+# might (`Kept.stores`).
+fn slots_past(f: &Func, k: &Kept, past: &Past) -> List[bool]:
+    n := f.op.len()
+    let mut s = Sets { up: [for v in 0..n + f.vars.len() => u32(v)] }
+    # The last call and its first argument that may be an address.
+    let call: usize? = .None
+    for i in 0..n:
+        op := f.op[i]
+        let (from, to) = f.operands(i)
+        if op == .Get:
+            s.join(i, n + usize(f.imm[i]))
+            continue
+        if op == .Set:
+            s.join(usize(f.args[from]), n + usize(f.imm[i]))
+            continue
+        if op == .Result:
+            match call:
+                .Some(c) if carries(f.ty[i]) => s.join(i, c)
+                _ => pass
+            continue
+        calls := op == .Call || op == .CallValue
+        if calls:
+            call = .Some(i)
+        gives := carries(f.ty[i]) || calls && gives_more(f, i)
+        let first: usize? = if gives: .Some(i) else: .None
+        keeps := match op:
+            .Offset => true
+            .RefOf => true
+            .Narrow => true
+            .WidenS => true
+            .WidenU => true
+            .Add => true
+            .Sub => true
+            .And => true
+            .Or => true
+            .Xor => true
+            .Select => true
+            .LoadS => true
+            .LoadU => true
+            .Store => true
+            .Copy => true
+            .Move => true
+            .AtomicLoad => true
+            .AtomicStore => true
+            .AtomicSwap => true
+            .AtomicCompare => true
+            _ => calls
+        if !keeps:
+            continue
+        for at in from..to:
+            v := usize(f.args[at])
+            if !carries(f.ty[v]) || f.op[v] == .Const || f.op[v] == .Heap:
+                continue
+            match first:
+                .Some(x) if !calls || k.stores || x == i => s.join(x, v)
+                .None => first = .Some(v)
+                _ => pass
+    let mut held: List[bool] = List::filled(n + f.vars.len(), false)
+    for v in 0..n:
+        if past.values[v]:
+            held[s.root(v)] = true
+    for x in 0..f.vars.len():
+        if past.vars[x]:
+            held[s.root(n + x)] = true
+    for x in &k.given:
+        held[s.root(n + usize(*x))] = true
+    let mut out: List[bool] = List::filled(n, false)
+    for v in 0..n:
+        out[v] = f.op[v] == .Slot && (k.bytes.contains_key(&u32(v)) || held[s.root(v)])
+    for v in &k.last:
+        out[usize(*v)] = false
+    out
+
+# Whether a result after the first of call `i` may be an address.
+fn gives_more(f: &Func, i: usize) -> bool:
+    let at = i + 1
+    while at < f.op.len() && f.op[at] == .Result:
+        if carries(f.ty[at]):
+            return true
+        at += 1
+    false
+
+# Whether `op` gives the same value again from the same operands, at no cost.
+fn again(op: Op) -> bool:
+    match op:
+        .Const => true
+        .Heap => true
+        .Slot => true
+        .Offset => true
+        .RefOf => true
+        .WidenU => true
+        _ => false
+
+# The function being written.
+struct Writer['a]:
+    f: &'a Func
+    k: &'a Kept
+    to: Func
+    block: List[u32]
+    span: List[(u32, u32)]
+    # The slots in the frame, each its offset.
+    slots: Map[u32, u32]
+    # The values read past a wait that are made again where they are read, and the
+    # place of each other, and of each variable, or `NO_VALUE`.
+    makes: List[bool]
+    values: List[u32]
+    vars: List[u32]
+    # Where the places are, a variable, and the offset in the frame that this is.
+    area: u32
+    low: u32
+    # What each value was given, and what it is where the block that its own does not
+    # dominate had it last.
+    own: List[u32]
+    now: List[u32]
+    since: List[u32]
+    # The variables set before the function starts, which have a place; the block that
+    # had each variable last; and the address of the places.
+    early: List[u32] = []
+    had: List[u32]
+    found: (u32, u32) = (NO_VALUE, NO_VALUE)
+
+impl['a] Writer['a]:
+    # Whether block `b` comes after `by` on every way that this run takes there.
+    fn after(&self, b: u32, by: u32) -> bool:
+        by != NO_VALUE && under(self.span[usize(b)], self.span[usize(by)])
+
+    # The machine's address of the frame that reference `at` names.
+    fn address(&mut self, at: u32) -> u32:
+        ty := self.to.ty[usize(at)]
+        heap := self.to.add(.Heap, .Some(.Ptr), &[])
+        wide := if ty == .Some(.I32): self.to.add(.WidenU, .Some(.I64), &[at]) else: at
+        self.to.add(.Offset, .Some(.Ptr), &[heap, wide])
+
+    fn past(&mut self, at: u32, by: u32) -> u32:
+        n := self.to.number(.I64, u64(by))
+        self.to.add(.Offset, .Some(.Ptr), &[at, n])
+
+    # The address of the places, in block `b`.
+    fn places(&mut self, b: u32) -> u32:
+        if !self.after(b, self.found._1):
+            self.found = (self.to.add(.Get, .Some(.Ptr), &[], imm=u64(self.area)), b)
+        self.found._0
+
+    # Has the places be those of the frame.
+    fn over_frame(&mut self) -> void:
+        ty := self.to.vars[usize(self.k.at)]
+        at := self.address(self.to.add(.Get, .Some(ty), &[], imm=u64(self.k.at)))
+        start := self.past(at, self.low)
+        _ := self.to.add(.Set, .None, &[start], imm=u64(self.area))
+
+    fn read(&mut self, ty: Ty, off: u32, b: u32) -> u32:
+        at := self.places(b)
+        self.to.add(.LoadU, .Some(ty), &[at], imm=u64(off - self.low), size=u8(bytes_of(ty)))
+
+    fn write(&mut self, v: u32, off: u32, b: u32) -> void:
+        at := self.places(b)
+        size := u8(bytes_of(self.to.ty[usize(v)].unwrap_or(.I64)))
+        _ := self.to.add(.Store, .None, &[at, v], imm=u64(off - self.low), size=size)
+
+    # What value `v` is in block `b`, where the writer is, or `NO_VALUE`.
+    fn known(&self, v: u32, b: u32) -> u32:
+        if self.after(b, self.block[usize(v)]):
+            return self.own[usize(v)]
+        if self.after(b, self.since[usize(v)]): self.now[usize(v)] else: NO_VALUE
+
+    # The same, which is made again or read if it has to be.
+    #
+    # Cost: O(1), and a block makes a value again once.
+    fn value(&mut self, v: u32, b: u32) -> u32:
+        let mut work = [v]
+        while true:
+            let .Some(x) = work.last() else:
+                break
+            if self.known(x, b) != NO_VALUE:
+                _ := work.pop()
+                continue
+            let new = NO_VALUE
+            if self.values[usize(x)] != NO_VALUE:
+                new = self.read(self.f.ty[usize(x)].unwrap_or(.I64), self.values[usize(x)], b)
+            else:
+                if !self.makes[usize(x)] && !self.slots.contains_key(&x):
+                    # ruled out: lowering writes a value before what reads it.
+                    panic("a value that is read before it is written")
+                let (from, to) = self.f.operands(usize(x))
+                let waits = false
+                for k in from..to:
+                    if self.known(self.f.args[k], b) == NO_VALUE:
+                        work.push(self.f.args[k])
+                        waits = true
+                if waits:
+                    continue
+                new = self.copy(usize(x), b)
+            self.now[usize(x)] = new
+            self.since[usize(x)] = b
+        self.known(v, b)
+
+    # Writes instruction `i`, whose operands are known in block `b`.
+    fn copy(&mut self, i: usize, b: u32) -> u32:
+        f := self.f
+        match self.slots.get(&u32(i)).copied():
+            .Some(off) =>
+                at := self.places(b)
+                return self.past(at, off - self.low)
+            .None => pass
+        let (from, to) = f.operands(i)
+        args := [for k in from..to => self.known(f.args[k], b)]
+        new := self.to.add(f.op[i], f.ty[i], &args, imm=f.imm[i], size=f.size[i])
+        self.to.known[usize(new)] = f.known[i]
+        new
+
+    # Writes a read of variable `x` in block `b`, or that it is set to `v`.
+    fn get(&mut self, x: u32, b: u32) -> u32:
+        ty := self.to.vars[usize(x)]
+        early := b < self.k.start
+        if early || self.vars[usize(x)] == NO_VALUE || self.after(b, self.had[usize(x)]):
+            return self.to.add(.Get, .Some(ty), &[], imm=u64(x))
+        v := self.read(ty, self.vars[usize(x)], b)
+        self.had[usize(x)] = b
+        _ := self.to.add(.Set, .None, &[v], imm=u64(x))
+        v
+
+    fn set(&mut self, x: u32, v: u32, b: u32) -> void:
+        _ := self.to.add(.Set, .None, &[v], imm=u64(x))
+        if self.vars[usize(x)] == NO_VALUE:
+            return
+        if b < self.k.start:
+            self.early.push(x)
+            return
+        self.write(v, self.vars[usize(x)], b)
+        if !self.after(b, self.had[usize(x)]):
+            self.had[usize(x)] = b
+
+    # Writes the places of values `vs`, just given in block `b`.
+    fn keep(&mut self, vs: &List[u32], b: u32) -> void:
+        for v in vs:
+            self.write(self.own[usize(*v)], self.values[usize(*v)], b)
+
+    # Writes the places of what the function starts with, in the block where it does.
+    #
+    # Cost: O(values and variables).
+    fn begin(&mut self) -> void:
+        b := self.k.start
+        for v in 0..self.values.len():
+            if self.values[v] != NO_VALUE && self.block[v] < b && self.after(b, self.block[v]):
+                self.write(self.own[v], self.values[v], b)
+        for x in &replace(&mut self.early, []):
+            at := usize(*x)
+            if self.had[at] != b:
+                v := self.to.add(.Get, .Some(self.to.vars[at]), &[], imm=u64(at))
+                self.write(v, self.vars[at], b)
+                self.had[at] = b
+
+## `f`, whose operands past a wait are not yet set there, over the frame that `k`
+## says, whose size it finds.
+pub fn over(f: &Func, k: &mut Kept) -> Func:
+    block := block_of(f)
+    n := f.op.len()
+    # A block comes after those that set what it reads, and one that a resumed run
+    # goes on at after the one that resumes.
+    order := reached(f)
+    span := within(&f.next)
+    stays := k.leaves == NO_VALUE
+    past := if stays:
+        Past { values: List::filled(n, false), vars: List::filled(f.vars.len(), false) }
+    else:
+        Past { values: values_past(f, &block, &span), vars: vars_past(f, &order, &span, k.resumes) }
+    let mut slots: Map[u32, u32] = {}
+    let (low, size) = (k.size, k.size)
+    kept := slots_past(f, k, &past)
+    for v in 0..n:
+        if !kept[v]:
+            continue
+        slots[u32(v)] = match k.bytes.get(&u32(v)).copied():
+            .Some(off) => off
+            .None =>
+                off := up(size, max(8, u32(f.size[v])))
+                size = off + u32(f.imm[v])
+                off
+        low = min(low, slots[&u32(v)])
+    let mut vars: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+    for (x, off) in &k.places:
+        vars[usize(x)] = off
+        low = min(low, off)
+    for off in &k.zeros:
+        low = min(low, *off)
+    # The variables that need no place.
+    let mut none: List[bool] = List::filled(f.vars.len(), false)
+    for x in &k.fresh:
+        none[usize(*x)] = true
+    for x in 0..f.vars.len():
+        if past.vars[x] && !none[x] && vars[x] == NO_VALUE:
+            by := bytes_of(f.vars[x])
+            vars[x] = up(size, by)
+            size = vars[x] + by
+    # Whether each value is made again from others that are.
+    let mut cheap: List[bool] = List::with_capacity(n)
+    for v in 0..n:
+        let (from, to) = f.operands(v)
+        let all = again(f.op[v])
+        for at in from..to:
+            x := usize(f.args[at])
+            all = all && x < v && cheap[x]
+        cheap.push(all)
+    let mut makes: List[bool] = List::filled(n, false)
+    for k in 0..n:
+        v := n - 1 - k
+        makes[v] = makes[v] || past.values[v] && cheap[v]
+        if makes[v]:
+            let (from, to) = f.operands(v)
+            for at in from..to:
+                makes[usize(f.args[at])] = true
+    let mut values: List[u32] = List::filled(n, NO_VALUE)
+    for v in 0..n:
+        if past.values[v] && !cheap[v]:
+            by := bytes_of(f.ty[v].unwrap_or(.I64))
+            values[v] = up(size, by)
+            size = values[v] + by
+    let mut place: List[u32] = List::filled(f.blocks.len(), NO_VALUE)
+    for k in 0..order.len():
+        place[usize(order[k])] = u32(k)
+    let mut to = Func { params: f.params.clone(), results: f.results.clone(), vars: f.vars.clone() }
+    area := to.var_(.Ptr)
+    let mut w = Writer {
+        f,
+        k: &*k,
+        to,
+        block,
+        span,
+        slots,
+        makes,
+        values,
+        vars,
+        area,
+        low: low / 8 * 8,
+        own: List::filled(n, NO_VALUE),
+        now: List::filled(n, NO_VALUE),
+        since: List::filled(n, NO_VALUE),
+        had: List::filled(f.vars.len(), NO_VALUE),
+    }
+    # Whether anything has a place, and whether a new run makes its frame at once.
+    placed := size > w.low
+    at_once := !w.slots.is_empty()
+    for b in order.iter().map(fn(b): usize(*b)):
+        _ := w.to.block()
+        end := f.block_end(b)
+        let from = usize(f.blocks[b])
+        here := u32(b)
+        if here == k.makes && !at_once:
+            from = end - 1
+        if placed && here == k.there:
+            w.over_frame()
+        if placed && here == k.start:
+            w.begin()
+        # The values of a call come right after it.
+        let mut late: List[u32] = []
+        for i in from..end:
+            if f.op[i] != .Result:
+                w.keep(&late, here)
+                late.clear()
+            if i + 1 == end && placed && here == k.makes:
+                w.new_places(at_once, size)
+            if i + 1 == end && placed && !at_once && here == k.moves:
+                w.move_places(size)
+            let (first, last) = f.operands(i)
+            for at in first..last:
+                _ := w.value(f.args[at], here)
+            w.own[i] = match f.op[i]:
+                .Get => w.get(u32(f.imm[i]), here)
+                .Set =>
+                    w.set(u32(f.imm[i]), w.known(f.args[first], here), here)
+                    NO_VALUE
+                _ => w.copy(i, here)
+            if w.values[i] != NO_VALUE && here >= k.start:
+                late.push(u32(i))
+        let (yes, no) = f.next[b]
+        w.to.next[usize(place[b])] = (
+            if yes == NO_VALUE: yes else: place[usize(yes)],
+            if no == NO_VALUE: no else: place[usize(no)]
+        )
+    out := replace(&mut w.to, Func {})
+    k.size = up(size, 8)
+    out
+
+impl['a] Writer['a]:
+    # Has the places of a new run be its own bytes, or those of the frame that it made
+    # `at_once`.
+    fn new_places(&mut self, at_once: bool, size: u32) -> void:
+        if at_once:
+            self.over_frame()
+            return
+        at := self.to.add(.Slot, .Some(.Ptr), &[], imm=u64(size - self.low), size=8)
+        ty := self.to.vars[usize(self.k.at)]
+        for off in &self.k.zeros:
+            none := self.to.number(ty, 0)
+            size := u8(bytes_of(ty))
+            _ := self.to.add(.Store, .None, &[at, none], imm=u64(*off - self.low), size=size)
+        _ := self.to.add(.Set, .None, &[at], imm=u64(self.area))
+
+    # Copies them to the frame that it made when it came to wait. Nothing reads them
+    # before the run leaves.
+    fn move_places(&mut self, size: u32) -> void:
+        ty := self.to.vars[usize(self.k.at)]
+        frame := self.address(self.to.add(.Get, .Some(ty), &[], imm=u64(self.k.at)))
+        to := self.past(frame, self.low)
+        from := self.places(self.k.moves)
+        _ := self.to.add(.Copy, .None, &[to, from], imm=u64(size - self.low))
+
+tests:
+    # A function over a frame that it makes, or that it goes on in, with `before` in
+    # the block that then waits and `after` in the one that a resumed run goes on
+    # at, which reads what `before` gave. Blocks: 0 looks whether there is a frame, 1
+    # makes that of a new run, 2 has one, 3 is `before`, 4 looks whether the run is a
+    # new one, 5 then has a frame, 6 leaves, 7 resumes and 8 is `after`.
+    fn split(
+        before: fn(&mut Func) -> u32,
+        after: fn(&mut Func, u32) -> void,
+        fresh: List[u32] = [],
+        last: List[u32] = [],
+        stores: bool = false,
+        zeros: List[u32] = [],
+    ) -> (Func, u32):
+        let mut f = Func { params: [.I32], vars: [.I32, .I64] }
+        _ := f.block()
+        from := f.add(.Param, .Some(.I32), &[])
+        _ := f.add(.Set, .None, &[from], imm=0)
+        f.branch(from, 2, 1)
+        _ := f.block()
+        made := f.add(.Call, .Some(.I32), &[], imm=9)
+        _ := f.add(.Set, .None, &[made], imm=0)
+        f.jump(3)
+        _ := f.block()
+        f.branch(from, 3, 7)
+        _ := f.block()
+        v := before(&mut f)
+        f.jump(4)
+        _ := f.block()
+        f.branch(from, 6, 5)
+        for _ in 0..2:
+            _ := f.block()
+            if f.blocks.len() == 6:
+                f.jump(6)
+            else:
+                _ := f.add(.Return, .None, &[])
+        _ := f.block()
+        f.jump(8)
+        _ := f.block()
+        after(&mut f, v)
+        _ := f.add(.Return, .None, &[])
+        let mut k = Kept {
+            at: 0,
+            makes: 1,
+            there: 2,
+            start: 3,
+            moves: 5,
+            leaves: 6,
+            resumes: 7,
+            fresh,
+            last,
+            stores,
+            size: if zeros.is_empty(): 24 else: 28,
+            zeros,
+        }
+        out := over(&f, &mut k)
+        assert_equal(out.verify(), .None)
+        (out, k.size)
+
+    # How many instructions of `f` are `op`.
+    fn count(f: &Func, op: Op) -> usize:
+        [for x in &f.op if *x == op => 1].len()
+
+    # Stores the number that `v` is.
+    fn number_at(f: &mut Func, at: u32, v: u32) -> void:
+        _ := f.add(.Store, .None, &[at, v], size=8)
+
+    # A call of `args` that gives one value of type `ty`.
+    fn asked(f: &mut Func, ty: Ty, args: &List[u32]) -> u32:
+        f.add(.Call, .Some(ty), args, imm=7)
+
+    # Eight bytes of the function's own, with a number in them.
+    fn slot(f: &mut Func) -> u32:
+        at := f.add(.Slot, .Some(.Ptr), &[], imm=8, size=8)
+        seven := f.number(.I64, 7)
+        number_at(f, at, seven)
+        at
+
+    fn uses(f: &mut Func, v: u32) -> void:
+        _ := asked(f, .I64, &[v])
+
+    fn nothing(f: &mut Func, v: u32) -> void:
+        pass
+
+    it("a value read past a wait goes through the frame"):
+        let (f, size) = split(fn(f): asked(f, .I64, &[]), uses)
+        assert_equal((count(&f, .Store), count(&f, .LoadU), size), (1, 1, 32))
+        # Nothing lies in the frame from the start, so only the wait needs one.
+        assert_equal(count(&f, .Call), 2)
+
+    it("a value that nothing reads past a wait does not"):
+        let (f, size) = split(fn(f): asked(f, .I64, &[]), nothing)
+        assert_equal((count(&f, .Store), count(&f, .LoadU), size), (0, 0, 24))
+
+    it("a number is made again"):
+        let (f, size) = split(fn(f): f.number(.I64, 7), uses)
+        assert_equal((count(&f, .Store), count(&f, .Const), size), (0, 2, 24))
+
+    it("a value made of one that is not cheap is kept, and not that one"):
+        sum := fn(f: &mut Func) -> u32:
+            v := asked(f, .I64, &[])
+            f.add(.Add, .Some(.I64), &[v, v])
+        let (f, size) = split(sum, uses)
+        assert_equal((count(&f, .Store), count(&f, .Add), size), (1, 1, 32))
+
+    it("bytes read past a wait lie in the frame, which is made before them"):
+        let (f, size) = split(slot, uses)
+        assert_equal((count(&f, .Slot), count(&f, .LoadU), size), (0, 0, 32))
+        # One makes the frame.
+        assert_equal(count(&f, .Call), 2)
+
+    it("bytes that nothing names past a wait stay where they were"):
+        let (f, size) = split(slot, nothing)
+        assert_equal((count(&f, .Slot), count(&f, .Call), size), (1, 0, 24))
+
+    it("so do those that the function says no wait comes after"):
+        # The slot is instruction 7.
+        let (f, size) = split(slot, uses, last=[7])
+        assert_equal((count(&f, .Slot), size), (2, 24))
+
+    it("a result of a call may be an address of its argument"):
+        held := fn(f: &mut Func) -> u32:
+            at := slot(f)
+            asked(f, .I64, &[at])
+        let (f, size) = split(held, uses)
+        assert_equal((count(&f, .Slot), size), (0, 40))
+        # A number with a point is none. The other slot is that of the places.
+        apart := fn(f: &mut Func) -> u32:
+            at := slot(f)
+            asked(f, .F64, &[at])
+        let (g, less) = split(apart, uses)
+        assert_equal((count(&g, .Slot), less), (2, 32))
+
+    it("a call leaves one argument in another only where a type says so"):
+        both := fn(f: &mut Func) -> u32:
+            of := slot(f)
+            at := slot(f)
+            _ := asked(f, .F64, &[at, of])
+            at
+        let (f, size) = split(both, uses)
+        assert_equal((count(&f, .Slot), size), (1, 32))
+        let (g, more) = split(both, uses, stores=true)
+        assert_equal((count(&g, .Slot), more), (0, 40))
+
+    it("an address goes along through a variable and through memory"):
+        held := fn(f: &mut Func) -> u32:
+            of := slot(f)
+            at := slot(f)
+            _ := f.add(.Set, .None, &[of], imm=2)
+            again := f.add(.Get, .Some(.Ptr), &[], imm=2)
+            _ := f.add(.Store, .None, &[at, again], size=8)
+            at
+        in_var := fn(f: &mut Func) -> u32:
+            _ := f.var_(.Ptr)
+            held(f)
+        let (f, size) = split(in_var, uses)
+        assert_equal((count(&f, .Slot), size), (0, 40))
+
+    it("a variable is kept where it is read before it is set"):
+        sets := fn(f: &mut Func) -> u32:
+            v := asked(f, .I64, &[])
+            _ := f.add(.Set, .None, &[v], imm=1)
+            v
+        reads := fn(f: &mut Func, v: u32) -> void: uses(f, f.add(.Get, .Some(.I64), &[], imm=1))
+        let (f, size) = split(sets, reads)
+        assert_equal((count(&f, .Store), size), (1, 32))
+        let (g, less) = split(sets, reads, fresh=[1])
+        assert_equal((count(&g, .Store), less), (0, 24))
+        again := fn(f: &mut Func, v: u32) -> void:
+            _ := f.add(.Set, .None, &[f.number(.I64, 1)], imm=1)
+            reads(f, v)
+        let (h, none) = split(sets, again)
+        assert_equal((count(&h, .Store), none), (0, 24))
+
+    # Has variable 1 be what a call makes of it.
+    fn step(f: &mut Func) -> u32:
+        old := f.add(.Get, .Some(.I64), &[], imm=1)
+        new := asked(f, .I64, &[old])
+        _ := f.add(.Set, .None, &[new], imm=1)
+        new
+
+    it("a variable set in a loop and read past a wait in it is kept"):
+        around := fn(f: &mut Func, v: u32) -> void:
+            f.jump(3)
+            _ := f.block()
+        let (f, size) = split(step, around)
+        assert_equal((count(&f, .Store), count(&f, .LoadU), size), (1, 1, 32))
+
+    it("what one block read or set is in a register in those that come after it"):
+        # A loop that no wait is in, past one.
+        after := fn(f: &mut Func, v: u32) -> void:
+            _ := step(f)
+            f.jump(9)
+            _ := f.block()
+            new := step(f)
+            f.branch(f.add(.Narrow, .Some(.I32), &[new]), 9, 10)
+            _ := f.block()
+            uses(f, f.add(.Get, .Some(.I64), &[], imm=1))
+        let (f, _) = split(step, after)
+        assert_equal((count(&f, .Store), count(&f, .LoadU)), (3, 2))
+
+    it("one of two blocks that lead to another reads for itself"):
+        after := fn(f: &mut Func, v: u32) -> void:
+            f.branch(f.number(.I32, 1), 9, 10)
+            _ := f.block()
+            uses(f, v)
+            f.jump(10)
+            _ := f.block()
+            uses(f, v)
+        let (f, _) = split(fn(f): asked(f, .I64, &[]), after)
+        assert_equal((count(&f, .Store), count(&f, .LoadU)), (1, 2))
+
+    it("the places of a new run are on the stack and move into its frame once"):
+        let (f, size) = split(fn(f): asked(f, .I64, &[]), uses)
+        for i in 0..f.op.len():
+            if f.op[i] == .Slot || f.op[i] == .Copy:
+                assert_equal(f.imm[i], 8)
+        assert_equal((count(&f, .Slot), count(&f, .Copy), size), (1, 1, 32))
+        # One that has its frame at once has them there.
+        both := fn(f: &mut Func) -> u32:
+            _ := step(f)
+            slot(f)
+        let (g, more) = split(both, fn(f, v):
+            uses(f, v)
+            _ := step(f)
+        )
+        assert_equal((count(&g, .Slot), count(&g, .Copy), more), (0, 0, 40))
+
+    it("bytes that a frame's maker writes lie there in a function that never waits"):
+        # 1 makes the frame, 2 has one, and 3 is the function.
+        let mut f = Func { params: [.I32], vars: [.I32] }
+        _ := f.block()
+        from := f.add(.Param, .Some(.I32), &[])
+        _ := f.add(.Set, .None, &[from], imm=0)
+        f.branch(from, 2, 1)
+        for makes in [true, false]:
+            _ := f.block()
+            if makes:
+                made := f.add(.Call, .Some(.I32), &[], imm=9)
+                _ := f.add(.Set, .None, &[made], imm=0)
+            f.jump(3)
+        _ := f.block()
+        at := slot(&mut f)
+        uses(&mut f, at)
+        _ := f.add(.Return, .None, &[])
+        none := NO_VALUE
+        let mut k = Kept {
+            at: 0,
+            makes: 1,
+            there: 2,
+            start: 3,
+            moves: none,
+            leaves: none,
+            resumes: none,
+            bytes: { at: 24 },
+            size: 32,
+        }
+        out := over(&f, &mut k)
+        assert_equal(out.verify(), .None)
+        assert_equal((count(&out, .Slot), count(&out, .Call), k.size), (0, 2, 32))
+
+    it("a word that only a frame's maker writes is 0 in a new run's"):
+        let (f, _) = split(fn(f): asked(f, .I64, &[]), uses, zeros=[24])
+        # Its place, and the value's.
+        assert_equal(count(&f, .Store), 2)
+
+    it("a block comes after one that reaches it, and one that nothing reaches goes"):
+        let mut f = Func { params: [.I32], vars: [.I32] }
+        _ := f.block()
+        f.jump(3)
+        for to in [2, 2, NO_VALUE]:
+            _ := f.block()
+            if to == NO_VALUE:
+                f.jump(2)
+            else if f.blocks.len() == 2:
+                _ := f.number(.I32, 5)
+                f.jump(2)
+            else:
+                _ := f.add(.Return, .None, &[])
+        none := NO_VALUE
+        let mut k = Kept {
+            at: 0,
+            makes: none,
+            there: none,
+            start: none,
+            moves: none,
+            leaves: none,
+            resumes: none,
+            size: 24,
+        }
+        out := over(&f, &mut k)
+        assert_equal(out.verify(), .None)
+        assert_equal(count(&out, .Const), 0)
+        assert_equal(out.next, [(1, NO_VALUE), (2, NO_VALUE), (NO_VALUE, NO_VALUE)])

@@ -115,7 +115,7 @@
             local.set $env
             local.get $t1
             local.get $env
-            i32.store $heap offset=12
+            i32.store $heap offset=16
             i32.const 0
             local.set $env
             local.get $t1
@@ -141,16 +141,16 @@
                 local.set $env
                 local.get $t1
                 local.get $env
-                i32.store $heap offset=16
+                i32.store $heap offset=20
                 i32.const 1
                 call $rt:waker_new
                 local.set $env
                 local.get $t1
                 local.get $env
-                i32.store $heap offset=24
+                i32.store $heap offset=28
               end
               local.get $t1
-              i32.load $heap offset=24
+              i32.load $heap offset=28
               call $rt:waker_parent
               global.get $waker
               local.set $t4
@@ -159,12 +159,12 @@
               i32.const 0
               local.set $ctx
               local.get $t1
-              i32.load $heap offset=16
+              i32.load $heap offset=20
               i32.const 1
               i32.and
               i32.eqz
               local.get $t1
-              i32.load $heap offset=24
+              i32.load $heap offset=28
               i32.load $heap offset=8
               i32.const 1
               i32.and
@@ -173,15 +173,15 @@
               i32.and
               if
                 local.get $t1
-                i32.load $heap offset=24
+                i32.load $heap offset=28
                 local.get $t1
-                i32.load $heap offset=24
+                i32.load $heap offset=28
                 i32.load $heap offset=8
                 i32.const -2
                 i32.and
                 i32.store $heap offset=8
                 local.get $t1
-                i32.load $heap offset=24
+                i32.load $heap offset=28
                 global.set $waker
                 i32.const 1
                 global.set $wake_bit
@@ -190,7 +190,7 @@
                 i32.add
                 global.set $all_polls
                 local.get $t1
-                i32.load $heap offset=12
+                i32.load $heap offset=16
                 local.tee $t5
                 local.get $t5
                 i32.load $heap
@@ -198,7 +198,7 @@
                 local.set $env
                 local.get $t1
                 local.get $env
-                i32.store $heap offset=20
+                i32.store $heap offset=24
                 local.tee $env
                 local.get $t4
                 global.set $waker
@@ -206,13 +206,13 @@
                 global.set $wake_bit
                 if
                   local.get $t1
-                  i32.load $heap offset=16
+                  i32.load $heap offset=20
                   i32.const 1
                   i32.or
                   local.set $env
                   local.get $t1
                   local.get $env
-                  i32.store $heap offset=16
+                  i32.store $heap offset=20
                 else
                   local.get $ctx
                   local.get $t5
@@ -224,7 +224,7 @@
                 end
               end
               local.get $t1
-              i32.load $heap offset=16
+              i32.load $heap offset=20
               i32.const 1
               i32.ne
               if
@@ -253,22 +253,22 @@
                 br 5
               end
               local.get $t1
-              i32.load $heap offset=24
+              i32.load $heap offset=28
               call $rt:release_ref
               i32.const 0
               local.set $env
               local.get $t1
               local.get $env
-              i32.store $heap offset=24
+              i32.store $heap offset=28
               i32.const 0
               local.set $env
               local.get $t1
               local.get $env
-              i32.store $heap offset=16
+              i32.store $heap offset=20
               i32.const 0
               local.set $t4
               local.get $t1
-              i32.load $heap offset=20
+              i32.load $heap offset=24
               local.set $ctx
               br 1
             end
@@ -277,13 +277,13 @@
             call $rt:cancel_enter
             local.set $env
             local.get $t1
-            i32.load $heap offset=16
+            i32.load $heap offset=20
             i32.const 1
             i32.and
             i32.eqz
             if
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=16
               local.tee $t6
               if
                 local.get $t6
@@ -315,25 +315,25 @@
             local.set $env
             local.get $t1
             local.get $env
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             local.get $t1
-            i32.load $heap offset=24
+            i32.load $heap offset=28
             call $rt:release_ref
             i32.const 0
             local.set $env
             local.get $t1
             local.get $env
-            i32.store $heap offset=24
+            i32.store $heap offset=28
             i32.const 0
             local.set $t4
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             call $rt:release_known
             i32.const 0
             local.set $env
             local.get $t1
             local.get $env
-            i32.store $heap offset=12
+            i32.store $heap offset=16
             i32.const 0
             local.set $ctx
             i32.const 1
@@ -341,16 +341,16 @@
             br 1
           end
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap offset=16
           call $rt:release_known
           i32.const 0
           local.set $env
           local.get $t1
           local.get $env
-          i32.store $heap offset=12
+          i32.store $heap offset=16
         end
         local.get $t1
-        i32.load $heap offset=24
+        i32.load $heap offset=28
         call $rt:release_ref
         local.get $ctx
         local.get $frame

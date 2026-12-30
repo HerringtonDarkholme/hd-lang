@@ -301,13 +301,13 @@
             local.get $t12
             local.get $t1
             local.get $provider0
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             local.set $provider0
             local.get $t1
             local.get $provider0
-            i32.store $heap offset=12
+            i32.store $heap offset=16
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.tee $t6
             i32.const 0
             local.set $t7
@@ -367,14 +367,14 @@
               i64.store $heap offset=16
               local.get $t4
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=16
               i32.store $heap offset=24
               local.get $t4
               local.get $t1
-              i32.load $heap offset=16
+              i32.load $heap offset=20
               i32.store $heap offset=28
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=16
               call $retain
               local.get $t4
               call $"step_do[i32, {open row}]"
@@ -450,18 +450,18 @@
             i32.const 0
             local.set $t4
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             call $rt:release_ref
             i32.const 0
             local.set $provider0
             local.get $t1
             local.get $provider0
-            i32.store $heap offset=12
+            i32.store $heap offset=16
             i32.const 0
             local.set $provider0
             local.get $t1
             local.get $provider0
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             local.get $t1
             i32.load $heap offset=8
             call $rt:release_known
@@ -470,18 +470,18 @@
             br 1
           end
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap offset=16
           call $rt:release_known
           i32.const 0
           local.set $provider0
           local.get $t1
           local.get $provider0
-          i32.store $heap offset=12
+          i32.store $heap offset=16
           i32.const 0
           local.set $provider0
           local.get $t1
           local.get $provider0
-          i32.store $heap offset=16
+          i32.store $heap offset=20
           local.get $t1
           i32.load $heap offset=8
           call $rt:release_known

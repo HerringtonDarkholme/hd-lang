@@ -343,7 +343,7 @@ impl['a] Codec['a]:
     fn here(&mut self) -> u32:
         self.at
 
-    fn goes_to(&mut self, at: u32) -> void:
+    fn moves_to(&mut self, at: u32) -> void:
         self.at = at
         self.kept = false
 
@@ -370,12 +370,12 @@ impl['a] Codec['a]:
 
     ## Moves on by `n` bytes.
     fn skip(&mut self, n: u32) -> void:
-        self.goes_to(self.with(.Add, self.here(), u64(n)))
+        self.moves_to(self.with(.Add, self.here(), u64(n)))
 
     ## Reads a number, and moves past it.
     fn read_number(&mut self) -> u32:
         vs := self.call(.Helper(.LebGet), &[self.here()], &[.I64, .I32])
-        self.goes_to(vs[1])
+        self.moves_to(vs[1])
         vs[0]
 
     ## Reads a number of 32 bits.
@@ -397,7 +397,7 @@ impl['a] Codec['a]:
 
     ## Writes the `I64` `v` as a number.
     fn write_number(&mut self, v: u32) -> void:
-        self.goes_to(self.ask(.LebPut, &[self.here(), v], .I32))
+        self.moves_to(self.ask(.LebPut, &[self.here(), v], .I32))
 
     ## Writes the number `n`, an `I32`.
     fn write_count(&mut self, n: u32) -> void:
@@ -409,13 +409,13 @@ impl['a] Codec['a]:
         end := self.pair(.Add, at, n)
         self.run(.Fit, &[end])
         copy_out(&mut self.Rt, at, from, n)
-        self.goes_to(end)
+        self.moves_to(end)
 
     ## Copies `n` bytes, which are in the buffer, to reference `to`.
     fn copy_in(&mut self, n: u32, to: u32) -> void:
         at := self.here()
         copy_in(&mut self.Rt, to, at, n)
-        self.goes_to(self.pair(.Add, at, n))
+        self.moves_to(self.pair(.Add, at, n))
 
     fn narrow_length(&mut self, v: u32) -> u32:
         narrow_length(&mut self.Rt, v)
@@ -466,7 +466,7 @@ impl['a] Codec['a]:
             return
         let mut args = [self.here()]
         args.extend(vs.clone())
-        self.goes_to(self.ask(with_parts(.Enc(t.clone())), &args, .I32))
+        self.moves_to(self.ask(with_parts(.Enc(t.clone())), &args, .I32))
 
     fn enc_float(&mut self, v: u32, bytes: u32) -> void:
         self.run(.Fit, &[self.with(.Add, self.here(), u64(bytes))])
@@ -578,7 +578,7 @@ impl['a] Codec['a]:
         let mut tys = types(&classes(t))
         tys.push(.I32)
         let mut vs = self.call(.Helper(with_parts(.Dec(t.clone()))), &[self.here()], &tys)
-        self.goes_to(vs.pop().unwrap())
+        self.moves_to(vs.pop().unwrap())
         vs
 
     ## Decodes a value of type `t` to `off` bytes past reference `at`, where it has
@@ -586,7 +586,7 @@ impl['a] Codec['a]:
     fn dec_at(&mut self, t: &LTy, at: u32, off: u32, leaves: &List[Leaf]) -> void:
         if stored(t).is_some():
             to := self.past(at, off)
-            self.goes_to(self.ask(with_parts(.Dec(t.clone())), &[self.here(), to], .I32))
+            self.moves_to(self.ask(with_parts(.Dec(t.clone())), &[self.here(), to], .I32))
             return
         vals := self.dec_values(t)
         self.write_leaves(at, &[for l in leaves => l.after(off)], &vals)
