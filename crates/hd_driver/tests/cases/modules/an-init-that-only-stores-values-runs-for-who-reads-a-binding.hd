@@ -1,0 +1,76 @@
+# @dump: functions stdout
+# @build: dev | release
+# The program starts no module whose initializer only gives its bindings their
+# values and that no linked function reads, as LLVM's GlobalDCE drops a global
+# with what its initializer names: `quiet` and `far` have no initializer here,
+# and `make_far`, which only that of `far` could reach by its closure, is not
+# linked. The initializer of `near` runs for that of `total`, which the program
+# reads, and those of `loud` and `sum` have effects: a call and an operation
+# that may panic.
+use pkg.far.{far_size}
+use pkg.loud.{loud_size}
+use pkg.quiet.{quiet_size}
+use pkg.sum.{sum_size}
+use pkg.total.{total}
+
+pub fn main() -> void $ Console:
+    println(quiet_size() + far_size() + loud_size() + sum_size())
+    println(total)
+
+# @file: shape.hd
+pub struct Shape:
+    pub name: string
+    pub sides: i32
+
+# @file: quiet.hd
+use pkg.shape.{Shape}
+
+pub let quiet: Shape? = .Some(Shape { name: "quiet", sides: 3 })
+
+pub fn quiet_size() -> i32:
+    1
+
+# @file: far.hd
+use pkg.shape.{Shape}
+
+fn make_far(sides: i32) -> Shape:
+    Shape { name: "far", sides }
+
+pub let far: fn(i32) -> Shape = fn(n): make_far(n)
+
+pub fn far_size() -> i32:
+    10
+
+# @file: near.hd
+use pkg.shape.{Shape}
+
+pub let near: Shape? = .Some(Shape { name: "near", sides: 5 })
+
+# @file: total.hd
+use pkg.near.{near}
+
+fn sides() -> i32:
+    match &near:
+        .Some(shape) => shape.sides
+        .None => 0
+
+pub let total: i32 = sides()
+
+# @file: loud.hd
+let calls: i32 = 0
+
+fn call() -> i32:
+    calls += 1
+    calls
+
+pub let first: i32 = call()
+
+pub fn loud_size() -> i32:
+    100
+
+# @file: sum.hd
+let size: i32 = 7
+pub let next: i32 = size + 1
+
+pub fn sum_size() -> i32:
+    1000

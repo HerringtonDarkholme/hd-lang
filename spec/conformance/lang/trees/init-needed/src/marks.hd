@@ -1,0 +1,5 @@
+pub struct Marks:
+    pub first: string
+    pub rest: List[string]
+
+pub let marks: Marks? = .Some(Marks { first: "a", rest: ["b", "c"] })
