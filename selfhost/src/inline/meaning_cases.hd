@@ -922,3 +922,46 @@ tests:
         # `folded` counted each note; the flags still asked are no folds.
         folded -= kept
         assert(folded > 1000 && kept > 1000, reason="$folded folded, $kept kept")
+
+    # Flag 2 asks flag 3. A worker that knows 3's answer copies it into 2's
+    # body before it solves 2; another solves both at once.
+    it("copies one form of a flag's answer, whichever flags it solved before"):
+        let mut bodies: Map[u32, Body] = {}
+        for def in [2u32, 3]:
+            let mut t = builder(def, KIND_FN)
+            block := t.open_block()
+            asked := if def == 2:
+                t.call(&.Item(3, EMPTY_LIST), &[], &.None, u32(BOOL), NONE)
+            else:
+                t.const_value(u32(BOOL), 0)
+            v := t.prim(P_NOT, &[asked], u32(BOOL), NONE)
+            root := t.close_block(block, v, u32(BOOL), NONE)
+            bodies[def] = t.finish(root, &[], &[]).unwrap()
+        let mut anchors: List[List[u32]] = []
+        for before in [false, true]:
+            let pool: *mut Pool = box(new_pool())
+            let mut world = Fake { const_fold: true }
+            for (def, body) in &bodies:
+                world.bodies[*def] = box(Hashed { body: body.clone(), hash: NO_HASH })
+                world.results[*def] = u32(BOOL)
+                world.signatures[*def] = Signature { params: [], suspends: false, row: false }
+            shared := box(world)
+            let mut work = inliner(
+                Policy {
+                    env: shared,
+                    passes: box(Real { calls: shared, flags: 2 }),
+                    rows: Priced { cost: EachRow {} },
+                },
+            )
+            if before:
+                let mut t = builder(1, KIND_FN)
+                block := t.open_block()
+                _ := t.call(&.Item(3, EMPTY_LIST), &[], &.None, u32(BOOL), NONE)
+                root := t.close_block(block, NONE, VOID, NONE)
+                let mut b = t.finish(root, &[], &[]).unwrap()
+                _ := work.inline_calls(pool, &mut b, EMPTY_LIST, NO_HASH)
+            let mut b = asks(2)
+            _ := work.inline_calls(pool, &mut b, EMPTY_LIST, NO_HASH)
+            assert_equal(b.inlined.frames.len(), 1)
+            anchors.push(b.anchors)
+        assert_equal(anchors[0].clone(), anchors[1].clone())
