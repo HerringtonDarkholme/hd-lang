@@ -593,7 +593,7 @@ pub fn wrap(em: &mut Em) -> Result[void, string]:
     size := memory(em, em.asked.ret)?.size
     worker := Sym.Part(em.key, SymPart.Indirect)
     id := em.code.symbol(worker.clone())
-    f := replace(&mut em.code.f, Func {})
+    f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
     outer := Func {
         name: "${f.name}#leaves",
         params: f.params.slice(0, f.params.len() - 1),

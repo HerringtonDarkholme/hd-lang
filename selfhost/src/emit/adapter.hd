@@ -52,7 +52,7 @@ fn beside(em: &mut Em, inst: &Inst, call: Inst) -> Result[Callee, string]:
     gives := em.census.gives_there
     let to: Sym = if gives: .Part(key, Part.Indirect) else: .Inst(key)
     id := em.code.symbol(to.clone())
-    f := replace(&mut em.code.f, Func {})
+    f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
     em.code.unit.defines.push((id, f))
     .Ok(Callee { to, lends: 0, ret: inst.ret, row: inst.row.clone(), flags: inst.flags, gives })
 
