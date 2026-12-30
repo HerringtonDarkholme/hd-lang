@@ -25,6 +25,8 @@ use pkg.tir.nest.nest
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.stores.{FieldStores, field_stores_for_lends}
 use pkg.tir.tag.{
+    COERCE,
+    C_IDENTITY,
     LOAN_BEGIN,
     LOAN_CLOSE,
     LOAN_END,
@@ -56,6 +58,14 @@ pub struct SlotField:
     pub ty: u32
     pub bits: u64
 
+# Constant operand behind zero or more same-value coercions (such as the
+# `COERCE(C_IDENTITY, const)` rows left by `known_variant` and `mono.folds`).
+fn const_through_coercions(b: &Body, w: u32) -> (u32, u64)?:
+    let at = w
+    while !is_const(at) && b.same_value_coercion(usize(at)):
+        at = b.a[usize(at)]
+    b.const_of(at)
+
 ## The constants call `c` of `b` passes.
 pub fn site_constants(b: &Body, c: usize) -> List[ArgConstant]:
     let mut out: List[ArgConstant] = []
@@ -63,7 +73,7 @@ pub fn site_constants(b: &Body, c: usize) -> List[ArgConstant]:
     for k in 0..args.len():
         if args[k] == NONE:
             continue
-        match b.const_of(args[k]):
+        match const_through_coercions(b, args[k]):
             .Some((ty, bits)) => out.push(ArgConstant { param: word(k), ty, bits })
             .None => pass
     out
@@ -105,7 +115,7 @@ pub fn slot_fields(b: &Body, c: usize, lends: &FieldStores) -> List[SlotField]:
         for (field, value) in lends.lent_fields(b, usize(args[k])):
             if value == NONE:
                 continue
-            match b.const_of(value):
+            match const_through_coercions(b, value):
                 .Some((ty, bits)) => out.push(SlotField { param: word(k), field, ty, bits })
                 .None => pass
     out
@@ -417,6 +427,20 @@ tests:
         assert_equal(substitute_fields(&mut w, &facts, &[true, false, false], plain), 0)
         let mut kept = reader(false)
         assert_equal(substitute_fields(&mut kept, &facts, &[false, false, false], plain), 0)
+
+    it("finds a constant argument through same-value coercions"):
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        seven := t.const_value(INT, 7)
+        rec := t.record(&[C_IDENTITY, NONE])
+        coerced := t.emit(COERCE, seven, rec, INT, N)
+        call := t.call(&.Item(2, 0), &[coerced], &.None, VOID, N)
+        root := t.close_block(block, NONE, VOID, N)
+        let mut b = t.body.clone()
+        b.sub_root[0] = root
+        got := site_constants(&b, usize(call))
+        assert_equal(got.len(), 1)
+        assert_equal((got[0].param, got[0].ty, got[0].bits), (0u32, INT, 7u64))
 
     it("names the call that filled each lent local, once an argument"):
         for width in [32usize, 8192]:

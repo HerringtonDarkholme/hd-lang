@@ -9,9 +9,11 @@
 ## counts, then each instruction, operand and store edge released once,
 ## by worklists: no native recursion.
 use std.testing.{assert, assert_equal}
+use pkg.opt.prove.facts.prim_op
 use pkg.tir.body.{
     Body,
     CHECKED,
+    ELABORATED,
     READ_MOVE,
     is_const,
     word,
@@ -38,15 +40,25 @@ use pkg.tir.tag.{
     LOAN_BEGIN,
     LOAN_CLOSE,
     MATCH,
+    MODE,
     NEW_STRUCT,
     NEW_TUPLE,
     NEW_VARIANT,
+    ON_OVERFLOW,
+    ON_ZERO,
     OPS_A,
     OP_PLACE,
+    PRIM,
+    PROVEN,
+    P_ADD,
+    P_BIT_OR,
+    P_DIV,
     READ,
     REF,
     SCOPE,
     STORE,
+    WRAPS,
+    is_total_prim,
 }
 use pkg.tir.topo.{Root, view}
 use pkg.types.intern.NONE
@@ -71,12 +83,23 @@ fn captures(b: &Body, i: usize) -> (usize, usize):
     start := usize(b.extra[usize(rec) + 1])
     (start, start + usize(b.extra[usize(rec) + 2]))
 
+# Whether `Prim` `i` cannot trap: a total operator in any phase, or an
+# elaborated operation whose mode is `PROVEN` or `WRAPS`.
+fn inert_prim(b: &Body, i: usize) -> bool:
+    if is_total_prim(prim_op(b, i)):
+        return true
+    if b.phase == ELABORATED:
+        mode := b.a[i] & MODE
+        return mode == PROVEN || mode == WRAPS
+    false
+
 # Whether an instruction with `tag` may be an [`inert_value`].
 fn gives_value(tag: u8) -> bool:
     (
         tag == READ
         || tag == REF
         || tag == COERCE
+        || tag == PRIM
         || tag == NEW_STRUCT
         || tag == NEW_VARIANT
         || tag == NEW_TUPLE
@@ -103,6 +126,8 @@ fn inert_value[E < Effects](b: &Body, i: usize, e: &E) -> bool:
             .None => false
     if tag == COERCE:
         return b.same_value_coercion(i) && !e.drops(b.ty[i])
+    if tag == PRIM:
+        return inert_prim(b, i) && !e.drops(b.ty[i])
     if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE || tag == COPY_STRUCT:
         return !e.drops(b.ty[i])
     # A closure that shares a variable makes it an object whose every
@@ -660,3 +685,39 @@ tests:
         assert(!loan_stays(false, false))
         assert(loan_stays(true, false))
         assert(loan_stays(false, true))
+
+    it("deletes dead total primitive ops while keeping potentially-trapping ones"):
+        let mut t = builder(3, KIND_FN)
+        block := t.open_block()
+        p := t.local(INT, 0, L_ASSIGNED, 1)
+        one := t.const_value(INT, 1)
+        two := t.const_value(INT, 2)
+        t.set(p, one, 1)
+        a := t.get(p, 0, INT, 1)
+        _ := t.prim(P_BIT_OR, &[a, two], INT, 1)
+        _ := t.prim(P_ADD, &[a, two], INT, 1)
+        _ := t.prim(P_DIV, &[a, two], INT, 1)
+        root := t.close_block(block, NONE, VOID, 1)
+        let mut b = t.body.clone()
+        b.sub_root[0] = root
+        assert(remove_dead(&mut b, &Fixed { quiet: false, drops: false }))
+        assert_equal(count_of(&b, PRIM), 2)
+
+    it("deletes elaborated WRAPS and PROVEN primitive ops while keeping checked ones"):
+        let mut t = builder(4, KIND_FN)
+        block := t.open_block()
+        p := t.local(INT, 0, L_ASSIGNED, 1)
+        one := t.const_value(INT, 1)
+        two := t.const_value(INT, 2)
+        t.set(p, one, 1)
+        a := t.get(p, 0, INT, 1)
+        _ := t.prim(P_ADD | WRAPS, &[a, two], INT, 1)
+        _ := t.prim(P_DIV | PROVEN, &[a, two], INT, 1)
+        _ := t.prim(P_ADD | ON_OVERFLOW, &[a, two], INT, 1)
+        _ := t.prim(P_DIV | ON_ZERO, &[a, two], INT, 1)
+        root := t.close_block(block, NONE, VOID, 1)
+        let mut b = t.body.clone()
+        b.sub_root[0] = root
+        b.phase = ELABORATED
+        assert(remove_dead(&mut b, &Fixed { quiet: false, drops: false }))
+        assert_equal(count_of(&b, PRIM), 2)
