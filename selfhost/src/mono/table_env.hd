@@ -73,6 +73,8 @@ pub struct Tables:
     pub option: u32 = NONE
     pub crossing: CrossingItems? = .None
     pub checked: bool = false
+    ## A type whose values have no end; each other's may.
+    pub endless: u32 = NONE
     ## What an earlier collection's scans asked for, by item, arguments and
     ## sub-body.
     pub traces: Map[(u32, u32, u32), *Trace] = {}
@@ -318,6 +320,9 @@ impl ProgramEnv for TableEnv:
 
     fn copies(&self) -> bool:
         self.tables.copies
+
+    fn drops(&self, t: u32) -> bool:
+        t != self.tables.endless
 
     fn tears_down(&self) -> bool:
         self.tables.checked

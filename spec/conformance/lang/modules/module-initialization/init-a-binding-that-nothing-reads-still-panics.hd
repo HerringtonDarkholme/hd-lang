@@ -1,0 +1,11 @@
+# test: an initializer that panics does so when nothing reads its module's bindings
+# Spec 10 Initialization Order: module.init.cycle.once.
+# The tree's src/widths.hd reads past the end of a list for `narrow`, which no code names.
+# fixture-package-tree: init-needed/src/page.hd
+use pkg.widths.{wide}
+
+tests:
+    use std.testing.assert_equal
+
+    it("uses another item of the module"):
+        assert_equal(wide(), 80) # panic: index-out-of-bounds

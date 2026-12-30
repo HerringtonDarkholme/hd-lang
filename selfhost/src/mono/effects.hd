@@ -15,9 +15,12 @@ use pkg.tir.tag.{
     C_REF_TO_TRAIT_VALUE,
     DEFAULT_CALL,
     ITEM_REF,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
     PRIM,
 }
-use pkg.tir.topo.subs as subs_of
+use pkg.tir.topo.{subs as subs_of, view}
 use pkg.types.wire.{Writer, reader}
 
 @derive(Eq, Debug)
@@ -113,6 +116,22 @@ impl Scanner:
             .None =>
                 for i in 0..b.len():
                     self.row(b, i, &mut seen, &mut out)
+        out
+
+    ## The top-level bindings that the same code names, each once.
+    pub fn bindings(&self, b: &Body, own: u32?) -> List[u32]:
+        let mut seen: Set[u32] = Set::new()
+        let mut out: List[u32] = []
+        for i in 0..b.len():
+            if self.dead.get(i) == .Some(true) || own.is_some_and(fn(sub): self.subs[i] != sub):
+                continue
+            tag := usize(b.tags[i])
+            for (kind, w) in [(OPS_A[tag], b.a[i]), (OPS_B[tag], b.b[i])]:
+                if kind != OP_PLACE:
+                    continue
+                match view(b, w).root:
+                    .Global(def, _) if seen.insert(def) => out.push(def)
+                    _ => pass
         out
 
     ## The sub-body instruction `i` stands in.
