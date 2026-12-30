@@ -1,13 +1,16 @@
-## What the engine asks of the translation, as bytes. The first job is the
-## module, and those after it are about it. Each starts with a letter:
+## What the engine asks of the translation, as bytes. Each job starts with a
+## letter:
 ##
-## `m`: the module. Then come a byte, 1 if loops look whether they should stop,
-## plus 2 if code counts its instructions, plus 4 if it records how often each
-## part of it runs; where its part of the heap ends,
-## eight bytes; and the module, up to the end of its code. Column 1 is where its part has what
+## `w`: a Wasm file, which is all that comes after. The answer is its program
+## (`pkg.low.program`), and no other job follows.
+##
+## `m`: the program that the jobs after it are about. Then come a byte, 1 if
+## loops look whether they should stop, plus 2 if code counts its instructions,
+## plus 4 if it records how often each part of it runs; where its part of the
+## heap ends, eight bytes; and the program. Column 1 is where its part has what
 ## (`pkg.qbe.layout.Layout`), each a word of 32 bits and signed: the globals,
 ## the memories, the tables, the imported functions, and the start.
-## After them is how many counts the module's code has (`pkg.qbe.wasm`).
+## After them is how many counts the module's code has (`pkg.qbe.module`).
 ##
 ## `g`: the code between the functions and the engine (`pkg.qbe.glue`).
 ##
@@ -18,7 +21,7 @@
 ## code in the module (`pkg.qbe.il`). A function whose body is in place of the
 ## one call of it has none (`pkg.qbe.uses`).
 ##
-## Cost: one pass over the functions of a job, and one over the module for each
+## Cost: one pass over the functions of a job, and one over the program for each
 ## thread that compiles, which has a copy of it.
 use std.testing.assert_equal
 use pkg.qbe.code.function
@@ -26,10 +29,17 @@ use pkg.qbe.func.{Env, Func, new_func}
 use pkg.qbe.glue.glue
 use pkg.qbe.layout.layout_of
 use pkg.qbe.uses.uses_of
-use pkg.qbe.wasm.{bytes_of, read_module}
+use pkg.qbe.module.read_module
+use pkg.qbe.wasm.bytes_of
+pub use pkg.qbe.wasm.{program_of}
 use pkg.types.bytes_out.bytes_out
 
 let GLUE: u8 = 0x67
+let FILE: u8 = 0x77
+
+## The answer to `job` if that is a Wasm file.
+pub fn converted(job: &List[u8]) -> Result[List[u8], string]?:
+    if job[0] == FILE: .Some(program_of(job.slice(1, job.len()))) else: .None
 
 ## A module that waits for its functions.
 pub struct Open:
@@ -62,6 +72,10 @@ impl Open:
     pub fn imported(&self) -> usize:
         self.f.env.module.imported_functions
 
+    ## How many bytes the code of each function has that is no import.
+    pub fn sizes(&self) -> List[usize]:
+        [for body in &self.f.env.module.bodies => body.to - body.from]
+
     ## The answer to `job`, or why there is none.
     pub fn answer(&mut self, job: List[u8]) -> Result[List[u8], string]:
         let mut r = bytes_of(job)
@@ -79,10 +93,10 @@ impl Open:
 tests:
     # The answer for a module's first function. The module starts with `head`.
     fn translate(head: List[u8]) -> Result[List[u8], string]:
-        let mut job: List[u8] = [
-            0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00,
-        ]
-        job.extend(head)
+        let mut wasm: List[u8] = [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]
+        wasm.extend(head)
+        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        job.extend(program_of(wasm)?)
         open(job).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0])
 
     # The last `count` words.
