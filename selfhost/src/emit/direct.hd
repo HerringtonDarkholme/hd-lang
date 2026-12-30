@@ -24,11 +24,9 @@ use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.provider
 use pkg.emit.request.{
-    Aggregate,
     COINDUCTIVE,
     HELD,
     Inst,
-    ORIGINS,
     READY,
     ROW_PARAMS,
     SUSPENDS,
@@ -38,95 +36,116 @@ use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.susp.{FRAME, Layout}
 use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Sym, TypeIdParts}
-use pkg.emit.unit.{Address, Func, Ins, LOW, Packed, Site, Unit}
+use pkg.emit.unit.{Address, Func, Ins, LOW, Packed, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.{counts, lowered as passed}
+use pkg.low.build.new_build
 use pkg.low.func as low
 use pkg.low.call.{Callee, Target}
 use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
 use pkg.low.stored.{small, stored}
 use pkg.low.suspend.{Cold, Frame}
+use pkg.low.variant.class_ty
 use pkg.low.wide
 use pkg.tir.body.{Body, KIND_INIT}
 use pkg.types.intern.NONE
+use std.cmp.max
 use std.mem.replace
-
-## What is asked of an instance's function.
-pub struct Asked:
-    flags: u32
-    ret: u32
-    # How many keys its row has.
-    row: usize
-    consts: List[(Hash128, u32, u64)]
-    aggregates: List[Aggregate]
-
-pub fn asked(inst: &Inst) -> Asked:
-    Asked {
-        flags: inst.flags,
-        ret: inst.ret,
-        row: inst.row.len(),
-        consts: inst.consts.clone(),
-        aggregates: inst.aggregates.clone(),
-    }
-
-## A function's stored form and its names.
-pub struct Direct:
-    bytes: List[u8]
-    names: List[Ins]
-    # The symbol of the function beside the instance's own that it is, if it is one:
-    # its worker, or the body that runs over its frame.
-    symbol: u32?
 
 struct Names['a]:
     em: &'a mut Em
-    of: &'a Asked
+    of: &'a Inst
     names: List[Ins]
     # How many names they are: one may take more than one instruction.
     count: u32
     # The size of its frame, if it runs over one.
     size: u32? = .None
 
-## The function that [`Em.function`] just wrote, from its body, or `.None` where
-## that body has what is not lowered yet.
-pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
-    if em.link.on(ORIGINS) || of.flags & HELD != 0:
-        return .Ok(.None)
-    let mut shape = Shape { params: em.facts.params.clone(), result: of.ret }
-    if em.sub != 0:
-        made := em.facts.made_by[usize(em.sub)]
-        shape = Shape {
-            sub: em.sub,
-            params: em.b.sub_param_locals(usize(em.sub)),
-            context: true,
-            result: provider.signature(&em.link.cx, em.ty_of(made))?._0,
-        }
-    else:
-        shape.providers = of.row
-        shape.context = of.flags & ROW_PARAMS != 0
-        shape.gives = em.census.gives_there && !em.susp.on
-    if em.susp.on:
-        shape.plan = em.susp.plan
-    if em.susp.on && of.flags & READY == 0:
+## Writes the function of `inst`, which [`Em.function`] started and which has no
+## frame of its own.
+pub fn write(em: &mut Em, inst: &Inst) -> Result[void, string]:
+    _ := cell.open(em)
+    counting := onces.applies(em) || flagged(em, inst) || em.counts_anything()
+    let mut shape = shaped(em, inst)?
+    shape.gives = em.sub == 0 && em.census.gives_there
+    function(em, inst, &shape, counting)?
+    if shape.gives: wrap(em, shape.result) else: .Ok(())
+
+## Writes the body of the function that [`Em.function`] just wrote, which runs over
+## a frame, over the one there.
+pub fn over_frame(em: &mut Em, inst: &Inst) -> Result[void, string]:
+    if inst.flags & HELD != 0:
+        return .Ok(())
+    let mut shape = shaped(em, inst)?
+    shape.plan = em.susp.plan
+    if inst.flags & READY == 0:
         shape.frame = .Some(framed(em, &shape)?)
-    beside := if em.susp.on:
-        Option.Some(Sym.Part(em.key, .Body))
-    else if shape.gives:
-        Option.Some(Sym.Part(em.key, .Indirect))
-    else:
-        .None
-    let Option.Some(s) = beside else:
-        return .Ok(function(em, of, &shape, .None).ok())
-    id := em.code.symbol(s)
+    id := em.code.symbol(.Part(em.key, .Body))
     let .Some(at) = em.code.unit.defines.iter().position(fn(d): d._0 == id) else:
         return .Err("a function of no code")
     # The frames of its anchors are that function's.
     outer := replace(&mut em.code.f, Func {})
     em.code.f = replace(&mut em.code.unit.defines[at]._1, Func {})
-    made := function(em, of, &shape, .Some(id))
+    made := function(em, inst, &shape, em.counting)
     inner := replace(&mut em.code.f, outer)
     em.code.unit.defines[at]._1 = inner
-    .Ok(made.ok())
+    made
+
+fn shaped(em: &mut Em, inst: &Inst) -> Result[Shape, string]:
+    if em.sub == 0:
+        return .Ok(
+            Shape {
+                params: em.facts.params.clone(),
+                providers: inst.row.len(),
+                context: inst.flags & ROW_PARAMS != 0,
+                result: inst.ret,
+            },
+        )
+    made := em.facts.made_by[usize(em.sub)]
+    .Ok(
+        Shape {
+            sub: em.sub,
+            params: em.b.sub_param_locals(usize(em.sub)),
+            context: true,
+            result: provider.signature(&em.link.cx, em.ty_of(made))?._0,
+        },
+    )
+
+# Whether a second evaluation of the function while it runs is `true` at once.
+fn flagged(em: &Em, inst: &Inst) -> bool:
+    em.sub == 0 && inst.flags & COINDUCTIVE != 0
+
+# Makes the function just written the instance's worker, which writes its result,
+# a `ret` kept in memory, where its caller says. The instance's own gives the
+# address of bytes of its own with that, which its caller reads before anything
+# writes over them.
+fn wrap(em: &mut Em, ret: u32) -> Result[void, string]:
+    m := place.memory(em, ret)?
+    let mut b = new_build(em.link.cx.wasm64)
+    n := em.code.f.params.len() - 1
+    b.f.params = [for k in 0..n => class_ty(em.code.f.params[k])]
+    b.f.results = [b.reference()]
+    let mut args: List[u32] = []
+    for k in 0..n:
+        args.push(b.f.add(.Param, .Some(b.f.params[k]), &[], imm=u64(k)))
+    at := b.bytes(m.size, max(m.align, 1))
+    to := b.referred(at)
+    args.push(to)
+    _ := b.f.add(.Call, .None, &args)
+    _ := b.f.add(.Return, .None, &[to])
+    b.settle()
+    outer := Func {
+        name: "${em.code.f.name}#leaves",
+        params: em.code.f.params.slice(0, n),
+        results: [em.code.ptr()],
+        memory64: em.code.f.memory64,
+    }
+    id := em.code.symbol(.Part(em.key, .Indirect))
+    inner := replace(&mut em.code.f, outer)
+    em.code.unit.defines.push((id, inner))
+    keep(em, replace(&mut b.f, low.Func {}), [.Call(id, Site { at: .None, tail: false })], 1)
+    .Ok(())
 
 # What the frame of the suspending function just written holds before it starts.
 #
@@ -203,26 +222,13 @@ fn stores(em: &mut Em) -> bool:
                 return true
     false
 
-fn function(em: &mut Em, of: &Asked, shape: &Shape, symbol: u32?) -> Result[Direct, string]:
+fn function(em: &mut Em, inst: &Inst, shape: &Shape, counting: bool) -> Result[void, string]:
     b := em.b
-    let (facts, counting) = (em.facts, em.counting)
-    let mut names = Names { em, of, names: [], count: 0 }
+    facts := em.facts
+    let mut names = Names { em, of: inst, names: [], count: 0 }
     whole := to_low(b, facts, &mut names, counting, shape)?
-    size := names.size
-    let reference: low.Ty = if names.em.link.cx.wasm64: .I64 else: .I32
-    f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
-    let mut bytes: List[u8] = []
-    if f.op.contains(&low.Op.Slot):
-        # The three names of the program's stack come last.
-        small(&mut bytes, u64(names.count) + 1)
-        top := names.em.code.global(.Stack)
-        limit := names.em.code.global(.StackLimit)
-        names.names.extend([Ins.GlobalGet(top), .GlobalGet(limit)])
-        _ := names.call(.Helper(.Panic(EXHAUSTED)))
-    else:
-        bytes.push(0)
-    bytes.append(&mut stored(&f))
-    made := Direct { bytes, names: names.names, symbol }
+    let (list, count, size) = (names.names, names.count, names.size)
+    keep(em, whole, list, count)
     match size:
         .Some(n) =>
             key := em.key
@@ -231,29 +237,40 @@ fn function(em: &mut Em, of: &Asked, shape: &Shape, symbol: u32?) -> Result[Dire
                     .Frame(of, _) if of == key => *e = .Frame(of, n)
                     _ => pass
         .None => pass
-    .Ok(made)
+    .Ok(())
 
-impl Direct:
-    ## Puts the function in `unit` for the one that is there.
-    pub fn put(self, unit: &mut Unit) -> void:
-        # No locals of Wasm's.
-        let mut bytes: List[u8] = [0, LOW]
-        small(&mut bytes, u64(self.bytes.len()))
-        let mut own = self.bytes
-        bytes.append(&mut own)
-        end := u32(bytes.len())
-        let f = &mut unit.main
-        for (id, beside) in &mut unit.defines:
-            if self.symbol == .Some(id):
-                f = beside
-        f.origins = .Some([for _ in &self.names => .Some(end)])
-        f.body = self.names
-        f.packed = .Some(Packed { bytes, head: 1, locals: 0 })
-        f.locals = []
-        f.labels = []
-        f.small = false
-        f.coalesced = true
-        f.cleaned = true
+# Stores `whole` as the code of the function being written, with the `count` names
+# that `names` are.
+fn keep(em: &mut Em, whole: low.Func, names: List[Ins], count: u32) -> void:
+    let mut names = names
+    let reference: low.Ty = if em.link.cx.wasm64: .I64 else: .I32
+    f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
+    let mut code: List[u8] = []
+    if f.op.contains(&low.Op.Slot):
+        # The three names of the program's stack come last.
+        small(&mut code, u64(count) + 1)
+        top := em.code.global(.Stack)
+        limit := em.code.global(.StackLimit)
+        full := em.code.symbol(.Helper(.Panic(EXHAUSTED)))
+        names.extend([Ins.GlobalGet(top), .GlobalGet(limit)])
+        names.push(.Call(full, Site { at: em.code.f.at, tail: false }))
+    else:
+        code.push(0)
+    code.append(&mut stored(&f))
+    # No locals of Wasm's.
+    let mut bytes: List[u8] = [0, LOW]
+    small(&mut bytes, u64(code.len()))
+    bytes.append(&mut code)
+    end := u32(bytes.len())
+    to := &mut em.code.f
+    to.origins = .Some([for _ in &names => .Some(end)])
+    to.body = names
+    to.packed = .Some(Packed { bytes, head: 1, locals: 0 })
+    to.locals = []
+    to.labels = []
+    to.small = false
+    to.coalesced = true
+    to.cleaned = true
 
 impl['a] Names['a]:
     fn name(&mut self, i: Ins) -> u32:
@@ -374,7 +391,7 @@ impl['a] Program for Names['a]:
 
     fn once(&mut self, t: u32) -> Result[Once, string]:
         em := &mut *self.em
-        if self.of.flags & COINDUCTIVE != 0:
+        if flagged(em, self.of):
             cell := onces.flag(em)
             return .Ok(.Flagged(em.code.global(cell)))
         if !onces.applies(em):

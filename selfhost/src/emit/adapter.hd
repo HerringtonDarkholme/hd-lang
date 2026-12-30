@@ -47,7 +47,7 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
     match gives.call:
         .Some(call) =>
             key := call.key
-            em.function(call, true)?
+            em.function(call)?
             f := replace(&mut em.code.f, Func {})
             id := em.code.symbol(.Inst(key))
             em.code.unit.defines.push((id, f))
