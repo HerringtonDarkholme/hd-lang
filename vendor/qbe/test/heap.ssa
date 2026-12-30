@@ -149,6 +149,41 @@ function w $later(w %a) {
 	ret %c2
 }
 
+# the address of the reads is computed twice, by the same instructions: a write
+# in between that may reach it is seen, and a part that was read is no whole
+export
+function w $twice(w %a, w %b) {
+@start
+	%h =l heap
+	%i0 =w sub %a, 4
+	%e0 =l extuw %i0
+	%p0 =l add %h, %e0
+	%x =w loadw %p0
+	%eb =l extuw %b
+	%pb =l add %h, %eb
+	jnz %x, @then, @else
+@then
+	%i1 =w sub %a, 4
+	%e1 =l extuw %i1
+	%p1 =l add %h, %e1
+	%y =w loadw %p1
+	storew 7, %pb
+	%i2 =w sub %a, 4
+	%e2 =l extuw %i2
+	%p2 =l add %h, %e2
+	%z =w loadw %p2
+	%v =l loadl %p2
+	%w =l shr %v, 32
+	%w =w copy %w
+	%r =w mul %y, 10
+	%r =w add %r, %z
+	%r =w mul %r, 10
+	%r =w add %r, %w
+	ret %r
+@else
+	ret 0
+}
+
 # >>> driver
 # #include <assert.h>
 # #ifdef __x86_64__
@@ -158,6 +193,7 @@ function w $later(w %a) {
 # extern unsigned fields(unsigned);
 # extern unsigned wraps(unsigned);
 # extern unsigned later(unsigned);
+# extern unsigned twice(unsigned, unsigned);
 # static unsigned long at[200];
 # static unsigned run(void *f, unsigned a, unsigned b, unsigned c) {
 # 	unsigned r;
@@ -183,6 +219,11 @@ function w $later(w %a) {
 # 	assert(run(wraps, -4, 0, 0) == 18);
 # 	h[8] = 2 << 16, h[9] = 1, h[10] = 9, h[11] = 3, h[12] = 4;
 # 	assert(run(later, 32, 0, 0) == 0x40302);
+# 	h[7] = 3, h[8] = 5;
+# 	assert(run(twice, 32, 40, 0) == 335);
+# 	assert(run(twice, 32, 28, 0) == 375);
+# 	h[7] = 3;
+# 	assert(run(twice, 32, 32, 0) == 337);
 # 	return 0;
 # }
 # #else

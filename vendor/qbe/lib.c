@@ -128,7 +128,7 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 	check(fn);
 	fillalias(fn);
-	if (loadopt(fn)) {
+	if (loadopt(fn, 1)) {
 		filluse(fn);
 		fillalias(fn);
 	}
@@ -149,6 +149,11 @@ compile(Fn *fn, FILE *outf)
 	filldom(fn);
 	gcm(fn);
 	filluse(fn);
+	/* two reads at an address that was computed twice are now two reads
+	 * of one address */
+	fillalias(fn);
+	if (loadopt(fn, 0))
+		filluse(fn);
 	check(fn);
 	threadjmp(fn);
 	if (T.cansel && ifconvert(fn)) {

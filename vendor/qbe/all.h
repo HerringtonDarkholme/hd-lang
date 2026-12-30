@@ -1096,7 +1096,7 @@ int escapes(Ref, Fn *);
 /* load.c */
 int loadsz(Ins *);
 int storesz(Ins *);
-int loadopt(Fn *);
+int loadopt(Fn *, int);
 
 /* ssa.c */
 void adduse(Tmp *, int, Blk *, ...);
