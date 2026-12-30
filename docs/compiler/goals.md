@@ -43,8 +43,9 @@ checking.
   inliner considers hinted functions, including derived walks; dev links run only the
   cleanup passes valid code needs, as [tiering.md](tiering.md#22-what-it-runs)
   records.
-- The first release targets Wasm only, run on its own engine inside `hd` or on
-  V8. No native backend is planned.
+- A program is Wasm that runs on V8, or machine code that QBE makes for hd's
+  own engine inside `hd` (`native`). The two backends share TIR and its
+  optimizations.
 - The compiler process has no memory cap. The shared cache defaults to
   10 GB with LRU eviction.
 - Release builds omit the standard `name` section. A module `hd build`
@@ -245,8 +246,8 @@ capability grants; symbolized backtraces in release builds.
 **Later:**
 
 - Deterministic simulation testing, record and replay, structured
-  tracing, generated recording fakes, `hd test --coverage`, `hd lint`.
-- General inlining, escape analysis, profile-guided optimization, SIMD.
+  tracing, generated recording fakes, `hd test --coverage`.
+- Profile-guided optimization.
 - Data parallelism; until then the runtime keeps no global mutable state.
 - `hd bench`: not planned until real users.
 

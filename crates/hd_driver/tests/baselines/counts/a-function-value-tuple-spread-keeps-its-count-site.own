@@ -9,20 +9,19 @@ fn call[Args < Tuple, O](f: Fn[Args, O, $()], args: Args) -> O:
 > app/main/call
 >   local $0 f: Fn[Args, O, $()] [param read]
 >   local $1 args: Args [param read]
->   %0 = Retain %12 Entry local $1 #0 : ()
+>   %0 = Retain %11 Entry local $1 #0 : ()
     f(args...)
 >   %1 = Read borrow [$0] : Fn[Args, O, $()]
 >   %2 = Read move [$1] : Args
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = CallValue %1 [%2] : O
 >   %5 = Release %4 Operation arguments #2 : ()
->   %6 = Drop [%2] : ()
->   %7 = Intrinsic ParamOwned [0:i32] : bool
->   %8 = Drop [$0] : ()
->   %9 = Block - : ()
->   %10 = If %7 [%9 -] : ()
->   %11 = Release %12 Exit local $0 #2 : ()
->   %12 = Block %4 : O
+>   %6 = Intrinsic ParamOwned [0:i32] : bool
+>   %7 = Drop [$0] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $0 #2 : ()
+>   %11 = Block %4 : O
 >   exit sub 0 drops [$1]
 >   summary kept [$1] borrows [$0] writes
 
@@ -32,7 +31,7 @@ fn through(f: fn(string, List[i32]) -> usize, text: string, values: List[i32]) -
 >   local $1 text: string [param read]
 >   local $2 values: List[i32] [param read]
 >   local $4 args: (string, List[i32]) [read]
->   %0 = Retain %21 Entry local $1 #0 : ()
+>   %0 = Retain %20 Entry local $1 #0 : ()
     call(f, (text, values))
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -45,15 +44,14 @@ fn through(f: fn(string, List[i32]) -> usize, text: string, values: List[i32]) -
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = CallValue %7 [%8] : usize
 >   %11 = Release %10 Operation arguments #2 : ()
->   %12 = Drop [%8] : ()
->   %13 = Break L0 %10 : never
->   %14 = Block - : usize
->   %15 = Scope %14 [] : usize
->   %16 = Intrinsic ParamOwned [0:i32] : bool
->   %17 = Drop [$0] : ()
->   %18 = Block - : ()
->   %19 = If %16 [%18 -] : ()
->   %20 = Release %21 Exit local $0 #2 : ()
->   %21 = Block %15 : usize
+>   %12 = Break L0 %10 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Intrinsic ParamOwned [0:i32] : bool
+>   %16 = Drop [$0] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Release %20 Exit local $0 #2 : ()
+>   %20 = Block %14 : usize
 >   exit sub 0 drops [$1 $2]
 >   summary kept [$1 $2] borrows [$0] writes

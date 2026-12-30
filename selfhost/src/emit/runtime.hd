@@ -15,6 +15,7 @@ pub let CHECKED: string = "std.rt.checked"
 pub let REPORT: string = "std.rt.checked_report"
 let CYCLE: string = "std.rt.cycle"
 let LOAN: string = "std.rt.loan"
+let SCAN: string = "std.rt.scan"
 let TAIL: string = "std.rt.tail"
 let TEXT: string = "std.rt.text"
 
@@ -68,6 +69,7 @@ let CYCLES: List[string] = [
 # What a module calls of the allocator whatever counts it links.
 let SMALL: List[string] = ["metadata", "alloc_class", "block_of", "block_bytes"]
 let LOANS: List[string] = ["loan_share", "loan_unshare", "loan_shared"]
+let SCANS: List[string] = ["bytes_index", "bytes_index_pair", "bytes_index_set", "bytes_mismatch"]
 let TAILS: List[string] = ["text_after"]
 let TEXTS: List[string] = ["str_eq", "str_append", "fmt_i64", "fmt_u64"]
 
@@ -84,7 +86,16 @@ pub fn runtime_items(checked: bool, report: bool) -> List[(string, string)]:
         all.push((CHECKED, &AUDITS))
     if checked && report:
         all.extend([(REPORT, &REPORTS), (REPORT, &HOOKS)])
-    all.extend([(CYCLE, &CYCLES), (ALLOC, &SMALL), (LOAN, &LOANS), (TAIL, &TAILS), (TEXT, &TEXTS)])
+    all.extend(
+        [
+            (CYCLE, &CYCLES),
+            (ALLOC, &SMALL),
+            (LOAN, &LOANS),
+            (SCAN, &SCANS),
+            (TAIL, &TAILS),
+            (TEXT, &TEXTS),
+        ],
+    )
     for (module, names) in all:
         for name in names:
             out.push((module, *name))
@@ -181,6 +192,11 @@ pub struct Runtime:
     pub str_append: Hash128
     pub fmt_i64: Hash128
     pub fmt_u64: Hash128
+    ## Byte scans over `std.simd`.
+    pub bytes_index: Hash128
+    pub bytes_index_pair: Hash128
+    pub bytes_index_set: Hash128
+    pub bytes_mismatch: Hash128
     pub checked: Checked? = .None
 
 impl Runtime:
@@ -227,6 +243,10 @@ impl Runtime:
             str_append: at[&(TEXT, "str_append")],
             fmt_i64: at[&(TEXT, "fmt_i64")],
             fmt_u64: at[&(TEXT, "fmt_u64")],
+            bytes_index: at[&(SCAN, "bytes_index")],
+            bytes_index_pair: at[&(SCAN, "bytes_index_pair")],
+            bytes_index_set: at[&(SCAN, "bytes_index_set")],
+            bytes_mismatch: at[&(SCAN, "bytes_mismatch")],
         }
         if !checked:
             return .Some(out)
@@ -297,6 +317,10 @@ impl Runtime:
             self.str_append,
             self.fmt_i64,
             self.fmt_u64,
+            self.bytes_index,
+            self.bytes_index_pair,
+            self.bytes_index_set,
+            self.bytes_mismatch,
         ]
 
 impl Coded for Runtime:
@@ -334,6 +358,10 @@ impl Coded for Runtime:
             str_append: read(i)?,
             fmt_i64: read(i)?,
             fmt_u64: read(i)?,
+            bytes_index: read(i)?,
+            bytes_index_pair: read(i)?,
+            bytes_index_set: read(i)?,
+            bytes_mismatch: read(i)?,
             checked: read(i)?,
         }
         if i.r.ok(): .Some(out) else: .None
@@ -421,6 +449,10 @@ tests:
             assert_equal(of.str_append, at(TEXT, "str_append"))
             assert_equal(of.fmt_i64, at(TEXT, "fmt_i64"))
             assert_equal(of.fmt_u64, at(TEXT, "fmt_u64"))
+            assert_equal(of.bytes_index, at(SCAN, "bytes_index"))
+            assert_equal(of.bytes_index_pair, at(SCAN, "bytes_index_pair"))
+            assert_equal(of.bytes_index_set, at(SCAN, "bytes_index_set"))
+            assert_equal(of.bytes_mismatch, at(SCAN, "bytes_mismatch"))
             assert_equal(of.checked.is_some(), checked)
             match &of.checked:
                 .Some(c) =>

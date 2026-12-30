@@ -90,20 +90,19 @@ fn map_one[A, B](x: A, f: fn(A) -> B) -> B:
 > app/main/map_one
 >   local $0 x: A [param read]
 >   local $1 f: fn(A) -> B [param read]
->   %0 = Retain %12 Entry local $0 #0 : ()
+>   %0 = Retain %11 Entry local $0 #0 : ()
     f(x)
 >   %1 = Read borrow [$1] : fn(A) -> B
 >   %2 = Read move [$0] : A
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = CallValue %1 [%2] : B
 >   %5 = Release %4 Operation arguments #2 : ()
->   %6 = Drop [%2] : ()
->   %7 = Intrinsic ParamOwned [1:i32] : bool
->   %8 = Drop [$1] : ()
->   %9 = Block - : ()
->   %10 = If %7 [%9 -] : ()
->   %11 = Release %12 Exit local $1 #2 : ()
->   %12 = Block %4 : B
+>   %6 = Intrinsic ParamOwned [1:i32] : bool
+>   %7 = Drop [$1] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $1 #2 : ()
+>   %11 = Block %4 : B
 >   exit sub 0 drops [$0]
 >   summary kept [$0] borrows [$1] writes
 

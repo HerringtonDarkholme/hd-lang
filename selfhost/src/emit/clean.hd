@@ -222,6 +222,12 @@ pub fn runtime(em: &Em, key: Hash128) -> (u32, List[u8])?:
         .Some((4, [address, address]))
     else if key == r.fmt_i64 || key == r.fmt_u64:
         .Some((2, [address, address]))
+    else if key == r.bytes_index || key == r.bytes_mismatch:
+        .Some((4, [address]))
+    else if key == r.bytes_index_pair:
+        .Some((6, [address]))
+    else if key == r.bytes_index_set:
+        .Some((7, [address]))
     else:
         # The power at `f64`, the remainder and the power at `f32`.
         match em.link.float_ops.position(fn(of): *of == .Some(key)):
@@ -274,9 +280,6 @@ pub fn helper(h: &Helper) -> (usize, usize)?:
         .LebPut => .Some((2, 1))
         .LebGet => .Some((1, 2))
         .FrameEnsure(_) => .Some((4, 2))
-        .BytesIndex => .Some((4, 1))
-        .BytesMismatch => .Some((4, 1))
-        .BytesIndexPair => .Some((6, 1))
         .Shaped(of) => shaped(&*of)
         _ => .None
 
@@ -295,8 +298,6 @@ fn shaped(h: &Shaped) -> (usize, usize)?:
         .ReleaseSpilled(_, leaves, _) => .Some((leaves.len(), 0))
         .DynTrap(params, results) => .Some((params.len(), results.len()))
         .DynDispatch(_, _, _, params, results) => .Some((params.len() + 1, results.len()))
-        .BytesIndexSet(at) =>
-            .Some((if at.is_some(): 3 else: 7, 1))
         .HostPrim(_, result) =>
             .Some((2, if result.is_some(): 1 else: 2))
         _ => .None
@@ -397,9 +398,6 @@ tests:
             .NewFixed(16),
             .CtxFind,
             .CtxNew,
-            .BytesIndex,
-            .BytesMismatch,
-            .BytesIndexPair,
         ]
         for h in &helpers:
             f := rt.helper(h, &p).main

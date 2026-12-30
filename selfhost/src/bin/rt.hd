@@ -133,9 +133,6 @@ fn roots(p: &Program) -> List[(string, Helper)]:
     }
     closed := RowAdapter { ...adapter.clone(), open: false, code: .None }
     value := RefLayout { size: 2 * word, leaves: text.clone(), counted: .Address(0, false) }
-    digits := (0x03FF_0000_0000_0000, 0, 0, 0)
-    # A set no four tests cover.
-    scattered := (0x1111_0000_0101_0401, 0x0400_1010_0200_0021, 0x8000_0000_0000_0001, 0x40)
     parts := TypeIdParts { name: "app.Point", shown: "Point" }
     [
         ("rt_alloc", .Alloc),
@@ -177,12 +174,6 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("copy", .MemoryCopy(0, 0)),
         ("copy_out", .MemoryCopy(0, 1)),
         ("fill", .MemoryFill(0)),
-        ("index_digits", with_parts(.BytesIndexSet(.Some(digits)))),
-        ("index_scattered", with_parts(.BytesIndexSet(.Some(scattered)))),
-        ("index_set", with_parts(.BytesIndexSet(.None))),
-        ("index", .BytesIndex),
-        ("index_pair", .BytesIndexPair),
-        ("mismatch", .BytesMismatch),
         ("ctx_new", .CtxNew),
         ("ctx_find", .CtxFind),
         ("adapt", with_parts(.RowAdapter(adapter))),

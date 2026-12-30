@@ -48,14 +48,16 @@ fn refusal_bytes(why: impl std::fmt::Display) -> Vec<u8> {
 /// cost: one copy of the program, which the run then holds on disk.
 pub(super) fn start(next: &Next, root: &str, config: &[u8]) -> Result<(String, Held), String> {
     let pipe = pipe()?;
-    pipe.set_program(next.module.wasm.clone());
+    let program = next.module.full_metadata()?.into_owned();
+    let hash = hd_base::hash128(&program);
+    pipe.set_program(program);
     let answer = pipe
         .ask_timed(
             op::START,
             |w| {
                 w.str(root);
                 w.u32(std::process::id());
-                w.hash(hd_base::hash128(&next.module.wasm));
+                w.hash(hash);
                 w.bytes.extend_from_slice(config);
             },
             &mut NoHost,

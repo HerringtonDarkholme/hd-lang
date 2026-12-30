@@ -96,16 +96,58 @@ pub(crate) fn ask_of(kind: u8) -> Result<Ask, String> {
     }
 }
 
-/// The answer to `job`, or why it has none. `desk` has the program's session
-/// of a REPL.
-pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
-    let mut r = Reader::new(job);
+/// How a job runs: inline on the launcher's thread when it compiles nothing
+/// and reads no large file, or on a worker thread otherwise so other tasks
+/// keep running.
+pub(crate) enum Dispatch {
+    Now(Result<Vec<u8>, String>),
+    Later(Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>),
+}
+
+/// Dispatches `job` inline or onto a worker thread, right where each job is
+/// handled. `desk` has the program's session of a REPL.
+pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
+    let mut r = Reader::new(&job);
     let kind = r.str();
-    let answer = match without_stages(kind, &mut r) {
-        Some(answer) => answer,
-        None => with_stages().and_then(|()| compiled(kind, r, desk)),
+    let inline = match kind {
+        // Pure in-memory or bounded metadata/stat jobs: compile nothing, read
+        // no large file, and never block on another process or lock.
+        "std" => Dispatch::Now(whole(&r).and_then(|()| {
+            let place = stdlib::place()?;
+            let mut out = Writer::default();
+            out.str(&place.root.to_string_lossy());
+            out.str(&place.manifest.to_string_lossy());
+            out.str(place.remedy);
+            out.hash(hd_driver::NATIVE_STD_HASH);
+            Ok(out.bytes)
+        })),
+        // `hd`: the path of this program, which hashes it: it is the runner too.
+        "hd" => Dispatch::Now(whole(&r).map(|()| {
+            let hd = std::env::current_exe().unwrap_or_default();
+            let mut out = Writer::default();
+            out.str(&hd.to_string_lossy());
+            out.bytes
+        })),
+        "paths" => Dispatch::Now(build::paths(&mut r)),
+        "prebuilt" => build::dispatch_prebuilt(&mut r),
+        "exec" => run::dispatch_exec(&mut r),
+        _ => Dispatch::Later(Box::new(move || {
+            let mut r = Reader::new(&job);
+            let kind = r.str();
+            match without_stages_threaded(kind, &mut r) {
+                Some(answer) => answer,
+                None => with_stages().and_then(|()| compiled(kind, r, &desk)),
+            }
+        })),
     };
-    // A std that cannot be read fails the command, whatever it found.
+    match inline {
+        Dispatch::Now(answer) => Dispatch::Now(finish(answer)),
+        Dispatch::Later(wait) => Dispatch::Later(Box::new(move || finish(wait()))),
+    }
+}
+
+/// A std that cannot be read fails the command, whatever a job found.
+fn finish(answer: Result<Vec<u8>, String>) -> Result<Vec<u8>, String> {
     let unread = stdlib::errors();
     if unread.is_empty() {
         answer
@@ -128,20 +170,11 @@ fn with_stages() -> Result<(), String> {
         .clone()
 }
 
-/// The answer to a job that asks nothing of the compiler, or `None` for one that
-/// may: a program that is built already starts without the stages.
-fn without_stages(kind: &str, r: &mut Reader<'_>) -> Option<Result<Vec<u8>, String>> {
+/// Threaded jobs that ask nothing of the compiler's stages, but write files,
+/// copy large doc assets, probe Node, wait for the editor's session, or
+/// `fsync` a directory, so they stay off the launcher thread.
+fn without_stages_threaded(kind: &str, r: &mut Reader<'_>) -> Option<Result<Vec<u8>, String>> {
     Some(match kind {
-        // Where std is, which hd reads itself.
-        "std" => whole(r).and_then(|()| {
-            let place = stdlib::place()?;
-            let mut out = Writer::default();
-            out.str(&place.root.to_string_lossy());
-            out.str(&place.manifest.to_string_lossy());
-            out.str(place.remedy);
-            out.hash(hd_driver::NATIVE_STD_HASH);
-            Ok(out.bytes)
-        }),
         // The files that this `hd` holds for the doc pages: the templates and `DOC_ASSETS`.
         "page-files" => whole(r).map(|()| {
             let mut out = Writer::default();
@@ -157,7 +190,8 @@ fn without_stages(kind: &str, r: &mut Reader<'_>) -> Option<Result<Vec<u8>, Stri
             }
             out.bytes
         }),
-        // Forgets the project `root`, which has no open document.
+        // Forgets the project `root`, which has no open document. It waits for an
+        // analysis, which holds the editor's session while it compiles.
         "close" => {
             let root = r.str();
             whole(r).map(|()| {
@@ -169,17 +203,7 @@ fn without_stages(kind: &str, r: &mut Reader<'_>) -> Option<Result<Vec<u8>, Stri
             })
         }
         "write" => build::write(r),
-        "prebuilt" => build::prebuilt(r),
-        "paths" => build::paths(r),
         "node" => crate::node::site(r),
-        // `hd`: the path of this program, which hashes it: it is the runner too.
-        "hd" => whole(r).map(|()| {
-            let hd = std::env::current_exe().unwrap_or_default();
-            let mut out = Writer::default();
-            out.str(&hd.to_string_lossy());
-            out.bytes
-        }),
-        "exec" => run::exec(r),
         "sync-dir" => {
             let path = r.str().to_owned();
             whole(r).and_then(|()| {

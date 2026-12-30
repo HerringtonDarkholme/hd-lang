@@ -77,8 +77,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
 - The TIR rewrites every build runs, in release's order: each instance
   is instantiated from its item's checked body, then the generated
   structure folds and the inliner run at its type arguments
-  (`Env::fold_and_inline` in `hd_driver/src/own.rs`), then the ownership
-  passes. The dev inliner considers hinted functions, including derived
+  (`selfhost/src/opt/steps.hd`), then the ownership passes. The dev inliner considers hinted functions, including derived
   walks; release considers every ordinary function
   (`selfhost/src/inline`).
 - Only the link passes valid code needs (`selfhost/src/link/link.hd`). The fold of `std.rt` init constants

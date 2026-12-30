@@ -187,12 +187,6 @@ let SIMPLE: Map[string, (List[(usize, usize)], Helper?)] = {
     "mem_string_bytes": ([(0, 0)], .None),
     "mem_ref_address": ([(0, 0)], .None),
     "path_is_windows": ([], .Some(Helper.PathIsWindows)),
-    "bytes_index": ([(0, 0), (0, 1), (1, 0), (2, 0)], .Some(Helper.BytesIndex)),
-    "bytes_index_pair": (
-        [(0, 0), (0, 1), (1, 0), (2, 0), (3, 0), (4, 0)],
-        .Some(Helper.BytesIndexPair),
-    ),
-    "bytes_mismatch": ([(0, 0), (0, 1), (1, 0), (1, 1)], .Some(Helper.BytesMismatch)),
 }
 
 ## The bit casts, which keep every bit, a NaN's too.
@@ -244,24 +238,36 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         em.push(args[1])?
         em.code.call(.Inst(if n.signed: em.link.runtime.fmt_i64 else: em.link.runtime.fmt_u64))
         return em.store(i)
+    if key == "bytes_index":
+        em.comp(args[0], 0)?
+        em.comp(args[0], 1)?
+        em.comp(args[1], 0)?
+        em.comp(args[2], 0)?
+        em.code.call(.Inst(em.link.runtime.bytes_index))
+        return em.store(i)
+    if key == "bytes_index_pair":
+        em.comp(args[0], 0)?
+        em.comp(args[0], 1)?
+        em.comp(args[1], 0)?
+        em.comp(args[2], 0)?
+        em.comp(args[3], 0)?
+        em.comp(args[4], 0)?
+        em.code.call(.Inst(em.link.runtime.bytes_index_pair))
+        return em.store(i)
+    if key == "bytes_mismatch":
+        em.comp(args[0], 0)?
+        em.comp(args[0], 1)?
+        em.comp(args[1], 0)?
+        em.comp(args[1], 1)?
+        em.code.call(.Inst(em.link.runtime.bytes_mismatch))
+        return em.store(i)
     if key == "bytes_index_set":
         em.comp(args[0], 0)?
         em.comp(args[0], 1)?
         em.comp(args[1], 0)?
-        # A constant set gets a scan of its own.
-        words := (
-            word_of(em, args[2]),
-            word_of(em, args[3]),
-            word_of(em, args[4]),
-            word_of(em, args[5]),
-        )
-        let set: (u64, u64, u64, u64)? = match words:
-            (.Some(a), .Some(b), .Some(c), .Some(d)) => .Some((a, b, c, d))
-            _ => .None
-        if set.is_none():
-            for k in 2..6:
-                em.comp(args[k], 0)?
-        em.code.helper(with_parts(.BytesIndexSet(set)))
+        for k in 2..6:
+            em.comp(args[k], 0)?
+        em.code.call(.Inst(em.link.runtime.bytes_index_set))
         return em.store(i)
     if key == "string_from_bytes":
         # The room's own allocation moves into the string.
@@ -322,16 +328,6 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
     if drive.task(em, i, &key, args)?:
         return .Ok(())
     .Err("intrinsic $key")
-
-## The bits of `r` when it is a constant of one `i64`.
-fn word_of(em: &mut Em, r: u32) -> u64?:
-    if r == NONE || !is_const(r):
-        return .None
-    let (t, bits) = em.b.const_of(r)?
-    match em.classes_of(t):
-        .Ok(vs) =>
-            if *vs == [I64]: .Some(bits) else: .None
-        .Err(_) => .None
 
 ## `Ptr[T]`'s sizes and offsets: a `T` there has the layout of a list's
 ## element (`module.rt.ptr.*`).
