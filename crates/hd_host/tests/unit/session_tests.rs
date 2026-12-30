@@ -192,7 +192,10 @@ pub(crate) struct Streams {
 
 /// Runs `body` with a new session, on a thread with the stack it needs.
 pub(crate) fn with_session(body: impl FnOnce(&mut NativeSession, &Streams) + Send) {
-    let config = EngineConfig::default();
+    let config = EngineConfig {
+        linked: true,
+        ..EngineConfig::default()
+    };
     let result = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(thread_stack(&config))

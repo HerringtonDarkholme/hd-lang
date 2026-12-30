@@ -160,7 +160,7 @@ fn value(
 ## `ClosureToFn` `i` of a closure `a` that is an object already.
 pub fn same_object(l: &mut Lower, i: u32, a: u32) -> Result[void, string]:
     if !l.b.closure_in_frame(usize(i)):
-        l.vals[i] = own.same_value(l, i, a)?
+        l.vals[i] = l.values(a)?
         return .Ok(())
     vs := l.values(a)?
     if states(l, i, PART_OPERAND):

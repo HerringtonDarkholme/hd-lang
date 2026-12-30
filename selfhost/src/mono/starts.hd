@@ -583,6 +583,25 @@ impl Started:
             self.functions.push(extra.place((*def, EMPTY_LIST)))
         self.roots.extra = extra.all
 
+    ## Leaves out the initializers at the places `unread` among the roots', which
+    ## the collection found that nothing needs.
+    pub fn leave_out(&mut self, unread: &List[usize]) -> void:
+        if unread.is_empty():
+            return
+        let mut stays: List[bool] = List::filled(self.of.len(), true)
+        for k in unread:
+            stays[*k] = false
+        # How many stay before each place.
+        let mut before: List[usize] = [0]
+        for k in 0..stays.len():
+            before.push(before[k] + (if stays[k]: 1 else: 0))
+        self.of = [for (k, m) in self.of.iter().enumerate() if stays[k] => *m]
+        self.roots.inits = [for (k, def) in self.roots.inits.iter().enumerate() if stays[k] => *def]
+        self.runtime = before[self.runtime]
+        for unit in &mut self.units:
+            let (lo, hi) = unit._0
+            unit._0 = (before[lo], before[hi])
+
     ## How the tests split into programs; `.None` where they may not.
     pub fn split(&self) -> Split?:
         let (page, relink) = self.plan.price?
@@ -975,6 +994,26 @@ tests:
             [(0, 0, NONE), (1, 1, 3), (1, 2, NONE)],
         )
         assert_equal(split.units.clone(), [([0], []), ([1], []), ([2], [1]), ([3], [1])])
+
+    it("starts nothing for a module that the collection leaves out"):
+        # What stays of the runtime's initializers, and of each unit.
+        left := fn(unread: List[usize]) -> (List[u32], usize, List[(usize, usize)]):
+            # 1 uses 0 and 3 is the runtime's.
+            let mut suite = plan(.Tests, [[], [0], [], []])
+            suite.modules[3].path = 3
+            suite.rt = 3
+            suite.runtime = [3]
+            suite.cases = [(50, 1), (51, 2)]
+            suite.status = .Some(Status { plain: 71 })
+            let env: *dyn ProgramEnv = table_env(box(Paths::new()), &[], Known {})
+            let mut started = suite.start(box(new_pool()), env).unwrap()
+            started.leave_out(&unread)
+            assert_equal(started.of.len(), started.roots.inits.len())
+            spans := [for (span, _) in &started.units => span]
+            (started.roots.inits.clone(), started.runtime, spans)
+        assert_equal(left([]), ([103, 100, 101, 102], 1, [(0, 1), (1, 2), (2, 3), (3, 4)]))
+        assert_equal(left([1]), ([103, 101, 102], 1, [(0, 1), (1, 1), (1, 2), (2, 3)]))
+        assert_equal(left([0, 3]), ([100, 101], 0, [(0, 0), (0, 1), (1, 2), (2, 2)]))
 
     it("runs an initializer in the first input that needs it, and once a session"):
         # Inputs 3 and 4; 3 uses 0, 4 uses 3 and 1; 2 is the runtime's.

@@ -181,15 +181,13 @@ impl['a] Program for Names['a]:
         calls := self.em.calls
         let first: u64? = .None
         let forbids = false
-        let gives_owned = false
         c := match calls.get(&i):
             .Some(.Call(c)) => c
             .Some(.CrossingNumber(c, number)) =>
                 first = .Some(number)
                 c
-            .Some(.Default(c, bracket, owned)) =>
+            .Some(.Default(c, bracket, _)) =>
                 forbids = bracket
-                gives_owned = owned
                 c
             .Some(.ConstDefault(bits)) => return .Ok(.Number(bits))
             .Some(.Dyn(.Some(to))) => return .Ok(.Method(to))
@@ -216,21 +214,7 @@ impl['a] Program for Names['a]:
         )]
         symbol := self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))
         itself := key == self.em.key
-        .Ok(
-            .Function(
-                Callee {
-                    symbol,
-                    ret: c.ret,
-                    params,
-                    owned,
-                    gives,
-                    itself,
-                    first,
-                    forbids,
-                    gives_owned,
-                },
-            ),
-        )
+        .Ok(.Function(Callee { symbol, ret: c.ret, params, owned, gives, itself, first, forbids }))
 
     fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
         h := self.em.link.paths.hash(def)
@@ -360,9 +344,6 @@ impl['a] Program for Names['a]:
     fn float_op(&self, which: usize) -> Result[Sym, string]:
         key := self.em.link.float_ops[which].ok_or("a float operator collection did not reach")?
         .Ok(.Inst(key))
-
-    fn known_address(&mut self, t: u32) -> Result[bool, string]:
-        own.known_address(self.em, t)
 
     fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:
         cell.slots_of(self.em, t)

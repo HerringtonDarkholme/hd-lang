@@ -686,14 +686,14 @@ fn address_of(em: &mut Em, i: u32, p: &Place) -> Result[void, string]:
     base := match (&at, p.root, last.is_none() && em.link.cx.local_ref(em.ty_of(i), fat)):
         (.Vals(_), .Local(l), true) =>
             match em.captured.get(&l).copied():
-                .Some(off) => At.Mem(0, off)
+                .Some((base, off)) => At.Mem(base, off)
                 .None => at
         _ => at
     rest := p.proj.slice(from, p.proj.len())
     match fields(&rest):
         .Some(path) =>
             match base:
-                .Mem(a, off) if last.is_none() && !fat && owned_bytes(em, p, a) =>
+                .Mem(a, off) if last.is_none() && !fat && copies(em, i, p, a) =>
                     let (ft, part) = fold(&mut em.link.cx, ty, &path)?
                     m := memory(em, ft)?
                     leaves := [for l in &m.leaves => l.after(off + part.offset)]
@@ -710,12 +710,15 @@ fn address_of(em: &mut Em, i: u32, p: &Place) -> Result[void, string]:
                 em.code.addr_add(by)
             em.store(i)
 
-## Whether the bytes at local `a`, where the value of `p`'s root lies, are the
-## function's own: a home's or a value's, which no reference may outlive.
-fn owned_bytes(em: &Em, p: &Place, a: u32) -> bool:
+## Whether `Ref` `i` of `p`, whose root's value lies at local `a`, is of a copy: a
+## counted one, which refers to a whole object, of bytes that are the function's own.
+fn copies(em: &Em, i: u32, p: &Place, a: u32) -> bool:
     match p.root:
         .Local(l) =>
-            em.homes.locals.get(&l).map(fn(at): at._0) == .Some(a)
+            (
+                !em.link.cx.local_ref(em.ty_of(i), false)
+                && em.homes.locals.get(&l).map(fn(at): at._0) == .Some(a)
+            )
         .Value(v) => !em.lazies.contains_key(&v)
         _ => false
 
@@ -750,9 +753,11 @@ fn refer_from(
                 em.code.get(*l)
     em.store(i)
 
-## `Ref` `i` of the `t` value in `ls`, which no cell holds and nothing
+## Counted `Ref` `i` of the `t` value in `ls`, which no cell holds and nothing
 ## changes: a new object with a copy (`ref.expr.allocate`).
 fn copied(em: &mut Em, i: u32, ls: &List[u32], t: u32) -> Result[void, string]:
+    if em.link.cx.local_ref(em.ty_of(i), false):
+        return .Err("a local reference to a value with no address")
     m := memory(em, t)?
     parts := cell.typed_parts(em, t)?
     object := cell.new_object(
@@ -767,8 +772,6 @@ fn copied(em: &mut Em, i: u32, ls: &List[u32], t: u32) -> Result[void, string]:
         em.code.get(object)
         em.code.helper(with_parts(.RetainFields(m.leaves.clone(), parts)))
     em.code.get(object)
-    if em.link.cx.local_ref(em.ty_of(i), false):
-        em.owned_refs[i] = true
     em.store(i)
 
 ## `Ref` `i` of constant `r`: the address of its value in static data, as

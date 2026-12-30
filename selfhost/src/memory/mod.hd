@@ -12,6 +12,7 @@ pub use self.{
     passes,
     reads,
     short,
+    suspend,
     verify,
     ways,
 }

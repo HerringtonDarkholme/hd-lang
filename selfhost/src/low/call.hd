@@ -49,10 +49,8 @@ pub struct Callee:
     pub itself: bool = false
     ## A number that it takes for its first argument.
     pub first: u64? = .None
-    ## Whether it may not suspend, and whether the local reference that it gives
-    ## owns its object.
+    ## Whether it may not suspend.
     pub forbids: bool = false
-    pub gives_owned: bool = false
 
 ## An argument that a function value's code ends only if the call comes to it: the
 ## variable that says so, and the portions that the caller counts all the same,
@@ -187,10 +185,6 @@ fn function(l: &mut Lower, i: u32, to: &Callee, given: &List[u32]) -> Result[voi
                 l.note(k, OWN)
     if to.forbids:
         l.forbid(0xFFFF_FFFF)
-    if l.counting && !l.is_block(to.ret)?:
-        own.returned(l, i, to.ret)?
-    if to.gives_owned:
-        _ := l.owned_refs.insert(i)
     provider.release(l, i)
 
 # Adds the values of argument `r`.
@@ -269,8 +263,6 @@ pub fn value(l: &mut Lower, i: u32, callee: u32) -> Result[void, string]:
     called(l, i, to, &args, ret, false)?
     if !l.open:
         return .Ok(())
-    if l.counting && !l.is_block(ret)?:
-        own.returned(l, i, ret)?
     if ends_arguments(l, i):
         for r in &given:
             match l.ended.get(r).map(fn(e): e.flag):
@@ -410,8 +402,6 @@ fn method(l: &mut Lower, i: u32, to: &DynCall, given: &List[u32]) -> Result[void
     called(l, i, by, &args, ret, false)?
     if l.b.ty[usize(i)] == pool.NEVER:
         return .Ok(())
-    if to.owned && l.cx().local_ref(ret, true):
-        _ := l.owned_refs.insert(i)
     if found.loaded:
         if !says(l, i, tag.RELEASE):
             return .Err("a loaded receiver that states no release")

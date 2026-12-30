@@ -352,10 +352,8 @@ bytes too (`docs/compiler/wasm.md` §23.15).
   of a non-`Copy` value, and checked builds trap on a retained buffer.
 - **`&dyn` and `&mut dyn`**
   ([Trait Values And `Any`](../../spec/lang/04-type-system.md#trait-values-and-any)).
-  A trait reference lends like any reference and counts nothing.
-  One that takes the count of a value made for it, a `*dyn` call result
-  or a copy, owns that trait value, as a local reference owns the new
-  object it made.
+  A trait reference lends like any reference and counts nothing. A value
+  made for one, as a `*dyn` call result, is held by a local of its own type.
 - **Tier 2 lifetimes.** The lifetime solver proves where each local
   reference points and that it stays in scope; a local reference keeps
   nothing alive ([Local References](../../spec/lang/13-values-and-references.md#local-references)).

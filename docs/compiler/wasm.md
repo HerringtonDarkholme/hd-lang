@@ -1144,9 +1144,11 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   address and the vtable, as Rust's `&dyn Tr` is: `RefDyn`'s other block
   makes it, `&mut held` of a trait value is the trait value in `held`,
   and a provider installed behind a reference is that trait value
-  (`RefAsProvider`). A local copy that a closure captured is no place in
-  memory: a read-only reference to one is to a new object holding a copy,
-  and `&mut` to one stays refused. A suspending body's parameter a reference
+  (`RefAsProvider`). A local copy that a closure captured is a place in its
+  environment, or in the task's frame that a suspending closure runs over,
+  which holds its bytes beside the registers that hold its count: a local
+  reference to one names those bytes, a counted one a new object holding a
+  copy, and `&mut` to one stays refused. A suspending body's parameter a reference
   refers to has its cell from the start: the cold constructor makes it when
   a frame holds the arguments, the prologue when the body starts with none.
 - **References count nothing** (model A,
@@ -1154,9 +1156,11 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   `ref.count.pointer`, `ref.count.local`, `ref.count.new-object`). A
   thin local reference is a plain address, which counts nothing: every
   enum payload sits at one offset, so a
-  field or payload step only adds its offset. One that owns a
-  new object (`ref.expr.allocate`, a lent counted reference) releases
-  that object at its end (`Em::owned_refs`). The ownership
+  field or payload step only adds its offset. None owns what it names: a
+  default argument of a local reference type may give a new object
+  (`ref.expr.allocate`) with its one count, and then the link's copy of the
+  body gives that value the counted type (`selfhost/src/memory/lent.hd`), so
+  its `Drop` frees it. The ownership
   passes still track a reference as counted, so its `Drop`s stay, and keep
   what it points into alive until its last use (`selfhost/src/own/frame.hd`,
   rules 4 and 5). Its end is a `Drop` where the reference may own an
@@ -1166,8 +1170,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   source, whether a local reference converts (`RefToTraitValue`), a
   `&dyn` widens (`Supertrait`, whose read through the source borrows) or
   `$.use` lends the caller-held provider (`pkg.own.shape.dyn_view`,
-  `provider_view`). One that takes a count anyway, a `*dyn` call result or
-  a copy, owns that trait value and releases it at its end.
+  `provider_view`). A `*dyn` call result that one borrows is held by a local
+  of its own type, which releases it.
 - **Reference dependencies.** A local reference's place determines which
   backing storage must stay live, without taking a count. A list or map
   element reference is the result of `Index.index` or
@@ -1403,8 +1407,8 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   once the body has left) and the child (`F_CHILD`). Stable addressable
   cells follow the prefix. A separate typed scalar region follows them,
   with offsets assigned once from the body's virtual locals. Constructor
-  parameters, captures, providers, drop demands and the union of resume-entry
-  liveness select the resident values. Their ordinary accesses become frame
+  parameters, captures, providers, drop demands and what the linked body says
+  that a point keeps (`Body.suspends`) select the resident values. Their ordinary accesses become frame
   loads and stores; suspension points write only child/state metadata. No
   state serializes or restores a live-value row.
 
@@ -1485,8 +1489,15 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   reads no referent. A frame in a list (`race!`), one stored elsewhere,
   returned or passed on, keeps the counting constructor. Unreferenced,
   the part is dropped with the other unreachable code.
+- **What a point keeps.** `selfhost/src/memory/suspend` decides on the link's
+  copy of a body which values and locals some path writes before a point that
+  may wait and reads after it, as rustc's coroutine transform does on MIR. The
+  answer is a column of the body (`Body.suspends`), which no stage stores. A
+  build that verifies its code checks it by a second liveness that walks from
+  the function's end (`check.hd`): each point has one state and one cancel
+  block, and no path reads after a point what its function does not keep.
 - **The state machine.** States are numbered in structural order, so a
-  subtree's states are contiguous (`susp::plan`). A block whose
+  subtree's states are contiguous (`points.number`). A block whose
   statements hold states is entered by one `br_table` on `pc`. An `if`,
   `match`, `switch`, `guard` or `&&`/`||` that holds the resumed state
   takes the branch that holds it, whatever its condition was. A direct

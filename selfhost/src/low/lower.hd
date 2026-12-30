@@ -141,8 +141,6 @@ pub trait Program:
     ## The shim that counts that portion where the value lies, and whether it runs
     ## a hook.
     fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]
-    ## Whether a `t` value counts as one address, the start of its allocation.
-    fn known_address(&mut self, t: u32) -> Result[bool, string]
     ## The drop flags after a `t` value, if it has any.
     fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]
     ## What releases the value in a cell of type `t`, which reads those flags.
@@ -257,9 +255,6 @@ pub struct Lower['a]:
     pub cells: Map[u32, Cell] = {}
     # The values that a move leaves a part of empty.
     kept: Set[u32] = Set::new()
-    # The local references, among values and locals, that own the object they name.
-    pub owned_refs: Set[u32] = Set::new()
-    pub owned_locals: Set[u32] = Set::new()
     # Where a result in memory goes, and whether those are the function's own bytes,
     # whose address it returns.
     pub result_at: u32? = .None
@@ -1139,9 +1134,7 @@ impl['a] Lower['a]:
             if kind == tag.C_ROW_ADAPT:
                 return closure.adapt(self, i, a)
             if self.b.same_value_coercion(at):
-                self.vals[i] = own.same_value(self, i, a)?
-                if kind == tag.C_PROVIDER_AS_REF:
-                    dynamic.own_made(self, i, a, i)
+                self.vals[i] = self.values(a)?
                 return .Ok(())
             return .Err("no lowering yet of Coerce ${tag.COERCIONS[usize(self.b.coercion(at))]}")
         if t == tag.INTRINSIC:
@@ -1201,7 +1194,6 @@ impl['a] Lower['a]:
             return .Ok(())
         if t == tag.REF_DYN:
             if a != NONE:
-                dynamic.own_made(self, i, self.b.b[usize(a)], a)
                 self.work.push(.Block(a, i))
             return .Ok(())
         if t == tag.REF_IDENTITY:
@@ -1541,9 +1533,6 @@ impl['a] Lower['a]:
         t := self.b.ty[usize(i)]
         p := self.b.decode_place(w).ok_or("a malformed place")?
         moves := self.counting && self.b.read_mode(usize(i)) == READ_MOVE
-        match p.root:
-            .Local(l) if moves && p.proj.is_empty() => own.moved_out(self, i, l)
-            _ => pass
         let (at, _) = self.walk(&p)?
         in_place := self.b.b[usize(i)] & READ_IN_PLACE != 0 && self.is_block(t)?
         self.vals[i] = match &at:
@@ -1594,8 +1583,6 @@ impl['a] Lower['a]:
             _ => pass
         let .Some(l) = into else:
             return self.replace_late(i, &at, t, &vs)
-        if p.proj.is_empty() && self.owned_refs.contains(&r):
-            _ := self.owned_locals.insert(l)
         # The value moves in once the old one is gone.
         if self.releases(i):
             count(self, t, &at, false, self.facts.stated.starts(i))?
@@ -1987,9 +1974,6 @@ tests:
             panic("no body here asks for it")
 
         fn float_op(&self, which: usize) -> Result[Sym, string]:
-            panic("no body here asks for it")
-
-        fn known_address(&mut self, t: u32) -> Result[bool, string]:
             panic("no body here asks for it")
 
         fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:

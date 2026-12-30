@@ -1,0 +1,11 @@
+# test: a binding that only another module's initializer reads has its value there
+# Spec 10 Initialization Order: module.init.cycle.once; Module Initialization: module.init.binding.
+# The tree's src/total.hd adds up what the binding of src/level.hd holds.
+# fixture-package-tree: init-needed/src/report.hd
+use pkg.total.{total}
+
+tests:
+    use std.testing.assert_equal
+
+    it("adds up what the other binding holds"):
+        assert_equal(total, 12, reason="pkg.level starts before pkg.total")

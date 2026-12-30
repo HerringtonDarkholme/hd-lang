@@ -1,0 +1,5 @@
+pub struct Scale:
+    pub name: string
+    pub steps: List[i32]
+
+pub let base: Scale? = .Some(Scale { name: "base", steps: [3, 4, 5] })

@@ -48,7 +48,6 @@ use pkg.wasm_opt.kept.{Edges, Kept, Made, Places, kept, places, quiet_hash}
 use pkg.wasm_opt.last
 use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.locals
-use pkg.wasm_opt.peel
 use pkg.wasm_opt.shrink_wrap
 use pkg.wasm_opt.static_values
 use pkg.wasm_opt.static_values.Values
@@ -1005,13 +1004,8 @@ fn rules(f: &mut Func, shared: &Shared, vtables: &List[VTable], check: &mut Chec
     check.after(&"shrink wrapping", f, env)
     coalesce.run(f)
     check.after(&"shared locals", f, env)
-    let mut cold: List[usize] = []
-    versioned := bounds.run(f, &mut cold)
-    peeled := peel.run(f, env, &cold)
-    if versioned || peeled:
+    if bounds.run(f):
         locals.run(f, env)
-        if peeled:
-            _ := blocks.run(f, env)
         coalesce.run(f)
     check.after(&"loop versions", f, env)
     # Twice: the local rules after the first turn a leaf's sets whose last
