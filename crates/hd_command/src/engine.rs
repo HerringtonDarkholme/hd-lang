@@ -29,7 +29,7 @@ pub(crate) mod in_process;
 
 /// A durable run's engine, as the host holds it
 /// (`hd_host::Wrapped`).
-pub(crate) type DurableEngine = std::sync::Arc<std::sync::Mutex<dyn hd_run::durable::Engine>>;
+pub(crate) type DurableEngine = hd_run::durable::Shared;
 
 /// The explicit program limit, which has no default (`cli.limit.none`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,14 +105,6 @@ impl EngineKind {
     pub(crate) fn offered() -> String {
         let names: Vec<_> = Self::all().into_iter().map(Self::name).collect();
         names.join(" ")
-    }
-
-    /// The engine `name`, if this build has it. As for `--engine`
-    /// (`named` of `selfhost/src/command/engine.hd`), `wasmtime` is `native`:
-    /// hd 0.0.16 wrote that name of its engine into a durable run.
-    pub(crate) fn named(name: &str) -> Option<EngineKind> {
-        let name = if name == "wasmtime" { "native" } else { name };
-        Self::all().into_iter().find(|engine| engine.name() == name)
     }
 }
 

@@ -113,7 +113,7 @@ pub(super) fn session() -> Result<Box<dyn super::Session>, String> {
     // Before the engine, so its inputs reuse earlier runs' functions.
     let code = code_cache();
     let engine = host::NativeEngine::new(host::EngineConfig::default())?;
-    let journal = hd_stages::durable::session::lazy(crate::selfhost::start_durable);
+    let journal = hd_stages::durable::session_lazy(crate::selfhost::start_durable);
     let session = engine.session(&setup, host::HostIo::process(), journal);
     let session = session.map_err(|error| match error {
         hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,

@@ -58,7 +58,7 @@
     local.get $t2
     local.get $t1
   )
-  (func $"keep[*List[string]]" (param $t1 i32) (result i32) (local $t0 i32)
+  (func $"keep[*List[string]]" (param $value i32) (result i32) (local $t0 i32)
     ;; 15 |     fn() -> T: value
     i32.const 8
     i32.const -2147450878
@@ -67,7 +67,7 @@
     i32.const 6
     i32.store $heap
     local.get $t0
-    local.get $t1
+    local.get $value
     i32.store $heap offset=4
     local.get $t0
   )
@@ -542,7 +542,7 @@
     end
     local.get $env
   )
-  (func $"keep[*Named]" (param $t1 i32) (result i32) (local $t0 i32)
+  (func $"keep[*Named]" (param $value i32) (result i32) (local $t0 i32)
     ;; 15 |     fn() -> T: value
     i32.const 8
     i32.const -2147450878
@@ -551,7 +551,7 @@
     i32.const 13
     i32.store $heap
     local.get $t0
-    local.get $t1
+    local.get $value
     i32.store $heap offset=4
     local.get $t0
   )
@@ -571,7 +571,7 @@
     i32.store $heap offset=8
     local.get $t0
   )
-  (func $"keep[string]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $"keep[string]" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 15 |     fn() -> T: value
     i32.const 12
     i32.const 3
@@ -580,14 +580,14 @@
     i32.const 16
     i32.store $heap
     local.get $t0
-    local.get $t1
+    local.get $value.0
     i32.store $heap offset=4
     local.get $t0
-    local.get $t2
+    local.get $value.1
     i32.store $heap offset=8
     local.get $t0
   )
-  (func $"keep[i32]" (param $t1 i32) (result i32) (local $t0 i32)
+  (func $"keep[i32]" (param $value i32) (result i32) (local $t0 i32)
     ;; 15 |     fn() -> T: value
     i32.const 8
     i32.const 0
@@ -596,7 +596,7 @@
     i32.const 17
     i32.store $heap
     local.get $t0
-    local.get $t1
+    local.get $value
     i32.store $heap offset=4
     local.get $t0
   )

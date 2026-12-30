@@ -174,8 +174,7 @@ impl Question:
 
     # The answer's words.
     fn ask(&self, kind: string) -> Reader:
-        let (r, _) = self.build.ask(kind, &self.tables, &self.words)
-        r
+        self.build.ask(kind, &self.tables, &self.words)
 
 fn defs(r: &mut Reader, t: &Tables) -> List[u32]:
     [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
@@ -223,7 +222,7 @@ pub fn asked(
     folds: *dyn FactFolds,
     scanning: (*Scanning)?,
 ) -> Asked?:
-    let (mut r, _) = build.ask("start", &table_writer(), &[])
+    let mut r = build.ask("start", &table_writer(), &[])
     if build.read(&mut r).is_none():
         build.decline("what a collection starts from")
         return .None

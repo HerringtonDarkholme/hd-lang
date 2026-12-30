@@ -651,7 +651,7 @@ parallel.
 answers to its questions, so the store keeps the last one of each program: its
 questions in their order, each with a hash of the answer, and the program. A
 build asks the questions again and takes the stored program where every answer
-is the same (`crates/hd_driver/src/recollect.rs`), as rustc's `try_mark_green`
+is the same (`selfhost/src/program/coordinator.hd`), as rustc's `try_mark_green`
 does with a query's reads. An edit of a constant, an operator or a text, or one
 that moves code in its file, leaves every answer: a body that comes with its
 trace is compared by the trace, and any other by its hash, neither with its

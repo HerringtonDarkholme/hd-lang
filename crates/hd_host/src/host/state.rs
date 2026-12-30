@@ -150,7 +150,7 @@ pub struct Host {
     pub(crate) in_step: bool,
     /// The durable engine's ticket of the call being dispatched, which a
     /// step's `.start` takes to ask for its identity.
-    pub(crate) dispatching: Option<hd_run::durable::Ticket>,
+    pub(crate) dispatching: Option<u64>,
     /// The names a durable engine drew for the next `create_temp_dir`
     /// calls, in order (`hd_run::durable::TEMP_NAME`): each such call
     /// makes the first, so its intent could record it.

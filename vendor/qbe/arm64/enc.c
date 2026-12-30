@@ -812,6 +812,14 @@ e_vec(Ins *i, const Enc *e)
 		uint64_t mask = (1ULL << (3 + sz)) - 1;
 		vd = fpref(i->to);
 		va = fpref(i->arg[0]);
+		if (rtype(i->arg[1]) == RCon) {
+			/* shl, sshr / ushr by an immediate, 1 to mask */
+			uint32_t n = (uint32_t)e->fn->con[i->arg[1].val].bits.i;
+			uint32_t w = 8u << sz;
+			w32((is_right ? is_sar ? 0x4f000400u : 0x6f000400u : 0x4f005400u)
+				| ((is_right ? 2 * w - n : w + n) << 16) | (va << 5) | vd);
+			return;
+		}
 		rb = gpreg(i->arg[1].val);
 		/* and w17, w_rb, #mask */
 		w32(0x12000000u | enc_logimm(mask, 0) | (rb << 5) | REG_IP1);
