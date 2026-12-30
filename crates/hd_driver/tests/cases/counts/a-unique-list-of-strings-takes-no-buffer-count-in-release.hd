@@ -3,7 +3,7 @@
 # In release, as in dev, a `List` owns a raw buffer, which has no count:
 # pushing, lending an element, iterating by reference and dropping the
 # list take no count of the list or its buffer, and neither does a
-# reference to an element that leaves a short loan (the cursor's).
+# reference to an element (the cursor's).
 # The list's drop, which moves its strings out, is summarized as a write.
 # `finish` owns its list in release too: a parameter that holds a `Drop`
 # value is never lent (#2068), so `finish` drops the list at its exit,

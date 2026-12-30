@@ -511,7 +511,7 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
 pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[void, string]:
     if em.link.cx.is_block(em.ty_of(i)):
         return indirect.write_variant(em, i, v, fields)
-    if !em.short_origins.contains_key(&i) && borrowed_alias(&*(em.b), i).is_none():
+    if borrowed_alias(&*(em.b), i).is_none():
         for r in fields:
             consume(em, *r, i)?
     variant_from(em, i, v, &From.Fields(fields.clone()))

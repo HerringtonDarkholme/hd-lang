@@ -43,15 +43,6 @@ pub fn counts_of(cx: &Owning, b: &Body) -> Counts:
                     out.owned.push((word(i), word(k)))
     out
 
-## The calls of `b` that write no memory their caller can reach. One that
-## makes a suspension is none: what its poll does is not the call's.
-pub fn quiet_calls(cx: &Owning, b: &Body) -> List[u32]:
-    let mut out: List[u32] = []
-    for (i, callee) in calls(b):
-        if !cx.may_write(&callee):
-            out.push(word(i))
-    out
-
 ## Each argument a call of `b` may keep past it, by the call and the
 ## argument's value: stored, captured or returned by the callee. Any of a
 ## function value's call, whose callee is unknown. A constant is no value.
@@ -69,16 +60,6 @@ pub fn kept_args(cx: &Owning, b: &Body) -> List[(u32, u32)]:
                 .None => t == CALL_VALUE
             if keeps && !is_const(args[k]):
                 out.push((word(i), args[k]))
-    out
-
-# The calls of `b` that run their callee at once.
-fn calls(b: &Body) -> List[(usize, Callee)]:
-    let mut out: List[(usize, Callee)] = []
-    for i in 0..b.len():
-        if b.tags[i] == CALL:
-            match b.callee(i):
-                .Some(callee) => out.push((i, callee))
-                .None => pass
     out
 
 tests:
@@ -110,14 +91,13 @@ tests:
         plain := made.call(&.Item(f, EMPTY_LIST), &three, &.None, u32(VOID), 0)
         bound := Callee.TraitMethod(f, f, open, EMPTY_LIST, CHOICE_BOUND, 0)
         through := made.call(&bound, &three, &.None, u32(VOID), 0)
-        measured := made.call(&.Item(length, EMPTY_LIST), &[texts[0]], &.None, u32(I32), 0)
+        _ := made.call(&.Item(length, EMPTY_LIST), &[texts[0]], &.None, u32(I32), 0)
         args := made.call_args_record(&[moved, texts[0]], &.None)
         applied := made.emit(CALL_VALUE, run, args, u32(I32), 0)
         whole := made.close_block(root, NONE, u32(VOID), 0)
         body := made.close(whole, &[])
         counts := counts_of(&cx, &body)
         assert_equal(counts.owned, [(plain, 1), (through, 0), (through, 1), (applied, 0)])
-        assert_equal(quiet_calls(&cx, &body), [measured])
         # A lent argument may be kept, but a number is no value to keep.
         assert_equal(
             kept_args(&cx, &body).filter(fn(at): at._0 == applied),

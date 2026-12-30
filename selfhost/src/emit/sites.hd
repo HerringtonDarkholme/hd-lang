@@ -3,14 +3,13 @@
 ## notes of what the driver's answers for each body read, which a stored unit
 ## is checked by.
 ##
-## Cost: for a body, one pass for its counts, and one for its quiet calls where
-## something reads them; a callee's answers are asked once a link.
+## Cost: for a body, one pass for its counts; a callee's answers are asked once a link.
 use std.collections.Set
 use pkg.own.copy_reasons.explain
 use pkg.program.build.Build
 use pkg.program.effects.effects
 use pkg.program.owning.{Job, Owning, own_types, owning}
-use pkg.program.sites.{Counts, counts_of, quiet_calls}
+use pkg.program.sites.{Counts, counts_of}
 use pkg.tir.body.Body
 
 # What answers for the callees.
@@ -20,11 +19,10 @@ struct Asked:
 
 pub struct Sites:
     # `.None` in a link that a test makes, whose calls take nothing with a
-    # count and may all write.
+    # count.
     asked: Asked?
     # By body.
     counts: Map[u32, *Counts] = {}
-    quiet: Map[u32, *List[u32]] = {}
     notes: Map[u32, List[u32]] = {}
 
 ## The answers for the bodies of the link that `build` answers for.
@@ -58,23 +56,6 @@ impl Sites:
             .None => pass
         self.used(at)
 
-    ## The calls of `b`, the link's body `at`, that write no memory their
-    ## caller can reach. Only a short loan of a pointer's target and the
-    ## reason of a copy depend on them, so no other body asks or reads it.
-    pub fn quiet(&mut self, at: u32, b: &Body) -> *List[u32]:
-        match self.quiet.get(&at):
-            .Some(known) => return *known
-            .None => pass
-        let none: List[u32] = []
-        made := box(
-            match self.answers():
-                .Some(on) => quiet_calls(&*on.cx, b)
-                .None => none
-        )
-        self.used(at)
-        self.quiet[at] = made
-        made
-
     # What answers for a body, whose notes start here: what the link asked
     # before for itself is no part of them.
     fn answers(&self) -> (&Asked)?:
@@ -88,15 +69,10 @@ impl Sites:
             return
         self.notes.get_or_insert(at, []).extend(on.build.take_notes())
 
-    ## Has no call of body `at` take a count, or be known not to write: the
+    ## Has no call of body `at` take a count: the
     ## body of a shim, whose counts are its own statements.
     pub fn counts_nothing(&mut self, at: u32) -> void:
         self.counts[at] = box(Counts {})
-        self.quiet[at] = box([])
-
-    ## Has body `at` make the quiet calls `calls`, as a test says.
-    pub fn know_quiet(&mut self, at: u32, calls: List[u32]) -> void:
-        self.quiet[at] = box(calls)
 
     ## The notes of what bodies `at` read, each once.
     pub fn read_by(&self, at: &List[u32]) -> List[u32]:
@@ -114,5 +90,4 @@ impl Sites:
     ## Forgets body `at`.
     pub fn forget(&mut self, at: u32) -> void:
         _ := self.counts.remove(&at)
-        _ := self.quiet.remove(&at)
         _ := self.notes.remove(&at)

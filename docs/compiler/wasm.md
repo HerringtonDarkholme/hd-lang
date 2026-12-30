@@ -576,8 +576,8 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   emitter as a `Read` and a `Store` of the place `[ptr %p]`: a read loads the leaves, and a `move` keeps the
   count they held; a store writes its value as an element store does
   (`store_src`) and releases nothing. `as_ref` and
-  `as_mut` are the pointer's address (`Em::ptr_ref`), a short loan's
-  origin when its holders allow (§23.20). A `Buffer[T]` is an ordinary
+  `as_mut` are the pointer's address (`Em::ptr_ref`), a reference that
+  counts nothing (§23.20). A `Buffer[T]` is an ordinary
   struct of an address and a capacity, hd over these (`std.rt.memory`):
   its room starts with an 8-byte header reserved for a bytes-to-string
   transfer: a count word of 1 and a descriptor word of 0, then its values.
@@ -1223,23 +1223,11 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   of `Index.index` or `IndexMut.index_mut`, std code over its buffer, and
   counts nothing; the borrow it comes from keeps its collection alive
   and unchanged (`ref.elem.access.*`).
-- **Short loans.** A reference from a `ptr_ref` intrinsic whose every
-  holder ends before anything could write or drop what it points into
-  lives on that object's own count (`selfhost/src/emit/short.hd`): it takes no count.
-  Its holders are the values and locals it flows into: a variant
-  around it, a block tail its owner takes, a `break` value, a local
-  stored once from it, a read of a part that is the reference again.
-  Each use of a holder lends, and one `Drop` in the origin's loop ends
-  the loan. No statement between them stores outside a local off the
-  collection's path, drops or moves that path, takes a `&mut`, calls a
-  function that may write, or jumps out.
-  A loan that a `match` on a holder only decides with (every other use of a holder
-  is before the match or in its decision, and no binding holds a
-  borrow) ends with the decision: only the statements up to the match
-  and the decision are checked, so an arm may write the collection or
-  return, and each holder `Drop` in the origin's loop ends it
-  (`Map.insert`'s probe). Other references keep their normal
-  ownership and lifetime handling.
+- **References from a pointer.** `ptr_ref` gives a `&T`, which counts
+  nothing (`ref.count.local`), so what holds one takes no count of the
+  object it points into: the ownership passes end such a holder with a
+  `LoanEnd` (`selfhost/src/own/loan_ends.hd`), and the emitter decides
+  nothing.
 - **Pointer loans and borrow-state checks** (model A of
   [docs/compiler/ownership.md](ownership.md#pointer-loans-model-a), `selfhost/src/emit/loan.hd`,
   and `selfhost/src/own/pointer` for what the program decides). A

@@ -3,7 +3,7 @@
 # A `List` owns a raw buffer, which has no count:
 # pushing, lending an element, iterating by reference and dropping the
 # list take no count of the list or its buffer, and neither does a
-# reference to an element that leaves a short loan (the cursor's).
+# reference to an element (the cursor's).
 # Rule: std-collections.list.type.
 
 fn build(word: string) -> List[string]:

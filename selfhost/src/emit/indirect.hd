@@ -808,7 +808,7 @@ pub fn write_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[
     let (base, off) = destination(em, i, t)?
     if write_constant(em, i, base, off)?:
         return landed(em, i)
-    borrowed := em.short_origins.contains_key(&i) || borrowed_alias(&*(em.b), i).is_some()
+    borrowed := borrowed_alias(&*(em.b), i).is_some()
     flat := flat_of(em, t)?
     let .Some(vs) = em.link.cx.variants(t) else:
         return .Err("a variant of no enum")

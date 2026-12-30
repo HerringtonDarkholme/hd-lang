@@ -210,7 +210,7 @@ pub fn consume(em: &mut Em, r: u32, user: u32) -> Result[void, string]:
 ## One count more on value `r`, for a place that keeps a copy. A constant is
 ## static data, which has no count.
 pub fn retain_copy(em: &mut Em, r: u32) -> Result[void, string]:
-    if r == NONE || is_const(r) || em.short_holders.contains_key(&r):
+    if r == NONE || is_const(r):
         return .Ok(())
     if !em.tracked(em.ty_of(r)):
         return .Ok(())

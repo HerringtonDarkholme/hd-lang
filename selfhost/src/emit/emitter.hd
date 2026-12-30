@@ -51,7 +51,6 @@ use pkg.emit.payload.specialize
 use pkg.emit.settle.{Rooted, settle}
 use pkg.emit.share
 use pkg.emit.shim
-use pkg.emit.short
 use pkg.emit.signed.DynCall
 use pkg.emit.tagmap
 use pkg.emit.text
@@ -257,10 +256,6 @@ pub struct Em:
     pub loan_locals: Dense[u32]
     ## The arguments that a call through a value ends.
     pub ended: Dense[Ended]
-    ## The short loans' own instructions, and the values that hold one: a
-    ## copy of such a value takes no count either.
-    pub short_origins: Dense[bool]
-    pub short_holders: Dense[bool]
     pub owned_refs: Dense[bool]
     pub owned_locals: Dense[bool]
     ## The values that took their stated count before they were written.
@@ -313,7 +308,6 @@ pub struct Em:
     ## have Wasm classes.
     pub body_at: u32
     pub uses_of: Map[u32, List[u32]]
-    pub short_uses: Map[u32, *short.Uses]
     pub loans_of: Map[u32, *Shared]
     pub rooted: Map[u32, *Rooted]
     ## What the function keeps in memory (`indirect.hd`).
@@ -514,8 +508,6 @@ pub fn new_em(link: Link) -> Em:
         loans: new_dense(),
         loan_locals: new_dense(),
         ended: new_dense(),
-        short_origins: new_dense(),
-        short_holders: new_dense(),
         owned_refs: new_dense(),
         owned_locals: new_dense(),
         pre_retained: new_dense(),
@@ -544,7 +536,6 @@ pub fn new_em(link: Link) -> Em:
         closures: {},
         body_at: 0,
         uses_of: {},
-        short_uses: {},
         loans_of: {},
         rooted: {},
         homes: Homes::new(),
@@ -774,8 +765,6 @@ impl Em:
         self.loans.clear()
         self.loan_locals.clear()
         self.ended.clear()
-        self.short_origins.clear()
-        self.short_holders.clear()
         self.owned_refs.clear()
         self.owned_locals.clear()
         self.pre_retained.clear()
@@ -858,7 +847,6 @@ impl Em:
         if self.counting:
             own.open_exit(self)
             own.bind_loans(self)?
-            short.bind(self)
         indirect.plan(self, self.live_tail(root))?
         self.enter(root, NONE)
         self.run()?
@@ -1018,7 +1006,6 @@ impl Em:
         _ := self.facts_of.remove(&at)
         _ := self.census_of.remove(&at)
         _ := self.uses_of.remove(&at)
-        _ := self.short_uses.remove(&at)
         self.link.sites.forget(at)
         _ := self.loans_of.remove(&at)
         _ := self.rooted.remove(&at)
