@@ -1,4 +1,4 @@
-## Rule 28: scalar replacement of non-escaping local-stack frames.
+## Rule 27: scalar replacement of non-escaping local-stack frames.
 ##
 ## A function's frame on the local stack is reserved at entry, its address in
 ## one local, the frame base, and given back at every way out (`pkg.emit.frame`).

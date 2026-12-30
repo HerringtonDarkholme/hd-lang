@@ -70,7 +70,7 @@ pub let BYTE_SEARCHES: u8 = 9
 pub let SHRINK_FRAME: u8 = 10
 ## Locals shared.
 pub let COALESCE: u8 = 11
-## Loop bounds versioned and loops peeled.
+## Loop bounds versioned.
 pub let VERSION_BOUNDS: u8 = 12
 ## Rule 15 across sets: twice, since the local rules after the first
 ## turn a leaf's sets whose last read went into drops, which the

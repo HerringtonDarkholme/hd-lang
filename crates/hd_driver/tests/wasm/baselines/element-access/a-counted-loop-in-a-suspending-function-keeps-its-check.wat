@@ -199,12 +199,12 @@
               i32.load $heap
               local.get $t1
               i32.load $heap offset=4
+              local.set $provider0
               local.set $provider0.vtable
-              local.set $t3
-              local.get $provider0.vtable
+              local.get $provider0
               if
-                local.get $t3
                 local.get $provider0.vtable
+                local.get $provider0
                 i32.const 4
                 i32.mul
                 call $free_room
@@ -225,30 +225,6 @@
     ;; 12 |     for i in 0..n:
           local.set $xs.len
           block
-            local.get $t5
-            local.get $xs.len
-            i32.ge_u
-            br_if 0
-            local.get $t5
-            local.tee $xs.buffer.ptr
-            i32.const 1
-            i32.add
-            local.set $t5
-    ;; 13 |         sum += xs[i]
-            local.get $t1
-            i32.load $heap
-            local.tee $provider0
-            local.get $xs.buffer.ptr
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.set $xs.buffer.ptr
-            local.get $xs.buffer.capacity
-            local.get $xs.buffer.ptr
-            i32.add
-            local.set $xs.buffer.capacity
-    ;; 12 |     for i in 0..n:
             loop
               local.get $t5
               local.get $xs.len
@@ -260,7 +236,8 @@
               i32.add
               local.set $t5
     ;; 13 |         sum += xs[i]
-              local.get $provider0
+              local.get $t1
+              i32.load $heap
               local.get $xs.buffer.ptr
               i32.const 4
               i32.mul
@@ -283,12 +260,12 @@
             i32.load $heap
             local.get $t1
             i32.load $heap offset=4
+            local.set $provider0
             local.set $provider0.vtable
-            local.set $t3
-            local.get $provider0.vtable
+            local.get $provider0
             if
-              local.get $t3
               local.get $provider0.vtable
+              local.get $provider0
               i32.const 4
               i32.mul
               call $free_room

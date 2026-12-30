@@ -215,102 +215,16 @@
     i32.const 0
     call $"impl[T < Clone] List[T] #2.fill[u8]"
     ;; 16 |     for x in 0..n:
-    block
-      local.get $t0
-      i32.const 16
-      i32.shr_u
-      i32.const 1
-      i32.add
-      memory.size $heap
-      i32.lt_u
-      if
-        local.get $n
-        local.get $t0
-        i32.load $heap offset=16
-        i32.le_u
-        if
-          block
-            block
-              block
-                local.get $t3
-                local.get $n
-                i32.ge_u
-                br_if 2
-                local.get $t3
-                local.tee $t1
-                i32.const 1
-                i32.add
-                local.set $t3
-    ;; 17 |         if counts[x] > min_tags:
-                local.get $t0
-                i32.load $heap offset=8
-                local.tee $capacity'1
-                local.get $t1
-                i32.add
-                i32.load8_u $heap
-                local.get $min_tags
-                i32.gt_u
-                if
-    ;; 18 |             min_tags = counts[x]
-                  local.get $t0
-                  i32.load $heap offset=8
-                  local.get $t1
-                  i32.add
-                  i32.load8_u $heap
-                  local.set $min_tags
-    ;; 19 |             best = x
-                  local.get $t1
-                  local.set $best
-    ;; 17 |         if counts[x] > min_tags:
-                end
-    ;; 16 |     for x in 0..n:
-                br 1
-              end
-            end
-            loop
-              block
-                block
-                  local.get $t3
-                  local.get $n
-                  i32.ge_u
-                  br_if 3
-                  local.get $t3
-                  local.tee $t1
-                  i32.const 1
-                  i32.add
-                  local.set $t3
-    ;; 17 |         if counts[x] > min_tags:
-                  local.get $capacity'1
-                  local.get $t1
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $min_tags
-                  i32.gt_u
-                  if
-    ;; 18 |             min_tags = counts[x]
-                    local.get $t0
-                    i32.load $heap offset=8
-                    local.get $t1
-                    i32.add
-                    i32.load8_u $heap
-                    local.set $min_tags
-    ;; 19 |             best = x
-                    local.get $t1
-                    local.set $best
-    ;; 17 |         if counts[x] > min_tags:
-                  end
-    ;; 16 |     for x in 0..n:
-                  br 1
-                end
-              end
-              br 0
-            end
-          end
-    ;; (no span)
-          br 2
-    ;; 16 |     for x in 0..n:
-        end
-      end
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $capacity'1
+    local.get $n
+    local.get $t1
+    i32.le_u
+    if
       block
         loop
           block
@@ -320,36 +234,73 @@
               i32.ge_u
               br_if 3
               local.get $t3
-              local.tee $t1
+              local.tee $t2
               i32.const 1
               i32.add
               local.set $t3
     ;; 17 |         if counts[x] > min_tags:
-              local.get $t1
-              local.get $t0
-              i32.load $heap offset=16
-              i32.ge_u
-              if
-                call $rt:panic'4
-                unreachable
-              end
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $t1
+              local.get $capacity'1
+              local.get $t2
               i32.add
               i32.load8_u $heap
               local.get $min_tags
               i32.gt_u
               if
     ;; 18 |             min_tags = counts[x]
-                local.get $t0
-                i32.load $heap offset=8
-                local.get $t1
+                local.get $capacity'1
+                local.get $t2
                 i32.add
                 i32.load8_u $heap
                 local.set $min_tags
     ;; 19 |             best = x
-                local.get $t1
+                local.get $t2
+                local.set $best
+    ;; 17 |         if counts[x] > min_tags:
+              end
+    ;; 16 |     for x in 0..n:
+              br 1
+            end
+          end
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          block
+            block
+              local.get $t3
+              local.get $n
+              i32.ge_u
+              br_if 3
+              local.get $t3
+              local.tee $t2
+              i32.const 1
+              i32.add
+              local.set $t3
+    ;; 17 |         if counts[x] > min_tags:
+              local.get $t2
+              local.get $t1
+              i32.ge_u
+              if
+                call $rt:panic'4
+                unreachable
+              end
+              local.get $capacity'1
+              local.get $t2
+              i32.add
+              i32.load8_u $heap
+              local.get $min_tags
+              i32.gt_u
+              if
+    ;; 18 |             min_tags = counts[x]
+                local.get $capacity'1
+                local.get $t2
+                i32.add
+                i32.load8_u $heap
+                local.set $min_tags
+    ;; 19 |             best = x
+                local.get $t2
                 local.set $best
     ;; 17 |         if counts[x] > min_tags:
               end
