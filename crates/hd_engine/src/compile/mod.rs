@@ -20,7 +20,7 @@ use hd_base::SliceSort as _;
 use meta::{Meta, bad};
 use program::Program;
 use qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
-use translate::{Made, Part, Work, words};
+use translate::{Made, Part, Work};
 pub use translate::{StageFiles, keep_stage, stage_image};
 use units::{Asks, Translated, Unit, Units};
 
@@ -305,16 +305,15 @@ fn pool() -> Result<&'static rayon::ThreadPool> {
 }
 
 /// Compiles the words of a module's glue and functions, which came with it.
-pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
+pub fn of_words(meta: &Meta, parts: &[Vec<u32>]) -> Result<Code> {
     // Threads of their own: those of the pool may wait for the outcome.
     let units = std::thread::scope(|scope| {
-        let start = |part| {
-            let builder = std::thread::Builder::new().stack_size(STACK);
-            builder.spawn_scoped(scope, move || Asks::default().units(&words(part)))
-        };
         let threads = parts
             .iter()
-            .map(|part| start(*part))
+            .map(|part| {
+                let builder = std::thread::Builder::new().stack_size(STACK);
+                builder.spawn_scoped(scope, move || Asks::default().units(part))
+            })
             .collect::<std::io::Result<Vec<_>>>()?;
         let join = |thread: std::thread::ScopedJoinHandle<'_, _>| {
             thread.join().map_err(|_| bad("QBE stopped"))?

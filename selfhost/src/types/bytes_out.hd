@@ -88,8 +88,9 @@ impl BytesOut:
         self.at += 4
 
     pub fn u64(&mut self, v: u64) -> void:
-        self.u32(u32(v & 0xFFFFFFFF))
-        self.u32(u32(v >> 32))
+        self.need(8)
+        Simd::[u64, 2]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, self.at)
+        self.at += 8
 
     ## A length.
     pub fn len(&mut self, n: usize) -> void:

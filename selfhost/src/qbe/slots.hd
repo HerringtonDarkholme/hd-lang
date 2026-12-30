@@ -15,7 +15,7 @@
 ## its arguments.
 ##
 ## Cost: two passes over the operands.
-use pkg.low.func.{Func, NO_VALUE, Op}
+use pkg.low.func.{Func, NO_VALUE}
 
 ## Where a body's slots are.
 pub struct Slots:
@@ -39,23 +39,31 @@ impl Slots:
             by: List::filled(n, 0),
         }
 
-# Whether instruction `i` sets its variable to 0.
-fn is_null(f: &Func, i: usize) -> bool:
-    let (from, _) = f.operands(i)
-    of := usize(f.args[from])
-    f.op[of] == .Const && f.imm[of] == 0
+# The number that the value `v` is, if it is one.
+fn number(f: &Func, v: u32) -> u64?:
+    match f.op[usize(v)]:
+        .Const => .Some(f.imm[usize(v)])
+        _ => .None
+
+fn is_heap(f: &Func, v: u32) -> bool:
+    match f.op[usize(v)]:
+        .Heap => true
+        _ => false
 
 ## The places of `f`'s slots.
 pub fn slots(f: &Func) -> Slots:
     let mut s = Slots::none(f)
-    if !f.op.contains(&Op.Slot):
-        return s
-    # How often each variable is set but to 0, up to 2, and the one `Set` of
-    # it that gives it a slot's address; and whether it is read before.
-    let mut sets: List[u8] = List::filled(f.vars.len(), 0)
+    # How often each variable is set but to 0, and the one `Set` of it that gives
+    # it a slot's address; and whether it is read before.
+    let mut sets: List[u32] = List::filled(f.vars.len(), 0)
+    let any = false
     for i in 0..f.op.len():
-        if f.op[i] == .Set && sets[usize(f.imm[i])] < 2 && !is_null(f, i):
-            sets[usize(f.imm[i])] += 1
+        match f.op[i]:
+            .Slot => any = true
+            .Set if number(f, f.args[usize(f.first[i])]) != .Some(0) => sets[usize(f.imm[i])] += 1
+            _ => pass
+    if !any:
+        return s
     let mut given: List[u32] = List::filled(f.vars.len(), NO_VALUE)
     let mut early: List[bool] = List::filled(f.vars.len(), false)
     # The one slot that a variable of several `Set`s may have an address in.
@@ -64,30 +72,24 @@ pub fn slots(f: &Func) -> Slots:
     let mut inside: List[u32] = List::filled(f.op.len(), NO_VALUE)
     let mut kept: List[bool] = List::filled(f.op.len(), false)
     for i in 0..f.op.len():
-        op := f.op[i]
-        if op == .Slot:
-            s.of[i] = u32(i)
-            inside[i] = u32(i)
-            continue
-        if op == .Get:
-            v := usize(f.imm[i])
-            if near[v] != NO_VALUE:
-                inside[i] = near[v]
-            else if given[v] == NO_VALUE:
-                early[v] = true
-            else:
-                from := usize(given[v])
-                s.of[i] = s.of[from]
-                s.by[i] = s.by[from]
-                inside[i] = s.of[i]
-            continue
         let (from, to) = f.operands(i)
         # The operand that the result is an address by, and how much further.
         let base = NO_VALUE
         let more: u64 = 0
+        # The slot that it is one in at a distance that is not known.
+        let near_to = NO_VALUE
         # How many of the operands may be the address of an access.
         let reaches = 0
-        match op:
+        match f.op[i]:
+            .Slot =>
+                s.of[i] = u32(i)
+                inside[i] = u32(i)
+            .Get =>
+                v := usize(f.imm[i])
+                near_to = near[v]
+                base = given[v]
+                if near_to == NO_VALUE && base == NO_VALUE:
+                    early[v] = true
             .RefOf => base = f.args[from]
             .WidenU => base = f.args[from]
             .Set =>
@@ -95,24 +97,25 @@ pub fn slots(f: &Func) -> Slots:
                 of := inside[usize(f.args[from])]
                 if sets[v] == 1 && !early[v]:
                     base = f.args[from]
+                    if s.of[usize(base)] != NO_VALUE:
+                        given[v] = base
                 else if of != NO_VALUE && !early[v] && (near[v] == NO_VALUE || near[v] == of):
                     near[v] = of
                     reaches = 1
             .Add =>
-                let (a, b) = (f.args[from], f.args[from + 1])
-                if f.op[usize(b)] == .Const:
-                    base = a
-                    more = f.imm[usize(b)]
+                match number(f, f.args[from + 1]):
+                    .Some(by) => (base, more) = (f.args[from], by)
+                    .None => pass
             .Offset =>
                 let (a, b) = (f.args[from], f.args[from + 1])
-                if f.op[usize(a)] == .Heap:
+                if is_heap(f, a):
                     base = b
-                else if f.op[usize(b)] == .Const:
-                    base = a
-                    more = f.imm[usize(b)]
                 else:
-                    inside[i] = inside[usize(a)]
+                    near_to = inside[usize(a)]
                     reaches = 1
+                    match number(f, b):
+                        .Some(by) => (base, more) = (a, by)
+                        .None => pass
             .LoadS => reaches = 1
             .LoadU => reaches = 1
             .LoadBit => reaches = 1
@@ -123,12 +126,9 @@ pub fn slots(f: &Func) -> Slots:
             s.of[i] = s.of[usize(base)]
             s.by[i] = s.by[usize(base)].wrapping_add(more)
             inside[i] = s.of[i]
-            if op == .Set:
-                given[usize(f.imm[i])] = u32(i)
             continue
-        if op == .Offset && base != NO_VALUE && f.op[usize(f.args[from])] != .Heap:
-            inside[i] = inside[usize(base)]
-            reaches = 1
+        if near_to != NO_VALUE:
+            inside[i] = near_to
         for k in from..to:
             slot := inside[usize(f.args[k])]
             if slot != NO_VALUE && k - from >= reaches:
