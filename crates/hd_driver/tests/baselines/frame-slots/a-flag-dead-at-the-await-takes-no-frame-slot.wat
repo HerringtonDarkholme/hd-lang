@@ -14,7 +14,6 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "release_value[std.rt_tests.stage_case.Item]" (func $"release_value[std.rt_tests.stage_case.Item]" (param i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -651,72 +650,49 @@
     i32.store $heap offset=12
     i32.const 1
   )
-  (func $wait.drop (param $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32)
+  (func $wait.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 24 |     if ready:
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 8
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 8
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t1
+    local.get $t0
     i32.load $heap offset=12
     i32.const 64
     i32.and
     i32.eqz
     if
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=24
-      local.set $t2
-      local.get $t1
+      local.set $t1
+      local.get $t0
       i32.load $heap offset=28
-      local.set $t3
-      local.get $t1
+      local.set $t2
+      local.get $t0
       i32.load $heap offset=32
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=44
-      local.tee $t4
+      local.tee $t3
       if
-        local.get $t0
+        local.get $t1
         local.get $t2
-        i32.store $heap
-        local.get $t0
-        local.get $t3
-        i32.store $heap offset=4
-        local.get $t0
-        call $"release_value[std.rt_tests.stage_case.Item]"
+        call $rt:release_spilled
+        i32.const 0
+        local.set $t1
         i32.const 0
         local.set $t2
-        i32.const 0
-        local.set $t3
       else
       end
       call $rt:release_known
       i32.const 0
-      local.set $t2
-    end
-    local.get $t1
-    i32.load $heap offset=48
-    call $rt:release_ref
-    local.get $t1
-    i32.load $heap offset=16
-    local.tee $t1
-    if
-      local.get $t1
-      call $rt:release_ref
+      local.set $t1
     end
     local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
+    i32.load $heap offset=48
+    call $rt:release_ref
+    local.get $t0
+    i32.load $heap offset=16
+    local.tee $t0
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
   )
   (func $wait.cancel (param $t1 i32) (local $t0 i32)
     ;; 24 |     if ready:

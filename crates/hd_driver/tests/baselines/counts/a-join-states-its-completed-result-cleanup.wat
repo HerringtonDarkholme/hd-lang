@@ -1506,21 +1506,6 @@
     i32.store $heap offset=12
     i32.const 1
   )
-  (func $pause.drop (param $t0 i32)
-    ;; 25 |     step := fn!() -> void: pass
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
-  )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 25 |     step := fn!() -> void: pass
     global.get $ab_seen

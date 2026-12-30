@@ -700,30 +700,6 @@
     local.get $t3
     local.get $t2
   )
-  (func $pause.drop (param $t0 i32) (local $t1 i32)
-    ;; 20 |     sleep!(ms(1))
-    local.get $t0
-    i32.load $heap offset=24
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
-  )
   (func $pause.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 20 |     sleep!(ms(1))
     global.get $ab_seen
@@ -1229,30 +1205,6 @@
     i32.store $heap offset=12
     i32.const 1
     local.get $t2
-  )
-  (func $holds.drop (param $t0 i32) (local $t1 i32)
-    ;; 24 |     total(text(1), pause!())
-    local.get $t0
-    i32.load $heap offset=24
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
   )
   (func $holds.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |     total(text(1), pause!())

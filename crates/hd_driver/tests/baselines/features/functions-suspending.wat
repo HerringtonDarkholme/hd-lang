@@ -1241,37 +1241,6 @@
     i32.const 1
     local.get $t2
   )
-  (func $closure_bang.drop (param $t0 i32) (local $t1 i32)
-    ;; 19 |     run_twice!():
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.tee $t1
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t1
-        call $rt:release_ref
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
-  )
   (func $closure_bang.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 19 |     run_twice!():
     global.get $ab_seen
@@ -2614,37 +2583,6 @@
     i32.const 1
     local.get $t2
   )
-  (func $stored.drop (param $t0 i32) (local $t1 i32)
-    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.tee $t1
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t1
-        call $rt:release_ref
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
-  )
   (func $stored.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
     global.get $ab_seen
@@ -3428,46 +3366,6 @@
     i32.const 1
     local.get $t3
     local.get $t2
-  )
-  (func $stored#1.drop (param $t0 i32) (local $t1 i32)
-    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.tee $t1
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t1
-        call $rt:release_ref
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=32
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
   )
   (func $stored#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)

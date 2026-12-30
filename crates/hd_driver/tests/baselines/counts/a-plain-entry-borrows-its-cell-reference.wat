@@ -1038,16 +1038,6 @@
     local.get $t4
     local.get $t3
   )
-  (func $helper.drop (param $t0 i32)
-    ;; 17 |     pause!()
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    end
-  )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
     ;; 34 |     step := fn!() -> void: pass
     local.get $t0

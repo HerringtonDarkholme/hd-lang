@@ -10,7 +10,6 @@ std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [(string, string?
 std/format/dbg_nested#adapter
 std/process/impl Command.status#0
 std/process/impl Command.status#0.poll
-std/process/impl Command.status#0.drop
 std/process/impl Command.status#0.cancel
 std/process/ProcessError.structure handle 1#0
 std/text/debug_escape#0
@@ -327,7 +326,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.KeyRecord[std.process.Command]
 std/process/ProcessError.structure handle 4#1
 std/process/impl Command.spawn#0
 std/process/impl Command.spawn#0.poll
-std/process/impl Command.spawn#0.drop
 std/process/impl Command.spawn#0.cancel
 std/rt.alloc/span_pages#0
 std/text/impl string.escape_debug#0
@@ -595,11 +593,12 @@ rt:frame#4
 rt:panic#9
 rt:release_spilled#3
 rt:frame_ensure#5
+rt:release_spilled#4
 rt:frame#5
 rt:bytes_index_set
-rt:release_spilled#4
-rt:bytes_index
 rt:release_spilled#5
+rt:bytes_index
+rt:release_spilled#6
 rt:bytes_index_pair
 rt:entry_init
 rt:checked_poll
@@ -666,9 +665,7 @@ rt:dec#15
 rt:dec#16
 rt:entry_poll
 rt:teardown
-rt:release_spilled#6
-rt:release_spilled#7
-rt:release_spilled#8
+rt:root_start
 rt:panic#16
 rt:opaque
 rt:host_cancel
@@ -685,7 +682,6 @@ std/console/println#0 [string]
 std/format/dbg_nested#adapter
 std/process/impl Command.status#0
 std/process/impl Command.status#0.poll
-std/process/impl Command.status#0.drop
 std/process/impl Command.status#0.cancel
 std/text/debug_escape#0
 std/rt.cycle/compact#0
@@ -832,7 +828,6 @@ std/format/impl[T < Debug] Debug for &T.debug#0 [string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.KeyRecord[std.process.Command]]
 std/process/impl Command.spawn#0
 std/process/impl Command.spawn#0.poll
-std/process/impl Command.spawn#0.drop
 std/process/impl Command.spawn#0.cancel
 std/text/impl string.escape_debug#0
 std/process/Command.args#0
@@ -1018,15 +1013,16 @@ rt:frame#3
 rt:frame_ensure#4
 rt:frame#4
 rt:frame_ensure#5
+rt:release_spilled#3
 rt:frame#5
 rt:bytes_index_set
 rt:panic#26
 rt:bytes_index
-rt:release_spilled#3
-rt:panic#27
 rt:release_spilled#4
+rt:panic#27
 rt:release_spilled#5
 rt:release_spilled#6
+rt:release_spilled#7
 rt:panic#28
 rt:panic#29
 rt:bytes_index_pair
@@ -1100,7 +1096,7 @@ rt:dec#15
 rt:dec#16
 rt:entry_poll
 rt:teardown
-rt:release_spilled#7
+rt:root_start
 rt:panic#36
 rt:opaque
 rt:host_cancel

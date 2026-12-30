@@ -456,16 +456,6 @@
     i32.const 1
     local.get $t2
   )
-  (func $moved_cell.drop (param $t0 i32)
-    ;; 34 |     value := Token { id: 1 }
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    end
-  )
   (func $moved_cell.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 34 |     value := Token { id: 1 }
     call $rt:cancel_enter

@@ -1019,30 +1019,6 @@
     i32.const 1
     local.get $t2
   )
-  (func $three.drop (param $t0 i32) (local $t1 i32)
-    ;; 15 |     let mut v = x
-    local.get $t0
-    i32.load $heap offset=28
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
-  )
   (func $three.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 15 |     let mut v = x
     global.get $ab_seen

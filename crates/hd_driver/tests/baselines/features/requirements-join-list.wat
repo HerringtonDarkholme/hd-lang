@@ -20,8 +20,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[Suspend[string]]" (func $"impl[T] List[T].reserve_for[Suspend[string]]" (param i32 i32)))
   (import "fixture" "all_list[string]" (func $"all_list[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
-  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -1586,7 +1585,7 @@
     i32.const 1
     local.get $t2
   )
-  (func $all.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $all.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
     local.get $t0
     i32.load $heap offset=12
@@ -1606,37 +1605,10 @@
       local.get $t0
       i32.load $heap offset=60
       if
-        global.get $stack
-        global.get $stack_limit
-        i32.sub
-        i32.const 16
-        i32.lt_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        global.get $stack
-        i32.const 16
-        i32.sub
-        local.tee $t4
-        global.set $stack
-        local.get $t4
         local.get $t1
-        i32.store $heap
-        local.get $t4
         local.get $t2
-        i32.store $heap offset=4
-        local.get $t4
         local.get $t3
-        i32.store $heap offset=8
-        local.get $t4
-        call $"impl[T] Drop for List[T].drop[string]"
-        local.get $t4
-        call $"impl[T] Drop for Buffer[T].drop[string]"
-        local.get $t4
-        i32.const 16
-        i32.add
-        global.set $stack
+        call $rt:release_spilled
       end
     end
     local.get $t0
