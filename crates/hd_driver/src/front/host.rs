@@ -1219,15 +1219,15 @@ impl Tool<'_> {
 
 /// Test-only probe exercising `selfhost::Session::ended_by` after a front
 /// stage failure: triggers one failure, then performs `extra_calls` additional
-/// `hold()` calls and returns how many times `ended_by` reported `Some(true)`.
+/// `hold()` calls and returns how many times `ended_by` reported `Some(true)`
+/// and `Some(false)`. `None` when the new session gives no instance, or the
+/// failed one gives another.
 #[cfg(feature = "testing")]
 #[must_use]
-pub fn probe_session_ended_by(extra_calls: usize) -> (usize, usize) {
+pub fn probe_session_ended_by(extra_calls: usize) -> Option<(usize, usize)> {
     let session = selfhost::Session::holding(2);
     let first_err = {
-        // ruled out: a new session that has failed nothing gives an instance;
-        // only the test build has this probe.
-        let mut held = session.hold().expect("initial hold");
+        let mut held = session.hold().ok()?;
         // Send a job that traps in `front.wasm` (`parse bad` panics on parse usize).
         held.does(
             b"parse bad 00000000000000000000000000000000".to_vec(),
@@ -1239,15 +1239,14 @@ pub fn probe_session_ended_by(extra_calls: usize) -> (usize, usize) {
     let mut told = usize::from(session.ended_by(&first_err) == Some(true));
     let mut silenced = 0;
     for _ in 0..extra_calls {
-        // ruled out: a session that failed once gives no instance again.
-        let err = session.hold().err().expect("later hold must see failure");
+        let err = session.hold().err()?;
         match session.ended_by(&err) {
             Some(true) => told += 1,
             Some(false) => silenced += 1,
             None => {}
         }
     }
-    (told, silenced)
+    Some((told, silenced))
 }
 
 /// Test-only probe that sends one raw request `req` to `FrontKeep::serve` and

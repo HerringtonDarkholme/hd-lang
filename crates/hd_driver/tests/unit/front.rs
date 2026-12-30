@@ -347,7 +347,7 @@ fn unreadable_leaves_reports_a_stage_bug() {
     let sources = MemorySources::default();
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
-    let (rendered, go_on) = probe_corrupt_leaves(&host);
+    let (rendered, go_on) = probe_corrupt_leaves(&host).expect("the header decodes");
     assert!(
         rendered.contains("what its inputs leave does not read"),
         "expected unreadable-leaves stage bug in `{rendered}`"
@@ -359,10 +359,9 @@ fn unreadable_leaves_reports_a_stage_bug() {
 /// caller once and keeps every subsequent caller quiet.
 #[test]
 fn one_failed_front_instance_reports_once_across_callers() {
-    let (told, silenced) = probe_session_ended_by(3);
     assert_eq!(
-        (told, silenced),
-        (1, 3),
+        probe_session_ended_by(3),
+        Some((1, 3)),
         "expected one report and three silenced follow-up callers"
     );
 }

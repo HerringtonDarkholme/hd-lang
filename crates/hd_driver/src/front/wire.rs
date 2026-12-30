@@ -789,10 +789,11 @@ pub(crate) const fn runs_in(of: u8, profile: BuildProfile) -> bool {
 }
 
 /// Test-only probe that feeds a valid `FrontDone` carrying a truncated
-/// `leaves_blob` into `decode_front_done`, returning `(rendered_diags, go_on)`.
+/// `leaves_blob` into `decode_front_done`, returning `(rendered_diags, go_on)`:
+/// `None` when the header does not decode.
 #[cfg(feature = "testing")]
 #[must_use]
-pub fn probe_corrupt_leaves(host: &Host<'_>) -> (String, bool) {
+pub fn probe_corrupt_leaves(host: &Host<'_>) -> Option<(String, bool)> {
     use std::sync::{Mutex, OnceLock, atomic::AtomicBool};
 
     use super::host::FrontKeep;
@@ -859,8 +860,6 @@ pub fn probe_corrupt_leaves(host: &Host<'_>) -> (String, bool) {
     w.u32(0); // order
     w.u32(0); // coherence
 
-    // ruled out: bytes that do not decode, as the lines above wrote them;
-    // only the test build has this probe.
     let mut out = decode_front_done(
         &state,
         &Packages::default(),
@@ -869,9 +868,8 @@ pub fn probe_corrupt_leaves(host: &Host<'_>) -> (String, bool) {
         BuildProfile::Checked,
         Hash128(0),
         &w.bytes,
-    )
-    .expect("FrontDone header decodes");
+    )?;
     let go_on = out.back.as_ref().is_some_and(|b| b.go_on);
     out.out.settle();
-    (out.out.render(), go_on)
+    Some((out.out.render(), go_on))
 }
