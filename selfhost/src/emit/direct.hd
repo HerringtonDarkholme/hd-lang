@@ -545,8 +545,12 @@ impl['a] Program for Names['a]:
             "counted reference"
         else:
             self.em.link.shown(t).subject
-        action := if retain: CountAction.Retain else: .Release
-        self.names.notes[at] = wasm.Note { action, subject, reason: self.why.clone() }
+        self.names.notes[at] = wasm.Note {
+            action: if retain: .Retain else: .Release,
+            subject,
+            reason: self.why.clone(),
+            source: true,
+        }
         at
 
     fn because(&mut self, why: u32) -> void:

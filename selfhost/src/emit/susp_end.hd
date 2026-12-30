@@ -39,12 +39,16 @@ use pkg.wasm_opt.ins.remap
 pub fn finish(em: &mut Em, transfers: List[bool]) -> Result[void, string]:
     let mut frame = replace(&mut em.susp.frame, Frame {})
     name := em.code.f.name.clone()
-    over(em, &mut frame)?
-    let mut body = replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
-    # One that a scenario of the runtime's tests holds never runs.
-    if em.asked.flags & HELD != 0:
-        body = direct.held_there(em, &frame, &transfers, &name)?
     id := em.code.symbol(.Part(em.key, .Body))
+    body := if em.asked.flags & HELD != 0:
+        # One that a scenario of the runtime's tests holds never runs, so its frame has
+        # nothing more.
+        frame.settle(frame.start)
+        em.code.unit.edits.push(.Frame(em.key, frame.size))
+        direct.held_there(em, &frame, &transfers, &name)?
+    else:
+        over(em, &mut frame)?
+        replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
     em.code.unit.defines.push((id, body))
     direct.besides(em, frame, transfers, &name)
 

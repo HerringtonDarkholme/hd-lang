@@ -28,17 +28,17 @@ pub struct Names:
     pub ins: List[Ins] = []
     ## Where the instructions of each start.
     pub from: List[u32] = []
-    ## Of a call that counts, what a tool is told of it, by its name.
+    ## What a tool is told of the count that a call is, by its name.
     pub notes: Map[u32, Note] = {}
 
-## What a count does, to what and why.
+## What a count does, to what and why, as `note_count` and `note_runtime_count` of
+## [`Func`](pkg.emit.unit.Func) have it.
 pub struct Note:
     pub action: CountAction
     pub subject: string
     pub reason: Reason
-    ## Whether the function stands for no code of the source
-    ## ([`Func.note_runtime_count`](pkg.emit.unit.Func)).
-    pub runtime: bool = false
+    ## Whether it stands for code of the source.
+    pub source: bool = false
 
 impl Names:
     pub fn add(&mut self, of: List[Ins]) -> u32:
@@ -92,8 +92,8 @@ enum Step:
     Br(code: u8, label: u32)
     # A call `i` that seldom runs.
     Cold(i: u32)
-    # A call that counts, by its name.
-    Count(name: u32)
+    # A call `i` that a tool is told of as a count.
+    Noted(i: u32)
 
 # What is left to write of an operand.
 enum Part:
@@ -962,17 +962,10 @@ impl['a] Writer['a]:
             self.out.push(.Cold(u32(i)))
             return
         if self.names.notes.contains_key(&u32(f.imm[i])):
-            self.out.push(.Count(u32(f.imm[i])))
+            self.out.push(.Noted(u32(i)))
             return
-        for ins in self.names.of(f.imm[i]):
-            self.out.push(
-                .Ins(
-                    match ins:
-                        .Call(to, site) if f.known[i] & TAIL != 0 =>
-                            .Call(to, Site { at: site.at, tail: true })
-                        other => other
-                )
-            )
+        for ins in self.called(i):
+            self.out.push(.Ins(ins))
 
     # Ends the function: gives each `block` that something leaves its depth, and
     # each local that something reads its number, those of a class together.
@@ -1017,20 +1010,27 @@ impl['a] Writer['a]:
                         code.op(op.END)
                 .Ins(i) => code.push(i)
                 .Cold(i) => self.through(usize(i), code)
-                .Count(name) => self.counts(name, code)
+                .Noted(i) => self.noted(usize(i), code)
 
-    # Writes the call `name`, a count.
-    fn counts(&self, name: u32, code: &mut Code) -> void:
-        note := &self.names.notes[&name]
+    # What call `i` is.
+    fn called(&self, i: usize) -> List[Ins]:
+        tail := self.f.known[i] & TAIL != 0
+        [for ins in self.names.of(self.f.imm[i]) => match ins:
+            .Call(to, site) if tail => .Call(to, Site { at: site.at, tail })
+            other => other]
+
+    # Writes call `i`, a count.
+    fn noted(&self, i: usize, code: &mut Code) -> void:
+        note := self.names.notes[&u32(self.f.imm[i])].clone()
         from := code.f.body.len()
-        if !note.runtime:
+        if note.source:
             code.f.reason = .Some(note.reason.clone())
-        for i in self.names.of(u64(name)):
-            code.push(i)
-        if note.runtime:
-            code.f.note_runtime_count(from, note.action.clone(), note.subject, note.reason.clone())
+        for ins in self.called(i):
+            code.push(ins)
+        if !note.source:
+            code.f.note_runtime_count(from, note.action, note.subject, note.reason)
         else if code.f.origins.is_some():
-            code.f.note_count(from, note.action.clone(), note.subject, note.reason.clone())
+            code.f.note_count(from, note.action, note.subject, note.reason)
 
     # Calls the function that call `i` names by its slot of the table.
     fn through(&self, i: usize, code: &mut Code) -> void:
