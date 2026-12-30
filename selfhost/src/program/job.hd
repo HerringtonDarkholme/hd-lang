@@ -1528,7 +1528,7 @@ impl Stage:
         missing := build.take_declined()
         if !missing.is_empty():
             return flagged(DECLINED, missing)
-        started := match begun:
+        let mut started = match begun:
             .Ok(started) => started
             .Err(stop) =>
                 let mut out = writer()
@@ -1537,6 +1537,7 @@ impl Stage:
                 return out.bytes
         roots := &started.roots
         made := collect(build.pool, build.paths, env, env, roots, build.usize_bits)
+        open := roots.open_world
         unknown := build.take_declined()
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
@@ -1552,6 +1553,7 @@ impl Stage:
                 settled.find_loans(
                     fn(def: u32, args: u32) -> bool: lending.loan(def, args).is_some()
                 )
+                started.leave_out(&settled.unread)
                 program := box(settled)
                 linked := match links(build.pool, env, program, closed):
                     .Ok(found) => box(found)
@@ -1564,7 +1566,7 @@ impl Stage:
                         self.stopped(&Stopped { stop }, &mut out)
                         return out.bytes
                 asked_of := self.build.clone()
-                linking := Linking { open: roots.open_world, threads: program.threads }
+                linking := Linking { open, threads: program.threads }
                 loans := link_loans(
                     program,
                     linked,
