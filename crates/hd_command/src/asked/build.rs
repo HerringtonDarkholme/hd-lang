@@ -29,6 +29,8 @@ use crate::{Pipeline, disk, engine};
 pub(crate) struct Module {
     /// The module, or of an image the sections that say what it is.
     pub(crate) wasm: Vec<u8>,
+    /// Whether hd linked it, in this command.
+    pub(crate) linked: bool,
     pub(crate) native: Option<Native>,
     /// The key that its native image gets.
     key: Hash128,
@@ -38,6 +40,7 @@ impl Module {
     pub(crate) fn wasm(wasm: Vec<u8>) -> Module {
         Module {
             wasm,
+            linked: false,
             native: None,
             key: Hash128(0),
         }
@@ -46,6 +49,7 @@ impl Module {
     pub(crate) fn native(native: Native) -> Module {
         Module {
             wasm: native.metadata.clone(),
+            linked: false,
             key: native.key,
             native: Some(native),
         }
@@ -316,6 +320,7 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         let key = key.filter(|_| diags.is_empty());
         let module = Module {
             key: key.unwrap_or(Hash128(0)),
+            linked: true,
             ..Module::wasm(wasm)
         };
         describe(&mut out, module, text.as_deref(), c_tables);
@@ -420,8 +425,9 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let real = path.parent().zip(path.file_name());
     let real = real.and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
     let artifact = real.as_deref().unwrap_or(&path);
-    let bytes = engine::in_process::precompile_reusing(&module.wasm, artifact, epochs)
-        .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
+    let bytes =
+        engine::in_process::precompile_reusing(&module.wasm, artifact, epochs, module.linked)
+            .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
     crate::publish(&path, &bytes)?;
     let native = Native::open(&path)?;
     if let Some(slot) = kept().modules.get_mut(at) {
