@@ -1,0 +1,219 @@
+## Verifies [`Waiting`] of each function that runs over a frame, in a build that
+## verifies its code: each point has one state and one cancel block of its own, and
+## no local or value that a path reads after a point is missing from what the
+## function keeps. The second is liveness from the end of the function
+## (`pkg.tir.flow`), where the pass walks from its start, so the two agree by
+## nothing but the answer.
+##
+## Cost: one backward walk, whose states hold only what is missing.
+use pkg.emit.facts.Facts
+use pkg.memory.borrows.{Convention, by_sub}
+use pkg.memory.suspend.uses.{addressed, captured, flag_of, given, reads, written}
+use pkg.tir.bits.BitArena
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.count.boundary
+use pkg.tir.exits.cancel_block
+use pkg.tir.flow.{Backward, backward, flow}
+use pkg.tir.suspend.Waiting
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+# The walk: a bit for each value, then one for each local.
+struct Missing['a]:
+    b: &'a Body
+    f: &'a Facts
+    framed: List[bool]
+    sub: usize = 0
+    memory: Map[u32, bool] = {}
+    captures: Map[u32, bool] = {}
+    kept: Map[u32, bool] = {}
+    record: bool = false
+    locals: List[u32] = []
+    wrong: string? = .None
+
+## What is wrong with the points of `b`, whose facts are `f`; `.None` for nothing.
+pub fn check(b: &Body, f: &Facts, functions: &List[Convention]) -> string?:
+    if b.suspends.is_empty():
+        return .None
+    framed := [for c in &by_sub(b, functions) => c.is_some_and(fn(c): c.framed)]
+    for sub in 0..framed.len():
+        if framed[sub]:
+            match numbered(b, &*b.suspends[sub], b.sub_root[sub]):
+                .Some(why) => return .Some(why)
+                .None => pass
+    let mut walk = Missing { b, f, framed }
+    let mut states = flow(b.len() + b.local_ty.len())
+    backward(b, &mut states, &mut walk)
+    walk.wrong
+
+# The states of the points under `root`, whose cancel blocks no two share.
+fn numbered(b: &Body, w: &Waiting, root: u32) -> string?:
+    n := w.states.len()
+    let mut taken: List[bool] = List::filled(n + 1, false)
+    let mut blocks: Map[u32, bool] = {}
+    for (i, state) in &w.states:
+        if *state == 0 || usize(*state) > n || taken[usize(*state)]:
+            return .Some("%$i has no state of its own")
+        taken[usize(*state)] = true
+        if w.range(*i).is_none_or(fn(r): r._0 > *state || r._1 < *state):
+            return .Some("%$i holds no state of its own")
+        match cancel_block(b, *i):
+            .Some(blk) =>
+                if blocks.insert(blk, true).is_some():
+                    return .Some("%$i shares its cancel block")
+            .None => pass
+    if n != 0 && w.range(root) != .Some((1, u32(n))):
+        return .Some("%$root does not hold every state")
+    .None
+
+impl['a] Missing['a]:
+    fn local(&mut self, s: &mut BitArena, live: usize, l: u32) -> void:
+        if !self.kept.contains_key(&(l + word(self.b.len()))):
+            s.set(live, word(self.b.len()) + l, true)
+
+    fn value(&mut self, s: &mut BitArena, live: usize, v: u32) -> void:
+        if v == NONE || is_const(v):
+            return
+        let mut locals: List[u32] = []
+        if flag_of(self.b, v, &mut locals):
+            for l in &locals:
+                self.local(s, live, *l)
+        else if !self.kept.contains_key(&v):
+            s.set(live, v, true)
+
+    fn none(&mut self, s: &BitArena, live: usize, x: u32) -> void:
+        if !self.record || self.wrong.is_some():
+            return
+        n := word(self.b.len())
+        match s.first(s.set_of(live), 0, n + word(self.b.local_ty.len())):
+            .Some(bit) =>
+                what := if bit < n: "%$bit" else: "\$${bit - n}"
+                self.wrong = .Some("$what is read after %$x, where it may wait, and not kept")
+            .None => pass
+
+impl['a] Backward for Missing['a]:
+    fn open(&mut self, sub: usize, s: &mut BitArena) -> void:
+        self.sub = sub
+        self.memory = addressed(self.f, word(sub))
+        self.captures = captured(self.b, word(sub))
+        self.kept = {}
+        for v in &self.b.suspends[sub].values:
+            self.kept[*v] = true
+        for l in &self.b.suspends[sub].locals:
+            self.kept[word(self.b.len()) + *l] = true
+
+    fn recording(&mut self, record: bool) -> void:
+        self.record = record
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        s.set(live, x, false)
+        l := written(b, &self.memory, x)
+        if l != NONE:
+            s.set(live, word(b.len()) + l, false)
+
+    fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) -> void:
+        self.value(s, live, v)
+
+    fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        t := b.tags[usize(x)]
+        if t == tag.BLOCK || boundary(b, usize(x)):
+            return
+        if t == tag.RETAIN || t == tag.RELEASE:
+            self.value(s, live, b.a[usize(x)])
+        let mut locals: List[u32] = []
+        reads(b, self.f, &self.memory, x, &mut locals)
+        for l in &locals:
+            self.local(s, live, *l)
+
+    fn ran(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        if !self.framed[self.sub] || !b.suspends[self.sub].states.contains_key(&x):
+            return
+        # Each poll reads the children of a `join!`.
+        if b.tags[usize(x)] == tag.AWAIT_ALL:
+            for v in &b.record(b.b[usize(x)]):
+                self.value(s, live, *v)
+        self.none(s, live, x)
+
+    fn enter(&mut self, b: &Body, blk: u32, s: &mut BitArena, live: usize) -> void:
+        if !self.framed[self.sub] || blk != b.sub_root[self.sub] || !self.record:
+            return
+        # A frame that has not run holds what the function was given.
+        n := word(b.len())
+        for bit in &s.bits(s.set_of(live), n, n + word(b.local_ty.len())):
+            if given(b, &self.captures, *bit - n) && self.wrong.is_none():
+                self.wrong = .Some("\$${*bit - n} is given to a frame and not kept")
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.facts.facts
+    use pkg.memory.suspend.cases.{functions, kept, point}
+    use pkg.own.draft.{Draft, TEXT}
+
+    # What the verifier says of the points of the function that `make` writes,
+    # after `then` changed them.
+    fn after(
+        make: fn(&mut Draft) -> List[(u32, u32)],
+        then: fn(&mut Body, &mut Waiting) -> void,
+    ) -> string?:
+        let mut found = kept(make, &[])
+        assert_equal(found.why, .None)
+        let mut s = Waiting {
+            states: found.body.suspends[0].states.clone(),
+            ranges: found.body.suspends[0].ranges.clone(),
+            locals: found.locals.clone(),
+            values: found.values.clone(),
+        }
+        then(&mut found.body, &mut s)
+        found.body.suspends = [box(s)]
+        check(&found.body, &facts(&found.body), &functions())
+
+    # A parameter, a local and a value over two points.
+    fn two(d: &mut Draft) -> List[(u32, u32)]:
+        p := d.param(TEXT)
+        l := d.local(TEXT)
+        v := d.make(TEXT)
+        first := point(d, fn(_d): pass)
+        second := point(d, fn(_d): pass)
+        d.look(v)
+        d.look(d.copy(l, TEXT))
+        d.look(d.copy(p, TEXT))
+        [first, second]
+
+    fn says(then: fn(&mut Body, &mut Waiting) -> void, what: string) -> void:
+        why := after(two, then).unwrap_or("nothing")
+        assert_equal(if why.contains(what): what else: why, what)
+
+    it("refuses a local or a value that a path reads after a point and none keeps"):
+        says(fn(_b, s):
+            s.locals.retain(fn(l): *l != 1)
+        , "\$1 is read after")
+        says(fn(_b, s): s.values.clear(), "is read after")
+
+    it("refuses a frame that does not keep what the function was given"):
+        # No point is before the read, but the frame may not have run yet.
+        given := fn(d: &mut Draft) -> List[(u32, u32)]:
+            p := d.param(TEXT)
+            d.look(d.copy(p, TEXT))
+            [point(d, fn(_d): pass)]
+        why := after(given, fn(_b, s): s.locals.clear())
+        assert_equal(why, .Some("\$0 is given to a frame and not kept"))
+
+    it("refuses two points of one state, and a state past the last"):
+        for state in [0u32, 1, 3]:
+            says(fn(b, s): s.states[b.cancel[1]._0] = state, "has no state of its own")
+
+    it("refuses two points of one cancel block"):
+        says(fn(b, _s): b.cancel[1]._1 = b.cancel[0]._1, "shares its cancel block")
+
+    it("refuses a range that lacks a state"):
+        says(fn(b, s): s.ranges[b.cancel[1]._0] = (1, 1), "holds no state of its own")
+        says(fn(b, s): s.ranges[b.sub_root[0]] = (1, 1), "does not hold every state")
+
+    it("takes a local written again before each read"):
+        again := fn(d: &mut Draft) -> List[(u32, u32)]:
+            l := d.local(TEXT)
+            row := point(d, fn(_d): pass)
+            d.b.set(l, d.make(TEXT), 1)
+            d.look(d.copy(l, TEXT))
+            [row]
+        assert_equal(kept(again, &[]).locals, [])

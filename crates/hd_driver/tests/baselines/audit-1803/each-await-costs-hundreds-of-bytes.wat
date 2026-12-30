@@ -29,14 +29,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -65,12 +65,6 @@
       local.tee $t1
       local.tee $t3
       i64.const 0
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      i64.const 0
       i64.store $heap offset=8 align=1
       local.get $t3
       i64.const 0
@@ -94,13 +88,6 @@
           local.set $t4
         end
         block
-          local.get $t4
-          i32.eqz
-          if
-            local.get $t1
-            i64.const 0
-            i64.store $heap offset=16
-          end
           block
             block
               local.get $t4
@@ -124,8 +111,7 @@
                 local.set $x
               end
               local.get $x
-              local.get $t1
-              i64.load $heap offset=16
+              i64.const 0
               local.get $t1
               i32.load $heap offset=4
               local.get $t1
@@ -249,7 +235,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 24
+        i32.const 16
         i32.add
         global.set $stack
         return
@@ -281,7 +267,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
     return
@@ -485,19 +471,19 @@
     local.get $provider0.vtable
     return_call $"println[string]"
   )
-  (func $three'1 (param $frame i32) (param $x i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $three'1 (param $frame i32) (param $x i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $v i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 15 |     let mut v = x
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -525,12 +511,6 @@
       local.get $t0
       local.tee $t1
       local.tee $t3
-      i64.const 0
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t3
       i64.const 0
       i64.store $heap offset=8 align=1
       local.get $t3
@@ -588,12 +568,7 @@
               end
               local.get $t1
               i32.load $heap
-              local.set $x
-    ;; 16 |     v = step!(v)
-              local.get $t1
-              local.get $x
-              i32.store $heap offset=12
-    ;; 15 |     let mut v = x
+              local.set $v
             end
     ;; 16 |     v = step!(v)
             block
@@ -609,28 +584,27 @@
                   br_if 1
                 end
                 i32.const 0
-                local.set $provider0
+                local.set $x
                 local.get $t4
                 i32.const 1
                 i32.eq
                 if
                   local.get $frame
                   i32.load $heap offset=16
-                  local.set $provider0
+                  local.set $x
                 end
-                local.get $provider0
-                local.get $t1
-                i32.load $heap offset=12
+                local.get $x
+                local.get $v
                 local.get $t1
                 i32.load $heap offset=4
                 local.get $t1
                 i32.load $heap offset=8
                 call $step'1
-                local.set $provider0.vtable
-                local.set $x
-                local.get $provider0.vtable
+                local.set $provider0
+                local.set $v
+                local.get $provider0
                 if
-                  local.get $provider0.vtable
+                  local.get $provider0
                   i32.load $heap offset=12
                   i32.const 8
                   i32.and
@@ -646,7 +620,7 @@
                     i32.add
                     local.set $t1
                     local.get $frame
-                    local.get $provider0.vtable
+                    local.get $provider0
                     i32.store $heap offset=16
                     local.get $frame
                     local.get $frame
@@ -657,19 +631,19 @@
                     br 2
                   end
                   i32.const 1
-                  local.set $t4
+                  local.set $provider0.vtable
                   br 6
                 end
-                local.get $provider0
+                local.get $x
                 if
                   local.get $frame
                   i32.const 0
                   i32.store $heap offset=16
-                  local.get $provider0
+                  local.get $x
                   global.get $heap_floor
                   i32.ge_u
                   if
-                    local.get $provider0
+                    local.get $x
                     call $rt:release_ref
                   end
                 end
@@ -681,31 +655,27 @@
               call $rt:cancel_child
               local.get $frame
               i32.load $heap offset=16
-              local.set $provider0.vtable
+              local.set $provider0
               if
                 i32.const 1
-                local.set $t4
+                local.set $provider0.vtable
                 br 5
               end
-              local.get $provider0.vtable
+              local.get $provider0
               if
                 local.get $frame
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $provider0.vtable
+                local.get $provider0
                 global.get $heap_floor
                 i32.ge_u
                 if
-                  local.get $provider0.vtable
+                  local.get $provider0
                   call $rt:release_ref
                 end
               end
               br 3
             end
-    ;; 17 |     v = step!(v)
-            local.get $t1
-            local.get $x
-            i32.store $heap offset=16
     ;; 15 |     let mut v = x
           end
     ;; 17 |     v = step!(v)
@@ -722,28 +692,27 @@
                 br_if 1
               end
               i32.const 0
-              local.set $provider0
+              local.set $x
               local.get $t4
               i32.const 2
               i32.eq
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $provider0
+                local.set $x
               end
-              local.get $provider0
-              local.get $t1
-              i32.load $heap offset=16
+              local.get $x
+              local.get $v
               local.get $t1
               i32.load $heap offset=4
               local.get $t1
               i32.load $heap offset=8
               call $step'1
-              local.set $provider0.vtable
-              local.set $x
-              local.get $provider0.vtable
+              local.set $provider0
+              local.set $v
+              local.get $provider0
               if
-                local.get $provider0.vtable
+                local.get $provider0
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
@@ -759,7 +728,7 @@
                   i32.add
                   local.set $t1
                   local.get $frame
-                  local.get $provider0.vtable
+                  local.get $provider0
                   i32.store $heap offset=16
                   local.get $frame
                   local.get $frame
@@ -770,19 +739,19 @@
                   br 2
                 end
                 i32.const 2
-                local.set $t4
+                local.set $provider0.vtable
                 br 5
               end
-              local.get $provider0
+              local.get $x
               if
                 local.get $frame
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $provider0
+                local.get $x
                 global.get $heap_floor
                 i32.ge_u
                 if
-                  local.get $provider0
+                  local.get $x
                   call $rt:release_ref
                 end
               end
@@ -794,31 +763,27 @@
             call $rt:cancel_child
             local.get $frame
             i32.load $heap offset=16
-            local.set $provider0.vtable
+            local.set $provider0
             if
               i32.const 2
-              local.set $t4
+              local.set $provider0.vtable
               br 4
             end
-            local.get $provider0.vtable
+            local.get $provider0
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $provider0.vtable
+              local.get $provider0
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $provider0.vtable
+                local.get $provider0
                 call $rt:release_ref
               end
             end
             br 2
           end
-    ;; 18 |     v = step!(v)
-          local.get $t1
-          local.get $x
-          i32.store $heap offset=20
     ;; 15 |     let mut v = x
         end
     ;; 18 |     v = step!(v)
@@ -835,28 +800,27 @@
               br_if 1
             end
             i32.const 0
-            local.set $provider0
+            local.set $x
             local.get $t4
             i32.const 3
             i32.eq
             if
               local.get $frame
               i32.load $heap offset=16
-              local.set $provider0
+              local.set $x
             end
-            local.get $provider0
-            local.get $t1
-            i32.load $heap offset=20
+            local.get $x
+            local.get $v
             local.get $t1
             i32.load $heap offset=4
             local.get $t1
             i32.load $heap offset=8
             call $step'1
-            local.set $provider0.vtable
-            local.set $x
-            local.get $provider0.vtable
+            local.set $provider0
+            local.set $v
+            local.get $provider0
             if
-              local.get $provider0.vtable
+              local.get $provider0
               i32.load $heap offset=12
               i32.const 8
               i32.and
@@ -872,7 +836,7 @@
                 i32.add
                 local.set $t1
                 local.get $frame
-                local.get $provider0.vtable
+                local.get $provider0
                 i32.store $heap offset=16
                 local.get $frame
                 local.get $frame
@@ -883,19 +847,19 @@
                 br 2
               end
               i32.const 3
-              local.set $t4
+              local.set $provider0.vtable
               br 4
             end
-            local.get $provider0
+            local.get $x
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $provider0
+              local.get $x
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $provider0
+                local.get $x
                 call $rt:release_ref
               end
             end
@@ -905,29 +869,29 @@
           call $rt:cancel_child
           local.get $frame
           i32.load $heap offset=16
-          local.set $provider0.vtable
+          local.set $provider0
           if
             i32.const 3
-            local.set $t4
+            local.set $provider0.vtable
             br 3
           end
-          local.get $provider0.vtable
+          local.get $provider0
           if
             local.get $frame
             i32.const 0
             i32.store $heap offset=16
-            local.get $provider0.vtable
+            local.get $provider0
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $provider0.vtable
+              local.get $provider0
               call $rt:release_ref
             end
           end
           br 1
         end
     ;; 15 |     let mut v = x
-        local.get $x
+        local.get $v
         local.get $frame
         if
           local.get $frame
@@ -950,7 +914,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 24
+        i32.const 16
         i32.add
         global.set $stack
         return
@@ -981,7 +945,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 24
+      i32.const 16
       i32.add
       global.set $stack
       return
@@ -993,10 +957,10 @@
     call $rt:frame_ensure'2
     drop
     local.tee $frame
-    local.get $provider0.vtable
+    local.get $provider0
     i32.store $heap offset=16
     local.get $frame
-    local.get $t4
+    local.get $provider0.vtable
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -1012,7 +976,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
     return
@@ -1126,7 +1090,7 @@
     end
     local.get $t0
   )
-  (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64)
+  (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)
     ;; 11 |     sleep!(s(0))
     local.get $t0
     i32.eqz
@@ -1149,39 +1113,27 @@
       local.set $t4
       local.get $t2
       i64.load $heap offset=8 align=1
-      local.set $t5
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      local.set $t6
-      local.get $t2
-      i64.load $heap offset=16 align=1
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      local.get $t6
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t5
       i64.store $heap offset=8 align=1
       local.get $t3
       local.get $t4
       i64.store $heap align=1
       i32.const 1
-      local.set $t7
+      local.set $t5
     end
-    local.get $t8
-    local.get $t7
+    local.get $t6
+    local.get $t5
     i32.and
     if
       local.get $t0
       i32.load $heap offset=28
       call $retain
       i32.const 0
-      local.set $t7
+      local.set $t5
     end
     local.get $t0
-    local.get $t7
+    local.get $t5
   )
-  (func $rt:frame_ensure'2 (param $t0 i32) (param $t1 i32) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64)
+  (func $rt:frame_ensure'2 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)
     ;; 15 |     let mut v = x
     local.get $t0
     i32.eqz
@@ -1204,36 +1156,24 @@
       local.set $t4
       local.get $t2
       i64.load $heap offset=8 align=1
-      local.set $t5
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      local.set $t6
-      local.get $t2
-      i64.load $heap offset=16 align=1
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      local.get $t6
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t5
       i64.store $heap offset=8 align=1
       local.get $t3
       local.get $t4
       i64.store $heap align=1
       i32.const 1
-      local.set $t7
+      local.set $t5
     end
-    local.get $t8
-    local.get $t7
+    local.get $t6
+    local.get $t5
     i32.and
     if
       local.get $t0
       i32.load $heap offset=28
       call $retain
       i32.const 0
-      local.set $t7
+      local.set $t5
     end
     local.get $t0
-    local.get $t7
+    local.get $t5
   )
 )
