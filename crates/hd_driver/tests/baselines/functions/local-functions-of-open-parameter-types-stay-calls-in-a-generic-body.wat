@@ -409,43 +409,29 @@
       call $rt:release_ref
     end
   )
-  (func $main.poll (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
+  (func $main.poll (param $t0 i32) (result i32) (local $t1 i32)
     ;; 55 |     println("${plain(7)} ${held(7)} ${borrowed(7)} ${tupled(7)} ${counted(7, fn(v: i32) -> i32: v + 1)} ${literal(7)} ${P { n: 7 }.twice()}")
-    local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
     local.get $t0
     call $rt:poll_check
     if
       i32.const 0
-      local.get $t0
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
       return
     end
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
     i32.const 1
+    i32.or
+    i32.store $heap offset=12
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
+    i32.and
+    local.set $t1
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
     i32.or
     i32.store $heap offset=12
     local.get $t0
@@ -465,18 +451,15 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
     local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t1
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
   )
   (func $main.drop (param $t0 i32)
     ;; 55 |     println("${plain(7)} ${held(7)} ${borrowed(7)} ${tupled(7)} ${counted(7, fn(v: i32) -> i32: v + 1)} ${literal(7)} ${P { n: 7 }.twice()}")
@@ -495,17 +478,17 @@
     call $rt:frame
     local.tee $t0
     local.get $t1
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=28
-    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t1
       call $retain
     end
+    local.get $t1
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=28
     local.get $t0
   )
   (func $"borrowed#1[usize]" (param $env i32) (param $s i32) (param $ctx i32) (result i32)

@@ -230,7 +230,7 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
 >   release counted reference (last use)
 >   release counted reference (last use)
 > std/rt_tests.stage_case/prepared_native
->   retain counted reference (stored)
+>   retain std.rt_tests.stage_case.Resource [seen] (stored)
 >   retain counted reference (stored)
 >   release fn!(std.rt_tests.stage_case.Resource) -> usize $ std.time.Clock (overwritten)
 > std/rt_tests.stage_case/prepared_native

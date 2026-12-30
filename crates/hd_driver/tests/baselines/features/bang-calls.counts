@@ -15,6 +15,9 @@ fn label!(s: string) -> string:
 >   release string (last use)
 > app/main/label
 >   release string (cancelled)
+>   release counted reference (last use)
+> app/main/label
+>   release string (cancelled)
     s + "!"
 
 fn one!(s: string) -> usize:

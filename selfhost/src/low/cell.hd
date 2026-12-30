@@ -40,6 +40,10 @@ pub struct Cell:
 ## Finds the cells of the function's locals. A slot has its bytes from the
 ## start, and each other local's come when a `Box` makes it.
 pub fn plan(l: &mut Lower) -> Result[void, string]:
+    of(l, .None)
+
+## Finds the cells of those that `asked` has, or of all.
+pub fn of(l: &mut Lower, asked: (&Map[u32, usize])?) -> Result[void, string]:
     facts := l.facts
     # Those that a closure's code shares are in its environment.
     let mut shared_: Map[u32, bool] = {}
@@ -48,36 +52,39 @@ pub fn plan(l: &mut Lower) -> Result[void, string]:
             if shares:
                 shared_[p] = true
     for (p, row) in &facts.storage[usize(l.sub)]:
-        if u32(row & STORED_IN) > STATIC:
-            continue
-        kind := if shared_.contains_key(&p): CELL else: u32(row & STORED_IN)
-        t := l.b.local_ty[usize(p)]
-        kept := row & ~STORED_IN
-        let flags: (*Slots)? = if kept == 0: .None else: l.program.flags(t)?
-        unread := kind == SLOT && l.b.local_flags[usize(p)] & L_UNREAD_SLOT != 0
-        at := if kind == SLOT:
-            m := l.mem(t)?
-            size := bytes(&*m, &flags, kept == FLAG_ROOT)
-            all := l.f.add(.Slot, .Some(.Ptr), &[], imm=u64(HEADER + size), size=8)
-            l.past(all, HEADER)
-        else if kind == STATIC:
-            name := l.program.static_cell(p)?
-            l.f.add(.Named, .Some(l.reference()), &[], imm=u64(name))
-        else:
-            NONE
-        held := l.f.var_(l.reference())
-        zero := l.f.number(l.reference(), 0)
-        l.set(held, zero)
-        l.cells[p] = Cell {
-            kind,
-            declared: l.facts.declared[usize(p)],
-            starts_flags: !l.facts.flagged.contains_key(&(l.sub, p)),
-            unread,
-            at,
-            held,
-            flags,
-            whole: kept == FLAG_ROOT,
-        }
+        if u32(row & STORED_IN) <= STATIC && asked.map_or(true, fn(of): of.contains_key(&p)):
+            open(l, p, row, shared_.contains_key(&p))?
+    .Ok(())
+
+fn open(l: &mut Lower, p: u32, row: u8, shared: bool) -> Result[void, string]:
+    kind := if shared: CELL else: u32(row & STORED_IN)
+    t := l.b.local_ty[usize(p)]
+    kept := row & ~STORED_IN
+    let flags: (*Slots)? = if kept == 0: .None else: l.program.flags(t)?
+    unread := kind == SLOT && l.b.local_flags[usize(p)] & L_UNREAD_SLOT != 0
+    at := if kind == SLOT:
+        m := l.mem(t)?
+        size := bytes(&*m, &flags, kept == FLAG_ROOT)
+        all := l.f.add(.Slot, .Some(.Ptr), &[], imm=u64(HEADER + size), size=8)
+        l.past(all, HEADER)
+    else if kind == STATIC:
+        name := l.program.static_cell(p)?
+        l.f.add(.Named, .Some(l.reference()), &[], imm=u64(name))
+    else:
+        NONE
+    held := l.f.var_(l.reference())
+    zero := l.f.number(l.reference(), 0)
+    l.set(held, zero)
+    l.cells[p] = Cell {
+        kind,
+        declared: l.facts.declared[usize(p)],
+        starts_flags: !l.facts.flagged.contains_key(&(l.sub, p)),
+        unread,
+        at,
+        held,
+        flags,
+        whole: kept == FLAG_ROOT,
+    }
     .Ok(())
 
 # The bytes of a value laid out as `m` with its flags after it.
@@ -255,8 +262,8 @@ fn read_flag(l: &mut Lower, at: u32, offset: u32) -> u32:
 fn write_flag(l: &mut Lower, at: u32, offset: u32, v: u32) -> void:
     _ := l.f.add(.Store, .None, &[at, v], imm=u64(offset), size=4)
 
-# Has all the flags say whether the value is there.
-fn start_flags(l: &mut Lower, p: u32, live: bool) -> void:
+## Has all the flags say whether the value is there.
+pub fn start_flags(l: &mut Lower, p: u32, live: bool) -> void:
     mark(l, p, &[], live)
 
 # Writes the flags of local `p`'s cell for the part at `path`: those at and under
