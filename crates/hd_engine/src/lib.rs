@@ -40,6 +40,7 @@ mod types;
 
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
 pub use code::Module;
+pub use compile::{StageFiles, keep_stage, stage_image};
 pub use engine::{CodeStore, Config, Engine, Profiler};
 pub use error::{Error, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};

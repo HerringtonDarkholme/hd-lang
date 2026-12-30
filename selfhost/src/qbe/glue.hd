@@ -1,5 +1,5 @@
 ## The code between a module's functions and the engine: a stub for each
-## import, an entry for each type of function, and one for each request.
+## import, an entry for each function that the host calls, and one for each request.
 ##
 ## The engine's own functions take the heap's address, a number that says what
 ## is asked, and a buffer of the caller's, which has the arguments and then the
@@ -30,9 +30,8 @@ pub fn glue(f: &mut Func) -> void:
     (f.at, f.start) = (0, 0)
     for k in 0..env.module.imported_functions:
         import(f, k)
-    for k in 0..env.module.types.len():
-        if env.module.first[k] == k:
-            entry(f, k)
+    for k in env.module.imported_functions..env.module.known.len():
+        entry(f, k)
     for k in 0..REQUESTS.len():
         request(f, u32(k))
 
@@ -54,10 +53,12 @@ fn import(f: &mut Func, index: usize) -> void:
     f.give()
     f.close()
 
-# The code that the host calls a function of the type `index` by: it takes the
-# function and a buffer like those above.
+# The code by which the host calls the function that is the number `index` of
+# those that the outside knows: it takes the function's address and a buffer like
+# those above.
 fn entry(f: &mut Func, index: usize) -> void:
-    of := f.env.module.types[index]
+    module := &f.env.module
+    of := module.types[module.functions[module.known[index]]]
     f.open(.Entry(u32(index)), &[I64, I64], &[])
     f.take_heap()
     for k in 0..of.params.len():

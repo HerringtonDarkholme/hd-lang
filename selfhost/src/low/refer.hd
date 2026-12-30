@@ -44,14 +44,15 @@ fn address_of(l: &mut Lower, i: u32, p: &Place, fat: bool) -> Result[void, strin
         _ => pass
     to := l.b.ty[usize(i)]
     lent := l.cx().local_ref(to, fat)
-    root := match p.root:
-        .Local(x) if lent =>
-            match l.fields.get(&x).copied():
-                .Some(field) => (At.Mem(field, 0), l.b.local_ty[usize(x)])
-                .None => l.root(p)?
-        .Global(def, root) => (l.binding(def, root, true)?, root)
-        _ => l.root(p)?
-    let (at, t) = l.walk_from(p, root)?
+    let (at, t) = match p.root:
+        .Global(def, root) =>
+            at := l.binding(def, root, true)?
+            l.down(at, root, p)?
+        # The variables of a capture have its count, and a reference names its field.
+        .Local(x) if lent && l.fields.contains_key(&x) =>
+            field := l.fields[&x]
+            l.down(.Mem(field, 0), l.b.local_ty[usize(x)], p)?
+        _ => l.walk(p)?
     # A reference to a trait value is its two values.
     if fat:
         vs := l.load(&at, t)?

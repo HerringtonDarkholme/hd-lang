@@ -16,7 +16,7 @@
 ## Cost: O(1) an instruction, but for its operands.
 use std.cmp.max
 use pkg.low.lanes.{CONST, SHUFFLE}
-use pkg.low.func.{EXCHANGE, Func as Code, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.func.{EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
 use pkg.qbe.code.{call, call_at, vector}
 use pkg.qbe.func.{Func, Value}
@@ -29,6 +29,8 @@ use pkg.qbe.slots.{Slots, slots}
 
 # The longest copy that is written out: twice what a call takes to set up.
 let INLINE_COPY: u64 = 128
+# The most zeros that are: the eight stores that LLVM takes for a `memset` on x86.
+let INLINE_ZEROS: i64 = 64
 
 # QBE's class of a type.
 fn class(ty: Ty) -> u8:
@@ -341,7 +343,11 @@ impl['a] Body['a]:
     fn one(&mut self, f: &mut Func, k: usize, i: usize) -> Result[Arg, string]:
         code := self.f
         let (from, to) = code.operands(i)
-        let args: List[Arg] = [for a in from..to => self.values[usize(code.args[a])]]
+        count := to - from
+        # Its first operands, for no operation has more that QBE takes as they are.
+        a := self.operand(from, to)
+        b := self.operand(from + 1, to)
+        c := self.operand(from + 2, to)
         op := code.op[i]
         imm := code.imm[i]
         given := match code.ty[i]:
@@ -373,38 +379,38 @@ impl['a] Body['a]:
                     _ => panic("a function is no value")
             .SetNamed =>
                 to := self.place_of(f, u32(imm))
-                f.il.store(store(of, if of == .I64 || of == .F64: 8 else: 4), args[0], to)
+                f.il.store(store(of, if of == .I64 || of == .F64: 8 else: 4), a, to)
                 none
             .Symbol => self.address(f, u32(imm))
             .Get => f.one(given, ops.COPY, .Tmp(self.vars + u32(imm)))
             .Set =>
-                f.il.one(self.vars + u32(imm), class(code.vars[usize(imm)]), ops.COPY, args[0])
+                f.il.one(self.vars + u32(imm), class(code.vars[usize(imm)]), ops.COPY, a)
                 none
             .SignOf =>
-                f.one(given, if code.size[i] == 1: ops.EXTSB else: ops.EXTSH, args[0])
+                f.one(given, if code.size[i] == 1: ops.EXTSB else: ops.EXTSH, a)
             .IntOfS =>
-                f.one(given, if of == .F32: ops.STOSIS else: ops.DTOSIS, args[0])
+                f.one(given, if of == .F32: ops.STOSIS else: ops.DTOSIS, a)
             .IntOfU =>
-                f.one(given, if of == .F32: ops.STOUIS else: ops.DTOUIS, args[0])
+                f.one(given, if of == .F32: ops.STOUIS else: ops.DTOUIS, a)
             .FloatOf =>
-                f.one(given, if of == .F32: ops.EXTS else: ops.TRUNCD, args[0])
+                f.one(given, if of == .F32: ops.EXTS else: ops.TRUNCD, a)
             .FloatOfS =>
-                f.one(given, if of == .I64: ops.SLTOF else: ops.SWTOF, args[0])
+                f.one(given, if of == .I64: ops.SLTOF else: ops.SWTOF, a)
             .FloatOfU =>
-                f.one(given, if of == .I64: ops.ULTOF else: ops.UWTOF, args[0])
-            .Select => f.choose(args[0], given, args[1], args[2])
+                f.one(given, if of == .I64: ops.ULTOF else: ops.UWTOF, a)
+            .Select => f.choose(a, given, b, c)
             # The machine divides, which overflows for the least value and -1,
             # though the remainder is 0: that of 1 is 0 too.
             .RemS =>
-                let by: Arg = match args[1]:
+                let by: Arg = match b:
                     .Const(k) =>
                         minus := k == -1 || (given == q.I32 && k == 0xFFFF_FFFF)
                         .Const(if minus: 1 else: k)
                     _ =>
                         same := if given == q.I32: ops.CEQW else: ops.CEQL
-                        on := f.two(q.I32, same, args[1], .Const(-1))
-                        f.choose(on, given, .Const(1), args[1])
-                f.two(given, ops.REM, args[0], by)
+                        on := f.two(q.I32, same, b, .Const(-1))
+                        f.choose(on, given, .Const(1), b)
+                f.two(given, ops.REM, a, by)
             .Heap => f.heap
             .Exchange => f.base(usize(EXCHANGE))
             .Slot =>
@@ -417,24 +423,29 @@ impl['a] Body['a]:
             .RefOf =>
                 far := match self.far[usize(code.args[from])]:
                     .Some(far) => far
-                    .None => f.two(q.I64, ops.SUB, args[0], f.heap)
+                    .None => f.two(q.I64, ops.SUB, a, f.heap)
                 if given == q.I64: far else: f.one(given, ops.TRUNCL, far)
             .Copy =>
                 if imm <= INLINE_COPY:
-                    f.il.blit(args[1], args[0], u32(imm))
+                    f.il.blit(b, a, u32(imm))
                     none
                 else:
                     size := Arg.Const(i64(imm))
-                    f.builtin(COPY, &[(q.I64, args[0]), (q.I64, args[1]), (q.I64, size)], false)
-            .Move => f.builtin(COPY, &[(q.I64, args[0]), (q.I64, args[1]), (q.I64, args[2])], false)
-            .Fill => f.builtin(FILL, &[(q.I64, args[0]), (q.I32, args[1]), (q.I64, args[2])], false)
+                    f.builtin(COPY, &[(q.I64, a), (q.I64, b), (q.I64, size)], false)
+            .Move => f.builtin(COPY, &[(q.I64, a), (q.I64, b), (q.I64, c)], false)
+            .Fill =>
+                match (b, c):
+                    (.Const(0), .Const(size)) if size >= 0 && size <= INLINE_ZEROS =>
+                        zeros(f, a, u64(size))
+                        none
+                    _ => f.builtin(FILL, &[(q.I64, a), (q.I32, b), (q.I64, c)], false)
             .Result => self.given[usize(imm)]
-            .LoadS => f.load(given, load(given, code.size[i], true), at_offset(f, args[0], imm))
-            .LoadU => f.load(given, load(given, code.size[i], false), at_offset(f, args[0], imm))
-            .LoadBit => f.load(given, ops.LOADUB, at_offset(f, args[0], imm), q.BIT)
+            .LoadS => f.load(given, load(given, code.size[i], true), at_offset(f, a, imm))
+            .LoadU => f.load(given, load(given, code.size[i], false), at_offset(f, a, imm))
+            .LoadBit => f.load(given, ops.LOADUB, at_offset(f, a, imm), q.BIT)
             .Store =>
-                at := at_offset(f, args[0], imm)
-                f.il.store(store(self.ty(code.args[from + 1]), code.size[i]), args[1], at)
+                at := at_offset(f, a, imm)
+                f.il.store(store(self.ty(code.args[from + 1]), code.size[i]), b, at)
                 none
             .Vector =>
                 number := u32(imm & 0xFFFF)
@@ -453,7 +464,7 @@ impl['a] Body['a]:
             .Call =>
                 f.at = self.at[usize(imm)]
                 self.push(f, from, to)
-                height := f.stack.len() - args.len()
+                height := f.stack.len() - count
                 # A panic's call is one, not its body.
                 stops := code.op[i + 1] == .Stop
                 last := code.known[i] & TAIL != 0 && self.slots.size == 0
@@ -464,23 +475,23 @@ impl['a] Body['a]:
                     return .Err("a call of no type")
                 f.at = self.at[usize(imm)]
                 self.push(f, from + 1, to)
-                height := f.stack.len() - (args.len() - 1)
+                height := f.stack.len() - (count - 1)
                 last := code.known[i] & TAIL != 0 && self.slots.size == 0
-                call_at(f, args[0], table, f.env.module.types[of], last)
+                call_at(f, a, table, f.env.module.types[of], last)
                 self.take(f, height)
             .Poll =>
                 if f.env.epochs:
                     f.check_epoch()
                 none
-            .AtomicWait => sleep_or_wake(f, WAIT, args[0], [(q.I32, args[1]), (q.I64, args[2])])
-            .AtomicWake => sleep_or_wake(f, NOTIFY, args[0], [(q.I32, args[1])])
+            .AtomicWait => sleep_or_wake(f, WAIT, a, [(q.I32, b), (q.I64, c)])
+            .AtomicWake => sleep_or_wake(f, NOTIFY, a, [(q.I32, b)])
             .Fence =>
                 f.fence()
                 none
             .Pages =>
                 bytes := f.length(usize(imm))
                 f.two(given, ops.SHR, bytes, .Const(16))
-            .Grow => f.request(MEMORY_GROW, [.Const(i64(imm)), args[0]])
+            .Grow => f.request(MEMORY_GROW, [.Const(i64(imm)), a])
             .Jump =>
                 yes := self.label(f, code.next[k]._0)
                 f.il.jump(yes)
@@ -489,7 +500,7 @@ impl['a] Body['a]:
             .Branch =>
                 yes := self.label(f, code.next[k]._0)
                 no := self.label(f, code.next[k]._1)
-                f.branch(args[0], yes, no)
+                f.branch(a, yes, no)
                 f.dead = true
                 none
             .Return =>
@@ -499,11 +510,11 @@ impl['a] Body['a]:
                 # What comes after the body returns the last ones.
                 if i + 1 < code.op.len():
                     f.leave_body()
-                    f.stack.truncate(f.stack.len() - args.len())
+                    f.stack.truncate(f.stack.len() - count)
                     f.dead = true
                 none
             .Stop =>
-                f.il.stop()
+                f.il.stop(code.known[i] & NEVER != 0)
                 f.dead = true
                 none
             _ =>
@@ -511,20 +522,24 @@ impl['a] Body['a]:
                     (.Some(first), _, _) =>
                         by := first + code.size[i].trailing_zeros()
                         if op == .AtomicStore:
-                            f.il.store(by, args[1], args[0])
+                            f.il.store(by, b, a)
                             none
                         else if op == .AtomicLoad:
-                            f.one(given, by, args[0])
+                            f.one(given, by, a)
                         else if op == .AtomicCompare:
                             to := f.temporary()
-                            f.il.exchange(to, given, by, args[1], args[2], args[0])
+                            f.il.exchange(to, given, by, b, c, a)
                             .Tmp(to)
                         else:
-                            f.two(given, by, args[1], args[0])
-                    (_, .Some(o), _) => f.one(given, o, args[0])
-                    (_, _, .Some(o)) => f.two(given, o, args[0], args[1])
+                            f.two(given, by, b, a)
+                    (_, .Some(o), _) => f.one(given, o, a)
+                    (_, _, .Some(o)) => f.two(given, o, a, b)
                     _ => panic("each operation has one of QBE's")
         .Ok(value)
+
+    # The value of the operand at `at`, if the instruction has one there.
+    fn operand(&self, at: usize, end: usize) -> Arg:
+        if at < end: self.values[usize(self.f.args[at])] else: .Const(0)
 
     # Puts the operands from `from` up to `to` on the stack.
     fn push(&self, f: &mut Func, from: usize, to: usize) -> void:
@@ -549,6 +564,17 @@ fn sleep_or_wake(f: &mut Func, request: u32, at: Arg, given: List[(u8, Arg)]) ->
         args.push(f.wide(Value { ty, arg }))
     done := f.request(request, args)
     f.one(q.I32, ops.TRUNCL, done)
+
+# Writes `size` zeros at `at`, eight at a time and then what is left.
+fn zeros(f: &mut Func, at: Arg, size: u64) -> void:
+    let done: u64 = 0
+    let width: u64 = 8
+    while done < size:
+        while width > size - done:
+            width /= 2
+        to := at_offset(f, at, done)
+        f.il.store(store(.I64, u8(width)), .Const(0), to)
+        done += width
 
 # The address `more` bytes past `at`.
 fn at_offset(f: &mut Func, at: Arg, more: u64) -> Arg:

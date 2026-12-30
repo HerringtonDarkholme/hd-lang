@@ -208,6 +208,8 @@ pub let OWN: u8 = 8
 ## The call seldom runs, and the body of what it calls is not written in its
 ## place.
 pub let COLD: u8 = 16
+## No way leads to the `Stop`.
+pub let NEVER: u8 = 32
 
 pub let NO_VALUE: u32 = 0xFFFF_FFFF
 
@@ -404,6 +406,8 @@ impl Func:
                     if k - from >= self.op[i].addresses():
                         return .Some("%$i keeps %$v, an address in the exchange buffer")
                     outside[i] = self.op[i] == .Offset
+            if self.known[i] & NEVER != 0 && self.op[i] != .Stop:
+                return .Some("%$i goes on, and no way leads to it")
             match self.typed(i, from, to - from):
                 .Some(wrong) => return .Some("%$i: $wrong")
                 .None => pass
@@ -923,6 +927,18 @@ tests:
             within(&[(1, none), (2, 3), (1, 3), (none, none), (3, none)]),
             [(1, 4), (2, 4), (3, 3), (4, 4), (0, 0)],
         )
+
+    it("only an end that nothing follows is said to be unreached"):
+        for (to, wrong) in [(false, false), (true, true)]:
+            let mut f = Func {}
+            _ := f.block()
+            if to:
+                f.jump(1)
+                f.known[0] = NEVER
+                _ := f.block()
+            _ := f.add(.Stop, .None, &[])
+            f.known[f.op.len() - 1] = NEVER
+            assert_equal(f.verify().is_some(), wrong)
 
     it("refuses a block that goes on into the next"):
         let mut f = sum()

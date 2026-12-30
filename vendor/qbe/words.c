@@ -410,6 +410,7 @@ rdbody()
 			break;
 		case QBE_HLT:
 			b->jmp.type = Jhlt;
+			b->never = w >> 13 & 1;
 			break;
 		case QBE_JTBL:
 			b->jmp.type = Jjtbl;
@@ -787,7 +788,7 @@ putjmp(Blk *b, Fn *f)
 		put(b->s2->id);
 		break;
 	case Jhlt:
-		put(QBE_HLT);
+		put(QBE_HLT | b->never << 13);
 		break;
 	case Jjtbl:
 		put(QBE_JTBL | kind(b->jmp.arg, f) << 13);
