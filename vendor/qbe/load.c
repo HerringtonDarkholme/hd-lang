@@ -435,7 +435,8 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 		goto Load;
 	if (b->npred == 1) {
 		bp = b->pred[0];
-		assert(bp->loop >= il->blk->loop);
+		if (bp->loop < il->blk->loop)
+			goto Load;
 		l = *il;
 		if (bp->s2 || bp->jmp.type == Jjtbl)
 			l.type = LNoLoad;
@@ -465,6 +466,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 		bp = b->pred[np];
 		if (!bp->s2 && bp->jmp.type != Jjtbl
 		&& il->type != LNoLoad
+		&& !curf->traps
 		&& bp->loop < il->blk->loop)
 			l.type = LLoad;
 		else
@@ -593,5 +595,29 @@ loadopt(Fn *fn)
 		fprintf(stderr, "\n> After load elimination:\n");
 		printfn(fn, stderr);
 	}
-	return 1;
+	return 2;
+}
+
+/* Returns 1 if fn has at least one load and at least one other memory op
+ * (or any load when !fn->traps so loop-invariant load hoisting can apply). */
+int
+has_loadopt_cand(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	int nload = 0, nmem = 0;
+
+	for (b = fn->start; b; b = b->link) {
+		for (i = b->ins; i < &b->ins[b->nins]; i++) {
+			if (isload(i->op)) {
+				nload++;
+				nmem++;
+			} else if (isstore(i->op) || i->op == Oblit0) {
+				nmem++;
+			}
+			if (nload >= 1 && (nmem >= 2 || !fn->traps))
+				return 1;
+		}
+	}
+	return 0;
 }

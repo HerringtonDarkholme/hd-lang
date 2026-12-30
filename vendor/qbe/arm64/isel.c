@@ -423,7 +423,8 @@ blkdef(Blk *b, Ins *cur, Ref r, Fn *fn)
 }
 
 static int
-seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
+seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, const uchar *fold_addr,
+	int ntmp0, int *dead_xblk)
 {
 	Ref addr, a0, a1, base, rhs, idx;
 	Ins *def, *shl, *ext;
@@ -524,6 +525,15 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 	if (req(a0, TMP(R28)) && req(a1, TMP(R28)))
 		return 0;
 
+	/* Only fold when addr is guaranteed to die (single use or every use in
+	 * the function is an in-block load/store address): if addr is also used
+	 * by an offset add (e.g. struct fields at +0 and +4/+8), keeping [addr]
+	 * preserves ldp/stp pairing and avoids extending idx's live range. */
+	int can_fold = (fn->tmp[addr.val].nuse == 1)
+		|| ((int)addr.val < ntmp0 && fold_addr[addr.val]);
+	if (!can_fold)
+		return 0;
+
 	for (side = 0; side < 2; side++) {
 		base = side == 0 ? a0 : a1;
 		rhs  = side == 0 ? a1 : a0;
@@ -543,13 +553,14 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 		break;
 	}
 	if (side == 2) {
-		if (fn->tmp[addr.val].nuse != 1)
-			return 0;
 		shl = 0;
 		base = a0;
 		idx = a1;
 		ext = extidx(a1, b, def, fn);
 		if (!ext && (ext = extidx(a0, b, def, fn))) {
+			base = a1;
+			idx = a0;
+		} else if (!ext && req(idx, TMP(R28))) {
 			base = a1;
 			idx = a0;
 		}
@@ -701,7 +712,8 @@ alu_shift_other(Fn *fn, Ins *u, Ref sh_ref, int sh_cls, Ref *rn_out)
 	default:
 		return 0;
 	}
-	if (req(other, sh_ref) || rtype(other) != RTmp || isreg(other)
+	if (req(other, sh_ref) || rtype(other) != RTmp
+	|| (isreg(other) && !((u->op == Oadd || u->op == Osub) && u->cls == Kl && req(other, TMP(R28))))
 	|| fn->tmp[other.val].slot != -1)
 		return 0;
 	if (rn_out)
@@ -786,6 +798,89 @@ mark_foldable_shifts(Fn *fn, const uint *ebb)
 	return fold;
 }
 
+/* Fold 64-bit add/sub with a zero- or sign-extended 32-bit operand
+ * (optionally shifted by 1..4) into a single ARM64 ADD/SUB (extended register):
+ *   addl/subl xN, extuw/extsw(wM) [<< s]  ->  add/sub xD, xN, wM, uxtw/sxtw [#s]
+ * shifted_only=1 runs before selshiftalu (saves 2 insns: ext + shl + add -> 1);
+ * shifted_only=0 runs after selshiftalu so plain ext does not displace a shift.
+ */
+static int
+selextalu(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
+	const uint *ebb, int ntmp0, int *dead_xblk, int shifted_only)
+{
+	int aop, lo_side, side;
+
+	if (i.cls != Kl || (i.op != Oadd && i.op != Osub))
+		return 0;
+	aop = i.op == Oadd ? Oaaddx : Oasubx;
+	lo_side = i.op == Oadd ? 0 : 1;
+
+	for (side = 1; side >= lo_side; side--) {
+		Ref sr = i.arg[side];
+		Ref rn = i.arg[1 - side];
+		if (req(rn, sr) || (!iskltmp(rn, fn) && !req(rn, TMP(R28))))
+			continue;
+
+		if (shifted_only) {
+			/* Case 1: add/sub rn, shl(extuw/extsw(w), 1..4) */
+			Ins *shl = blkdef(b, cur, sr, fn);
+			if (!shl && rtype(sr) == RTmp && !isreg(sr)
+			&& (int)sr.val < ntmp0 && fold_shift[sr.val]
+			&& ebb[fn->tmp[sr.val].bid] == ebb[b->id])
+				shl = ssadef(sr, fn);
+			if (shl && shl->op == Oshl && shl->cls == Kl
+			&& rtype(shl->arg[1]) == RCon) {
+				Con *sc = &fn->con[shl->arg[1].val];
+				int can = (fn->tmp[sr.val].nuse == 1)
+					|| ((int)sr.val < ntmp0 && fold_shift[sr.val]);
+				if (can && sc->type == CBits && sc->bits.i >= 1 && sc->bits.i <= 4) {
+					Ins *ext = extidx(shl->arg[0], b, cur, fn);
+					if (ext && !req(ext->arg[0], sr)) {
+						Ins si = {
+							.op = aop,
+							.cls = Kl,
+							.to = i.to,
+							.arg = {rn, ext->arg[0]},
+							.imm = ((uint)(ext->op == Oextsw) << 3) | (uint)sc->bits.i,
+						};
+						emiti(si);
+						Ref *iarg = curi->arg;
+						fixarg(&iarg[0], Kl, 0, fn);
+						fixarg(&iarg[1], fn->tmp[ext->arg[0].val].cls, 0, fn);
+						chuse(sr, -1, fn);
+						chuse(ext->arg[0], +1, fn);
+						dropdef(shl, b, fn, dead_xblk);
+						dropdef(ext, b, fn, dead_xblk);
+						return 1;
+					}
+				}
+			}
+			continue;
+		}
+
+		/* Case 2: add/sub rn, extuw/extsw(w) (single-use ext so ext dies) */
+		Ins *ext = extidx(sr, b, cur, fn);
+		if (ext && fn->tmp[sr.val].nuse == 1) {
+			Ins si = {
+				.op = aop,
+				.cls = Kl,
+				.to = i.to,
+				.arg = {rn, ext->arg[0]},
+				.imm = (uint)(ext->op == Oextsw) << 3,
+			};
+			emiti(si);
+			Ref *iarg = curi->arg;
+			fixarg(&iarg[0], Kl, 0, fn);
+			fixarg(&iarg[1], fn->tmp[ext->arg[0].val].cls, 0, fn);
+			chuse(sr, -1, fn);
+			chuse(ext->arg[0], +1, fn);
+			dropdef(ext, b, fn, dead_xblk);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static int
 selshiftalu(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
 	const uint *ebb, int ntmp0, int *dead_xblk)
@@ -847,9 +942,68 @@ selshiftalu(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
 	return 0;
 }
 
+/* Mark multi-use `addl base, idx` address temps whose every use in the
+ * function is a load/store address operand in the same block (e.g. byte-array
+ * RMW `ldrb`+`strb` on `sr[rr]`/`sc[cc]`). Folding `[base, idx]` into all
+ * uses guarantees the `add` is eliminated and frees a register, while leaving
+ * struct bases shared with `+imm` field accesses intact for `ldp`/`stp`.
+ * Single linear instruction pass: O(I + T). */
+static uchar *
+mark_foldable_addrs(Fn *fn)
+{
+	uchar *fold = alloc(fn->ntmp);
+	uint *mem_uses = alloc(fn->ntmp * sizeof mem_uses[0]);
+	Ins **last_use = alloc(fn->ntmp * sizeof last_use[0]);
+	Blk *b;
+	Ins *i;
+	int t;
+
+	for (b = fn->start; b; b = b->link) {
+		for (i = b->ins; i < &b->ins[b->nins]; i++) {
+			Ref r = R;
+			if (isload(i->op) || isvload(i->op))
+				r = i->arg[0];
+			else if ((isstore(i->op) || isvstore(i->op)) && !req(i->arg[0], i->arg[1]))
+				r = i->arg[1];
+			if (rtype(r) == RTmp && !isreg(r)
+			&& fn->tmp[r.val].bid == b->id) {
+				mem_uses[r.val]++;
+				last_use[r.val] = i;
+			}
+		}
+	}
+	for (t = Tmp0; t < fn->ntmp; t++) {
+		Tmp *tp = &fn->tmp[t];
+		if (tp->slot != -1 || tp->ndef != 1 || tp->nuse < 2
+		|| mem_uses[t] != tp->nuse || !tp->def)
+			continue;
+		Ins *d = tp->def;
+		if (d->op != Oadd || d->cls != Kl)
+			continue;
+		Ref a0 = d->arg[0], a1 = d->arg[1];
+		if ((!iskltmp(a0, fn) && !req(a0, TMP(R28)))
+		|| (!iskltmp(a1, fn) && !req(a1, TMP(R28))))
+			continue;
+		if (req(a0, TMP(R28)) && req(a1, TMP(R28)))
+			continue;
+		if (!req(a0, TMP(R28)) && !req(a1, TMP(R28))) {
+			int has_call = 0;
+			for (Ins *p = d + 1; p < last_use[t]; p++)
+				if (p->op == Ocall) {
+					has_call = 1;
+					break;
+				}
+			if (has_call)
+				continue;
+		}
+		fold[t] = 1;
+	}
+	return fold;
+}
+
 static void
 sel(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
-	const uint *ebb, int ntmp0, int *dead_xblk)
+	const uchar *fold_addr, const uint *ebb, int ntmp0, int *dead_xblk)
 {
 	Ref *iarg, r;
 	Ins *i0;
@@ -882,7 +1036,7 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
 	if (isload(i.op) || isvload(i.op)) {
 		emiti(i);
 		iarg = curi->arg;
-		if (!seladdr(&iarg[0], loadsz(&i), b, cur, fn, dead_xblk))
+		if (!seladdr(&iarg[0], loadsz(&i), b, cur, fn, fold_addr, ntmp0, dead_xblk))
 			fixarg(&iarg[0], argcls(&i, 0), 0, fn);
 		return;
 	}
@@ -890,7 +1044,7 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
 		emiti(i);
 		iarg = curi->arg;
 		/* Selection runs backwards: keep the address next to the store. */
-		if (!seladdr(&iarg[1], storesz(&i), b, cur, fn, dead_xblk))
+		if (!seladdr(&iarg[1], storesz(&i), b, cur, fn, fold_addr, ntmp0, dead_xblk))
 			fixarg(&iarg[1], argcls(&i, 1), 0, fn);
 		if (!((i.op == Ostoreb || i.op == Ostoreh || i.op == Ostorevh
 		    || i.op == Ostorew || i.op == Ostorevw || i.op == Ostorel)
@@ -1152,9 +1306,15 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
 			}
 			break;
 		}
+		if (fix1 && (i.op == Oadd || i.op == Osub)
+		&& selextalu(i, b, cur, fn, fold_shift, ebb, ntmp0, dead_xblk, 1))
+			return;
 		if (fix1 && (i.op == Oadd || i.op == Osub || i.op == Oand
 		|| i.op == Oor || i.op == Oxor || i.op == Oxandn)
 		&& selshiftalu(i, b, cur, fn, fold_shift, ebb, ntmp0, dead_xblk))
+			return;
+		if (fix1 && (i.op == Oadd || i.op == Osub)
+		&& selextalu(i, b, cur, fn, fold_shift, ebb, ntmp0, dead_xblk, 0))
 			return;
 	}
 	emiti(i);
@@ -1294,7 +1454,8 @@ is_shift_alu_pair(Fn *fn, Ins *d, Ins *u)
 		other = u->arg[1];
 	else
 		return 0;
-	return !req(other, d->to) && rtype(other) == RTmp && !isreg(other)
+	return !req(other, d->to) && rtype(other) == RTmp
+		&& (!isreg(other) || ((u->op == Oadd || u->op == Osub) && u->cls == Kl && req(other, TMP(R28))))
 		&& fn->tmp[other.val].slot == -1;
 }
 
@@ -1567,6 +1728,7 @@ arm64_isel(Fn *fn)
 	}
 	int ntmp0 = fn->ntmp;
 	uchar *fold_shift = mark_foldable_shifts(fn, ebb);
+	uchar *fold_addr = mark_foldable_addrs(fn);
 	for (b=fn->start; b; b=b->link) {
 		curi = &insb[NIns];
 		for (sb=(Blk*[3]){b->s1, b->s2, 0}; *sb; sb++)
@@ -1606,7 +1768,7 @@ arm64_isel(Fn *fn)
 			} else if (isatom(i->op))
 				selatom(0, *i, fn);
 			else
-				sel(*i, b, i, fn, fold_shift, ebb, ntmp0, &dead_xblk);
+				sel(*i, b, i, fn, fold_shift, fold_addr, ebb, ntmp0, &dead_xblk);
 		}
 		idup(b, curi, &insb[NIns]-curi);
 		refreshdefs(fn, b->ins, &b->ins[b->nins]);

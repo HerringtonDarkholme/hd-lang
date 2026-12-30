@@ -1087,6 +1087,7 @@ int escapes(Ref, Fn *);
 /* load.c */
 int loadsz(Ins *);
 int storesz(Ins *);
+int has_loadopt_cand(Fn *);
 int loadopt(Fn *);
 
 /* ssa.c */

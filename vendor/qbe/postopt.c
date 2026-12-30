@@ -1217,7 +1217,7 @@ pr_init_flags(void)
 			|| op == Osmulh || op == Oumulh || op == Otzcnt || op == Olzcnt || op == Opopcnt
 			|| op == Ofloor || op == Oceil || op == Oftrunc
 			|| op == Oxandn
-			|| INRANGE(op, Oaadd, Oabic)
+			|| INRANGE(op, Oaadd, Oasubx)
 			|| op == Oxcmp || op == Oxtest
 			|| op == Oacmp || op == Oacmpsx || op == Oacmn || op == Oatst || op == Oafcmp
 			|| isload(op) || isstore(op)
@@ -1259,7 +1259,7 @@ pr_init_flags(void)
 		|| op == Oadd || op == Osub || op == Oneg
 		|| op == Omul || op == Osqrt || op == Obswap
 		|| op == Oand || op == Oor || op == Oxor || op == Oxandn
-		|| INRANGE(op, Oaadd, Oabic)
+		|| INRANGE(op, Oaadd, Oasubx)
 		|| op == Oshl || op == Oshr || op == Osar || op == Orotr
 		|| op == Odiv || op == Oudiv || op == Orem || op == Ourem
 		|| INRANGE(op, Oextsb, Ocast)

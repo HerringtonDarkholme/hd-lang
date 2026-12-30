@@ -29,12 +29,18 @@ fn build_test_module() -> Vec<u8> {
     types
         .ty()
         .function([ValType::I32, ValType::I32], [ValType::I32]);
+    // 4: (i64, i32) -> i64
+    types
+        .ty()
+        .function([ValType::I64, ValType::I32], [ValType::I64]);
 
     let mut funcs = FunctionSection::new();
     funcs.function(0); // 0: bic_and_shifts
     funcs.function(1); // 1: paired_select_and_zero
     funcs.function(2); // 2: ubfx_and_neg
     funcs.function(3); // 3: ebb_mul_shift_mem
+    funcs.function(4); // 4: extreg_add_sub
+    funcs.function(0); // 5: byte_rmw_and_pair
 
     let mut mems = MemorySection::new();
     mems.memory(MemoryType {
@@ -50,6 +56,8 @@ fn build_test_module() -> Vec<u8> {
     exports.export("paired_select_and_zero", ExportKind::Func, 1);
     exports.export("ubfx_and_neg", ExportKind::Func, 2);
     exports.export("ebb_mul_shift_mem", ExportKind::Func, 3);
+    exports.export("extreg_add_sub", ExportKind::Func, 4);
+    exports.export("byte_rmw_and_pair", ExportKind::Func, 5);
 
     let mut code = CodeSection::new();
 
@@ -224,6 +232,150 @@ fn build_test_module() -> Vec<u8> {
         code.function(&f);
     }
 
+    // fn 4: extreg_add_sub(base: i64, idx: i32) -> i64
+    // Exercises ARM64 extended-register ADD/SUB (uxtw/sxtw with shifts 0..4).
+    {
+        let mut f = Function::new([(1, ValType::I64)]);
+        // acc = base + (u64(idx) << 0)
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I64ExtendI32U);
+        f.instruction(&I::I64Add);
+        // + (i64(idx) << 2)
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I64ExtendI32S);
+        f.instruction(&I::I64Const(2));
+        f.instruction(&I::I64Shl);
+        f.instruction(&I::I64Add);
+        // - (u64(idx) << 3)
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I64ExtendI32U);
+        f.instruction(&I::I64Const(3));
+        f.instruction(&I::I64Shl);
+        f.instruction(&I::I64Sub);
+        // - (i64(idx) << 4)
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I64ExtendI32S);
+        f.instruction(&I::I64Const(4));
+        f.instruction(&I::I64Shl);
+        f.instruction(&I::I64Sub);
+        // + i64(idx)
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I64ExtendI32S);
+        f.instruction(&I::I64Add);
+        // + u64(wrap(base)) to exercise unclean Oextuw from wrap
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::I32WrapI64);
+        f.instruction(&I::I64ExtendI32U);
+        f.instruction(&I::I64Add);
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::End);
+        code.function(&f);
+    }
+
+    // fn 5: byte_rmw_and_pair(base, n) -> i32
+    // Exercises multi-use same-block unshifted `[x28, xOff]` byte RMW (`ldrb`+`strb`)
+    // alongside adjacent 32-bit struct-field pair loads/stores (`ldp`/`stp`).
+    {
+        let mut f = Function::new([(2, ValType::I32)]); // 2=i, 3=sum
+        f.instruction(&I::Block(BlockType::Empty));
+        f.instruction(&I::Loop(BlockType::Empty));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I32GeU);
+        f.instruction(&I::BrIf(1));
+
+        // byte RMW: mem[base + i] = (mem[base + i] + i) ^ 0x5a
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::I32Load8U(MemArg {
+            offset: 0,
+            align: 0,
+            memory_index: 0,
+        }));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::I32Const(0x5a));
+        f.instruction(&I::I32Xor);
+        f.instruction(&I::I32Store8(MemArg {
+            offset: 0,
+            align: 0,
+            memory_index: 0,
+        }));
+
+        // paired struct store & load at 2048 + i*8 (+0 and +4)
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(3));
+        f.instruction(&I::I32Shl);
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(10));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::I32Store(MemArg {
+            offset: 2048,
+            align: 2,
+            memory_index: 0,
+        }));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(3));
+        f.instruction(&I::I32Shl);
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(20));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::I32Store(MemArg {
+            offset: 2052,
+            align: 2,
+            memory_index: 0,
+        }));
+
+        // sum += mem[base + i] + pair[0] + pair[1]
+        f.instruction(&I::LocalGet(3));
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::I32Load8U(MemArg {
+            offset: 0,
+            align: 0,
+            memory_index: 0,
+        }));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(3));
+        f.instruction(&I::I32Shl);
+        f.instruction(&I::I32Load(MemArg {
+            offset: 2048,
+            align: 2,
+            memory_index: 0,
+        }));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(3));
+        f.instruction(&I::I32Shl);
+        f.instruction(&I::I32Load(MemArg {
+            offset: 2052,
+            align: 2,
+            memory_index: 0,
+        }));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(3));
+
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(1));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::Br(0));
+        f.instruction(&I::End);
+        f.instruction(&I::End);
+
+        f.instruction(&I::LocalGet(3));
+        f.instruction(&I::End);
+        code.function(&f);
+    }
+
     let mut module = Module::new();
     module
         .section(&types)
@@ -279,6 +431,43 @@ fn codegen_patterns_match_reference() -> Result<()> {
         ebb.call(&mut store, (n.cast_signed(), seed.cast_signed()))?
             .cast_unsigned(),
         expected
+    );
+
+    let extreg = instance.get_typed_func::<(i64, i32), i64>(&mut store, "extreg_add_sub")?;
+    for &(base, idx) in &[
+        (0i64, 0i32),
+        (0x1_0000_1234i64, 7),
+        (0x7fff_ffff_0000_0001i64, -1),
+        (-1_234_567_890_123_i64, i32::MIN),
+        (0x0000_ffff_ffff_ffffi64, i32::MAX),
+    ] {
+        let u = u64::from(idx.cast_unsigned());
+        let s = i64::from(idx).cast_unsigned();
+        let expected = base
+            .cast_unsigned()
+            .wrapping_add(u)
+            .wrapping_add(s << 2)
+            .wrapping_sub(u << 3)
+            .wrapping_sub(s << 4)
+            .wrapping_add(s)
+            .wrapping_add(base.cast_unsigned() & 0xffff_ffff)
+            .cast_signed();
+        assert_eq!(
+            extreg.call(&mut store, (base, idx))?,
+            expected,
+            "extreg_add_sub({base:#x}, {idx:#x})"
+        );
+    }
+
+    let rmw = instance.get_typed_func::<(i32, i32), i32>(&mut store, "byte_rmw_and_pair")?;
+    let n = 40u32;
+    let expected_rmw: u32 = (0..n)
+        .map(|i| ((i & 0xff) ^ 0x5a) + (i + 10) + (i + 20))
+        .fold(0u32, u32::wrapping_add);
+    assert_eq!(
+        rmw.call(&mut store, (4096, n.cast_signed()))?
+            .cast_unsigned(),
+        expected_rmw
     );
     Ok(())
 }

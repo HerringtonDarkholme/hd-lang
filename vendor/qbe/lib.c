@@ -98,6 +98,18 @@ check(Fn *fn)
 		ssacheck(fn);
 }
 
+static int
+has_start_alloc(Fn *fn)
+{
+	Blk *b = fn->start;
+	Ins *i;
+
+	for (i = b->ins; i < &b->ins[b->nins]; i++)
+		if (isalloc(i->op))
+			return 1;
+	return 0;
+}
+
 /* fn, from the parser to the output */
 void
 compile(Fn *fn, FILE *outf)
@@ -122,13 +134,21 @@ compile(Fn *fn, FILE *outf)
 	if (ssa(fn))
 		filluse(fn);
 	check(fn);
-	fillalias(fn);
-	if (loadopt(fn)) {
-		filluse(fn);
-		fillalias(fn);
+	{
+		int has_alloc = has_start_alloc(fn);
+		if (has_alloc || has_loadopt_cand(fn)) {
+			fillalias(fn);
+			int lr = loadopt(fn);
+			if (lr == 2)
+				filluse(fn);
+			if (has_alloc) {
+				if (lr)
+					fillalias(fn);
+				if (coalesce(fn))
+					filluse(fn);
+			}
+		}
 	}
-	if (coalesce(fn))
-		filluse(fn);
 	n = anylane(fn);
 	if (T.legal && T.legal(fn))
 		n = 1;

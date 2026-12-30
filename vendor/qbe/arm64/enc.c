@@ -1566,6 +1566,15 @@ e_ins(Ins *i, const Enc *e)
 			| (gpreg(i->arg[0].val) << 5) | gpreg(i->to.val));
 		return;
 	}
+	case Oaaddx: case Oasubx: {
+		uint32_t base = op == Oaaddx ? 0x8b200000u : 0xcb200000u;
+		uint32_t opt = ((i->imm >> 3) & 1) ? 6u : 2u; /* sxtw : uxtw */
+		uint32_t sh = (uint32_t)(i->imm & 7);
+		assert(k == Kl && sh <= 4);
+		w32(base | (gpreg(i->arg[1].val) << 16) | (opt << 13) | (sh << 10)
+			| (gpreg(i->arg[0].val) << 5) | gpreg(i->to.val));
+		return;
+	}
 
 	case Oshl: case Oshr: case Osar: case Orotr:
 		rd = gpreg(i->to.val);

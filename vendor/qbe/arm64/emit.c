@@ -631,6 +631,24 @@ emitins(Ins *i, E *e)
 			mn[i->op - Oaadd], r0, r1, r2, shn[st], sh);
 		break;
 	}
+	case Oaaddx: case Oasubx: {
+		int sx = (i->imm >> 3) & 1;
+		int sh = i->imm & 7;
+		char r0[8], r1[8], r2[8];
+		assert(i->cls == Kl && sh <= 4);
+		strcpy(r0, rname(i->to.val, Kl));
+		strcpy(r1, rname(i->arg[0].val, Kl));
+		strcpy(r2, rname(i->arg[1].val, Kw));
+		if (sh)
+			fprintf(e->f, "\t%s\t%s, %s, %s, %s #%d\n",
+				i->op == Oaaddx ? "add" : "sub", r0, r1, r2,
+				sx ? "sxtw" : "uxtw", sh);
+		else
+			fprintf(e->f, "\t%s\t%s, %s, %s, %s\n",
+				i->op == Oaaddx ? "add" : "sub", r0, r1, r2,
+				sx ? "sxtw" : "uxtw");
+		break;
+	}
 	case Oswap:
 		if (!isreg(i->arg[0]) || !isreg(i->arg[1]))
 			die("arm64: invalid Oswap operand");
