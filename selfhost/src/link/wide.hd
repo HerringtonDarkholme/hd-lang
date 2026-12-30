@@ -64,10 +64,10 @@ pub fn wide(params: &List[u8], results: &List[u8]) -> bool:
 pub fn counts(params: u32, results: u32) -> bool:
     usize(max(params, results)) > WIDTH
 
-# Where a frame holds each value: 8 bytes apiece, or 16 for a vector.
-struct Slots:
-    classes: List[u8] = []
-    offsets: List[u32] = []
+## Where a frame holds each value: 8 bytes apiece, or 16 for a vector.
+pub struct Slots:
+    pub classes: List[u8] = []
+    pub offsets: List[u32] = []
     bytes: u64 = 0
     align: u32 = 8
 
@@ -86,15 +86,15 @@ fn slots(classes: &List[u8]) -> Slots:
 fn round_up(n: u64, to: u32) -> u64:
     (n + u64(to) - 1) / u64(to) * u64(to)
 
-# The frame of a wide signature: the parameters and the results share it, each
-# only when they do not pass as Wasm values.
-struct Frame:
-    params: Slots
-    results: Slots
-    bytes: u64
-    align: u32
+## The frame of a wide signature: the parameters and the results share it, each
+## only when they do not pass as Wasm values.
+pub struct Frame:
+    pub params: Slots
+    pub results: Slots
+    pub bytes: u64
+    pub align: u32
 
-fn frame_of(params: &List[u8], results: &List[u8]) -> Frame:
+pub fn frame_of(params: &List[u8], results: &List[u8]) -> Frame:
     p := if params.len() > WIDTH: slots(params) else: slots(&[])
     r := if results.len() > WIDTH: slots(results) else: slots(&[])
     Frame { bytes: max(p.bytes, r.bytes), align: max(p.align, r.align), params: p, results: r }
@@ -187,6 +187,13 @@ pub fn run(l: &mut Linker) -> Result[void, string]:
     known := names(&mut Linked { l, types: &types })
     for k in 0..l.m.funcs.len():
         if l.m.is_final(k):
+            # One in the low-level IR is lowered but for its type
+            # (`pkg.low.wide`), by which the others call it.
+            address := if l.p.memory64: I64 else: I32
+            match &mut l.m.funcs[k]:
+                .Some(f) if wide(&f.params, &f.results) =>
+                    (f.params, f.results) = lowered(&f.params, &f.results, address)
+                _ => pass
             continue
         let .Some(f) = l.m.funcs[k].take() else:
             continue

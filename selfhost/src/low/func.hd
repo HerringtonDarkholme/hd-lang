@@ -12,7 +12,8 @@
 ##
 ## Cost: O(1) to add an instruction, but for its operands. [`verify`] is one
 ## pass over the instructions.
-use std.cmp.min
+use pkg.low.lanes.{CONST, SHUFFLE, types}
+use std.cmp.{max, min}
 use std.testing.{assert, assert_equal}
 
 ## The type of a value.
@@ -141,12 +142,23 @@ pub enum Op:
     AtomicXor
     AtomicSwap
     AtomicCompare
+    ## Sleeps while the 4 bytes at an address are the `I32` second operand, but no
+    ## longer than the `I64` third one's nanoseconds, or for ever if that is below
+    ## 0: gives 0 once it is woken, 1 if the bytes are others, and 2 if the time is
+    ## over. And wakes as many of those who sleep there as the second operand,
+    ## and gives how many they were.
+    AtomicWait
+    AtomicWake
     ## Orders what comes before it against what comes after, for every thread.
     Fence
     ## The pages of 64 KiB that the heap has, and the ones that it had when it
     ## got the first operand's more, or -1 when it can't.
     Pages
     Grow
+    ## The operation of SIMD128 whose number the low half of `imm` is, on the lane
+    ## that the high half is. The bytes of a constant and those that a shuffle
+    ## takes are two `Const`s, the last operands.
+    Vector
     ## Calls function `imm`, or the one at the slot of the table that the first
     ## operand is, if it is of type `imm`.
     Call
@@ -346,6 +358,22 @@ impl Func:
                 .None => pass
         .None
 
+    # Whether instruction `i` is an operation on vectors of `count` operands from
+    # `at` on that are of its types.
+    fn vector(&self, i: usize, at: usize, count: usize) -> bool:
+        let (code, lane) = (u32(self.imm[i] & 0xFFFF), self.imm[i] >> 16)
+        let (wanted, ty, lanes) = types(code)
+        if count != wanted.len() || self.ty[i] != .Some(ty) || lane >= u64(max(lanes, 1)):
+            return false
+        for k in 0..count:
+            a := self.args[at + k]
+            if !self.is_ty(a, .Some(wanted[k])):
+                return false
+            if (code == CONST || code == SHUFFLE) && wanted[k] == .I64:
+                if self.op[usize(a)] != .Const:
+                    return false
+        true
+
     # What is wrong with the types of instruction `i`.
     fn typed(&self, i: usize, at: usize, count: usize) -> string?:
         op := self.op[i]
@@ -397,6 +425,24 @@ impl Func:
             .LoadS => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
             .LoadU => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
             .Store => count == 2 && ty.is_none() && self.is_ty(a, .Some(.Ptr))
+            .Vector => self.vector(i, at, count)
+            .AtomicWait =>
+                (
+                    count == 3
+                    && ty == .Some(.I32)
+                    && self.is_ty(a, .Some(.Ptr))
+                    && self.is_ty(b, ty)
+                    && self.is_ty(self.args[at + 2], .Some(.I64))
+                    && self.size[i] == 4
+                )
+            .AtomicWake =>
+                (
+                    count == 2
+                    && ty == .Some(.I32)
+                    && self.is_ty(a, .Some(.Ptr))
+                    && self.is_ty(b, ty)
+                    && self.size[i] == 4
+                )
             .Call => true
             .CallValue => count > 0 && self.is_ty(a, .Some(.I32))
             .Result =>
@@ -661,6 +707,72 @@ tests:
         f.clear_unset()
         assert_equal(f.verify(), .None)
         assert_equal((f.op[2], f.imm[2], f.op[3]), (.Const, 0, .Get))
+
+    it("an operation on vectors has the types of its number"):
+        # Its number, its lane, its operands' types and its own, and whether it is
+        # right.
+        let cases: List[(u32, u32, List[Ty], Ty, bool)] = [
+            (0x6E, 0, [.V128, .V128], .V128, true),
+            (0x6E, 0, [.V128, .I32], .V128, false),
+            (0x6E, 1, [.V128, .V128], .V128, false),
+            (0x11, 0, [.I32], .V128, true),
+            (0x12, 0, [.I32], .V128, false),
+            (0x1B, 3, [.V128], .I32, true),
+            (0x1B, 4, [.V128], .I32, false),
+            (0x1D, 1, [.V128], .I64, true),
+            (0x22, 1, [.V128, .F64], .V128, true),
+            (0x22, 1, [.V128, .F32], .V128, false),
+            (0xAB, 0, [.V128, .I32], .V128, true),
+            (0xAB, 0, [.V128, .V128], .V128, false),
+            (0x64, 0, [.V128], .I32, true),
+            (0x64, 0, [.V128], .V128, false),
+            (0x52, 0, [.V128, .V128, .V128], .V128, true),
+            (0xF9, 0, [.V128], .V128, true),
+            (0xC7, 0, [.V128, .V128], .V128, false),
+            # The bytes of a constant are `Const`s.
+            (CONST, 0, [.I64, .I64], .V128, false),
+        ]
+        for (code, lane, params, ty, right) in &cases:
+            let mut f = Func { params: params.clone() }
+            _ := f.block()
+            args := [for k in 0..params.len() => f.add(.Param, .Some(params[k]), &[], imm=u64(k))]
+            _ := f.add(.Vector, .Some(ty), &args, imm=u64(code) | u64(lane) << 16)
+            _ := f.add(.Return, .None, &[])
+            wrong := if right: Option.None else: .Some("%${params.len()}: Op.Vector of other types")
+            assert_equal(f.verify(), wrong)
+        let mut f = Func {}
+        _ := f.block()
+        half := f.number(.I64, 7)
+        _ := f.add(.Vector, .Some(.V128), &[half, half], imm=u64(CONST))
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .None)
+
+    it("a wait takes an address, a number and a time, and a wake an address and a number"):
+        let cases: List[(Op, List[Ty], Ty, u8, bool)] = [
+            (.AtomicWait, [.Ptr, .I32, .I64], .I32, 4, true),
+            (.AtomicWait, [.Ptr, .I32], .I32, 4, false),
+            (.AtomicWait, [.I64, .I32, .I64], .I32, 4, false),
+            (.AtomicWait, [.Ptr, .I64, .I64], .I32, 4, false),
+            (.AtomicWait, [.Ptr, .I32, .I32], .I32, 4, false),
+            (.AtomicWait, [.Ptr, .I32, .I64], .I64, 4, false),
+            (.AtomicWait, [.Ptr, .I32, .I64], .I32, 8, false),
+            (.AtomicWake, [.Ptr, .I32], .I32, 4, true),
+            (.AtomicWake, [.Ptr], .I32, 4, false),
+            (.AtomicWake, [.I64, .I32], .I32, 4, false),
+            (.AtomicWake, [.Ptr, .I64], .I32, 4, false),
+            (.AtomicWake, [.Ptr, .I32], .I64, 4, false),
+            (.AtomicWake, [.Ptr, .I32], .I32, 8, false),
+        ]
+        for (op, params, ty, size, right) in &cases:
+            # A pointer is no parameter: it is the heap's address here.
+            let mut f = Func {}
+            _ := f.block()
+            let mut args: List[u32] = []
+            for t in params:
+                args.push(if *t == .Ptr: f.add(.Heap, .Some(.Ptr), &[]) else: f.number(*t, 1))
+            _ := f.add(op, .Some(ty), &args, size=size)
+            _ := f.add(.Return, .None, &[])
+            assert_equal(f.verify().is_none(), right)
 
     it("counts the heap's pages in 64 bits"):
         for ty in [Ty.I64, Ty.I32]:
