@@ -281,6 +281,10 @@ fn function(em: &mut Em, shape: &Shape) -> Result[void, string]:
     let (facts, counting) = (em.facts, em.counting)
     let mut names = Names { em, native: true }
     made := to_low(b, facts, &mut names, counting, shape)?
+    if names.em.link.verifies():
+        match made.verify():
+            .Some(why) => return .Err("a lowered function: $why")
+            .None => pass
     names.keep(made)
     .Ok(())
 

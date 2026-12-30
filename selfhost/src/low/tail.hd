@@ -18,7 +18,7 @@
 ## follows each marked call in its block, and one to write a changed function.
 use pkg.low.func.{Func, NO_VALUE, OWN, Op, TAIL}
 use std.collections.Map
-use std.testing.assert_equal
+use std.testing.{assert, assert_equal}
 
 # What a way out does with the result of its call.
 struct Way:
@@ -54,6 +54,8 @@ pub fn run(f: &mut Func) -> void:
         for (i, _) in &calls:
             f.known[i] = f.known[i] & ~TAIL
     *f = looped(f, &loops, sums)
+    # A result that only the calls gave is read where nothing comes now.
+    f.clear_unset()
 
 # For each block, the variables whose values the function returns when control
 # comes there, where it does nothing else.
@@ -269,6 +271,27 @@ fn copy(f: &Func, i: usize, moved: &mut List[u32], to: &mut Func) -> void:
     moved[i] = v
 
 tests:
+    it("reads no variable that only its calls set"):
+        let mut f = Func { params: [.I64], results: [.I64] }
+        out := f.var_(.I64)
+        _ := f.block()
+        n := f.add(.Param, .Some(.I64), &[])
+        on := f.add(.Equal, .Some(.I32), &[n, n])
+        f.branch(on, 1, 2)
+        _ := f.block()
+        _ := f.add(.Return, .None, &[n])
+        _ := f.block()
+        call := f.add(.Call, .Some(.I64), &[n])
+        f.known[usize(call)] = OWN | TAIL
+        _ := f.add(.Set, .None, &[call], imm=u64(out))
+        f.jump(3)
+        _ := f.block()
+        given := f.add(.Get, .Some(.I64), &[], imm=u64(out))
+        _ := f.add(.Return, .None, &[given])
+        run(&mut f)
+        assert(!f.op.contains(&Op.Call))
+        assert_equal(f.verify(), .None)
+
     # A function of one parameter that gives itself, `calls`, with what `after`
     # makes of the result, for a parameter that is not 0, and 7 for 0.
     fn recursive(known: u8, after: fn(&mut Func, u32) -> u32, frame: bool = false) -> Func:
