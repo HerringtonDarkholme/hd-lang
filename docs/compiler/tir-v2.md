@@ -716,7 +716,11 @@ deletes the place's `Drop`. The checker's own `move` marks stay:
    whole and releases what the move left, the moved part being zero. A part
    whose type no instance copies is live per field: its read moves at
    that part's last use, while other parts of the local are still read
-   (`ref.move.field`). A reference into the local keeps each field it may
+   (`ref.move.field`). Elaboration opens the whole `Drop` of a temporary
+   where that is the better code: when the moves and part drops before it
+   in its block left one counted part, it becomes `Drop` of that part with
+   the reason `R_LAST_PART`, which says that it ends the value
+   (`own::parts::last_parts`; rustc's open drop). A reference into the local keeps each field it may
    reach live until its last use. A field move from a cell empties that
    field; the cell's whole drop remains to release the others.
 4. **References at last access.** A `Ref` of a celled local `$l` at its

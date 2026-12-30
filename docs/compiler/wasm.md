@@ -914,14 +914,12 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
     no count on entry and none at those reads (`hash_of(a)` for `a: &T`,
     or `notify(c)` forwarding `c: C` at `C = &Channel`); the reads join
     `Em::loans` and the exit set skips the parameter.
-  - *A whole `Drop` after part moves*: the move pass
-    keeps a base's drop whole when its type names a type parameter, or
-    when more than one counted field stays beside the moved part. Where
-    the instance lays the value out in its locals and the moves or part
-    drops before it in the same block took fields of one variant, the drop
-    releases the one counted field they left, or nothing; with more left,
-    it is one call of the whole value's glue, the taken parts being zero.
-    An open value's parts were read as copies, so its whole release runs.
+  - *The last part of a value* (`R_LAST_PART`): elaboration opens the
+    `Drop` of a value whose other counted parts moves took before it in
+    its block into the drop of the one part left (docs/compiler/tir-v2.md,
+    "Partial moves"). That drop tests no variant on the way and ends the
+    value. A drop with more left is one call of the whole value's glue,
+    the taken parts being zero.
   - *A lent reference* (`REF_LENT`, `[*$p .f]` into what a lent
     parameter refers to) joins `Em::loans`: it takes no count where the
     referent is physical.

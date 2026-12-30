@@ -44,7 +44,7 @@ use pkg.emit.susp_end.Made
 use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
-use pkg.emit.own.{Ended, Taken}
+use pkg.emit.own.Ended
 use pkg.emit.facts.{Facts, facts}
 use pkg.emit.frame.reserve
 use pkg.emit.place
@@ -267,8 +267,6 @@ pub struct Em:
     pub owned_locals: Dense[bool]
     ## The values that took their stated count before they were written.
     pub pre_retained: Dense[bool]
-    ## The parts taken from values, by block (`own.taken_in`).
-    pub taken: Map[u32, *Map[u32, List[Taken]]]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Dense[Lazy]
     ## `Read [ptr %p]` instructions whose value is immediately dropped in place.
@@ -522,7 +520,6 @@ pub fn new_em(link: Link) -> Em:
         owned_refs: new_dense(),
         owned_locals: new_dense(),
         pre_retained: new_dense(),
-        taken: {},
         lazies: new_dense(),
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
@@ -781,7 +778,6 @@ impl Em:
         self.owned_refs.clear()
         self.owned_locals.clear()
         self.pre_retained.clear()
-        self.taken = {}
         self.lazies.clear()
         self.pointed_drops.clear()
         self.entered = []
@@ -1715,7 +1711,7 @@ impl Em:
                             return .Ok(())
                         _ => pass
                 .None => pass
-            return own.drop(self, i, a, w)
+            return own.drop(self, a, w)
         if t == tag.LOAN_BEGIN:
             return loan.begin(self, i, a, w)
         if t == tag.LOAN_CLOSE:

@@ -268,6 +268,13 @@ fn walk(em: &mut Em, start: At, t: u32, proj: &List[Proj]) -> Result[(At, u32), 
         k += 1
     .Ok((at, ty))
 
+## The type of the part at `proj` of a `t` value in memory, and its bytes
+## past the value's.
+pub fn part_lies(em: &mut Em, t: u32, proj: &List[Proj]) -> Result[(u32, u32), string]:
+    match walk(em, .Mem(NONE, 0), t, proj)?:
+        (.Mem(_, off), ty) => .Ok((ty, off))
+        _ => .Err("a part of memory in locals")
+
 ## Walks the first `upto` steps of instruction `i`'s place `p` from `from`, or
 ## from its root. Where the check of the access just loaded the pointer at a
 ## step, the walk resumes at its dereference.

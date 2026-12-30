@@ -43,6 +43,9 @@ pub let R_LAST_USE: u32 = 2
 pub let R_OVERWRITTEN: u32 = 3
 pub let R_CANCELLED: u32 = 4
 pub let R_EXIT_DROP: u32 = 9
+## A `Drop` of the one counted part that earlier takes in its block leave of
+## a value. It ends the value, which holds the variants on the way.
+pub let R_LAST_PART: u32 = 10
 
 @derive(Eq)
 pub struct Info:

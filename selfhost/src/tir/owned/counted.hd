@@ -1,25 +1,38 @@
 ## The count statements a body must have: each operation's and boundary's
 ## counts ([`expected`]) are stated once, where they run, and no other count
 ## is; and each exit count runs exactly once on every way out of its
-## sub-body.
+## sub-body. A `Drop` that says it ends its value does.
 ##
-## Cost: one hash lookup a count statement, and for a sub-body with exit
+## Cost: one hash lookup a count statement, the block lists, and for a sub-body with exit
 ## counts one forward walk with three bits a count.
 use std.testing.{assert, assert_equal}
 use pkg.own.counts
 use pkg.own.counts.{expected, key}
 use pkg.own.cx.OwnCx
-use pkg.own.draft.{TEXT, draft, table}
+use pkg.own.draft.{PAIR, TEXT, draft, table}
+use pkg.own.drop_flags.{step_words, word_of}
 use pkg.own.elaborate.elaborate
+use pkg.own.parts.last_parts
 use pkg.own.shape.consumers
 use pkg.tir.bits.BitArena
-use pkg.tir.body.{Body, ELABORATED, word}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CHECKED,
+    ELABORATED,
+    LOWERED,
+    PROJ_FIELD,
+    READ_COPY,
+    READ_MOVE,
+    word,
+}
 use pkg.tir.count.{
     AT_EXIT,
     AT_OPERATION,
     AT_VALUE,
     PART_RESULT,
     R_CANCELLED,
+    R_LAST_PART,
     R_OVERWRITTEN,
     member,
     read_info,
@@ -27,8 +40,8 @@ use pkg.tir.count.{
 use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.slots.operand_table
 use pkg.tir.splice.edits
-use pkg.tir.tag.{RELEASE, RETAIN, RETURN}
-use pkg.tir.topo.{Topology, topology}
+use pkg.tir.tag.{DROP, RELEASE, RETAIN, RETURN}
+use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.verify.VerifyError
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, VOID}
@@ -78,9 +91,26 @@ fn takes(b: &Body, taken_by: &List[u32], errs: &mut List[VerifyError]) -> void:
             what := "the take by %${taken_by[v]} is not stated"
             errs.push(VerifyError { invariant: 25, inst: word(v), what })
 
+## Invariant 27: a `Drop` whose reason is `R_LAST_PART` stands in an
+## elaborated body and names the one counted part of a value that the takes
+## before it in its block leave. Cost: [`last_parts`].
+fn ends(b: &Body, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
+    let mut said: List[bool] = [for i in 0..b.len() => b.tags[i] == DROP && b.b[i] == R_LAST_PART]
+    if !said.contains(&true):
+        return
+    if b.phase == ELABORATED || b.phase == LOWERED:
+        for (x, steps) in last_parts(b, cx, fn(i, _v): said[i]):
+            if step_words(b, b.a[usize(x)]) == steps:
+                said[usize(x)] = false
+    for i in 0..said.len():
+        if said[i]:
+            what := "a `Drop` that ends its value names no last part of it"
+            errs.push(VerifyError { invariant: 27, inst: word(i), what })
+
 pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
     taken_by := consumers(b, topo, cx, &operand_table(b))
     takes(b, &taken_by, errs)
+    ends(b, cx, errs)
     all := expected(b, cx, topo, &taken_by)
     let mut index: Map[Key, usize] = {}
     for k in 0..all.len():
@@ -252,6 +282,7 @@ fn restate(b: &mut Body, x: usize, again: bool) -> void:
     b.extra.extend(out)
 
 let ABSENT: string = "a required boundary count is absent or repeated"
+let LAST: string = "a `Drop` that ends its value names no last part of it"
 let WAY_OUT: string = "a boundary count is absent or repeated on a way out"
 
 tests:
@@ -318,6 +349,42 @@ tests:
         let mut early = takers(false)
         early.takes = b.takes.clone()
         assert(findings(&early).contains(&"a take before the exits are elaborated"))
+
+    it("a `Drop` that ends its value names the last part of it"):
+        # A pair whose fields `takes` says move out, then its drop.
+        fn pair(takes: List[u32], how: u32) -> Body:
+            let mut d = draft()
+            v := d.make(PAIR)
+            for f in &takes:
+                _ := d.of(v, [.Field(*f)], how, TEXT)
+            _ := d.drop_value(v)
+            stated(d.body(), true)
+        ending := fn(b: &Body) -> usize:
+            b.tags.iter().position(fn(t): t == DROP).unwrap()
+        b := pair([0], READ_MOVE)
+        x := ending(&b)
+        assert_equal((b.b[x], step_words(&b, b.a[x])), (R_LAST_PART, [PROJ_FIELD | 1]))
+        assert_equal(findings(&b), [])
+        # Its own take, a whole value and no value are no last part.
+        let mut wrong = b.clone()
+        value := view(&b, b.a[x]).value().unwrap()
+        taken := word_of(&mut wrong, value, &[PROJ_FIELD])
+        whole := word_of(&mut wrong, value, &[])
+        for w in [taken, whole, BARE_LOCAL]:
+            wrong.a[x] = w
+            assert_equal(findings(&wrong), [LAST])
+        # Nothing taken before it, and a copy, leave the whole value.
+        for (takes, how) in [([], READ_MOVE), ([0u32], READ_COPY)]:
+            let mut b = pair(takes, how)
+            x := ending(&b)
+            assert_equal((b.b[x] == R_LAST_PART, view(&b, b.a[x]).whole()), (false, true))
+            b.a[x] = word_of(&mut b, value, &[PROJ_FIELD | 1])
+            b.b[x] = R_LAST_PART
+            assert_equal(findings(&b), [LAST])
+        let mut early = b.clone()
+        early.phase = CHECKED
+        early.takes.clear()
+        assert(findings(&early).contains(&LAST))
 
     it("refuses a count record no operation states"):
         let mut b = stated(handed(false), false)

@@ -1,14 +1,24 @@
 ## Part places: the slots of the parts a `move` read or a `Drop` takes of
-## one root, and whether the parts taken leave a counted leaf. Known-null
-## and the verifier share this type arithmetic; each tracks on its own which
-## slots a path took.
+## one root, whether the parts taken leave a counted leaf, and the one part
+## they leave. Known-null, drop elaboration and the verifier share this type
+## arithmetic; each tracks on its own which slots a path took.
 use std.cmp.Ordering
 use std.collections.Set
 use std.ops.FnMut
 use pkg.own.cx.OwnCx
 use pkg.own.shape.is_borrow
-use pkg.tir.body.{Body, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT, READ_MOVE, is_const, word}
-use pkg.tir.tag.{DROP, READ, REF, STORE, SWITCH_TAG}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    READ_MOVE,
+    is_const,
+    word,
+}
+use pkg.tir.tag.{BLOCK, DROP, READ, REF, STORE, SWITCH_TAG}
 use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
 
@@ -213,20 +223,79 @@ impl Slots:
             w := self.word[usize(s)]
             if taken(s, w):
                 paths.push(view(b, w))
-        uncovered(b, cx, ty, &paths)
+        if paths.is_empty(): cx.counted(ty) else: uncovered(b, cx, ty, &paths, fn(_p, _n, _f): true)
+
+## The `Drop`s that `asks` names, by their row and their value, each with the
+## steps to the one counted part that the takes before it in its block leave
+## of its value: that part's release is the whole value's. A `Drop` that more
+## is left to, or that no part was taken before, is not among them. Cost: the block
+## lists, and per `Drop` found a sort of its value's takes and the fields on
+## their paths; a value's takes are read for one `Drop`.
+pub fn last_parts(
+    b: &Body,
+    cx: *dyn OwnCx,
+    mut asks: impl FnMut(usize, u32) -> bool,
+) -> List[(u32, List[u32])]:
+    let mut out: List[(u32, List[u32])] = []
+    let mut taken: Map[u32, List[u32]] = {}
+    for blk in 0..b.len():
+        if b.tags[blk] != BLOCK:
+            continue
+        taken.clear()
+        list := usize(b.a[blk]) + 1
+        for k in 0..b.record_len(b.a[blk]):
+            x := b.extra[list + k]
+            i := usize(x)
+            drops := b.tags[i] == DROP
+            if !drops && (b.tags[i] != READ || b.b[i] != READ_MOVE) || b.a[i] & BARE_LOCAL != 0:
+                continue
+            p := view(b, b.a[i])
+            let .Some(v) = p.value() else:
+                continue
+            if drops && asks(i, v):
+                match taken.remove(&v):
+                    .Some(words) =>
+                        match last_part(b, cx, b.ty[usize(v)], &words):
+                            .Some(steps) => out.push((x, steps))
+                            .None => pass
+                    .None => pass
+            if !p.whole():
+                taken.get_or_insert(v, []).push(b.a[i])
+    out
+
+# The steps to the one counted part of a value of type `ty` that the places
+# `words` leave, or `.None` when they leave more, or nothing.
+fn last_part(b: &Body, cx: *dyn OwnCx, ty: u32, words: &List[u32]) -> List[u32]?:
+    let mut paths = [for w in words => view(b, *w)]
+    paths.sort_by(fn(p, q): compare_steps(b, p, q))
+    let mut left: List[List[u32]] = []
+    more := uncovered(b, cx, ty, &paths, fn(p, n, field):
+        let mut steps = b.extra.slice(p.from, p.from + n)
+        steps.push(field)
+        left.push(steps)
+        left.len() > 1
+    )
+    if more: .None else: left.pop()
 
 fn step_at(b: &Body, p: &PlaceView, depth: usize) -> u32?:
     if p.from + depth < p.to: .Some(b.extra[p.from + depth]) else: .None
 
-# Whether a value of type `ty` holds a counted leaf that none of the part
-# places `paths` covers: a value is one variant on a path. The paths are
-# distinct projections in order, so a place that ends at a depth comes
-# first there, and the places of one variant, of the fields and of one
-# field are each a run. The walk keeps its levels on a list, not the stack:
-# a place is as deep as the program writes it.
-fn uncovered(b: &Body, cx: *dyn OwnCx, ty: u32, paths: &List[PlaceView]) -> bool:
-    if paths.is_empty():
-        return cx.counted(ty)
+# Gives `found` each counted field of a value of type `ty` that none of the
+# part places `paths`, of which there is one, covers, until it says to stop:
+# a place that starts with the way to the field, how many of its steps are
+# that way, and the field's step. A value is one variant on a path. True
+# when `found` stopped the walk, or at a step whose type's parts `cx` does
+# not give. The paths are projections in order, so a place that ends at a
+# depth comes first there, and the places of one variant, of the fields and
+# of one field are each a run. The walk keeps its levels on a list, not the
+# stack: a place is as deep as the program writes it.
+fn uncovered(
+    b: &Body,
+    cx: *dyn OwnCx,
+    ty: u32,
+    paths: &List[PlaceView],
+    mut found: impl FnMut(&PlaceView, usize, u32) -> bool,
+) -> bool:
     if step_at(b, &paths[0], 0).is_none():
         return false
     let mut levels: List[Level] = [Level { ty, at: 0, hi: paths.len(), depth: 0 }]
@@ -242,7 +311,9 @@ fn uncovered(b: &Body, cx: *dyn OwnCx, ty: u32, paths: &List[PlaceView]) -> bool
             if !cx.counted(t):
                 continue
             if lo == hi:
-                return true
+                if found(&paths[level.at - 1], level.step, field):
+                    return true
+                continue
             depth := level.step + 1
             if step_at(b, &paths[lo], depth).is_some():
                 levels.push(Level { ty: t, at: lo, hi, depth })

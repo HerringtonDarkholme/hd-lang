@@ -53,6 +53,7 @@ use pkg.tir.tag.{
     COPY_STRUCT,
     C_ROW_ADAPT,
     DEFAULT_CALL,
+    DROP,
     INTRINSIC,
     INTRINSIC_OPS,
     ITEM_REF,
@@ -114,6 +115,9 @@ let COUNT_PARTS: List[string] = [
     "results",
     "dynamic receiver",
 ]
+
+# The reason of a `Drop` that ends its value (`pkg.tir.count.R_LAST_PART`).
+let LAST_PART: u32 = 10
 
 # The flags a local and a `Ref` print, in order.
 let LOCAL_FLAGS: List[(u16, string)] = [
@@ -431,6 +435,8 @@ impl['a, 'b] Printer['a, 'b]:
             self.operand(i, 1, b.b[i], OPS_B[usize(tag)], &mut ops)
         if b.tail_calls.binary_search(&word(i)).is_ok():
             ops.push("tail")
+        if tag == DROP && b.b[i] == LAST_PART:
+            ops.push("last")
         "  %$i = ${TAG_NAMES[usize(tag)]} ${ops.join(" ")} : ${self.ty(b.ty[i])}\n"
 
     # Whether each instruction is shown: a root, the last one, and what a

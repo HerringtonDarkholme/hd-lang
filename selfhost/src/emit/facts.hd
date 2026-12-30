@@ -46,8 +46,6 @@ pub struct Facts:
     pub asked: Map[u32, bool]
     ## The locals some part of which is moved out.
     pub opened: Map[u32, bool]
-    ## The values some part of which is moved out or dropped alone.
-    pub parted: Map[u32, bool]
     ## Whether some use takes a value whole, not a part of it by a path of
     ## fields and variants or its tag (`drop_flags::part_read_only`).
     pub whole: List[bool]
@@ -109,7 +107,6 @@ pub fn facts(b: &Body) -> Facts:
         unfilled: {},
         asked: {},
         opened: {},
-        parted: {},
         whole: List::filled(b.len(), false),
         operands: List::filled(b.len() + b.consts.len(), 0),
         last_user: List::filled(b.len(), NONE),
@@ -161,13 +158,6 @@ pub fn facts(b: &Body) -> Facts:
             match view(b, b.a[i]).root:
                 .Local(l) => f.stored[usize(l)] = true
                 _ => pass
-        else if t == tag.DROP || t == tag.READ && b.b[i] == READ_MOVE:
-            p := view(b, b.a[i])
-            if !p.whole():
-                match p.root:
-                    .Value(v) => f.parted[v] = true
-                    .Const(v) => f.parted[v] = true
-                    _ => pass
         else if t == tag.BREAK:
             to := b.label_inst[usize(b.a[i])]
             f.breaks[to] = f.breaks.get(&to).copied().unwrap_or(0) + 1
