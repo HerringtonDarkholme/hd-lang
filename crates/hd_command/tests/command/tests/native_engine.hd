@@ -41,20 +41,28 @@ it("runs a file that has no `main` and only stores constants", timeout=2minutes)
 it("runs its native image, and no other engine does", timeout=5minutes):
     native()
     at := shop!("pub fn main() -> void $ Console:\n    println(\"shop\")\n")
-    image := "build/release/shop.cwasm"
+    image := "build/release/shop.native"
     run := fn!(engine: string) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
         at.hd!(["--engine", engine, image])
     exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
     own := run!("native")
-    assert_equal((own.status, own.stdout), (0, "shop\n"), own.stderr)
+    assert_equal((own.status, own.stdout, own.stderr), (0, "shop\n", ""))
     not := run!("node")
     assert_equal((not.status, not.stdout), (101, ""))
     assert(not.stderr.contains("name it with `--engine native`"), not.stderr)
     # hd 0.0.16 calls the engine in its process `wasmtime`.
     alias := run!("wasmtime")
-    assert_equal((alias.status, alias.stdout), (0, "shop\n"), alias.stderr)
+    assert_equal((alias.status, alias.stdout, alias.stderr), (0, "shop\n", ""))
+    # For one release, `.cwasm` still runs with a note that it was renamed.
+    bytes := read_bytes!(at.root.join(image)).unwrap()
+    write_bytes!(at.root.join("renamed.cwasm"), bytes.clone()).unwrap()
+    renamed := at.hd!(["--engine", "native", "renamed.cwasm"])
+    assert_equal(
+        (renamed.status, renamed.stdout, renamed.stderr),
+        (0, "shop\n", "note: '.cwasm' was renamed to '.native'; rebuild to write '.native'\n"),
+    )
     # Its images end in another word, and hold another engine's machine code.
-    let mut old = read_bytes!(at.root.join(image)).unwrap()
+    let mut old = bytes
     old = [old.slice(0, old.len() - 8)..., "HDCWASM1".to_utf8()...]
     write_bytes!(at.root.join("old.cwasm"), old).unwrap()
     refused := at.hd!(["--engine", "native", "old.cwasm"])

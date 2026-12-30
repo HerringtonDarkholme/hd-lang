@@ -21,7 +21,7 @@ Every build knows its target engine.
 `EngineTarget` is not the output format (scalar Wasm), which stays in the
 toolchain key. Every target emits standard scalar Wasm that every engine runs;
 a target only tunes speed. A module that no other engine gets (`hd run`, `hd
-test`, the REPL and a `.cwasm` on `native`) may also use what only `native`
+test`, the REPL and a `.native` image on `native`) may also use what only `native`
 has (`WasmFeatures`): wide arithmetic, and functions in hd's low-level IR
 (`selfhost/src/low`), which become QBE's input without Wasm's instructions.
 

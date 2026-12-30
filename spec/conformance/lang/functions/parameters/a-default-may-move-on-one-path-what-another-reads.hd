@@ -1,0 +1,87 @@
+# test: a default moves a value on one path, and on another gives a reference that the value held
+# Spec 07 Default Values: fn.default.eval; Spec 13: ref.dep.scope.temporary.
+# expect-stdout: made3fixed made3two
+# expect-stdout: made3fixed made3one
+# expect-stdout: made3fixed made3three
+# expect-stdout: made3one made3two
+struct Part:
+    s: string
+
+struct Whole:
+    part: Part
+
+impl Whole:
+    fn whole(&self) -> &Part:
+        &self.part
+
+    fn owned(self) -> Part:
+        self.part
+
+FIXED := Part { s: "fixed" }
+
+fn make(s: string) -> Whole:
+    Whole { part: Part { s: s + "" } }
+
+fn some(w: &Whole) -> Option[&Whole]:
+    .Some(w)
+
+fn taken(parts: List[&Part]) -> bool:
+    parts.is_empty()
+
+fn moved(w: Whole) -> bool:
+    w.part.s == ""
+
+fn pick['a](go: bool, a: &'a Part, b: &'a Part) -> &'a Part:
+    if go: a else: b
+
+# New objects of the same sizes take the room of any that was freed too early.
+fn churn() -> string:
+    junk := [for k in 0..40 => box(make("made${k}"))]
+    junk[3].part.s
+
+# One path moves the list, and another gives what it holds.
+fn list(
+    go: bool,
+    p: &Part = match [&make("one").part, &make("two").part]:
+        t =>
+            if go:
+                _ := taken(t)
+                &FIXED
+            else:
+                t[1]
+) -> string:
+    churn() + p.s
+
+fn arms(
+    go: bool,
+    p: &Part = match some(&make("one")):
+        .Some(t) =>
+            if go:
+                _ := moved(make("two"))
+                &FIXED
+            else:
+                &t.part
+        .None => &FIXED
+) -> string:
+    churn() + p.s
+
+fn beside(
+    go: bool,
+    p: &Part = match (make("two"), &make("three")):
+        (t, u) =>
+            if go:
+                _ := moved(t)
+                &FIXED
+            else:
+                u.whole()
+) -> string:
+    churn() + p.s
+
+fn both(go: bool, p: &Part = pick(go, &make("one").owned(), make("two").whole())) -> string:
+    churn() + p.s
+
+pub fn main() -> void $ Console:
+    println("${list(true)} ${list(false)}")
+    println("${arms(true)} ${arms(false)}")
+    println("${beside(true)} ${beside(false)}")
+    println("${both(true)} ${both(false)}")

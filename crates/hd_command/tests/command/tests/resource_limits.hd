@@ -119,7 +119,7 @@ it("checks for a time limit only in the image of a limited run"):
     exits(&again, 0)
     assert_equal(again.stdout, plain.stdout)
     refused := at.hd!(
-        ["--engine=native", "--time-limit=10s", "build/release/spin.cwasm", "--", "10"],
+        ["--engine=native", "--time-limit=10s", "build/release/spin.native", "--", "10"],
     )
     assert(refused.status != 0, refused.stdout)
     assert(refused.stderr.contains("built without the checks"), refused.stderr)

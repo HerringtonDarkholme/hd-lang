@@ -1,0 +1,13 @@
+# test: a default that refers to a temporary which each iteration of a comprehension makes is an error
+# Spec 07 Default Values: fn.default.eval; Spec 13 Reference Scopes: ref.dep.scope.loop.
+struct User:
+    name: string
+
+fn make(n: i32) -> User:
+    User { name: "user${n}" }
+
+fn name(user: &User = [for n in 0..3 => &make(n)][1]) -> string: # diagnostic: local-reference-outlives-local
+    user.name
+
+pub fn main() -> void $ Console:
+    println(name())

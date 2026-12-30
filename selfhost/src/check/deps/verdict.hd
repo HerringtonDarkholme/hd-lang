@@ -27,7 +27,7 @@ use pkg.check.deps.regions.{
     Solution,
     TOP_LEVEL,
 }
-use pkg.check.deps.scope.{Nodes, Scope, within}
+use pkg.check.deps.scope.{made_anew, Nodes, Scope, within}
 use pkg.check.deps.run.{Regions, no_regions}
 use pkg.check.deps.sig.{DepSig, NO_SOURCE, PATH, STATIC, within as slots_within}
 use pkg.check.deps.words.{CALLER_PLACE_MESSAGE, Row, Words, kept_message}
@@ -707,7 +707,7 @@ impl['a] Uses['a]:
         if (
             w.lo <= at
             && at < w.hi
-            && (!kept || !w.looped || (holder != NONE && within((w.loop_lo, w.loop_hi), holder)))
+            && (!kept || !w.looped || (holder != NONE && made_anew((w.loop_lo, w.loop_hi), holder)))
         ):
             return true
         for o in &w.of:
@@ -720,7 +720,11 @@ impl['a] Uses['a]:
                 .None => true
             if !covered:
                 return false
-            if kept && s.around._0 < s.around._1 && (holder == NONE || !within(s.around, holder)):
+            if (
+                kept
+                && s.around._0 < s.around._1
+                && (holder == NONE || !made_anew(s.around, holder))
+            ):
                 return false
         true
 
@@ -843,7 +847,7 @@ impl['a] Uses['a]:
             earlier := if covered:
                 # In scope, but a binding declared outside the local's loop
                 # may hold an earlier iteration's reference.
-                if !loops || st.is_none() || (holder != NONE && within(s.around, holder)):
+                if !loops || st.is_none() || (holder != NONE && made_anew(s.around, holder)):
                     continue
                 true
             else:
