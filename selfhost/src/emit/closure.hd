@@ -556,7 +556,7 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
         let next: usize = 0
         for r in &args:
             next = indirect.spread(em, *r, &tys, next)?
-    made := provider.pass_to_value(em, i, t)?
+    provider.pass_row(em, i)?
     params.push(em.code.ptr())
     results := em.classes_of(em.ty_of(i))?
     match em.calls.get(&i):
@@ -573,7 +573,7 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
         .None => pass
     em.results(i, if suspends: em.ty_of(i) else: result)?
     own.arguments_ended(em, i, &args)
-    provider.release(em, i, made)
+    provider.release(em, i)
 
 ## Takes a count on each capture held by value or shared, for a body that
 ## the entry statement of its root says owns them.

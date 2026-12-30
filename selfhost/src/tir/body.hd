@@ -202,6 +202,10 @@ pub enum Providers:
     None
     Pairs(start: u32, len: u32)
     Context(value: u32)
+    ## In a link's own copy alone, the record of the values it passes: the
+    ## provider of each key of its callee's row, then its context, or `NONE` for
+    ## an empty one, when the callee takes one (`pkg.evidence`).
+    Passed(record: u32)
 
 impl Providers:
     ## The three footer words.
@@ -210,6 +214,7 @@ impl Providers:
             .None => (0, 0, 0)
             .Pairs(start, len) => (1, start, len)
             .Context(value) => (2, value, 0)
+            .Passed(record) => (3, record, 0)
 
 ## Where a place starts.
 pub enum PlaceRoot:
@@ -522,7 +527,13 @@ impl Body:
             return 0
         match self.call_footer(i):
             .Some(at) =>
-                if self.extra[at] == 0 && self.extra[at + 2] == 0: self.extra[at + 1] else: 0
+                # What a call passes leaves the last word of the footer.
+                if self.extra[at] == 3:
+                    self.extra[at + 2]
+                else if self.extra[at] == 0 && self.extra[at + 2] == 0:
+                    self.extra[at + 1]
+                else:
+                    0
             .None => 0
 
     pub fn call_providers(&self, i: usize) -> Providers:
@@ -533,6 +544,8 @@ impl Body:
             return .Pairs(self.extra[at + 1], self.extra[at + 2])
         if kind == 2:
             return .Context(self.extra[at + 1])
+        if kind == 3:
+            return .Passed(self.extra[at + 1])
         .None
 
     ## The callee of `Call` or `Await` `i`.

@@ -41,6 +41,7 @@ use pkg.tir.tag.{
     CLOSURE,
     COPY_STRUCT,
     DEFAULT_CALL,
+    GIVEN,
     INTRINSIC,
     I_EMPTY,
     I_STR_INDEX,
@@ -70,7 +71,6 @@ use pkg.tir.tag.{
     STORE,
     SWITCH_INT,
     SWITCH_TAG,
-    TAG_NAMES,
 }
 use pkg.tir.tag_map.{TagMap, preview}
 use pkg.tir.topo.{PlaceView, view}
@@ -600,7 +600,7 @@ tests:
 
     it("prices every tag of the catalog"):
         assert_equal(FIXED.len(), 64)
-        assert(TAG_NAMES.len() <= FIXED.len())
+        assert(usize(GIVEN) <= FIXED.len())
 
     it("prices a call by what it lowers to"):
         let mut t = builder(9, KIND_FN)

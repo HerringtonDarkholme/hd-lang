@@ -733,7 +733,8 @@ plus the canonical self type in its instance key. **Arguments** are
 listed in parameter order; their instructions appear earlier in the
 enclosing block's list in source order, which is how named arguments
 keep their evaluation order. **Providers** (`Providers`, 3 words) are
-`None`, `(required key, borrowed provider)` pairs, or one context `Ref`.
+`None`, `(required key, borrowed provider)` pairs, or one context `Ref`; in a
+link's copy, the values that the call passes, in the order of its callee's row.
 `Call`, `CallValue`, `DefaultCall`, `Await` and `AwaitValue` share that
 footer; a stored suspension has an empty argument prefix. Identity keys
 keep exact signature-row lookup. Projected keys carry checked borrowed
@@ -848,6 +849,17 @@ count there.
 | --- | --- | --- |
 | `With` | a: `[(key, provider value)]`, b: body `Block` | the block's type (`$.with`). Each value is a trait value of its key; a pair whose key is a context type spreads that context value |
 | `ContextNew` | a: `[(key, provider value)]`, as for `With` | the reusable context's type (`$.context`) |
+
+A link's copy has none of `With`, `ProviderGet` and `ContextNew`:
+`selfhost/src/evidence/arguments.hd` makes providers ordinary values there, and
+no stored body has one of the tags below.
+
+| Tag | Operands | Type rule |
+| --- | --- | --- |
+| `Given` | a: the number of a hidden parameter | that parameter's key, or the context type of a closure's or an open row; at the function's entry alone |
+| `ContextFind` | a: context, b: key | `key`: the context's nearest provider of it, lent |
+| `ContextEntry` | a: context, b: position in the context type's row | the key there, lent |
+| `ContextMake` | a: base context or `NONE`, b: `[(provider value, key, given)]` | a counted context: the entries, then the base's. An entry that is `given` moves its count in, and the `Retain` after the instruction counts the others |
 
 **Control flow and cleanup**
 

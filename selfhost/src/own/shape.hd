@@ -13,6 +13,8 @@ use pkg.tir.tag.{
     CALL,
     CALL_VALUE,
     COERCE,
+    CONTEXT_ENTRY,
+    CONTEXT_FIND,
     CONTEXT_NEW,
     CONTINUE,
     C_PROVIDER_AS_REF,
@@ -23,6 +25,7 @@ use pkg.tir.tag.{
     DROP,
     FLAG_CLEAR,
     FLAG_SET,
+    GIVEN,
     GUARD,
     HOLE,
     IF,
@@ -160,7 +163,15 @@ pub fn is_borrowed_coercion(b: &Body, v: u32) -> bool:
 
 ## Whether value `v` carries only loans (`Body::loan_value`).
 pub fn is_loan_value(b: &Body, v: u32) -> bool:
-    is_borrow(b, v) || is_borrowed_coercion(b, v)
+    is_borrow(b, v) || is_borrowed_coercion(b, v) || is_lent_provider(b, v)
+
+## Whether `v` is a provider or a context that a parameter or a context lends, in a
+## link's own copy (`pkg.evidence`).
+pub fn is_lent_provider(b: &Body, v: u32) -> bool:
+    if is_const(v):
+        return false
+    t := b.tags.get(usize(v)).unwrap_or(HOLE)
+    t == GIVEN || t == CONTEXT_FIND || t == CONTEXT_ENTRY
 
 ## The `borrow` read whose value `v` is, itself or forwarded.
 pub fn loan_read(b: &Body, v: u32) -> u32?:

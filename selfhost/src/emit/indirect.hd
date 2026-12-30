@@ -21,11 +21,9 @@
 ## census. Else each value built in memory costs one address, and code is
 ## constant for each value, field or call, whatever a value's size.
 use pkg.emit.cell
-use pkg.emit.closure
 use pkg.emit.code.HEAP
 use pkg.emit.emitter.Em
 use pkg.emit.frame
-use pkg.emit.layout.Leaf
 use pkg.emit.op
 use pkg.emit.own
 use pkg.emit.place
@@ -580,20 +578,19 @@ pub fn give(em: &mut Em, r: u32, base: u32, t: u32, user: u32?) -> Result[void, 
 # Calls.
 
 ## Emits call `i` through its callee's worker, which writes its result where
-## the call plans it. `.None` when it has none, else the context made for the
-## call.
-pub fn call(em: &mut Em, i: u32, callee: u32, lends: u64, first: u64?) -> Result[(u32?)?, string]:
+## the call plans it. False when it has none.
+pub fn call(em: &mut Em, i: u32, callee: u32, lends: u64, first: u64?) -> Result[bool, string]:
     c := &em.link.callees[usize(callee)]
     if !c.gives_block:
-        return .Ok(.None)
+        return .Ok(false)
     key := c.key
     lent := lends | c.promoted
     let (base, off) = destination(em, i, em.ty_of(i))?
-    made := em.arguments(i, callee, lent, first)?
+    em.arguments(i, callee, lent, first)?
     address(em, base, off)
     em.code.call(Sym.Part(key, SymPart.Indirect))
     landed(em, i)?
-    .Ok(.Some(made))
+    .Ok(true)
 
 ## Pushes argument `r`, which gives the parameters of types `params` from
 ## `next` on: the one it is, or one for each member of a spread tuple. Gives

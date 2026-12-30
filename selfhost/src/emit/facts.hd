@@ -6,7 +6,6 @@
 ## Cost: one pass over the body and its operands. Each instruction finds
 ## its sub-body and loop from its parent, which an explicit stack resolves
 ## first, so the nesting of the source takes no native depth.
-use pkg.own.call_row.transfers
 use pkg.own.shape.lends_arg
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -23,7 +22,7 @@ use pkg.tir.body.{
 use pkg.tir.count.boundary
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
-use pkg.tir.topo.{step, topology, view}
+use pkg.tir.topo.{step, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.NEVER
 
@@ -84,9 +83,8 @@ pub struct Facts:
     ## (`own::storage::RecursiveBindings`).
     pub recursive: Map[u32, bool]
     pub self_local: Map[u32, u32]
-    ## The call that may take over each provider a `With` holds, by the
-    ## scope and the pair (`own::call_row::transfers`).
-    pub transfers: Map[(u32, u32), u32]
+    ## Whether some instruction gives, finds or makes a provider or a context.
+    pub provides: bool
     ## A number past every anchor the body names.
     pub anchor_len: u32
 
@@ -154,12 +152,10 @@ pub fn live_tail(b: &Body, blk: u32) -> u32:
         .None => tail
 
 ## How a use treats its value's count: it leaves it, or takes it; or, for a
-## block's tail, the block's owner may; or a context takes provider
-## `k` of a key's trait, by [`GIVES`]` + k`.
+## block's tail, the block's owner may.
 pub let LEAVES: u32 = 0
 pub let TAKES: u32 = 1
 pub let TAIL: u32 = 2
-pub let GIVES: u32 = 3
 
 fn operand_at(b: &Body, v: u32) -> usize:
     if is_const(v): b.len() + usize(v & ~CONST_BIT) else: usize(v)
@@ -194,15 +190,12 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
         captured: {},
         recursive: {},
         self_local: {},
-        transfers: {},
+        provides: false,
         anchor_len: u32(b.len()),
     }
     for a in &b.anchors:
         if *a != NONE && *a >= f.anchor_len:
             f.anchor_len = *a + 1
-    if b.tags.contains(&tag.WITH):
-        for (scope, pair, call) in &transfers(b, &topology(b)).rows:
-            f.transfers[(scope, pair)] = call
     for l in &b.label_inst:
         f.labelled[*l] = true
     for l in &b.cap_local:
@@ -244,14 +237,13 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
             row := b.record(b.b[i])
             for c in row[0]..row[0] + row[1]:
                 captured[(b.a[i], b.cap_local[usize(c)])] = true
+        else if t >= tag.GIVEN:
+            f.provides = true
         part := part_root(b, i)
         slots(b, i, &mut words)
         # A value's end is a use here.
         used := part_use(b, i)
-        # A context's operands are its providers, in order.
-        let given: u32 = 0
         for w in &words:
-            given += 1
             if w.slot.is_block():
                 if b.tags.get(usize(w.value)) != .Some(tag.BLOCK):
                     continue
@@ -280,8 +272,6 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
                     if lends_arg(b, i, k):
                         continue
                     if owned.get(next_owned) == .Some((u32(i), k)): TAKES else: LEAVES
-                .Provider =>
-                    if t == tag.CONTEXT_NEW: GIVES + given - 1 else: LEAVES
                 _ => LEAVES
             f.uses_left[usize(w.value)] += 1
             f.last_user[usize(w.value)] = u32(i)
@@ -422,10 +412,10 @@ fn part_root(b: &Body, i: usize) -> u32:
         _ => NONE
 
 tests:
-    use std.testing.{assert, assert_equal}
-    use pkg.tir.body.{ELABORATED, KIND_FN, Place, Proj}
+    use std.testing.assert_equal
+    use pkg.tir.body.{ELABORATED, Proj}
     use pkg.tir.builder.builder
-    use pkg.types.pool.{STRING, VOID}
+    use pkg.types.pool.VOID
 
     ## A body that makes `n` closures, each of one empty block.
     fn closures(n: u32) -> Body:

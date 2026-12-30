@@ -16,9 +16,24 @@
 ## Cost: each pass is linear in the body and in the calls asked of it.
 use pkg.emit.facts.{Facts, facts}
 use pkg.emit.provider.signature
-use pkg.emit.request.{GIVES, HELD, Inst, Link, PROMOTE_ARGS, ROOT, SUSPENDS, WORKER}
-use pkg.emit.signed.DynCall
+use pkg.emit.request.{
+    CallKind,
+    GIVES,
+    HELD,
+    Inst,
+    Link,
+    PROMOTE_ARGS,
+    ROOT,
+    ROW_PARAMS,
+    SUSPENDS,
+    Target,
+    WORKER,
+}
+use pkg.emit.signed.{DynCall, Row}
 use pkg.emit.susp.may_wait
+use pkg.evidence.arguments
+use pkg.evidence.verify
+use pkg.evidence.arguments.{Function, Passes, Rows}
 use pkg.memory.built
 use pkg.memory.by_value
 use pkg.memory.by_value.Takes
@@ -28,7 +43,7 @@ use pkg.memory.homes.holds_blocks
 use pkg.memory.reads
 use pkg.memory.reads.Runs
 use pkg.memory.verify.{check, filled}
-use pkg.tir.body.Body
+use pkg.tir.body.{Body, has_footer}
 use pkg.tir.tag
 use pkg.tir.topo.{is_await, subs}
 use pkg.types.intern.NONE
@@ -51,6 +66,15 @@ pub fn run(
 ) -> Result[(Facts, bool), string]:
     if link.verifies() && twice(asks):
         return .Err("two functions of one sub-body")
+    given := rows(link, b, asks)?
+    let wants: Rows? = if link.verifies(): .Some(given.clone()) else: .None
+    arguments.run(&mut link.cx, b, given)?
+    match &wants:
+        .Some(rows) =>
+            match verify.check(&link.cx, b, rows):
+                .Some(why) => return .Err("a provider of the link: $why")
+                .None => pass
+        .None => pass
     let (calls, awaits) = (takes(link, b, asks), counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
@@ -73,6 +97,114 @@ pub fn run(
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
     .Ok((f, blocks))
+
+# What each function of `asks` takes for its row, and what its calls pass.
+fn rows(link: &mut Link, b: &Body, asks: &List[Ask]) -> Result[Rows, string]:
+    let mut out = Rows {}
+    # The calls of a function value.
+    let mut values: List[u32] = []
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t == tag.WITH || t == tag.CONTEXT_NEW:
+            out.any = true
+            for k in 0..b.record_len(b.a[i]) / 2:
+                context(link, b.record_at(b.a[i], 2 * k), &mut out)
+            if t == tag.CONTEXT_NEW:
+                context(link, b.ty[i], &mut out)
+        else if t == tag.PROVIDER_GET:
+            out.any = true
+        else if has_footer(t):
+            if t == tag.CALL_VALUE:
+                values.push(u32(i))
+            match b.call_providers(i):
+                .None => pass
+                _ => out.any = true
+    let mut made_by: List[u32] = []
+    for ask in asks:
+        inst := ask.inst
+        let mut f = Function {
+            sub: inst.sub,
+            keys: [],
+            value: inst.sub != 0,
+            open: inst.flags & ROW_PARAMS != 0,
+        }
+        if inst.sub == 0:
+            f.keys = inst.row.clone()
+        else:
+            if made_by.is_empty():
+                made_by = makers(b)
+            row := function_row(link, b.ty[usize(made_by[usize(inst.sub)])])?
+            f.keys = row.keys.clone()
+            f.open = row.open
+        out.functions.push(f)
+        for (at, target) in &inst.calls:
+            i := call_at(b, *at)
+            match passes(link, b, i, target)?:
+                .Some(p) => out.calls.push(p)
+                .None => pass
+    out.any = out.any || !out.calls.is_empty() || !values.is_empty()
+    if values.is_empty():
+        return .Ok(out)
+    # A function value takes a context whatever its row, and no target says so.
+    sub := if asks.len() == b.sub_root.len(): [] else: subs(b)
+    let mut asked: List[bool] = List::filled(b.sub_root.len(), false)
+    for ask in asks:
+        asked[usize(ask.inst.sub)] = true
+    for i in &values:
+        if sub.is_empty() || asked[usize(sub[usize(*i)])]:
+            row := function_row(link, b.value_ty(b.a[usize(*i)]).unwrap_or(NONE))?
+            out.calls.push(Passes { call: *i, keys: [], row: .Some(row) })
+    .Ok(out)
+
+fn context(link: &mut Link, t: u32, out: &mut Rows) -> void:
+    if out.contexts.contains_key(&t):
+        return
+    match link.context_keys(t):
+        .Some(keys) => out.contexts[t] = keys
+        .None => pass
+
+# The closure that makes each sub-body.
+fn makers(b: &Body) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.sub_root.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] == tag.CLOSURE && out[usize(b.a[i])] == NONE:
+            out[usize(b.a[i])] = u32(i)
+    out
+
+fn function_row(link: &mut Link, t: u32) -> Result[Row, string]:
+    link.fn_row(t).ok_or("a row of no function type")
+
+# What call `i`, which reaches `target`, passes; `.None` for no provider and no
+# context.
+fn passes(link: &mut Link, b: &Body, i: u32, target: &Target) -> Result[Passes?, string]:
+    if !has_footer(b.tags[usize(i)]) || b.tags[usize(i)] == tag.CALL_VALUE:
+        return .Ok(.None)
+    let kind: (&CallKind)? = match target:
+        .Default(c, _, _) => .Some(&c.kind)
+        _ =>
+            target.call().map(fn(c): &c.kind)
+    match kind:
+        .Some(.Instance(at)) =>
+            c := &link.callees[usize(at)]
+            takes := c.flags & ROW_PARAMS != 0
+            if c.row.is_empty() && !takes:
+                return .Ok(.None)
+            let row: Row? = if takes: .Some(c.param_row.copy()) else: .None
+            return .Ok(.Some(Passes { call: i, keys: c.row.clone(), row }))
+        # It enters a step in the context of the function that asks for it.
+        .Some(.Intrinsic(key, _)) if key == "step_foreign" =>
+            row := Row { keys: [], open: true }
+            return .Ok(.Some(Passes { call: i, keys: [], row: .Some(row) }))
+        _ => pass
+    let .Dyn(_) = target else:
+        return .Ok(.None)
+    let slot: DynCall? = .None
+    match &mut link.signed:
+        .Some(signed) => slot = signed.call(&mut link.cx, b, usize(i))
+        .None => pass
+    match slot.and_then(fn(s): s.row):
+        .Some(row) => .Ok(.Some(Passes { call: i, keys: [], row: .Some(row) }))
+        .None => .Ok(.None)
 
 # What the link makes of each sub-body of `asks`.
 fn runs(link: &mut Link, b: &Body, f: &Facts, asks: &List[Ask]) -> Result[List[Runs?], string]:

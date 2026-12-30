@@ -83,7 +83,6 @@ fn forwards(t: u8) -> bool:
         || t == tag.GUARD
         || t == tag.IF
         || t == tag.LOOP
-        || t == tag.WITH
         || t == tag.MATCH
         || t == tag.SWITCH_TAG
         || t == tag.SWITCH_INT
@@ -155,7 +154,7 @@ fn join(b: &Body, i: u32, classes: &mut Classes) -> void:
     t := b.tags[usize(i)]
     x := b.a[usize(i)]
     w := b.b[usize(i)]
-    if t == tag.BLOCK || t == tag.LOOP || t == tag.WITH:
+    if t == tag.BLOCK || t == tag.LOOP:
         classes.link(b, i, w)
     else if t == tag.BREAK:
         match b.label_inst.get(usize(x)):

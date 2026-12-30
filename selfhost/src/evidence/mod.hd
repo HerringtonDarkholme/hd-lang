@@ -1,0 +1,5 @@
+## How a function has the providers of its requirement row, once a link knows
+## each call's row: as parameters, as values and as arguments, and nothing that
+## a backend looks up. `arguments` writes that into the link's own copy of a body, and
+## `verify` checks it.
+pub use self.{arguments, verify}

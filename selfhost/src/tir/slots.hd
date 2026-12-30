@@ -21,6 +21,7 @@ use pkg.tir.tag.{
     BLOCK,
     BREAK,
     COERCE,
+    CONTEXT_MAKE,
     CONTEXT_NEW,
     COPY_STRUCT,
     DEFER,
@@ -82,6 +83,8 @@ enum Layout:
     # A record of `(key, value)` pairs.
     PairsConsume
     PairsProvider
+    # A record of `(value, key, whether it is given)` entries.
+    Entries
     # A call's arguments, then its three provider words.
     CallArgs
     # A switch's `(key, Block)` cases, then a default or `NONE`.
@@ -138,6 +141,8 @@ fn layout_b(tag: u8) -> Layout:
         return .EachConsume
     if tag == COPY_STRUCT:
         return .PairsConsume
+    if tag == CONTEXT_MAKE:
+        return .Entries
     if tag == SWITCH_TAG || tag == SWITCH_INT:
         return .Cases
     # An intrinsic lends its operands.
@@ -241,6 +246,16 @@ fn pairs(b: &Body, w: u32, slot: Slot, out: &mut List[Operand]) -> void:
     rec := usize(w) + 1
     words(b, rec + 1, rec + usize(b.at(usize(w)).unwrap_or(0)), 2, slot, out)
 
+# A new context takes the count of an entry that it is given, and copies any
+# other.
+fn entries(b: &Body, w: u32, out: &mut List[Operand]) -> void:
+    let at = usize(w) + 1
+    end := min(at + usize(b.at(usize(w)).unwrap_or(0)), b.extra.len())
+    while at < end:
+        let slot: Slot = if b.at(at + 2).unwrap_or(0) != 0: .Consume else: .Lend
+        out.push(Operand { at: .Extra(at), value: b.extra[at], slot })
+        at += 3
+
 fn place(b: &Body, w: u32, slot: Slot, out: &mut List[Operand]) -> void:
     if w & BARE_LOCAL == 0:
         rec := usize(w) + 1
@@ -258,6 +273,7 @@ fn call(b: &Body, i: usize, w: u32, out: &mut List[Operand]) -> void:
         .Pairs(start, len) =>
             words(b, usize(start) + 1, usize(start) + usize(len), 2, .ProviderRef, out)
         .Context(_) => words(b, footer + 1, footer + 2, 1, .Provider, out)
+        .Passed(record) => each(b, record, .ProviderRef, out)
         .None => pass
 
 fn walk(b: &Body, i: usize, k: u8, w: u32, layout: Layout, out: &mut List[Operand]) -> void:
@@ -280,6 +296,7 @@ fn walk(b: &Body, i: usize, k: u8, w: u32, layout: Layout, out: &mut List[Operan
         .EachInst => return each(b, w, .Inst, out)
         .PairsConsume => return pairs(b, w, .Consume, out)
         .PairsProvider => return pairs(b, w, .Provider, out)
+        .Entries => return entries(b, w, out)
         .CallArgs => return call(b, i, w, out)
         .Cases =>
             pairs(b, w, .Block, out)
@@ -536,6 +553,10 @@ fn values_of(b: &Body, i: usize, w: u32, kind: u8, out: &mut List[Use]) -> void:
             x += 2
     else if kind == 2:
         value_at(b, footer + 1, .Lend, out)
+    else if kind == 3:
+        rec := usize(b.extra[footer + 1])
+        for x in rec + 1..min(rec + 1 + usize(b.at(rec).unwrap_or(0)), b.extra.len()):
+            value_at(b, x, .Lend, out)
 
 fn value_at(b: &Body, x: usize, role: Role, out: &mut List[Use]) -> void:
     v := b.extra[x]
@@ -571,6 +592,7 @@ fn words_of(
         .EachInst => out.push((from, from + n, 1))
         .PairsConsume => out.push((from + 1, from + n, 2))
         .PairsProvider => out.push((from + 1, from + n, 2))
+        .Entries => out.push((from, from + n, 3))
         .Cases =>
             out.push((from + 1, from + n, 2))
             if n % 2 == 1:
@@ -583,6 +605,9 @@ fn words_of(
                         .Pairs(start, len) =>
                             out.push((usize(start) + 1, usize(start) + usize(len), 2))
                         .Context(_) => out.push((footer + 1, footer + 2, 1))
+                        .Passed(record) =>
+                            rec := usize(record)
+                            out.push((rec + 1, rec + 1 + b.record_len(record), 1))
                         .None => pass
                 .None => pass
         _ => pass
@@ -675,7 +700,7 @@ tests:
 
     it("a call's arguments and providers read the same both ways"):
         # Arguments 1, a constant and 2, then the footer.
-        for footer in [[0u32, 0, 0], [1, 8, 4], [2, 0, 0]]:
+        for footer in [[0u32, 0, 0], [1, 8, 4], [2, 0, 0], [3, 8, 0]]:
             let mut b = shaped(CALL, NONE, 1)
             b.extra = [0, 6, 1, CONST_BIT, 2]
             b.extra.extend(footer)

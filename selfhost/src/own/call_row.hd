@@ -62,7 +62,7 @@ pub fn counts(b: &Body, cx: *dyn OwnCx, topo: &Topology, out: &mut List[Wanted])
     let mut cold: List[bool] = List::filled(b.sub_root.len(), false)
     for sub in &sub_bodies(b, cx):
         cold[usize(*sub)] = true
-    for (scope, operand, call) in found:
+    for (scope, operand, call, _) in found:
         if cold[usize(topo.sub[usize(scope)])] || !row_calls[usize(call)]:
             continue
         key := b.extra[usize(b.a[usize(scope)]) + 1 + 2 * usize(operand)]
@@ -70,8 +70,9 @@ pub fn counts(b: &Body, cx: *dyn OwnCx, topo: &Topology, out: &mut List[Wanted])
             out.push(wanted(RELEASE, scope, AT_OPERATION, PART_OPERAND, operand, R_LAST_USE))
 
 pub struct Transfers:
-    ## Each scope, the provider's place in it and the call that may take it.
-    pub rows: List[(u32, u32, u32)] = []
+    ## Each scope, the provider's place in it, the call that may take it and the
+    ## `Drop` that ends it otherwise.
+    pub rows: List[(u32, u32, u32, u32)] = []
     pub work: usize = 0
 
 ## The scoped owners a call at the end of their scope may take.
@@ -154,7 +155,7 @@ pub fn transfers(b: &Body, topo: &Topology) -> Transfers:
                 && topo.pos[usize(drop)] > topo.pos[i]
                 && preceding[usize(drop)] == word(i)
             ):
-                out.rows.push((word(i), word(k), tails[i]))
+                out.rows.push((word(i), word(k), tails[i], drop))
     out
 
 # `n` scopes in a row, each providing a fresh value to a call at its end.

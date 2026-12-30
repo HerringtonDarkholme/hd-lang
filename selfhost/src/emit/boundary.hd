@@ -11,7 +11,7 @@
 ## Cost: two passes over the body and one over its types, then one visit of
 ## each read of a parameter and, for a closure, of its own instructions.
 use pkg.emit.emitter.Em
-use pkg.emit.facts.{Facts, GIVES, LEAVES, TAIL}
+use pkg.emit.facts.{Facts, LEAVES, TAIL}
 use pkg.emit.layout.{COUNTED, Cx, INPUT_OWNED, INPUT_TRANSFER, TRACKED}
 use pkg.emit.own.{AT_ENTRY, PART_LOCAL, input_transfers, stated_reason}
 use pkg.emit.sym.Reason
@@ -157,10 +157,6 @@ fn consumers(cx: &mut Cx, b: &Body, f: &Facts) -> List[u32]:
                 continue
         else if f.blk[u] != f.blk[v]:
             continue
-        else if how >= GIVES:
-            key := b.record_at(b.a[u], 2 * usize(how - GIVES))
-            if !cx.is_trait_value(key):
-                continue
         else if b.tags[u] == tag.COERCE && lends_operand(cx, b, u):
             continue
         if cx.needs_drop(b.ty[v]) && owned_value(b, v):

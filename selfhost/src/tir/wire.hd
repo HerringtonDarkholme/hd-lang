@@ -42,6 +42,7 @@ use pkg.tir.tag.{
     C_CLOSURE_TO_FN,
     C_WEAKEN,
     DEFAULT_CALL,
+    GIVEN,
     HOLE,
     ITEM_REF,
     OPS_A,
@@ -1045,7 +1046,8 @@ fn loan_slot(r: &mut Reader) -> LoanSlot?:
     .Some(LoanSlot { call, arg, path, origin, expand: expand == 1 })
 
 fn read_columns(b: &mut Body, d: &mut Dec) -> bool?:
-    b.tags = d.bytes(word(TAG_NAMES.len()))?
+    # What only a link writes into its own copy is no stored body's.
+    b.tags = d.bytes(u32(GIVEN))?
     for tag in &b.tags:
         if TAG_NAMES[usize(*tag)].is_empty():
             return .None

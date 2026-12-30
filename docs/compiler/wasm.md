@@ -223,7 +223,7 @@ what the spec names as intrinsic or what only it can build.
 | --- | --- |
 | this design | `docs/compiler/wasm.md` §23 |
 | the backend up to units: layouts and emission from TIR | `selfhost/src/emit` (§23.44) |
-| what a link decides about a body, written into its copy as TIR | `selfhost/src/memory`, run by `selfhost/src/emit/linked.hd` |
+| what a link decides about a body, written into its copy as TIR | `selfhost/src/evidence` (§23.26) and `selfhost/src/memory`, run by `selfhost/src/emit/linked.hd` |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
 | `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
@@ -1488,7 +1488,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   may lend an open parameter even when the value takes an owning argument. Weakening a suspending function
   value to an ordinary constructor preserves its argument convention. The
   body runs over the resulting frame. Function-value calls pass the
-  context selected from the callee type's row (`provider.hd`, `pass_to_value`). An
+  context selected from the callee type's row (§23.26). An
   open row forwards the caller's context with nearer `$.with` providers
   in front, as docs/compiler/back-half.md §12.4 describes.
 - **Cancellation.** Each point's cancellation branch cancels the child
@@ -1908,8 +1908,24 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
 ### 23.26 Requirement Rows And Context Values
 
 The backend lowers requirement rows with row parameters, function values
-whose row changes and `$.Context` values on the linear backend
-(`selfhost/src/emit/provider.hd`), after docs/compiler/back-half.md §12.4.
+whose row changes and `$.Context` values, after docs/compiler/back-half.md
+§12.4. Which value each call passes is decided on TIR, once per linked body:
+`selfhost/src/evidence/arguments.hd` rewrites the link's copy so that
+providers are ordinary values, as Koka passes evidence and GHC dictionaries.
+`selfhost/src/emit/provider.hd` translates the result.
+
+- **Providers as values.** A function's hidden parameters are its `Given`s,
+  and a call lists what it passes (`Providers.Passed`), in the order of its
+  callee's row. `$.with` becomes a plain `Scope`, `$.use` a read of the
+  provider's value, and a context is a value too: `ContextMake` builds one,
+  `ContextFind` looks a key up in one and `ContextEntry` reads the entry of
+  a key that the context's type lists. The retain and the release of a
+  context stand in the body, and a context made for the next call is built
+  as that call pushes it, so a resumed call builds none.
+  `selfhost/src/evidence/verify.hd` checks in a verifying link that each call
+  passes its callee's row and ends exactly the context made for it. The pass
+  is linear in the body: a scope's keys go on a stack per key, and a lookup
+  reads its top.
 
 - **A context** is a counted runtime buffer whose elements are
   16-byte entries: a key id (`i64`, the first 64 bits of the key's
@@ -1956,8 +1972,8 @@ whose row changes and `$.Context` values on the linear backend
   transfers its operand's count when ownership gives it one consumer.
   Borrowed sources and spread entries take copies. A shadowed direct
   operand releases the count it transferred to the constructor, using
-  its stated operand packet. A spread in `$.with` reads each entry into
-  provider locals, borrowed from the value.
+  its stated operand packet. A spread in `$.with` reads each entry as a
+  value borrowed from the context.
 - **Dynamic calls.** A vtable slot of a method whose row lists a key or
   names a row parameter of its trait, or that has row parameters, takes
   one context last: the caller cannot know the implementation's row,

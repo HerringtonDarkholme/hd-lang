@@ -115,12 +115,9 @@ pub fn through(
     for k in 1..args.len():
         params.extend((*em.classes_of(em.ty_of(args[k]))?).clone())
         cold_operand(em, i, k, args[k], to.transfers.get(k).unwrap_or(false), .None)?
-    let made: u32? = .None
-    match &to.row:
-        .Some(row) =>
-            params.push(em.code.ptr())
-            made = provider.pass_row(em, i, row.copy())?
-        .None => pass
+    if to.row.is_some():
+        params.push(em.code.ptr())
+        provider.pass_row(em, i)?
     match buffer:
         .Some(l) =>
             em.code.get(l)
@@ -138,7 +135,7 @@ pub fn through(
     loaded := match &found:
         .Some(v) => v.loaded
         .None => false
-    if (loaded || made.is_some()) && gives != NONE && em.link.cx.is_block(gives):
+    if (loaded || provider.made(em, i).is_some()) && gives != NONE && em.link.cx.is_block(gives):
         # A release would write over the frame that the result lies in.
         at := em.code.local(em.code.ptr())
         em.code.set(at)
@@ -154,7 +151,7 @@ pub fn through(
                 em.code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
                 again(em, was)
         .None => pass
-    provider.release(em, i, made)
+    provider.release(em, i)
 
 ## Pushes operand `k`, `r`, of cold call `i`, which `transfers` its count into
 ## the frame. With `child`, a copy is only made while that local is 0: a

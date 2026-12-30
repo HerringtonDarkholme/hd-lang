@@ -20,7 +20,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.slots.{Operand, slots}
-use pkg.tir.tag.{BLOCK, BREAK, CALL_VALUE, CLOSURE, READ, REF, SCOPE, STORE}
+use pkg.tir.tag.{BLOCK, BREAK, CLOSURE, READ, REF, SCOPE, STORE}
 use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
 
@@ -78,12 +78,7 @@ pub fn clear_sub_params(b: &mut Body, sub: usize) -> void:
 
 ## The arguments `CallValue` `i` lends (`lending_call_args_record`).
 pub fn call_lends(b: &Body, i: usize) -> u32:
-    if b.tags.get(i) != .Some(CALL_VALUE):
-        return 0
-    match b.call_footer(i):
-        .Some(at) =>
-            if b.extra[at] == 0 && b.extra[at + 2] == 0: b.extra[at + 1] else: 0
-        .None => 0
+    b.call_lends(i)
 
 ## The instruction behind the same-value coercions of value `v`.
 pub fn direct_value(b: &Body, v: u32) -> usize?:

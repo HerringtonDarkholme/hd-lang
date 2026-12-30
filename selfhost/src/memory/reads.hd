@@ -350,6 +350,10 @@ pub fn effects(t: u8) -> (bool, bool):
         || t == tag.FLAG_SET
         || t == tag.FLAG_CLEAR
         || t == tag.IS
+        || t == tag.GIVEN
+        || t == tag.CONTEXT_FIND
+        || t == tag.CONTEXT_ENTRY
+        || t == tag.CONTEXT_MAKE
     )
     if still:
         return (false, false)
@@ -359,8 +363,6 @@ pub fn effects(t: u8) -> (bool, bool):
         || t == tag.DEFAULT_CALL
         || t == tag.DROP
         || t == tag.RELEASE
-        || t == tag.PROVIDER_GET
-        || t == tag.CONTEXT_NEW
     )
     (true, !called)
 

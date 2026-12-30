@@ -15,6 +15,7 @@ use pkg.emit.ordering
 use pkg.emit.ordering.B_CMP
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
+use pkg.emit.provider
 use pkg.emit.request.{OPTIMIZED, THREADS, WIDE_ARITHMETIC}
 use pkg.emit.closure.GLUE
 use pkg.emit.sym.{Global, Helper, Import, Sym, with_parts}
@@ -163,9 +164,7 @@ pub fn intrinsic(
         em.code.call(host("thread_spawn", [em.code.ptr()], [I32]))
         return em.store(i)
     if key == "step_foreign":
-        match em.scope.context:
-            .Some(c) => em.code.get(c)
-            .None => em.code.addr(0)
+        provider.pass_row(em, i)?
         em.code.helper(Helper.StepForeign)
         return em.store(i)
     if key == "descriptor_glue_mask":

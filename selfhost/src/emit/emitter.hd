@@ -38,7 +38,6 @@ use pkg.emit.constant
 use pkg.emit.copied
 use pkg.emit.loan.{Borrows, Shared}
 use pkg.emit.provider
-use pkg.emit.provider.Providers
 use pkg.emit.susp
 use pkg.emit.susp.Susp
 use pkg.emit.susp_end
@@ -95,6 +94,7 @@ use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.opt.builds.optimizes
+use pkg.own.shape.is_lent_provider
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -184,7 +184,6 @@ pub enum Task:
     ## Case `k` of a switch no branch answers, and the cases after it.
     Case(i: u32, k: u32)
     ## The end of a `$.with` that provided `n` keys.
-    Provided(n: usize)
     ## The arms of guard `i`, whose condition's value goes to local `to`.
     Guarded(i: u32, to: u32)
     ## The end of a guard's condition `cond`, whose value goes to `to`.
@@ -299,8 +298,12 @@ pub struct Em:
     ## the link's printed paths.
     frame_paths: Map[u32, u32]
     displayed: Map[u32, string]
-    ## The providers in scope (`provider.hd`).
-    pub scope: Providers
+    ## The first local of each hidden parameter: the provider of each key of the
+    ## function's row, then its context (`provider.hd`).
+    pub hidden: List[u32]
+    ## How many statements of its root block ran at the function's entry
+    ## (`provider.enter`).
+    pub prologue: u32
     ## The captures held by value, each at its offset in the environment;
     ## the frame's one area for the images calls pass as environments; and
     ## whether the frame holds an object a call may read.
@@ -592,7 +595,8 @@ pub fn new_em(link: Link) -> Em:
         frame_index: {},
         frame_paths: {},
         displayed: {},
-        scope: Providers::none(),
+        hidden: [],
+        prologue: 0,
         captured: {},
         spill: .None,
         pinned: false,
@@ -653,9 +657,10 @@ fn lowers(t: u8) -> bool:
         || t == tag.UNREACHABLE
         || t == tag.INTRINSIC
         || t == tag.BOX
-        || t == tag.WITH
-        || t == tag.PROVIDER_GET
-        || t == tag.CONTEXT_NEW
+        || t == tag.GIVEN
+        || t == tag.CONTEXT_FIND
+        || t == tag.CONTEXT_ENTRY
+        || t == tag.CONTEXT_MAKE
         || t == tag.DEFAULT_CALL
         || t == tag.REF_DYN
         || t == tag.REF_IDENTITY
@@ -761,19 +766,17 @@ impl Em:
             self.locals[*l] = box([for k in 0..vs.len() => first + u32(k)])
             for v in &*vs:
                 params.push(*v)
-        self.scope = Providers::none()
+        self.hidden = []
         if self.sub == 0:
-            for k in &inst.row:
-                d := u32(params.len())
-                self.scope.enter(*k, (d, d + 1))
+            for _ in &inst.row:
+                self.hidden.push(u32(params.len()))
                 params.push(address)
                 params.push(address)
-        let context: u32? = if self.sub != 0 || inst.flags & ROW_PARAMS != 0:
+        let context: u32? = .None
+        if self.sub != 0 || inst.flags & ROW_PARAMS != 0:
+            context = .Some(u32(params.len()))
+            self.hidden.push(u32(params.len()))
             params.push(address)
-            .Some(u32(params.len()) - 1)
-        else:
-            .None
-        row := provider.open(self, made_by, context)?
         let mut results = (*self.classes_of(ret)?).clone()
         # A worker writes a result kept in memory where its caller says.
         worker := (
@@ -853,7 +856,7 @@ impl Em:
             self.name_cell(inst.key, "once")
             onces.enter(self, &results, ret)?
         if suspending:
-            susp.open(self, context)
+            susp.open(self)
         if self.sub != 0:
             # Only a frame that its code built runs a suspending closure,
             # and it holds the captures.
@@ -899,9 +902,7 @@ impl Em:
                 indirect.take_params(self, &arrivals)?
             if self.counting:
                 susp.hold_referents(self, &plocals)?
-        match context:
-            .Some(c) => provider.enter(self, c, &row)
-            .None => pass
+        provider.enter(self, root)?
         if self.counting:
             own.open_exit(self)
             own.bind_loans(self)?
@@ -1005,14 +1006,13 @@ impl Em:
             f.name_local(susp.FRAME, "frame")
         if self.sub != 0:
             f.name_local(if suspending: 1 else: 0, "env")
-        held := self.scope.locals()
-        for n in 0..held.len():
-            let (data, vtable) = held[n]
-            f.name_local(data, "provider$n")
-            f.name_local(vtable, "provider$n.vtable")
-        match context:
-            .Some(c) => f.name_local(c, "ctx")
-            .None => pass
+        for n in 0..self.hidden.len():
+            at := self.hidden[n]
+            if context == .Some(at):
+                f.name_local(at, "ctx")
+                continue
+            f.name_local(at, "provider$n")
+            f.name_local(at + 1, "provider$n.vtable")
 
     ## Names the Wasm locals of each local of the body: one of several values
     ## by the path of each in it.
@@ -1094,8 +1094,8 @@ impl Em:
         let counts = false
         for t in &b.local_ty:
             counts = counts || self.needs_drop(*t)
-        for t in &b.ty:
-            counts = counts || self.needs_drop(*t)
+        for i in 0..b.len():
+            counts = counts || !is_lent_provider(b, u32(i)) && self.needs_drop(b.ty[i])
         self.counted_bodies[self.body_at] = counts
         counts
 
@@ -1504,7 +1504,6 @@ impl Em:
                 .PointEnd(ended) =>
                     loan.cancel_left(self, ended)
                     self.close()
-                .Provided(n) => self.scope.leave(n)
                 .Guarded(i, to) => self.guarded(i, to)?
                 .Referred(i, blk) => dyn_value.own_made(self, i, self.b.b[usize(blk)], blk)
                 .Known(to, value) =>
@@ -1529,6 +1528,8 @@ impl Em:
             self.code.block(op.BLOCK)
             self.open(.Brk(blk))
         let mut items = statements(&*self.b, blk)
+        if self.facts.provides:
+            items = items.filter(fn(i): provider.stands(self, *i))
         let mut tail = self.b.b[usize(blk)]
         match dead_from(&*self.b, &items, tail):
             .Some(k) =>
@@ -1717,13 +1718,6 @@ impl Em:
         if t == tag.RETAIN:
             return own.retain(self, a)
         if t == tag.DROP:
-            match self.b.decode_place(a):
-                .Some(p) =>
-                    match p.root:
-                        .Value(v) if p.proj.is_empty() && provider.is_taken(self, v) =>
-                            return .Ok(())
-                        _ => pass
-                .None => pass
             return own.drop(self, i, a, w)
         if t == tag.LOAN_BEGIN:
             return loan.begin(self, i, a, w)
@@ -1750,19 +1744,12 @@ impl Em:
             return self.call(i)
         if t == tag.DEFAULT_CALL:
             return self.default_call(i)
-        if t == tag.PROVIDER_GET:
-            return provider.read(self, i, self.b.extra[usize(a) + 1])
-        if t == tag.CONTEXT_NEW:
-            return provider.new_context(self, i, &self.b.record(a))
-        if t == tag.WITH:
-            n := provider.open_scope(self, i, &self.b.record(a))?
-            _ := self.slot(i)?
-            self.code.block(op.BLOCK)
-            self.open(.Plain)
-            self.work.push(.Provided(n))
-            self.work.push(.Close)
-            self.enter(w, i)
-            return .Ok(())
+        if t == tag.CONTEXT_FIND:
+            return provider.find(self, i, a, w)
+        if t == tag.CONTEXT_ENTRY:
+            return provider.entry(self, i, a, w)
+        if t == tag.CONTEXT_MAKE:
+            return provider.make(self, i)
         if t == tag.GUARD:
             to := self.code.local(I32)
             self.work.push(.Guarded(i, to))
@@ -2030,18 +2017,16 @@ impl Em:
         suspends := self.link.callees[usize(callee)].flags & SUSPENDS != 0
         if suspends:
             return self.call_cold(i, callee, &args)
-        match indirect.call(self, i, callee, lends, first)?:
-            .Some(made) =>
-                provider.release(self, i, made)?
-                self.mark_tail(i, start)
-                return .Ok(())
-            .None => pass
+        if indirect.call(self, i, callee, lends, first)?:
+            provider.release(self, i)?
+            self.mark_tail(i, start)
+            return .Ok(())
         c := &self.link.callees[usize(callee)]
         key := c.key
-        made := self.arguments(i, callee, lends | c.promoted, first)?
+        self.arguments(i, callee, lends | c.promoted, first)?
         self.code.call(Sym.Inst(key))
         self.results(i, ret)?
-        provider.release(self, i, made)?
+        provider.release(self, i)?
         self.mark_tail(i, start)
         .Ok(())
 
@@ -2052,7 +2037,7 @@ impl Em:
         match drive.block_on_of(self, i):
             .Some(on) => return drive.call_known(self, i, at, on)
             .None => pass
-        made := susp.cold_args(self, i, at, .None)?
+        susp.cold_args(self, i, at, .None)?
         let lent = false
         for r in args:
             k := usize(*r)
@@ -2061,7 +2046,7 @@ impl Em:
         key := self.link.callees[usize(at)].key
         self.code.call(if lent: Sym.Part(key, .Lent) else: Sym.Inst(key))
         self.results(i, self.ty_of(i))?
-        provider.release(self, i, made)?
+        provider.release(self, i)?
         .Ok(())
 
     ## `DefaultCall` `i`, an omitted argument: a call of its default's body
@@ -2078,23 +2063,23 @@ impl Em:
                     return .Err("a default of no function")
                 ret := c.ret
                 lends := c.lends
-                let made = self.arguments(i, at, lends, .None)?
+                self.arguments(i, at, lends, .None)?
                 if bracket:
                     self.forbid_by(1)
                 self.code.call(.Inst(self.link.callees[usize(at)].key))
                 if bracket:
                     self.forbid_by(0xFFFF_FFFF)
                 self.results(i, ret)?
-                provider.release(self, i, made)?
+                provider.release(self, i)?
                 if owned:
                     self.owned_refs[i] = true
                 .Ok(())
             _ => .Err("a default of no function")
 
     ## Pushes what call `i` gives callee `at` in the leaf ABI: its arguments
-    ## and its providers. Gives the context it built. `first` is the leading
-    ## `u64` that a crossing helper takes.
-    pub fn arguments(&mut self, i: u32, at: u32, lends: u64, first: u64?) -> Result[u32?, string]:
+    ## and its providers. `first` is the leading `u64` that a crossing helper
+    ## takes.
+    pub fn arguments(&mut self, i: u32, at: u32, lends: u64, first: u64?) -> Result[void, string]:
         args := self.b.call_args(usize(i))
         c := &self.link.callees[usize(at)]
         params := c.params.clone()
@@ -2113,7 +2098,7 @@ impl Em:
             let next = from
             for k in from..args.len():
                 next = indirect.spread(self, args[k], &params, next)?
-        provider.pass_to(self, i, at)
+        provider.pass_row(self, i)
 
     ## Stores the `ret` that call `i` gave, or ends the path when it gives
     ## none.

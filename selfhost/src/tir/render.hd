@@ -49,6 +49,7 @@ use pkg.tir.tag.{
     CLOSURE,
     COERCE,
     COERCIONS,
+    CONTEXT_MAKE,
     CONTEXT_NEW,
     COPY_STRUCT,
     C_ROW_ADAPT,
@@ -402,6 +403,12 @@ impl['a, 'b] Printer['a, 'b]:
             for k in 0..r.len() / 2:
                 pairs.push("${self.ty(r[2 * k])} ${self.value(r[2 * k + 1])}")
             out.push("[${pairs.join(" ")}]")
+        else if tag == CONTEXT_MAKE:
+            let mut entries: List[string] = []
+            for k in 0..r.len() / 3:
+                given := if r[3 * k + 2] != 0: "given " else: ""
+                entries.push("${self.ty(r[3 * k + 1])} $given${self.value(r[3 * k])}")
+            out.push("[${entries.join(" ")}]")
         else if tag == SWITCH_TAG:
             # Variant numbers stay numbers.
             let mut parts: List[string] = []
