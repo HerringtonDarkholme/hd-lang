@@ -26,6 +26,7 @@ use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.stable.{Stable, ZERO, stable}
 use pkg.hash.xxh3.{Hash128, xxh3_128, xxh3_128_prefix}
 use pkg.program.asker.Asker
+use pkg.program.build.AskedRows
 use pkg.program.red_green.{
     R_EXCLUSIVE,
     R_FIELDS,
@@ -43,7 +44,7 @@ use pkg.program.settings.Settings
 use pkg.program.walk.walk
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.wire.{Reader, Writer, reader, table_writer, writer}
+use pkg.types.wire.{Reader, WholeNames, Writer, reader, table_writer, whole_names, writer}
 
 # EntryKind wire tags shared with Rust host `cache_get` / `cache_put`.
 pub let KIND_OWNED: u8 = 0
@@ -504,6 +505,8 @@ pub struct Coordinator:
     summaries: Map[Hash128, SummaryEntry] = {}
     lifted: Map[Hash128, List[u32]] = {}
     rendered: Set[Hash128] = Set::new()
+    # Which stored names can still be read.
+    whole: WholeNames
     verifier: Verifier
     pub counters: Counters = Counters {}
     pub own_error: string = ""
@@ -515,7 +518,8 @@ pub fn new_coordinator(
 ) -> Coordinator:
     paths := box(Paths::new())
     v := verifier(settings.forget_reads)
-    Coordinator { host, settings, settings_bytes, paths, verifier: v }
+    whole := whole_names(box(AskedRows { asker: host }))
+    Coordinator { host, settings, settings_bytes, paths, whole, verifier: v }
 
 impl Coordinator:
     fn note_error(&mut self, msg: string) -> void:
@@ -541,6 +545,14 @@ impl Coordinator:
         else:
             ZERO
 
+    # The type arguments of an instance, unless the store lost the row of a deep
+    # type in them: what names the instance is then a miss.
+    fn readable(&mut self, args: List[u8]) -> List[u8]?:
+        if args.is_empty():
+            return .Some(args)
+        let mut r = reader(args)
+        if self.whole.tables(&mut r): .Some(r.give()) else: .None
+
     # Learns opaque instance rows from an `Instances.tell` / `Instances.store`
     # section in `cur` over `bytes`, zero-copy on already-known ids.
     fn learn_ids_at(&mut self, cur: &mut Cursor, bytes: &List[u8]) -> List[Hash128]?:
@@ -553,7 +565,7 @@ impl Coordinator:
                 cur.skip_blob(bytes)
                 continue
             item := cur.blob(bytes)
-            args := cur.blob(bytes)
+            args := self.readable(cur.blob(bytes))?
             let mut paths = self.paths
             def := intern_item_path(&mut *paths, &item)?
             self.nodes[id] = NodeRow { def, item, args }
@@ -579,7 +591,7 @@ impl Coordinator:
                 r.skip_blob()
                 continue
             item := r.blob()
-            args := r.blob()
+            args := self.readable(r.blob())?
             let mut paths = self.paths
             def := intern_item_path(&mut *paths, &item)?
             self.nodes[id] = NodeRow { def, item, args }

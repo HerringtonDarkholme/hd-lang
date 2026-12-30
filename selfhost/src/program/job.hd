@@ -72,7 +72,7 @@ use pkg.program.instances.{Instances, instances}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
-use pkg.program.build.{Build, new_build}
+use pkg.program.build.{AskedRows, Build, new_build}
 use pkg.program.cleaning.Cleaning
 use pkg.program.effects.{Told as Written, effects}
 use pkg.program.env.Env
@@ -116,6 +116,7 @@ use pkg.types.wire.{
     Deep,
     Reader,
     Tables,
+    WholeNames,
     Writer,
     deep_alone,
     learn_rows,
@@ -123,6 +124,7 @@ use pkg.types.wire.{
     reader,
     table_writer,
     tell_rows,
+    whole_names,
     writer,
 }
 
@@ -321,6 +323,8 @@ pub struct Stage:
     naming: *mut Naming
     # Red-green verifier for worker cache probes & stores.
     verifier: *mut Verifier
+    # Which stored names can still be read, for the cache probes.
+    whole: *mut WholeNames
     # Long-lived coordinator state when this instance runs coordinator jobs.
     coordinator: *mut ((*mut Coordinator)?)
     # Original settings bytes for spawning fresh inner collection stages.
@@ -375,6 +379,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         prepared: box(false),
         naming: box(naming()),
         verifier: v,
+        whole: box(whole_names(box(AskedRows { asker }))),
         coordinator: box(.None),
         settings_bytes,
     }
@@ -651,6 +656,8 @@ impl Stage:
         let mut counters = Counters {}
         let mut cache_hits: u32 = 0
         let mut cache_misses: u32 = 0
+        let mut shared_whole = self.whole
+        let whole = &mut *shared_whole
         let mut to_store: List[(Hash128, List[u8], List[u8], List[u32])] = []
         for i in 0..nodes.len():
             let (def, args) = nodes[i]
@@ -665,7 +672,23 @@ impl Stage:
                 .Some(
                     (told_span, summary_blob, has_copy, reads_span, bodies, deep_ok),
                 ) if deep_ok =>
-                    if v.unchanged_span(cr.bytes_ref(), reads_span._0, reads_span._1, false, false):
+                    # A name in what was told that no longer reads makes a miss.
+                    facts_at := told_span._0 + (if release: 16 else: 0)
+                    facts_end := told_span._0 + told_span._1
+                    let readable = facts_at >= facts_end
+                    if !readable:
+                        cr.seek(facts_at)
+                        readable = whole.stored(&mut cr)
+                    if (
+                        readable
+                        && v.unchanged_span(
+                            cr.bytes_ref(),
+                            reads_span._0,
+                            reads_span._1,
+                            false,
+                            false,
+                        )
+                    ):
                         if release:
                             if bodies.len() == 1 && told_span._1 >= 16:
                                 cr.seek(told_span._0)
@@ -959,6 +982,8 @@ impl Stage:
             ccnt.u32(cache_hits)
             ccnt.u32(cache_misses)
             _ := asker.ask("cache_count", &ccnt.bytes)
+        # The names in the answer may need rows made after the last body's.
+        build.flush_deep()
         counters.write(&mut out)
         _ := build.take_notes()
         out.bytes

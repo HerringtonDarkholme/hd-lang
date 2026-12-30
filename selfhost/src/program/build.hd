@@ -210,8 +210,8 @@ pub struct Build:
     pub glue: *Set[u32]
 
 # The rows of deep types, which the driver keeps for every instance and build.
-struct AskedRows:
-    asker: *mut dyn Asker
+pub struct AskedRows:
+    pub asker: *mut dyn Asker
 
 impl DeepRows for AskedRows:
     fn take(&mut self, hash: Hash128) -> List[u8]:
