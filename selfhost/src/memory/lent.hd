@@ -9,19 +9,27 @@
 ## - `Body.lent_values` lists the values with no count: a borrow, what forwards
 ##   one, each holder of a short loan, and such a trait value.
 ## - No `Retain` counts one, and its end is a `LoanEnd`, not a `Drop`.
-## - A local that holds one ends the same way, and its `LoanEnd` keeps why. No store releases what it held, and
-##   no exit does.
+## - A local that holds one ends the same way, and its `LoanEnd` keeps why. No
+##   store releases what it held, and no exit does.
 ##
 ## Each instruction keeps its number: one that goes leaves its block's list.
 ##
-## Cost: a few passes over the body, one over its block lists where a count goes,
-## and what the short loans take.
+## Cost: a pass over the body, one over its block lists where a count goes, and
+## what the short loans take.
 use std.collections.Set
 use pkg.emit.layout.{COUNTED, Cx}
 use pkg.memory.short
-use pkg.own.shape.{is_borrow, is_borrowed_coercion}
-use pkg.tir.body.{Body, LOWERED, is_const, word}
-use pkg.tir.count.{AT_OPERATION, AT_VALUE, PART_RESULT, R_LAST_PART, drop_reason, read_info}
+use pkg.own.shape.is_borrowed_coercion
+use pkg.tir.body.{BARE_LOCAL, Body, LOWERED, READ_BORROW, is_const, word}
+use pkg.tir.count.{
+    AT_OPERATION,
+    AT_VALUE,
+    PART_RESULT,
+    R_LAST_PART,
+    count_at,
+    drop_reason,
+    read_info,
+}
 use pkg.tir.splice.{push_record, vacate}
 use pkg.tir.tag
 use pkg.tir.topo.{subs, view}
@@ -29,17 +37,33 @@ use pkg.types.intern.NONE
 
 ## What a link knows of a body's calls that decides who holds a count.
 pub struct Links:
-    ## The calls of `ptr_ref`, and those that write nothing their caller can
-    ## reach. Only a body with some of the first needs the second.
+    ## The calls of `ptr_ref` that give a counted reference, and those that write
+    ## nothing their caller can reach. Only a body with some of the first needs
+    ## the second.
     pub refs: List[u32] = []
     pub quiet: List[u32] = []
-    ## The coercions to a trait value that make its table.
-    pub tables: Set[u32] = Set::new()
+    ## The coercions to a trait value that make its table, ascending.
+    pub tables: List[u32] = []
 
-# Whether a value of `t` can hold a loan and no count: a coercion, a wrapper, a
-# selection, or a scope that a borrow breaks out of.
-fn forwards(t: u8) -> bool:
-    (
+# What the pass asks of an instruction of each tag: whether it borrows, whether it
+# forwards a borrow, as a coercion, a wrapper, a selection or a scope that a borrow
+# breaks out of may, whether a local holds what it stores, whether it counts what
+# holds nothing, or nothing.
+let NOTHING: u8 = 0
+let BORROWS: u8 = 1
+let FORWARDS: u8 = 2
+let STORES: u8 = 3
+let COUNTS: u8 = 4
+let ASKED: List[u8] = [for t in 0..tag.TAG_NAMES.len() => asked(u8(t))]
+
+fn asked(t: u8) -> u8:
+    if t == tag.READ:
+        return BORROWS
+    if t == tag.STORE:
+        return STORES
+    if t == tag.DROP || t == tag.RETAIN || t == tag.RELEASE:
+        return COUNTS
+    forwards := (
         t == tag.NEW_STRUCT
         || t == tag.NEW_TUPLE
         || t == tag.NEW_VARIANT
@@ -50,41 +74,65 @@ fn forwards(t: u8) -> bool:
         || t == tag.SWITCH_TAG
         || t == tag.SWITCH_INT
     )
+    if forwards: FORWARDS else: NOTHING
 
 # Whether value `i` is a borrow or forwards one, as the stored body says.
 fn borrows(b: &Body, i: usize) -> bool:
-    is_borrow(b, word(i)) || forwards(b.tags[i]) && is_borrowed_coercion(b, word(i))
+    what := ASKED[usize(b.tags[i])]
+    if what == BORROWS:
+        return b.read_mode(i) == READ_BORROW
+    what == FORWARDS && is_borrowed_coercion(b, word(i))
 
 struct Found:
     values: List[bool]
+    any: bool = false
     ## The locals that hold a loan, by sub-body.
     locals: Set[(u32, u32)] = Set::new()
+    ## The statements that count.
+    counts: List[u32] = []
 
-fn find(cx: &mut Cx, b: &Body, links: &Links, sub: &List[u32]) -> Found:
+fn find(cx: &mut Cx, b: &Body, links: &Links) -> Found:
     let mut out = Found { values: List::filled(b.len(), false) }
+    # The stores of a loan, each after what it stores, and the trait values.
+    let mut stores: List[u32] = []
+    let mut traits: List[u32] = []
     for i in 0..b.len():
+        t := b.tags[i]
+        what := ASKED[usize(t)]
+        if what == NOTHING:
+            continue
+        if what == COUNTS:
+            out.counts.push(word(i))
+            continue
+        if what == STORES:
+            v := b.b[i]
+            if out.any && v != NONE && !is_const(v) && out.values[usize(v)]:
+                stores.push(word(i))
+            continue
         if borrows(b, i):
+            out.any = true
             out.values[i] = true
-            if b.tags[i] == tag.SCOPE:
+            if t == tag.SCOPE:
                 out.values[usize(b.a[i])] = true
-    for i in 0..b.len():
-        if b.tags[i] != tag.STORE || b.b[i] == NONE || is_const(b.b[i]):
-            continue
-        if out.values[usize(b.b[i])]:
-            p := view(b, b.a[i])
+        else if t == tag.COERCE && views(b, i):
+            traits.push(word(i))
+    if !stores.is_empty():
+        sub := subs(b)
+        for i in &stores:
+            p := view(b, b.a[usize(*i)])
             match p.local():
-                .Some(l) if p.whole() => _ := out.locals.insert((sub[i], l))
+                .Some(l) if p.whole() => _ := out.locals.insert((sub[usize(*i)], l))
                 _ => pass
-    for row in short.run(cx, b, &links.refs, &links.quiet, &mut out.values):
-        _ := out.locals.insert(row)
-    let mut kept: List[bool] = []
-    for i in 0..b.len():
-        if b.tags[i] != tag.COERCE || !views(b, i):
-            continue
-        if kept.is_empty():
-            kept = retained(b)
-        if !kept[i] && views_only(cx, b, links, &out.values, i):
-            out.values[i] = true
+    if !links.refs.is_empty():
+        for row in short.run(cx, b, &links.refs, &links.quiet, &mut out.values):
+            _ := out.locals.insert(row)
+        out.any = out.any || out.values.contains(&true)
+    if !traits.is_empty():
+        kept := retained(b, &out.counts)
+        for i in &traits:
+            if !kept[usize(*i)] && views_only(cx, b, links, &out.values, usize(*i)):
+                out.any = true
+                out.values[usize(*i)] = true
     out
 
 # Whether `i` makes a trait value of another value.
@@ -93,9 +141,10 @@ fn views(b: &Body, i: usize) -> bool:
     kind == tag.C_SUPERTRAIT || kind == tag.C_REF_TO_TRAIT_VALUE
 
 # The values that a statement counts where they are made.
-fn retained(b: &Body) -> List[bool]:
+fn retained(b: &Body, counts: &List[u32]) -> List[bool]:
     let mut out: List[bool] = List::filled(b.len(), false)
-    for i in 0..b.len():
+    for x in counts:
+        i := usize(*x)
         if b.tags[i] == tag.RETAIN && read_info(b, i).is_some_and(fn(c): c.at == AT_VALUE):
             out[usize(b.a[i])] = true
     out
@@ -105,7 +154,7 @@ fn retained(b: &Body) -> List[bool]:
 fn views_only(cx: &mut Cx, b: &Body, links: &Links, lent: &List[bool], i: usize) -> bool:
     a := b.a[i]
     from := b.value_ty(a).unwrap_or(NONE)
-    if links.tables.contains(&word(i)):
+    if links.tables.binary_search(&word(i)).is_ok():
         return cx.direct(from) && !cx.holds(from, COUNTED)
     match cx.reference(from):
         # A pair that lies behind a reference is its owner's.
@@ -115,33 +164,52 @@ fn views_only(cx: &mut Cx, b: &Body, links: &Links, lent: &List[bool], i: usize)
 
 ## Writes into `b` what holds no count, and takes out the counts of it.
 pub fn run(cx: &mut Cx, b: &mut Body, links: &Links) -> void:
-    sub := subs(b)
-    found := find(cx, b, links, &sub)
-    b.lent_values = [for i in 0..b.len() if found.values[i] => word(i)]
-    if b.phase == LOWERED || b.lent_values.is_empty():
+    found := find(cx, b, links)
+    if !found.any:
         return
-    let mut gone: List[bool] = List::filled(b.len(), false)
-    let any = false
-    for i in 0..b.len():
-        t := b.tags[i]
-        if t == tag.DROP:
-            match ends(b, &found, sub[i], i):
+    b.lent_values = [for i in 0..b.len() if found.values[i] => word(i)]
+    if b.phase == LOWERED:
+        return
+    # No function's local but those of `found` is asked for.
+    sub := if found.locals.is_empty(): [] else: subs(b)
+    let mut gone: List[u32] = []
+    for x in &found.counts:
+        i := usize(*x)
+        if b.tags[i] == tag.DROP:
+            match ends(b, &found, &sub, i):
                 .Stays => pass
                 .Lends => b.tags[i] = tag.LOAN_END
-                .Goes => gone[i] = true
-        else if t == tag.RETAIN || t == tag.RELEASE:
-            gone[i] = counts_lent(b, &found, sub[i], i)
-        any = any || gone[i]
-    b.exit_drops.retain(fn(row): !found.locals.contains(row))
-    if !any:
-        return
+                .Goes => gone.push(*x)
+        else if counts_lent(b, &found, &sub, i):
+            gone.push(*x)
+    if !found.locals.is_empty():
+        b.exit_drops.retain(fn(row): !found.locals.contains(row))
+    if !gone.is_empty():
+        unlist(b, &gone)
+
+# Takes what `gone` marks out of its blocks' lists. Cost: the lists.
+fn unlist(b: &mut Body, all: &List[u32]) -> void:
+    let mut gone: List[bool] = List::filled(b.len(), false)
+    for i in all:
+        gone[usize(*i)] = true
+    let mut kept: List[u32] = []
     for blk in 0..b.len():
-        if b.tags[blk] != tag.BLOCK || gone[blk]:
+        if b.tags[blk] != tag.BLOCK:
             continue
-        list := b.record(b.a[blk])
-        if list.any(fn(m): gone[usize(*m)]):
-            b.a[blk] = push_record(b, &[for m in &list if !gone[usize(*m)] => *m])
-    vacate(b, &gone)
+        list := b.a[blk]
+        n := b.record_len(list)
+        let k: usize = 0
+        while k < n && !gone[usize(b.record_at(list, k))]:
+            k += 1
+        if k == n:
+            continue
+        kept.clear()
+        for j in 0..n:
+            m := b.record_at(list, j)
+            if !gone[usize(m)]:
+                kept.push(m)
+        b.a[blk] = push_record(b, &kept)
+    vacate(b, all)
 
 # What becomes of a `Drop`.
 enum End:
@@ -151,7 +219,9 @@ enum End:
     ## It is of a part, whose owner ends it.
     Goes
 
-fn ends(b: &Body, found: &Found, sub: u32, i: usize) -> End:
+fn ends(b: &Body, found: &Found, sub: &List[u32], i: usize) -> End:
+    if b.a[i] & BARE_LOCAL != 0 && found.locals.is_empty():
+        return .Stays
     p := view(b, b.a[i])
     match (p.value(), p.local()):
         (.Some(v), _) =>
@@ -166,7 +236,9 @@ fn ends(b: &Body, found: &Found, sub: u32, i: usize) -> End:
                 .Lends
         (_, .Some(l)) =>
             # What lies behind a local's reference is not the local's.
-            if p.has_deref(b) || !found.locals.contains(&(sub, l)):
+            if found.locals.is_empty() || p.has_deref(b):
+                .Stays
+            else if !found.locals.contains(&(sub[i], l)):
                 .Stays
             else if p.whole():
                 .Lends
@@ -174,20 +246,22 @@ fn ends(b: &Body, found: &Found, sub: u32, i: usize) -> End:
                 .Goes
         _ => .Stays
 
-# Whether count statement `i` of function `sub` is of what holds no count.
-fn counts_lent(b: &Body, found: &Found, sub: u32, i: usize) -> bool:
+# Whether count statement `i` is of what holds no count.
+fn counts_lent(b: &Body, found: &Found, sub: &List[u32], i: usize) -> bool:
+    of := usize(b.a[i])
+    if count_at(b, i) == AT_VALUE:
+        return found.values[of]
+    if found.locals.is_empty() || b.tags[i] != tag.RELEASE:
+        return false
     let .Some(c) = read_info(b, i) else:
         return false
-    of := usize(b.a[i])
-    if c.at == AT_VALUE:
-        return found.values[of]
-    if c.at != AT_OPERATION || b.tags[i] != tag.RELEASE || c.part != PART_RESULT:
+    if c.at != AT_OPERATION || c.part != PART_RESULT:
         return false
     # What a store finds in such a local is no one's to release.
     if b.tags[of] != tag.STORE:
         return false
     p := view(b, b.a[of])
-    p.whole() && p.local().is_some_and(fn(l): found.locals.contains(&(sub, l)))
+    p.whole() && p.local().is_some_and(fn(l): found.locals.contains(&(sub[i], l)))
 
 ## What is wrong with who holds no count in `b`, after [`run`] with `links` and the
 ## passes behind it, `.None` for nothing: each value that the body lists lives on
@@ -204,19 +278,22 @@ pub fn check(cx: &mut Cx, b: &Body, links: &Links) -> string?:
     if b.phase == LOWERED:
         return .None
     sub := subs(b)
-    found := find(cx, b, links, &sub)
+    found := find(cx, b, links)
     for i in 0..b.len():
         if listed[i] && !found.values[i]:
             return .Some("%$i holds no count, and no other value's keeps what it names")
         if !listed[i] && borrows(b, i):
             return .Some("%$i borrows, and is said to hold a count")
-    for i in 0..b.len():
-        t := b.tags[i]
-        if t == tag.DROP:
-            match ends(b, &found, sub[i], i):
+        # `find` reads the body once, so a value has to come before its store.
+        if b.tags[i] == tag.STORE && b.b[i] != NONE && !is_const(b.b[i]) && usize(b.b[i]) > i:
+            return .Some("%$i stores %${b.b[i]}, which comes after it")
+    for x in &found.counts:
+        i := usize(*x)
+        if b.tags[i] == tag.DROP:
+            match ends(b, &found, &sub, i):
                 .Stays => pass
                 _ => return .Some("%$i drops what holds no count")
-        else if (t == tag.RETAIN || t == tag.RELEASE) && counts_lent(b, &found, sub[i], i):
+        else if counts_lent(b, &found, &sub, i):
             return .Some("%$i counts what holds no count")
     for row in &b.exit_drops:
         if found.locals.contains(row):
@@ -227,7 +304,7 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.emit.layout.{new_cx, new_env}
     use pkg.own.draft.{Draft, TEXT, draft}
-    use pkg.tir.body.{READ_BORROW, READ_COPY}
+    use pkg.tir.body.READ_COPY
     use pkg.tir.count.{Info, R_LAST_USE}
     use pkg.types.pool.{I32, VOID, new_pool}
 

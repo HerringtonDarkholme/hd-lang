@@ -17,7 +17,6 @@
 use pkg.emit.facts.{Facts, past_anchors}
 use pkg.emit.provider.function
 use pkg.emit.request.{
-    Call,
     CallKind,
     GIVES,
     HELD,
@@ -86,11 +85,15 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
                 .Some(why) => return .Err("a provider of the link: $why")
                 .None => pass
         .None => pass
-    let (calls, awaits) = (takes(link, b, asks)?, counting(b, asks))
+    let mut known = Links {}
+    let (calls, awaits) = (takes(link, b, asks, &mut known)?, counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
     functions := conventions(link, b, asks, &made_by)?
-    known := links(link, at, b, asks)
+    # A reference that counts nothing has no count to save.
+    known.refs.retain(fn(i): link.cx.needs_drop(b.ty[usize(*i)]))
+    if !known.refs.is_empty():
+        known.quiet = (*link.sites.quiet(at, b)).clone()
     let (mut facts, blocks) = passes.run(&mut link.cx, b, &functions, &known)?
     if link.verifies():
         match passes.check(&mut link.cx, b, &functions, &known):
@@ -215,8 +218,9 @@ fn passed(link: &mut Link, b: &Body, i: u32, target: &Target) -> Result[Passes?,
 
 # The calls of `asks` that may take an argument by value: of a promoted copy,
 # or of an operation that only reads what its operands refer to, in an item's
-# own function that keeps no frame over a wait.
-fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> Result[List[Takes], string]:
+# own function that keeps no frame over a wait. Notes in `known` what the calls
+# say of who holds a count, but for the quiet ones.
+fn takes(link: &Link, b: &Body, asks: &List[Ask], known: &mut Links) -> Result[List[Takes], string]:
     let mut out: List[Takes] = []
     # The request of an item's own function names its closures' calls too.
     let mut promoted: Map[u32, u64] = {}
@@ -227,6 +231,9 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> Result[List[Takes], string]
         for (i, target) in &ask.inst.calls:
             call := call_at(b, *i)
             let .Some(c) = target.call() else:
+                match target:
+                    .VTable(_) => known.tables.push(call)
+                    _ => pass
                 continue
             if b.tags[usize(call)] != tag.CALL:
                 continue
@@ -242,23 +249,11 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> Result[List[Takes], string]
                         .None => out.push(Takes { call, args, promoted: true })
                 .Builtin(_, _, args, _) if reads && args != 0 =>
                     out.push(Takes { call, args, promoted: false })
+                .Intrinsic(key, _) if key == "ptr_ref" => known.refs.push(call)
                 _ => pass
+    known.tables.sort()
+    known.refs.sort()
     .Ok(out)
-
-# What the calls of `asks` say of who holds a count.
-fn links(link: &mut Link, at: u32, b: &Body, asks: &List[Ask]) -> Links:
-    let mut out = Links {}
-    for ask in asks:
-        for (i, target) in &ask.inst.calls:
-            call := call_at(b, *i)
-            match target:
-                .VTable(_) => _ := out.tables.insert(call)
-                .Call(Call { kind: .Intrinsic(key, _) }) if key == "ptr_ref" => out.refs.push(call)
-                _ => pass
-    if !out.refs.is_empty():
-        out.refs.sort()
-        out.quiet = (*link.sites.quiet(at, b)).clone()
-    out
 
 # How each of `asks` is called. `made_by` is the
 # closure that makes each sub-body.

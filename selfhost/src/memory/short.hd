@@ -23,8 +23,9 @@
 ## leave the lender alone, and every holder's `Drop` in the origin's loop, one
 ## per path, ends the loan.
 ##
-## Cost: one census of a body that has an origin; then for each origin its holders' uses, and the instructions from it to
-## the loan's end or to the first that disturbs the lender.
+## Cost: one census of a body that has an origin; then for each origin its
+## holders' uses, and the instructions from it to the loan's end or to the
+## first that disturbs the lender.
 use std.collections.Set
 use pkg.emit.layout.{Cx, TRACKED}
 use pkg.memory.homes.IN_HOME
