@@ -100,7 +100,7 @@ fn digits(value: u64) -> List[u8]:
 >   %123 = Loop %122 - : ()
         i = i - 1
 >   %75 = Read copy [$3] : usize
->   %76 = Prim Sub [%75 1:usize] : usize
+>   %76 = Prim Sub overflow [%75 1:usize] : usize
 >   %77 = Store [$3] %76 : ()
 >   %118 = Block - : ()
         buf[i] = 49
@@ -143,7 +143,7 @@ fn digits(value: u64) -> List[u8]:
 >   %114 = LoanEnd [$5] : ()
         v = v / 10
 >   %115 = Read copy [$4] : u64
->   %116 = Prim Div [%115 10:u64] : u64
+>   %116 = Prim Div proven [%115 10:u64] : u64
 >   %117 = Store [$4] %116 : ()
     buf
 >   %124 = Read move [$2] : List[u8]
@@ -198,7 +198,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %25 = Read copy [$14] : i32
 >   %26 = Store [ptr %23] 1:i32 : ()
 >   %27 = Read copy [$15] : usize
->   %28 = Prim Add [%27 1:usize] : usize
+>   %28 = Prim Add overflow [%27 1:usize] : usize
 >   %29 = Store [*$13 .len] %28 : ()
 >   %30 = Break L3 - : never
 >   %31 = Block - : ()
@@ -234,7 +234,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %58 = Read copy [$11] : i32
 >   %59 = Store [ptr %56] 2:i32 : ()
 >   %60 = Read copy [$12] : usize
->   %61 = Prim Add [%60 1:usize] : usize
+>   %61 = Prim Add overflow [%60 1:usize] : usize
 >   %62 = Store [*$10 .len] %61 : ()
 >   %63 = Break L2 - : never
 >   %64 = Block - : ()
@@ -346,7 +346,7 @@ fn copied(n: usize) -> List[i32]:
 >   %37 = Read copy [$11] : i32
 >   %38 = Store [ptr %35] 2:i32 : ()
 >   %39 = Read copy [$12] : usize
->   %40 = Prim Add [%39 1:usize] : usize
+>   %40 = Prim Add overflow [%39 1:usize] : usize
 >   %41 = Store [*$10 .len] %40 : ()
 >   %42 = Break L2 - : never
 >   %43 = Block - : ()

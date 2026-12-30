@@ -18,7 +18,7 @@ fn bump(p: *mut Point) -> fn() -> void:
 >   %1 = Retain %10 Entry local $0 #0 : ()
     fn() -> void: p.x = p.x + 1
 >   %2 = Read copy [*$0 .x] : i32
->   %3 = Prim Add [%2 1:i32] : i32
+>   %3 = Prim Add wraps [%2 1:i32] : i32
 >   %4 = Store [*$0 .x] %3 : ()
 >   %5 = Drop [$0] : ()
 >   %6 = Block - : ()

@@ -25,7 +25,7 @@ impl dyn Greet:
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Drop [$1] : ()
->   %9 = Prim Mul [%7 2:usize] : usize
+>   %9 = Prim Mul wraps [%7 2:usize] : usize
 >   %10 = Block %9 : usize
 >   summary kept [] writes
 

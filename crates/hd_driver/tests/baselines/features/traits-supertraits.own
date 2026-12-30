@@ -72,7 +72,7 @@ fn widen(d: &dyn Dog) -> usize:
 >   %14 = Block - : usize
 >   %15 = Scope %14 [] : usize
 >   %16 = Drop [$2] : ()
->   %17 = Prim Add [%6 %15] : usize
+>   %17 = Prim Add wraps [%6 %15] : usize
 >   %18 = Block %17 : usize
 >   summary kept [] writes
 
@@ -109,7 +109,7 @@ fn loud[T < Dog](d: T) -> usize:
 >   %24 = Block - : usize
 >   %25 = Scope %24 [] : usize
 >   %26 = Drop [$2] : ()
->   %27 = Prim Add [%12 %25] : usize
+>   %27 = Prim Add wraps [%12 %25] : usize
 >   %28 = Block %27 : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
@@ -161,12 +161,12 @@ fn use_pup(p: Pup) -> usize:
 >   %35 = Block - : usize
 >   %36 = Scope %35 [] : usize
 >   %37 = Drop [$4] : ()
->   %38 = Prim Add [%25 %36] : usize
+>   %38 = Prim Add wraps [%25 %36] : usize
 >   %39 = Break L4 %38 : never
 >   %40 = Block - : usize
 >   %41 = Scope %40 [] : usize
 >   %42 = Drop [$2] : ()
->   %43 = Prim Add [%10 %41] : usize
+>   %43 = Prim Add wraps [%10 %41] : usize
 >   %44 = Block %43 : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot

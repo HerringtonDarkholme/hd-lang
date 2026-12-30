@@ -54,7 +54,18 @@ use std.rt.{map_hash_seed}
 use std.rt.{Drop, unique}
 use std.rt.{panic_with}
 use std.rt.{hash_key}
-use std.rt.{Buffer, copy_bytes, fill, load_u32, load_u64, room_bytes, size_of, store_u8, store_u32}
+use std.rt.{
+    Buffer,
+    copy_bytes,
+    fill,
+    load_u32,
+    load_u64,
+    needs_drop,
+    room_bytes,
+    size_of,
+    store_u8,
+    store_u32,
+}
 
 # 8-wide 64-bit SWAR SwissTable control bytes (Go 1.24 `internal/runtime/maps`):
 # - 0x00..=0x7F: occupied slot holding 7-bit h2(hash) (bit 7 = 0)
@@ -113,9 +124,12 @@ pub struct Map[K < Eq & Hash, V]:
 
 impl[K < Eq & Hash, V] !Copy for Map[K, V]
 
-# The map drops the slots in use; its buffer then frees the room.
+# The map drops the slots in use, if dropping one does anything; its buffer then
+# frees the room.
 impl[K < Eq & Hash, V] Drop for Map[K, V]:
     fn drop(&mut self) -> void:
+        if !needs_drop::[MapSlot[K, V]]():
+            return
         let index: usize = 0
         while index < self.used:
             _ := self.slots.at(index).read()
@@ -238,10 +252,11 @@ impl[K < Eq & Hash, V] Map[K, V]:
             self.seed = map_hash_seed()
         if self.used == 0:
             return
-        let index: usize = 0
-        while index < self.used:
-            _ := self.slots.at(index).read()
-            index += 1
+        if needs_drop::[MapSlot[K, V]]():
+            let index: usize = 0
+            while index < self.used:
+                _ := self.slots.at(index).read()
+                index += 1
         self.size = 0
         self.used = 0
         self.clear_index()
@@ -870,9 +885,10 @@ impl[K < Eq & Hash, V, 'a] Drop for MapDrain[K, V, 'a]:
     fn drop(&mut self) -> void:
         match self.items:
             .Some(items) =>
-                while self.at < self.end:
-                    _ := items.slots.at(self.at).read()
-                    self.at += 1
+                if needs_drop::[MapSlot[K, V]]():
+                    while self.at < self.end:
+                        _ := items.slots.at(self.at).read()
+                        self.at += 1
                 items.clear_index()
                 self.items = .None
             .None => pass

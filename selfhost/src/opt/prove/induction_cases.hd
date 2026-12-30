@@ -4,7 +4,7 @@
 use std.mem.swap
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Plain
-use pkg.opt.prove.facts.{Counter, Facts, NONNEG, facts}
+use pkg.opt.prove.facts.{Counter, Facts, facts}
 use pkg.opt.prove.signs
 use pkg.opt.prove.table.terms
 use pkg.tir.body.{
@@ -31,6 +31,7 @@ use pkg.tir.tag.{
     IF,
     NEW_STRUCT,
     NEW_TUPLE,
+    NONNEG,
     OR,
     P_ADD,
     P_EQ,

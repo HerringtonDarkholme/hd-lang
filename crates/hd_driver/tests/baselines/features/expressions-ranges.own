@@ -21,7 +21,7 @@ fn width(r: Range[usize]) -> usize:
 >   local $0 r: Range[usize] [param read]
 >   %0 = Read copy [$0 .end] : usize
 >   %1 = Read copy [$0 .start] : usize
->   %2 = Prim Sub [%0 %1] : usize
+>   %2 = Prim Sub wraps [%0 %1] : usize
 >   %3 = Block %2 : usize
 >   summary kept []
 
@@ -76,7 +76,7 @@ fn lens(xs: List[string]) -> usize:
 >   %30 = Store [$14] %29 : ()
 >   %31 = Read copy [$14] : usize
 >   %32 = Coerce 1:usize [Identity -] : usize
->   %33 = Prim Add [%31 %32] : usize
+>   %33 = Prim Add wraps [%31 %32] : usize
 >   %34 = Store [$2 .at] %33 : ()
 >   %35 = Read copy [$14] : usize
 >   %36 = Store [$4] %35 : ()
@@ -161,7 +161,7 @@ fn lens(xs: List[string]) -> usize:
 >   %105 = Block - : usize
 >   %106 = Scope %105 [] : usize
 >   %107 = Drop [$5] : ()
->   %108 = Prim Add [%66 %106] : usize
+>   %108 = Prim Add wraps [%66 %106] : usize
 >   %109 = Store [$1] %108 : ()
     n
 >   %122 = Read copy [$1] : usize

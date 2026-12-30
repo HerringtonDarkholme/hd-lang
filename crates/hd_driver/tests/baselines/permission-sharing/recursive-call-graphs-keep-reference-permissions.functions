@@ -6,8 +6,8 @@ std/rt.alloc/unlink#0
 std/rt.alloc/free_block#0
 rt:release_known
 rt:panic#0
-rt:panic#1
 rt:panic_with
+rt:panic#1
 rt:panic#2
 rt:entry_init
 rt:collect_poll

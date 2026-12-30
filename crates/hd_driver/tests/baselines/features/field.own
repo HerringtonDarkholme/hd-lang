@@ -24,7 +24,7 @@ fn read_field(r: Rec) -> usize:
 >   %8 = Break L0 %7 : never
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
->   %11 = Prim Add [%6 %10] : usize
+>   %11 = Prim Add wraps [%6 %10] : usize
 >   %12 = Intrinsic ParamOwned [0:i32] : bool
 >   %13 = Drop [$0] : ()
 >   %14 = Block - : ()

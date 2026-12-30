@@ -24,7 +24,7 @@
     global.set $stack
     block
       local.get $t0
-      i32.const 341 ;; &"gone"
+      i32.const 307 ;; &"gone"
       i32.store $heap offset=8
       local.get $t0
       i32.const 4

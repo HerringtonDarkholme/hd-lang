@@ -15,19 +15,18 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].len[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]" (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]" (func $"impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]" (param i32 i32)))
   (import "fixture" "impl Eq for string.eq" (func $"impl Eq for string.eq" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
-  (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.slots.ptr i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t6 i32) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t14 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.slots.ptr i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t6 i32) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64)
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
     global.get $stack
     global.get $stack_limit
@@ -312,10 +311,6 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t14
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable
@@ -340,24 +335,20 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t14
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable
       end
       local.get $initial.used
       i32.const 672 ;; &bytes[8]
-      local.set $t14
-      local.get $t14
+      local.set $initial.size
+      local.get $initial.size
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
       i32.const 0
-      local.set $t14
+      local.set $initial.size
       i64.load $heap
       i32.const 0
-      local.set $t14
+      local.set $initial.size
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i64]"
@@ -372,7 +363,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $gmask i32) (local $overwrite i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 20 |         self.record(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -399,10 +390,6 @@
           i32.load $heap
           i32.const 2097152
           i32.and
-          local.get $overwrite
-          i32.const 2097152
-          i32.and
-          i32.ne
           if
             call $rt:panic'2
             unreachable
@@ -453,20 +440,12 @@
                         local.get $self
                         i32.load $heap offset=16
                         i32.const 2
-                        local.tee $gmask
-                        i32.const 32
-                        i32.ge_u
-                        if
-                          call $rt:panic'3
-                          unreachable
-                        end
-                        local.get $gmask
                         i32.shr_u
                         local.tee $gmask
                         i32.const 1
                         i32.lt_u
                         if
-                          call $rt:panic'4
+                          call $rt:panic'3
                           unreachable
                         end
                         local.get $gmask
@@ -589,27 +568,11 @@
                                   local.set $self.low
                                   local.get $seed
                                   i32.const 32
-                                  local.tee $self.bits
-                                  i32.const 64
-                                  i32.ge_u
-                                  if
-                                    call $rt:panic'3
-                                    unreachable
-                                  end
-                                  local.get $self.bits
                                   i64.extend_i32_u
                                   i64.shr_u
                                   local.set $seed
                                   local.get $self.accumulator
                                   i32.const 32
-                                  local.tee $self.bits
-                                  i32.const 64
-                                  i32.ge_u
-                                  if
-                                    call $rt:panic'3
-                                    unreachable
-                                  end
-                                  local.get $self.bits
                                   i64.extend_i32_u
                                   i64.shr_u
                                   local.set $self.accumulator
@@ -644,7 +607,7 @@
                                     i64.ne
                                   end
                                   if
-                                    call $rt:panic'4
+                                    call $rt:panic'3
                                     unreachable
                                   end
                                   local.get $lx
@@ -678,7 +641,7 @@
                                     i64.ne
                                   end
                                   if
-                                    call $rt:panic'4
+                                    call $rt:panic'3
                                     unreachable
                                   end
                                   local.get $t1
@@ -713,7 +676,7 @@
                                     i64.ne
                                   end
                                   if
-                                    call $rt:panic'4
+                                    call $rt:panic'3
                                     unreachable
                                   end
                                   local.get $lx
@@ -748,7 +711,7 @@
                                     i64.ne
                                   end
                                   if
-                                    call $rt:panic'4
+                                    call $rt:panic'3
                                     unreachable
                                   end
                                   local.set $self.accumulator
@@ -762,26 +725,10 @@
                                   i64.xor
                                   local.set $seed
                                   i32.const 32
-                                  local.tee $self.bits
-                                  i32.const 64
-                                  i32.ge_u
-                                  if
-                                    call $rt:panic'3
-                                    unreachable
-                                  end
-                                  local.get $self.bits
                                   i64.extend_i32_u
                                   i64.shr_u
                                   local.get $self.accumulator
                                   i32.const 32
-                                  local.tee $self.bits
-                                  i32.const 64
-                                  i32.ge_u
-                                  if
-                                    call $rt:panic'3
-                                    unreachable
-                                  end
-                                  local.get $self.bits
                                   i64.extend_i32_u
                                   i64.shl
                                   i64.or
@@ -819,7 +766,7 @@
                     i64.const 255
                     i64.gt_u
                     if
-                      call $rt:panic'4
+                      call $rt:panic'3
                       unreachable
                     end
                     local.get $seed
@@ -828,14 +775,6 @@
                     local.set $seed
                     local.get $self.bits
                     i32.const 7
-                    local.tee $value'2
-                    i32.const 32
-                    i32.ge_u
-                    if
-                      call $rt:panic'3
-                      unreachable
-                    end
-                    local.get $value'2
                     i32.shr_u
                     local.get $gmask
                     i32.and
@@ -849,7 +788,7 @@
                           i32.const 107374182
                           i32.gt_u
                           if
-                            call $rt:panic'4
+                            call $rt:panic'3
                             unreachable
                           end
                           local.get $value'2
@@ -864,7 +803,7 @@
                           i64.const 4294967295
                           i64.gt_u
                           if
-                            call $rt:panic'4
+                            call $rt:panic'3
                             unreachable
                           end
                           local.get $self.low
@@ -894,7 +833,7 @@
                                 i32.const -9
                                 i32.gt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $hasher
@@ -904,24 +843,8 @@
                                 i64.ctz
                                 i32.wrap_i64
                                 i32.const 3
-                                local.tee $entry
-                                i32.const 32
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $entry
                                 i32.shr_u
                                 i32.const 2
-                                local.tee $entry
-                                i32.const 32
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $entry
                                 i32.shl
                                 local.set $entry
                                 i64.extend_i32_u
@@ -932,7 +855,7 @@
                                 i64.const 4294967295
                                 i64.gt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $lx
@@ -1046,7 +969,7 @@
                                 i64.const 1
                                 i64.lt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $self.accumulator
@@ -1063,14 +986,6 @@
                           local.get $self.low
                           local.get $self.low
                           i32.const 1
-                          local.tee $j
-                          i32.const 64
-                          i32.ge_u
-                          if
-                            call $rt:panic'3
-                            unreachable
-                          end
-                          local.get $j
                           i64.extend_i32_u
                           i64.shl
                           i64.const -1
@@ -1087,14 +1002,6 @@
                             i64.ctz
                             i32.wrap_i64
                             i32.const 3
-                            local.tee $j
-                            i32.const 32
-                            i32.ge_u
-                            if
-                              call $rt:panic'3
-                              unreachable
-                            end
-                            local.get $j
                             i32.shr_u
                             local.set $j
                             local.get $self
@@ -1142,7 +1049,7 @@
                             i32.const -2
                             i32.gt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $overwrite
@@ -1164,7 +1071,7 @@
                             i64.const 4294967295
                             i64.gt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $lx
@@ -1179,7 +1086,7 @@
                             i32.const -9
                             i32.gt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $hasher
@@ -1187,14 +1094,6 @@
                             i32.add
                             local.get $j
                             i32.const 2
-                            local.tee $hasher
-                            i32.const 32
-                            i32.ge_u
-                            if
-                              call $rt:panic'3
-                              unreachable
-                            end
-                            local.get $hasher
                             i32.shl
                             local.set $hasher
                             i64.extend_i32_u
@@ -1205,7 +1104,7 @@
                             i64.const 4294967295
                             i64.gt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $lx
@@ -1218,7 +1117,7 @@
                             i32.const -2
                             i32.gt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $hasher
@@ -1243,7 +1142,7 @@
                           i32.const -2
                           i32.gt_u
                           if
-                            call $rt:panic'4
+                            call $rt:panic'3
                             unreachable
                           end
                           local.get $value'2
@@ -1293,7 +1192,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $gmask i32) (local $overwrite i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 16 |         self.assign(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -1322,10 +1221,6 @@
               i32.load $heap
               i32.const 2097152
               i32.and
-              local.get $overwrite
-              i32.const 2097152
-              i32.and
-              i32.ne
               if
                 call $rt:panic'2
                 unreachable
@@ -1376,20 +1271,12 @@
                             local.get $self
                             i32.load $heap offset=16
                             i32.const 2
-                            local.tee $gmask
-                            i32.const 32
-                            i32.ge_u
-                            if
-                              call $rt:panic'3
-                              unreachable
-                            end
-                            local.get $gmask
                             i32.shr_u
                             local.tee $gmask
                             i32.const 1
                             i32.lt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $gmask
@@ -1512,27 +1399,11 @@
                                       local.set $self.low
                                       local.get $seed
                                       i32.const 32
-                                      local.tee $self.bits
-                                      i32.const 64
-                                      i32.ge_u
-                                      if
-                                        call $rt:panic'3
-                                        unreachable
-                                      end
-                                      local.get $self.bits
                                       i64.extend_i32_u
                                       i64.shr_u
                                       local.set $seed
                                       local.get $self.accumulator
                                       i32.const 32
-                                      local.tee $self.bits
-                                      i32.const 64
-                                      i32.ge_u
-                                      if
-                                        call $rt:panic'3
-                                        unreachable
-                                      end
-                                      local.get $self.bits
                                       i64.extend_i32_u
                                       i64.shr_u
                                       local.set $self.accumulator
@@ -1567,7 +1438,7 @@
                                         i64.ne
                                       end
                                       if
-                                        call $rt:panic'4
+                                        call $rt:panic'3
                                         unreachable
                                       end
                                       local.get $lx
@@ -1601,7 +1472,7 @@
                                         i64.ne
                                       end
                                       if
-                                        call $rt:panic'4
+                                        call $rt:panic'3
                                         unreachable
                                       end
                                       local.get $t1
@@ -1636,7 +1507,7 @@
                                         i64.ne
                                       end
                                       if
-                                        call $rt:panic'4
+                                        call $rt:panic'3
                                         unreachable
                                       end
                                       local.get $lx
@@ -1671,7 +1542,7 @@
                                         i64.ne
                                       end
                                       if
-                                        call $rt:panic'4
+                                        call $rt:panic'3
                                         unreachable
                                       end
                                       local.set $self.accumulator
@@ -1685,26 +1556,10 @@
                                       i64.xor
                                       local.set $seed
                                       i32.const 32
-                                      local.tee $self.bits
-                                      i32.const 64
-                                      i32.ge_u
-                                      if
-                                        call $rt:panic'3
-                                        unreachable
-                                      end
-                                      local.get $self.bits
                                       i64.extend_i32_u
                                       i64.shr_u
                                       local.get $self.accumulator
                                       i32.const 32
-                                      local.tee $self.bits
-                                      i32.const 64
-                                      i32.ge_u
-                                      if
-                                        call $rt:panic'3
-                                        unreachable
-                                      end
-                                      local.get $self.bits
                                       i64.extend_i32_u
                                       i64.shl
                                       i64.or
@@ -1742,7 +1597,7 @@
                         i64.const 255
                         i64.gt_u
                         if
-                          call $rt:panic'4
+                          call $rt:panic'3
                           unreachable
                         end
                         local.get $seed
@@ -1751,14 +1606,6 @@
                         local.set $seed
                         local.get $self.bits
                         i32.const 7
-                        local.tee $value'2
-                        i32.const 32
-                        i32.ge_u
-                        if
-                          call $rt:panic'3
-                          unreachable
-                        end
-                        local.get $value'2
                         i32.shr_u
                         local.get $gmask
                         i32.and
@@ -1772,7 +1619,7 @@
                               i32.const 107374182
                               i32.gt_u
                               if
-                                call $rt:panic'4
+                                call $rt:panic'3
                                 unreachable
                               end
                               local.get $value'2
@@ -1787,7 +1634,7 @@
                               i64.const 4294967295
                               i64.gt_u
                               if
-                                call $rt:panic'4
+                                call $rt:panic'3
                                 unreachable
                               end
                               local.get $self.low
@@ -1817,7 +1664,7 @@
                                     i32.const -9
                                     i32.gt_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $hasher
@@ -1827,24 +1674,8 @@
                                     i64.ctz
                                     i32.wrap_i64
                                     i32.const 3
-                                    local.tee $entry
-                                    i32.const 32
-                                    i32.ge_u
-                                    if
-                                      call $rt:panic'3
-                                      unreachable
-                                    end
-                                    local.get $entry
                                     i32.shr_u
                                     i32.const 2
-                                    local.tee $entry
-                                    i32.const 32
-                                    i32.ge_u
-                                    if
-                                      call $rt:panic'3
-                                      unreachable
-                                    end
-                                    local.get $entry
                                     i32.shl
                                     local.set $entry
                                     i64.extend_i32_u
@@ -1855,7 +1686,7 @@
                                     i64.const 4294967295
                                     i64.gt_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $lx
@@ -1969,7 +1800,7 @@
                                     i64.const 1
                                     i64.lt_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $self.accumulator
@@ -1986,14 +1817,6 @@
                               local.get $self.low
                               local.get $self.low
                               i32.const 1
-                              local.tee $j
-                              i32.const 64
-                              i32.ge_u
-                              if
-                                call $rt:panic'3
-                                unreachable
-                              end
-                              local.get $j
                               i64.extend_i32_u
                               i64.shl
                               i64.const -1
@@ -2010,14 +1833,6 @@
                                 i64.ctz
                                 i32.wrap_i64
                                 i32.const 3
-                                local.tee $j
-                                i32.const 32
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $j
                                 i32.shr_u
                                 local.set $j
                                 local.get $self
@@ -2065,7 +1880,7 @@
                                 i32.const -2
                                 i32.gt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $overwrite
@@ -2087,7 +1902,7 @@
                                 i64.const 4294967295
                                 i64.gt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $lx
@@ -2102,7 +1917,7 @@
                                 i32.const -9
                                 i32.gt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $hasher
@@ -2110,14 +1925,6 @@
                                 i32.add
                                 local.get $j
                                 i32.const 2
-                                local.tee $hasher
-                                i32.const 32
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $hasher
                                 i32.shl
                                 local.set $hasher
                                 i64.extend_i32_u
@@ -2128,7 +1935,7 @@
                                 i64.const 4294967295
                                 i64.gt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $lx
@@ -2141,7 +1948,7 @@
                                 i32.const -2
                                 i32.gt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $hasher
@@ -2166,7 +1973,7 @@
                               i32.const -2
                               i32.gt_u
                               if
-                                call $rt:panic'4
+                                call $rt:panic'3
                                 unreachable
                               end
                               local.get $value'2
@@ -2328,7 +2135,7 @@
         local.get $t1
         i32.ne
         if
-          call $rt:panic'5
+          call $rt:panic'4
           unreachable
         end
         local.get $t2
@@ -2391,10 +2198,6 @@
                   i32.load $heap
                   i32.const 2097152
                   i32.and
-                  local.get $self'3
-                  i32.const 2097152
-                  i32.and
-                  i32.ne
                   if
                     call $rt:panic'2
                     unreachable
@@ -2483,20 +2286,12 @@
                                 local.get $self'4
                                 i32.load $heap offset=16
                                 i32.const 2
-                                local.tee $gmask
-                                i32.const 32
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $gmask
                                 i32.shr_u
                                 local.tee $gmask
                                 i32.const 1
                                 i32.lt_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $gmask
@@ -2633,27 +2428,11 @@
                                           local.set $self.low
                                           local.get $seed
                                           i32.const 32
-                                          local.tee $self.bits
-                                          i32.const 64
-                                          i32.ge_u
-                                          if
-                                            call $rt:panic'3
-                                            unreachable
-                                          end
-                                          local.get $self.bits
                                           i64.extend_i32_u
                                           i64.shr_u
                                           local.set $seed
                                           local.get $self.accumulator
                                           i32.const 32
-                                          local.tee $self.bits
-                                          i32.const 64
-                                          i32.ge_u
-                                          if
-                                            call $rt:panic'3
-                                            unreachable
-                                          end
-                                          local.get $self.bits
                                           i64.extend_i32_u
                                           i64.shr_u
                                           local.set $self.accumulator
@@ -2688,7 +2467,7 @@
                                             i64.ne
                                           end
                                           if
-                                            call $rt:panic'4
+                                            call $rt:panic'3
                                             unreachable
                                           end
                                           local.get $lx
@@ -2722,7 +2501,7 @@
                                             i64.ne
                                           end
                                           if
-                                            call $rt:panic'4
+                                            call $rt:panic'3
                                             unreachable
                                           end
                                           local.get $t4
@@ -2757,7 +2536,7 @@
                                             i64.ne
                                           end
                                           if
-                                            call $rt:panic'4
+                                            call $rt:panic'3
                                             unreachable
                                           end
                                           local.get $lx
@@ -2792,7 +2571,7 @@
                                             i64.ne
                                           end
                                           if
-                                            call $rt:panic'4
+                                            call $rt:panic'3
                                             unreachable
                                           end
                                           local.set $self.accumulator
@@ -2806,26 +2585,10 @@
                                           i64.xor
                                           local.set $seed
                                           i32.const 32
-                                          local.tee $self.bits
-                                          i32.const 64
-                                          i32.ge_u
-                                          if
-                                            call $rt:panic'3
-                                            unreachable
-                                          end
-                                          local.get $self.bits
                                           i64.extend_i32_u
                                           i64.shr_u
                                           local.get $self.accumulator
                                           i32.const 32
-                                          local.tee $self.bits
-                                          i32.const 64
-                                          i32.ge_u
-                                          if
-                                            call $rt:panic'3
-                                            unreachable
-                                          end
-                                          local.get $self.bits
                                           i64.extend_i32_u
                                           i64.shl
                                           i64.or
@@ -2863,7 +2626,7 @@
                             i64.const 255
                             i64.gt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $seed
@@ -2872,14 +2635,6 @@
                             local.set $seed
                             local.get $self.bits
                             i32.const 7
-                            local.tee $value'2
-                            i32.const 32
-                            i32.ge_u
-                            if
-                              call $rt:panic'3
-                              unreachable
-                            end
-                            local.get $value'2
                             i32.shr_u
                             local.get $gmask
                             i32.and
@@ -2893,7 +2648,7 @@
                                   i32.const 107374182
                                   i32.gt_u
                                   if
-                                    call $rt:panic'4
+                                    call $rt:panic'3
                                     unreachable
                                   end
                                   local.get $value'2
@@ -2908,7 +2663,7 @@
                                   i64.const 4294967295
                                   i64.gt_u
                                   if
-                                    call $rt:panic'4
+                                    call $rt:panic'3
                                     unreachable
                                   end
                                   local.get $self.low
@@ -2938,7 +2693,7 @@
                                         i32.const -9
                                         i32.gt_u
                                         if
-                                          call $rt:panic'4
+                                          call $rt:panic'3
                                           unreachable
                                         end
                                         local.get $hasher
@@ -2948,24 +2703,8 @@
                                         i64.ctz
                                         i32.wrap_i64
                                         i32.const 3
-                                        local.tee $entry
-                                        i32.const 32
-                                        i32.ge_u
-                                        if
-                                          call $rt:panic'3
-                                          unreachable
-                                        end
-                                        local.get $entry
                                         i32.shr_u
                                         i32.const 2
-                                        local.tee $entry
-                                        i32.const 32
-                                        i32.ge_u
-                                        if
-                                          call $rt:panic'3
-                                          unreachable
-                                        end
-                                        local.get $entry
                                         i32.shl
                                         local.set $entry
                                         i64.extend_i32_u
@@ -2976,7 +2715,7 @@
                                         i64.const 4294967295
                                         i64.gt_u
                                         if
-                                          call $rt:panic'4
+                                          call $rt:panic'3
                                           unreachable
                                         end
                                         local.get $lx
@@ -3104,7 +2843,7 @@
                                         i64.const 1
                                         i64.lt_u
                                         if
-                                          call $rt:panic'4
+                                          call $rt:panic'3
                                           unreachable
                                         end
                                         local.get $self.accumulator
@@ -3121,14 +2860,6 @@
                                   local.get $self.low
                                   local.get $self.low
                                   i32.const 1
-                                  local.tee $j
-                                  i32.const 64
-                                  i32.ge_u
-                                  if
-                                    call $rt:panic'3
-                                    unreachable
-                                  end
-                                  local.get $j
                                   i64.extend_i32_u
                                   i64.shl
                                   i64.const -1
@@ -3145,14 +2876,6 @@
                                     i64.ctz
                                     i32.wrap_i64
                                     i32.const 3
-                                    local.tee $j
-                                    i32.const 32
-                                    i32.ge_u
-                                    if
-                                      call $rt:panic'3
-                                      unreachable
-                                    end
-                                    local.get $j
                                     i32.shr_u
                                     local.set $j
                                     local.get $self'4
@@ -3228,7 +2951,7 @@
                                     i32.const -2
                                     i32.gt_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $self'3
@@ -3243,7 +2966,7 @@
                                     local.get $t1
                                     i32.ne
                                     if
-                                      call $rt:panic'6
+                                      call $rt:panic'5
                                       unreachable
                                     end
                                     local.set $gmask
@@ -3262,7 +2985,7 @@
                                     i64.const 4294967295
                                     i64.gt_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $lx
@@ -3277,7 +3000,7 @@
                                     i32.const -9
                                     i32.gt_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $hasher
@@ -3285,14 +3008,6 @@
                                     i32.add
                                     local.get $j
                                     i32.const 2
-                                    local.tee $hasher
-                                    i32.const 32
-                                    i32.ge_u
-                                    if
-                                      call $rt:panic'3
-                                      unreachable
-                                    end
-                                    local.get $hasher
                                     i32.shl
                                     local.set $hasher
                                     i64.extend_i32_u
@@ -3303,7 +3018,7 @@
                                     i64.const 4294967295
                                     i64.gt_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $lx
@@ -3330,7 +3045,7 @@
                                     i32.const -2
                                     i32.gt_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $hasher
@@ -3345,7 +3060,7 @@
                                     local.get $t1
                                     i32.ne
                                     if
-                                      call $rt:panic'6
+                                      call $rt:panic'5
                                       unreachable
                                     end
                                     local.set $hasher
@@ -3367,7 +3082,7 @@
                                   i32.const -2
                                   i32.gt_u
                                   if
-                                    call $rt:panic'4
+                                    call $rt:panic'3
                                     unreachable
                                   end
                                   local.get $value'2
@@ -3475,7 +3190,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $gmask i32) (local $overwrite i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 24 |         if self.len() != other.len():
     global.get $stack
     global.get $stack_limit
@@ -3500,10 +3215,6 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $overwrite
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable
@@ -3555,20 +3266,12 @@
                     local.get $self
                     i32.load $heap offset=16
                     i32.const 2
-                    local.tee $gmask
-                    i32.const 32
-                    i32.ge_u
-                    if
-                      call $rt:panic'3
-                      unreachable
-                    end
-                    local.get $gmask
                     i32.shr_u
                     local.tee $gmask
                     i32.const 1
                     i32.lt_u
                     if
-                      call $rt:panic'4
+                      call $rt:panic'3
                       unreachable
                     end
                     local.get $gmask
@@ -3691,27 +3394,11 @@
                               local.set $self.low
                               local.get $seed
                               i32.const 32
-                              local.tee $self.bits
-                              i32.const 64
-                              i32.ge_u
-                              if
-                                call $rt:panic'3
-                                unreachable
-                              end
-                              local.get $self.bits
                               i64.extend_i32_u
                               i64.shr_u
                               local.set $seed
                               local.get $self.accumulator
                               i32.const 32
-                              local.tee $self.bits
-                              i32.const 64
-                              i32.ge_u
-                              if
-                                call $rt:panic'3
-                                unreachable
-                              end
-                              local.get $self.bits
                               i64.extend_i32_u
                               i64.shr_u
                               local.set $self.accumulator
@@ -3746,7 +3433,7 @@
                                 i64.ne
                               end
                               if
-                                call $rt:panic'4
+                                call $rt:panic'3
                                 unreachable
                               end
                               local.get $lx
@@ -3780,7 +3467,7 @@
                                 i64.ne
                               end
                               if
-                                call $rt:panic'4
+                                call $rt:panic'3
                                 unreachable
                               end
                               local.get $t1
@@ -3815,7 +3502,7 @@
                                 i64.ne
                               end
                               if
-                                call $rt:panic'4
+                                call $rt:panic'3
                                 unreachable
                               end
                               local.get $lx
@@ -3850,7 +3537,7 @@
                                 i64.ne
                               end
                               if
-                                call $rt:panic'4
+                                call $rt:panic'3
                                 unreachable
                               end
                               local.set $self.accumulator
@@ -3864,26 +3551,10 @@
                               i64.xor
                               local.set $seed
                               i32.const 32
-                              local.tee $self.bits
-                              i32.const 64
-                              i32.ge_u
-                              if
-                                call $rt:panic'3
-                                unreachable
-                              end
-                              local.get $self.bits
                               i64.extend_i32_u
                               i64.shr_u
                               local.get $self.accumulator
                               i32.const 32
-                              local.tee $self.bits
-                              i32.const 64
-                              i32.ge_u
-                              if
-                                call $rt:panic'3
-                                unreachable
-                              end
-                              local.get $self.bits
                               i64.extend_i32_u
                               i64.shl
                               i64.or
@@ -3921,7 +3592,7 @@
                 i64.const 255
                 i64.gt_u
                 if
-                  call $rt:panic'4
+                  call $rt:panic'3
                   unreachable
                 end
                 local.get $seed
@@ -3930,14 +3601,6 @@
                 local.set $seed
                 local.get $self.bits
                 i32.const 7
-                local.tee $value'2
-                i32.const 32
-                i32.ge_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
-                local.get $value'2
                 i32.shr_u
                 local.get $gmask
                 i32.and
@@ -3951,7 +3614,7 @@
                       i32.const 107374182
                       i32.gt_u
                       if
-                        call $rt:panic'4
+                        call $rt:panic'3
                         unreachable
                       end
                       local.get $value'2
@@ -3966,7 +3629,7 @@
                       i64.const 4294967295
                       i64.gt_u
                       if
-                        call $rt:panic'4
+                        call $rt:panic'3
                         unreachable
                       end
                       local.get $self.low
@@ -3996,7 +3659,7 @@
                             i32.const -9
                             i32.gt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $hasher
@@ -4006,24 +3669,8 @@
                             i64.ctz
                             i32.wrap_i64
                             i32.const 3
-                            local.tee $entry
-                            i32.const 32
-                            i32.ge_u
-                            if
-                              call $rt:panic'3
-                              unreachable
-                            end
-                            local.get $entry
                             i32.shr_u
                             i32.const 2
-                            local.tee $entry
-                            i32.const 32
-                            i32.ge_u
-                            if
-                              call $rt:panic'3
-                              unreachable
-                            end
-                            local.get $entry
                             i32.shl
                             local.set $entry
                             i64.extend_i32_u
@@ -4034,7 +3681,7 @@
                             i64.const 4294967295
                             i64.gt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $lx
@@ -4148,7 +3795,7 @@
                             i64.const 1
                             i64.lt_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $self.accumulator
@@ -4165,14 +3812,6 @@
                       local.get $self.low
                       local.get $self.low
                       i32.const 1
-                      local.tee $j
-                      i32.const 64
-                      i32.ge_u
-                      if
-                        call $rt:panic'3
-                        unreachable
-                      end
-                      local.get $j
                       i64.extend_i32_u
                       i64.shl
                       i64.const -1
@@ -4189,14 +3828,6 @@
                         i64.ctz
                         i32.wrap_i64
                         i32.const 3
-                        local.tee $j
-                        i32.const 32
-                        i32.ge_u
-                        if
-                          call $rt:panic'3
-                          unreachable
-                        end
-                        local.get $j
                         i32.shr_u
                         local.set $j
                         local.get $self
@@ -4244,7 +3875,7 @@
                         i32.const -2
                         i32.gt_u
                         if
-                          call $rt:panic'4
+                          call $rt:panic'3
                           unreachable
                         end
                         local.get $overwrite
@@ -4266,7 +3897,7 @@
                         i64.const 4294967295
                         i64.gt_u
                         if
-                          call $rt:panic'4
+                          call $rt:panic'3
                           unreachable
                         end
                         local.get $lx
@@ -4281,7 +3912,7 @@
                         i32.const -9
                         i32.gt_u
                         if
-                          call $rt:panic'4
+                          call $rt:panic'3
                           unreachable
                         end
                         local.get $hasher
@@ -4289,14 +3920,6 @@
                         i32.add
                         local.get $j
                         i32.const 2
-                        local.tee $hasher
-                        i32.const 32
-                        i32.ge_u
-                        if
-                          call $rt:panic'3
-                          unreachable
-                        end
-                        local.get $hasher
                         i32.shl
                         local.set $hasher
                         i64.extend_i32_u
@@ -4307,7 +3930,7 @@
                         i64.const 4294967295
                         i64.gt_u
                         if
-                          call $rt:panic'4
+                          call $rt:panic'3
                           unreachable
                         end
                         local.get $lx
@@ -4320,7 +3943,7 @@
                         i32.const -2
                         i32.gt_u
                         if
-                          call $rt:panic'4
+                          call $rt:panic'3
                           unreachable
                         end
                         local.get $hasher
@@ -4345,7 +3968,7 @@
                       i32.const -2
                       i32.gt_u
                       if
-                        call $rt:panic'4
+                        call $rt:panic'3
                         unreachable
                       end
                       local.get $value'2
@@ -4397,8 +4020,7 @@
 == @build: std release checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, i64]" (param i32) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (param i32 i32 i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
@@ -4439,8 +4061,7 @@
     global.set $stack
     local.get $t0
     i32.const 1
-    call $rt:map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, i64]"
     local.set $initial.seed
     local.set $initial.used
     local.set $initial.size
@@ -4491,8 +4112,7 @@
     local.set $initial.slots.capacity
     ;; 39 |     let empty: Map[string, i64] = {}
     i32.const 0
-    call $rt:map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, i64]"
     local.set $t1
     local.set $t2
     local.set $t3

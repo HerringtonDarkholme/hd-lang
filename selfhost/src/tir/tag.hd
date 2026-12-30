@@ -190,6 +190,35 @@ pub let PRIM_OPS: List[string] = [
     "SatSub", "Select",
 ]
 
+## A `Prim` word is its operator, in the low byte, and what the passes say
+## of it: two proofs, and the mode.
+pub let PRIM_OP: u32 = 0xFF
+## Both operands of the division are nonnegative.
+pub let NONNEG: u32 = 0x8000_0000
+## The exact result is a value of the type.
+pub let EXACT: u32 = 0x4000_0000
+
+## The mode of an integer operation in an elaborated body, which
+## `pkg.opt.modes` writes: what it does where its exact result is no value
+## of its type, its divisor is zero, or its shift count is not below the
+## width. It is [`PROVEN`], for there is no such case; or [`WRAPS`], for it
+## keeps the low bits, and masks the count; or the panics it tests for. So a
+## backend translates each operation and decides none.
+pub let WRAPS: u32 = 0x100
+pub let PROVEN: u32 = 0x200
+pub let ON_OVERFLOW: u32 = 0x400
+pub let ON_ZERO: u32 = 0x800
+pub let ON_SHIFT: u32 = 0x1000
+pub let MODE: u32 = 0x1F00
+
+## Each mode's name in the text form, from the lowest bit.
+pub let MODE_NAMES: List[string] = ["wraps", "proven", "overflow", "zero", "shift"]
+
+## The panics of the modes that test.
+pub let OVERFLOW_PANIC: string = "integer-overflow: integer overflow"
+pub let ZERO_PANIC: string = "integer-division-by-zero: division by zero"
+pub let SHIFT_PANIC: string = "invalid-shift: shift count out of range"
+
 ## An `Intrinsic`'s operation (`IntrinsicOp`).
 pub let I_STR_INDEX: u32 = 0
 pub let I_STR_CONCAT: u32 = 1
@@ -199,6 +228,12 @@ pub let I_PARAM_OWNED: u32 = 4
 pub let I_CELL_FLAG: u32 = 5
 pub let I_EMPTY: u32 = 6
 pub let I_TAG_MAP: u32 = 7
+
+## The bit of a `StrIndex` word that a proof set: the index is in range.
+## Without it the operation tests, and panics `index-out-of-bounds`. A call
+## of `bytes_at` or `bytes_slice` says the same in its footer
+## (`Body.call_check_cleared`).
+pub let IN_RANGE: u32 = 0x8000_0000
 
 ## Each `IntrinsicOp`'s name by number.
 pub let INTRINSIC_OPS: List[string] = [

@@ -43,7 +43,7 @@ app/main/advance
   %25 = Store [$27] %24 : ()
   %26 = Read copy [$27] : usize
   %27 = Coerce 1:usize [Identity -] : usize
-  %28 = Prim Add [%26 %27] : usize
+  %28 = Prim Add wraps [%26 %27] : usize
   %29 = Store [$2 .at] %28 : ()
   %30 = Read copy [$27] : usize
   %31 = Store [$4] %30 : ()

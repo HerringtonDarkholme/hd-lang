@@ -42,6 +42,7 @@ use pkg.tir.tag.{
     SCOPE,
     STORE,
 }
+use pkg.tir.enforced.Enforced
 use pkg.types.intern.NONE
 
 ## The bit of a value word that names a constant row.
@@ -441,6 +442,10 @@ pub struct Body:
     ## Each comparison that may share what it reads of a string, ascending,
     ## with the first that reads it (`pkg.tir.text_tests`).
     pub text_tests: List[(u32, u32)] = []
+    ## Per sub-body what its pointer loans and accesses do, once a link decided
+    ## it for its own copy (`pkg.own.pointer.enforce`). Empty in a stored body,
+    ## and in one whose functions take no loan and check none.
+    pub enforced: List[*Enforced] = []
 
 pub fn is_call(tag: u8) -> bool:
     tag == CALL || tag == AWAIT
@@ -519,6 +524,24 @@ impl Body:
         if len < 3 || len > self.extra.len() - at - 1:
             return .None
         .Some(at + 1 + len - 3)
+
+    ## The callee of `Call` `i` when it is a trait method whose
+    ## implementation is chosen.
+    pub fn chosen_method(&self, i: usize) -> Callee?:
+        if self.tags[i] != CALL || self.a[i] == NONE:
+            return .None
+        at := usize(self.a[i])
+        w := &self.extra
+        if w[at] != 7 || w[at + 6] != CHOICE_IMPL && w[at + 6] != CHOICE_BUILTIN:
+            return .None
+        self.callee(i)
+
+    ## Whether a proof cleared call `i`'s check of its arguments: an index's
+    ## or a slice's range.
+    pub fn call_check_cleared(&self, i: usize) -> bool:
+        match self.call_footer(i):
+            .Some(at) => self.extra[at] == 0 && self.extra[at + 1] == 0 && self.extra[at + 2] == 1
+            .None => false
 
     ## Call `i`'s arguments, before its footer.
     pub fn call_args(&self, i: usize) -> List[u32]:

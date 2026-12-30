@@ -43,7 +43,7 @@ fn bind_twice(xs: List[string]) -> usize:
 >   %5 = Break L0 %4 : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
->   %8 = Prim Add [%3 %7] : usize
+>   %8 = Prim Add wraps [%3 %7] : usize
 >   summary kept [$0]
 
 fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:
@@ -80,14 +80,14 @@ fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:
 >   %20 = Block - : ()
 >   %21 = Prim Not [0:usize] : usize
 >   %22 = Read copy [$8] : usize
->   %23 = Prim Sub [%21 %22] : usize
+>   %23 = Prim Sub wraps [%21 %22] : usize
 >   %24 = Prim Gt [1:usize %23] : bool
 >   %25 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %26 = Block - : never
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Read copy [$8] : usize
 >   %29 = Block - : ()
->   %30 = Prim Add [%28 1:usize] : usize
+>   %30 = Prim Add wraps [%28 1:usize] : usize
 >   %31 = Break L1 %30 : never
 >   %32 = Block - : usize
 >   %33 = Scope %32 [] : usize
@@ -108,7 +108,7 @@ fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:
 >   %48 = Store [ptr %45] %46 : ()
 >   %49 = Release %48 Operation #3 : ()
 >   %50 = Read copy [$5] : usize
->   %51 = Prim Add [%50 1:usize] : usize
+>   %51 = Prim Add wraps [%50 1:usize] : usize
 >   %52 = Store [*$3 .len] %51 : ()
 >   %53 = Break L4 - : never
 >   %54 = Block - : ()

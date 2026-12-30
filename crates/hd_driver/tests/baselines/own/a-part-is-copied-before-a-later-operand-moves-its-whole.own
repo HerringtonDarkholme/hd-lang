@@ -27,7 +27,7 @@ fn kept(name: string, of: Named) -> usize:
 >   %8 = Call std/collections.list/impl[T] List[T].len[u64] (%7) : usize
 >   %9 = LoanEnd [%7] : ()
 >   %10 = Drop [$1] : ()
->   %11 = Prim Add [%4 %8] : usize
+>   %11 = Prim Add overflow [%4 %8] : usize
 >   %12 = Block %11 : usize
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $0 slot, $1 slot
@@ -48,7 +48,7 @@ fn parts(name: string, of: List[u64]) -> usize:
 >   %8 = Call std/collections.list/impl[T] List[T].len[u64] (%7) : usize
 >   %9 = LoanEnd [%7] : ()
 >   %10 = Drop [$1] : ()
->   %11 = Prim Add [%4 %8] : usize
+>   %11 = Prim Add overflow [%4 %8] : usize
 >   %12 = Block %11 : usize
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $0 slot, $1 slot

@@ -49,7 +49,7 @@ fn sizes(u: User) -> usize:
 >   %10 = Break L0 %9 : never
 >   %11 = Block - : usize
 >   %12 = Scope %11 [] : usize
->   %13 = Prim Add [%8 %12] : usize
+>   %13 = Prim Add wraps [%8 %12] : usize
 >   %14 = Block %13 : usize
 >   %15 = Read borrow [%0 .name] : string
 >   %16 = Store [$1] %15 : ()

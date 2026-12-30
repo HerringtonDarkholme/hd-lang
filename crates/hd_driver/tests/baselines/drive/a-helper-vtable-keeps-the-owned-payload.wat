@@ -11,6 +11,6 @@
     local.get $id
     i32.store $heap
     local.get $t0
-    i32.const 540 ;; &vtable[rt:dyn_trap, rt:block_drive]
+    i32.const 504 ;; &vtable[rt:dyn_trap, rt:block_drive]
   )
 )

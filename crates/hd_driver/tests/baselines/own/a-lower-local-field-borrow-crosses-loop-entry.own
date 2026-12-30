@@ -84,7 +84,7 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 >   %45 = Store [$9] %44 : ()
 >   %46 = Read copy [$9] : usize
 >   %47 = Prim Conv [1:usize] : usize
->   %48 = Prim Add [%46 %47] : usize
+>   %48 = Prim Add overflow [%46 %47] : usize
 >   %49 = Store [*$8 .at] %48 : ()
 >   %50 = Read copy [$9] : usize
 >   %51 = NewVariant #1 [%50] : usize?
@@ -109,7 +109,7 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 >   %70 = Prim Conv [1:usize] : usize
 >   %71 = Block %70 : usize
 >   %72 = If %67 [%69 %71] : usize
->   %73 = Prim Add [%66 %72] : usize
+>   %73 = Prim Add overflow [%66 %72] : usize
 >   %74 = Store [*$8 .at] %73 : ()
 >   %75 = Read copy [$10] : usize
 >   %76 = NewVariant #1 [%75] : usize?
@@ -152,7 +152,7 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 >   %102 = Read copy [$6] : i32
 >   %103 = Store [ptr %100] 1:i32 : ()
 >   %104 = Read copy [$7] : usize
->   %105 = Prim Add [%104 1:usize] : usize
+>   %105 = Prim Add overflow [%104 1:usize] : usize
 >   %106 = Store [*$5 .len] %105 : ()
 >   %107 = Break L1 - : never
 >   %108 = Block - : ()

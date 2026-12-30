@@ -49,7 +49,7 @@ fn total(parts...: List[string]) -> usize:
 >   %17 = Break L1 %16 : never
 >   %18 = Block - : usize
 >   %19 = Scope %18 [] : usize
->   %20 = Prim Add [%14 %19] : usize
+>   %20 = Prim Add wraps [%14 %19] : usize
 >   %21 = Store [$1] %20 : ()
     n
 >   %39 = Read copy [$1] : usize
@@ -93,7 +93,7 @@ fn three(a: string, b: string, c: string) -> usize:
 >   %15 = Coerce 3:u64 [Identity -] : u64
 >   %16 = Read copy [$22] : usize
 >   %17 = Prim Conv [%16] : u64
->   %18 = Prim Mul [%15 %17] : u64
+>   %18 = Prim Mul wraps [%15 %17] : u64
 >   %19 = Store [$24] %18 : ()
 >   %20 = Read copy [$24] : u64
 >   %21 = Prim Eq [%20 0:u64] : bool
@@ -111,16 +111,16 @@ fn three(a: string, b: string, c: string) -> usize:
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$24] : u64
 >   %35 = Prim Conv [%34] : usize
->   %36 = Prim Add [%35 8:usize] : usize
+>   %36 = Prim Add wraps [%35 8:usize] : usize
 >   %37 = Call std/rt.alloc/alloc[] (%36) : usize
 >   %38 = Store [$25] %37 : ()
 >   %39 = Read copy [$25] : usize
 >   %40 = Call std/rt.memory/store_u32[] (%39, 1:u32) : ()
 >   %41 = Read copy [$25] : usize
->   %42 = Prim Add [%41 4:usize] : usize
+>   %42 = Prim Add wraps [%41 4:usize] : usize
 >   %43 = Call std/rt.memory/store_u32[] (%42, 0:u32) : ()
 >   %44 = Read copy [$25] : usize
->   %45 = Prim Add [%44 8:usize] : usize
+>   %45 = Prim Add wraps [%44 8:usize] : usize
 >   %46 = Break L8 %45 : never
 >   %47 = Block - : usize
 >   %48 = Scope %47 [] : usize
@@ -192,7 +192,7 @@ fn three(a: string, b: string, c: string) -> usize:
 >   %114 = Break L1 %113 : never
 >   %115 = Block - : usize
 >   %116 = Scope %115 [] : usize
->   %117 = Prim Add [%111 %116] : usize
+>   %117 = Prim Add wraps [%111 %116] : usize
 >   %118 = Store [$5] %117 : ()
 >   %119 = Block - : ()
 >   %120 = Break L0 - : never
@@ -243,7 +243,7 @@ fn spread(xs: List[string]) -> usize:
 >   %17 = Break L1 %16 : never
 >   %18 = Block - : usize
 >   %19 = Scope %18 [] : usize
->   %20 = Prim Add [%14 %19] : usize
+>   %20 = Prim Add wraps [%14 %19] : usize
 >   %21 = Store [$2] %20 : ()
 >   %22 = Block - : ()
 >   %23 = Break L0 - : never
@@ -356,7 +356,7 @@ fn none() -> usize:
 >   %77 = Break L1 %76 : never
 >   %78 = Block - : usize
 >   %79 = Scope %78 [] : usize
->   %80 = Prim Add [%74 %79] : usize
+>   %80 = Prim Add wraps [%74 %79] : usize
 >   %81 = Store [$2] %80 : ()
 >   %82 = Block - : ()
 >   %83 = Break L0 - : never
@@ -418,7 +418,7 @@ fn through_value(a: string, b: string) -> usize:
 >   %17 = Coerce 2:u64 [Identity -] : u64
 >   %18 = Read copy [$20] : usize
 >   %19 = Prim Conv [%18] : u64
->   %20 = Prim Mul [%17 %19] : u64
+>   %20 = Prim Mul wraps [%17 %19] : u64
 >   %21 = Store [$22] %20 : ()
 >   %22 = Read copy [$22] : u64
 >   %23 = Prim Eq [%22 0:u64] : bool
@@ -436,16 +436,16 @@ fn through_value(a: string, b: string) -> usize:
 >   %35 = If %32 [%34 -] : ()
 >   %36 = Read copy [$22] : u64
 >   %37 = Prim Conv [%36] : usize
->   %38 = Prim Add [%37 8:usize] : usize
+>   %38 = Prim Add wraps [%37 8:usize] : usize
 >   %39 = Call std/rt.alloc/alloc[] (%38) : usize
 >   %40 = Store [$23] %39 : ()
 >   %41 = Read copy [$23] : usize
 >   %42 = Call std/rt.memory/store_u32[] (%41, 1:u32) : ()
 >   %43 = Read copy [$23] : usize
->   %44 = Prim Add [%43 4:usize] : usize
+>   %44 = Prim Add wraps [%43 4:usize] : usize
 >   %45 = Call std/rt.memory/store_u32[] (%44, 0:u32) : ()
 >   %46 = Read copy [$23] : usize
->   %47 = Prim Add [%46 8:usize] : usize
+>   %47 = Prim Add wraps [%46 8:usize] : usize
 >   %48 = Break L7 %47 : never
 >   %49 = Block - : usize
 >   %50 = Scope %49 [] : usize
@@ -506,7 +506,7 @@ fn through_value(a: string, b: string) -> usize:
 >   %106 = Break L1 %105 : never
 >   %107 = Block - : usize
 >   %108 = Scope %107 [] : usize
->   %109 = Prim Add [%103 %108] : usize
+>   %109 = Prim Add wraps [%103 %108] : usize
 >   %110 = Store [$5] %109 : ()
 >   %111 = Block - : ()
 >   %112 = Break L0 - : never

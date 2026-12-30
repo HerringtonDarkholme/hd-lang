@@ -51,14 +51,14 @@ impl Disposable for Res:
 >   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$6] : usize
->   %29 = Prim Sub [%27 %28] : usize
+>   %29 = Prim Sub wraps [%27 %28] : usize
 >   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$6] : usize
 >   %35 = Block - : ()
->   %36 = Prim Add [%34 1:usize] : usize
+>   %36 = Prim Add wraps [%34 1:usize] : usize
 >   %37 = Break L1 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
@@ -79,7 +79,7 @@ impl Disposable for Res:
 >   %54 = Store [ptr %51] %52 : ()
 >   %55 = Release %54 Operation #3 : ()
 >   %56 = Read copy [$3] : usize
->   %57 = Prim Add [%56 1:usize] : usize
+>   %57 = Prim Add wraps [%56 1:usize] : usize
 >   %58 = Store [*$1 .len] %57 : ()
 >   %59 = Break L4 - : never
 >   %60 = Block - : ()
@@ -159,7 +159,7 @@ fn two(log: *mut List[string], a: string, b: string) -> usize:
 >   %26 = Break L0 %25 : never
 >   %27 = Block - : usize
 >   %28 = Scope %27 [] : usize
->   %29 = Prim Add [%21 %28] : usize
+>   %29 = Prim Add wraps [%21 %28] : usize
 >   exit sub 0 drops [$0 $1 $2]
 >   summary kept [$0 $1 $2] writes
 
@@ -240,14 +240,14 @@ fn per_round(log: *mut List[string], xs: List[string]) -> void:
 >   %45 = Block - : ()
 >   %46 = Prim Not [0:usize] : usize
 >   %47 = Read copy [$14] : usize
->   %48 = Prim Sub [%46 %47] : usize
+>   %48 = Prim Sub wraps [%46 %47] : usize
 >   %49 = Prim Gt [1:usize %48] : bool
 >   %50 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %51 = Block - : never
 >   %52 = If %49 [%51 -] : ()
 >   %53 = Read copy [$14] : usize
 >   %54 = Block - : ()
->   %55 = Prim Add [%53 1:usize] : usize
+>   %55 = Prim Add wraps [%53 1:usize] : usize
 >   %56 = Break L4 %55 : never
 >   %57 = Block - : usize
 >   %58 = Scope %57 [] : usize
@@ -268,7 +268,7 @@ fn per_round(log: *mut List[string], xs: List[string]) -> void:
 >   %73 = Store [ptr %70] %71 : ()
 >   %74 = Release %73 Operation #3 : ()
 >   %75 = Read copy [$11] : usize
->   %76 = Prim Add [%75 1:usize] : usize
+>   %76 = Prim Add wraps [%75 1:usize] : usize
 >   %77 = Store [*$9 .len] %76 : ()
 >   %78 = Break L7 - : never
 >   %79 = Block - : ()

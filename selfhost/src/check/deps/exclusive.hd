@@ -25,7 +25,7 @@ use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_KIND, is_const, calls_signa
 use pkg.tir.slots.{Operand, OperandTable, slots}
 use pkg.tir.tag.{CLOSURE, COERCE, LOOP, MATCH, READ, REF, STORE}
 use pkg.tir.topo.view
-use pkg.types.few.Seen
+use pkg.types.few.{Few, Seen}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -181,38 +181,51 @@ enum Holder:
 # The nodes of the errors found, no one inside another.
 struct Marked:
     src: *Src
-    # Every node inside an error's.
-    inside: Set[u32] = Set::new()
+    # Every node inside an error's, allocated only on first error.
+    inside: Set[u32]? = .None
     # How many errors start at the nodes up to each, as a binary indexed tree.
-    starts: Map[usize, u32] = {}
+    starts: Map[usize, u32]? = .None
 
 impl Marked:
     fn add(&mut self, node: u32) -> void:
-        for n in usize(node)..self.src.end(usize(node)):
-            _ := self.inside.insert(u32(n))
-        let at = usize(node) + 1
-        end := self.src.end(0)
-        while at <= end:
-            self.starts[at] = self.starts.get(&at).copied().unwrap_or(0) + 1
-            at += lowest(at)
+        if self.inside.is_none():
+            self.inside = .Some(Set::new())
+            self.starts = .Some({})
+        match &mut self.inside:
+            .Some(inside) =>
+                for n in usize(node)..self.src.end(usize(node)):
+                    _ := inside.insert(u32(n))
+            .None => pass
+        match &mut self.starts:
+            .Some(starts) =>
+                let at = usize(node) + 1
+                end := self.src.end(0)
+                while at <= end:
+                    starts[at] = starts.get(&at).copied().unwrap_or(0) + 1
+                    at += lowest(at)
+            .None => pass
 
     # The errors that start before node `n`.
-    fn before(&self, n: usize) -> u32:
+    fn before(&self, starts: &Map[usize, u32], n: usize) -> u32:
         let sum: u32 = 0
         let at = n
         while at > 0:
-            sum += self.starts.get(&at).copied().unwrap_or(0)
+            sum += starts.get(&at).copied().unwrap_or(0)
             at -= lowest(at)
         sum
 
     # Whether an error lies at `node` or inside it.
     fn holds(&self, node: u32) -> bool:
+        let .Some(starts) = &self.starts else:
+            return false
         n := usize(node)
-        !self.starts.is_empty() && self.before(self.src.end(n)) > self.before(n)
+        self.before(starts, self.src.end(n)) > self.before(starts, n)
 
     # Whether an error lies at `node`, inside it or around it.
     fn meets(&self, node: u32) -> bool:
-        self.inside.contains(&node) || self.holds(node)
+        match &self.inside:
+            .Some(inside) => inside.contains(&node) || self.holds(node)
+            .None => false
 
 # The lowest bit of `n` that is set.
 fn lowest(n: usize) -> usize:
@@ -267,12 +280,20 @@ impl['a] Exclusive['a]:
     # Whether store `i` is the one that binds the local it stores.
     fn declares(&self, i: usize) -> bool:
         b := self.g.f.b
-        p := view(b, b.a[i])
-        let .Some(l) = p.local() else:
-            return false
+        w := b.a[i]
+        let l = NONE
+        if w & BARE_LOCAL != 0:
+            l = w & ~BARE_LOCAL
+        else:
+            p := view(b, w)
+            if !p.whole():
+                return false
+            let .Some(loc) = p.local() else:
+                return false
+            l = loc
         decl := b.local_syn[usize(l)]
         at := b.syn[i]
-        if !p.whole() || at == NONE || decl == NONE:
+        if at == NONE || decl == NONE:
             return false
         at <= decl && usize(decl) < self.g.f.src.end(usize(at))
 
@@ -602,18 +623,17 @@ impl['a] Exclusive['a]:
     fn call_conflicts(&self, marked: &Marked, words: &Words, out: &mut List[(u32, string)]) -> void:
         g := self.g
         b := g.f.b
-        let mut receivers: Map[u32, u32] = {}
+        let mut receivers: Few[u32, u32] = Few::new()
         for (arg, mutable, call) in &g.f.lent:
             if mutable && call != NONE:
-                receivers[call] = arg
-        let mut kept = Kept::new(self.sol)
-        # The `Ref` of each loan that conflict checks follow.
-        at := [for l in &g.loans => match l:
-            .Site(i) => i
-            _ => NONE]
+                receivers.set(call, arg)
+        let mut kept: Kept? = .None
+        let mut at: List[u32] = []
         let mut by_effect: List[Touch]? = .None
         let mut told: Seen[u32] = Seen::new()
         let mut ops: List[Operand] = []
+        let mut args: List[u32] = []
+        let empty_held: Map[u32, List[(u32, u32)]] = {}
         for c in 0..b.len():
             if !calls_signature(b.tags[c]) || b.syn[c] == NONE || marked.holds(b.syn[c]):
                 continue
@@ -627,11 +647,24 @@ impl['a] Exclusive['a]:
             if !lends:
                 continue
             # Those of `taken`.
-            args := [for op in &ops if usize(op.value) < c => op.value]
+            args.clear()
+            for op in &ops:
+                if usize(op.value) < c:
+                    args.push(op.value)
             # The loans that the arguments hold, by the binding they are of.
-            let mut held: Map[u32, List[(u32, u32)]] = {}
+            let mut held_own: Map[u32, List[(u32, u32)]]? = .None
             if writes:
-                held = self.held_by(&args, &at, &mut kept)
+                if kept.is_none():
+                    kept = .Some(Kept::new(self.sol))
+                    at = [for l in &g.loans => match l:
+                        .Site(i) => i
+                        _ => NONE]
+                match &mut kept:
+                    .Some(k) => held_own = .Some(self.held_by(&args, &at, k))
+                    .None => pass
+            held_ref := match &held_own:
+                .Some(m) => m
+                .None => &empty_held
             for v in &args:
                 place := g.f.places.loan[usize(*v)]
                 if place._0 == NONE:
@@ -642,14 +675,14 @@ impl['a] Exclusive['a]:
                     by_effect = .Some(writes)
                 let .Some(writes) = &by_effect else:
                     break
-                receiver := receivers.get(&word(c)) == .Some(v)
+                receiver := receivers.get(&word(c)) == .Some(*v)
                 let (node, how) = self.argument_conflict(
                     writes,
                     &args,
                     *v,
                     word(c),
                     receiver,
-                    &held,
+                    held_ref,
                 )
                 if node != NONE && told.insert(node):
                     out.push((node, words.in_call(self.name(place._0), how)))

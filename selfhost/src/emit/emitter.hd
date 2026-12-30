@@ -14,7 +14,7 @@
 use std.mem.replace
 use std.ops.FnMut
 use pkg.emit.adapter
-use pkg.emit.arith.{OPERATOR, operate}
+use pkg.emit.arith.operate
 use pkg.emit.census.{Census, census, holds_blocks}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
@@ -34,7 +34,7 @@ use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
 use pkg.emit.copied
-use pkg.emit.loan.{Borrows, Shared}
+use pkg.emit.loan.Borrows
 use pkg.emit.provider
 use pkg.emit.provider.Providers
 use pkg.emit.susp
@@ -55,7 +55,7 @@ use pkg.emit.short
 use pkg.emit.signed.DynCall
 use pkg.emit.tagmap
 use pkg.emit.text
-use pkg.emit.text.{IN_RANGE, Texts}
+use pkg.emit.text.Texts
 use pkg.emit.value
 use pkg.emit.vector
 use pkg.emit.once as onces
@@ -77,7 +77,6 @@ use pkg.emit.request.{
     OPTIMIZED,
     ORIGINS,
     READY,
-    RELEASE,
     ROOT,
     ROW_PARAMS,
     SUSPENDS,
@@ -115,12 +114,14 @@ use pkg.tir.tag
 use pkg.tir.tag.{
     COERCIONS,
     INTRINSIC_OPS,
+    IN_RANGE,
     I_CELL_FLAG,
     I_EMPTY,
     I_STR_CONCAT,
     I_STR_EQ,
     I_STR_INDEX,
     I_TAG_MAP,
+    PRIM_OP,
     TAG_NAMES,
 }
 use pkg.types.intern.{NONE, Paths}
@@ -189,9 +190,6 @@ pub enum Task:
     Tested(cond: u32, to: u32)
     ## The end of a cleanup suite that holds a bang call.
     Unshield
-    ## The end of a point's way out by its cancellation, inside another's
-    ## if `ended` says so.
-    PointEnd(ended: bool)
     ## The end of `RefDyn` `i`, whose block `blk` made the trait value.
     Referred(i: u32, blk: u32)
 
@@ -208,12 +206,8 @@ pub struct Em:
     pub b: *Body
     pub code: Code
     pub calls: *Map[u32, Target]
-    ## Whether integer arithmetic wraps and shift counts are masked: in the
-    ## release profile, and in `std.rt`'s runtime modules
-    ## (`types.arith.release`, `module.rt.std-only`).
-    pub wraps: bool
-    ## The references read as what they name: a builtin's operands while it
-    ## runs.
+    ## The references read as what they name: the arguments by value
+    ## (`settle.hd`), and a builtin's operands while it runs.
     pub retyped: Dense[u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
     pub vals: Dense[value.Held]
@@ -308,7 +302,6 @@ pub struct Em:
     ## In a build that names its counts, why each copy is copied
     ## (`copied.hd`).
     pub copy_reasons: Map[u32, *Map[u32, Reason]]
-    pub loans_of: Map[u32, *Shared]
     ## What the function keeps in memory (`indirect.hd`).
     pub homes: Homes
     ## Whether the counts being written are of the starts of allocations, as
@@ -529,7 +522,6 @@ pub fn new_em(link: Link) -> Em:
         b: box(Body { item: 0, kind: 0 }),
         code: new_code("", [], [], false),
         calls: box({}),
-        wraps: false,
         retyped: new_dense(),
         vals: new_dense(),
         locals: new_dense(),
@@ -582,7 +574,6 @@ pub fn new_em(link: Link) -> Em:
         uses_of: {},
         short_uses: {},
         copy_reasons: {},
-        loans_of: {},
         homes: Homes::new(),
         counted_bodies: {},
         settled: {},
@@ -775,11 +766,6 @@ impl Em:
         self.trace()
         if self.link.on(ORIGINS):
             self.name_params(&inst.args, suspending, context)
-        self.wraps = (
-            self.link.on(RELEASE)
-            || inst.name.starts_with("std/rt/")
-            || inst.name.starts_with("std/rt.")
-        )
         self.vals.clear()
         self.frame_of.clear()
         self.last_frame = (NONE, NONE, NONE)
@@ -815,7 +801,7 @@ impl Em:
         indirect.open(self, &arrivals)?
         if suspending:
             susp.keep_arrivals(self, &arrivals)?
-        loan.open(self, inst.kept, inst.lent)?
+        loan.open(self)?
         self.captured = {}
         self.spill = .None
         self.pinned = false
@@ -1046,7 +1032,6 @@ impl Em:
         _ := self.short_uses.remove(&at)
         _ := self.copy_reasons.remove(&at)
         self.link.sites.forget(at)
-        _ := self.loans_of.remove(&at)
         _ := self.counted_bodies.remove(&at)
         _ := self.settled.remove(&at)
 
@@ -1503,9 +1488,6 @@ impl Em:
                 .Tested(cond, to) =>
                     self.push(cond)?
                     self.code.set(to)
-                .PointEnd(ended) =>
-                    loan.cancel_left(self, ended)
-                    self.close()
                 .Provided(n) => self.scope.leave(n)
                 .Guarded(i, to) => self.guarded(i, to)?
                 .Referred(i, blk) => dyn_value.own_made(self, i, self.b.b[usize(blk)], blk)
@@ -1598,7 +1580,7 @@ impl Em:
                 return .Ok(())
             ops := self.b.record(w)
             if !ops.is_empty() && vector.is_vector(self, ops[0]):
-                return vector.prim(self, i, a & OPERATOR, &ops)
+                return vector.prim(self, i, a & PRIM_OP, &ops)
             operate(self, i, a, &ops)?
             return self.store(i)
         if t == tag.VECTOR:
@@ -1720,7 +1702,7 @@ impl Em:
                 .None => pass
             return own.drop(self, a, drop_reason(self.b, at))
         if t == tag.LOAN_BEGIN:
-            return loan.begin(self, i, a, w)
+            return loan.begin(self, i)
         if t == tag.LOAN_CLOSE:
             return loan.close(self, a, w)
         if t == tag.LOAN_END:

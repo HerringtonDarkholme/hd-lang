@@ -239,27 +239,11 @@
                                 local.set $h.high
                                 local.get $h.accumulator
                                 i32.const 32
-                                local.tee $next
-                                i32.const 64
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $next
                                 i64.extend_i32_u
                                 i64.shr_u
                                 local.set $h.accumulator
                                 local.get $h.low
                                 i32.const 32
-                                local.tee $next
-                                i32.const 64
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $next
                                 i64.extend_i32_u
                                 i64.shr_u
                                 local.set $h.low
@@ -412,26 +396,10 @@
                                 i64.xor
                                 local.set $h.low
                                 i32.const 32
-                                local.tee $next
-                                i32.const 64
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $next
                                 i64.extend_i32_u
                                 i64.shr_u
                                 local.get $h.accumulator
                                 i32.const 32
-                                local.tee $next
-                                i32.const 64
-                                i32.ge_u
-                                if
-                                  call $rt:panic'3
-                                  unreachable
-                                end
-                                local.get $next
                                 i64.extend_i32_u
                                 i64.shl
                                 i64.or
@@ -581,27 +549,11 @@
                         local.set $h.high
                         local.get $value'3
                         i32.const 32
-                        local.tee $value'1
-                        i32.const 64
-                        i32.ge_u
-                        if
-                          call $rt:panic'3
-                          unreachable
-                        end
-                        local.get $value'1
                         i64.extend_i32_u
                         i64.shr_u
                         local.set $value'3
                         local.get $h.low
                         i32.const 32
-                        local.tee $value'1
-                        i32.const 64
-                        i32.ge_u
-                        if
-                          call $rt:panic'3
-                          unreachable
-                        end
-                        local.get $value'1
                         i64.extend_i32_u
                         i64.shr_u
                         local.set $h.low
@@ -754,26 +706,10 @@
                         i64.xor
                         local.set $value'3
                         i32.const 32
-                        local.tee $value'1
-                        i32.const 64
-                        i32.ge_u
-                        if
-                          call $rt:panic'3
-                          unreachable
-                        end
-                        local.get $value'1
                         i64.extend_i32_u
                         i64.shr_u
                         local.get $h.low
                         i32.const 32
-                        local.tee $value'1
-                        i32.const 64
-                        i32.ge_u
-                        if
-                          call $rt:panic'3
-                          unreachable
-                        end
-                        local.get $value'1
                         i64.extend_i32_u
                         i64.shl
                         i64.or

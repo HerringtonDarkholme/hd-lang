@@ -55,8 +55,8 @@ fn by_value(m: Map[string, string]) -> usize:
 >   %21 = Break L1 %20 : never
 >   %22 = Block - : usize
 >   %23 = Scope %22 [] : usize
->   %24 = Prim Add [%18 %23] : usize
->   %25 = Prim Add [%13 %24] : usize
+>   %24 = Prim Add wraps [%18 %23] : usize
+>   %25 = Prim Add wraps [%13 %24] : usize
 >   %26 = Store [$1] %25 : ()
     n
 >   %47 = Read copy [$1] : usize
@@ -101,7 +101,7 @@ fn by_ref(m: &Map[string, string]) -> usize:
 >   %18 = Read copy [$2 .at] : usize
 >   %19 = Store [$7] %18 : ()
 >   %20 = Read copy [$2 .at] : usize
->   %21 = Prim Add [%20 1:usize] : usize
+>   %21 = Prim Add wraps [%20 1:usize] : usize
 >   %22 = Store [$2 .at] %21 : ()
 >   %23 = Ref local [$2 .items * .slots] : &Buffer[MapSlot[string, string]]
 >   %24 = LoanBegin %23 #0 : ()
@@ -117,7 +117,7 @@ fn by_ref(m: &Map[string, string]) -> usize:
 >   %34 = LoanEnd [%23] : ()
 >   %35 = Call std/rt.memory/impl[T] Ptr[T].as_ref[MapSlot[string, string]] (%32) : &MapSlot[string, string]
 >   %36 = Read copy [$2 .left] : usize
->   %37 = Prim Sub [%36 1:usize] : usize
+>   %37 = Prim Sub wraps [%36 1:usize] : usize
 >   %38 = Store [$2 .left] %37 : ()
 >   %39 = Read move [$8] : &string
 >   %40 = Intrinsic Empty [] : ()
@@ -169,7 +169,7 @@ fn by_ref(m: &Map[string, string]) -> usize:
 >   %76 = Break L1 %75 : never
 >   %77 = Block - : usize
 >   %78 = Scope %77 [] : usize
->   %79 = Prim Add [%72 %78] : usize
+>   %79 = Prim Add wraps [%72 %78] : usize
 >   %80 = Store [$1] %79 : ()
     n
 >   %98 = Read copy [$1] : usize
@@ -297,14 +297,14 @@ fn keys(m: Map[string, string]) -> List[string]:
 >   %89 = Block - : ()
 >   %90 = Prim Not [0:usize] : usize
 >   %91 = Read copy [$11] : usize
->   %92 = Prim Sub [%90 %91] : usize
+>   %92 = Prim Sub wraps [%90 %91] : usize
 >   %93 = Prim Gt [1:usize %92] : bool
 >   %94 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %95 = Block - : never
 >   %96 = If %93 [%95 -] : ()
 >   %97 = Read copy [$11] : usize
 >   %98 = Block - : ()
->   %99 = Prim Add [%97 1:usize] : usize
+>   %99 = Prim Add wraps [%97 1:usize] : usize
 >   %100 = Break L2 %99 : never
 >   %101 = Block - : usize
 >   %102 = Scope %101 [] : usize
@@ -334,7 +334,7 @@ fn keys(m: Map[string, string]) -> List[string]:
 >   %126 = Store [ptr %123] %124 : ()
 >   %127 = Release %126 Operation #3 : ()
 >   %128 = Read copy [$8] : usize
->   %129 = Prim Add [%128 1:usize] : usize
+>   %129 = Prim Add wraps [%128 1:usize] : usize
 >   %130 = Store [$2 .len] %129 : ()
 >   %131 = Break L5 - : never
 >   %132 = Block - : ()

@@ -339,6 +339,23 @@ impl Cols:
     fn len(&self) -> u32:
         u32(self.tag.len())
 
+    fn clear(&mut self) -> void:
+        self.tag.clear()
+        self.data.clear()
+        self.meta.clear()
+        self.slots.clear()
+        self.extra.clear()
+        self.tys.clear()
+
+    ## Appends one inline-data item (no record or list).
+    fn push_inline(&mut self, tag: u8, data: u32, meta: u32, slot_word: u64) -> u32:
+        id := u32(self.tag.len())
+        self.tag.push(tag)
+        self.data.push(data)
+        self.meta.push(meta)
+        self.slots.push(slot_word)
+        id
+
     ## Appends one item, whose content is `tag` with the inline word `data`
     ## or the record `head`, or for a list the items `tys`.
     fn push(
@@ -449,6 +466,16 @@ fn id_table() -> IdTable:
     IdTable { slots: [], len: 0 }
 
 impl IdTable:
+    fn reset(&mut self) -> void:
+        if self.len == 0:
+            return
+        self.len = 0
+        if self.slots.len() <= 512:
+            for k in 0..self.slots.len():
+                self.slots[k] = 0
+        else:
+            self.slots = []
+
     ## Inserts an id whose content a probe just missed. The table doubles
     ## when it would pass three quarters full, so a probe stays O(1)
     ## expected.
@@ -487,6 +514,7 @@ pub fn is_local(id: u32) -> bool:
 pub struct OpenBody:
     local: Cols
     index: IdTable
+    local_infer: List[u32]
     generation: u32
     open: bool
     tier: usize
@@ -498,6 +526,10 @@ pub struct Pool:
     global_index: IdTable
     local: Cols
     local_index: IdTable
+    # Direct-indexed cache from inference variable number to its local type id
+    # (`NONE` where not yet interned in this body): avoids hashing and probing
+    # `local_index` for every variable created or read.
+    local_infer: List[u32] = []
     generation: u32
     # The generation of the last body begun.
     bodies: u32
@@ -570,10 +602,11 @@ impl Pool:
 
     ## Starts a body's local tier: the last body's local items are dropped,
     ## and the next generation numbers the new ones, so a stale local id
-    ## reads as another body's.
+    ## reads as another body's. Reuses local column buffers across bodies.
     pub fn begin_body(&mut self) -> void:
-        self.local = cols()
-        self.local_index = id_table()
+        self.local.clear()
+        self.local_index.reset()
+        self.local_infer.clear()
         self.bodies = (self.bodies + 1) & GEN_MASK
         self.generation = self.bodies
         self.tiers += 1
@@ -591,6 +624,7 @@ impl Pool:
         body := OpenBody {
             local: replace(&mut self.local, cols()),
             index: replace(&mut self.local_index, id_table()),
+            local_infer: replace(&mut self.local_infer, []),
             generation: self.generation,
             open: self.in_body,
             tier: self.tier,
@@ -601,6 +635,7 @@ impl Pool:
     pub fn resume_body(&mut self, body: OpenBody) -> void:
         self.local = body.local
         self.local_index = body.index
+        self.local_infer = body.local_infer
         self.generation = body.generation
         self.in_body = body.open
         self.tier = body.tier
@@ -687,12 +722,68 @@ impl Pool:
             panic("body-local pool over capacity")
         LOCAL | (self.generation << GEN_SHIFT) | row
 
+    ## Interns an inline-data item (no record or list).
+    fn intern_inline(&mut self, tag: u8, data: u32, meta: u32, slot_word: u64) -> u32:
+        if self.taken:
+            panic("a type interned where the pool was taken from")
+        let h = mix(mix(0, tag_word(tag)), data)
+        h ^= h >> 29
+        h = h.wrapping_mul(MIX)
+        h32 := u32((h ^ (h >> 32)) & 0xFFFFFFFF)
+        if meta & HAS_INFER == 0:
+            return find_or_push_inline(
+                &mut self.global,
+                &mut self.global_index,
+                h32,
+                tag,
+                data,
+                meta,
+                slot_word,
+            )
+        if !self.in_body:
+            panic("an inference variable built outside a body")
+        row := find_or_push_inline(
+            &mut self.local,
+            &mut self.local_index,
+            h32,
+            tag,
+            data,
+            meta,
+            slot_word,
+        )
+        if row > LOCAL_ROW:
+            panic("body-local pool over capacity")
+        LOCAL | (self.generation << GEN_SHIFT) | row
+
+    ## Interns inference variable `v` in O(1) via direct indexing, without
+    ## hashing or probing `local_index`.
+    pub fn intern_infer(&mut self, v: u32) -> u32:
+        if self.taken:
+            panic("a type interned where the pool was taken from")
+        if !self.in_body:
+            panic("an inference variable built outside a body")
+        idx := usize(v)
+        if idx < self.local_infer.len():
+            cached := self.local_infer[idx]
+            if cached != NONE:
+                return cached
+        else:
+            self.local_infer.resize(idx + 1, NONE)
+        row := self.local.push_inline(T_INFER, v, HAS_INFER, 0)
+        if row > LOCAL_ROW:
+            panic("body-local pool over capacity")
+        id := LOCAL | (self.generation << GEN_SHIFT) | row
+        self.local_infer[idx] = id
+        id
+
     ## The meta of a type, list or row.
     pub fn meta(&self, id: u32) -> u32:
         self.meta_of(id)
 
     ## Interns a list of types.
     pub fn list(&mut self, tys: &List[u32]) -> u32:
+        if tys.is_empty() && self.global.tag.len() > usize(EMPTY_LIST):
+            return EMPTY_LIST
         let meta: u32 = 0
         let slot_word: u64 = 0
         for t in tys:
@@ -898,6 +989,43 @@ impl Pool:
     ## inputs hold no hole, takes its instance.
     pub fn intern_ty(&mut self, t: &TyData) -> u32:
         match t:
+            .Prim(p) =>
+                if self.global.tag.len() > usize(p):
+                    return u32(p)
+                return self.intern_inline(T_PRIM, u32(p), 0, 0)
+            .Never =>
+                if self.global.tag.len() > usize(NEVER):
+                    return NEVER
+                return self.intern_inline(T_NEVER, 0, 0, 0)
+            .Poison =>
+                if self.global.tag.len() > usize(POISON):
+                    return POISON
+                return self.intern_inline(T_POISON, 0, HAS_POISON, 0)
+            .Infer(v) => return self.intern_infer(v)
+            .Ref(inner, mutable, counted) =>
+                tag := if counted:
+                    (if mutable: T_CREF_MUT else: T_CREF)
+                else:
+                    (if mutable: T_REF_MUT else: T_REF)
+                meta := HAS_REF | meta_level(self.meta_of(inner))
+                s := self.slots_of(inner)
+                sw := slots(slots_refs(s).saturating_add(if counted: 0 else: 1), slots_written(s))
+                return self.intern_inline(tag, inner, meta, sw)
+            .Canon(i) => return self.intern_inline(T_CANON, i, HAS_CANON, 0)
+            .Row(r) => return self.intern_inline(T_ROW_TY, r, meta_level(self.meta_of(r)), 0)
+            .Context(r) => return self.intern_inline(T_CONTEXT, r, meta_level(self.meta_of(r)), 0)
+            .Adt(.Sum, args) =>
+                meta := meta_level(self.meta_of(args))
+                sw := slots(slots_refs(self.slots_of(args)), 0)
+                return self.intern_inline(T_SUM, args, meta, sw)
+            .Adt(.Product(rest), args) =>
+                tag := if rest: T_REST_PRODUCT else: T_PRODUCT
+                return self.intern_inline(
+                    tag,
+                    args,
+                    meta_level(self.meta_of(args)),
+                    self.slots_of(args),
+                )
             .Fn(params, result, row, suspends, inputs, deps) =>
                 if inputs == TUPLE && self.list_len(params) == 1:
                     match self.get(self.list_at(params, 0)):
@@ -927,26 +1055,11 @@ impl Pool:
         let mut head = replace(&mut self.head, [])
         head.clear()
         match t:
-            .Prim(p) =>
-                tag = T_PRIM
-                data = u32(p)
-            .Never => tag = T_NEVER
-            .Poison =>
-                tag = T_POISON
-                meta = HAS_POISON
-            .Adt(id, args) =>
+            .Adt(.Declared(def), args) =>
                 meta = meta_level(self.meta_of(args))
-                match id:
-                    .Declared(def) =>
-                        tag = T_DECLARED
-                        head.push(def)
-                        head.push(args)
-                    .Sum =>
-                        tag = T_SUM
-                        data = args
-                    .Product(rest) =>
-                        tag = if rest: T_REST_PRODUCT else: T_PRODUCT
-                        data = args
+                tag = T_DECLARED
+                head.push(def)
+                head.push(args)
             .Fn(params, result, row, suspends, inputs, deps) =>
                 tag = T_FN
                 joined := meta_join(
@@ -1012,29 +1125,7 @@ impl Pool:
                 head.push(trait_def)
                 head.push(self_ty)
                 head.push(args)
-            .Ref(inner, mutable, counted) =>
-                tag = if counted:
-                    (if mutable: T_CREF_MUT else: T_CREF)
-                else:
-                    (if mutable: T_REF_MUT else: T_REF)
-                data = inner
-                meta = HAS_REF | meta_level(self.meta_of(inner))
-            .Infer(v) =>
-                tag = T_INFER
-                data = v
-                meta = HAS_INFER
-            .Canon(i) =>
-                tag = T_CANON
-                data = i
-                meta = HAS_CANON
-            .Row(r) =>
-                tag = T_ROW_TY
-                data = r
-                meta = meta_level(self.meta_of(r))
-            .Context(r) =>
-                tag = T_CONTEXT
-                data = r
-                meta = meta_level(self.meta_of(r))
+            _ => pass
         slot_word := self.slots_of_data(t)
         t := self.intern(tag, data, &head, &[], meta, slot_word)
         self.head = head
@@ -1188,16 +1279,45 @@ impl Pool:
         tag := self.tag_of(t)
         if tag >= T_REF && tag <= T_CREF_MUT: .Some(self.data_of(t)) else: .None
 
+    ## Whether `t` is a reference of either kind. Cost: one tag load.
+    pub fn is_ref(&self, t: u32) -> bool:
+        tag := self.tag_of(t)
+        tag >= T_REF && tag <= T_CREF_MUT
+
+    ## Whether `t` is a function or closure type. Cost: one tag load.
+    pub fn is_fn_or_closure(&self, t: u32) -> bool:
+        tag := self.tag_of(t)
+        tag == T_FN || tag == T_CLOSURE
+
+    ## The owner and index of a type parameter, without building `TyData`.
+    pub fn param_of(&self, t: u32) -> (u32, u16)?:
+        if self.tag_of(t) != T_PARAM:
+            return .None
+        .Some((self.rec(t, 0), u16(self.rec(t, 1) & 0xFFFF)))
+
     ## The variable that `t` itself is. A type of the run holds none.
     pub fn infer_var(&self, t: u32) -> u32?:
-        if is_local(t) && self.tag_of(t) == T_INFER: .Some(self.data_of(t)) else: .None
+        if is_local(t):
+            row := self.local_row(t)
+            if self.local.tag[row] == T_INFER: .Some(self.local.data[row]) else: .None
+        else:
+            .None
 
     ## Decodes a type (`docs/compiler/data-structures.md` §3.4).
     pub fn get(&self, t: u32) -> TyData:
-        tag := self.tag_of(t)
-        d := self.data_of(t)
-        # The record of a type that has one starts at `d`.
-        words := if is_local(t): &self.local.extra else: &self.global.extra
+        if !self.taken:
+            if t < u32(PRIMS):
+                return .Prim(u8(t))
+            if t == NEVER:
+                return .Never
+            if t == POISON:
+                return .Poison
+        let (tag, d, words) = if is_local(t):
+            row := self.local_row(t)
+            (self.local.tag[row], self.local.data[row], &self.local.extra)
+        else:
+            row := usize(t)
+            (self.global.tag[row], self.global.data[row], &self.global.extra)
         at := usize(d)
         match tag:
             0 => .Prim(u8(d))
@@ -1296,9 +1416,7 @@ impl Pool:
     ## `t`, or a closure type's signature: the function type a value of
     ## `t` is called as (`fn.closure.own-type`).
     pub fn fn_view(&self, t: u32) -> u32:
-        match self.get(t):
-            .Closure(_, _, _, sig, _, _) => sig
-            _ => t
+        if self.tag_of(t) == T_CLOSURE: self.rec(t, 3) else: t
 
     ## Appends `t`'s child types to `out` in written order, with a row's
     ## keys in the row's place (`Types::children`). A leaf appends nothing.
@@ -2101,6 +2219,33 @@ impl TyMap for Subst:
 fn push_new(out: &mut List[u32], t: u32) -> void:
     if !out.contains(&t):
         out.push(t)
+
+## Probes `index` for an inline-data item, and appends it to `cols` on a miss.
+fn find_or_push_inline(
+    cols: &mut Cols,
+    index: &mut IdTable,
+    h32: u32,
+    tag: u8,
+    data: u32,
+    meta: u32,
+    slot_word: u64,
+) -> u32:
+    if !index.slots.is_empty():
+        mask := index.slots.len() - 1
+        let s = usize(h32) & mask
+        while true:
+            w := index.slots[s]
+            if w == 0:
+                break
+            if u32(w >> 32) == h32:
+                id := u32(w & 0xFFFFFFFF) - 1
+                at := usize(id)
+                if cols.tag[at] == tag && cols.data[at] == data:
+                    return id
+            s = (s + 1) & mask
+    id := cols.push_inline(tag, data, meta, slot_word)
+    index.insert(h32, id)
+    id
 
 ## Probes `index` for the content, and appends it to `cols` on a miss:
 ## the item's row in that tier.

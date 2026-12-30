@@ -25,7 +25,6 @@ const GROUPS: { flags: string[]; passes: string[] }[] = [
       "quiet",
       "buried-drops",
       "byte-searches",
-      "empty-loops",
       "minmax",
       "shrink-frame",
       "loop-bases",

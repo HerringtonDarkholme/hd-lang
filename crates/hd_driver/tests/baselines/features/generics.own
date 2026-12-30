@@ -199,7 +199,7 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   %12 = Break L9 %11 : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
->   %15 = Prim Add [%10 %14] : usize
+>   %15 = Prim Add wraps [%10 %14] : usize
 >   %16 = Read copy [$1 .len] : usize
 >   %17 = Break L7 %16 : never
 >   %18 = Block - : usize
@@ -272,7 +272,7 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   %88 = Block - : usize
 >   %89 = Scope %88 [] : usize
 >   %90 = Drop [$3] : ()
->   %91 = Prim Add [%15 %89] : usize
+>   %91 = Prim Add wraps [%15 %89] : usize
 >   %92 = Read move [$0] : string
 >   %93 = Intrinsic Empty [] : ()
 >   %94 = Call app/main/keep[string] (%92) : List[string]
@@ -282,7 +282,7 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   %98 = Block - : usize
 >   %99 = Scope %98 [] : usize
 >   %100 = Drop [$4] : ()
->   %101 = Prim Add [%91 %99] : usize
+>   %101 = Prim Add wraps [%91 %99] : usize
 >   %102 = Intrinsic ParamOwned [1:i32] : bool
 >   %103 = Drop [$1] : ()
 >   %104 = Block - : ()

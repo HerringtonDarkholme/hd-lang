@@ -66,7 +66,7 @@ fn step(w: &mut World, i: usize, j: usize, dt: f64) -> i32:
 >   %40 = Drop [%34] : ()
 >   %41 = Read copy [*%38] : i32
 >   %42 = Drop [%38] : ()
->   %43 = Prim Add [%30 %41] : i32
+>   %43 = Prim Add overflow [%30 %41] : i32
 
 fn first(xs: List[Option[Body]]) -> f64:
     match xs[0]:

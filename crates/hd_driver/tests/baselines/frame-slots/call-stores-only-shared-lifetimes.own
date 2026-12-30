@@ -117,7 +117,7 @@ fn non_storing(xs: List[string]) -> usize:
 >   %73 = Block - : usize
 >   %74 = Scope %73 [] : usize
 >   %75 = Drop [$2] : ()
->   %76 = Prim Add [%67 %74] : usize
+>   %76 = Prim Add wraps [%67 %74] : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot, $2 slot
 >   summary kept [$0]
@@ -158,14 +158,14 @@ fn remember['a](out: &mut List[&'a string], value: &'a string) -> void:
 >   %22 = Block - : ()
 >   %23 = Prim Not [0:usize] : usize
 >   %24 = Read copy [$7] : usize
->   %25 = Prim Sub [%23 %24] : usize
+>   %25 = Prim Sub wraps [%23 %24] : usize
 >   %26 = Prim Gt [1:usize %25] : bool
 >   %27 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %28 = Block - : never
 >   %29 = If %26 [%28 -] : ()
 >   %30 = Read copy [$7] : usize
 >   %31 = Block - : ()
->   %32 = Prim Add [%30 1:usize] : usize
+>   %32 = Prim Add wraps [%30 1:usize] : usize
 >   %33 = Break L1 %32 : never
 >   %34 = Block - : usize
 >   %35 = Scope %34 [] : usize
@@ -186,7 +186,7 @@ fn remember['a](out: &mut List[&'a string], value: &'a string) -> void:
 >   %50 = Store [ptr %47] %48 : ()
 >   %51 = Release %50 Operation #3 : ()
 >   %52 = Read copy [$4] : usize
->   %53 = Prim Add [%52 1:usize] : usize
+>   %53 = Prim Add wraps [%52 1:usize] : usize
 >   %54 = Store [*$2 .len] %53 : ()
 >   %55 = Break L4 - : never
 >   %56 = Block - : ()

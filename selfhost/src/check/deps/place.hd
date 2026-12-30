@@ -54,24 +54,25 @@ fn separates(a: u32, b: u32) -> bool:
 impl Places:
     ## One pass over the instructions and their places' steps.
     pub fn new(b: &Body, pool: &Pool) -> Places:
-        let mut p = Places {}
-        for i in 0..b.len():
+        n := b.len()
+        let mut p = Places { at: List::with_capacity(n), loan: List::with_capacity(n) }
+        for i in 0..n:
             tag := b.tags[i]
             let at = NOWHERE
             let loan = NOWHERE
-            excl := is_mut(pool, b.ty[i])
             if tag == READ || tag == REF || tag == STORE:
-                at = p.place(b, b.a[i])
+                w := b.a[i]
+                at = if w & BARE_LOCAL != 0: (w & ~BARE_LOCAL, 0u32) else: p.place(b, w)
                 if tag == REF:
                     loan = at
-                else if tag == READ && (excl || is_counted(pool, b.ty[i])):
+                else if tag == READ && (is_mut(pool, b.ty[i]) || is_counted(pool, b.ty[i])):
                     loan = p.deref(at)
             else if tag == COERCE && b.row_adaptation(i).is_none() && !is_const(b.a[i]):
                 v := usize(b.a[i])
                 if b.tags[v] == READ || b.tags[v] == COERCE:
                     at = p.at[v]
                 if (
-                    !excl
+                    !is_mut(pool, b.ty[i])
                     && b.same_value_coercion(i)
                     && b.tags[v] == READ
                     && (is_mut(pool, b.ty[v]) || is_counted(pool, b.ty[v]))

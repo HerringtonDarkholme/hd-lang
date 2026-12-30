@@ -5,7 +5,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]" (param i32 i32) (result i32)))
   (import "fixture" "copy_bytes" (func $copy_bytes (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
@@ -164,14 +163,6 @@
             local.get $t3
             i32.load $heap offset=16
             i32.const 2
-            local.tee $t3
-            i32.const 32
-            i32.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t3
             i32.shr_u
             local.tee $t3
             i32.const 1
@@ -309,14 +300,6 @@
                     block
                       local.get $t9
                       i32.const 7
-                      local.tee $t10
-                      i32.const 32
-                      i32.ge_u
-                      if
-                        call $rt:panic'3
-                        unreachable
-                      end
-                      local.get $t10
                       i32.shr_u
                       local.get $t3
                       i32.and
@@ -362,14 +345,6 @@
                               i64.ctz
                               i32.wrap_i64
                               i32.const 3
-                              local.tee $t10
-                              i32.const 32
-                              i32.ge_u
-                              if
-                                call $rt:panic'3
-                                unreachable
-                              end
-                              local.get $t10
                               i32.shr_u
                               local.tee $t10
                               local.get $t11
@@ -407,14 +382,6 @@
                               i32.add
                               local.get $t10
                               i32.const 2
-                              local.tee $t9
-                              i32.const 32
-                              i32.ge_u
-                              if
-                                call $rt:panic'3
-                                unreachable
-                              end
-                              local.get $t9
                               i32.shl
                               local.set $t9
                               i64.extend_i32_u

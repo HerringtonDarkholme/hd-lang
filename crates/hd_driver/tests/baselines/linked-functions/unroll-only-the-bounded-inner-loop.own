@@ -71,11 +71,11 @@ fn scan(rounds: usize) -> usize $ Console:
             total = total + left
 >   %13 = Read copy [$1] : usize
 >   %14 = Coerce 2:usize [Identity -] : usize
->   %15 = Prim Add [%13 %14] : usize
+>   %15 = Prim Add wraps [%13 %14] : usize
 >   %16 = Store [$1] %15 : ()
 >   %31 = Read copy [$1] : usize
 >   %32 = Coerce 1:usize [Identity -] : usize
->   %33 = Prim Add [%31 %32] : usize
+>   %33 = Prim Add wraps [%31 %32] : usize
 >   %34 = Store [$1] %33 : ()
             left = left - 1
 >   %17 = Block - : ()
@@ -86,7 +86,7 @@ fn scan(rounds: usize) -> usize $ Console:
 >   %37 = Block - : ()
         round = round + 1
 >   %51 = Read copy [$2] : usize
->   %52 = Prim Add [%51 1:usize] : usize
+>   %52 = Prim Add wraps [%51 1:usize] : usize
 >   %53 = Store [$2] %52 : ()
     total
 >   %60 = Read copy [$1] : usize
@@ -113,12 +113,12 @@ fn wide() -> usize:
         total = total + left
 >   %4 = Read copy [$1] : usize
 >   %5 = Read copy [$0] : usize
->   %6 = Prim Add [%4 %5] : usize
+>   %6 = Prim Add wraps [%4 %5] : usize
 >   %7 = Store [$1] %6 : ()
 >   %11 = Block - : ()
         left = left - 1
 >   %8 = Read copy [$0] : usize
->   %9 = Prim Sub [%8 1:usize] : usize
+>   %9 = Prim Sub wraps [%8 1:usize] : usize
 >   %10 = Store [$0] %9 : ()
     total
 >   %17 = Read copy [$1] : usize

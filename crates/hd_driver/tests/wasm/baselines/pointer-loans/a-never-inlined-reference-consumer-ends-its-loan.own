@@ -135,7 +135,7 @@ impl Slots:
 >   %24 = Store [ptr %20] %22 : ()
 >   %25 = Release %24 Operation #3 : ()
 >   %26 = Read copy [$4] : usize
->   %27 = Prim Add [%26 1:usize] : usize
+>   %27 = Prim Add overflow [%26 1:usize] : usize
 >   %28 = Store [*$2 .len] %27 : ()
 >   %29 = Break L0 - : never
 >   %30 = Block - : ()
@@ -264,7 +264,7 @@ fn churn() -> List[string]:
 >   %34 = Store [$9] %33 : ()
 >   %35 = Read copy [$9] : usize
 >   %36 = Prim Conv [1:usize] : usize
->   %37 = Prim Add [%35 %36] : usize
+>   %37 = Prim Add overflow [%35 %36] : usize
 >   %38 = Store [*$8 .at] %37 : ()
 >   %39 = Read copy [$9] : usize
 >   %40 = NewVariant #1 [%39] : usize?
@@ -289,7 +289,7 @@ fn churn() -> List[string]:
 >   %59 = Prim Conv [1:usize] : usize
 >   %60 = Block %59 : usize
 >   %61 = If %56 [%58 %60] : usize
->   %62 = Prim Add [%55 %61] : usize
+>   %62 = Prim Add overflow [%55 %61] : usize
 >   %63 = Store [*$8 .at] %62 : ()
 >   %64 = Read copy [$10] : usize
 >   %65 = NewVariant #1 [%64] : usize?
@@ -310,7 +310,7 @@ fn churn() -> List[string]:
         junk.push("j".repeat(44 + round))
 >   %69 = Ref mut local frame [$1] : &mut List[string]
 >   %70 = Read copy [$4] : usize
->   %71 = Prim Add [44:usize %70] : usize
+>   %71 = Prim Add overflow [44:usize %70] : usize
 >   %72 = Call std/text/impl string.repeat[] ("j", %71) : string
 >   %73 = Store [$5] %69 : ()
 >   %74 = Store [$6] %72 : ()
@@ -338,7 +338,7 @@ fn churn() -> List[string]:
 >   %96 = Store [ptr %92] %94 : ()
 >   %97 = Release %96 Operation #3 : ()
 >   %98 = Read copy [$7] : usize
->   %99 = Prim Add [%98 1:usize] : usize
+>   %99 = Prim Add overflow [%98 1:usize] : usize
 >   %100 = Store [*$5 .len] %99 : ()
 >   %101 = Break L1 - : never
 >   %102 = Block - : ()
@@ -474,7 +474,7 @@ fn probe(p: *mut Outer, alias: *mut Outer) -> string:
 >   %44 = Store [$8] %43 : ()
 >   %45 = Read copy [$8] : usize
 >   %46 = Prim Conv [1:usize] : usize
->   %47 = Prim Add [%45 %46] : usize
+>   %47 = Prim Add overflow [%45 %46] : usize
 >   %48 = Store [*$7 .at] %47 : ()
 >   %49 = Read copy [$8] : usize
 >   %50 = NewVariant #1 [%49] : usize?
@@ -499,7 +499,7 @@ fn probe(p: *mut Outer, alias: *mut Outer) -> string:
 >   %69 = Prim Conv [1:usize] : usize
 >   %70 = Block %69 : usize
 >   %71 = If %66 [%68 %70] : usize
->   %72 = Prim Add [%65 %71] : usize
+>   %72 = Prim Add overflow [%65 %71] : usize
 >   %73 = Store [*$7 .at] %72 : ()
 >   %74 = Read copy [$9] : usize
 >   %75 = NewVariant #1 [%74] : usize?

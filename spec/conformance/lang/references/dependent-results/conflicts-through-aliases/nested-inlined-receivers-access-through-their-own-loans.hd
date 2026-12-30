@@ -1,0 +1,46 @@
+# test: methods copied into their callers access their receivers through the call's own loans, also a receiver that is a field of the caller's receiver
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.call-loan.
+use std.meta.inline
+use std.testing.assert_equal
+
+struct Leaf:
+    n: i32
+
+struct Tree:
+    leaf: *mut Leaf
+    n: i32
+
+# What a call may do makes the loans of both receivers needed.
+@inline(.Never)
+fn touch(tree: *mut Tree, leaf: *mut Leaf) -> void:
+    tree.n += 1
+    leaf.n += 1
+
+impl Leaf:
+    @inline
+    fn grow(&mut self, tree: *mut Tree, leaf: *mut Leaf, aliased: bool) -> void:
+        self.n += 1
+        if aliased:
+            touch(tree, leaf)
+        self.n += 1
+
+impl Tree:
+    @inline
+    fn grow(&mut self, tree: *mut Tree, leaf: *mut Leaf, aliased: bool) -> void:
+        self.n += 1
+        self.leaf.grow(tree, leaf, aliased)
+        self.n += 1
+
+@inline(.Never)
+fn grown(it: *mut Tree, tree: *mut Tree, leaf: *mut Leaf, aliased: bool) -> void:
+    it.grow(tree, leaf, aliased)
+
+tests:
+    it("each receiver is accessed under its own loan"):
+        leaf := box(Leaf { n: 0 })
+        tree := box(Tree { leaf, n: 0 })
+        grown(tree, tree, leaf, false)
+        assert_equal((tree.n, leaf.n), (2, 2))
+        other := box(Tree { leaf: box(Leaf { n: 0 }), n: 0 })
+        grown(tree, other, other.leaf, true)
+        assert_equal((other.n, other.leaf.n), (1, 1))

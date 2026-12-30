@@ -170,22 +170,34 @@ struct Walk['a]:
 ## prover gives the origins at its slots.
 pub type Proved = (u32, u32, u32)
 
+# Memo state for `Prover`, allocated lazily on first proof query so bodies with
+# no `'static` bound proofs pay zero map allocation/drop cost.
+struct ProverState:
+    seen: Seen = Seen {}
+    # What each list of proofs asked.
+    asked: Map[List[Proved], Set[u32]?] = {}
+
 ## The proofs of the goals that a body asks, and the implementations that
 ## they name.
 pub struct Prover:
     view: *ImplView
     proofs: *Proofs
-    seen: Seen = Seen {}
-    # What each list of proofs asked.
-    asked: Map[List[Proved], Set[u32]?] = {}
+    state: ProverState? = .None
 
 pub fn prover(view: *ImplView, proofs: *Proofs) -> Prover:
     Prover { view, proofs }
 
 impl Prover:
+    fn ensure_state(&mut self) -> void:
+        if self.state.is_none():
+            self.state = .Some(ProverState {})
+
     ## The number of the origins `given`, for a [`Proved`].
     pub fn origins(&mut self, given: Origins) -> u32:
-        self.seen.set(given)
+        self.ensure_state()
+        match &mut self.state:
+            .Some(st) => st.seen.set(given)
+            .None => 0
 
     ## The origins that the static requirements of the proofs `goals` reach,
     ## from those at each slot of their goals. `.None` when a proof names
@@ -194,12 +206,16 @@ impl Prover:
     ## Cost: each goal that the proofs reach, once for each set of origins;
     ## nothing for a list that an earlier call gave.
     pub fn statics(&mut self, ls: &mut Layouts, goals: List[Proved]) -> Set[u32]?:
-        match self.asked.get(&goals):
-            .Some(known) => return known.clone()
-            .None => pass
-        found := walk(ls, &*self.view, &*self.proofs, &mut self.seen, goals.clone())
-        self.asked[goals] = found.clone()
-        found
+        self.ensure_state()
+        match &mut self.state:
+            .Some(st) =>
+                match st.asked.get(&goals):
+                    .Some(known) => return known.clone()
+                    .None => pass
+                found := walk(ls, &*self.view, &*self.proofs, &mut st.seen, goals.clone())
+                st.asked[goals] = found.clone()
+                found
+            .None => .None
 
 fn walk(
     ls: &mut Layouts,

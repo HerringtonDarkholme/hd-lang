@@ -10,6 +10,7 @@ std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 app/main/scan#0
@@ -19,7 +20,6 @@ std/rt.alloc/take#0
 rt:panic#0
 rt:panic#1
 rt:release_ref
-rt:fmt_u64
 rt:release_known
 rt:panic#2
 rt:panic#3

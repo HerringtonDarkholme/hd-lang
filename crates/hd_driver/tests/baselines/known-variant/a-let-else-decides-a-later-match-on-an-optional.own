@@ -29,7 +29,7 @@ pub fn twice(x: i64?) -> i64:
         .Some(w) => w + v
 >   %14 = Read copy [$2] : i64
 >   %15 = Read copy [$1] : i64
->   %16 = Prim Add [%14 %15] : i64
+>   %16 = Prim Add wraps [%14 %15] : i64
 >   %17 = Block %16 : i64
 >   %19 = Read copy [%13 as #1 .0] : i64
 >   %20 = Store [$2] %19 : ()

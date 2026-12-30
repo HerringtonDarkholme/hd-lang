@@ -95,7 +95,7 @@ fn on_list(buf: &mut List[f64], n: usize) -> void:
         c := buf[i + 2]
 >   %45 = Block - : ()
 >   %46 = Read copy [$2] : usize
->   %47 = Prim Add [%46 2:usize] : usize
+>   %47 = Prim Add wraps [%46 2:usize] : usize
 >   %48 = Block - : ()
 >   %49 = Store [$28] %47 : ()
 >   %50 = Read copy [$28] : usize
@@ -183,7 +183,7 @@ fn on_list(buf: &mut List[f64], n: usize) -> void:
 >   %133 = Scope %132 [] : ()
         buf[i + 2] = a - c
 >   %134 = Read copy [$2] : usize
->   %135 = Prim Add [%134 2:usize] : usize
+>   %135 = Prim Add wraps [%134 2:usize] : usize
 >   %136 = Read copy [$3] : f64
 >   %137 = Read copy [$4] : f64
 >   %138 = Prim Sub [%136 %137] : f64
@@ -236,7 +236,7 @@ fn on_list(buf: &mut List[f64], n: usize) -> void:
 >   %185 = Scope %184 [] : ()
         i += 4
 >   %186 = Read copy [$2] : usize
->   %187 = Prim Add [%186 4:usize] : usize
+>   %187 = Prim Add wraps [%186 4:usize] : usize
 >   %188 = Store [$2] %187 : ()
 >   summary kept [] writes
 
@@ -310,12 +310,12 @@ pub fn main() -> void $ Console:
 >   %40 = Unreachable  : never
 >   %41 = Block - : u64
 >   %42 = Read copy [$30] : u64
->   %43 = Prim Sub [%42 1:u64] : u64
+>   %43 = Prim Sub wraps [%42 1:u64] : u64
 >   %44 = Block %43 : u64
 >   %45 = If 0:bool [%41 %44] : u64
 >   %46 = Block - : ()
 >   %47 = Coerce 1:u64 [Identity -] : u64
->   %48 = Prim Div [%45 %47] : u64
+>   %48 = Prim Div zero [%45 %47] : u64
 >   %49 = Store [$32] %48 : ()
 >   %50 = Read copy [$32] : u64
 >   %51 = Block - : ()
@@ -332,7 +332,7 @@ pub fn main() -> void $ Console:
 >   %62 = If %54 [%61 -] : ()
 >   %63 = Read copy [$32] : u64
 >   %64 = Prim Conv [%63] : usize
->   %65 = Prim Add [%64 1:usize] : usize
+>   %65 = Prim Add wraps [%64 1:usize] : usize
 >   %66 = Store [$33] %65 : ()
 >   %67 = Read copy [$33] : usize
 >   %68 = Read copy [$33] : usize
@@ -360,7 +360,7 @@ pub fn main() -> void $ Console:
 >   %90 = Prim Conv [%89] : u64
 >   %91 = Read copy [$23] : usize
 >   %92 = Prim Conv [%91] : u64
->   %93 = Prim Mul [%90 %92] : u64
+>   %93 = Prim Mul wraps [%90 %92] : u64
 >   %94 = Store [$25] %93 : ()
 >   %95 = Read copy [$25] : u64
 >   %96 = Prim Eq [%95 0:u64] : bool
@@ -378,16 +378,16 @@ pub fn main() -> void $ Console:
 >   %108 = If %105 [%107 -] : ()
 >   %109 = Read copy [$25] : u64
 >   %110 = Prim Conv [%109] : usize
->   %111 = Prim Add [%110 8:usize] : usize
+>   %111 = Prim Add wraps [%110 8:usize] : usize
 >   %112 = Call std/rt.alloc/alloc[] (%111) : usize
 >   %113 = Store [$26] %112 : ()
 >   %114 = Read copy [$26] : usize
 >   %115 = Call std/rt.memory/store_u32[] (%114, 1:u32) : ()
 >   %116 = Read copy [$26] : usize
->   %117 = Prim Add [%116 4:usize] : usize
+>   %117 = Prim Add wraps [%116 4:usize] : usize
 >   %118 = Call std/rt.memory/store_u32[] (%117, 0:u32) : ()
 >   %119 = Read copy [$26] : usize
->   %120 = Prim Add [%119 8:usize] : usize
+>   %120 = Prim Add wraps [%119 8:usize] : usize
 >   %121 = Break L9 %120 : never
 >   %122 = Block - : usize
 >   %123 = Scope %122 [] : usize
@@ -417,7 +417,7 @@ pub fn main() -> void $ Console:
 >   %147 = Store [$17] %146 : ()
 >   %148 = Read copy [$17] : usize
 >   %149 = Coerce 1:usize [Identity -] : usize
->   %150 = Prim Add [%148 %149] : usize
+>   %150 = Prim Add wraps [%148 %149] : usize
 >   %151 = Store [$1 .at] %150 : ()
 >   %152 = Read copy [$17] : usize
 >   %153 = Store [$3] %152 : ()
@@ -472,14 +472,14 @@ pub fn main() -> void $ Console:
 >   %205 = Block - : ()
 >   %206 = Prim Not [0:usize] : usize
 >   %207 = Read copy [$41] : usize
->   %208 = Prim Sub [%206 %207] : usize
+>   %208 = Prim Sub wraps [%206 %207] : usize
 >   %209 = Prim Gt [1:usize %208] : bool
 >   %210 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %211 = Block - : never
 >   %212 = If %209 [%211 -] : ()
 >   %213 = Read copy [$41] : usize
 >   %214 = Block - : ()
->   %215 = Prim Add [%213 1:usize] : usize
+>   %215 = Prim Add wraps [%213 1:usize] : usize
 >   %216 = Break L18 %215 : never
 >   %217 = Block - : usize
 >   %218 = Scope %217 [] : usize
@@ -507,7 +507,7 @@ pub fn main() -> void $ Console:
 >   %240 = Read copy [$37] : f64
 >   %241 = Store [ptr %239] %240 : ()
 >   %242 = Read copy [$38] : usize
->   %243 = Prim Add [%242 1:usize] : usize
+>   %243 = Prim Add wraps [%242 1:usize] : usize
 >   %244 = Store [$0 .len] %243 : ()
 >   %245 = Break L21 - : never
 >   %246 = Block - : ()

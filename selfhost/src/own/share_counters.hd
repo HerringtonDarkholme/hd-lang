@@ -25,8 +25,8 @@ use pkg.tir.topo.{PlaceView, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{I64, VOID}
 
-# The first bit of the counter local, plus one, in a loan word.
-let COUNTER_SHIFT: u32 = 8
+## The first bit of the counter local, plus one, in a loan word.
+pub let COUNTER_SHIFT: u32 = 8
 
 fn through(b: &Body, p: &PlaceView) -> u32?:
     if p.first_is_deref(b): p.local() else: .None

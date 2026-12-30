@@ -149,7 +149,6 @@ pub use self.{
     counts,
     facts,
     encode,
-    empty_loops,
     ends,
     entered,
     fill,

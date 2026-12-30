@@ -60,8 +60,8 @@ fn drain(parcels: Map[string, Parcel]) -> usize:
 >   %16 = Ref local frame [$5 .label] : &string
 >   %17 = Call std/text/impl string.len[] (%16) : usize
 >   %18 = LoanEnd [%16] : ()
->   %19 = Prim Add [%14 %17] : usize
->   %20 = Prim Add [%12 %19] : usize
+>   %19 = Prim Add overflow [%14 %17] : usize
+>   %20 = Prim Add overflow [%12 %19] : usize
 >   %21 = Store [$1] %20 : ()
     n
 >   %48 = Read copy [$1] : usize

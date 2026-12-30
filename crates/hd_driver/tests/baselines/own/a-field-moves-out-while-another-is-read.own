@@ -39,7 +39,7 @@ fn split(p: Pair) -> usize:
 >   %11 = Drop [$0] : ()
 >   %12 = Block - : ()
 >   %13 = If %10 [%12 -] : ()
->   %14 = Prim Add [%6 %8] : usize
+>   %14 = Prim Add overflow [%6 %8] : usize
 >   %15 = Block %14 : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot

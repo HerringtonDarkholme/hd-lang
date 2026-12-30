@@ -3,6 +3,7 @@
 ## is the run of indices after it ([`GreenTree.subtree_len`]). The parser
 ## writes [`Events`]; [`build`] turns them into the tree in one pass with
 ## an explicit stack, never recursing on the input's depth.
+use std.meta.inline
 use pkg.syntax.lexer.NONE
 
 ## An event's tag, its low 3 bits: a node start the parser has not completed
@@ -29,6 +30,7 @@ pub struct Events:
 
 impl Events:
     ## The number of events.
+    @inline
     pub fn len(&self) -> usize:
         self.words.len()
 
@@ -39,29 +41,35 @@ impl Events:
         if tag == START || tag == WRAPPED: .Some(kind_of(word)) else: .None
 
     ## Appends a node start that is not complete, after `tokens` tokens.
+    @inline
     pub fn start(&mut self, tokens: usize) -> void:
         self.words.push(START_PENDING | u64(tokens) << 32)
 
     ## Completes the start `index`, of a node of `kind`.
+    @inline
     pub fn complete(&mut self, index: usize, kind: u16) -> void:
         self.words[index] |= START | u64(kind) << 16
 
     ## Wraps the completed node that `index` starts in the one that `parent`, a
     ## later start, starts: its tokens begin where the wrapped node's do.
+    @inline
     pub fn wrap(&mut self, index: usize, parent: usize) -> void:
         word := self.words[index]
         self.words[parent] = START_PENDING | word >> 32 << 32
         self.words[index] = WRAPPED | u64(kind_of(word)) << 16 | u64(parent - index) << 32
 
     ## Appends a node's end, after `tokens` tokens.
+    @inline
     pub fn finish(&mut self, tokens: usize) -> void:
         self.words.push(FINISH | u64(tokens) << 32)
 
     ## Drops the last event.
+    @inline
     pub fn pop(&mut self) -> void:
         _ := self.words.pop()
 
 # Kinds are below 2^16, so the mask only drops the distance.
+@inline
 fn kind_of(word: u64) -> u16:
     u16(word >> 16 & 0xFFFF)
 
@@ -85,19 +93,13 @@ pub struct Direct:
     end: usize
 
 impl GreenTree:
-    # Adds a node whose tokens begin at `first`, and gives its index.
-    fn open(&mut self, kind: u16, first: u32) -> usize:
-        self.kind.push(kind)
-        self.first_token.push(first)
-        self.last_token.push(NONE)
-        self.subtree_len.push(0)
-        self.kind.len() - 1
-
     ## The number of nodes.
+    @inline
     pub fn len(&self) -> usize:
         self.kind.len()
 
     ## One past the preorder index of the last node under `node`.
+    @inline
     pub fn end(&self, node: usize) -> usize:
         node + usize(self.subtree_len[node])
 
@@ -114,6 +116,7 @@ impl GreenTree:
     ## A walk of the tokens `node` holds itself, outside its children's
     ## spans: [`GreenTree.next_direct`] steps
     ## it.
+    @inline
     pub fn direct(&self, node: usize) -> Direct:
         lo := self.first_token[node]
         hi := self.last_token[node]
@@ -159,32 +162,50 @@ impl GreenTree:
 ## event is read once, a parent's start once more; the open nodes are an
 ## explicit stack.
 pub fn build(events: &mut Events) -> GreenTree:
-    # A node has two events.
-    most := events.words.len() / 2
-    let mut tree = GreenTree {
-        kind: List::with_capacity(most),
-        first_token: List::with_capacity(most),
-        last_token: List::with_capacity(most),
-        subtree_len: List::with_capacity(most),
-    }
-    # The open nodes, the innermost last. The first token of one is where it
-    # starts, whether or not it has any.
-    let mut stack: List[usize] = []
+    total := events.words.len()
+    if total == 0:
+        return GreenTree {}
+    # Every completed node has both a start and a finish event, so `total / 2`
+    # holds every node of a well-formed parse; unclosed synthetic starts grow
+    # through the fallback below.
+    most := total / 2 + 1
+    let mut kind = List::filled(most, 0u16)
+    let mut first_token = List::filled(most, NONE)
+    let mut last_token = List::filled(most, NONE)
+    let mut subtree_len = List::filled(most, 0u32)
+    # Each open node packs `(node_index << 32) | first_token`, so `FINISH`
+    # avoids loading `first_token[node]` back from memory.
+    let mut stack: List[u64] = List::with_capacity(64)
     let mut wrapped: List[u16] = []
-    for index in 0..events.words.len():
+    let n: usize = 0
+    for index in 0..total:
         let mut word = events.words[index]
         tag := word & TAG
-        if tag == FINISH:
-            let .Some(node) = stack.pop() else:
-                continue
-            end := u32(word >> 32)
-            if tree.first_token[node] == end:
-                tree.first_token[node] = NONE
+        if tag == START:
+            k := kind_of(word)
+            first := word >> 32
+            if n < kind.len():
+                kind[n] = k
             else:
-                tree.last_token[node] = end - 1
-            tree.subtree_len[node] = u32(tree.kind.len() - node)
+                kind.push(k)
+                first_token.push(NONE)
+                last_token.push(NONE)
+                subtree_len.push(0)
+            stack.push((u64(n) << 32) | first)
+            n += 1
             continue
-        if tag != START && tag != WRAPPED:
+        if tag == FINISH:
+            let .Some(packed) = stack.pop() else:
+                continue
+            node := usize(packed >> 32)
+            first := u32(packed & 0xFFFF_FFFF)
+            end := u32(word >> 32)
+            if first != end:
+                first_token[node] = first
+                last_token[node] = end - 1
+            subtree_len[node] = u32(n - node)
+            continue
+        if tag != WRAPPED:
             continue
         let at = index
         while word & TAG == WRAPPED:
@@ -192,12 +213,36 @@ pub fn build(events: &mut Events) -> GreenTree:
             at += usize(word >> 32)
             word = events.words[at]
             events.words[at] = TOMBSTONE
-        first := u32(word >> 32)
-        stack.push(tree.open(kind_of(word), first))
+        first := word >> 32
+        k0 := kind_of(word)
+        if n < kind.len():
+            kind[n] = k0
+        else:
+            kind.push(k0)
+            first_token.push(NONE)
+            last_token.push(NONE)
+            subtree_len.push(0)
+        stack.push((u64(n) << 32) | first)
+        n += 1
         while !wrapped.is_empty():
-            for kind in wrapped.pop():
-                stack.push(tree.open(kind, first))
-    tree
+            for wk in wrapped.pop():
+                if n < kind.len():
+                    kind[n] = wk
+                else:
+                    kind.push(wk)
+                    first_token.push(NONE)
+                    last_token.push(NONE)
+                    subtree_len.push(0)
+                stack.push((u64(n) << 32) | first)
+                n += 1
+    # Unclosed starts (synthetic events only) keep their opened `first_token`.
+    for packed in &stack:
+        first_token[usize(*packed >> 32)] = u32(*packed & 0xFFFF_FFFF)
+    kind.truncate(n)
+    first_token.truncate(n)
+    last_token.truncate(n)
+    subtree_len.truncate(n)
+    GreenTree { kind, first_token, last_token, subtree_len }
 
 tests:
     use pkg.syntax.kind.{BLOCK, ERROR_NODE, ROOT}
@@ -228,3 +273,35 @@ tests:
         assert_equal(tree.subtree_len, [4u32, 2, 1, 1])
         assert_equal(tree.first_token, [0u32, 0, 0, NONE])
         assert_equal(tree.last_token, [1u32, 1, 0, NONE])
+
+    it("handles empty events, multi-wrapped chains, and unclosed starts past capacity"):
+        let mut empty = Events {}
+        assert_equal(build(&mut empty).len(), 0)
+        # Multi-wrapped chain (depth 2 precede).
+        let mut chain = Events {}
+        chain.start(0) # 0: inner
+        chain.finish(1) # 1
+        chain.complete(0, ERROR_NODE)
+        chain.start(1) # 2: mid wraps 0
+        chain.wrap(0, 2)
+        chain.finish(2) # 3
+        chain.complete(2, BLOCK)
+        chain.start(2) # 4: outer wraps 2
+        chain.wrap(2, 4)
+        chain.finish(3) # 5
+        chain.complete(4, ROOT)
+        t := build(&mut chain)
+        assert_equal(t.kind, [ROOT, BLOCK, ERROR_NODE])
+        assert_equal(t.first_token, [0u32, 0, 0])
+        assert_equal(t.last_token, [2u32, 1, 0])
+        assert_equal(t.subtree_len, [3u32, 2, 1])
+        # Unclosed starts exceeding `total / 2 + 1` exercise the fallback growth
+        # and stack-remainder `first_token` restoration.
+        let mut unclosed = Events {}
+        for k in 0..5:
+            unclosed.start(k)
+            unclosed.complete(k, ERROR_NODE)
+        u := build(&mut unclosed)
+        assert_equal(u.len(), 5)
+        assert_equal(u.first_token, [0u32, 1, 2, 3, 4])
+        assert_equal(u.last_token, [NONE, NONE, NONE, NONE, NONE])

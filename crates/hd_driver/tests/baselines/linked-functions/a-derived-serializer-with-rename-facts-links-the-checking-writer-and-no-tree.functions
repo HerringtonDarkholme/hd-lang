@@ -53,7 +53,6 @@ std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/rt.bytes/impl TextRoom.take_text#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
-std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/wide_hash#0
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
@@ -68,6 +67,7 @@ std/encoding.serde/impl[S, W < Serializer, 'a] SerializeWalker[S, W, 'a].annotat
 std/collections.list/impl[T] List[T].push#0 [string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/encoding.json/wide_insert#0
+std/int_text_internal/write_decimal_large#0
 std/rt.cycle/sweep#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
 std/encoding.json/impl TextPolicy for ObservedText.fresh#0
@@ -82,6 +82,7 @@ std/text/searcher#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].open_object#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.Inspectable]
+std/int_text_internal/write_unsigned_decimal#0
 std/collections.list/impl[T, I < Unsigned] IndexSet[I, T] for List[T].index_set#0 [usize, usize]
 app/main/Pair.structure handle 0 0#1
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
@@ -156,6 +157,7 @@ std/encoding.json/impl WalkChecks.add_wide#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [usize, usize]
 std/text/pair_windows#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
+std/rt.text/str_eq#0
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
@@ -197,19 +199,17 @@ rt:new/class-3
 rt:panic#6
 rt:bytes_index_set
 rt:panic#7
-rt:fmt_i64
 rt:panic#8
-rt:str_eq
+rt:bytes_index
+rt:bytes_index_pair
 rt:type_info#0
 rt:to_buf
 rt:panic#9
 rt:drop
 rt:new/class-1
-rt:bytes_index
 rt:panic#10
 rt:type_info#1
 rt:panic_str
-rt:bytes_index_pair
 rt:entry_init
 rt:collect_poll
 rt:dec#0

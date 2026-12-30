@@ -81,6 +81,10 @@ pub fn runtime(checked: bool) -> Runtime:
         loan_unshare: key(24),
         loan_shared: key(25),
         text_after: key(48),
+        str_eq: key(49),
+        str_append: key(50),
+        fmt_i64: key(51),
+        fmt_u64: key(52),
         checked: audit,
     }
 
@@ -160,10 +164,7 @@ pub fn global_class(g: &Global, memory64: bool) -> u8:
     ptr := if memory64: I64 else: I32
     match g:
         .Storage(_, _, v) => v
-        .HashSeed => I64
-        .MapSeedCounter => I64
         .Forbid => I32
-        .HashSeedReady => I32
         .PathDialect => I32
         .HeldLocks => I32
         .Aband => I32

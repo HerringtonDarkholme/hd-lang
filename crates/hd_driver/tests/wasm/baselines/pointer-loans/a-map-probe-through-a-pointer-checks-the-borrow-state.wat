@@ -343,8 +343,6 @@
       i32.load $heap
       i32.const 4128768
       i32.and
-      local.get $t0
-      i32.ne
       if
         call $rt:panic'4
         unreachable

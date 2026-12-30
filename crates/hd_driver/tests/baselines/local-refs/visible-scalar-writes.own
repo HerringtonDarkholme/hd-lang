@@ -16,15 +16,15 @@ fn mix(state: &mut State, value: i32) -> void:
 >   local $0 state: &mut State [param read]
 >   local $1 value: i32 [param read]
 >   %0 = Read copy [*$0 .word] : i32
->   %1 = Prim Mul [%0 3:i32] : i32
+>   %1 = Prim Mul wraps [%0 3:i32] : i32
 >   %2 = Read copy [$1] : i32
->   %3 = Prim Add [%1 %2] : i32
+>   %3 = Prim Add wraps [%1 %2] : i32
 >   %4 = Store [*$0 .word] %3 : ()
 >   %9 = Block - : ()
     state.salt += value
 >   %5 = Read copy [*$0 .salt] : i32
 >   %6 = Read copy [$1] : i32
->   %7 = Prim Add [%5 %6] : i32
+>   %7 = Prim Add wraps [%5 %6] : i32
 >   %8 = Store [*$0 .salt] %7 : ()
 >   summary kept [] writes
 
@@ -43,13 +43,13 @@ fn visible(value: i32) -> i32:
 >   %2 = Read copy [$0] : i32
 >   %3 = Store [$5] %2 : ()
 >   %4 = Read copy [$1 .word] : i32
->   %5 = Prim Mul [%4 3:i32] : i32
+>   %5 = Prim Mul wraps [%4 3:i32] : i32
 >   %6 = Read copy [$5] : i32
->   %7 = Prim Add [%5 %6] : i32
+>   %7 = Prim Add wraps [%5 %6] : i32
 >   %8 = Store [$1 .word] %7 : ()
 >   %9 = Read copy [$1 .salt] : i32
 >   %10 = Read copy [$5] : i32
->   %11 = Prim Add [%9 %10] : i32
+>   %11 = Prim Add wraps [%9 %10] : i32
 >   %12 = Store [$1 .salt] %11 : ()
 >   %13 = Break L0 - : never
 >   %14 = Block - : ()
@@ -57,7 +57,7 @@ fn visible(value: i32) -> i32:
     state.word + state.salt
 >   %16 = Read copy [$1 .word] : i32
 >   %17 = Read copy [$1 .salt] : i32
->   %18 = Prim Add [%16 %17] : i32
+>   %18 = Prim Add wraps [%16 %17] : i32
 >   summary kept []
 
 @cold

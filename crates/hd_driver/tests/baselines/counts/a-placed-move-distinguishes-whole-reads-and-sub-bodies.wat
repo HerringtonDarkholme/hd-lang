@@ -81,7 +81,7 @@
   )
   (func $nested (result i32)
     ;; 31 |     fn(value: string) -> string:
-    i32.const 228 ;; &vtable[nested#1]
+    i32.const 192 ;; &vtable[nested#1]
   )
   (func $nested#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32)
     ;; 31 |     fn(value: string) -> string:

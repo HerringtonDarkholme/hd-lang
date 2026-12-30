@@ -241,7 +241,8 @@ impl[T < Clone & Ord] Heap[T]:
 impl[T < Ord] FromIterator[T] for Heap[T]:
     fn from_iter[I < Iterator[T]](items: I) -> Heap[T]:
         let mut cursor = items
-        let mut heap: Heap[T] = Heap::new()
+        let (lower, _) = cursor.size_hint()
+        let mut heap: Heap[T] = if lower > 0: Heap::with_capacity(lower) else: Heap::new()
         while true:
             match cursor.next():
                 .Some(item) => heap.items.push(item)

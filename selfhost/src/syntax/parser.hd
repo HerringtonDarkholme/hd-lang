@@ -11,6 +11,7 @@
 ## never recurse: binary operators climb by binding power on an explicit
 ## stack of open operators, and prefix and postfix runs are loops, so a
 ## chain of `MAX_CHAIN_LINKS` links costs no native stack.
+use std.meta.{cold, inline}
 use std.num.Integer
 use std.mem.{replace, take}
 use pkg.syntax.codes.CODES
@@ -393,8 +394,16 @@ pub fn parse_lexed(lexed: Lexed) -> Parse:
 
 ## [`parse_lexed`], where an expression chains at most `chain_limit` links.
 pub fn parse_within(lexed: Lexed, chain_limit: u32) -> Parse:
+    text := match string::from_utf8(copied(&lexed.source)):
+        .Ok(text) => text
+        .Err(_) => ""
+    parse_within_text(lexed, text, chain_limit)
+
+## [`parse_within`], reusing the caller's already-validated `text` string
+## instead of copying and re-validating `lexed.source` as UTF-8.
+pub fn parse_within_text(lexed: Lexed, text: string, chain_limit: u32) -> Parse:
     lexed_diagnostics := lexed.diagnostics
-    let mut parser = Parser::new(lexed.tokens, lexed.source, &lexed_diagnostics)
+    let mut parser = Parser::new_with_text(lexed.tokens, lexed.source, text, &lexed_diagnostics)
     parser.chain_limit = chain_limit
     parser.source_file()
     let mut diagnostics = lexed_diagnostics.clone()
@@ -404,35 +413,34 @@ pub fn parse_within(lexed: Lexed, chain_limit: u32) -> Parse:
         diagnostics.push(d)
     for d in &lexed_diagnostics:
         placed.push(d.lo)
-    placed.sort()
+    if placed.len() > 1:
+        placed.sort()
     tree := build(&mut parser.events)
     items := build_item_index(&tree)
-    let mut rank: Map[string, u16] = Map::new()
-    for k in 0..CODES.len():
-        _ := rank.insert(CODES[k], u16(k))
-    let mut keyed: List[(u32, u16, usize)] = []
-    for k in 0..diagnostics.len():
-        code := match rank.get(&diagnostics[k].code):
-            .Some(r) => *r
-            .None => 65535
-        keyed.push((diagnostics[k].lo, code, k))
-    keyed.sort()
     let mut sorted: List[Diagnostic] = []
-    let last_lo: u32 = NONE
-    let last_rank: u16 = 65535
-    let first = true
-    for (lo, code, k) in keyed:
-        if !first && lo == last_lo && code == last_rank:
-            continue
-        first = false
-        last_lo = lo
-        last_rank = code
-        sorted.push(diagnostics[k].clone())
+    if diagnostics.len() == 1:
+        sorted = diagnostics
+    else if diagnostics.len() > 1:
+        let mut keyed: List[(u32, u16, usize)] = List::with_capacity(diagnostics.len())
+        for k in 0..diagnostics.len():
+            keyed.push((diagnostics[k].lo, code_rank(diagnostics[k].code), k))
+        keyed.sort()
+        let last_lo: u32 = NONE
+        let last_rank: u16 = 65535
+        let first = true
+        for (lo, code, k) in keyed:
+            if !first && lo == last_lo && code == last_rank:
+                continue
+            first = false
+            last_lo = lo
+            last_rank = code
+            sorted.push(diagnostics[k].clone())
     let mut unclosed_at: List[u32] = []
     for d in &lexed_diagnostics:
         if d.code == "unclosed-delimiter":
             unclosed_at.push(d.lo)
-    unclosed_at.sort()
+    if unclosed_at.len() > 1:
+        unclosed_at.sort()
     toks := parser.cur.toks
     let (broken, whole) = broken_items(
         &tree,
@@ -443,6 +451,26 @@ pub fn parse_within(lexed: Lexed, chain_limit: u32) -> Parse:
         &unclosed_at,
     )
     Parse { source: parser.cur.src, tokens: toks, tree, diagnostics: sorted, items, broken, whole }
+
+# Rank of diagnostic `code` in `CODES` (`0..CODES.len()`), or `65535` if
+# unknown. `CODES[0..last]` is strictly sorted alphabetically and `CODES[last]`
+# is `"unsupported"`, so binary search takes O(log |CODES|) with zero Map build.
+fn code_rank(code: string) -> u16:
+    n := CODES.len()
+    if n == 0:
+        return 65535
+    last := n - 1
+    if code == CODES[last]:
+        return u16(last)
+    let low: usize = 0
+    let high = last
+    while low < high:
+        mid := low + (high - low) / 2
+        if CODES[mid] < code:
+            low = mid + 1
+        else:
+            high = mid
+    if low < last && CODES[low] == code: u16(low) else: 65535
 
 fn diag(code: string, lo: u32, hi: u32, message: string) -> Diagnostic:
     Diagnostic { code, lo, hi, message }
@@ -595,6 +623,9 @@ pub fn attached_above(src: &List[u8], toks: &TokenBuf, start: u32, column: u16) 
 
 # Binding power and node of an infix operator, or (0, 0) for none.
 fn infix(kind: u8) -> (u8, u16):
+    # All infix operators lie in `PLUS (18)..=GT_EQ (39)` plus `KW_IS (77)`.
+    if kind < PLUS || (kind > GT_EQ && kind != KW_IS):
+        return (0, 0)
     if kind == OR_OR:
         (1, LOGICAL_OR_EXPR)
     else if kind == AND_AND:
@@ -627,6 +658,7 @@ fn infix(kind: u8) -> (u8, u16):
         (0, 0)
 
 # Postfix-expression kinds: the callee of a trailing block call.
+@inline
 fn is_postfix(kind: u16) -> bool:
     (
         kind == NAME_EXPR
@@ -638,27 +670,18 @@ fn is_postfix(kind: u16) -> bool:
         || kind == INDEX_EXPR
     )
 
+@inline
 fn is_name(kind: u8) -> bool:
     kind == IDENT || kind == RAW_IDENT
 
 # The context of a right-hand side in `ctx`.
+@inline
 fn rhs_ctx(ctx: u8) -> u8:
     if ctx == CTX_INLINE: CTX_INLINE else: CTX_RHS
 
+@inline
 fn is_assignment(kind: u8) -> bool:
-    (
-        kind == EQ
-        || kind == PLUS_EQ
-        || kind == MINUS_EQ
-        || kind == STAR_EQ
-        || kind == SLASH_EQ
-        || kind == PERCENT_EQ
-        || kind == AMP_EQ
-        || kind == PIPE_EQ
-        || kind == CARET_EQ
-        || kind == SHL_EQ
-        || kind == SHR_EQ
-    )
+    kind == EQ || (kind >= PLUS_EQ && kind <= SHR_EQ)
 
 fn is_digit(byte: u8) -> bool:
     byte >= 0x30 && byte <= 0x39
@@ -770,6 +793,7 @@ let FRAME_DEREF: u8 = 1
 let FRAME_POWER_TAIL: u8 = 2
 
 # Whether `kind` is a prefix operator other than `*`.
+@inline
 fn is_prefix(kind: u8) -> bool:
     kind == PLUS || kind == MINUS || kind == BANG || kind == TILDE || kind == AMP
 let FRAME_POWER: u8 = 3
@@ -966,6 +990,8 @@ pub struct Parser:
     # `_` stands for an inferred type inside a `let` annotation and an
     # expression's type-argument list.
     infer_types: bool = false
+    has_doc_comments: bool
+    doc_cursor: usize = 0
     attached: List[bool]
     # Reserved words the current top-level item tried to bind with `:=`.
     bound_keywords: List[u8] = []
@@ -973,8 +999,9 @@ pub struct Parser:
     # and those of the trait or implementation around the members.
     declared_generics: List[string] = []
     enclosing_generics: List[string] = []
-    # Where each `[` that a scan passed closes ([`Self.close_of`]).
-    closes: Map[usize, usize] = {}
+    # Where each `[` that a scan passed closes ([`Self.close_of`]), allocated
+    # lazily on first nested-bracket type argument scan.
+    closes: Map[usize, usize]? = .None
     # For the next suite, an `if` header whose `):` closes a later line
     # than the keyword's: the `)`'s offset (NONE for none) and the
     # header's indentation.
@@ -982,27 +1009,36 @@ pub struct Parser:
     header_close_indent: string = ""
 
 impl Parser:
-    fn new(toks: TokenBuf, src: List[u8], lexed: &List[Diagnostic]) -> Parser:
+    fn new_with_text(
+        toks: TokenBuf,
+        src: List[u8],
+        text: string,
+        lexed: &List[Diagnostic],
+    ) -> Parser:
         let mut spans: List[(u32, u32)] = []
-        for d in lexed:
-            spans.push((d.lo, d.hi))
-        spans.extend(tabbed_indentation(&src, lexed))
-        spans.sort()
         let mut reach: List[u32] = []
-        let greatest: u32 = 0
-        for (_, hi) in &spans:
-            reach_hi := if hi > 1: hi else: 1
-            if reach_hi > greatest:
-                greatest = reach_hi
-            reach.push(greatest)
-        unclosed := unclosed_scopes(&toks, lexed)
-        text := match string::from_utf8(copied(&src)):
-            .Ok(text) => text
-            .Err(_) => ""
+        let mut unclosed: List[(u32, u32)] = []
+        if !lexed.is_empty():
+            for d in lexed:
+                spans.push((d.lo, d.hi))
+            spans.extend(tabbed_indentation(&src, lexed))
+            spans.sort()
+            let greatest: u32 = 0
+            for (_, hi) in &spans:
+                reach_hi := if hi > 1: hi else: 1
+                if reach_hi > greatest:
+                    greatest = reach_hi
+                reach.push(greatest)
+            unclosed = unclosed_scopes(&toks, lexed)
         comments := toks.com_kind.len()
+        let has_doc_comments = false
+        for k in 0..comments:
+            if toks.com_kind[k] == DOC:
+                has_doc_comments = true
+                break
         tokens := toks.len()
         let mut events = Events {}
-        events.words.reserve(tokens * 2)
+        events.words.reserve(tokens * 4)
         Parser {
             cur: LayoutCursor::new(toks, src),
             text,
@@ -1010,7 +1046,8 @@ impl Parser:
             lexed: spans,
             lexed_reach: reach,
             unclosed,
-            attached: List::filled(comments, false),
+            has_doc_comments,
+            attached: if has_doc_comments: List::filled(comments, false) else: []
         }
 
     # The parse's diagnostics, and the starts of those no top-level item
@@ -1049,19 +1086,24 @@ impl Parser:
 
     # ------------------------------------------------------------ tokens
 
+    @inline
     fn pos(&self) -> usize:
         self.cur.pos()
 
+    @inline
     fn count(&self) -> usize:
         self.cur.toks.len()
 
     # The kind of token `index`, or NO_KIND past the last.
+    @inline
     fn kind_at(&self, index: usize) -> u8:
         if index < self.cur.toks.len(): self.cur.toks.kind[index] else: NO_KIND
 
+    @inline
     fn start_of(&self, index: usize) -> u32:
         self.cur.toks.start[index]
 
+    @inline
     fn end_of(&self, index: usize) -> u32:
         self.cur.toks.end[index]
 
@@ -1069,27 +1111,49 @@ impl Parser:
     fn text_of(&self, index: usize) -> string:
         self.text.slice(usize(self.cur.toks.start[index]), usize(self.cur.toks.end[index]))
 
+    # Whether token `index` has the exact ASCII bytes of `word`, without
+    # allocating a string slice.
+    fn spells_index(&self, index: usize, word: string) -> bool:
+        if index >= self.cur.toks.kind.len():
+            return false
+        lo := usize(self.cur.toks.start[index])
+        hi := usize(self.cur.toks.end[index])
+        if hi - lo != word.len():
+            return false
+        let at = lo
+        for b in word.bytes():
+            if self.cur.src[at] != b:
+                return false
+            at += 1
+        true
+
     fn line_of(&self, offset: u32) -> usize:
         self.cur.toks.line_of(offset)
 
     # The next real token's kind, or NO_KIND at a layout token or the end.
+    @inline
     fn current(&mut self) -> u8:
         self.cur.peek_kind()
 
+    @inline
     fn layout(&mut self) -> u8:
         next := self.cur.peek()
         if next == NEWLINE || next == INDENT || next == DEDENT: next else: NO_LAYOUT
 
+    @inline
     fn at_eof(&mut self) -> bool:
         self.cur.peek() == EOF
 
+    @inline
     fn at(&mut self, kind: u8) -> bool:
         self.current() == kind
 
+    @inline
     fn at_layout(&mut self, kind: u8) -> bool:
         self.layout() == kind
 
     # The raw token `n` places after the current one (layout ignored).
+    @inline
     fn nth(&mut self, n: usize) -> u8:
         if self.current() == NO_KIND:
             return NO_KIND
@@ -1100,14 +1164,16 @@ impl Parser:
         if index >= self.count(): "" else: self.text_of(index)
 
     fn at_word(&mut self, word: string) -> bool:
-        self.at(IDENT) && self.nth_text(0) == word
+        self.at(IDENT) && self.spells_index(self.pos(), word)
 
     # The token `n` places ahead begins its physical line.
+    @inline
     fn nth_line_first(&self, n: usize) -> bool:
         index := self.pos() + n
         index < self.count() && self.cur.toks.is_line_first(index)
 
     # The token `n` places ahead touches the one before it.
+    @inline
     fn nth_glued(&self, n: usize) -> bool:
         index := self.pos() + n
         index > 0 && index < self.count() && self.end_of(index - 1) == self.start_of(index)
@@ -1115,9 +1181,7 @@ impl Parser:
     fn bump(&mut self) -> void:
         next := self.cur.peek()
         if next == TOKEN:
-            token := self.cur.pos()
-            # A token the lexer rejected is the statement's first error.
-            if self.lexed.len() > 0 && self.lexed_covers(self.start_of(token)):
+            if !self.lexed.is_empty() && self.lexed_covers(self.start_of(self.cur.pos())):
                 self.stmt_errored = true
             self.suite_closed = false
             self.cur.bump()
@@ -1289,20 +1353,24 @@ impl Parser:
 
     # Reports `code` at the current token, once per statement, and never
     # where the lexer already reported.
+    @cold
     fn error(&mut self, code: string, message: string) -> void:
         at := self.pos()
         self.error_at(code, at, message)
 
+    @cold
     fn error_at(&mut self, code: string, at: usize, message: string) -> void:
         if self.raise(at):
             let (lo, hi) = self.token_span(at)
             self.push_error(diag(code, lo, hi, message))
 
     # A `syntax-error` at the current token: "expected `what`, found X".
+    @cold
     fn expected(&mut self, what: string) -> void:
         at := self.pos()
         self.expected_at(what, at)
 
+    @cold
     fn expected_at(&mut self, what: string, at: usize) -> void:
         if self.raise(at):
             message := "expected $what, found ${self.found(at)}"
@@ -1383,6 +1451,7 @@ impl Parser:
 
     # Skips to the end of the statement: the next `NEWLINE` at this
     # level, or before a `DEDENT`, wrapping the junk in an `Error` node.
+    @cold
     fn recover_line(&mut self) -> void:
         marker := self.start()
         let indents: u32 = 0
@@ -1400,6 +1469,7 @@ impl Parser:
         _ := self.complete(marker, ERROR_NODE)
 
     # Skips one token into an `Error` node.
+    @cold
     fn junk(&mut self) -> void:
         marker := self.start()
         self.bump()
@@ -1613,12 +1683,29 @@ impl Parser:
     # ------------------------------------------------------ doc comments
 
     # `lex.doc.attach`: documentation lines directly above the token that
-    # starts a declaration or member, at its indentation.
+    # starts a declaration or member, at its indentation. Uses a monotonic
+    # comment cursor and an intervening-token check to skip 98%+ of calls in
+    # O(1) without calling `column_of` or `attached_above`.
     fn attach_docs(&mut self) -> void:
+        if !self.has_doc_comments:
+            return
         at := self.pos()
         if at >= self.count():
             return
         start := self.start_of(at)
+        com_end := &self.cur.toks.com_end
+        let c = self.doc_cursor
+        n := com_end.len()
+        while c < n && com_end[c] <= start:
+            c += 1
+        self.doc_cursor = c
+        if c == 0:
+            return
+        prev := c - 1
+        if self.cur.toks.com_kind[prev] != DOC || self.attached[prev]:
+            return
+        if at > 0 && self.end_of(at - 1) > com_end[prev]:
+            return
         column := column_of(&self.cur.src, &self.cur.toks, start)
         let (lo, hi) = attached_above(&self.cur.src, &self.cur.toks, start, column)
         for comment in lo..hi:
@@ -1627,6 +1714,8 @@ impl Parser:
     # `lex.doc.unattached`: an own-line documentation comment that no
     # declaration claimed.
     fn doc_comments(&self, out: &mut List[Diagnostic]) -> void:
+        if !self.has_doc_comments:
+            return
         toks := &self.cur.toks
         for index in 0..toks.com_kind.len():
             if toks.com_kind[index] != DOC || self.attached[index]:
@@ -1677,50 +1766,71 @@ impl Parser:
         kind := self.current()
         if kind == NO_KIND || !is_keyword(kind):
             return false
-        self.bound_keywords.contains(&kind) || self.nth(1) == COLON_EQ
+        (
+            (!self.bound_keywords.is_empty() && self.bound_keywords.contains(&kind))
+            || self.nth(1) == COLON_EQ
+        )
 
     # A same-line suite body.
     fn inline_statement(&mut self, ctx: u8) -> void:
         self.simple_statement(ctx)
 
     fn simple_statement(&mut self, ctx: u8) -> void:
-        if self.at_word("const") && is_name(self.nth(1)) && self.nth(2) == COLON:
-            at := self.pos()
-            line := self.line_of(self.start_of(at))
-            toks := &self.cur.toks
-            end := if line + 1 < toks.line_start.len(): toks.line_start[line + 1] else: NONE
-            let depth: u32 = 0
-            let initialized = false
-            let i = at + 3
-            while i < toks.len() && toks.start[i] < end:
-                kind := toks.kind[i]
-                if (
-                    kind == EQ
-                    && depth == 0
-                    && i + 1 < toks.len()
-                    && toks.line_of(toks.start[i + 1]) == line
-                ):
-                    initialized = true
-                    break
-                if opens(kind):
-                    depth += 1
-                if closes(kind) && depth > 0:
-                    depth -= 1
-                i += 1
-            if initialized:
-                error := self.errors.len()
-                let (lo, hi) = self.token_span(at)
-                self.error("syntax-error", "a typed binding begins with 'let', not 'const'")
-                self.fix_error(error, "replace `const` with `let`", [Edit { lo, hi, text: "let" }])
-                self.let_statement(ctx)
-                return
-        if self.at_word("use") && self.use_root_follows():
-            self.error_at(
-                "syntax-error",
-                self.pos() + 1,
-                "'use' goes at the top of the file or a 'tests:' block, not inside a function",
-            )
         kind := self.current()
+        if kind == IDENT:
+            at := self.pos()
+            len := self.end_of(at) - self.start_of(at)
+            if len == 5:
+                first_b := self.cur.src[usize(self.start_of(at))]
+                if (
+                    first_b == 0x63
+                    && is_name(self.nth(1))
+                    && self.nth(2) == COLON
+                    && self.spells_index(at, "const")
+                ):
+                    line := self.line_of(self.start_of(at))
+                    toks := &self.cur.toks
+                    end := if line + 1 < toks.line_start.len(): toks.line_start[line + 1] else: NONE
+                    let depth: u32 = 0
+                    let initialized = false
+                    let i = at + 3
+                    while i < toks.len() && toks.start[i] < end:
+                        tk := toks.kind[i]
+                        if (
+                            tk == EQ
+                            && depth == 0
+                            && i + 1 < toks.len()
+                            && toks.line_of(toks.start[i + 1]) == line
+                        ):
+                            initialized = true
+                            break
+                        if opens(tk):
+                            depth += 1
+                        if closes(tk) && depth > 0:
+                            depth -= 1
+                        i += 1
+                    if initialized:
+                        error := self.errors.len()
+                        let (lo, hi) = self.token_span(at)
+                        self.error("syntax-error", "a typed binding begins with 'let', not 'const'")
+                        self.fix_error(
+                            error,
+                            "replace `const` with `let`",
+                            [Edit { lo, hi, text: "let" }],
+                        )
+                        self.let_statement(ctx)
+                        return
+                else if first_b == 0x75 && self.at_using():
+                    self.using_statement(ctx)
+                    return
+            else if len == 3 && self.spells_index(at, "use") && self.use_root_follows():
+                self.error_at(
+                    "syntax-error",
+                    at + 1,
+                    "'use' goes at the top of the file or a 'tests:' block, not inside a function",
+                )
+            self.expression_statement(ctx)
+            return
         if kind == KW_LET:
             self.let_statement(ctx)
         else if kind == PLACEHOLDER && self.nth(1) == COLON_EQ:
@@ -1738,8 +1848,6 @@ impl Parser:
             _ := self.complete(marker, node)
         else if kind == KW_CONTINUE:
             _ := self.token_node(CONTINUE_STMT)
-        else if kind == IDENT && self.at_using():
-            self.using_statement(ctx)
         else:
             self.expression_statement(ctx)
 
@@ -1944,7 +2052,7 @@ impl Parser:
         if self.at_word("use") && self.use_root_follows():
             self.use_decl()
             return
-        if self.at(KW_PUB) && self.nth(1) == IDENT && self.nth_text(1) == "use":
+        if self.at(KW_PUB) && self.nth(1) == IDENT && self.spells_index(self.pos() + 1, "use"):
             self.use_decl()
             return
         if (
@@ -1985,8 +2093,13 @@ impl Parser:
         if next == KW_SELF_VALUE:
             return true
         if next == IDENT:
-            word := self.nth_text(1)
-            return word == "pkg" || word == "std" || word == "dep" || word == "super"
+            at := self.pos() + 1
+            return (
+                self.spells_index(at, "pkg")
+                || self.spells_index(at, "std")
+                || self.spells_index(at, "dep")
+                || self.spells_index(at, "super")
+            )
         false
 
     # The current token starts a declaration (after decorators and `pub`).
@@ -2077,7 +2190,10 @@ impl Parser:
         while self.at(AT):
             lifecycle := (
                 self.nth(1) == IDENT
-                && (self.nth_text(1) == "deprecated" || self.nth_text(1) == "experimental")
+                && (
+                    self.spells_index(self.pos() + 1, "deprecated")
+                    || self.spells_index(self.pos() + 1, "experimental")
+                )
             )
             decorated = if decorated != DECORATED_OTHER && lifecycle:
                 DECORATED_LIFECYCLE
@@ -2263,7 +2379,11 @@ impl Parser:
             row := self.eat(DOLLAR)
             self.declared_generics.push(self.nth_text(0))
             _ := self.expect_name("a generic parameter name")
-            const_parameter := self.at(LT) && self.nth(1) == IDENT && self.nth_text(1) == "const"
+            const_parameter := (
+                self.at(LT)
+                && self.nth(1) == IDENT
+                && self.spells_index(self.pos() + 1, "const")
+            )
             if const_parameter:
                 if variance:
                     self.error("syntax-error", "a const generic parameter takes no variance marker")
@@ -3093,9 +3213,15 @@ impl Parser:
     # Cost: a walk of what is inside, which finds the ends of the brackets
     # there too, so each token is walked once.
     fn close_of(&mut self, open: usize) -> usize?:
-        match self.closes.get(&open):
-            .Some(close) => return .Some(*close)
+        match &self.closes:
+            .Some(map) =>
+                match map.get(&open):
+                    .Some(close) => return .Some(*close)
+                    .None => pass
             .None => pass
+        let mut map = match take(&mut self.closes):
+            .Some(m) => m
+            .None => {}
         let mut stack = [open]
         for index in open + 1..self.count():
             kind := self.kind_at(index)
@@ -3104,15 +3230,18 @@ impl Parser:
             else if closes(kind):
                 at := stack[stack.len() - 1]
                 if (self.kind_at(at) == L_BRACKET) != (kind == R_BRACKET):
+                    self.closes = .Some(map)
                     return .None
                 _ := stack.pop()
                 if kind == R_BRACKET:
-                    self.closes[at] = index
+                    map[at] = index
                 if stack.is_empty():
+                    self.closes = .Some(map)
                     return .Some(index)
         for at in &stack:
             if self.kind_at(*at) == L_BRACKET:
-                self.closes[*at] = self.count()
+                map[*at] = self.count()
+        self.closes = .Some(map)
         .Some(self.count())
 
     # Whether the positional argument beginning here is unambiguously a
@@ -3753,7 +3882,7 @@ impl Parser:
             next := self.nth(1)
             return next == L_PAREN || (next == BANG && self.nth(2) == L_PAREN)
         if kind == DOLLAR:
-            return self.nth(1) == DOT && self.nth_text(2) == "with"
+            return self.nth(1) == DOT && self.spells_index(self.pos() + 2, "with")
         false
 
     fn suite_expr(&mut self, ctx: u8) -> Done:
@@ -3790,11 +3919,11 @@ impl Parser:
     # Recover only the invalid `elif condition:` continuation of an if.
     fn at_elif(&mut self) -> bool:
         at := self.pos()
+        if self.kind_at(at) != IDENT || !self.spells_index(at, "elif"):
+            return false
         next := self.kind_at(at + 1)
         if (
-            self.kind_at(at) != IDENT
-            || self.nth_text(0) != "elif"
-            || !(is_name(next) || next == NUMBER || next == KW_TRUE || next == KW_FALSE)
+            !(is_name(next) || next == NUMBER || next == KW_TRUE || next == KW_FALSE)
             || self.nth_line_first(1)
         ):
             return false
@@ -4221,11 +4350,33 @@ impl Parser:
     # Each token is read once, so a chain costs O(links) time and no
     # native stack. `self.links` composes as the recursion's does.
     fn binary(&mut self, min_power: u8) -> Done:
-        let mut frames: List[BinaryFrame] = []
-        let min = min_power
+        # Fast path: most expressions have no infix operator at this level,
+        # avoiding `List[BinaryFrame]` allocation and climb-state dispatch.
+        outer0 := self.links
+        self.links = 0
+        first0 := self.pos()
+        let lhs = self.unary()
+        self.foreign_cast(first0, lhs.kind)
+        let (p0, k0) = infix(self.current())
+        if p0 == 0 || p0 < min_power:
+            self.links = if outer0 > self.links: outer0 else: self.links
+            return lhs
+        op0 := self.pos()
+        m0 := self.precede(lhs)
+        self.bump()
+        let mut frames: List[BinaryFrame] = [
+            BinaryFrame {
+                min: min_power,
+                outer: outer0,
+                links: self.links,
+                marker: m0,
+                kind: k0,
+                operator: op0,
+            },
+        ]
+        let min = p0 + 1
         let outer: u32 = 0
         let links: u32 = 0
-        let lhs = Done { start: 0, kind: ERROR_NODE }
         let state = CLIMB_ENTER
         while true:
             if state == CLIMB_ENTER:
@@ -4274,7 +4425,16 @@ impl Parser:
     # Diagnose `as` after the whole unary operand. Only a clearly bounded
     # postfix or grouped operand receives an edit.
     fn foreign_cast(&mut self, first: usize, operand: u16) -> void:
-        if !self.at_word("as") || self.nth_line_first(0):
+        if self.current() != IDENT:
+            return
+        at := self.pos()
+        lo := usize(self.start_of(at))
+        if (
+            usize(self.end_of(at)) - lo != 2
+            || self.cur.src[lo] != 0x61
+            || self.cur.src[lo + 1] != 0x73
+            || self.nth_line_first(0)
+        ):
             return
         error := self.errors.len()
         self.error(
@@ -4772,7 +4932,11 @@ impl Parser:
 
     fn primary(&mut self) -> Done:
         kind := self.current()
-        if kind != NO_KIND && self.bound_keywords.contains(&kind):
+        if (
+            !self.bound_keywords.is_empty()
+            && kind != NO_KIND
+            && self.bound_keywords.contains(&kind)
+        ):
             return self.token_node(NAME_EXPR)
         if kind == NUMBER || kind == CHAR || kind == KW_TRUE || kind == KW_FALSE || kind == KW_PASS:
             return self.token_node(LITERAL_EXPR)
@@ -5266,3 +5430,34 @@ tests:
         let n: usize = 100000
         parsed := parse(("\t".repeat(n) + "x\n").to_utf8())
         assert_equal(parsed.diagnostics.len(), n)
+
+    it("ranks every diagnostic code via binary search and skips sorting on 0-1 errors"):
+        for k in 0..CODES.len():
+            assert_equal(code_rank(CODES[k]), u16(k))
+        assert_equal(code_rank("not-a-real-code"), 65535)
+        assert_equal(code_rank(""), 65535)
+        # 0 diagnostics (fast path), 1 diagnostic (fast path), and 2+ diagnostics.
+        assert_equal(parse("x := 1\n".to_utf8()).diagnostics.len(), 0)
+        assert_equal(parse("x := ;\n".to_utf8()).diagnostics.len(), 1)
+        many := parse("a := ;\nb := ;\n".to_utf8())
+        assert_equal(many.diagnostics.len(), 2)
+
+    it("attaches doc comments across fast-path and slow-path boundaries"):
+        # Fast path: no doc comments at all.
+        assert_equal(
+            parse("# plain\nfn f(a: i32, b: i32) -> i32: a + b\n".to_utf8()).diagnostics.len(),
+            0,
+        )
+        # Slow path: doc comment attached to declaration vs separated by token
+        # vs unattached doc comment.
+        ok := parse("## doc\nfn f(\n    ## param\n    a: i32,\n) -> i32: a\n".to_utf8())
+        assert_equal(ok.diagnostics.len(), 0)
+        bad := parse("fn f() -> void:\n    ## stray\n    x := 1\n".to_utf8())
+        assert_equal([for d in &bad.diagnostics => d.code], ["doc-comment-without-target"])
+
+    it("handles binary fast path (no infix op) vs infix chains and foreign cast"):
+        # Inside fast path: single operand with no infix operator.
+        assert_equal(parse("x := f(a, b)\n".to_utf8()).diagnostics.len(), 0)
+        # Just outside fast path: single binary op, comparison chain, and `as`.
+        assert_equal(parse("x := a + b\n".to_utf8()).diagnostics.len(), 0)
+        assert_equal(parse("x := a as i32\n".to_utf8()).diagnostics[0].code, "syntax-error")

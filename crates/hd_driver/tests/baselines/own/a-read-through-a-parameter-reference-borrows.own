@@ -30,7 +30,7 @@ app/main/impl Log.add
   %24 = Store [ptr %20] %22 : ()
   %25 = Release %24 Operation #3 : ()
   %26 = Read copy [$4] : usize
-  %27 = Prim Add [%26 1:usize] : usize
+  %27 = Prim Add overflow [%26 1:usize] : usize
   %28 = Store [*$2 .len] %27 : ()
   %29 = Break L0 - : never
   %30 = Block - : ()

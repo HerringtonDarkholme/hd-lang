@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].push[List[i32]]" (func $"impl[T] List[T].push[List[i32]]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
+  (import "fixture" "map_seed" (func $map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]" (param i32 i32 i32 i32) (result i32 i32)))
@@ -105,7 +105,7 @@
     local.set $item.buffer.ptr
     local.get $t0
     i32.const 1
-    call $rt:map_seed
+    call $map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, Map[string, i32]]"
     local.set $t1
     local.set $t2
@@ -133,7 +133,7 @@
     i64.store $heap offset=64
     local.get $t0
     i32.const 1
-    call $rt:map_seed
+    call $map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]"
     local.set $t1
     local.set $t2

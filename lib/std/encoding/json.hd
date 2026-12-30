@@ -56,6 +56,7 @@ use std.encoding.base64.Base64
 use std.encoding.serde.{inline_kind, has_inline}
 use std.collections.ListIntoIter
 use std.text.StringBuilder
+use std.int_text_internal.{write_signed_decimal, write_unsigned_decimal}
 use std.error.Error
 use std.meta.{cold, inline}
 use std.encoding.{
@@ -71,7 +72,7 @@ use std.encoding.{
     Skip,
 }
 use std.meta.{VariantInfo, Member, Facts, Inspectable}
-use std.rt.{collection_capacity_sum, copy_bytes, store_u8, string_bytes}
+use std.rt.{collection_capacity_sum, copy_bytes, store_u8, store_u32, string_bytes}
 use std.rt.{
     load_u16,
     load_u32,
@@ -1387,12 +1388,36 @@ impl Parser:
             return .Err(self.unexpected(index))
 
     # The string whose opening quote is at `at`: a slice of the input when
-    # it has no escape.
+    # it has no escape. Uses the same SWAR `escape_bits` fast path as
+    # `first_escape` for short strings before falling back to `bytes_index_set`.
     fn string(&mut self) -> Result[string, JsonError]:
         text := self.text
         size := self.size
         start := self.at + 1
-        index := bytes_index_set(text, start, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
+        rem := size - start
+        let index = start
+        if rem >= 8:
+            base := string_bytes(text).address + start
+            bits0 := escape_bits(load_u64(base))
+            if bits0 != 0:
+                index = start + (usize(bits0.trailing_zeros()) >> 3)
+            else if rem >= 16:
+                bits1 := escape_bits(load_u64(base + 8))
+                if bits1 != 0:
+                    index = start + 8 + (usize(bits1.trailing_zeros()) >> 3)
+                else:
+                    index = bytes_index_set(
+                        text,
+                        start + 16,
+                        0x0000_0004_FFFF_FFFF,
+                        0x1000_0000,
+                        0,
+                        0,
+                    )
+            else:
+                index = bytes_index_set(text, start + 8, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
+        else:
+            index = bytes_index_set(text, start, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
         if index >= size:
             return .Err(JsonError.UnexpectedEnd(index))
         byte := bytes_at(text, index)
@@ -2409,6 +2434,7 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
         self.indent = self.indent - levels_of(kind)
 
     # A key or a member name names the next value of an object.
+    @inline
     fn name_next(&mut self, key: string) -> Result[void, Irregular]:
         if !self.regular:
             return .Err(Irregular.Walk)
@@ -2649,25 +2675,39 @@ impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L]:
     fn null(&mut self) -> Result[void, Irregular]:
         if L::tree():
             return self.put(.Null)
-        self.scalar("null")
+        self.start()?
+        store_u32(self.out.spare(4).address, 0x6c6c756e)
+        self.out.len += 4
+        .Ok(())
 
     fn bool(&mut self, value: bool) -> Result[void, Irregular]:
         if L::tree():
             return self.put(.Bool(value))
-        self.scalar(if value: "true" else: "false")
+        self.start()?
+        if value:
+            store_u32(self.out.spare(4).address, 0x65757274)
+            self.out.len += 4
+        else:
+            start := self.out.spare(5).address
+            store_u32(start, 0x736c6166)
+            store_u8(start + 4, 101)
+            self.out.len += 5
+        .Ok(())
 
     fn int(&mut self, value: i64) -> Result[void, Irregular]:
         if L::tree():
             return self.put(.Number(Number::from_i64(value)))
         self.start()?
-        TextSink::append_signed(&mut self.out, value)
+        start := self.out.spare(20).address
+        self.out.len += write_signed_decimal(value, start)
         .Ok(())
 
     fn uint(&mut self, value: u64) -> Result[void, Irregular]:
         if L::tree():
             return self.put(.Number(Number::from_u64(value)))
         self.start()?
-        TextSink::append_unsigned(&mut self.out, value)
+        start := self.out.spare(20).address
+        self.out.len += write_unsigned_decimal(value, start)
         .Ok(())
 
     # A NaN or an infinity writes `null` (r-std-json.std.float-special).
@@ -4388,7 +4428,7 @@ impl StreamReader:
                 if !is_digit(byte):
                     break
                 digit := u64(byte - 48)
-                if value > u64_max() / 10 || (value == u64_max() / 10 && digit > u64_max() % 10):
+                if value >= 1844674407370955161 && (value > 1844674407370955161 || digit > 5):
                     return .None
                 value = value * 10 + digit
                 index += 1
@@ -4410,6 +4450,7 @@ impl StreamReader:
     # Like Jackson's nextFieldName, try the expected wire bytes before
     # tokenizing the key. Only ordinary names without naming or skip facts
     # qualify. Leave the cursor and frame untouched on every miss.
+    @inline
     fn take_expected(
         &mut self,
         top: usize,
@@ -4874,6 +4915,14 @@ impl Deserializer for StreamReader:
             self.absent = false
             return .Ok(true)
         due := self.pending
+        if (
+            !self.inner
+            && self.parser.size - self.parser.at >= 4
+            && load_u32(string_bytes(self.parser.text).address + self.parser.at) == 0x6c6c756e
+        ):
+            self.pending = false
+            self.parser.at += 4
+            return .Ok(true)
         if self.value_byte("null")? != 110:
             self.pending = due
             return .Ok(false)
@@ -4881,6 +4930,27 @@ impl Deserializer for StreamReader:
         .Ok(true)
 
     fn bool(&mut self, expected: string) -> Result[bool, JsonError]:
+        if !self.absent && !self.inner && self.parser.at < self.parser.size:
+            rem := self.parser.size - self.parser.at
+            b := bytes_at(self.parser.text, self.parser.at)
+            if (
+                b == 116
+                && rem >= 4
+                && load_u32(string_bytes(self.parser.text).address + self.parser.at) == 0x65757274
+            ):
+                self.pending = false
+                self.parser.at += 4
+                return .Ok(true)
+            if (
+                b == 102
+                && rem >= 5
+                && load_u32(
+                    string_bytes(self.parser.text).address + self.parser.at + 1,
+                ) == 0x65736c61
+            ):
+                self.pending = false
+                self.parser.at += 5
+                return .Ok(false)
         byte := self.value_byte(expected)?
         if byte == 116:
             self.parser.validate_word("true")?
@@ -4891,7 +4961,16 @@ impl Deserializer for StreamReader:
         .Err(self.fail(expected))
 
     fn int(&mut self, expected: string) -> Result[i64, JsonError]:
-        first := self.value_byte(expected)?
+        let first: u8 = 0
+        if !self.absent && !self.inner && self.parser.at < self.parser.size:
+            b := bytes_at(self.parser.text, self.parser.at)
+            if is_digit(b) || b == 45:
+                self.pending = false
+                first = b
+            else:
+                first = self.value_byte(expected)?
+        else:
+            first = self.value_byte(expected)?
         match self.magnitude(first):
             .Some(value) =>
                 if first == 45:
@@ -4908,7 +4987,16 @@ impl Deserializer for StreamReader:
         .Err(self.fail(expected))
 
     fn uint(&mut self, expected: string) -> Result[u64, JsonError]:
-        first := self.value_byte(expected)?
+        let first: u8 = 0
+        if !self.absent && !self.inner && self.parser.at < self.parser.size:
+            b := bytes_at(self.parser.text, self.parser.at)
+            if is_digit(b) || b == 45:
+                self.pending = false
+                first = b
+            else:
+                first = self.value_byte(expected)?
+        else:
+            first = self.value_byte(expected)?
         match self.magnitude(first):
             .Some(value) =>
                 if first != 45:
@@ -4925,6 +5013,14 @@ impl Deserializer for StreamReader:
             .Float(value) => .Ok(value)
 
     fn text(&mut self, expected: string) -> Result[string, JsonError]:
+        if (
+            !self.absent
+            && !self.inner
+            && self.parser.at < self.parser.size
+            && bytes_at(self.parser.text, self.parser.at) == 34
+        ):
+            self.pending = false
+            return self.parser.string()
         if self.value_byte(expected)? != 34:
             return .Err(self.fail(expected))
         self.parser.string()
@@ -4936,6 +5032,19 @@ impl Deserializer for StreamReader:
             .Err(_) => .Err(self.invalid(expected))
 
     fn begin_list(&mut self) -> Result[void, JsonError]:
+        if (
+            !self.absent
+            && !self.inner
+            && self.parser.at < self.parser.size
+            && bytes_at(self.parser.text, self.parser.at) == 91
+        ):
+            self.pending = false
+            if self.nest >= 128:
+                return .Err(JsonError.NestingTooDeep(self.parser.at))
+            self.parser.at += 1
+            self.nest += 1
+            self.push(StreamKind.Items)
+            return .Ok(())
         if self.value_byte("array")? != 91:
             return .Err(self.fail("array"))
         self.bracket(91)?
@@ -4957,7 +5066,15 @@ impl Deserializer for StreamReader:
                 self.end_variant()?
                 return .Ok(false)
         self.settle()?
-        byte := self.byte()
+        let byte: u8 = 0
+        if self.parser.at < self.parser.size:
+            b := bytes_at(self.parser.text, self.parser.at)
+            if b != 32 && b != 9 && b != 10 && b != 13:
+                byte = b
+            else:
+                byte = self.byte()
+        else:
+            byte = 0
         if byte == 93:
             if !list:
                 return .Err(self.tuple_error(top))
@@ -5014,6 +5131,23 @@ impl Deserializer for StreamReader:
                 .Ok(.None)
 
     fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[usize, JsonError]:
+        if (
+            !self.absent
+            && !self.inner
+            && self.parser.at < self.parser.size
+            && bytes_at(self.parser.text, self.parser.at) == 123
+        ):
+            self.pending = false
+            if self.nest >= 128:
+                return .Err(JsonError.NestingTooDeep(self.parser.at))
+            self.parser.at += 1
+            self.nest += 1
+            self.push(StreamKind.Record)
+            top := self.open - 1
+            old_frame_facts := replace(&mut self.frame_facts[top], facts)
+            if top < self.frame_limit:
+                self.trail.push(.FrameFacts(top, old_frame_facts))
+            return .Ok(0)
         if self.value_byte("object")? != 123:
             return .Err(self.fail("object"))
         self.open_object(StreamKind.Record)?

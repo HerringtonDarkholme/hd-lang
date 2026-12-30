@@ -1,0 +1,421 @@
+## The pointers that a body's loans go through, each a number of its
+## sub-body: a check through a pointer leaves out the loans that the function
+## took through the same one (`docs/compiler/ownership.md`, "own loans"). Two
+## places name one pointer when they have one root and one path to it. A root
+## object's pointer is told apart by the inlined copy that names it, too.
+##
+## Two kinds of locals stand for another's pointer: a closure's snapshot for
+## its creator's local, and an inlined parameter for the argument it was lent.
+## Only the whole local does: a path below it is a path of its own, as the
+## loans taken below it have.
+##
+## Cost: two passes over a body that begins a loan, and the steps of the
+## places at the bindings that a loan's starts at, once: a path is a node of a
+## tree, reached from the one before it.
+use std.collections.Set
+use pkg.own.pointer.context.PointerCx
+use pkg.own.pointer.facts.{Access, READ_STEP, ROOT_STEP, erased_at, whole_pointer}
+use pkg.own.pointer.found.Found
+use pkg.own.pointer.loans.Loan
+use pkg.own.share_counters.{COUNTER_SHIFT, site_pointer}
+use pkg.tir.body.{Body, INLINED, ROOT_GLOBAL, ROOT_LOCAL, ROOT_VALUE, word}
+use pkg.tir.facts.{direct_value, stored_local}
+use pkg.tir.tag.{READ, REF}
+use pkg.tir.topo.{PlaceView, Root, view}
+use pkg.types.intern.NONE
+
+# The inlined copy of an instruction that no copy brought.
+let OWN_FRAME: u32 = NONE
+
+# The paths of the loans, a tree: node 0 is the start, and a node is reached
+# by one word from the node before it. A path that is none of theirs has no
+# number, so it is looked for only.
+struct Paths:
+    next: Map[(u32, u32), u32] = {}
+    grows: bool = true
+    # The locals that some path starts at.
+    starts: List[bool]
+
+impl Paths:
+    fn step(&mut self, at: u32, by: u32) -> u32:
+        if at == NONE:
+            return NONE
+        if !self.grows:
+            return self.next.get(&(at, by)).copied().unwrap_or(NONE)
+        made := word(self.next.len()) + 1
+        *self.next.get_or_insert((at, by), made)
+
+    # The node of a root, or `NONE` for a raw pointer's memory.
+    fn root(&mut self, root: &Root) -> u32:
+        let (kind, named, ty) = match root:
+            .Local(l) => (ROOT_LOCAL, l, 0)
+            .Global(def, ty) => (ROOT_GLOBAL, def, ty)
+            .Value(v) => (ROOT_VALUE, v, 0)
+            .Const(v) => (ROOT_VALUE, v, 0)
+            _ => return NONE
+        if kind == ROOT_LOCAL:
+            if self.grows:
+                self.starts[usize(named)] = true
+            else if !self.starts[usize(named)]:
+                return NONE
+        self.step(self.step(self.step(0, kind), named), ty)
+
+# A walk along a place's steps.
+struct Walk:
+    node: u32
+    # The next step, by its position in `extra`.
+    at: usize
+
+struct Naming['t]:
+    b: &'t Body
+    paths: Paths
+    # The path that each local which stands for another pointer has.
+    stands: Map[u32, u32] = {}
+    # The inlined parameters whose object is the argument's loan's, and the
+    # paths from a value that one of them has.
+    lent: Set[u32] = Set::new()
+    values: Set[u32] = Set::new()
+    # Per instruction the inlined copy it came from; empty when no loan is
+    # on a root's object.
+    frames: List[u32] = []
+    # What the walked sub-body has a number for.
+    keys: Map[u32, u32] = {}
+
+## Numbers the pointers of the loans in `subs`, the facts of `b`'s sub-bodies
+## with the `LoanBegin`s `begins`, and says of each access which of them it goes through.
+pub fn name_pointers(
+    cx: *dyn PointerCx,
+    b: &Body,
+    begins: &List[u32],
+    subs: &mut List[Found],
+) -> void:
+    let mut n = Naming { b, paths: Paths { starts: List::filled(b.local_ty.len(), false) } }
+    n.standing(cx, begins)
+    if (
+        subs.iter()
+            .any(fn(f):
+                f.loans.any(fn(l): l.crossed.root != .None)
+            )
+    ):
+        n.frames = frames_of(b)
+    counters := counters_of(b, begins)
+    for found in subs:
+        n.keys = {}
+        n.paths.grows = true
+        # A closure's check through a pointer it shares compares with the
+        # counter even where the closure takes no loan itself.
+        for (l, counter) in &counters:
+            k := n.number(n.whole(l))
+            if !found.counters.any(fn(c): c._0 == k):
+                found.counters.push((k, counter))
+        for loan in &mut found.loans:
+            for path in &n.crossed(loan.at, &loan.crossed.steps):
+                _ := n.number(*path)
+            loan.key = n.number(n.whole_lent(cx, loan))
+        if n.keys.is_empty():
+            continue
+        n.paths.grows = false
+        for access in &mut found.accesses:
+            n.access(access)
+        found.keys = word(n.keys.len())
+
+impl['t] Naming['t]:
+    fn number(&mut self, path: u32) -> u32:
+        if path == NONE:
+            return NONE
+        made := word(self.keys.len())
+        *self.keys.get_or_insert(path, made)
+
+    # Local `l` stands for the pointer at `path`. It starts paths of its own.
+    fn stand(&mut self, l: u32, path: u32) -> void:
+        _ := self.paths.root(&.Local(l))
+        self.stands[l] = path
+
+    # The path of local `l` as a whole.
+    fn whole(&mut self, l: u32) -> u32:
+        match self.stands.get(&l).copied():
+            .Some(path) => path
+            .None => self.paths.root(&.Local(l))
+
+    # The path of the first `n` steps of `p`.
+    fn upto(&mut self, p: &PlaceView, n: usize) -> u32:
+        match p.root:
+            .Local(l) if n == 0 => self.whole(l)
+            _ =>
+                let mut walk = Walk { node: self.paths.root(&p.root), at: p.from }
+                self.along(&mut walk, p.from + n)
+                walk.node
+
+    fn along(&mut self, walk: &mut Walk, to: usize) -> void:
+        while walk.at < to:
+            walk.node = self.paths.step(walk.node, self.b.extra[walk.at])
+            walk.at += 1
+
+    # The path to each object among `steps` that the place of instruction `i`
+    # crosses, `NONE` for one that has none. The steps are in order, so one
+    # walk of the place meets them all.
+    fn crossed(&mut self, i: u32, steps: &List[(u32, u32)]) -> List[u32]:
+        let mut out: List[u32] = List::with_capacity(steps.len())
+        if steps.is_empty():
+            return out
+        b := self.b
+        p := view(b, b.a[usize(i)])
+        # A root value read from a binding's place stands for that place.
+        let q = p.value()
+            .filter(fn(v): b.tags[usize(*v)] == READ)
+            .map(fn(v): view(b, b.a[usize(v)]))
+        q = q.filter(fn(q: &PlaceView) -> bool: names_binding(&q.root))
+        base := match &q:
+            .Some(q) => self.paths.root(&q.root)
+            .None =>
+                if p.at_value(): NONE else: self.paths.root(&p.root)
+        first := match &q:
+            .Some(q) => q.from
+            .None => p.from
+        let mut walk = Walk { node: base, at: first }
+        # Past the read's place, whether the walk is on the access's own.
+        let own = q.is_none()
+        for (at, _) in steps:
+            if at == ROOT_STEP:
+                out.push(self.root_object(i, &p, &q))
+                continue
+            if base == NONE:
+                out.push(NONE)
+                continue
+            if at >= READ_STEP:
+                self.along(&mut walk, first + usize(at - READ_STEP))
+            else:
+                match &q:
+                    .Some(q) if !own =>
+                        self.along(&mut walk, q.to)
+                        walk.at = p.from
+                        own = true
+                    _ => pass
+                self.along(&mut walk, p.from + usize(at))
+            # No step yet: the local itself, which may stand for another.
+            root := match &q:
+                .Some(q) => q.root
+                .None => p.root
+            out.push(
+                match root:
+                    .Local(l) if walk.node == base => self.whole(l)
+                    _ => walk.node
+            )
+        out
+
+    # The path of the binding whose own object the place of `i` starts in.
+    fn root_object(&mut self, i: u32, p: &PlaceView, q: &(PlaceView?)) -> u32:
+        if self.frames.is_empty():
+            return NONE
+        root := match q:
+            .Some(q) => q.root
+            .None => p.root
+        if !names_binding(&root):
+            return NONE
+        # No place has a step of this word, which a dereference's never is.
+        object := self.paths.step(self.paths.root(&root), NONE)
+        self.paths.step(object, self.frames[usize(i)])
+
+    fn access(&mut self, access: &mut Access) -> void:
+        let mut from = view(self.b, self.b.a[usize(access.at)]).root
+        match from:
+            .Local(l) => access.argument = !self.lent.is_empty() && self.lent.contains(&l)
+            .Value(v) if self.b.tags[usize(v)] == READ =>
+                from = view(self.b, self.b.a[usize(v)]).root
+            _ => pass
+        # Most accesses start at a binding that no loan does.
+        match from:
+            .Local(l) if !self.paths.starts[usize(l)] => return
+            _ => pass
+        nodes := self.crossed(access.at, &access.crossed.steps)
+        access.keys = [for node in &nodes => self.keys.get(node).copied().unwrap_or(NONE)]
+        if access.keys.all(fn(k): *k == NONE):
+            access.keys = []
+
+    # The path of the whole pointer that the value of `loan` is.
+    fn whole_lent(&mut self, cx: *dyn PointerCx, loan: &Loan) -> u32:
+        b := self.b
+        tag := b.tags[usize(loan.at)]
+        if loan.whole.is_none() || tag != READ && tag != REF:
+            return NONE
+        path := self.pointer_of(cx, loan.at)
+        # No access goes through a value that is lent, but one through an
+        # inlined parameter that takes it.
+        at_value := view(b, b.a[usize(loan.at)]).at_value()
+        if at_value && !self.values.contains(&path): NONE else: path
+
+    # The path to the pointer that `Read` or `Ref` `v` gives; a trait value's
+    # is the one it is read through.
+    fn pointer_of(&mut self, cx: *dyn PointerCx, v: u32) -> u32:
+        p := view(self.b, self.b.a[usize(v)])
+        n := p.to - p.from
+        self.upto(&p, if erased_at(cx, self.b, v).is_some(): n - 1 else: n)
+
+    # Finds what each snapshot and lent parameter stands for. A parameter may
+    # be lent a snapshot, and a snapshot may be of a parameter, but what a
+    # local stands for precedes it, so one pass in their order closes every
+    # chain.
+    fn standing(&mut self, cx: *dyn PointerCx, begins: &List[u32]) -> void:
+        b := self.b
+        # Each local with its creator's local or its argument, one of them `NONE`.
+        let mut rows = [for (l, v) in &self.lent_parameters(cx, begins) => (l, NONE, v)]
+        for (_, snapshot, creator) in &b.inlined.captures:
+            if whole_pointer(cx, b.local_ty[usize(snapshot)]).is_some():
+                rows.push((snapshot, creator, NONE))
+        rows.sort()
+        for (l, creator, v) in &rows:
+            if v == NONE:
+                path := self.whole(creator)
+                self.stand(l, path)
+                continue
+            path := self.pointer_of(cx, v)
+            if view(b, b.a[usize(v)]).at_value():
+                _ := self.values.insert(path)
+            _ := self.lent.insert(l)
+            self.stand(l, path)
+
+    # The inlined parameters that take a lent argument's pointer, each with
+    # the value: an access through one is the argument's loan's own.
+    fn lent_parameters(&mut self, cx: *dyn PointerCx, begins: &List[u32]) -> List[(u32, u32)]:
+        b := self.b
+        let mut out: List[(u32, u32)] = []
+        let mut argument: Map[u32, u32] = {}
+        for (l, a) in &b.inlined.borrowed:
+            if l != NONE:
+                argument[l] = a
+        if argument.is_empty():
+            return out
+        let mut sites: Set[u32] = Set::new()
+        for begin in begins:
+            _ := sites.insert(b.a[usize(*begin)])
+        # The stores of the parameters, and how many each has.
+        let mut rows: List[(u32, u32)] = []
+        let mut stores: Map[u32, u32] = {}
+        for i in 0..b.len():
+            match stored_local(b, i):
+                .Some((l, true)) if argument.contains_key(&l) =>
+                    rows.push((word(i), l))
+                    *stores.get_or_insert(l, 0) += 1
+                _ => pass
+        let mut taken: Set[u32] = Set::new()
+        for (at, l) in &rows:
+            i := usize(at)
+            if argument[&l] != b.b[i] || stores[&l] != 1:
+                continue
+            let .Some(v) = direct_value(b, b.b[i]) else:
+                continue
+            if b.tags[v] != READ:
+                continue
+            p := view(b, b.a[v])
+            # Only the outer argument keeps a `LoanBegin` after inlining: a
+            # nested parameter forwards the pointer of the one around it,
+            # whose store comes first.
+            forwarded := p.whole() && p.local().is_some_and(fn(from): taken.contains(&from))
+            if self.paths.root(&p.root) == NONE || !forwarded && !sites.contains(&word(v)):
+                continue
+            _ := taken.insert(l)
+            if whole_pointer(cx, b.local_ty[usize(l)]).is_some():
+                out.push((l, word(v)))
+        out
+
+fn names_binding(root: &Root) -> bool:
+    match root:
+        .Local(_) => true
+        .Global(_, _) => true
+        _ => false
+
+# The inlined copy each instruction came from: its anchor's, or for one the
+# passes added the next one's.
+fn frames_of(b: &Body) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.len(), OWN_FRAME)
+    frames := &b.inlined.frames
+    if frames.is_empty():
+        return out
+    let next = OWN_FRAME
+    # The anchors of the copy found last: its neighbours are mostly of it.
+    let from = NONE
+    let to: u32 = 0
+    let copy = OWN_FRAME
+    let i = b.len()
+    while i > 0:
+        i -= 1
+        a := b.anchors.get(i).unwrap_or(NONE)
+        if a != NONE && a & INLINED == 0:
+            next = OWN_FRAME
+        else if a != NONE:
+            at := a & ~INLINED
+            if at < from || at >= to:
+                k := frames.partition_point(fn(f): f._0 <= at)
+                from = if k == 0: 0 else: frames[k - 1]._0
+                to = if k == frames.len(): NONE else: frames[k]._0
+                copy = word(k)
+            next = copy
+        out[i] = next
+    out
+
+# The pointer locals whose own loans a counter counts, each with its counter,
+# from the `LoanBegin`s of every sub-body.
+fn counters_of(b: &Body, begins: &List[u32]) -> List[(u32, u32)]:
+    let mut seen: Set[u32] = Set::new()
+    let mut out: List[(u32, u32)] = []
+    for begin in begins:
+        i := usize(*begin)
+        counter := b.b[i] >> COUNTER_SHIFT
+        if counter == 0:
+            continue
+        match site_pointer(b, b.a[i], true):
+            .Some(l) if seen.insert(l) => out.push((l, counter - 1))
+            _ => pass
+    out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.Draft
+    use pkg.own.pointer.cases.{Facts, OTHER_POINTER, POINTER, begin, close, found, function, write}
+    use pkg.tir.body.{LOAN_EXCL, Proj, READ_COPY}
+    use pkg.types.pool.I32
+
+    # The value at `proj` of local `l`, lent to an inlined parameter that
+    # takes it: the parameter and the value.
+    fn lent_to(d: &mut Draft, l: u32, proj: List[Proj], ty: u32) -> (u32, u32):
+        v := d.part(l, proj, READ_COPY, ty)
+        _ := begin(d, v, LOAN_EXCL)
+        inner := d.binding(ty)
+        d.b.set(inner, v, 1)
+        (inner, v)
+
+    it("an inlined parameter is the pointer it was lent, at any depth"):
+        let mut borrowed: List[(u32, u32)] = []
+        let mut b = function(fn(d, p, q):
+            outer := lent_to(d, p, [], POINTER)
+            inner := lent_to(d, outer._0, [.Deref, .Field(1)], OTHER_POINTER)
+            borrowed = [outer, inner]
+            write(d, outer._0)
+            write(d, inner._0)
+            write(d, p)
+            write(d, q)
+        )
+        b.inlined.borrowed = borrowed
+        facts := found(&[b], &Facts {})._0[0]
+        assert_equal([for l in &facts.loans => l.key], [0, 1])
+        writes := facts.accesses.iter().filter(fn(a): a.writes).collect::[List[&Access]]()
+        # The first two are the arguments' own loans', which hold the object.
+        assert_equal([for a in &writes => a.keys.clone()], [[0], [1], [0], []])
+        assert_equal([for a in &writes => a.argument], [true, true, false, false])
+
+    it("a parameter lent a snapshot is the pointer that the closure's creator has"):
+        let mut lent = (0u32, 0u32)
+        let mut snapshot: u32 = 0
+        let mut b = function(fn(d, p, _q):
+            snapshot = d.binding(POINTER)
+            d.b.set(snapshot, d.copy(p, POINTER), 1)
+            lent = lent_to(d, snapshot, [], POINTER)
+            write(d, lent._0)
+            write(d, p)
+        )
+        b.inlined.borrowed = [lent]
+        b.inlined.captures = [(0, snapshot, 0)]
+        facts := found(&[b], &Facts {})._0[0]
+        assert_equal([for l in &facts.loans => l.key], [0])
+        writes := facts.accesses.iter().filter(fn(a): a.writes).collect::[List[&Access]]()
+        assert_equal([for a in &writes => a.keys.clone()], [[0], [0]])

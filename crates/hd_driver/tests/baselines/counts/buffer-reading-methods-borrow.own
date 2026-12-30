@@ -38,4 +38,4 @@ impl Bag:
         capacity + address
 >   %13 = Read copy [$2] : usize
 >   %14 = Read copy [$3] : usize
->   %15 = Prim Add [%13 %14] : usize
+>   %15 = Prim Add overflow [%13 %14] : usize

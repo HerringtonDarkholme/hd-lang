@@ -19,8 +19,11 @@ use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, POISON}
 pub fn union_declaration(ck: &Ck, t: u32) -> (*Item)?:
     let .Adt(.Sum, members) = ck.names.pool.get(t) else:
         return .None
-    match ck.unions.get(&t).copied():
-        .Some(made) => return .Some(made)
+    match &*ck.unions:
+        .Some(m) =>
+            match m.get(&t).copied():
+                .Some(made) => return .Some(made)
+                .None => pass
         .None => pass
     let mut variants: List[Variant] = []
     for k in 0..ck.names.pool.list_len(members):
@@ -34,7 +37,11 @@ pub fn union_declaration(ck: &Ck, t: u32) -> (*Item)?:
             data: .Enum([], variants, TypeAttrs {}),
         },
     )
-    ck.unions[t] = made
+    if ck.unions.is_none():
+        *ck.unions = .Some({})
+    match &mut *ck.unions:
+        .Some(m) => m[t] = made
+        .None => pass
     .Some(made)
 
 ## Which member of a union with `count` of them `name` constructs: `_k`,

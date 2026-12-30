@@ -1,10 +1,5 @@
 # Hand-written functions for the optimizer's Node runner, for passes that emitted
 # code seldom reaches (`written` in `src/wasm_opt/subject.hd`).
-# Counted loops with an unread counter: empty-loops
-empty-u 1 1 1 Block; Loop; get 1; get 0; I32LtU; I32Eqz; BrIf 1; get 1; i32 1; I32Add; set 1; Br 0; End; End; get 0
-empty-s 2 1 1 get 1; set 2; Block; Loop; get 2; get 0; I32LtS; I32Eqz; BrIf 1; get 2; i32 1; I32Add; set 2; Br 0; End; End; get 0
-skips 1 1 1 Block; Loop; get 1; get 0; I32LtU; I32Eqz; BrIf 1; get 1; i32 1; I32Add; set 1; Br 0; End; i32 7; set 1; End; get 1
-again 1 2 1 Block; Loop; get 2; i32 3; I32GeU; BrIf 1; get 2; i32 1; I32Add; set 2; Loop; get 1; get 0; I32LtU; I32Eqz; BrIf 1; get 1; i32 1; I32Add; set 1; Br 0; End; End; End; get 2
 # Minimum and maximum updates: minmax
 best-I32LtS 2 3 2 get 0; I32Load 0 2 0; set 3; Loop; get 0; get 2; i32 4; I32Mul; I32Add; I32Load 0 2 0; tee 4; get 3; I32LtS; If; get 4; set 3; get 2; set 1; End; get 2; i32 1; I32Add; tee 2; i32 9; I32LtU; BrIf 0; End; get 3; get 1
 keep-I32LtS 2 3 2 Loop; get 0; get 2; i32 4; I32Mul; I32Add; I32Load 0 2 0; set 4; get 3; get 4; I32LtS; If; get 4; set 3; End; get 2; i32 1; I32Add; tee 2; i32 9; I32LtU; BrIf 0; End; get 3; get 1

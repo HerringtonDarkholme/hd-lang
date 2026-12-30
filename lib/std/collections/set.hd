@@ -489,7 +489,8 @@ impl[T < Eq & Hash, 'a] ExactSizeIterator[T] for SetDrain[T, 'a]:
 impl[T < Eq & Hash] FromIterator[T] for Set[T]:
     fn from_iter[I < Iterator[T]](items: I) -> Set[T]:
         let mut cursor = items
-        let mut collected: Set[T] = Set::new()
+        let (lower, _) = cursor.size_hint()
+        let mut collected: Set[T] = if lower > 0: Set::with_capacity(lower) else: Set::new()
         while true:
             match cursor.next():
                 .Some(item) => _ := collected.insert(item)

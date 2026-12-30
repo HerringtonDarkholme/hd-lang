@@ -117,6 +117,8 @@ impl[K < Ord, T] DriftOrder[(K, T)] for DriftByKey:
 # The list drops the values it holds; its buffer then frees the room.
 impl[T] Drop for List[T]:
     fn drop(&mut self) -> void:
+        if !needs_drop::[T]():
+            return
         let index: usize = 0
         while index < self.len:
             _ := self.buffer.at(index).read()
@@ -293,6 +295,9 @@ impl[T] List[T]:
     ## ```
     pub fn extend[I < Iterable[T]](&mut self, other: I) -> void:
         let mut cursor = other.into_iter()
+        let (lower, _) = cursor.size_hint()
+        if lower > 0:
+            self.reserve(lower)
         while true:
             match cursor.next():
                 .Some(item) => self.push(item)
@@ -1954,9 +1959,10 @@ impl[T, I < Iterable[T], 'a] Drop for ListSplice[T, I, 'a]:
     fn drop(&mut self) -> void:
         match self.drain.items:
             .Some(items) =>
-                while self.drain.at < self.drain.end:
-                    _ := items.buffer.at(self.drain.at).read()
-                    self.drain.at += 1
+                if needs_drop::[T]():
+                    while self.drain.at < self.drain.end:
+                        _ := items.buffer.at(self.drain.at).read()
+                        self.drain.at += 1
                 start := self.drain.tail_start
                 while items.len < start:
                     match self.replacement.next():
@@ -2090,9 +2096,12 @@ impl[T, 'a] Drop for ListDrain[T, 'a]:
     fn drop(&mut self) -> void:
         match self.items:
             .Some(items) =>
-                while self.at < self.end:
-                    _ := items.buffer.at(self.at).read()
-                    self.at += 1
+                if needs_drop::[T]():
+                    while self.at < self.end:
+                        _ := items.buffer.at(self.at).read()
+                        self.at += 1
+                else:
+                    self.at = self.end
                 if self.tail > 0:
                     copy_bytes(
                         items.buffer.at(items.len).address,
@@ -2115,6 +2124,8 @@ impl[T] !Copy for ListIntoIter[T]
 # Use a local index so collector trace passes leave the cursor unchanged.
 impl[T] Drop for ListIntoIter[T]:
     fn drop(&mut self) -> void:
+        if !needs_drop::[T]():
+            return
         let index = self.at
         while index < self.end:
             _ := self.buffer.at(index).read()
@@ -2150,10 +2161,19 @@ impl[T, 'a] Iterable[&'a mut T] for &'a mut List[T]:
     fn into_iter(self) -> ListIterMut[T, 'a]:
         self.iter_mut()
 
+# Preallocate from `Iterator.size_hint`, as Rust's `Vec::from_iter` and
+# `RawVec::MIN_NON_ZERO_CAP` do: exact-size iterators get exact room once;
+# inexact nonzero hints start at least at 4 to avoid 1 -> 2 -> 4 doublings.
 impl[T] FromIterator[T] for List[T]:
     fn from_iter[I < Iterator[T]](items: I) -> List[T]:
         let mut cursor = items
-        let mut out = List::[T].new()
+        let (lower, upper) = cursor.size_hint()
+        let mut out = if lower == 0:
+            List::[T].new()
+        else if upper == .Some(lower) || lower >= 4:
+            List::[T].with_capacity(lower)
+        else:
+            List::[T].with_capacity(4)
         while true:
             match cursor.next():
                 .Some(item) => out.push(item)

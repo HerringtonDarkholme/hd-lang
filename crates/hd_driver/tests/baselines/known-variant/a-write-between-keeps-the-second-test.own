@@ -24,7 +24,7 @@ fn touch() -> void:
     touches += 1
 > app/main/touch
 >   %0 = Read copy [@app/main/touches] : i32
->   %1 = Prim Add [%0 1:i32] : i32
+>   %1 = Prim Add wraps [%0 1:i32] : i32
 >   %2 = Store [@app/main/touches] %1 : ()
 >   %3 = Block - : ()
 >   summary kept [] writes
@@ -109,7 +109,7 @@ pub fn called(s: &Shape) -> i64:
 >   %28 = SwitchTag %23 [#1 %25 %27] : never
             touch()
 >   %1 = Read copy [@app/main/touches] : i32
->   %2 = Prim Add [%1 1:i32] : i32
+>   %2 = Prim Add wraps [%1 1:i32] : i32
 >   %3 = Store [@app/main/touches] %2 : ()
 >   %4 = Break L0 - : never
 >   %5 = Block - : ()
@@ -147,7 +147,7 @@ pub fn kept(s: Shape) -> i64:
 >   %26 = SwitchTag %0 [#1 %23 %25] : never
             touch()
 >   %1 = Read copy [@app/main/touches] : i32
->   %2 = Prim Add [%1 1:i32] : i32
+>   %2 = Prim Add wraps [%1 1:i32] : i32
 >   %3 = Store [@app/main/touches] %2 : ()
 >   %4 = Break L0 - : never
 >   %5 = Block - : ()
@@ -217,7 +217,7 @@ pub fn looped(start: Shape, n: i64) -> i64:
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Read copy [$4 .at] : i64
 >   %30 = Coerce 1:i64 [Identity -] : i64
->   %31 = Prim Add [%29 %30] : i64
+>   %31 = Prim Add wraps [%29 %30] : i64
 >   %32 = Store [$4 .at] %31 : ()
 >   %33 = Block - : ()
 >   %34 = Break L2 - : never
@@ -265,7 +265,7 @@ pub fn looped(start: Shape, n: i64) -> i64:
                     .Circle(r) => total += r
 >   %63 = Read copy [$3] : i64
 >   %64 = Read copy [$6] : i64
->   %65 = Prim Add [%63 %64] : i64
+>   %65 = Prim Add wraps [%63 %64] : i64
 >   %66 = Store [$3] %65 : ()
 >   %67 = Block - : ()
 >   %72 = Read copy [%62 as #1 .0] : i64
@@ -274,7 +274,7 @@ pub fn looped(start: Shape, n: i64) -> i64:
 >   %78 = SwitchTag %62 [#1 %75 %77] : never
                     .Dot => total += 1
 >   %68 = Read copy [$3] : i64
->   %69 = Prim Add [%68 1:i64] : i64
+>   %69 = Prim Add wraps [%68 1:i64] : i64
 >   %70 = Store [$3] %69 : ()
 >   %71 = Block - : ()
                 s = .Dot

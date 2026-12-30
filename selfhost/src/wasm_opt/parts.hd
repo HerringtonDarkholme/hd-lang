@@ -39,7 +39,6 @@ use pkg.wasm_opt.count_tests
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
-use pkg.wasm_opt.empty_loops
 use pkg.wasm_opt.ends.{Ended, Ends, read_whole}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.forward
@@ -994,9 +993,6 @@ fn rules(f: &mut Func, shared: &Shared, vtables: &List[VTable], check: &mut Chec
     if constant.run(f, vtables, shared.double):
         clean(f, env)
     check.after(&"constants of vtables", f, env)
-    if empty_loops.run(f):
-        clean(f, env)
-    check.after(&"empty loops", f, env)
     if byte_search.run(f):
         clean(f, env)
     check.after(&"byte searches", f, env)

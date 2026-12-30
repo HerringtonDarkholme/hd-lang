@@ -1,28 +1,55 @@
 ## A small value for each type of the program, which most values of a body are
-## asked for: one read of a row, where a map hashes. A type of a body's own
-## tier has none, and neither has one that nothing was told of.
+## asked for: a two-level paged table (64 entries per page) gives O(1) lookup
+## without allocating a flat array up to the global pool's high-water mark for
+## each module. A type of a body's own tier has none, and neither has one that
+## nothing was told of.
 use pkg.types.pool.is_local
+use pkg.types.room.make_room
+
+let PAGE_SHIFT: u32 = 6
+let PAGE_SIZE: usize = 64
+let PAGE_MASK: u32 = 63
 
 pub struct ByType[T < Copy]:
     none: T
-    rows: List[T] = []
+    # By page (`t >> PAGE_SHIFT`): `0` for an empty page, else `base + 1` in `data`.
+    pages: List[u32] = []
+    data: List[T] = []
 
 ## No type has a value yet: each reads as `none`.
 pub fn by_type[T < Copy](none: T) -> ByType[T]:
-    ByType { none, rows: [] }
+    ByType { none, pages: [], data: [] }
 
 impl[T < Copy] ByType[T]:
     pub fn get(&self, t: u32) -> T:
-        if usize(t) < self.rows.len(): self.rows[usize(t)] else: self.none
+        page := usize(t >> PAGE_SHIFT)
+        if page >= self.pages.len():
+            return self.none
+        base := self.pages[page]
+        if base == 0:
+            return self.none
+        self.data[usize(base - 1) + usize(t & PAGE_MASK)]
 
-    ## Cost: one step, and room for twice the types once it is short.
+    ## Cost: O(1) amortized; allocates one 64-entry page on first write to a
+    ## page, so a module touching sparse global type ids pays only for the
+    ## pages it uses.
     pub fn set(&mut self, t: u32, value: T) -> void:
         if is_local(t):
             return
-        if usize(t) >= self.rows.len():
-            more := (usize(t) + 1) * 2 - self.rows.len()
-            self.rows.append(&mut List::filled(more, self.none))
-        self.rows[usize(t)] = value
+        page := usize(t >> PAGE_SHIFT)
+        if page >= self.pages.len():
+            need := page + 1
+            more := need - self.pages.len()
+            make_room(&mut self.pages, more)
+            self.pages.resize(need, 0)
+        let base = self.pages[page]
+        if base == 0:
+            start := self.data.len()
+            make_room(&mut self.data, PAGE_SIZE)
+            self.data.resize(start + PAGE_SIZE, self.none)
+            base = u32(start + 1)
+            self.pages[page] = base
+        self.data[usize(base - 1) + usize(t & PAGE_MASK)] = value
 
 tests:
     use pkg.types.pool.LOCAL
@@ -32,4 +59,8 @@ tests:
         m.set(3, 2)
         m.set(LOCAL + 3, 1)
         m.set(9, 4)
-        assert_equal([for k in [3, 4, 9, 900, LOCAL + 3] => m.get(k)], [2, 0, 4, 0, 0])
+        m.set(40000, 7)
+        assert_equal(
+            [for k in [3, 4, 9, 900, 40000, 40001, LOCAL + 3] => m.get(k)],
+            [2, 0, 4, 0, 7, 0, 0],
+        )

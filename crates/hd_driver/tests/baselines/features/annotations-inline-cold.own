@@ -20,7 +20,7 @@ fn unexpected(at: usize) -> string:
 >   %1 = Prim Conv [%0] : u64
 >   %2 = Call std/rt.bytes/unsigned_width[] (%1) : usize
 >   %3 = Coerce 19:usize [Identity -] : usize
->   %4 = Prim Add [%3 %2] : usize
+>   %4 = Prim Add wraps [%3 %2] : usize
 >   %5 = Call std/rt.memory/new_string[] (%4) : string
 >   %6 = Read borrow [%5] : string
 >   %7 = Store [$4] %6 : ()
@@ -35,7 +35,7 @@ fn unexpected(at: usize) -> string:
 >   %16 = Store [$3] "unexpected byte at " : ()
 >   %17 = Read copy [$1] : usize
 >   %18 = Block - : ()
->   %19 = Prim Add [%17 0:usize] : usize
+>   %19 = Prim Add wraps [%17 0:usize] : usize
 >   %20 = Read borrow [$3] : string
 >   %21 = Call std/rt.memory/string_bytes[] (%20) : Ptr[u8]
 >   %22 = Read copy [%21 .address] : usize
@@ -100,7 +100,7 @@ fn checksum(xs: &List[string]) -> usize:
 >   %32 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%31, 1:usize) : Ptr[string]
 >   %33 = Store [$2 .front] %32 : ()
 >   %34 = Read copy [$2 .remaining] : usize
->   %35 = Prim Sub [%34 1:usize] : usize
+>   %35 = Prim Sub wraps [%34 1:usize] : usize
 >   %36 = Store [$2 .remaining] %35 : ()
 >   %37 = Read copy [$7] : Ptr[string]
 >   %38 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%37) : &string
@@ -132,7 +132,7 @@ fn checksum(xs: &List[string]) -> usize:
 >   %49 = Break L1 %48 : never
 >   %50 = Block - : usize
 >   %51 = Scope %50 [] : usize
->   %52 = Prim Add [%45 %51] : usize
+>   %52 = Prim Add wraps [%45 %51] : usize
 >   %53 = Store [$1] %52 : ()
     n
 >   %68 = Read copy [$1] : usize
@@ -270,7 +270,7 @@ fn use_first(xs: List[string]) -> usize:
 >   %54 = Ref local frame [$0] : &List[string]
 >   %55 = Call app/main/checksum[] (%54) : usize
 >   %56 = LoanEnd [%54] : ()
->   %57 = Prim Add [%53 %55] : usize
+>   %57 = Prim Add wraps [%53 %55] : usize
 >   %58 = Intrinsic ParamOwned [0:i32] : bool
 >   %59 = Drop [$0] : ()
 >   %60 = Block - : ()

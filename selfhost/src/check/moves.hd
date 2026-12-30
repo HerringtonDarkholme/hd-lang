@@ -14,6 +14,7 @@ use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.syntax.kind.{ASSIGNMENT_STMT, LET_STMT}
 use pkg.tir.body.{
+    BARE_LOCAL,
     Body,
     L_PARAM,
     L_VIEW,
@@ -49,7 +50,8 @@ fn is_mut_ref(pool: &Pool, t: u32) -> bool:
 # reborrows it; `lends` holds those, by call and argument value.
 fn reborrows(b: &Body, pool: &Pool, i: usize, v: u32, lends: &Map[(u32, u32), bool]) -> bool:
     (
-        (takes_call_loans(b.tags[i]) || b.tags[i] == DEFAULT_CALL)
+        !lends.is_empty()
+        && (takes_call_loans(b.tags[i]) || b.tags[i] == DEFAULT_CALL)
         && is_mut_ref(pool, b.ty[usize(v)])
         && lends.contains_key(&(word(i), v))
     )
@@ -82,15 +84,27 @@ pub fn mark_reads(
     lends: &Map[(u32, u32), bool],
 ) -> Moved:
     let mut out = Moved {}
-    let (moved, kept) = used_values(b, u, src, copied, lends, topo)
+    let (moved, kept, made) = used_values(b, u, src, copied, lends, topo)
+    let has_hidden = !made.is_empty()
     for i in 0..b.len():
         if b.tags[i] == READ:
             # A read through a pointer moves its value out, a copyable one
             # too (`module.rt.ptr.read`).
-            place := view(b, b.a[i])
-            through := match place.root:
-                .Ptr(_) => place.whole()
-                _ => false
+            w := b.a[i]
+            let through = false
+            let hidden = false
+            if w & BARE_LOCAL != 0:
+                if has_hidden:
+                    hidden = made[usize(w & ~BARE_LOCAL)]
+            else:
+                place := view(b, w)
+                through = match place.root:
+                    .Ptr(_) => place.whole()
+                    _ => false
+                if has_hidden:
+                    match place.local():
+                        .Some(l) => hidden = made[usize(l)]
+                        .None => pass
             b.b[i] = if through:
                 READ_MOVE
             else if copied[i]:
@@ -99,20 +113,14 @@ pub fn mark_reads(
                 READ_MOVE
             else:
                 READ_BORROW
-            if b.b[i] == READ_MOVE && !hidden_read(b, &*u.names, i):
+            if b.b[i] == READ_MOVE && !hidden:
                 out.moves.push(word(i))
             if kept[i]:
                 _ := out.reborrows.insert(word(i))
     out
 
-# Whether read `i` starts from a local that the checker made.
-fn hidden_read(b: &Body, names: &Names, i: usize) -> bool:
-    match view(b, b.a[i]).local():
-        .Some(l) => names.text(b.local_name[usize(l)]).starts_with("\$")
-        .None => false
-
-# For each value whether it moves where it is used, and whether a use reborrows
-# it for a binding or a field.
+# For each value whether it moves where it is used, whether a use reborrows
+# it for a binding or a field, and which locals were made by the checker.
 fn used_values(
     b: &Body,
     u: *mut Unit,
@@ -120,7 +128,7 @@ fn used_values(
     copied: &List[bool],
     lends: &Map[(u32, u32), bool],
     topo: &Topology,
-) -> (List[bool], List[bool]):
+) -> (List[bool], List[bool], List[bool]):
     let mut x = Uses {
         b,
         u,
@@ -179,38 +187,58 @@ fn used_values(
                         tag := b.tags[usize(owner)]
                         tag == IF || tag == SWITCH_TAG || tag == MATCH || x.moved[usize(owner)]
                 _ => false
-    (x.moved, x.kept)
+    (x.moved, x.kept, hidden.made)
 
 # The locals that the checker made, each of which passes its value on: a store
 # into one moves the value where a read of it does, or where a reference lends
 # it whole, as a new object that holds the value (`hidden_reads_of`).
+# Dense arrays indexed by local id avoid hash-table allocation/growth; `made`
+# stays empty when the body has no `$`-prefixed locals.
 struct Hidden:
-    # Whether the checker made each local.
-    made: List[bool]
+    # Whether the checker made each local (empty when none exist).
+    made: List[bool] = []
     # Those whose value moves, by the uses met so far.
-    moved: Set[u32] = Set::new()
-    # Where each is first read.
-    first: Map[u32, usize] = {}
+    moved: List[bool] = []
+    # Where each is first read, or `none` (`b.len()`) if unread.
+    first: List[usize] = []
+    none: usize = 0
 
 impl Hidden:
     fn of(b: &Body, names: &Names) -> Hidden:
+        let any = false
+        for name in &b.local_name:
+            if names.text(*name).starts_with("\$"):
+                any = true
+                break
+        if !any:
+            return Hidden {}
+        n := b.local_name.len()
+        none := b.len()
         let mut out = Hidden {
             made: [for name in &b.local_name => names.text(*name).starts_with("\$")],
+            moved: List::filled(n, false),
+            first: List::filled(n, none),
+            none,
         }
-        if !out.made.contains(&true):
-            return out
         for i in 0..b.len():
-            if b.tags[i] != READ && b.tags[i] != REF:
+            tag := b.tags[i]
+            if tag != READ && tag != REF:
                 continue
             match out.whole(b, i):
-                .Some(l) if b.tags[i] == REF => _ := out.moved.insert(l)
-                .Some(l) if !out.first.contains_key(&l) => out.first[l] = i
+                .Some(l) if tag == REF => out.moved[usize(l)] = true
+                .Some(l) if out.first[usize(l)] == none => out.first[usize(l)] = i
                 _ => pass
         out
 
     # The local of the checker's that the place of instruction `i` is.
     fn whole(&self, b: &Body, i: usize) -> u32?:
-        p := view(b, b.a[i])
+        if self.made.is_empty():
+            return .None
+        w := b.a[i]
+        if w & BARE_LOCAL != 0:
+            l := w & ~BARE_LOCAL
+            return if self.made[usize(l)]: .Some(l) else: .None
+        p := view(b, w)
         match p.local():
             .Some(l) if self.made[usize(l)] && p.whole() => .Some(l)
             _ => .None
@@ -218,18 +246,18 @@ impl Hidden:
     # Notes that read `i` moves its value.
     fn passes(&mut self, b: &Body, i: usize) -> void:
         match self.whole(b, i):
-            .Some(l) => _ := self.moved.insert(l)
+            .Some(l) => self.moved[usize(l)] = true
             .None => pass
 
     # Whether the value stored by `i` moves, where it goes into one of these.
     # The instructions are met from the last, so a store with a read before
     # it, in a loop, is taken to move.
     fn stored(&self, b: &Body, i: usize) -> bool?:
-        if b.tags[i] != STORE:
+        if self.made.is_empty() || b.tags[i] != STORE:
             return .None
         l := self.whole(b, i)?
-        early := self.first.get(&l).is_some_and(fn(at: &usize): *at < i)
-        .Some(early || self.moved.contains(&l))
+        at := self.first[usize(l)]
+        .Some((at < self.none && at < i) || self.moved[usize(l)])
 
 fn fills_twin(b: &Body, i: usize) -> bool:
     match view(b, b.a[i]).local():

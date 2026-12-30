@@ -10,7 +10,7 @@
     ;; 9 |     send("ada")
     block
       local.get $send
-      i32.const 392 ;; &"ada"
+      i32.const 360 ;; &"ada"
       i32.const 3
       i32.const 1
       i32.const 0

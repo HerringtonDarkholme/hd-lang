@@ -21,6 +21,7 @@ use pkg.tir.tag.{
     HOLE,
     IF,
     INTRINSIC,
+    IN_RANGE,
     IS,
     ITEM_REF,
     I_CELL_FLAG,
@@ -245,10 +246,6 @@ fn local_write(b: &Body, w: u32, watched: &List[u32]) -> u8:
             if p.has_deref(b): MEM else if watched[usize(l)] != NONE: LOC else: 0
         .Other => MEM | LOC
         _ => MEM
-
-## The bit that marks a string index whose check a proof cleared
-## (`IntrinsicOp::IN_RANGE`).
-pub let IN_RANGE: u32 = 0x80000000
 
 ## Whether a call of a callee may write memory its caller reaches.
 pub type Writes = fn(&Callee) -> bool

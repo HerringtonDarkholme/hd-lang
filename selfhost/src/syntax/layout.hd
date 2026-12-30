@@ -9,6 +9,7 @@
 ## them through it with no second borrow. Cost: each token is prepared
 ## once; a line start pops at most the blocks it closes, so a file costs
 ## O(tokens + lines).
+use std.meta.{cold, inline}
 use std.num.Integer
 use pkg.syntax.lexer.{NONE, TokenBuf}
 use pkg.syntax.token.{
@@ -53,10 +54,12 @@ pub let INDENTED: u8 = 1
 pub let MISSING: u8 = 2
 
 ## Opens a nesting level for layout: a bracket or an interpolation.
+@inline
 pub fn opens(kind: u8) -> bool:
     kind == L_PAREN || kind == L_BRACKET || kind == L_BRACE || kind == STR_HEAD
 
 ## Closes a nesting level for layout.
+@inline
 pub fn closes(kind: u8) -> bool:
     kind == R_PAREN || kind == R_BRACKET || kind == R_BRACE || kind == STR_TAIL
 
@@ -89,6 +92,7 @@ pub struct LayoutError:
 # What `line_ends_after` restores after its look past the current token.
 struct Saved:
     pos: usize
+    line: usize
     depth: u16
     blocks: List[Block]
     inline: List[u16]
@@ -105,7 +109,10 @@ pub struct LayoutCursor:
     pub toks: TokenBuf
     ## The file's bytes.
     pub src: List[u8]
+    toks_len: usize
     pos: usize
+    # Monotonic cursor into `toks.line_start`, avoiding binary search per line.
+    line: usize
     depth: u16
     # The open blocks: the root first, which never closes, then the
     # suites opened inside it, innermost last.
@@ -173,10 +180,13 @@ fn utf8_width(lead: u8) -> usize:
 impl LayoutCursor:
     ## A cursor at the first token of `toks`.
     pub fn new(toks: TokenBuf, src: List[u8]) -> LayoutCursor:
+        toks_len := toks.kind.len()
         LayoutCursor {
             toks,
             src,
+            toks_len,
             pos: 0,
+            line: 0,
             depth: 0,
             blocks: [root_block()],
             inline: [],
@@ -188,17 +198,21 @@ impl LayoutCursor:
         }
 
     ## The token index the cursor stands at.
+    @inline
     pub fn pos(&self) -> usize:
         self.pos
 
     # The innermost open block.
+    @inline
     fn top(&self) -> Block:
         self.blocks[self.blocks.len() - 1]
 
     # Whether a suite is open above the root.
+    @inline
     fn has_nested(&self) -> bool:
         self.blocks.len() > 1
 
+    @inline
     fn has_pending(&self) -> bool:
         self.pending_head < self.pending.len()
 
@@ -210,6 +224,7 @@ impl LayoutCursor:
 
     ## What stands next: a layout token ([`NEWLINE`], [`INDENT`],
     ## [`DEDENT`]), [`TOKEN`] for the token at [`pos`], or [`EOF`].
+    @inline
     pub fn peek(&mut self) -> u8:
         if !self.settled:
             self.settle()
@@ -217,25 +232,62 @@ impl LayoutCursor:
 
     ## The kind of the token that stands next, or [`NO_KIND`] at a layout
     ## token or the end.
+    @inline
     pub fn peek_kind(&mut self) -> u8:
         if !self.settled:
             self.settle()
         self.kind
 
     fn settle(&mut self) -> void:
-        self.prepare()
-        self.kind = NO_KIND
-        if self.has_pending():
+        if self.pending_head < self.pending.len():
             self.next = self.pending[self.pending_head]
-        else if self.pos < self.toks.len():
-            self.next = TOKEN
-            self.kind = self.toks.kind[self.pos]
-        else:
+            self.kind = NO_KIND
+            self.settled = true
+            return
+        if self.pos >= self.toks_len:
+            if !self.eof:
+                self.eof = true
+                if self.pos > 0:
+                    self.queue(NEWLINE)
+                while self.blocks.len() > 1:
+                    _ := self.blocks.pop()
+                    self.queue(DEDENT)
+                if self.pending_head < self.pending.len():
+                    self.next = self.pending[self.pending_head]
+                    self.kind = NO_KIND
+                    self.settled = true
+                    return
             self.next = EOF
+            self.kind = NO_KIND
+            self.settled = true
+            return
+        kind := self.toks.kind[self.pos]
+        if self.prepared != self.pos && self.pos > 0 && self.toks.is_line_first(self.pos):
+            self.prepared = self.pos
+            self.line_start(kind)
+            if self.pending_head < self.pending.len():
+                self.next = self.pending[self.pending_head]
+                self.kind = NO_KIND
+                self.settled = true
+                return
+        if (
+            self.blocks.len() > 1
+            && self.blocks[self.blocks.len() - 1].in_brackets
+            && (closes(kind) || kind == STR_MID)
+        ):
+            self.close_nested_at_closer()
+            if self.pending_head < self.pending.len():
+                self.next = self.pending[self.pending_head]
+                self.kind = NO_KIND
+                self.settled = true
+                return
+        self.next = TOKEN
+        self.kind = kind
         self.settled = true
 
     ## The layout token [`peek`] would return, if it is already prepared;
     ## [`TOKEN`] when none is.
+    @inline
     pub fn queued(&self) -> u8:
         if self.has_pending(): self.pending[self.pending_head] else: TOKEN
 
@@ -251,6 +303,7 @@ impl LayoutCursor:
     pub fn line_ends_after(&mut self) -> bool:
         saved := Saved {
             pos: self.pos,
+            line: self.line,
             depth: self.depth,
             blocks: self.blocks.clone(),
             inline: self.inline.clone(),
@@ -264,6 +317,7 @@ impl LayoutCursor:
         self.bump()
         next := self.peek()
         self.pos = saved.pos
+        self.line = saved.line
         self.depth = saved.depth
         self.blocks = saved.blocks
         self.inline = saved.inline
@@ -278,21 +332,28 @@ impl LayoutCursor:
 
     ## Consumes the next layout token, or else the next token.
     pub fn bump(&mut self) -> void:
-        _ := self.peek()
+        if !self.settled:
+            self.settle()
         self.settled = false
-        if self.has_pending():
+        if self.pending_head < self.pending.len():
             self.pending_head += 1
             return
-        if self.pos >= self.toks.len():
+        if self.pos >= self.toks_len:
             return
-        kind := self.toks.kind[self.pos]
-        if opens(kind):
+        kind := self.kind
+        if kind >= L_PAREN && kind <= R_BRACE:
+            if (kind & 1) == 0:
+                if self.depth < 65535:
+                    self.depth += 1
+            else if self.depth > 0:
+                self.depth -= 1
+        else if kind == STR_HEAD:
             if self.depth < 65535:
                 self.depth += 1
-        else if closes(kind):
+        else if kind == STR_TAIL:
             if self.depth > 0:
                 self.depth -= 1
-        if kind == PIPE_GT:
+        else if kind == PIPE_GT:
             top := self.blocks.len() - 1
             if self.blocks[top].depth == self.depth:
                 self.blocks[top].piped = true
@@ -306,16 +367,16 @@ impl LayoutCursor:
         if self.is_resync(self.pos):
             # The next item ends the brackets holding this header.
             return MISSING
-        if self.pos < self.toks.len() && !self.toks.is_line_first(self.pos):
+        if self.pos < self.toks_len && !self.toks.is_line_first(self.pos):
             self.inline.push(self.depth)
             return SAME_LINE
         block := self.top()
         header := self.header_column()
         need := if header > block.logical: header else: block.logical
-        if self.pos >= self.toks.len() || self.column(self.pos) <= need:
+        if self.pos >= self.toks_len || self.column(self.pos) <= need:
             if (
                 self.depth > block.depth
-                && self.pos < self.toks.len()
+                && self.pos < self.toks_len
                 && !closes(self.toks.kind[self.pos])
                 && self.toks.kind[self.pos] != COMMA
             ):
@@ -343,15 +404,19 @@ impl LayoutCursor:
         kind
 
     ## The parser finished a same-line suite body.
+    @inline
     pub fn close_inline(&mut self) -> void:
         self.settled = false
         _ := self.inline.pop()
 
+    @cold
     fn error(&mut self, code: string, at: usize, message: string, fix: string) -> void:
         self.errors.push(LayoutError { code, at, message, fix })
 
     fn is_resync(&self, index: usize) -> bool:
         resync := &self.toks.resync
+        if resync.is_empty():
+            return false
         let low: usize = 0
         let high = resync.len()
         target := u32(index)
@@ -384,38 +449,41 @@ impl LayoutCursor:
         self.queue(NEWLINE)
         self.queue(INDENT)
 
-    fn header_column(&self) -> u16:
+    # Monotonic line lookup for `offset`, advancing `self.line` in O(1)
+    # amortized time instead of binary-searching `line_start` per line.
+    fn line_for(&mut self, offset: u32) -> usize:
+        starts := &self.toks.line_start
+        n := starts.len()
+        if n == 0:
+            return 0
+        let l = self.line
+        if l < n && starts[l] <= offset:
+            while l + 1 < n && starts[l + 1] <= offset:
+                l += 1
+            self.line = l
+            return l
+        found := self.toks.line_of(offset)
+        self.line = found
+        found
+
+    fn header_column(&mut self) -> u16:
         colon := if self.pos > 0: self.pos - 1 else: 0
-        offset := if colon < self.toks.len(): self.toks.start[colon] else: 0
-        let line = self.toks.line_of(offset)
+        offset := if colon < self.toks_len: self.toks.start[colon] else: 0
+        starts := &self.toks.line_start
+        let line = if self.line < starts.len() && starts[self.line] <= offset:
+            self.line_for(offset)
+        else if self.line > 0 && self.line <= starts.len() && starts[self.line - 1] <= offset:
+            self.line - 1
+        else:
+            self.toks.line_of(offset)
         # A header on a line that continues a string: walk to its first line.
         while line > 0 && self.toks.line_tok[line] == NONE:
             line -= 1
         self.toks.line_indent[line]
 
-    fn column(&self, token: usize) -> u16:
-        self.toks.line_indent[self.toks.line_of(self.toks.start[token])]
-
-    fn prepare(&mut self) -> void:
-        if self.has_pending():
-            return
-        if self.pos >= self.toks.len():
-            if !self.eof:
-                self.eof = true
-                if self.pos > 0:
-                    self.queue(NEWLINE)
-                while self.has_nested():
-                    _ := self.blocks.pop()
-                    self.queue(DEDENT)
-            return
-        kind := self.toks.kind[self.pos]
-        if self.prepared != self.pos && self.pos > 0 && self.toks.is_line_first(self.pos):
-            self.prepared = self.pos
-            self.line_start(kind)
-            if self.has_pending():
-                return
-        if closes(kind) || kind == STR_MID:
-            self.close_nested_at_closer()
+    fn column(&mut self, token: usize) -> u16:
+        line := self.line_for(self.toks.start[token])
+        self.toks.line_indent[line]
 
     # `lex.nested.closer`: a closer at a nested suite's depth ends it.
     fn close_nested_at_closer(&mut self) -> void:
@@ -565,3 +633,38 @@ tests:
         lexed := lex("x := \"abcdefghijklmnopqrstuvwxyz\"\n".to_utf8())
         assert_equal(describe(&lexed.tokens, &lexed.source, 2), "'\"abcdefghijklmnopqrstuvw...'")
         assert_equal(describe(&lexed.tokens, &lexed.source, 9), "the end of the file")
+
+    it("tracks lines monotonically across blank lines, multiline strings, and lookahead"):
+        # Inside a closure body: `x.` before a dedent ends the logical line;
+        # `line_ends_after` advances `line` and must restore it cleanly.
+        text := "f(\n    fn(x):\n        \"\"\"a\nb\"\"\"\n\n\n        x.\n    y\n)\n"
+        lexed := lex(text.to_utf8())
+        let mut cursor = LayoutCursor::new(lexed.tokens, lexed.source)
+        let saw_ends_after = false
+        while cursor.peek() != EOF:
+            if cursor.peek() == TOKEN:
+                kind := cursor.peek_kind()
+                if kind == DOT:
+                    assert(cursor.line_ends_after())
+                    assert_equal(cursor.peek_kind(), DOT)
+                    saw_ends_after = true
+                cursor.bump()
+                if kind == COLON:
+                    _ := cursor.open_suite(true)
+            else:
+                cursor.bump()
+        assert(saw_ends_after)
+        # Inside brackets with no nested suite, `.` before a newline stays on
+        # the same logical line (`line_ends_after` == false), vs at depth 0
+        # (`line_ends_after` == true).
+        lexed_in := lex("f(\n    a.\n    b\n)\n".to_utf8())
+        let mut c_in = LayoutCursor::new(lexed_in.tokens, lexed_in.source)
+        while c_in.peek() != EOF && c_in.peek_kind() != DOT:
+            c_in.bump()
+        assert(!c_in.line_ends_after())
+        assert_equal(c_in.peek_kind(), DOT)
+        lexed2 := lex("a.\nb\n".to_utf8())
+        let mut c2 = LayoutCursor::new(lexed2.tokens, lexed2.source)
+        c2.bump()
+        assert(c2.line_ends_after())
+        assert_equal(c2.peek_kind(), DOT)

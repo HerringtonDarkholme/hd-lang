@@ -19,9 +19,9 @@ pub struct Edits:
     ## (`module.dbg.dependency`). One that it received as its own came from its
     ## caller and stays.
     pub foreign: bool = false
-    ## A function whose calls run another: in a checked build the rooms of raw
-    ## buffers are counted as objects are, before any caller has a copy.
-    pub instead: (u32, u32)? = .None
+    ## Functions whose calls run another: in a checked build the rooms of raw
+    ## buffers and string appends use checked hooks, before any caller has a copy.
+    pub instead: List[(u32, u32)] = []
     ## Which instructions of the root block run, from one and to another, and
     ## the item that runs them: one step of a module cycle's initialization
     ## (`module.init.cycle.step`). The others stay, unreached. The module's
@@ -60,13 +60,15 @@ impl Edits:
     pub fn apply[F < Fn(u32) -> bool](&self, b: &mut Body, takes: F) -> void:
         if self.foreign:
             mark_foreign(b, takes)
-        match self.instead:
-            .Some((from, to)) =>
-                for i in 0..b.len():
-                    at := usize(b.a[i])
-                    if b.tags[i] == CALL && b.extra[at + 1] == 0 && b.extra[at + 2] == from:
-                        b.extra[at + 2] = to
-            .None => pass
+        if !self.instead.is_empty():
+            for i in 0..b.len():
+                at := usize(b.a[i])
+                if b.tags[i] == CALL && b.extra[at + 1] == 0:
+                    callee := b.extra[at + 2]
+                    for (from, to) in &self.instead:
+                        if callee == from:
+                            b.extra[at + 2] = to
+                            break
         match self.step:
             .Some(step) => keep_step(b, step)
             .None => pass
@@ -175,7 +177,7 @@ tests:
 
     it("runs one function in place of another"):
         let mut b = calls()
-        Edits { instead: .Some((7, 9)) }.apply(&mut b, fn(_d): false)
+        Edits { instead: [(7, 9)] }.apply(&mut b, fn(_d): false)
         assert_equal([for k in 0..3 => b.record_at(b.a[k], 1)], [9, 8, 9])
 
     it("keeps the instructions of one step, and the constants with the first"):

@@ -3,6 +3,7 @@
 std/console/println#0 [string]
 std/rt.cycle/compact#0
 std/rt.cycle/push#0
+std/rt.text/fmt_i64#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/rt.cycle/drain#0
@@ -107,7 +108,6 @@ rt:panic_str
 rt:panic#0
 rt:release_known
 rt:panic#1
-rt:panic#2
 rt:panic_with
 rt:frame_ensure#0
 rt:cancel_child
@@ -116,6 +116,7 @@ rt:poll_check
 rt:cancel_check
 rt:cancel_leave
 rt:frame_ensure#1
+rt:panic#2
 rt:frame#1
 rt:frame_ensure#2
 rt:frame#2
@@ -131,7 +132,6 @@ rt:race_cold
 rt:frame_ensure#6
 rt:release_spilled#0
 rt:frame#6
-rt:fmt_i64
 rt:release_spilled#1
 rt:frame_ensure#7
 rt:frame#7
@@ -191,6 +191,7 @@ std/console/println#0 [string]
 std/rt.cycle/compact#0
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
+std/rt.text/fmt_i64#0
 std/rt.checked/free#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
@@ -392,8 +393,8 @@ rt:panic_str
 rt:panic#0
 rt:release_known
 rt:panic#1
-rt:panic#2
 rt:panic_with
+rt:panic#2
 rt:frame_ensure#0
 rt:cancel_child
 rt:frame#0
@@ -424,7 +425,6 @@ rt:race_cold
 rt:frame_ensure#6
 rt:release_spilled#0
 rt:frame#6
-rt:fmt_i64
 rt:release_spilled#1
 rt:frame_ensure#7
 rt:frame#7
@@ -483,6 +483,7 @@ rt:memory_copy/0/1
 std/console/println#0 [string]
 std/rt.cycle/compact#0
 std/rt.cycle/push#0
+std/rt.text/fmt_i64#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/rt.cycle/suspect#0
@@ -607,7 +608,6 @@ rt:race_cold
 rt:frame_ensure#6
 rt:release_spilled
 rt:frame#6
-rt:fmt_i64
 rt:frame_ensure#7
 rt:frame#7
 rt:panic#7
@@ -675,6 +675,7 @@ std/console/println#0 [string]
 std/rt.cycle/compact#0
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
+std/rt.text/fmt_i64#0
 std/rt.checked/free#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
@@ -833,7 +834,6 @@ rt:frame_ensure#6
 rt:release_spilled#0
 rt:frame#6
 rt:release_spilled#1
-rt:fmt_i64
 rt:frame_ensure#7
 rt:frame#7
 rt:panic#9

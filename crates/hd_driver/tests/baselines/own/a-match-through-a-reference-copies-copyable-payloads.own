@@ -38,7 +38,7 @@ fn eval(expr: &Expr) -> i64:
 >   %10 = Call app/main/eval[] (%8) : i64
 >   %11 = LoanClose %9 : ()
 >   %12 = LoanEnd [%8] : ()
->   %13 = Prim Add [%5 %10] : i64
+>   %13 = Prim Add overflow [%5 %10] : i64
 >   %14 = Block %13 : i64
 >   %20 = Read borrow [*$0 as #1 .0] : *Expr
 >   %21 = Store [$2] %20 : ()
@@ -77,7 +77,7 @@ fn eval_mut(expr: &mut Expr) -> i64:
 >   %10 = Call app/main/eval[] (%8) : i64
 >   %11 = LoanClose %9 : ()
 >   %12 = LoanEnd [%8] : ()
->   %13 = Prim Add [%5 %10] : i64
+>   %13 = Prim Add overflow [%5 %10] : i64
 >   %16 = Block %13 : i64
 >   %22 = Read copy [*%0 as #1 .0] : *Expr
 >   %23 = Retain %22 Value #0 : ()

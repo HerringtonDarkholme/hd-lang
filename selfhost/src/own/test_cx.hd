@@ -1,10 +1,11 @@
 ## A small environment for the ownership passes' unit tests: the facts are
 ## lists of made-up types and callees, and each question's default is the
 ## cautious answer `OwnCx` documents.
-use pkg.own.cx.{CallMemory, OwnCx, ParameterMode, Pass, Tri, Writes}
+use pkg.own.cx.{CallMemory, Integer, OwnCx, ParameterMode, Pass, Tri, Writes}
 use pkg.tir.body.{Body, Callee, PROJ_FIELD}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
+use pkg.types.pool.{I16, I64, I8, U16, U64, U8, USIZE, is_unsigned}
 
 pub struct TestCx:
     ## Types with a counted leaf; no instance copies `unique` ones, and an
@@ -54,6 +55,12 @@ pub struct TestCx:
     pub wrapping_adds: List[u32] = []
     ## Callees that are a primitive's `cmp`.
     pub comparisons: List[u32] = []
+    ## The target's address width, whether the build checks its arithmetic,
+    ## the operator each trait method applies, and the callees that test a range.
+    pub usize_bits: u32 = 32
+    pub checks: bool = false
+    pub operators: Map[u32, u32] = {}
+    pub ranged: List[u32] = []
     ## Trait values, conversions that load an erased owner, and function
     ## types that suspend.
     pub traits: List[u32] = []
@@ -74,6 +81,29 @@ fn def_of(callee: &Callee) -> u32:
         _ => NONE
 
 impl OwnCx for TestCx:
+    fn integer(&self, ty: u32) -> Integer?:
+        if ty > u32(USIZE):
+            return .None
+        prim := u8(ty)
+        bits := match prim:
+            _ if prim == USIZE => self.usize_bits
+            _ if prim == I8 || prim == U8 => 8
+            _ if prim == I16 || prim == U16 => 16
+            _ if prim == I64 || prim == U64 => 64
+            _ => 32
+        .Some(Integer { bits, signed: !is_unsigned(prim) })
+
+    fn checks_overflow(&self) -> bool:
+        self.checks
+
+    fn operator(&self, callee: &Callee) -> u32?:
+        match callee:
+            .TraitMethod(_, method, _, _, _, _) => self.operators.get(&method).copied()
+            .Item(_, _) => .None
+
+    fn range_checked(&self, callee: &Callee) -> bool:
+        self.ranged.contains(&def_of(callee))
+
     fn parameter_mode(&self, ty: u32, function: bool) -> ParameterMode:
         if self.counted.contains(&ty): .Owned else: .Uncounted
 

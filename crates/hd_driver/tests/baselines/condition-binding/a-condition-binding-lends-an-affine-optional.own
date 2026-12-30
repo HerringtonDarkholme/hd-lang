@@ -72,7 +72,7 @@ app/main/main
   %139 = If %135 [%138 -] : ()
   %140 = Block - : ()
   %141 = Read copy [$8] : usize
-  %142 = Prim Sub [%141 1:usize] : usize
+  %142 = Prim Sub wraps [%141 1:usize] : usize
   %143 = Store [$11] %142 : ()
   %144 = Read copy [$0 .buffer .ptr] : Ptr[Token]
   %145 = Read copy [$11] : usize
@@ -83,7 +83,7 @@ app/main/main
   %150 = Read move [ptr %149] : Token
   %151 = Store [$9] %150 : ()
   %152 = Read copy [$8] : usize
-  %153 = Prim Sub [%152 1:usize] : usize
+  %153 = Prim Sub wraps [%152 1:usize] : usize
   %154 = Store [$0 .len] %153 : ()
   %155 = Read move [$9] : Token
   %156 = Intrinsic Empty [] : ()

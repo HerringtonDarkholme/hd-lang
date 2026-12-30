@@ -12,6 +12,7 @@ std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/format/format_int#0 [usize]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -21,12 +22,11 @@ std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
 rt:panic#0
-rt:panic#1
 rt:panic_with
+rt:panic#1
 rt:release_ref
 rt:panic#2
 rt:panic_str
-rt:fmt_u64
 rt:entry_init
 rt:collect_poll
 rt:to_buf

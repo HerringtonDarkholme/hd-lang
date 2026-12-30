@@ -37,7 +37,7 @@ app/main/kept
   %328 = Read copy [$5] : i64
   %329 = Store [ptr %326] 3:i64 : ()
   %330 = Read copy [$6] : usize
-  %331 = Prim Add [%330 1:usize] : usize
+  %331 = Prim Add overflow [%330 1:usize] : usize
   %332 = Store [*$4 .len] %331 : ()
   %333 = Break L0 - : never
   %334 = Block - : ()

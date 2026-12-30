@@ -254,6 +254,8 @@ impl Writer:
         self.bytes.push(u8(v >> 8))
 
     pub fn u32(&mut self, v: u32) -> void:
+        if self.bytes.len() + 4 > self.bytes.capacity():
+            make_room(&mut self.bytes, 64)
         self.bytes.push(u8(v & 0xFF))
         self.bytes.push(u8((v >> 8) & 0xFF))
         self.bytes.push(u8((v >> 16) & 0xFF))
@@ -672,6 +674,8 @@ pub fn with_parts(pool: &Pool, t: u32) -> List[u32]:
 ## [`TableWriter.ty_row`] writes them: not a row's keys or a trait value's
 ## bindings, which it writes in a content order of their own.
 fn nested_parts(pool: &Pool, written: &Ids, t: u32, out: &mut List[(u32, bool)]) -> void:
+    if t < u32(PRIMS) || t == NEVER || t == POISON:
+        return
     match pool.get(t):
         .Adt(_, args) => push_list(pool, written, args, out)
         .TraitValue(_, args, _) => push_list(pool, written, args, out)
@@ -905,7 +909,7 @@ impl TableWriter:
                 continue
             match self.known.get(u):
                 .Some(position) =>
-                    last = self.row(TAG_KNOWN, &[position])
+                    last = self.word_row(TAG_KNOWN, position)
                     self.ty_index.set(u, last)
                     continue
                 .None => pass
@@ -949,13 +953,12 @@ impl TableWriter:
 
     # The row of `t` that is `hash`.
     fn hash_row(&mut self, t: u32, hash: Hash128) -> u32:
-        words := [
-            u32(hash.lo & 0xFFFFFFFF),
-            u32(hash.lo >> 32),
-            u32(hash.hi & 0xFFFFFFFF),
-            u32(hash.hi >> 32),
-        ]
-        row := self.row(TAG_HASHED, &words)
+        start := self.ty_words.len()
+        self.ty_words.push(u32(hash.lo & 0xFFFFFFFF))
+        self.ty_words.push(u32(hash.lo >> 32))
+        self.ty_words.push(u32(hash.hi & 0xFFFFFFFF))
+        self.ty_words.push(u32(hash.hi >> 32))
+        row := self.finish_row(TAG_HASHED, start, start + 4)
         self.ty_index.set(t, row)
         row
 
@@ -963,8 +966,8 @@ impl TableWriter:
     fn ty_row(&mut self, pool: &Pool, paths: &Paths, t: u32) -> u32?:
         row := match pool.get(t):
             .Prim(p) => self.word_row(TAG_PRIM, u32(p))
-            .Never => self.row(TAG_NEVER, &[])
-            .Poison => self.row(TAG_POISON, &[])
+            .Never => self.finish_row(TAG_NEVER, self.ty_words.len(), self.ty_words.len())
+            .Poison => self.finish_row(TAG_POISON, self.ty_words.len(), self.ty_words.len())
             .Adt(id, args) =>
                 let (shape, declared) = match id:
                     .Declared(def) => (0u32, self.def(paths, def))
@@ -981,16 +984,26 @@ impl TableWriter:
                 owner_row := self.def(paths, owner)
                 list := self.list(pool, paths, args)?
                 bound_row := self.ty(pool, paths, bound)?
-                self.row(TAG_OPAQUE, &[owner_row, site, list, bound_row, if borrows: 1 else: 0])
+                start := self.ty_words.len()
+                self.ty_words.push(owner_row)
+                self.ty_words.push(site)
+                self.ty_words.push(list)
+                self.ty_words.push(bound_row)
+                self.ty_words.push(if borrows: 1 else: 0)
+                self.finish_row(TAG_OPAQUE, start, start + 5)
             .Closure(item, sub, args, sig, captures, writes) =>
                 item_row := self.def(paths, item)
                 list := self.list(pool, paths, args)?
                 sig_row := self.ty(pool, paths, sig)?
                 captured := self.list(pool, paths, captures)?
-                self.row(
-                    TAG_CLOSURE,
-                    &[item_row, sub, list, sig_row, captured, if writes: 1 else: 0]
-                )
+                start := self.ty_words.len()
+                self.ty_words.push(item_row)
+                self.ty_words.push(sub)
+                self.ty_words.push(list)
+                self.ty_words.push(sig_row)
+                self.ty_words.push(captured)
+                self.ty_words.push(if writes: 1 else: 0)
+                self.finish_row(TAG_CLOSURE, start, start + 6)
             .Param(owner, index) =>
                 owner_row := self.def(paths, owner)
                 start := self.ty_words.len()
@@ -1005,22 +1018,24 @@ impl TableWriter:
                     (if mutable: TAG_REF_MUT else: TAG_REF)
                 self.word_row(tag, inner_row)
             .Fn(params, result, r, suspends, inputs, deps) =>
-                let mut words: List[u32] = [
-                    self.list(pool, paths, params)?,
-                    self.ty(pool, paths, result)?,
-                    self.row_id(pool, paths, r)?,
-                    inputs_word(inputs, suspends),
-                ]
+                ps := self.list(pool, paths, params)?
+                res := self.ty(pool, paths, result)?
+                rr := self.row_id(pool, paths, r)?
+                start := self.ty_words.len()
+                self.ty_words.push(ps)
+                self.ty_words.push(res)
+                self.ty_words.push(rr)
+                self.ty_words.push(inputs_word(inputs, suspends))
                 # A dependency map follows as its lifetimes, inputs first.
                 match pool.deps_of(deps):
                     .Some((ins, outs)) =>
-                        words.push(u32(ins.len()))
+                        self.ty_words.push(u32(ins.len()))
                         for w in &ins:
-                            words.push(*w)
+                            self.ty_words.push(*w)
                         for w in &outs:
-                            words.push(*w)
+                            self.ty_words.push(*w)
                     .None => pass
-                self.row(TAG_FN, &words)
+                self.finish_row(TAG_FN, start, self.ty_words.len())
             .TraitValue(def, args, bindings) =>
                 start := self.reserve_words(2 + 2 * bindings.len())
                 def_row := self.def(paths, def)
@@ -1045,24 +1060,33 @@ impl TableWriter:
                 trait_row := self.def(paths, trait_def)
                 self_row := self.ty(pool, paths, self_ty)?
                 list := self.list(pool, paths, args)?
-                self.row(TAG_ASSOC, &[assoc_row, trait_row, self_row, list])
+                start := self.ty_words.len()
+                self.ty_words.push(assoc_row)
+                self.ty_words.push(trait_row)
+                self.ty_words.push(self_row)
+                self.ty_words.push(list)
+                self.finish_row(TAG_ASSOC, start, start + 4)
             # `[prim, low, high]`; a string's value is its path row.
             .Const(value) =>
                 bits := match value:
                     .Str(p) => u64(self.path(paths, p))
                     _ => value.bits()
-                self.row(TAG_CONST, &[u32(value.prim()), u32(bits & 0xFFFFFFFF), u32(bits >> 32)])
+                start := self.ty_words.len()
+                self.ty_words.push(u32(value.prim()))
+                self.ty_words.push(u32(bits & 0xFFFFFFFF))
+                self.ty_words.push(u32(bits >> 32))
+                self.finish_row(TAG_CONST, start, start + 3)
             .Row(r) =>
                 row_row := self.row_id(pool, paths, r)?
-                self.row(TAG_ROW_TY, &[row_row])
+                self.word_row(TAG_ROW_TY, row_row)
             .Context(r) =>
                 row_row := self.row_id(pool, paths, r)?
-                self.row(TAG_CONTEXT, &[row_row])
+                self.word_row(TAG_CONTEXT, row_row)
             # A monomorphized body's marker argument: a finished type.
             .Canon(i) =>
                 if i < CANON_MARKERS:
                     return .None
-                self.row(TAG_MARKER, &[i])
+                self.word_row(TAG_MARKER, i)
             # A cache entry holds finished types: inference variables are
             # solved before a body's facts are written.
             .Infer(_) => return .None
@@ -1086,7 +1110,10 @@ impl TableWriter:
             out.u8(r.tag)
             out.len(r.end - r.start)
             out.words(&self.ty_words, r.start, r.end)
-        w.append(out.done())
+        if w.bytes.is_empty():
+            w.bytes = out.done()
+        else:
+            w.append(out.done())
 
 ## A blob's rows re-interned into this run (`Tables`): each path, symbol
 ## and row's item, and each row's wire tag.

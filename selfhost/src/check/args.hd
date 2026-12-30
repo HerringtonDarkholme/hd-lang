@@ -61,7 +61,7 @@ pub struct Formals:
     pub types: List[u32]
     pub open: List[bool]
     ## The crossing parameters by their index.
-    pub crossing: Map[usize, Crossing] = {}
+    pub crossing: Few[usize, Crossing] = Few::new()
     ## A local function's defaults (`localfn.Form`).
     pub hidden: List[(u32, u32)] = []
     ## What a hint for the call's result hints for each parameter
@@ -762,7 +762,7 @@ fn argument(
     # captures.
     if (literal || bound_local(ck, e)) && may_borrow(ck, c, &*f.sig, f.sig.params[k]._1):
         ck.lending = .Some((e, true))
-    let crosses: u32? = match f.crossing.get(&k):
+    let crosses: u32? = match f.crossing.get_ref(&k):
         .Some(x) => .Some(crossing_argument(ck, x, e)?)
         .None => .None
     # Whether a function type that hints has given a closure its type.

@@ -33,7 +33,7 @@ fn keep(s: string) -> List[string]:
 >   %13 = Coerce 1:u64 [Identity -] : u64
 >   %14 = Read copy [$8] : usize
 >   %15 = Prim Conv [%14] : u64
->   %16 = Prim Mul [%13 %15] : u64
+>   %16 = Prim Mul wraps [%13 %15] : u64
 >   %17 = Store [$10] %16 : ()
 >   %18 = Read copy [$10] : u64
 >   %19 = Prim Eq [%18 0:u64] : bool
@@ -51,16 +51,16 @@ fn keep(s: string) -> List[string]:
 >   %31 = If %28 [%30 -] : ()
 >   %32 = Read copy [$10] : u64
 >   %33 = Prim Conv [%32] : usize
->   %34 = Prim Add [%33 8:usize] : usize
+>   %34 = Prim Add wraps [%33 8:usize] : usize
 >   %35 = Call std/rt.alloc/alloc[] (%34) : usize
 >   %36 = Store [$11] %35 : ()
 >   %37 = Read copy [$11] : usize
 >   %38 = Call std/rt.memory/store_u32[] (%37, 1:u32) : ()
 >   %39 = Read copy [$11] : usize
->   %40 = Prim Add [%39 4:usize] : usize
+>   %40 = Prim Add wraps [%39 4:usize] : usize
 >   %41 = Call std/rt.memory/store_u32[] (%40, 0:u32) : ()
 >   %42 = Read copy [$11] : usize
->   %43 = Prim Add [%42 8:usize] : usize
+>   %43 = Prim Add wraps [%42 8:usize] : usize
 >   %44 = Break L2 %43 : never
 >   %45 = Block - : usize
 >   %46 = Scope %45 [] : usize
@@ -272,7 +272,7 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   %36 = Block - : usize
 >   %37 = Scope %36 [] : usize
 >   %38 = Drop [$5] : ()
->   %39 = Prim Add [%31 %37] : usize
+>   %39 = Prim Add wraps [%31 %37] : usize
 >   %40 = Block - : ()
 >   %41 = Block - : ()
 >   %42 = Store [$14] 0:usize : ()
@@ -314,7 +314,7 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   %78 = Scope %77 [] : usize
 >   %79 = Drop [$7] : ()
 >   %80 = Drop [$6] : ()
->   %81 = Prim Add [%39 %78] : usize
+>   %81 = Prim Add wraps [%39 %78] : usize
 >   exit sub 0 drops [$1 $2 $3]
 >   summary kept [$1 $2 $3] writes
 

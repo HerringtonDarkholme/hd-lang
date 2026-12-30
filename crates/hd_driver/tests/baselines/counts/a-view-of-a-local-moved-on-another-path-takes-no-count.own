@@ -35,8 +35,8 @@ fn make_text(n: usize) -> string:
 >   %1 = Prim Conv [%0] : u64
 >   %2 = Call std/rt.bytes/unsigned_width[] (%1) : usize
 >   %3 = Coerce 12:usize [Identity -] : usize
->   %4 = Prim Add [%3 %2] : usize
->   %5 = Prim Add [%4 7:usize] : usize
+>   %4 = Prim Add wraps [%3 %2] : usize
+>   %5 = Prim Add wraps [%4 7:usize] : usize
 >   %6 = Call std/rt.memory/new_string[] (%5) : string
 >   %7 = Read borrow [%6] : string
 >   %8 = Store [$16] %7 : ()
@@ -51,7 +51,7 @@ fn make_text(n: usize) -> string:
 >   %17 = Store [$15] "prefix:tiny " : ()
 >   %18 = Read copy [$13] : usize
 >   %19 = Block - : ()
->   %20 = Prim Add [%18 0:usize] : usize
+>   %20 = Prim Add wraps [%18 0:usize] : usize
 >   %21 = Read borrow [$15] : string
 >   %22 = Call std/rt.memory/string_bytes[] (%21) : Ptr[u8]
 >   %23 = Read copy [%22 .address] : usize
@@ -69,7 +69,7 @@ fn make_text(n: usize) -> string:
 >   %35 = Read copy [$6] : u64
 >   %36 = Read copy [$4] : usize
 >   %37 = Read copy [$5] : usize
->   %38 = Prim Add [%36 %37] : usize
+>   %38 = Prim Add wraps [%36 %37] : usize
 >   %39 = NewStruct [%38] : Ptr[u8]
 >   %40 = Read copy [$7] : usize
 >   %41 = Store [$8] %35 : ()
@@ -79,19 +79,19 @@ fn make_text(n: usize) -> string:
 >   %45 = Store [$11] %44 : ()
 >   %46 = Read copy [$9 .address] : usize
 >   %47 = Read copy [$10] : usize
->   %48 = Prim Add [%46 %47] : usize
+>   %48 = Prim Add wraps [%46 %47] : usize
 >   %49 = Store [$12] %48 : ()
 >   %50 = Read copy [$12] : usize
->   %51 = Prim Sub [%50 1:usize] : usize
+>   %51 = Prim Sub wraps [%50 1:usize] : usize
 >   %52 = Store [$12] %51 : ()
 >   %53 = Read copy [$12] : usize
 >   %54 = Read copy [$11] : u64
->   %55 = Prim Rem [%54 10:u64] : u64
+>   %55 = Prim Rem proven [%54 10:u64] : u64
 >   %56 = Prim Conv [%55] : u8
->   %57 = Prim Add [%56 48:u8] : u8
+>   %57 = Prim Add wraps [%56 48:u8] : u8
 >   %58 = Call std/rt.memory/store_u8[] (%53, %57) : ()
 >   %59 = Read copy [$11] : u64
->   %60 = Prim Div [%59 10:u64] : u64
+>   %60 = Prim Div proven [%59 10:u64] : u64
 >   %61 = Store [$11] %60 : ()
 >   %62 = Read copy [$11] : u64
 >   %63 = Prim Eq [%62 0:u64] : bool
@@ -115,7 +115,7 @@ fn make_text(n: usize) -> string:
 >   %81 = Store [$3] ":suffix" : ()
 >   %82 = Read copy [$1] : usize
 >   %83 = Read copy [$2] : usize
->   %84 = Prim Add [%82 %83] : usize
+>   %84 = Prim Add wraps [%82 %83] : usize
 >   %85 = Read borrow [$3] : string
 >   %86 = Call std/rt.memory/string_bytes[] (%85) : Ptr[u8]
 >   %87 = Read copy [%86 .address] : usize
@@ -160,7 +160,7 @@ fn keep(text: string) -> usize:
 >   %13 = Coerce 1:u64 [Identity -] : u64
 >   %14 = Read copy [$10] : usize
 >   %15 = Prim Conv [%14] : u64
->   %16 = Prim Mul [%13 %15] : u64
+>   %16 = Prim Mul wraps [%13 %15] : u64
 >   %17 = Store [$12] %16 : ()
 >   %18 = Read copy [$12] : u64
 >   %19 = Prim Eq [%18 0:u64] : bool
@@ -178,16 +178,16 @@ fn keep(text: string) -> usize:
 >   %31 = If %28 [%30 -] : ()
 >   %32 = Read copy [$12] : u64
 >   %33 = Prim Conv [%32] : usize
->   %34 = Prim Add [%33 8:usize] : usize
+>   %34 = Prim Add wraps [%33 8:usize] : usize
 >   %35 = Call std/rt.alloc/alloc[] (%34) : usize
 >   %36 = Store [$13] %35 : ()
 >   %37 = Read copy [$13] : usize
 >   %38 = Call std/rt.memory/store_u32[] (%37, 1:u32) : ()
 >   %39 = Read copy [$13] : usize
->   %40 = Prim Add [%39 4:usize] : usize
+>   %40 = Prim Add wraps [%39 4:usize] : usize
 >   %41 = Call std/rt.memory/store_u32[] (%40, 0:u32) : ()
 >   %42 = Read copy [$13] : usize
->   %43 = Prim Add [%42 8:usize] : usize
+>   %43 = Prim Add wraps [%42 8:usize] : usize
 >   %44 = Break L3 %43 : never
 >   %45 = Block - : usize
 >   %46 = Scope %45 [] : usize
@@ -314,7 +314,7 @@ fn other_path(n: usize, early: bool) -> usize:
 >   %80 = Block - : usize
 >   %81 = Scope %80 [] : usize
 >   %82 = Drop [$2] : ()
->   %83 = Prim Add [%76 %81] : usize
+>   %83 = Prim Add wraps [%76 %81] : usize
 >   summary kept [] writes
 
 @inline(.Never)
@@ -398,7 +398,7 @@ fn moved_while_live(n: usize) -> usize:
 >   %77 = Scope %76 [] : usize
 >   %78 = Drop [$2] : ()
 >   %79 = Read copy [$3] : usize
->   %80 = Prim Add [%77 %79] : usize
+>   %80 = Prim Add wraps [%77 %79] : usize
 >   summary kept [] writes
 
 @inline(.Never)
@@ -482,7 +482,7 @@ fn parameter_moved(piece: string, early: bool) -> usize:
 >   %79 = Block - : usize
 >   %80 = Scope %79 [] : usize
 >   %81 = Drop [$0] : ()
->   %82 = Prim Add [%75 %80] : usize
+>   %82 = Prim Add wraps [%75 %80] : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0] writes
 
@@ -505,7 +505,7 @@ fn moved_then_refilled(n: usize) -> usize:
 >   %3 = Store [$2] %2 : ()
     piece = make_text(n + 1)
 >   %4 = Read copy [$0] : usize
->   %5 = Prim Add [%4 1:usize] : usize
+>   %5 = Prim Add wraps [%4 1:usize] : usize
 >   %6 = Call app/main/make_text[] (%5) : string
 >   %7 = Store [$1] %6 : ()
     same := if piece.slice(0, 6) == "prefix": 1 else: 0
@@ -567,7 +567,7 @@ fn moved_then_refilled(n: usize) -> usize:
 >   %76 = Prim Select [%74 1:usize 0:usize] : usize
     kept + same + piece.len()
 >   %77 = Read copy [$2] : usize
->   %78 = Prim Add [%77 %76] : usize
+>   %78 = Prim Add wraps [%77 %76] : usize
 >   %79 = Read move [$1] : string
 >   %80 = Intrinsic Empty [] : ()
 >   %81 = Store [$4] %79 : ()
@@ -577,7 +577,7 @@ fn moved_then_refilled(n: usize) -> usize:
 >   %85 = Block - : usize
 >   %86 = Scope %85 [] : usize
 >   %87 = Drop [$4] : ()
->   %88 = Prim Add [%78 %86] : usize
+>   %88 = Prim Add wraps [%78 %86] : usize
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:

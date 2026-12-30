@@ -17,7 +17,7 @@ fn reward(player: &mut Player, points: i32) -> void:
 >   local $1 points: i32 [param read]
 >   %0 = Read copy [*$0 .score] : i32
 >   %1 = Read copy [$1] : i32
->   %2 = Prim Add [%0 %1] : i32
+>   %2 = Prim Add wraps [%0 %1] : i32
 >   %3 = Store [*$0 .score] %2 : ()
 >   %4 = Block - : ()
 >   summary kept [] writes
@@ -88,7 +88,7 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %40 = Block - : ()
 >   %41 = Read copy [*$20 .score] : i32
 >   %42 = Block - : ()
->   %43 = Prim Add [%41 10:i32] : i32
+>   %43 = Prim Add wraps [%41 10:i32] : i32
 >   %44 = Store [*$20 .score] %43 : ()
 >   %45 = Break L9 - : never
 >   %46 = Block - : ()
@@ -129,7 +129,7 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %80 = Block - : &mut Player
 >   %81 = Scope %80 [] : &mut Player
 >   %82 = Read copy [*%81 .score] : i32
->   %83 = Prim Add [%82 1:i32] : i32
+>   %83 = Prim Add wraps [%82 1:i32] : i32
 >   %84 = Store [*%81 .score] %83 : ()
 >   %85 = LoanEnd [%81] : ()
     out.push(Player { name: s, score: 0 })
@@ -157,14 +157,14 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %107 = Block - : ()
 >   %108 = Prim Not [0:usize] : usize
 >   %109 = Read copy [$9] : usize
->   %110 = Prim Sub [%108 %109] : usize
+>   %110 = Prim Sub wraps [%108 %109] : usize
 >   %111 = Prim Gt [1:usize %110] : bool
 >   %112 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %113 = Block - : never
 >   %114 = If %111 [%113 -] : ()
 >   %115 = Read copy [$9] : usize
 >   %116 = Block - : ()
->   %117 = Prim Add [%115 1:usize] : usize
+>   %117 = Prim Add wraps [%115 1:usize] : usize
 >   %118 = Break L1 %117 : never
 >   %119 = Block - : usize
 >   %120 = Scope %119 [] : usize
@@ -194,7 +194,7 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %144 = Store [ptr %141] %142 : ()
 >   %145 = Release %144 Operation #3 : ()
 >   %146 = Read copy [$6] : usize
->   %147 = Prim Add [%146 1:usize] : usize
+>   %147 = Prim Add wraps [%146 1:usize] : usize
 >   %148 = Store [$3 .len] %147 : ()
 >   %149 = Break L4 - : never
 >   %150 = Block - : ()
@@ -234,7 +234,7 @@ fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
 >   %16 = Block - : ()
 >   %17 = Read copy [*$3 .score] : i32
 >   %18 = Block - : ()
->   %19 = Prim Add [%17 10:i32] : i32
+>   %19 = Prim Add wraps [%17 10:i32] : i32
 >   %20 = Store [*$3 .score] %19 : ()
 >   %21 = Break L0 - : never
 >   %22 = Block - : ()

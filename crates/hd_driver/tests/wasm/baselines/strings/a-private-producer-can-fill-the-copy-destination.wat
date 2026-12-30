@@ -881,7 +881,7 @@
           i32.rem_u
           i32.eqz
           if
-            i32.const 1064 ;; &"red"
+            i32.const 1028 ;; &"red"
             local.set $t1
             i32.const 3
             local.set $t2
@@ -891,7 +891,7 @@
             i32.and
             i32.eqz
             if
-              i32.const 1067 ;; &"blue"
+              i32.const 1031 ;; &"blue"
               local.set $t1
               i32.const 4
               local.set $t2
@@ -1472,7 +1472,7 @@
           i32.rem_u
           i32.eqz
           if
-            i32.const 1064 ;; &"red"
+            i32.const 1028 ;; &"red"
             local.set $index
             i32.const 3
             local.set $t1
@@ -1482,11 +1482,11 @@
             i32.and
             i32.eqz
             if (result i32)
-              i32.const 1067 ;; &"blue"
+              i32.const 1031 ;; &"blue"
               local.set $index
               i32.const 4
             else
-              i32.const 1083 ;; &"green"
+              i32.const 1047 ;; &"green"
               local.set $index
               i32.const 5
             end
