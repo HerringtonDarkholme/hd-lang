@@ -22,7 +22,7 @@ use pkg.low.variant
 use pkg.memory.homes.IN_ENVIRONMENT
 use pkg.tir.body.{Body, STORED_IN}
 use pkg.tir.count.{AT_COLD, PART_REFERENT}
-use pkg.tir.exits.cancel_block
+use pkg.tir.exits.{cancel_block, cancel_reads}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use std.cmp.max
@@ -173,7 +173,7 @@ pub fn held(
             f.put(*p, [for l in &m.leaves => f.place(size_of(l.val))])
     match cancel_block(b, b.sub_root[s]):
         .Some(blk) =>
-            let (flags, ends) = reads(b, blk)
+            let (flags, ends) = cancel_reads(b, blk)
             for l in &flags:
                 f.put(*l, [f.place(4)])
             f.owned = ends
@@ -193,28 +193,6 @@ pub fn held(
 
 fn size_of(class: u8) -> u32:
     if class == V128: 16 else if class == 1 || class == 3: 8 else: 4
-
-# The flag locals that the tests of block `blk` read, and the locals that it ends.
-fn reads(b: &Body, blk: u32) -> (List[u32], List[u32]):
-    let mut flags: List[u32] = []
-    let mut ends: List[u32] = []
-    let mut stack = [blk]
-    while true:
-        let .Some(blk) = stack.pop() else:
-            break
-        for i in b.record(b.a[usize(blk)]).map(fn(m): usize(*m)):
-            t := b.tags[i]
-            if t == tag.IF:
-                stack.extend(b.record(b.b[i]).filter(fn(x): *x != NONE))
-            else if t == tag.READ || t == tag.DROP:
-                match b.decode_place(b.a[i]).map(fn(p): p.root):
-                    .Some(.Local(l)) =>
-                        (if t == tag.READ: flags.push(l) else: ends.push(l))
-                    _ => pass
-    for all in [&mut flags, &mut ends]:
-        all.sort()
-        all.dedup()
-    (flags, ends)
 
 # Gives the objects that parameter `p` of type `t` refers to their places.
 fn objects(
