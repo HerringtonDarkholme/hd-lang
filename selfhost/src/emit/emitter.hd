@@ -30,6 +30,8 @@ use pkg.emit.decide
 use pkg.emit.decide.Ladders
 use pkg.emit.dyn_value
 use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
+use pkg.emit.linked
+use pkg.emit.linked.Ask
 use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
@@ -436,39 +438,51 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
     mut take: F,
 ) -> (Link, u64):
     let mut link = link
-    insts := replace(&mut link.insts, [])
+    let mut insts = replace(&mut link.insts, [])
     let mut adapts = replace(&mut link.adapts, {})
-    # The last instance of each body.
-    let mut last: Map[u32, usize] = {}
+    # The instances that each body's code is asked for by, in order.
+    let mut users: Map[u32, List[usize]] = {}
     for k in 0..insts.len():
-        for at in &bodies_of(&insts[k], adapts.get(&k)):
-            last[*at] = k
+        for ask in &asked(&insts[k], adapts.get(&k)):
+            users.get_or_insert(ask.inst.body.unwrap_or(NONE), []).push(k)
     let mut em = new_em(link)
-    let k: usize = 0
-    for inst in insts:
+    for k in 0..insts.len():
+        used := [for ask in &asked(&insts[k], adapts.get(&k)) => ask.inst.body.unwrap_or(NONE)]
+        let read: Result[void, string] = .Ok(())
+        for at in &used:
+            by := &users[at]
+            if by[0] == k:
+                let mut asks: List[Ask] = []
+                for n in by:
+                    asks.extend(
+                        asked(&insts[*n], adapts.get(n)).filter(fn(a): a.inst.body == .Some(*at))
+                    )
+                read = read.and(em.read_body(*at, &asks))
+        inst := replace(&mut insts[k], Inst.of_body("", NONE, NEVER))
         gives := adapts.remove(&k)
-        used := bodies_of(&inst, gives.as_ref())
-        made := em.instance(inst, gives)
+        made := match read:
+            .Ok(_) => em.instance(inst, gives)
+            .Err(why) => .Err(why)
         take(made, em.link.sites.read_by(&used))
         for at in &used:
-            if last.get(at).copied() == .Some(k):
+            if users[at].last() == .Some(k):
                 em.drop_body(*at)
-        k += 1
     shims := replace(&mut em.link.shims, [])
     had := replace(&mut em.link.shims_had, .None)
     for unit in shim.units(&mut em, shims, had):
         take(unit, [])
     (em.link, em.steps)
 
-## The bodies that the code of `inst` is written from.
-fn bodies_of(inst: &Inst, gives: (&Adapts)?) -> List[u32]:
-    let mut out: List[u32] = []
-    out.extend(inst.body)
+## The functions that the code of `inst` is written from, each of a body.
+fn asked['a](inst: &'a Inst, gives: (&'a Adapts)?) -> List[Ask['a]]:
+    let mut out: List[Ask] = []
+    if inst.body.is_some():
+        out.push(Ask { inst, cold: false })
     match gives:
         .Some(gives) =>
             match &gives.call:
-                .Some(call) => out.extend(call.body)
-                .None => pass
+                .Some(call) if call.body.is_some() => out.push(Ask { inst: call, cold: true })
+                _ => pass
         .None => pass
     out
 
@@ -476,7 +490,7 @@ fn bodies_of(inst: &Inst, gives: (&Adapts)?) -> List[u32]:
 ## it: what tests and the step counts of `bin/emit_steps.hd` start from.
 pub fn em_of_body(b: Body) -> Em:
     let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
-    em.lend_body(0, b)
+    em.know(0, b)
     em.b = em.bodies[&0]
     em.facts = em.facts_of[&0]
     em
@@ -651,7 +665,9 @@ impl Em:
     pub fn function(&mut self, inst: Inst, calls_cold: bool) -> Result[void, string]:
         let .Some(at) = inst.body else:
             return .Err("no body")
-        self.b = self.body(at)?
+        let .Some(b) = self.bodies.get(&at).copied() else:
+            return .Err("a malformed body")
+        self.b = b
         self.body_at = at
         self.facts = self.facts_of[&at]
         self.census = self.census_of[&at]
@@ -985,38 +1001,45 @@ impl Em:
                 part := if paths.len() == ls.len(): paths[k] else: "$k"
                 self.code.f.name_local(ls[k], "\$$l.$part")
 
-    ## Body `at` of the request, read once for the instances that share it.
-    fn body(&mut self, at: u32) -> Result[*Body, string]:
-        match self.bodies.get(&at):
-            .Some(b) => return .Ok(*b)
-            .None => pass
+    ## Reads body `at` of the request for `asks`, the functions that the link
+    ## makes from it.
+    fn read_body(&mut self, at: u32, asks: &List[Ask]) -> Result[void, string]:
         let .Some(read) = self.link.take_body(at) else:
             return .Err("a malformed body")
-        let b: *Body = box(read)
+        self.add_body(at, read, asks)
+
+    fn add_body(&mut self, at: u32, b: Body, asks: &List[Ask]) -> Result[void, string]:
+        let mut b = b
+        linked.run(&mut self.link, at, &mut b, asks)?
         self.know(at, b)
-        .Ok(b)
+        .Ok(())
 
     # Keeps `b` as body `at` with what it says of itself.
-    fn know(&mut self, at: u32, b: *Body) -> void:
-        f := facts(&*b, &self.link.sites.counts(at, &*b).owned)
-        let mut found = census(&mut self.link.cx, &*b, &f)
-        found.blocks = holds_blocks(&mut self.link.cx, &*b)
+    fn know(&mut self, at: u32, b: Body) -> void:
+        f := facts(&b, &self.link.sites.counts(at, &b).owned)
+        let mut found = census(&mut self.link.cx, &b, &f)
+        found.blocks = holds_blocks(&mut self.link.cx, &b)
         self.census_of[at] = box(found)
         self.facts_of[at] = box(f)
         self.steps += u64(b.len())
-        self.bodies[at] = b
+        self.bodies[at] = box(b)
 
-    ## Makes `b` body `at`, one the stage made and the request does not hold.
-    pub fn lend_body(&mut self, at: u32, b: Body) -> void:
+    ## The unit of `inst`, whose body `b` the stage made and the request does
+    ## not hold. Nothing reads that body after it.
+    pub fn made(&mut self, inst: Inst, b: Body) -> Result[Unit, string]:
+        at := inst.body.unwrap_or(NONE)
         self.link.sites.counts_nothing(at)
-        self.know(at, box(b))
+        self.add_body(at, b, &[Ask { inst: &inst, cold: false }])?
+        made := self.instance(inst, .None)
+        self.drop_body(at)
+        made
 
     ## How many bodies it holds.
     pub fn held_bodies(&self) -> usize:
         self.bodies.len()
 
     ## Forgets body `at` and all that is known of it.
-    pub fn drop_body(&mut self, at: u32) -> void:
+    fn drop_body(&mut self, at: u32) -> void:
         _ := self.bodies.remove(&at)
         _ := self.facts_of.remove(&at)
         _ := self.census_of.remove(&at)
@@ -2246,8 +2269,7 @@ tests:
             root := b.close_block(mark, read, u32(I32_TY), NONE)
             let mut body = b.close(root, &[])
             body.phase = LOWERED
-            em.lend_body(1, body)
-            made := em.instance(Inst::of_body("reads", 1, u32(I32_TY)), .None).unwrap()
+            made := em.made(Inst::of_body("reads", 1, u32(I32_TY)), body).unwrap()
             named := [for i in &made.main.body => i.text()].join(" ")
             assert_equal(made.globals.len(), if known: 0 else: 1, named)
             assert_equal(named.contains("I32Const 12"), known, named)

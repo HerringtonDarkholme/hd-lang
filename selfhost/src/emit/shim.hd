@@ -68,15 +68,12 @@ fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
     # Nothing reads a shim's body after its unit, so all of them take the
     # one place past the link's.
     at := em.link.body_count()
-    em.lend_body(at, b)
     let mut inst = Inst.of_body(name, at, u32(VOID))
     inst.key = ask.key
     inst.lends = 1
     inst.args = [ask.ty]
     inst.calls = calls
-    made := em.instance(inst, .None)
-    em.drop_body(at)
-    made
+    em.made(inst, b)
 
 ## The body of shim `ask`.
 fn body(em: &mut Em, ask: &ShimRequest) -> Result[Body?, string]:
