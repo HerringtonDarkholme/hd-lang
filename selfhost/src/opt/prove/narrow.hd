@@ -100,19 +100,11 @@ struct Check:
     call: u32
 
 # Whether loop `f`, of instructions `rows`, ends only at its test, whose block
-# `on` goes on, and with `low` where it was read. `breaks` has the labels that a
-# `break` leaves.
-fn outlasts(
-    p: &Facts,
-    stores: &Kept,
-    breaks: &Set[u32],
-    f: &Narrow,
-    rows: &List[u32],
-    on: u32,
-) -> bool:
+# `on` goes on, and with `low` where it was read.
+fn outlasts(p: &Facts, stores: &Kept, f: &Narrow, rows: &List[u32], on: u32) -> bool:
     b := &p.b
     w := b.a[usize(f.low)]
-    if b.tags[usize(f.low)] != READ || !breaks.contains(&p.topo.label_of[usize(f.l)]):
+    if b.tags[usize(f.low)] != READ || p.sets.breaks[usize(f.l)] == 0:
         return false
     v := view(b, w)
     let .Some(k) = v.local() else:
@@ -227,7 +219,7 @@ impl Walk:
             .None => pass
 
 # Loop `l` as one to narrow.
-fn plan(p: &Facts, stores: &mut Kept, breaks: &Set[u32], l: u32) -> Narrow?:
+fn plan(p: &Facts, stores: &mut Kept, l: u32) -> Narrow?:
     b := &p.b
     rows := p.nest.own(l)
     p.scan(rows.len())
@@ -322,7 +314,7 @@ fn plan(p: &Facts, stores: &mut Kept, breaks: &Set[u32], l: u32) -> Narrow?:
             break
     if out.checks.is_empty():
         return .None
-    out.after = outlasts(p, stores, breaks, &out, &rows, goes)
+    out.after = outlasts(p, stores, &out, &rows, goes)
     .Some(out)
 
 # `If` `x` as a check of the value that the test read against a length: its arm
@@ -415,13 +407,9 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
         return .Ok(false)
     p.scan(n)
     let mut stores = kept(&p.b)
-    let mut breaks: Set[u32] = Set::new()
-    for i in 0..n:
-        if p.b.tags[i] == BREAK:
-            _ := breaks.insert(p.b.a[i])
     let mut found: List[Narrow] = []
     for l in &loops:
-        match plan(p, &mut stores, &breaks, *l):
+        match plan(p, &mut stores, *l):
             .Some(mine) => found.push(mine)
             .None => pass
     if found.is_empty():

@@ -78,15 +78,19 @@ pub fn counted(b: &mut Body, cx: *dyn Cx, release: bool, work: *mut usize) -> Re
             p = facts(b, cx, work)
             p.count()
         if done.is_ok():
-            done = loop_loads.run(&mut p)
-        if done == .Ok(true):
-            swap(b, &mut p.b)
-            p = facts(b, cx, work)
-        if done.is_ok():
-            done = narrow.run(&mut p)
-        if done == .Ok(true) && reuses:
-            swap(b, &mut p.b)
-            p = facts(b, cx, work)
+            let (moved, guarded) = match loop_loads.run(&mut p):
+                .Ok(found) => found
+                .Err(e) =>
+                    done = .Err(e)
+                    (false, false)
+            if moved && (guarded || reuses):
+                swap(b, &mut p.b)
+                p = facts(b, cx, work)
+            if guarded:
+                done = narrow.run(&mut p)
+                if done == .Ok(true) && reuses:
+                    swap(b, &mut p.b)
+                    p = facts(b, cx, work)
     let mut end: Result[void, string] = match done:
         .Ok(_) => .Ok(())
         .Err(e) => .Err(e)
