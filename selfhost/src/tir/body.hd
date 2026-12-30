@@ -475,6 +475,9 @@ pub struct Body:
     ## (`pkg.memory.built`), a function's rows together and each value's after
     ## those of what it is a part of.
     pub built: List[Built] = []
+    ## In a link's own copy, the values that hold no count of their own, ascending
+    ## (`pkg.memory.lent`).
+    pub lent_values: List[u32] = []
     ## In a link's own copy, the fields of each sub-body's environment, past its
     ## code: the local that each one captures, and whether it holds the address
     ## of that local's cell, not its value (`pkg.memory.environments`). Empty in

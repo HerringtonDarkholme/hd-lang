@@ -912,10 +912,10 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   the local; where the reference is no cell's address (a trait value's)
   it counts as any reference and the local is
   released after it. A `borrow` read of any place takes no count
-  (it joins `Em::loans`) and lowers as a copy's
+  (`Body.lent_values` lists it) and lowers as a copy's
   read would. A local
-  a borrow is stored into (a binding local) holds no count
-  (`Em::loan_locals`): its stores count and release nothing.
+  a borrow is stored into (a binding local) holds no count:
+  `selfhost/src/memory/lent.hd` takes out what its stores count and release.
 - **What the emitter still decides.** Three choices read the instance's
   layout in the emitter:
   - *A type parameter's value parameter* is owned by the passes
@@ -1249,7 +1249,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   and unchanged (`ref.elem.access.*`).
 - **Short loans.** A reference from a `ptr_ref` intrinsic whose every
   holder ends before anything could write or drop what it points into
-  lives on that object's own count (`selfhost/src/emit/short.hd`): it takes no count.
+  lives on that object's own count (`selfhost/src/memory/short.hd`): it takes no count, and
+  `selfhost/src/memory/lent.hd` takes out those that the body states.
   Its holders are the values and locals it flows into: a variant
   around it, a block tail its owner takes, a `break` value, a local
   stored once from it, a read of a part that is the reference again.
@@ -2640,9 +2641,9 @@ the value alive.
 - **Why it is safe.** A jump out of the span leaves the read's remaining
   uses behind. A change of the local inside the span is a `Store` or a
   mutable `Ref` of its place, which rule 2 excludes.
-- **Emission.** A borrowed read takes no count (`Em::loans`), and a
-  local the passes store a borrow into holds none (`Em::loan_locals`):
-  its stores count nothing and release nothing.
+- **Emission.** A borrowed read takes no count, and a local the
+  passes store a borrow into holds none: `selfhost/src/memory/lent.hd`
+  takes out what the body states of either.
 - **Fixtures.** `hd_driver/tests/cases/counts/`: the element read and
   write of a local list, a method call on a local reference, a
   reference argument and a push to a list field take no count.
@@ -2900,7 +2901,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   inliner may run before the callees' summaries). A temporary such a
   copy binds (`Text(*self).size()`) forwards the borrow of the place it
   was read from to the copy's `self` (the forwarding locals of
-  `selfhost/src/own/forwards.hd`); the emitter's `loan_locals` follow the read to that borrow.
+  `selfhost/src/own/forwards.hd`), and `selfhost/src/memory/lent.hd` lists each with no count.
 
 ### 23.41 Stored Units
 

@@ -212,9 +212,6 @@ pub fn trait_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         else:
             em.code.addr(0)
         em.code.trait_table(i, from)
-        # A trait value made of a local reference borrows its referent too.
-        if direct && !result_retained(em, i) && !em.link.cx.holds(from, COUNTED):
-            em.loans[i] = true
         return em.store(i)
     m := memory(em, from)?
     if em.b.dyn_in_frame(usize(i)):
@@ -243,7 +240,6 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         return .Err("a widening to another trait")
     let found: Found? = if is_dyn(em, from): .None else: .Some(reached(em, a)?)
     retained := result_retained(em, i)
-    let borrowed = !retained
     match &found:
         .Some(v) =>
             if v.loaded && retained:
@@ -254,14 +250,10 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
                 em.pre_retained[i] = true
             em.code.get(v.ls[0])
             em.code.get(v.ls[1])
-            borrowed = borrowed && (v.loaded || !em.link.cx.holds(from, COUNTED))
         .None =>
             em.comp(a, 0)?
             em.comp(a, 1)?
-            borrowed = borrowed && em.loans.contains_key(&a)
     walk(&mut em.code, &path)
-    if borrowed:
-        em.loans[i] = true
     em.store(i)
 
 # The walk from the table of a trait value found through `from` to that of

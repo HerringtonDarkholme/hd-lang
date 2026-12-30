@@ -17,6 +17,7 @@
 use pkg.emit.facts.{Facts, past_anchors}
 use pkg.emit.provider.function
 use pkg.emit.request.{
+    Call,
     CallKind,
     GIVES,
     HELD,
@@ -39,6 +40,7 @@ use pkg.memory.borrows.Convention
 use pkg.memory.by_value
 use pkg.memory.by_value.Takes
 use pkg.memory.flags
+use pkg.memory.lent.Links
 use pkg.memory.passes
 use pkg.opt.builds.verifies
 use pkg.own.pointer.enforce.{Answers, enforce}
@@ -88,9 +90,10 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
     functions := conventions(link, b, asks, &made_by)?
-    let (mut facts, blocks) = passes.run(&mut link.cx, b, &functions)?
+    known := links(link, at, b, asks)
+    let (mut facts, blocks) = passes.run(&mut link.cx, b, &functions, &known)?
     if link.verifies():
-        match passes.check(&mut link.cx, b, &functions):
+        match passes.check(&mut link.cx, b, &functions, &known):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
     facts.anchor_len = anchors
@@ -241,6 +244,21 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> Result[List[Takes], string]
                     out.push(Takes { call, args, promoted: false })
                 _ => pass
     .Ok(out)
+
+# What the calls of `asks` say of who holds a count.
+fn links(link: &mut Link, at: u32, b: &Body, asks: &List[Ask]) -> Links:
+    let mut out = Links {}
+    for ask in asks:
+        for (i, target) in &ask.inst.calls:
+            call := call_at(b, *i)
+            match target:
+                .VTable(_) => _ := out.tables.insert(call)
+                .Call(Call { kind: .Intrinsic(key, _) }) if key == "ptr_ref" => out.refs.push(call)
+                _ => pass
+    if !out.refs.is_empty():
+        out.refs.sort()
+        out.quiet = (*link.sites.quiet(at, b)).clone()
+    out
 
 # How each of `asks` is called. `made_by` is the
 # closure that makes each sub-body.

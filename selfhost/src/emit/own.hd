@@ -27,7 +27,6 @@ use pkg.emit.sym.{Counted, Reason}
 use pkg.emit.unit.{CountAction, Func, Ins}
 use pkg.emit.value.{Path, PlacePart, overlapped, place_part}
 use pkg.layout.shims.IN_PLACE
-use pkg.own.shape.{is_lent, loan_read}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -204,7 +203,7 @@ pub fn take(em: &mut Em, r: u32, user: u32) -> bool:
 ## One count more on value `r`, for a place that keeps a copy. A constant is
 ## static data, which has no count.
 pub fn retain_copy(em: &mut Em, r: u32) -> Result[void, string]:
-    if r == NONE || is_const(r) || em.short_holders.contains_key(&r) || frame_value(em, r):
+    if r == NONE || is_const(r) || frame_value(em, r):
         return .Ok(())
     if !em.tracked(em.ty_of(r)):
         return .Ok(())
@@ -335,10 +334,9 @@ pub fn frame_value(em: &Em, v: u32) -> bool:
 pub fn frame_local(em: &Em, l: u32) -> bool:
     em.frame_objects.locals.get(usize(l)).unwrap_or(false)
 
-## The locals a `Store` binds to a loan, which hold no count, the single-pass
-## [`Body.frame_objects`] classification for sub-body 0, and the arguments
-## that a call through a value ends.
-pub fn bind_loans(em: &mut Em) -> Result[void, string]:
+## The single-pass [`Body.frame_objects`] classification for sub-body 0, and the
+## arguments that a call through a value ends.
+pub fn classify(em: &mut Em) -> Result[void, string]:
     b := em.b
     rows := em.facts.rows[usize(em.sub)].clone()
     em.steps += u64(rows.len())
@@ -346,20 +344,6 @@ pub fn bind_loans(em: &mut Em) -> Result[void, string]:
         i := usize(*row)
         if b.tags[i] == tag.CALL_VALUE && operation(em, *row, tag.RELEASE, PART_ARGUMENTS, 0):
             end_arguments(em, b.a[i], &b.call_args(i))?
-        if b.tags[i] == tag.STORE && em.loans.contains_key(&b.b[i]):
-            let .Some(p) = b.decode_place(b.a[i]) else:
-                return .Err("a malformed place")
-            match p.root:
-                .Local(l) if p.proj.is_empty() =>
-                    w := b.b[i]
-                    if is_lent(&*b, w):
-                        # A selection of loans has no one read.
-                        held := match loan_read(&*b, w).map(fn(r): b.a[usize(r)]):
-                            .Some(from) if from & BARE_LOCAL != 0 =>
-                                em.loan_locals.get(&(from & ~BARE_LOCAL)).copied()
-                            _ => .None
-                        em.loan_locals[l] = held.unwrap_or(w)
-                _ => pass
     if em.sub == 0:
         let mut in_root: List[bool] = List::filled(b.len(), false)
         for row in &rows:
@@ -587,7 +571,7 @@ fn unbranch(f: &mut Func, from: usize) -> void:
 
 ## `Retain [%v]` right after `v`: a lent value takes no count.
 pub fn retain(em: &mut Em, v: u32) -> Result[void, string]:
-    if em.pre_retained.contains_key(&v) || em.loans.contains_key(&v) || frame_value(em, v):
+    if em.pre_retained.contains_key(&v) || frame_value(em, v):
         return .Ok(())
     ls := em.computed(v)
     count_locals(em, ls, em.ty_of(v), true)
@@ -628,6 +612,11 @@ pub fn lowered_count(em: &mut Em, i: u32, v: u32, retain: bool) -> Result[void, 
             Lies.Locals((*em.computed(v)).clone())
     count_portion(em, &lies, t, portion, retain)
 
+# Whether a local that ends for `reason` keeps what it held: nothing reads it after
+# an exit, and a store writes it after an overwrite.
+fn keeps_bits(reason: u32) -> bool:
+    reason == R_EXIT_DROP || reason == R_OVERWRITTEN
+
 ## `Drop` of place word `w`: the end of a local, a value or a part of one.
 pub fn drop(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
     if w & BARE_LOCAL != 0:
@@ -638,9 +627,7 @@ pub fn drop(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
             return drop_part(em, &Place { root: .Local(l), proj: [] })
         if indirect.release(em, l)?:
             return .Ok(())
-        # Nothing reads the local after an exit's drop, and a store writes
-        # it after an overwrite's.
-        stays := reason == R_EXIT_DROP || reason == R_OVERWRITTEN
+        stays := keeps_bits(reason)
         if !stays && !em.is_cell(l) && !em.needs_drop(t):
             return .Ok(())
         # Emitted before the store that fills it in a loop, a drop can run
@@ -712,9 +699,6 @@ fn drop_part(em: &mut Em, p: &Place) -> Result[void, string]:
                 # Each sharer that overwrites a cell's value releases it.
                 base = .Some((cell.cell_of(em, l)?, 0))
             else:
-                # A borrowed local's value is its lender's.
-                if em.loan_locals.contains_key(&l):
-                    return .Ok(())
                 base = em.homes.locals.get(&l).copied()
                 if base.is_none():
                     ls = em.local(l)?
@@ -826,7 +810,7 @@ pub fn release_local(em: &mut Em, l: u32, ls: &List[u32], t: u32) -> Result[void
         count.count_address(&mut em.code, em.link.runtime.retain, true, false)
         em.code.op(op.END)
         return .Ok(())
-    if em.loan_locals.contains_key(&l) || frame_local(em, l):
+    if frame_local(em, l):
         return .Ok(())
     if em.is_cell(l): cell.release_cell(em, l, ls[0]) else: count_locals(em, ls, t, false)
 
@@ -860,7 +844,7 @@ pub fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
         .None => pass
     if em.owned_refs.contains_key(&v):
         release_owned(em, ls, t)?
-    else if !em.loans.contains_key(&v):
+    else:
         count_locals(em, ls, t, false)?
     match &ended:
         .Some(e) =>
@@ -883,13 +867,13 @@ fn release_owned(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
             .Ok(())
 
 ## `LoanEnd`: the holder counts nothing, so only its locals go.
-pub fn loan_end(em: &mut Em, w: u32) -> Result[void, string]:
+pub fn loan_end(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
     let .Some(p) = em.b.decode_place(w) else:
         return .Err("a malformed place")
     let (t, held) = match p.root:
         .Local(l) =>
             # A home's address stays: the next round's value goes there.
-            if em.homes.locals.contains_key(&l):
+            if em.homes.locals.contains_key(&l) || keeps_bits(reason):
                 return .Ok(())
             (em.b.local_ty[usize(l)], em.locals.get(&l).copied())
         .Value(v) => (em.ty_of(v), em.held(v))
