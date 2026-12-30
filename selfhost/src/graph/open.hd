@@ -380,7 +380,7 @@ impl Opened:
         out
 
     ## What the compiler reads of it, whose other side is
-    ## `crates/hd_driver/src/modules.rs`: the packages and the modules, what is
+    ## `crates/hd_driver/src/front/host.rs`: the packages and the modules, what is
     ## wrong with them, the graph, the hashes that keys hold, and the skims, with
     ## the records of these to write.
     pub fn write(&self, w: &mut Writer) -> void:

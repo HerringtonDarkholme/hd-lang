@@ -73,7 +73,7 @@ own `$.with` blocks.
   module's source, which `check_key(m)` covers.
 
 **The Check Stage Frame.** `hd_driver::selfhost` runs the checker as a job
-of the front stage (`selfhost/src/front.hd`), the job
+of the front stage (`selfhost/src/front/`), the job
 `check M` of the frame of
 [docs/compiler/resolution.md §4.13](resolution.md#413-the-stage-frame).
 The job first asks for the module's row or entry by its keys, and then

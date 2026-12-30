@@ -173,7 +173,7 @@ pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
 /// import index as rows.
 ///
 /// A job's requests are answered from what the run has built already. The
-/// few that wait ([`crate::skims::FileSkims`], the import index) wait for
+/// few that wait (a file's skim, the import index) wait for
 /// work under way in an instance that waits for nothing itself. A request
 /// that asked for another job is refused, not left to wait for its own.
 ///

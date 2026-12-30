@@ -467,7 +467,7 @@ pub struct Output {
     /// block's included (from the skims this run made; empty for a file it
     /// did not skim).
     pub uses: Vec<Vec<usize>>,
-    /// Per file, the hash of its text (`skims::TextFacts`),
+    /// Per file, the hash of its text,
     /// from the skims this run made or its set's last-run record; `None`
     /// for a file it did not skim. A caller fingerprints sources with it
     /// instead of reading every text.
