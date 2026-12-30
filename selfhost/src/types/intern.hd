@@ -13,6 +13,7 @@
 ## given in interning order, as the Rust tables give them on one thread.
 ## Cost: one map probe per intern or find, plus the segment's bytes once
 ## for the hash.
+use std.meta.inline
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 use std.simd.Simd
@@ -176,12 +177,15 @@ impl Symbols:
     pub fn len(&self) -> usize:
         self.text.len()
 
-## A node's dedup key: its parent, kind and segment symbol.
-@derive(Eq, Hash)
-struct Key:
-    parent: u32
-    kind: u8
-    seg: u32
+# Fast 32-bit hash of a trie edge `(parent, kind, seg)` into `0..2^(32 - shift)`.
+@inline
+fn edge_slot(parent: u32, kind: u8, seg: u32, shift: u32) -> usize:
+    h := (
+        parent.wrapping_mul(0x9E3779B1)
+        ^ seg.wrapping_mul(0x85EBCA6B)
+        ^ u32(kind).wrapping_mul(0xC2B2AE35)
+    )
+    usize(h.wrapping_mul(0x9E3779B1) >> shift)
 
 ## The stable-path trie (`hd_driver::paths::PathTable`): one row per node in each
 ## column, and the symbols its segments are spelled with, which the run's
@@ -195,7 +199,10 @@ pub struct Paths:
     # Dotted module path for `PACKAGE` and `MODULE` nodes (`""` for others),
     # computed once at intern time so `Names.module_of` is O(1).
     dotted: List[string]
-    index: Map[Key, u32]
+    # Open-addressed table storing node ids (or `NONE` for empty), load <= 0.5;
+    # keys live in `parent`/`kind`/`seg` with no duplication.
+    slots: List[u32]
+    shift: u32
     ## The names declared type and row parameters are written with, by
     ## owner and position, for messages (the trie holds no parameter
     ## nodes).
@@ -211,16 +218,47 @@ impl Paths:
             hash: [],
             def_module: [],
             dotted: [],
-            index: {},
+            slots: [],
+            shift: 0,
             param_names: {},
             symbols: Symbols::new(),
         }
 
+    fn grow_index(&mut self) -> void:
+        size := if self.slots.is_empty():
+            64usize
+        else if self.slots.len() < 1024:
+            4 * self.slots.len()
+        else:
+            2 * self.slots.len()
+        let mut next: List[u32] = List::filled(size, NONE)
+        shift := 32 - size.trailing_zeros()
+        last := size - 1
+        for id in 0..self.parent.len():
+            let at = edge_slot(self.parent[id], self.kind[id], self.seg[id], shift)
+            while next[at] != NONE:
+                at = (at + 1) & last
+            next[at] = u32(id)
+        self.slots = next
+        self.shift = shift
+
     ## The node `(parent, kind, seg)`, without adding a path or a symbol.
     pub fn find(&self, parent: u32, kind: u8, seg: string) -> u32?:
+        if self.slots.is_empty():
+            return .None
         let .Some(symbol) = self.symbols.find(seg) else:
             return .None
-        self.index.get(&Key { parent, kind, seg: symbol }).copied()
+        last := self.slots.len() - 1
+        let at = edge_slot(parent, kind, symbol, self.shift)
+        while true:
+            id := self.slots[at]
+            if id == NONE:
+                return .None
+            k := usize(id)
+            if self.seg[k] == symbol && self.parent[k] == parent && self.kind[k] == kind:
+                return .Some(id)
+            at = (at + 1) & last
+        .None
 
     ## Interns one node under `parent` (`NONE` for a root).
     pub fn intern(&mut self, parent: u32, kind: u8, seg: string) -> u32:
@@ -229,10 +267,26 @@ impl Paths:
 
     ## [`Paths.intern`] of the segment that `symbol` spells.
     pub fn under(&mut self, parent: u32, kind: u8, symbol: u32) -> u32:
-        key := Key { parent, kind, seg: symbol }
-        match self.index.get(&key):
-            .Some(id) => return *id
-            .None => pass
+        let at: usize = 0
+        let need_grow = self.slots.is_empty()
+        if !need_grow:
+            last := self.slots.len() - 1
+            at = edge_slot(parent, kind, symbol, self.shift)
+            while true:
+                id := self.slots[at]
+                if id == NONE:
+                    need_grow = 2 * (self.parent.len() + 1) > self.slots.len()
+                    break
+                k := usize(id)
+                if self.seg[k] == symbol && self.parent[k] == parent && self.kind[k] == kind:
+                    return id
+                at = (at + 1) & last
+        if need_grow:
+            self.grow_index()
+            last := self.slots.len() - 1
+            at = edge_slot(parent, kind, symbol, self.shift)
+            while self.slots[at] != NONE:
+                at = (at + 1) & last
         parent_hash := if parent == NONE: Hash128 { lo: 0, hi: 0 } else: self.hash[usize(parent)]
         id := u32(self.parent.len())
         self.parent.push(parent)
@@ -250,7 +304,7 @@ impl Paths:
             )
         else:
             self.dotted.push("")
-        self.index[key] = id
+        self.slots[at] = id
         id
 
     ## Interns a dotted module path under a package root, then an item.

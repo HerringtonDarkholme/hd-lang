@@ -20,7 +20,7 @@ use pkg.tir.body.{
     is_const,
     word,
 }
-use pkg.tir.slots.{Operand, slots}
+use pkg.tir.slots.count_uses
 use pkg.tir.tag.{BLOCK, BREAK, CLOSURE, READ, REF, SCOPE, STORE}
 use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
@@ -115,15 +115,7 @@ pub fn read_words(b: &Body, x: u32) -> List[u32]?:
 ## How many operand slots of the body use each instruction's value: the
 ## value slots, and with `all` the provider slots too.
 pub fn use_counts(b: &Body, all: bool) -> List[u32]:
-    let mut uses: List[u32] = List::filled(b.len(), 0)
-    let mut ops: List[Operand] = []
-    for i in 0..b.len():
-        slots(b, i, &mut ops)
-        for op in &ops:
-            counts := if all: op.slot.uses_value() else: is_value(&op.slot)
-            if counts && usize(op.value) < uses.len():
-                uses[usize(op.value)] += 1
-    uses
+    count_uses(b, all)
 
 ## Whether a slot is a value operand (`Word::Value`), not a provider, a
 ## block or a statement.
@@ -155,8 +147,11 @@ pub fn buckets(n: usize, keys: &List[u32]) -> Rows:
         if usize(*k) < n:
             at[usize(*k)] += 1
     # Each group's end, which the numbers, last first, move to its start.
+    let sum: u32 = 0
     for i in 0..n:
-        at[i + 1] += at[i]
+        sum += at[i]
+        at[i] = sum
+    at[n] = sum
     let mut items: List[u32] = List::filled(usize(at[n]), 0)
     let i = keys.len()
     while i > 0:

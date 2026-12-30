@@ -116,7 +116,8 @@ pub struct FieldStores:
     roots: List[RootInfo] = []
     members: Map[(u32, u32), Definition] = {}
     reads: Map[u32, (u32, u32)] = {}
-    values: Map[u32, u32] = {}
+    # Indexed by instruction when non-empty (`NONE` for absent), for O(1) lookup.
+    values: List[u32] = []
 
 # The local and field that place word `w`, one field of a local, names.
 fn field(b: &Body, w: u32) -> (u32, u32)?:
@@ -168,9 +169,12 @@ fn origin(constructors: &List[u32], w: u32) -> u32:
 fn index(b: &Body, topo: &Topology, entry: &List[u32]) -> FieldStores:
     let (exposure, only_ref) = exposure_routes(b)
     let mut out = FieldStores {}
+    let has_lend = false
     for l in 0..exposure.len():
         param := b.local_flags[l] & L_PARAM != 0
         lend := only_ref[l]
+        if lend != NONE && !param:
+            has_lend = true
         out.roots.push(
             RootInfo {
                 escaped: exposure[l] || param,
@@ -183,6 +187,7 @@ fn index(b: &Body, topo: &Topology, entry: &List[u32]) -> FieldStores:
     let end = NONE
     # What the one `Break` to each block carries; `NONE` for several.
     let mut exits: List[u32?] = List::filled(b.len(), .None)
+    let mut read_rows: List[(usize, u32, u32)] = []
     for i in 0..b.len():
         tag := b.tags[i]
         at := entry[i]
@@ -218,9 +223,12 @@ fn index(b: &Body, topo: &Topology, entry: &List[u32]) -> FieldStores:
         if root.sub != topo.sub[i]:
             root.escaped = true
         if tag == READ && mode == READ_COPY:
-            match field(b, w):
-                .Some(key) => out.reads[word(i)] = key
-                .None => pass
+            if w & BARE_LOCAL == 0:
+                match field(b, w):
+                    .Some(key) =>
+                        out.reads[word(i)] = key
+                        read_rows.push((i, key._0, key._1))
+                    .None => pass
         else if tag == READ:
             root.escaped = true
         else if tag != STORE || at == NONE:
@@ -239,26 +247,37 @@ fn index(b: &Body, topo: &Topology, entry: &List[u32]) -> FieldStores:
                 .None =>
                     root.escaped = true
                     root.lent = (NONE, NONE)
+    if read_rows.is_empty() && !has_lend:
+        return out
     let mut constructors: List[u32] = List::filled(b.len(), NONE)
+    let r_idx: usize = 0
     for i in 0..b.len():
         constructors[i] = out.made(b, i, &constructors, &exits)
-        let .Some(key) = out.reads.get(&word(i)).copied() else:
+        if r_idx >= read_rows.len() || read_rows[r_idx]._0 != i:
             continue
+        key := (read_rows[r_idx]._1, read_rows[r_idx]._2)
+        r_idx += 1
         read := entry[i]
         if out.roots[usize(key._0)].escaped || read == NONE:
             continue
         match out.proven(b, &constructors, end, entry, key, read):
             .Some(w) =>
                 if b.value_ty(w) == .Some(b.ty[i]):
-                    out.values[word(i)] = w
+                    if out.values.is_empty():
+                        out.values = List::filled(b.len(), NONE)
+                    out.values[i] = w
             .None => pass
-    out.lends(b, topo, entry, &constructors, end)
+    if has_lend:
+        out.lends(b, topo, entry, &constructors, end)
     out
 
 impl FieldStores:
     ## The stored value that reaches a copy read, if proven.
     pub fn reaching(&self, read: usize) -> u32?:
-        self.values.get(&word(read)).copied()
+        if read >= self.values.len():
+            return .None
+        w := self.values[read]
+        if w == NONE: .None else: .Some(w)
 
     ## The local and member of an exact copy read on unexposed storage.
     pub fn field(&self, read: usize) -> (u32, u32)?:

@@ -53,7 +53,7 @@ use pkg.tir.tag.{
     SCOPE,
     STORE,
 }
-use pkg.tir.topo.{is_await, topology, view}
+use pkg.tir.topo.{is_await, subs, view}
 use pkg.tir.wire.{reached_words}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, NEVER, POISON as POISON_TY, Pool, VOID}
@@ -238,7 +238,7 @@ pub fn result_holds_local(pool: *mut Pool, b: &Body) -> bool:
         return false
     if ty != NEVER:
         return holds_local(pool, &[ty])
-    subs := topology(b).sub
+    subs := subs(b)
     let mut returned: List[u32] = []
     for i in 0..b.len():
         if b.tags[i] == RETURN && subs[i] == 0:
