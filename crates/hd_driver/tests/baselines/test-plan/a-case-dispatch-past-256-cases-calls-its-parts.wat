@@ -7,7 +7,7 @@
   (import "fixture" "collect" (func $collect (param i32 i32 i32)))
   (import "fixture" "std/rt.cycle/candidates" (global $std/rt.cycle/candidates (mut i32)))
   (import "fixture" "std/rt.alloc/head_start" (global $std/rt.alloc/head_start (mut i32)))
-  (func $rt:test_poll (param $t0 i32) (param $t2 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
+  (func $rt:test_poll (param $t0 i32) (param $t2 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
     i32.const 8
@@ -35,6 +35,8 @@
       local.get $t2
       local.set $t3
       local.tee $t4
+      i32.const 0
+      local.set $t5
       i32.const 2
       i32.ge_u
       if
@@ -45,14 +47,12 @@
       i32.lt_u
       if
         call $$test256
-        i32.const 0
-        local.set $t4
       else
         local.get $t3
         call $rt:entry_poll
-        local.set $t4
+        local.set $t5
       end
-      local.get $t4
+      local.get $t5
       local.set $t1
     end
     block
