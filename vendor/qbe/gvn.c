@@ -741,6 +741,40 @@ rebuildcfg(Fn *fn)
 	}
 }
 
+/* whether no run takes the edge from p to b any more; p is done if its id is
+ * less than b's. A jump by table that is left may go to each of its blocks. */
+static int
+deadedge(Blk *p, Blk *b, char *dead)
+{
+	return p->id < b->id && (dead[p->id]
+		|| (p->jmp.type != Jjtbl && p->s1 != b && p->s2 != b));
+}
+
+/* Leaves the edges that no run takes out of b's phis, for what a constant jump
+ * decided to be seen below it: a phi with one value left is that value, as in
+ * the conditional constant propagation of Wegman and Zadeck. Returns 1 if b has
+ * no edge left. O(edges + arguments of the phis there) */
+static int
+livephis(Blk *b, char *dead)
+{
+	Phi *p;
+	uint n, n0;
+
+	for (n=n0=0; n<b->npred; n++)
+		n0 += deadedge(b->pred[n], b, dead);
+	if (n0 == 0 || n0 == b->npred)
+		return n0 > 0;
+	for (p=b->phi; p; p=p->link) {
+		for (n=n0=0; n<p->narg; n++)
+			if (!deadedge(p->blk[n], b, dead)) {
+				p->blk[n0] = p->blk[n];
+				p->arg[n0++] = p->arg[n];
+			}
+		p->narg = n0;
+	}
+	return 0;
+}
+
 /* requires rpo pred ssa use dom
  * recreates rpo preds
  * breaks pred use dom ssa (GCM fixes ssa)
@@ -778,8 +812,11 @@ gvn(Fn *fn)
 	gvntbl = alloc(gvntbln * sizeof gvntbl[0]);
 	{
 		int jmp_changed = 0;
+		char *dead = alloc(fn->nblk);
 		for (n=0; n<fn->nblk; n++) {
 			b = fn->rpo[n];
+			if ((dead[n] = livephis(b, dead)))
+				continue;
 			dedupphi(fn, b);
 			for (i=b->ins; i<&b->ins[b->nins]; i++)
 				dedupins(fn, b, i);
