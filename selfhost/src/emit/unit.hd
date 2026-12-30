@@ -25,7 +25,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 39
+pub let VERSION: u32 = 40
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -147,7 +147,6 @@ pub struct Func:
     ## Why the emitter counts now: the last reason it set.
     pub reason: Reason? = .None
     pub names_counts: bool = false
-    pub raw: List[u8]? = .None
     pub at: u32? = .None
     ## The inlined frames an anchor `INLINED | k` names: entry `k` is the place
     ## of its callee's path in `frame_paths`, its instruction and its call's
@@ -880,7 +879,6 @@ impl Func:
         self.reason.put(o)
         self.names_counts.put(o)
         self.small.put(o)
-        self.raw.put(o)
         self.at.put(o)
         self.inlined.put(o)
         self.frame_paths.put(o)
@@ -960,7 +958,6 @@ fn next_rest(i: &mut In) -> Func?:
             reason: read(i)?,
             names_counts: read(i)?,
             small: read(i)?,
-            raw: read(i)?,
             at: read(i)?,
             inlined: read(i)?,
             frame_paths: read(i)?,

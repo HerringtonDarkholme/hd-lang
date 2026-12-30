@@ -255,8 +255,8 @@ fn parted(m: &mut Module, settings: &Settings, least: usize) -> Parts:
                 unit.names.push(m.funcs[id].as_ref().map(fn(f): f.name.clone()).unwrap_or(""))
     let mut rest: List[Func?] = List::with_capacity(whole.len())
     for k in 0..whole.len():
-        # A finished body stays, as does a packed one.
-        gone := m.funcs[k].as_ref().is_some_and(fn(f): f.raw.is_none() && f.packed.is_none())
+        # A packed body stays.
+        gone := m.funcs[k].as_ref().is_some_and(fn(f): f.packed.is_none())
         rest.push(if gone: replace(&mut m.funcs[k], .None) else: .None)
     items := items(m, &mut rest, &whole, &is_init)
     parts.split(
@@ -306,7 +306,7 @@ pub fn finish(m: &mut Module) -> void:
         if m.is_final(k):
             continue
         match &mut m.funcs[k]:
-            .Some(f) if f.raw.is_none() => last.run(f, &env, &mut m.check)
+            .Some(f) => last.run(f, &env, &mut m.check)
             _ => pass
     jumps(m)
 
@@ -341,7 +341,7 @@ pub fn first_jumps(m: &mut Module, skip: &List[bool]) -> void:
         if m.is_away(k) || m.is_packed(k) || k < skip.len() && skip[k]:
             continue
         match &mut m.funcs[k]:
-            .Some(f) if f.raw.is_none() => m.jumped[k] = tail.run_all(f, u32(k), &results, &env)
+            .Some(f) => m.jumped[k] = tail.run_all(f, u32(k), &results, &env)
             _ => pass
 
 ## Makes each call that the program marks as a jump, and that nothing follows,
@@ -354,7 +354,7 @@ pub fn jumps(m: &mut Module) -> void:
         if m.is_away(k) || m.is_packed(k):
             continue
         match &mut m.funcs[k]:
-            .Some(f) if f.raw.is_none() => _ := tail.run(f, u32(k), &results, &env)
+            .Some(f) => _ := tail.run(f, u32(k), &results, &env)
             _ => pass
     m.check.jumps = true
     check_all(m, &"tail calls", &env)

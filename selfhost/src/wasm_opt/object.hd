@@ -107,8 +107,6 @@ impl Flow:
 ## instruction is when `places` says so.
 pub fn encode(f: &Func, places: bool) -> Object:
     let mut o = Object {}
-    if f.raw.is_some():
-        return o
     locals(&mut o.bytes, f)
     let mut last: u32? = .None
     let mut flow = Flow {}

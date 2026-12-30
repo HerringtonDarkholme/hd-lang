@@ -309,8 +309,6 @@ pub fn run(f: &mut Func) -> void:
 
 ## [`run`], and its steps: each instruction, local, range and probe.
 pub fn counted(f: &mut Func) -> usize:
-    if f.raw.is_some():
-        return 0
     let .Some(l) = live(f, .None) else:
         return 0
     np := f.params.len()

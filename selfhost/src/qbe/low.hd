@@ -24,7 +24,7 @@ use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il as q
 use pkg.qbe.il.Arg
 use pkg.qbe.instruction.{Instruction, VECTOR}
-use pkg.qbe.layout.{MEMORY_GROW, NOTIFY, WAIT}
+use pkg.qbe.layout.{MEMORY_GROW, MEMORY_INIT, NOTIFY, WAIT}
 use pkg.qbe.ops
 use pkg.qbe.slots.{Slots, slots}
 
@@ -425,6 +425,11 @@ impl['a] Body['a]:
                     (.Const(0), .Const(size)) if size >= 0 && size <= INLINE_ZEROS =>
                         zeros(f, a, u64(size))
                     _ => f.fill(a, b, c)
+                none
+            .Data =>
+                to := f.two(q.I64, ops.SUB, a, f.heap)
+                let (data, size) = (Arg.Const(i64(imm >> 32)), Arg.Const(i64(imm & 0xFFFF_FFFF)))
+                _ := f.request(MEMORY_INIT, [.Const(0), data, to, .Const(0), size])
                 none
             .Result => self.given[usize(imm)]
             .LoadS => f.load(given, load(given, code.size[i], true), at_offset(f, a, imm))

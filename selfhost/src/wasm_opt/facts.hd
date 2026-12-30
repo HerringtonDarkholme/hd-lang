@@ -261,6 +261,7 @@ let OPS: List[u32] = [
     STACK | 2 * POP | PUSH, # I32_ROTR
     STACK | 2 * POP | PUSH, # I64_ROTL
     STACK | 2 * POP | PUSH, # I64_ROTR
+    WRITES_MEMORY | ACCESS | STACK | 3 * POP, # MEMORY_INIT
 ]
 
 # `(first, last)`: the SIMD opcodes of one operand (after `0xfd`).
