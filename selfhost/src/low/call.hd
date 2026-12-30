@@ -62,6 +62,12 @@ pub struct Ended:
     pub flag: u32
     lent: List[(u32, u32, u8)]
 
+## The operand that stands for the address 0 in what the runtime's function takes:
+## the frame that a cold call has none of yet.
+pub let NO_FRAME: usize = 0xFFFF_FFFF
+## The place that stands for every value of an operand.
+pub let WHOLE: usize = 0xFFFF_FFFF
+
 ## `Call` or `DefaultCall` `i`.
 pub fn run(l: &mut Lower, i: u32) -> Result[void, string]:
     b := l.b
@@ -80,8 +86,13 @@ pub fn run(l: &mut Lower, i: u32) -> Result[void, string]:
                     let (symbol, parts) = l.program.helper(i, &key, &given)?
                     let mut args: List[u32] = []
                     for (r, k) in parts:
-                        v := l.values(given[r])?[k]
-                        args.push(l.referred(v))
+                        if r == NO_FRAME:
+                            args.push(l.f.number(l.reference(), 0))
+                            continue
+                        vs := l.values(given[r])?
+                        chosen := if k == WHOLE: vs else: [vs[k]]
+                        for v in &chosen:
+                            args.push(l.referred(*v))
                     result := b.ty[usize(i)]
                     if l.is_block(result)?:
                         return .Err("a runtime's function that gives a block")
