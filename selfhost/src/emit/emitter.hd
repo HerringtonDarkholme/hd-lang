@@ -100,6 +100,7 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     ELABORATED,
+    FrameObjects,
     INLINED,
     KIND_INIT,
     LOWERED,
@@ -111,6 +112,7 @@ use pkg.tir.body.{
     RETURN_BORROWED,
     RETURN_CANCELLED,
     is_const,
+    no_frame_objects,
 }
 use pkg.tir.tag
 use pkg.tir.tag.{
@@ -258,6 +260,10 @@ pub struct Em:
     pub appended: Dense[bool]
     pub loans: Dense[bool]
     pub loan_locals: Dense[u32]
+    ## Single-pass classification of frame-promoted values and single-store
+    ## locals (`Body.frame_objects`), whose count is zero and needs no retain
+    ## or release.
+    pub frame_objects: FrameObjects
     ## The arguments that a call through a value ends.
     pub ended: Dense[Ended]
     ## The short loans' own instructions, and the values that hold one: a
@@ -531,6 +537,7 @@ pub fn new_em(link: Link) -> Em:
         appended: new_dense(),
         loans: new_dense(),
         loan_locals: new_dense(),
+        frame_objects: no_frame_objects(),
         ended: new_dense(),
         short_origins: new_dense(),
         short_holders: new_dense(),
@@ -794,6 +801,7 @@ impl Em:
         self.appended.clear()
         self.loans.clear()
         self.loan_locals.clear()
+        self.frame_objects = no_frame_objects()
         self.ended.clear()
         self.short_origins.clear()
         self.short_holders.clear()

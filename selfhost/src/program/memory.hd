@@ -64,6 +64,29 @@ pub fn write_mask(mask: u64, out: &mut Writer) -> void:
 pub fn read_mask(r: &mut Reader) -> u64:
     if r.count() == 0: 0 else: r.u64()
 
+## The parameters a body receives lent (`lends`) and those it only borrows
+## without copying or escaping (`noescape`), packed as 0, 8 or 16 bytes.
+pub fn write_lends(lends: u64, noescape: u64, out: &mut Writer) -> void:
+    if lends == 0 && noescape == 0:
+        out.len(0)
+    else if lends == noescape:
+        out.len(8)
+        out.u64(lends)
+    else:
+        out.len(16)
+        out.u64(lends)
+        out.u64(noescape)
+
+pub fn read_lends(r: &mut Reader) -> (u64, u64):
+    n := r.count()
+    if n == 0:
+        (0, 0)
+    else if n == 8:
+        v := r.u64()
+        (v, v)
+    else:
+        (r.u64(), r.u64())
+
 ## The parameters that a body can take by value, and those that its exclusive
 ## copy can.
 pub fn write_takes(plain: u64, exclusive: u64, out: &mut Writer) -> void:

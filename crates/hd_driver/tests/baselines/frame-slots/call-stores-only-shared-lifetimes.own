@@ -272,12 +272,12 @@ fn storing(xs: List[string]) -> usize:
 >   %61 = Intrinsic Empty [] : ()
 >   %62 = Box #2 #0 : ()
 >   %63 = Store [$2] %60 : ()
->   %140 = Intrinsic ParamOwned [0:i32] : bool
->   %141 = Drop [$0] : ()
->   %142 = Block - : ()
->   %143 = If %140 [%142 -] : ()
->   %144 = Release %145 Exit local $0 #2 : ()
->   %145 = Block %138 : usize
+>   %142 = Intrinsic ParamOwned [0:i32] : bool
+>   %143 = Drop [$0] : ()
+>   %144 = Block - : ()
+>   %145 = If %142 [%144 -] : ()
+>   %146 = Release %147 Exit local $0 #2 : ()
+>   %147 = Block %139 : usize
     remember(&mut out, &xs[0])
 >   %64 = Ref mut local frame [$2] : &mut List[&string]
 >   %65 = Block - : ()
@@ -348,13 +348,15 @@ fn storing(xs: List[string]) -> usize:
 >   %129 = Break L4 %128 : never
 >   %130 = Block - : &(&string)
 >   %131 = Scope %130 [] : &(&string)
->   %132 = Read borrow [*%131] : &string
->   %133 = LoanEnd [%131] : ()
->   %134 = Read borrow [*%132] : string
->   %135 = Call std/core/bytes_len[] (%134) : usize
->   %136 = Break L0 %135 : never
->   %137 = Block - : usize
->   %138 = Scope %137 [] : usize
->   %139 = Drop [$2] : ()
+>   %132 = Read copy [*%131] : &string
+>   %133 = Retain %132 Value #0 : ()
+>   %134 = LoanEnd [%131] : ()
+>   %135 = Read borrow [*%132] : string
+>   %136 = Call std/core/bytes_len[] (%135) : usize
+>   %137 = Break L0 %136 : never
+>   %138 = Block - : usize
+>   %139 = Scope %138 [] : usize
+>   %140 = Drop [%132] : ()
+>   %141 = Drop [$2] : ()
 >   storage sub 0: $2 slot
 >   summary kept [$0] writes

@@ -84,6 +84,7 @@ fn kept(rounds: i64) -> void $ Console:
 >   release List[fn(i64) -> i64] (last use)
         total += step(2)
     println("$total $seen")
+>   release counted reference (last use)
 
 pub fn main() -> void $ Console + Args:
     rounds := args().get(0).and_then(fn(value): value.parse::[i64]().ok()).unwrap_or(10)
