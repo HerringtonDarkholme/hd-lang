@@ -1,11 +1,9 @@
-## What emission reads of a body whole: a port of `hd_driver::tir::Topology`,
-## with what emission adds to it. As LLVM keeps a function's loop and
-## dominance analyses beside it, the facts are made once per body and shared
-## by its instances.
+## What emission reads of a body whole: its block structure
+## (`pkg.tir.topo`), with what emission adds to it. As LLVM keeps a
+## function's loop and dominance analyses beside it, the facts are made once
+## per body and shared by its instances.
 ##
-## Cost: one pass over the body and its operands. Each instruction finds
-## its sub-body and loop from its parent, which an explicit stack resolves
-## first, so the nesting of the source takes no native depth.
+## Cost: the topology, and one pass over the body and its operands.
 use pkg.own.call_row.transfers
 use pkg.own.shape.lends_arg
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
@@ -18,14 +16,10 @@ use pkg.types.intern.NONE
 pub let BOX_EMPTY: u32 = 0x100
 
 pub struct Facts:
-    ## Each instruction's block, `NONE` for one in no list, and its place
-    ## there.
+    ## The columns of the body's [`pkg.tir.topo.Topology`].
     pub blk: List[u32]
     pub pos: List[u32]
-    ## The instruction that runs each block, `NONE` for a sub-body's root.
     pub owner: List[u32]
-    ## Each instruction's sub-body, and the innermost loop that runs it,
-    ## `NONE` for none.
     pub sub: List[u32]
     pub loop_of: List[u32]
     ## Whether a `Store` writes each local.
@@ -104,12 +98,14 @@ fn operand_at(b: &Body, v: u32) -> usize:
 ## The facts of `b`, whose calls take the arguments of `owned` with their
 ## counts, each by the call and its position, in order.
 pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
+    topo := topology(b)
+    handed := if b.tags.contains(&tag.WITH): transfers(b, &topo).rows else: []
     let mut f = Facts {
-        blk: List::filled(b.len(), NONE),
-        pos: List::filled(b.len(), 0),
-        owner: [],
-        sub: List::filled(b.len(), NONE),
-        loop_of: List::filled(b.len(), NONE),
+        blk: topo.blk,
+        pos: topo.pos,
+        owner: topo.owner,
+        sub: topo.sub,
+        loop_of: topo.loop_of,
         stored: List::filled(b.local_ty.len(), false),
         declared: List::filled(b.local_ty.len(), NONE),
         flagged: {},
@@ -140,9 +136,8 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
     for a in &b.anchors:
         if *a != NONE && *a >= f.anchor_len:
             f.anchor_len = *a + 1
-    if b.tags.contains(&tag.WITH):
-        for (scope, pair, call) in &transfers(b, &topology(b)).rows:
-            f.transfers[(scope, pair)] = call
+    for (scope, pair, call) in &handed:
+        f.transfers[(scope, pair)] = call
     for l in &b.label_inst:
         f.labelled[*l] = true
     for l in &b.cap_local:
@@ -154,20 +149,13 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
     for ls in &mut f.exits:
         ls.sort()
         ls.dedup()
-    # The instruction that runs each block.
-    let mut owner: List[u32] = List::filled(b.len(), NONE)
     let mut words: List[Operand] = []
     # The locals each closure's sub-body captures.
     let mut captured: Map[(u32, u32), bool] = {}
     let next_owned: usize = 0
     for i in 0..b.len():
         t := b.tags[i]
-        if t == tag.BLOCK:
-            for k in 0..b.record_len(b.a[i]):
-                m := usize(b.record_at(b.a[i], k))
-                f.blk[m] = u32(i)
-                f.pos[m] = u32(k)
-        else if t == tag.STORE:
+        if t == tag.STORE:
             match view(b, b.a[i]).root:
                 .Local(l) => f.stored[usize(l)] = true
                 _ => pass
@@ -194,10 +182,6 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
         for w in &words:
             given += 1
             if w.slot.is_block():
-                if b.tags.get(usize(w.value)) != .Some(tag.BLOCK):
-                    continue
-                if t != tag.DEFER || owner[usize(w.value)] == NONE:
-                    owner[usize(w.value)] = u32(i)
                 continue
             if w.slot.is_value() && w.value != NONE:
                 f.operands[operand_at(b, w.value)] += 1
@@ -227,7 +211,6 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
             f.uses_left[usize(w.value)] += 1
             f.last_user[usize(w.value)] = u32(i)
             f.last_use[usize(w.value)] = how
-    place(b, &mut f, owner)
     names(b, &mut f)
     for i in 0..b.len():
         t := b.tags[i]
@@ -312,36 +295,6 @@ fn names(b: &Body, f: &mut Facts) -> void:
                 f.self_local[u32(i)] = l
                 f.recursive[l] = true
                 break
-
-## Finds each instruction's sub-body and loop from what runs or lists it
-## (`Topology::inherit`): each is pushed and popped once.
-fn place(b: &Body, f: &mut Facts, owner: List[u32]) -> void:
-    let mut owner = owner
-    # A cancel block and an exit chain's node are in no list: the
-    # suspension point runs one, the sub-body's root the other.
-    for (at, blk) in &b.cancel:
-        owner[usize(blk)] = at
-    for (sub, blk, _) in &b.exit_tree:
-        owner[usize(blk)] = b.sub_root[usize(sub)]
-    for s in 0..b.sub_root.len():
-        f.sub[usize(b.sub_root[s])] = u32(s)
-    let mut pending: List[usize] = []
-    for start in 0..b.len():
-        let i = b.len() - 1 - start
-        while i < b.len() && f.sub[i] == NONE:
-            f.sub[i] = 0
-            pending.push(i)
-            i = usize(if owner[i] == NONE: f.blk[i] else: owner[i])
-        while true:
-            let .Some(k) = pending.pop() else:
-                break
-            p := usize(if owner[k] == NONE: f.blk[k] else: owner[k])
-            if p >= b.len():
-                continue
-            f.sub[k] = f.sub[p]
-            body := b.tags[k] == tag.BLOCK && b.tags[p] == tag.LOOP && usize(b.a[p]) == k
-            f.loop_of[k] = if body: u32(p) else: f.loop_of[p]
-    f.owner = owner
 
 ## The whole local that `Read` or `Store` `i` names, `NONE` for another
 ## place.

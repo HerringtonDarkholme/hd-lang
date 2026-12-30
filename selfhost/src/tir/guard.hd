@@ -1,25 +1,28 @@
 ## A build constant's guards (`module.rt.thread.reachable`): the blocks of
 ## a body that run only for one value of a constant such as
 ## `threads_reachable()`, which is known once collection has seen the whole
-## program. A port of `hd_driver::tir::guard`.
+## program: at collection for what the program reaches, and at the link for
+## the arms that the emitter builds.
 ##
 ## A `bool` value implies the constant's value through `!`, `&&` and `||`,
 ## so `threaded() && table == 0` guards as `threaded()` does. Cost: one
 ## pass over the instructions, and one over the blocks that do not run.
 use std.ops.FnMut
-use pkg.tir.body.{Body, Slot}
+use pkg.tir.body.{Body, word}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{AND, BLOCK, CALL, IF, OR, PRIM, P_NOT}
+use pkg.types.intern.NONE
 
-## Per instruction, what its value says about the constant: its value
-## wherever the instruction's value is true, and wherever it is false.
-## Empty when the body calls no guard.
+## What a `bool` value says about the constant: its value wherever the
+## value is true, and wherever it is false.
+struct Implies:
+    on_true: bool? = .None
+    on_false: bool? = .None
+
+## What the values that say something say; empty when nothing calls the
+## constant.
 pub struct Guards:
-    on_true: List[bool?] = []
-    on_false: List[bool?] = []
-
-fn at(col: &List[bool?], v: u32) -> bool?:
-    col.get(usize(v)).unwrap_or(.None)
+    implied: Map[u32, Implies] = {}
 
 fn either(x: bool?, y: bool?) -> bool?:
     if x.is_some(): x else: y
@@ -30,64 +33,76 @@ fn both(x: bool?, y: bool?) -> bool?:
 ## `body`'s guards: `is_guard` answers for each direct call, by its row and
 ## its item.
 pub fn guards[F < FnMut(usize, u32) -> bool](b: &Body, mut is_guard: F) -> Guards:
-    n := b.len()
-    let mut guard: List[bool] = List::filled(n, false)
-    let any = false
-    for i in 0..n:
+    let mut calls: List[u32] = []
+    for i in 0..b.len():
         if b.tags[i] != CALL:
             continue
         match b.callee(i):
             .Some(.Item(def, _)) =>
                 if is_guard(i, def):
-                    guard[i] = true
-                    any = true
+                    calls.push(word(i))
             _ => pass
-    if !any:
-        return Guards {}
-    let mut on_true: List[bool?] = List::filled(n, .None)
-    let mut on_false: List[bool?] = List::filled(n, .None)
+    guards_of(b, &calls, &(if calls.is_empty(): [] else: [for i in 0..b.len() => word(i)]))
+
+## The guards among the instructions `rows`, ascending, where `calls` are
+## those of them that call the constant. Cost: one pass over `rows`, and none
+## with no such call, so one body's many closures are each their own pass.
+pub fn guards_of(b: &Body, calls: &List[u32], rows: &List[u32]) -> Guards:
+    let mut out = Guards {}
+    if calls.is_empty():
+        return out
+    for i in calls:
+        out.implied[*i] = Implies { on_true: .Some(true), on_false: .Some(false) }
     # An operand comes before its user, so one forward pass sees it; one
     # that does not is read as implying nothing.
-    for i in 0..n:
+    for row in rows:
+        i := usize(*row)
         a := b.a[i]
         w := b.b[i]
         tag := b.tags[i]
-        if guard[i]:
-            on_true[i] = .Some(true)
-            on_false[i] = .Some(false)
-        else if tag == PRIM && a == P_NOT:
-            if b.record_len(w) > 0:
-                x := b.extra[usize(w) + 1]
-                on_true[i] = at(&on_false, x)
-                on_false[i] = at(&on_true, x)
+        next := if tag == PRIM && a == P_NOT:
+            let (on_true, on_false) = out.at(b.record_first(w).unwrap_or(NONE))
+            Implies { on_true: on_false, on_false: on_true }
         else if tag == BLOCK:
-            on_true[i] = at(&on_true, w)
-            on_false[i] = at(&on_false, w)
-        else if tag == AND:
-            # True only where both are, false where either is.
-            on_true[i] = either(at(&on_true, a), at(&on_true, w))
-            on_false[i] = both(at(&on_false, a), at(&on_false, w))
-        else if tag == OR:
-            on_true[i] = both(at(&on_true, a), at(&on_true, w))
-            on_false[i] = either(at(&on_false, a), at(&on_false, w))
-    Guards { on_true, on_false }
+            let (on_true, on_false) = out.at(w)
+            Implies { on_true, on_false }
+        else if tag == AND || tag == OR:
+            let (x_true, x_false) = out.at(a)
+            let (y_true, y_false) = out.at(w)
+            # `&&` is true only where both are, false where either is.
+            if tag == AND:
+                Implies { on_true: either(x_true, y_true), on_false: both(x_false, y_false) }
+            else:
+                Implies { on_true: both(x_true, y_true), on_false: either(x_false, y_false) }
+        else:
+            continue
+        if next.on_true.is_some() || next.on_false.is_some():
+            out.implied[*row] = next
+    out
 
 impl Guards:
+    ## Those of no body.
+    pub fn none() -> Guards:
+        Guards {}
+
+    fn at(&self, v: u32) -> (bool?, bool?):
+        match self.implied.get(&v):
+            .Some(x) => (x.on_true, x.on_false)
+            .None => (.None, .None)
+
     ## The value of `bool` value `v` where the constant is `g`, when its
     ## guards decide it.
     pub fn value(&self, v: u32, g: bool) -> bool?:
-        if at(&self.on_true, v) == .Some(!g):
-            .Some(false)
-        else if at(&self.on_false, v) == .Some(!g):
-            .Some(true)
-        else:
-            .None
+        if self.implied.is_empty():
+            return .None
+        let (on_true, on_false) = self.at(v)
+        if on_true == .Some(!g): .Some(false) else if on_false == .Some(!g): .Some(true) else: .None
 
     ## Per instruction, whether it lies in a block that does not run where
     ## the constant is `g`: an `If` arm, or the right side of `&&` or `||`,
     ## that its decided condition skips. Empty when the body has no guard.
     pub fn dead(&self, b: &Body, g: bool) -> List[bool]:
-        if self.on_true.is_empty():
+        if self.implied.is_empty():
             return []
         let mut stack: List[u32] = []
         for i in 0..b.len():

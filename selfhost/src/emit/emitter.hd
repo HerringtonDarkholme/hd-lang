@@ -22,7 +22,6 @@ use pkg.emit.chain.{Chains, chain, find_runs}
 use pkg.emit.clean
 use pkg.emit.pack
 use pkg.emit.code.{Code, I32, I64, new_code}
-use pkg.emit.guard.Guards
 use pkg.emit.kernel
 use pkg.emit.count.{Counts, new_counts}
 use pkg.emit.dense.{Dense, new_dense}
@@ -110,6 +109,7 @@ use pkg.tir.body.{
     RETURN_CANCELLED,
     is_const,
 }
+use pkg.tir.guard.{Guards, guards_of}
 use pkg.tir.tag
 use pkg.tir.tag.{
     COERCIONS,
@@ -766,7 +766,7 @@ impl Em:
         self.ctl = []
         self.ctl_at = {}
         self.work = []
-        self.guards = Guards::new(&*(self.b), &self.facts.rows[usize(self.sub)], &*self.calls)
+        self.guards = self.thread_guards()
         self.chains = Chains::none()
         self.ladders = Ladders::none()
         self.texts = Texts::none()
@@ -1052,6 +1052,20 @@ impl Em:
             if self.link.cx.holds(self.b.local_ty[usize(*l)], LOCAL):
                 return true
         false
+
+    # What the function's values say of `threads_reachable()`, which only the
+    # link knows. Cost: the call targets, and the function's own instructions
+    # when one of them calls it.
+    fn thread_guards(&self) -> Guards:
+        let mut found: List[u32] = []
+        for (i, target) in &*self.calls:
+            match target:
+                .Call(c) =>
+                    match &c.kind:
+                        .Intrinsic(key, _) if key == "threads_reachable" => found.push(*i)
+                        _ => pass
+                _ => pass
+        guards_of(&*self.b, &found, &self.facts.rows[usize(self.sub)])
 
     ## Whether local `l` lives in a cell.
     pub fn is_cell(&self, l: u32) -> bool:
