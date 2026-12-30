@@ -370,7 +370,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 				if (req(r, R))
 					goto Load;
 			}
-			if (iscaddr(r) &&
+			if ((iscaddr(r) || (!merges && rtype(r) == RCon)) &&
 			    (off != 0 ||
 			     (msk1 & msk) != msk1 || off + sz < sl.sz ||
 			     (msk & ~msk1) != 0 ||
@@ -518,6 +518,7 @@ loadopt(Fn *fn, int m)
 	uint n, ni, ext, nt;
 	Insert *ist;
 	Slice sl;
+	Ref r;
 	Loc l;
 
 	curf = fn;
@@ -589,6 +590,14 @@ loadopt(Fn *fn, int m)
 					}
 					i->arg[0] = i->arg[1];
 					i->arg[1] = R;
+					/* isel knows no extension of a
+					 * constant, and gvn, which folds
+					 * them, may be over */
+					r = foldref(fn, i);
+					if (!req(r, R)) {
+						i->op = Ocopy;
+						i->arg[0] = r;
+					}
 				}
 			}
 			vgrow(&ib, ++nt);

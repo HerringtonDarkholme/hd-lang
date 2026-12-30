@@ -184,6 +184,40 @@ function w $twice(w %a, w %b) {
 	ret 0
 }
 
+# a constant that was written is read again, whole and in part, by an address
+# that is computed once more
+export
+function w $known(w %a, w %b) {
+@start
+	%h =l heap
+	%e0 =l extuw %a
+	%p0 =l add %h, %e0
+	storeb 7, %p0
+	%w0 =w add %b, 40
+	%e1 =l extuw %w0
+	%p1 =l add %h, %e1
+	storew -2, %p1
+	jnz %a, @then, @else
+@then
+	%w1 =w add %b, 40
+	%e2 =l extuw %w1
+	%p2 =l add %h, %e2
+	%x =l loadsw %p2
+	%y =l loaduw %p2
+	%z =w loaduh %p2
+	%d =l sub %y, %x
+	%c =w ceql %d, 4294967296
+	%r =w add %z, %c
+	%w2 =w copy %a
+	%e3 =l extuw %w2
+	%p3 =l add %h, %e3
+	%v =w loadub %p3
+	%r =w add %r, %v
+	ret %r
+@else
+	ret 0
+}
+
 # >>> driver
 # #include <assert.h>
 # #ifdef __x86_64__
@@ -194,6 +228,7 @@ function w $twice(w %a, w %b) {
 # extern unsigned wraps(unsigned);
 # extern unsigned later(unsigned);
 # extern unsigned twice(unsigned, unsigned);
+# extern unsigned known(unsigned, unsigned);
 # static unsigned long at[200];
 # static unsigned run(void *f, unsigned a, unsigned b, unsigned c) {
 # 	unsigned r;
@@ -224,6 +259,7 @@ function w $twice(w %a, w %b) {
 # 	assert(run(twice, 32, 28, 0) == 375);
 # 	h[7] = 3;
 # 	assert(run(twice, 32, 32, 0) == 337);
+# 	assert(run(known, 32, 0, 0) == 65534 + 1 + 7);
 # 	return 0;
 # }
 # #else
