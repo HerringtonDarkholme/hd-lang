@@ -362,7 +362,15 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         ),
     )
     types := own_types(effects)
-    folds := box(Folds { cleaner, facts: declared_facts(&build), clone: build.known.clone_trait })
+    folds := box(
+        Folds {
+            cleaner,
+            facts: declared_facts(&build),
+            clone: build.known.clone_trait,
+            literals: build.known.literals.clone(),
+            fact_list: .None,
+        },
+    )
     Stage {
         copies,
         folds,
@@ -525,6 +533,7 @@ impl Stage:
             .None => pass
         let mut folds = self.folds
         folds.facts = declared_facts(&self.build)
+        folds.fact_list = known.shape.items
         _ := self.build.take_notes()
 
     # Batched reach/probe/inline/own for a chunk of instances: computes store

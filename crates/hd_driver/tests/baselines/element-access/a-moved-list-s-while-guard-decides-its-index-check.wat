@@ -17,12 +17,11 @@
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[u8]" (func $"impl[T] Buffer[T].capacity[u8]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[u8]" (func $"impl[T] Buffer[T].at[u8]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $escaped i32) (local $t0 i32) (local $short i32) (local $plain i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
     ;; 33 |     escaped := "ab%01"
     global.get $stack
@@ -627,10 +626,10 @@
                   i32.le_u
                   if
                     local.get $self
-                    local.get $size
-                    i32.const 1
-                    call $collection_capacity_sum
-                    call $"impl[T] List[T].reserve_for[u8]"
+                    i32.const 2
+                    call_indirect $table0 (param i32)
+                    i32.const 0
+                    local.set $t1
                   end
                   local.get $self
                   local.get $size
@@ -695,10 +694,10 @@
                   i32.le_u
                   if
                     local.get $self
-                    local.get $size
-                    i32.const 1
-                    call $collection_capacity_sum
-                    call $"impl[T] List[T].reserve_for[u8]"
+                    i32.const 2
+                    call_indirect $table0 (param i32)
+                    i32.const 0
+                    local.set $t1
                   end
                   local.get $self
                   local.get $size
@@ -798,12 +797,11 @@
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[u8]" (func $"impl[T] Buffer[T].capacity[u8]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[u8]" (func $"impl[T] Buffer[T].at[u8]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $escaped i32) (local $t0 i32) (local $short i32) (local $plain i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
     ;; 33 |     escaped := "ab%01"
     global.get $stack
@@ -1408,10 +1406,10 @@
                   i32.le_u
                   if
                     local.get $self
-                    local.get $size
-                    i32.const 1
-                    call $collection_capacity_sum
-                    call $"impl[T] List[T].reserve_for[u8]"
+                    i32.const 2
+                    call_indirect $table0 (param i32)
+                    i32.const 0
+                    local.set $t1
                   end
                   local.get $self
                   local.get $size
@@ -1476,10 +1474,10 @@
                   i32.le_u
                   if
                     local.get $self
-                    local.get $size
-                    i32.const 1
-                    call $collection_capacity_sum
-                    call $"impl[T] List[T].reserve_for[u8]"
+                    i32.const 2
+                    call_indirect $table0 (param i32)
+                    i32.const 0
+                    local.set $t1
                   end
                   local.get $self
                   local.get $size
@@ -1571,12 +1569,11 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 36 |     decoded := decode(&escaped)
     i32.const 562 ;; &"ab%01"
@@ -1913,19 +1910,19 @@
       call $free_room
     end
   )
-  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
+  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $out
     global.set $stack
@@ -2006,19 +2003,6 @@
               local.get $out.len
               i32.le_u
               if
-                i32.const 1
-                i32.const -1
-                local.get $out.len
-                i32.sub
-                i32.gt_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
-                local.get $out.len
-                i32.const 1
-                i32.add
-                local.set $t0
                 local.get $out
                 local.get $alignment
                 i32.store $heap
@@ -2026,11 +2010,8 @@
                 local.get $capacity
                 i32.store $heap offset=4
                 local.get $out
-                local.get $out.len
-                i32.store $heap offset=8
-                local.get $out
-                local.get $t0
-                call $"impl[T] List[T].reserve_for[u8]"
+                i32.const 0
+                call_indirect $table0 (param i32)
                 local.get $out
                 i32.load $heap
                 local.get $out
@@ -2062,37 +2043,21 @@
           local.get $out.len
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $out.len
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $out.len
-            i32.const 1
-            i32.add
-            local.set $t0
             local.get $out
             local.get $alignment
-            i32.store $heap offset=16
+            i32.store $heap offset=8
             local.get $out
             local.get $capacity
-            i32.store $heap offset=20
+            i32.store $heap offset=12
             local.get $out
-            local.get $out.len
-            i32.store $heap offset=24
-            local.get $out
-            i32.const 16
+            i32.const 8
             i32.add
-            local.get $t0
-            call $"impl[T] List[T].reserve_for[u8]"
+            i32.const 0
+            call_indirect $table0 (param i32)
             local.get $out
-            i32.load $heap offset=16
+            i32.load $heap offset=8
             local.get $out
-            i32.load $heap offset=20
+            i32.load $heap offset=12
             local.set $capacity
             local.set $alignment
           end
@@ -2128,23 +2093,23 @@
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()
     local.get $out
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )
-  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
+  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $out
     global.set $stack
@@ -2227,19 +2192,6 @@
               local.get $out.len
               i32.le_u
               if
-                i32.const 1
-                i32.const -1
-                local.get $out.len
-                i32.sub
-                i32.gt_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
-                local.get $out.len
-                i32.const 1
-                i32.add
-                local.set $t0
                 local.get $out
                 local.get $alignment
                 i32.store $heap
@@ -2247,11 +2199,8 @@
                 local.get $capacity
                 i32.store $heap offset=4
                 local.get $out
-                local.get $out.len
-                i32.store $heap offset=8
-                local.get $out
-                local.get $t0
-                call $"impl[T] List[T].reserve_for[u8]"
+                i32.const 0
+                call_indirect $table0 (param i32)
                 local.get $out
                 i32.load $heap
                 local.get $out
@@ -2283,37 +2232,21 @@
           local.get $out.len
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $out.len
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $out.len
-            i32.const 1
-            i32.add
-            local.set $t0
             local.get $out
             local.get $alignment
-            i32.store $heap offset=16
+            i32.store $heap offset=8
             local.get $out
             local.get $capacity
-            i32.store $heap offset=20
+            i32.store $heap offset=12
             local.get $out
-            local.get $out.len
-            i32.store $heap offset=24
-            local.get $out
-            i32.const 16
+            i32.const 8
             i32.add
-            local.get $t0
-            call $"impl[T] List[T].reserve_for[u8]"
+            i32.const 0
+            call_indirect $table0 (param i32)
             local.get $out
-            i32.load $heap offset=16
+            i32.load $heap offset=8
             local.get $out
-            i32.load $heap offset=20
+            i32.load $heap offset=12
             local.set $capacity
             local.set $alignment
           end
@@ -2349,7 +2282,7 @@
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()
     local.get $out
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -2359,8 +2292,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -2373,19 +2304,20 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
+  (import "fixture" "table0" (table $table0 3 funcref))
+  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $out
     global.set $stack
@@ -2466,19 +2398,6 @@
               local.get $out.len
               i32.le_u
               if
-                i32.const 1
-                i32.const -1
-                local.get $out.len
-                i32.sub
-                i32.gt_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
-                local.get $out.len
-                i32.const 1
-                i32.add
-                local.set $t0
                 local.get $out
                 local.get $alignment
                 i32.store $heap
@@ -2486,11 +2405,8 @@
                 local.get $capacity
                 i32.store $heap offset=4
                 local.get $out
-                local.get $out.len
-                i32.store $heap offset=8
-                local.get $out
-                local.get $t0
-                call $"impl[T] List[T].reserve_for[u8]"
+                i32.const 0
+                call_indirect $table0 (param i32)
                 local.get $out
                 i32.load $heap
                 local.get $out
@@ -2522,37 +2438,21 @@
           local.get $out.len
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $out.len
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $out.len
-            i32.const 1
-            i32.add
-            local.set $t0
             local.get $out
             local.get $alignment
-            i32.store $heap offset=16
+            i32.store $heap offset=8
             local.get $out
             local.get $capacity
-            i32.store $heap offset=20
+            i32.store $heap offset=12
             local.get $out
-            local.get $out.len
-            i32.store $heap offset=24
-            local.get $out
-            i32.const 16
+            i32.const 8
             i32.add
-            local.get $t0
-            call $"impl[T] List[T].reserve_for[u8]"
+            i32.const 0
+            call_indirect $table0 (param i32)
             local.get $out
-            i32.load $heap offset=16
+            i32.load $heap offset=8
             local.get $out
-            i32.load $heap offset=20
+            i32.load $heap offset=12
             local.set $capacity
             local.set $alignment
           end
@@ -2586,7 +2486,7 @@
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()
     local.get $out
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -2945,19 +2845,19 @@
     local.get $text
     call $rt:release_spilled
   )
-  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.capacity i32) (local $bytes.buffer.ptr i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
+  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.capacity i32) (local $bytes.buffer.ptr i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $out
     global.set $stack
@@ -3061,19 +2961,6 @@
               local.get $out.len
               i32.le_u
               if
-                i32.const 1
-                i32.const -1
-                local.get $out.len
-                i32.sub
-                i32.gt_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
-                local.get $out.len
-                i32.const 1
-                i32.add
-                local.set $t0
                 local.get $out
                 local.get $alignment
                 i32.store $heap
@@ -3081,11 +2968,8 @@
                 local.get $out.buffer.capacity
                 i32.store $heap offset=4
                 local.get $out
-                local.get $out.len
-                i32.store $heap offset=8
-                local.get $out
-                local.get $t0
-                call $"impl[T] List[T].reserve_for[u8]"
+                i32.const 0
+                call_indirect $table0 (param i32)
                 local.get $out
                 i32.load $heap
                 local.get $out
@@ -3117,37 +3001,21 @@
           local.get $out.len
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $out.len
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $out.len
-            i32.const 1
-            i32.add
-            local.set $t0
             local.get $out
             local.get $alignment
-            i32.store $heap offset=16
+            i32.store $heap offset=8
             local.get $out
             local.get $out.buffer.capacity
-            i32.store $heap offset=20
+            i32.store $heap offset=12
             local.get $out
-            local.get $out.len
-            i32.store $heap offset=24
-            local.get $out
-            i32.const 16
+            i32.const 8
             i32.add
-            local.get $t0
-            call $"impl[T] List[T].reserve_for[u8]"
+            i32.const 0
+            call_indirect $table0 (param i32)
             local.get $out
-            i32.load $heap offset=16
+            i32.load $heap offset=8
             local.get $out
-            i32.load $heap offset=20
+            i32.load $heap offset=12
             local.set $out.buffer.capacity
             local.set $alignment
           end
@@ -3181,7 +3049,7 @@
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()
     local.get $out
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )

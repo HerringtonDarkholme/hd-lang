@@ -1393,6 +1393,7 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
                     read(i)?,
                 )
             6 => .CheckedPoll(read(i)?, read(i)?)
+            145 => .RootStart(read(i)?, read(i)?, read(i)?)
             8 => .TestPoll(read(i)?, read(i)?)
             9 => .TestInit(read(i)?)
             10 => .TestPollPart(read(i)?)
@@ -1453,7 +1454,6 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             135 => .Race(read(i)?, read(i)?, read(i)?, read(i)?)
             136 => .RaceDrop(read(i)?, read(i)?, read(i)?)
             137 => .All(read(i)?, read(i)?)
-            145 => .RootStart(read(i)?, read(i)?, read(i)?)
             _ => return .None
     )
 
@@ -1735,11 +1735,15 @@ tests:
     use pkg.emit.codec.{new_in, new_out}
     use std.testing.assert_equal
 
-    # A helper that has parts and one that has none share the numbers.
-    it("the start of a root reads back, and so does the poll of a collection"):
-        root := with_parts(.RootStart(Hash128 { lo: 1, hi: 2 }, [], .None))
-        for of in [root, Helper.CollectPoll(box(Helper.Collect)), Helper.Collect]:
+    it("a helper is read back as the one it is, whichever enum has it"):
+        key := Hash128 { lo: 1, hi: 2 }
+        all := [
+            Helper.CollectPoll(box(Helper.WakeNotify)),
+            with_parts(.RootStart(key, [], .None)),
+            with_parts(.CheckedPoll(box(Helper.WakeNotify), key)),
+        ]
+        for h in &all:
             let mut o = new_out()
-            of.put(&mut o)
-            let got: Helper? = read(&mut new_in(o.w.bytes, o.tys))
-            assert_equal(got, .Some(of))
+            h.put(&mut o)
+            let back: Helper? = read(&mut new_in(o.w.bytes, []))
+            assert_equal(back, .Some(h.clone()))

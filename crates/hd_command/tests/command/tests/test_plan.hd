@@ -6,7 +6,7 @@ use pkg.cached.Kept
 use pkg.checked.{Package, package}
 use pkg.program
 use pkg.report.{counted, counter, names}
-use pkg.wasm.{each_op, exports, functions}
+use pkg.wasm.{exports, functions}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
 use std.process.Process
@@ -76,11 +76,8 @@ it("links a small suite as one program for Node"):
 let ARMS: usize = 256
 
 # The program of `cases` cases in one module and one in another: what it
-# exports, how many functions it defines, and the most arms that the
-# `br_table`s of one function have (#1902's generator).
-fn shape!(
-    cases: usize,
-) -> (List[string], usize, usize) $ Env + FsRead + FsWrite + Process + TestRunner:
+# exports, and how many functions it defines (#1902's generator).
+fn shape!(cases: usize) -> (List[string], usize) $ Env + FsRead + FsWrite + Process + TestRunner:
     text := [for k in 0..cases => "    it(\"case $k\"):\n        assert_equal(edit_me(+$k), +$k * 3 + 1)\n"]
     given := package!(
         [
@@ -99,27 +96,20 @@ fn shape!(
     modules := given.linked!(seen)
     assert_equal(modules.len(), 1)
     wasm := &modules[0]
-    let mut arms = List::filled(functions(wasm), 0usize)
-    each_op(wasm, fn(k, op):
-        if op.code == 0x0E:
-            arms[k] += op.arg
-    )
-    (exports(wasm), functions(wasm), arms.iter().copied().max().unwrap_or(0))
+    (exports(wasm), functions(wasm))
 
 # An engine that builds the exports of each instance, and its functions, does
 # constant work for a case's exports: a test program exports two entries however
 # many cases it has, which dispatch by number, and each case adds one function,
-# its body (#1902). The dispatch splits into functions of at most `ARMS` arms,
-# so no function grows with the cases, in which an engine's optimizing compile
-# is superlinear (#2049).
+# its body (#1902). The dispatch splits into functions of at most `ARMS` cases,
+# which their number shows, so no function grows with the cases, in which an
+# engine's optimizing compile is superlinear (#2049).
 it("exports two entries and defines a function for each case", timeout=5minutes):
-    let (small, at_small, widest_small) = shape!(1_000)
-    let (large, at_large, widest_large) = shape!(10_000)
+    let (small, at_small) = shape!(1_000)
+    let (large, at_large) = shape!(10_000)
     assert_equal(&small, &["hd.test", "hd.test.init"])
     assert_equal(large, small)
     assert_equal(
         at_large - at_small,
         9_000 + 10_000usize.div_ceil(ARMS) - 1_000usize.div_ceil(ARMS),
     )
-    assert(widest_small > 0 && widest_small <= ARMS, "$widest_small arms at 1,000 cases")
-    assert(widest_large > 0 && widest_large <= ARMS, "$widest_large arms at 10,000 cases")

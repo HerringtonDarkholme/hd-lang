@@ -1,6 +1,6 @@
 ## What the runtime's functions ask of the program they are written for: the
 ## std functions they call and the facts of the finished link.
-use std.collections.Set
+use std.collections.{Map, Set}
 
 use pkg.emit.code.{I32, I64}
 use pkg.emit.rt.write.{Asm, new_asm}
@@ -79,6 +79,9 @@ pub struct Program:
     ## The recursive types that cross a boundary, by number, in each of which
     ## the type's own occurrences are `LTy.Named`.
     pub named: List[LTy] = []
+    ## The one function that a slot of a trait's vtables ever holds, by the
+    ## trait and the slot, once the link knows it.
+    pub single: Map[(Hash128, u32), Sym] = Map::new()
     ## In a program that runs steps, each key a context can hold and its
     ## trait's name.
     pub step_keys: List[(u64, string)]? = .None

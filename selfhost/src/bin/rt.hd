@@ -302,30 +302,11 @@ pub fn main() -> ExitCode $ Console:
     ExitCode(0)
 
 tests:
-    use pkg.emit.rt.helper
-    use pkg.emit.unit.{LOW, Unit}
-    use pkg.low.stored.restored
+    use pkg.emit.rt.probe.unlowered
     use std.testing.{assert, assert_equal}
 
-    # What is wrong with the unit's function in the low-level IR, or `.None` if it
-    # is still in Wasm.
-    fn wrong(unit: &Unit) -> string??:
-        packed := unit.main.packed.as_ref()?
-        if packed.bytes[1] != LOW:
-            return .None
-        # How many bytes follow, and the names of its stack.
-        let at: usize = 2
-        for _ in 0..2:
-            while packed.bytes[at] >= 0x80:
-                at += 1
-            at += 1
-        .Some(restored(&packed.bytes, at).verify())
-
-    it("the runtime's functions for the native backend are well formed"):
+    it("native gets each function of the runtime in the low-level IR, well formed"):
         for (name, p) in programs():
-            if p.memory64:
-                continue
-            p = Program { ...p, native: true }
             let mut all = roots(&p)
             for h in [
                 Helper.ReleaseDrain,
@@ -336,14 +317,6 @@ tests:
                 .CycleFree,
             ]:
                 all.push(("", h))
-            let low: u32 = 0
-            for (_, h) in &all:
-                match wrong(&helper(&h, &p)):
-                    .Some(why) =>
-                        assert_equal(
-                            (name.clone(), h.clone(), why),
-                            (name.clone(), h.clone(), .None),
-                        )
-                        low += 1
-                    .None => pass
-            assert(low > 25)
+            let (looked, wrong) = unlowered(&p, &all)
+            assert_equal((name, wrong), (name.clone(), .None))
+            assert(looked > 25)

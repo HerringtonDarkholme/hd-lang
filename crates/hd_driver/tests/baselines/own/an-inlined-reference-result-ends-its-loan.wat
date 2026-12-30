@@ -249,8 +249,8 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
@@ -278,9 +278,9 @@
         br_if 0
         br 1
       end
-      i32.const 627 ;; &"slot"
+      i32.const 547 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 2
       call_indirect $table0 (param i32 i32)
       unreachable
     end

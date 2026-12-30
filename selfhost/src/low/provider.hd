@@ -45,7 +45,7 @@ pub fn entry(l: &mut Lower, c: u32, at: u32) -> Result[List[u32], string]:
 ## provider, its key and whether it brings its count along.
 pub fn make(l: &mut Lower, i: u32, base: u32, words: &List[u32]) -> Result[u32, string]:
     n := words.len() / 3
-    counts := l.facts.stated.reason(i, tag.RETAIN, AT_OPERATION, PART_ROW, 0).is_some()
+    counts := l.states(i, tag.RETAIN, AT_OPERATION, PART_ROW, 0)
     many := l.f.number(.I32, u64(n))
     rest := context(l, base)?
     c := l.given(.Helper(Helper.CtxNew), &[l.reference()], &[many, rest])[0]
@@ -86,7 +86,7 @@ pub fn pass_row(l: &mut Lower, args: &mut List[u32], i: u32) -> Result[void, str
 pub fn release(l: &mut Lower, i: u32) -> Result[void, string]:
     let .Passed(list) = l.b.call_providers(usize(i)) else:
         return .Ok(())
-    if l.facts.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_ROW, 0).is_none():
+    if !l.states(i, tag.RELEASE, AT_OPERATION, PART_ROW, 0):
         return .Ok(())
     match l.b.record(list).last():
         .Some(c) => address(l, l.one(c)?, false, false)

@@ -45,7 +45,8 @@ pub struct FunctionOrigins:
     pub before_opt: List[u32?]
     pub counts: List[CountOperation]
     ## Each instruction's bytes from the start, and its origin; the `end` that
-    ## closes the body is the last.
+    ## closes the body is the last. One of a function in the low-level IR has its
+    ## number, as its place in the bytes is of no use to a reader.
     pub instructions: List[(u32, u32?)]
     pub locals: List[string?]
     pub statics: List[(u32, StaticData)]
@@ -120,11 +121,12 @@ pub fn reason_text(r: &Reason) -> string:
         .Conservative(site) => "conservative: $site"
 
 ## Records what the emitter made, before a pass of the link runs. A function
-## that had its own passes where it was emitted has this from before those.
+## that had its own passes where it was emitted has this from before those, and one
+## in the low-level IR from its emitter.
 pub fn before(l: &mut Linker) -> void:
     for f in &mut l.m.funcs:
         match f:
-            .Some(f) if !f.cleaned => f.note_before_opt()
+            .Some(f) if !f.cleaned && !f.is_low() => f.note_before_opt()
             _ => pass
 
 ## What the numbers of a finished module are.
@@ -148,9 +150,16 @@ pub fn of(
     n: &Numbers,
 ) -> FunctionOrigins:
     let mut instructions: List[(u32, u32?)] = []
-    for (offset, at) in places:
-        instructions.push((offset, source_origin(f, origin_of(f, at))))
-    instructions.push((size, f.origin_root))
+    # Its code is gone from `f` by now.
+    low := !f.low_origins.is_empty()
+    if low:
+        for k in 0..f.low_origins.len():
+            instructions.push((u32(k), source_origin(f, f.low_origins[k])))
+        instructions.push((u32(f.low_origins.len()), f.origin_root))
+    else:
+        for (offset, at) in places:
+            instructions.push((offset, source_origin(f, origin_of(f, at))))
+        instructions.push((size, f.origin_root))
     let mut locals: List[string?] = List::filled(f.params.len() + f.locals.len(), .None)
     match &f.local_names:
         .Some(names) =>
@@ -163,7 +172,7 @@ pub fn of(
         item: f.origin_item.clone(),
         type_args: f.origin_args.clone(),
         before_opt: f.origins_before_opt.clone(),
-        counts: counts(l, id, f, places),
+        counts: if low: low_counts(f) else: counts(l, id, f, places),
         instructions,
         locals,
         statics: statics(l, f, n),
@@ -184,6 +193,24 @@ pub fn is_wrapper(l: &Linker, id: u32) -> bool:
         .Helper(.CycleTrace) => true
         .Helper(_) => l.action(id) == .Some(CountAction.Release)
         _ => false
+
+# The counts of a function in the low-level IR, each with its note.
+fn low_counts(f: &Func) -> List[CountOperation]:
+    let mut out: List[CountOperation] = []
+    for k in 0..f.low_origins.len():
+        match count_note(f, f.low_origins[k]):
+            .Some(n) =>
+                out.push(
+                    CountOperation {
+                        offset: u32(k),
+                        origin: n.origin,
+                        action: n.action.clone(),
+                        subject: n.subject.clone(),
+                        reason: n.reason.clone(),
+                    },
+                )
+            .None => pass
+    out
 
 fn counts(l: &Linker, id: u32, f: &Func, places: &List[(u32, u32)]) -> List[CountOperation]:
     wrapper := is_wrapper(l, id)

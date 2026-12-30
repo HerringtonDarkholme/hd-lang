@@ -21,7 +21,7 @@ fn photo(width: u32) -> Photo:
 >   %2 = Box #1 #0 : ()
 >   %3 = Store [$1] %1 : ()
 >   %4 = Ref mut local frame [$1] : &mut List[u8]
->   %5 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%4, 1:u8) : ()
+>   %5 = Call std/collections.list/push_in_room[u8] (%4, 1:u8) : ()
 >   %6 = LoanEnd [%4] : ()
 >   %7 = Read move [$1] : List[u8]
 >   %8 = Intrinsic Empty [] : ()
@@ -74,7 +74,7 @@ fn captured(small: Photo?) -> u32:
 >   %10 = Box #4 #0 : ()
 >   %11 = Store [$4] %9 : ()
 >   %12 = Ref mut local frame [$4] : &mut List[u32]
->   %13 = Call std/iter/FromListLiteral.literal_push for List[u32] [u32] via Impl (%12, 1:u32) : ()
+>   %13 = Call std/collections.list/push_in_room[u32] (%12, 1:u32) : ()
 >   %14 = LoanEnd [%12] : ()
 >   %15 = Read move [$4] : List[u32]
 >   %16 = Intrinsic Empty [] : ()

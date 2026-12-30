@@ -3,18 +3,17 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[string]" (func $"impl[T] Buffer[T].capacity[string]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "release_value[std.rt_tests.stage_case.Held]" (func $"release_value[std.rt_tests.stage_case.Held]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $consume (param $held i32) (result i32)
     ;; 32 |     held.id
     local.get $held
@@ -43,10 +42,10 @@
           i32.le_u
           if
             local.get $xs
-            local.get $size
             i32.const 1
-            call $collection_capacity_sum
-            call $"impl[T] List[T].reserve_for[string]"
+            call_indirect $table0 (param i32)
+            i32.const 0
+            local.set $t0
           end
           local.get $xs
           local.get $size
@@ -341,7 +340,7 @@
               local.get $t4
               i32.const 348 ;; &"a"
               i32.const 1
-              call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+              call $"push_in_room[string]"
               i32.const 0
               local.set $self.end
               local.get $t4

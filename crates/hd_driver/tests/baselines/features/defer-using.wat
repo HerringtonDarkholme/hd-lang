@@ -2,11 +2,9 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -14,7 +12,8 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Disposable for Res.dispose'1" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 10 funcref))
+  (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
     ;; 16 |         self.log.push(self.name)
     local.get $self'1
     i32.load $heap offset=8
@@ -49,20 +48,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.get $self'2
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      i32.const 4
+      call_indirect $table0 (param i32)
     end
     local.get $self'2
     i32.load $heap
@@ -119,7 +107,7 @@
     i32.add
     global.set $forbid
     local.get $t0
-    call $"impl Disposable for Res.dispose'2"
+    call $"impl Disposable for Res.dispose"
     global.get $forbid
     i32.const -1
     i32.add
@@ -148,7 +136,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -265,20 +253,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.get $ctx
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      i32.const 4
+      call_indirect $table0 (param i32)
     end
     local.get $ctx
     i32.load $heap
@@ -307,88 +284,6 @@
       i32.or
       if
         local.get $ctx
-        call $rt:release_known
-      end
-    end
-  )
-  (func $"impl Disposable for Res.dispose'2" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
-    ;; 16 |         self.log.push(self.name)
-    local.get $self'1
-    i32.load $heap offset=8
-    local.tee $self'2
-    if
-      local.get $self'2
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $self'2
-        call $retain_known
-      end
-    end
-    local.get $self'1
-    i32.load $heap
-    local.get $self'1
-    i32.load $heap offset=4
-    local.set $self'1
-    local.set $value.0
-    local.get $self'2
-    i32.load $heap offset=8
-    local.set $size
-    local.get $self'2
-    i32.load $heap offset=4
-    local.get $size
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $self'2
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
-    end
-    local.get $self'2
-    i32.load $heap
-    local.get $size
-    i32.const 8
-    i32.mul
-    i32.add
-    local.get $value.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $value.0
-      call $retain
-    end
-    local.tee $t0
-    local.get $value.0
-    i32.store $heap
-    local.get $t0
-    local.get $self'1
-    i32.store $heap offset=4
-    local.get $self'2
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=8
-    local.get $self'2
-    if
-      local.get $self'2
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $self'2
         call $rt:release_known
       end
     end

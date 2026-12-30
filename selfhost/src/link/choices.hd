@@ -10,12 +10,12 @@ use std.collections.Set
 
 use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.op
-use pkg.emit.op.{mem, with}
+use pkg.emit.op.mem
 use pkg.emit.rt.object.drop_mask
 use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
 use pkg.emit.sym.{Helper, Sym, with_parts}
 use pkg.emit.tables.TOOLCHAIN
-use pkg.emit.unit.{Func, Ins, Site}
+use pkg.emit.unit.{Ins, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.{Linker, key_of}
 use pkg.link.wide.{lowered, wide}
@@ -272,8 +272,8 @@ fn through_table(id: u32, sig: u32) -> List[Ins]:
 ## helper across all vtables in the program becomes `[drop, call target]`,
 ## and its now-unread vtable slot is cleared to `NONE`; any polymorphic or
 ## open-world dispatch expands to its vtable walk + `i32.load` + `call_indirect`.
-## A function in the low-level IR keeps its call, so the helper is a function of
-## that code, which our engine writes in place of the call.
+## A function in the low-level IR keeps its call, which our engine writes the
+## helper's code in place of (`pkg.emit.rt.slot`).
 ##
 ## Cost: one scan of the module's symbols and vtables, plus one `Edits` pass
 ## over the functions.
@@ -300,8 +300,10 @@ pub fn settle_dyn(
                 .Some(at) =>
                     target_id := l.name(&devirt[at]._2)
                     code := [ins(op.DROP), Ins.Call(target_id, Site { at: .None, tail: false })]
-                    dispatcher(l, u32(id), params, results, &code)
                     ways[u32(id)] = code
+                    # The helper is one that asks the slot so far.
+                    l.p.single[(family, slot)] = devirt[at]._2.clone()
+                    l.m.funcs[id] = .None
                     continue
                 .None => pass
         _ := indirect_reads.insert((family, slot))
@@ -313,7 +315,6 @@ pub fn settle_dyn(
         code.push(.Op(mem(op.I32_LOAD, 4 * u64(slot), 2, HEAP)))
         sig := l.signature(&(params.clone(), results.clone()))
         code.push(.CallIndirect(sig, Site { at: .None, tail: false }))
-        dispatcher(l, u32(id), params, results, &code)
         ways[u32(id)] = code
     changed := !ways.is_empty()
     if changed:
@@ -342,35 +343,6 @@ pub fn settle_dyn(
                     l.m.vtables[k].drives[d] = NONE
     if changed || (!open && l.p.optimized && !index.is_empty()):
         l.reach()
-
-# Makes helper `id` the function of `code`, which has its parameters and the
-# vtable's address on the stack. Its last call is a tail call, as in a thunk of
-# LLVM's, so a chain of calls through it takes no more stack than without it.
-fn dispatcher(
-    l: &mut Linker,
-    id: u32,
-    params: &List[u8],
-    results: &List[u8],
-    code: &List[Ins],
-) -> void:
-    let mut all = params.clone()
-    all.push(if l.p.memory64: I64 else: I32)
-    let mut body = [for k in 0..all.len() => Ins.Op(with(op.LOCAL_GET, u64(k)))]
-    for x in code:
-        body.push(
-            match x:
-                .Call(to, _) => Ins.Call(to, Site { at: .None, tail: true })
-                .CallIndirect(sig, _) => .CallIndirect(sig, Site { at: .None, tail: true })
-                _ => x.clone()
-        )
-    f := Func {
-        memory64: l.p.memory64,
-        name: "rt:dyn_dispatch",
-        params: all,
-        results: results.clone(),
-        body,
-    }
-    l.define(id, f, TOOLCHAIN)
 
 tests:
     use pkg.emit.layout.Leaf
@@ -483,7 +455,7 @@ tests:
         l.m.vtables = [VTable { slots: [1] }]
         l.retained.extend([d1, d2])
         settle_dyn(&mut l, &[(one, 0u32, Sym.Inst(key(1)))], &[[one]], false)
-        assert_equal(body(&l, d1), "get 0; get 1; Drop; call 1 tail")
+        assert_equal(body(&l, d1), "get 0; call 1 tail")
         assert_equal(
             body(&l, d2),
             "get 0; get 1; I32Load 4 2 0; I32Load 0 2 0; call_indirect 0 tail",

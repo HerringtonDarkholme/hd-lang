@@ -114,7 +114,6 @@ fn settled(f: &Func, env: &Env, called: &Called) -> bool?:
     if (
         !f.coalesced
         || f.raw.is_some()
-        || f.is_low()
         || read_whole(f, false)
         || wide.wide(&f.params, &f.results)
         || !bulk.alone(f)

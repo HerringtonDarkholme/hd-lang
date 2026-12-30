@@ -19,7 +19,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 20 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: add(2)).join())
     i64.const 2

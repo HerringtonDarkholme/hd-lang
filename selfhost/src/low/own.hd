@@ -34,7 +34,8 @@ use pkg.types.intern.NONE
 pub fn enter(l: &mut Lower, given: &List[(u32, List[u32])]) -> Result[void, string]:
     b := l.b
     root := b.sub_root[usize(l.sub)]
-    for (p, _) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_LOCAL):
+    for (p, why) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_LOCAL):
+        l.program.because(why)
         t := b.local_ty[usize(p)]
         of := given.iter().find(fn(g): g._0 == p).map(fn(g): g._1.clone())
         let .Some(vs) = of else:
@@ -46,7 +47,8 @@ pub fn enter(l: &mut Lower, given: &List[(u32, List[u32])]) -> Result[void, stri
                 count(l, t, &at, true, false)?
             continue
         count(l, t, &.Values(vs), true, false)?
-    for (p, _) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_REFERENCES):
+    for (p, why) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_REFERENCES):
+        l.program.because(why)
         let .Some((_, vs)) = given.iter().find(fn(g): g._0 == p) else:
             return .Err("an entry that counts the references of no parameter")
         portion(l, b.local_ty[usize(p)], THIN, &.Values(vs.clone()), true, false)?
@@ -83,7 +85,7 @@ pub fn shim_count(l: &mut Lower, i: u32, v: u32, retain: bool) -> Result[void, s
 ## The count that argument `k`, `r`, of call `i` takes when its callee owns the
 ## parameter and the body states that it is one more.
 pub fn argument(l: &mut Lower, i: u32, k: usize, r: u32) -> Result[void, string]:
-    if l.facts.stated.reason(i, tag.RETAIN, AT_OPERATION, PART_OPERAND, u32(k)).is_none():
+    if !l.states(i, tag.RETAIN, AT_OPERATION, PART_OPERAND, u32(k)):
         return .Ok(())
     # A constant is static data, which has no count.
     if r == NONE || is_const(r):

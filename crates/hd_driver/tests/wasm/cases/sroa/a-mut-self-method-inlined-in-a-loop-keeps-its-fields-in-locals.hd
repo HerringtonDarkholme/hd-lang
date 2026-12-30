@@ -2,7 +2,7 @@
 # @build: v8 release
 # #2365: `push` is copied into the loop, so `xs` has no address there; its
 # fields are Wasm locals (`xs.len`, `xs.buffer.ptr`), and only the cold
-# `reserve_for` call gets a spilled copy, stored before it and loaded after.
+# `grow_one` call gets a spilled copy, stored before it and loaded after.
 
 fn build(n: i64) -> List[i64]:
     let mut xs: List[i64] = List::[i64].new()

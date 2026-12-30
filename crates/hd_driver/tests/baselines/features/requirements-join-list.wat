@@ -16,8 +16,6 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[Suspend[string]]" (func $"impl[T] List[T].reserve_for[Suspend[string]]" (param i32 i32)))
   (import "fixture" "all_list[string]" (func $"all_list[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -28,7 +26,7 @@
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 32 funcref))
+  (import "fixture" "table0" (table $table0 33 funcref))
   (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 11 |     pause!()
     global.get $stack
@@ -993,7 +991,7 @@
     ;; 24 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t4 i32) (local $t9 i32) (local $t8 i32) (local $bytes i64) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $self.len i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $size i32)
+  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t4 i32) (local $t9 i32) (local $t8 i32) (local $size i32) (local $bytes i64) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t7 i32)
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
     global.get $stack
     global.get $stack_limit
@@ -1026,7 +1024,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 48
+      i32.const 40
       i32.add
       local.set $t1
     else
@@ -1081,7 +1079,7 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=12
-            local.set $self.len
+            local.set $size
             local.set $keys.buffer.capacity
             local.set $keys.len
             i32.const 40
@@ -1097,7 +1095,7 @@
             i32.const 0
             i32.store $heap offset=8
             local.get $t5
-            local.get $self.len
+            local.get $size
             i32.store $heap offset=12
             local.get $t5
             i32.const 1
@@ -1161,7 +1159,7 @@
             local.get $keys.buffer.ptr
             local.set $t3
             i32.const 0
-            local.set $self.len
+            local.set $size
             block
               loop
                 local.get $t6
@@ -1172,37 +1170,18 @@
                 i32.eqz
                 br_if 1
                 call $rt:frame'1
-                local.tee $size
+                local.tee $t7
                 local.get $keys.buffer.capacity
                 i32.store $heap offset=24
-                local.get $size
+                local.get $t7
                 local.get $keys.buffer.ptr
                 i32.store $heap offset=28
-                local.get $size
+                local.get $t7
                 local.set $keys.buffer.capacity
-                local.get $self.len
-                local.set $size
                 local.get $keys.len
                 local.get $size
                 i32.le_u
                 if
-                  i32.const -1
-                  local.get $size
-                  i32.sub
-                  local.set $keys.buffer.ptr
-                  i32.const 1
-                  local.get $keys.buffer.ptr
-                  i32.gt_u
-                  if
-                    call $rt:panic'3
-                    unreachable
-                  end
-                  local.get $size
-                  i32.const 1
-                  i32.add
-                  local.set $t7
-                  local.get $self.len
-                  local.set $keys.buffer.ptr
                   local.get $frame
                   local.get $t1
                   local.get $t8
@@ -1210,7 +1189,7 @@
                   call $rt:frame_ensure'3
                   local.set $t8
                   local.tee $frame
-                  i32.const 48
+                  i32.const 40
                   i32.add
                   local.set $t1
                   local.get $frame
@@ -1219,21 +1198,18 @@
                   local.get $frame
                   i32.const 32
                   i32.add
-                  local.tee $self.len
+                  local.tee $keys.buffer.ptr
                   local.get $t3
                   i32.store $heap
-                  local.get $self.len
+                  local.get $keys.buffer.ptr
                   local.get $keys.len
                   i32.store $heap offset=4
-                  local.get $self.len
                   local.get $keys.buffer.ptr
-                  i32.store $heap offset=8
-                  local.get $self.len
-                  local.get $t7
-                  call $"impl[T] List[T].reserve_for[Suspend[string]]"
-                  local.get $self.len
+                  i32.const 16
+                  call_indirect $table0 (param i32)
+                  local.get $keys.buffer.ptr
                   i32.load $heap
-                  local.get $self.len
+                  local.get $keys.buffer.ptr
                   i32.load $heap offset=4
                   local.set $keys.len
                   local.set $t3
@@ -1248,7 +1224,7 @@
                 local.get $size
                 i32.const 1
                 i32.add
-                local.set $self.len
+                local.set $size
                 br 0
               end
             end
@@ -1298,7 +1274,7 @@
               local.get $keys.buffer.ptr
               local.get $t6
               local.get $t5
-              local.get $self.len
+              local.get $size
               call $"all_list[string]"
               local.set $keys.buffer.capacity
               local.set $keys.len
@@ -1318,7 +1294,7 @@
                   call $rt:frame_ensure'3
                   local.set $t8
                   local.tee $frame
-                  i32.const 48
+                  i32.const 40
                   i32.add
                   local.set $t1
                   local.get $frame
@@ -1594,16 +1570,16 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=48
+      i32.load $heap offset=40
       local.set $t1
       local.get $t0
-      i32.load $heap offset=52
+      i32.load $heap offset=44
       local.set $t2
       local.get $t0
-      i32.load $heap offset=56
+      i32.load $heap offset=48
       local.set $t3
       local.get $t0
-      i32.load $heap offset=60
+      i32.load $heap offset=52
       if
         local.get $t1
         local.get $t2
@@ -1670,16 +1646,16 @@
     call $rt:frame'4
     local.tee $t0
     local.get $t1
-    i32.store $heap offset=48
+    i32.store $heap offset=40
     local.get $t0
     local.get $t2
-    i32.store $heap offset=52
+    i32.store $heap offset=44
     local.get $t0
     local.get $t3
-    i32.store $heap offset=56
+    i32.store $heap offset=48
     local.get $t0
     i32.const 1
-    i32.store $heap offset=60
+    i32.store $heap offset=52
     local.get $t0
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
@@ -1757,7 +1733,7 @@
       i32.or
       i32.store $heap offset=12
       local.get $t0
-      i32.const 48
+      i32.const 40
       i32.add
       local.get $t1
       local.set $t2

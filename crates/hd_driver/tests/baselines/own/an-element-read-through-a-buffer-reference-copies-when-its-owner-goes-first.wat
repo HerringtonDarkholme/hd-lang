@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "allocate" (func $allocate (param i32) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Item]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
@@ -14,19 +13,19 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -38,72 +37,50 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
+    local.tee $block
+    i32.const 4
+    i32.const 0
+    call $rt:new
+    local.tee $t1
+    i32.const 1
+    i32.store $heap
+    i32.const 4
+    i32.const 0
+    call $rt:new
+    local.tee $t2
+    i32.const 42
+    i32.store $heap
+    local.get $t1
+    i32.store $heap
+    local.get $block
+    local.get $t2
+    i32.store $heap offset=4
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    i32.const 2
     i32.store $heap offset=16
-    i32.const 4
-    i32.const 0
-    call $rt:new
-    local.tee $block
-    i32.const 1
-    i32.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $block
-    i32.const 4
-    i32.const 0
-    call $rt:new
-    local.tee $block
-    i32.const 42
-    i32.store $heap
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $block
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=40
     ;; 19 |     println(xs[1].n)
     i32.const 1
     local.get $t0
-    i32.load $heap offset=40
+    i32.load $heap offset=16
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=8
     i32.load $heap offset=4
     local.tee $block
     if
@@ -143,7 +120,7 @@
     local.get $provider0.vtable
     call $"println[i32]"
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"release_value[List[*mut Item]]"
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
@@ -155,100 +132,72 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
-    local.get $t0
-    ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     local.get $block
     i32.const 8
     i32.add
-    ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    i32.store $heap offset=56
-    ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
-    local.get $t0
-    i32.const 2
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=64
+    local.tee $block
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     i32.const 4
     i32.const 0
     call $rt:new
-    local.tee $block
+    local.tee $t1
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     i32.const 1
     i32.store $heap
-    local.get $t0
-    i32.const 56
-    i32.add
-    local.get $block
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     i32.const 4
     i32.const 0
     call $rt:new
-    local.tee $block
+    local.tee $t2
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     i32.const 40
     i32.store $heap
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
-    local.get $t0
-    i32.const 56
-    i32.add
+    local.get $t1
+    i32.store $heap
     local.get $block
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
-    local.get $t0
-    i32.load $heap offset=56
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=60
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=64
-    local.set $t2
+    local.get $t2
+    i32.store $heap offset=4
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     i32.const 32
     i32.const -2147483647
     call $rt:new
-    local.tee $t3
+    local.tee $t1
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     local.get $block
     i32.store $heap
-    local.get $t3
     local.get $t1
+    i32.const 2
     i32.store $heap offset=4
-    local.get $t3
-    local.get $t2
+    local.get $t1
+    i32.const 2
     i32.store $heap offset=8
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=12
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=16
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=20
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=24
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=28
-    local.get $t3
+    local.get $t1
     call $kept
-    local.get $t3
+    local.get $t1
     if
-      local.get $t3
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t3
+        local.get $t1
         call $rt:release_known
       else
         call $skipped_test
@@ -259,7 +208,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 72
+    i32.const 24
     i32.add
     global.set $stack
     return_call $"println[i32]"
