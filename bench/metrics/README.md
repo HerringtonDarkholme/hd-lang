@@ -289,7 +289,7 @@ Notes on the choices:
 
 | Script                  | Measures                                                                                                                                                                                                               | Target                                                                                                              | n/a when                                           |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `runtime` | Two matched programs per UTC day, one kernel and one other workload. `.cwasm` images on `native` vs Go and Rust. Median of three fresh processes after a preflight | Each ≤ 1.5× native | hd command requires a wrapper |
+| `runtime` | Two matched programs per UTC day, one kernel and one other workload. `.native` images on `native` vs Go and Rust. Median of three fresh processes after a preflight | Each ≤ 1.5× native | hd command requires a wrapper |
 | `allocations` | Guest allocation events per iteration | Zero for loops, at most one for a chain | Guest allocator events unavailable |
 | `size-startup-heap`     | release Wasm size of a tiny program and of the micro cases; start to first output; peak RSS of two micro cases beyond a no-work program, against Node                                                                  | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node                                                                                      | size: no `.wasm` written; heap: no `/usr/bin/time` |
 | `host-call-overhead`    | a loop of `println`, `read_text!` or `FsRead.list_dir!` minus the same loop without the call                                                                                                                           | ≤ 1 µs; ≤ 10 µs; ≤ 5 µs                                                                                             | never                                              |
@@ -321,7 +321,7 @@ Notes on the choices:
   It needs Go, Rust, Node and Python 3.11 or newer.
 - **Heap.** No portable heap counter exists, so `size-startup-heap` and
   `long-run-memory` use RSS, from `/usr/bin/time` or `ps`. A nonpositive baseline-adjusted peak on either side yields n/a.
-- **Artifacts** use the compiler's native `.cwasm` output for execution.
+- **Artifacts** use the compiler's native `.native` output for execution.
   Portable Wasm size and dead-code measurements explicitly build with
   `--format wasm`; native image bytes are never reported as Wasm bytes.
 - **Allocations** count guest events only in a checked audit runtime.

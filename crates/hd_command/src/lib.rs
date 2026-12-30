@@ -64,7 +64,7 @@ pub(crate) fn fail(message: &str) -> ExitCode {
 }
 
 /// Runs the command. On Unix the OS main thread has an 8 MiB stack, while
-/// `hd.cwasm` and user programs run on `hd_engine`'s guarded 16 MiB stack and
+/// `hd.native` and user programs run on `hd_engine`'s guarded 16 MiB stack and
 /// compiling driver jobs run on 32 MiB `WORKER_STACK` threads (`asked::deep`,
 /// `launcher::Answer::later`), so spawning an extra main thread is unnecessary
 /// and would dirty an extra TLS block and allocator segment. On Windows (where

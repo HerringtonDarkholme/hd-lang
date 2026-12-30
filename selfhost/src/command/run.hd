@@ -59,7 +59,7 @@ pub fn start!(
     if ready.module.image:
         if !choice.engine.in_process():
             return reporter.fail(
-                "a .cwasm module runs only on the engine it was built for; name it with `--engine native`, or build `--format wasm` for a portable module",
+                "a .native module runs only on the engine it was built for; name it with `--engine native`, or build `--format wasm` for a portable module",
             )
         choice.named = true
     engine := match for_module(choice, contract, &ready.module.tables):
@@ -161,10 +161,11 @@ fn how(options: &Options) -> How:
 fn is_path(word: string) -> bool:
     runnable_file(word).is_some() || word.contains("/") || word.contains("\\")
 
-## The extension of a FILE that `hd` runs: `hd`, `wasm` or `cwasm`.
+## The extension of a FILE that `hd` runs: `hd`, `wasm`, `native`, or for one
+## release `cwasm`.
 fn runnable_file(word: string) -> string?:
     extension := Path(word).extension()?.to_ascii_lowercase()
-    if ["hd", "wasm", "cwasm"].contains(&extension): .Some(extension) else: .None
+    if ["hd", "wasm", "native", "cwasm"].contains(&extension): .Some(extension) else: .None
 
 ## `hd run [NAME]`.
 pub fn run!(
@@ -373,9 +374,11 @@ fn written!(
                 "`--durable` runs a source FILE or a package target; run `hd --durable FILE.hd` or `hd run --durable`",
             ),
         )
-    image := runnable_file(file) == .Some("cwasm")
+    extension := runnable_file(file)
+    legacy := extension == .Some("cwasm")
+    image := extension == .Some("native") || legacy
     if options.release:
-        kind := if image: "cwasm" else: "wasm"
+        kind := if image: "native" else: "wasm"
         return .Err(
             reporter.fail(
                 "--release does not apply to FILE.$kind; its optimization level is recorded in the module",
@@ -407,7 +410,11 @@ fn written!(
         ready.hosts = .Packages(found.homes.clone())
         ready.table = found.program.capabilities.clone()
         ready.directory = .Some(found.files.directory)
-    .Ok(start!(ready, options, reporter))
+    json := options.json
+    status := start!(ready, options, reporter)
+    if legacy && status == 0 && !json:
+        eprintln("note: '.cwasm' was renamed to '.native'; rebuild to write '.native'")
+    .Ok(status)
 
 ## The package around the module `file`.
 fn around!(
@@ -469,8 +476,8 @@ tests:
         (
             "--release --engine native --profile=p",
             [
-                "module 0 entry=src/main.hd release native own image epochs there=/work/build/release/shop.cwasm",
-                "native 7 epochs /work/build/release/shop.cwasm",
+                "module 0 entry=src/main.hd release native own image epochs there=/work/build/release/shop.native",
+                "native 7 epochs /work/build/release/shop.native",
                 "exec 7 shop() native limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
         ),
@@ -526,10 +533,26 @@ tests:
                 "exec 7 /tmp/none/x.wasm() node limits: consent: site=/tmp/hd-run-0 0/0",
             ],
         ),
+        (
+            "/tmp/none/x.native --engine native",
+            [
+                "prebuilt /tmp/none/x.native image",
+                "exec 7 /tmp/none/x.native() native limits: consent: 0/0",
+            ],
+        ),
+        (
+            "/tmp/none/x.cwasm --engine native",
+            [
+                "prebuilt /tmp/none/x.cwasm image",
+                "exec 7 /tmp/none/x.cwasm() native limits: consent: 0/0",
+            ],
+        ),
     ], body=fn!(row: (string, List[string])):
         world := shop!()
         said := if row._0.contains("--durable"):
             "durable run abc; continue it with `hd resume abc`\n"
+        else if row._0.contains(".cwasm"):
+            "note: '.cwasm' was renamed to '.native'; rebuild to write '.native'\n"
         else:
             ""
         assert_equal(world.run!(file, row._0), (0, "", said))

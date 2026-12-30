@@ -126,7 +126,7 @@ hd notes.hd
 
 ### Prebuilt Modules
 
-`hd FILE.wasm` runs a portable Wasm module, and `hd FILE.cwasm` runs a native
+`hd FILE.wasm` runs a portable Wasm module, and `hd FILE.native` runs a native
 release artifact, without its source. FILE's extension picks the mode:
 
 ```sh
@@ -151,13 +151,13 @@ hd build/debug/greeter.wasm --cap Console=false   # refused before it starts: 10
 14. r[cli.wasm.build-level] `hd build` records its optimization level in the module, and `hd FILE.wasm` uses that level.
 15. r[cli.wasm.legacy-level] A module without a recorded optimization level runs with the dev pipeline.
 16. r[cli.wasm.release-flag] `hd FILE.wasm` rejects `--release`, because the module determines its optimization level.
-17. r[cli.native.run] When FILE ends in `.cwasm`, `hd FILE` loads and runs the native artifact without translating its Wasm program.
-18. r[cli.native.engine] A `.cwasm` artifact runs only on the engine it was built for, [`native`](#r-cli.engine.native). Selecting another engine is an error that names the artifact's engine and suggests `--format wasm` for portable output.
+17. r[cli.native.run] When FILE ends in `.native`, `hd FILE` loads and runs the native artifact without translating its Wasm program. For one release, `.cwasm` runs the same way, with a note on standard error that the extension was renamed to `.native`.
+18. r[cli.native.engine] A `.native` artifact runs only on the engine it was built for, [`native`](#r-cli.engine.native). Selecting another engine is an error that names the artifact's engine and suggests `--format wasm` for portable output.
 19. r[cli.native.host] Native artifacts use the same host imports, capability checks, arguments and exit-status protocol as prebuilt Wasm modules.
 20. r[cli.native.standalone] A native artifact contains its host and source-position metadata and requires no original source checkout to run.
 21. r[cli.native.compatibility] An unloadable native artifact, including an engine-version or CPU-target mismatch, fails with a rebuild error suggesting `hd build --release` or portable `--format wasm` output.
-22. r[cli.native.release-flag] `hd FILE.cwasm` rejects `--release`, because the native artifact already determines its release behavior.
-23. r[cli.native.no-checks] A `.cwasm` artifact that `hd build --release` wrote has no checks for a time limit or a profile's samples. `hd FILE.cwasm` with `--time-limit` or `--profile` is then an error, with status 101, before the program starts. Its message says the image was built without the checks that `--time-limit` and `--profile` need. It suggests `hd run --release` from the package, or a `--format wasm` build.
+22. r[cli.native.release-flag] `hd FILE.native` rejects `--release`, because the native artifact already determines its release behavior.
+23. r[cli.native.no-checks] A `.native` artifact that `hd build --release` wrote has no checks for a time limit or a profile's samples. `hd FILE.native` with `--time-limit` or `--profile` is then an error, with status 101, before the program starts. Its message says the image was built without the checks that `--time-limit` and `--profile` need. It suggests `hd run --release` from the package, or a `--format wasm` build.
 
 > **Why.** Native output pays compilation cost at build or installation time.
 > Portable Wasm remains available for other engines and machines.
@@ -184,7 +184,7 @@ hd build/release/app.wasm --engine native --profile=cpu.json
 
 1. r[cli.sampling.run] `hd run --profile[=FILE]` and `hd FILE --profile[=FILE]` record guest stack samples of a program on `native` in Firefox profiler JSON.
 2. r[cli.sampling.output] With no joined path, the output is `profile.json` in the working directory; `--profile=FILE` chooses FILE.
-3. r[cli.sampling.names] Profiles retain hd function names in dev, release, and portable Wasm programs, and in the native program `hd run --release --engine native --profile` builds. A `.cwasm` that `hd build --release` wrote is not profiled, by [`cli.native.no-checks`](#r-cli.native.no-checks).
+3. r[cli.sampling.names] Profiles retain hd function names in dev, release, and portable Wasm programs, and in the native program `hd run --release --engine native --profile` builds. A `.native` that `hd build --release` wrote is not profiled, by [`cli.native.no-checks`](#r-cli.native.no-checks).
 4. r[cli.sampling.node] Selecting Node with `--profile` is an error that suggests `--engine native`, with status 101.
 5. r[cli.sampling.arguments] `--profile` consumes no following word; arguments after `--` remain program arguments.
 6. r[cli.sampling.empty-path] `--profile=` is an error with status 101.
@@ -693,7 +693,7 @@ hd test src/billing.hd    # the tests of module billing
 11. r[cli.build.library-only.no-artifact] A whole-package `hd build` of a package with no executable checks the package and writes no executable artifact.
 12. r[cli.build.library-only.cache] It still writes the package's interface and its entries in the [compiled cache](#compiled-cache), so a dependent's next command reuses them.
 13. r[cli.build.artifact.profile-directory] PROFILE is `release` with `--release`, and `debug` otherwise.
-14. r[cli.build.artifact.native] A release build for `native` uses the extension `.cwasm`, unless `--format wasm` requests portable output.
+14. r[cli.build.artifact.native] A release build for `native` uses the extension `.native`, unless `--format wasm` requests portable output.
 15. r[cli.build.artifact.portable] A dev build, a Node build, or a build with `--format wasm` uses `.wasm`.
 16. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
 17. r[cli.run.native-release] A release `hd run` on `native` reuses the corresponding native build artifact when its sources, manifest and compiler settings are unchanged.
@@ -1112,12 +1112,12 @@ hd run --engine no-such-name  # a usage error: exits 101 and runs no program
 
 1. r[cli.engine.define] An **engine** is the runtime that executes a program's compiled module.
 2. r[cli.engine.offered] An implementation offers one or more engines. Which engines exist, and what they are called, is implementation-defined.
-3. r[cli.engine.flag.commands] `hd FILE`, `hd FILE.wasm`, `hd FILE.cwasm`, `hd run`, `hd build`, `hd install`, and `hd test` take `--engine NAME`, where NAME names an engine.
+3. r[cli.engine.flag.commands] `hd FILE`, `hd FILE.wasm`, `hd FILE.native`, `hd run`, `hd build`, `hd install`, and `hd test` take `--engine NAME`, where NAME names an engine.
 4. r[cli.engine.select] A command that takes `--engine` uses the engine that the flag names. Without the flag, it uses the engine that the environment variable `HD_ENGINE` names. Without both, it uses the default engine.
 5. r[cli.engine.env-empty] An empty `HD_ENGINE` counts as unset.
 6. r[cli.engine.default.shipped] The released `hd` binary defaults to [`native`](#r-cli.engine.native), running programs and tests in process.
 7. r[cli.engine.default.development] Developer and test builds of `hd` default to Node.
-8. r[cli.engine.build.target] `hd build --engine NAME` builds for that engine; portable `.wasm` output runs on every engine, while `.cwasm` output runs on that engine alone.
+8. r[cli.engine.build.target] `hd build --engine NAME` builds for that engine; portable `.wasm` output runs on every engine, while `.native` output runs on that engine alone.
 9. r[cli.engine.same-behavior] A program's output, exit status, panic categories, and panic sites are the same on every engine, as [`cli.profile.pipeline.unobservable`](#r-cli.profile.pipeline.unobservable) says of pipelines.
 10. r[cli.engine.differences] Between engines, only what [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) lists may differ.
 11. r[cli.engine.unknown] A NAME that the implementation does not offer is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure). That includes an engine that this build lacks.
@@ -1155,7 +1155,7 @@ target = "wasm64"   # the package builds for wasm64 unless --target names anothe
 3. r[cli.target.select] A command that takes `--target` builds for the target that the flag names. Without the flag, it builds for the root package's `[build] target`. Without both, it builds for `wasm32`.
 4. r[cli.target.unknown] Any other NAME is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure), and the command builds and runs nothing.
 5. r[cli.target.manifest.invalid] A `[build] target` that is not the string `wasm32` or `wasm64` is an error at its line. Error: `invalid-manifest`.
-6. r[cli.target.module] A module that `hd build` wrote keeps its target. `hd FILE.wasm` and `hd FILE.cwasm` run it on its own target and take no `--target`.
+6. r[cli.target.module] A module that `hd build` wrote keeps its target. `hd FILE.wasm` and `hd FILE.native` run it on its own target and take no `--target`.
 7. r[cli.target.engines] Every engine runs both targets, by [`cli.engine.same-behavior`](#r-cli.engine.same-behavior). Only what [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) lists, and the width of `usize`, differ between them.
 
 > **Why.** Rust (`wasm64-unknown-unknown`) and Emscripten (`-sMEMORY64`)
@@ -1788,7 +1788,7 @@ hd --durable report.hd  # save the run ID printed on standard error
 7. r[cli.durable.record] Each host call is recorded before it is made, and its result before the program receives it.
 8. r[cli.durable.fs.sync] An `FsWrite` call that writes a file's bytes, or adds, removes or renames a directory entry, syncs those to storage before its result is recorded. A write or `set_len!` through an open file syncs the file the same way. So a recorded write survives power loss. On Windows, a directory's entries are not synced, so power loss may lose a new or renamed name even when the file's bytes are kept.
 9. r[cli.durable.fs.temp] A `temp_dir!` call's directory name is drawn and recorded before the directory is made.
-10. r[cli.durable.engine] A durable run starts on [`native`](#r-cli.engine.native), and `hd resume` goes on with it on the same engine. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
+10. r[cli.durable.engine] A durable run starts on [`native`](#r-cli.engine.native), and `hd resume` goes on with it on the same engine. `--durable` with another engine, or with `FILE.wasm` or `FILE.native`, is an error with status 101, and no program runs.
 11. r[cli.durable.ordinary] A run without `--durable` keeps nothing under `.hd/runs/`.
 12. r[cli.durable.clean] `hd clean` and `hd clean --cache` keep `.hd/runs/`.
 

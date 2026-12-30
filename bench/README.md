@@ -46,10 +46,10 @@ Its executable path comes from MoonBit's JSON artifact protocol. All native
 reference build times remain outside process execution samples.
 
 With `HD_WAT=1`, builds emit named WAT beside raw Wasm. V8 builds request
-portable `.wasm`; `native` builds produce `.cwasm` before timing,
+portable `.wasm`; `native` builds produce `.native` before timing,
 so its process samples include loading and deserialization, not compilation. `scripts/ir-audit.py WORKDIR` inspects those modules.
 
-For named native samples on macOS, build with `HD_PROFILE=perfmap hd build --release --engine native`, then run `HD_PROFILE=perfmap samply record -- hd build/release/NAME.cwasm --engine native -- ARGS`; perf maps work on macOS and Linux, while `HD_PROFILE=jitdump` requires Linux.
+For named native samples on macOS, build with `HD_PROFILE=perfmap hd build --release --engine native`, then run `HD_PROFILE=perfmap samply record -- hd build/release/NAME.native --engine native -- ARGS`; perf maps work on macOS and Linux, while `HD_PROFILE=jitdump` requires Linux.
 
 The LRU and Merkle reference sources are unchanged Hanabi files pinned in their
 `SOURCE.md` records. Kostya programs preserve raw sources beside input/output

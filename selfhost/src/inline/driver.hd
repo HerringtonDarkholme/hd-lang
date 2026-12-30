@@ -1081,6 +1081,10 @@ impl[C < RowCost] Inliner[C]:
         bits := if v: 1u64 else: 0
         let mut body = constant_copy(b, .Scalar(bits))?
         body.kind = KIND_FN
+        # `b` has anchors where a flag it asks was solved before and copied
+        # into it, and none where both were solved at once. The copy is the
+        # same either way, as its hash says.
+        body.anchors.clear()
         let mut h = stable("flag-value")
         h.hash(self.policy.env.checked_body(def)?.hash)
         h.u8(u8(bits))
