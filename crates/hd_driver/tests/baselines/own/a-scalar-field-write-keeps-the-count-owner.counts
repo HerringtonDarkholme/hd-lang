@@ -100,6 +100,7 @@ fn heap(text: string) -> i64:
     let mut value = box(Record { text, n: 1 })
 > app/main/heap
 >   release *mut app.main.Record (last use)
+>   release app.main.Record [text.0] (last use)
     view := &mut value
     view.n = 7
     value.n
@@ -239,6 +240,7 @@ fn heap(text: string) -> i64:
     let mut value = box(Record { text, n: 1 })
 > app/main/heap
 >   release *mut app.main.Record (last use)
+>   release app.main.Record [text.0] (last use)
     view := &mut value
     view.n = 7
     value.n
@@ -367,6 +369,7 @@ fn heap(text: string) -> i64:
     let mut value = box(Record { text, n: 1 })
 > app/main/heap
 >   release *mut app.main.Record (last use)
+>   release app.main.Record [text.0] (last use)
     view := &mut value
     view.n = 7
     value.n
@@ -399,6 +402,6 @@ pub fn main() -> void $ Console:
 >   retain string (stored)
     println(heap(text))
 >   retain string (stored)
->   release *mut app.main.Record (last use)
+>   release app.main.Record [text.0] (last use)
     println(indexed([1]))
     println(text)

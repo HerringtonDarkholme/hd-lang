@@ -1,0 +1,223 @@
+# @dump: stdout
+# @build: dev | release | release checked
+# Boxes that escape through a multi-hop borrowing binding chain (such as
+# inlined `Map::set` -> `Map::insert` in `Em.know`), a `Pass.Lent` keeping
+# callee, a `returned_param` function that also stashes, a dereferenced
+# `&*Body` join, a `&mut` ref to a non-candidate struct, or a `*dyn Trait`
+# `&self` method using interior mutability must stay on the heap; promoted
+# non-escaping boxes must stay live across heap allocation churn.
+use std.meta.inline
+
+struct Body:
+    pub tags: List[u32] = []
+    pub ty: List[u32] = []
+
+struct Facts:
+    pub sub: List[u32] = []
+
+struct Em:
+    bodies: Map[u32, *Body]
+    b: *Body
+    facts_of: Map[u32, *Facts]
+    facts: *Facts
+    steps: u64 = 0
+
+fn facts(b: &Body, owned: &List[u32]) -> Facts:
+    let mut f = Facts { sub: List::filled(b.tags.len(), 0) }
+    for i in 0..b.tags.len():
+        f.sub[i] = b.tags[i] + u32(owned.len())
+    f
+
+fn blocks(b: &Body) -> bool:
+    for t in &b.tags:
+        if *t == 99:
+            return true
+    false
+
+fn new_em() -> Em:
+    Em { bodies: {}, b: box(Body {}), facts_of: {}, facts: box(facts(&Body {}, &[])) }
+
+impl Em:
+    fn know(&mut self, at: u32, b: *Body) -> void:
+        let mut f = facts(&*b, &[1])
+        if blocks(&*b):
+            f.sub.push(1)
+        self.facts_of[at] = box(f)
+        self.steps += u64(b.tags.len())
+        self.bodies[at] = b
+
+    fn lend_body(&mut self, at: u32, b: Body) -> void:
+        self.know(at, box(b))
+
+fn em_of_body(b: Body) -> Em:
+    let mut em = new_em()
+    em.lend_body(0, b)
+    em.b = em.bodies[&0]
+    em.facts = em.facts_of[&0]
+    em
+
+fn body(n: u32) -> Body:
+    let mut b = Body {}
+    for i in 0..n:
+        b.tags.push(i)
+    b
+
+fn sum(em: &mut Em) -> u32:
+    let s: u32 = 0
+    for i in 0..em.b.tags.len():
+        s += em.b.tags[i] + em.facts.sub[i]
+    s
+
+fn run(shape: string, n: u32, on: bool) -> u32:
+    b := match shape:
+        "a" => body(n)
+        _ => body(2 * n)
+    let mut em = em_of_body(b)
+    if !on:
+        return u32(em.b.tags.len())
+    if churn(200) != 200:
+        return 0
+    sum(&mut em)
+
+fn churn(n: u32) -> u32:
+    let mut all: List[List[u32]] = []
+    for i in 0..n:
+        all.push([77 + i, 88, 99, 1000, 2000, 3000, 4000, 5000])
+    u32(all.len())
+
+struct Holder:
+    inner: *Body
+
+@inline(.Never)
+fn steal_box_chain(dst: &mut *Body, b: *Body) -> void:
+    x := b
+    y := x
+    *dst = y
+
+@inline(.Never)
+fn steal_ref_chain(dst: &mut *Body, h: &Holder) -> void:
+    a := h
+    b := a
+    *dst = b.inner
+
+@inline(.Never)
+fn leaf_store(dst: &mut *Body, b: *Body) -> usize:
+    *dst = b
+    b.tags.len()
+
+@inline(.Never)
+fn mid_call(dst: &mut *Body, b: *Body) -> usize:
+    leaf_store(dst, b)
+
+@inline(.Never)
+fn stash_and_id(dst: &mut *Body, b: *Body) -> *Body:
+    *dst = b
+    b
+
+@inline(.Never)
+fn make_via_box_chain(out: &mut *Body) -> void:
+    let b: *Body = box(Body { tags: [11, 22, 33] })
+    steal_box_chain(out, b)
+
+@inline(.Never)
+fn make_via_ref_chain(out: &mut *Body) -> void:
+    let b: *Body = box(Body { tags: [12, 23, 34] })
+    h := Holder { inner: b }
+    steal_ref_chain(out, &h)
+
+@inline(.Never)
+fn make_via_mid_call(out: &mut *Body) -> usize:
+    let b: *Body = box(Body { tags: [13, 24, 35] })
+    mid_call(out, b)
+
+@inline(.Never)
+fn make_via_stash_and_id(out: &mut *Body) -> void:
+    let b: *Body = box(Body { tags: [14, 25, 36] })
+    _ := stash_and_id(out, b)
+
+@inline(.Never)
+fn return_via_ref_join(cond: bool) -> *Body:
+    let a: *Body = box(Body { tags: [15, 26, 37] })
+    let b: *Body = box(Body { tags: [16, 27, 38] })
+    let r: &*Body = if cond: &a else: &b
+    *r
+
+@inline(.Never)
+fn overwrite_via_mut_ref(cond: bool) -> u32:
+    let c1: *Body = box(Body { tags: [1, 2] })
+    let mut h = Holder { inner: c1 }
+    let mut other = Holder { inner: c1 }
+    let r: &mut Holder = if cond: &mut h else: &mut other
+    let c2: *Body = box(Body { tags: [17, 28, 39] })
+    *r = Holder { inner: c2 }
+    if churn(200) != 200:
+        return 0
+    h.inner.tags[0] + h.inner.tags[1] + h.inner.tags[2]
+
+trait Meter:
+    fn read(&self) -> u32
+
+struct Slot:
+    ptr: *Body
+
+struct Sneaky:
+    out: *mut Slot
+    inner: *Body
+
+impl Meter for Sneaky:
+    fn read(&self) -> u32:
+        self.out.ptr = self.inner
+        u32(self.inner.tags.len())
+
+struct PlainMeter:
+    n: u32
+
+impl Meter for PlainMeter:
+    fn read(&self) -> u32:
+        self.n
+
+@inline(.Never)
+fn measure_meter(m: *dyn Meter) -> u32:
+    m.read()
+
+@inline(.Never)
+fn escape_inner_via_dyn(out: *mut Slot, sneaky: bool) -> u32:
+    if !sneaky:
+        let p: *dyn Meter = box(PlainMeter { n: 7 })
+        return measure_meter(p)
+    let b: *Body = box(Body { tags: [18, 29, 40] })
+    let m: *dyn Meter = box(Sneaky { out, inner: b })
+    measure_meter(m)
+
+@inline(.Never)
+fn bump_body(b: *mut Body, v: u32) -> void:
+    b.tags.push(v)
+
+@inline(.Never)
+fn promoted_with_churn() -> u32:
+    b := box(Body { tags: [5, 6] })
+    bump_body(b, 7)
+    h := Holder { inner: b }
+    if churn(200) != 200:
+        return 0
+    h.inner.tags[0] + h.inner.tags[1] + h.inner.tags[2]
+
+pub fn main() -> void $ Console:
+    println("${run("a", 10, true)} ${run("b", 10, true)} ${run("b", 10, false)}")
+    let mut out1: *Body = box(Body {})
+    make_via_box_chain(&mut out1)
+    let mut out2: *Body = box(Body {})
+    make_via_ref_chain(&mut out2)
+    let mut out3: *Body = box(Body {})
+    _ := make_via_mid_call(&mut out3)
+    let mut out4: *Body = box(Body {})
+    make_via_stash_and_id(&mut out4)
+    out5 := return_via_ref_join(true)
+    out6 := box(Slot { ptr: box(Body {}) })
+    _ := escape_inner_via_dyn(out6, false)
+    _ := escape_inner_via_dyn(out6, true)
+    if churn(200) != 200:
+        return
+    println(
+        "${out1.tags[0] + out1.tags[2]} ${out2.tags[0] + out2.tags[2]} ${out3.tags[0] + out3.tags[2]} ${out4.tags[0] + out4.tags[2]} ${out5.tags[0] + out5.tags[2]} ${out6.ptr.tags[0] + out6.ptr.tags[2]} ${overwrite_via_mut_ref(true)} ${promoted_with_churn()}",
+    )

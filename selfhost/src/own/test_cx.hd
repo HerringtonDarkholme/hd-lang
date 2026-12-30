@@ -193,6 +193,9 @@ impl OwnCx for TestCx:
     fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool:
         self.keeps_args
 
+    fn noescape_arg(&self, callee: &Callee, k: usize, n: usize) -> bool:
+        !self.keeps_args
+
     fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool:
         true
 
