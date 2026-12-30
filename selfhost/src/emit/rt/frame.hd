@@ -189,7 +189,7 @@ pub fn ensure(p: &Program, key: Hash128) -> Unit:
     b.set(counted, b.number(1))
     b.place(made)
     leaves := b.then(b.pair(.And, parked, b.get(counted)))
-    first := b.named_so_far()
+    first := b.f.op.len()
     for field in &spill.row:
         value := b.load(b.reference(), b.get(at), *field)
         b.count(.Inst(p.runtime.retain), &[value], true, .Some(.Address))

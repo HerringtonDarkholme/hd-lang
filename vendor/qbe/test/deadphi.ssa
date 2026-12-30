@@ -44,7 +44,34 @@ function w $g(w %x) {
 	ret %j
 }
 
+# no run enters the loop: a value that it keeps is not a copy of itself
+export
+function w $h(w %x) {
+@start
+	%c =w copy 1
+	jnz %c, @end, @dead
+@dead
+	%y =w mul %x, 3
+	jmp @loop
+@loop
+	%i =w phi @dead 0, @next %j
+	%s =w phi @dead %y, @next %t
+	%e =w csltw %i, %x
+	jnz %e, @next, @out
+@next
+	%z =w copy 0
+	%t =w add %s, %z
+	%j =w add %i, 1
+	jmp @loop
+@out
+	%o =w add %s, %i
+	jmp @end
+@end
+	%r =w phi @start %x, @out %o
+	ret %r
+}
+
 # >>> driver
-# extern int f(int), g(int);
-# int main() { return !(f(5) == 74 && g(7) == 7 && g(-1) == 1); }
+# extern int f(int), g(int), h(int);
+# int main() { return !(f(5) == 74 && g(7) == 7 && g(-1) == 1 && h(9) == 9); }
 # <<<
