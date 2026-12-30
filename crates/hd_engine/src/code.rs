@@ -12,9 +12,10 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use sha2::{Digest as _, Sha256};
 
 use crate::compile::meta::{Extern, Meta};
+use crate::compile::program::Program;
 use crate::compile::qbe::{FRAMED, INLINED, NO_LOC, Site};
 use crate::compile::units::Units;
-use crate::compile::{self, Code};
+use crate::compile::{self, Code, Compiled};
 use crate::layout::{Layout, is_beside};
 use crate::os::{Map, page_size};
 use crate::types::{ExportType, ExternType, ImportType};
@@ -28,7 +29,7 @@ pub(crate) struct Inner {
     pub engine: Engine,
     pub meta: Meta,
     pub layout: Layout,
-    /// The module's bytes without its code.
+    /// The module's program without its code.
     rest: Bytes,
     map: Map,
     /// Where in the mapping the code is, without its constants.
@@ -128,53 +129,6 @@ pub(crate) fn module_at(pc: usize) -> Option<Module> {
     module.upgrade().map(Module)
 }
 
-/// The bytes of a module but those of its code section, whose place the
-/// offsets of its frames keep, and of the sections that only tools read. Its
-/// functions' names stay, which a profiler of the system may ask for: a module
-/// has them if it was built for one.
-fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
-    let mut out = wasm.get(..8).unwrap_or_default().to_vec();
-    let mut at = 8;
-    while at < wasm.len() {
-        let mut reader = wasmparser::BinaryReader::new(&wasm[at..], 0);
-        let bad = compile::meta::bad;
-        let id = reader.read_u8().map_err(bad)?;
-        let size = reader.read_var_u32().map_err(bad)? as usize;
-        let end = at + reader.current_position() + size;
-        let name = |wasm| wasmparser::BinaryReader::new(wasm, 0).read_string().ok();
-        // 10 is the code, and 0 a section with a name of its own.
-        if id == 10 {
-            // As many bodies, of no bytes.
-            let count = wasmparser::BinaryReader::new(&wasm[end - size..end], 0)
-                .read_var_u32()
-                .map_err(bad)?;
-            let mut empty = Vec::new();
-            let mut left = count;
-            while left > 0x7F {
-                empty.push((left & 0x7F) as u8 | 0x80);
-                left >>= 7;
-            }
-            empty.push(left as u8);
-            empty.resize(empty.len() + count as usize, 0);
-            out.push(10);
-            let mut left = empty.len();
-            while left > 0x7F {
-                out.push((left & 0x7F) as u8 | 0x80);
-                left >>= 7;
-            }
-            out.push(left as u8);
-            out.extend(empty);
-        } else if id != 0 || wasm.get(end - size..end).and_then(name) == Some("name") {
-            out.extend(
-                wasm.get(at..end)
-                    .ok_or_else(|| Error::msg("a section is cut"))?,
-            );
-        }
-        at = end;
-    }
-    Ok(out)
-}
-
 /// A file in `dir` for how often each of `sites` parts of a module's code ran,
 /// a number of eight bytes each. The code itself counts there, so the numbers
 /// are whole however the process ends. Threads do not wait for each other, so
@@ -198,7 +152,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin5");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin6");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.
@@ -301,17 +255,6 @@ impl Module {
     }
 
     fn compile(engine: &Engine, wasm: &[u8], store: Option<&mut dyn CodeStore>) -> Result<Module> {
-        let rest = without_code(wasm)?;
-        let meta = Meta::read(&rest)?;
-        // The numbers of a function's type are its hash.
-        let mut numbers = hd_base::HashMap::default();
-        for ty in &meta.types {
-            if *numbers.entry(ty.number()).or_insert(ty) != ty {
-                return Err(Error::msg(
-                    "two function types of the module have one number",
-                ));
-            }
-        }
         let store = store.map(|store| Units {
             store,
             engine: engine.compatibility(),
@@ -321,43 +264,49 @@ impl Module {
                 .finalize()
                 .into(),
         });
-        let (layout, code) = compile::compile(wasm, &meta, engine.0.config.options, store)?;
-        Module::of_code(engine, rest, meta, layout, code)
+        let made = compile::compile(wasm, engine.0.config.options, store)?;
+        Module::of_code(engine, made)
     }
 
-    /// The module of the words that the translation made of it, and of its
-    /// places.
+    /// The module of the words that the translation made of `program`, and of
+    /// its places.
     pub(crate) fn of_words(
         engine: &Engine,
-        wasm: &[u8],
+        program: &[u8],
         places: Box<[i32]>,
         parts: &[&[u8]],
     ) -> Result<Module> {
-        let rest = without_code(wasm)?;
-        let meta = Meta::read(&rest)?;
+        let rest = Program::of(program)?.without_code()?;
+        let meta = Meta::read(Program::of(&rest)?)?;
         let layout =
             Layout::new(&meta, places, 0).ok_or_else(|| Error::msg("the places are cut"))?;
         let code = compile::of_words(&meta, parts)?;
-        Module::of_code(engine, rest, meta, layout, code)
+        let made = Compiled {
+            rest,
+            meta,
+            layout,
+            code,
+        };
+        Module::of_code(engine, made)
     }
 
-    fn of_code(
-        engine: &Engine,
-        rest: Vec<u8>,
-        meta: Meta,
-        layout: Layout,
-        code: Code,
-    ) -> Result<Module> {
-        let Code {
-            image,
-            text,
-            funcs,
-            entries,
-            colds,
-            locs,
-            sites,
-            frames,
-        } = code;
+    fn of_code(engine: &Engine, made: Compiled) -> Result<Module> {
+        let Compiled {
+            rest,
+            meta,
+            layout,
+            code:
+                Code {
+                    image,
+                    text,
+                    funcs,
+                    entries,
+                    colds,
+                    locs,
+                    sites,
+                    frames,
+                },
+        } = made;
         let map = Map::from_bytes(&image)?;
         let tables = table_starts([
             funcs.len(),
@@ -517,7 +466,7 @@ impl Module {
             .collect();
         let numbers = numbers.end..rest;
         let rest = rest..rest + header.rest as usize;
-        let meta = Meta::read(&bytes[rest.clone()])?;
+        let meta = Meta::read(Program::of(&bytes[rest.clone()])?)?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
         let inner = Inner {
             engine: engine.clone(),
