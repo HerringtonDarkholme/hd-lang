@@ -1,0 +1,29 @@
+# test: a function that a build copies for each closure it is given panics in the copy whose closure writes through an alias, and only there
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.call-loan, ref.excl.alias.conflict.
+use std.meta.inline
+use std.testing.assert_equal
+
+struct Leaf:
+    n: i32
+
+@inline(.Never)
+fn hold(p: *mut Leaf, q: *mut Leaf, f: fn(*mut Leaf) -> void) -> i32:
+    r := &p.n
+    f(q)
+    *r
+
+@inline(.Never)
+fn quiet(p: *mut Leaf, q: *mut Leaf) -> i32:
+    hold(p, q, fn(x: *mut Leaf) -> void: assert_equal(x.n, 1))
+
+@inline(.Never)
+fn writes(p: *mut Leaf, q: *mut Leaf) -> i32:
+    hold(p, q, fn(x: *mut Leaf) -> void: x.n += 1) # panic: borrow-conflict
+
+tests:
+    it("only the closure that writes needs the loan"):
+        p := box(Leaf { n: 1 })
+        assert_equal(quiet(p, p), 1)
+        assert_equal(writes(p, box(Leaf { n: 1 })), 1)
+        assert_equal(quiet(p, p), 1)
+        _ := writes(p, p)

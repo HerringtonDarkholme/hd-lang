@@ -6843,6 +6843,10 @@ lang/references/dependent-results/conflicts-through-aliases/list-extend-through-
 lang/references/dependent-results/conflicts-through-aliases/loop-reads-a-list-another-argument-resizes-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
 lang/references/dependent-results/conflicts-through-aliases/match-shared-and-mut-arguments-from-aliases-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
 lang/references/dependent-results/conflicts-through-aliases/mut-argument-then-closure-pushes-through-an-alias-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
+lang/references/dependent-results/conflicts-through-aliases/a-mut-receiver-read-beside-its-own-field-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
+lang/references/dependent-results/conflicts-through-aliases/a-function-copied-for-each-closure-holds-its-own-loan-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
+lang/references/dependent-results/conflicts-through-aliases/nested-inlined-receivers-access-through-their-own-loans.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
+lang/references/dependent-results/conflicts-through-aliases/nested-inlined-receivers-hold-their-loans-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
 lang/references/dependent-results/conflicts-through-aliases/two-mut-arguments-from-aliased-pointers-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
 lang/references/dependent-results/conflicts-through-aliases/top-level-binding-written-under-a-reference-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.global
 lang/references/dependent-results/conflicts-through-aliases/top-level-list-grown-under-an-element-loop-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.global

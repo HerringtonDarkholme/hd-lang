@@ -10,6 +10,7 @@ use pkg.tir.body.{
     Body,
     LOAN_ACTIVATE,
     LOAN_EXCL,
+    L_PARAM,
     PROJ_DEREF,
     PROJ_KIND,
     READ_MOVE,
@@ -59,6 +60,16 @@ pub struct Access:
     ## What its place crosses. It reads each, or with `writes` writes the
     ## last.
     pub crossed: Crossed = Crossed {}
+    ## Per crossed object the pointer it is reached through, by its number in
+    ## the sub-body (`pkg.own.pointer.keys`), or `NONE` for one that no loan
+    ## of the function goes through; empty when none does.
+    pub keys: List[u32] = []
+    ## No reference reaches the root's object yet, or it has none in this
+    ## sub-body: the access is the store that makes its cell.
+    pub unshared: bool = false
+    ## Its first step dereferences an inlined parameter that took a lent
+    ## argument's pointer, whose loan is the argument's.
+    pub argument: bool = false
     pub writes: bool = false
     ## The owner that it reaches the place's first step through.
     pub label: u32 = 0
@@ -85,35 +96,82 @@ pub struct Prepared:
     # The locals that a closure shares, each in a cell; empty for none.
     shared: List[bool]
     pub owners: Owners
+    # Per shared local the store that makes its cell, or `NONE`, and the
+    # sub-bodies with a cell for a local; empty for none shared.
+    makes: List[u32]
+    cells: Set[(u32, u32)]
     # The instructions of each sub-body.
     from: List[u32]
     rows: List[u32]
-    ## Whether a place's root is a top-level binding, and whether a loan
-    ## begins.
+    ## The values that an inlined parameter took, in a body that begins a loan.
+    pub arguments: Set[u32]
+    ## Whether a place's root is a top-level binding.
     pub globals: bool
-    pub lends: bool
+    ## Its `LoanBegin`s, in order.
+    pub begins: List[u32]
 
 ## Cost: linear in the body.
 pub fn prepare(b: &Body) -> Prepared:
     let globals = false
-    let lends = false
+    let mut begins: List[u32] = []
     for i in 0..b.len():
         tag := b.tags[i]
         if tag == READ || tag == STORE || tag == REF:
             globals = globals || names_global(b, b.a[i])
         else if tag == LOAN_BEGIN:
-            lends = true
+            begins.push(word(i))
     subs := b.sub_root.len()
     let mut topo = Topology {}
-    if subs > 1 || lends:
+    if subs > 1 || !begins.is_empty():
         topo.build(b)
     let (from, rows) = if subs > 1:
         csr(subs, &[for i in 0..b.len() => (topo.sub[i], word(i))])
     else:
         ([0, word(b.len())], [for i in 0..b.len() => word(i)])
     shared := shared_locals(b)
+    let mut makes: List[u32] = []
+    let mut cells: Set[(u32, u32)] = Set::new()
+    if !shared.is_empty():
+        makes = first_stores(b, &topo)
+        for (sub, l, _) in &b.storage:
+            _ := cells.insert((sub, l))
     let storage: List[Root] = if globals || !shared.is_empty(): storage_roots(b) else: []
-    Prepared { topo, storage, shared, owners: owners_of(b), from, rows, globals, lends }
+    let mut arguments: Set[u32] = Set::new()
+    if !begins.is_empty():
+        for (_, argument) in &b.inlined.borrowed:
+            _ := arguments.insert(argument)
+    Prepared {
+        topo,
+        storage,
+        shared,
+        makes,
+        cells,
+        owners: owners_of(b),
+        from,
+        rows,
+        arguments,
+        globals,
+        begins,
+    }
+
+# Per local the store that declares it: the first one of all of it, in a
+# sub-body that does not capture it. A parameter has none.
+fn first_stores(b: &Body, topo: &Topology) -> List[u32]:
+    let mut captured: Set[(u32, u32)] = Set::new()
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE:
+            continue
+        for l in &b.captures(i):
+            _ := captured.insert((b.a[i], *l))
+    let mut out: List[u32] = List::filled(b.local_ty.len(), NONE)
+    for i in 0..b.len():
+        match stored_local(b, i):
+            .Some((l, true)) if out[usize(l)] == NONE && b.local_flags[usize(l)] & L_PARAM == 0 =>
+                sub := if topo.sub.is_empty(): 0 else: topo.sub[i]
+                if !captured.contains(&(sub, l)):
+                    out[usize(l)] = word(i)
+            _ => pass
+    out
 
 fn shared_locals(b: &Body) -> List[bool]:
     if b.cap_local.is_empty():
@@ -151,6 +209,13 @@ impl Prepared:
 
     fn is_shared(&self, l: u32) -> bool:
         !self.shared.is_empty() && self.shared[usize(l)]
+
+    # Whether no reference reaches the object of the binding that `crossed`
+    # starts in at instruction `i` of sub-body `sub`.
+    fn unshared(&self, crossed: &Crossed, i: u32, sub: u32) -> bool:
+        match crossed.root:
+            .Local(l) => self.makes[usize(l)] == i || !self.cells.contains(&(sub, l))
+            _ => false
 
     # Whether place `w` in a local crosses no object: it is in no cell, and no
     # step of it is a dereference. Most places are such.
@@ -290,7 +355,7 @@ pub fn accesses(
 ) -> List[Access]:
     # The sites whose shared loan becomes exclusive at their call.
     let mut activated: Set[u32] = Set::new()
-    if pre.lends:
+    if !pre.begins.is_empty():
         for i in rows:
             if b.tags[usize(*i)] == LOAN_BEGIN && b.b[usize(*i)] & LOAN_ACTIVATE != 0:
                 _ := activated.insert(b.a[usize(*i)])
@@ -336,10 +401,13 @@ fn place_access(
     p: &PlaceView,
 ) -> Access:
     i := usize(at)
+    crossed := place_crossings(cx, b, pre, pointers, p)
+    unshared := pre.unshared(&crossed, at, if pre.topo.sub.is_empty(): 0 else: pre.topo.sub[i])
     Access {
         at,
         node: b.syn[i],
-        crossed: place_crossings(cx, b, pre, pointers, p),
+        crossed,
+        unshared,
         writes: b.tags[i] == STORE || b.tags[i] == REF && mutable(cx, b.ty[i]),
         label: pre.owners.label(b, p),
         erased: if b.tags[i] == REF: erased_at(cx, b, at) else: .None

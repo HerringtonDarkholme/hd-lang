@@ -314,7 +314,7 @@ impl Linker:
         facts := match self.facts.get(&n).copied():
             .Some(w) => w
             .None =>
-                made := box(facts_of(&unpacked(b)))
+                made := box(facts_of(&unpacked(&*b)))
                 self.facts[n] = made
                 made
         let w = facts
@@ -473,7 +473,7 @@ pub fn read(p: &mut Player) -> Link:
         sub_root: List::filled(subs, 0),
         pointers,
     }
-    let mut found = unpacked(box(b))
+    let mut found = unpacked(&b)
     for f in &mut found.subs:
         for a in &mut f.accesses:
             a.node = p.next_node()

@@ -13,9 +13,20 @@ use pkg.own.pointer.facts.{
     pointer_locals,
     prepare,
 }
-use pkg.own.pointer.loans.{Loan, loans}
-use pkg.tir.body.{Body, is_call, word}
-use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, DEFAULT_CALL, READ, REF, STORE}
+use pkg.own.pointer.keys.name_pointers
+use pkg.own.pointer.loans.{Guards, Loan, loans}
+use pkg.tir.body.{Body, LOAN_ACTIVATE, is_call, word}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    LOAN_BEGIN,
+    READ,
+    REF,
+    STORE,
+}
 use pkg.tir.topo.view
 
 ## How a body uses a top-level binding, a bit each. It writes it or a place in
@@ -43,6 +54,14 @@ pub struct Global:
 pub struct Found:
     pub accesses: List[Access] = []
     pub loans: List[Loan] = []
+    ## The loans that calls hand on, and each `LoanBegin` that only makes a
+    ## two-phase loan exclusive, with that loan's place among `loans`.
+    pub guards: List[Guards] = []
+    pub activations: List[(u32, u32)] = []
+    ## How many pointers the loans go through, and those whose loans a
+    ## counter counts that closures share: its local.
+    pub keys: u32 = 0
+    pub counters: List[(u32, u32)] = []
     ## The calls, of a declaration or a value, which may do anything unless
     ## the program resolved them, and the suspensions, which always may.
     pub calls: List[u32] = []
@@ -53,6 +72,8 @@ impl Found:
         (
             self.accesses.is_empty()
             && self.loans.is_empty()
+            && self.guards.is_empty()
+            && self.counters.is_empty()
             && self.calls.is_empty()
             && self.waits.is_empty()
         )
@@ -82,10 +103,31 @@ pub fn find(cx: *dyn PointerCx, b: &Body, work: &mut usize) -> Facts:
                 found.calls.push(*i)
             if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
                 found.waits.push(*i)
-        if pre.lends:
-            found.loans = loans(cx, b, &pre, &pointers, &rows, work)
+        if !pre.begins.is_empty():
+            let (taken, guards) = loans(cx, b, &pre, &pointers, &rows, work)
+            found.activations = activations(b, &rows, &taken)
+            found.loans = taken
+            found.guards = guards
         out.push(found)
+    if !pre.begins.is_empty():
+        name_pointers(cx, b, &pre.begins, &mut out)
     Facts { subs: out, globals: globals(cx, b, &pre), dyns: dyns(cx, b) }
+
+# The activations among `rows`, each with its loan's place in `loans`.
+fn activations(b: &Body, rows: &List[u32], loans: &List[Loan]) -> List[(u32, u32)]:
+    let mut of: Map[u32, u32] = {}
+    for k in 0..loans.len():
+        if loans[k].activated:
+            of[loans[k].at] = word(k)
+    let mut out: List[(u32, u32)] = []
+    if of.is_empty():
+        return out
+    for i in rows:
+        if b.tags[usize(*i)] == LOAN_BEGIN && b.b[usize(*i)] & LOAN_ACTIVATE != 0:
+            match of.get(&b.a[usize(*i)]).copied():
+                .Some(k) => out.push((*i, k))
+                .None => pass
+    out
 
 # Cost: one pass over the rows, and the steps of the places they end at a
 # dereference.

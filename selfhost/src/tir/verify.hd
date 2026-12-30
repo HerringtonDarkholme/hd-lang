@@ -170,11 +170,12 @@ impl['a] Verifier['a]:
             || !b.takes.is_empty()
             || !b.relations.is_empty()
             || !b.text_tests.is_empty()
+            || !b.enforced.is_empty()
         ):
             self.err(
                 22,
                 NONE,
-                "forwarded reads, tail calls, exit chains, end notes, pointer facts, takes, relations or text tests before the ownership passes",
+                "forwarded reads, tail calls, exit chains, end notes, pointer facts, loan rows, takes, relations or text tests before the ownership passes",
             )
         if (
             !b.exit_drops.is_empty()

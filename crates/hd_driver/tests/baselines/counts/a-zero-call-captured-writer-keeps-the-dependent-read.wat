@@ -218,7 +218,7 @@
     i32.add
     global.set $stack
   )
-  (func $element#1 (param $env i32) (param $ctx i32) (local $previous i32) (local $t2 i32) (local $at i32) (local $t0 i32) (local $t1 i32)
+  (func $element#1 (param $env i32) (param $ctx i32) (local $at i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
     ;; 25 |     change := fn() -> void: ps[0] = box(P { name: "b" })
     local.get $env
     i32.load $heap offset=4
@@ -227,7 +227,7 @@
       i32.const 940 ;; &"b"
       i32.const 1
       local.set $ctx
-      local.set $previous
+      local.set $at
       i32.const 8
       i32.const 1
       local.set $t0
@@ -245,7 +245,7 @@
       i32.const 8
       i32.add
       local.tee $t2
-      local.get $previous
+      local.get $at
       i32.store $heap
       local.get $t2
       local.get $ctx
@@ -257,27 +257,21 @@
       local.get $env
       i32.const 4
       i32.sub
-      local.tee $previous
+      local.tee $at
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $at
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'3
         unreachable
       end
       local.get $env
-      local.get $previous
+      local.get $at
       if
-        local.get $previous
+        local.get $at
         i32.load $heap
         i32.const 4128768
         i32.and
-        local.get $at
-        i32.ne
         if
           call $rt:panic'4
           unreachable
@@ -317,9 +311,9 @@
           i32.mul
           i32.add
           i32.const 0
-          local.set $previous
+          local.set $t2
           i32.load $heap
-          local.set $previous
+          local.set $t2
           local.get $env
           local.get $at
           local.set $t0
@@ -338,10 +332,10 @@
           local.get $env
           local.get $at
           i32.store $heap
-          local.get $previous
+          local.get $t2
           call $rt:release_known
           i32.const 0
-          local.set $previous
+          local.set $t2
           br 0
         end
       end
@@ -901,7 +895,7 @@
     i32.add
     global.set $stack
   )
-  (func $field (result i32 i32) (local $t8 i32) (local $t4 i32) (local $h i32) (local $change.1 i32) (local $t3 i32) (local $t0 i32) (local $d i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t1 i32) (local $t2 i32)
+  (func $field (result i32 i32) (local $t4 i32) (local $h i32) (local $change.1 i32) (local $t3 i32) (local $t0 i32) (local $d i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t1 i32) (local $t2 i32)
     ;; 31 |     let mut h = Holder { p: box(P { name: "e" }) }
     global.get $stack
     global.get $stack_limit
@@ -1039,32 +1033,6 @@
       local.set $change.1
       local.tee $t3
       call $retain
-      local.get $t8
-      if
-        local.get $t8
-        i32.load $heap
-        local.tee $d
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t8
-          call $loan_unshare
-        else
-          local.get $t8
-          local.get $d
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t9
-        i32.const 65536
-        i32.sub
-        local.set $t9
-        i32.const 0
-        local.set $t8
-      end
       local.get $t4
       if
         local.get $t4

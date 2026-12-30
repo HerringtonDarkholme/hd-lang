@@ -19,9 +19,11 @@ use pkg.tir.owned.balance.balance
 use pkg.tir.owned.borrows.borrows
 use pkg.tir.owned.counted.counted
 use pkg.tir.owned.emptied.emptied
+use pkg.tir.owned.loans.loans
 use pkg.tir.owned.raw_owners.raw_owners
 use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
 use pkg.tir.owned.unowned.unowned
+use pkg.tir.tag.LOAN_BEGIN
 use pkg.tir.topo.topology
 use pkg.tir.verify.{VerifyError, verify_structure}
 use pkg.types.intern.NONE
@@ -101,6 +103,10 @@ pub fn each_rule(
     let mut errs: List[VerifyError] = []
     balance(b, &topo, cx, &mut errs)
     found("balance", errs)
+    if b.tags.contains(&LOAN_BEGIN):
+        let mut errs: List[VerifyError] = []
+        loans(b, &topo, &mut errs)
+        found("loans", errs)
 
 tests:
     use std.testing.{assert, assert_equal}
