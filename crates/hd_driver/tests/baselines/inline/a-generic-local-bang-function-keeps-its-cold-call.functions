@@ -434,9 +434,9 @@ rt:str
 rt:release_known
 rt:panic#0
 rt:panic#1
+rt:release_ref
 rt:panic_with
 rt:panic#2
-rt:release_ref
 rt:frame#0
 rt:poll_check
 rt:cancel_enter

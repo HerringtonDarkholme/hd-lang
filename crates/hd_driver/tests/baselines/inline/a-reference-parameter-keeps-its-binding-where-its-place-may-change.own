@@ -449,8 +449,8 @@ fn shared_local() -> f64:
 >   %83 = Box #1 #1 : ()
 >   %84 = Store [$1] %81 : ()
 >   %85 = Retain %126 Entry local $1 #0 : ()
->   %199 = Drop [$1] : ()
->   %200 = Block %194 : f64
+>   %196 = Drop [$1] : ()
+>   %197 = Block %193 : f64
     let get = fn() -> f64: list[0]
 >   %86 = Ref local [$1] : &List[f64]
 >   %87 = LoanBegin %86 #0 : ()
@@ -558,15 +558,13 @@ fn shared_local() -> f64:
 >   %188 = Drop [$3] : ()
 >   %189 = Drop [$1] : ()
     run(get)
->   %190 = Read copy [$2] : closure fn() -> f64
->   %191 = Retain %190 Value #0 : ()
->   %192 = Coerce %190 [ClosureToFn %1] : fn() -> f64
->   %193 = Retain %192 Operation operand 0 #0 : ()
->   %194 = Call app/main/run[] (%192) : f64
->   %195 = Retain %194 Operation operand 0 #0 : ()
->   %196 = Drop [%192] : ()
->   %197 = Drop [%190] : ()
->   %198 = Drop [$2] : ()
+>   %190 = Read move [$2] : closure fn() -> f64
+>   %191 = Intrinsic Empty [] : ()
+>   %192 = Coerce %190 [ClosureToFn -] : fn() -> f64
+>   %193 = Call app/main/run[] (%192) : f64
+>   %193 keeps %192
+>   %194 = Retain %193 Operation operand 0 #0 : ()
+>   %195 = Drop [%192] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
 >   storage sub 0: $0 slot, $1 cell
@@ -1035,8 +1033,8 @@ fn shared_struct() -> f64:
 >   %84 = Box #1 #1 : ()
 >   %85 = Store [$1] %83 : ()
 >   %86 = Retain %127 Entry local $1 #0 : ()
->   %200 = Drop [$1] : ()
->   %201 = Block %195 : f64
+>   %197 = Drop [$1] : ()
+>   %198 = Block %194 : f64
     let get = fn() -> f64: bag.items[0]
 >   %87 = Ref local [$1 .items] : &List[f64]
 >   %88 = LoanBegin %87 #0 : ()
@@ -1144,15 +1142,13 @@ fn shared_struct() -> f64:
 >   %189 = Drop [$3] : ()
 >   %190 = Drop [$1] : ()
     run(get)
->   %191 = Read copy [$2] : closure fn() -> f64
->   %192 = Retain %191 Value #0 : ()
->   %193 = Coerce %191 [ClosureToFn %1] : fn() -> f64
->   %194 = Retain %193 Operation operand 0 #0 : ()
->   %195 = Call app/main/run[] (%193) : f64
->   %196 = Retain %195 Operation operand 0 #0 : ()
->   %197 = Drop [%193] : ()
->   %198 = Drop [%191] : ()
->   %199 = Drop [$2] : ()
+>   %191 = Read move [$2] : closure fn() -> f64
+>   %192 = Intrinsic Empty [] : ()
+>   %193 = Coerce %191 [ClosureToFn -] : fn() -> f64
+>   %194 = Call app/main/run[] (%193) : f64
+>   %194 keeps %193
+>   %195 = Retain %194 Operation operand 0 #0 : ()
+>   %196 = Drop [%193] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
 >   storage sub 0: $0 slot, $1 cell
