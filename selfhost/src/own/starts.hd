@@ -12,6 +12,7 @@
 use std.testing.assert_equal
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{Draft, PAIR, TEXT, draft, table}
+use pkg.own.retains_cases.DYN
 use pkg.tir.body.{
     Body,
     ELABORATED,
@@ -29,6 +30,7 @@ use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
+    C_REF_TO_TRAIT_VALUE,
     CALL,
     COERCE,
     COPY_STRUCT,
@@ -105,8 +107,9 @@ fn concerns(b: &Body, cx: *dyn OwnCx) -> bool:
 
 # Whether `i` gives the start of a new allocation: a concatenation that
 # begins with a constant, which no buffer can grow into, a new string that is
-# made after no other, and a trait value that a value was made into. One made of a local reference is a
-# loan of what that names.
+# made after no other, and a trait value that a value was made into. One made
+# of a local reference is a loan of what that names, and one kept in the frame
+# has no allocation.
 fn makes_start(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
     t := b.tags[i]
     if t == INTRINSIC:
@@ -119,7 +122,7 @@ fn makes_start(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
         # One made after another string may go on in that one's buffer.
         after := b.call_args(i).any(fn(v): b.value_ty(*v) == .Some(u32(STRING)))
         return !after && cx.call_memory(&callee) == .Allocate
-    if t == COERCE && !b.same_value_coercion(i):
+    if t == COERCE && !b.same_value_coercion(i) && !b.dyn_in_frame(i):
         let .Some(from) = b.value_ty(b.a[i]) else:
             return false
         return cx.trait_value(b.ty[i]) && !cx.trait_value(from) && !cx.holds_local_ref(from)
@@ -249,6 +252,8 @@ fn marked(d: Draft) -> (usize, usize):
     b.phase = ELABORATED
     let mut cx = table()
     cx.allocates = [12]
+    cx.traits = [DYN]
+    cx.counted.push(DYN)
     run(&mut b, box(cx))
     let mut out: (usize, usize) = (0, 0)
     for i in 0..b.len():
@@ -311,6 +316,18 @@ tests:
         # A new string that may go on in another's.
         _ := d.drop_value(d.call(12, [text], TEXT))
         assert_equal(marked(d), (0, 7))
+
+    it("marks the drop of a trait value's allocation, and not of one in the frame"):
+        for framed in [false, true]:
+            let mut d = draft()
+            v := d.make(PAIR)
+            up := d.coerce(C_REF_TO_TRAIT_VALUE, v, DYN)
+            if framed:
+                kept := d.b.record(&[C_REF_TO_TRAIT_VALUE, 1])
+                d.b.body.b[usize(up)] = kept
+                assert_equal(d.b.body.dyn_in_frame(usize(up)), true)
+            _ := d.drop_value(up)
+            assert_equal(marked(d), (if framed: 0 else: 1, 1))
 
     it("follows a string through 5,000 locals and back"):
         for whole in [true, false]:
