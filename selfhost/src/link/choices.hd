@@ -235,8 +235,11 @@ fn in_order(l: &Linker, glues: &mut List[u32]) -> void:
 ## Lowers the calls that the program's facts settle: a direct call of a
 ## `@cold` function goes through the table, where no engine inlines it; a
 ## question whether anything can be cancelled is its answer; and the mark of a
-## cancellation's root is nothing.
+## cancellation's root is nothing. Native code keeps each call: no engine but
+## ours reads it.
 pub fn settle(l: &mut Linker, cold: &Set[Hash128]) -> void:
+    if l.p.native:
+        return l.reach()
     # The signature of each cold function, by symbol, and the two helpers.
     let mut ways: Map[u32, List[Ins]] = {}
     # A packed function's call of a wide signature passes a frame already.
@@ -272,7 +275,7 @@ fn through_table(id: u32, sig: u32) -> List[Ins]:
 ## helper across all vtables in the program becomes `[drop, call target]`,
 ## and its now-unread vtable slot is cleared to `NONE`; any polymorphic or
 ## open-world dispatch expands to its vtable walk + `i32.load` + `call_indirect`.
-## A function in the low-level IR keeps its call, which our engine writes the
+## Native code keeps the call of the helper, which our engine writes the
 ## helper's code in place of (`pkg.emit.rt.slot`).
 ##
 ## Cost: one scan of the module's symbols and vtables, plus one `Edits` pass
@@ -299,14 +302,19 @@ pub fn settle_dyn(
             match index.get(&(family, slot)).copied():
                 .Some(at) =>
                     target_id := l.name(&devirt[at]._2)
-                    code := [ins(op.DROP), Ins.Call(target_id, Site { at: .None, tail: false })]
-                    ways[u32(id)] = code
+                    if !l.p.native:
+                        ways[u32(id)] = [
+                            ins(op.DROP),
+                            .Call(target_id, Site { at: .None, tail: false }),
+                        ]
                     # The helper is one that asks the slot so far.
                     l.p.single[(family, slot)] = devirt[at]._2.clone()
                     l.m.funcs[id] = .None
                     continue
                 .None => pass
         _ := indirect_reads.insert((family, slot))
+        if l.p.native:
+            continue
         let mut code: List[Ins] = []
         for off in steps:
             code.push(.Op(mem(op.I32_LOAD, u64(*off), 2, HEAP)))

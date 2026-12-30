@@ -202,7 +202,7 @@ impl Copies:
         wrapper: bool,
         jumped: bool,
     ) -> (usize, usize):
-        if self.of.is_empty() || f.is_low():
+        if self.of.is_empty():
             return (0, 0)
         filtered := !only.is_empty()
         # How many instructions the copies have, and the most scratch locals one

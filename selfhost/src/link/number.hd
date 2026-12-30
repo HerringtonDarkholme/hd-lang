@@ -24,7 +24,6 @@ use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.codec.{Coded, new_out}
 use pkg.emit.rt.probe.global_class
 use pkg.emit.rt.program.{GLUE, Program}
-use pkg.emit.rt.write.BUF
 use pkg.emit.sym.{DataAddr, Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
@@ -36,6 +35,7 @@ use pkg.link.session.{Epoch, Exported, Session}
 use pkg.link.spread.{Places, Thing, spread}
 use pkg.link.statics.Shelf
 use pkg.link.wide.STACK_PAGES
+use pkg.low.func.EXCHANGE
 use pkg.low.program.{FUNCTION, GLOBAL, MEMORY, TABLE}
 use pkg.types.wire.writer
 use pkg.wasm_opt.constant.VTable
@@ -421,10 +421,13 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
                 .TableSlot(to) => _ := w.slot_of(to)
                 _ => pass
 
-    # The local stack is between the static data and the heap.
-    stack_base := (STATIC_BASE + u32(layout.bytes.len()) + 7) & ~7
+    # The local stack is between the static data and the heap. Without one the heap
+    # starts where `HeapFloor` can say so, or each static object would be taken for
+    # one that has a count.
+    data_end := STATIC_BASE + u32(layout.bytes.len())
+    stack_base := (data_end + 7) & ~7
     stacked := globals.any(fn(g): l.m.globals[*g] == Global.Stack)
-    heap_base := stack_base + (if stacked: STACK_PAGES << 16 else: 0)
+    heap_base := if stacked: stack_base + (STACK_PAGES << 16) else: (data_end + 0xFFF) & ~0xFFF
     memory := Memory { stack_base, heap_base, pages: max((heap_base + 0xFFFF) >> 16, 1) }
 
     # The types in the order that a module names them.
@@ -530,12 +533,13 @@ fn starts_of(
         global := &l.m.globals[g]
         let mut start = Start { ty: global_class(global, l.p.memory64) }
         match global:
-            # The last partial 4 KiB below the heap may take a count's slow path,
-            # which tests by itself; AArch64 compares with a rounded one at once.
+            # The last partial 4 KiB below the heap, which are the stack's, may take a
+            # count's slow path, which tests by itself; AArch64 compares with a
+            # rounded one at once.
             # A session's later module may see earlier allocations below its own.
             .HeapFloor =>
                 start.changes = false
-                start.bits = if later: 1 else: u64(max(m.heap_base & ~0xFFF, 1))
+                start.bits = if later: 1 else: u64(m.heap_base & ~0xFFF)
             .HeapTop => start.bits = u64(m.heap_base)
             .HeapEnd => start.bits = u64(m.pages) << 16
             .Stack => start.bits = u64(m.heap_base)
@@ -577,7 +581,7 @@ fn exported(
         for g in globals:
             if wanted && l.m.globals[*g] == global:
                 out.push(Export { name, kind: GLOBAL, index: w.global[*g] })
-    out.push(Export { name: "hd.x", kind: MEMORY, index: u32(BUF) })
+    out.push(Export { name: "hd.x", kind: MEMORY, index: EXCHANGE })
     # A host that lends references reads them in the heap, as the count audit
     # does, and a test runner reads a case's draws there after a trap too.
     let heap = options.lends || reports(&l.p)

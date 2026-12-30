@@ -1,8 +1,11 @@
+# fixture-runtime-profile: pending-tick
 # test: a capture that a reference reads in place ends once, in a closure that waits and in one that does not
 # Rules: fn.capture.locals.
 use std.meta.{cold, inline}
 use std.testing.assert_equal
-use std.time.{Clock, ms, sleep}
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
 
 struct Pair:
     left: string
@@ -46,23 +49,22 @@ fn plain(takes: bool) -> void:
         assert_equal(copies(), "stepsstepssteps/bcachecachecache")
         whole(&at)
 
-fn waiting!(takes: bool) -> void $ Clock:
+fn waiting!(takes: bool) -> void $ Tick:
     at := pair()
     before := fn!(takes: bool) -> string:
         text := joined(&at.left, "a")
         if takes:
             assert_equal(eat(at), 15)
-        sleep!(ms(0))
+        $.use(Tick).tick!("wait")
         text
     after := fn!(takes: bool) -> string:
-        sleep!(ms(0))
+        $.use(Tick).tick!("wait")
         text := joined(&at.left, "b")
-        sleep!(ms(0))
+        $.use(Tick).tick!("wait")
         if takes:
             assert_equal(eat(at), 15)
         text + joined(&text, "c")
-    ready := fn!() -> string:
-        joined(&at.right, "d")
+    ready := fn!() -> string: joined(&at.right, "d")
     for takes in [takes, !takes, takes]:
         assert_equal(before!(takes), "stepsstepssteps/a")
         whole(&at)
@@ -75,7 +77,7 @@ fn waiting!(takes: bool) -> void $ Clock:
         _ := unused.cancel!()
         whole(&at)
 
-pub fn main!() -> void $ Clock:
+pub fn main!() -> void $ Tick:
     for takes in [true, false]:
         plain(takes)
         waiting!(takes)

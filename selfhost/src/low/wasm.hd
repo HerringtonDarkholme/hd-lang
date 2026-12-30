@@ -929,10 +929,8 @@ impl['a] Writer['a]:
     fn load(&mut self, class: u8, size: u32, at: u32, by: u64, signed: bool) -> void:
         let (offset, memory) = (by + self.more[usize(at)], self.memory(at))
         if class == V128:
-            # ruled out: no vector crosses the boundary.
-            if memory != HEAP:
-                panic("a vector in the exchange buffer")
-            self.ins(vector_load(size, u32(offset), size.trailing_zeros()))
+            access := vector_load(size, u32(offset), size.trailing_zeros())
+            self.ins(Wasm { ...access, b: access.b | u64(memory) << 32 })
             return
         code := match (class, size, signed):
             (2, _, _) => op.F32_LOAD
@@ -950,10 +948,8 @@ impl['a] Writer['a]:
     fn store(&mut self, class: u8, size: u32, at: u32, by: u64) -> void:
         let (offset, memory) = (by + self.more[usize(at)], self.memory(at))
         if class == V128:
-            # ruled out: no vector crosses the boundary.
-            if memory != HEAP:
-                panic("a vector in the exchange buffer")
-            self.ins(vector_store(size, u32(offset), size.trailing_zeros()))
+            access := vector_store(size, u32(offset), size.trailing_zeros())
+            self.ins(Wasm { ...access, b: access.b | u64(memory) << 32 })
             return
         if class == I64 && size < 8:
             self.cut()

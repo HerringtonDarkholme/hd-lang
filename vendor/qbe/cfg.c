@@ -792,10 +792,10 @@ isarm(Blk *b)
  * `a && b` or the tag of a result, goes to the end of each that knows the
  * answer, which then jumps to where the test does.  If the block does
  * nothing but test, it goes to all of them, but for the two arms of an if
- * that ifconvert() can do without if they still meet here.  LLVM's JumpThreading does this
- * to SSA form, where values need new phis.  Here ssa() has yet to run, so a
- * copy of an instruction only sets its variable once more.  It leaves alone
- * what has phis already.
+ * that ifconvert() can do without if they still meet here.  LLVM's
+ * JumpThreading does this to SSA form, where values need new phis.  Here
+ * ssa() has yet to run, so a copy of an instruction only sets its variable
+ * once more.  It leaves alone what has phis already.
  *
  * A block that only returns goes to the end of each that jumps to it, so
  * that a way through the function which needs no frame ends without one, as

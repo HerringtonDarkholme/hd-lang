@@ -19,7 +19,6 @@ pub use self.{
     text,
     waits,
     wake,
-    write,
 }
 
 use pkg.emit.code.{I32, I64}

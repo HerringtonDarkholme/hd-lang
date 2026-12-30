@@ -46,6 +46,7 @@ use pkg.low.func.{EXCHANGE, Ty}
 use pkg.low.runtime.Rt
 use pkg.low.variant
 use pkg.low.variant.{class_ty, types}
+use pkg.low.wasm.Note
 
 let MALFORMED: string = "host-contract: a host result does not decode"
 
@@ -223,7 +224,7 @@ pub fn release_owned(
     for (from, way) in parts:
         count(b, &way, &.Values(&given.slice(usize(from), given.len())), false)
     if p.tools:
-        b.note_releases(first, "host arguments")
+        b.note_counts(first, Note { action: .Release, subject: "host arguments", reason: .LastUse })
 
 ## Decodes the result of type `t` at the buffer's start. One kept by address goes
 ## in this function's frame: the caller copies the value before it calls more.
