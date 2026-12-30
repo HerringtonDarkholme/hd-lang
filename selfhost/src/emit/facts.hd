@@ -123,8 +123,8 @@ pub fn statements(b: &Body, blk: u32) -> List[u32]:
             out.push(i)
     out
 
-## The position of the first of `items` of type `never` that code which reads
-## values follows: the block ends there.
+## The position of the first of `items` of type `never` that something follows:
+## the block ends there.
 pub fn dead_from(b: &Body, items: &List[u32], tail: u32) -> usize?:
     for k in 0..items.len():
         i := items[k]
@@ -133,12 +133,8 @@ pub fn dead_from(b: &Body, items: &List[u32], tail: u32) -> usize?:
             continue
         if b.ty[usize(i)] != NEVER:
             continue
-        let reads = tail != NONE && tail != i
-        for later in &items.slice(k + 1, items.len()):
-            u := b.tags[usize(*later)]
-            if u != tag.DROP && u != tag.LOAN_END && u != tag.RELEASE:
-                reads = true
-        return if reads: .Some(k) else: .None
+        last := k + 1 == items.len() && (tail == NONE || tail == i)
+        return if last: .None else: .Some(k)
     .None
 
 ## The value that block `blk` ends with.

@@ -41,8 +41,7 @@ fn apply(f: fn(i32) -> i32, x: i32) -> i32:
 >   local $19 result: string [read]
 >   local $23 size: usize [read]
 >   local $24 alignment: usize [read]
->   local $27 $temporary_owner: bool [read assigned]
->   %0 = Retain %212 Entry local $0 #0 : ()
+>   %0 = Retain %204 Entry local $0 #0 : ()
 fn twice[T < Display](t: T) -> i32:
     s := "$t!".repeat(2)
 >   %1 = Box #0 #0 : ()
@@ -208,9 +207,9 @@ fn twice[T < Display](t: T) -> i32:
 >   %163 = Scope %162 [] : string
 >   %164 = Store [$2] %163 : ()
 >   %165 = Retain %176 Entry local $2 #0 : ()
->   %194 = Retain %204 Entry local $2 #0 : ()
->   %211 = Drop [$2] : ()
->   %212 = Block %210 : i32
+>   %186 = Retain %196 Entry local $2 #0 : ()
+>   %203 = Drop [$2] : ()
+>   %204 = Block %202 : i32
     g := fn(n: i32): n + i32(s.len())
 >   %166 = Read copy [$3] : i32
 >   %167 = Read borrow [$2] : string
@@ -226,37 +225,31 @@ fn twice[T < Display](t: T) -> i32:
 >   %177 = Closure #1 : closure fn(i32) -> i32
 >   %178 = Retain %177 Operation captures #0 : ()
 >   %179 = Store [$4] %177 : ()
->   %180 = FlagSet [$4] #27 : ()
     apply(g, 1) + apply(fn(n: i32): n * i32(s.len()), 7)
->   %181 = Read copy [$4] : closure fn(i32) -> i32
->   %182 = Retain %181 Value #0 : ()
->   %183 = Coerce %181 [ClosureToFn %1] : fn(i32) -> i32
+>   %180 = Read move [$4] : closure fn(i32) -> i32
+>   %181 = Intrinsic Empty [] : ()
+>   %182 = Coerce %180 [ClosureToFn -] : fn(i32) -> i32
+>   %183 = Call app/main/apply[] (%182, 1:i32) : i32
+>   %183 keeps %182
 >   %184 = Retain %183 Operation operand 0 #0 : ()
->   %185 = Call app/main/apply[] (%183, 1:i32) : i32
->   %186 = Retain %185 Operation operand 0 #0 : ()
->   %187 = Drop [%183] : ()
->   %188 = Drop [%181] : ()
->   %189 = Read copy [$27] : bool
->   %190 = Drop [$4] : ()
->   %191 = Block - : ()
->   %192 = If %189 [%191 -] : ()
->   %193 = FlagClear [$4] #27 : ()
->   %195 = Read copy [$5] : i32
->   %196 = Read borrow [$2] : string
->   %197 = Call std/core/bytes_len[] (%196) : usize
->   %198 = Break L0 %197 : never
->   %199 = Block - : usize
->   %200 = Scope %199 [] : usize
->   %201 = Drop [$2] : ()
->   %202 = Prim Conv [%200] : i32
->   %203 = Prim Mul [%195 %202] : i32
->   %204 = Block %203 : i32
->   %205 = Closure #2 : fn(i32) -> i32
->   %206 = Call app/main/apply[] (%205, 7:i32) : i32
->   %207 = Retain %206 Operation operand 0 #0 : ()
->   %208 = Drop [%205] : ()
->   %209 = Drop [$2] : ()
->   %210 = Prim Add [%185 %206] : i32
+>   %185 = Drop [%182] : ()
+>   %187 = Read copy [$5] : i32
+>   %188 = Read borrow [$2] : string
+>   %189 = Call std/core/bytes_len[] (%188) : usize
+>   %190 = Break L0 %189 : never
+>   %191 = Block - : usize
+>   %192 = Scope %191 [] : usize
+>   %193 = Drop [$2] : ()
+>   %194 = Prim Conv [%192] : i32
+>   %195 = Prim Mul [%187 %194] : i32
+>   %196 = Block %195 : i32
+>   %197 = Closure #2 : fn(i32) -> i32
+>   %198 = Retain %197 Operation captures #0 : ()
+>   %199 = Call app/main/apply[] (%197, 7:i32) : i32
+>   %199 keeps %197
+>   %200 = Retain %199 Operation operand 0 #0 : ()
+>   %201 = Drop [%197] : ()
+>   %202 = Prim Add [%183 %199] : i32
 >   exit sub 0 drops [$0 $2]
 >   exit sub 1 drops [$2]
 >   exit sub 2 drops [$2]

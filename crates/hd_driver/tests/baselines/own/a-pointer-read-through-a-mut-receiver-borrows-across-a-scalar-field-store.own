@@ -1134,6 +1134,6 @@ pub fn main() -> void $ Console:
 >   %691 = If %680 [%690 -] : ()
 >   %692 = Call std/console/println[string] (%487) : ()
 >   %693 = Retain %692 Operation operand 0 #0 : ()
->   %694 = Drop [%487] : ()
+>   %694 = Drop [%487] start : ()
 >   storage sub 0: $1 cell, $2 cell, $110 slot, $111 slot
 >   summary kept [] writes
