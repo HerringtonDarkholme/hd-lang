@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $fill (param $n i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $xs.len i32) (local $t1 i32) (local $t0 i32) (local $xs i32) (local $t2 i32)
+  (func $fill (param $n i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $xs.len i32) (local $t0 i32) (local $value i32) (local $xs i32) (local $t1 i32)
     ;; 9 |     let mut xs = List::[f64].with_capacity(n)
     global.get $stack
     global.get $stack_limit
@@ -37,7 +37,9 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      br_if 0
+      if
+        br 1
+      end
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -65,12 +67,14 @@
     local.set $capacity
     ;; 10 |     for i in 0..n:
     i32.const 0
+    local.tee $t0
+    local.tee $value
     local.get $n
     i32.lt_u
     if
       local.get $n
       i64.extend_i32_u
-      local.get $t0
+      local.get $value
       i64.extend_i32_u
       i64.sub
       local.set $bytes
@@ -90,25 +94,25 @@
         local.tee $xs.len
         i32.const 8
         i32.mul
-        local.set $t1
+        local.set $t0
         local.get $alignment
         i32.const 0
-        local.get $t1
+        local.get $t0
         call $rt:memory_fill/0/0
         local.get $n
-        local.set $t1
+        local.set $t0
       end
     end
     block
       loop
-        local.get $t1
+        local.get $t0
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 11 |         xs.push(0.0)
         local.get $capacity
         local.get $xs.len
@@ -126,7 +130,7 @@
           local.get $xs.len
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $value
           local.get $xs
           local.get $alignment
           i32.store $heap
@@ -137,7 +141,7 @@
           local.get $xs.len
           i32.store $heap offset=8
           local.get $xs
-          local.get $t0
+          local.get $value
           call $"impl[T] List[T].reserve_for[f64]"
           local.get $xs
           i32.load $heap
@@ -163,63 +167,44 @@
     end
     ;; 12 |     for i in 0..n:
     local.get $n
+    local.tee $t0
     local.get $xs.len
-    i32.le_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $t2
-          local.get $n
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $t1
-          i32.const 1
-          i32.add
-          local.set $t2
+      local.get $xs.len
+      local.set $t0
+    end
+    block
+      loop
+        local.get $t1
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
     ;; 13 |         xs[i] = 1.0
-          local.get $alignment
-          local.get $t1
-          i32.const 8
-          i32.mul
-          i32.add
-          f64.const 0x1p+0
-          f64.store $heap
+        local.get $alignment
+        local.get $value
+        i32.const 8
+        i32.mul
+        i32.add
+        f64.const 0x1p+0
+        f64.store $heap
     ;; 12 |     for i in 0..n:
-          br 0
-        end
+        br 0
       end
-    else
-      block
-        loop
-          local.get $t2
-          local.get $n
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $t1
-          i32.const 1
-          i32.add
-          local.set $t2
+    end
+    local.get $t1
+    local.get $n
+    i32.lt_u
+    if
     ;; 13 |         xs[i] = 1.0
-          local.get $t1
-          local.get $xs.len
-          i32.ge_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $alignment
-          local.get $t1
-          i32.const 8
-          i32.mul
-          i32.add
-          f64.const 0x1p+0
-          f64.store $heap
+      call $rt:panic'4
+      unreachable
     ;; 12 |     for i in 0..n:
-          br 0
-        end
-      end
     end
     ;; 14 |     xs
     local.get $alignment

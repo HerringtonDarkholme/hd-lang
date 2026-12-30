@@ -1,0 +1,9 @@
+# @dump: wat
+# @build: release
+# `xs[2 * i + 1]` may wrap past the length and back into the list in a release
+# build, so no test in front of the loop stands for its check.
+fn odd(xs: &List[i64], n: usize) -> i64:
+    let s: i64 = 0
+    for i in 0..n:
+        s += xs[2 * i + 1]
+    s

@@ -78,7 +78,8 @@ fn loads(p: &Facts, x: u32) -> bool:
             return false
         v := view(b, b.a[i])
         return match v.root:
-            .Global(_, _) => true
+            # A whole scalar is a constant, or near enough to one.
+            .Global(_, _) => !v.whole()
             .Ptr(_) => true
             _ => v.has_deref(b)
     if tag == INTRINSIC:

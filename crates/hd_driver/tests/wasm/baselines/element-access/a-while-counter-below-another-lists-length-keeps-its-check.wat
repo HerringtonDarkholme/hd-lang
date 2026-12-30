@@ -2,79 +2,58 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32)
+  (func $total (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32) (local $t1 i32)
     ;; 9 |     while i < ys.len():
     local.get $ys
     i32.load $heap offset=8
     local.tee $ys
     local.get $xs
     i32.load $heap offset=8
-    local.tee $t0
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
-    i32.le_u
+    local.tee $t1
+    local.get $t0
+    i32.ge_u
     if
-      block
-        loop
-          local.get $i
-          local.get $ys
-          i32.lt_u
-          i32.eqz
-          br_if 1
+      local.get $t0
+      local.set $t1
+    end
+    block
+      loop
+        local.get $i
+        local.get $t1
+        i32.lt_u
+        i32.eqz
+        br_if 1
     ;; 10 |         s = s + xs[i]
-          local.get $s
-          local.get $xs
-          local.get $i
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          i64.add
-          local.set $s
+        local.get $s
+        local.get $xs
+        local.get $i
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        i64.add
+        local.set $s
     ;; 11 |         i = i + 1
-          local.get $i
-          i32.const 1
-          i32.add
-          local.set $i
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i
     ;; 9 |     while i < ys.len():
-          br 0
-        end
+        br 0
       end
-    else
-      block
-        loop
-          local.get $i
-          local.get $ys
-          i32.lt_u
-          i32.eqz
-          br_if 1
+    end
+    local.get $i
+    local.get $ys
+    i32.lt_u
+    if
     ;; 10 |         s = s + xs[i]
-          local.get $i
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $s
-          local.get $xs
-          local.get $i
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          i64.add
-          local.set $s
-    ;; 11 |         i = i + 1
-          local.get $i
-          i32.const 1
-          i32.add
-          local.set $i
+      call $rt:panic
+      unreachable
     ;; 9 |     while i < ys.len():
-          br 0
-        end
-      end
     end
     ;; ...
   )

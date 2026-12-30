@@ -68,7 +68,10 @@ for alias analysis). A load that a check of an innermost loop guards, such as
 the row `a[i]` of `a[i][k]`, runs in the loop's first trip, which
 `pkg.opt.prove.peel` takes out in front of it. `pkg.opt.prove.fill` puts
 one fill in front of a loop that only appends a value whose bytes are all
-equal, for the trips that the list's room covers. By the same facts, `pkg.opt.prove.decided` drops a
+equal, for the trips that the list's room covers. `pkg.opt.prove.narrow` has a
+loop whose test is `i < n` run only to the least of `n` and the lengths that it
+checks `i` or `i + 1` against, with no check in it; where it ends below `n`, the
+check that failed panics. By the same facts, `pkg.opt.prove.decided` drops a
 comparison that an earlier one of the same two values or places decides. Under the `F_SUMMARIES` flag the walk owns
 bodies callees first, in `pkg.program.walk`'s order, and records their
 release summaries ([§9](#9-release-summaries)); the inliner (`selfhost/src/inline`)

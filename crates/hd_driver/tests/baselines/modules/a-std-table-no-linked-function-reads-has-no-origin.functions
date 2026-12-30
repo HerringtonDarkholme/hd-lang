@@ -315,7 +315,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/encoding.json/parse#0
-std/encoding.json/parse#0
 rt:release_ref
 rt:panic#0
 rt:panic#1

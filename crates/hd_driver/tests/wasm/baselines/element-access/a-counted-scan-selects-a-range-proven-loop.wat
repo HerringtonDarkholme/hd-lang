@@ -5,237 +5,126 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $scan (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (param $start i32) (param $end i32) (param $needle i32) (result i32) (local $key i32)
     ;; 7 |     while at + 4 <= end:
-    local.get $start
-    local.get $end
-    i32.le_u
-    local.get $end
-    i32.const -5
-    i32.le_u
-    i32.and
-    local.get $end
-    local.get $items.len
-    i32.le_u
-    i32.and
-    if
-      block
-        loop
-          local.get $start
-          i32.const 4
-          i32.add
-          local.get $end
-          i32.le_u
-          i32.eqz
-          br_if 1
+    block
+      loop
+        local.get $start
+        i32.const 4
+        i32.add
+        local.get $end
+        i32.le_u
+        i32.eqz
+        br_if 1
     ;; 8 |         if items[at] == needle:
-          local.get $items.buffer.ptr
-          local.get $start
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.get $needle
-          i32.eq
-          br_if 1
+        local.get $start
+        local.get $items.len
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $items.buffer.ptr
+        local.get $start
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.get $needle
+        i32.eq
+        br_if 1
     ;; 10 |         if items[at + 1] == needle:
+        local.get $start
+        i32.const 1
+        i32.add
+        local.tee $key
+        local.get $items.len
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $items.buffer.ptr
+        local.get $key
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.get $needle
+        i32.eq
+        if
+    ;; 11 |             at += 1
           local.get $start
           i32.const 1
           i32.add
-          local.set $key
-          local.get $items.buffer.ptr
-          local.get $key
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.get $needle
-          i32.eq
-          if
-    ;; 11 |             at += 1
-            local.get $start
-            i32.const 1
-            i32.add
-            local.set $start
+          local.set $start
     ;; 12 |             break
-            br 2
+          br 2
     ;; 10 |         if items[at + 1] == needle:
-          end
+        end
     ;; 13 |         if items[at + 2] == needle:
+        local.get $start
+        i32.const 2
+        i32.add
+        local.tee $key
+        local.get $items.len
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $items.buffer.ptr
+        local.get $key
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.get $needle
+        i32.eq
+        if
+    ;; 14 |             at += 2
           local.get $start
           i32.const 2
           i32.add
-          local.set $key
-          local.get $items.buffer.ptr
-          local.get $key
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.get $needle
-          i32.eq
-          if
-    ;; 14 |             at += 2
-            local.get $start
-            i32.const 2
-            i32.add
-            local.set $start
+          local.set $start
     ;; 15 |             break
-            br 2
+          br 2
     ;; 13 |         if items[at + 2] == needle:
-          end
+        end
     ;; 16 |         if items[at + 3] == needle:
+        local.get $start
+        i32.const 3
+        i32.add
+        local.tee $key
+        local.get $items.len
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $items.buffer.ptr
+        local.get $key
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.get $needle
+        i32.eq
+        if
+    ;; 17 |             at += 3
           local.get $start
           i32.const 3
           i32.add
-          local.set $key
-          local.get $items.buffer.ptr
-          local.get $key
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.get $needle
-          i32.eq
-          if
-    ;; 17 |             at += 3
-            local.get $start
-            i32.const 3
-            i32.add
-            local.set $start
-    ;; 18 |             break
-            br 2
-    ;; 16 |         if items[at + 3] == needle:
-          end
-    ;; 19 |         at += 4
-          local.get $start
-          i32.const 4
-          i32.add
           local.set $start
-    ;; 7 |     while at + 4 <= end:
-          br 0
-        end
-      end
-    else
-      block
-        loop
-          local.get $start
-          i32.const 4
-          i32.add
-          local.get $end
-          i32.le_u
-          i32.eqz
-          br_if 1
-    ;; 8 |         if items[at] == needle:
-          local.get $start
-          local.get $items.len
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $items.buffer.ptr
-          local.get $start
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.get $needle
-          i32.eq
-          br_if 1
-    ;; 10 |         if items[at + 1] == needle:
-          local.get $start
-          i32.const 1
-          i32.add
-          local.tee $key
-          local.get $items.len
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $items.buffer.ptr
-          local.get $key
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.get $needle
-          i32.eq
-          if
-    ;; 11 |             at += 1
-            local.get $start
-            i32.const 1
-            i32.add
-            local.set $start
-    ;; 12 |             break
-            br 2
-    ;; 10 |         if items[at + 1] == needle:
-          end
-    ;; 13 |         if items[at + 2] == needle:
-          local.get $start
-          i32.const 2
-          i32.add
-          local.tee $key
-          local.get $items.len
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $items.buffer.ptr
-          local.get $key
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.get $needle
-          i32.eq
-          if
-    ;; 14 |             at += 2
-            local.get $start
-            i32.const 2
-            i32.add
-            local.set $start
-    ;; 15 |             break
-            br 2
-    ;; 13 |         if items[at + 2] == needle:
-          end
-    ;; 16 |         if items[at + 3] == needle:
-          local.get $start
-          i32.const 3
-          i32.add
-          local.tee $key
-          local.get $items.len
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $items.buffer.ptr
-          local.get $key
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.get $needle
-          i32.eq
-          if
-    ;; 17 |             at += 3
-            local.get $start
-            i32.const 3
-            i32.add
-            local.set $start
     ;; 18 |             break
-            br 2
+          br 2
     ;; 16 |         if items[at + 3] == needle:
-          end
-    ;; 19 |         at += 4
-          local.get $start
-          i32.const 4
-          i32.add
-          local.set $start
-    ;; 7 |     while at + 4 <= end:
-          br 0
         end
+    ;; 19 |         at += 4
+        local.get $start
+        i32.const 4
+        i32.add
+        local.set $start
+    ;; 7 |     while at + 4 <= end:
+        br 0
       end
     end
     ;; 6 |     let at = start

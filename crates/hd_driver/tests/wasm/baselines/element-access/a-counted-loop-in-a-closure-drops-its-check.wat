@@ -3,6 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[List[i32]]" (func $"impl[T] Drop for ListIntoIter[T].drop[List[i32]]" (param i32)))
@@ -68,6 +69,11 @@
         i32.const 0
         local.tee $sum
         local.set $t1
+        local.get $rows.buffer.ptr
+        local.get $rows.buffer.ptr
+        i32.ge_u
+        if
+        end
         block
           loop
             local.get $t1
@@ -91,6 +97,13 @@
             br 0
           end
         end
+        local.get $t1
+        local.get $rows.buffer.ptr
+        i32.lt_u
+        if
+          call $rt:panic'2
+          unreachable
+        end
         local.get $out.buffer.capacity
         local.get $out.len
         i32.le_u
@@ -101,7 +114,7 @@
           i32.sub
           i32.gt_u
           if
-            call $rt:panic'2
+            call $rt:panic'3
             unreachable
           end
           local.get $out.len

@@ -1,7 +1,8 @@
 ## Which instructions may write memory a reference reaches
 ## (`Lists::writes_memory`).
 use pkg.opt.prove.facts.Facts
-use pkg.tir.body.L_CAPTURED_ASSIGNED
+use pkg.opt.prove.signs.is_signed
+use pkg.tir.body.{Body, L_CAPTURED_ASSIGNED}
 use pkg.tir.facts.stored_local
 use pkg.tir.tag.{
     AND,
@@ -34,6 +35,10 @@ use pkg.tir.tag.{
     OR,
     OWN_LOANS,
     PRIM,
+    PRIM_OP,
+    P_DIV,
+    P_POW,
+    P_REM,
     READ,
     REF,
     REF_IDENTITY,
@@ -45,6 +50,7 @@ use pkg.tir.tag.{
     TO_ARM,
     UNREACHABLE,
 }
+use pkg.types.pool.{F32, F64}
 
 # The instructions that write no memory whatever their operands.
 let QUIET: List[u8] = [
@@ -121,6 +127,22 @@ pub fn is_pure(name: string) -> bool:
         "mem_load_u32" => true
         "mem_load_u64" => true
         _ => false
+
+## Whether operation `i` gives a value and does nothing else in a build that
+## checks no arithmetic: a division of integers needs a divisor that is known.
+pub fn only_computes(b: &Body, i: usize) -> bool:
+    op := b.a[i] & PRIM_OP
+    if op == P_POW:
+        return false
+    if op != P_DIV && op != P_REM:
+        return true
+    ty := b.ty[i]
+    if ty == u32(F32) || ty == u32(F64):
+        return true
+    match b.const_of(b.record_get(b.b[i], 1).unwrap_or(0)):
+        # Neither 0 nor -1 in a type of any width.
+        .Some((_, d)) => d != 0 && (d < 0x80 || (d <= 0xFFFF_FFFF && !is_signed(ty)))
+        .None => false
 
 ## Whether instruction `x` may write memory a reference reaches, or run
 ## code that does: anything but a value, a control instruction, a loan

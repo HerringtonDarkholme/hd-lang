@@ -76,67 +76,36 @@
     local.set $xs.buffer.capacity
     local.set $xs.buffer.ptr
     ;; 25 |     println("${small(&xs, 3)} ${wide(&xs, 2)}")
-    i32.const 2
-    local.get $block
-    i32.lt_u
-    if
-      block
-        loop
-          local.get $i'1
-          i32.const 3
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $total'1
-          local.get $xs.buffer.ptr
-          local.get $i'1
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total'1
-          local.get $i'1
-          i32.const 1
-          i32.add
-          i32.const 255
-          i32.and
-          local.set $i'1
-          br 0
+    block
+      loop
+        local.get $i'1
+        i32.const 3
+        i32.lt_u
+        i32.eqz
+        br_if 1
+        local.get $i'1
+        local.get $block
+        i32.ge_u
+        if
+          call $rt:panic'2
+          unreachable
         end
-      end
-    else
-      block
-        loop
-          local.get $i'1
-          i32.const 3
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $i'1
-          local.get $block
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $total'1
-          local.get $xs.buffer.ptr
-          local.get $i'1
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total'1
-          local.get $i'1
-          i32.const 1
-          i32.add
-          i32.const 255
-          i32.and
-          local.set $i'1
-          br 0
-        end
+        local.get $total'1
+        local.get $xs.buffer.ptr
+        local.get $i'1
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $total'1
+        local.get $i'1
+        i32.const 1
+        i32.add
+        i32.const 255
+        i32.and
+        local.set $i'1
+        br 0
       end
     end
     local.get $total'1
@@ -389,73 +358,39 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    local.get $n
-    local.get $t0
-    i32.le_u
-    if
-      block
-        loop
-          local.get $i
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+    block
+      loop
+        local.get $i
+        local.get $n
+        i32.lt_u
+        i32.eqz
+        br_if 1
     ;; 11 |         total += xs[i]
-          local.get $total
-          local.get $xs
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total
-    ;; 12 |         i += 1
-          local.get $i
-          i32.const 1
-          i32.add
-          i32.const 255
-          i32.and
-          local.set $i
-    ;; 10 |     while i < n:
-          br 0
+        local.get $i
+        local.get $t0
+        i32.ge_u
+        if
+          call $rt:panic'2
+          unreachable
         end
-      end
-    else
-      block
-        loop
-          local.get $i
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
-    ;; 11 |         total += xs[i]
-          local.get $i
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $total
-          local.get $xs
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total
+        local.get $total
+        local.get $xs
+        local.get $i
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $total
     ;; 12 |         i += 1
-          local.get $i
-          i32.const 1
-          i32.add
-          i32.const 255
-          i32.and
-          local.set $i
+        local.get $i
+        i32.const 1
+        i32.add
+        i32.const 255
+        i32.and
+        local.set $i
     ;; 10 |     while i < n:
-          br 0
-        end
+        br 0
       end
     end
     ;; 13 |     total

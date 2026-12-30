@@ -39,67 +39,36 @@
       i32.load $heap
       local.set $total
     ;; 11 |     for i in 0..n:
-      local.get $n
-      local.get $next
-      i32.le_u
-      if
-        block
-          loop
-            local.get $header
-            local.get $n
-            i32.ge_u
-            br_if 1
-            local.get $header
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $header
+      block
+        loop
+          local.get $header
+          local.get $n
+          i32.ge_u
+          br_if 1
+          local.get $header
+          local.tee $value
+          i32.const 1
+          i32.add
+          local.set $header
     ;; 12 |         total += old[i]
-            local.get $total
-            local.get $old
-            local.get $value
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            i32.add
-            local.set $total
-    ;; 11 |     for i in 0..n:
-            br 0
+          local.get $value
+          local.get $next
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
           end
-        end
-      else
-        block
-          loop
-            local.get $header
-            local.get $n
-            i32.ge_u
-            br_if 1
-            local.get $header
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $header
-    ;; 12 |         total += old[i]
-            local.get $value
-            local.get $next
-            i32.ge_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $total
-            local.get $old
-            local.get $value
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            i32.add
-            local.set $total
+          local.get $total
+          local.get $old
+          local.get $value
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.add
+          local.set $total
     ;; 11 |     for i in 0..n:
-            br 0
-          end
+          br 0
         end
       end
     end

@@ -1,7 +1,8 @@
 ## Check elimination over owned TIR. Each vector access whose index its
 ## loop's table bounds loses its check; in release, divisions of nonnegative
 ## operands divide unsigned, invariant loads leave their loops, decided
-## bounds guards become constants, and repeated loads read once; where
+## bounds guards become constants, a loop runs only as far as the lists it
+## indexes, and repeated loads read once; where
 ## arithmetic is checked, a sum whose exact result is in range loses its
 ## overflow check.
 ##
@@ -14,6 +15,7 @@ use pkg.opt.prove.facts.facts
 use pkg.opt.prove.fill
 use pkg.opt.prove.load_reuse
 use pkg.opt.prove.loop_loads
+use pkg.opt.prove.narrow
 use pkg.opt.prove.signs
 use pkg.opt.prove.table.{UNCHECKED, proofs}
 use pkg.tir.body.{Body, Callee, L_PARAM, Place, PlaceRoot, READ_COPY, is_const, word}
@@ -76,6 +78,11 @@ pub fn counted(b: &mut Body, cx: *dyn Cx, release: bool, work: *mut usize) -> Re
         if done.is_ok():
             done = loop_loads.run(&mut p)
         if done == .Ok(true):
+            swap(b, &mut p.b)
+            p = facts(b, cx, work)
+        if done.is_ok():
+            done = narrow.run(&mut p)
+        if done == .Ok(true) && reuses:
             swap(b, &mut p.b)
             p = facts(b, cx, work)
     let mut end: Result[void, string] = match done:

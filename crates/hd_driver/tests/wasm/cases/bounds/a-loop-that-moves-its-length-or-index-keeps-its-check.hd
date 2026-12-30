@@ -1,11 +1,9 @@
 # @dump: wat
 # @build: release
-# expected: every loop here keeps its per-iteration check and gets no
-# version (#2917). `square` indexes by `i * i`, which is not affine in
-# `i`. `grow` pushes, so the length changes inside the loop. `huge`
-# scales by more than the guard can multiply without overflow, and
-# `before` reads `xs[i - 1]`, which wraps at `i = 0`. `shrink` pops in
-# the body, so the array changes under the read.
+# Every loop here keeps its check on each trip. `square` indexes by `i * i`,
+# and `huge` by a product that may wrap. `grow` pushes, and `shrink` pops, so
+# the length changes in the loop. `before` reads `xs[i - 1]`, which wraps at
+# `i = 0`.
 fn square(xs: &List[i64], n: usize) -> i64:
     let s: i64 = 0
     for i in 0..n:

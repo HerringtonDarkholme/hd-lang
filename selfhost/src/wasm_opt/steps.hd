@@ -2,7 +2,6 @@
 ## `optimize` is all of them, as one step ([`pkg.wasm_opt.module`]).
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
-use pkg.wasm_opt.bounds
 use pkg.wasm_opt.buried
 use pkg.wasm_opt.byte_search
 use pkg.wasm_opt.coalesce
@@ -68,7 +67,6 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "tables" => _ := tables.run(f, &mut l.records)
             "tail-calls" => _ := tail.run(f, l.syms[k], &results, env)
             "rotate" => _ := rotate.run(f)
-            "version-bounds" => _ := bounds.run(f)
             _ => panic("no pass $name")
 
 # Runs the whole optimizer on the module of `l`. A function that no other one

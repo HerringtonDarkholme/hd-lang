@@ -424,77 +424,56 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_changed (param $n i32) (result i32) (local $t1 i32) (local $capacity i32) (local $t3 i32) (local $t0 i32) (local $sum i32) (local $t2 i32)
+  (func $probe_changed (param $n i32) (result i32) (local $t1 i32) (local $capacity i32) (local $t2 i32) (local $t0 i32) (local $sum i32) (local $t3 i32)
     ;; ...
     ;; 15 |     for i in 0..n:
+    local.get $n
     local.get $t0
     i32.load $heap offset=16
     local.set $t1
     local.get $t0
     i32.load $heap offset=8
     local.set $capacity
-    local.get $n
+    local.tee $t2
     local.get $t1
-    i32.le_u
+    i32.ge_u
     if
-      block
-        loop
-          local.get $t2
-          local.get $n
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $t3
-          i32.const 1
-          i32.add
-          local.set $t2
+      local.get $t1
+      local.set $t2
+    end
+    block
+      loop
+        local.get $t3
+        local.get $t2
+        i32.ge_u
+        br_if 1
+        local.get $t3
+        local.tee $t1
+        i32.const 1
+        i32.add
+        local.set $t3
     ;; 16 |         sum += xs[i]
-          local.get $sum
-          local.get $capacity
-          local.get $t3
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $sum
+        local.get $sum
+        local.get $capacity
+        local.get $t1
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $sum
     ;; 15 |     for i in 0..n:
-          br 0
-        end
+        br 0
       end
-    else
-      block
-        loop
-          local.get $t2
-          local.get $n
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $t3
-          i32.const 1
-          i32.add
-          local.set $t2
+    end
+    local.get $t3
+    local.get $n
+    i32.lt_u
+    if
     ;; 16 |         sum += xs[i]
-          local.get $t3
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $sum
-          local.get $capacity
-          local.get $t3
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $sum
+      call $rt:panic
+      unreachable
     ;; 15 |     for i in 0..n:
-          br 0
-        end
-      end
     end
     local.get $t0
     i32.const 8
