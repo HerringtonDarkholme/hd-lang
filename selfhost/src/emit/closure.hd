@@ -21,7 +21,6 @@ use pkg.emit.own.{again, because, count_locals, operation_reason, retain_copy}
 use pkg.emit.indirect
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.provider
-use pkg.emit.request.OPTIMIZED
 use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym, with_parts}
 use pkg.emit.value.held_in
 use pkg.memory.environments
@@ -513,8 +512,7 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     results := em.classes_of(em.ty_of(i))?
     match em.calls.get(&i):
         .Some(.KnownClosure(key)) =>
-            if !em.link.on(OPTIMIZED):
-                em.closures[key] = (params, (*results).clone())
+            em.closures[key] = (params, (*results).clone())
             em.code.call(.Inst(key))
         _ =>
             if !is_const(callee) && em.b.tags[usize(callee)] == tag.ENV_OF:
