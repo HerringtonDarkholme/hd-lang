@@ -87,7 +87,7 @@ fn by_value(m: Members, i: usize) -> usize:
 >   %12 = Read copy [$2] : usize
 >   %13 = Call app/main/impl Members.at[] (%10, %12) : usize
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot flagged
 
 fn by_reference(m: Members, i: usize) -> usize:
     m.peek(m.infos[i].position)

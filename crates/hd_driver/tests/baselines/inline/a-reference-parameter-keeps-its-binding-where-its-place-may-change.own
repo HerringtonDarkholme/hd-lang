@@ -568,8 +568,8 @@ fn shared_local() -> f64:
 >   %197 = Drop [$2] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
->   storage sub 0: $0 slot, $1 cell
->   storage sub 1: $1 cell
+>   storage sub 0: $0 slot, $1 cell captured
+>   storage sub 1: $1 cell captured
 >   summary kept [] writes
 
 fn element(rows: &mut List[List[f64]]) -> void:
@@ -1153,8 +1153,8 @@ fn shared_struct() -> f64:
 >   %198 = Drop [$2] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
->   storage sub 0: $0 slot, $1 cell
->   storage sub 1: $1 cell
+>   storage sub 0: $0 slot, $1 cell captured
+>   storage sub 1: $1 cell captured
 >   summary kept [] writes
 
 fn through_pointer(p: *mut Bag) -> void:

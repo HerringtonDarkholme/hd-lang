@@ -30,6 +30,7 @@ pub use self.{
     slots,
     spans,
     splice,
+    storage,
     stores,
     tag,
     tag_map,

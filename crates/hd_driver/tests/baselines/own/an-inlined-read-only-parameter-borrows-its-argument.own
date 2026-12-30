@@ -34,7 +34,7 @@ app/main/total_len
   %32 = LoanEnd [$3] : ()
   %33 = Drop [$2] : ()
   exit sub 0 drops [$0]
-  storage sub 0: $2 slot, $4 slot
+  storage sub 0: $2 slot, $4 slot unfilled
 == @build: release
 app/main/total_len
   local $0 parts: List[string] [param read]

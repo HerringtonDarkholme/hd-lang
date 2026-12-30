@@ -48,7 +48,7 @@ app/main/read_after_finish
   exit sub 0 drops [$0 $2]
   exit sub 0 nodes: %38 -> out
   exit sub 0 entries: %33 -> %38, %35 -> %38
-  storage sub 0: $1 cell
+  storage sub 0: $1 cell flagged
   cancel %21 releases [%4294967295]
   cancel %24 releases [%4294967295]
   cancel %32 releases [%4 %39]

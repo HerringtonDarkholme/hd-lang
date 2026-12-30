@@ -692,8 +692,6 @@ pub fn drop(em: &mut Em, i: u32, w: u32, reason: u32) -> Result[void, string]:
             return .Ok(())
         # Emitted before the store that fills it in a loop, a drop can run
         # after an earlier round's: such a local is made here.
-        if !em.locals.contains_key(&l) && !em.facts.stored[usize(l)]:
-            return .Ok(())
         ls := em.local(l)?
         release_local(em, l, ls, t)?
         if !stays:
@@ -715,7 +713,7 @@ pub fn drop(em: &mut Em, i: u32, w: u32, reason: u32) -> Result[void, string]:
     # What a closure keeps in the frame counts nothing.
     if closure.in_frame(em, v):
         return .Ok(())
-    if em.counting && em.facts.parted.contains_key(&v) && drop_rest(em, i, v)?:
+    if em.counting && em.facts.parted[usize(v)] && drop_rest(em, i, v)?:
         return .Ok(())
     release_value(em, v)
 

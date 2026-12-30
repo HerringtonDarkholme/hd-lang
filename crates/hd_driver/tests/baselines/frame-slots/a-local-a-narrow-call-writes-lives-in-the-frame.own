@@ -228,7 +228,7 @@ app/main/collect
   %237 = If %234 [%236 -] : ()
   %238 = Return - #2 : never
   exit sub 0 drops [$2]
-  storage sub 0: $2 slot, $3 slot, $4 cell
+  storage sub 0: $2 slot flagged, $3 slot, $4 cell
   summary none
   cancel %128 releases [%2147483680 %234 %4294967295]
 == @build: release checked
@@ -382,6 +382,6 @@ app/main/collect
   %163 = If %160 [%162 -] : ()
   %164 = Return - #2 : never
   exit sub 0 drops [$2]
-  storage sub 0: $2 slot, $3 slot, $4 cell
+  storage sub 0: $2 slot flagged, $3 slot, $4 cell
   summary none
   cancel %91 releases [%2147483670 %160 %4294967295]

@@ -1,0 +1,142 @@
+## What an elaborated body's statements do with the locals its storage rows
+## keep in memory, written on the rows. A backend lays out a slot by them and
+## tells whether the slot may go: the flags after its value, and what a
+## release of the local rests on. They hold for the final statements alone, so
+## elaboration writes them last, as rustc's drop elaboration fixes which drop
+## flags a body keeps before any code is made.
+##
+## A row speaks of its own sub-body's copy of the local. Its verifier rule
+## ([`stale`]) finds the same facts again, so a pass that adds or removes a
+## statement after them fails there and not in a program.
+##
+## Cost: nothing in a body with no row; else the topology, one pass over the
+## instructions and captures, and a binary search among the rows for each
+## statement that says something of a local.
+use pkg.tir.body.{
+    BOX_ZERO,
+    Body,
+    READ_MOVE,
+    ROW_ASKED,
+    ROW_CAPTURED,
+    ROW_FLAGGED,
+    ROW_KIND,
+    ROW_OPENED,
+    ROW_SPLIT,
+    ROW_UNFILLED,
+}
+use pkg.tir.tag.{BOX, FLAG_CLEAR, FLAG_SET, INTRINSIC, READ, STORE}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+
+## Writes what the statements of `b` say of each storage row.
+pub fn note(b: &mut Body) -> void:
+    if b.storage.is_empty():
+        return
+    found := facts(b, &topology(b))
+    for k in 0..found.len():
+        b.storage[k]._2 = b.storage[k]._2 & ROW_KIND | found[k]
+
+## The rows of `b` that do not say what its statements do, by position.
+pub fn stale(b: &Body, topo: &Topology) -> List[usize]:
+    if b.storage.is_empty():
+        return []
+    found := facts(b, topo)
+    [for k in 0..found.len() if b.storage[k]._2 & ~ROW_KIND != found[k] => k]
+
+# By row, the facts that hold.
+fn facts(b: &Body, topo: &Topology) -> List[u8]:
+    let mut out: List[u8] = List::filled(b.storage.len(), 0)
+    let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
+    for l in &b.cap_local:
+        captured[usize(*l)] = true
+    for k in 0..out.len():
+        if captured[usize(b.storage[k]._1)]:
+            out[k] = ROW_CAPTURED
+    for i in 0..b.len():
+        let (l, says) = said(b, i)
+        if says == 0:
+            continue
+        match b.storage_row(topo.sub[i], l):
+            .Some(k) => out[k] |= says
+            .None => pass
+    out
+
+# The local that instruction `i` says something of and what, 0 for nothing. A
+# place behind a dereference is another local's, or none's.
+fn said(b: &Body, i: usize) -> (u32, u8):
+    t := b.tags[i]
+    if t == BOX:
+        return (b.a[i], if b.b[i] & BOX_ZERO != 0: ROW_UNFILLED else: 0)
+    let word = b.a[i]
+    if t == INTRINSIC:
+        match b.cell_flag_place(i):
+            .Some((_, asked)) => word = asked
+            .None => return (NONE, 0)
+    else if t != FLAG_SET && t != FLAG_CLEAR && t != STORE && (t != READ || b.b[i] != READ_MOVE):
+        return (NONE, 0)
+    p := view(b, word)
+    let .Some(l) = p.local() else:
+        return (NONE, 0)
+    whole := p.whole()
+    owned := !p.has_deref(b)
+    if t == INTRINSIC:
+        return (l, if owned: ROW_ASKED else: 0)
+    if t == STORE:
+        return (l, if whole && b.b[i] == NONE: ROW_UNFILLED else: 0)
+    if t == READ:
+        return (l, if owned && !whole: ROW_OPENED else: 0)
+    (l, if owned && !whole: ROW_FLAGGED | ROW_SPLIT else: ROW_FLAGGED)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{Draft, PAIR, TEXT, draft}
+    use pkg.tir.body.{BARE_LOCAL, Place, Proj, READ_COPY}
+    use pkg.types.pool.VOID
+
+    # The facts of the row of a local pair, of which `make` says something.
+    fn noted(make: fn(&mut Draft, u32) -> void) -> u8:
+        let mut d = draft()
+        l := d.local(PAIR)
+        make(&mut d, l)
+        let mut b = d.body()
+        b.storage = [(0, l, 1)]
+        before := b.clone()
+        note(&mut b)
+        says := b.storage[0]._2 & ~ROW_KIND
+        assert_equal(b.storage[0]._2 & ROW_KIND, 1)
+        # The row as it was is stale if there was anything to say.
+        topo := topology(&b)
+        assert_equal(stale(&b, &topo), [])
+        assert_equal(stale(&before, &topo).len(), if says == 0: 0usize else: 1)
+        says
+
+    fn mark(d: &mut Draft, tag: u8, l: u32, proj: List[Proj], word: u32) -> void:
+        at := d.b.place(&Place { root: .Local(l), proj })
+        _ := d.b.emit(tag, at, word, u32(VOID), 1)
+
+    it("a flag of a part splits the local, not one of what it refers to"):
+        assert_equal(noted(fn(d, l): mark(d, FLAG_CLEAR, l, [], 0)), ROW_FLAGGED)
+        part := noted(fn(d, l): mark(d, FLAG_SET, l, [.Field(0)], 0))
+        assert_equal(part, ROW_FLAGGED | ROW_SPLIT)
+        behind := noted(fn(d, l): mark(d, FLAG_CLEAR, l, [.Deref, .Field(0)], 0))
+        assert_equal(behind, ROW_FLAGGED)
+
+    it("a local is unfilled where its box starts empty or a store gives nothing"):
+        assert_equal(noted(fn(d, l): _ := d.b.emit(BOX, l, BOX_ZERO, u32(VOID), 1)), ROW_UNFILLED)
+        assert_equal(noted(fn(d, l): _ := d.b.emit(BOX, l, 0, u32(VOID), 1)), 0)
+        assert_equal(noted(fn(d, l): mark(d, STORE, l, [], NONE)), ROW_UNFILLED)
+
+    it("a move of a part opens the local, and a capture is one"):
+        assert_equal(noted(fn(d, l): _ := d.part(l, [.Field(1)], READ_MOVE, TEXT)), ROW_OPENED)
+        assert_equal(noted(fn(d, l): _ := d.part(l, [.Field(1)], READ_COPY, TEXT)), 0)
+        assert_equal(noted(fn(d, l): _ := d.part(l, [], READ_MOVE, PAIR)), 0)
+        assert_equal(noted(fn(d, l): d.closure([l])), ROW_CAPTURED)
+
+    it("a row speaks of its own sub-body"):
+        let mut d = draft()
+        l := d.local(PAIR)
+        _ := d.b.emit(FLAG_SET, BARE_LOCAL | l, 0, u32(VOID), 1)
+        let mut b = d.body()
+        b.storage = [(0, l, 0), (1, l, 0)]
+        note(&mut b)
+        assert_equal(b.storage, [(0, l, ROW_FLAGGED), (1, l, 0)])

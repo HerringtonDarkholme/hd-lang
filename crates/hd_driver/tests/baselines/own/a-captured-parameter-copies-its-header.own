@@ -18,5 +18,5 @@ app/main/later
   %14 = Block %10 : fn() -> usize
   exit sub 0 drops [$0]
   exit sub 1 drops [$0]
-  storage sub 0: $0 cell
-  storage sub 1: $0 cell
+  storage sub 0: $0 cell captured
+  storage sub 1: $0 cell captured

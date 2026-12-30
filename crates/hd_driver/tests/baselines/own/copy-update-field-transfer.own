@@ -86,7 +86,7 @@ fn still_live(r: Rec, name: string) -> (Rec, Rec):
 >   %29 = Intrinsic Empty [] : ()
 >   %30 = NewTuple - [%28 %26] : (Rec, Rec)
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot flagged
 >   summary kept [$0 $1] writes
 
 fn replace_all(r: Rec, name: string, tags: List[string]) -> Rec:

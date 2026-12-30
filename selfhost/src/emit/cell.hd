@@ -25,7 +25,6 @@ use pkg.emit.code.{Code, HEAP}
 use pkg.emit.count.Lies
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
-use pkg.emit.facts.BOX_EMPTY
 use pkg.emit.layout.{CYCLE_VALUE, HEADER, Mem, RECURSIVE}
 use pkg.emit.op
 use pkg.emit.op.mem
@@ -39,7 +38,18 @@ use pkg.emit.susp
 use pkg.emit.sym.{Counted, DataAddr, Helper, Sym, with_parts}
 use pkg.emit.unit.Address
 use pkg.hash.xxh3.xxh3_128
-use pkg.tir.body.{L_PARAM, L_UNREAD_SLOT, PlaceRoot, Proj, READ_MOVE}
+use pkg.tir.body.{
+    L_PARAM,
+    L_UNREAD_SLOT,
+    PlaceRoot,
+    Proj,
+    READ_MOVE,
+    BOX_ZERO,
+    ROW_CAPTURED,
+    ROW_FLAGGED,
+    ROW_SPLIT,
+    ROW_UNFILLED,
+}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.wire.writer
@@ -181,13 +191,9 @@ enum Kept:
 fn kept(em: &Em, l: u32) -> Kept:
     if em.unread_slot(l) || !em.is_cell(l):
         .Nothing
-    else if (
-        !em.slots.contains_key(&l)
-        || em.facts.split.contains_key(&l)
-        || em.facts.captured.contains_key(&l)
-    ):
+    else if !em.slots.contains_key(&l) || em.b.storage_says(em.sub, l, ROW_SPLIT | ROW_CAPTURED):
         .Paths
-    else if em.facts.unfilled.contains_key(&l):
+    else if em.b.storage_says(em.sub, l, ROW_UNFILLED):
         .Root
     else:
         .Nothing
@@ -418,7 +424,7 @@ pub fn make_box(em: &mut Em, l: u32, word: u32) -> Result[void, string]:
         own.again(em, was)
     at := make(em, l, kind)?
     # A path may leave before the declaration fills the cell.
-    if word & BOX_EMPTY != 0 && !em.unread_slot(l) && em.needs_drop(em.b.local_ty[usize(l)]):
+    if word & BOX_ZERO != 0 && !em.unread_slot(l) && em.needs_drop(em.b.local_ty[usize(l)]):
         clear(em, l, at)?
         init_slots(em, l, at, .Some(false))?
     em.code.get(at)
@@ -521,7 +527,7 @@ pub fn set(em: &mut Em, i: u32, l: u32, v: u32) -> Result[void, string]:
         _ => pass
     if filled:
         c := cell_of(em, l)?
-        flagged := em.facts.flagged.contains_key(&(em.sub, l))
+        flagged := em.b.storage_says(em.sub, l, ROW_FLAGGED)
         return init_slots(em, l, c, if flagged: .None else: .Some(true))
     if v != NONE && !em.loan_locals.contains_key(&l):
         own.consume(em, v, i)?
@@ -530,7 +536,7 @@ pub fn set(em: &mut Em, i: u32, l: u32, v: u32) -> Result[void, string]:
         if v == NONE:
             clear(em, l, c)?
             return init_slots(em, l, c, .Some(false))
-        flagged := em.facts.flagged.contains_key(&(em.sub, l))
+        flagged := em.b.storage_says(em.sub, l, ROW_FLAGGED)
         return fill(em, l, c, &.Ref(v), if flagged: .None else: .Some(true))
     at := cell_of(em, l)?
     m := cell_mem(em, l)?

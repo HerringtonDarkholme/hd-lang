@@ -145,9 +145,9 @@ pub fn main!() -> void $ Console:
 >   exit sub 0 drops [$1 $2 $3]
 >   exit sub 1 drops [$1 $3]
 >   exit sub 2 drops [$1 $3]
->   storage sub 0: $0 cell, $3 cell
->   storage sub 1: $3 cell
->   storage sub 2: $3 cell
+>   storage sub 0: $0 cell, $3 cell captured
+>   storage sub 1: $3 cell captured
+>   storage sub 2: $3 cell captured
 >   cancel %41 releases [%4 %83 %4 %87]
 >   cancel %44 releases [%2147483649 %2147483650 %2147483651 %4294967295]
 >   cancel %68 releases [%4 %74 %4 %78]
@@ -302,8 +302,8 @@ pub fn main!() -> void $ Console:
 >   %69 = Call std/console/println[string] ("ok") : ()
 >   exit sub 0 drops [$1 $2 $6]
 >   exit sub 2 drops [$1 $6]
->   storage sub 0: $0 cell, $6 cell
->   storage sub 2: $6 cell
+>   storage sub 0: $0 cell, $6 cell captured
+>   storage sub 2: $6 cell captured
 >   summary none
 >   cancel %45 releases [%4 %87 %4 %91]
 >   cancel %48 releases [%2147483649 %2147483650 %2147483654 %4294967295]

@@ -147,7 +147,7 @@ fn get!(n: i64) -> i64:
 >   %47 = FlagClear [%2 as #1 .0] #8 : ()
 >   %48 = Store [$5] %45 : ()
 >   %49 = Drop [$5] : ()
->   storage sub 0: $3 slot, $4 cell
+>   storage sub 0: $3 slot, $4 cell unfilled
 >   cancel %2 releases [%4294967295]
 >   cancel %13 releases [%2147483654 %60 %12 %4294967295]
 

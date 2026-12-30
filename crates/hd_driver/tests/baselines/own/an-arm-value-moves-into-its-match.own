@@ -93,7 +93,7 @@ fn picked(flag: bool) -> u32:
 >   %42 = SwitchTag %25 [#1 %39 %41] : never
         .None => 0
 >   %34 = Block 0:u32 : u32
->   storage sub 0: $4 slot
+>   storage sub 0: $4 slot unfilled
 
 fn checked(r: Result[Photo, string]) -> Result[u32, string]:
     _ := r?
@@ -176,7 +176,7 @@ pub fn main() -> void $ Console:
 >   %47 = Read move [%22 as #1 .0] : string
 >   %48 = Intrinsic Empty [] : ()
 >   %49 = Store [$2] %47 : ()
->   storage sub 0: $1 slot
+>   storage sub 0: $1 slot unfilled
 == @build: release
 # @dump: own stdout
 # @build: dev | release

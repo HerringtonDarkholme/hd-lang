@@ -6,7 +6,17 @@
 use pkg.own.cx.OwnCx
 use pkg.own.frame.view_homes
 use pkg.own.shape.arg_of
-use pkg.tir.body.{Body, CAP_FRAME, KIND_HANDLE, KIND_INIT, L_PARAM, REF_FRAME, REF_LOCAL, word}
+use pkg.tir.body.{
+    BOX_ZERO,
+    Body,
+    CAP_FRAME,
+    KIND_HANDLE,
+    KIND_INIT,
+    L_PARAM,
+    REF_FRAME,
+    REF_LOCAL,
+    word,
+}
 use pkg.tir.facts.{
     RecursiveBindings,
     buckets,
@@ -47,8 +57,6 @@ use pkg.types.pool.{BOOL, VOID}
 pub let IN_SLOT: u8 = 0
 pub let IN_CELL: u8 = 1
 pub let IN_STATIC: u8 = 2
-## In a `Box`'s word: its cell is cleared before the first store.
-pub let BOX_ZERO: u32 = 0x100
 
 type InSub = Map[(u32, u32), bool]
 

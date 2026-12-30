@@ -94,7 +94,7 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
     value
 >   %58 = Read move [$3] : R
 >   %59 = Intrinsic Empty [] : ()
->   storage sub 0: $2 slot, $4 slot, $5 slot
+>   storage sub 0: $2 slot opened, $4 slot, $5 slot
 
 fn call[R](code: impl Fn() -> R) -> R:
     code()
@@ -568,7 +568,7 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
     value
 >   %242 = Read move [$3] : R
 >   %243 = Intrinsic Empty [] : ()
->   storage sub 0: $2 slot
+>   storage sub 0: $2 slot opened
 >   summary kept [] borrows [$0] writes
 
 fn call[R](code: impl Fn() -> R) -> R:

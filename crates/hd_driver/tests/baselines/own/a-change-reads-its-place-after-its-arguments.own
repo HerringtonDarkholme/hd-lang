@@ -113,4 +113,4 @@ fn add(mut bags: List[Bag], i: usize, n: i64) -> List[Bag]:
 >   %78 = Read move [$0] : List[Bag]
 >   %79 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot flagged

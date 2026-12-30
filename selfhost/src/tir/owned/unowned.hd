@@ -30,6 +30,7 @@ use pkg.tir.body.{
     REF_LOCAL,
     REF_MUT,
     word,
+    ROW_KIND,
 }
 use pkg.tir.exits.{owned_guard, param_flag_starts}
 use pkg.tir.facts.local_in_place
@@ -89,7 +90,7 @@ pub fn unowned(
     let mut home: List[u32] = List::filled(why.len(), NONE)
     for (sub, local, storage) in &b.storage:
         l := usize(local)
-        if storage == IN_SLOT && (sub == 0 || b.local_flags[l] & L_VIEW != 0):
+        if storage & ROW_KIND == IN_SLOT && (sub == 0 || b.local_flags[l] & L_VIEW != 0):
             home[l] = sub
     starts := param_flag_starts(b)
     let mut neutral = neutral_stores()

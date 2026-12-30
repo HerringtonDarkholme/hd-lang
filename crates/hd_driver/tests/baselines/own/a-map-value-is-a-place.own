@@ -56,4 +56,4 @@ fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 >   %27 = Read move [$0] : Map[string, Stock]
 >   %28 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $1 slot
+>   storage sub 0: $0 slot flagged, $1 slot

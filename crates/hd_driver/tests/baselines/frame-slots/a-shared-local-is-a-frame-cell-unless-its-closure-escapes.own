@@ -135,8 +135,8 @@ fn returned() -> fn() -> void:
 >   %12 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
->   storage sub 0: $0 cell
->   storage sub 1: $0 cell
+>   storage sub 0: $0 cell captured
+>   storage sub 1: $0 cell captured
 >   summary kept []
 
 fn listed() -> usize:
@@ -287,8 +287,8 @@ fn listed() -> usize:
 >   %123 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
->   storage sub 0: $0 cell, $1 slot
->   storage sub 1: $0 cell
+>   storage sub 0: $0 cell captured, $1 slot
+>   storage sub 1: $0 cell captured
 >   summary kept [] writes
 
 fn pushed(fs: &mut List[fn() -> void]) -> void:
@@ -376,8 +376,8 @@ fn pushed(fs: &mut List[fn() -> void]) -> void:
 >   %69 = Scope %68 [] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
->   storage sub 0: $1 cell
->   storage sub 1: $1 cell
+>   storage sub 0: $1 cell captured
+>   storage sub 1: $1 cell captured
 >   summary kept [] writes
 
 fn captured() -> usize:
@@ -442,6 +442,6 @@ fn captured() -> usize:
 >   %43 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
->   storage sub 0: $0 slot
->   storage sub 1: $0 cell
+>   storage sub 0: $0 slot captured
+>   storage sub 1: $0 cell captured
 >   summary kept [] writes

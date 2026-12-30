@@ -268,7 +268,7 @@ fn rounds(n: usize) -> usize:
 >   %224 = Read copy [$10] : usize
 >   exit sub 0 drops [$6]
 >   exit sub 1 drops [$6 $7]
->   storage sub 0: $1 slot, $2 slot, $3 slot, $5 slot, $11 slot
+>   storage sub 0: $1 slot, $2 slot asked flagged, $3 slot, $5 slot unfilled, $11 slot
 >   storage sub 1: $8 cell, $9 cell
 
 fn rounds_cell(n: usize) -> usize:
@@ -471,8 +471,8 @@ fn rounds_cell(n: usize) -> usize:
 >   %182 = Read copy [$6] : usize
 >   exit sub 0 drops [$2]
 >   exit sub 1 drops [$2]
->   storage sub 0: $1 slot, $2 cell, $4 slot, $7 slot
->   storage sub 1: $2 cell
+>   storage sub 0: $1 slot, $2 cell captured, $4 slot, $7 slot
+>   storage sub 1: $2 cell captured
 
 pub fn main() -> void $ Console:
     println(rounds(3) + rounds_cell(2))

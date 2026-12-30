@@ -6,14 +6,13 @@
 ## Cost: the topology, and one pass over the body and its operands.
 use pkg.own.call_row.transfers
 use pkg.own.shape.lends_arg
-use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
+use pkg.own.storage.declarations
+use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, ROW_KIND, is_const}
+use pkg.tir.facts.{params, part_read, part_taken, recursive_bindings, scope_forwarders}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
 use pkg.tir.topo.{step, topology, view}
 use pkg.types.intern.NONE
-
-## The bit of a `Box`'s word for a payload that starts empty.
-pub let BOX_EMPTY: u32 = 0x100
 
 pub struct Facts:
     ## The columns of the body's [`pkg.tir.topo.Topology`].
@@ -22,28 +21,14 @@ pub struct Facts:
     pub owner: List[u32]
     pub sub: List[u32]
     pub loop_of: List[u32]
-    ## Whether a `Store` writes each local.
-    pub stored: List[bool]
+    pub label_of: List[u32]
     ## Each local's declaration, its first whole store outside a closure
     ## that captures it, or `NONE` (`own::declarations`).
     pub declared: List[u32]
-    ## The locals whose drop flags a sub-body's statements write.
-    pub flagged: Map[(u32, u32), bool]
-    ## The locals of which some drop flag names a part, so that part may be
-    ## gone while the rest is there.
-    pub split: Map[u32, bool]
-    ## The locals whose cell may be left with no value in it: one its `Box`
-    ## starts empty, or that its declaration gives none.
-    pub unfilled: Map[u32, bool]
-    ## The locals of whose own flags a `CellFlag` reads one.
-    pub asked: Map[u32, bool]
-    ## The locals some part of which is moved out.
-    pub opened: Map[u32, bool]
-    ## The values some part of which is moved out or dropped alone.
-    pub parted: Map[u32, bool]
-    ## Whether some use takes a value whole, not a part of it by a path of
-    ## fields and variants or its tag (`drop_flags::part_read_only`).
-    pub whole: List[bool]
+    ## The values some part of which is moved out or dropped alone, and those
+    ## that every use reads only by parts (`pkg.tir.facts`).
+    pub parted: List[bool]
+    pub by_parts: List[bool]
     ## How often each value is an operand, its `Drop`s among them: the
     ## instructions first, then the constants ([`Facts.uses`]).
     operands: List[u32]
@@ -62,12 +47,11 @@ pub struct Facts:
     pub storage: List[List[(u32, u8)]]
     ## The locals that each sub-body's exits release, ascending.
     pub exits: List[List[u32]]
-    ## The body's own parameters, and the blocks and loops a label names.
+    ## The body's own parameters, and the value of each scope that one
+    ## `Break` leaves, or `NONE` (`pkg.tir.facts`).
     pub params: List[u32]
-    pub labelled: Map[u32, bool]
-    ## How many `Break`s leave each labelled block or loop, and the locals
-    ## some closure captures.
-    pub breaks: Map[u32, u32]
+    pub forwards: List[u32]
+    ## The locals some closure captures.
     pub captured: Map[u32, bool]
     ## The locals that name a closure inside itself, and each such closure's
     ## (`own::storage::RecursiveBindings`).
@@ -99,6 +83,7 @@ fn operand_at(b: &Body, v: u32) -> usize:
 ## counts, each by the call and its position, in order.
 pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
     topo := topology(b)
+    declared := declarations(b, &topo.sub)
     handed := if b.tags.contains(&tag.WITH): transfers(b, &topo).rows else: []
     let mut f = Facts {
         blk: topo.blk,
@@ -106,15 +91,10 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
         owner: topo.owner,
         sub: topo.sub,
         loop_of: topo.loop_of,
-        stored: List::filled(b.local_ty.len(), false),
-        declared: List::filled(b.local_ty.len(), NONE),
-        flagged: {},
-        split: {},
-        unfilled: {},
-        asked: {},
-        opened: {},
-        parted: {},
-        whole: List::filled(b.len(), false),
+        label_of: topo.label_of,
+        declared,
+        parted: List::filled(b.len(), false),
+        by_parts: List::filled(b.len(), true),
         operands: List::filled(b.len() + b.consts.len(), 0),
         uses_left: List::filled(b.len(), 0),
         last_user: List::filled(b.len(), NONE),
@@ -124,9 +104,8 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
         made_by: List::filled(b.sub_root.len(), NONE),
         exits: [for s in &b.sub_root => []],
         storage: [for s in &b.sub_root => []],
-        params: own_params(b),
-        labelled: {},
-        breaks: {},
+        params: params(b),
+        forwards: scope_forwarders(b),
         captured: {},
         recursive: {},
         self_local: {},
@@ -138,42 +117,28 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
             f.anchor_len = *a + 1
     for (scope, pair, call) in &handed:
         f.transfers[(scope, pair)] = call
-    for l in &b.label_inst:
-        f.labelled[*l] = true
     for l in &b.cap_local:
         f.captured[*l] = true
     for (s, l, kind) in &b.storage:
-        f.storage[usize(s)].push((l, kind))
+        f.storage[usize(s)].push((l, kind & ROW_KIND))
     for (s, l) in &b.exit_drops:
         f.exits[usize(s)].push(l)
-    for ls in &mut f.exits:
-        ls.sort()
-        ls.dedup()
+    named := recursive_bindings(b)
+    for i in 0..b.len():
+        if b.tags[i] == tag.CLOSURE:
+            match named.self_local(i):
+                .Some(l) =>
+                    f.self_local[u32(i)] = l
+                    f.recursive[l] = true
+                .None => pass
     let mut words: List[Operand] = []
-    # The locals each closure's sub-body captures.
-    let mut captured: Map[(u32, u32), bool] = {}
     let next_owned: usize = 0
     for i in 0..b.len():
         t := b.tags[i]
-        if t == tag.STORE:
-            match view(b, b.a[i]).root:
-                .Local(l) => f.stored[usize(l)] = true
-                _ => pass
-        else if t == tag.DROP || t == tag.READ && b.b[i] == READ_MOVE:
-            p := view(b, b.a[i])
-            if !p.whole():
-                match p.root:
-                    .Value(v) => f.parted[v] = true
-                    .Const(v) => f.parted[v] = true
-                    _ => pass
-        else if t == tag.BREAK:
-            to := b.label_inst[usize(b.a[i])]
-            f.breaks[to] = f.breaks.get(&to).copied().unwrap_or(0) + 1
-        else if t == tag.CLOSURE:
-            row := b.record(b.b[i])
-            for c in row[0]..row[0] + row[1]:
-                captured[(b.a[i], b.cap_local[usize(c)])] = true
-        part := part_root(b, i)
+        taken := part_taken(b, i)
+        if taken != NONE && !is_const(taken):
+            f.parted[usize(taken)] = true
+        part := part_read(b, i)
         slots(b, i, &mut words)
         # A value's end is a use here.
         used := part_use(b, i)
@@ -188,7 +153,7 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
             if !w.slot.uses_value() || is_const(w.value):
                 continue
             if w.value != part:
-                f.whole[usize(w.value)] = true
+                f.by_parts[usize(w.value)] = false
             if w.value != used:
                 f.part_only[usize(w.value)] = false
             # A default argument's call borrows the earlier arguments, which
@@ -211,90 +176,12 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
             f.uses_left[usize(w.value)] += 1
             f.last_user[usize(w.value)] = u32(i)
             f.last_use[usize(w.value)] = how
-    names(b, &mut f)
     for i in 0..b.len():
         t := b.tags[i]
         f.rows[usize(f.sub[i])].push(u32(i))
         if t == tag.CLOSURE && f.made_by[usize(b.a[i])] == NONE:
             f.made_by[usize(b.a[i])] = u32(i)
-        if t == tag.FLAG_SET || t == tag.FLAG_CLEAR:
-            p := view(b, b.a[i])
-            match p.root:
-                .Local(l) =>
-                    f.flagged[(f.sub[i], l)] = true
-                    if !p.whole() && !p.has_deref(b):
-                        f.split[l] = true
-                _ => pass
-        else if t == tag.READ && b.b[i] == READ_MOVE:
-            p := view(b, b.a[i])
-            match p.root:
-                .Local(l) =>
-                    if !p.whole() && !p.has_deref(b):
-                        f.opened[l] = true
-                _ => pass
-        else if t == tag.INTRINSIC:
-            match b.cell_flag_place(i):
-                .Some((_, word)) =>
-                    p := view(b, word)
-                    match p.root:
-                        .Local(l) =>
-                            if !p.has_deref(b):
-                                f.asked[l] = true
-                        _ => pass
-                .None => pass
-        else if t == tag.BOX:
-            if b.b[i] & BOX_EMPTY != 0:
-                f.unfilled[b.a[i]] = true
-        else if t == tag.STORE:
-            l := whole_local(b, i)
-            if l != NONE && b.b[i] == NONE:
-                f.unfilled[l] = true
-            if l == NONE || f.declared[usize(l)] != NONE || b.local_flags[usize(l)] & L_PARAM != 0:
-                continue
-            if !captured.contains_key(&(f.sub[i], l)):
-                f.declared[usize(l)] = u32(i)
     f
-
-## The parameters of the body's own function, in order: the ones of no
-## closure (`emit::param_local_ids`).
-fn own_params(b: &Body) -> List[u32]:
-    let mut inner: Map[u32, bool] = {}
-    for s in 1..b.sub_params.len():
-        for l in &b.sub_param_locals(s):
-            inner[*l] = true
-    let mut out: List[u32] = []
-    for l in 0..u32(b.local_flags.len()):
-        if b.local_flags[usize(l)] & L_PARAM != 0 && !inner.contains_key(&l):
-            out.push(l)
-    out
-
-## Finds the immutable names closures have inside themselves: a short
-## binding declared with its closure, which nothing refers to in place
-## (`RecursiveBindings::new`). Cost: the body and its capture rows.
-fn names(b: &Body, f: &mut Facts) -> void:
-    let mut addressed: List[bool] = List::filled(b.local_ty.len(), false)
-    for (_, capture) in &b.inlined.shared:
-        addressed[usize(b.cap_local[usize(capture)])] = true
-    for i in 0..b.len():
-        if b.tags[i] != tag.REF:
-            continue
-        p := view(b, b.a[i])
-        match p.root:
-            .Local(l) =>
-                if !p.has_deref(b):
-                    addressed[usize(l)] = true
-            _ => pass
-    for i in 0..b.len():
-        if b.tags[i] != tag.CLOSURE || b.syn[i] == NONE:
-            continue
-        row := b.record(b.b[i])
-        for c in row[0]..row[0] + row[1]:
-            l := b.cap_local[usize(c)]
-            at := usize(l)
-            if b.local_flags[at] & L_SHORT != 0 && b.local_syn[at] == b.syn[i] && !addressed[at]:
-                f.self_local[u32(i)] = l
-                f.recursive[l] = true
-                break
 
 ## The whole local that `Read` or `Store` `i` names, `NONE` for another
 ## place.
@@ -327,24 +214,10 @@ fn part_use(b: &Body, i: usize) -> u32:
         .Variant(_) => v
         _ => NONE
 
-## The value instruction `i` reads only a part of, `NONE` for none.
-fn part_root(b: &Body, i: usize) -> u32:
-    if b.tags[i] == tag.SWITCH_TAG:
-        return b.a[i]
-    if b.tags[i] != tag.READ || b.a[i] & BARE_LOCAL != 0:
-        return NONE
-    p := view(b, b.a[i])
-    if p.whole() || p.has_deref(b):
-        return NONE
-    match p.root:
-        .Value(v) => v
-        _ => NONE
-
 tests:
-    use std.testing.{assert, assert_equal}
-    use pkg.tir.body.{ELABORATED, KIND_FN, Place, Proj}
-    use pkg.tir.builder.builder
-    use pkg.types.pool.{STRING, VOID}
+    use std.testing.assert_equal
+    use pkg.tir.body.ELABORATED
+    use pkg.types.pool.VOID
 
     ## A body that makes `n` closures, each of one empty block.
     fn closures(n: u32) -> Body:
@@ -381,30 +254,3 @@ tests:
             # The outer body has its block and the closures it makes.
             assert_equal(f.rows[0].len(), usize(n) + 1)
             assert_equal(listed + f.rows[0].len(), 2 * usize(n) + 1)
-
-    it("a local is split where a flag names a part of it, not what it refers to"):
-        fn split(at: u32, proj: List[Proj]) -> (bool, bool):
-            let mut t = builder(0, KIND_FN)
-            for _ in 0..2:
-                _ := t.local(u32(STRING), NONE, 0, NONE)
-            block := t.open_block()
-            _ := t.emit(tag.FLAG_CLEAR, t.place(&Place { root: .Local(at), proj }), 0, VOID, NONE)
-            t.body.sub_root[0] = t.close_block(block, NONE, VOID, NONE)
-            f := facts(&t.body, &[])
-            (f.split.contains_key(&at), f.flagged.contains_key(&(0, at)))
-        assert_equal(split(1, [.Field(0)]), (true, true))
-        assert_equal(split(1, []), (false, true))
-        assert_equal(split(1, [.Deref, .Field(0)]), (false, true))
-
-    it("a slot is unfilled where its box starts empty or its declaration gives nothing"):
-        fn unfilled(row: u8, word: u32) -> bool:
-            let mut t = builder(0, KIND_FN)
-            l := t.local(u32(STRING), NONE, 0, NONE)
-            block := t.open_block()
-            at := if row == tag.BOX: l else: t.place(&Place { root: .Local(l), proj: [] })
-            _ := t.emit(row, at, word, VOID, NONE)
-            t.body.sub_root[0] = t.close_block(block, NONE, VOID, NONE)
-            facts(&t.body, &[]).unfilled.contains_key(&l)
-        assert(unfilled(tag.BOX, BOX_EMPTY))
-        assert(!unfilled(tag.BOX, 0))
-        assert(unfilled(tag.STORE, NONE))

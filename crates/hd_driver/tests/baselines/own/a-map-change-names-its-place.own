@@ -816,7 +816,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %716 = Read move [$0] : Map[string, List[i64]]
 >   %717 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $1 slot, $4 slot, $9 slot, $32 slot, $34 slot, $55 slot, $78 slot, $80 slot
+>   storage sub 0: $0 slot flagged, $1 slot, $4 slot, $9 slot, $32 slot, $34 slot, $55 slot, $78 slot, $80 slot
 
 fn tally(mut counts: Map[string, i64], k: string) -> Map[string, i64]:
 > app/main/tally
@@ -845,4 +845,4 @@ fn tally(mut counts: Map[string, i64], k: string) -> Map[string, i64]:
 >   %17 = Read move [$0] : Map[string, i64]
 >   %18 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $1 slot
+>   storage sub 0: $0 slot flagged, $1 slot

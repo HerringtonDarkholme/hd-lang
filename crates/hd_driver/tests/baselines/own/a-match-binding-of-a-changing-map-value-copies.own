@@ -59,4 +59,4 @@ app/main/kept
   %353 = Drop [$3] : ()
   %354 = Drop [$0] : ()
   exit sub 0 drops [$0]
-  storage sub 0: $0 slot, $3 slot, $25 slot, $27 slot
+  storage sub 0: $0 slot, $3 slot unfilled, $25 slot, $27 slot

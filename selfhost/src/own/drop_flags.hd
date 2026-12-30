@@ -50,6 +50,7 @@ use pkg.tir.body.{
     ROOT_VALUE,
     is_const,
     word,
+    ROW_KIND,
 }
 use pkg.tir.count.{
     AT_OPERATION,
@@ -64,7 +65,7 @@ use pkg.tir.count.{
     read_info,
 }
 use pkg.tir.exits.cancel_releases
-use pkg.tir.facts.in_place
+use pkg.tir.facts.{in_place, part_read}
 use pkg.tir.slots.{Operand, Use, operands, slots}
 use pkg.tir.splice.{Edits, Insert, push_record}
 use pkg.tir.tag.{
@@ -79,7 +80,6 @@ use pkg.tir.tag.{
     READ,
     RELEASE,
     STORE,
-    SWITCH_TAG,
 }
 use pkg.tir.topo.{Topology, is_await, view}
 use pkg.types.intern.NONE
@@ -265,7 +265,7 @@ pub fn cells(b: &Body) -> (List[bool], List[bool]):
     let mut in_slot: List[bool] = List::filled(b.local_ty.len(), false)
     for (_, l, kind) in &b.storage:
         cells[usize(l)] = true
-        if kind == 0:
+        if kind & ROW_KIND == 0:
             in_slot[usize(l)] = true
     for c in 0..b.cap_local.len():
         if b.cap_mode[c] == CAP_SHARED || b.cap_mode[c] == CAP_FRAME:
@@ -287,8 +287,7 @@ pub fn reads_flags(b: &Body, cx: *dyn OwnCx, key: u32) -> bool:
     )
 
 ## Each value of `b` that the body reads only by parts: its every use is
-## the root of a `Read` of a path of fields and variant payloads, or a
-## `SwitchTag` on its tag. Nothing takes such a value whole, so a `Read
+## a [`part_read`]. Nothing takes such a value whole, so a `Read
 ## move` of a part leaves no place to empty (Rust's MIR moves each leaf of
 ## a nested pattern out of one place). All false in a body that suspends,
 ## where a cancel block releases a value whole. Cost: the operand words.
@@ -299,19 +298,12 @@ pub fn part_read_only(b: &Body) -> List[bool]:
     let mut out: List[bool] = List::filled(b.len(), true)
     let mut ops: List[Operand] = []
     for i in 0..b.len():
-        tag := b.tags[i]
-        let root: u32 = NONE
-        if tag == SWITCH_TAG:
-            root = b.a[i]
-        else if tag == READ && b.a[i] & BARE_LOCAL == 0:
-            p := view(b, b.a[i])
-            if !p.whole() && in_place(b, &p):
-                root = p.value().unwrap_or(NONE)
+        root := part_read(b, i)
         slots(b, i, &mut ops)
         for op in &ops:
             statement := match op.slot:
                 .Block => true
-                .Inst => tag == BLOCK
+                .Inst => b.tags[i] == BLOCK
                 _ => false
             if !statement && op.value != root && !is_const(op.value) && usize(op.value) < b.len():
                 out[usize(op.value)] = false

@@ -88,5 +88,5 @@ pub fn main!() -> void $ Console:
 >   %37 = Read move [%32] : string
 >   %38 = Intrinsic Empty [] : ()
 >   %39 = Call std/console/println[string] (%37) : ()
->   storage sub 0: $0 cell, $2 cell
+>   storage sub 0: $0 cell, $2 cell unfilled
 >   cancel %14 releases [%12 %13 %4294967295]

@@ -241,7 +241,7 @@ fn load() -> Rewrite:
 >   %178 = FlagClear [$3] #15 : ()
 >   %179 = Read move [$3] : Rewrite
 >   %180 = Intrinsic Empty [] : ()
->   storage sub 0: $0 slot, $1 slot, $2 slot, $3 slot, $4 slot, $5 slot, $7 slot, $8 slot
+>   storage sub 0: $0 slot, $1 slot, $2 slot split opened flagged, $3 slot asked flagged, $4 slot, $5 slot, $7 slot unfilled, $8 slot
 
 pub fn main() -> void $ Console:
     rewrite := load()
@@ -293,7 +293,7 @@ pub fn main() -> void $ Console:
 >   %40 = Block - : ()
 >   %41 = If %38 [%40 -] : ()
 >   %42 = Call std/console/println[string] (%36) : ()
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot split opened flagged
 == @build: release
 # @dump: own stdout
 # @build: dev | release | checked
@@ -977,7 +977,7 @@ fn load() -> Rewrite:
 >   %480 = FlagClear [$3] #74 : ()
 >   %481 = Read move [$3] : Rewrite
 >   %482 = Intrinsic Empty [] : ()
->   storage sub 0: $0 slot, $1 slot, $2 slot, $3 slot, $5 slot
+>   storage sub 0: $0 slot, $1 slot, $2 slot split opened flagged, $3 slot asked flagged, $5 slot
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:
@@ -1336,7 +1336,7 @@ fn load() -> Rewrite:
 >   %178 = FlagClear [$3] #15 : ()
 >   %179 = Read move [$3] : Rewrite
 >   %180 = Intrinsic Empty [] : ()
->   storage sub 0: $0 slot, $1 slot, $2 slot, $3 slot, $4 slot, $5 slot, $7 slot, $8 slot
+>   storage sub 0: $0 slot, $1 slot, $2 slot split opened flagged, $3 slot asked flagged, $4 slot, $5 slot, $7 slot unfilled, $8 slot
 
 pub fn main() -> void $ Console:
     rewrite := load()
@@ -1388,4 +1388,4 @@ pub fn main() -> void $ Console:
 >   %40 = Block - : ()
 >   %41 = If %38 [%40 -] : ()
 >   %42 = Call std/console/println[string] (%36) : ()
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot split opened flagged

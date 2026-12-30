@@ -120,5 +120,5 @@ fn after_await!(count: i32?) -> u32:
 >   %11 = Read copy [*$3] : u32
         _ => u32(0)
 >   %14 = Block 0:u32 : u32
->   storage sub 0: $2 cell
+>   storage sub 0: $2 cell unfilled
 >   cancel %1 releases [%4294967295]

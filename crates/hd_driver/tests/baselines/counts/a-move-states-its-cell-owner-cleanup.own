@@ -52,7 +52,7 @@ fn take![T < 'static](value: T) -> T $ Clock:
 >   %21 = Intrinsic Empty [] : ()
 >   %22 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 cell
+>   storage sub 0: $0 cell flagged
 >   cancel %17 releases [%2147483648 %4294967295]
 >   cancel %23 releases [%4 %27]
 
@@ -76,7 +76,7 @@ fn stack[T](value: T) -> T:
 >   %10 = Read move [$0] : T
 >   %11 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot flagged
 
 @cold
 > std/rt_tests.stage_case/direct

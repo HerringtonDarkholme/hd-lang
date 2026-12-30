@@ -32,6 +32,8 @@ use pkg.tir.body.{
     ROOT_GLOBAL,
     STORAGE_NAMES,
     word,
+    ROW_KIND,
+    ROW_SPLIT,
 }
 use pkg.tir.tag.{
     AWAIT,
@@ -1089,7 +1091,7 @@ fn read_columns(b: &mut Body, d: &mut Dec) -> bool?:
 fn read_owned(b: &mut Body, d: &mut Dec) -> void?:
     b.exit_drops = d.pairs()?
     for (sub, local, kind) in &d.triples()?:
-        if usize(kind) >= STORAGE_NAMES.len():
+        if kind > 0xFF || usize(kind & u32(ROW_KIND)) >= STORAGE_NAMES.len():
             return .None
         b.storage.push((sub, local, u8(kind)))
     b.cancel = d.pairs()?
@@ -1232,6 +1234,21 @@ tests:
         assert_equal(write_body(&back, &pool, &paths).unwrap(), want)
         for end in 0..bytes.len():
             assert(read_body(bytes.slice(0, end), &mut pool, &mut paths).is_none())
+
+    it("a storage row keeps its facts, and refuses a kind with no name"):
+        let mut paths = Paths::new()
+        let mut pool = new_pool()
+        let mut b = call_body(&mut paths, 0)
+        for (kind, known) in [
+            (0u8, true),
+            (2 | ROW_SPLIT, true),
+            (0xFE, true),
+            (3, false),
+            (0xFF, false),
+        ]:
+            b.storage = [(0, 0, kind)]
+            back := read_body(write_body(&b, &pool, &paths).unwrap(), &mut pool, &mut paths)
+            assert_equal(back.map(fn(r): r.storage), if known: .Some([(0, 0, kind)]) else: .None)
 
     it("hashes a body without its node indices"):
         let mut paths = Paths::new()

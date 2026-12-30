@@ -52,7 +52,7 @@ fn min[T < Ord](left: T, right: T) -> T:
 >   %17 = Intrinsic Empty [] : ()
 >   %18 = Block %16 : T
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $1 slot
+>   storage sub 0: $0 slot flagged, $1 slot flagged
 
 @inline(.Never)
 > app/main/min_partial
@@ -105,7 +105,7 @@ fn min_partial[T < PartialOrd](left: T, right: T) -> T?:
 >   %21 = NewVariant #0 [] : T?
 >   %22 = Block %21 : T?
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $1 slot
+>   storage sub 0: $0 slot flagged, $1 slot flagged
 
 fn integer_min(left: i64, right: i64) -> i64:
     min(left, right)
@@ -291,7 +291,7 @@ fn min[T < Ord](left: T, right: T) -> T:
 >   %17 = Intrinsic Empty [] : ()
 >   %18 = Block %16 : T
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $1 slot
+>   storage sub 0: $0 slot flagged, $1 slot flagged
 >   summary kept [$0 $1] writes
 
 @inline(.Never)
@@ -345,7 +345,7 @@ fn min_partial[T < PartialOrd](left: T, right: T) -> T?:
 >   %21 = NewVariant #0 [] : T?
 >   %22 = Block %21 : T?
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $1 slot
+>   storage sub 0: $0 slot flagged, $1 slot flagged
 >   summary kept [$0 $1] writes
 
 fn integer_min(left: i64, right: i64) -> i64:

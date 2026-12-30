@@ -84,6 +84,7 @@ use pkg.tir.count.{
 use pkg.tir.exits.{cancel_block, param_owned}
 use pkg.tir.slots.{for_blocks, operand_table}
 use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.storage.note
 use pkg.tir.tag.{
     BLOCK,
     BOX,
@@ -872,6 +873,7 @@ pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     relist(b, &mut out)
     place(b, n, &out.spans, &out.gone)?
     b.cancel.sort()
+    note(b)
     # The last lowering: what is left is the backend's.
     b.phase = ELABORATED
     .Ok(())

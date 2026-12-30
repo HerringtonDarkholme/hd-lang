@@ -28,8 +28,8 @@ app/main/forward
   %20 = Block %17 : bool
   exit sub 0 drops [$0]
   exit sub 1 drops [$0 $1 $2]
-  storage sub 0: $0 slot
-  storage sub 1: $0 cell
+  storage sub 0: $0 slot captured
+  storage sub 1: $0 cell captured
 == @build: checked
 app/main/forward
   local $0 predicate: F [param read captured]
@@ -59,8 +59,8 @@ app/main/forward
   %20 = Block %17 : bool
   exit sub 0 drops [$0]
   exit sub 1 drops [$0 $1 $2]
-  storage sub 0: $0 slot
-  storage sub 1: $0 cell
+  storage sub 0: $0 slot captured
+  storage sub 1: $0 cell captured
 == @build: release
 app/main/forward
   local $0 predicate: F [param read captured]
@@ -90,6 +90,6 @@ app/main/forward
   %20 = Block %17 : bool
   exit sub 0 drops [$0]
   exit sub 1 drops [$0 $1 $2]
-  storage sub 0: $0 slot
-  storage sub 1: $0 cell
+  storage sub 0: $0 slot captured
+  storage sub 1: $0 cell captured
   summary kept [$0] writes

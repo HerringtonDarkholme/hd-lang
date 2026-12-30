@@ -45,9 +45,9 @@ fn changed(mut value: usize) -> usize:
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   exit sub 2 drops [$0]
->   storage sub 0: $0 slot
->   storage sub 1: $0 cell
->   storage sub 2: $0 cell
+>   storage sub 0: $0 slot captured
+>   storage sub 1: $0 cell captured
+>   storage sub 2: $0 cell captured
 
 fn immutable(value: usize) -> fn() -> usize:
     fn() -> usize: value
@@ -95,8 +95,8 @@ fn closure_parameter() -> usize:
 >   %23 = Drop [%20] : ()
 >   exit sub 1 drops [$0]
 >   exit sub 2 drops [$0]
->   storage sub 1: $0 cell
->   storage sub 2: $0 cell
+>   storage sub 1: $0 cell captured
+>   storage sub 2: $0 cell captured
 
 pub fn main() -> usize:
     changed(3) + immutable(3)() + closure_parameter()

@@ -228,8 +228,8 @@ fn element() -> string:
 >   %85 = Drop [$2] : ()
 >   exit sub 0 drops [$2]
 >   exit sub 1 drops [$2]
->   storage sub 0: $0 slot, $1 cell, $2 cell
->   storage sub 1: $2 cell, $4 cell
+>   storage sub 0: $0 slot, $1 cell, $2 cell captured
+>   storage sub 1: $2 cell captured, $4 cell
 
 fn field() -> string:
     let mut h = Holder { p: box(P { name: "e" }) }
@@ -283,8 +283,8 @@ fn field() -> string:
 >   %34 = Drop [$1] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
->   storage sub 0: $0 cell, $1 slot
->   storage sub 1: $1 cell, $3 cell
+>   storage sub 0: $0 cell, $1 slot captured
+>   storage sub 1: $1 cell captured, $3 cell
 
 pub fn main() -> void $ Console:
     println(element())

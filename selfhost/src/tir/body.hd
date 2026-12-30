@@ -76,6 +76,31 @@ pub let CAP_NAMES: List[string] = ["Copy", "Move", "Shared", "Frame"]
 
 ## Where a local lives when not in Wasm locals (`Storage`).
 pub let STORAGE_NAMES: List[string] = ["slot", "cell", "static"]
+## The bits of a storage row that number where the local lives, and what the
+## statements of the row's sub-body do with it once they are final
+## (`pkg.tir.storage`): a drop flag names a part of it, so that part may be
+## gone while the rest is there; it may hold no value, as its `Box` starts
+## empty or a store gives none; a `CellFlag` reads one of its flags; a part is
+## moved out; some statement writes its flags. And whether a closure captures
+## it.
+pub let ROW_KIND: u8 = 3
+pub let ROW_SPLIT: u8 = 4
+pub let ROW_UNFILLED: u8 = 8
+pub let ROW_ASKED: u8 = 16
+pub let ROW_OPENED: u8 = 32
+pub let ROW_FLAGGED: u8 = 64
+pub let ROW_CAPTURED: u8 = 128
+## What a row's bits print after its kind.
+pub let ROW_NAMES: List[(u8, string)] = [
+    (ROW_SPLIT, "split"),
+    (ROW_UNFILLED, "unfilled"),
+    (ROW_ASKED, "asked"),
+    (ROW_OPENED, "opened"),
+    (ROW_FLAGGED, "flagged"),
+    (ROW_CAPTURED, "captured"),
+]
+## In a `Box`'s word: its cell is cleared before the first store.
+pub let BOX_ZERO: u32 = 0x100
 
 ## The read modes (`ReadMode`): a `Read`'s `b` word.
 pub let READ_USE: u32 = 0
@@ -566,6 +591,19 @@ impl Body:
             return []
         row := self.record(self.b[i])
         [for c in row[0]..row[0] + row[1] => self.cap_local[usize(c)]]
+
+    ## The storage row of local `l` in sub-body `sub`. Cost: a binary search.
+    pub fn storage_row(&self, sub: u32, l: u32) -> usize?:
+        k := self.storage.partition_point(fn(r): (r._0, r._1) < (sub, l))
+        match self.storage.get_ref(k):
+            .Some(r) if r._0 == sub && r._1 == l => .Some(k)
+            _ => .None
+
+    ## Whether the storage row of `l` in `sub` has one of the bits `says`.
+    pub fn storage_says(&self, sub: u32, l: u32, says: u8) -> bool:
+        match self.storage_row(sub, l):
+            .Some(k) => self.storage[k]._2 & says != 0
+            .None => false
 
     ## A `CellFlag` intrinsic's constant row and the place word it holds.
     pub fn cell_flag_place(&self, i: usize) -> (usize, u32)?:

@@ -144,8 +144,8 @@ fn deferred(n: i64) -> i64:
 >   %22 = Drop [$1] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
->   storage sub 0: $1 cell, $2 slot
->   storage sub 1: $1 cell
+>   storage sub 0: $1 cell captured, $2 slot
+>   storage sub 1: $1 cell captured
 == @build: release
 # @dump: own
 # @build: dev | release
@@ -389,6 +389,6 @@ fn deferred(n: i64) -> i64:
 >   %25 = Read copy [$1] : i64
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
->   storage sub 0: $1 slot
->   storage sub 1: $1 cell
+>   storage sub 0: $1 slot captured
+>   storage sub 1: $1 cell captured
 >   summary kept [] writes

@@ -130,8 +130,8 @@ fn kept(n: i32) -> i32:
 >   %107 = Drop [%104] : ()
 >   exit sub 0 drops [$5]
 >   exit sub 2 drops [$5]
->   storage sub 0: $5 cell
->   storage sub 2: $5 cell
+>   storage sub 0: $5 cell captured
+>   storage sub 2: $5 cell captured
 >   summary kept [] writes
 
 fn fresh(n: i32) -> i32:

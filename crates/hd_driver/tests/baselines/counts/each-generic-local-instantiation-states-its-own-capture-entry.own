@@ -76,8 +76,8 @@ fn counter() -> (fn!() -> usize):
 >   %12 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
->   storage sub 0: $0 cell
->   storage sub 1: $0 cell
+>   storage sub 0: $0 cell captured
+>   storage sub 1: $0 cell captured
 >   cancel %14 releases [%4 %20]
 
 fn framed() -> usize:
@@ -113,5 +113,5 @@ fn framed() -> usize:
 >   %18 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
->   storage sub 0: $0 slot
->   storage sub 1: $0 cell
+>   storage sub 0: $0 slot captured
+>   storage sub 1: $0 cell captured

@@ -74,7 +74,7 @@ fn projected(value: Item) -> string:
 >   %8 = Read move [$0 .text] : string
 >   %9 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot opened
 
 fn nested() -> (fn(string) -> string):
     fn(value: string) -> string:

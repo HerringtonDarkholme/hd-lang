@@ -42,4 +42,4 @@ fn split(p: Pair) -> usize:
 >   %14 = Prim Add [%6 %8] : usize
 >   %15 = Block %14 : usize
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot split opened flagged

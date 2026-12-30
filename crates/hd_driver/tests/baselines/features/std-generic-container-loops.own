@@ -360,7 +360,7 @@ impl[T < Copy & Ord] Queue[T]:
 >   %226 = Release %224 Operation dynamic receiver #2 : ()
 >   %227 = Drop [%223] : ()
 >   exit sub 0 drops [$2]
->   storage sub 0: $2 slot
+>   storage sub 0: $2 slot flagged
 >   summary kept [$2] writes
 
 pub fn numbers(a: i64, b: i64, c: i64) -> i64:

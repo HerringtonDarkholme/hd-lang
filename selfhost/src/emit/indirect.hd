@@ -273,7 +273,7 @@ fn steady(em: &mut Em, i: u32, p: &Place) -> Result[bool, string]:
     # A count shim's body only counts.
     if em.b.phase == LOWERED:
         return .Ok(true)
-    parts := !em.susp.on && !em.facts.whole[usize(i)]
+    parts := !em.susp.on && em.facts.by_parts[usize(i)]
     if p.proj.contains(&Proj.Deref):
         return .Ok(parts && place.lent(em, i, p)?)
     .Ok(
@@ -668,8 +668,7 @@ fn place_at(em: &mut Em, root: u32, base: u32, off: u32) -> Result[void, string]
             let .Some(v) = b.wrapper_value(at) else:
                 continue
             blk := b.a[at]
-            once := em.facts.breaks.get(&blk).copied() == .Some(1)
-            if once && v != NONE && uses(em, v) == 1:
+            if em.facts.forwards[at] == v && uses(em, v) == 1:
                 em.homes.placed[r] = (base, off)
                 em.homes.placed[blk] = (base, off)
                 # The block's tail writes a constant ([`tail`]).

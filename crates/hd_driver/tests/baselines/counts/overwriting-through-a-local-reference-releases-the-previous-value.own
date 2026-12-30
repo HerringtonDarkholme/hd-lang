@@ -58,7 +58,7 @@ fn run() -> string:
     value.text
 >   %27 = Read move [$0 .text] : string
 >   %28 = Intrinsic Empty [] : ()
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot opened
 
 pub fn main() -> void $ Console:
     println(run())
@@ -125,7 +125,7 @@ fn run() -> string:
     value.text
 >   %27 = Read move [$0 .text] : string
 >   %28 = Intrinsic Empty [] : ()
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot opened
 
 pub fn main() -> void $ Console:
     println(run())

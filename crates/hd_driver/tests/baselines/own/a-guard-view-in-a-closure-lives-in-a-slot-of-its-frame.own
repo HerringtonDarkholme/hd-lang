@@ -250,8 +250,8 @@ pub fn main!() -> void $ Console:
 >   exit sub 1 drops [$1]
 >   exit sub 2 drops [$12]
 >   storage sub 0: $13 slot
->   storage sub 1: $5 slot, $6 cell
->   storage sub 2: $11 slot, $12 cell
+>   storage sub 1: $5 slot, $6 cell unfilled
+>   storage sub 2: $11 slot, $12 cell unfilled
 >   cancel %56 releases [%2147483660 %4294967295]
 >   cancel %71 releases [%2147483660 %4294967295]
 >   cancel %148 releases [%147 %2147483656 %4294967295]

@@ -221,7 +221,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %184 = Intrinsic Empty [] : ()
 >   %185 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 cell, $2 cell, $3 cell, $6 cell
+>   storage sub 0: $0 cell split opened flagged, $2 cell flagged, $3 cell, $6 cell
 >   cancel %186 releases [%4 %187]
 
 pub fn main!() -> void $ Console:
@@ -783,7 +783,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %445 = Read move [$2] : List[string]
 >   %446 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 cell, $3 cell, $70 slot, $71 slot, $72 slot
+>   storage sub 0: $0 cell split opened flagged, $3 cell, $70 slot, $71 slot, $72 slot
 >   summary none
 >   cancel %447 releases [%4 %448]
 
@@ -1211,7 +1211,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %184 = Intrinsic Empty [] : ()
 >   %185 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 cell, $2 cell, $3 cell, $6 cell
+>   storage sub 0: $0 cell split opened flagged, $2 cell flagged, $3 cell, $6 cell
 >   cancel %186 releases [%4 %187]
 
 pub fn main!() -> void $ Console:

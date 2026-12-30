@@ -10,6 +10,7 @@ use pkg.tir.body.{BARE_LOCAL, Body, CHOICE_BOUND, READ_BORROW, READ_MOVE, READ_U
 use pkg.tir.exits.cancel_block
 use pkg.tir.owned.locals.strays
 use pkg.tir.retype.record_type_words
+use pkg.tir.storage.stale
 use pkg.tir.tag.{BLOCK, BREAK, CALL, CALL_VALUE, DEFER, FLAG_CLEAR, FLAG_SET, READ, RETURN, SCOPE}
 use pkg.tir.topo.{Topology, is_await, view}
 use pkg.tir.verify.VerifyError
@@ -70,8 +71,9 @@ pub fn decided(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
 ## Invariant 25, what a backend relies on in an elaborated body: no cleanup
 ## scope is left, each suspension point has its cancel block, each flag
 ## that a drop does not read is a cell's, each move is followed by its
-## place's `Empty` but one out of a value read only by parts, and the exit
-## chains are well formed.
+## place's `Empty` but one out of a value read only by parts, each storage
+## row says what the statements do with its local, and the exit chains are well
+## formed.
 pub fn lowered(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
     in_cell := cells(b)._0
     by_parts := part_read_only(b)
@@ -93,6 +95,9 @@ pub fn lowered(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
         else if tag == READ && w == READ_MOVE:
             if !emptied(b, topo, i) && !leaves_no_place(b, &by_parts, i):
                 bad(errs, 25, word(i), "a move with no `Empty` of its place after it")
+    for k in &stale(b, topo):
+        let (sub, l, _) = b.storage[*k]
+        bad(errs, 25, NONE, "the storage row of local $l in sub-body $sub is stale")
     # A node runs an earlier node of its sub-body next; the nodes are
     # grouped by sub-body.
     for k in 0..b.exit_tree.len():
@@ -187,7 +192,16 @@ pub fn wrappers(b: &Body, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
 tests:
     use std.testing.assert
     use pkg.own.draft.{PAIR, TEXT, draft}
-    use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, READ_COPY}
+    use pkg.tir.body.{
+        CHOICE_BUILTIN,
+        CHOICE_IMPL,
+        Place,
+        READ_COPY,
+        ROW_CAPTURED,
+        ROW_FLAGGED,
+        ROW_SPLIT,
+        ROW_UNFILLED,
+    }
     use pkg.tir.owned.rows_cases.{
         accept,
         by_two_breaks,
@@ -306,6 +320,31 @@ tests:
     it("a move of an elaborated body empties its place"):
         accept(of_lowered(&moving(true)))
         refuse(of_lowered(&moving(false)), "a move with no `Empty` of its place")
+
+    it("a storage row says what the statements do with its local, and no more"):
+        let mut d = draft()
+        l := d.local(PAIR)
+        f := d.binding(u32(BOOL))
+        part := d.b.place(&Place { root: .Local(l), proj: [.Field(0)] })
+        _ := d.b.emit(FLAG_CLEAR, part, f, u32(BOOL), 1)
+        body := d.body()
+        for (says, sound) in &[
+            (ROW_SPLIT | ROW_FLAGGED, true),
+            # Of the two facts, one that a pass left out.
+            (0u8, false),
+            (ROW_SPLIT, false),
+            (ROW_FLAGGED, false),
+            # And one that no statement bears out any more.
+            (ROW_SPLIT | ROW_FLAGGED | ROW_UNFILLED, false),
+            (ROW_SPLIT | ROW_FLAGGED | ROW_CAPTURED, false),
+        ]:
+            for kind in 0u8..3:
+                let mut b = body.clone()
+                b.storage = [(0, l, kind | says)]
+                if sound:
+                    accept(of_lowered(&b))
+                else:
+                    refuse(of_lowered(&b), "the storage row of local $l in sub-body 0 is stale")
 
     it("the exit chains of an elaborated body are well formed"):
         good := chained()

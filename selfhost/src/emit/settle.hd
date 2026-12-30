@@ -21,7 +21,18 @@ use pkg.emit.layout.Cx
 use pkg.emit.request.{Call, PROMOTE_ARGS}
 use pkg.layout.facts.promotable_referent
 use pkg.own.promote.{Census, census}
-use pkg.tir.body.{Body, KIND_HANDLE, KIND_INIT, REF_LOCAL, is_const, word}
+use pkg.tir.body.{
+    Body,
+    KIND_HANDLE,
+    KIND_INIT,
+    REF_LOCAL,
+    is_const,
+    word,
+    ROW_ASKED,
+    ROW_OPENED,
+    ROW_SPLIT,
+    ROW_UNFILLED,
+}
 use pkg.tir.facts.{local_in_place, shares}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag
@@ -152,11 +163,13 @@ fn static_cells(b: &Body) -> Map[u32, bool]:
 # flags has zeros where a part moved out, which a value kept by address has
 # only in a slot.
 fn needs_slot(em: &mut Em, l: u32) -> bool:
-    f := em.facts
+    let .Some(row) = em.b.storage_row(em.sub, l) else:
+        return false
+    says := em.b.storage[row]._2
     (
-        f.split.contains_key(&l)
-        || f.asked.contains_key(&l) && f.unfilled.contains_key(&l)
-        || f.opened.contains_key(&l) && em.link.cx.is_block(em.b.local_ty[usize(l)])
+        says & ROW_SPLIT != 0
+        || says & ROW_ASKED != 0 && says & ROW_UNFILLED != 0
+        || says & ROW_OPENED != 0 && em.link.cx.is_block(em.b.local_ty[usize(l)])
     )
 
 ## Finds the arguments that go by value, `em.by_value`, each with the type
@@ -231,6 +244,7 @@ tests:
     use pkg.emit.request.{CallKind, Target}
     use pkg.own.draft.{Draft, draft}
     use pkg.tir.body.{BARE_LOCAL, Place, REF_MUT}
+    use pkg.tir.storage.note
     use pkg.types.intern.NONE
     use pkg.types.pool.{I32, VOID}
 
@@ -245,6 +259,7 @@ tests:
         kinds := make(&mut d, l, reference)
         let mut b = d.body()
         b.storage = [(0, l, u8(SLOT))]
+        note(&mut b)
         em.b = box(b)
         em.facts = box(facts(&*em.b, &[]))
         em.link.options |= PROMOTE_ARGS

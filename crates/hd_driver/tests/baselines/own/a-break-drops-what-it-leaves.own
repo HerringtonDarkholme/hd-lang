@@ -10,4 +10,4 @@ app/main/last_short
   %17 = Block - : never
   %18 = If %14 [%17 -] : ()
   exit sub 0 drops [$0]
-  storage sub 0: $2 slot, $4 slot
+  storage sub 0: $2 slot, $4 slot unfilled

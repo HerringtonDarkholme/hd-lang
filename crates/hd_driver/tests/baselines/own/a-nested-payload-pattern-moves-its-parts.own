@@ -66,4 +66,4 @@ fn drain(parcels: Map[string, Parcel]) -> usize:
     n
 >   %48 = Read copy [$1] : usize
 >   exit sub 0 drops [$0]
->   storage sub 0: $2 slot, $4 slot, $5 slot
+>   storage sub 0: $2 slot, $4 slot unfilled, $5 slot unfilled

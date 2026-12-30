@@ -229,7 +229,7 @@ fn moved_each_round(n: usize) -> usize:
 >   %86 = Block - : ()
     total
 >   %108 = Read copy [$1] : usize
->   storage sub 0: $2 slot, $5 slot
+>   storage sub 0: $2 slot, $5 slot flagged
 
 fn moved_then_stored(n: usize) -> usize:
     let mut held = Held { id: 0 }
@@ -374,7 +374,7 @@ fn moved_then_stored(n: usize) -> usize:
 >   %123 = Block - : ()
 >   %124 = If %121 [%123 -] : ()
 >   %125 = Prim Add [%119 %120] : usize
->   storage sub 0: $1 slot, $3 slot
+>   storage sub 0: $1 slot asked flagged, $3 slot
 
 fn counted(n: usize) -> usize:
     let mut total = 0
@@ -508,7 +508,7 @@ fn counted(n: usize) -> usize:
 >   %92 = Block - : ()
     total
 >   %114 = Read copy [$1] : usize
->   storage sub 0: $2 slot, $5 slot, $6 slot
+>   storage sub 0: $2 slot, $5 slot, $6 slot flagged
 
 fn parameter(mut held: Held, early: bool) -> usize:
     bump(&mut held)
@@ -539,7 +539,7 @@ fn parameter(mut held: Held, early: bool) -> usize:
 >   %16 = Block - : ()
 >   %17 = If %14 [%16 -] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot flagged
 
 fn kept(n: usize) -> usize:
     let mut held = Held { id: n }

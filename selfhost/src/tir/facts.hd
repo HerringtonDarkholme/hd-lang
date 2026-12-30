@@ -14,13 +14,14 @@ use pkg.tir.body.{
     PROJ_FIELD,
     PROJ_KIND,
     PROJ_DEREF,
+    READ_MOVE,
     Slot,
     S_GENERIC,
     is_const,
     word,
 }
 use pkg.tir.slots.{Operand, slots}
-use pkg.tir.tag.{BLOCK, BREAK, CALL_VALUE, CLOSURE, READ, REF, SCOPE, STORE}
+use pkg.tir.tag.{BLOCK, BREAK, CALL_VALUE, CLOSURE, DROP, READ, REF, SCOPE, STORE, SWITCH_TAG}
 use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
 
@@ -201,6 +202,25 @@ impl RecursiveBindings:
     ## The capture of closure `ci` that is its own binding.
     pub fn self_local(&self, ci: usize) -> u32?:
         if self.own[ci] == NONE: .None else: .Some(self.own[ci])
+
+## The value that instruction `i` reads only a part of: the root of a `Read`
+## of a path of fields and variant payloads, or what a `SwitchTag` decides on;
+## `NONE` for none. A constant is given as itself.
+pub fn part_read(b: &Body, i: usize) -> u32:
+    if b.tags[i] == SWITCH_TAG:
+        return b.a[i]
+    if b.tags[i] != READ || b.a[i] & BARE_LOCAL != 0:
+        return NONE
+    p := view(b, b.a[i])
+    if p.whole() || !in_place(b, &p): NONE else: p.value().unwrap_or(NONE)
+
+## The value a part of which instruction `i` moves out or drops alone, or
+## `NONE`.
+pub fn part_taken(b: &Body, i: usize) -> u32:
+    if b.tags[i] != DROP && (b.tags[i] != READ || b.b[i] != READ_MOVE):
+        return NONE
+    p := view(b, b.a[i])
+    if p.whole(): NONE else: p.value().unwrap_or(NONE)
 
 ## The value of each scope with exactly one producing exit, or `NONE`:
 ## instructions after that exit need not define its result.

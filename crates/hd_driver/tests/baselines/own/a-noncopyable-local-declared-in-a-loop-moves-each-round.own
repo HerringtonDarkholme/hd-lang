@@ -4,4 +4,4 @@ app/main/rounds
   %120 = Read move [$5] : List[string]
   %121 = Intrinsic Empty [] : ()
   %122 = NewStruct [%120] : Parcel
-  storage sub 0: $2 slot, $4 slot, $5 slot
+  storage sub 0: $2 slot, $4 slot unfilled, $5 slot

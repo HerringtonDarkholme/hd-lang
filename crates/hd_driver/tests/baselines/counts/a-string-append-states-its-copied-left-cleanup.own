@@ -92,8 +92,8 @@ fn captured(text: string, suffix: string) -> string:
 >   %32 = Drop [$2] : ()
 >   exit sub 0 drops [$0 $1 $2]
 >   exit sub 1 drops [$1 $2]
->   storage sub 0: $2 slot
->   storage sub 1: $2 cell
+>   storage sub 0: $2 slot captured
+>   storage sub 1: $2 cell captured
 >   summary kept [$0 $1] writes
 
 fn dynamic(text: string, suffix: string) -> string:
@@ -152,8 +152,8 @@ fn dynamic(text: string, suffix: string) -> string:
 >   %34 = Drop [$2] : ()
 >   exit sub 0 drops [$0 $2]
 >   exit sub 1 drops [$2 $3]
->   storage sub 0: $2 slot
->   storage sub 1: $2 cell
+>   storage sub 0: $2 slot captured
+>   storage sub 1: $2 cell captured
 >   summary kept [$0] borrows [$1] writes
 
 fn borrowed(text: &mut string, suffix: string) -> void:

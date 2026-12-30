@@ -41,6 +41,7 @@ use pkg.tir.body.{
     S_GENERIC,
     is_const,
     word,
+    ROW_KIND,
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.count.{AT_OPERATION, PART_OPERAND, boundary, read_info}
@@ -168,7 +169,7 @@ fn eligible_roots(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[bool]:
 fn inert_locals(b: &Body, cx: *dyn OwnCx) -> List[bool]:
     let mut out: List[bool] = List::filled(b.local_ty.len(), true)
     for (_, l, kind) in &b.storage:
-        if kind != SLOT:
+        if kind & ROW_KIND != SLOT:
             out[usize(l)] = false
     for l in 0..out.len():
         if out[l]:
@@ -448,7 +449,7 @@ fn outside_frame(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, marked: List[u32
     let mut framed: List[bool] = List::filled(b.local_ty.len(), false)
     let some = false
     for (_, l, kind) in &b.storage:
-        if kind == SLOT:
+        if kind & ROW_KIND == SLOT:
             framed[usize(l)] = true
             some = true
     for k in 0..b.cap_mode.len():

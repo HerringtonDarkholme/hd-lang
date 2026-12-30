@@ -225,6 +225,6 @@ fn fn_mut(xs: List[string]) -> usize:
 >   %71 = Drop [$1] : ()
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$1 $2]
->   storage sub 0: $1 slot, $5 slot
->   storage sub 1: $1 cell
+>   storage sub 0: $1 slot captured, $5 slot
+>   storage sub 1: $1 cell captured
 >   summary kept [$0] writes

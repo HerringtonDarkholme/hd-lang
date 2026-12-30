@@ -6,4 +6,4 @@ app/main/in_arm
   %26 = Intrinsic Empty [] : ()
   %27 = Call app/main/eat[] (%25) : usize
   exit sub 0 drops [$0]
-  storage sub 0: $0 slot
+  storage sub 0: $0 slot flagged

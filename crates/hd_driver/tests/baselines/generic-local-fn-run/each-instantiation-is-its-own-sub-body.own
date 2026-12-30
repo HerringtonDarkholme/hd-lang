@@ -506,4 +506,4 @@ pub fn main() -> void $ Console:
 >   %114 = Read move [%85] : string
 >   %115 = Intrinsic Empty [] : ()
 >   %116 = Call std/console/println[string] (%114) : ()
->   storage sub 0: $1 slot, $4 slot
+>   storage sub 0: $1 slot unfilled, $4 slot unfilled

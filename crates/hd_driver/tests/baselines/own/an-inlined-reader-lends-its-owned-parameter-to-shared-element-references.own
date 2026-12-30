@@ -90,7 +90,7 @@ impl[T, 'a] View[T, 'a]:
 >   %15 = Drop [$1] : ()
 >   %16 = Block %14 : Walk[T]
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot flagged
 
 struct Walk[T, 'a]:
     view: View[T, 'a]

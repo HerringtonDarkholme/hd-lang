@@ -13,4 +13,4 @@ app/main/split
   %9 = NewTuple - [%5 %7] : (Parcel, Parcel)
   %10 = Block %9 : (Parcel, Parcel)
   exit sub 0 drops [$0]
-  storage sub 0: $0 slot
+  storage sub 0: $0 slot opened

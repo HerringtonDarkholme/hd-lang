@@ -245,5 +245,5 @@ fn use_methods(s: Shelf, b: string) -> usize:
 >   %80 = Drop [$3] : ()
 >   %81 = Prim Add [%66 %79] : usize
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $2 slot
+>   storage sub 0: $0 slot flagged, $2 slot
 >   summary kept [$0 $1] writes

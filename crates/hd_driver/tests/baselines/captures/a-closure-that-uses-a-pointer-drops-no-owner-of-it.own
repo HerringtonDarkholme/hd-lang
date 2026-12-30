@@ -106,8 +106,8 @@ fn shown(m: *Module, kind: u32?) -> string?:
 >   exit sub 0 drops [$0 $2 $5]
 >   exit sub 1 drops [$2 $3]
 >   exit sub 2 drops [$0 $4 $5]
->   storage sub 0: $5 slot
->   storage sub 2: $4 cell, $5 cell
+>   storage sub 0: $5 slot captured
+>   storage sub 2: $4 cell, $5 cell captured
 
 pub fn main() -> string?:
     shown(box(Module { pool: Pool { kinds: [1, 2, 3] } }), .Some(1))

@@ -808,7 +808,12 @@ statement is that an LLVM backend could lower it as written.
   cancel block, which holds what cancelling there releases. Every drop
   flag is a `bool` local or cell slot that TIR reads (`own::drop_flags`);
   the backend reads none. Every move of a place is followed, past its
-  counts, by its `Empty`, so the backend moves nothing.
+  counts, by its `Empty`, so the backend moves nothing. Every storage row
+  says, beside where its local lives, what the final statements do with it
+  (`pkg.tir.storage`): a flag names a part of it, it may hold no value, a
+  part moves out, its flags are written, a closure captures it. A backend
+  lays out the flags after a slot's value by the row and reads no statement
+  for it.
 - **Layout** is `pkg.emit.layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([layout.hd](../../selfhost/src/emit/layout.hd)).

@@ -82,7 +82,7 @@ fn last_read(m: Member) -> usize:
 >   %16 = If %13 [%15 -] : ()
 >   %17 = Prim Add [%9 %11] : usize
 >   exit sub 0 drops [$0]
->   storage sub 0: $1 slot
+>   storage sub 0: $1 slot split opened flagged
 == @build: release
 # @dump: own counts
 # @build: dev | release
@@ -159,7 +159,7 @@ fn read_again(m: Member) -> usize:
 >   %30 = Drop [$2] : ()
 >   %31 = Prim Add [%15 %29] : usize
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot split opened flagged
 >   summary kept [$0] writes
 
 fn last_read(m: Member) -> usize:

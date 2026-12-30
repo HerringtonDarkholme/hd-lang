@@ -1131,7 +1131,7 @@ impl Em:
 
     ## Whether a label names block `blk`.
     pub fn is_label(&self, blk: u32) -> bool:
-        self.facts.labelled.contains_key(&blk)
+        self.facts.label_of.get(usize(blk)).unwrap_or(NONE) != NONE
 
     ## Whether value `r` never produces a value.
     pub fn diverges(&self, r: u32) -> bool:
@@ -1513,7 +1513,7 @@ impl Em:
         self.code.global_set(.Forbid)
 
     fn block(&mut self, blk: u32, dest: u32) -> void:
-        labelled := self.facts.labelled.contains_key(&blk)
+        labelled := self.is_label(blk)
         if labelled:
             self.code.block(op.BLOCK)
             self.open(.Brk(blk))
@@ -1957,7 +1957,7 @@ impl Em:
             mode == READ_BORROW
             && !self.susp.on
             && !self.is_cell(l)
-            && !self.facts.whole[usize(i)]
+            && self.facts.by_parts[usize(i)]
             && !self.vals.contains_key(&i)
             && !self.ended.contains_key(&i)
         ):

@@ -36,6 +36,8 @@ use pkg.tir.body.{
     REF_MUT,
     REF_TAKES,
     RETURN_BORROWED,
+    ROW_KIND,
+    ROW_NAMES,
     STORAGE_NAMES,
     is_call,
     is_const,
@@ -484,7 +486,11 @@ impl['a, 'b] Printer['a, 'b]:
         let mut stored: List[List[string]] = List::filled(n, [])
         for (sub, local, kind) in &b.storage:
             if usize(sub) < n:
-                stored[usize(sub)].push("\$$local ${STORAGE_NAMES[usize(kind)]}")
+                let mut row = "\$$local ${STORAGE_NAMES[usize(kind & ROW_KIND)]}"
+                for (bit, name) in &ROW_NAMES:
+                    if kind & bit != 0:
+                        row += " $name"
+                stored[usize(sub)].push(row)
         for s in 0..n:
             if !stored[s].is_empty():
                 out.push("  storage sub $s: ${stored[s].join(", ")}\n")

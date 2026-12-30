@@ -44,5 +44,5 @@ std/rt_tests.stage_case/moved_cell
   exit sub 0 drops [$1 $2]
   exit sub 0 nodes: %35 -> out, %40 -> %35
   exit sub 0 entries: %21 -> %40, %32 -> %35
-  storage sub 0: $1 cell
+  storage sub 0: $1 cell flagged
   cancel %9 releases [%4294967295]

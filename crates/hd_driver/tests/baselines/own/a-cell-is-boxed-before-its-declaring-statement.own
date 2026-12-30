@@ -159,8 +159,8 @@ fn early(n: i32) -> string:
 >   %69 = Call std/text/impl StringBuilder.room_text[] (%63, %56, %67) : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
->   storage sub 0: $1 slot, $3 slot
->   storage sub 1: $1 cell
+>   storage sub 0: $1 slot captured, $3 slot
+>   storage sub 1: $1 cell captured
 
 fn maker(n: i32) -> fn() -> string:
     if n > 1:
@@ -222,8 +222,8 @@ fn maker(n: i32) -> fn() -> string:
 >   %43 = Coerce %41 [ClosureToFn -] : fn() -> string
 >   exit sub 0 drops [$1]
 >   exit sub 2 drops [$1]
->   storage sub 0: $1 cell
->   storage sub 2: $1 cell
+>   storage sub 0: $1 cell captured
+>   storage sub 2: $1 cell captured
 
 fn rounds(n: i32) -> string:
     let mut out = ""
@@ -402,8 +402,8 @@ fn rounds(n: i32) -> string:
 >   %154 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$5]
 >   exit sub 1 drops [$5]
->   storage sub 0: $2 slot, $5 slot
->   storage sub 1: $5 cell
+>   storage sub 0: $2 slot, $5 slot captured
+>   storage sub 1: $5 cell captured
 
 fn arm(x: Option[string]) -> string:
     match x:
@@ -437,7 +437,7 @@ fn arm(x: Option[string]) -> string:
 >   %10 = Release %27 Exit local $0 #2 : ()
 >   %11 = Return "-" : never
 >   %12 = Block - : never
->   storage sub 0: $1 slot
+>   storage sub 0: $1 slot unfilled
 
 fn param(p: string) -> string:
 > std/rt_tests.stage_case/param
@@ -501,8 +501,8 @@ fn param(p: string) -> string:
 >   %47 = Drop [%44] : ()
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$0 $1]
->   storage sub 0: $1 cell
->   storage sub 1: $1 cell
+>   storage sub 0: $1 cell captured
+>   storage sub 1: $1 cell captured
 
 pub fn main() -> void $ Console:
     println("${early(1)} ${maker(1)()} ${rounds(3)} ${arm(.Some("v"))} ${param("p")}")
