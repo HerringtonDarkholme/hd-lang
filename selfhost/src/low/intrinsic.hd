@@ -9,6 +9,7 @@ use pkg.emit.sym.{Import, Sym, with_parts}
 use pkg.low.func.{Op, Ty}
 use pkg.low.count.count
 use pkg.low.dynamic
+use pkg.low.host
 use pkg.low.lower.{Lower, Num}
 use pkg.low.text
 use pkg.tir.body.is_const
@@ -88,6 +89,16 @@ pub fn intrinsic(
             v := l.f.add(op, if writes: .None else: .Some(ty), &vs, size=bytes)
             return .Ok(.Some(if writes: [] else: [v]))
         .None => pass
+    if key == "mem_atomic_wait_u32" || key == "mem_atomic_notify":
+        # Its count of threads, or the word that it expects and how long it
+        # waits.
+        from := l.one(args[0])?
+        let mut vs = [l.address(from)]
+        for a in args.slice(1, args.len()):
+            vs.push(l.one(a)?)
+        waits := key == "mem_atomic_wait_u32"
+        v := l.f.add(if waits: .AtomicWait else: .AtomicWake, .Some(.I32), &vs, size=4)
+        return .Ok(.Some([v]))
     if key == "mem_atomic_fence":
         _ := l.f.add(.Fence, .None, &[])
         return .Ok(.Some([]))
@@ -116,6 +127,9 @@ pub fn intrinsic(
             let (x, y) = (l.one(args[0])?, l.one(args[1])?)
             r := l.two(op, n.ty, x, y)
             return .Ok(.Some([l.cut(r, &n)]))
+        .None => pass
+    match host.run(l, i, key, args)?:
+        .Some(vs) => return .Ok(.Some(vs))
         .None => pass
     match text_call(l, i, key, args)?:
         .Some(vs) => return .Ok(.Some(vs))

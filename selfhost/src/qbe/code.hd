@@ -570,7 +570,8 @@ fn put_lane(f: &mut Func, op: u32, a: Arg, value: Arg, lane: u32) -> void:
     f.il.lane(to, V128, op, a, value, lane)
     f.push(V128, .Tmp(to))
 
-fn vector(f: &mut Func, i: &Instruction) -> Result[void, string]:
+## Writes the vector operation `i`, its operands on the stack.
+pub fn vector(f: &mut Func, i: &Instruction) -> Result[void, string]:
     k := usize(i.number - VECTOR)
     let (how, ty, op) = VECTORS[k]
     if op != ops.NONE:

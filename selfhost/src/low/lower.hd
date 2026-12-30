@@ -36,6 +36,7 @@ use pkg.low.tag_map
 use pkg.low.tail
 use pkg.low.text
 use pkg.low.variant
+use pkg.low.vector
 use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
 use pkg.tir.body.{Body, LOWERED, Place, Proj, READ_IN_PLACE, READ_MOVE, STORED_IN, is_const}
@@ -127,6 +128,9 @@ pub trait Program:
     fn on(&self, bit: u32) -> bool
     ## The function `s`, as instruction `i` calls it.
     fn symbol(&mut self, i: u32, s: Sym) -> u32
+    ## The function of `std.num` that is the power of two `f64`, the remainder of
+    ## them, or the power of two `f32`: 0, 1 or 2.
+    fn float_op(&self, which: usize) -> Result[Sym, string]
     ## The runtime's functions that std has.
     fn runtime(&self) -> Runtime
     ## How portion `of` of what a `t` value counts is counted.
@@ -626,6 +630,8 @@ impl['a] Lower['a]:
         self.f.add(.Offset, .Some(.Ptr), &[at, back])
 
     pub fn write_leaf(&mut self, to: u32, l: &Leaf, v: u32) -> void:
+        if self.f.ty[usize(v)] == .Some(.V128):
+            return vector.store(self, to, l, v)
         _ := self.f.add(.Store, .None, &[to, v], imm=u64(l.offset), size=u8(l.bytes))
 
     pub fn mem(&mut self, t: u32) -> Result[*Mem, string]:
@@ -1047,8 +1053,15 @@ impl['a] Lower['a]:
             return self.new_variant(i, 1, &[a])
         if t == tag.SWITCH_TAG || t == tag.SWITCH_INT:
             return self.switch(i, a, &self.b.record(w), t == tag.SWITCH_TAG)
+        if t == tag.VECTOR:
+            self.vals[i] = vector.operate(self, i, a, &self.b.record(w))?
+            return .Ok(())
         if t == tag.PRIM:
-            v := self.prim(i, a, &self.b.record(w))?
+            ops := self.b.record(w)
+            if vector.is_vector(self, ops[0]):
+                self.vals[i] = vector.prim(self, i, a, &ops)?
+                return .Ok(())
+            v := self.prim(i, a, &ops)?
             self.vals[i] = [v]
             return .Ok(())
         if t == tag.AND || t == tag.OR:
@@ -1548,6 +1561,10 @@ impl['a] Lower['a]:
     pub fn index(&mut self, n: u32) -> u32:
         if self.wasm64: n else: self.f.add(.Narrow, .Some(.I32), &[n])
 
+    # The low half of `usize` `n`, an `I32`.
+    pub fn low_word(&mut self, n: u32) -> u32:
+        if self.wasm64: self.f.add(.Narrow, .Some(.I32), &[n]) else: n
+
     # Number of bytes `n`, whose type is `usize`, as an `I64`.
     pub fn wide(&mut self, n: u32) -> u32:
         if self.f.ty[usize(n)] == .Some(.I32):
@@ -1612,6 +1629,8 @@ impl['a] Lower['a]:
 
     pub fn load_leaf(&mut self, from: u32, l: &Leaf) -> u32:
         ty := variant.class_ty(l.val)
+        if ty == .V128:
+            return vector.load(self, from, l)
         op := if l.signed: Op.LoadS else: Op.LoadU
         self.f.add(op, .Some(ty), &[from], imm=u64(l.offset), size=u8(l.bytes))
 
@@ -1759,6 +1778,8 @@ impl['a] Lower['a]:
             return .Ok(self.shift(p == tag.P_SHL, n, x, y, word))
         if p == tag.P_POW && !float:
             return .Ok(self.power(n, x, y, word))
+        if p == tag.P_POW || p == tag.P_REM:
+            return self.float_call(p == tag.P_REM, n.ty, x, y)
         less := if n.signed: Op.LessS else: Op.LessU
         most := if n.signed: Op.LessEqualS else: Op.LessEqualU
         let test: (Op, u32, u32)? = if p == tag.P_EQ:
@@ -1791,6 +1812,17 @@ impl['a] Lower['a]:
         match bits:
             .Some(op) => .Ok(self.two(op, n.ty, x, y))
             .None => .Err("no lowering yet of ${tag.PRIM_OPS[usize(p)]}")
+
+    # A power or a remainder of floats: a call of `std.num`. Only the remainder
+    # widens, as that of two `F64` is the exact one of two `F32` too.
+    fn float_call(&mut self, rem: bool, ty: Ty, x: u32, y: u32) -> Result[u32, string]:
+        single := ty == .F32
+        to := self.program.float_op(if rem: 1 else if single: 2 else: 0)?
+        if !(rem && single):
+            return .Ok(self.given(to, &[ty], &[x, y])[0])
+        wide := [for v in [x, y] => self.f.add(.FloatOf, .Some(.F64), &[v])]
+        left := self.given(to, &[.F64], &wide)[0]
+        .Ok(self.f.add(.FloatOf, .Some(.F32), &[left]))
 
     # The low bits of `v` that type `n` has, extended as its numbers are.
     pub fn cut(&mut self, v: u32, n: &Num) -> u32:
@@ -2049,6 +2081,9 @@ tests:
             panic("no body here asks for it")
 
         fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]:
+            panic("no body here asks for it")
+
+        fn float_op(&self, which: usize) -> Result[Sym, string]:
             panic("no body here asks for it")
 
         fn known_address(&mut self, t: u32) -> Result[bool, string]:

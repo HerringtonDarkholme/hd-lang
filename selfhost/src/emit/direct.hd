@@ -10,7 +10,8 @@ use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.constant
 use pkg.emit.constant.Piece
-use pkg.emit.code.{ABSOLUTE, I32, V128}
+use pkg.emit.code.{ABSOLUTE, I32, I64}
+use pkg.emit.drive
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
 use pkg.emit.frame.EXHAUSTED
@@ -28,14 +29,14 @@ use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Sym, TypeIdParts}
 use pkg.emit.unit.{Address, Func, Ins, LOW, Packed, Site, Unit}
 use pkg.hash.xxh3.Hash128
-use pkg.link.wide.counts
+use pkg.link.wide.{counts, lowered as passed}
 use pkg.low.func as low
 use pkg.low.call.{Callee, Target}
 use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
 use pkg.low.stored.{small, stored}
+use pkg.low.wide
 use pkg.tir.body.{Body, KIND_INIT}
-use std.cmp.max
 use std.mem.replace
 
 ## What is asked of an instance's function.
@@ -105,9 +106,9 @@ fn function(em: &mut Em, of: &Asked, shape: &Shape) -> Result[Direct, string]:
     b := em.b
     let (facts, counting) = (em.facts, em.counting)
     let mut names = Names { em, of, names: [], count: 0 }
-    f := to_low(b, facts, &mut names, counting, shape)?
-    if passes_many(&f):
-        return .Err("a signature of many values")
+    whole := to_low(b, facts, &mut names, counting, shape)?
+    let reference: low.Ty = if names.em.link.cx.wasm64: .I64 else: .I32
+    f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
     let mut bytes: List[u8] = []
     if f.op.contains(&low.Op.Slot):
         # The three names of the program's stack come last.
@@ -120,20 +121,6 @@ fn function(em: &mut Em, of: &Asked, shape: &Shape) -> Result[Direct, string]:
         bytes.push(0)
     bytes.append(&mut stored(&f))
     .Ok(Direct { bytes, names: names.names, worker: shape.gives })
-
-# Whether `f` is or calls a function of so many values that a link has them pass
-# over the program's stack (`pkg.link.wide`).
-fn passes_many(f: &low.Func) -> bool:
-    let results: u32 = 1
-    for i in 0..f.op.len():
-        if f.op[i] == .Result:
-            results = max(results, u32(f.imm[i]) + 1)
-        else if f.op[i] == .Call || f.op[i] == .CallValue:
-            let (from, to) = f.operands(i)
-            slot := if f.op[i] == .Call: 0usize else: 1
-            if counts(u32(to - from - slot), 0):
-                return true
-    counts(u32(f.params.len()), max(results, u32(f.results.len())))
 
 impl Direct:
     ## Puts the function in `unit` for the one that is there.
@@ -257,8 +244,6 @@ impl['a] Program for Names['a]:
             .None => pass
         if self.em.link.cx.is_block(t):
             return .Err("a block in no place")
-        if classes.contains(&V128):
-            return .Err("a vector in a variable")
         let mut parts: List[u32] = []
         for k in 0..classes.len():
             parts.push(self.em.code.global(.Storage(h, u32(k), classes[k])))
@@ -337,7 +322,10 @@ impl['a] Program for Names['a]:
         key: &string,
         args: &List[u32],
     ) -> Result[(u32, List[(usize, usize)]), string]:
-        let (h, parts) = runs(self.em, key, args).ok_or("the runtime's $key")?
+        found := match runs(self.em, key, args):
+            .None => drive.runs(self.em, i, key, args)?
+            .Some(found) => Option.Some(found)
+        let (h, parts) = found.ok_or("the runtime's $key")?
         self.em.anchor_at(i)
         .Ok((self.call(.Helper(h)), parts))
 
@@ -368,6 +356,10 @@ impl['a] Program for Names['a]:
     fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]:
         em := &mut *self.em
         em.counts.in_place(&mut em.link.cx, &mut em.code.unit.shims, t, of, retain)
+
+    fn float_op(&self, which: usize) -> Result[Sym, string]:
+        key := self.em.link.float_ops[which].ok_or("a float operator collection did not reach")?
+        .Ok(.Inst(key))
 
     fn known_address(&mut self, t: u32) -> Result[bool, string]:
         own.known_address(self.em, t)
@@ -413,6 +405,9 @@ impl['a] Program for Names['a]:
 
     fn signature(&mut self, i: u32, params: List[u8], results: List[u8]) -> u32:
         self.em.anchor_at(i)
+        word := if self.em.link.cx.wasm64: I64 else: I32
+        many := counts(u32(params.len()), u32(results.len()))
+        let (params, results) = if many: passed(&params, &results, word) else: (params, results)
         of := self.em.code.signature(params, results)
         self.name(.CallIndirect(of, Site { at: self.em.code.f.at, tail: false }))
 

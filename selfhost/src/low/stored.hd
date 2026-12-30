@@ -92,6 +92,9 @@ fn number(op: Op) -> u8:
         .Fence => 79
         .Pages => 80
         .Grow => 81
+        .Vector => 82
+        .AtomicWait => 83
+        .AtomicWake => 84
 
 let OPS: List[Op] = [
     Op.Param,
@@ -176,6 +179,9 @@ let OPS: List[Op] = [
     Op.Fence,
     Op.Pages,
     Op.Grow,
+    Op.Vector,
+    Op.AtomicWait,
+    Op.AtomicWake,
 ]
 
 let TYS: List[Ty] = [.I32, .I64, .F32, .F64, .V128, .Ptr]
