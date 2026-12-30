@@ -8,7 +8,8 @@
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
@@ -533,7 +534,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Copy & Ord] Queue[T].settle[string]" (param $self i32) (param $start i32) (param $value.0 i32) (param $value.1 i32) (local $size i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl[T < Copy & Ord] Queue[T].settle[string]" (param $self i32) (param $start i32) (param $value.0 i32) (param $value.1 i32) (local $size i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
     ;; 19 |         size := self.items.len()
     local.get $self
     i32.load $heap offset=8
@@ -597,21 +598,78 @@
           i32.mul
           i32.add
           local.set $t0
-          local.tee $t1
-          i32.load $heap
-          local.get $t1
-          i32.load $heap offset=4
-          local.get $t0
-          i32.load $heap
-          local.get $t0
-          i32.load $heap offset=4
-          call $string_order
-          local.set $t0
+          local.set $t1
           block
             block
+              block
+                local.get $t1
+                i32.load $heap
+                local.get $t1
+                i32.load $heap offset=4
+                local.get $t0
+                i32.load $heap
+                local.set $t1
+                local.get $t0
+                i32.load $heap offset=4
+                local.set $t0
+                local.set $t2
+                local.tee $t3
+                local.get $t2
+                local.get $t0
+                i32.lt_u
+                local.set $t4
+                local.get $t2
+                local.get $t0
+                local.get $t4
+                select
+                local.set $t4
+                local.get $t2
+                local.get $t1
+                local.get $t0
+                call $rt:bytes_mismatch
+                local.tee $t5
+                local.get $t4
+                i32.lt_u
+                if
+                  local.get $t5
+                  local.get $t2
+                  i32.ge_u
+                  if
+                    call $rt:panic'3
+                    unreachable
+                  end
+                  local.get $t3
+                  local.get $t5
+                  i32.add
+                  i32.load8_u $heap
+                  local.get $t5
+                  local.get $t0
+                  i32.ge_u
+                  if
+                    call $rt:panic'3
+                    unreachable
+                  end
+                  local.get $t1
+                  local.get $t5
+                  i32.add
+                  i32.load8_u $heap
+                  i32.lt_u
+                  i32.eqz
+                  br_if 2
+                  br 1
+                end
+                local.get $t2
+                local.get $t0
+                i32.lt_u
+                br_if 0
+                local.get $t2
+                local.get $t0
+                i32.gt_u
+                i32.eqz
+                br_if 1
+                br 1
+              end
     ;; 26 |                     .Less => larger = left + 1
-              local.get $t0
-              br_if 0
               local.get $left
               i32.const 1
               i32.add
@@ -637,39 +695,81 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $left
-        i32.load $heap
-        local.set $t0
-        local.get $left
-        i32.load $heap offset=4
-        local.set $left
-        local.get $value.0
-        local.get $value.1
-        local.get $t0
-        local.get $left
-        call $string_order
         local.set $left
         block
           block
-    ;; 29 |                 .Less => pass
-            local.get $left
-            br_if 0
-    ;; 28 |             match value.cmp(&self.items[larger]):
+            block
+              local.get $left
+              i32.load $heap
+              local.get $left
+              i32.load $heap offset=4
+              local.set $left
+              local.set $t0
+              local.get $value.1
+              local.get $left
+              i32.lt_u
+              local.set $t1
+              local.get $value.1
+              local.get $left
+              local.get $t1
+              select
+              local.set $t1
+              local.get $value.0
+              local.get $value.1
+              local.get $t0
+              local.get $left
+              call $rt:bytes_mismatch
+              local.tee $t2
+              local.get $t1
+              i32.lt_u
+              if
+                local.get $t2
+                local.get $value.1
+                i32.ge_u
+                if
+                  call $rt:panic'3
+                  unreachable
+                end
+                local.get $value.0
+                local.get $t2
+                i32.add
+                i32.load8_u $heap
+                local.get $t2
+                local.get $left
+                i32.ge_u
+                if
+                  call $rt:panic'3
+                  unreachable
+                end
+                local.get $t0
+                local.get $t2
+                i32.add
+                i32.load8_u $heap
+                i32.lt_u
+                i32.eqz
+                br_if 2
+                br 1
+              end
+              local.get $value.1
+              local.get $left
+              i32.lt_u
+              br_if 0
+              local.get $value.1
+              local.get $left
+              i32.gt_u
+              i32.eqz
+              br_if 1
+              br 1
+            end
             br 1
           end
+          block
     ;; 30 |                 _ => break
-          br 2
+            br 3
     ;; 28 |             match value.cmp(&self.items[larger]):
+          end
         end
     ;; 31 |             self.items[parent] = self.items[larger]
-        local.get $larger
-        local.get $self
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
         local.get $self
         i32.load $heap
         local.get $larger

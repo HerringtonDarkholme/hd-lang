@@ -1127,7 +1127,7 @@
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
     i32.const 4
     local.set $actual.1
-    i32.const 888 ;; &"kept"
+    i32.const 870 ;; &"kept"
     local.set $actual.0
     block
       local.get $actual.1
@@ -1136,7 +1136,7 @@
       if
         local.get $actual.0
         local.get $actual.1
-        i32.const 888 ;; &"kept"
+        i32.const 870 ;; &"kept"
         i32.const 4
         call $rt:bytes_mismatch
         local.get $actual.1
@@ -1145,7 +1145,7 @@
       end
       local.get $actual.0
       local.get $actual.1
-      i32.const 888 ;; &"kept"
+      i32.const 870 ;; &"kept"
       i32.const 4
       i32.const 16 ;; &""
       i32.const 0
@@ -1161,7 +1161,7 @@
     i32.const 0
     i32.store $heap offset=72
     local.get $t0
-    i32.const 892 ;; &"variant"
+    i32.const 874 ;; &"variant"
     i32.store $heap offset=76
     local.get $t0
     i64.const 7
@@ -1173,7 +1173,7 @@
     i32.const 0
     i32.store $heap offset=96
     local.get $t0
-    i32.const 892 ;; &"variant"
+    i32.const 874 ;; &"variant"
     i32.store $heap offset=100
     local.get $t0
     i64.const 7
@@ -1267,7 +1267,7 @@
     i64.const 9
     i64.store $heap offset=32
     local.get $t0
-    i32.const 899 ;; &"pair"
+    i32.const 881 ;; &"pair"
     i32.store $heap offset=24
     local.get $t0
     i32.const 4
@@ -1279,7 +1279,7 @@
     i64.const 9
     i64.store $heap offset=56
     local.get $t0
-    i32.const 899 ;; &"pair"
+    i32.const 881 ;; &"pair"
     i32.store $heap offset=48
     local.get $t0
     i32.const 4

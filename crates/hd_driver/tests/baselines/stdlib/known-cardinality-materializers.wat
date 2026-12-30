@@ -22,7 +22,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 20 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -1358,7 +1358,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t6 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack

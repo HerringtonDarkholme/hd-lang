@@ -3,7 +3,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
-  (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
@@ -111,12 +110,101 @@
             local.get $t0
             i32.load $heap offset=16
             local.set $t6
-            local.get $t1
             local.get $t0
             i32.load $heap offset=8
             local.get $t6
             i32.add
-            call $write_char_sized
+            local.set $t6
+            local.get $t1
+            i32.const 128
+            i32.lt_u
+            if
+              local.get $t6
+              local.get $t1
+              i32.store8 $heap
+            else
+              local.get $t1
+              i32.const 2048
+              i32.lt_u
+              if
+                local.get $t6
+                i32.const 192
+                local.get $t1
+                i32.const 6
+                i32.shr_u
+                i32.add
+                i32.store8 $heap
+                local.get $t6
+                i32.const 128
+                local.get $t1
+                i32.const 63
+                i32.and
+                i32.add
+                i32.store8 $heap offset=1
+              else
+                local.get $t1
+                i32.const 65536
+                i32.lt_u
+                if
+                  local.get $t6
+                  i32.const 224
+                  local.get $t1
+                  i32.const 12
+                  i32.shr_u
+                  i32.add
+                  i32.store8 $heap
+                  local.get $t6
+                  i32.const 128
+                  local.get $t1
+                  i32.const 6
+                  i32.shr_u
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=1
+                  local.get $t6
+                  i32.const 128
+                  local.get $t1
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=2
+                else
+                  local.get $t6
+                  i32.const 240
+                  local.get $t1
+                  i32.const 18
+                  i32.shr_u
+                  i32.add
+                  i32.store8 $heap
+                  local.get $t6
+                  i32.const 128
+                  local.get $t1
+                  i32.const 12
+                  i32.shr_u
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=1
+                  local.get $t6
+                  i32.const 128
+                  local.get $t1
+                  i32.const 6
+                  i32.shr_u
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=2
+                  local.get $t6
+                  i32.const 128
+                  local.get $t1
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=3
+                end
+              end
+            end
             local.get $t0
             local.get $t0
             i32.load $heap offset=16
@@ -208,7 +296,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
-  (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
@@ -314,12 +401,101 @@
             local.get $t0
             i32.load $heap offset=16
             local.set $t6
-            local.get $t4
             local.get $t0
             i32.load $heap offset=8
             local.get $t6
             i32.add
-            call $write_char_sized
+            local.set $t6
+            local.get $t4
+            i32.const 128
+            i32.lt_u
+            if
+              local.get $t6
+              local.get $t4
+              i32.store8 $heap
+            else
+              local.get $t4
+              i32.const 2048
+              i32.lt_u
+              if
+                local.get $t6
+                i32.const 192
+                local.get $t4
+                i32.const 6
+                i32.shr_u
+                i32.add
+                i32.store8 $heap
+                local.get $t6
+                i32.const 128
+                local.get $t4
+                i32.const 63
+                i32.and
+                i32.add
+                i32.store8 $heap offset=1
+              else
+                local.get $t4
+                i32.const 65536
+                i32.lt_u
+                if
+                  local.get $t6
+                  i32.const 224
+                  local.get $t4
+                  i32.const 12
+                  i32.shr_u
+                  i32.add
+                  i32.store8 $heap
+                  local.get $t6
+                  i32.const 128
+                  local.get $t4
+                  i32.const 6
+                  i32.shr_u
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=1
+                  local.get $t6
+                  i32.const 128
+                  local.get $t4
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=2
+                else
+                  local.get $t6
+                  i32.const 240
+                  local.get $t4
+                  i32.const 18
+                  i32.shr_u
+                  i32.add
+                  i32.store8 $heap
+                  local.get $t6
+                  i32.const 128
+                  local.get $t4
+                  i32.const 12
+                  i32.shr_u
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=1
+                  local.get $t6
+                  i32.const 128
+                  local.get $t4
+                  i32.const 6
+                  i32.shr_u
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=2
+                  local.get $t6
+                  i32.const 128
+                  local.get $t4
+                  i32.const 63
+                  i32.and
+                  i32.add
+                  i32.store8 $heap offset=3
+                end
+              end
+            end
             local.get $t0
             local.get $t0
             i32.load $heap offset=16

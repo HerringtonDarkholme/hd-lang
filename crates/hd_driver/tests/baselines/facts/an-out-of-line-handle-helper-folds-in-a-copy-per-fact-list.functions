@@ -41,7 +41,6 @@ std/rt.cycle/hold_room#0
 std/rt.cycle/trace_resolved#0
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.Inspectable]
 app/main/Marked.structure member facts 0 0#0
-std/rt.cycle/mark#0
 app/main/Plain.structure handle 0 1#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0

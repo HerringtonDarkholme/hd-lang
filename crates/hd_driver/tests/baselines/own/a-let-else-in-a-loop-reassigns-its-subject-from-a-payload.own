@@ -79,54 +79,98 @@ fn parse(raw: string) -> usize:
 >   local $1 rest: string [read assigned mutated]
 >   local $3 after: string [read assigned]
 >   local $4 self: string [read]
->   %0 = Retain %45 Entry local $0 #0 : ()
+>   local $5 separator: string [read]
+>   local $6 found: usize [read assigned]
+>   local $10 self: string [read]
+>   %0 = Retain %89 Entry local $0 #0 : ()
     let rest = raw
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %45 = Block 0:usize : usize
+>   %89 = Block 0:usize : usize
     while !rest.is_empty():
 >   %4 = Read borrow [$1] : string
->   %5 = Store [$4] %4 : ()
->   %6 = Read borrow [$4] : string
+>   %5 = Store [$10] %4 : ()
+>   %6 = Read borrow [$10] : string
 >   %7 = Call std/core/bytes_len[] (%6) : usize
 >   %8 = Prim Eq [%7 0:usize] : bool
->   %9 = Break L1 %8 : never
+>   %9 = Break L3 %8 : never
 >   %10 = Block - : bool
 >   %11 = Scope %10 [] : bool
 >   %12 = Prim Not [%11] : bool
->   %39 = Break L0 - : never
->   %40 = Block - : ()
->   %41 = If %12 [%38 %40] : ()
->   %42 = Block - : ()
->   %43 = Loop %42 - : ()
->   %44 = Drop [$1] : ()
+>   %83 = Break L0 - : never
+>   %84 = Block - : ()
+>   %85 = If %12 [%82 %84] : ()
+>   %86 = Block - : ()
+>   %87 = Loop %86 - : ()
+>   %88 = Drop [$1] : ()
         let .Some((key, after)) = rest.split_once(":") else:
 >   %13 = Read borrow [$1] : string
->   %14 = Call std/text/impl string.split_once[] (%13, ":") : (string, string)?
->   %15 = Retain %14 Operation operand 0 #0 : ()
+>   %14 = Store [$4] %13 : ()
+>   %15 = Store [$5] ":" : ()
 >   %16 = Block - : ()
->   %18 = Block - : never
->   %19 = Read move [%14 as #1 .0] : (string, string)
->   %20 = Intrinsic Empty [] : ()
+>   %17 = Read copy [$5] : string
+>   %18 = Retain %17 Value #0 : ()
+>   %19 = Call std/text/searcher[] (%17) : Searcher
+>   %20 = Read borrow [$4] : string
 >   %21 = Block - : ()
->   %22 = Block - : ()
->   %23 = Read move [%19 .1] : string
->   %24 = Intrinsic Empty [] : ()
+>   %22 = Call std/text/search_from[] (%19, %20, 0:usize) : usize?
+>   %23 = Retain %22 Operation operand 0 #0 : ()
+>   %24 = Retain %22 Operation operand 1 #0 : ()
 >   %25 = Drop [%19] : ()
->   %26 = Store [$3] %23 : ()
->   %28 = Block - : never
->   %31 = SwitchTag %14 [#1 %28 %30] : never
->   %32 = Block - : never
->   %33 = Match %14 [%32 %16 %18] : ()
->   %38 = Block - : ()
+>   %26 = Break L1 %22 : never
+>   %27 = Block - : usize?
+>   %28 = Scope %27 [] : usize?
+>   %29 = Read borrow [$4] : string
+>   %30 = Read copy [$6] : usize
+>   %31 = Call std/rt.bytes/bytes_slice[] (%29, 0:usize, %30) : string
+>   %32 = Retain %31 Value #0 : ()
+>   %33 = Read copy [$6] : usize
+>   %34 = Read borrow [$5] : string
+>   %35 = Call std/core/bytes_len[] (%34) : usize
+>   %36 = Prim Add [%33 %35] : usize
+>   %37 = Read borrow [$4] : string
+>   %38 = Call std/core/bytes_len[] (%37) : usize
+>   %39 = Read borrow [$4] : string
+>   %40 = Call std/rt.bytes/bytes_slice[] (%39, %36, %38) : string
+>   %41 = Retain %40 Value #0 : ()
+>   %42 = NewTuple - [%31 %40] : (string, string)
+>   %43 = NewVariant #1 [%42] : (string, string)?
+>   %44 = Block %43 : (string, string)?
+>   %45 = NewVariant #0 [] : (string, string)?
+>   %46 = Block %45 : (string, string)?
+>   %47 = Read copy [%28 as #1 .0] : usize
+>   %48 = Store [$6] %47 : ()
+>   %50 = Block - : never
+>   %53 = SwitchTag %28 [#1 %50 %52] : never
+>   %54 = Block - : never
+>   %55 = Match %28 [%54 %44 %46] : (string, string)?
+>   %56 = Break L2 %55 : never
+>   %57 = Block - : (string, string)?
+>   %58 = Scope %57 [] : (string, string)?
+>   %59 = Drop [$5] : ()
+>   %60 = Block - : ()
+>   %62 = Block - : never
+>   %63 = Read move [%58 as #1 .0] : (string, string)
+>   %64 = Intrinsic Empty [] : ()
+>   %65 = Block - : ()
+>   %66 = Block - : ()
+>   %67 = Read move [%63 .1] : string
+>   %68 = Intrinsic Empty [] : ()
+>   %69 = Drop [%63] : ()
+>   %70 = Store [$3] %67 : ()
+>   %72 = Block - : never
+>   %75 = SwitchTag %58 [#1 %72 %74] : never
+>   %76 = Block - : never
+>   %77 = Match %58 [%76 %60 %62] : ()
+>   %82 = Block - : ()
             panic("no key")
->   %17 = Call std/core/panic[] ("no key") : never
+>   %61 = Call std/core/panic[] ("no key") : never
         rest = after
->   %34 = Read move [$3] : string
->   %35 = Intrinsic Empty [] : ()
->   %36 = Store [$1] %34 : ()
->   %37 = Release %36 Operation #3 : ()
+>   %78 = Read move [$3] : string
+>   %79 = Intrinsic Empty [] : ()
+>   %80 = Store [$1] %78 : ()
+>   %81 = Release %80 Operation #3 : ()
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
     0
@@ -134,55 +178,7 @@ fn parse(raw: string) -> usize:
 pub fn main() -> void $ Console:
     println(parse("a:bb:ccc"))
 > app/main/main
->   local $0 raw: string [read]
->   local $1 rest: string [read assigned mutated]
->   local $3 after: string [read assigned]
->   local $4 self: string [read]
->   %0 = Store [$0] "a:bb:ccc" : ()
->   %1 = Read move [$0] : string
->   %2 = Intrinsic Empty [] : ()
->   %3 = Store [$1] %1 : ()
->   %4 = Read borrow [$1] : string
->   %5 = Store [$4] %4 : ()
->   %6 = Read borrow [$4] : string
->   %7 = Call std/core/bytes_len[] (%6) : usize
->   %8 = Prim Eq [%7 0:usize] : bool
->   %9 = Break L1 %8 : never
->   %10 = Block - : bool
->   %11 = Scope %10 [] : bool
->   %12 = Prim Not [%11] : bool
->   %13 = Read borrow [$1] : string
->   %14 = Call std/text/impl string.split_once[] (%13, ":") : (string, string)?
->   %15 = Retain %14 Operation operand 0 #0 : ()
->   %16 = Block - : ()
->   %17 = Call std/core/panic[] ("no key") : never
->   %18 = Block - : never
->   %19 = Read move [%14 as #1 .0] : (string, string)
->   %20 = Intrinsic Empty [] : ()
->   %21 = Block - : ()
->   %22 = Block - : ()
->   %23 = Read move [%19 .1] : string
->   %24 = Intrinsic Empty [] : ()
->   %25 = Drop [%19] : ()
->   %26 = Store [$3] %23 : ()
->   %28 = Block - : never
->   %31 = SwitchTag %14 [#1 %28 %30] : never
->   %32 = Block - : never
->   %33 = Match %14 [%32 %16 %18] : ()
->   %34 = Read move [$3] : string
->   %35 = Intrinsic Empty [] : ()
->   %36 = Store [$1] %34 : ()
->   %37 = Release %36 Operation #3 : ()
->   %38 = Block - : ()
->   %39 = Break L0 - : never
->   %40 = Block - : ()
->   %41 = If %12 [%38 %40] : ()
->   %42 = Block - : ()
->   %43 = Loop %42 - : ()
->   %44 = Drop [$1] : ()
->   %45 = Break L2 0:usize : never
->   %46 = Block - : usize
->   %47 = Scope %46 [] : usize
->   %48 = Call std/console/println[usize] (%47) tail : ()
->   %49 = Block - : ()
+>   %0 = Call app/main/parse[] ("a:bb:ccc") : usize
+>   %1 = Call std/console/println[usize] (%0) tail : ()
+>   %2 = Block - : ()
 >   summary kept [] writes

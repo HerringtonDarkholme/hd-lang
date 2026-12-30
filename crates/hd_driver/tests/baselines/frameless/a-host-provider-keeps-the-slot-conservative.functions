@@ -146,7 +146,6 @@ std/rt.cycle/release#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/trace_resolved#0
-std/rt.cycle/mark#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0

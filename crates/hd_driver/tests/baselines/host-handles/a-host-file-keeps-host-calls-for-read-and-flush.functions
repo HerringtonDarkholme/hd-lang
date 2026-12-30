@@ -200,7 +200,6 @@ std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.cycle/trace_resolved#0
 std/format/Display.write#0 [std.path.Path]
 std/collections.list/impl[T] List[T].reserve#0 [u8]
-std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0

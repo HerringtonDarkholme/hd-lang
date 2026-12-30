@@ -125,7 +125,6 @@ app/main/Plain.structure handle 0 24#0
 app/main/Plain.structure handle 0 31#0
 app/main/impl[S] Describer[S] for AnyMark.member#0 [app.main.Marked, i64]
 app/main/Marked.structure member facts 0 0#0
-std/rt.cycle/mark#0
 app/main/Plain.structure handle 0 1#0
 app/main/Marked.structure handle 0 17#0
 app/main/Plain.structure handle 0 22#0

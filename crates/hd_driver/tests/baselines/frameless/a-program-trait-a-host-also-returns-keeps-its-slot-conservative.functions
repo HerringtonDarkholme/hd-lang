@@ -136,7 +136,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.entry/host_provider#0 [app.main.Cursor]
 std/rt.cycle/trace_resolved#0
-std/rt.cycle/mark#0
 app/main/first#0
 app/main/first#0.poll
 app/main/first#0.cancel

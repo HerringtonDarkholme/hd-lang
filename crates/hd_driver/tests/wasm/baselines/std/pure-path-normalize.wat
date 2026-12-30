@@ -3,15 +3,15 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "parts" (func $parts (param i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.contains" (func $"impl string.contains" (param i32 i32 i32 i32) (result i32)))
@@ -54,363 +54,298 @@
     local.tee $t0
     global.set $stack
     block
-      local.get $t1
-      local.get $t2
-      call $prefix
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.tee $t6
-      local.set $t7
-      i32.const 4
-      local.set $t8
       block
-        block
-          br 1
-        end
-      end
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=24
-      local.get $t0
-      local.get $t8
-      i32.store $heap offset=32
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=36
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=40
-      local.get $t1
-      global.get $heap_floor
-      i32.ge_u
-      if
         local.get $t1
-        call $retain
-      end
-      local.get $t0
-      i32.const 32
-      i32.add
-      local.get $t1
-      local.get $t2
-      local.get $t7
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      call $parts
-      local.get $t5
-      call $append_clean
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=32
-      local.get $t0
-      i32.load $heap offset=36
-      local.set $t3
-      local.get $t0
-      i32.load $heap offset=40
-      local.set $t7
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      i32.store $heap offset=8
-      local.get $t0
-      local.get $t3
-      i32.store $heap offset=12
-      local.get $t0
-      local.get $t7
-      i32.store $heap offset=16
-      local.get $t0
-      i32.const 8
-      i32.add
-      i32.const 48 ;; &"\\"
-      i32.const 1
-      call $"impl[T < Display] List[T].join[string]"
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t8
-      call $"impl[T] Drop for List[T].drop[string]"
-      local.get $t8
-      call $"impl[T] Drop for Buffer[T].drop[string]"
-      local.set $t3
-      local.set $t7
-      block
+        local.get $t2
+        call $prefix
+        local.set $t3
+        local.set $t4
+        local.set $t5
+        local.tee $t6
+        local.set $t7
+        i32.const 4
+        local.set $t8
+        block
+          block
+            br 1
+          end
+        end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=24
+        local.get $t0
+        local.get $t8
+        i32.store $heap offset=32
+        local.get $t0
         i32.const 0
-        local.get $t6
-        i32.gt_u
-        i32.eqz
-        if
+        i32.store $heap offset=36
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=40
+        local.get $t0
+        i32.const 32
+        i32.add
+        local.get $t1
+        local.get $t2
+        local.get $t7
+        local.get $t5
+        local.get $t4
+        local.get $t3
+        call $parts
+        local.get $t5
+        call $append_clean
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=32
+        local.get $t0
+        i32.load $heap offset=36
+        local.set $t3
+        local.get $t0
+        i32.load $heap offset=40
+        local.set $t7
+        local.get $t0
+        i64.const 0
+        i64.store $heap
+        i32.store $heap offset=8
+        local.get $t0
+        local.get $t3
+        i32.store $heap offset=12
+        local.get $t0
+        local.get $t7
+        i32.store $heap offset=16
+        local.get $t0
+        i32.const 8
+        i32.add
+        i32.const 48 ;; &"\\"
+        i32.const 1
+        call $"impl[T < Display] List[T].join[string]"
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.tee $t8
+        call $"impl[T] Drop for List[T].drop[string]"
+        local.get $t8
+        call $"impl[T] Drop for Buffer[T].drop[string]"
+        local.set $t3
+        local.set $t7
+        block
+          i32.const 0
           local.get $t6
-          local.get $t2
           i32.gt_u
           i32.eqz
-          br_if 1
-        end
-        i32.const 0
-        call_indirect $table0 
-        unreachable
-      end
-      local.get $t6
-      local.get $t2
-      i32.lt_u
-      if
-        local.get $t1
-        local.get $t6
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        if
-          i32.const 1
+          if
+            local.get $t6
+            local.get $t2
+            i32.gt_u
+            i32.eqz
+            br_if 1
+          end
+          i32.const 0
           call_indirect $table0 
           unreachable
         end
-      end
-      local.get $t1
-      i32.const 16 ;; &""
-      i32.const 0
-      local.get $t6
-      i32.ne
-      select
-      local.get $t6
-      i32.const 0
-      i32.sub
-      local.set $t2
-      local.tee $t8
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t8
-        call $retain
-      end
-      local.get $t1
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t1
-        call $rt:release_ref
-      end
-      local.get $t4
-      if
-      else
-        local.get $t8
+        local.get $t6
         local.get $t2
-        i32.const 49 ;; &"/"
-        i32.const 1
-        i32.const 48 ;; &"\\"
-        i32.const 1
-        i32.const 0
-        i32.const 0
-        call $replace_text
-        local.set $t2
-        local.set $t8
-      end
-      local.get $t5
-      if
-        i32.const 48 ;; &"\\"
-        local.set $t1
-        i32.const 1
-        local.set $t9
-      else
+        i32.lt_u
+        if
+          local.get $t1
+          local.get $t6
+          i32.add
+          i32.load8_u $heap
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.eq
+          if
+            i32.const 1
+            call_indirect $table0 
+            unreachable
+          end
+        end
+        local.get $t1
         i32.const 16 ;; &""
+        i32.const 0
+        local.get $t6
+        i32.ne
+        select
+        local.get $t6
+        i32.const 0
+        i32.sub
         local.set $t1
-      end
-      local.get $t2
-      local.get $t9
-      i32.add
-      local.set $t4
-      local.get $t8
-      local.get $t2
-      local.get $t4
-      i32.const 0
-      call $text_after
-      local.tee $t10
-      local.get $t2
-      i32.add
-      local.get $t1
-      local.get $t9
-      call $rt:memory_copy/0/0
-      local.get $t8
-      global.get $heap_floor
-      i32.ge_u
-      if
+        local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t2
+          call $retain
+        end
+        local.get $t4
+        if
+        else
+          local.get $t2
+          local.get $t1
+          i32.const 49 ;; &"/"
+          i32.const 1
+          i32.const 48 ;; &"\\"
+          i32.const 1
+          i32.const 0
+          i32.const 0
+          call $replace_text
+          local.set $t1
+          local.set $t2
+        end
+        local.get $t5
+        if
+          i32.const 48 ;; &"\\"
+          local.set $t4
+          i32.const 1
+          local.set $t9
+        else
+          i32.const 16 ;; &""
+          local.set $t4
+        end
+        local.get $t1
+        local.get $t9
+        i32.add
+        local.set $t8
+        local.get $t2
+        local.get $t1
         local.get $t8
-        call $rt:release_ref
-      end
-      block
+        i32.const 0
+        call $text_after
+        local.tee $t10
+        local.get $t1
+        i32.add
+        local.get $t4
+        local.get $t9
+        call $rt:memory_copy/0/0
+        local.get $t2
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t2
+          call $rt:release_ref
+        end
+        block
+          local.get $t3
+          i32.eqz
+          if
+            local.get $t5
+            i32.eqz
+            if
+              local.get $t7
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $t7
+                call $rt:release_ref
+              end
+              i32.const 50 ;; &"."
+              local.set $t7
+              i32.const 1
+              local.set $t3
+              br 2
+            end
+          end
+        end
+        local.get $t8
         local.get $t3
+        i32.add
+        local.set $t1
+        local.get $t10
+        local.get $t8
+        local.get $t1
+        i32.const 0
+        call $text_after
+        local.tee $t2
+        local.get $t8
+        i32.add
+        local.get $t7
+        local.get $t3
+        call $rt:memory_copy/0/0
+        local.get $t7
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t7
+          call $rt:release_ref
+        end
+        local.get $t10
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t10
+          call $rt:release_ref
+        end
+        local.get $t6
         i32.eqz
         if
           local.get $t5
           i32.eqz
           if
-            local.get $t7
+            local.get $t2
+            local.get $t1
+            i32.const 48 ;; &"\\"
+            i32.const 1
+            call $"impl string.find"
+            local.get $t1
+            local.set $t8
+            local.set $t9
+            local.set $t3
+            block (result i32)
+              block
+                local.get $t3
+                i32.eqz
+                br_if 0
+                local.get $t9
+                br 1
+              end
+              local.get $t8
+            end
+            local.set $t9
+            local.get $t2
+            local.get $t1
+            i32.const 0
+            local.get $t9
+            call $"impl string.slice"
+            local.set $t9
+            local.tee $t3
+            local.get $t9
+            i32.const 51 ;; &":"
+            i32.const 1
+            call $"impl string.contains"
+            local.get $t3
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $t7
+              local.get $t3
               call $rt:release_ref
             end
-            i32.const 50 ;; &"."
-            local.set $t7
-            i32.const 1
-            local.set $t3
-            br 2
-          end
-        end
-      end
-      local.get $t4
-      local.get $t3
-      i32.add
-      local.set $t1
-      local.get $t10
-      local.get $t4
-      local.get $t1
-      i32.const 0
-      call $text_after
-      local.tee $t2
-      local.get $t4
-      i32.add
-      local.get $t7
-      local.get $t3
-      call $rt:memory_copy/0/0
-      local.get $t7
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t7
-        call $rt:release_ref
-      end
-      local.get $t10
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t10
-        call $rt:release_ref
-      end
-      local.get $t6
-      i32.eqz
-      if
-        local.get $t5
-        i32.eqz
-        if
-          local.get $t2
-          local.get $t1
-          i32.const 48 ;; &"\\"
-          i32.const 1
-          call $"impl string.find"
-          local.get $t1
-          local.set $t8
-          local.set $t9
-          local.set $t3
-          block (result i32)
-            block
-              local.get $t3
-              i32.eqz
-              br_if 0
+            if (result i32)
+              local.get $t1
+              local.set $t9
+              i32.const 2
               local.get $t9
-              br 1
+              i32.add
+              local.tee $t1
+              i32.const 0
+              call $rt:new
+              local.tee $t3
+              local.tee $t4
+              i32.const 23598
+              i32.store16 $heap align=1
+              local.get $t4
+              i32.const 2
+              i32.add
+              local.get $t2
+              local.get $t9
+              call $rt:memory_copy/0/0
+              local.get $t3
+            else
+              local.get $t2
+              i32.const 0
+              local.set $t2
             end
-            local.get $t8
-          end
-          local.set $t9
-          local.get $t2
-          local.get $t1
-          i32.const 0
-          local.get $t9
-          call $"impl string.slice"
-          local.set $t9
-          local.tee $t3
-          local.get $t9
-          i32.const 51 ;; &":"
-          i32.const 1
-          call $"impl string.contains"
-          local.get $t3
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t3
-            call $rt:release_ref
-          end
-          if (result i32)
-            local.get $t1
-            local.set $t9
-            i32.const 2
-            local.get $t9
-            i32.add
-            local.tee $t1
-            i32.const 0
-            call $rt:new
-            local.tee $t3
-            local.tee $t4
-            i32.const 23598
-            i32.store16 $heap align=1
-            local.get $t4
-            i32.const 2
-            i32.add
-            local.get $t2
-            local.get $t9
-            call $rt:memory_copy/0/0
-            local.get $t3
-          else
-            local.get $t2
-            i32.const 0
-            local.set $t2
-          end
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t2
-            call $rt:release_ref
-          end
-          local.set $t2
-          br 2
-        end
-        i32.const 4
-        local.get $t1
-        i32.le_u
-        if
-          i32.const 0
-          i32.const 4
-          local.get $t1
-          i32.gt_u
-          i32.or
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t2
-          i32.const 16 ;; &""
-          i32.const 1
-          select
-          i32.const 4
-          i32.const 54 ;; &"\\??\\"
-          i32.const 4
-          call $rt:bytes_mismatch
-          i32.const 4
-          i32.eq
-          if
-            local.get $t1
-            local.set $t9
-            i32.const 2
-            local.get $t9
-            i32.add
-            local.tee $t1
-            i32.const 0
-            call $rt:new
-            local.tee $t3
-            local.tee $t4
-            i32.const 11868
-            i32.store16 $heap align=1
-            local.get $t4
-            i32.const 2
-            i32.add
-            local.get $t2
-            local.get $t9
-            call $rt:memory_copy/0/0
             local.get $t2
             global.get $heap_floor
             i32.ge_u
@@ -418,14 +353,68 @@
               local.get $t2
               call $rt:release_ref
             end
-            local.get $t3
-            local.set $t2
+            local.set $t9
             br 3
           end
+          i32.const 4
+          local.get $t1
+          i32.le_u
+          if
+            i32.const 0
+            i32.const 4
+            local.get $t1
+            i32.gt_u
+            i32.or
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $t2
+            i32.const 16 ;; &""
+            i32.const 1
+            select
+            i32.const 4
+            i32.const 54 ;; &"\\??\\"
+            i32.const 4
+            call $rt:bytes_mismatch
+            i32.const 4
+            i32.eq
+            if
+              local.get $t1
+              local.set $t3
+              i32.const 2
+              local.get $t3
+              i32.add
+              local.tee $t1
+              i32.const 0
+              call $rt:new
+              local.tee $t9
+              local.tee $t4
+              i32.const 11868
+              i32.store16 $heap align=1
+              local.get $t4
+              i32.const 2
+              i32.add
+              local.get $t2
+              local.get $t3
+              call $rt:memory_copy/0/0
+              br 3
+            end
+          end
         end
+        local.get $t2
+        local.set $t9
+        br 1
+      end
+      local.get $t2
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t2
+        call $rt:release_ref
       end
     end
-    local.get $t2
+    local.get $t9
     local.get $t1
     local.get $t0
     i32.const 48 ;; &"\\"
@@ -1026,15 +1015,15 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "parts" (func $parts (param i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.contains" (func $"impl string.contains" (param i32 i32 i32 i32) (result i32)))
@@ -1077,363 +1066,298 @@
     local.tee $t0
     global.set $stack
     block
-      local.get $t1
-      local.get $t2
-      call $prefix
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.tee $t6
-      local.set $t7
-      i32.const 4
-      local.set $t8
       block
-        block
-          br 1
-        end
-      end
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=24
-      local.get $t0
-      local.get $t8
-      i32.store $heap offset=32
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=36
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=40
-      local.get $t1
-      global.get $heap_floor
-      i32.ge_u
-      if
         local.get $t1
-        call $retain
-      end
-      local.get $t0
-      i32.const 32
-      i32.add
-      local.get $t1
-      local.get $t2
-      local.get $t7
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      call $parts
-      local.get $t5
-      call $append_clean
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=32
-      local.get $t0
-      i32.load $heap offset=36
-      local.set $t3
-      local.get $t0
-      i32.load $heap offset=40
-      local.set $t7
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      i32.store $heap offset=8
-      local.get $t0
-      local.get $t3
-      i32.store $heap offset=12
-      local.get $t0
-      local.get $t7
-      i32.store $heap offset=16
-      local.get $t0
-      i32.const 8
-      i32.add
-      i32.const 48 ;; &"\\"
-      i32.const 1
-      call $"impl[T < Display] List[T].join[string]"
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t8
-      call $"impl[T] Drop for List[T].drop[string]"
-      local.get $t8
-      call $"impl[T] Drop for Buffer[T].drop[string]"
-      local.set $t3
-      local.set $t7
-      block
+        local.get $t2
+        call $prefix
+        local.set $t3
+        local.set $t4
+        local.set $t5
+        local.tee $t6
+        local.set $t7
+        i32.const 4
+        local.set $t8
+        block
+          block
+            br 1
+          end
+        end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=24
+        local.get $t0
+        local.get $t8
+        i32.store $heap offset=32
+        local.get $t0
         i32.const 0
-        local.get $t6
-        i32.gt_u
-        i32.eqz
-        if
+        i32.store $heap offset=36
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=40
+        local.get $t0
+        i32.const 32
+        i32.add
+        local.get $t1
+        local.get $t2
+        local.get $t7
+        local.get $t5
+        local.get $t4
+        local.get $t3
+        call $parts
+        local.get $t5
+        call $append_clean
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=32
+        local.get $t0
+        i32.load $heap offset=36
+        local.set $t3
+        local.get $t0
+        i32.load $heap offset=40
+        local.set $t7
+        local.get $t0
+        i64.const 0
+        i64.store $heap
+        i32.store $heap offset=8
+        local.get $t0
+        local.get $t3
+        i32.store $heap offset=12
+        local.get $t0
+        local.get $t7
+        i32.store $heap offset=16
+        local.get $t0
+        i32.const 8
+        i32.add
+        i32.const 48 ;; &"\\"
+        i32.const 1
+        call $"impl[T < Display] List[T].join[string]"
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.tee $t8
+        call $"impl[T] Drop for List[T].drop[string]"
+        local.get $t8
+        call $"impl[T] Drop for Buffer[T].drop[string]"
+        local.set $t3
+        local.set $t7
+        block
+          i32.const 0
           local.get $t6
-          local.get $t2
           i32.gt_u
           i32.eqz
-          br_if 1
-        end
-        i32.const 0
-        call_indirect $table0 
-        unreachable
-      end
-      local.get $t6
-      local.get $t2
-      i32.lt_u
-      if
-        local.get $t1
-        local.get $t6
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        if
-          i32.const 1
+          if
+            local.get $t6
+            local.get $t2
+            i32.gt_u
+            i32.eqz
+            br_if 1
+          end
+          i32.const 0
           call_indirect $table0 
           unreachable
         end
-      end
-      local.get $t1
-      i32.const 16 ;; &""
-      i32.const 0
-      local.get $t6
-      i32.ne
-      select
-      local.get $t6
-      i32.const 0
-      i32.sub
-      local.set $t2
-      local.tee $t8
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t8
-        call $retain
-      end
-      local.get $t1
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t1
-        call $rt:release_ref
-      end
-      local.get $t4
-      if
-      else
-        local.get $t8
+        local.get $t6
         local.get $t2
-        i32.const 49 ;; &"/"
-        i32.const 1
-        i32.const 48 ;; &"\\"
-        i32.const 1
-        i32.const 0
-        i32.const 0
-        call $replace_text
-        local.set $t2
-        local.set $t8
-      end
-      local.get $t5
-      if
-        i32.const 48 ;; &"\\"
-        local.set $t1
-        i32.const 1
-        local.set $t9
-      else
+        i32.lt_u
+        if
+          local.get $t1
+          local.get $t6
+          i32.add
+          i32.load8_u $heap
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.eq
+          if
+            i32.const 1
+            call_indirect $table0 
+            unreachable
+          end
+        end
+        local.get $t1
         i32.const 16 ;; &""
+        i32.const 0
+        local.get $t6
+        i32.ne
+        select
+        local.get $t6
+        i32.const 0
+        i32.sub
         local.set $t1
-      end
-      local.get $t2
-      local.get $t9
-      i32.add
-      local.set $t4
-      local.get $t8
-      local.get $t2
-      local.get $t4
-      i32.const 0
-      call $text_after
-      local.tee $t10
-      local.get $t2
-      i32.add
-      local.get $t1
-      local.get $t9
-      call $rt:memory_copy/0/0
-      local.get $t8
-      global.get $heap_floor
-      i32.ge_u
-      if
+        local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t2
+          call $retain
+        end
+        local.get $t4
+        if
+        else
+          local.get $t2
+          local.get $t1
+          i32.const 49 ;; &"/"
+          i32.const 1
+          i32.const 48 ;; &"\\"
+          i32.const 1
+          i32.const 0
+          i32.const 0
+          call $replace_text
+          local.set $t1
+          local.set $t2
+        end
+        local.get $t5
+        if
+          i32.const 48 ;; &"\\"
+          local.set $t4
+          i32.const 1
+          local.set $t9
+        else
+          i32.const 16 ;; &""
+          local.set $t4
+        end
+        local.get $t1
+        local.get $t9
+        i32.add
+        local.set $t8
+        local.get $t2
+        local.get $t1
         local.get $t8
-        call $rt:release_ref
-      end
-      block
+        i32.const 0
+        call $text_after
+        local.tee $t10
+        local.get $t1
+        i32.add
+        local.get $t4
+        local.get $t9
+        call $rt:memory_copy/0/0
+        local.get $t2
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t2
+          call $rt:release_ref
+        end
+        block
+          local.get $t3
+          i32.eqz
+          if
+            local.get $t5
+            i32.eqz
+            if
+              local.get $t7
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $t7
+                call $rt:release_ref
+              end
+              i32.const 50 ;; &"."
+              local.set $t7
+              i32.const 1
+              local.set $t3
+              br 2
+            end
+          end
+        end
+        local.get $t8
         local.get $t3
+        i32.add
+        local.set $t1
+        local.get $t10
+        local.get $t8
+        local.get $t1
+        i32.const 0
+        call $text_after
+        local.tee $t2
+        local.get $t8
+        i32.add
+        local.get $t7
+        local.get $t3
+        call $rt:memory_copy/0/0
+        local.get $t7
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t7
+          call $rt:release_ref
+        end
+        local.get $t10
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t10
+          call $rt:release_ref
+        end
+        local.get $t6
         i32.eqz
         if
           local.get $t5
           i32.eqz
           if
-            local.get $t7
+            local.get $t2
+            local.get $t1
+            i32.const 48 ;; &"\\"
+            i32.const 1
+            call $"impl string.find"
+            local.get $t1
+            local.set $t8
+            local.set $t9
+            local.set $t3
+            block (result i32)
+              block
+                local.get $t3
+                i32.eqz
+                br_if 0
+                local.get $t9
+                br 1
+              end
+              local.get $t8
+            end
+            local.set $t9
+            local.get $t2
+            local.get $t1
+            i32.const 0
+            local.get $t9
+            call $"impl string.slice"
+            local.set $t9
+            local.tee $t3
+            local.get $t9
+            i32.const 51 ;; &":"
+            i32.const 1
+            call $"impl string.contains"
+            local.get $t3
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $t7
+              local.get $t3
               call $rt:release_ref
             end
-            i32.const 50 ;; &"."
-            local.set $t7
-            i32.const 1
-            local.set $t3
-            br 2
-          end
-        end
-      end
-      local.get $t4
-      local.get $t3
-      i32.add
-      local.set $t1
-      local.get $t10
-      local.get $t4
-      local.get $t1
-      i32.const 0
-      call $text_after
-      local.tee $t2
-      local.get $t4
-      i32.add
-      local.get $t7
-      local.get $t3
-      call $rt:memory_copy/0/0
-      local.get $t7
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t7
-        call $rt:release_ref
-      end
-      local.get $t10
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t10
-        call $rt:release_ref
-      end
-      local.get $t6
-      i32.eqz
-      if
-        local.get $t5
-        i32.eqz
-        if
-          local.get $t2
-          local.get $t1
-          i32.const 48 ;; &"\\"
-          i32.const 1
-          call $"impl string.find"
-          local.get $t1
-          local.set $t8
-          local.set $t9
-          local.set $t3
-          block (result i32)
-            block
-              local.get $t3
-              i32.eqz
-              br_if 0
+            if (result i32)
+              local.get $t1
+              local.set $t9
+              i32.const 2
               local.get $t9
-              br 1
+              i32.add
+              local.tee $t1
+              i32.const 0
+              call $rt:new
+              local.tee $t3
+              local.tee $t4
+              i32.const 23598
+              i32.store16 $heap align=1
+              local.get $t4
+              i32.const 2
+              i32.add
+              local.get $t2
+              local.get $t9
+              call $rt:memory_copy/0/0
+              local.get $t3
+            else
+              local.get $t2
+              i32.const 0
+              local.set $t2
             end
-            local.get $t8
-          end
-          local.set $t9
-          local.get $t2
-          local.get $t1
-          i32.const 0
-          local.get $t9
-          call $"impl string.slice"
-          local.set $t9
-          local.tee $t3
-          local.get $t9
-          i32.const 51 ;; &":"
-          i32.const 1
-          call $"impl string.contains"
-          local.get $t3
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t3
-            call $rt:release_ref
-          end
-          if (result i32)
-            local.get $t1
-            local.set $t9
-            i32.const 2
-            local.get $t9
-            i32.add
-            local.tee $t1
-            i32.const 0
-            call $rt:new
-            local.tee $t3
-            local.tee $t4
-            i32.const 23598
-            i32.store16 $heap align=1
-            local.get $t4
-            i32.const 2
-            i32.add
-            local.get $t2
-            local.get $t9
-            call $rt:memory_copy/0/0
-            local.get $t3
-          else
-            local.get $t2
-            i32.const 0
-            local.set $t2
-          end
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t2
-            call $rt:release_ref
-          end
-          local.set $t2
-          br 2
-        end
-        i32.const 4
-        local.get $t1
-        i32.le_u
-        if
-          i32.const 0
-          i32.const 4
-          local.get $t1
-          i32.gt_u
-          i32.or
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t2
-          i32.const 16 ;; &""
-          i32.const 1
-          select
-          i32.const 4
-          i32.const 54 ;; &"\\??\\"
-          i32.const 4
-          call $rt:bytes_mismatch
-          i32.const 4
-          i32.eq
-          if
-            local.get $t1
-            local.set $t9
-            i32.const 2
-            local.get $t9
-            i32.add
-            local.tee $t1
-            i32.const 0
-            call $rt:new
-            local.tee $t3
-            local.tee $t4
-            i32.const 11868
-            i32.store16 $heap align=1
-            local.get $t4
-            i32.const 2
-            i32.add
-            local.get $t2
-            local.get $t9
-            call $rt:memory_copy/0/0
             local.get $t2
             global.get $heap_floor
             i32.ge_u
@@ -1441,14 +1365,68 @@
               local.get $t2
               call $rt:release_ref
             end
-            local.get $t3
-            local.set $t2
+            local.set $t9
             br 3
           end
+          i32.const 4
+          local.get $t1
+          i32.le_u
+          if
+            i32.const 0
+            i32.const 4
+            local.get $t1
+            i32.gt_u
+            i32.or
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $t2
+            i32.const 16 ;; &""
+            i32.const 1
+            select
+            i32.const 4
+            i32.const 54 ;; &"\\??\\"
+            i32.const 4
+            call $rt:bytes_mismatch
+            i32.const 4
+            i32.eq
+            if
+              local.get $t1
+              local.set $t3
+              i32.const 2
+              local.get $t3
+              i32.add
+              local.tee $t1
+              i32.const 0
+              call $rt:new
+              local.tee $t9
+              local.tee $t4
+              i32.const 11868
+              i32.store16 $heap align=1
+              local.get $t4
+              i32.const 2
+              i32.add
+              local.get $t2
+              local.get $t3
+              call $rt:memory_copy/0/0
+              br 3
+            end
+          end
         end
+        local.get $t2
+        local.set $t9
+        br 1
+      end
+      local.get $t2
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t2
+        call $rt:release_ref
       end
     end
-    local.get $t2
+    local.get $t9
     local.get $t1
     local.get $t0
     i32.const 48 ;; &"\\"

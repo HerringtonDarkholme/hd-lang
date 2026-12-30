@@ -246,7 +246,6 @@ std/console/println#0 [i32]
 std/rt.checked/hold#0
 std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
-std/rt.checked/evict#0
 std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0
 rt:dyn_trap

@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, u32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, u32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, u32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, u32]" (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, u32]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, u32]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]" (param i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, u32]" (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, u32]" (param i32)))
@@ -61,9 +61,7 @@
     i32.const 652 ;; &"key"
     i32.const 3
     i32.const 59
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, u32]"
-    drop
-    drop
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, u32]"
     local.get $t0
     local.get $t0
     i32.load $heap offset=48

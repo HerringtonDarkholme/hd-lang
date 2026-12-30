@@ -911,7 +911,11 @@ impl[C < RowCost] Inliner[C]:
         for t in &b.tags:
             if *t == CALL:
                 calls += 1
-        calls == 1 && p.scalar_writer_refs(pool, &nested.body).is_some()
+        (
+            calls == 1
+            && p.fits_size(pool, &nested.body, LOCALLY_HOT_THRESHOLD, &p.rows)
+            && p.scalar_writer_refs(pool, &nested.body).is_some()
+        )
 
     # Flag methods.
 

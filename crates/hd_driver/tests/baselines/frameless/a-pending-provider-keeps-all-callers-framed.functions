@@ -327,7 +327,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/trace_resolved#0
 std/console/println#0 [i32]
-std/rt.cycle/mark#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
@@ -462,10 +461,8 @@ std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0
-std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.cycle/visit#0
-std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0

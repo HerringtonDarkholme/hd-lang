@@ -401,24 +401,248 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  ;; @helper std/regex/is_meta_character: inlined or removed by this build
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
-  (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl StringBuilder.push_char" (func $"impl StringBuilder.push_char" (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
-  (func $is_meta_character (param $t0 i32) (result i32)
+  (import "fixture" "heap" (memory $heap 1))
+  (func $escape (param $t5 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32)
+    ;; (no span)
+    i32.const 1
+    local.set $t0
     block
       block
+        br 1
+      end
+    end
+    i32.const 36
+    i32.const 1
+    call $rt:new/class-3
+    local.tee $t1
+    local.get $t0
+    i32.store $heap
+    local.get $t1
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $t1
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=12
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=16
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t2
+    local.get $t1
+    local.tee $t0
+    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    i32.sub
+    i32.gt_u
+    if
+      local.get $t0
+      local.get $t2
+      call $"impl TextBuffer #2.grow_bytes"
+    end
+    local.get $t2
+    local.set $t0
+    block
+      loop
+        block
+          local.get $t3
+          local.get $t0
+          i32.ge_u
+          if
+            i32.const 1114112
+            local.set $t4
+            br 1
+          end
+          block
+            local.get $t5
+            local.get $t3
+            i32.add
+            i32.load8_u $heap
+            local.tee $t4
+            i32.const 128
+            i32.lt_s
+            br_if 0
+            i32.const 4
+            local.set $t6
+            local.get $t4
+            i32.const 224
+            i32.lt_s
+            if
+              local.get $t4
+              i32.const 192
+              i32.sub
+              local.set $t4
+              i32.const 2
+              local.set $t6
+            else
+              local.get $t4
+              i32.const 240
+              i32.lt_s
+              if
+                local.get $t4
+                i32.const 224
+                i32.sub
+                local.set $t4
+                i32.const 3
+                local.set $t6
+              else
+                local.get $t4
+                i32.const 240
+                i32.sub
+                local.set $t4
+              end
+            end
+            i32.const 1
+            local.set $t7
+            block
+              loop
+                local.get $t7
+                local.get $t6
+                i32.lt_u
+                i32.eqz
+                br_if 1
+                local.get $t4
+                i32.const 6
+                i32.shl
+                local.get $t3
+                local.get $t7
+                i32.add
+                local.tee $t4
+                local.get $t2
+                i32.ge_u
+                if
+                  call $rt:panic
+                  unreachable
+                end
+                local.get $t5
+                local.get $t4
+                i32.add
+                i32.load8_u $heap
+                i32.add
+                i32.const 128
+                i32.sub
+                local.set $t4
+                local.get $t7
+                i32.const 1
+                i32.add
+                local.set $t7
+                br 0
+              end
+            end
+          end
+          local.get $t3
+          i32.const 1
+          i32.add
+          local.set $t3
+          block
+            loop
+              local.get $t3
+              local.get $t2
+              i32.lt_u
+              i32.eqz
+              br_if 1
+              local.get $t5
+              local.get $t3
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              i32.eqz
+              br_if 1
+              local.get $t3
+              i32.const 1
+              i32.add
+              local.set $t3
+              block
+                local.get $t3
+                local.get $t2
+                i32.ge_u
+                br_if 0
+                block
+                  loop
+                    local.get $t2
+                    local.get $t3
+                    i32.sub
+                    i32.const 16
+                    i32.lt_u
+                    br_if 1
+                    local.get $t5
+                    local.get $t3
+                    i32.add
+                    v128.load $heap align=1
+                    v128.const i32x4 0x7f7f7f7f 0x7f7f7f7f 0x7f7f7f7f 0x7f7f7f7f
+                    v128.xor
+                    v128.const i32x4 0xc0c0c0c0 0xc0c0c0c0 0xc0c0c0c0 0xc0c0c0c0
+                    i8x16.lt_u
+                    i8x16.bitmask
+                    local.tee $t6
+                    if
+                      local.get $t3
+                      local.get $t6
+                      i32.ctz
+                      i32.add
+                      local.set $t3
+                      br 5
+                    end
+                    local.get $t3
+                    i32.const 16
+                    i32.add
+                    local.set $t3
+                    br 0
+                  end
+                end
+              end
+              br 0
+            end
+          end
+          local.get $t4
+          i32.const 1114111
+          i32.le_u
+          local.get $t4
+          i32.const 55296
+          i32.sub
+          i32.const 2047
+          i32.gt_u
+          i32.and
+          local.set $t6
+          local.get $t4
+          i32.const 1114112
+          local.get $t6
+          select
+          local.set $t4
+        end
         block
           block
+            local.get $t4
+            i32.const 1114112
+            i32.ne
+            i32.eqz
+            br_if 3
+            local.get $t4
+            local.set $t6
             block
               block
                 block
@@ -434,284 +658,218 @@
                                     block
                                       block
                                         block
-    ;; (no span)
-                                          local.get $t0
-                                          i32.const 92
-                                          i32.eq
-                                          br_if 0
-                                          local.get $t0
-                                          i32.const 46
-                                          i32.eq
-                                          br_if 1
-                                          local.get $t0
-                                          i32.const 43
-                                          i32.eq
-                                          br_if 2
-                                          local.get $t0
-                                          i32.const 42
-                                          i32.eq
-                                          br_if 3
-                                          local.get $t0
-                                          i32.const 63
-                                          i32.eq
-                                          br_if 4
-                                          local.get $t0
-                                          i32.const 40
-                                          i32.eq
-                                          br_if 5
-                                          local.get $t0
-                                          i32.const 41
-                                          i32.eq
-                                          br_if 6
-                                          local.get $t0
-                                          i32.const 124
-                                          i32.eq
-                                          br_if 7
-                                          local.get $t0
-                                          i32.const 91
-                                          i32.eq
-                                          br_if 8
-                                          local.get $t0
-                                          i32.const 93
-                                          i32.eq
-                                          br_if 9
-                                          local.get $t0
-                                          i32.const 123
-                                          i32.eq
-                                          br_if 10
-                                          local.get $t0
-                                          i32.const 125
-                                          i32.eq
-                                          br_if 11
-                                          local.get $t0
-                                          i32.const 94
-                                          i32.eq
-                                          br_if 12
-                                          local.get $t0
-                                          i32.const 36
-                                          i32.eq
-                                          br_if 13
-                                          local.get $t0
-                                          i32.const 35
-                                          i32.eq
-                                          br_if 14
-                                          local.get $t0
-                                          i32.const 38
-                                          i32.eq
-                                          br_if 15
-                                          local.get $t0
-                                          i32.const 45
-                                          i32.eq
-                                          br_if 16
-                                          local.get $t0
-                                          i32.const 126
-                                          i32.eq
-                                          i32.eqz
-                                          br_if 18
-                                          br 17
+                                          block
+                                            block
+                                              block
+                                                block
+                                                  block
+                                                    local.get $t6
+                                                    i32.const 92
+                                                    i32.eq
+                                                    br_if 0
+                                                    local.get $t6
+                                                    i32.const 46
+                                                    i32.eq
+                                                    br_if 1
+                                                    local.get $t6
+                                                    i32.const 43
+                                                    i32.eq
+                                                    br_if 2
+                                                    local.get $t6
+                                                    i32.const 42
+                                                    i32.eq
+                                                    br_if 3
+                                                    local.get $t6
+                                                    i32.const 63
+                                                    i32.eq
+                                                    br_if 4
+                                                    local.get $t6
+                                                    i32.const 40
+                                                    i32.eq
+                                                    br_if 5
+                                                    local.get $t6
+                                                    i32.const 41
+                                                    i32.eq
+                                                    br_if 6
+                                                    local.get $t6
+                                                    i32.const 124
+                                                    i32.eq
+                                                    br_if 7
+                                                    local.get $t6
+                                                    i32.const 91
+                                                    i32.eq
+                                                    br_if 8
+                                                    local.get $t6
+                                                    i32.const 93
+                                                    i32.eq
+                                                    br_if 9
+                                                    local.get $t6
+                                                    i32.const 123
+                                                    i32.eq
+                                                    br_if 10
+                                                    local.get $t6
+                                                    i32.const 125
+                                                    i32.eq
+                                                    br_if 11
+                                                    local.get $t6
+                                                    i32.const 94
+                                                    i32.eq
+                                                    br_if 12
+                                                    local.get $t6
+                                                    i32.const 36
+                                                    i32.eq
+                                                    br_if 13
+                                                    local.get $t6
+                                                    i32.const 35
+                                                    i32.eq
+                                                    br_if 14
+                                                    local.get $t6
+                                                    i32.const 38
+                                                    i32.eq
+                                                    br_if 15
+                                                    local.get $t6
+                                                    i32.const 45
+                                                    i32.eq
+                                                    br_if 16
+                                                    local.get $t6
+                                                    i32.const 126
+                                                    i32.eq
+                                                    i32.eqz
+                                                    br_if 18
+                                                    br 17
+                                                  end
+                                                  i32.const 1
+                                                  local.set $t6
+                                                  br 18
+                                                end
+                                                i32.const 1
+                                                local.set $t6
+                                                br 17
+                                              end
+                                              i32.const 1
+                                              local.set $t6
+                                              br 16
+                                            end
+                                            i32.const 1
+                                            local.set $t6
+                                            br 15
+                                          end
+                                          i32.const 1
+                                          local.set $t6
+                                          br 14
                                         end
                                         i32.const 1
-                                        return
+                                        local.set $t6
+                                        br 13
                                       end
                                       i32.const 1
-                                      return
+                                      local.set $t6
+                                      br 12
                                     end
                                     i32.const 1
-                                    return
+                                    local.set $t6
+                                    br 11
                                   end
                                   i32.const 1
-                                  return
+                                  local.set $t6
+                                  br 10
                                 end
                                 i32.const 1
-                                return
+                                local.set $t6
+                                br 9
                               end
                               i32.const 1
-                              return
+                              local.set $t6
+                              br 8
                             end
                             i32.const 1
-                            return
+                            local.set $t6
+                            br 7
                           end
                           i32.const 1
-                          return
+                          local.set $t6
+                          br 6
                         end
                         i32.const 1
-                        return
+                        local.set $t6
+                        br 5
                       end
                       i32.const 1
-                      return
+                      local.set $t6
+                      br 4
                     end
                     i32.const 1
-                    return
+                    local.set $t6
+                    br 3
                   end
                   i32.const 1
-                  return
+                  local.set $t6
+                  br 2
                 end
                 i32.const 1
-                return
+                local.set $t6
+                br 1
               end
-              i32.const 1
-              return
+              i32.const 0
+              local.set $t6
             end
-            i32.const 1
-            return
+            local.get $t6
+            if
+              block
+                block
+                  i32.const 1
+                  local.get $t1
+                  i32.load $heap offset=4
+                  local.get $t1
+                  i32.load $heap offset=8
+                  i32.sub
+                  i32.gt_u
+                  if
+                    local.get $t1
+                    i32.const 1
+                    call $"impl TextBuffer #2.grow_bytes"
+                  end
+                  local.get $t1
+                  i32.load $heap offset=8
+                  local.set $t6
+                  local.get $t1
+                  i32.load $heap
+                  local.get $t6
+                  i32.add
+                  i32.const 92
+                  i32.store8 $heap
+                  local.get $t1
+                  local.get $t1
+                  i32.load $heap offset=8
+                  i32.const 1
+                  i32.add
+                  i32.store $heap offset=8
+                  br 1
+                end
+              end
+            end
+            local.get $t1
+            local.get $t4
+            call $"impl StringBuilder.push_char"
+            br 1
           end
-          i32.const 1
-          return
         end
-        i32.const 1
-        return
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
-  )
-  (func $escape (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
-    ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 1
-    local.set $t1
-    block
-      block
-        br 1
-      end
-    end
-    i32.const 36
-    i32.const 1
-    call $rt:new/class-3
-    local.tee $t2
-    local.get $t1
-    i32.store $heap
-    local.get $t2
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $t2
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t2
-    local.get $t3
-    call $"impl StringBuilder.reserve"
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t4
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=20
-    block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl Iterator[char] for Chars.next"
-        local.set $t4
-        local.get $t4
-        i32.const 1114112
-        i32.ne
-        i32.eqz
-        br_if 1
-        local.get $t4
-        call $is_meta_character
-        if
-          i32.const 1
-          local.get $t2
-          i32.load $heap offset=4
-          local.get $t2
-          i32.load $heap offset=8
-          i32.sub
-          i32.gt_u
-          if
-            local.get $t2
-            i32.const 1
-            call $"impl TextBuffer #2.grow_bytes"
-          end
-          local.get $t2
-          i32.load $heap offset=8
-          local.set $t3
-          local.get $t2
-          i32.load $heap
-          local.get $t3
-          i32.add
-          i32.const 92
-          i32.store8 $heap
-          local.get $t2
-          local.get $t2
-          i32.load $heap offset=8
-          i32.const 1
-          i32.add
-          i32.store $heap offset=8
-        end
-        local.get $t2
-        local.get $t4
-        call $"impl StringBuilder.push_char"
         br 0
       end
     end
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t4
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t4
-      call $rt:release_ref
-    end
-    local.get $t2
+    local.get $t1
     call $"impl ByteBuffer for TextBuffer.take_text"
-    local.get $t2
+    local.get $t1
     if
-      local.get $t2
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t2
+        local.get $t1
         call $rt:release_known
       end
     end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $literal (param $text.0 i32) (param $text.1 i32) (result i32 i32)
     ;; 7 |     escape(text)

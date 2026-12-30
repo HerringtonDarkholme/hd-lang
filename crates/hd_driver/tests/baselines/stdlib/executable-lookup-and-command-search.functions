@@ -680,7 +680,6 @@ std/format/dbg_nested#adapter
 std/process/impl Command.status#0
 std/process/impl Command.status#0.poll
 std/process/impl Command.status#0.cancel
-std/text/debug_escape#0
 std/rt.cycle/compact#0
 std/text/slice_out_of_bounds#0
 std/format/impl DebugTuple.field#0 [&i32]
@@ -714,7 +713,6 @@ std/rt.checked/retained#0
 std/format/dbg_nested#0 [&std.process.ProcessError]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Member]
 std/process/impl Command.stderr#0
-std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.process.Command]
 std/process/impl Command.new#0
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
 std/rt.alloc/settle#0
@@ -765,7 +763,6 @@ std/rt.checked/skipped_test#0
 std/rt.loan/remove#0
 std/rt.checked/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
-std/text/hex_text#0
 std/core/impl Eq for string.eq#0
 std/core/impl[T < Tuple] Clone for T by Structure.clone#0 [(string, string?)]
 std/format/impl DebugWriter.write#0
@@ -844,7 +841,6 @@ std/format/dbg_nested#0 [string]
 std/format/impl DebugTuple.part#0 [&std.process.ProcessError]
 std/rt.memory/impl[T] Buffer[T].take#0 [string]
 std/text/slice_inside_character#0
-std/text/impl Iterator[(usize, char)] for CharIndices.next#0
 std/format/impl DebugWriter.tuple_item#0
 std/rt.checked/freeable#0
 std/text/search_from#0
@@ -858,7 +854,6 @@ std/rt.checked/hold#0
 std/text/impl Iterator[string] for Split.next#0
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.process.Command]
 std/rt.loan/loan_shared#0
-std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/format/impl DebugWriter.named_item#0
 std/core/impl[T < Eq, E < Eq] Eq for Result[T, E].eq#0 [std.process.ProcessOutput, std.process.ProcessError]
@@ -880,7 +875,6 @@ std/collections.list/impl[T] List[T].push#0 [std.meta.Member]
 std/format/impl DebugWriter.struct_close#0
 std/result/expect_failed#0
 std/format/impl DebugTuple.finish#0
-std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/format/dbg_nested#adapter
@@ -896,14 +890,14 @@ std/rt.alloc/take#0
 std/rt.loan/loan_share#0
 std/format/impl DebugStruct.field#0 [&i32]
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [List[u8]?]
-std/rt.alloc/release_value#0 [List[(string, string?)]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(string, string?)]]
 std/rt.alloc/release_value#0 [List[u8]??]
+std/rt.alloc/release_value#0 [List[u8]?]
 std/rt.alloc/release_value#0 [std.process.Stdio??]
 std/rt.alloc/retain_value#0 [std.process.Stdio]
 std/rt.alloc/release_value#0 [std.path.Path??]
 std/rt.alloc/release_value#0 [List[(string, string?)]?]
+std/rt.alloc/release_value#0 [List[(string, string?)]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(string, string?)]]
 std/rt.alloc/release_value#0 [List[string]?]
 std/rt.alloc/release_value#0 [(string, string?)]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[string]]
@@ -974,9 +968,9 @@ rt:panic#6
 rt:panic#7
 rt:release_spilled#0
 rt:panic#8
-rt:panic#9
 rt:panic_with
 rt:str_append
+rt:panic#9
 rt:drop#0
 rt:frame_ensure#2
 rt:panic_str
@@ -1017,7 +1011,6 @@ rt:release_spilled#5
 rt:release_spilled#6
 rt:release_spilled#7
 rt:panic#28
-rt:panic#29
 rt:bytes_index_pair
 rt:entry_init
 rt:checked_poll
@@ -1029,22 +1022,22 @@ rt:hd:Process/spawn
 rt:wake_register
 rt:dec#0
 rt:to_buf
-rt:panic#30
+rt:panic#29
 rt:release_drain
 rt:collect
-rt:panic#31
+rt:panic#30
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:leb_get
-rt:panic#32
+rt:panic#31
 rt:dec#1
 rt:dec#2
 rt:dec#3
 rt:dec#4
 rt:dec#5
 rt:dec#6
-rt:panic#33
+rt:panic#32
 rt:wake_slot
 rt:drop#2
 rt:hd:Process/spawn.poll
@@ -1064,8 +1057,8 @@ rt:enc#9
 rt:enc#10
 rt:enc#11
 rt:enc#12
+rt:panic#33
 rt:panic#34
-rt:panic#35
 rt:hd:Process/which
 rt:dec#7
 rt:dec#8
@@ -1090,7 +1083,7 @@ rt:dec#16
 rt:entry_poll
 rt:teardown
 rt:release_spilled#8
-rt:panic#36
+rt:panic#35
 rt:opaque
 rt:host_cancel
 rt:memory_copy/0/0

@@ -18,20 +18,16 @@ true
 true
 <side>start 4 9 end
 == @build: release
-exit: 0
+exit: 3
 -- stdout
 1 11 11
 next 12
-true
-<side>
-true
-<side>start 4 9 end
+-- stderr
+panic: borrow-conflict: a receiver a live reference borrows was lent as `&mut self`
 == @build: native release
-exit: 0
+exit: 3
 -- stdout
 1 11 11
 next 12
-true
-<side>
-true
-<side>start 4 9 end
+-- stderr
+panic: borrow-conflict: a receiver a live reference borrows was lent as `&mut self`

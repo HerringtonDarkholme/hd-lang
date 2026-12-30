@@ -16,7 +16,7 @@ use pkg.inline.args.{
 use pkg.inline.calls.{Site, loan_sites}
 use pkg.inline.callee.is_scalar
 use pkg.inline.judged.{Judged, judged}
-use pkg.inline.policy.{CALL_PENALTY, Key, Policy}
+use pkg.inline.policy.{CALL_PENALTY, Key, LOCALLY_HOT_THRESHOLD, Policy}
 use pkg.inline.price.{RowCost, SlotArgs, cold_rows, slot_params}
 use pkg.inline.program.{Hashed, Hint}
 use pkg.inline.substitute.{
@@ -124,6 +124,13 @@ pub struct Chosen:
 struct Binding:
     by_value: u64
     by_ref: u64
+
+# Whether `b` makes no continuing call (ignoring `never`-typed panic paths).
+fn is_continuing_leaf[C < RowCost](b: &Body, rows: &C) -> bool:
+    for i in 0..b.len():
+        if b.ty[i] != NEVER && rows.lowers_to_call(b, i):
+            return false
+    true
 
 ## Simplifies `copy` under what a call gives its parameters:
 ## constants replace their reads, scalar replacement lets the copy's own
@@ -249,22 +256,26 @@ fn bind_references[C < RowCost](
                     .None => pass
                 return .Some(Binding { by_value: values, by_ref: refs & ~values })
             .None => pass
-        if borrowed_writer:
-            # Ordinary owning bindings keep the call's loans.
-            return .Some(Binding { by_value: 0, by_ref: 0 })
         if b.kind != KIND_INIT:
             match p.reference_extents(pool, copy, true, .Some((a.key.def, a.key.args))):
                 .Some(e) =>
+                    let ok = true
                     if e.needs != 0:
                         if facts.statics.is_none():
                             facts.statics = .Some(statics(b))
                         match &mut facts.statics:
                             .Some(index) =>
                                 if e.needs & ~p.loan_free(pool, b, c, index, true) != 0:
-                                    return .None
+                                    ok = false
                             .None => pass
-                    return .Some(Binding { by_value: 0, by_ref: e.refs })
+                    if ok:
+                        return .Some(Binding { by_value: 0, by_ref: e.refs })
+                    if !borrowed_writer:
+                        return .None
                 .None => pass
+        if borrowed_writer:
+            # Ordinary owning bindings keep the call's loans.
+            return .Some(Binding { by_value: 0, by_ref: 0 })
         return if a.in_loop: .Some(Binding { by_value: 0, by_ref: 0 }) else: .None
     if args & mask == mask && kept == 0:
         return .Some(Binding { by_value: mask, by_ref: 0 })
@@ -359,15 +370,44 @@ pub fn choose[C < RowCost](
         facts.need_loops(b)
         if facts.cold.is_empty():
             facts.cold = cold_rows(b)
-        let threshold = p.site_threshold(&a.hint, b, c, &facts.loop_of, &facts.cold)
+        threshold := p.site_threshold(&a.hint, b, c, &facts.loop_of, &facts.cold)
         # LLVM's `getCallsiteCost` credits the removed instruction and call
         # penalty. The shared bindings still compute their addresses.
+        let bonus: usize = 0
         if a.hint == .Shared && p.rows.lowers_to_call(b, c):
-            threshold += 1 + CALL_PENALTY
-        small := if changed || slots.contains(&true):
-            p.fits_size(pool, &copy.body, threshold, &SlotArgs { cost: &p.rows, slots })
+            bonus = 1 + CALL_PENALTY
+        has_slots := changed || slots.contains(&true)
+        let small = if has_slots:
+            p.fits_size(
+                pool,
+                &copy.body,
+                threshold + bonus,
+                &SlotArgs { cost: &p.rows, slots: slots.clone() },
+            )
         else:
-            known.fits(p, pool, whole, threshold)
+            known.fits(p, pool, whole, threshold + bonus)
+        # Two zero-bloat / hot-leaf upgrades to `LOCALLY_HOT_THRESHOLD`, checked
+        # lazily only when the base threshold refused the copy:
+        # 1. A leaf callee (no continuing calls) inside a depth-1 loop turns a
+        #    call-containing loop into a call-free register loop (matching
+        #    `driver.hd`'s leaf rule for `.Single`).
+        # 2. LLVM's `LastCallToStaticBonus`: a private callee whose sole static
+        #    caller is this non-cold body inlines without duplicating code.
+        if (
+            !small
+            && !facts.cold[c]
+            && !p.env.cold_item(b.item)
+            && threshold < LOCALLY_HOT_THRESHOLD
+            && (
+                (a.in_loop && is_continuing_leaf(&copy.body, &p.rows))
+                || (!a.key.local() && p.env.sole_caller(a.key.def) == .Some(b.item))
+            )
+        ):
+            limit := LOCALLY_HOT_THRESHOLD + bonus
+            small = if has_slots:
+                p.fits_size(pool, &copy.body, limit, &SlotArgs { cost: &p.rows, slots })
+            else:
+                known.fits(p, pool, whole, limit)
         # A copy that is one known value costs nothing.
         if (
             !small

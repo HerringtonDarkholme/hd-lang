@@ -99,7 +99,7 @@
       return
     end
   )
-  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $at i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32)
+  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $value i64) (local $at i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32)
     ;; 12 |     let mut names: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -254,8 +254,164 @@
             i32.rem_u
             i64.extend_i32_u
             local.tee $remaining
-            call $unsigned_width
-            local.tee $at
+            local.set $value
+            block
+              local.get $value
+              i64.const 10000000000
+              i64.lt_u
+              if
+                local.get $value
+                i64.const 100000
+                i64.lt_u
+                if
+                  local.get $value
+                  i64.const 1000
+                  i64.lt_u
+                  if
+                    local.get $value
+                    i64.const 100
+                    i64.lt_u
+                    if
+                      local.get $value
+                      i64.const 10
+                      i64.lt_u
+                      if
+                        i32.const 1
+                        local.set $at
+                        br 5
+                      end
+                      i32.const 2
+                      local.set $at
+                      br 4
+                    end
+                    i32.const 3
+                    local.set $at
+                    br 3
+                  end
+                  local.get $value
+                  i64.const 10000
+                  i64.lt_u
+                  if
+                    i32.const 4
+                    local.set $at
+                    br 3
+                  end
+                  i32.const 5
+                  local.set $at
+                  br 2
+                end
+                local.get $value
+                i64.const 100000000
+                i64.lt_u
+                if
+                  local.get $value
+                  i64.const 10000000
+                  i64.lt_u
+                  if
+                    local.get $value
+                    i64.const 1000000
+                    i64.lt_u
+                    if
+                      i32.const 6
+                      local.set $at
+                      br 4
+                    end
+                    i32.const 7
+                    local.set $at
+                    br 3
+                  end
+                  i32.const 8
+                  local.set $at
+                  br 2
+                end
+                local.get $value
+                i64.const 1000000000
+                i64.lt_u
+                if
+                  i32.const 9
+                  local.set $at
+                  br 2
+                end
+                i32.const 10
+                local.set $at
+                br 1
+              end
+              local.get $value
+              i64.const 1000000000000000
+              i64.lt_u
+              if
+                local.get $value
+                i64.const 10000000000000
+                i64.lt_u
+                if
+                  local.get $value
+                  i64.const 1000000000000
+                  i64.lt_u
+                  if
+                    local.get $value
+                    i64.const 100000000000
+                    i64.lt_u
+                    if
+                      i32.const 11
+                      local.set $at
+                      br 4
+                    end
+                    i32.const 12
+                    local.set $at
+                    br 3
+                  end
+                  i32.const 13
+                  local.set $at
+                  br 2
+                end
+                local.get $value
+                i64.const 100000000000000
+                i64.lt_u
+                if
+                  i32.const 14
+                  local.set $at
+                  br 2
+                end
+                i32.const 15
+                local.set $at
+                br 1
+              end
+              local.get $value
+              i64.const 1000000000000000000
+              i64.lt_u
+              if
+                local.get $value
+                i64.const 100000000000000000
+                i64.lt_u
+                if
+                  local.get $value
+                  i64.const 10000000000000000
+                  i64.lt_u
+                  if
+                    i32.const 16
+                    local.set $at
+                    br 3
+                  end
+                  i32.const 17
+                  local.set $at
+                  br 2
+                end
+                i32.const 18
+                local.set $at
+                br 1
+              end
+              local.get $value
+              i64.const -8446744073709551616
+              i64.lt_u
+              if
+                i32.const 19
+                local.set $at
+                br 1
+              end
+              i32.const 20
+              local.set $at
+            end
+            local.get $at
             local.get $alignment'2
             i32.const 1
             i32.and

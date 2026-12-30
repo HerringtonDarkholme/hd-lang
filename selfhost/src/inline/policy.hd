@@ -491,7 +491,12 @@ impl[C < RowCost] Policy[C]:
         while at != NONE && frequency < HOT_RELATIVE_FREQUENCY:
             frequency *= LOOP_TRIP_ESTIMATE
             at = loop_of[usize(at)]
-        if frequency >= HOT_RELATIVE_FREQUENCY: max(base, LOCALLY_HOT_THRESHOLD) else: base
+        if frequency >= HOT_RELATIVE_FREQUENCY:
+            max(base, LOCALLY_HOT_THRESHOLD)
+        else if frequency > 1:
+            max(base, HINT_THRESHOLD)
+        else:
+            base
 
     # References.
 
@@ -867,6 +872,29 @@ impl[C < RowCost] Policy[C]:
                 mask |= shifted(k)
         if mask == 0: .None else: .Some(mask)
 
+    # Whether `copy` is a tiny wrapper making a single call whose target is
+    # `@inline(.Always)`: inlining the wrapper exposes that call directly in
+    # the caller's SROA and constant context instead of trapping its expanded
+    # body out of line.
+    fn always_wrapper(&self, copy: &Body) -> bool:
+        let found = copy.len()
+        for i in 0..copy.len():
+            tag := copy.tags[i]
+            if tag == INTRINSIC || tag == LOOP:
+                return false
+            if tag != CALL && tag != CALL_VALUE && tag != DEFAULT_CALL:
+                continue
+            if copy.ty[i] == NEVER:
+                continue
+            if found != copy.len():
+                return false
+            found = i
+        if found == copy.len():
+            return false
+        match self.target(copy, found):
+            .Some((def, _)) => self.env.inline_hint(def) == .Always
+            .None => false
+
     ## Whether `copy` writes plain memory through references and its result
     ## is void or a plain value: no reference and no count, so it cannot
     ## carry a borrow of a parameter out. Its owning parameter bindings
@@ -885,7 +913,13 @@ impl[C < RowCost] Policy[C]:
                     )
                 )
             .None => false
-        plain && self.plain_memory(pool, copy, true)
+        (
+            plain
+            && (
+                self.plain_memory(pool, copy, true)
+                || (self.always_wrapper(copy) && self.plain_types(pool, copy, true))
+            )
+        )
 
     # Only local references, or with `counted` any reference, and
     # value-layout types; no lowered collection intrinsic, and no
@@ -905,6 +939,9 @@ impl[C < RowCost] Policy[C]:
                     if self.env.intrinsic(def).is_none():
                         return false
                 _ => return false
+        self.plain_types(pool, copy, counted)
+
+    fn plain_types(&self, pool: *mut Pool, copy: &Body, counted: bool) -> bool:
         let mut seen: Set[u32] = Set::new()
         for list in [&copy.ty, &copy.local_ty]:
             for t in list:

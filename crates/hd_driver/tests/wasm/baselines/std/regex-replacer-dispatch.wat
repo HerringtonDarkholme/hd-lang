@@ -18,7 +18,6 @@
   (import "fixture" "release_value[std.regex.Captures]" (func $"release_value[std.regex.Captures]" (param i32)))
   (import "fixture" "impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "impl Replacer for string.no_expansion" (func $"impl Replacer for string.no_expansion" (param i32) (result i32 i32)))
   (import "fixture" "expand_append" (func $expand_append (param i32 i32 i32)))
@@ -682,10 +681,42 @@
           local.get $t3
           call $rt:release_ref
         end
-        local.get $t10
-        local.get $t13
-        local.get $t9
-        call $"impl StringBuilder.push"
+        block
+          block
+            local.get $t9
+            i32.eqz
+            br_if 1
+            local.get $t9
+            local.get $t10
+            i32.load $heap offset=4
+            local.get $t10
+            i32.load $heap offset=8
+            i32.sub
+            i32.gt_u
+            if
+              local.get $t10
+              local.get $t9
+              call $"impl TextBuffer #2.grow_bytes"
+            end
+            local.get $t10
+            i32.load $heap offset=8
+            local.set $t14
+            local.get $t10
+            i32.load $heap
+            local.get $t14
+            i32.add
+            local.get $t13
+            local.get $t9
+            call $rt:memory_copy/0/0
+            local.get $t10
+            local.get $t10
+            i32.load $heap offset=8
+            local.get $t9
+            i32.add
+            i32.store $heap offset=8
+            br 1
+          end
+        end
         local.get $t13
         global.get $heap_floor
         i32.ge_u
@@ -1457,10 +1488,42 @@
             local.get $t4
             call $rt:release_ref
           end
-          local.get $t11
-          local.get $t13
-          local.get $t10
-          call $"impl StringBuilder.push"
+          block
+            block
+              local.get $t10
+              i32.eqz
+              br_if 1
+              local.get $t10
+              local.get $t11
+              i32.load $heap offset=4
+              local.get $t11
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $t11
+                local.get $t10
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $t11
+              i32.load $heap offset=8
+              local.set $t14
+              local.get $t11
+              i32.load $heap
+              local.get $t14
+              i32.add
+              local.get $t13
+              local.get $t10
+              call $rt:memory_copy/0/0
+              local.get $t11
+              local.get $t11
+              i32.load $heap offset=8
+              local.get $t10
+              i32.add
+              i32.store $heap offset=8
+              br 1
+            end
+          end
           local.get $t13
           global.get $heap_floor
           i32.ge_u

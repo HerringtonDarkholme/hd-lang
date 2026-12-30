@@ -331,9 +331,7 @@ std/fs/memory_key#0
 std/rt.cycle/scan#0
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [string]
 std/rt.alloc/init_classes#0
-std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.fs.StoredFile]
 std/collections.list/impl[T < Clone] List[T].last#0 [string]
-std/path_parts_internal/impl Cursor.next_span#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, u32]
 std/rt.cycle/suspect#0
 std/fs/open#0
@@ -410,7 +408,6 @@ std/fs/impl MemoryFs.write_error#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
 std/rt.alloc/retain_known#0
 std/collections.list/impl[T] List[T].pop#0 [string]
-std/fs/memory_child#0
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
 std/rt.alloc/alloc#0
 std/collections.list/impl[T < Clone] List[T] #2.slice#0 [string]
@@ -449,9 +446,7 @@ std/text/impl string.find#0
 std/text/search_from#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
-std/rt.hash/impl FoldHasher.write_long_str#0
 std/text/impl Iterator[string] for Split.next#0
-std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/fs/impl MemoryFs.resolve#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
@@ -507,24 +502,23 @@ rt:panic#10
 rt:release_spilled#0
 rt:release_spilled#1
 rt:panic#11
-rt:panic#12
 rt:release_spilled#2
 rt:new/class-9
+rt:panic#12
 rt:panic#13
-rt:panic#14
 rt:drop
 rt:new/class-1
 rt:new/class-3
 rt:map_seed
 rt:new/class-14
 rt:new/class-6
+rt:panic#14
 rt:panic#15
 rt:panic#16
-rt:panic#17
 rt:path_is_windows
 rt:str_eq
 rt:release_spilled#3
-rt:panic#18
+rt:panic#17
 rt:prim/string_upper
 rt:prim/string_lower
 rt:bytes_index
@@ -535,13 +529,13 @@ rt:collect_poll
 rt:to_buf
 rt:dec#0
 rt:leb_get
-rt:panic#19
+rt:panic#18
 rt:dec#1
 rt:dec#2
 rt:dec#3
-rt:panic#20
+rt:panic#19
 rt:panic_with
-rt:panic#21
+rt:panic#20
 rt:release_drain
 rt:alloc_class/1
 rt:collect
@@ -551,7 +545,7 @@ rt:cycle_free
 rt:alloc_class/9
 rt:alloc_class/3
 rt:new
-rt:panic#22
+rt:panic#21
 rt:alloc_class/6
 rt:alloc_class/14
 rt:free_class_loaded

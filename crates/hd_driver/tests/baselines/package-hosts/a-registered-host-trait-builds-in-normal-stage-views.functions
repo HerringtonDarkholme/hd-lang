@@ -155,7 +155,6 @@ std/rt.checked/freeable#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/rt.checked/hold#0
-std/rt.checked/evict#0
 std/rt.alloc/take#0
 rt:hd:pkg:ad3fdf7322e7708c2cc2a1db8c02f968/read
 rt:panic#0

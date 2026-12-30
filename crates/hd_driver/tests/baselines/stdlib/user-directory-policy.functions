@@ -218,14 +218,12 @@ std/rt.checked/freeable#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
-std/rt.hash/impl FoldHasher.write_long_str#0
 std/rt.checked/hold#0
 std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
 std/result/expect_failed#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, string]]
 std/host/user_directory_root#0
-std/rt.checked/evict#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, string]
 std/host/impl Sys for ScriptedSys.os#0
 std/host/impl Env for ScriptedEnv.get#0

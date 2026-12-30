@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "debug[*mut std.text.StringBuilder]" (func $"debug[*mut std.text.StringBuilder]" (param i32) (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -15,7 +14,6 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
@@ -27,7 +25,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $snapshot (param $out i32) (param $count i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $text i32) (local $index i32) (local $t8 i32)
+  (func $snapshot (param $out i32) (param $count i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $value'1 i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $value'2 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $text i32) (local $index i32) (local $t8 i32)
     ;; 40 |     for value in 0..count:
     block
       loop
@@ -38,7 +36,7 @@
             i32.ge_u
             br_if 3
             local.get $t0
-            local.tee $value
+            local.tee $value'1
             i32.const 1
             i32.add
             local.set $t0
@@ -120,11 +118,166 @@
             i32.const 65536
             i32.add
             local.set $t2
-            local.get $value
+            local.get $value'1
             i64.extend_i32_u
             local.tee $remaining
-            call $unsigned_width
-            local.set $value
+            local.set $value'2
+            block
+              local.get $value'2
+              i64.const 10000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 100000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 100
+                    i64.lt_u
+                    if
+                      local.get $value'2
+                      i64.const 10
+                      i64.lt_u
+                      if
+                        i32.const 1
+                        local.set $value'1
+                        br 5
+                      end
+                      i32.const 2
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 3
+                    local.set $value'1
+                    br 3
+                  end
+                  local.get $value'2
+                  i64.const 10000
+                  i64.lt_u
+                  if
+                    i32.const 4
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 5
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'2
+                i64.const 100000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 10000000
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 1000000
+                    i64.lt_u
+                    if
+                      i32.const 6
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 7
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 8
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'2
+                i64.const 1000000000
+                i64.lt_u
+                if
+                  i32.const 9
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 10
+                local.set $value'1
+                br 1
+              end
+              local.get $value'2
+              i64.const 1000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000000000000
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 100000000000
+                    i64.lt_u
+                    if
+                      i32.const 11
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 12
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 13
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'2
+                i64.const 100000000000000
+                i64.lt_u
+                if
+                  i32.const 14
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 15
+                local.set $value'1
+                br 1
+              end
+              local.get $value'2
+              i64.const 1000000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 100000000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 10000000000000000
+                  i64.lt_u
+                  if
+                    i32.const 16
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 17
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 18
+                local.set $value'1
+                br 1
+              end
+              local.get $value'2
+              i64.const -8446744073709551616
+              i64.lt_u
+              if
+                i32.const 19
+                local.set $value'1
+                br 1
+              end
+              i32.const 20
+              local.set $value'1
+            end
             local.get $out
             if
               local.get $out
@@ -141,7 +294,7 @@
             local.set $t1
             local.set $t5
             i32.const 7
-            local.get $value
+            local.get $value'1
             i32.add
             local.tee $t6
             i32.const 1
@@ -243,15 +396,15 @@
                 local.get $index
                 i32.const 7
                 i32.add
-                local.get $value
+                local.get $value'1
                 i32.add
-                local.set $value
+                local.set $value'1
                 block
                   loop
-                    local.get $value
+                    local.get $value'1
                     i32.const 1
                     i32.sub
-                    local.tee $value
+                    local.tee $value'1
                     local.get $remaining
                     i64.const 10
                     i64.rem_u
@@ -357,7 +510,7 @@
       end
     end
   )
-  (func $reused (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32)
+  (func $reused (param $out i32) (param $count i32) (local $t0 i32) (local $value'1 i32) (local $remaining i64) (local $value'2 i64) (local $part.1 i32) (local $part.0 i32)
     ;; 26 |     for value in 0..count:
     loop
       block
@@ -367,18 +520,173 @@
           i32.ge_u
           br_if 0
           local.get $t0
-          local.tee $value
+          local.tee $value'1
           i32.const 1
           i32.add
           local.set $t0
     ;; 27 |         part := "key=$value"
-          local.get $value
+          local.get $value'1
           i64.extend_i32_u
           local.tee $remaining
-          call $unsigned_width
-          local.set $value
+          local.set $value'2
+          block
+            local.get $value'2
+            i64.const 10000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 10
+                    i64.lt_u
+                    if
+                      i32.const 1
+                      local.set $value'1
+                      br 5
+                    end
+                    i32.const 2
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 3
+                  local.set $value'1
+                  br 3
+                end
+                local.get $value'2
+                i64.const 10000
+                i64.lt_u
+                if
+                  i32.const 4
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 5
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000000
+                  i64.lt_u
+                  if
+                    i32.const 6
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 7
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 8
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 1000000000
+              i64.lt_u
+              if
+                i32.const 9
+                local.set $value'1
+                br 2
+              end
+              i32.const 10
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 10000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100000000000
+                  i64.lt_u
+                  if
+                    i32.const 11
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 12
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 13
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000000000
+              i64.lt_u
+              if
+                i32.const 14
+                local.set $value'1
+                br 2
+              end
+              i32.const 15
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000000000000
+                i64.lt_u
+                if
+                  i32.const 16
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 17
+                local.set $value'1
+                br 2
+              end
+              i32.const 18
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const -8446744073709551616
+            i64.lt_u
+            if
+              i32.const 19
+              local.set $value'1
+              br 1
+            end
+            i32.const 20
+            local.set $value'1
+          end
           i32.const 4
-          local.get $value
+          local.get $value'1
           i32.add
           local.tee $part.1
           i32.const 16
@@ -395,15 +703,15 @@
           local.get $part.0
           i32.const 4
           i32.add
-          local.get $value
+          local.get $value'1
           i32.add
-          local.set $value
+          local.set $value'1
           block
             loop
-              local.get $value
+              local.get $value'1
               i32.const 1
               i32.sub
-              local.tee $value
+              local.tee $value'1
               local.get $remaining
               i64.const 10
               i64.rem_u
@@ -426,7 +734,7 @@
           local.get $out
           i32.const 4
           i32.sub
-          local.tee $value
+          local.tee $value'1
           i32.load $heap
           i32.const 2097152
           i32.and
@@ -434,9 +742,9 @@
             call $rt:panic'1
             unreachable
           end
-          local.get $value
+          local.get $value'1
           if
-            local.get $value
+            local.get $value'1
             i32.load $heap
             i32.const 4128768
             i32.and
@@ -474,10 +782,10 @@
               end
               local.get $out
               i32.load $heap offset=8
-              local.set $value
+              local.set $value'1
               local.get $out
               i32.load $heap
-              local.get $value
+              local.get $value'1
               i32.add
               local.get $part.0
               local.get $part.1
@@ -495,7 +803,7 @@
           local.get $out
           i32.const 4
           i32.sub
-          local.tee $value
+          local.tee $value'1
           i32.load $heap
           i32.const 2097152
           i32.and
@@ -503,9 +811,9 @@
             call $rt:panic'1
             unreachable
           end
-          local.get $value
+          local.get $value'1
           if
-            local.get $value
+            local.get $value'1
             i32.load $heap
             i32.const 4128768
             i32.and
@@ -543,10 +851,10 @@
               end
               local.get $out
               i32.load $heap offset=8
-              local.set $value
+              local.set $value'1
               local.get $out
               i32.load $heap
-              local.get $value
+              local.get $value'1
               i32.add
               local.get $part.0
               local.get $part.1
@@ -577,7 +885,7 @@
       br 0
     end
   )
-  (func $direct (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $index i32) (local $remaining i64) (local $text i32)
+  (func $direct (param $out i32) (param $count i32) (local $t0 i32) (local $value'1 i32) (local $index i32) (local $remaining i64) (local $value'2 i64) (local $text i32)
     ;; 18 |     for value in 0..count:
     loop
       block
@@ -587,7 +895,7 @@
           i32.ge_u
           br_if 0
           local.get $t0
-          local.tee $value
+          local.tee $value'1
           i32.const 1
           i32.add
           local.set $t0
@@ -603,13 +911,168 @@
             call $rt:panic'1
             unreachable
           end
-          local.get $value
+          local.get $value'1
           i64.extend_i32_u
           local.tee $remaining
-          call $unsigned_width
-          local.set $value
+          local.set $value'2
+          block
+            local.get $value'2
+            i64.const 10000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 10
+                    i64.lt_u
+                    if
+                      i32.const 1
+                      local.set $value'1
+                      br 5
+                    end
+                    i32.const 2
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 3
+                  local.set $value'1
+                  br 3
+                end
+                local.get $value'2
+                i64.const 10000
+                i64.lt_u
+                if
+                  i32.const 4
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 5
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000000
+                  i64.lt_u
+                  if
+                    i32.const 6
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 7
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 8
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 1000000000
+              i64.lt_u
+              if
+                i32.const 9
+                local.set $value'1
+                br 2
+              end
+              i32.const 10
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 10000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100000000000
+                  i64.lt_u
+                  if
+                    i32.const 11
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 12
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 13
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000000000
+              i64.lt_u
+              if
+                i32.const 14
+                local.set $value'1
+                br 2
+              end
+              i32.const 15
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000000000000
+                i64.lt_u
+                if
+                  i32.const 16
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 17
+                local.set $value'1
+                br 2
+              end
+              i32.const 18
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const -8446744073709551616
+            i64.lt_u
+            if
+              i32.const 19
+              local.set $value'1
+              br 1
+            end
+            i32.const 20
+            local.set $value'1
+          end
           i32.const 4
-          local.get $value
+          local.get $value'1
           i32.add
           local.set $text
           local.get $index
@@ -663,15 +1126,15 @@
               local.get $index
               i32.const 4
               i32.add
-              local.get $value
+              local.get $value'1
               i32.add
-              local.set $value
+              local.set $value'1
               block
                 loop
-                  local.get $value
+                  local.get $value'1
                   i32.const 1
                   i32.sub
-                  local.tee $value
+                  local.tee $value'1
                   local.get $remaining
                   i64.const 10
                   i64.rem_u
@@ -709,7 +1172,7 @@
       br 0
     end
   )
-  (func $observed (param $out i32) (param $count i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32)
+  (func $observed (param $out i32) (param $count i32) (result i32) (local $total i32) (local $t0 i32) (local $value'1 i32) (local $remaining i64) (local $value'2 i64) (local $part.1 i32) (local $part.0 i32)
     ;; 33 |     for value in 0..count:
     block
       loop
@@ -718,18 +1181,173 @@
         i32.ge_u
         br_if 1
         local.get $t0
-        local.tee $value
+        local.tee $value'1
         i32.const 1
         i32.add
         local.set $t0
     ;; 34 |         part := "key=$value"
-        local.get $value
+        local.get $value'1
         i64.extend_i32_u
         local.tee $remaining
-        call $unsigned_width
-        local.set $value
+        local.set $value'2
+        block
+          local.get $value'2
+          i64.const 10000000000
+          i64.lt_u
+          if
+            local.get $value'2
+            i64.const 100000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 1000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 100
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 10
+                  i64.lt_u
+                  if
+                    i32.const 1
+                    local.set $value'1
+                    br 5
+                  end
+                  i32.const 2
+                  local.set $value'1
+                  br 4
+                end
+                i32.const 3
+                local.set $value'1
+                br 3
+              end
+              local.get $value'2
+              i64.const 10000
+              i64.lt_u
+              if
+                i32.const 4
+                local.set $value'1
+                br 3
+              end
+              i32.const 5
+              local.set $value'1
+              br 2
+            end
+            local.get $value'2
+            i64.const 100000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 10000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000000
+                i64.lt_u
+                if
+                  i32.const 6
+                  local.set $value'1
+                  br 4
+                end
+                i32.const 7
+                local.set $value'1
+                br 3
+              end
+              i32.const 8
+              local.set $value'1
+              br 2
+            end
+            local.get $value'2
+            i64.const 1000000000
+            i64.lt_u
+            if
+              i32.const 9
+              local.set $value'1
+              br 2
+            end
+            i32.const 10
+            local.set $value'1
+            br 1
+          end
+          local.get $value'2
+          i64.const 1000000000000000
+          i64.lt_u
+          if
+            local.get $value'2
+            i64.const 10000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 1000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 100000000000
+                i64.lt_u
+                if
+                  i32.const 11
+                  local.set $value'1
+                  br 4
+                end
+                i32.const 12
+                local.set $value'1
+                br 3
+              end
+              i32.const 13
+              local.set $value'1
+              br 2
+            end
+            local.get $value'2
+            i64.const 100000000000000
+            i64.lt_u
+            if
+              i32.const 14
+              local.set $value'1
+              br 2
+            end
+            i32.const 15
+            local.set $value'1
+            br 1
+          end
+          local.get $value'2
+          i64.const 1000000000000000000
+          i64.lt_u
+          if
+            local.get $value'2
+            i64.const 100000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 10000000000000000
+              i64.lt_u
+              if
+                i32.const 16
+                local.set $value'1
+                br 3
+              end
+              i32.const 17
+              local.set $value'1
+              br 2
+            end
+            i32.const 18
+            local.set $value'1
+            br 1
+          end
+          local.get $value'2
+          i64.const -8446744073709551616
+          i64.lt_u
+          if
+            i32.const 19
+            local.set $value'1
+            br 1
+          end
+          i32.const 20
+          local.set $value'1
+        end
         i32.const 4
-        local.get $value
+        local.get $value'1
         i32.add
         local.tee $part.1
         i32.const 16
@@ -746,15 +1364,15 @@
         local.get $part.0
         i32.const 4
         i32.add
-        local.get $value
+        local.get $value'1
         i32.add
-        local.set $value
+        local.set $value'1
         block
           loop
-            local.get $value
+            local.get $value'1
             i32.const 1
             i32.sub
-            local.tee $value
+            local.tee $value'1
             local.get $remaining
             i64.const 10
             i64.rem_u
@@ -777,7 +1395,7 @@
         local.get $out
         i32.const 4
         i32.sub
-        local.tee $value
+        local.tee $value'1
         i32.load $heap
         i32.const 2097152
         i32.and
@@ -785,9 +1403,9 @@
           call $rt:panic'1
           unreachable
         end
-        local.get $value
+        local.get $value'1
         if
-          local.get $value
+          local.get $value'1
           i32.load $heap
           i32.const 4128768
           i32.and
@@ -825,10 +1443,10 @@
             end
             local.get $out
             i32.load $heap offset=8
-            local.set $value
+            local.set $value'1
             local.get $out
             i32.load $heap
-            local.get $value
+            local.get $value'1
             i32.add
             local.get $part.0
             local.get $part.1
@@ -861,7 +1479,7 @@
     ;; 37 |     total
     local.get $total
   )
-  (func $mixed (param $out i32) (param $count i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.1 i32) (local $text.0 i32) (local $t5 i32)
+  (func $mixed (param $out i32) (param $count i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $value'1 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $value'2 i64) (local $t4 i32) (local $text.1 i32) (local $text.0 i32) (local $t5 i32)
     ;; 51 |     for value in 0..count:
     loop
       block
@@ -871,12 +1489,12 @@
           i32.ge_u
           br_if 0
           local.get $t0
-          local.tee $value
+          local.tee $value'1
           i32.const 1
           i32.add
           local.set $t0
     ;; 52 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
-          local.get $value
+          local.get $value'1
           i32.const 3
           i32.rem_u
           i32.eqz
@@ -886,7 +1504,7 @@
             i32.const 3
             local.set $t2
           else
-            local.get $value
+            local.get $value'1
             i32.const 1
             i32.and
             i32.eqz
@@ -921,56 +1539,203 @@
             call $rt:panic'1
             unreachable
           end
-    ;; 52 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
-          local.get $t1
-          local.get $t2
-    ;; 53 |         out.push("$label=$value")
-          local.get $value
+          local.get $value'1
           i64.extend_i32_u
           local.tee $remaining
-          call $unsigned_width
-          local.set $value
+          local.set $value'2
+          block
+            local.get $value'2
+            i64.const 10000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 10
+                    i64.lt_u
+                    if
+                      i32.const 1
+                      local.set $value'1
+                      br 5
+                    end
+                    i32.const 2
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 3
+                  local.set $value'1
+                  br 3
+                end
+                local.get $value'2
+                i64.const 10000
+                i64.lt_u
+                if
+                  i32.const 4
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 5
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000000
+                  i64.lt_u
+                  if
+                    i32.const 6
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 7
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 8
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 1000000000
+              i64.lt_u
+              if
+                i32.const 9
+                local.set $value'1
+                br 2
+              end
+              i32.const 10
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 10000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100000000000
+                  i64.lt_u
+                  if
+                    i32.const 11
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 12
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 13
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000000000
+              i64.lt_u
+              if
+                i32.const 14
+                local.set $value'1
+                br 2
+              end
+              i32.const 15
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000000000000
+                i64.lt_u
+                if
+                  i32.const 16
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 17
+                local.set $value'1
+                br 2
+              end
+              i32.const 18
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const -8446744073709551616
+            i64.lt_u
+            if
+              i32.const 19
+              local.set $value'1
+              br 1
+            end
+            i32.const 20
+            local.set $value'1
+          end
+          local.get $t2
           i32.const 1
           i32.add
           local.tee $t4
-          local.get $value
+          local.get $value'1
           i32.add
           local.set $text.1
-    ;; 52 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
+          local.get $t1
           local.get $t2
-    ;; 53 |         out.push("$label=$value")
           local.get $text.1
           i32.const 0
           call $text_after
           local.tee $text.0
           local.tee $t5
-    ;; 52 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
           local.get $t1
-    ;; 53 |         out.push("$label=$value")
           global.get $heap_floor
           i32.ge_u
           if
             local.get $t1
             call $rt:release_ref
           end
-    ;; 52 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
           local.get $t2
-    ;; 53 |         out.push("$label=$value")
           i32.add
           i32.const 61
           i32.store8 $heap
           local.get $t5
           local.get $t4
           i32.add
-          local.get $value
+          local.get $value'1
           i32.add
-          local.set $value
+          local.set $value'1
           block
             loop
-              local.get $value
+              local.get $value'1
               i32.const 1
               i32.sub
-              local.tee $value
+              local.tee $value'1
               local.get $remaining
               i64.const 10
               i64.rem_u
@@ -1029,10 +1794,10 @@
               end
               local.get $out
               i32.load $heap offset=8
-              local.set $value
+              local.set $value'1
               local.get $out
               i32.load $heap
-              local.get $value
+              local.get $value'1
               i32.add
               local.get $text.0
               local.get $text.1
@@ -1063,17 +1828,18 @@
       br 0
     end
   )
-  (func $"impl Log.push" (param $self i32) (param $part.0 i32) (param $part.1 i32)
+  (func $"impl Log.push" (param $self i32) (param $part.0 i32) (param $part.1 i32) (local $index i32)
     ;; 15 |         self.output.push(part)
     local.get $self
     i32.load $heap
     i32.const 4
     i32.sub
+    local.tee $index
     i32.load $heap
-    i32.const 4128768
+    i32.const 2097152
     i32.and
     if
-      call $rt:panic'3
+      call $rt:panic'1
       unreachable
     end
     local.get $self
@@ -1089,10 +1855,63 @@
         call $retain_known
       end
     end
-    local.get $self
-    local.get $part.0
-    local.get $part.1
-    call $"impl StringBuilder.push"
+    local.get $index
+    if
+      local.get $index
+      i32.load $heap
+      i32.const 4128768
+      i32.and
+      if
+        call $rt:panic'2
+        unreachable
+      end
+    end
+    block
+      local.get $self
+      i32.const 4
+      i32.sub
+      i32.load $heap
+      i32.const 4128768
+      i32.and
+      if
+        call $rt:panic'3
+        unreachable
+      end
+      block
+        local.get $part.1
+        i32.eqz
+        br_if 1
+        local.get $part.1
+        local.get $self
+        i32.load $heap offset=4
+        local.get $self
+        i32.load $heap offset=8
+        i32.sub
+        i32.gt_u
+        if
+          local.get $self
+          local.get $part.1
+          call $"impl TextBuffer #2.grow_bytes"
+        end
+        local.get $self
+        i32.load $heap offset=8
+        local.set $index
+        local.get $self
+        i32.load $heap
+        local.get $index
+        i32.add
+        local.get $part.0
+        local.get $part.1
+        call $rt:memory_copy/0/0
+        local.get $self
+        local.get $self
+        i32.load $heap offset=8
+        local.get $part.1
+        i32.add
+        i32.store $heap offset=8
+        br 1
+      end
+    end
     local.get $self
     if
       local.get $self
@@ -1156,7 +1975,164 @@
             else
               local.get $value'4
             end
-            call $unsigned_width
+            local.set $value'4
+            block
+              local.get $value'4
+              i64.const 10000000000
+              i64.lt_u
+              if
+                local.get $value'4
+                i64.const 100000
+                i64.lt_u
+                if
+                  local.get $value'4
+                  i64.const 1000
+                  i64.lt_u
+                  if
+                    local.get $value'4
+                    i64.const 100
+                    i64.lt_u
+                    if
+                      local.get $value'4
+                      i64.const 10
+                      i64.lt_u
+                      if
+                        i32.const 1
+                        local.set $value'1
+                        br 5
+                      end
+                      i32.const 2
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 3
+                    local.set $value'1
+                    br 3
+                  end
+                  local.get $value'4
+                  i64.const 10000
+                  i64.lt_u
+                  if
+                    i32.const 4
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 5
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'4
+                i64.const 100000000
+                i64.lt_u
+                if
+                  local.get $value'4
+                  i64.const 10000000
+                  i64.lt_u
+                  if
+                    local.get $value'4
+                    i64.const 1000000
+                    i64.lt_u
+                    if
+                      i32.const 6
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 7
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 8
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'4
+                i64.const 1000000000
+                i64.lt_u
+                if
+                  i32.const 9
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 10
+                local.set $value'1
+                br 1
+              end
+              local.get $value'4
+              i64.const 1000000000000000
+              i64.lt_u
+              if
+                local.get $value'4
+                i64.const 10000000000000
+                i64.lt_u
+                if
+                  local.get $value'4
+                  i64.const 1000000000000
+                  i64.lt_u
+                  if
+                    local.get $value'4
+                    i64.const 100000000000
+                    i64.lt_u
+                    if
+                      i32.const 11
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 12
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 13
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'4
+                i64.const 100000000000000
+                i64.lt_u
+                if
+                  i32.const 14
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 15
+                local.set $value'1
+                br 1
+              end
+              local.get $value'4
+              i64.const 1000000000000000000
+              i64.lt_u
+              if
+                local.get $value'4
+                i64.const 100000000000000000
+                i64.lt_u
+                if
+                  local.get $value'4
+                  i64.const 10000000000000000
+                  i64.lt_u
+                  if
+                    i32.const 16
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 17
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 18
+                local.set $value'1
+                br 1
+              end
+              local.get $value'4
+              i64.const -8446744073709551616
+              i64.lt_u
+              if
+                i32.const 19
+                local.set $value'1
+                br 1
+              end
+              i32.const 20
+              local.set $value'1
+            end
+            local.get $value'1
             local.get $value'3
             i64.const 0
             i64.lt_s
@@ -1452,7 +2428,7 @@
     i32.add
     global.set $stack
   )
-  (func $alternatives (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $index i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $t4 i32) (local $text i32) (local $t5 i32)
+  (func $alternatives (param $out i32) (param $count i32) (local $t0 i32) (local $value'1 i32) (local $index i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $value'2 i64) (local $t3 i32) (local $text i32) (local $t4 i32)
     ;; 45 |     for value in 0..count:
     loop
       block
@@ -1462,12 +2438,12 @@
           i32.ge_u
           br_if 0
           local.get $t0
-          local.tee $value
+          local.tee $value'1
           i32.const 1
           i32.add
           local.set $t0
     ;; 46 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: "green"
-          local.get $value
+          local.get $value'1
           i32.const 3
           i32.rem_u
           i32.eqz
@@ -1477,7 +2453,7 @@
             i32.const 3
             local.set $t1
           else
-            local.get $value
+            local.get $value'1
             i32.const 1
             i32.and
             i32.eqz
@@ -1506,19 +2482,171 @@
             unreachable
           end
           local.set $t2
-    ;; 46 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: "green"
-          local.get $t1
-    ;; 47 |         out.push("$label=$value")
-          local.get $value
+          local.get $value'1
           i64.extend_i32_u
           local.tee $remaining
-          call $unsigned_width
-          local.set $value
-          local.tee $t3
+          local.set $value'2
+          block
+            local.get $value'2
+            i64.const 10000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 10
+                    i64.lt_u
+                    if
+                      i32.const 1
+                      local.set $value'1
+                      br 5
+                    end
+                    i32.const 2
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 3
+                  local.set $value'1
+                  br 3
+                end
+                local.get $value'2
+                i64.const 10000
+                i64.lt_u
+                if
+                  i32.const 4
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 5
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000000
+                  i64.lt_u
+                  if
+                    i32.const 6
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 7
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 8
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 1000000000
+              i64.lt_u
+              if
+                i32.const 9
+                local.set $value'1
+                br 2
+              end
+              i32.const 10
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 10000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100000000000
+                  i64.lt_u
+                  if
+                    i32.const 11
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 12
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 13
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000000000
+              i64.lt_u
+              if
+                i32.const 14
+                local.set $value'1
+                br 2
+              end
+              i32.const 15
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000000000000
+                i64.lt_u
+                if
+                  i32.const 16
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 17
+                local.set $value'1
+                br 2
+              end
+              i32.const 18
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const -8446744073709551616
+            i64.lt_u
+            if
+              i32.const 19
+              local.set $value'1
+              br 1
+            end
+            i32.const 20
+            local.set $value'1
+          end
+          local.get $t1
           i32.const 1
           i32.add
-          local.tee $t4
-          local.get $value
+          local.tee $t3
+          local.get $value'1
           i32.add
           local.set $text
           local.get $index
@@ -1567,23 +2695,23 @@
               local.get $index
               i32.add
               local.tee $index
-              local.tee $t5
-              local.get $t3
+              local.tee $t4
+              local.get $t1
               i32.add
               i32.const 61
               i32.store8 $heap
-              local.get $t5
               local.get $t4
+              local.get $t3
               i32.add
-              local.get $value
+              local.get $value'1
               i32.add
-              local.set $value
+              local.set $value'1
               block
                 loop
-                  local.get $value
+                  local.get $value'1
                   i32.const 1
                   i32.sub
-                  local.tee $value
+                  local.tee $value'1
                   local.get $remaining
                   i64.const 10
                   i64.rem_u
@@ -1625,7 +2753,7 @@
       br 0
     end
   )
-  (func $user (param $log i32) (param $count i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $index i32) (local $self i32) (local $text i32) (local $t1 i32)
+  (func $user (param $log i32) (param $count i32) (local $t0 i32) (local $value'1 i32) (local $remaining i64) (local $value'2 i64) (local $index i32) (local $self i32) (local $text i32) (local $t1 i32)
     ;; 22 |     for value in 0..count:
     loop
       block
@@ -1635,18 +2763,173 @@
           i32.ge_u
           br_if 0
           local.get $t0
-          local.tee $value
+          local.tee $value'1
           i32.const 1
           i32.add
           local.set $t0
     ;; 23 |         log.push("item=$value")
-          local.get $value
+          local.get $value'1
           i64.extend_i32_u
           local.tee $remaining
-          call $unsigned_width
-          local.set $value
+          local.set $value'2
+          block
+            local.get $value'2
+            i64.const 10000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 10
+                    i64.lt_u
+                    if
+                      i32.const 1
+                      local.set $value'1
+                      br 5
+                    end
+                    i32.const 2
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 3
+                  local.set $value'1
+                  br 3
+                end
+                local.get $value'2
+                i64.const 10000
+                i64.lt_u
+                if
+                  i32.const 4
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 5
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000000
+                  i64.lt_u
+                  if
+                    i32.const 6
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 7
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 8
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 1000000000
+              i64.lt_u
+              if
+                i32.const 9
+                local.set $value'1
+                br 2
+              end
+              i32.const 10
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 10000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 1000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 100000000000
+                  i64.lt_u
+                  if
+                    i32.const 11
+                    local.set $value'1
+                    br 4
+                  end
+                  i32.const 12
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 13
+                local.set $value'1
+                br 2
+              end
+              local.get $value'2
+              i64.const 100000000000000
+              i64.lt_u
+              if
+                i32.const 14
+                local.set $value'1
+                br 2
+              end
+              i32.const 15
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const 1000000000000000000
+            i64.lt_u
+            if
+              local.get $value'2
+              i64.const 100000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000000000000
+                i64.lt_u
+                if
+                  i32.const 16
+                  local.set $value'1
+                  br 3
+                end
+                i32.const 17
+                local.set $value'1
+                br 2
+              end
+              i32.const 18
+              local.set $value'1
+              br 1
+            end
+            local.get $value'2
+            i64.const -8446744073709551616
+            i64.lt_u
+            if
+              i32.const 19
+              local.set $value'1
+              br 1
+            end
+            i32.const 20
+            local.set $value'1
+          end
           i32.const 5
-          local.get $value
+          local.get $value'1
           i32.add
           local.get $log
           i32.load $heap
@@ -1729,15 +3012,15 @@
               local.get $index
               i32.const 5
               i32.add
-              local.get $value
+              local.get $value'1
               i32.add
-              local.set $value
+              local.set $value'1
               block
                 loop
-                  local.get $value
+                  local.get $value'1
                   i32.const 1
                   i32.sub
-                  local.tee $value
+                  local.tee $value'1
                   local.get $remaining
                   i64.const 10
                   i64.rem_u
@@ -1786,7 +3069,7 @@
       br 0
     end
   )
-  (func $indexed (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $value i32) (local $index i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $t4 i32) (local $text i32) (local $t5 i32)
+  (func $indexed (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $value'1 i32) (local $index i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $value'2 i64) (local $t3 i32) (local $text i32) (local $t4 i32)
     ;; 57 |     for index in 0..labels.len():
     block
       loop
@@ -1797,7 +3080,7 @@
             i32.ge_u
             br_if 3
             local.get $t0
-            local.tee $value
+            local.tee $value'1
             i32.const 1
             i32.add
             local.set $t0
@@ -1813,7 +3096,7 @@
               call $rt:panic'1
               unreachable
             end
-            local.get $value
+            local.get $value'1
             local.get $labels.len
             i32.ge_u
             if
@@ -1821,7 +3104,7 @@
               unreachable
             end
             local.get $labels.buffer.ptr
-            local.get $value
+            local.get $value'1
             i32.const 8
             i32.mul
             i32.add
@@ -1837,17 +3120,171 @@
               local.get $t2
               call $retain
             end
-            local.get $t1
-            local.get $value
+            local.get $value'1
             i64.extend_i32_u
             local.tee $remaining
-            call $unsigned_width
-            local.set $value
-            local.tee $t3
+            local.set $value'2
+            block
+              local.get $value'2
+              i64.const 10000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 100000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 100
+                    i64.lt_u
+                    if
+                      local.get $value'2
+                      i64.const 10
+                      i64.lt_u
+                      if
+                        i32.const 1
+                        local.set $value'1
+                        br 5
+                      end
+                      i32.const 2
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 3
+                    local.set $value'1
+                    br 3
+                  end
+                  local.get $value'2
+                  i64.const 10000
+                  i64.lt_u
+                  if
+                    i32.const 4
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 5
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'2
+                i64.const 100000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 10000000
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 1000000
+                    i64.lt_u
+                    if
+                      i32.const 6
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 7
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 8
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'2
+                i64.const 1000000000
+                i64.lt_u
+                if
+                  i32.const 9
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 10
+                local.set $value'1
+                br 1
+              end
+              local.get $value'2
+              i64.const 1000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 10000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 1000000000000
+                  i64.lt_u
+                  if
+                    local.get $value'2
+                    i64.const 100000000000
+                    i64.lt_u
+                    if
+                      i32.const 11
+                      local.set $value'1
+                      br 4
+                    end
+                    i32.const 12
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 13
+                  local.set $value'1
+                  br 2
+                end
+                local.get $value'2
+                i64.const 100000000000000
+                i64.lt_u
+                if
+                  i32.const 14
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 15
+                local.set $value'1
+                br 1
+              end
+              local.get $value'2
+              i64.const 1000000000000000000
+              i64.lt_u
+              if
+                local.get $value'2
+                i64.const 100000000000000000
+                i64.lt_u
+                if
+                  local.get $value'2
+                  i64.const 10000000000000000
+                  i64.lt_u
+                  if
+                    i32.const 16
+                    local.set $value'1
+                    br 3
+                  end
+                  i32.const 17
+                  local.set $value'1
+                  br 2
+                end
+                i32.const 18
+                local.set $value'1
+                br 1
+              end
+              local.get $value'2
+              i64.const -8446744073709551616
+              i64.lt_u
+              if
+                i32.const 19
+                local.set $value'1
+                br 1
+              end
+              i32.const 20
+              local.set $value'1
+            end
+            local.get $t1
             i32.const 1
             i32.add
-            local.tee $t4
-            local.get $value
+            local.tee $t3
+            local.get $value'1
             i32.add
             local.set $text
             local.get $index
@@ -1896,23 +3333,23 @@
                 local.get $index
                 i32.add
                 local.tee $index
-                local.tee $t5
-                local.get $t3
+                local.tee $t4
+                local.get $t1
                 i32.add
                 i32.const 61
                 i32.store8 $heap
-                local.get $t5
                 local.get $t4
+                local.get $t3
                 i32.add
-                local.get $value
+                local.get $value'1
                 i32.add
-                local.set $value
+                local.set $value'1
                 block
                   loop
-                    local.get $value
+                    local.get $value'1
                     i32.const 1
                     i32.sub
-                    local.tee $value
+                    local.tee $value'1
                     local.get $remaining
                     i64.const 10
                     i64.rem_u

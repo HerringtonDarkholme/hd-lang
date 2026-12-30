@@ -69,20 +69,17 @@
       local.get $t2
       call $"release_value[std.encoding.serde.EnumTagging?]"
     end
-    local.get $unrelated.buffer.ptr
-    if (result i64)
     ;; 13 |         value + 1
-      local.get $value
-      i64.const 1
-      i64.add
-    ;; 12 |     if facts.find::[EnumTagging]().is_some():
-    else
+    local.get $value
+    i64.const 1
+    i64.add
     ;; 15 |         value + 2
-      local.get $value
-      i64.const 2
-      i64.add
+    local.get $value
+    i64.const 2
+    i64.add
     ;; 12 |     if facts.find::[EnumTagging]().is_some():
-    end
+    local.get $unrelated.buffer.ptr
+    select
     ;; ...
   )
 )

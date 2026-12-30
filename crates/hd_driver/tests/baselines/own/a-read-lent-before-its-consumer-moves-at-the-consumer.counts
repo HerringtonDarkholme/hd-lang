@@ -18,10 +18,6 @@ fn tally(words: List[string]) -> Map[string, i64]:
 >   release string? (last use)
 >   release std.collections.list.ListIntoIter[string] (last use)
         counts[word] = counts.get(&word).copied().unwrap_or(0) + 1
->   retain string (second owner)
->   release string (last use)
->   retain string (second owner)
->   release string (last use)
 >   retain string (stored)
     counts
 
@@ -38,8 +34,6 @@ fn rename(word: string) -> Map[string, i64]:
 > app/main/rename
 >   retain string (stored)
 >   release string (last use)
->   retain string (second owner)
->   release string (last use)
 >   release string (last use)
     seen
 
@@ -48,16 +42,8 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release string (last use)
     println("${counts.get(&"a").copied().unwrap_or(-1)} ${counts.get(&"b").copied().unwrap_or(-1)}")
->   retain string (second owner)
->   release string (last use)
->   retain string (second owner)
->   release string (last use)
 >   release Map[string, i64] (last use)
 >   release string (last use)
     seen := rename("hi")
     println("${seen.get(&"hi").copied().unwrap_or(-1)} ${seen.get(&"hi!").copied().unwrap_or(-1)}")
->   retain string (second owner)
->   release string (last use)
->   retain string (second owner)
->   release string (last use)
 >   release Map[string, i64] (last use)

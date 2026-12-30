@@ -315,10 +315,12 @@ pub fn main!() -> void $ Console + Clock:
 >   retain counted reference (stored)
 >   retain counted reference (stored)
         println(
+>   release string (last use)
             "${take(n)} ${nested(n)} ${guarded(n)} ${wildcard(n)} ${paused!(n)} ${returned(n).len()}",
 >   release string (last use)
 >   release string (last use)
 >   release string (last use)
+>   release app.main.Shape? (last use)
 >   release app.main.Shape (last use)
 >   release string (last use)
 >   release counted reference (last use)

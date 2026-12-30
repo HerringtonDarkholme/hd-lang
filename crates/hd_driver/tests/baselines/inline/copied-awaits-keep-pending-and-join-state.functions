@@ -543,7 +543,6 @@ std/collections.list/impl[T] List[T].reserve_for#0 [i32?]
 std/rt.cycle/trace_resolved#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/console/println#0 [i32]
-std/rt.cycle/mark#0
 app/main/first#0
 app/main/first#0.poll
 app/main/first#0.cancel
@@ -755,7 +754,6 @@ std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0
-std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 app/main/first#0
 app/main/first#0.poll
@@ -768,7 +766,6 @@ app/main/combine#0.cancel
 app/main/combine#0.drop
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
-std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/task/impl[T < Copy & 'static] Sender[T].send#0 [i32]

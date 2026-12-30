@@ -4,14 +4,14 @@ use std.testing.{assert, assert_equal}
 use pkg.inline.driver.{Inliner, inliner}
 use pkg.inline.fake.{Fake, NO_HASH, Shares}
 use pkg.inline.policy.{Policy, Priced}
-use pkg.inline.price.EachRow
+use pkg.inline.price.{EachRow, RowCost}
 use pkg.inline.program.{Hashed, Hint, Signature}
 use pkg.tir.body.{Body, KIND_FN, L_PARAM, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{CALL, P_ADD}
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, I32, new_pool, Pool}
+use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool, Pool}
 
 let INT: u32 = u32(I32)
 
@@ -63,6 +63,16 @@ fn called(b: &Body) -> List[u32]:
                 .Some(.Item(def, _)) => out.push(def)
                 _ => pass
     out
+
+# `EachRow` with calls marked as lowering to calls, as `Lowered` does.
+struct WithCalls: pass
+
+impl RowCost for WithCalls:
+    fn row(&self, _b: &Body, _i: usize, _labelled: bool) -> usize:
+        1
+
+    fn lowers_to_call(&self, b: &Body, i: usize) -> bool:
+        b.tags[i] == CALL
 
 tests:
     it("copies a small function's calls bottom-up"):
@@ -292,3 +302,56 @@ tests:
             assert(b.len() < 2000 && !called(&b).is_empty(), reason="${b.len()} rows")
             assert(work.work.preparations <= usize(levels))
             assert(work.work.rows <= 5000 * usize(levels), reason="${work.work.rows} rows read")
+
+    it(
+        "gives a depth-1 loop leaf `LOCALLY_HOT_THRESHOLD` while keeping a non-leaf at `HINT_THRESHOLD`",
+    ):
+        # A 150-row leaf fits `LOCALLY_HOT_THRESHOLD` (210) but not `HINT_THRESHOLD` (130).
+        let mut world = Fake {}
+        define(&mut world, 2, chain(2, 150, &[]))
+        # A 150-row non-leaf calling uninlineable 4 (300 rows).
+        define(&mut world, 3, chain(3, 145, &[4]))
+        define(&mut world, 4, chain(4, 300, &[]))
+        # Caller 1 calls 2 and 3 inside a single depth-1 loop.
+        let mut b = builder(1, KIND_FN)
+        root := b.open_block()
+        p := b.local(INT, NONE, L_PARAM, NONE)
+        lp := b.open_loop()
+        body := b.open_block()
+        v0 := b.get(p, READ_COPY, INT, NONE)
+        v1 := b.call(&.Item(2, EMPTY_LIST), &[v0], &.None, INT, NONE)
+        _ := b.call(&.Item(3, EMPTY_LIST), &[v1], &.None, INT, NONE)
+        blk := b.close_block(body, NONE, VOID, NONE)
+        _ := b.close_loop(lp, blk, VOID, NONE)
+        done := b.close_block(root, NONE, VOID, NONE)
+        caller := match b.finish(done, &[], &[]):
+            .Ok(built) => built
+            .Err(_) => panic("a malformed body")
+        world.bodies[1] = box(Hashed { body: caller, hash: NO_HASH })
+        world.results[1] = VOID
+        world.signatures[1] = Signature { params: [INT], suspends: false, row: false }
+        shared := box(world)
+        let mut work = inliner(
+            Policy { env: shared, passes: shared, rows: Priced { cost: WithCalls {} } },
+        )
+        let pool: *mut Pool = box(new_pool())
+        let mut body1 = work.policy.env.checked_body(1).expect("a function").body.clone()
+        _ := work.inline_calls(pool, &mut body1, EMPTY_LIST, NO_HASH)
+        # Leaf 2 inlines into the depth-1 loop; non-leaf 3 stays a call.
+        assert_equal(called(&body1), [3])
+
+    it("inlines a private sole-caller helper up to `LOCALLY_HOT_THRESHOLD`"):
+        # Callee 2 has 150 rows: over `INLINE_THRESHOLD` (90), under `LOCALLY_HOT_THRESHOLD` (210).
+        let mut shared = Fake {}
+        define(&mut shared, 1, chain(1, 0, &[2]))
+        define(&mut shared, 2, chain(2, 150, &[]))
+        assert_equal(called(&inlined(&mut inliner_of(shared), 1)), [2])
+        let mut sole = Fake { callers: { 2: 1 } }
+        define(&mut sole, 1, chain(1, 0, &[2]))
+        define(&mut sole, 2, chain(2, 150, &[]))
+        assert_equal(called(&inlined(&mut inliner_of(sole), 1)), [])
+        # A different caller does not receive the sole-caller credit.
+        let mut other = Fake { callers: { 2: 99 } }
+        define(&mut other, 1, chain(1, 0, &[2]))
+        define(&mut other, 2, chain(2, 150, &[]))
+        assert_equal(called(&inlined(&mut inliner_of(other), 1)), [2])

@@ -43,6 +43,23 @@ use pkg.tir.tag.{
     NEW_VARIANT,
     OPS_A,
     OP_PLACE,
+    PRIM,
+    P_AND,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_DIV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MAX,
+    P_MIN,
+    P_NE,
+    P_NOT,
+    P_OR,
+    P_SELECT,
     READ,
     REF,
     SCOPE,
@@ -71,12 +88,35 @@ fn captures(b: &Body, i: usize) -> (usize, usize):
     start := usize(b.extra[usize(rec) + 1])
     (start, start + usize(b.extra[usize(rec) + 2]))
 
+# Whether `Prim` operator `a` never traps in any build profile (including
+# checked overflow builds) and produces a plain scalar value.
+fn total_prim(a: u32) -> bool:
+    op := a & 0x3FFF_FFFF
+    (
+        op == P_EQ
+        || op == P_NE
+        || op == P_LT
+        || op == P_LE
+        || op == P_GT
+        || op == P_GE
+        || op == P_AND
+        || op == P_OR
+        || op == P_BIT_AND
+        || op == P_BIT_OR
+        || op == P_BIT_XOR
+        || op == P_NOT
+        || op == P_MIN
+        || op == P_MAX
+        || op == P_SELECT
+    )
+
 # Whether an instruction with `tag` may be an [`inert_value`].
 fn gives_value(tag: u8) -> bool:
     (
         tag == READ
         || tag == REF
         || tag == COERCE
+        || tag == PRIM
         || tag == NEW_STRUCT
         || tag == NEW_VARIANT
         || tag == NEW_TUPLE
@@ -103,6 +143,8 @@ fn inert_value[E < Effects](b: &Body, i: usize, e: &E) -> bool:
             .None => false
     if tag == COERCE:
         return b.same_value_coercion(i) && !e.drops(b.ty[i])
+    if tag == PRIM:
+        return total_prim(b.a[i]) && !e.drops(b.ty[i])
     if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE || tag == COPY_STRUCT:
         return !e.drops(b.ty[i])
     # A closure that shares a variable makes it an object whose every
@@ -660,3 +702,19 @@ tests:
         assert(!loan_stays(false, false))
         assert(loan_stays(true, false))
         assert(loan_stays(false, true))
+
+    it("deletes dead total primitive ops while keeping potentially-trapping ones"):
+        let mut t = builder(3, KIND_FN)
+        block := t.open_block()
+        p := t.local(INT, 0, L_ASSIGNED, 1)
+        one := t.const_value(INT, 1)
+        two := t.const_value(INT, 2)
+        t.set(p, one, 1)
+        a := t.get(p, 0, INT, 1)
+        _ := t.prim(P_BIT_OR, &[a, two], INT, 1)
+        _ := t.prim(P_DIV, &[a, two], INT, 1)
+        root := t.close_block(block, NONE, VOID, 1)
+        let mut b = t.body.clone()
+        b.sub_root[0] = root
+        assert(remove_dead(&mut b, &Fixed { quiet: false, drops: false }))
+        assert_equal(count_of(&b, PRIM), 1)

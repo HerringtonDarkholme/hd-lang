@@ -236,19 +236,15 @@
     ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x
     local.get $f
     call $"impl Facts.find[Missing]"
+    i32.const 0
+    i32.ne
     local.set $f
-    block (result i32)
-      local.get $f
-      if
-        local.get $x
-        i32.const 1
-        i32.add
-    ;; (no span)
-        br 1
-    ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x
-      end
-      local.get $x
-    end
+    local.get $x
+    i32.const 1
+    i32.add
+    local.get $x
+    local.get $f
+    select
   )
   (func $waste'1 (param $t0 i32) (param $x i32) (result i32)
     ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x

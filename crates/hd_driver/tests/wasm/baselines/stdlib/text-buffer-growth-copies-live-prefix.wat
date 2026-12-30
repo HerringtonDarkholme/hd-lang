@@ -3,8 +3,6 @@
   ;; @helper std/rt.memory/impl[T] Buffer[T].grow: inlined or removed by this build
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
@@ -12,7 +10,7 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $grow_text (result i32 i32) (local $block i32) (local $t0 i32)
+  (func $grow_text (result i32 i32) (local $block i32) (local $t0 i32) (local $index i32)
     ;; 10 |     out := StringBuilder::with_capacity(64)
     i32.const 72
     call $alloc
@@ -58,18 +56,82 @@
     i32.store $heap offset=32
     local.get $t0
     ;; 11 |     out.push("header:")
-    i32.const 407 ;; &"header:"
+    local.set $block
     i32.const 7
-    call $"impl StringBuilder.push"
+    local.get $block
+    i32.load $heap offset=4
+    local.get $block
+    i32.load $heap offset=8
+    i32.sub
+    i32.gt_u
+    if
+      local.get $block
+      i32.const 7
+      call $"impl TextBuffer #2.grow_bytes"
+    end
+    local.get $block
+    i32.load $heap offset=8
+    local.set $index
+    local.get $block
+    i32.load $heap
+    local.get $index
+    i32.add
+    local.tee $index
+    i32.const 58
+    i32.store8 $heap offset=6
+    local.get $index
+    i32.const 29285
+    i32.store16 $heap offset=4 align=1
+    local.get $index
+    i32.const 1684104552
+    i32.store $heap align=1
+    local.get $block
+    local.get $block
+    i32.load $heap offset=8
+    i32.const 7
+    i32.add
+    i32.store $heap offset=8
     ;; 12 |     out.reserve(128)
-    local.get $t0
     i32.const 128
-    call $"impl StringBuilder.reserve"
-    ;; 13 |     out.push("tail")
     local.get $t0
-    i32.const 414 ;; &"tail"
+    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    i32.sub
+    i32.gt_u
+    if
+      local.get $t0
+      i32.const 128
+      call $"impl TextBuffer #2.grow_bytes"
+    end
+    ;; 13 |     out.push("tail")
     i32.const 4
-    call $"impl StringBuilder.push"
+    local.get $t0
+    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    i32.sub
+    i32.gt_u
+    if
+      local.get $t0
+      i32.const 4
+      call $"impl TextBuffer #2.grow_bytes"
+    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $block
+    local.get $t0
+    i32.load $heap
+    local.get $block
+    i32.add
+    i32.const 1818845556
+    i32.store $heap align=1
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=8
+    i32.const 4
+    i32.add
+    i32.store $heap offset=8
     ;; 14 |     out.build()
     local.get $t0
     call $"impl ByteBuffer for TextBuffer.take_text"

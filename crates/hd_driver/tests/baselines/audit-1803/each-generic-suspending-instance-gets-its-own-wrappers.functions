@@ -33,7 +33,6 @@ std/rt.alloc/free_block#0
 std/rt.cycle/trace_resolved#0
 app/main/relay#0 [u64]
 app/main/relay#0.poll
-std/rt.cycle/mark#0
 std/rt.cycle/visit#0
 app/main/relay#0 [usize]
 app/main/relay#0.poll
