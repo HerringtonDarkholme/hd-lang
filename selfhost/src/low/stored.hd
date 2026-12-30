@@ -96,6 +96,7 @@ fn number(op: Op) -> u8:
         .AtomicWait => 83
         .AtomicWake => 84
         .LoadBit => 85
+        .Exchange => 86
 
 let OPS: List[Op] = [
     Op.Param,
@@ -184,6 +185,7 @@ let OPS: List[Op] = [
     Op.AtomicWait,
     Op.AtomicWake,
     Op.LoadBit,
+    Op.Exchange,
 ]
 
 let TYS: List[Ty] = [.I32, .I64, .F32, .F64, .V128, .Ptr]
@@ -319,6 +321,7 @@ fn cost(op: Op) -> u32:
         .Get => 0
         .Set => 0
         .Heap => 0
+        .Exchange => 0
         # An access adds what it is given.
         .WidenU => 0
         .Offset => 0

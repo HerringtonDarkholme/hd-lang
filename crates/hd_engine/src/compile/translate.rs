@@ -1,5 +1,5 @@
-//! The compiler's stage that makes QBE's input of a module, a program in hd
-//! (`selfhost/src/qbe`), and what runs it: this engine. Its own code is made
+//! The compiler's stage that makes QBE's input of a program, itself a program in
+//! hd (`selfhost/src/qbe`), and what runs it: this engine. Its own code is made
 //! of what it said of itself (`selfhost/src/bin/qbe_files.hd`).
 
 use std::ops::Range;
@@ -18,9 +18,8 @@ use crate::{
 };
 
 /// Some functions that follow one another.
+#[derive(Default)]
 pub struct Part {
-    /// The first one's index.
-    pub first: u32,
     /// How many bytes their bodies are.
     pub size: usize,
     /// The checks of each, and where its body is.
@@ -29,8 +28,8 @@ pub struct Part {
 
 /// A module and the parts of its functions, which threads take one by one.
 pub struct Work {
-    /// The module up to the end of its code.
-    pub wasm: Vec<u8>,
+    /// The program (`Program`).
+    pub program: Vec<u8>,
     /// What the stage takes of the engine's options.
     pub choices: u8,
     /// Where the instance's part of the heap ends.
@@ -54,9 +53,21 @@ pub struct Made {
 
 /// An instance's thread.
 struct Talk {
-    work: Arc<Work>,
     /// What the instance is asked next.
     job: Vec<u8>,
+    to: To,
+}
+
+/// What an instance makes.
+enum To {
+    /// The program of a Wasm file, once it is there.
+    Program(Vec<u8>),
+    Parts(Parts),
+}
+
+/// One that takes parts of a module until none is left.
+struct Parts {
+    work: Arc<Work>,
     /// Which part it makes now, 0 the glue, or none before the first.
     now: Option<usize>,
     asks: Asks,
@@ -87,7 +98,7 @@ impl Work {
     fn module(&self) -> Vec<u8> {
         let mut job = vec![b'm', self.choices];
         job.extend(self.end.to_le_bytes());
-        job.extend(&self.wasm);
+        job.extend(&self.program);
         job
     }
 
@@ -117,22 +128,39 @@ impl Work {
     }
 
     fn serve(self: &Arc<Work>, asks: Asks) -> Result<()> {
-        let stage = stage()?;
-        let talk = Talk {
+        let parts = Parts {
             work: Arc::clone(self),
-            job: self.module(),
             now: None,
             asks,
         };
-        let mut store = Store::new(stage.module().engine(), talk);
-        let instance = stage.instantiate(&mut store)?;
-        instance
-            .get_typed_func::<(), ()>(&mut store, "hd.init")?
-            .call(&mut store, ())?;
-        instance
-            .get_typed_func::<i32, i32>(&mut store, "hd.poll")?
-            .call(&mut store, 0)?;
+        talk(self.module(), To::Parts(parts))?;
         Ok(())
+    }
+}
+
+/// Has a new instance answer `job` and those after it, and gives what it made.
+fn talk(job: Vec<u8>, to: To) -> Result<To> {
+    let stage = stage()?;
+    let mut store = Store::new(stage.module().engine(), Talk { job, to });
+    let instance = stage.instantiate(&mut store)?;
+    instance
+        .get_typed_func::<(), ()>(&mut store, "hd.init")?
+        .call(&mut store, ())?;
+    instance
+        .get_typed_func::<i32, i32>(&mut store, "hd.poll")?
+        .call(&mut store, 0)?;
+    Ok(store.into_data().to)
+}
+
+/// The program of a Wasm file, of which all but the functions' code is checked.
+///
+/// cost: a copy of the file and of the program, and one pass over its sections.
+pub fn program_of(wasm: &[u8]) -> Result<Vec<u8>> {
+    let mut job = vec![b'w'];
+    job.extend(wasm);
+    match talk(job, To::Program(Vec::new()))? {
+        To::Program(program) => Ok(program),
+        To::Parts(_) => Err(bad("the stage made something else")),
     }
 }
 
@@ -142,12 +170,15 @@ impl Talk {
         if !self.job.is_empty() {
             return std::mem::take(&mut self.job);
         }
-        let part = self.work.taken.fetch_add(1, Ordering::Relaxed);
-        self.now = Some(part);
-        if part > self.work.parts.len() {
+        let To::Parts(parts) = &mut self.to else {
+            return Vec::new();
+        };
+        let part = parts.work.taken.fetch_add(1, Ordering::Relaxed);
+        parts.now = Some(part);
+        if part > parts.work.parts.len() {
             return Vec::new();
         }
-        self.work.job(part)
+        parts.work.job(part)
     }
 
     /// Takes the answer to the last job, or in column 2 why there is none.
@@ -155,17 +186,25 @@ impl Talk {
         if column != 1 {
             return Err(Error::msg(String::from_utf8_lossy(bytes)));
         }
-        let Some(at) = self.now else {
+        let parts = match &mut self.to {
+            To::Parts(parts) => parts,
+            To::Program(program) => {
+                *program = bytes.to_vec();
+                return Ok(());
+            }
+        };
+        let Some(at) = parts.now else {
             let places = words(bytes).into_iter().map(u32::cast_signed).collect();
-            self.work
+            parts
+                .work
                 .made
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .places = places;
             return Ok(());
         };
-        let units = self.asks.units(&words(bytes))?;
-        let made = &mut *self
+        let units = parts.asks.units(&words(bytes))?;
+        let made = &mut *parts
             .work
             .made
             .lock()
@@ -201,7 +240,7 @@ fn load() -> Result<InstancePre<Talk>> {
         parts.push(part);
         rest = after;
     }
-    let [wasm, places, functions @ ..] = &parts[..] else {
+    let [program, places, functions @ ..] = &parts[..] else {
         return Err(Error::msg("its files are cut"));
     };
     let places = words(places);
@@ -210,7 +249,7 @@ fn load() -> Result<InstancePre<Talk>> {
     let engine = Engine::new(&config)?;
     let module = Module::of_words(
         &engine,
-        wasm,
+        program,
         places.into_iter().map(u32::cast_signed).collect(),
         functions,
     )?;

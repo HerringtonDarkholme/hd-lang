@@ -1786,16 +1786,18 @@
       call $rt:release_ref
     end
   )
-  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/write (param $t5 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 f32) (result i32)
+  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/write (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t0 i32) (param $t4 i32) (param $t5 f32) (result i32)
     ;; (no span)
     local.get $t0
-    local.get $t1
-    local.get $t2
     i32.load $heap
+    local.set $t1
     local.get $t2
-    i32.load $heap offset=8
     local.get $t3
+    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
     local.get $t4
+    local.get $t5
     call $hd:pkg:4a5136287679f55232773dc2d414152a/write
   )
   (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/fill (param $t1 i32) (param $t0 i32) (result i32)

@@ -26,7 +26,8 @@ use pkg.qbe.layout.{
     result_places,
 }
 use pkg.qbe.uses.Uses
-use pkg.qbe.wasm.{Bytes, Module, Signature, signature}
+use pkg.qbe.module.{Code, Module, Signature, signature}
+use pkg.qbe.wasm.Bytes
 
 ## What a function's code is made from besides its body.
 pub struct Env:
@@ -137,10 +138,6 @@ pub struct Outer:
     site: usize
     ran: f64
     scale: f64
-
-## Where a job's first byte is in the module, which its letter, its choices and
-## the end of the heap's part are before, so 2^32 - 10.
-pub let OWN: u32 = 0xFFFFFFF6
 
 ## The least place of an instruction that is written in place of a call. QBE
 ## keeps 29 bits of a place, of which the module and these have half each.
@@ -488,8 +485,8 @@ impl Func:
         r := self.one(ty, ops.LOAD, from)
         self.push(ty, r)
 
-    # The first byte of a memory.
-    fn base(&mut self, memory: usize) -> Arg:
+    ## The first byte of a memory.
+    pub fn base(&mut self, memory: usize) -> Arg:
         if memory == 0: self.heap else: self.field(self.env.layout.memories[memory] + 8)
 
     ## The length of a memory in bytes.
@@ -630,8 +627,8 @@ impl Func:
     pub fn enter_body(&mut self, of: *Signature) -> void:
         self.enter(.Body, of, 0)
 
-    ## Leaves the caller for the body at `body` of the job.
-    pub fn leave_for(&mut self, body: usize) -> Outer:
+    ## Leaves the caller for the body `body`.
+    pub fn leave_for(&mut self, body: &Code) -> Outer:
         outer := Outer {
             locals: replace(&mut self.locals, []),
             known: replace(&mut self.known, []),
@@ -645,7 +642,7 @@ impl Func:
             ran: self.ran,
             scale: self.scale,
         }
-        self.r.at = body
+        self.r.at = body.from
         outer
 
     ## Starts a body of the type `of` in place of a call, whose arguments are on
@@ -690,19 +687,12 @@ impl Func:
         self.scale = outer.scale
         self.nested = 0
 
-    ## Gives the `size` bytes at `body` of the job places of their own.
-    pub fn apart(&mut self, function: usize, body: usize, size: usize) -> void:
+    ## Gives the bytes of the body `body` places of their own.
+    pub fn apart(&mut self, function: usize, body: &Code) -> void:
         place := self.next_place
-        self.sites.push(
-            Site {
-                place,
-                body: OWN.wrapping_add(u32(body)),
-                function: u32(function),
-                caller: self.at,
-            },
-        )
-        self.next_place += u32(size)
-        self.shift = place.wrapping_sub(u32(body))
+        self.sites.push(Site { place, body: body.place, function: u32(function), caller: self.at })
+        self.next_place += u32(body.to - body.from)
+        self.shift = place.wrapping_sub(u32(body.from))
 
     pub fn enter_block(&mut self, of: *Signature) -> void:
         self.enter(.Block, of, self.stack.len() - of.params.len())
