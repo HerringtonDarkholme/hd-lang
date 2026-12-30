@@ -4,6 +4,7 @@ std/rt.cycle/compact#0
 std/encoding.json/escape_text#0
 std/core/string_to_bytes#0
 std/rt.cycle/push#0
+std/rt.scan/bytes_mismatch#0
 std/rt.cycle/scan#0
 app/main/Row.structure handle 0 1#0
 std/encoding.serde/member_name_nonempty#0
@@ -21,6 +22,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].pop_fram
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/encoding.json/push_escaped_from#0
 std/rt.alloc/release_known#0
+std/rt.scan/bytes_index_pair#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
@@ -37,6 +39,7 @@ app/main/main#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].push#0 [u8]
+std/rt.scan/bytes_index#0
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/rt.bytes/impl TextRoom.take_text#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
@@ -68,6 +71,7 @@ std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/encoding.serde/uppercase_name#0
+std/rt.scan/bytes_index_set#0
 std/encoding.json/json_member_name#0
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
@@ -120,14 +124,10 @@ rt:panic#4
 rt:release_ref
 rt:panic#5
 rt:panic#6
-rt:bytes_index_set
 rt:panic#7
 rt:panic#8
-rt:bytes_index
-rt:bytes_index_pair
 rt:release_spilled
 rt:new/class-3
-rt:bytes_mismatch
 rt:type_info#0
 rt:to_buf
 rt:panic#9

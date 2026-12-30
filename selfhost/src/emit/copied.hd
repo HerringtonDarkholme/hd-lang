@@ -17,7 +17,6 @@
 use std.cmp.min
 use pkg.emit.census.lends_operand
 use pkg.emit.layout.Cx
-use pkg.program.sites.Counts
 use pkg.emit.sym.Reason
 use pkg.own.shape.{is_borrow, lends_arg, loan_read, owner_takes_tail}
 use pkg.own.values.{PLACE, classify}
@@ -33,9 +32,14 @@ use pkg.types.intern.NONE
 fn copies(b: &Body, i: usize) -> bool:
     b.tags[i] == tag.READ && b.b[i] == READ_COPY
 
-## The reason of each copy read of `b`, by instruction. `calls` says what its
-## calls do.
-pub fn reasons(cx: &mut Cx, b: &Body, calls: &Counts, quiet: &List[u32]) -> Map[u32, Reason]:
+## The reason of each copy read of `b`, by instruction. `taken` lists the
+## arguments that its calls take, and `quiet` its calls that write nothing.
+pub fn reasons(
+    cx: &mut Cx,
+    b: &Body,
+    taken: &List[(u32, u32)],
+    quiet: &List[u32],
+) -> Map[u32, Reason]:
     let mut out: Map[u32, Reason] = {}
     let any = false
     for i in 0..b.len():
@@ -44,7 +48,7 @@ pub fn reasons(cx: &mut Cx, b: &Body, calls: &Counts, quiet: &List[u32]) -> Map[
         return out
     topo := topology(b)
     places := places_of(b)
-    let mut uses = value_uses(cx, b, &topo, calls)
+    let mut uses = value_uses(cx, b, &topo, taken)
     bind_locals(b, &mut uses)
     # A `move` read hands on what it took: a reader that consumes it consumes
     # the value it reads. Arms come before decisions in the columns, so a
@@ -77,7 +81,7 @@ struct Values:
     last: List[u32]
     count: List[u32]
 
-fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &Counts) -> Values:
+fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, taken: &List[(u32, u32)]) -> Values:
     n := b.len()
     let mut out = Values {
         consumed: List::filled(n, false),
@@ -86,9 +90,8 @@ fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &Counts) -> Values:
     }
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
-    # The next rows of `calls`, which follow the instructions.
-    let owned: usize = 0
-    let kept: usize = 0
+    # The next row of `taken`, which follows the instructions.
+    let next: usize = 0
     for i in 0..n:
         operands(b, i, &mut scratch, &mut ops)
         for op in &ops:
@@ -102,18 +105,12 @@ fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &Counts) -> Values:
                 .Tail => gives_tail(b, topo, i)
                 .Arg(k) =>
                     at := (word(i), k)
-                    while owned < calls.owned.len() && calls.owned[owned] < at:
-                        owned += 1
-                    while kept < calls.kept.len() && calls.kept[kept] < at:
-                        kept += 1
+                    while next < taken.len() && taken[next] < at:
+                        next += 1
                     if b.tags[i] == tag.CONTEXT_NEW:
                         cx.is_trait_value(b.record_at(b.a[i], 2 * usize(k)))
                     else:
-                        (
-                            calls.owned.get(owned) == .Some(at)
-                            && calls.kept.get(kept) != .Some(at)
-                            && !lends_arg(b, i, k)
-                        )
+                        taken.get(next) == .Some(at) && !lends_arg(b, i, k)
             v := usize(op.value)
             out.last[v] = word(i)
             out.count[v] += 1
@@ -605,7 +602,7 @@ tests:
         call := d.call(if takes: 9 else: 8, [argument], u32(VOID))
         let owned: List[(u32, u32)] = if takes: [(call, 0)] else: []
         let mut cx = new_cx(new_pool(), new_env(), false)
-        found := reasons(&mut cx, &d.body(), &Counts { owned }, &[])
+        found := reasons(&mut cx, &d.body(), &owned, &[])
         found.get_ref(&read).unwrap().clone()
 
     it("a copy is stored by what consumes it, or made for a write while it lives"):
@@ -633,6 +630,6 @@ tests:
             else:
                 _ := d.drop_value(moved)
             _ := d.part(first, [.Deref], READ_COPY, u32(I32))
-            found := reasons(&mut cx, &d.body(), &Counts {}, &[])
+            found := reasons(&mut cx, &d.body(), &[], &[])
             let expected: Reason = if handed: .Stored else: .Conservative("copy read")
             assert_equal(found.get_ref(&read).unwrap(), &expected)

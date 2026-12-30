@@ -113,17 +113,12 @@
     i32.lt_u
     if
     ;; 25 |         xs.clear()
-      block
-        block
-          i32.const 0
-          local.get $xs.len
-          i32.lt_u
-          if
-            i32.const 0
-            local.set $xs.len
-          end
-          br 1
-        end
+      i32.const 0
+      local.get $xs.len
+      i32.lt_u
+      if
+        i32.const 0
+        local.set $xs.len
       end
     ;; 26 |         return xs[i]
       local.get $i

@@ -4,7 +4,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
@@ -432,7 +432,7 @@
                   i32.load $heap offset=8
                   local.get $t0
                   i32.load $heap offset=12
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $found
                   i32.load $heap offset=4
                   i32.eq
@@ -940,7 +940,7 @@
                   i32.load $heap offset=8
                   local.get $t0
                   i32.load $heap offset=12
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $found
                   i32.load $heap offset=4
                   i32.eq
@@ -1478,7 +1478,7 @@
                   i32.load $heap offset=8
                   local.get $t0
                   i32.load $heap offset=12
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $found
                   i32.load $heap offset=4
                   i32.eq
@@ -1996,7 +1996,7 @@
                   i32.load $heap offset=8
                   local.get $t0
                   i32.load $heap offset=12
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $found
                   i32.load $heap offset=4
                   i32.eq

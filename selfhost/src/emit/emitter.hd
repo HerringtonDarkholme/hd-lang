@@ -43,7 +43,6 @@ use pkg.emit.susp_end.Made
 use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
-use pkg.emit.own.Ended
 use pkg.emit.facts.{Facts, dead_from, facts, live_tail, statements}
 use pkg.emit.frame.reserve
 use pkg.emit.place
@@ -105,6 +104,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.count.{boundary, drop_reason, starts}
 use pkg.tir.tag
+use pkg.tir.topo.is_await
 use pkg.tir.tag.{
     COERCIONS,
     INTRINSIC_OPS,
@@ -232,12 +232,9 @@ pub struct Em:
     census_of: Map[u32, *Census]
     pub census: *Census
     ## The operands whose counts moved into the instruction that reads
-    ## them, the values that hold no count (`Body.lent_values`), and
-    ## the local references that own the object they name (`own.hd`).
+    ## them, and the values that hold no count (`Body.lent_values`).
     pub moved: Dense[bool]
     pub loans: Dense[bool]
-    ## The arguments that a call through a value ends.
-    pub ended: Dense[Ended]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Dense[Lazy]
     ## `Read [ptr %p]` instructions whose value is immediately dropped in place.
@@ -528,7 +525,6 @@ pub fn new_em(link: Link) -> Em:
         census: box(Census::none()),
         moved: new_dense(),
         loans: new_dense(),
-        ended: new_dense(),
         lazies: new_dense(),
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
@@ -616,7 +612,7 @@ fn lowers(t: u8) -> bool:
         || t == tag.OWN_LOANS
         || t == tag.IS
         || t == tag.GUARD
-        || susp.is_point(t)
+        || is_await(t)
     )
 
 impl Em:
@@ -679,14 +675,17 @@ impl Em:
         root := self.b.sub_root[usize(self.sub)]
         suspending := self.census.framed[usize(self.sub)]
         gives_there := self.sub == 0 && self.census.gives_there
-        let mut state = susp.plan(self, root)
-        points := !state.states.is_empty()
+        let mut state = Susp.none()
+        match self.b.suspends.get(usize(self.sub)):
+            .Some(plan) => state.plan = plan
+            .None => pass
+        points := suspending && state.plan.waits()
         let ret = inst.ret
         let mut plocals = self.facts.params.clone()
         address := if self.link.on(WASM64): I64 else: I32
         let mut params: List[u8] = []
         if self.sub != 0:
-            ret = provider.signature(&self.link.cx, self.ty_of(made_by))?._0
+            ret = self.link.cx.function(self.ty_of(made_by))?._1
             plocals = self.b.sub_param_locals(usize(self.sub))
             params.push(address)
         # A suspending body takes its frame first.
@@ -694,9 +693,6 @@ impl Em:
         if suspending:
             params.push(address)
             state.on = true
-        else:
-            state.states = {}
-            state.ranges = {}
         self.susp = state
         cell.plan(self, suspending && points)?
         self.locals.clear()
@@ -747,7 +743,6 @@ impl Em:
         self.counts.start_unit()
         self.moved.clear()
         self.loans.clear()
-        self.ended.clear()
         self.lazies.clear()
         self.pointed_drops.clear()
         self.entered = []
@@ -825,7 +820,6 @@ impl Em:
         provider.enter(self, root)?
         if self.counting:
             own.open_exit(self)
-            own.classify(self)?
         indirect.plan(self)?
         self.enter(root, NONE)
         self.run()?
@@ -955,9 +949,9 @@ impl Em:
         let mut b = b
         # Why the ownership passes copied, which they decided on this body.
         if self.link.on(CHECKED) || self.link.on(ORIGINS):
-            counts := self.link.sites.counts(at, &b)
+            taken := self.link.sites.taken(at, &b)
             quiet := self.link.sites.quiet(at, &b)
-            found := copied.reasons(&mut self.link.cx, &b, &*counts, &*quiet)
+            found := copied.reasons(&mut self.link.cx, &b, &*taken, &*quiet)
             self.copy_reasons[at] = box(found)
         found := linked.run(&mut self.link, at, &mut b, asks)?
         self.know(at, b, found)
@@ -1355,9 +1349,6 @@ impl Em:
     pub fn store(&mut self, i: u32) -> Result[void, string]:
         ls := self.slot(i)?
         self.set_all(ls)
-        match self.ended.get(&i).map(fn(e): e.flag):
-            .Some(flag) => self.code.zero(flag)
-            .None => pass
         .Ok(())
 
     pub fn set_all(&mut self, ls: &List[u32]) -> void:
@@ -1585,7 +1576,7 @@ impl Em:
             # A cleanup suite is a forbidden context
             # (`req.drive.block-on.indirect`). One that holds a bang call is
             # shielded instead, and that call is refused where it is lowered.
-            if w == NONE && self.susp.bangs.contains_key(&i):
+            if w == NONE && self.susp.plan.bangs.contains_key(&i):
                 self.susp.shield += 1
                 self.work.push(.Unshield)
             else if w == NONE:
@@ -1670,7 +1661,7 @@ impl Em:
             self.work.push(.Tested(a, to))
             self.enter(a, a)
             return .Ok(())
-        if susp.is_point(t):
+        if is_await(t):
             return susp.await(self, i, a, w)
         if t == tag.IS:
             self.comp(a, 0)?
@@ -1703,7 +1694,7 @@ impl Em:
             if a == I_TAG_MAP:
                 return tagmap.write(self, i)
             if a == I_EMPTY:
-                return value.empty(self, self.emptied(i))
+                return value.empty(self, self.facts.emptied(self.b, i))
             if a & ~IN_RANGE == I_STR_INDEX:
                 args := self.b.record(w)
                 return text.at(self, i, args[0], args[1], a & IN_RANGE == 0)
@@ -1739,20 +1730,6 @@ impl Em:
         # `Unreachable`, the last tag [`lowers`] takes.
         self.code.op(op.UNREACHABLE)
         .Ok(())
-
-    ## The place word of the move that `Empty` `i` follows, past that move's
-    ## counts.
-    pub fn emptied(&self, i: u32) -> u32:
-        blk := self.facts.blk[usize(i)]
-        list := self.b.a[usize(blk)]
-        let k = usize(self.facts.pos[usize(i)])
-        while k > 0:
-            k -= 1
-            x := usize(self.b.record_at(list, k))
-            t := self.b.tags[x]
-            if t != tag.RETAIN && t != tag.RELEASE:
-                return self.b.a[x]
-        self.b.a[usize(i)]
 
     ## `Match` `i` whose decision and arms are `blocks`: a block for each arm
     ## around the decision, which leaves for one of them, and one around all
@@ -1862,7 +1839,6 @@ impl Em:
             && !self.is_cell(l)
             && !self.facts.whole[usize(i)]
             && !self.vals.contains_key(&i)
-            && !self.ended.contains_key(&i)
         ):
             self.vals[i] = value.held_in(ls)
             return .Ok(())
@@ -1963,7 +1939,7 @@ impl Em:
                     .Some(v) => self.code.scalar(v, bits)
                     .None => pass
                 return self.store(i)
-            .Some(.Default(c, bracket, _)) =>
+            .Some(.Default(c, bracket)) =>
                 let .Instance(at) = c.kind else:
                     return .Err("a default of no function")
                 ret := c.ret

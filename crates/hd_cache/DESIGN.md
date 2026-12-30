@@ -720,7 +720,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
     lets its worker run another task, such as another module's
     `check_module`, while this one is suspended under it.
 
-  Each of these misses returns a guard (`Run::lookup_owed`) that
+  Each of these misses returns a guard that
   abandons the claim when it drops, so a computation that stops before
   its put, on an internal stop or a key it no longer puts, ends its claim
   on that return. A command's store that publishes
@@ -861,7 +861,7 @@ It works as follows.
   dependency has a record the same way. Native std reads precomputed
   skims from its build manifest; browser std uses a stamped source-set
   record under its bundle identity.
-- **Module rows** (`hd_driver::rows`). Per source set
+- **Module rows** (`selfhost/src/graph/rows.hd`). Per source set
   with an identity and per check run kind (`hd check`, `hd check
   --tests`, each under the root package's key), one `depfiles` entry
   holds per module: its last check key, the hash of the text it checked,
@@ -869,8 +869,7 @@ It works as follows.
   summary, `dbg` references and generic edges, sorted by path. A module
   whose key and text hash match its row takes the row: no `check` entry
   is read, and no `parse` entry, since a row is made only from a stored
-  entry, whose text parsed. Only a check run makes rows
-  (`Run::record_row`): it collects no program, and what an entry point
+  entry, whose text parsed. Only a check run makes rows: it collects no program, and what an entry point
   needs is in the row, so it reads no whole entry. An evicted entry is an
   ordinary miss. A caller that asks for diagnostics only (`hd check`,
   `CheckOutput::Diagnostics`) keeps no whole entry in memory for a freshly
@@ -883,7 +882,7 @@ It works as follows.
   written again only when a row was made that it lacked, or a file it
   holds is gone; a module not checked keeps its row; a partial listing
   keeps the rows of the files it does not list.
-- **Unit rows** (`hd_driver::rows`, its `Interface` and `Header` rows). Beside the module
+- **Unit rows** (the same file, its `INTERFACE` and `HEADER` rows). Beside the module
   rows, under their own kind, one `depfiles` entry holds per unit, by
   its path: its `reads_key`, its interface key, the read list and the
   interface's sections, then its last header key and the header

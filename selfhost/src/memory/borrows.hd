@@ -43,6 +43,7 @@ use pkg.tir.count.{
     AT_VALUE,
     Info,
     PART_LOCAL,
+    PART_REFERENCES,
     R_BY_DESIGN,
     R_OVERWRITTEN,
     drop_reason,
@@ -192,7 +193,10 @@ impl Shared:
             self.made_by[usize(b.a[i])] = word(i)
         if t == RETAIN:
             match read_info(b, i):
-                .Some(c) if c.at == AT_ENTRY && c.part == PART_LOCAL =>
+                .Some(c) if (
+                    c.at == AT_ENTRY
+                    && (c.part == PART_LOCAL || c.part == PART_REFERENCES)
+                ) =>
                     self.stated[(self.sub[i], c.index)] = true
                 _ => pass
         if t != READ && t != STORE && t != REF:
@@ -242,7 +246,8 @@ impl Shared:
                 borrowed = self.borrow(f.sub, l, ends, plan)
         if f.by_type:
             if f.sub != 0 && cx.flag(t, INPUT_TRANSFER):
-                # Only the counts that its caller keeps are taken.
+                # Only the references that its caller keeps are taken
+                # (`pkg.memory.inputs`).
                 return .Ok(if cx.flag(t, INPUT_THIN): Holds.Taken else: Holds.Given)
             if !lent:
                 return .Ok(.Given)

@@ -1,0 +1,30 @@
+## Where the functions of a body that suspend may wait, and what each keeps
+## over that: the answers of `pkg.memory.suspend`, that every backend reads. They
+## name instructions, values and locals of the body. A function's points are
+## numbered from 1 in structural order, as in Kotlin's and rustc's coroutines, so
+## the states that a subtree holds are one range.
+
+## One function's points and what it saves.
+@derive(Clone)
+pub struct Waiting:
+    ## The state of each point that may wait.
+    pub states: Map[u32, u32] = {}
+    ## The states that each block and instruction holds.
+    pub ranges: Map[u32, (u32, u32)] = {}
+    ## The blocks and instructions that hold a bang call, one that completes at
+    ## once too.
+    pub bangs: Map[u32, bool] = {}
+    ## The locals and the values that some path writes before a point and reads
+    ## after it, ascending: each has a slot of the frame. A local in memory
+    ## saves its address.
+    pub locals: List[u32] = []
+    pub values: List[u32] = []
+
+impl Waiting:
+    ## Whether some point may wait.
+    pub fn waits(&self) -> bool:
+        !self.states.is_empty()
+
+    ## The states block or instruction `x` holds, if any.
+    pub fn range(&self, x: u32) -> (u32, u32)?:
+        self.ranges.get(&x).copied()

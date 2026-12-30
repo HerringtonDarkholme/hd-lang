@@ -11,10 +11,9 @@ file keeps the summary of body checking and the TIR definition.
 #### 4.13.1 Stages Per Module
 
 The checker is hd code (`selfhost/src/check`), a job of the front stage. It
-checks a module at once, on the module's own thread; the modules of a unit
-are checked in parallel. `ModulePrep(m)` is that job, which asks the store
-first; the driver keeps what it gives as it is and reads it as a stored entry
-(`Run::keep_check`).
+checks a module at once, on one thread; the modules of a unit
+are checked in parallel. The coordinator (`selfhost/src/front/coordinator.hd`)
+asks the store first, and keeps what the job gives as a stored entry.
 
 | Phase | Work |
 | --- | --- |
@@ -561,8 +560,8 @@ The tags and each tag's operand schema are the tables of
 
 - **Four kinds of reference.** The schema (`Op`) types every operand word
   as one of: a **value** (`Ref`), a **child block** (an `Inst` of a
-  `Block` that this instruction owns), a **label** (`LabelId`), or a
-  **local** (`LocalId`). Metadata words (`DefId`, types, indices) are a
+  `Block` that this instruction owns), a **label**, or a
+  **local**. Metadata words (`DefId`, types, indices) are a
   fifth, non-reference kind, and `Values`, `Blocks` and `Record` point at
   a record in `extra`. A **place** word (`Op::Place`) names where a value
   lives, below. Def-before-use and visibility (invariant 1) apply
@@ -694,6 +693,13 @@ and a data field default at each construction that omits it
 - Lowering is a direct call of the default body's instance. A default
   that is a constant, such as `= 10`, passes the trivial-inlining test
   and costs nothing.
+- A temporary that the default's value may refer to lives in the caller. Its
+  **room** is a caller's local of type `Option[T]`, `.None` before the call; the
+  default takes a `&mut` to it after the earlier arguments, stores `.Some`, and
+  refers to the part there (`selfhost/src/tir/omitted.hd`, which finds the
+  temporaries by one walk back from the value). A default has these parameters
+  in an instance's body, not in the checked one; a local function's default,
+  which is a closure, has them from the check on, in its type.
 
 **Qualified associated calls (`Type::f::[T]()`).** A call whose callee
 spells explicit type arguments resolves in one order: the owner first
@@ -879,8 +885,17 @@ and it ends with a `LoanEnd`, as a local that holds one does.
 A local reference owns nothing, and what one names has an address: a slot, a cell,
 a home, or, by the storage row `IN_ENVIRONMENT`, the bytes of a captured copy in the
 closure's environment. A function over a task's frame has those bytes in the frame,
-which its environment may not outlive. A default argument that gives a new object
-has the counted type in a link's copy, whatever its parameter's type says.
+which its environment may not outlive.
+
+What a function value takes of its arguments is stated too
+(`selfhost/src/memory/inputs.hd`). A stored body has its call take an argument
+that does not copy, with a `Release` of the call's arguments after it. In a link's
+copy no such `Release` is left. An argument that the callee was only lent has its
+`Drop` after the call, which does not take it. Where the callee was lent a part, that
+part has the `Drop`: a member of a spread tuple, or the counted references of the
+value or of a member, for the reason `R_REFERENCES`. A `LoanEnd` then takes the rest.
+The entry statement of a closure's parameter that it takes counts its references alone
+(part `PART_REFERENCES`), or is gone.
 
 An object that lies in the function's frame has no count at all, nor does a copy
 of its address. The same pass takes out each count of one that the ownership
@@ -1117,6 +1132,8 @@ The verifier checks each of these:
     earlier parameters, in order, and it precedes the call in the block.
     The default body borrows them: after ownership, the call's argument
     may be a whole read of the operand instead of the operand itself.
+    The operands after those are its rooms: each a `Ref mut` of a whole
+    local of the caller that is no parameter.
     A local function's default is a closure, and its `CallValue` lends
     the same way: bit `k` of `Body::call_lends` marks argument `k`, which
     the closure's parameter views (`local_flags::VIEW`). The view owns
@@ -1239,6 +1256,14 @@ The verifier checks each of these:
     elaborated body, and `pkg.own.starts` proves again that every source of
     what it counts is a new allocation or the empty string. A backend finds
     the count at the address, with no search for the block's start.
+30. **A result refers to nothing that its body ends** (`owned::results`):
+    no local reference that a body gives names the storage of a local of
+    its own, nor the object that a local counts which the body drops,
+    unless that object was read from behind a reference parameter. The
+    verifier walks back from each result over the values and the stores
+    that may hold it, once each. What a call gives is the callee's to
+    answer for, so an error behind a call is found in the callee or not
+    at all.
 
 `verify_checked` (`selfhost/src/tir/verify.hd`) checks invariants 1 to 6,
 8 to 16 and 20 to 22, several in part, and `pkg.tir.owned.verify` the
@@ -1509,7 +1534,7 @@ same way on every run, thread count and cache state.
 | chain length | binary operators and postfix operations on one path, brackets included; `.m(...)` is one; the `?` marks after one type | 10,000; 500 in the browser build (`MAX_CHAIN_LINKS`, same file) | `nesting-too-deep` |
 | trait resolution depth | nested subgoals | 64 | `trait-resolution-depth` |
 | projection depth | associated-type bindings one normalization follows, one after another, in the checker and in codegen | 64 (`PROJECTION_DEPTH` of `selfhost/src/types/projection.hd`) | `trait-resolution-depth` |
-| body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([docs/compiler/type-checking.md (type checking) §11.1](type-checking.md#111-what-counts)) | `Fuel::BODY_DEFAULT`, 2^24 steps per body (`crates/hd_base/src/lib.rs`) | see below |
+| body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([docs/compiler/type-checking.md (type checking) §11.1](type-checking.md#111-what-counts)) | 2^24 steps per body (`BODY_FUEL` of `selfhost/src/types/fuel.hd`) | see below |
 | embedding depth | nested `data` embedding | the spec's | `embedding-too-deep` |
 | type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk stops there | 1,000 (`TYPE_DEPTH` of `selfhost/src/types/pool.hd`) | `type-too-large` |
 | instantiation depth | nesting depth of an instance's type arguments; length of the request chain from a root; also row keys grown by polymorphic recursion | 32; 256 | `instantiation-too-deep`: a build error, and for rows a check error |

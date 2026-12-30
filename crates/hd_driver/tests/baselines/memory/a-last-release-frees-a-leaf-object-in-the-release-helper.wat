@@ -3,9 +3,9 @@
 (module
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32 i32)))
   (import "fixture" "rt:release_drain" (func $rt:release_drain (param i32)))
+  (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -82,13 +82,30 @@
     f64.store $heap offset=16
     local.get $t2
   )
-  (func $rt:release_ref (param $t0 i32) (local $t1 i32)
+  (func $rt:release_known (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
-    call $release_acyclic
-    local.tee $t0
     i32.eqz
     if
+      return
+    end
+    local.get $t0
+    i32.const 8
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    local.tee $t1
+    i32.const 1
+    i32.ne
+    if
+      local.get $t1
+      if
+        local.get $t0
+        local.get $t1
+        i32.const 1
+        i32.sub
+        i32.store $heap
+      end
       return
     end
     global.get $releasing
@@ -120,30 +137,13 @@
     local.get $t0
     call $rt:release_drain
   )
-  (func $rt:release_known (param $t0 i32) (local $t1 i32)
+  (func $rt:release_ref (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
+    call $release_acyclic
+    local.tee $t0
     i32.eqz
     if
-      return
-    end
-    local.get $t0
-    i32.const 8
-    i32.sub
-    local.tee $t0
-    i32.load $heap
-    local.tee $t1
-    i32.const 1
-    i32.ne
-    if
-      local.get $t1
-      if
-        local.get $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      end
       return
     end
     global.get $releasing
@@ -180,9 +180,9 @@
 (module
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32 i32)))
   (import "fixture" "rt:release_drain" (func $rt:release_drain (param i32)))
+  (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -259,13 +259,30 @@
     f64.store $heap offset=16
     local.get $t2
   )
-  (func $rt:release_ref (param $t0 i32) (local $t1 i32)
+  (func $rt:release_known (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
-    call $release_acyclic
-    local.tee $t0
     i32.eqz
     if
+      return
+    end
+    local.get $t0
+    i32.const 8
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    local.tee $t1
+    i32.const 1
+    i32.ne
+    if
+      local.get $t1
+      if
+        local.get $t0
+        local.get $t1
+        i32.const 1
+        i32.sub
+        i32.store $heap
+      end
       return
     end
     global.get $releasing
@@ -297,30 +314,13 @@
     local.get $t0
     call $rt:release_drain
   )
-  (func $rt:release_known (param $t0 i32) (local $t1 i32)
+  (func $rt:release_ref (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
+    call $release_acyclic
+    local.tee $t0
     i32.eqz
     if
-      return
-    end
-    local.get $t0
-    i32.const 8
-    i32.sub
-    local.tee $t0
-    i32.load $heap
-    local.tee $t1
-    i32.const 1
-    i32.ne
-    if
-      local.get $t1
-      if
-        local.get $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      end
       return
     end
     global.get $releasing

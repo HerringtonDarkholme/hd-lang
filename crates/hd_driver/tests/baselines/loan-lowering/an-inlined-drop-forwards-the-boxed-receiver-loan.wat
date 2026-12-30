@@ -4034,7 +4034,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
@@ -4089,7 +4089,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1120 ;; &"present"
+    i32.const 1082 ;; &"present"
     i32.const 7
     i64.const 3
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -4768,7 +4768,7 @@
                     i32.load $heap offset=4
                     local.get $other.0
                     local.get $index
-                    call $rt:bytes_mismatch
+                    call $bytes_mismatch
                     local.get $found
                     i32.load $heap offset=4
                     i32.eq
@@ -5384,7 +5384,7 @@
                     i32.load $heap offset=4
                     local.get $other.0
                     local.get $index
-                    call $rt:bytes_mismatch
+                    call $bytes_mismatch
                     local.get $found
                     i32.load $heap offset=4
                     i32.eq
@@ -5677,7 +5677,7 @@
       i64.const 0
       i64.store $heap
       local.get $t0
-      i32.const 1127 ;; &"other"
+      i32.const 1089 ;; &"other"
       i32.store $heap offset=8
       local.get $t0
       i32.const 5
@@ -6202,7 +6202,7 @@
                     i32.load $heap offset=4
                     local.get $other.0
                     local.get $index'2
-                    call $rt:bytes_mismatch
+                    call $bytes_mismatch
                     local.get $found
                     i32.load $heap offset=4
                     i32.eq
@@ -6925,7 +6925,7 @@
                     i32.load $heap offset=4
                     local.get $other.0
                     local.get $index
-                    call $rt:bytes_mismatch
+                    call $bytes_mismatch
                     local.get $found
                     i32.load $heap offset=4
                     i32.eq

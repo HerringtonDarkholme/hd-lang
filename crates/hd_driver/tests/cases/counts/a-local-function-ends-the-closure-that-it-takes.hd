@@ -1,0 +1,38 @@
+# @dump: stdout
+# @build: native dev | release
+# A closure that captures what does not copy does not copy either, so a call
+# of a local function moves it in, and the callee ends it. A suspending one
+# counted it again in its frame, and nothing ended that count. The turns hold
+# more than the heap if one of them leaks its list.
+use std.ops.Fn
+use std.time.{Clock, ms, sleep}
+
+struct Token:
+    held: List[i64]
+
+impl !Copy for Token
+
+fn big(k: i64) -> List[i64]:
+    List::filled(50_000_000, k)
+
+fn plain(k: i64) -> i64:
+    fn both[F < Fn() -> i64](f: F, held: List[i64]) -> i64:
+        f() + held[3]
+
+    let token = Token { held: big(k) }
+    args := (fn() -> i64: token.held[7], big(k))
+    both(args...)
+
+fn waits!(k: i64) -> i64 $ Clock:
+    fn later![F < Fn() -> i64](f: F) -> i64 $ Clock:
+        sleep!(ms(1))
+        f()
+
+    let token = Token { held: big(k) }
+    later!(fn() -> i64: token.held[7])
+
+pub fn main!() -> void $ Console + Clock:
+    let sum = 0
+    for k in 0i64..12:
+        sum += plain(k) + waits!(k)
+    println("$sum")

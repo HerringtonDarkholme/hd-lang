@@ -1,0 +1,74 @@
+# fixture-runtime-profile: pending-tick
+# test: an omitted argument of a suspending function refers to a value that lives while the call waits
+# Spec 07 Default Values: fn.default.eval; Spec 13: ref.dep.scope.temporary, ref.dep.suspension.
+# expect-stdout: made3made1
+# expect-stdout: made3made2
+# expect-stdout: made3made4
+# expect-stdout: made3
+# expect-stdout: made3made1
+# expect-stdout: made3made1made3made2
+# expect-stdout: made3made5
+use std.task.join
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Part:
+    s: string
+
+trait Named:
+    fn name(&self) -> string
+
+struct Tally:
+    part: Part
+
+impl Tally:
+    fn whole(&self) -> &Part:
+        &self.part
+
+impl Named for Tally:
+    fn name(&self) -> string:
+        self.part.s
+
+fn plain(n: i32) -> Tally:
+    Tally { part: Part { s: "made${n}" } }
+
+fn make(n: i32) -> *mut Tally:
+    box(plain(n))
+
+fn named(n: i32) -> *dyn Named:
+    make(n)
+
+# New objects of the same sizes take the room of any that was freed too early.
+fn churn() -> string:
+    junk := [for k in 0..40 => make(k)]
+    junk[3].part.s
+
+fn field!(t: &Part = &make(1).part) -> string $ Tick:
+    $.use(Tick).tick!("wait")
+    churn() + t.s
+
+fn receiver!(t: &Part = make(2).whole()) -> string $ Tick:
+    $.use(Tick).tick!("wait")
+    churn() + t.s
+
+fn object!(t: &dyn Named = named(4)) -> string $ Tick:
+    $.use(Tick).tick!("wait")
+    churn() + t.name()
+
+fn given['a](n: i32, t: &'a Part = &make(n).part) -> &'a Part:
+    t
+
+pub fn main!() -> void $ Console + Tick:
+    println(field!())
+    println(receiver!())
+    println(object!())
+    # The call is made here and waited for later.
+    later := field()
+    println(churn())
+    println(later!())
+    let (a, b) = join!(field(), receiver())
+    println(a + b)
+    first := given(5)
+    $.use(Tick).tick!("wait")
+    println(churn() + first.s)

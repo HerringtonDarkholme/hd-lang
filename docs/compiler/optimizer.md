@@ -69,9 +69,9 @@ equal, for the trips that the list's room covers. `pkg.opt.prove.narrow` has a
 loop whose test is `i < n` run only to the least of `n` and the lengths that it
 checks `i` or `i + 1` against, with no check in it; where it ends below `n`, the
 check that failed panics. By the same facts, `pkg.opt.prove.decided` drops a
-comparison that an earlier one of the same two values or places decides. Under the `SUMMARIES` flag the driver owns
+comparison that an earlier one of the same two values or places decides. Under the `F_SUMMARIES` flag the walk owns
 bodies callees first, in `pkg.program.walk`'s order, and records their
-release summaries ([§9](#9-release-summaries)); the inliner (`inline.rs`)
+release summaries ([§9](#9-release-summaries)); the inliner (`selfhost/src/inline`)
 runs before the ownership passes. Suspension lowering does liveness in
 every pipeline, so no flag names it.
 
@@ -158,6 +158,9 @@ local's value as an add with `DOUBLE_ADD`, all of which V8 runs
 slower. The optimized V8 row has `REENTER`, which moves a loop that would
 stay in Liftoff's code into a function that V8 can enter again
 (`docs/compiler/wasm.md` §23.45); `native` compiles once.
+
+The flags are the `F_` constants of `selfhost/src/opt/pipeline.hd`, written
+here without that prefix.
 
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |

@@ -5,10 +5,223 @@
 # into std's language layer.
 use std.collections.{List, Map}
 use std.rt.hint.inline
-use std.rt.memory.{Ptr, address_of, load_u8}
+use std.rt.memory.{Ptr, address_of, load_u16, load_u32, load_u64, load_u8}
 use std.simd.{Simd, lookup16}
 
 type Bytes16 = Simd[u8, 16]
+
+## First index in `from..len` where byte `at + index` equals `byte`, else `len`.
+## Scans 16 bytes at a time via SIMD128 with an overlapping 16-byte tail when
+## `len >= 16`; no load leaves `at..at + len`. cost: O(n / 16) vector steps.
+@inline(.Never)
+pub fn bytes_index(at: usize, len: usize, from: usize, byte: u8) -> usize:
+    if from >= len:
+        return len
+    let i = from
+    needle := Bytes16::splat(byte)
+    while len - i >= 16:
+        mask := u32(Ptr::[Bytes16] { address: at + i }.read().simd_eq(needle).to_bitmask())
+        if mask != 0:
+            return i + usize(mask.trailing_zeros())
+        i += 16
+    if i >= len:
+        return len
+    if len >= 16:
+        tail := len - 16
+        mask := (
+            u32(Ptr::[Bytes16] { address: at + tail }.read().simd_eq(needle).to_bitmask())
+            >> u32(i - tail)
+        )
+        if mask != 0:
+            return i + usize(mask.trailing_zeros())
+        return len
+    while true:
+        if load_u8(at + i) == byte:
+            return i
+        i += 1
+        if i >= len:
+            return len
+    len
+
+## First index `i` in `from..len` with `i + gap < len`, byte `at + i == first`,
+## and byte `at + i + gap == last`, else `len`. Scans 16 pairs per step via
+## SIMD128 with an overlapping tail when `len - gap >= 16`; no load leaves
+## `at..at + len`. cost: O((len - gap) / 16) vector steps.
+@inline(.Never)
+pub fn bytes_index_pair(
+    at: usize,
+    len: usize,
+    from: usize,
+    first: u8,
+    last: u8,
+    gap: usize,
+) -> usize:
+    if from >= len || gap >= len - from:
+        return len
+    limit := len - gap
+    let i = from
+    v_first := Bytes16::splat(first)
+    v_last := Bytes16::splat(last)
+    while limit - i >= 16:
+        a := Ptr::[Bytes16] { address: at + i }.read().simd_eq(v_first)
+        b := Ptr::[Bytes16] { address: at + i + gap }.read().simd_eq(v_last)
+        mask := u32((a & b).to_bitmask())
+        if mask != 0:
+            return i + usize(mask.trailing_zeros())
+        i += 16
+    if i >= limit:
+        return len
+    if limit >= 16:
+        tail := limit - 16
+        a := Ptr::[Bytes16] { address: at + tail }.read().simd_eq(v_first)
+        b := Ptr::[Bytes16] { address: at + tail + gap }.read().simd_eq(v_last)
+        mask := u32((a & b).to_bitmask()) >> u32(i - tail)
+        if mask != 0:
+            return i + usize(mask.trailing_zeros())
+        return len
+    while true:
+        if load_u8(at + i) == first && load_u8(at + i + gap) == last:
+            return i
+        i += 1
+        if i >= limit:
+            return len
+    len
+
+## First index in `from..len` whose byte has its bit set in the 256-bit table
+## `(w0, w1, w2, w3)` (byte `b` is bit `b & 63` of word `b >> 6`), else `len`.
+## Uses a single 16-byte `lookup16` per chunk for ASCII sets (`w2 | w3 == 0`)
+## and two `lookup16`s for full 256-bit sets; no load leaves `at..at + len`.
+## cost: O(n / 16) vector steps.
+@inline(.Never)
+pub fn bytes_index_set(
+    at: usize,
+    len: usize,
+    from: usize,
+    w0: u64,
+    w1: u64,
+    w2: u64,
+    w3: u64,
+) -> usize:
+    if from >= len:
+        return len
+    let i = from
+    if len < 16:
+        if (w2 | w3) == 0:
+            while i < len:
+                b := load_u8(at + i)
+                if b < 128:
+                    word := if b < 64: w0 else: w1
+                    if ((word >> u32(b & 63)) & 1) != 0:
+                        return i
+                i += 1
+            return len
+        while i < len:
+            b := load_u8(at + i)
+            word := if b < 128:
+                if b < 64: w0 else: w1
+            else:
+                if b < 192: w2 else: w3
+            if ((word >> u32(b & 63)) & 1) != 0:
+                return i
+            i += 1
+        return len
+    low := Simd::[u64, 2]::splat(w0).with_lane(1, w1).bitcast::[u8, 16]()
+    bits := Bytes16::from_fn(fn(k): u8(1 << (k & 7)))
+    seven := Bytes16::splat(7)
+    zero := Bytes16::splat(0)
+    if (w2 | w3) == 0:
+        while len - i >= 16:
+            v := Ptr::[Bytes16] { address: at + i }.read()
+            hit := (lookup16(low, v >> 3) & lookup16(bits, v & seven)).simd_ne(zero)
+            if hit.any():
+                return i + usize(u32(hit.to_bitmask()).trailing_zeros())
+            i += 16
+        if i >= len:
+            return len
+        tail := len - 16
+        v := Ptr::[Bytes16] { address: at + tail }.read()
+        hit := (lookup16(low, v >> 3) & lookup16(bits, v & seven)).simd_ne(zero)
+        if hit.any():
+            mask := u32(hit.to_bitmask()) >> u32(i - tail)
+            if mask != 0:
+                return i + usize(mask.trailing_zeros())
+        return len
+    high := Simd::[u64, 2]::splat(w2).with_lane(1, w3).bitcast::[u8, 16]()
+    sixteen := Bytes16::splat(16)
+    while len - i >= 16:
+        v := Ptr::[Bytes16] { address: at + i }.read()
+        idx := v >> 3
+        row := lookup16(low, idx) | lookup16(high, idx ^ sixteen)
+        hit := (row & lookup16(bits, v & seven)).simd_ne(zero)
+        if hit.any():
+            return i + usize(u32(hit.to_bitmask()).trailing_zeros())
+        i += 16
+    if i >= len:
+        return len
+    tail := len - 16
+    v := Ptr::[Bytes16] { address: at + tail }.read()
+    idx := v >> 3
+    row := lookup16(low, idx) | lookup16(high, idx ^ sixteen)
+    hit := (row & lookup16(bits, v & seven)).simd_ne(zero)
+    if hit.any():
+        mask := u32(hit.to_bitmask()) >> u32(i - tail)
+        if mask != 0:
+            return i + usize(mask.trailing_zeros())
+    len
+
+## First index in `0..min(left_len, right_len)` where the bytes at `left` and
+## `right` differ, else `min(left_len, right_len)`. Overlapping words under 16
+## bytes and SIMD128 from 16 bytes on; no load leaves either view.
+## cost: O(n / 16) vector steps, O(1) under 16.
+@inline(.Never)
+pub fn bytes_mismatch(left: usize, left_len: usize, right: usize, right_len: usize) -> usize:
+    n := if left_len < right_len: left_len else: right_len
+    if left == right:
+        return n
+    if n < 16:
+        if n >= 8:
+            d0 := load_u64(left) ^ load_u64(right)
+            if d0 != 0:
+                return usize(d0.trailing_zeros() >> 3)
+            tail := n - 8
+            d1 := load_u64(left + tail) ^ load_u64(right + tail)
+            if d1 != 0:
+                return tail + usize(d1.trailing_zeros() >> 3)
+            return n
+        if n >= 4:
+            d0 := load_u32(left) ^ load_u32(right)
+            if d0 != 0:
+                return usize(d0.trailing_zeros() >> 3)
+            tail := n - 4
+            d1 := load_u32(left + tail) ^ load_u32(right + tail)
+            if d1 != 0:
+                return tail + usize(d1.trailing_zeros() >> 3)
+            return n
+        if n >= 2:
+            d0 := load_u16(left) ^ load_u16(right)
+            if d0 != 0:
+                return if (d0 & 0xFF) != 0: 0 else: 1
+            if n == 3 && load_u8(left + 2) != load_u8(right + 2):
+                return 2
+            return n
+        if n == 1 && load_u8(left) != load_u8(right):
+            return 0
+        return n
+    let i: usize = 0
+    limit := n - 16
+    while i < limit:
+        va := Ptr::[Bytes16] { address: left + i }.read()
+        vb := Ptr::[Bytes16] { address: right + i }.read()
+        diff := va.simd_ne(vb)
+        if diff.any():
+            return i + usize(u32(diff.to_bitmask()).trailing_zeros())
+        i += 16
+    va := Ptr::[Bytes16] { address: left + limit }.read()
+    vb := Ptr::[Bytes16] { address: right + limit }.read()
+    diff := va.simd_ne(vb)
+    if diff.any():
+        return limit + usize(u32(diff.to_bitmask()).trailing_zeros())
+    n
 
 ## The length of the longest prefix of `bytes` that is well-formed UTF-8 and ends at a scalar boundary: `bytes.len()` exactly when all of it is valid, else the offset where the first malformed sequence starts. cost: O(n / 16) vector steps.
 ##

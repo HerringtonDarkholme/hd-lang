@@ -248,8 +248,7 @@ fn run_image_here(
     let mut inst = started.map_err(|e| match e {
         StartError::Refused(m) | StartError::Engine(m) => m,
     })?;
-    if let Some(engine) = options.engine {
-        inst.wrap(std::sync::Arc::clone(engine));
+    if options.engine.is_some() {
         inst.resume_durable()?;
     }
     let outcome = match inst.init() {

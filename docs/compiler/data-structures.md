@@ -12,8 +12,8 @@ contract. §3.11 to §3.23 describe each structure.
 | Structure | Section | Code |
 | --- | --- | --- |
 | IDs and sentinels | §3.1 | `hd_base` |
-| stable paths, path hashes | §3.2 | `hd_driver::paths::PathTable` |
-| strings and symbols | §3.3 | `hd_driver::paths::ShardedInterner` |
+| stable paths, path hashes | §3.2 | `Paths` in `selfhost/src/types/intern.hd` |
+| strings and symbols | §3.3 | `Symbols` in `selfhost/src/types/intern.hd` |
 | InternPool: types, rows, lists | §3.4, §3.9.2 | `selfhost/src/types/pool.hd` |
 | diagnostics and fix-its | §3.8 | `hd_base::diag::buf::DiagBuf` |
 | tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
@@ -21,7 +21,7 @@ contract. §3.11 to §3.23 describe each structure.
 | green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_base::syntax::columns::File` |
 | file skim, item index | §3.14 | `selfhost/src/syntax/file_skim.hd`, `selfhost/src/modules/skims.hd`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
 | name-resolution tables | §3.15 | `selfhost/src/resolve/scope.hd` |
-| unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd`; in the driver its bytes, `hd_driver::iface::Items` |
+| unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd` |
 | impl tables | §3.17 | `ImplTable` in `selfhost/src/types/impls.hd` |
 | TIR | §3.18, [§4.13.11](tir.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver its bytes, `hd_driver::tir::body::Body` |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
@@ -62,11 +62,11 @@ Interface blobs, cache keys, instance keys and diagnostics print or hash
 it. In a run, code compares `DefId`s and never builds a path.
 
 **Layout: a hash-consed trie.** Every package, module segment and item
-segment is one node of `PathTable`. Equal paths are the same node, so
-path equality is one compare. The nodes are one `AppendVec`: each holds
-its parent, its segment, its kind (`Package | Module | Item | Member |
-Variant | Impl | Hidden`), its hash and the module around it. An index
-of 64 locked parts maps `(parent, kind, segment)` to the node.
+segment is one node of `Paths`. Equal paths are the same node, so
+path equality is one compare. The nodes are a column per field: the
+parent, the segment, the kind (package, module, item, member, variant,
+impl, hidden or text) and the hash. One map finds the node of
+`(parent, kind, segment)`.
 
 - **The path hash is incremental.** `hash(node) = H("path", hash(parent),
   kind, segment)`, computed once at intern time, so every `DefId` has its
@@ -83,28 +83,22 @@ strings and lists hash their length first. No `usize` is hashed.
 Iteration is allowed; determinism tests vary the seed through
 `set_hash_seed` to detect table order leaking into output.
 
+**Between instances.** Each stage instance has a table of its own. The
+driver has none: it knows a declaration by its hash.
+
 **Wire form.** None: blobs and entries carry their own path rows of
 `(parent, kind, segment)`, written from the trie and re-interned on read
 (§3.20.2).
 
 ### 3.3 Interners
 
-The driver keeps two for a run: strings (`Symbol`: identifiers, module and
-package names) and the stable paths of §3.2, whose segments are `Symbol`s.
-Each is a column of what it holds and an index of 64 locked parts, whose
-entries are a hash and a row: the column has the keys, and a part that
-grows hashes nothing.
+Each stage instance keeps three of its own: strings (identifiers, module and
+package names), the stable paths of §3.2, whose segments are those strings,
+and types (§3.9.2). An instance runs on one thread, so none has a lock. Each
+is a column of what it holds and one map to its rows. A short string that the
+instance met lately is found in a small table without a hash.
 
-1. **Lookup** hashes the content, locks one part and probes it.
-2. **Miss**: append under that lock and insert into the part.
-3. **Read** of an existing ID takes no lock. `AppendVec` never moves an
-   item (§3.9.4).
-
-Each stage instance has a type pool of its own (§3.9.2), with no lock. A
-cache of lookups by thread is not used: a job reads each path of its
-entries once.
-
-Interning order depends on thread scheduling. Only content determines
+Interning order depends on which jobs an instance takes. Only content determines
 published hashes, cache keys, output order and diagnostics.
 
 ### 3.4 Types
@@ -159,16 +153,13 @@ before an entry is written.
 
 | Arena | Holds | Lifetime |
 | --- | --- | --- |
-| session | interners, path table, global pool, frozen interfaces, impl tables, solver memo, task result slots | the run (a REPL keeps its session) |
+| instance | interners, path table, global pool, open interfaces, impl tables, solver memo | the stage instance |
 | file | source text, `TokenBuf`, `GreenTree`, item index | the run, once parsed |
 | body | the local pool, the inference table, the checker state, the body's TIR columns | one body check; the TIR moves into the module's result |
 | build | the instance table, layouts | one program's build |
 
-**Frozen versus per-task.** A task writes its result once into a
-`OnceLock` slot, read only by tasks that the graph orders after it. So
-body tasks read shared data with no locks. The only shared mutable
-structures are the append-only interners and the solver memo, whose
-answers are pure functions of frozen inputs.
+**Between instances.** Instances share no memory. A job's result is bytes
+that the driver keeps, read only by jobs that the graph orders after it.
 
 Each body's columns are built fresh, not reused per worker.
 
@@ -251,7 +242,7 @@ columns of fixed-size items with `u32` indices between them. Each
 encoding is chosen by who reads it. The ideas come from Zig (AIR, the
 InternPool, `MultiArrayList`), Carbon's SemIR, and the Yuku parser's
 flat nodes and scratch buffers. Interfaces, impl tables and the checker
-state are ordinary Rust structs.
+state are ordinary hd structs.
 
 #### 3.9.1 Four IRs, And The Stopping Point Of Each
 
@@ -359,14 +350,11 @@ and TIR locals are columns indexed by an ID. A pass that reads one
 property reads one dense column. A record whose every access reads all
 its fields stays one struct.
 
-**Building blocks** in `hd_base`:
+**The driver's building block**, in `hd_base`:
 
 - `AppendVec<T>`: a growable column whose items never move. Chunk `k`
   holds `2^(k+10)` items; 22 chunks. A slot is a `OnceLock`, written once,
   so readers take no lock; appends hold the column's lock.
-- `Col<T> = Box<[T]>`: an exact-size frozen column.
-- `Range32 { start, len }`: a range of `extra` words or of another
-  column.
 
 #### 3.9.5 Building: Scratch Buffer, Checkpoints, Truncation
 
@@ -514,8 +502,8 @@ alone. `selfhost/src/syntax/file_skim.hd` makes it and
 `selfhost/src/modules/skims.hd` reads it, and Rust hands its bytes on. It
 holds the hashes of the source, the API text, the template text, the code
 lines without plain comments (so a comment edit keeps it) and the
-documentation; the code lines, first and apart, since Rust alone reads them
-(`TextFacts`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
+documentation; the code lines, first and apart, since Rust reads them
+(`crates/hd_driver/src/front/wire.rs`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
 **The item index** comes from the full parse (`Parse.items`): the
@@ -523,8 +511,7 @@ header node of each top-level item except `use` and error nodes, in
 source order. It is sorted by node index, so a binary search finds the
 item that holds a node.
 
-An interface cache miss fully parses every file of the unit
-(`hd_driver::Run::unit_iface`). The parse gives a file's tokens, its
+An interface cache miss fully parses every file of the unit. The parse gives a file's tokens, its
 skim and its tree from one lexing.
 
 That full parse is rarely wasted. The interface key holds
@@ -574,14 +561,10 @@ signatures, fields and variants by item; the solver reads impl heads
 through impl tables (§3.17); `hd doc` reads
 items in order.
 
-**In the driver.** `hd_driver::iface::Items` keeps the blob's bytes and reads its
-index: per declaration its `DefId`, the bytes of its documentation and a
-`Row`, which says whether it is a trait, a struct or an implementation,
-has a signature or parameters, suspends, takes the place of its call, or
-has its body from the compiler, and names a member's owner or an
-implementation's trait. No Rust decodes a record.
+**In the driver.** An interface is the bytes that the stage made. No Rust
+reads them.
 
-**A unit's interface row** (`hd_driver::rows`) has ten sections: the
+**A unit's interface row** (`selfhost/src/graph/rows.hd`) has ten sections: the
 blob, header diagnostics, anchors, private names, loop names, REPL module
 uses, API hash, mentioned-unit hashes, documentation and the transitive
 section ([docs/compiler/resolution.md §4.11](resolution.md#411-the-interface-blob)). The blob holds
@@ -608,8 +591,8 @@ entry-local tables (§3.20.2), the item index and records, then exports.
   only those records.
 - **Mentions.** An interface entry stores the units its interface
   names, so a hit derives its deep hash without decoding.
-- **Cost.** The driver reads the tables and one index row per item. The
-  blob is read into memory, not mapped.
+- **Cost.** An instance that opens an interface reads its tables and one
+  index row per item.
 
 Std sources are external; native lexical facts come from a build
 manifest. Interfaces enter the ordinary cache on first use.
@@ -768,8 +751,20 @@ renumber its rows. Shared rows are repeated once per body on purpose.
   actually reach, at a cost that the unit's size does not change. rustc
   reads a crate's metadata this way (`LazyTable`, `DefPathHashMap`).
 - A stage writes a body (`selfhost/src/tir/wire.hd`), whose words name each
-  ID by its place in the body's own lists. The driver maps the lists alone
-  (`hd_driver::tir::body`).
+  ID by its place in the body's own lists. The driver keeps the bytes and
+  reads their head alone.
+- **A deep type is named by hash.** A body's tables hold a type whole down to
+  the eighth level of its nesting. A type at each eighth level is named by the
+  hash of its row (`Deep` in `selfhost/src/types/wire.hd`), which has a store
+  entry of its own, so a nest of `n` types costs `n / 8` rows, each written
+  once. An instance that lacks a row asks the driver for it (`deep_take`). A
+  stored body that names a row the store has dropped is a miss. Whole types in
+  every table would be quadratic in a nest, and every name by hash would cost
+  ordinary code a question for each new name.
+- **An instance is named by hash too**: the hash that a store key calls it by
+  (`Naming.name` in `selfhost/src/program/stored.hd`). The driver keeps what it
+  holds of an instance under that name. rustc names a definition across crates
+  the same way (`DefPathHash`).
 
 #### 3.20.3 The Stat Manifest
 

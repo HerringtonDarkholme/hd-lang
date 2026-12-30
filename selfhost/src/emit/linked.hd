@@ -15,7 +15,6 @@
 ##
 ## Cost: each pass is linear in the body and in the calls asked of it.
 use pkg.emit.facts.{Facts, past_anchors}
-use pkg.emit.provider.function
 use pkg.emit.request.{
     CallKind,
     GIVES,
@@ -42,11 +41,15 @@ use pkg.memory.flags
 use pkg.memory.lent.Links
 use pkg.memory.passes
 use pkg.opt.builds.verifies
+use pkg.memory.suspend.check.check
+use pkg.memory.suspend.live.live
+use pkg.memory.suspend.points.number
 use pkg.own.pointer.enforce.{Answers, enforce}
 use pkg.own.pointer.packed.unpacked
 use pkg.own.pointer.verify.verify_enforced
 use pkg.tir.body.{Body, has_footer}
 use pkg.tir.enforced.Enforced
+use pkg.tir.suspend.Waiting
 use pkg.tir.tag
 use pkg.tir.topo.{Topology, is_await, subs}
 use pkg.types.intern.NONE
@@ -89,13 +92,18 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
     let (calls, awaits) = (takes(link, b, asks, &mut known)?, counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
-    functions := conventions(link, b, asks, &made_by)?
+    waits := waiting(link, b, asks)
+    functions := conventions(link, b, asks, &made_by, &waits)?
     # A reference that counts nothing has no count to save.
     known.refs.retain(fn(i): link.cx.needs_drop(b.ty[usize(*i)]))
     if !known.refs.is_empty():
         known.quiet = (*link.sites.quiet(at, b)).clone()
     let (mut facts, blocks) = passes.run(&mut link.cx, b, &functions, &known)?
+    suspends(b, &facts, &functions, &waits)
     if link.verifies():
+        match check(b, &facts, &functions):
+            .Some(why) => return .Err("a function that waits: $why")
+            .None => pass
         match passes.check(&mut link.cx, b, &functions, &known):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
@@ -190,7 +198,7 @@ fn passed(link: &mut Link, b: &Body, i: u32, target: &Target) -> Result[Passes?,
     if !has_footer(b.tags[usize(i)]) || b.tags[usize(i)] == tag.CALL_VALUE:
         return .Ok(.None)
     let kind: (&CallKind)? = match target:
-        .Default(c, _, _) => .Some(&c.kind)
+        .Default(c, _) => .Some(&c.kind)
         _ =>
             target.call().map(fn(c): &c.kind)
     match kind:
@@ -233,7 +241,6 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask], known: &mut Links) -> Result[L
             let .Some(c) = target.call() else:
                 match target:
                     .VTable(_) => known.tables.push(call)
-                    .Default(_, _, true) => known.made.push(call)
                     _ => pass
                 continue
             if b.tags[usize(call)] != tag.CALL:
@@ -253,18 +260,17 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask], known: &mut Links) -> Result[L
                 .Intrinsic(key, _) if key == "ptr_ref" => known.refs.push(call)
                 _ => pass
     known.tables.sort()
-    known.made.sort()
-    known.made.dedup()
     known.refs.sort()
     .Ok(out)
 
 # How each of `asks` is called. `made_by` is the
-# closure that makes each sub-body.
+# closure that makes each sub-body, and `waits` the points that may wait.
 fn conventions(
     link: &mut Link,
     b: &Body,
     asks: &List[Ask],
     made_by: &List[u32],
+    waits: &Waits,
 ) -> Result[List[Convention], string]:
     let mut out: List[Convention] = []
     for ask in asks:
@@ -273,16 +279,12 @@ fn conventions(
             made := made_by[usize(inst.sub)]
             if made == NONE:
                 return .Err("a closure's code of no closure")
-            let (_, _, suspends) = function(&link.cx, b.ty[usize(made)])?
+            let (_, _, suspends) = link.cx.function(b.ty[usize(made)])?
             out.push(Convention { sub: inst.sub, lends: 0, framed: suspends, by_type: !suspends })
             continue
         suspends := inst.flags & SUSPENDS != 0
         # A root that never waits ends on its first poll: a plain function.
-        framed := (
-            suspends
-            && !ask.cold
-            && (inst.flags & (ROOT | HELD) != ROOT || waits(link, b, inst))
-        )
+        framed := suspends && !ask.cold && (inst.flags & (ROOT | HELD) != ROOT || waits.any(0))
         worker := WORKER | GIVES
         out.push(
             Convention {
@@ -295,16 +297,38 @@ fn conventions(
         )
     .Ok(out)
 
-# Whether some point of the body's own function may wait: one that calls no
-# body known to complete at once.
-fn waits(link: &mut Link, b: &Body, inst: &Inst) -> bool:
+# The points of a body's functions that may wait: those that call no body known
+# to complete at once.
+struct Waits:
+    points: List[bool]
+    # Whether each sub-body has one, and whether it has any point.
+    subs: List[bool]
+    bangs: List[bool]
+
+impl Waits:
+    fn any(&self, sub: usize) -> bool:
+        self.subs.get(sub).unwrap_or(false)
+
+# The points of the functions of `asks` that may wait. Cost: a pass over a body
+# that has a point.
+fn waiting(link: &mut Link, b: &Body, asks: &List[Ask]) -> Waits:
+    let mut out = Waits { points: [], subs: [], bangs: [] }
     if !b.tags.any(fn(t): is_await(*t)):
-        return false
+        return out
+    out.points = List::filled(b.len(), false)
+    out.subs = List::filled(b.sub_root.len(), false)
+    out.bangs = List::filled(b.sub_root.len(), false)
+    let mut of: List[(&Inst)?] = [for _ in &b.sub_root => .None]
+    for ask in asks:
+        of[usize(ask.inst.sub)] = .Some(ask.inst)
     sub := subs(b)
     for i in 0..b.len():
         t := b.tags[i]
-        if sub[i] != 0 || !is_await(t):
+        if !is_await(t):
             continue
+        let .Some(inst) = of[usize(sub[i])] else:
+            continue
+        out.bangs[usize(sub[i])] = true
         to := inst.calls.get_ref(&u32(i))
         waits := match to:
             .Some(.Dyn(_)) =>
@@ -314,9 +338,29 @@ fn waits(link: &mut Link, b: &Body, inst: &Inst) -> bool:
                     .None => pass
                 !slot.map(fn(s): s.ready).unwrap_or(false)
             _ => may_wait(link, t, to)
+        out.points[i] = waits
         if waits:
-            return true
-    false
+            out.subs[usize(sub[i])] = true
+    out
+
+# Writes into `b`, whose facts are `f`, where each of its `functions` may wait,
+# and what one that runs over a frame keeps then.
+fn suspends(b: &mut Body, f: &Facts, functions: &List[Convention], waits: &Waits) -> void:
+    if waits.points.is_empty() && !functions.any(fn(c): c.framed):
+        return
+    let none: *Waiting = box(Waiting {})
+    let mut out: List[*Waiting] = List::filled(b.sub_root.len(), none)
+    let mut walk = live(b, f)
+    # An instruction that a pass added is no point.
+    points := [for i in 0..b.len() => waits.points.get(i).unwrap_or(false)]
+    for c in functions:
+        if !c.framed && !waits.bangs.get(usize(c.sub)).unwrap_or(false):
+            continue
+        let mut s = number(b, b.sub_root[usize(c.sub)], &points)
+        if c.framed:
+            walk.find(c.sub, &mut s)
+        out[usize(c.sub)] = box(s)
+    b.suspends = out
 
 ## The instruction that the request calls `i`: the one call of a function
 ## reference's body has no number there ([`Inst.calls`]).

@@ -219,11 +219,11 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
     while true:
         let .Some(link) = links.pop() else:
             break
-        t := referent(ck, found)
         if ck.src.kind(link) == FIELD_EXPR:
             if !spoiled(ck, found):
-                found = ck.field_named(t, ck.src.span_tokens(link)._1, link)?._1
+                found = ck.field_ty(found, ck.src.span_tokens(link)._1, link)?
             continue
+        t := referent(ck, found)
         key := ck.part(link, 1)
         if spoiled(ck, t):
             _ := ck.expr(key, .None)?
@@ -585,5 +585,58 @@ tests:
             ("p: i32", "p[0] = 1", "invalid-assignment-target"),
         ]:
             want := if says == "": "" else: "46 $says"
+            got := told([("std.ops", ops)], "${head}fn f($params) -> void:\n    $line\n")
+            assert_equal(got, want, reason="$params: $line")
+
+    it("stores, updates and borrows through promoted fields at every embedding depth"):
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n\npub trait IndexMut[K] < Index[K]:\n    fn index_mut(&mut self, key: K) -> &mut Self::Out\n\npub trait IndexSet[K, V]:\n    fn index_set(&mut self, key: K, value: V) -> void\n"
+        head := "use std.ops.{Index, IndexMut, IndexSet}\n\nstruct Leaf:\n    pub v: i32\n\nstruct Cell:\n    Leaf\n    pub n: i32\n\nstruct Pair:\n    a: i32\n    b: i32\n\nimpl Index[usize] for Pair:\n    type Out = i32\n    fn index(&self, key: usize) -> &i32: &self.a\nimpl IndexMut[usize] for Pair:\n    fn index_mut(&mut self, key: usize) -> &mut i32: &mut self.a\nimpl IndexSet[usize, i32] for Pair:\n    fn index_set(&mut self, key: usize, value: i32) -> void:\n        self.a = value\nimpl Pair:\n    fn touch(&mut self) -> void:\n        self.a = 1\n\nstruct Board:\n    row: Pair\n    cell: Cell\nimpl Index[usize] for Board:\n    type Out = Pair\n    fn index(&self, key: usize) -> &Pair: &self.row\nimpl IndexMut[usize] for Board:\n    fn index_mut(&mut self, key: usize) -> &mut Pair: &mut self.row\n\nstruct Cells:\n    one: Cell\nimpl Index[usize] for Cells:\n    type Out = Cell\n    fn index(&self, key: usize) -> &Cell: &self.one\nimpl IndexMut[usize] for Cells:\n    fn index_mut(&mut self, key: usize) -> &mut Cell: &mut self.one\n\nstruct Core:\n    pub xs: Pair\n    pub board: Board\n    pub cells: Cells\n    pub n: i32\n\nstruct Inner:\n    pub f: Core\n    hidden: Pair\n\nstruct Mid:\n    Inner\n\nstruct Outer:\n    Mid\n\nstruct Deep:\n    Outer\n\nfn ref_mut(o: &mut Outer) -> &mut Outer: o\n\n"
+        for (params, line, says) in [
+            # Depth 1 (Mid embeds Inner)
+            ("m: &mut Mid", "m.f.xs[0] = 9", ""),
+            ("m: &mut Mid", "m.f.xs[0] |= 1", ""),
+            ("m: &mut Mid", "m.f.n = 2", ""),
+            ("m: &mut Mid", "m.f.n += 3", ""),
+            ("m: &mut Mid", "m.f.cells[0].n = 4", ""),
+            ("m: &mut Mid", "m.f.cells[0].v = 5", ""),
+            ("m: &mut Mid", "_ := &mut m.f.xs[0]", ""),
+            ("m: &mut Mid", "_ := &mut m.f.cells[0].v", ""),
+            ("m: &mut Mid", "_ := &mut m.f.board[0][0]", ""),
+            ("m: &mut Mid", "m.f.board[0][0] = 6", ""),
+            ("m: &mut Mid", "m.f.board[0][0] += 1", ""),
+            ("m: &mut Mid", "m.f.board[0].touch()", ""),
+            # Depth 2 (Outer embeds Mid -> Inner)
+            ("o: &mut Outer", "o.f.xs[0] = 9", ""),
+            ("o: &mut Outer", "o.f.xs[0] |= 1", ""),
+            ("o: &mut Outer", "o.f.n = 2", ""),
+            ("o: &mut Outer", "o.f.n += 3", ""),
+            ("o: &mut Outer", "o.f.cells[0].n = 4", ""),
+            ("o: &mut Outer", "o.f.cells[0].v += 5", ""),
+            ("o: &mut Outer", "_ := &mut o.f.xs[0]", ""),
+            ("o: &mut Outer", "_ := &mut o.f.n", ""),
+            ("o: &mut Outer", "_ := &mut o.f.board[0][0]", ""),
+            ("o: &mut Outer", "(o.f.xs[0], o.f.n) = (1, 2)", ""),
+            ("o: &mut Outer", "o.Inner.f.xs[0] = 7", ""),
+            ("o: &mut Outer", "ref_mut(o).f.xs[0] = 8", ""),
+            ("r: &*mut Outer", "r.f.xs[0] = 9", ""),
+            ("r: &*mut Outer", "r.f.n = 9", ""),
+            # Depth 3 (Deep embeds Outer -> Mid -> Inner)
+            ("d: &mut Deep", "d.f.xs[0] = 9", ""),
+            ("d: &mut Deep", "d.f.xs[0] += 1", ""),
+            ("d: &mut Deep", "d.f.cells[0].v = 2", ""),
+            ("d: &mut Deep", "_ := &mut d.f.board[0][0]", ""),
+            # Non-writable receivers (`names.promoted.readonly`)
+            ("o: &Outer", "o.f.xs[0] = 9", "not-writable"),
+            ("o: &Outer", "o.f.xs[0] |= 1", "not-writable"),
+            ("o: &Outer", "o.f.n = 2", "not-writable"),
+            ("o: &Outer", "o.f.cells[0].v = 1", "not-writable"),
+            ("o: &Outer", "_ := &mut o.f.xs[0]", "not-writable"),
+            ("o: &Outer", "_ := &mut o.f.board[0][0]", "not-writable"),
+            ("o: Outer", "o.f.xs[0] = 9", "not-writable"),
+            ("r: &*Outer", "r.f.xs[0] = 9", "not-writable"),
+            # Private field of an embedded struct is not promoted (`names.promote.member`)
+            ("o: &mut Outer", "o.hidden[0] = 1", "unknown-field"),
+        ]:
+            want := if says == "": "" else: "65 $says"
             got := told([("std.ops", ops)], "${head}fn f($params) -> void:\n    $line\n")
             assert_equal(got, want, reason="$params: $line")
