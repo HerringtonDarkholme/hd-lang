@@ -1,0 +1,661 @@
+## The temporaries that an omitted argument's value refers to live with its call.
+##
+## A default is a body of its own (`KIND_DEFAULT`), and its value may refer to a
+## temporary that it made: `t: &Part = &make().part`. The call uses that reference
+## after the body has ended, so the owner has to be the call, as if the default were
+## written there (`fn.default.eval`). Such a temporary has a **room**: a local of the
+## caller, `.None` before the call of the default, which the default fills through a
+## last parameter of its own.
+##
+##     caller                                default `D`
+##     Store [$room] .None                   %v = Call make
+##     %a = Ref local mut [$room]            Store [*$r] .Some(%v)
+##     %d = DefaultCall D (earlier, %a)      Ref local [*$r .Some .0 .part]
+##
+## The ownership passes then see a reference made from a local of the caller, and
+## end that local past the last use of it, in the frame of a function that waits too.
+## C++ keeps a default argument's temporaries until the end of the caller's full
+## expression in the same way, and Rust's `super let` names the same place.
+##
+## A value that goes through a call which omits an argument itself refers to nothing
+## that the inner default made: that lives in the outer default (`ref.dep.scope.temporary`),
+## and the checker refuses it.
+##
+## The default of a local function's parameter is a closure in a local of its own, which
+## only calls name, so [`keep_local`] adds the same parameters to the closure's type.
+##
+## Cost: [`rooms`] follows each value and local that may reach a default's value once,
+## for all of the body's defaults; the rewrites are one pass over the body.
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_VARIANT,
+    READ_COPY,
+    REF_LOCAL,
+    REF_MUT,
+    ROOT_LOCAL,
+    is_const,
+    word,
+}
+use pkg.tir.slots.{Operand, Use, for_blocks, operands, slots}
+use pkg.tir.splice.{Edits, Insert, edits, push_record}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    DEFAULT_CALL,
+    NEW_VARIANT,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    READ,
+    REF,
+    REF_DYN,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{Topology, subs, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, VOID}
+
+## What a default's value refers to, which its call has to keep.
+@derive(Eq, Debug, Clone)
+pub enum Kept:
+    ## All that a local of the body holds.
+    Local(local: u32)
+    ## A value that no local holds.
+    Value(value: u32)
+
+@derive(Clone)
+pub struct Room:
+    pub of: Kept
+    ## The type of the temporary, in the default's own parameters.
+    pub ty: u32
+
+## The rooms of each default of `b` whose code is one of the sub-bodies `defaults`,
+## ascending by what they keep.
+pub fn rooms(pool: &Pool, b: &Body, defaults: &List[u32]) -> List[List[Room]]:
+    let mut walk = Walk { pool, b, sub: subs(b), values: List::filled(b.len(), false) }
+    walk.locals = List::filled(b.local_ty.len(), false)
+    walk.kept_values = List::filled(b.len(), false)
+    walk.kept_locals = List::filled(b.local_ty.len(), false)
+    walk.stores = [for _ in &b.local_ty => []]
+    walk.breaks = {}
+    for i in 0..b.len():
+        if b.tags[i] == STORE:
+            match view(b, b.a[i]).local():
+                .Some(l) => walk.stores[usize(l)].push((walk.sub[i], b.b[i]))
+                .None => pass
+        else if b.tags[i] == BREAK && b.b[i] != NONE:
+            to := b.label_inst[usize(b.a[i])]
+            let mut from = walk.breaks.remove(&to).unwrap_or([])
+            from.push(b.b[i])
+            walk.breaks[to] = from
+    let mut out: List[List[Room]] = []
+    for sub in defaults:
+        walk.at = *sub
+        walk.reach(b.sub_root[usize(*sub)])
+        walk.run()
+        # A sub-body's values and locals are its own, so each is found once.
+        walk.found._0.sort()
+        walk.found._1.sort()
+        let mut of = [for l in &walk.found._0 => Room { of: .Local(*l), ty: b.local_ty[usize(*l)] }]
+        of.extend([for v in &walk.found._1 => Room { of: .Value(*v), ty: b.ty[usize(*v)] }])
+        out.push(of)
+        walk.found = ([], [])
+    out
+
+# The walk back from a default's value to what it may refer to.
+struct Walk['a]:
+    pool: &'a Pool
+    b: &'a Body
+    # The sub-body of each instruction, and that of the default at hand.
+    sub: List[u32]
+    at: u32 = 0
+    # The values and locals whose references may reach a default's value.
+    values: List[bool]
+    locals: List[bool] = []
+    # The owners that those references name: the default's own locals, and values.
+    kept_values: List[bool] = []
+    kept_locals: List[bool] = []
+    found: (List[u32], List[u32]) = ([], [])
+    # The values stored into each local, each with the sub-body that does so, and
+    # those that leave a block early.
+    stores: List[List[(u32, u32)]] = []
+    breaks: Map[u32, List[u32]] = {}
+    work: List[u32] = []
+
+impl['a] Walk['a]:
+    fn reach(&mut self, v: u32) -> void:
+        if v == NONE || is_const(v) || self.values[usize(v)]:
+            return
+        if self.pool.ref_slots(self.b.ty[usize(v)]) == 0:
+            return
+        self.values[usize(v)] = true
+        self.work.push(v)
+
+    fn reach_local(&mut self, l: u32) -> void:
+        if self.locals[usize(l)]:
+            return
+        self.locals[usize(l)] = true
+        for (sub, v) in self.stores[usize(l)].clone():
+            if sub == self.at:
+                self.reach(v)
+
+    fn keep(&mut self, v: usize) -> void:
+        if !self.kept_values[v]:
+            self.kept_values[v] = true
+            self.found._1.push(word(v))
+
+    # A local that another sub-body stores into, which this one captures, is not its own.
+    fn keep_local(&mut self, l: usize) -> void:
+        own := self.stores[l].iter().any(fn(row): row._0 == self.at)
+        if own && !self.kept_locals[l]:
+            self.kept_locals[l] = true
+            self.found._0.push(word(l))
+
+    fn run(&mut self) -> void:
+        b := self.b
+        let mut scratch: List[Operand] = []
+        let mut ops: List[Use] = []
+        let mut blocks: List[u32] = []
+        while true:
+            let .Some(v) = self.work.pop() else:
+                return
+            i := usize(v)
+            tag := b.tags[i]
+            for x in &self.breaks.get(&v).map_or([], fn(from): from.clone()):
+                self.reach(*x)
+            if tag == BLOCK:
+                self.reach(b.b[i])
+                continue
+            if tag == SCOPE:
+                self.reach(b.a[i])
+                continue
+            if tag == REF_DYN:
+                # Its block gives a trait value of what the reference names.
+                let mut v = b.a[i]
+                while !is_const(v) && b.tags[usize(v)] == BLOCK:
+                    v = b.b[usize(v)]
+                if !is_const(v) && b.tags[usize(v)] == COERCE:
+                    v = b.a[usize(v)]
+                self.reach(v)
+                continue
+            if tag == REF || tag == READ:
+                self.place(b.a[i], tag == REF)
+                continue
+            for (w, op) in [(b.a[i], OPS_A[usize(tag)]), (b.b[i], OPS_B[usize(tag)])]:
+                if op == OP_PLACE && w != NONE:
+                    self.place(w, false)
+            blocks.clear()
+            for_blocks(b, i, &mut blocks)
+            for blk in &blocks:
+                self.reach(*blk)
+            operands(b, i, &mut scratch, &mut ops)
+            for x in &ops:
+                if tag == CALL && !is_const(x.value):
+                    self.lent(usize(x.value))
+                self.reach(x.value)
+
+    # The owner of argument `v` of a call whose result may refer to what it counts, as
+    # `make()` of `make().name()`, and what a read of it or of a trait value is a part of.
+    fn lent(&mut self, v: usize) -> void:
+        b := self.b
+        counted := self.counted(b.ty[v])
+        let from = v
+        while b.same_value_coercion(from) && !is_const(b.a[from]):
+            from = usize(b.a[from])
+        if b.tags[from] != READ:
+            if counted:
+                self.keep(v)
+        else if counted || self.pool.trait_value(b.ty[v]).is_some():
+            self.place(b.a[from], true)
+
+    # What a reference to place word `w` names (`names`), or a value read there holds.
+    fn place(&mut self, w: u32, names: bool) -> void:
+        b := self.b
+        let w = w
+        while true:
+            match view(b, w).root:
+                .Local(l) =>
+                    self.reach_local(l)
+                    held := b.local_flags[usize(l)] & L_PARAM == 0
+                    if names && held && !self.local_ref(b.local_ty[usize(l)]):
+                        self.keep_local(usize(l))
+                .Value(v) =>
+                    t := b.ty[usize(v)]
+                    # A read denotes the storage it reads, but for a reference.
+                    if b.tags[usize(v)] == READ && !self.pool.has_ref(t):
+                        w = b.a[usize(v)]
+                        continue
+                    if names && !self.local_ref(t):
+                        self.keep(usize(v))
+                    self.reach(v)
+                _ => pass
+            return
+
+    fn counted(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Ref(_, _, counted) => counted
+            _ => false
+
+    # Whether a value of type `t` is a reference that owns nothing itself.
+    fn local_ref(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Ref(_, _, counted) => !counted
+            _ => false
+
+## Has the default that each sub-body `defaults` is the code of keep its [`rooms`] in its
+## caller's, by a parameter for each that refers to it, named `name`. `option` is
+## `Option`. The new number of each instruction.
+pub fn fill(
+    pool: &mut Pool,
+    b: &mut Body,
+    defaults: &List[u32],
+    rooms: &List[List[Room]],
+    option: u32,
+    name: u32,
+) -> Result[List[u32], string]:
+    n := b.len()
+    topo := topology(b)
+    let mut ed = edits()
+    # The parameter that refers to the room of each local and value kept.
+    let mut locals: Map[u32, (u32, u32)] = {}
+    let mut values: Map[u32, (u32, u32)] = {}
+    for d in 0..defaults.len():
+        let mut params = b.sub_param_locals(usize(defaults[d]))
+        for room in &rooms[d]:
+            held := pool.applied(option, room.ty)
+            r := word(b.local_ty.len())
+            b.local_ty.push(pool.reference(held, true, false))
+            b.local_name.push(name)
+            b.local_syn.push(NONE)
+            b.local_flags.push(L_PARAM | L_READ)
+            params.push(r)
+            match room.of:
+                .Local(l) => locals[l] = (r, held)
+                .Value(v) =>
+                    values[v] = (r, held)
+                    at := usize(v)
+                    keep(b, &mut ed, n, (topo.blk[at], topo.pos[at] + 1), v, (r, held))
+        # The body's own parameters are known by their flag.
+        if defaults[d] != 0 && !rooms[d].is_empty():
+            b.sub_params[usize(defaults[d])] = (push_record(b, &params), word(params.len()))
+    let mut args: List[Operand] = []
+    for i in 0..n:
+        tag := usize(b.tags[i])
+        if b.tags[i] == CALL && !values.is_empty():
+            slots(b, i, &mut args)
+            for x in &args:
+                let .Some((r, _)) = values.get(&x.value).copied() else:
+                    continue
+                at := push_record(b, &[ROOT_LOCAL, r, PROJ_DEREF, PROJ_VARIANT | 1, PROJ_FIELD])
+                ty := b.ty[usize(x.value)]
+                let (block, pos, syn) = (topo.blk[i], topo.pos[i], b.syn[i])
+                read := Insert { block, pos, tag: READ, a: at, b: READ_COPY, ty, syn }
+                ed.rewrite(word(i), x.at, ed.insert(read))
+        for (side, op) in [(0, OPS_A[tag]), (1, OPS_B[tag])]:
+            w := if side == 0: b.a[i] else: b.b[i]
+            if op != OP_PLACE || w == NONE:
+                continue
+            at := view(b, w)
+            let (r, held) = match at.root:
+                .Local(l) => locals.get(&l).copied().unwrap_or((NONE, 0))
+                .Value(v) => values.get(&v).copied().unwrap_or((NONE, 0))
+                _ => (NONE, 0)
+            if r == NONE:
+                continue
+            if b.tags[i] == STORE && at.whole():
+                keep(b, &mut ed, n, (topo.blk[i], topo.pos[i]), b.b[i], (r, held))
+                ed.remove(word(i))
+                continue
+            let mut to = [ROOT_LOCAL, r, PROJ_DEREF, PROJ_VARIANT | 1, PROJ_FIELD]
+            to.extend(b.extra.slice(at.from, at.to))
+            place := push_record(b, &to)
+            if side == 0:
+                b.a[i] = place
+            else:
+                b.b[i] = place
+    ed.apply(b, &topo)
+
+# Stores value `v` in the room that parameter `to` refers to, before position `at`.
+fn keep(b: &mut Body, ed: &mut Edits, n: usize, at: (u32, u32), v: u32, to: (u32, u32)) -> void:
+    let (block, pos) = at
+    let (r, held) = to
+    syn := if is_const(v): NONE else: b.syn[usize(v)]
+    some := push_record(b, &[v])
+    made := ed.insert(Insert { block, pos, tag: NEW_VARIANT, a: 1, b: some, ty: held, syn })
+    place := push_record(b, &[ROOT_LOCAL, r, PROJ_DEREF])
+    _ := ed.insert(
+        Insert { block, pos, tag: STORE, a: place, b: word(n) + made, ty: u32(VOID), syn },
+    )
+
+## A call of a default, and the types of the rooms that it has to give.
+pub struct Ask:
+    pub call: u32
+    pub tys: List[u32]
+
+## Gives each call of `asks`, which ascend and each have a type, its rooms. The new
+## number of each instruction.
+pub fn give(
+    pool: &mut Pool,
+    b: &mut Body,
+    option: u32,
+    name: u32,
+    asks: &List[Ask],
+) -> Result[List[u32], string]:
+    n := b.len()
+    let mut ed = edits()
+    t := topology(b)
+    for ask in asks:
+        i := usize(ask.call)
+        let (block, pos, syn) = (t.blk[i], t.pos[i], b.syn[i])
+        if block == NONE:
+            continue
+        let mut given: List[u32] = []
+        for ty in &ask.tys:
+            held := pool.applied(option, *ty)
+            l := word(b.local_ty.len())
+            b.local_ty.push(held)
+            b.local_name.push(name)
+            b.local_syn.push(syn)
+            b.local_flags.push(L_ASSIGNED | L_READ | L_CAPTURED | L_CAPTURED_ASSIGNED)
+            none := push_record(b, &[])
+            empty := ed.insert(
+                Insert { block, pos, tag: NEW_VARIANT, a: 0, b: none, ty: held, syn },
+            )
+            at := BARE_LOCAL | l
+            _ := ed.insert(
+                Insert { block, pos, tag: STORE, a: at, b: word(n) + empty, ty: u32(VOID), syn },
+            )
+            to := pool.reference(held, true, false)
+            made := ed.insert(
+                Insert { block, pos, tag: REF, a: at, b: REF_LOCAL | REF_MUT, ty: to, syn },
+            )
+            given.push(word(n) + made)
+        let mut words = b.record(b.b[i])
+        footer := words.split_off(b.call_args(i).len())
+        words.extend(given)
+        words.extend(footer)
+        b.b[i] = push_record(b, &words)
+    ed.apply(b, &t)
+
+## Has each default of a local function keep its rooms in its caller's: `defaults` has
+## the local that holds each one's closure, and its sub-body. The new number of each
+## instruction, `.None` where no default needs one.
+pub fn keep_local(
+    pool: &mut Pool,
+    b: &mut Body,
+    defaults: &List[(u32, u32)],
+    option: u32,
+    name: u32,
+) -> Result[List[u32]?, string]:
+    all := [for (_, sub) in defaults => sub]
+    found := rooms(pool, b, &all)
+    if found.all(fn(of: &List[Room]): of.is_empty()):
+        return .Ok(.None)
+    first := fill(pool, b, &all, &found, option, name)?
+    let mut of_sub: Map[u32, List[u32]] = {}
+    let mut of_local: Map[u32, List[u32]] = {}
+    for k in 0..defaults.len():
+        tys := [for r in &found[k] => r.ty]
+        if tys.is_empty():
+            continue
+        let (own, sub) = defaults[k]
+        b.local_ty[usize(own)] = takes(pool, b.local_ty[usize(own)], option, &tys)
+        of_sub[sub] = tys.clone()
+        of_local[own] = tys
+    # The types of the rooms that each value which is a default asks for.
+    let mut asks: Map[u32, List[u32]] = {}
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            let .Some(tys) = of_sub.get(&b.a[i]) else:
+                continue
+            let mut at = tys.clone()
+            if b.is_instantiation(i):
+                row := b.record(b.b[i])
+                args := pool.list_items(row[3])
+                item := b.item
+                pool.subst_many(&mut at, fn(owner: u32, k: u16) -> u32?:
+                    if owner != item || u32(k) < row[2]:
+                        .None
+                    else:
+                        args.get(usize(u32(k) - row[2]))
+                )
+                asks[word(i)] = at.clone()
+            b.ty[i] = takes(pool, b.ty[i], option, &at)
+        else if b.tags[i] == READ:
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    let .Some(tys) = of_local.get(&l) else:
+                        continue
+                    b.ty[i] = b.local_ty[usize(l)]
+                    asks[word(i)] = tys.clone()
+                .None => pass
+    let mut calls: List[Ask] = []
+    for i in 0..b.len():
+        if b.tags[i] == CALL_VALUE:
+            match asks.remove(&b.a[i]):
+                .Some(tys) => calls.push(Ask { call: word(i), tys })
+                .None => pass
+    if !asks.is_empty():
+        return .Err("a local function's default has a use that is no call")
+    if calls.is_empty():
+        return .Ok(.Some(first))
+    second := give(pool, b, option, name, &calls)?
+    .Ok(.Some([for i in &first => if *i == NONE: NONE else: second[usize(*i)]]))
+
+# Function type `t` with a parameter for each room of `tys` past its own.
+fn takes(pool: &mut Pool, t: u32, option: u32, tys: &List[u32]) -> u32:
+    let .Fn(params, result, row, suspends, inputs, deps) = pool.get(t) else:
+        return t
+    let mut all = pool.list_items(params)
+    for ty in tys:
+        held := pool.applied(option, *ty)
+        all.push(pool.reference(held, true, false))
+    pool.intern_ty(&.Fn(pool.list(&all), result, row, suspends, inputs, deps))
+
+# The tests' `Option` and name of a room.
+let OPTION: u32 = 9
+let ROOM: u32 = 3
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.tir.body.{KIND_DEFAULT, KIND_FN, Place, PlaceRoot, Proj}
+    use pkg.tir.builder.{TirBuilder, builder}
+    use pkg.tir.tag.{C_REF_TO_TRAIT_VALUE, NEW_STRUCT}
+    use pkg.tir.verify.verify_checked
+    use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, STRING, new_pool}
+
+    # A default under construction, and the types that it names: a struct, a counted
+    # and a local reference to it, and a string.
+    struct Case:
+        pool: *mut Pool
+        t: TirBuilder
+        own: u32
+        counted: u32
+        near: u32
+
+    fn case_() -> Case:
+        let mut pool = box(new_pool())
+        own := pool.intern_ty(&.Adt(.Declared(5), EMPTY_LIST))
+        counted := pool.reference(own, false, true)
+        near := pool.reference(own, false, false)
+        Case { pool, t: builder(2, KIND_DEFAULT), own, counted, near }
+
+    impl Case:
+        fn make(&mut self, ty: u32) -> u32:
+            self.t.call(&.Item(7, 0), &[], &.None, ty, 1)
+
+        fn refer(&mut self, root: PlaceRoot, proj: List[Proj]) -> u32:
+            at := self.t.place(&Place { root, proj })
+            self.t.emit(REF, at, REF_LOCAL, self.near, 1)
+
+        fn hold(&mut self, v: u32, ty: u32) -> u32:
+            l := self.t.local(ty, 4, L_ASSIGNED, 1)
+            self.t.set(l, v, 1)
+            l
+
+    # The rooms of the default whose value `of` makes. Once they are filled, its value
+    # refers to nothing of its own any more.
+    fn judge(name: string, of: fn(&mut Case) -> u32, want: List[string]) -> void:
+        let mut c = case_()
+        let mut pool = c.pool
+        root := c.t.open_block()
+        v := of(&mut c)
+        ty := c.t.body.value_ty(v).unwrap_or(NONE)
+        last := c.t.close_block(root, v, ty, 1)
+        let mut b = c.t.finish(last, &[], &[]).unwrap_or_else(fn(errs): panic(errs[0].what))
+        found := rooms(pool, &b, &[0])[0].clone()
+        locals := b.local_ty.len()
+        _ := fill(pool, &mut b, &[0], &[found.clone()], OPTION, ROOM)
+            .unwrap_or_else(fn(e): panic(e))
+        errs := verify_checked(&b)
+        assert(errs.is_empty(), reason="$name: ${errs.get(0).map_or("", fn(e): e.what)}")
+        assert_equal(b.local_ty.len(), locals + found.len(), reason=name)
+        for k in 0..found.len():
+            held := pool.applied(OPTION, found[k].ty)
+            assert_equal(b.local_ty[locals + k], pool.reference(held, true, false), reason=name)
+            assert_equal(b.local_name[locals + k], ROOM, reason=name)
+        assert(rooms(pool, &b, &[0])[0].is_empty(), reason=name)
+        names := { c.own: "Own", c.counted: "*Own", u32(STRING): "string" }
+        of_room := fn(r: &Room) -> string:
+            at := match r.of:
+                .Local(l) => "\$$l"
+                .Value(v) => "%$v"
+            "$at ${names.get(&r.ty).copied().unwrap_or("?")}"
+        assert_equal([for r in &found => of_room(r)], want, reason=name)
+
+    it("keeps each temporary that the value refers to, and no other"):
+        judge("a part of a counted value", fn(c: &mut Case) -> u32:
+            v := c.make(c.counted)
+            c.refer(.Value(v), [.Deref, .Field(0)])
+        , ["%0 *Own"])
+        judge("a part of a local, but not of one that it moved from", fn(c: &mut Case) -> u32:
+            v := c.make(c.own)
+            from := c.hold(v, c.own)
+            moved := c.t.get(from, READ_COPY, c.own, 1)
+            to := c.hold(moved, c.own)
+            c.refer(.Local(to), [.Field(0)])
+        , ["\$1 Own"])
+        judge("each of two in a struct, through a local", fn(c: &mut Case) -> u32:
+            x := c.make(c.counted)
+            y := c.make(c.own)
+            l := c.hold(y, c.own)
+            fields := [c.refer(.Value(x), [.Deref]), c.refer(.Local(l), [])]
+            both := c.pool.list(&[c.near, c.near])
+            pair := c.pool.intern_ty(&.Adt(.Declared(6), both))
+            v := c.t.emit(NEW_STRUCT, NONE, c.t.record(&fields), pair, 1)
+            p := c.hold(v, pair)
+            c.t.get(p, READ_COPY, pair, 1)
+        , ["\$0 Own", "%0 *Own"])
+        judge("the receiver of a call that gives a reference", fn(c: &mut Case) -> u32:
+            v := c.make(c.counted)
+            c.t.call(&.Item(8, 0), &[v], &.None, c.near, 1)
+        , ["%0 *Own"])
+        judge("what a trait value is made of", fn(c: &mut Case) -> u32:
+            v := c.make(c.counted)
+            l := c.hold(c.refer(.Value(v), [.Deref]), c.near)
+            trait_ := c.pool.intern_ty(&.TraitValue(6, EMPTY_LIST, []))
+            inner := c.t.open_block()
+            x := c.t.get(l, READ_COPY, c.near, 1)
+            y := c.t.coerce(C_REF_TO_TRAIT_VALUE, NONE, x, trait_, 1)
+            blk := c.t.close_block(inner, y, trait_, 1)
+            c.t.emit(REF_DYN, blk, NONE, c.pool.reference(trait_, false, false), 1)
+        , ["%0 *Own"])
+        judge("an argument before it, which is its caller's", fn(c: &mut Case) -> u32:
+            p := c.t.local(c.counted, 4, L_PARAM, 1)
+            c.refer(.Local(p), [.Deref, .Field(0)])
+        , [])
+        judge("a value that refers to nothing", fn(c: &mut Case) -> u32:
+            v := c.make(c.counted)
+            at := c.t.place(&Place { root: .Value(v), proj: [.Deref, .Field(0)] })
+            c.t.emit(READ, at, READ_COPY, u32(STRING), 1)
+        , [])
+
+    it("a call gives an empty local for each room"):
+        let mut c = case_()
+        let mut pool = c.pool
+        c.t = builder(1, KIND_FN)
+        root := c.t.open_block()
+        first := c.make(c.own)
+        l := c.hold(first, c.own)
+        given := c.refer(.Local(l), [])
+        args := c.t.call_args_record(&[given], &.None)
+        target := c.t.record(&[2, 0])
+        omitted := c.t.emit(DEFAULT_CALL, target, args, c.near, 1)
+        _ := c.t.call(&.Item(3, 0), &[given, omitted], &.None, u32(VOID), 1)
+        last := c.t.close_block(root, NONE, u32(VOID), 1)
+        let mut b = c.t.finish(last, &[], &[]).unwrap_or_else(fn(errs): panic(errs[0].what))
+        calls := [for i in 0..b.len() if b.tags[i] == DEFAULT_CALL => word(i)]
+        ask := Ask { call: calls[0], tys: [c.own, c.counted] }
+        _ := give(pool, &mut b, OPTION, ROOM, &[ask]).unwrap_or_else(fn(e): panic(e))
+        assert(verify_checked(&b).is_empty())
+        passed := [for i in 0..b.len() if b.tags[i] == DEFAULT_CALL => b.call_args(i).len()]
+        assert_equal(passed, [3])
+        assert_equal(
+            b.local_ty.slice(1, b.local_ty.len()),
+            [pool.applied(OPTION, c.own), pool.applied(OPTION, c.counted)],
+        )
+        empty := [for i in 0..b.len() if b.tags[i] == NEW_VARIANT => b.a[i]]
+        assert_equal(empty, [0, 0])
+
+    # A function whose local function's default gives a part of a counted value, held in
+    # a local that a call reads, or that the function returns (`leaks`).
+    fn with_closure(leaks: bool) -> Result[(Body, *mut Pool, u32, u32), string]:
+        let mut c = case_()
+        let mut pool = c.pool
+        let (counted, near) = (c.counted, c.near)
+        c.t = builder(1, KIND_FN)
+        of := c.pool.fn_ty(EMPTY_LIST, c.near, EMPTY_ROW)
+        root := c.t.open_block()
+        sub := c.t.open_sub(&[])
+        inner := c.t.open_block()
+        v := c.make(c.counted)
+        part := c.refer(.Value(v), [.Deref])
+        body := c.t.close_block(inner, part, c.near, 1)
+        l := c.hold(c.t.close_sub(&sub, body, of, 1), of)
+        f := c.t.get(l, READ_COPY, of, 1)
+        args := c.t.call_args_record(&[], &.None)
+        let mut gives: u32 = NONE
+        if leaks:
+            gives = f
+        else:
+            _ := c.t.emit(CALL_VALUE, f, args, c.near, 1)
+        ty := if leaks: of else: u32(VOID)
+        last := c.t.close_block(root, gives, ty, 1)
+        let mut b = c.t.finish(last, &[], &[]).unwrap_or_else(fn(errs): panic(errs[0].what))
+        assert(keep_local(pool, &mut b, &[(l, 1)], OPTION, ROOM)?.is_some())
+        .Ok((b, pool, counted, near))
+
+    it("a local function's default asks for its rooms in its type"):
+        let (b, pool, counted, near) = with_closure(false).unwrap_or_else(fn(e): panic(e))
+        let mut pool = pool
+        errs := verify_checked(&b)
+        assert(errs.is_empty(), reason=errs.get(0).map_or("", fn(e): e.what))
+        held := pool.applied(OPTION, counted)
+        asks := pool.list(&[pool.reference(held, true, false)])
+        want := pool.fn_ty(asks, near, EMPTY_ROW)
+        shown := [for i in 0..b.len() if b.tags[i] == CLOSURE => b.ty[i]]
+        assert_equal(shown, [want])
+        assert_equal(b.local_ty[0], want)
+        assert_equal(b.local_ty.filter(fn(t: &u32): *t == held).len(), 1)
+        assert_equal(b.sub_params[1]._1, 1)
+        given := [for i in 0..b.len() if b.tags[i] == CALL_VALUE => b.call_args(i).len()]
+        assert_equal(given, [1])
+
+    it("refuses a default of a local function that is more than called"):
+        assert_equal(
+            with_closure(true).err(),
+            .Some("a local function's default has a use that is no call"),
+        )

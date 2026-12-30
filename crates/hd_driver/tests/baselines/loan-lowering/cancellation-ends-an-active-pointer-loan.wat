@@ -2593,7 +2593,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t4 i32) (local $t6 i32) (local $alignment i32) (local $t5 i32) (local $capacity i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $capacity i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 35 |     p := box(Slots { items: ["held"] })
     global.get $stack
     global.get $stack_limit
@@ -2671,13 +2671,13 @@
           if
             i32.const 16
             call $alloc
-            local.tee $alignment
+            local.tee $t5
             i32.const 1
             i32.store $heap
-            local.get $alignment
+            local.get $t5
             i32.const 0
             i32.store $heap offset=4
-            local.get $alignment
+            local.get $t5
             i32.const 8
             i32.add
             local.tee $provider1
@@ -2690,35 +2690,35 @@
             i32.const 36
             i32.const 1
             call $rt:new/class-3
-            local.tee $alignment
+            local.tee $t5
             local.get $provider1
             i32.store $heap
-            local.get $alignment
+            local.get $t5
             i32.const 1
             i32.store $heap offset=4
-            local.get $alignment
+            local.get $t5
             i32.const 1
             i32.store $heap offset=8
-            local.get $alignment
+            local.get $t5
             i32.const 1
             i32.store $heap offset=12
-            local.get $alignment
+            local.get $t5
             i32.const 1
             i32.store $heap offset=16
-            local.get $alignment
+            local.get $t5
             i32.const 1
             i32.store $heap offset=20
-            local.get $alignment
+            local.get $t5
             i32.const 1
             i32.store $heap offset=24
-            local.get $alignment
+            local.get $t5
             i32.const 1
             i32.store $heap offset=28
-            local.get $alignment
+            local.get $t5
             i32.const 1
             i32.store $heap offset=32
             local.get $t1
-            local.get $alignment
+            local.get $t5
             i32.store $heap offset=16
     ;; 36 |     println(race!(held(p, p), quick()))
             local.get $t1
@@ -2762,32 +2762,32 @@
             local.set $capacity
             i32.const 16
             call $alloc
-            local.tee $provider0.vtable
+            local.tee $provider0
             i32.const 1
             i32.store $heap
-            local.get $provider0.vtable
+            local.get $provider0
             i32.const 0
             i32.store $heap offset=4
-            local.get $provider0.vtable
+            local.get $provider0
             i32.const 8
             i32.add
             local.tee $t5
-            local.set $provider0.vtable
-            local.set $alignment
-            local.get $provider0.vtable
-            local.get $alignment
+            local.set $provider0
+            local.set $t6
+            local.get $provider0
+            local.get $t6
             i32.store $heap
             local.get $capacity
             local.get $t5
             i32.const 4
             i32.add
-            local.set $alignment
+            local.set $t6
             local.set $capacity
-            local.get $alignment
+            local.get $t6
             local.get $capacity
             i32.store $heap
             local.get $t5
-            local.set $alignment
+            local.set $t6
             i32.const 2
             local.set $capacity
             i32.const 2
@@ -2818,7 +2818,7 @@
                 local.set $provider0
               end
               local.get $provider0
-              local.get $alignment
+              local.get $t6
               local.get $t5
               local.get $capacity
               call $"race[string]"
@@ -2854,7 +2854,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $alignment
+                local.set $t6
                 br 5
               end
               local.get $provider0
@@ -2879,7 +2879,7 @@
             local.set $provider0.vtable
             if
               i32.const 1
-              local.set $alignment
+              local.set $t6
               br 4
             end
             local.get $provider0.vtable
@@ -2911,7 +2911,7 @@
               end
             end
             i32.const 1
-            local.set $t6
+            local.set $t7
             br 1
           end
           local.get $provider1.vtable
@@ -3025,7 +3025,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame
@@ -3065,7 +3065,7 @@
     local.get $provider0.vtable
     i32.store $heap offset=16
     local.get $frame
-    local.get $alignment
+    local.get $t6
     i32.store $heap offset=8
     local.get $frame
     local.get $frame

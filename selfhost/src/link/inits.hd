@@ -126,8 +126,11 @@ fn skip_quiet(l: &mut Linker) -> void:
 
 # Whether `s` is an entry helper that calls an init of `keys` itself.
 fn calls_any(s: &Sym, keys: &Set[Hash128]) -> bool:
-    let .Helper(.Shaped(h)) = s else:
+    let .Helper(h) = s else:
         return false
+    let .Shaped(h) = h else:
+        # A thread runs those of the runtime that it needs itself.
+        return h == Helper.ThreadStart
     match &*h:
         .EntryInit(inits) =>
             inits.any(fn(i): keys.contains(&i._0))
@@ -178,6 +181,14 @@ tests:
         settle(&mut l, &Settings {})
         assert_equal(body(&l, 0), "call 3; i32 7; If; Unreachable; End; i32 7; global.set 1")
         assert(l.p.quiet_inits.contains(&key(1)) && !l.p.quiet_inits.contains(&key(2)))
+        assert_equal(body(&l, 1), "gone")
+
+    it("a thread that runs the runtime's inits leaves out one that does nothing"):
+        let mut l = program("i32 7; global.set 0", "call 0")
+        l.p.rt_insts = [key(1), key(2)].into_iter().collect()
+        l.retained.push(l.name(&.Helper(.ThreadStart)))
+        l.reach()
+        settle(&mut l, &Settings {})
         assert_equal(body(&l, 1), "gone")
         assert(body(&l, 3).contains("call 2"))
 

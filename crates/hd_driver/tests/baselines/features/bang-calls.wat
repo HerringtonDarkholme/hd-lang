@@ -411,7 +411,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $size i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $block i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 20 |     race!(label(a), label(b)).len()
     global.get $stack
     global.get $stack_limit
@@ -491,14 +491,14 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
-            local.set $a.1
+            local.set $block
             local.set $t5
             call $rt:frame'2
             local.tee $t6
             local.get $t5
             i32.store $heap offset=24
             local.get $t6
-            local.get $a.1
+            local.get $block
             i32.store $heap offset=28
             local.get $t6
             local.get $t1
@@ -511,31 +511,31 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=12
-            local.set $a.1
+            local.set $block
             local.set $t5
             call $rt:frame'2
             local.tee $t6
             local.get $t5
             i32.store $heap offset=24
             local.get $t6
-            local.get $a.1
+            local.get $block
             i32.store $heap offset=28
             i32.const 16
             call $alloc
-            local.tee $a.1
+            local.tee $block
             i32.const 1
             i32.store $heap
-            local.get $a.1
+            local.get $block
             i32.const 0
             i32.store $heap offset=4
-            local.get $a.1
+            local.get $block
             i32.const 8
             i32.add
             local.tee $t5
             local.set $a.0
-            local.set $size
+            local.set $block
             local.get $a.0
-            local.get $size
+            local.get $block
             i32.store $heap
             local.get $t5
             local.get $t6
@@ -545,7 +545,7 @@
             i32.const 2
             local.set $t5
             i32.const 2
-            local.set $size
+            local.set $block
           end
           block
             block
@@ -571,7 +571,7 @@
               end
               local.get $a.0
               local.get $t6
-              local.get $size
+              local.get $block
               local.get $t5
               call $"race[string]"
               local.set $a.1

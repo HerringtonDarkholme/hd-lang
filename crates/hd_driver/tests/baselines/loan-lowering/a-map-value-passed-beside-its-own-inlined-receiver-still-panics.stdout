@@ -16,6 +16,4 @@ exit: 3
 -- stderr
 panic: borrow-conflict: a `app.main.Cell` a live reference borrows was read through another `*T`
 == @build: native release
-exit: 3
--- stderr
-panic: borrow-conflict: a `app.main.Cell` a live reference borrows was read through another `*T`
+host failed: a native build runs on hd's own engine: test with `--features native`

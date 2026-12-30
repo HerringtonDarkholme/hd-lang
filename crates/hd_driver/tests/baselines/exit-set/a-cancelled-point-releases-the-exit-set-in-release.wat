@@ -389,7 +389,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t5 i32) (local $bytes i64) (local $capacity i32) (local $t4 i32) (local $item i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t5 i32) (local $capacity i32) (local $t4 i32) (local $item i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 20 |     println("${race!(slow("x"), quick())}")
     global.get $stack
     global.get $stack_limit
@@ -474,23 +474,23 @@
             local.set $t4
             i32.const 16
             call $alloc
-            local.tee $provider0.vtable
+            local.tee $provider0
             i32.const 1
             i32.store $heap
-            local.get $provider0.vtable
+            local.get $provider0
             i32.const 0
             i32.store $heap offset=4
-            local.get $provider0.vtable
+            local.get $provider0
             i32.const 8
             i32.add
-            local.tee $provider0
-            local.set $provider0.vtable
+            local.tee $provider0.vtable
+            local.set $provider0
             local.set $item
-            local.get $provider0.vtable
+            local.get $provider0
             local.get $item
             i32.store $heap
             local.get $t4
-            local.get $provider0
+            local.get $provider0.vtable
             i32.const 4
             i32.add
             local.set $capacity
@@ -498,7 +498,7 @@
             local.get $capacity
             local.get $t4
             i32.store $heap
-            local.get $provider0
+            local.get $provider0.vtable
             local.set $capacity
             i32.const 2
             local.set $item
@@ -610,7 +610,7 @@
           end
           local.get $provider1
           i64.extend_i32_u
-          local.tee $bytes
+          local.tee $value
           call $unsigned_width
           local.tee $provider0.vtable
           local.tee $provider1.vtable
@@ -632,7 +632,7 @@
               i32.const 1
               i32.sub
               local.tee $provider0.vtable
-              local.get $bytes
+              local.get $value
               i64.const 10
               i64.rem_u
               i32.wrap_i64
@@ -641,10 +641,10 @@
               i32.const 48
               i32.add
               i32.store8 $heap
-              local.get $bytes
+              local.get $value
               i64.const 10
               i64.div_u
-              local.tee $bytes
+              local.tee $value
               i64.eqz
               br_if 1
               br 0

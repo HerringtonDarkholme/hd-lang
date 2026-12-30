@@ -266,19 +266,14 @@
       local.get $t0
       local.get $t10
       i32.store $heap offset=16
-      block
-        block
-          i32.const 0
-          local.get $t0
-          i32.load $heap offset=16
-          i32.lt_u
-          if
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=16
-          end
-          br 1
-        end
+      i32.const 0
+      local.get $t0
+      i32.load $heap offset=16
+      i32.lt_u
+      if
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=16
       end
       local.get $t0
       i32.const 8
@@ -483,19 +478,14 @@
         local.set $t8
         br 1
       end
-      block
-        block
-          i32.const 0
-          local.get $t0
-          i32.load $heap offset=16
-          i32.lt_u
-          if
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=16
-          end
-          br 1
-        end
+      i32.const 0
+      local.get $t0
+      i32.load $heap offset=16
+      i32.lt_u
+      if
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=16
       end
       local.get $t6
       local.get $t2

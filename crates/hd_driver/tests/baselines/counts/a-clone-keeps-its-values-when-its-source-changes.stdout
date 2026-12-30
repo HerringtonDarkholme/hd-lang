@@ -4,13 +4,9 @@ exit: 0
 -- stdout
 cow ok
 == @build: native release
-exit: 0
--- stdout
-cow ok
+host failed: a native build runs on hd's own engine: test with `--features native`
 == @build: native release checked
-exit: 0
--- stdout
-cow ok
+host failed: a native build runs on hd's own engine: test with `--features native`
 == @build: v8 release
 exit: 0
 -- stdout

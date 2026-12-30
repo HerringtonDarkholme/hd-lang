@@ -258,6 +258,27 @@ tests:
         assert(skipped.tags[usize(exit)] != RETURN)
         assert(valid(&skipped))
 
+    it("fold drops a redundant tail void return and its empty scope"):
+        let mut b = builder(1, KIND_FN)
+        root := b.open_block()
+        zero := flag(&mut b, 0)
+        cond := b.prim(P_NOT, &[zero], u32(BOOL), NONE)
+        yes := b.open_block()
+        exit := b.emit(RETURN, NONE, NONE, NEVER, NONE)
+        yes_at := b.close_block(yes, NONE, NEVER, NONE)
+        arms := b.record(&[yes_at, NONE])
+        branch := usize(b.emit(IF, cond, arms, VOID, NONE))
+        _ := call(&mut b, 2, &[], VOID)
+        at := b.close_block(root, NONE, VOID, NONE)
+        body := close(b, at)
+        out := fold(&body, fn(_t: u32): .None, false, 32).unwrap()
+        assert(gone(&out, exit))
+        assert(gone(&out, u32(branch)))
+        assert(!out.tags.contains(&RETURN))
+        assert(!out.tags.contains(&SCOPE))
+        assert(!out.tags.contains(&CALL))
+        assert(valid(&out))
+
     it("a decided branch drops the other arm's call and keeps every index"):
         let (b, two, three) = decide(fn(b):
             p := b.local(u32(BOOL), 0, L_PARAM, NONE)

@@ -10,12 +10,4 @@ log 261 1799 1799 1
 [1, 1, 1]
 1/0 41/40
 == @build: native release
-exit: 0
--- stdout
-10/9 10/9 10/9 10/9 10/9
-log 261 1799 1799 1
-[5, -1, -1, -1] 1 6
-2 9 [1, 1, 1, 2, 2, 2]
-[3, 3, 3, 3, 4, 4, 4, 4]
-[1, 1, 1]
-1/0 41/40
+host failed: a native build runs on hd's own engine: test with `--features native`

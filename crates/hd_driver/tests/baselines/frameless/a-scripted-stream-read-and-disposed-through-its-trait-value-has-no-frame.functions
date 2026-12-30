@@ -701,6 +701,7 @@ std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/collections.list/grow_one#0 [u8]
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/collections.list/grow_one#0 [std.net.ScriptedConnection?]
 std/rt.alloc/reclaim#0
