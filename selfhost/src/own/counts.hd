@@ -18,6 +18,7 @@ use pkg.own.call_row.{Wanted, wanted}
 use pkg.own.cold
 use pkg.own.cold.sub_bodies
 use pkg.own.cx.OwnCx
+use pkg.own.shared.TopoCache
 use pkg.own.draft.{ONCE, POINTER, TEXT, draft, facts}
 use pkg.own.overwrites
 use pkg.own.retains
@@ -359,13 +360,20 @@ fn operation(b: &Body, cx: *dyn OwnCx, i: usize, out: &mut List[Wanted]) -> void
 ## replaces is released, a borrowed result is retained, and every other
 ## operation's and boundary's counts are stated. `empty` names the stores
 ## known to find their places empty. An error is a compiler bug.
-pub fn state_counts(b: &mut Body, cx: *dyn OwnCx, empty: &List[u32]) -> Result[void, string]:
-    topo := topology(b)
+pub fn state_counts(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    empty: &List[u32],
+    cache: &mut TopoCache,
+) -> Result[void, string]:
+    cache.ensure(b)?
     let mut ed = edits()
-    overwrites.plan(b, cx, &topo, empty, &mut ed)
-    taken_by := consumers(b, &topo, cx, &operand_table(b))
-    retains.plan(b, cx, &topo, &taken_by, &mut ed)?
-    run(b, cx, &topo, &taken_by, ed)?
+    overwrites.plan(b, cx, &cache.topo, empty, &mut ed)
+    taken_by := consumers(b, &cache.topo, cx, &operand_table(b))
+    retains.plan(b, cx, &cache.topo, &taken_by, &mut ed)?
+    queue(b, cx, &cache.topo, &taken_by, &mut ed)
+    cache.apply_void(b, ed)?
+    finish_anchors(b)
     overwrites.anchor(b)
     .Ok(())
 
@@ -381,6 +389,19 @@ pub fn run(
     ed: Edits,
 ) -> Result[void, string]:
     let mut ed = ed
+    queue(b, cx, topo, taken_by, &mut ed)
+    if !ed.is_empty():
+        _ := ed.apply(b, topo)?
+    finish_anchors(b)
+    .Ok(())
+
+fn queue(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    taken_by: &List[u32],
+    ed: &mut Edits,
+) -> void:
     all := expected(b, cx, topo, taken_by)
     let mut stated: Set[(u32, u32, u32, u32)] = Set::new()
     if !all.is_empty():
@@ -415,7 +436,8 @@ pub fn run(
             b.syn[t]
         record := w.info.write(b)
         _ := ed.insert(Insert { block, pos, tag: w.tag, a: w.target, b: record, ty: VOID, syn })
-    _ := ed.apply(b, topo)?
+
+fn finish_anchors(b: &mut Body) -> void:
     retains.anchor(b)
     if !b.anchors.is_empty():
         for i in 0..b.len():
@@ -424,7 +446,6 @@ pub fn run(
                     if info.at == AT_OPERATION:
                         b.anchors[i] = b.anchors[usize(b.a[i])]
                 .None => pass
-    .Ok(())
 
 # A body that waits twice and makes a closure over a text, twice over.
 fn waiting() -> Body:

@@ -27,12 +27,10 @@ struct Kind:
 impl Kind:
     # The place of `id`, a new one for an id not there yet.
     fn put(&mut self, id: u32) -> u32:
-        match self.at.get(id):
-            .Some(place) => return place
-            .None => pass
-        place := word(self.all.len())
-        self.all.push(id)
-        self.at.set(id, place)
+        next := word(self.all.len())
+        place := self.at.get_or_insert(id, next)
+        if place == next:
+            self.all.push(id)
         place
 
 ## The ids that one body names, each once, in the order its columns come to

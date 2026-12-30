@@ -37,6 +37,7 @@ use std.testing.{assert, assert_equal}
 use pkg.own.appends
 use pkg.own.cold
 use pkg.own.cx.OwnCx
+use pkg.own.shared.{TopoCache, topo_cache, verified_topo_cache}
 use pkg.own.drop_flags.{
     cells,
     is_local,
@@ -651,7 +652,7 @@ fn leave(topo: &Topology, x: usize, gone: &mut List[bool], blocks: &mut List[u32
 
 # Each move leaves its place empty, a statement after its counts, but a
 # move out of a value read only by parts, which nothing reads again.
-fn empty_moved(b: &mut Body) -> Result[void, string]:
+fn empty_moved(b: &mut Body, cache: &mut TopoCache) -> Result[void, string]:
     let mut moves: List[usize] = []
     let of_value = false
     for i in 0..b.len():
@@ -660,14 +661,14 @@ fn empty_moved(b: &mut Body) -> Result[void, string]:
             of_value = of_value || b.a[i] & BARE_LOCAL == 0
     if moves.is_empty():
         return .Ok(())
-    topo := topology(b)
+    cache.ensure(b)?
     let mut ed = edits()
     # Only a move out of a value's part asks how the value is read.
     by_parts := if of_value: part_read_only(b) else: []
     for i in moves:
-        if topo.blk[i] == NONE || leaves_no_place(b, &by_parts, i):
+        if cache.topo.blk[i] == NONE || leaves_no_place(b, &by_parts, i):
             continue
-        let (blk, pos) = after(b, &topo, i)
+        let (blk, pos) = after(b, &cache.topo, i)
         args := push_record(b, &[])
         _ := ed.insert(
             Insert {
@@ -680,8 +681,7 @@ fn empty_moved(b: &mut Body) -> Result[void, string]:
                 syn: b.syn[i],
             },
         )
-    _ := ed.apply(b, &topo)?
-    .Ok(())
+    cache.apply_void(b, ed)
 
 # The flags of each root whose releases read them. A cell's are its slots,
 # which are the backend's, but a slot's whole flag, which says whether it
@@ -788,11 +788,14 @@ fn site(
 
 ## Writes `b`'s exit set and elaborates its releases. An error is a flag
 ## under a part that does not open, or a refused renumbering.
-pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    empty_moved(b)?
+pub fn elaborate(b: &mut Body, cx: *dyn OwnCx, verify: bool = false) -> Result[void, string]:
+    let mut cache = if verify: verified_topo_cache() else: topo_cache()
+    empty_moved(b, &mut cache)?
+    cache.after(b, "empty_moved")?
     let (in_cell, in_slot) = cells(b)
     n := b.len()
-    topo := topology(b)
+    cache.ensure(b)?
+    topo := cache.topo
     let mut boxed: Set[u32] = Set::new()
     declared := declarations(b, &topo.sub)
     for l in 0..declared.len():
