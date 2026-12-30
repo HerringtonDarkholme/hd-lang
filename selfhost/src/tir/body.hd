@@ -10,6 +10,7 @@
 ## A value word is an instruction's number, or, with [`CONST_BIT`] set, a
 ## row of the body's constants. A definition, a type, a type list and a
 ## symbol are this run's numbers.
+use std.meta.inline
 use std.ops.Fn
 use std.testing.assert
 use pkg.tir.tag.{
@@ -527,6 +528,7 @@ pub fn calls_signature(tag: u8) -> bool:
     is_call(tag) || tag == CALL_VALUE
 
 ## Whether `tag` has an argument record with a provider footer.
+@inline
 pub fn has_footer(tag: u8) -> bool:
     takes_call_loans(tag) || tag == DEFAULT_CALL
 
@@ -582,6 +584,7 @@ impl Body:
 
     ## The `extra` position of call `i`'s provider kind word; `.None` for a
     ## noncall and for a record too short to hold a footer.
+    @inline
     pub fn call_footer(&self, i: usize) -> usize?:
         if !has_footer(self.tags.get(i)?):
             return .None

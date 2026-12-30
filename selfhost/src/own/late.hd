@@ -13,6 +13,7 @@ use std.testing.assert_equal
 use pkg.own.cx.OwnCx
 use pkg.own.places.{may_alias_storage, read_roots, root_local}
 use pkg.own.shape.tracked
+use pkg.own.shared.{TopoCache, topo_cache}
 use pkg.tir.body.{Body, CAP_COPY, LOAN_ACTIVATE, READ_COPY, READ_MOVE, REF_MUT, word}
 use pkg.tir.facts.{only_fields, shares}
 use pkg.tir.slots.{Loc, Operand, Use, operands}
@@ -35,7 +36,7 @@ use pkg.tir.tag.{
     REF,
     STORE,
 }
-use pkg.tir.topo.{Root, is_await, topology, view}
+use pkg.tir.topo.{Root, is_await, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.VOID
 
@@ -55,7 +56,7 @@ fn takes(tag: u8) -> bool:
         || tag == NEW_TUPLE
     )
 
-pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
     let mut t = Tables {}
     let mut uses: List[u32] = []
     # Per instruction, the `LoanBegin` that takes its loan, and the one that
@@ -95,7 +96,7 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
                 found.push((word(v), word(i), op.at))
     if found.is_empty():
         return .Ok(())
-    topo := topology(b)
+    cache.ensure(b)?
     let mut ed = edits()
     # A moved read's loan moves with it, and the begin's closes follow.
     let mut closes: Map[u32, List[u32]] = {}
@@ -106,12 +107,12 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     for (v, i, at) in &found:
         x := usize(v)
         c := usize(i)
-        if topo.blk[x] == NONE || topo.blk[x] != topo.blk[c]:
+        if cache.topo.blk[x] == NONE || cache.topo.blk[x] != cache.topo.blk[c]:
             continue
         e := ed.insert(
             Insert {
-                block: topo.blk[c],
-                pos: topo.pos[c],
+                block: cache.topo.blk[c],
+                pos: cache.topo.pos[c],
                 tag: b.tags[x],
                 a: b.a[x],
                 b: b.b[x],
@@ -130,8 +131,8 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
             if row != NONE:
                 made := ed.insert(
                     Insert {
-                        block: topo.blk[c],
-                        pos: topo.pos[c],
+                        block: cache.topo.blk[c],
+                        pos: cache.topo.pos[c],
                         tag: LOAN_BEGIN,
                         a: word(n) + e,
                         b: b.b[usize(row)],
@@ -147,8 +148,7 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
                 for close in rows:
                     b.a[usize(*close)] = word(n) + moved
             .None => pass
-    _ := ed.apply(b, &topo)?
-    .Ok(())
+    cache.apply_void(b, ed)
 
 # The local whose place `Read copy` or `Ref` `v` names, when the place is
 # the local or a field path of it.
@@ -254,7 +254,7 @@ tests:
         all := d.part(l, [], mode, PAIR)
         _ := d.call(9, [name, all], TEXT)
         let mut b = d.body()
-        match run(&mut b, facts()):
+        match run(&mut b, facts(), &mut topo_cache()):
             .Ok(_) => pass
             .Err(why) => panic(why)
         reads := [for i in 0..b.len() if b.tags[i] == READ => i]
@@ -277,7 +277,7 @@ tests:
         _ := d.call(9, [p, again], TEXT)
         _ := d.b.emit(LOAN_CLOSE, begin, NONE, VOID, 1)
         let mut b = d.body()
-        run(&mut b, facts()).unwrap()
+        run(&mut b, facts(), &mut topo_cache()).unwrap()
         first := b.tags.index_of(&LOAN_BEGIN).unwrap()
         site := b.a[first]
         assert_equal(

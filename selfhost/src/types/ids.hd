@@ -51,6 +51,7 @@ impl Ids:
             at = (at + 1) & last
         at
 
+    @inline
     pub fn get(&self, key: u32) -> u32?:
         if self.count == 0:
             return .None
@@ -79,6 +80,35 @@ impl Ids:
                 return false
             at = (at + 1) & last
         false
+
+    ## Returns the existing value for `key`, or inserts `value` and returns it
+    ## in a single probe.
+    pub fn get_or_insert(&mut self, key: u32, value: u32) -> u32:
+        if key == NONE:
+            panic("the absent id has no entry")
+        if !self.slots.is_empty():
+            last := self.slots.len() - 1
+            let at = slot_of(key, self.shift)
+            while true:
+                w := self.slots[at]
+                found := u32(w & 0xFFFFFFFF)
+                if found == key:
+                    return u32(w >> 32)
+                if found == NONE:
+                    if 2 * (self.count + 1) <= self.slots.len():
+                        self.slots[at] = (u64(value) << 32) | u64(key)
+                        self.count += 1
+                        return value
+                    break
+                at = (at + 1) & last
+        self.grow()
+        last := self.slots.len() - 1
+        let at = slot_of(key, self.shift)
+        while self.slots[at] != EMPTY:
+            at = (at + 1) & last
+        self.slots[at] = (u64(value) << 32) | u64(key)
+        self.count += 1
+        value
 
     ## Gives `key` the value `value`, in place of the one it has.
     pub fn set(&mut self, key: u32, value: u32) -> void:
