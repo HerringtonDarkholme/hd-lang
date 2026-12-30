@@ -24,7 +24,7 @@ use pkg.emit.rt.program.{
 use pkg.emit.rt.write.{Asm, ONES}
 use pkg.emit.sym.{Counted, Helper, Sym}
 use pkg.emit.unit.Unit
-use pkg.low.build.Build
+use pkg.low.runtime.Rt
 use pkg.low.func.NO_VALUE
 
 ## The allocator's small classes, each block's bytes with its header, from
@@ -56,23 +56,23 @@ pub fn alloc(p: &Program) -> Unit:
     # n = (size + 7) & !7, refusing a wrap past the address space.
     more := b.with(.Add, size, 7)
     n := b.with(.And, more, ONES - 7)
-    b.stop_if(b.two(.LessU, n, size), "heap-exhausted: an allocation does not fit the heap")
+    b.stop_if(b.pair(.LessU, n, size), "heap-exhausted: an allocation does not fit the heap")
     at := b.starts(b.global(.HeapTop, word))
     # It fits when n <= HeapEnd - at.
     end := b.global(.HeapEnd, word)
-    left := b.two(.Sub, end, b.get(at))
-    fits := b.then(b.two(.LessU, left, n))
+    left := b.pair(.Sub, end, b.get(at))
+    fits := b.then(b.pair(.LessU, left, n))
     whole := b.with(.ShrU, n, 16)
     odd := b.with(.Unequal, b.with(.And, n, 0xFFFF), 0)
-    pages := b.two(.Add, whole, b.widen(odd))
+    pages := b.pair(.Add, whole, b.widen(odd))
     grown := b.f.add(.Grow, .Some(.I64), &[b.long_of(pages)])
     b.stop_if(b.with(.Equal, grown, ONES), "heap-exhausted: an allocation does not fit the heap")
     first := b.size_of(grown)
-    b.set_global(.HeapEnd, b.with(.Shl, b.two(.Add, first, pages), 16))
+    b.set_global(.HeapEnd, b.with(.Shl, b.pair(.Add, first, pages), 16))
     b.set(at, b.with(.Shl, first, 16))
     b.place(fits)
     given := b.get(at)
-    b.set_global(.HeapTop, b.two(.Add, given, n))
+    b.set_global(.HeapTop, b.pair(.Add, given, n))
     b.give(&[given])
     b.finish()
 
@@ -109,7 +109,7 @@ pub fn new_object(p: &Program, fixed: u32?, indexed: bool) -> Unit:
         .None =>
             collect_if_due(&mut b, p)
             most := b.size(ONES - u64(overhead))
-            b.stop_if(b.two(.LessU, most, size), "heap-exhausted: an object does not fit the heap")
+            b.stop_if(b.pair(.LessU, most, size), "heap-exhausted: an object does not fit the heap")
             b.ask_inst(p.runtime.alloc, &[b.past(size, overhead)], word)
     b.store(block, 0, b.number(1))
     word_ := match small:
@@ -143,15 +143,15 @@ pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
     # Pop the free list unless that leaves the page full.
     next := b.load(.I32, b.get(slot), 0)
     more := b.with(.LessEqualU, bump, u64(65536 - bytes))
-    b.leave(b.is_zero(b.two(.Or, next, more)), slow)
+    b.leave(b.is_zero(b.pair(.Or, next, more)), slow)
     b.store(page, 0, next)
     b.jump(have)
     # Bump unless that leaves the page full.
     b.place(empty)
     most := b.number(65536 - 2 * bytes)
-    b.leave(b.two(.LessU, most, bump), slow)
+    b.leave(b.pair(.LessU, most, bump), slow)
     b.store_small(page, 14, b.with(.ShrU, b.with(.Add, bump, u64(bytes)), 4), 2)
-    b.set(slot, b.two(.Add, page, bump))
+    b.set(slot, b.pair(.Add, page, bump))
     b.place(have)
     b.store_small(page, 12, b.with(.Add, b.load_small(.I32, page, 12, 2), 1), 2)
     b.give(&[b.get(slot)])
@@ -164,7 +164,7 @@ pub fn alloc_class(p: &Program, class: u32, bytes: u32) -> Unit:
     b.finish()
 
 ## Runs a collection when one is due.
-fn collect_if_due(b: &mut Build, p: &Program) -> void:
+fn collect_if_due(b: &mut Rt, p: &Program) -> void:
     if p.acyclic:
         return
     not := b.then(b.ask_inst(p.runtime.due, &[], .I32))
@@ -172,7 +172,7 @@ fn collect_if_due(b: &mut Build, p: &Program) -> void:
     b.place(not)
 
 ## The class in the descriptor `desc`.
-fn class_of(b: &mut Build, desc: u32) -> u32:
+fn class_of(b: &mut Rt, desc: u32) -> u32:
     own := b.with(.And, desc, u64(CLASS_MASK))
     b.with(.ShrU, own, u64(CLASS_SHIFT))
 
@@ -196,18 +196,18 @@ pub fn free_class_loaded(p: &Program) -> Unit:
 ## Puts the block on its class's freed list and goes to the label it gives;
 ## what follows, up to where that is placed, frees any other: one of no small
 ## class, or one the collector holds as a candidate.
-fn push_freed(b: &mut Build, p: &Program, block: u32, desc: u32, class: u32) -> u32:
+fn push_freed(b: &mut Rt, p: &Program, block: u32, desc: u32, class: u32) -> u32:
     done := b.label()
     held := b.with(.And, desc, u64(BUFFERED))
-    let small = b.two(.And, b.with(.Unequal, class, 0), b.is_zero(held))
+    let small = b.pair(.And, b.with(.Unequal, class, 0), b.is_zero(held))
     if p.threads:
         # A thread's instance has no table before its first allocation:
         # `free` gives it its heap first.
         table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
-        small = b.two(.And, small, b.with(.Unequal, table, 0))
+        small = b.pair(.And, small, b.with(.Unequal, table, 0))
     other := b.then(small)
     table := b.ask_inst(p.runtime.small_metadata, &[], .I32)
-    list := b.two(.Add, table, b.with(.Shl, class, 2))
+    list := b.pair(.Add, table, b.with(.Shl, class, 2))
     b.store(block, 0, b.load(.I32, list, FREED))
     b.store(list, FREED, block)
     b.jump(done)
@@ -222,14 +222,14 @@ pub fn free_frame(p: &Program) -> Unit:
     free_block(&mut b, p, block)
     b.finish()
 
-fn free_block(b: &mut Build, p: &Program, block: u32) -> void:
+fn free_block(b: &mut Rt, p: &Program, block: u32) -> void:
     if p.frees_by_class():
         b.run(.FreeClass, &[block])
     else:
         b.inst(p.runtime.free, &[block])
 
 ## Frees the block, whose descriptor is `desc`.
-pub fn free_loaded(b: &mut Build, p: &Program, block: u32, desc: u32) -> void:
+pub fn free_loaded(b: &mut Rt, p: &Program, block: u32, desc: u32) -> void:
     if p.frees_by_class():
         b.run(.FreeClassLoaded, &[block, desc, class_of(b, desc)])
     else:
@@ -300,30 +300,30 @@ struct Bits:
 
 # What follows runs for each bit of the mask `field`, which has one, up to
 # [`close_bits`].
-fn open_bits(b: &mut Build, field: u32) -> Bits:
+fn open_bits(b: &mut Rt, field: u32) -> Bits:
     left := b.starts(b.with(.And, field, u64(MASKED - 1)))
     again := b.label()
     b.place(again)
     Bits { left, again }
 
-fn close_bits(b: &mut Build, bits: &Bits) -> void:
+fn close_bits(b: &mut Rt, bits: &Bits) -> void:
     left := b.get(bits.left)
-    b.set(bits.left, b.two(.And, left, b.with(.Sub, left, 1)))
+    b.set(bits.left, b.pair(.And, left, b.with(.Sub, left, 1)))
     done := b.label()
     b.branch(b.get(bits.left), bits.again, done)
     b.place(done)
 
 # The reference in the payload word that the lowest of `bits` names.
-fn load_bit(b: &mut Build, block: u32, bits: &Bits) -> u32:
+fn load_bit(b: &mut Rt, block: u32, bits: &Bits) -> u32:
     lowest := b.one(.TrailingZeros, b.get(bits.left))
-    at := b.two(.Add, block, b.with(.Shl, lowest, 2))
+    at := b.pair(.Add, block, b.with(.Shl, lowest, 2))
     b.load(.I32, at, HEADER)
 
 ## Takes one count of what reference `value` names, any address or a payload's
 ## start (`known`), and gives the block when that was the last; else goes to
 ## `done`. A reference released while the collector traces goes to its `visit`; a
 ## nested drain counts even then.
-fn take_last_count(b: &mut Build, p: &Program, value: u32, known: bool, done: u32) -> u32:
+fn take_last_count(b: &mut Rt, p: &Program, value: u32, known: bool, done: u32) -> u32:
     let block = NO_VALUE
     if known && p.acyclic && !p.checked():
         # std's known release, inline: null and a static object, whose count
@@ -442,7 +442,7 @@ pub fn release_drain(p: &Program) -> Unit:
 
 ## One count less on what the owned reference `at` names, inside the drain; its
 ## block joins the pending list at its last.
-fn release_masked(b: &mut Build, p: &Program, at: u32) -> void:
+fn release_masked(b: &mut Rt, p: &Program, at: u32) -> void:
     done := b.label()
     match count_known(b, p, at, false, done):
         .Some(block) => link_pending(b, block)
@@ -454,7 +454,7 @@ fn release_masked(b: &mut Build, p: &Program, at: u32) -> void:
 ## other case goes to `done`. A count above 1 comes off here, or in the helper
 ## when the object may be a cycle's candidate, which a `leaf` never is. A checked
 ## build asks the helper for every address, so that its audit sees each count.
-pub fn count_known(b: &mut Build, p: &Program, at: u32, leaf: bool, done: u32) -> u32?:
+pub fn count_known(b: &mut Rt, p: &Program, at: u32, leaf: bool, done: u32) -> u32?:
     b.leave(b.is_zero(at), done)
     if p.checked():
         b.run(.ReleaseKnown, &[at])
@@ -462,7 +462,7 @@ pub fn count_known(b: &mut Build, p: &Program, at: u32, leaf: bool, done: u32) -
         return .None
     block := b.with(.Sub, at, u64(HEADER))
     count := b.load(.I32, block, 0)
-    last := b.then(b.two(.LessU, b.number(1), count))
+    last := b.then(b.pair(.LessU, b.number(1), count))
     if p.acyclic || leaf:
         b.store(block, 0, b.with(.Sub, count, 1))
     else:
@@ -473,7 +473,7 @@ pub fn count_known(b: &mut Build, p: &Program, at: u32, leaf: bool, done: u32) -
     .Some(block)
 
 ## Puts the block at the head of the pending list, linked through its count word.
-fn link_pending(b: &mut Build, block: u32) -> void:
+fn link_pending(b: &mut Rt, block: u32) -> void:
     head := b.global(.ReleaseHead, b.reference())
     b.store(block, 0, packed(b, head))
     b.set_global(.ReleaseHead, block)
@@ -481,19 +481,19 @@ fn link_pending(b: &mut Build, block: u32) -> void:
 ## A block's address as a count word's link. On Wasm64 the link is the
 ## address over 8, as HotSpot's compressed references shift an 8-aligned
 ## one: it reaches 32 GiB, past what any engine's memory grows to.
-fn packed(b: &mut Build, block: u32) -> u32:
+fn packed(b: &mut Rt, block: u32) -> u32:
     if b.reference() == .I32: block else: b.narrow(b.with(.ShrU, block, 3))
 
-fn unpacked(b: &mut Build, link: u32) -> u32:
+fn unpacked(b: &mut Rt, link: u32) -> u32:
     if b.reference() == .I32: link else: b.with(.Shl, b.widen(link), 3)
 
 ## Runs the glue at `slot` of the table over the payload: one of `glues` by a
 ## direct call, any other through the table.
-fn dispatch_glue(b: &mut Build, glues: &List[Sym], payload: u32, slot: u32) -> void:
+fn dispatch_glue(b: &mut Rt, glues: &List[Sym], payload: u32, slot: u32) -> void:
     done := b.label()
     for glue in glues:
         own := b.slot(glue.clone())
-        other := b.then(b.two(.Equal, slot, own))
+        other := b.then(b.pair(.Equal, slot, own))
         _ := b.call(glue.clone(), &[payload], &[])
         b.jump(done)
         b.place(other)
@@ -503,7 +503,7 @@ fn dispatch_glue(b: &mut Build, glues: &List[Sym], payload: u32, slot: u32) -> v
 ## A new object's descriptor: its release glue's slot plus one, 0 for none, with
 ## the cycle bit for a type that can be in one. Its glue says its `kind` to a
 ## checked build's report.
-pub fn descriptor(b: &mut Build, p: &Program, glue: Sym?, cyclic: bool, kind: u8) -> u32:
+pub fn descriptor(b: &mut Rt, p: &Program, glue: Sym?, cyclic: bool, kind: u8) -> u32:
     match glue:
         .Some(s) =>
             told := if p.allocation_kinds && p.checked(): Option.Some(kind) else: .None

@@ -1,156 +1,38 @@
-## Counts in the runtime's functions: one more or one less of a value, where it
-## lies, in the way its type says (`pkg.emit.type_counts`).
+## Counts in the runtime's functions, over the count of a value where it lies
+## (`pkg.low.count`).
 ##
 ## Cost: O(1) for a count, but for the values that a shim takes.
-use pkg.emit.layout.Leaf
-use pkg.emit.rt.program.Program
-use pkg.emit.sym.{Counted, Helper, RefLayout, ShimSyms, Skip, Sym}
-use pkg.emit.unit.Of
-use pkg.hash.xxh3.Hash128
-use pkg.low.build.Build
-use pkg.low.func.NO_VALUE
-
-## Where a value being counted lies: its values, or memory `base` bytes past the
-## reference `at`, laid out there as `leaves`. A count of one in memory loads
-## only what it counts.
-pub enum Lies:
-    Values(vs: List[u32])
-    Mem(at: u32, base: u32, leaves: List[Leaf])
-
-impl Lies:
-    fn part(&self, b: &mut Build, k: u32) -> u32:
-        match self:
-            .Values(vs) => vs[usize(k)]
-            .Mem(at, base, leaves) => b.leaf(at, base, &leaves[usize(k)])
+use pkg.emit.sym.{Counted, RefLayout}
+use pkg.low.counted.{Lies, one}
+use pkg.low.runtime.Rt
 
 pub fn counts(c: &Counted) -> bool:
     match c:
         .None => false
         _ => true
 
-## One more count (`retain`) or one less of the value where it lies. A value in
-## memory whose shim counts it in place gives its reference, and one in values
-## whose release runs a hook is written to bytes of its own for it. A value that
+## One more count (`retain`) or one less of the value where it lies. A value that
 ## is a reference to a block is null once it moved out, which counts nothing.
-pub fn count(b: &mut Build, p: &Program, way: &Counted, lies: &Lies, retain: bool) -> void:
-    match way:
-        .None => pass
-        .Address(index, known) =>
-            v := lies.part(b, index)
-            address(b, p, v, known, retain)
-        .Optional(index, known) =>
-            v := lies.part(b, index)
-            after := b.then(b.nonzero(v))
-            address(b, p, v, known, retain)
+pub fn count(b: &mut Rt, way: &Counted, lies: &Lies, retain: bool) -> void:
+    match (way, lies):
+        (.Shims(s), .Values(vs)) if s.retain_at && !retain =>
+            after := b.then(b.nonzero(vs[0]))
+            one(b, way, lies, retain, false)
             b.place(after)
-        .Shims(s) =>
-            match lies:
-                .Values(vs) if s.retain_at && !retain =>
-                    after := b.then(b.nonzero(vs[0]))
-                    shims(b, &*s, lies, retain)
-                    b.place(after)
-                _ => shims(b, &*s, lies, retain)
+        _ => one(b, way, lies, retain, false)
 
 ## [`count`], of a small struct with no call of its shim.
-pub fn count_here(b: &mut Build, p: &Program, way: &Counted, lies: &Lies, retain: bool) -> void:
+pub fn count_here(b: &mut Rt, way: &Counted, lies: &Lies, retain: bool) -> void:
     match way:
         .Shims(s) if s.small.is_some() =>
             for c in s.small.as_ref().unwrap():
-                count(b, p, c, lies, retain)
-        _ => count(b, p, way, lies, retain)
-
-## One count more or less of the object that reference `v` names: of its
-## allocation, which starts there when it is `known`.
-pub fn address(b: &mut Build, p: &Program, v: u32, known: bool, retain: bool) -> void:
-    let to: Sym = if known:
-        .Helper(if retain: Helper.RetainKnown else: Helper.ReleaseKnown)
-    else if retain:
-        .Inst(p.runtime.retain)
-    else:
-        .Helper(Helper.ReleaseRef)
-    b.count(to, &[v], retain, if known: .Known else: .Address)
-
-fn shims(b: &mut Build, s: &ShimSyms, lies: &Lies, retain: bool) -> void:
-    key := if retain: s.retain else: s.release
-    home := at_home(b, s, lies, retain)
-    after := b.label()
-    match &s.skip:
-        .Some(skip) =>
-            on := guard(b, &skip, home, lies)
-            go := b.label()
-            b.branch(on, go, after)
-            b.place(go)
-        .None => pass
-    if home != NO_VALUE:
-        call(b, key, retain, .Place, &[home], !retain && s.hooked)
-    else:
-        vs := [for k in 0..s.width => lies.part(b, k)]
-        match &s.in_place:
-            .Some((size, leaves)) if s.hooked && !retain =>
-                at := b.room(size)
-                b.store_leaves(at, leaves, &vs)
-                call(b, key, retain, .Place, &[at], true)
-            _ => call(b, key, retain, .Value, &vs, !retain && s.hooked)
-    b.place(after)
-
-# The reference of a value that a shim counts in place, or `NO_VALUE`.
-fn at_home(b: &mut Build, s: &ShimSyms, lies: &Lies, retain: bool) -> u32:
-    match lies:
-        .Values(vs) =>
-            return if s.retain_at: vs[0] else: NO_VALUE
-        .Mem(at, base, leaves) =>
-            if !(if retain: s.retain_at else: s.release_at):
-                return NO_VALUE
-            let .Some(first) = leaves.first_ref() else:
-                return b.past(at, base)
-            # The value is a part of what the leaves lie in.
-            match s.in_place.as_ref().and_then(fn(kept): kept._1.first_ref()):
-                .Some(own) => b.past(at, base + first.offset - own.offset)
-                .None => NO_VALUE
-
-# A call of a count shim: a count, but for one that runs hooks.
-fn call(b: &mut Build, key: Hash128, retain: bool, of: Of, vs: &List[u32], hooked: bool) -> void:
-    let to: Sym = .Shim(key, retain, u32(vs.len()), hooked)
-    if hooked:
-        _ := b.call(to, vs, &[])
-    else:
-        b.count(to, vs, retain, of)
-
-# Whether the value at `home`, or else where it lies, calls its shim: each
-# level's test, or the next one's where its value says so. Each reads bytes of
-# the value, whatever variant it holds.
-fn guard(b: &mut Build, skip: &Skip, home: u32, lies: &Lies) -> u32:
-    let mut levels: List[(u32, u32)] = []
-    let at = skip
-    let last = NO_VALUE
-    while true:
-        c := if home != NO_VALUE: b.leaf(home, 0, &at.leaf) else: lies.part(b, at.cell)
-        from := if at.lo == 0: c else: b.with(.Sub, c, u64(at.lo))
-        on := if at.mask.wrapping_add(1) & at.mask == 0:
-            b.with(.LessU, from, u64(at.mask.count_ones()))
-        else:
-            # A value past the mask calls the shim, which does nothing.
-            by := b.with(.And, from, 63)
-            mask := b.long(at.mask)
-            moved := b.two(.ShrU, mask, by)
-            low := b.f.add(.Narrow, .Some(.I32), &[moved])
-            b.with(.And, low, 1)
-        let .Some(then) = at.then.as_ref() else:
-            last = on
-            break
-        inner := b.with(.Equal, c, u64(then._0))
-        levels.push((on, inner))
-        at = &then._1
-    while true:
-        let .Some((on, inner)) = levels.pop() else:
-            break
-        last = b.f.add(.Select, .Some(.I32), &[inner, last, on])
-    last
+                count(b, c, lies, retain)
+        _ => count(b, way, lies, retain)
 
 ## The values that reference `at` names, with a count of their own.
-pub fn load_value(b: &mut Build, p: &Program, at: u32, value: &RefLayout) -> List[u32]:
+pub fn load_value(b: &mut Rt, at: u32, value: &RefLayout) -> List[u32]:
     vs := b.leaves(at, 0, &value.leaves)
-    count(b, p, &value.counted, &.Values(vs.clone()), true)
+    count(b, &value.counted, &.Values(&vs), true)
     vs
 
 ## One count more on the values `vs`, when the callee that they are lent to owns
@@ -158,10 +40,10 @@ pub fn load_value(b: &mut Build, p: &Program, at: u32, value: &RefLayout) -> Lis
 ##
 ## ruled out: a value with a `Drop` hook. It is unique, so its caller moves
 ## or clones it: a retain would let the hook run twice.
-pub fn own_lent(b: &mut Build, p: &Program, way: &Counted, vs: &List[u32]) -> void:
+pub fn own_lent(b: &mut Rt, way: &Counted, vs: &List[u32]) -> void:
     match way:
         .Shims(s) =>
             if s.hooked:
                 panic("a unique value lent to a parameter that owns it")
         _ => pass
-    count(b, p, way, &.Values(vs.clone()), true)
+    count(b, way, &.Values(vs), true)
