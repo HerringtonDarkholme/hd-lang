@@ -110,10 +110,7 @@ tests:
         applied := made.emit(CALL_VALUE, run, args, u32(I32), 0)
         whole := made.close_block(root, NONE, u32(VOID), 0)
         body := made.close(whole, &[])
-        assert_equal(
-            taken_args(&cx, &body),
-            [(plain, 1), (through, 0), (through, 1), (applied, 0)],
-        )
+        assert_equal(taken_args(&cx, &body), [(plain, 1), (through, 0), (through, 1), (applied, 0)])
         assert_equal(quiet_calls(&cx, &body), [measured])
         # A lent argument may be kept, but a number is no value to keep.
         assert_equal(
