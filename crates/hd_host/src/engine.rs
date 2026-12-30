@@ -169,7 +169,7 @@ impl NativeEngine {
         io: HostIo,
         bindings: crate::native::Bindings,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host_of(setup, io), Some(bindings), Entry::Main, true)
+        self.instantiate_native(m, host_of(setup, io), Some(bindings), Entry::Main, None)
     }
 
     /// [`NativeEngine::instantiate_with`], with the run's cancellation,
@@ -200,8 +200,7 @@ impl NativeEngine {
             host.interrupt = Some(Arc::clone(&interrupt.flag));
         }
         let bindings = options.bindings.map(|make| make());
-        let mut inst =
-            self.instantiate_native(m, host, bindings, Entry::Main, options.engine.is_some())?;
+        let mut inst = self.instantiate_native(m, host, bindings, Entry::Main, options.engine)?;
         if let Some((interrupt, bound)) = options.cancel {
             *interrupt
                 .waker
@@ -224,7 +223,7 @@ impl NativeEngine {
         m: &Module,
         host: Host,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host, None, Entry::Main, true)
+        self.instantiate_native(m, host, None, Entry::Main, None)
     }
 
     /// A worker instance of `m` (`std-remote.workers.serve`): `hd.init`,
@@ -234,7 +233,7 @@ impl NativeEngine {
         m: &Module,
         host: Host,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host, None, Entry::Worker, false)
+        self.instantiate_native(m, host, None, Entry::Worker, None)
     }
 
     /// A step instance of `m` (`std-remote.steps.export`): `hd.init`, then
@@ -244,7 +243,7 @@ impl NativeEngine {
         m: &Module,
         host: Host,
     ) -> Result<NativeInstance, StartError> {
-        self.instantiate_native(m, host, None, Entry::Step, false)
+        self.instantiate_native(m, host, None, Entry::Step, None)
     }
 
     fn instantiate_native(
@@ -253,7 +252,7 @@ impl NativeEngine {
         mut host: Host,
         bindings: Option<crate::native::Bindings>,
         entry: Entry,
-        keep_linker: bool,
+        durable: Option<&crate::host::Wrapped>,
     ) -> Result<NativeInstance, StartError> {
         let poll = match entry {
             Entry::Main => "hd.poll",
@@ -319,10 +318,11 @@ impl NativeEngine {
             "hd.init",
             poll,
         )?;
-        // A durable resume calls imports to send calls again
-        // (`resume_durable`); ordinary runs drop the linker immediately so its
-        // import maps and closures are freed before `hd.init` runs.
-        if keep_linker {
+        // Wrap durable runs after Wasm instantiation (so a module's `start`
+        // section does not hit the durable boundary before `resume_durable`),
+        // and keep the linker only for durable runs that may resend calls.
+        if let Some(engine) = durable {
+            run.wrap(Arc::clone(engine));
             run.linker = Some(linker);
         }
         run.report.clone_from(&m.1);

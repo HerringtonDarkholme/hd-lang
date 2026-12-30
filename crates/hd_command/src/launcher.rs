@@ -173,12 +173,12 @@ impl Answer {
 fn launcher(asked: Asked, desk: &Arc<Desk>) -> Answer {
     let desk = Arc::clone(desk);
     match asked {
-        Asked::Compile(job) if crate::asked::is_sync(&job) => {
-            Answer::Now(crate::asked::answer(&job, &desk).map(Value::Bytes))
-        }
-        Asked::Compile(job) => Answer::Later(Box::new(move || {
-            crate::asked::answer(&job, &desk).map(Value::Bytes)
-        })),
+        Asked::Compile(job) => match crate::asked::dispatch(job, desk) {
+            crate::asked::Dispatch::Now(answer) => Answer::Now(answer.map(Value::Bytes)),
+            crate::asked::Dispatch::Later(wait) => {
+                Answer::Later(Box::new(move || wait().map(Value::Bytes)))
+            }
+        },
         #[cfg(feature = "native")]
         Asked::Prompt(said) => Answer::Later(Box::new(move || desk.prompt(said).map(Value::Bytes))),
         asked => Answer::Now(told(&asked)),

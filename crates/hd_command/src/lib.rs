@@ -68,8 +68,8 @@ pub(crate) fn fail(message: &str) -> ExitCode {
 /// compiling driver jobs run on 32 MiB `WORKER_STACK` threads (`asked::deep`,
 /// `launcher::Answer::later`), so spawning an extra main thread is unnecessary
 /// and would dirty an extra TLS block and allocator segment. On Windows (where
-/// default main-thread stacks are 1 MiB), non-`--version` commands keep the
-/// dedicated `WORKER_STACK` thread.
+/// default main-thread stacks are 1 MiB), commands keep the dedicated
+/// `WORKER_STACK` thread.
 pub fn main() -> ExitCode {
     work::return_freed_memory();
     let work = work::start();
@@ -89,11 +89,6 @@ fn run_main() -> ExitCode {
 
 #[cfg(windows)]
 fn run_main() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() == Some(std::ffi::OsStr::new("--version")) && args.next().is_none() {
-        println!("hd {}", disk::TOOLCHAIN);
-        return ExitCode::SUCCESS;
-    }
     match std::thread::Builder::new()
         .name("main".to_owned())
         .stack_size(hd_driver::sched::pool::WORKER_STACK)
