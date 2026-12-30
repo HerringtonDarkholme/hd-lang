@@ -1,20 +1,19 @@
 //! The bodies of a `check` entry (`selfhost/src/check/kept.hd`), and the text
 //! of those that a run prints.
 
-use std::sync::Arc;
-
-use crate::iface::Items;
+use hd_base::BuildProfile;
+use hd_base::Hash128;
 use hd_base::wire::Reader;
-use hd_base::{BuildProfile, DefId};
 
 use crate::front::runs_in;
+use crate::own::module_path_hash;
 use crate::{Run, lock, tir_view};
 
 impl Run<'_> {
     /// Keeps the rendered text of each body that the run asks for, of a module
-    /// whose entry has `sections` and, with an error, the bodies `whole`. A field's
-    /// name is with its type, one of the module's own or of an interface.
-    pub(crate) fn note_tir(&self, sections: &[&[u8]], whole: Option<(&[u8], &[u8])>) {
+    /// `m` whose entry has `sections` and, with an error, the bodies `whole`. A
+    /// field's name is with its type, one of the module's own or of an interface.
+    pub(crate) fn note_tir(&self, m: usize, sections: &[&[u8]], whole: Option<(&[u8], &[u8])>) {
         let whole = whole.unwrap_or((sections[3], sections[7]));
         let bodies = bodies(whole, self.build_profile);
         let asked = |(path, bytes): &(String, &[u8])| {
@@ -25,21 +24,20 @@ impl Run<'_> {
         if bodies.is_empty() {
             return;
         }
-        let names = &self.paths;
         let own = sections.get(2).copied().unwrap_or_default();
-        let index = Items::read(names, Arc::from(own), 0..own.len()).unwrap_or_default();
-        let section = |def: DefId| {
-            if index.rows().iter().any(|row| row.def == def) {
+        let own_mod_hash = module_path_hash(&self.table.modules[m].path);
+        let section = |mod_hash: Hash128| {
+            if mod_hash == own_mod_hash {
                 return Some(own);
             }
-            let module = self.item_module(def)?;
+            let module = self.module_by_hash.get(&mod_hash).copied()?;
             let unit = self.table.modules[module.idx()].unit;
             Some(&*self.held(unit)?.sections[0])
         };
         for (path, bytes) in bodies {
             // A checked body names no deep type by hash, so no rows come first.
             let bytes = [&[0; 4][..], bytes].concat();
-            let text = tir_view::text(names, &bytes, &[], &section, &|_| Vec::new());
+            let text = tir_view::text(&bytes, &[], &section, &|_| Vec::new());
             lock(&self.tir_text).insert(path, text);
         }
     }

@@ -14,7 +14,6 @@ mod fixture_views;
 mod forgotten_reads;
 mod gate_flip;
 mod host_drive_slots;
-mod iface_codec;
 mod instruction_origins;
 mod pathological;
 mod release_profile_run;

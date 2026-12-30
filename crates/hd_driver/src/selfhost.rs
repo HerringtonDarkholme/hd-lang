@@ -35,13 +35,11 @@ use hd_base::{NotImplemented, Stage};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
-use crate::paths::PathTable;
 use hd_base::syntax::columns::File;
 use hd_base::work::Counter;
 use hd_base::{Hash128, hash128};
 
 use crate::unit_bytes::UnitBytes;
-use crate::unit_stage::file_key;
 
 pub use hd_stages::{Front, StageRunner, UnitColumns};
 
@@ -268,7 +266,7 @@ impl Held<'_> {
     /// make a syntax, is a compiler bug: the caller records the stop at
     /// [`Stage::Parse`] (`report_stop`).
     pub(crate) fn file(&mut self, text: &str, path: &str) -> Result<File, NotImplemented> {
-        let job = format!("syntax {}", file_key(hash128(text.as_bytes()))).into_bytes();
+        let job = format!("syntax {:032x}", hash128(text.as_bytes()).0).into_bytes();
         let bug = |why: &str| {
             NotImplemented::bug(
                 Stage::Parse,
@@ -299,24 +297,35 @@ impl Held<'_> {
     }
 
     /// What the templates of a module ask of the members of a tuple or a
-    /// union ([`crate::unit_stage::plans`]), for `job`, of the module at
-    /// `path`.
+    /// union, keyed by template path hash, for `job`, of the module at `path`.
     ///
     /// # Errors
     /// As [`Self::file`]'s.
     pub(crate) fn plans(
         &mut self,
-        paths: &PathTable,
         path: &str,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<crate::unit_stage::TemplatePlan>, NotImplemented> {
+    ) -> hd_base::StageResult<Vec<(Hash128, Arc<[u8]>)>> {
         let bug = |why: &str| {
             let what = format!("the front stage failed on the bodies of {path}: {why}");
             NotImplemented::bug(Stage::Body, what)
         };
         let answer = self.does(job, serve, bug)?;
-        crate::unit_stage::plans(paths, &answer).ok_or_else(|| bug("its answer does not read"))
+        let mut r = hd_base::wire::Reader::new(&answer);
+        let hashes =
+            crate::own::read_path_hashes(&mut r).ok_or_else(|| bug("its answer does not read"))?;
+        crate::own::skip_syms_and_tys(&mut r).ok_or_else(|| bug("its answer does not read"))?;
+        let mut out = Vec::new();
+        for _ in 0..r.count() {
+            let Some(&h) = hashes.get(r.u32() as usize) else {
+                return Err(bug("its answer does not read"));
+            };
+            out.push((h, r.blob().into()));
+        }
+        (r.ok() && r.at_end())
+            .then_some(out)
+            .ok_or_else(|| bug("its answer does not read"))
     }
 }
 

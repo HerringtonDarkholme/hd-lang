@@ -4,14 +4,13 @@
 //! driver gives the declarations that name its fields and any deep type rows
 //! it asks for.
 
-use crate::paths::PathTable;
-use hd_base::{DefId, Hash128};
+use hd_base::Hash128;
 
 /// Whether this build prints bodies.
 pub(crate) const PRINTS: bool = cfg!(all(feature = "fixtures", feature = "testing"));
 
-/// The section of items that has a declaration.
-pub(crate) type Sections<'a> = dyn Fn(DefId) -> Option<&'a [u8]> + 'a;
+/// The section of items of the module with stable path hash `Hash128`.
+pub(crate) type Sections<'a> = dyn Fn(Hash128) -> Option<&'a [u8]> + 'a;
 
 /// Lookup of a deep type row by its content hash.
 pub(crate) type DeepLookup<'a> = dyn Fn(Hash128) -> Vec<u8> + 'a;
@@ -21,7 +20,6 @@ pub(crate) type DeepLookup<'a> = dyn Fn(Hash128) -> Vec<u8> + 'a;
 /// past itself: `kept` has the call and the value.
 #[cfg(all(feature = "fixtures", feature = "testing"))]
 pub(crate) fn text(
-    paths: &PathTable,
     body: &[u8],
     kept: &[(u32, u32)],
     sections: &Sections<'_>,
@@ -35,32 +33,22 @@ pub(crate) fn text(
     }
     job.bytes.extend_from_slice(body);
     hd_stages::testing::tir_view(job.bytes, &mut |asked| {
-        answered(paths, asked, sections, deep).unwrap_or_default()
+        answered(asked, sections, deep).unwrap_or_default()
     })
     .unwrap_or_else(|why| format!("no view of this body: {why}\n"))
 }
 
 /// The text of a body in a build that prints none ([`PRINTS`]).
 #[cfg(not(all(feature = "fixtures", feature = "testing")))]
-pub(crate) fn text(
-    _: &PathTable,
-    _: &[u8],
-    _: &[(u32, u32)],
-    _: &Sections<'_>,
-    _: &DeepLookup<'_>,
-) -> String {
+pub(crate) fn text(_: &[u8], _: &[(u32, u32)], _: &Sections<'_>, _: &DeepLookup<'_>) -> String {
     String::new()
 }
 
-/// Tag `0`: the section of each definition `asked` lists.
+/// Tag `0`: the section of each definition `asked` lists (looked up by its
+/// declaring module's stable path hash, without a `PathTable`).
 /// Tag `1`: a deep type row by its 16-byte content hash.
 #[cfg(all(feature = "fixtures", feature = "testing"))]
-fn answered(
-    paths: &PathTable,
-    asked: &[u8],
-    sections: &Sections<'_>,
-    deep: &DeepLookup<'_>,
-) -> Option<Vec<u8>> {
+fn answered(asked: &[u8], sections: &Sections<'_>, deep: &DeepLookup<'_>) -> Option<Vec<u8>> {
     use hd_base::wire::{Reader, Writer};
 
     let mut r = Reader::new(asked);
@@ -70,10 +58,12 @@ fn answered(
             r.ok().then(|| deep(hash))
         }
         0 => {
-            let tables = crate::tables::Tables::read(&mut r, paths)?;
+            let mod_hashes = crate::own::read_path_module_hashes(&mut r)?;
+            crate::own::skip_syms_and_tys(&mut r)?;
             let mut out = Writer::default();
             for _ in 0..r.count() {
-                out.blob(sections(tables.def(r.u32())?).unwrap_or_default());
+                let mh = *mod_hashes.get(r.u32() as usize)?;
+                out.blob(sections(mh).unwrap_or_default());
             }
             r.ok().then_some(out.bytes)
         }

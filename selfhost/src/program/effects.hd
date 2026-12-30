@@ -492,11 +492,13 @@ impl Effects:
             return
         if missing.is_empty():
             return
-        let mut tables = table_writer()
-        let mut defs: List[u32] = [u32(missing.len())]
+        let mut sreq = writer()
+        sreq.len(missing.len())
         for k in &missing:
-            defs.push(tables.def(&*self.build.paths, found.nodes[*k]._0))
-        let mut sr = self.build.ask("sources", &tables, &defs)
+            def := found.nodes[*k]._0
+            sreq.hash(self.build.paths.hash(def))
+            sreq.hash(self.build.paths.hash(self.build.paths.def_module(def)))
+        let mut sr = self.build.ask_body("sources", &sreq.bytes)
         let mut keyed: List[usize] = []
         let mut keys: List[Hash128] = []
         let mut naming = naming

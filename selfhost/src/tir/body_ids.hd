@@ -251,6 +251,13 @@ fn part(out: &mut List[u32], head: usize, n: usize) -> void:
     out[head] = word(out.len())
     out.push(word(n))
 
+## The generic local functions that the outline `seen` says nothing takes at type
+## arguments, each a sub-body; `.None` when it is malformed.
+pub fn unmade_in(seen: &List[u32]) -> List[u32]?:
+    at := usize(seen.get(SEEN_UNMADE)?)
+    n := usize(seen.get(at)?)
+    if n >= seen.len() - at: .None else: .Some(seen.slice(at + 1, at + 1 + n))
+
 ## What a reader that does not run a body reads of it: its kind and its outline.
 pub struct Outline:
     pub kind: u8

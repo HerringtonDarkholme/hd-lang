@@ -738,7 +738,7 @@ checksum serve all of them (`hd_cache::store`).
 
 **No run ID is ever written to disk or hashed.** Pool indices, `DefId`s,
 `Symbol`s and `FileId`s depend on the run. So every entry that holds
-types or names carries its own tables (`pkg.types.wire`; the driver reads their paths, `crates/hd_driver/src/tables.rs`):
+types or names carries its own tables (`pkg.types.wire`):
 
 | Table | Rows | Replaces |
 | --- | --- | --- |

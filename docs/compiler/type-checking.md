@@ -3,7 +3,7 @@
 The checker is hd code: `selfhost/src/check`, built into the `hd` binary
 as a stage. A name such as `body.hd` below is a file there. What reads
 the checker's answers in Rust, the errors, the bodies and the facts that the
-stage gives, is in `crates/hd_driver/src/check`.
+stage gives, is in `crates/hd_driver/src/checked.rs`.
 
 This document details the body checker. It refines
 these sections of the [compiler design overview](design-overview.md):

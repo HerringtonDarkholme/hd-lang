@@ -7,9 +7,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::tir::Body;
-
-use super::{ProgramTables, Run, lock};
+use super::{Run, lock};
 
 /// What a red-green query asks (`selfhost/src/program/red_green.hd`).
 /// Public for the test that leaves each kind out of the records
@@ -78,25 +76,16 @@ pub(crate) fn forget_bits(run: &Run<'_>) -> u16 {
     run.armed.forget.load(Ordering::Relaxed)
 }
 
-/// Checks that `body` is in the form the store keeps, and its metadata.
-pub(crate) fn check_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
-    let template = !body.instance()
-        && run.with_env(p, |env| {
-            let owner = if p.items.get(body.item).is_some() {
-                body.item
-            } else {
-                let path = hd_base::PathId::from_raw(body.item.raw());
-                hd_base::DefId::from_raw(run.paths.parent(path).raw())
-            };
-            env.is_generic(owner)
-        });
-    assert!(
-        body.elaborated() && (body.instance() || template),
-        "stored `{}`: elaborated {}, instance {}",
-        run.paths.path(body.item),
-        body.elaborated(),
-        body.instance()
-    );
+/// Whether price recording is armed for `run`.
+pub(crate) fn prices_armed(run: &Run<'_>) -> bool {
+    run.armed.prices.load(Ordering::Relaxed)
+}
+
+/// Records priced instance bodies reported by the back-half coordinator.
+pub(crate) fn record_prices(run: &Run<'_>, prices: Vec<Price>) {
+    if run.armed.prices.load(Ordering::Relaxed) {
+        lock(&run.armed.priced).extend(prices);
+    }
 }
 
 /// Leaves the read kinds `kinds` out of every record the next builds on
@@ -139,41 +128,4 @@ pub fn take_prices() -> Vec<Price> {
         a.prices.store(false, Ordering::Relaxed);
         std::mem::take(&mut *lock(&a.priced))
     })
-}
-
-/// What hd prices `body`, whose job no stage refuses.
-fn price(env: &super::Env<'_>, body: &Body) -> usize {
-    let made = env
-        .run_job(
-            |w| {
-                w.u8(crate::opt_stage::PRICE);
-                w.u32(0);
-                w.blob(body.bytes());
-            },
-            |r| Some(r.u64()),
-        )
-        .ok();
-    let Some(crate::opt_stage::Made::Done(price)) = made else {
-        panic!("hd prices a body it made");
-    };
-    usize::try_from(price).expect("a price is a count of instructions")
-}
-
-/// Records each of `bodies`, a function's name and its final body, when
-/// [`arm_prices`] armed the run.
-pub(crate) fn observe_prices<'b>(
-    env: &super::Env<'_>,
-    bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
-) {
-    if !env.run.armed.prices.load(Ordering::Relaxed) {
-        return;
-    }
-    let prices: Vec<_> = bodies()
-        .into_iter()
-        .map(|(name, body)| Price {
-            name,
-            price: price(env, body),
-        })
-        .collect();
-    lock(&env.run.armed.priced).extend(prices);
 }
