@@ -362,17 +362,11 @@ impl Rt:
     pub fn ask_inst(&mut self, key: Hash128, args: &List[u32], ty: Ty) -> u32:
         self.call(.Inst(key), args, &[ty])[0]
 
-    ## Tells a tool that the counts called for since there were `first` names release
-    ## `subject` after its last use.
-    pub fn note_releases(&mut self, first: usize, subject: string) -> void:
+    ## Tells a tool what the counts called for since there were `first` names are.
+    pub fn note_counts(&mut self, first: usize, note: Note) -> void:
         for name in first..self.names.from.len():
             match self.names.of(u64(name)).first_ref():
-                .Some(.CallCount(_, _)) =>
-                    self.names.notes[u32(name)] = Note {
-                        action: .Release,
-                        subject: subject.clone(),
-                        reason: .LastUse,
-                    }
+                .Some(.CallCount(_, _)) => self.names.notes[u32(name)] = note.clone()
                 _ => pass
 
     ## How many names the function has so far.

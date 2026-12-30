@@ -24,7 +24,6 @@ use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.codec.{Coded, new_out}
 use pkg.emit.rt.probe.global_class
 use pkg.emit.rt.program.{GLUE, Program}
-use pkg.emit.rt.write.BUF
 use pkg.emit.sym.{DataAddr, Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
@@ -36,6 +35,7 @@ use pkg.link.session.{Epoch, Exported, Session}
 use pkg.link.spread.{Places, Thing, spread}
 use pkg.link.statics.Shelf
 use pkg.link.wide.STACK_PAGES
+use pkg.low.func.EXCHANGE
 use pkg.low.program.{FUNCTION, GLOBAL, MEMORY, TABLE}
 use pkg.types.wire.writer
 use pkg.wasm_opt.constant.VTable
@@ -581,7 +581,7 @@ fn exported(
         for g in globals:
             if wanted && l.m.globals[*g] == global:
                 out.push(Export { name, kind: GLOBAL, index: w.global[*g] })
-    out.push(Export { name: "hd.x", kind: MEMORY, index: u32(BUF) })
+    out.push(Export { name: "hd.x", kind: MEMORY, index: EXCHANGE })
     # A host that lends references reads them in the heap, as the count audit
     # does, and a test runner reads a case's draws there after a trap too.
     let heap = options.lends || reports(&l.p)
