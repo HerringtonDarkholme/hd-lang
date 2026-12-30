@@ -89,8 +89,18 @@ fn number(ty: Ty, bits: u64) -> Ins?:
         .F64 => .Some(.Op(with(op.F64_CONST, bits)))
         _ => .None
 
-## Takes the stores at `gone` out of `f`, and what only they read. An init that is
-## left with nothing to do has no code of either form.
+## Whether `f` is in the low-level IR and does nothing: it names nothing, and has no
+## instruction that says or changes anything.
+pub fn does_nothing(f: &Func) -> bool:
+    let .Some(packed) = &f.packed else:
+        return false
+    (
+        f.is_low()
+        && f.body.is_empty()
+        && opened(packed)._0.op.all(fn(o): *o == .Return || *o == .Const)
+    )
+
+## Takes the stores at `gone` out of `f`, and what only they read.
 pub fn without(f: &mut Func, gone: &List[usize]) -> void:
     let .Some(packed) = &f.packed else:
         return
@@ -102,11 +112,9 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
     n := c.op.len()
     let mut stays: List[bool] = List::filled(n, true)
     let mut read: List[bool] = List::filled(n, false)
-    let does = false
     for k in 0..n:
         i := n - 1 - k
-        op_ := c.op[i]
-        stays[i] = match op_:
+        stays[i] = match c.op[i]:
             .SetNamed => !goes[at[usize(c.imm[i])]]
             .Const => read[i]
             .Named => read[i]
@@ -115,16 +123,9 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
             _ => true
         if !stays[i]:
             continue
-        does = does || op_ != .Return
         let (from, to) = c.operands(i)
         for a in from..to:
             read[usize(c.args[a])] = true
-    if !does:
-        f.packed = .None
-        f.body = []
-        f.origins = .None
-        f.low_origins = []
-        return
     # The names that are left, by their old numbers.
     let mut named: List[bool] = List::filled(at.len(), false)
     for i in 0..n:
@@ -239,10 +240,12 @@ tests:
         # What is left still says its constant.
         assert(stores(&f)[0usize]._0 == 2)
 
-    it("an init that is left with nothing has no code"):
+    it("an init that is left with nothing still has code, which does nothing"):
         let mut f = init(false)
+        assert(!does_nothing(&f))
         without(&mut f, &[0, 0, 2, 1])
-        assert(f.packed.is_none() && f.body.is_empty())
+        assert(does_nothing(&f) && f.is_low())
+        assert_equal(opened(&f.packed.clone().unwrap())._0.verify(), .None)
         let mut calls = init(true)
         without(&mut calls, &[0, 0, 3, 2])
-        assert(calls.packed.is_some())
+        assert(!does_nothing(&calls))
