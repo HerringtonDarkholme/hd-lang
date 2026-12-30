@@ -45,6 +45,14 @@ fn apart(b: &Body, cx: *dyn OwnCx, home: &List[u32], v: u32, at: u32) -> bool:
 # Whether some value that no instance copies has a use, and no `Drop`, in
 # another block than its own.
 fn any_nested(b: &Body, cx: *dyn OwnCx) -> bool:
+    let mut blocks: usize = 0
+    for tag in &b.tags:
+        if *tag == BLOCK:
+            blocks += 1
+            if blocks > 1:
+                break
+    if blocks <= 1:
+        return false
     let mut home: List[u32] = List::filled(b.len(), NONE)
     for i in 0..b.len():
         if b.tags[i] == BLOCK:

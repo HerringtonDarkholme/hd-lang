@@ -11,6 +11,8 @@ use pkg.own.cx.OwnCx
 use pkg.own.shape.lent_values
 use pkg.tir.body.{Body, word}
 use pkg.tir.slots.{OperandTable, no_operands, operand_table}
+use pkg.tir.splice.Edits
+use pkg.tir.topo.Topology
 
 ## A call-loan row: call, argument, origin.
 pub type LoanRow = (u32, u32, u32)
@@ -131,6 +133,45 @@ impl Shared:
     pub fn forget(&mut self) -> void:
         self.found = .None
         self.taken = .None
+
+## Cached block topology reused across ownership passes over one body:
+## rebuilding reuses the column buffers (`Topology.build`) and passes that
+## make no structural edits keep the cached columns valid.
+pub struct TopoCache:
+    pub topo: Topology = Topology {}
+    pub valid: bool = false
+
+pub fn topo_cache() -> TopoCache:
+    TopoCache {}
+
+impl TopoCache:
+    pub fn ensure(&mut self, b: &Body) -> void:
+        if !self.valid:
+            self.topo.build(b)
+            self.valid = true
+
+    pub fn invalidate(&mut self) -> void:
+        self.valid = false
+
+    ## Splices `ed` into `b`, invalidating the cache when edits apply.
+    ## Skips the identity map allocation when `ed` is empty.
+    pub fn apply_void(&mut self, b: &mut Body, ed: Edits) -> Result[void, string]:
+        if ed.is_empty():
+            return .Ok(())
+        self.ensure(b)
+        _ := ed.apply(b, &self.topo)?
+        self.valid = false
+        .Ok(())
+
+    ## Splices `ed` into `b`, returning the old-to-new map and invalidating
+    ## the cache when edits apply.
+    pub fn apply(&mut self, b: &mut Body, ed: Edits) -> Result[List[u32], string]:
+        if ed.is_empty():
+            return .Ok([for i in 0..b.len() => word(i)])
+        self.ensure(b)
+        numbers := ed.apply(b, &self.topo)?
+        self.valid = false
+        .Ok(numbers)
 
 tests:
     use std.testing.assert_equal

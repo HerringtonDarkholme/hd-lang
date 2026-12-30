@@ -152,6 +152,116 @@ impl BytesOut:
                     long(self, v)
             k += 4
 
+    # Writes one TIR-packed word (`0..=223` -> 1B, `224..=7647` -> 2B,
+    # `0xFFFFFFFF` -> `253`, `<= 0xFFFF` -> `254` + 2B, else `255` + 4B)
+    # directly into `self.bytes` assuming room was reserved via `self.need`.
+    @inline
+    fn put_packed_unchecked(&mut self, v: u32) -> void:
+        at := self.at
+        if v <= 223:
+            self.bytes[at] = u8(v)
+            self.at = at + 1
+        else if v <= 7647:
+            past := v - 224
+            self.bytes[at] = u8(224 + (past >> 8))
+            self.bytes[at + 1] = u8(past & 0xFF)
+            self.at = at + 2
+        else if v == 0xFFFFFFFF:
+            self.bytes[at] = 253
+            self.at = at + 1
+        else if v <= 0xFFFF:
+            self.bytes[at] = 254
+            self.bytes[at + 1] = u8(v & 0xFF)
+            self.bytes[at + 2] = u8(v >> 8)
+            self.at = at + 3
+        else:
+            self.bytes[at] = 255
+            Simd::[u32, 4]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, at + 1)
+            self.at = at + 5
+
+    ## Packs `words` with TIR's variable-length encoding directly (no indirect
+    ## callback and one upfront bounds reservation).
+    pub fn packed_words(&mut self, words: &List[u32]) -> void:
+        n := words.len()
+        self.need(5 * n)
+        limit := Simd::[u32, 4]::splat(223)
+        low := Simd::[u8, 16]::from_list([0, 4, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        let k: usize = 0
+        while k + 4 <= n:
+            four := Simd::[u32, 4]::load(words, k)
+            if four.simd_le(limit).all():
+                four.bitcast::[u8, 16]().swizzle_dyn(low).store(&mut self.bytes, self.at)
+                self.at += 4
+            else:
+                self.put_packed_unchecked(words[k])
+                self.put_packed_unchecked(words[k + 1])
+                self.put_packed_unchecked(words[k + 2])
+                self.put_packed_unchecked(words[k + 3])
+            k += 4
+        while k < n:
+            self.put_packed_unchecked(words[k])
+            k += 1
+
+    ## Interleaves `a[i], b[i]` in TIR's packed encoding with no temporary list.
+    pub fn packed_word_pairs(&mut self, a: &List[u32], b: &List[u32]) -> void:
+        n := a.len()
+        self.need(10 * n)
+        for i in 0..n:
+            self.put_packed_unchecked(a[i])
+            self.put_packed_unchecked(b[i])
+
+    ## Packs `(u32, u32)` rows in TIR's packed encoding with no temporary list.
+    pub fn packed_pairs(&mut self, rows: &List[(u32, u32)]) -> void:
+        self.need(10 * rows.len())
+        for (x, y) in rows:
+            self.put_packed_unchecked(x)
+            self.put_packed_unchecked(y)
+
+    ## Packs `(u32, u32, u32)` rows in TIR's packed encoding with no temporary list.
+    pub fn packed_triples(&mut self, rows: &List[(u32, u32, u32)]) -> void:
+        self.need(15 * rows.len())
+        for (x, y, z) in rows:
+            self.put_packed_unchecked(x)
+            self.put_packed_unchecked(y)
+            self.put_packed_unchecked(z)
+
+    ## Packs `u8` values in TIR's packed encoding with no temporary `List[u32]`.
+    pub fn packed_bytes(&mut self, small: &List[u8]) -> void:
+        n := small.len()
+        let all_small = true
+        limit := Simd::[u8, 16]::splat(223)
+        let k: usize = 0
+        while k + 16 <= n:
+            if !Simd::[u8, 16]::load(small, k).simd_le(limit).all():
+                all_small = false
+                break
+            k += 16
+        if all_small:
+            while k < n:
+                if small[k] > 223:
+                    all_small = false
+                    break
+                k += 1
+        if all_small:
+            self.bytes(small, 0, n)
+            return
+        self.need(2 * n)
+        for v in small:
+            if *v <= 223:
+                self.bytes[self.at] = *v
+                self.at += 1
+            else:
+                self.bytes[self.at] = 224
+                self.bytes[self.at + 1] = *v - 224
+                self.at += 2
+
+    ## Packs `u16` values in TIR's packed encoding with no temporary `List[u32]`.
+    pub fn packed_halves(&mut self, halves: &List[u16]) -> void:
+        n := halves.len()
+        self.need(3 * n)
+        for v in halves:
+            self.put_packed_unchecked(u32(*v))
+
     ## A length, then the bytes of `s`.
     pub fn str(&mut self, s: string) -> void:
         self.u32(u32(s.len()))

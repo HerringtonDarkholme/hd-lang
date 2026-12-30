@@ -376,6 +376,8 @@ pub fn roots(
     at: &mut Shared,
     uses: &mut List[FrameUse],
 ) -> void:
+    if !wanted.is_empty() && !wanted.contains(&true):
+        return
     t := new_reach()
     extra_cell_uses(b, cx, &t, true, wanted, at, uses)
     root_uses(b, cx, false, wanted, at, uses)
@@ -411,6 +413,16 @@ fn root_uses(
     shared: &mut Shared,
     uses: &mut List[FrameUse],
 ) -> void:
+    let any_root = false
+    for l in 0..b.local_ty.len():
+        if !wanted.is_empty() && !wanted[l]:
+            continue
+        ty := b.local_ty[l]
+        if cx.counted(ty) || cx.holds_drop(ty) != .No:
+            any_root = true
+            break
+    if !any_root:
+        return
     chains := read_roots(b)
     let mut lent: List[bool] = List::filled(b.len(), false)
     named := shared.of(b, cx)

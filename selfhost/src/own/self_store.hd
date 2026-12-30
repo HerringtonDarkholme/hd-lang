@@ -26,6 +26,7 @@ use std.cmp.min
 use std.collections.Set
 use std.testing.{assert, assert_equal}
 use pkg.own.cx.OwnCx
+use pkg.own.shared.{TopoCache, topo_cache}
 use pkg.own.draft.{Draft, HOLDER, HOOKED, PAIR, TEXT, draft, facts}
 use pkg.own.places.field_place
 use pkg.own.values.classify
@@ -341,14 +342,23 @@ fn plan(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> usize:
 ## Narrows the stores of `b`, and renumbers `empty`, the stores known to
 ## find their places empty. An error is a compiler bug.
 pub fn run(b: &mut Body, cx: *dyn OwnCx, empty: &mut List[u32]) -> Result[void, string]:
+    let mut cache = topo_cache()
+    run_with(b, cx, empty, &mut cache)
+
+pub fn run_with(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    empty: &mut List[u32],
+    cache: &mut TopoCache,
+) -> Result[void, string]:
     if !applies(b):
         return .Ok(())
-    topo := topology(b)
+    cache.ensure(b)
     let mut ed = edits()
-    _ := plan(b, cx, &topo, &mut ed)
+    _ := plan(b, cx, &cache.topo, &mut ed)
     if ed.is_empty():
         return .Ok(())
-    numbers := ed.apply(b, &topo)?
+    numbers := cache.apply(b, ed)?
     let mut out: List[u32] = []
     for i in &*empty:
         if numbers[usize(*i)] != NONE:

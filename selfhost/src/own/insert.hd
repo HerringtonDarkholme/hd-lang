@@ -51,7 +51,7 @@ use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, run as frame_run, runs_framed, viewed_values}
 use pkg.own.lent
 use pkg.own.shape.{is_loan_value, takes_counts, tracked}
-use pkg.own.shared.{Named, Shared, unfound}
+use pkg.own.shared.{Named, Shared, TopoCache, topo_cache, unfound}
 use pkg.own.storage
 use pkg.own.uses.{UseRows, use_rows_of}
 use pkg.tir.body.{
@@ -94,7 +94,7 @@ use pkg.tir.tag.{
     STORE,
     TO_ARM,
 }
-use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.tir.topo.{Topology, is_await, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.VOID
 
@@ -230,9 +230,13 @@ fn well_formed(b: &Body) -> Result[void, string]:
 
 ## Runs insertion over every sub-body of `b`.
 pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    let mut cache = topo_cache()
+    run_with(b, cx, &mut cache)
+
+pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
     well_formed(b)?
     n := b.len()
-    topo := topology(b)
+    cache.ensure(b)
     let mut ed = edits()
     # Rule 3's accesses, as (sub-body, local, instruction). Those of a
     # frame local or a cell include each use of what may point into it,
@@ -240,15 +244,15 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     let mut acc: List[(u32, u32, u32)] = []
     let mut framed: List[FrameUse] = []
     let mut at = unfound()
-    frame_run(b, &topo, cx, .Insertion, &mut at, &mut framed)
+    frame_run(b, &cache.topo, cx, .Insertion, &mut at, &mut framed)
     for u in &framed:
-        acc.push((topo.sub[usize(u.inst)], u.local, u.inst))
+        acc.push((cache.topo.sub[usize(u.inst)], u.local, u.inst))
     # A lent cold frame's awaits access the locals it refers to.
     let mut awaits: List[(u32, u32)] = []
-    lent.run(b, &topo, cx, &mut awaits)
+    lent.run(b, &cache.topo, cx, &mut awaits)
     for (i, l) in &awaits:
-        acc.push((topo.sub[usize(i)], l, i))
-    storage.run(b, &topo, cx, runs_framed(b, &topo, cx))
+        acc.push((cache.topo.sub[usize(i)], l, i))
+    storage.run(b, &cache.topo, cx, runs_framed(b, &cache.topo, cx))
     let owned: List[bool] = [for i in 0..n => tracked(b, cx, i)]
     ops := at.operands(b)
     uses := use_rows_of(
@@ -256,24 +260,23 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         &*ops,
         fn(op: &Use) -> bool: op.role != .Dropped && owned[usize(op.value)]
     )
-    rooted_accesses(b, &topo, &*ops, &mut acc)
-    t := nest(b, &topo)
+    rooted_accesses(b, &cache.topo, &*ops, &mut acc)
+    t := nest(b, &cache.topo)
     let mut drops = Drops {}
-    values(b, &topo, &t, cx, &mut at, &owned, &uses, &mut drops, &mut ed)?
-    locals(b, &topo, &t, cx, acc, &mut drops, &mut ed)
+    values(b, &cache.topo, &t, cx, &mut at, &owned, &uses, &mut drops, &mut ed)?
+    locals(b, &cache.topo, &t, cx, acc, &mut drops, &mut ed)
     # Youngest first where several follow one statement, so a binding that
     # borrows from an older value is dropped before that value.
     drops.after.sort_by_key(fn(a: &After) -> (u32, u32, u32): (a.blk, a.pos, ~a.age))
     for a in &drops.after:
         drop_at(&mut ed, a.blk, a.pos, a.what, a.syn)
-    jumps(b, &topo, &t, &drops.items, &mut ed)
-    storage.boxes(b, &topo, &t, &mut ed)
-    unowned_moves(b, &topo, cx, &owned, &uses)
+    jumps(b, &cache.topo, &t, &drops.items, &mut ed)
+    storage.boxes(b, &cache.topo, &t, &mut ed)
+    unowned_moves(b, &cache.topo, cx, &owned, &uses)
     drops.exits.sort()
     drops.exits.dedup()
     b.exit_drops = drops.exits
-    ed.apply(b, &topo)?
-    .Ok(())
+    cache.apply_void(b, ed)
 
 # A `move` of a value the passes copy as bits, or of one no use takes,
 # reads as a copy: its place keeps the value.

@@ -356,13 +356,18 @@ fn cleanup(b: &Body, i: usize) -> bool:
 ## Lowers every cleanup scope of `b`. An error is a suite's copy that names
 ## a word outside the suite, or a malformed scope.
 pub fn lower(b: &mut Body) -> Result[void, string]:
+    _ := lower_changed(b)?
+    .Ok(())
+
+## [`lower`], returning whether any scope or suspension lowered.
+pub fn lower_changed(b: &mut Body) -> Result[bool, string]:
     let any = false
     for i in 0..b.len():
         if is_await(b.tags[i]) || cleanup(b, i):
             any = true
             break
     if !any:
-        return .Ok(())
+        return .Ok(false)
     src := b.clone()
     n := src.len()
     if b.anchors.is_empty():
@@ -395,7 +400,7 @@ pub fn lower(b: &mut Body) -> Result[void, string]:
     # A suite no way out runs has no copy: its labels go with it.
     compact_labels(b)
     b.cancel.sort()
-    .Ok(())
+    .Ok(true)
 
 struct Walk:
     topo: Topology

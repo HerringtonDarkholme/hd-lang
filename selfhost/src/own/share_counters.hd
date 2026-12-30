@@ -6,6 +6,7 @@
 ## Cost: one pass over the body, its captures and its `LoanBegin`s.
 use std.collections.Set
 use pkg.own.cx.OwnCx
+use pkg.own.shared.{TopoCache, topo_cache}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -21,7 +22,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.splice.{Insert, edits, push_record}
 use pkg.tir.tag.{CLOSURE, LOAN_BEGIN, LOAN_CLOSE, OWN_LOANS, READ, REF, STORE}
-use pkg.tir.topo.{PlaceView, topology, view}
+use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{I64, VOID}
 
@@ -48,6 +49,16 @@ pub fn site_pointer(b: &Body, site: u32, lent: bool) -> u32?:
         _ => .None
 
 pub fn share_counters(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    let mut cache = topo_cache()
+    share_counters_with(b, cx, &mut cache)
+
+pub fn share_counters_with(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    cache: &mut TopoCache,
+) -> Result[void, string]:
+    if !b.tags.contains(&CLOSURE) || !b.tags.contains(&LOAN_BEGIN):
+        return .Ok(())
     let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
     # The captures of each closure's sub-body.
     let mut captured_in: Set[(u32, u32)] = Set::new()
@@ -70,7 +81,7 @@ pub fn share_counters(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         creator[usize(snapshot)] = creator[usize(made)]
     # A pointer's loans that its closures must see: one taken in a sub-body
     # that does not capture the pointer, its creator's.
-    topo := topology(b)
+    cache.ensure(b)
     let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
     let mut begins: List[(usize, usize)] = []
     for i in 0..b.len():
@@ -81,7 +92,7 @@ pub fn share_counters(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         p := usize(creator[usize(local)])
         if captured[p]:
             begins.push((i, p))
-            if !captured_in.contains(&(topo.sub[i], local)):
+            if !captured_in.contains(&(cache.topo.sub[i], local)):
                 shared[p] = true
     begins.retain(fn(row: &(usize, usize)) -> bool: shared[row._1])
     if begins.is_empty():
@@ -158,8 +169,8 @@ pub fn share_counters(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         if c != NONE:
             _ := ed.insert(
                 Insert {
-                    block: topo.blk[i],
-                    pos: topo.pos[i] + 1,
+                    block: cache.topo.blk[i],
+                    pos: cache.topo.pos[i] + 1,
                     tag: OWN_LOANS,
                     a: BARE_LOCAL | c,
                     b: NONE,
@@ -167,5 +178,4 @@ pub fn share_counters(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
                     syn: b.syn[i],
                 },
             )
-    _ := ed.apply(b, &topo)?
-    .Ok(())
+    cache.apply_void(b, ed)

@@ -8,10 +8,11 @@
 use pkg.own.cx.OwnCx
 use pkg.own.places.rooted_at
 use pkg.own.shape.owned_value
+use pkg.own.shared.{TopoCache, topo_cache}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, L_READ, word}
 use pkg.tir.splice.{Insert, edits}
 use pkg.tir.tag.{DROP, READ, REF, STORE}
-use pkg.tir.topo.{Topology, topology, view}
+use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.VOID
 
@@ -26,6 +27,12 @@ fn borrowed(b: &Body, cx: *dyn OwnCx, i: usize) -> u32?:
     view(b, b.a[i]).value()
 
 pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    let mut cache = topo_cache()
+    run_with(b, cx, &mut cache)
+
+pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
+    if !b.tags.contains(&REF):
+        return .Ok(())
     n := b.len()
     # A read already denotes storage. Follow each value-rooted read once, to
     # the temporary that its place is a part of; never own a copied header.
@@ -55,7 +62,7 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
             pending.push(parent)
     if !planned:
         return .Ok(())
-    topo := topology(b)
+    cache.ensure(b)
     let mut owners: List[u32] = List::filled(n, NONE)
     let mut places: Map[u32, u32] = {}
     # The first borrower in the source's own block; one in a nested block
@@ -66,9 +73,9 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         if sources[i] == NONE:
             continue
         v := usize(sources[i])
-        if topo.blk[v] == topo.blk[i]:
-            if topo.pos[i] < first[v]:
-                first[v] = topo.pos[i]
+        if cache.topo.blk[v] == cache.topo.blk[i]:
+            if cache.topo.pos[i] < first[v]:
+                first[v] = cache.topo.pos[i]
         else:
             nested[v] = true
     let mut ed = edits()
@@ -80,8 +87,8 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         if (
             !owned_value(b, v)
             || !(cx.reference_target(b.ty[v]).is_none() || cx.counted_refs_only(b.ty[v]))
-            || topo.blk[v] == NONE
-            || topo.sub[v] != topo.sub[i]
+            || cache.topo.blk[v] == NONE
+            || cache.topo.sub[v] != cache.topo.sub[i]
         ):
             continue
         if owners[v] == NONE:
@@ -94,8 +101,8 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
             # reference, so the store transfers its one count.
             _ := ed.insert(
                 Insert {
-                    block: topo.blk[v],
-                    pos: if nested[v]: topo.pos[v] + 1 else: first[v],
+                    block: cache.topo.blk[v],
+                    pos: if nested[v]: cache.topo.pos[v] + 1 else: first[v],
                     tag: STORE,
                     a: BARE_LOCAL | local,
                     b: word(v),
@@ -116,11 +123,10 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         v := usize(root)
         if v >= n || owners[v] == NONE:
             continue
-        store := if nested[v]: topo.pos[v] + 1 else: first[v]
-        if runs_from(&topo, i, topo.blk[v], store):
+        store := if nested[v]: cache.topo.pos[v] + 1 else: first[v]
+        if runs_from(&cache.topo, i, cache.topo.blk[v], store):
             b.a[i] = owned_place(b, b.a[i], owners[v], &mut places)
-    _ := ed.apply(b, &topo)?
-    .Ok(())
+    cache.apply_void(b, ed)
 
 fn owned_place(b: &mut Body, w: u32, owner: u32, places: &mut Map[u32, u32]) -> u32:
     match places.get(&w).copied():

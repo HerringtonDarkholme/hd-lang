@@ -23,8 +23,8 @@
 ## Cost: each stage's, which its module states: linear in the body, but for
 ## the bit sets of the data flow.
 use pkg.own.copy_modes.{copy_borrows, copy_captures, lend_places}
-use pkg.own.copy_struct.expand
-use pkg.own.counts.state_counts
+use pkg.own.copy_struct.expand_with
+use pkg.own.counts.state_counts_with
 use pkg.own.cx.OwnCx
 use pkg.own.derive
 use pkg.own.derive.Derived
@@ -39,18 +39,17 @@ use pkg.own.lent_moves
 use pkg.own.loan_ends.loan_ends
 use pkg.own.local_refs
 use pkg.own.moves
-use pkg.own.place_moves.move_places
+use pkg.own.place_moves.move_places_with
 use pkg.own.return_loan.forward_places
-use pkg.own.scopes.lower
+use pkg.own.scopes.lower_changed
 use pkg.own.self_store
-use pkg.own.share_counters.share_counters
-use pkg.own.shared.unfound
+use pkg.own.share_counters.share_counters_with
+use pkg.own.shared.{TopoCache, topo_cache, unfound}
 use pkg.own.temporaries
 use pkg.own.uncopied.{Uncopied, uncopied}
-use pkg.own.values.{aliases, forward}
+use pkg.own.values.{aliases_with, forward_with}
 use pkg.tir.body.Body
 use pkg.tir.splice.edits
-use pkg.tir.topo.topology
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -77,18 +76,37 @@ pub fn derive_modes(
     pool: *mut Pool,
     empty: &mut List[u32],
 ) -> Result[Derived, string]:
-    topo := topology(b)
+    let mut cache = topo_cache()
+    derive_modes_with(b, cx, pool, empty, &mut cache)
+
+fn derive_modes_with(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    pool: *mut Pool,
+    empty: &mut List[u32],
+    cache: &mut TopoCache,
+) -> Result[Derived, string]:
+    cache.ensure(b)
     let mut ed = edits()
     # What the body names is the same for the moves, whatever its reads'
     # modes, but where the derivation wrote a place anew.
     let mut at = unfound()
-    derived := derive.run(b, &topo, cx, pool, &mut at)
-    if derived.apply(b, &topo, &mut ed):
+    derived := derive.run(b, &cache.topo, cx, pool, &mut at)
+    if derived.apply(b, &cache.topo, &mut ed):
         at.forget()
-    moves.run(b, &topo, cx, &mut at, &mut ed)
-    found := known.run(b, &topo, cx, &mut at, &mut ed)
+    moves.run(b, &cache.topo, cx, &mut at, &mut ed)
+    found := known.run(b, &cache.topo, cx, &mut at, &mut ed)
     known.place_arm_drops(b, &found, &mut ed)
-    numbers := ed.apply(b, &topo)?
+    if ed.is_empty():
+        if !found.empty_stores.is_empty():
+            let mut out = found.empty_stores.clone()
+            out.extend(empty.clone())
+            out.retain(fn(i: &u32) -> bool: *i != NONE)
+            *empty = out
+        else:
+            empty.retain(fn(i: &u32) -> bool: *i != NONE)
+        return .Ok(derived)
+    numbers := cache.apply(b, ed)?
     let mut out: List[u32] = []
     for i in &found.empty_stores:
         out.push(numbers[usize(*i)])
@@ -99,43 +117,51 @@ pub fn derive_modes(
     .Ok(derived)
 
 pub fn place_drop_flags(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    topo := topology(b)
+    let mut cache = topo_cache()
+    place_drop_flags_with(b, cx, &mut cache)
+
+fn place_drop_flags_with(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    cache: &mut TopoCache,
+) -> Result[void, string]:
     let mut ed = edits()
-    drop_flags.run(b, cx, &topo, &mut ed)
-    _ := ed.apply(b, &topo)?
-    .Ok(())
+    drop_flags.run_with(b, cx, cache, &mut ed)
+    cache.apply_void(b, ed)
 
 ## Runs the passes over every sub-body of `b`. An error is a malformed body
 ## or edit, a compiler bug. `cx` may write `pool` to answer, so no pass holds
 ## a reference into it across a question.
 pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: *mut Pool) -> Result[Owned, string]:
-    joins.run(b)?
+    let mut cache = topo_cache()
+    joins.run_with(b, &mut cache)?
     copy_borrows(b, cx)?
     lent_moves.run(b, cx)
     lend_places(b)
     copy_captures(b, cx)
-    lower(b)?
+    if lower_changed(b)?:
+        cache.invalidate()
     forward_places(b, cx)
-    local_refs.run(b, cx)?
-    expand(b, cx)?
-    temporaries.run(b, cx)?
-    aliases(b, cx)?
-    forward(b, cx)?
-    late.run(b, cx)?
-    share_counters(b, cx)?
-    insert.run(b, cx)?
-    let moved = move_places(b, cx)?
+    local_refs.run_with(b, cx, &mut cache)?
+    expand_with(b, cx, &mut cache)?
+    temporaries.run_with(b, cx, &mut cache)?
+    classes := aliases_with(b, cx, &mut cache)?
+    forward_with(b, cx, &mut cache, classes)?
+    late.run_with(b, cx, &mut cache)?
+    share_counters_with(b, cx, &mut cache)?
+    insert.run_with(b, cx, &mut cache)?
+    let moved = move_places_with(b, cx, &mut cache)?
     let mut empty = moved.empty_stores.clone()
-    let mut derived = derive_modes(b, cx, pool, &mut empty)?
-    self_store.run(b, cx, &mut empty)?
+    let mut derived = derive_modes_with(b, cx, pool, &mut empty, &mut cache)?
+    self_store.run_with(b, cx, &mut empty, &mut cache)?
     kept_escape := derived.kept(b, cx).map(fn(k: (u64, u64)): parameter_escapes(b, cx, k._0))
     # What the body lends, the summary says it does not keep for the ABI.
-    for l in lend_parameters.run(b, cx, &derived.unlendable(), &mut empty)?:
+    for l in lend_parameters.run_with(b, cx, &derived.unlendable(), &mut empty, &mut cache)?:
         derived.facts.l[usize(l)].unowned = true
         derived.facts.l[usize(l)].kept = 0
     _ := loan_ends(b, cx)
-    state_counts(b, cx, &empty)?
-    place_drop_flags(b, cx)?
+    state_counts_with(b, cx, &empty, &mut cache)?
+    place_drop_flags_with(b, cx, &mut cache)?
     .Ok(
         Owned {
             relies: derived.relies,

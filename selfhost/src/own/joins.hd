@@ -16,17 +16,21 @@
 ## else one more over the operands, each operand of a chain a constant number
 ## of times, whatever the nesting, and one splice.
 use pkg.own.places.same_place
+use pkg.own.shared.{TopoCache, topo_cache}
 use pkg.tir.body.{Body, is_const, word}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.splice.{Insert, edits, push_record}
 use pkg.tir.tag.{INTRINSIC, I_STR_CONCAT, READ, STORE}
-use pkg.tir.topo.topology
 use pkg.types.intern.NONE
 
 fn is_concat(b: &Body, v: u32) -> bool:
     v != NONE && !is_const(v) && b.tags[usize(v)] == INTRINSIC && b.a[usize(v)] == I_STR_CONCAT
 
 pub fn run(b: &mut Body) -> Result[void, string]:
+    let mut cache = topo_cache()
+    run_with(b, &mut cache)
+
+pub fn run_with(b: &mut Body, cache: &mut TopoCache) -> Result[void, string]:
     n := b.len()
     let nested = false
     for i in 0..n:
@@ -35,7 +39,7 @@ pub fn run(b: &mut Body) -> Result[void, string]:
                 nested = nested || is_concat(b, *v)
     if !nested:
         return .Ok(())
-    topo := topology(b)
+    cache.ensure(b)
     # The one instruction that names each value, `NONE` for several or none.
     let mut user: List[u32] = List::filled(n, NONE)
     let mut named: List[bool] = List::filled(n, false)
@@ -55,12 +59,12 @@ pub fn run(b: &mut Body) -> Result[void, string]:
         inner[i] = (
             is_concat(b, word(i))
             && is_concat(b, by)
-            && topo.blk[i] != NONE
-            && topo.blk[i] == topo.blk[usize(by)]
+            && cache.topo.blk[i] != NONE
+            && cache.topo.blk[i] == cache.topo.blk[usize(by)]
         )
     let mut ed = edits()
     for i in 0..n:
-        if !is_concat(b, word(i)) || inner[i] || topo.blk[i] == NONE:
+        if !is_concat(b, word(i)) || inner[i] || cache.topo.blk[i] == NONE:
             continue
         # The operands in order, off a stack that holds the next one last.
         let mut parts: List[u32] = []
@@ -91,8 +95,8 @@ pub fn run(b: &mut Body) -> Result[void, string]:
         suffix := push_record(b, &parts.slice(1, parts.len()))
         added := ed.insert(
             Insert {
-                block: topo.blk[i],
-                pos: topo.pos[i],
+                block: cache.topo.blk[i],
+                pos: cache.topo.pos[i],
                 tag: INTRINSIC,
                 a: I_STR_CONCAT,
                 b: suffix,
@@ -102,8 +106,7 @@ pub fn run(b: &mut Body) -> Result[void, string]:
         )
         b.b[i] = push_record(b, &[first, NONE])
         ed.rewrite(word(i), .Extra(usize(b.b[i]) + 2), added)
-    _ := ed.apply(b, &topo)?
-    .Ok(())
+    cache.apply_void(b, ed)
 
 tests:
     use std.testing.{assert, assert_equal}
