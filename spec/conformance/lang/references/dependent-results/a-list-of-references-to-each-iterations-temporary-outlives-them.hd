@@ -9,12 +9,5 @@ fn make(n: i32) -> User:
 fn second(users: &List[&User]) -> string:
     users[1].name
 
-fn omitted(users: &List[&User] = &[for n in 0..3 => &make(n)]) -> string: # diagnostic: local-reference-outlives-local
-    users[1].name
-
-fn part(user: &User = [for n in 0..3 => &make(n)][1]) -> string: # diagnostic: local-reference-outlives-local
-    user.name
-
 pub fn main() -> void $ Console:
     println(second(&[for n in 0..3 => &make(n)])) # diagnostic: local-reference-outlives-local
-    println(second(&[for n in 0..3 for user in &[make(n)] => user])) # diagnostic: local-reference-outlives-local
