@@ -376,11 +376,13 @@ fn apart(b: &Body, x: u32, y: u32) -> bool:
 ## Puts the fills in front of the loops of `p`, whose facts are stale then.
 ## Whether there are any; an error is a malformed body.
 pub fn run(p: &mut Facts) -> Result[bool, string]:
-    fill := p.cx.fill_item()
-    if fill == NONE || p.cx.checked_arithmetic(&p.b):
+    if p.cx.checked_arithmetic(&p.b):
         return .Ok(false)
     let mut found = plans(p)
     if found.is_empty():
+        return .Ok(false)
+    fill := p.cx.fill_item()
+    if fill == NONE:
         return .Ok(false)
     n := p.b.len()
     let mut loop_of: List[u32] = List::filled(n, 0)
