@@ -67,17 +67,17 @@ pub(crate) fn call(
     // In a durable run, the step's key, which the step instance's frame
     // carries first, and the engine of its attempt.
     let step = match host.dispatching.take() {
-        Some(ticket) => with_engine(host, |engine| engine.step(ticket))?.flatten(),
+        Some(ticket) => with_engine(host, |pipe| pipe.step(ticket))?.flatten(),
         None => None,
     };
     let mut framed = Vec::with_capacity(frame.len() + 16);
-    let key = step.as_ref().map_or("", |step| step.key.as_str());
+    let key = step.as_ref().map_or("", |(key, _)| key.as_str());
     hd_base::leb::put(&mut framed, key.len() as u64);
     framed.extend_from_slice(key.as_bytes());
     framed.extend(frame);
     let frame = framed;
     let mut step_host = host.step_host();
-    step_host.step = step.map(|step| step.engine);
+    step_host.step = step.map(|(_, engine)| engine);
     let (done, ended) = oneshot::channel();
     // A test case's steps under `hd test --durable` start from the case's
     // program (`cli.test.durable`); a durable run's from its module.

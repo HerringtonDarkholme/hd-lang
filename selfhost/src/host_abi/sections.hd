@@ -76,3 +76,62 @@ fn limits(r: &mut Reader) -> void:
 pub fn read_section(r: &mut Reader) -> Section:
     id := r.u8()
     (id, r.blob())
+
+## The sections of `wasm` with an id in `ids`, and its custom sections whose
+## name is in `named`: what `pkg.host_abi.module.said` reads.
+##
+## Cost: one step per section, and the name of each custom section.
+pub fn sections_of(
+    wasm: List[u8],
+    ids: &List[u8],
+    named: &List[string],
+) -> Result[List[Section], string]:
+    if wasm.len() < 8 || wasm.slice(0, 8) != [0u8, 0x61, 0x73, 0x6D, 1, 0, 0, 0]:
+        return .Err("not a Wasm module")
+    let mut r = reader(wasm)
+    r.skip(8)
+    let mut out: List[Section] = []
+    while !r.at_end():
+        id := r.u8()
+        size := r.small()
+        if !r.ok() || size > u64(r.left()):
+            return .Err("the module ends early")
+        let n: usize = usize(size)
+        if ids.contains(&id):
+            out.push((id, r.raw(n)))
+        else if id == CUSTOM:
+            body := r.raw(n)
+            let mut cr = reader(body.clone())
+            custom := name(&mut cr)
+            if cr.ok() && named.contains(&custom):
+                out.push((id, body))
+        else:
+            r.skip(n)
+    .Ok(out)
+
+tests:
+    use pkg.host_abi.bytes.Writer
+
+    fn section(id: u8, body: &List[u8]) -> List[u8]:
+        let mut w = Writer {}
+        w.byte(id)
+        w.len(body.len())
+        w.bytes.extend(body.clone())
+        w.bytes
+
+    it("picks listed sections and named custom sections"):
+        let mut custom = Writer {}
+        custom.text("hd.capabilities")
+        custom.bytes.extend([1u8, 2])
+        let mut other = Writer {}
+        other.text("other")
+        other.bytes.extend([9u8])
+        let mut wasm: List[u8] = [0u8, 0x61, 0x73, 0x6D, 1, 0, 0, 0]
+        wasm.extend(section(CUSTOM, &other.bytes))
+        wasm.extend(section(IMPORTS, &[0u8]))
+        wasm.extend(section(CUSTOM, &custom.bytes))
+        wasm.extend(section(EXPORTS, &[0u8]))
+        found := sections_of(wasm, &[IMPORTS, EXPORTS], &["hd.capabilities"]).unwrap()
+        assert_equal(found.len(), 3)
+        assert_equal((found[0]._0, found[1]._0, found[2]._0), (IMPORTS, CUSTOM, EXPORTS))
+        assert(sections_of([1u8, 2, 3], &[IMPORTS], &[]).is_err())

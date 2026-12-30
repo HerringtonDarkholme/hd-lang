@@ -84,6 +84,19 @@ pub fn start!(
         match node.ready!(&ready.module, ready.name, &limits, options.time_limit, &providers):
             .Ok(made) => site = .Some(made)
             .Err(why) => return reporter.fail(why)
+    let durable: Durable? = match ready.durable:
+        .None => .None
+        .Some(run) =>
+            cwd := match ready.here:
+                .Some(dir) => dir
+                .None =>
+                    match here():
+                        .Ok(dir) => "$dir"
+                        .Err(why) => return reporter.fail(why)
+            bound := [for i in &contract.interfaces if providers.libraries.iter()
+                .any(fn(l): l.module == i.module) =>
+            i.identity.text()]
+            .Some(Durable { ...run, providers: bound, cwd })
     started := exec!(
         &Start {
             module: ready.module.number,
@@ -97,7 +110,7 @@ pub fn start!(
             time_limit: options.time_limit,
             profile: options.profile,
             here: ready.here,
-            durable: ready.durable,
+            durable,
             json: options.json,
             errors: reporter.errors,
             warnings: reporter.warnings,

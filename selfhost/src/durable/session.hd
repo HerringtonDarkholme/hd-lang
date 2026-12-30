@@ -27,6 +27,26 @@ pub let KIND_ABORT: u8 = 6
 pub let KIND_CANCEL: u8 = 7
 pub let KIND_END: u8 = 8
 
+## Wire value, end, and recorder-batch event tags shared with
+## `crates/hd_run/src/journal.rs` (`tag::*`).
+pub let VAL_VOID: u8 = 0
+pub let VAL_INT: u8 = 1
+pub let VAL_F64: u8 = 2
+pub let VAL_PAIR: u8 = 3
+pub let END_EXIT: u8 = 0
+pub let END_TRAPPED: u8 = 1
+pub let END_STOPPED: u8 = 2
+pub let END_CANCELLED: u8 = 3
+pub let END_FAILED: u8 = 4
+pub let EV_INPUT: u8 = 1
+pub let EV_CALL: u8 = 2
+pub let EV_FINISH: u8 = 3
+pub let EV_BLOCK: u8 = 4
+pub let EV_ABORT: u8 = 5
+pub let EV_WAKE: u8 = 6
+pub let EV_CANCEL: u8 = 7
+pub let EV_END: u8 = 8
+
 ## One framed row: its kind, event index, payload bytes, and total framed length.
 @derive(Eq, Debug)
 pub struct Row:
@@ -48,10 +68,10 @@ pub enum Value:
 impl Value:
     fn tag(&self) -> u8:
         match self:
-            .Void => 0
-            .Int(_) => 1
-            .F64(_) => 2
-            .Pair(_, _) => 3
+            .Void => VAL_VOID
+            .Int(_) => VAL_INT
+            .F64(_) => VAL_F64
+            .Pair(_, _) => VAL_PAIR
 
 ## A host call's arguments: inline when 8 bytes or fewer, else length and digest.
 @derive(Eq, Debug)
@@ -167,15 +187,15 @@ pub fn read_rows(bytes: &List[u8]) -> (List[Row], usize):
 
 fn kind_name(kind: u8) -> string:
     match kind:
-        0 => "Header"
-        1 => "Input"
-        2 => "Call"
-        3 => "Finish"
-        4 => "Wake"
-        5 => "Block"
-        6 => "Abort"
-        7 => "Cancel"
-        8 => "End"
+        _ if kind == KIND_HEADER => "Header"
+        _ if kind == KIND_INPUT => "Input"
+        _ if kind == KIND_CALL => "Call"
+        _ if kind == KIND_FINISH => "Finish"
+        _ if kind == KIND_WAKE => "Wake"
+        _ if kind == KIND_BLOCK => "Block"
+        _ if kind == KIND_ABORT => "Abort"
+        _ if kind == KIND_CANCEL => "Cancel"
+        _ if kind == KIND_END => "End"
         _ => "?"
 
 fn get_handles(r: &mut Reader) -> List[u32]?:
@@ -187,10 +207,11 @@ fn get_handles(r: &mut Reader) -> List[u32]?:
 
 fn get_reply(r: &mut Reader) -> (Value, List[u8]?)?:
     tag := r.byte()?
-    let value: Value = match tag & 3:
-        0 => .Void
-        1 => .Int(i64(r.uleb()?))
-        2 => .F64(r.u64()?)
+    val_tag := tag & 3
+    let value: Value = match val_tag:
+        _ if val_tag == VAL_VOID => .Void
+        _ if val_tag == VAL_INT => .Int(i64(r.uleb()?))
+        _ if val_tag == VAL_F64 => .F64(r.u64()?)
         _ =>
             status := i32(u32(r.uleb()? & 0xFFFFFFFF))
             val := i32(u32(r.uleb()? & 0xFFFFFFFF))
@@ -220,15 +241,16 @@ fn put_handles(out: &mut Writer, handles: &List[u32]) -> void:
 
 fn decode_row(row: &Row, methods: &mut List[(string, string)]) -> Event?:
     let mut r = reader(row.payload.clone())
-    let event: Event = match row.kind:
-        0 =>
+    kind := row.kind
+    let event: Event = match kind:
+        _ if kind == KIND_HEADER =>
             format := r.uleb()?
             .Header(format, r.hash()?)
-        1 =>
+        _ if kind == KIND_INPUT =>
             number := r.uleb32()?
             source := r.hash()?
             .Input(number, source, r.hash()?)
-        2 =>
+        _ if kind == KIND_CALL =>
             method64 := r.uleb()?
             if method64 > u64(methods.len()):
                 return .None
@@ -241,23 +263,24 @@ fn decode_row(row: &Row, methods: &mut List[(string, string)]) -> Event?:
             let req: Request = if len <= 8: .Args(r.slice(usize(len))?) else: .Digest(len, r.u64()?)
             let (value, result) = get_reply(&mut r)?
             .Call(module, name, req, value, result)
-        3 =>
+        _ if kind == KIND_FINISH =>
             handle := r.uleb32()?
             let (value, result) = get_reply(&mut r)?
             .Finish(handle, value, result)
-        4 =>
+        _ if kind == KIND_WAKE =>
             poll := r.uleb()?
             .Wake(poll, get_handles(&mut r)?)
-        5 => .Block(get_handles(&mut r)?)
-        6 => .Abort(r.uleb32()?)
-        7 => .Cancel(r.uleb()?)
-        8 =>
-            let end: End = match r.byte()?:
-                0 => .Exit(r.byte()?)
-                1 => .Trapped
-                2 => .Stopped
-                3 => .Cancelled
-                4 => .Failed
+        _ if kind == KIND_BLOCK => .Block(get_handles(&mut r)?)
+        _ if kind == KIND_ABORT => .Abort(r.uleb32()?)
+        _ if kind == KIND_CANCEL => .Cancel(r.uleb()?)
+        _ if kind == KIND_END =>
+            end_tag := r.byte()?
+            let end: End = match end_tag:
+                _ if end_tag == END_EXIT => .Exit(r.byte()?)
+                _ if end_tag == END_TRAPPED => .Trapped
+                _ if end_tag == END_STOPPED => .Stopped
+                _ if end_tag == END_CANCELLED => .Cancelled
+                _ if end_tag == END_FAILED => .Failed
                 _ => return .None
             .End(end)
         _ => return .None
@@ -393,45 +416,47 @@ pub fn join_journals(chunks: &List[List[u8]]) -> Result[List[u8], string]:
 ## Wire codecs for `Value` and `End`, shared between Rust (`hd_run`, `hd_stages`)
 ## and `selfhost/src/durable/jobs.hd`.
 pub fn read_wire_value(r: &mut WireReader) -> Value:
-    match r.u8():
-        0 => .Void
-        1 => .Int(i64(r.u64()))
-        2 => .F64(r.u64())
+    tag := r.u8()
+    match tag:
+        _ if tag == VAL_VOID => .Void
+        _ if tag == VAL_INT => .Int(i64(r.u64()))
+        _ if tag == VAL_F64 => .F64(r.u64())
         _ =>
             status := i32(r.u32())
             .Pair(status, i32(r.u32()))
 
 pub fn put_wire_value(w: &mut WireWriter, value: Value) -> void:
     match value:
-        .Void => w.u8(0)
+        .Void => w.u8(VAL_VOID)
         .Int(v) =>
-            w.u8(1)
+            w.u8(VAL_INT)
             w.u64(u64(v))
         .F64(bits) =>
-            w.u8(2)
+            w.u8(VAL_F64)
             w.u64(bits)
         .Pair(status, val) =>
-            w.u8(3)
+            w.u8(VAL_PAIR)
             w.u32(u32(status))
             w.u32(u32(val))
 
 pub fn read_wire_end(r: &mut WireReader) -> End:
-    match r.u8():
-        0 => .Exit(r.u8())
-        1 => .Trapped
-        2 => .Stopped
-        3 => .Cancelled
+    tag := r.u8()
+    match tag:
+        _ if tag == END_EXIT => .Exit(r.u8())
+        _ if tag == END_TRAPPED => .Trapped
+        _ if tag == END_STOPPED => .Stopped
+        _ if tag == END_CANCELLED => .Cancelled
         _ => .Failed
 
 pub fn put_wire_end(w: &mut WireWriter, end: End) -> void:
     match end:
         .Exit(status) =>
-            w.u8(0)
+            w.u8(END_EXIT)
             w.u8(status)
-        .Trapped => w.u8(1)
-        .Stopped => w.u8(2)
-        .Cancelled => w.u8(3)
-        .Failed => w.u8(4)
+        .Trapped => w.u8(END_TRAPPED)
+        .Stopped => w.u8(END_STOPPED)
+        .Cancelled => w.u8(END_CANCELLED)
+        .Failed => w.u8(END_FAILED)
 
 pub fn put_wire_reply(w: &mut WireWriter, value: Value, result: &(List[u8]?)) -> void:
     put_wire_value(w, value)
@@ -494,13 +519,13 @@ impl SessionRecorder:
             let kind: u8 = 0
             match op:
                 # Input: number: u32, source: Hash128, module: Hash128
-                1 =>
+                _ if op == EV_INPUT =>
                     kind = KIND_INPUT
                     payload.uleb(u64(r.u32()))
                     payload.hash(r.hash())
                     payload.hash(r.hash())
                 # Call: site: u32, named: u8 (+module, name), req_kind: u8, value, result?
-                2 =>
+                _ if op == EV_CALL =>
                     kind = KIND_CALL
                     site := r.u32()
                     named := r.u8()
@@ -537,42 +562,42 @@ impl SessionRecorder:
                     let result: List[u8]? = if r.u8() == 1: .Some(r.blob()) else: .None
                     put_reply(&mut payload, value, &result)
                 # Finish: handle: u32, value, result?
-                3 =>
+                _ if op == EV_FINISH =>
                     kind = KIND_FINISH
                     payload.uleb(u64(r.u32()))
                     value := read_wire_value(&mut r)
                     let result: List[u8]? = if r.u8() == 1: .Some(r.blob()) else: .None
                     put_reply(&mut payload, value, &result)
                 # Block: handles: words
-                4 =>
+                _ if op == EV_BLOCK =>
                     kind = KIND_BLOCK
                     handles := r.words(r.count())
                     put_handles(&mut payload, &handles)
                 # Abort: handle: u32
-                5 =>
+                _ if op == EV_ABORT =>
                     kind = KIND_ABORT
                     payload.uleb(u64(r.u32()))
                 # Wake: polls: u64, handles: words
-                6 =>
+                _ if op == EV_WAKE =>
                     kind = KIND_WAKE
                     payload.uleb(r.u64())
                     handles := r.words(r.count())
                     put_handles(&mut payload, &handles)
                 # Cancel: polls: u64
-                7 =>
+                _ if op == EV_CANCEL =>
                     kind = KIND_CANCEL
                     payload.uleb(r.u64())
                 # End: end
-                8 =>
+                _ if op == EV_END =>
                     kind = KIND_END
                     match read_wire_end(&mut r):
                         .Exit(status) =>
-                            payload.byte(0)
+                            payload.byte(END_EXIT)
                             payload.byte(status)
-                        .Trapped => payload.byte(1)
-                        .Stopped => payload.byte(2)
-                        .Cancelled => payload.byte(3)
-                        .Failed => payload.byte(4)
+                        .Trapped => payload.byte(END_TRAPPED)
+                        .Stopped => payload.byte(END_STOPPED)
+                        .Cancelled => payload.byte(END_CANCELLED)
+                        .Failed => payload.byte(END_FAILED)
                 _ => return .Err("a session journal batch is malformed")
             if !r.ok():
                 return .Err("a session journal batch is malformed")
@@ -741,7 +766,7 @@ tests:
         args.extend(w.bytes)
 
     fn push_input(w: &mut WireWriter, number: u32, src: string, mod_bytes: string) -> void:
-        w.u8(1)
+        w.u8(EV_INPUT)
         w.u32(number)
         w.hash(xxh3_128(&src.to_utf8()))
         w.hash(xxh3_128(&mod_bytes.to_utf8()))
@@ -754,7 +779,7 @@ tests:
         value: Value,
         result: List[u8]?,
     ) -> void:
-        w.u8(2)
+        w.u8(EV_CALL)
         w.u32(site)
         match named:
             .Some((m, n)) =>
@@ -770,7 +795,7 @@ tests:
             w.blob(&res)
 
     fn push_finish(w: &mut WireWriter, handle: u32, value: Value, result: List[u8]?) -> void:
-        w.u8(3)
+        w.u8(EV_FINISH)
         w.u32(handle)
         put_wire_value(w, value)
         w.u8(if result.is_some(): 1 else: 0)
@@ -778,26 +803,26 @@ tests:
             w.blob(&res)
 
     fn push_block(w: &mut WireWriter, handles: &List[u32]) -> void:
-        w.u8(4)
+        w.u8(EV_BLOCK)
         w.len(handles.len())
         w.words(handles)
 
     fn push_abort(w: &mut WireWriter, handle: u32) -> void:
-        w.u8(5)
+        w.u8(EV_ABORT)
         w.u32(handle)
 
     fn push_wake(w: &mut WireWriter, polls: u64, handles: &List[u32]) -> void:
-        w.u8(6)
+        w.u8(EV_WAKE)
         w.u64(polls)
         w.len(handles.len())
         w.words(handles)
 
     fn push_cancel(w: &mut WireWriter, polls: u64) -> void:
-        w.u8(7)
+        w.u8(EV_CANCEL)
         w.u64(polls)
 
     fn push_end(w: &mut WireWriter, end: End) -> void:
-        w.u8(8)
+        w.u8(EV_END)
         put_wire_end(w, end)
 
     # Exact vector shared with `website/playground/test/journal.test.ts` (`SHARED_JOURNAL`).
@@ -1004,7 +1029,7 @@ tests:
         let mut r_dig = SessionRecorder::new()
         let mut o_dig = r_dig.start(1 << 20, Hash128 { lo: 1, hi: 0 }).unwrap()
         let mut bd = wire_writer()
-        bd.u8(2)
+        bd.u8(EV_CALL)
         bd.u32(0)
         bd.u8(1)
         bd.str("hd:Console")

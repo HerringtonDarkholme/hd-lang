@@ -321,6 +321,19 @@ pub fn outline(bytes: &[u8]) -> Option<(BodyKind, usize)> {
     Some((kind, word(block, at::OUTLINE + 4 + 4 * seen::LEN)? as usize))
 }
 
+/// The outline prefix of stored body `bytes` (`Body::outline`), without
+/// cloning or decoding the whole body.
+#[must_use]
+pub fn outline_bytes(bytes: &[u8]) -> Option<&[u8]> {
+    let block_at = HEADER.checked_add(word(bytes, 4)? as usize)?;
+    let block = bytes.get(block_at..)?;
+    let words = word(block, at::OUTLINE)? as usize;
+    let end = block_at
+        .checked_add(at::OUTLINE + 4)?
+        .checked_add(words.checked_mul(4)?)?;
+    bytes.get(..end)
+}
+
 /// What is read of a stored body without its tables: its kind, whether one
 /// of its instructions stands for an error, and its locations.
 #[derive(Clone, Copy, Debug)]

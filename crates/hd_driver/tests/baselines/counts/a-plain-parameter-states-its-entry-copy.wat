@@ -21,9 +21,9 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 24 funcref))
-  (func $"same[i32]" (param $t0 i32) (result i32)
+  (func $"same[i32]" (param $value i32) (result i32)
     ;; 19 |     value
-    local.get $t0
+    local.get $value
   )
   (func $"keep#1[i32]" (param $env i32) (param $ctx i32) (result i32)
     ;; 23 |     fn() -> T: value
@@ -465,7 +465,7 @@
     local.get $value.buffer.capacity
     local.get $value.len
   )
-  (func $"keep[*Named]" (param $t1 i32) (result i32) (local $t0 i32)
+  (func $"keep[*Named]" (param $value i32) (result i32) (local $t0 i32)
     ;; 23 |     fn() -> T: value
     i32.const 8
     i32.const -2147450878
@@ -474,14 +474,14 @@
     i32.const 16
     i32.store $heap
     local.get $t0
-    local.get $t1
+    local.get $value
     i32.store $heap offset=4
     local.get $t0
   )
-  (func $"same[string]" (param $t0 i32) (param $t1 i32) (result i32 i32)
+  (func $"same[string]" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 19 |     value
-    local.get $t0
-    local.get $t1
+    local.get $value.0
+    local.get $value.1
   )
   (func $make (result i32)
     ;; 27 |     fn(value: string) -> string: value
@@ -508,7 +508,7 @@
     end
     local.get $env
   )
-  (func $"keep[string]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $"keep[string]" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 23 |     fn() -> T: value
     i32.const 12
     i32.const 2
@@ -517,14 +517,14 @@
     i32.const 18
     i32.store $heap
     local.get $t0
-    local.get $t1
+    local.get $value.0
     i32.store $heap offset=4
     local.get $t0
-    local.get $t2
+    local.get $value.1
     i32.store $heap offset=8
     local.get $t0
   )
-  (func $"keep[i32]" (param $t1 i32) (result i32) (local $t0 i32)
+  (func $"keep[i32]" (param $value i32) (result i32) (local $t0 i32)
     ;; 23 |     fn() -> T: value
     i32.const 8
     i32.const 0
@@ -533,7 +533,7 @@
     i32.const 19
     i32.store $heap
     local.get $t0
-    local.get $t1
+    local.get $value
     i32.store $heap offset=4
     local.get $t0
   )

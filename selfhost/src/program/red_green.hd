@@ -1,0 +1,770 @@
+## What a stored result was made from (#2826, #3384): the queries of the
+## program that made it, each with its answer. A later build takes the result
+## while every query still has that answer (`Verifier.unchanged_span`), and
+## makes it again when one does not: rustc's red-green check of a query's
+## recorded reads, with the early cutoff per answer.
+##
+## Every read kind is recorded directly in hd from the answers the stage
+## receives, and `reads_with_decls` attaches the declaration and
+## body-declaration fingerprints before storing. A build that audits its cache
+## hits makes each stored result again and compares (rustc's
+## `-Z incremental-verify-ich`), and `forget_mask` drops chosen kinds for
+## fault-injection tests (#3303).
+##
+## Cost: O(R log R) to sort/dedup R recorded rows, O(1) amortized lookup per
+## distinct `(kind, id)` in a run via per-kind flat open-addressing tables
+## indexed directly by `id.lo` (already an XXH3-128 hash, zero rehashing) and
+## batched `raw_facts` queries (including on-demand `R_DECL`), zero-copy span
+## verification over wire buffers, and O(rows + copies) iterative worklist
+## expansion of shared-copy references.
+use std.collections.Set
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+
+use pkg.hash.le.{u32_at, u64_at}
+use pkg.hash.stable.{ZERO, hash_order, stable}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.program.asker.Asker
+use pkg.types.bytes_out.bytes_out
+use pkg.types.intern.{KINDS, NONE, Paths}
+use pkg.types.wire.{reader, writer}
+
+## Read kinds, in wire order (`hd_driver::testing::ReadKind`).
+pub let R_MEMORY: u8 = 0
+pub let R_FIELDS: u8 = 1
+pub let R_EXCLUSIVE: u8 = 2
+pub let R_LENT: u8 = 3
+pub let R_RETURN_LOAN: u8 = 4
+pub let R_BODY: u8 = 5
+pub let R_CONSTANTS: u8 = 6
+pub let R_CALLER: u8 = 7
+pub let R_DECL: u8 = 8
+pub let R_BODY_DECLS: u8 = 9
+pub let R_LOAN_GUARD: u8 = 10
+
+let NUM_KINDS: usize = 11
+
+## The kind byte of a placeholder row naming a shared inliner copy's reads.
+## None is stored: `expand_rows` replaces each with the copy's own rows.
+pub let R_SHARED: u8 = 255
+
+## Bytes per recorded read row: 1-byte kind, 16-byte id, 16-byte answer.
+pub let ROW: usize = 33
+
+## Wire offset of the tables at the start of a stored TIR body (`HEADER`).
+let BODY_HEADER: usize = 8
+
+# Slot states in `FactTable`.
+let ST_EMPTY: u8 = 0
+let ST_ABSENT: u8 = 1
+let ST_VALUE: u8 = 2
+let ST_UNWRITABLE: u8 = 3
+let ST_PENDING: u8 = 4
+
+## Encodes one recorded read row.
+pub fn row(kind: u8, id: Hash128, answer: Hash128) -> List[u8]:
+    let mut w = writer()
+    w.u8(kind)
+    w.hash(id)
+    w.hash(answer)
+    w.bytes
+
+## Encodes a placeholder row referencing shared copy `place`.
+pub fn shared_row(place: u32) -> List[u8]:
+    let mut w = writer()
+    w.u8(R_SHARED)
+    w.u32(place)
+    for _ in 0..28:
+        w.u8(0)
+    w.bytes
+
+## Answer digest for `LoanGuard`.
+pub fn guard_answer(passes: bool) -> Hash128:
+    Hash128 { lo: if passes: 1 else: 0, hi: 1 }
+
+## Answer digest for `ReturnLoan` (`NONE` when no parameter is forwarded).
+pub fn loan_answer(param: u32) -> Hash128:
+    if param == NONE: ZERO else: Hash128 { lo: u64(param), hi: 1 }
+
+## Answer digest for a summary section: `ZERO` for absent, else its domain hash.
+pub fn hash_section(told: (&List[u8])?) -> Hash128:
+    match told:
+        .None => ZERO
+        .Some(bytes) =>
+            let mut h = stable("summary-section")
+            h.bytes(bytes, 0, bytes.len())
+            h.finish()
+
+## Whether `kind` is one of the four summary kinds (`Memory`, `Fields`,
+## `Exclusive`, `Lent`).
+pub fn is_summary_kind(kind: u8) -> bool:
+    kind <= R_LENT
+
+## Whether `kind` is answered from Rust's raw decl / body / body-facts tables.
+fn is_raw_fact_kind(kind: u8) -> bool:
+    kind >= R_RETURN_LOAN && kind <= R_LOAN_GUARD
+
+fn hash_at(bytes: &List[u8], at: usize) -> Hash128:
+    Hash128 { lo: u64_at(bytes, at), hi: u64_at(bytes, at + 8) }
+
+# Flat open-addressing table keyed by `Hash128` (`lo`, `hi`).
+# Keys are already XXH3-128 hashes, so `lo` indexes the power-of-two array
+# directly with zero rehashing or tuple/enum allocation.
+struct FactTable:
+    k_lo: List[u64] = []
+    k_hi: List[u64] = []
+    v_lo: List[u64] = []
+    v_hi: List[u64] = []
+    st: List[u8] = []
+    len: usize = 0
+
+impl FactTable:
+    fn grow(&mut self) -> void:
+        new_cap := if self.st.is_empty(): 64usize else: self.st.len() * 2
+        old_k_lo := replace(&mut self.k_lo, List::filled(new_cap, 0u64))
+        old_k_hi := replace(&mut self.k_hi, List::filled(new_cap, 0u64))
+        old_v_lo := replace(&mut self.v_lo, List::filled(new_cap, 0u64))
+        old_v_hi := replace(&mut self.v_hi, List::filled(new_cap, 0u64))
+        old_st := replace(&mut self.st, List::filled(new_cap, ST_EMPTY))
+        mask := new_cap - 1
+        for i in 0..old_st.len():
+            s := old_st[i]
+            if s != ST_EMPTY:
+                kl := old_k_lo[i]
+                let mut slot = usize(kl) & mask
+                while self.st[slot] != ST_EMPTY:
+                    slot = (slot + 1) & mask
+                self.k_lo[slot] = kl
+                self.k_hi[slot] = old_k_hi[i]
+                self.v_lo[slot] = old_v_lo[i]
+                self.v_hi[slot] = old_v_hi[i]
+                self.st[slot] = s
+
+    fn contains(&self, lo: u64, hi: u64) -> bool:
+        cap := self.st.len()
+        if cap == 0:
+            return false
+        mask := cap - 1
+        let mut slot = usize(lo) & mask
+        while true:
+            s := self.st[slot]
+            if s == ST_EMPTY:
+                return false
+            if self.k_lo[slot] == lo && self.k_hi[slot] == hi:
+                return true
+            slot = (slot + 1) & mask
+        false
+
+    fn matches_value(&self, lo: u64, hi: u64, exp_lo: u64, exp_hi: u64) -> bool:
+        cap := self.st.len()
+        if cap == 0:
+            return false
+        mask := cap - 1
+        let mut slot = usize(lo) & mask
+        while true:
+            s := self.st[slot]
+            if s == ST_EMPTY:
+                return false
+            if self.k_lo[slot] == lo && self.k_hi[slot] == hi:
+                return s == ST_VALUE && self.v_lo[slot] == exp_lo && self.v_hi[slot] == exp_hi
+            slot = (slot + 1) & mask
+        false
+
+    fn matches_local_summary(&self, lo: u64, hi: u64, exp_lo: u64, exp_hi: u64) -> bool:
+        cap := self.st.len()
+        if cap == 0:
+            return exp_lo == 0 && exp_hi == 0
+        mask := cap - 1
+        let mut slot = usize(lo) & mask
+        while true:
+            s := self.st[slot]
+            if s == ST_EMPTY:
+                return exp_lo == 0 && exp_hi == 0
+            if self.k_lo[slot] == lo && self.k_hi[slot] == hi:
+                return s == ST_VALUE && self.v_lo[slot] == exp_lo && self.v_hi[slot] == exp_hi
+            slot = (slot + 1) & mask
+        false
+
+    fn get_state(&self, lo: u64, hi: u64) -> (u8, u64, u64):
+        cap := self.st.len()
+        if cap == 0:
+            return (ST_EMPTY, 0, 0)
+        mask := cap - 1
+        let mut slot = usize(lo) & mask
+        while true:
+            s := self.st[slot]
+            if s == ST_EMPTY:
+                return (ST_EMPTY, 0, 0)
+            if self.k_lo[slot] == lo && self.k_hi[slot] == hi:
+                return (s, self.v_lo[slot], self.v_hi[slot])
+            slot = (slot + 1) & mask
+        (ST_EMPTY, 0, 0)
+
+    # Inserts `ST_PENDING` if `(lo, hi)` is not yet present; returns `true` iff
+    # newly queued. Eliminates a separate dedup table during `scan_span`.
+    fn mark_pending(&mut self, lo: u64, hi: u64) -> bool:
+        if self.len * 2 >= self.st.len():
+            self.grow()
+        mask := self.st.len() - 1
+        let mut slot = usize(lo) & mask
+        while true:
+            s := self.st[slot]
+            if s == ST_EMPTY:
+                self.k_lo[slot] = lo
+                self.k_hi[slot] = hi
+                self.v_lo[slot] = 0
+                self.v_hi[slot] = 0
+                self.st[slot] = ST_PENDING
+                self.len += 1
+                return true
+            if self.k_lo[slot] == lo && self.k_hi[slot] == hi:
+                return false
+            slot = (slot + 1) & mask
+        false
+
+    fn insert(&mut self, lo: u64, hi: u64, state: u8, v_lo: u64, v_hi: u64) -> void:
+        if self.len * 2 >= self.st.len():
+            self.grow()
+        mask := self.st.len() - 1
+        let mut slot = usize(lo) & mask
+        while true:
+            s := self.st[slot]
+            if s == ST_EMPTY:
+                self.k_lo[slot] = lo
+                self.k_hi[slot] = hi
+                self.v_lo[slot] = v_lo
+                self.v_hi[slot] = v_hi
+                self.st[slot] = state
+                self.len += 1
+                return
+            if self.k_lo[slot] == lo && self.k_hi[slot] == hi:
+                self.v_lo[slot] = v_lo
+                self.v_hi[slot] = v_hi
+                self.st[slot] = state
+                return
+            slot = (slot + 1) & mask
+
+# One decoded 33-byte row for fast sorting and deduplication.
+@derive(Clone, Eq)
+struct RowEntry:
+    kind: u8
+    id: Hash128
+    answer: Hash128
+
+fn row_order(a: &RowEntry, b: &RowEntry) -> Ordering:
+    let c = a.kind.cmp(&b.kind)
+    if c != .Equal:
+        return c
+    # Bytewise order matches Rust `[u8; 33]::sort` (little-endian u64s).
+    let c = a.id.lo.cmp(&b.id.lo)
+    if c != .Equal:
+        return c
+    let c = a.id.hi.cmp(&b.id.hi)
+    if c != .Equal:
+        return c
+    let c = a.answer.lo.cmp(&b.answer.lo)
+    if c != .Equal:
+        return c
+    a.answer.hi.cmp(&b.answer.hi)
+
+# Scans one chunk of encoded 33-byte rows into `entries` (respecting
+# `forget_mask`), recording any `R_BODY` path hashes in `bodies` and any unseen
+# `R_SHARED` copy places in `places`.
+fn scan_row_chunk(
+    chunk: &List[u8],
+    forget_mask: u16,
+    seen: &mut Set[u32],
+    places: &mut List[u32],
+    entries: &mut List[RowEntry],
+    bodies: &mut List[Hash128],
+) -> bool:
+    if chunk.len() % ROW != 0:
+        return false
+    n := chunk.len() / ROW
+    for k in 0..n:
+        at := k * ROW
+        kind := chunk[at]
+        if kind == R_SHARED:
+            place := u32_at(chunk, at + 1)
+            if seen.insert(place):
+                places.push(place)
+        else if kind <= R_LOAN_GUARD:
+            id := hash_at(chunk, at + 1)
+            if kind == R_BODY:
+                bodies.push(id)
+            if (forget_mask >> u16(kind)) & 1 == 0:
+                entries.push(RowEntry { kind, id, answer: hash_at(chunk, at + 17) })
+    true
+
+# Expands `rows` and every transitive `R_SHARED` copy placeholder once via an
+# iterative worklist, appending concrete `RowEntry`s into `entries` and any
+# `R_BODY` ids into `bodies`. Returns `false` if any chunk has a malformed size.
+fn expand_rows(
+    rows: &List[u8],
+    asker: &mut dyn Asker,
+    forget_mask: u16,
+    entries: &mut List[RowEntry],
+    bodies: &mut List[Hash128],
+) -> bool:
+    let mut seen: Set[u32] = Set::new()
+    let mut places: List[u32] = []
+    if !scan_row_chunk(rows, forget_mask, &mut seen, &mut places, entries, bodies):
+        return false
+    while !places.is_empty():
+        wave := fetch_copy_reads(asker, &places)
+        places = []
+        for chunk in &wave:
+            if !scan_row_chunk(chunk, forget_mask, &mut seen, &mut places, entries, bodies):
+                return false
+    true
+
+# Sorts, deduplicates, and packs `entries` into canonical stored bytes. Returns
+# `.None` if the same `(kind, id)` was answered two different ways.
+fn pack_entries(entries: &mut List[RowEntry]) -> List[u8]?:
+    entries.sort_by(row_order)
+    let mut out = bytes_out(entries.len() * ROW)
+    let mut has_prev = false
+    let mut prev_kind: u8 = 0
+    let mut prev_id = ZERO
+    let mut prev_answer = ZERO
+    for entry in &*entries:
+        if has_prev && prev_kind == entry.kind && prev_id == entry.id:
+            if prev_answer != entry.answer:
+                return .None
+            continue
+        out.u8(entry.kind)
+        out.u64(entry.id.lo)
+        out.u64(entry.id.hi)
+        out.u64(entry.answer.lo)
+        out.u64(entry.answer.hi)
+        has_prev = true
+        prev_kind = entry.kind
+        prev_id = entry.id
+        prev_answer = entry.answer
+    .Some(out.done())
+
+## Sorts and deduplicates `rows` into canonical stored form, dropping any kind
+## whose bit is set in `forget_mask`. Returns `.None` if the same `(kind, id)`
+## was answered two different ways (such an entry must not be stored).
+pub fn kept_reads(rows: &List[u8], forget_mask: u16) -> List[u8]?:
+    if rows.len() % ROW != 0:
+        return .None
+    n := rows.len() / ROW
+    let mut entries: List[RowEntry] = List::with_capacity(n)
+    for k in 0..n:
+        at := k * ROW
+        kind := rows[at]
+        if kind > R_LOAN_GUARD:
+            continue
+        if (forget_mask >> u16(kind)) & 1 != 0:
+            continue
+        entries.push(RowEntry { kind, id: hash_at(rows, at + 1), answer: hash_at(rows, at + 17) })
+    pack_entries(&mut entries)
+
+fn child_hash_slice(
+    parent: Hash128,
+    kind: u8,
+    bytes: &List[u8],
+    start: usize,
+    len: usize,
+) -> Hash128:
+    let mut out = bytes_out(29 + len)
+    out.str("path")
+    out.u64(parent.lo)
+    out.u64(parent.hi)
+    out.u8(kind)
+    out.u32(u32(len))
+    out.bytes(bytes, start, start + len)
+    xxh3_128(&out.done())
+
+## Reads the stable path hashes from wire tables starting at `offset` in `bytes`
+## without cloning `bytes` or allocating segment strings (`Tables::read_path_hashes`).
+## Returns `.None` if malformed.
+pub fn path_hashes_at(bytes: &List[u8], offset: usize) -> List[Hash128]?:
+    total := bytes.len()
+    if offset + 4 > total:
+        return .None
+    count := usize(u32_at(bytes, offset))
+    let mut pos = offset + 4
+    let mut out: List[Hash128] = List::with_capacity(count)
+    for _ in 0..count:
+        if pos + 9 > total:
+            return .None
+        parent := u32_at(bytes, pos)
+        kind := bytes[pos + 4]
+        seg_len := usize(u32_at(bytes, pos + 5))
+        pos += 9
+        if kind >= KINDS || pos + seg_len > total:
+            return .None
+        parent_hash := if parent == NONE:
+            ZERO
+        else:
+            let .Some(h) = out.get(usize(parent)) else:
+                return .None
+            h
+        out.push(child_hash_slice(parent_hash, kind, bytes, pos, seg_len))
+        pos += seg_len
+    .Some(out)
+
+## Reads the stable path hashes from a wire body's tables (after its 8-byte
+## header).
+pub fn path_hashes_of_wire(wire: &List[u8]) -> List[Hash128]?:
+    path_hashes_at(wire, BODY_HEADER)
+
+## Whether `def` lies in the `std` package.
+pub fn is_std_path(paths: &Paths, def: u32) -> bool:
+    let mut at = def
+    while at != NONE && paths.parent(at) != NONE:
+        at = paths.parent(at)
+    at != NONE && paths.segment(at) == "std"
+
+## Fetches raw read blobs for shared inliner copy `places` from the host.
+pub fn fetch_copy_reads(asker: &mut dyn Asker, places: &List[u32]) -> List[List[u8]]:
+    if places.is_empty():
+        return []
+    let mut req = writer()
+    req.len(places.len())
+    for p in places:
+        req.u32(*p)
+    let mut r = reader(asker.ask("copies_reads", &req.bytes))
+    [for _ in 0..places.len() => r.blob()]
+
+## Accumulator for zero-copy batched prefetching across multiple wire spans.
+## Deduplicates missing `(kind, id)` queries in-place inside `Verifier.tables`
+## via `ST_PENDING`, allocating nothing when a batch hits no new queries.
+pub struct Prefetch:
+    raw: List[(u8, u64, u64)] = []
+    sums: List[(u8, u64, u64)] = []
+
+pub fn prefetch() -> Prefetch:
+    Prefetch {}
+
+## Red-green verifier and read-set builder shared by the coordinator, workers,
+## and linker. Stores memoized facts in 11 per-kind flat open-addressing tables
+## indexed directly by `id.lo`.
+pub struct Verifier:
+    ## Per-kind tables: `0..=3` summary hashes, `4..=10` raw facts.
+    tables: List[FactTable]
+    ## Test fault-injection bitmask (`testing::forget_reads`).
+    pub forget_mask: u16 = 0
+
+pub fn verifier(forget_mask: u16) -> Verifier:
+    Verifier { tables: [for _ in 0..NUM_KINDS => FactTable {}], forget_mask }
+
+impl Verifier:
+    ## Queries Rust in one batched `"raw_facts"` call for any `(kind, id)` in
+    ## `wanted` not yet memoized.
+    pub fn prefetch_raw(&mut self, asker: &mut dyn Asker, wanted: &List[(u8, Hash128)]) -> void:
+        let mut missing: List[(u8, u64, u64)] = []
+        for (kind, id) in wanted:
+            k := usize(kind)
+            if k < NUM_KINDS && self.tables[k].mark_pending(id.lo, id.hi):
+                missing.push((kind, id.lo, id.hi))
+        self.flush_raw(asker, &missing)
+
+    fn flush_raw(&mut self, asker: &mut dyn Asker, missing: &List[(u8, u64, u64)]) -> void:
+        if missing.is_empty():
+            return
+        let mut req = bytes_out(4 + missing.len() * 17)
+        req.len(missing.len())
+        for (kind, lo, hi) in missing:
+            req.u8(kind)
+            req.u64(lo)
+            req.u64(hi)
+        let mut r = reader(asker.ask("raw_facts", &req.done()))
+        for (kind, lo, hi) in missing:
+            status := r.u8()
+            if status == 1:
+                v_lo := r.u64()
+                v_hi := r.u64()
+                self.tables[usize(kind)].insert(lo, hi, ST_VALUE, v_lo, v_hi)
+            else if status == 2:
+                self.tables[usize(kind)].insert(lo, hi, ST_UNWRITABLE, 0, 0)
+            else:
+                self.tables[usize(kind)].insert(lo, hi, ST_ABSENT, 0, 0)
+
+    fn flush_summaries(&mut self, asker: &mut dyn Asker, missing: &List[(u8, u64, u64)]) -> void:
+        if missing.is_empty():
+            return
+        let mut req = bytes_out(4 + missing.len() * 17)
+        req.len(missing.len())
+        for (kind, lo, hi) in missing:
+            req.u8(kind)
+            req.u64(lo)
+            req.u64(hi)
+        let mut r = reader(asker.ask("summary_hashes", &req.done()))
+        for (kind, lo, hi) in missing:
+            if r.u8() != 0:
+                v_lo := r.u64()
+                v_hi := r.u64()
+                self.tables[usize(kind)].insert(lo, hi, ST_VALUE, v_lo, v_hi)
+            else:
+                self.tables[usize(kind)].insert(lo, hi, ST_ABSENT, 0, 0)
+
+    ## Records any unmemoized queries inside `bytes[from..from+len]` into `batch`
+    ## without copying the byte range or allocating hashes.
+    pub fn scan_span(
+        &mut self,
+        bytes: &List[u8],
+        from: usize,
+        len: usize,
+        summarizes: bool,
+        local_summaries: bool,
+        batch: &mut Prefetch,
+    ) -> void:
+        if len % ROW != 0:
+            return
+        n := len / ROW
+        for k in 0..n:
+            at := from + k * ROW
+            kind := bytes[at]
+            if is_raw_fact_kind(kind):
+                lo := u64_at(bytes, at + 1)
+                hi := u64_at(bytes, at + 9)
+                if self.tables[usize(kind)].mark_pending(lo, hi):
+                    batch.raw.push((kind, lo, hi))
+            else if is_summary_kind(kind) && summarizes && !local_summaries:
+                lo := u64_at(bytes, at + 1)
+                hi := u64_at(bytes, at + 9)
+                if self.tables[usize(kind)].mark_pending(lo, hi):
+                    batch.sums.push((kind, lo, hi))
+
+    ## Resolves all accumulated unmemoized queries in `batch` in at most one
+    ## `"raw_facts"` and one `"summary_hashes"` host round-trip.
+    pub fn flush(&mut self, asker: &mut dyn Asker, batch: Prefetch) -> void:
+        self.flush_raw(asker, &batch.raw)
+        self.flush_summaries(asker, &batch.sums)
+
+    ## Records an in-process summary digest (used by `Coordinator` so
+    ## `unchanged_span(..., true, true)` never queries the host for summaries).
+    pub fn set_summary(&mut self, kind: u8, id: Hash128, digest: Hash128) -> void:
+        self.tables[usize(kind)].insert(id.lo, id.hi, ST_VALUE, digest.lo, digest.hi)
+
+    ## Looks up a previously prefetched raw-fact digest (e.g. `R_BODY`).
+    pub fn raw_fact_hash(&self, kind: u8, id: Hash128) -> Hash128?:
+        let (st, v_lo, v_hi) = self.tables[usize(kind)].get_state(id.lo, id.hi)
+        if st == ST_VALUE: .Some(Hash128 { lo: v_lo, hi: v_hi }) else: .None
+
+    ## Whether every query in `bytes[from..from+len]` still has its recorded
+    ## answer, assuming `scan_span` + `flush` has already run for this span.
+    pub fn unchanged_span(
+        &self,
+        bytes: &List[u8],
+        from: usize,
+        len: usize,
+        summarizes: bool,
+        local_summaries: bool,
+    ) -> bool:
+        if len % ROW != 0:
+            return false
+        n := len / ROW
+        for k in 0..n:
+            at := from + k * ROW
+            kind := bytes[at]
+            if kind > R_LOAN_GUARD:
+                return false
+            lo := u64_at(bytes, at + 1)
+            hi := u64_at(bytes, at + 9)
+            exp_lo := u64_at(bytes, at + 17)
+            exp_hi := u64_at(bytes, at + 25)
+            ki := usize(kind)
+            if kind <= R_LENT:
+                if !summarizes:
+                    return false
+                if local_summaries:
+                    if !self.tables[ki].matches_local_summary(lo, hi, exp_lo, exp_hi):
+                        return false
+                else if !self.tables[ki].matches_value(lo, hi, exp_lo, exp_hi):
+                    return false
+            else if !self.tables[ki].matches_value(lo, hi, exp_lo, exp_hi):
+                return false
+        true
+
+    ## Convenience wrapper for single-entry verification: scans, flushes any
+    ## unmemoized queries, and compares in place.
+    pub fn unchanged(
+        &mut self,
+        asker: &mut dyn Asker,
+        reads: &List[u8],
+        summarizes: bool,
+        local_summaries: bool,
+    ) -> bool:
+        if reads.len() % ROW != 0:
+            return false
+        let mut batch = prefetch()
+        self.scan_span(reads, 0, reads.len(), summarizes, local_summaries, &mut batch)
+        self.flush(asker, batch)
+        self.unchanged_span(reads, 0, reads.len(), summarizes, local_summaries)
+
+    ## Builds the canonical stored reads blob for an owned/inlined/effects
+    ## entry: expands `R_SHARED` rows via `expand_rows`, prefetches missing
+    ## `R_DECL` and `R_BODY_DECLS` digests in one batched `"raw_facts"` call,
+    ## and sorts/dedups directly into a single `BytesOut` buffer.
+    pub fn reads_with_decls(
+        &mut self,
+        asker: &mut dyn Asker,
+        own_paths: &List[Hash128],
+        named_paths: &List[Hash128],
+        raw_reads: &List[u8],
+    ) -> List[u8]?:
+        let mut entries: List[RowEntry] = List::with_capacity(
+            raw_reads.len() / ROW + named_paths.len() + own_paths.len(),
+        )
+        let mut bodies: List[Hash128] = own_paths.clone()
+        if !expand_rows(raw_reads, asker, self.forget_mask, &mut entries, &mut bodies):
+            return .None
+        keep_decl := (self.forget_mask >> u16(R_DECL)) & 1 == 0
+        keep_bd := (self.forget_mask >> u16(R_BODY_DECLS)) & 1 == 0
+        let mut unique_decls: List[Hash128] = []
+        if keep_decl && !named_paths.is_empty():
+            let mut decl_paths = named_paths.clone()
+            decl_paths.sort_by(hash_order)
+            for path in &decl_paths:
+                if unique_decls.last() != .Some(*path):
+                    unique_decls.push(*path)
+        let mut unique_bodies: List[Hash128] = []
+        if !bodies.is_empty():
+            bodies.sort_by(hash_order)
+            for p in &bodies:
+                if unique_bodies.last() != .Some(*p):
+                    unique_bodies.push(*p)
+        let mut missing: List[(u8, u64, u64)] = []
+        for path in &unique_decls:
+            if self.tables[usize(R_DECL)].mark_pending(path.lo, path.hi):
+                missing.push((R_DECL, path.lo, path.hi))
+        for path in &unique_bodies:
+            if self.tables[usize(R_BODY_DECLS)].mark_pending(path.lo, path.hi):
+                missing.push((R_BODY_DECLS, path.lo, path.hi))
+        self.flush_raw(asker, &missing)
+        for path in &unique_decls:
+            let (st, v_lo, v_hi) = self.tables[usize(R_DECL)].get_state(path.lo, path.hi)
+            if st == ST_VALUE:
+                entries.push(
+                    RowEntry { kind: R_DECL, id: *path, answer: Hash128 { lo: v_lo, hi: v_hi } },
+                )
+        for path in &unique_bodies:
+            let (st, v_lo, v_hi) = self.tables[usize(R_BODY_DECLS)].get_state(path.lo, path.hi)
+            if st == ST_VALUE && keep_bd:
+                entries.push(
+                    RowEntry {
+                        kind: R_BODY_DECLS,
+                        id: *path,
+                        answer: Hash128 { lo: v_lo, hi: v_hi },
+                    },
+                )
+            else if st == ST_UNWRITABLE:
+                return .None
+        pack_entries(&mut entries)
+
+    ## Builds the canonical stored reads blob for a linked code unit: expands
+    ## `R_SHARED` rows via `expand_rows`, appends prefetched `R_BODY` digests
+    ## for `own_bodies`, and sorts/dedups via `pack_entries`.
+    pub fn finalize_unit_reads(
+        &self,
+        asker: &mut dyn Asker,
+        raw_reads: &List[u8],
+        own_bodies: &List[Hash128],
+    ) -> List[u8]?:
+        let mut entries: List[RowEntry] = List::with_capacity(
+            raw_reads.len() / ROW + own_bodies.len(),
+        )
+        let mut ignored: List[Hash128] = []
+        if !expand_rows(raw_reads, asker, self.forget_mask, &mut entries, &mut ignored):
+            return .None
+        if (self.forget_mask >> u16(R_BODY)) & 1 == 0:
+            for path_hash in own_bodies:
+                let (st, v_lo, v_hi) = self.tables[usize(R_BODY)].get_state(
+                    path_hash.lo,
+                    path_hash.hi,
+                )
+                if st == ST_VALUE:
+                    entries.push(
+                        RowEntry {
+                            kind: R_BODY,
+                            id: *path_hash,
+                            answer: Hash128 { lo: v_lo, hi: v_hi },
+                        },
+                    )
+        pack_entries(&mut entries)
+
+tests:
+    struct FakeHost:
+        raw: Map[(u8, Hash128), (u8, Hash128)] = {}
+        copies: List[List[u8]] = []
+        asked: usize = 0
+
+    impl Asker for FakeHost:
+        fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+            self.asked += 1
+            let mut r = reader(request.clone())
+            let mut w = writer()
+            if kind == "copies_reads":
+                for _ in 0..r.count():
+                    place := usize(r.u32())
+                    w.blob(&self.copies[place])
+                return w.bytes
+            if kind == "raw_facts":
+                for _ in 0..r.count():
+                    k := r.u8()
+                    id := r.hash()
+                    match self.raw.get(&(k, id)):
+                        .Some((1, h)) =>
+                            w.u8(1)
+                            w.hash(h)
+                        .Some((2, _)) => w.u8(2)
+                        _ => w.u8(0)
+                return w.bytes
+            []
+
+    fn h(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 0 }
+
+    it("expands each shared copy below a job once"):
+        inner := row(R_BODY, h(1), h(10))
+        let mut outer = shared_row(0)
+        outer.extend(row(R_BODY, h(2), h(20)))
+        let mut host = FakeHost { copies: [inner, outer] }
+        let mut job: List[u8] = []
+        for _ in 0..3:
+            job.extend(shared_row(1))
+            job.extend(shared_row(0))
+        job.extend(row(R_BODY, h(3), h(30)))
+        let mut entries: List[RowEntry] = []
+        let mut bodies: List[Hash128] = []
+        assert(expand_rows(&job, &mut host, 0, &mut entries, &mut bodies))
+        assert_equal(entries.len(), 3)
+        bodies.sort_by(hash_order)
+        assert_equal(bodies, [h(1), h(2), h(3)])
+
+    it("deduplicates identical rows, rejects conflicts, and applies forget_mask"):
+        let mut rows = row(R_BODY, h(2), h(20))
+        rows.extend(row(R_BODY, h(1), h(10)))
+        rows.extend(row(R_BODY, h(2), h(20)))
+        kept := kept_reads(&rows, 0).unwrap()
+        assert_equal(kept.len(), 2 * ROW)
+        # Drop R_BODY via forget_mask.
+        forgot := kept_reads(&rows, 1u16 << u16(R_BODY)).unwrap()
+        assert_equal(forgot.len(), 0)
+        # Conflicting answers for same (kind, id) return .None.
+        rows.extend(row(R_BODY, h(1), h(99)))
+        assert(kept_reads(&rows, 0).is_none())
+
+    it("verifies reads in one batched host round-trip and detects edits"):
+        let mut host = FakeHost {
+            raw: {
+                (R_DECL, h(1)): (1, h(101)),
+                (R_BODY, h(2)): (1, h(202)),
+                (R_BODY_DECLS, h(2)): (1, h(303)),
+            },
+        }
+        let mut v = verifier(0)
+        stored := v.reads_with_decls(&mut host, &[h(2)], &[h(1), h(99)], &row(R_BODY, h(2), h(202)))
+            .unwrap()
+        assert_equal(stored.len(), 3 * ROW)
+        # Fresh verifier validates against current host in 1 batched call.
+        let mut v2 = verifier(0)
+        assert(v2.unchanged(&mut host, &stored, false, false))
+        # Edit declaration hash -> stale.
+        host.raw[(R_DECL, h(1))] = (1, h(999))
+        let mut v3 = verifier(0)
+        assert(!v3.unchanged(&mut host, &stored, false, false))

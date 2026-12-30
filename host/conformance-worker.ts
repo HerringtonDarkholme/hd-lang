@@ -29,20 +29,13 @@
 // verdict a fresh process's non-zero exit gives. A hanging case blocks
 // this worker as it would block a fresh process today.
 import { runStatus } from "./gen/run-status.ts";
-import {
-  closeSync,
-  mkdtempSync,
-  openSync,
-  readSync,
-  rmSync,
-  writeFileSync,
-  writeSync,
-} from "node:fs";
+import { closeSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { entryCancel } from "./core.ts";
 import { cycleReport } from "./checked-report.ts";
 import { createHost } from "./node.ts";
+import { whenReady, writeWhole } from "./pipe.ts";
 import { providers } from "./profiles.ts";
 import { configOf, prestart, supervise } from "./test-run.ts";
 import type { Host } from "./core.ts";
@@ -62,7 +55,8 @@ function readExact(fd: number, value: number): Buffer | null {
   const out = Buffer.alloc(value);
   let at = 0;
   while (at < value) {
-    const got = readSync(fd, out, at, value - at, null);
+    const start = at;
+    const got = whenReady(() => readSync(fd, out, start, value - start, null));
     if (got === 0) {
       if (at === 0) {
         return null;
@@ -72,13 +66,6 @@ function readExact(fd: number, value: number): Buffer | null {
     at += got;
   }
   return out;
-}
-
-function writeAll(fd: number, buf: Uint8Array): void {
-  let at = 0;
-  while (at < buf.length) {
-    at += writeSync(fd, buf, at, buf.length - at, null);
-  }
 }
 
 function readFrame(): Dynamic {
@@ -113,10 +100,10 @@ function writeFrame(id: Dynamic, status: number, stdout: Uint8Array, stderr: Uin
   const headerBuf = Buffer.from(header, "utf8");
   const lenBuf = Buffer.alloc(4);
   lenBuf.writeUInt32BE(headerBuf.length, 0);
-  writeAll(OUT, lenBuf);
-  writeAll(OUT, headerBuf);
-  writeAll(OUT, stdout);
-  writeAll(OUT, stderr);
+  writeWhole(OUT, lenBuf);
+  writeWhole(OUT, headerBuf);
+  writeWhole(OUT, stdout);
+  writeWhole(OUT, stderr);
 }
 
 // The fixture runtime's cleanup bound, in milliseconds, for a host's
