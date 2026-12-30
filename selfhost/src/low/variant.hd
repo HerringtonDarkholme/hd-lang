@@ -1,0 +1,209 @@
+## An enum's discriminant and the values of its variants, as instructions.
+## Which cell says the variant, and how, is the layout's ([`Enc`]).
+##
+## Cost: O(1) a test or a read.
+use pkg.emit.layout.{Discr, Is, Leaf, VAL_F32, VAL_F64, VAL_I32, VAL_I64}
+use pkg.low.func.{Func, Op, Ty}
+
+## The type of a value of a layout's class.
+pub fn class_ty(val: u8) -> Ty:
+    if val == VAL_I32:
+        return .I32
+    if val == VAL_I64:
+        return .I64
+    if val == VAL_F32:
+        return .F32
+    if val == VAL_F64: .F64 else: .V128
+
+fn test(f: &mut Func, op: Op, a: u32, bits: u64) -> u32:
+    ty := f.ty[usize(a)].unwrap_or(.I32)
+    b := f.number(ty, bits)
+    f.add(op, .Some(.I32), &[a, b])
+
+# The place of niche value `v` among the `count` values from `start`: past
+# them for any other value.
+fn relative(f: &mut Func, v: u32, start: u32, count: u32, bytes: u8) -> u32:
+    if bytes == 8:
+        return test(&mut *f, .Unequal, v, 0)
+    max := 0xFFFF_FFFF >> (32 - 8 * u32(bytes))
+    let r = v
+    if start != 0:
+        from := f.number(.I32, u64(start))
+        r = f.add(.Sub, .Some(.I32), &[r, from])
+    if bytes < 4 && u64(start) + u64(count) > u64(max) + 1:
+        ones := f.number(.I32, u64(max))
+        r = f.add(.And, .Some(.I32), &[r, ones])
+    r
+
+## 1 if `says` holds for cell value `v`, else 0.
+pub fn holds(f: &mut Func, v: u32, says: &Is) -> u32:
+    match says:
+        .Never => f.number(.I32, 0)
+        .Null => test(&mut *f, .Equal, v, 0)
+        .NonNull => test(&mut *f, .Unequal, v, 0)
+        .Eq(raw) => test(&mut *f, .Equal, v, u64(raw))
+        .Outside(start, count, bytes) =>
+            if count == 1:
+                return test(&mut *f, .Unequal, v, u64(start))
+            at := relative(&mut *f, v, start, count, bytes)
+            last := f.number(.I32, u64(count) - 1)
+            f.add(.LessU, .Some(.I32), &[last, at])
+
+## The variant that cell `d`, whose value is `v`, says.
+pub fn index(f: &mut Func, d: &Discr, v: u32) -> u32:
+    match &d.enc:
+        .Direct => v
+        .Niche(untagged, first, last, start, bytes) =>
+            other := f.number(.I32, u64(untagged))
+            if first == last:
+                one := f.number(.I32, u64(first))
+                on := holds(&mut *f, v, &d.enc.is_of(first))
+                return f.add(.Select, .Some(.I32), &[on, one, other])
+            at := relative(&mut *f, v, start, last - first + 1, bytes)
+            from := f.number(.I32, u64(first))
+            variant := f.add(.Add, .Some(.I32), &[at, from])
+            most := f.number(.I32, u64(last - first))
+            on := f.add(.LessEqualU, .Some(.I32), &[at, most])
+            f.add(.Select, .Some(.I32), &[on, variant, other])
+
+## Value `v` of payload leaf `l` as its bits in value `s`, which another
+## variant holds: an `I64`. Several are or-ed together, and [`from_bits`] ends
+## them. `.None` for a vector.
+pub fn to_bits(f: &mut Func, s: &Leaf, l: &Leaf, v: u32) -> u32?:
+    let r = v
+    if l.val == VAL_F32:
+        r = f.add(.BitsOf, .Some(.I32), &[r])
+    else if l.val == VAL_F64:
+        r = f.add(.BitsOf, .Some(.I64), &[r])
+    else if l.val == VAL_I32 && l.signed && l.bytes < 4:
+        ones := f.number(.I32, if l.bytes == 1: 0xFF else: 0xFFFF)
+        r = f.add(.And, .Some(.I32), &[r, ones])
+    else if l.val != VAL_I32 && l.val != VAL_I64:
+        return .None
+    if f.ty[usize(r)] == .Some(.I32):
+        r = f.add(.WidenU, .Some(.I64), &[r])
+    if l.offset == s.offset:
+        return .Some(r)
+    left := l.offset > s.offset
+    by := if left: l.offset - s.offset else: s.offset - l.offset
+    count := f.number(.I32, 8 * u64(by))
+    .Some(f.add(if left: .Shl else: .ShrU, .Some(.I64), &[r, count]))
+
+## The bits `v` as value `s`, as a load of it reads them.
+pub fn from_bits(f: &mut Func, s: &Leaf, v: u32) -> u32:
+    if s.val == VAL_I64:
+        return v
+    if s.val == VAL_F64:
+        return f.add(.BitsOf, .Some(.F64), &[v])
+    r := f.add(.Narrow, .Some(.I32), &[v])
+    if s.val == VAL_F32:
+        return f.add(.BitsOf, .Some(.F32), &[r])
+    if s.bytes == 4:
+        return r
+    if s.signed:
+        return f.add(.SignOf, .Some(.I32), &[r], size=u8(s.bytes))
+    ones := f.number(.I32, 0xFFFF_FFFF >> (32 - 8 * u64(s.bytes)))
+    f.add(.And, .Some(.I32), &[r, ones])
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.Enc
+
+    # The bits of `r` that a value of type `ty` has.
+    fn held(ty: Ty?, r: u64) -> u64:
+        if ty == .Some(.I32) || ty == .Some(.F32): r & 0xFFFF_FFFF else: r
+
+    # What the straight-line instructions of `f` give for its last value, where
+    # parameter 0 is `x`. Each value is its bits.
+    fn run(f: &Func, x: u64) -> u64:
+        let mut out: List[u64] = []
+        for i in 0..f.op.len():
+            let (from, to) = f.operands(i)
+            arg := [for k in from..to => out[usize(f.args[k])]]
+            # A shift's operand and a comparison's have the first one's bits.
+            r := match f.op[i]:
+                .Param => x
+                .Const => f.imm[i]
+                .Add => arg[0].wrapping_add(arg[1])
+                .Sub => arg[0].wrapping_sub(arg[1])
+                .And => arg[0] & arg[1]
+                .Shl => arg[0] << u32(arg[1])
+                .ShrU => arg[0] >> u32(arg[1])
+                .Equal =>
+                    if arg[0] == arg[1]: 1 else: 0
+                .Unequal =>
+                    if arg[0] != arg[1]: 1 else: 0
+                .LessU =>
+                    if arg[0] < arg[1]: 1 else: 0
+                .LessEqualU =>
+                    if arg[0] <= arg[1]: 1 else: 0
+                .Select =>
+                    if arg[0] != 0: arg[1] else: arg[2]
+                .Narrow => arg[0]
+                .WidenU => arg[0]
+                .BitsOf => arg[0]
+                .SignOf =>
+                    sign := u64(1) << (8 * u64(f.size[i]) - 1)
+                    low := arg[0] & (sign * 2 - 1)
+                    (low ^ sign).wrapping_sub(sign)
+                _ => panic("an instruction the test does not know")
+            out.push(held(f.ty[i], r))
+        out.last().unwrap()
+
+    # A function of one parameter of type `ty`, ended by what `make` adds.
+    fn made(ty: Ty, make: fn(&mut Func, u32) -> u32) -> Func:
+        let mut f = Func { params: [ty] }
+        _ := f.block()
+        x := f.add(.Param, .Some(ty), &[])
+        v := make(&mut f, x)
+        assert_equal(v, u32(f.op.len()) - 1)
+        f
+
+    # The function that tests a cell's value for `says`.
+    fn asks(says: Is) -> Func:
+        made(.I32, fn(f, x): holds(f, x, &says))
+
+    it("a cell says the variant that the layout says, for each of its values"):
+        # A niche in the middle of a byte's values, at their end, and past it.
+        for (start, count) in [(2u32, 1u32), (2, 3), (0, 5), (254, 2), (254, 4), (255, 1)]:
+            for (first, untagged) in [(0u32, count), (1, 0)]:
+                enc := Enc.Niche(untagged, first, first + count - 1, start, 1)
+                d := Discr {
+                    leaf: Leaf { offset: 0, val: VAL_I32, bytes: 1, signed: false },
+                    value: 0,
+                    enc,
+                }
+                says := made(.I32, fn(f, x): index(f, &d, x))
+                asked := [for v in 0..count + 2 => asks(d.enc.is_of(v))]
+                for raw in 0..256u32:
+                    variant := d.enc.reads(raw)
+                    assert_equal(run(&says, u64(raw)), u64(variant))
+                    for (v, test) in asked.iter().enumerate():
+                        assert_equal(run(test, u64(raw)), if u32(v) == variant: 1 else: 0)
+
+    it("a payload's bits in another variant's value come back as they were"):
+        leaf := fn(offset: u32, val: u8, bytes: u32, signed: bool) -> Leaf:
+            Leaf { offset, val, bytes, signed }
+        word := leaf(0, VAL_I64, 8, false)
+        cases := [
+            (leaf(0, VAL_I32, 1, true), u64(0xFFFF_FF80)),
+            (leaf(1, VAL_I32, 1, false), 0xFE),
+            (leaf(2, VAL_I32, 2, true), 0xFFFF_8001),
+            (leaf(6, VAL_I32, 2, false), 0xFFFE),
+            (leaf(4, VAL_I32, 4, true), 0x8000_0003),
+            (leaf(4, VAL_F32, 4, false), 0xBF80_0000),
+            (leaf(0, VAL_F64, 8, false), 0xBFF0_0000_0000_0001),
+            (leaf(0, VAL_I64, 8, true), 0x8000_0000_0000_0007),
+        ]
+        for (l, bits) in cases:
+            there := made(class_ty(l.val), fn(f, x): to_bits(f, &word, &l, x).unwrap())
+            stored := run(&there, bits)
+            # Nothing outside the leaf's own bytes is set.
+            own := if l.bytes == 8: ~0u64 else: ((u64(1) << 8 * l.bytes) - 1) << 8 * l.offset
+            assert_equal(stored & ~own, 0)
+            back := made(.I64, fn(f, x):
+                by := f.number(.I32, 8 * u64(l.offset))
+                low := f.add(.ShrU, .Some(.I64), &[x, by])
+                from_bits(f, &l, low)
+            )
+            assert_equal(run(&back, stored), bits)
