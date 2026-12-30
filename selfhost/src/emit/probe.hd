@@ -7,9 +7,10 @@ use pkg.emit.decide
 use pkg.emit.drive.{block_on_of, closed_before}
 use pkg.emit.emitter.{Em, em_of_body}
 use pkg.emit.request.{Call, CallKind, Inst, Target}
-use pkg.emit.unit.{Func, Packed}
+use pkg.emit.unit.Func
 use pkg.inline.price.RowCost
 use pkg.low.func.Func as Code
+use pkg.low.stored.closed
 use pkg.memory.borrows.Convention
 use pkg.memory.lent.Links
 use pkg.memory.passes
@@ -19,7 +20,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, I32, NEVER, NO_DEPS, STRING, TyData, VOID}
-use pkg.wasm_opt.low_inits.{closed, without}
+use pkg.wasm_opt.low_inits.without
 
 # The body that `rows` fills the one block of.
 fn body(rows: fn(&mut TirBuilder) -> void) -> Body:
@@ -140,7 +141,7 @@ fn emitted(em: &mut Em) -> Result[usize, string]:
     main := em.instance(Inst::of_body("main", 0, VOID), .None)?.main
     .Ok(
         match &main.packed:
-            .Some(code) => code.bytes.len()
+            .Some(code) => code.bytes().len()
             .None => main.body.len()
     )
 
@@ -186,7 +187,7 @@ fn constants(n: usize, on: bool) -> usize:
     _ := c.add(.Return, .None, &[])
     let mut f = Func {
         body: [for k in 0..n => .GlobalSet(u32(k))],
-        packed: .Some(Packed { bytes: closed(&c, 0), head: 1, locals: 0 }),
+        packed: .Some(.Low(closed(&c, 0))),
     }
     if on:
         without(&mut f, &[for k in 0..n - 1 => k])

@@ -11,12 +11,12 @@ use pkg.emit.op
 use pkg.emit.op.with
 use pkg.emit.passing.{counts, lowered}
 use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
-use pkg.emit.unit.{Count, Ins, LOCAL, LOW, Of, Packed, Site, Unit}
+use pkg.emit.unit.{Count, Ins, LOCAL, Of, Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.low.build.{Build, new_build}
 use pkg.low.counted.Counts
 use pkg.low.func.{COLD, Func, Op, SELDOM, TAIL, Ty}
-use pkg.low.stored.{small, stored}
+use pkg.low.stored.closed
 use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
 use pkg.low.wasm.{Names, Note, write}
@@ -101,17 +101,9 @@ impl Rt:
             write(&b.f, &b.names, &mut b.code)
             return b.code.finish()
         # As `pkg.emit.direct` stores an instance's.
-        let mut own: List[u8] = []
-        small(&mut own, if slots: u64(first) + 1 else: 0)
-        own.append(&mut stored(&b.f))
-        let mut all: List[u8] = [0, LOW]
-        small(&mut all, u64(own.len()))
-        all.append(&mut own)
-        end := u32(all.len())
         let mut unit = b.code.finish()
-        unit.main.origins = .Some([for _ in &b.names.ins => .Some(end)])
         unit.main.body = b.names.ins
-        unit.main.packed = .Some(Packed { bytes: all, head: 1, locals: 0 })
+        unit.main.packed = .Some(.Low(closed(&b.f, if slots: u64(first) + 1 else: 0)))
         unit.main.coalesced = true
         unit.main.cleaned = true
         unit

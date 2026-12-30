@@ -5,38 +5,10 @@
 ## Cost: O(instructions + names) of the init, each.
 use pkg.emit.op
 use pkg.emit.op.with
-use pkg.emit.unit.{Func, Ins, LOW, Packed}
+use pkg.emit.unit.{Func, Ins}
 use pkg.low.func.{Func as Code, Op, Ty}
-use pkg.low.stored.{restored, small, stored}
+use pkg.low.stored.{closed, opened}
 use pkg.wasm_opt.ins.{code, i32c, i64c}
-
-## The function's code, and the number that says whether it has bytes on the
-## program's stack.
-pub fn opened(p: &Packed) -> (Code, u64):
-    # No locals, the mark and how many bytes follow.
-    let at: usize = 2
-    while p.bytes[at] >= 0x80:
-        at += 1
-    at += 1
-    let stack: u64 = 0
-    let shift: u32 = 0
-    while p.bytes[at] >= 0x80:
-        stack |= u64(p.bytes[at] & 0x7F) << shift
-        shift += 7
-        at += 1
-    stack |= u64(p.bytes[at]) << shift
-    (restored(&p.bytes, at + 1), stack)
-
-## The bytes of a unit's function that is `f`, the place past `stack` of whose names
-## are the program's stack's, or 0.
-pub fn closed(f: &Code, stack: u64) -> List[u8]:
-    let mut own: List[u8] = []
-    small(&mut own, stack)
-    own.append(&mut stored(f))
-    let mut out: List[u8] = [0, LOW]
-    small(&mut out, u64(own.len()))
-    out.append(&mut own)
-    out
 
 ## Where each name starts in `body`. Most are one instruction; an object's word and
 ## the place of a requirement's table are the sum of two.
@@ -57,7 +29,7 @@ pub fn names(body: &List[Ins]) -> List[usize]:
 ## Each store of `f` to a variable of the instance's: its place in the body, the
 ## place of what names the constant that it stores, if it does, and the constant.
 pub fn stores(f: &Func) -> List[(usize, (usize, Ins)?)]:
-    let .Some(packed) = &f.packed else:
+    let .Some(.Low(packed)) = &f.packed else:
         return []
     let (c, _) = opened(packed)
     at := names(&f.body)
@@ -92,17 +64,13 @@ fn number(ty: Ty, bits: u64) -> Ins?:
 ## Whether `f` is in the low-level IR and does nothing: it names nothing, and has no
 ## instruction that says or changes anything.
 pub fn does_nothing(f: &Func) -> bool:
-    let .Some(packed) = &f.packed else:
+    let .Some(.Low(packed)) = &f.packed else:
         return false
-    (
-        f.is_low()
-        && f.body.is_empty()
-        && opened(packed)._0.op.all(fn(o): *o == .Return || *o == .Const)
-    )
+    f.body.is_empty() && opened(packed)._0.op.all(fn(o): *o == .Return || *o == .Const)
 
 ## Takes the stores at `gone` out of `f`, and what only they read.
 pub fn without(f: &mut Func, gone: &List[usize]) -> void:
-    let .Some(packed) = &f.packed else:
+    let .Some(.Low(packed)) = &f.packed else:
         return
     let (c, stack) = opened(packed)
     at := names(&f.body)
@@ -169,12 +137,9 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
         _ := new.add(c.op[i], c.ty[i], &args, imm=imm, size=c.size[i])
         new.known[new.op.len() - 1] = c.known[i]
     stack_ := if stack == 0: stack else: number_of[usize(stack - 1)] + 1
-    bytes := closed(&new, stack_)
-    end := u32(bytes.len())
-    f.origins = .Some([for _ in &body => .Some(end)])
     f.body = body
     f.low_origins = origins
-    f.packed = .Some(Packed { bytes, head: 1, locals: 0 })
+    f.packed = .Some(.Low(closed(&new, stack_)))
 
 # Whether `op`'s number is one of the function's names.
 fn names_one(op: Op) -> bool:
@@ -203,11 +168,7 @@ tests:
             body.push(.Call(3, Site { at: 0, tail: false }))
         body.push(.Static(DataAddr { data: 5, offset: 8 }))
         body.push(.GlobalSet(2))
-        Func {
-            origins: .Some([for _ in &body => .None]),
-            body,
-            packed: .Some(Packed { bytes: closed(&c, 0), head: 1, locals: 0 }),
-        }
+        Func { body, packed: .Some(.Low(closed(&c, 0))) }
 
     it("a name that is the sum of two takes three instructions, and one's drain a fourth"):
         body := [
@@ -233,7 +194,7 @@ tests:
         let mut f = init(true)
         without(&mut f, &[0, 0])
         assert(f.body == init(true).body.slice(1, 4))
-        let (c, _) = opened(&f.packed.clone().unwrap())
+        let (c, _) = opened(f.packed.as_ref().unwrap().bytes())
         assert_equal(&c.op, &[Op.Call, .Named, .SetNamed, .Return])
         assert_equal(&c.imm, &[0u64, 1, 2, 0])
         assert_equal(c.verify(), .None)
@@ -245,7 +206,7 @@ tests:
         assert(!does_nothing(&f))
         without(&mut f, &[0, 0, 2, 1])
         assert(does_nothing(&f) && f.is_low())
-        assert_equal(opened(&f.packed.clone().unwrap())._0.verify(), .None)
+        assert_equal(opened(f.packed.as_ref().unwrap().bytes())._0.verify(), .None)
         let mut calls = init(true)
         without(&mut calls, &[0, 0, 3, 2])
         assert(!does_nothing(&calls))

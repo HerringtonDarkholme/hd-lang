@@ -11,13 +11,14 @@
 use pkg.emit.codec.{Coded, In, Out, new_out, read}
 use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.op
-use pkg.emit.unit.{Func, Ins, Packed, Site}
+use pkg.emit.unit.{Func, Ins, Site}
 use pkg.emit.runtime.Hooks
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.Linker
 use pkg.link.origins.{count_note, reason_text, source_origin}
 use pkg.low.func as low
 use pkg.low.func.{TAIL, Ty}
+use pkg.low.stored.{closed, opened}
 use pkg.wasm_opt.ins.{
     arg,
     call_anchor,
@@ -33,7 +34,7 @@ use pkg.wasm_opt.ins.{
     word,
     word2,
 }
-use pkg.wasm_opt.low_inits.{closed, names, opened}
+use pkg.wasm_opt.low_inits.names
 use std.mem.replace
 
 # The functions of the hooks.
@@ -151,7 +152,7 @@ impl Hooked:
 # call comes after those.
 fn instrument_low(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Out) -> u32:
     let next = next
-    let .Some(packed) = &f.packed else:
+    let .Some(.Low(packed)) = &f.packed else:
         return next
     let (c, stack) = opened(packed)
     names := names(&f.body)
@@ -242,12 +243,10 @@ fn instrument_low(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mu
         # What a hook adds is no count of the program's.
         for k in origins.len()..h.out.op.len():
             origins.push(if u32(k) == v: origin else: source_origin(f, origin))
-    code := closed(&h.out, stack)
-    f.origins = .Some([for _ in &h.body => .Some(u32(code.len()))])
     f.body = h.body
     if !f.low_origins.is_empty():
         f.low_origins = origins
-    f.packed = .Some(Packed { bytes: code, head: 1, locals: 0 })
+    f.packed = .Some(.Low(closed(&h.out, stack)))
     next
 
 fn instrument(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Out) -> u32:
@@ -390,16 +389,15 @@ tests:
         l.m.funcs[0] = .Some(
             Func {
                 origin_item: item,
-                origins: .Some([for _ in &body => .None]),
                 body,
                 low_origins: [for k in 0..c.op.len() => .Some(u32(k))],
-                packed: .Some(Packed { bytes: closed(&c, 0), head: 1, locals: 0 }),
+                packed: .Some(.Low(closed(&c, 0))),
             },
         )
         _ := run(&mut l, &hooks())
         let .Some(f) = &l.m.funcs[0] else:
             return "gone"
-        let (c, _) = opened(&f.packed.clone().unwrap())
+        let (c, _) = opened(f.packed.as_ref().unwrap().bytes())
         assert_equal(c.verify(), .None)
         assert_equal(f.low_origins.len(), c.op.len())
         named := names(&f.body)

@@ -41,7 +41,7 @@ use pkg.emit.request.{
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Reason, Sym, TypeIdParts}
-use pkg.emit.unit.{Address, Count, CountAction, CountOrigin, Func, Ins, LOW, Of, Packed, Site}
+use pkg.emit.unit.{Address, Count, CountAction, CountOrigin, Func, Ins, Of, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.{counts, lowered as passed}
 use pkg.low.beside
@@ -52,7 +52,7 @@ use pkg.low.held.{Frame, held}
 use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
 use pkg.low.runtime.{For, Rt, over as builder}
-use pkg.low.stored.{small, stored}
+use pkg.low.stored.closed
 use pkg.low.suspend.Cold
 use pkg.low.wasm
 use pkg.low.wide
@@ -289,25 +289,17 @@ impl['a] Names['a]:
     fn keep(&mut self, whole: low.Func) -> void:
         let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
         f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
-        let mut code: List[u8] = []
+        let stack: u64 = 0
         if f.op.contains(&low.Op.Slot):
-            small(&mut code, u64(self.names.from.len()) + 1)
+            stack = u64(self.names.from.len()) + 1
             self.stack()
-        else:
-            code.push(0)
-        code.append(&mut stored(&f))
-        # No locals of Wasm's.
-        let mut bytes: List[u8] = [0, LOW]
-        small(&mut bytes, u64(code.len()))
-        bytes.append(&mut code)
-        end := u32(bytes.len())
         if self.em.link.on(ORIGINS):
             self.trace(&f)
         names := replace(&mut self.names.ins, [])
         to := &mut self.em.code.f
-        to.origins = .Some([for _ in &names => .Some(end)])
+        to.origins = .None
         to.body = names
-        to.packed = .Some(Packed { bytes, head: 1, locals: 0 })
+        to.packed = .Some(.Low(closed(&f, stack)))
         to.coalesced = true
         to.cleaned = true
         match self.size:
