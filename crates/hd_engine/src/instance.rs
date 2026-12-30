@@ -623,7 +623,6 @@ impl Instance {
                     // SAFETY: the store owns the place, and no code runs.
                     Val::from_raw(ty, unsafe { read(ty, data.place) })
                 }
-                Step::Func(_) | Step::Null => return Err(bad()),
                 step => {
                     let (b, a) = (stack.pop().ok_or_else(bad)?, stack.pop().ok_or_else(bad)?);
                     match (step, a, b) {

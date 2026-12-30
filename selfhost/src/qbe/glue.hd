@@ -31,7 +31,7 @@ pub fn glue(f: &mut Func) -> void:
     for k in 0..env.module.imported_functions:
         import(f, k)
     for k in 0..env.module.types.len():
-        if env.module.first_like(k) == k:
+        if env.module.first[k] == k:
             entry(f, k)
     for k in 0..REQUESTS.len():
         request(f, u32(k))

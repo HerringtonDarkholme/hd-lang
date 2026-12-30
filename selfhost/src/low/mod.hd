@@ -11,6 +11,7 @@ pub use self.{
     lanes,
     lower,
     once,
+    program,
     runtime,
     stored,
     suspend,
