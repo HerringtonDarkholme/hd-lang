@@ -89,10 +89,10 @@ memory, count, crossing and remaining runtime keys are listed only in
 | --- | --- | --- |
 | `bytes_len`, `bytes_at`, `bytes_slice` | `(text: string) -> usize` in `core/mod.hd`; `(text, index: usize) -> u8` and `(text, start, end: usize) -> string` in `rt/bytes.hd` | compiler |
 | `string_from_bytes` | `(bytes: List[u8]) -> string`, in `rt/bytes.hd`; it owns its argument and takes over an unshared buffer | compiler |
-| `bytes_index_set` | `(text: string, from: usize, w0: u64, w1: u64, w2: u64, w3: u64) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_set`, one per constant set | compiler |
-| `bytes_index` | `(text: string, from: usize, byte: u8) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index` | compiler |
-| `bytes_mismatch` | `(left: string, right: string) -> usize`, in `core/mod.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_mismatch` | compiler |
-| `bytes_index_pair` | `(text: string, from: usize, first: u8, last: u8, gap: usize) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_pair` | compiler |
+| `bytes_index_set` | `(text: string, from: usize, w0: u64, w1: u64, w2: u64, w3: u64) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend calls `std.rt.scan.bytes_index_set` | compiler |
+| `bytes_index` | `(text: string, from: usize, byte: u8) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend calls `std.rt.scan.bytes_index` | compiler |
+| `bytes_mismatch` | `(left: string, right: string) -> usize`, in `core/mod.hd`; the body there is the reference, and the linear backend calls `std.rt.scan.bytes_mismatch` | compiler |
+| `bytes_index_pair` | `(text: string, from: usize, first: u8, last: u8, gap: usize) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend calls `std.rt.scan.bytes_index_pair` | compiler |
 | `char_scalar` | `(value: char) -> u32`, in `core/mod.hd` | compiler |
 | `char_from_scalar` | `(point: u32) -> char?`, in `rt/bytes.hd` | compiler |
 | `f64_to_bits`, `f64_from_bits`, `f32_to_bits`, `f32_from_bits` | `(value: f64) -> u64` and its inverse, the same for `f32` and `u32`, in `num.hd` | compiler |

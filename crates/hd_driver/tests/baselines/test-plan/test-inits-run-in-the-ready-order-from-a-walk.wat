@@ -72,25 +72,25 @@
       local.get $t6
       i32.store $heap offset=8
       local.get $t9
-      i32.const 1006 ;; &"a"
+      i32.const 1020 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t6
       local.get $t9
-      i32.const 1008 ;; &"b"
+      i32.const 1022 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t6
       local.get $t9
-      i32.const 1007 ;; &"c"
+      i32.const 1021 ;; &"c"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t6
       local.get $t9
-      i32.const 1002 ;; &"main"
+      i32.const 1016 ;; &"main"
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -110,11 +110,11 @@
       local.get $t8
       local.get $t7
       local.get $t6
-      i32.const 1009 ;; &"identity order among ready cycles"
+      i32.const 1023 ;; &"identity order among ready cycles"
       i32.const 33
       call $"check_equal[List[string]]"
     ;; 19 |         assert_equal("${b()}${c()}", "bca", reason="every module is in use")
-      i32.const 1008 ;; &"b"
+      i32.const 1022 ;; &"b"
       i32.const 1
       local.set $t3
       local.tee $t4
@@ -223,9 +223,9 @@
       call $rt:release_ref
       local.get $t8
       local.get $t5
-      i32.const 1042 ;; &"bca"
+      i32.const 1056 ;; &"bca"
       i32.const 3
-      i32.const 1045 ;; &"every module is in use"
+      i32.const 1059 ;; &"every module is in use"
       i32.const 22
       call $"check_equal[string]"
     ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")

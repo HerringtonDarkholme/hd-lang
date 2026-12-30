@@ -802,29 +802,18 @@ String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
   `lib/std/cmp.hd`). Integer
   text is written backward into a 20-byte string buffer and is its tail.
   `char_scalar`, `char_from_scalar` and the float bit casts are inline.
-- **Scans.** `bytes_index_set` calls `rt:bytes_index_set` (`emit/rt/scan.hd`),
-  linked only when reached, one per constant set. A constant set
-  that a few compares cover (flipped blocks, spans, single bytes, chosen
-  greedily) tests each lane with them; std.encoding.json's escape set is
-  `(b ^ 2) < 0x21 | b == 0x5C`. Any other set looks each byte up in its
-  32-byte bit table with three swizzles. It reads 16 bytes per step with
-  `v128.load` and `i8x16.bitmask` while 16 remain, then the string's last
-  16 bytes once with the lanes before the start shifted out; a string
-  under 16 bytes goes byte by byte. No load leaves the view.
-  `bytes_index` (`rt:bytes_index`) is the same loop with `i8x16.splat` and
-  `i8x16.eq` of one byte. `bytes_mismatch` (`rt:bytes_mismatch`) loads 16
-  bytes from each view, compares them with `i8x16.eq` and takes the
-  bitmask of the lanes that differ, over the shorter length; the views may
-  start at different alignments. `rt:str_eq` (equal lengths, then no
-  mismatch before the end) and std's `string_order` (the bytes at the
-  mismatch decide, else the lengths) call it. `bytes_index_pair`
-  (`rt:bytes_index_pair`) steps over candidate offsets `i < len - gap`: it
-  loads 16 bytes at `i` and 16 at `i + gap`, compares them with splats of
-  `first` and `last`, ands the masks and takes the bitmask; the last 16
-  candidates are loaded once, from `len - gap - 16`, and fewer than 16 go
-  byte by byte. No load leaves the view. A release loop of any source
-  that only steps an index over bytes until one is in a constant set or
-  equals an invariant byte gets the same 16-byte test in place, before
+- **Scans.** `bytes_index`, `bytes_index_pair`, `bytes_index_set` and
+  `bytes_mismatch` call the functions of those names in `lib/std/rt/scan.hd`,
+  which are hd over `std.simd`, so each backend compiles the same source. A
+  scan compares 16 bytes a step while 16 remain, then the view's last 16 with
+  the lanes before the start shifted out; a view under 16 bytes goes byte by
+  byte, or in overlapping words for `bytes_mismatch`. No load leaves the
+  view. A set looks each byte up in its 32-byte bit table: with one swizzle
+  when it holds ASCII alone, else with two. `rt:str_eq` (equal lengths, then
+  no mismatch before the end) and std's `string_order` (the bytes at the
+  mismatch decide, else the lengths) use `bytes_mismatch`. A release loop of any
+  source that only steps an index over bytes until one is in a constant set
+  or equals an invariant byte gets the same 16-byte test in place, before
   its backedge, while 16 bytes remain below its limits; fewer, and its
   exits, stay the loop's own (`opt::byte_search`).
 - **Host primitives.** Float text, `to_fixed`, `lower`, `upper`, float
