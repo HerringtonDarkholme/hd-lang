@@ -306,7 +306,7 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
             let image = hd_host::precompile(&wasm, 2, false).expect("precompile provider module");
             let image = hd_run::artifact::encode(image, &wasm, hd_base::Hash128(0))
                 .expect("native metadata");
-            let path = directory.join("provider.cwasm");
+            let path = directory.join("provider.native");
             std::fs::write(&path, image).expect("native artifact");
             let image = hd_run::artifact::Native::open(&path).expect("open own artifact");
             // SAFETY: this test just precompiled the image and never modifies it.

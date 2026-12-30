@@ -799,7 +799,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
 
 Portable-Wasm execution caches machine code function by function, one
 `clpack` per module. Separately, release builds for `native` publish reusable
-`.cwasm` native artifacts outside this cache, with compatibility and source
+`.native` native artifacts outside this cache, with compatibility and source
 keys. Their loader confines unsafe deserialization to the native-artifact
 boundary; it maps the open file without translating Wasm. See
 [compile caches](../../docs/compiler/engines-and-test-runner.md#182-compile-caches).

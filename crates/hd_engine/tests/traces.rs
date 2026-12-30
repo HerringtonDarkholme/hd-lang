@@ -79,7 +79,7 @@ fn a_trace_has_the_functions_in_place_of_calls() -> Result<()> {
     // Deserializing from a mapped file keeps zero-copy tables and round-trips
     // identically through `serialize()`.
     let serialized = compiled.serialize()?;
-    let path = std::env::temp_dir().join(format!("hd-engine-trace-{}.cwasm", std::process::id()));
+    let path = std::env::temp_dir().join(format!("hd-engine-trace-{}.native", std::process::id()));
     std::fs::write(&path, &serialized)?;
     #[expect(unsafe_code, reason = "the engine's own bytes")]
     let mapped = unsafe { hd_engine::Module::deserialize_file(&engine, &path) }?;

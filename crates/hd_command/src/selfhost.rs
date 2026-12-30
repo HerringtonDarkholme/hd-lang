@@ -499,7 +499,7 @@ fn remove_unused(dir: &Path) {
     {
         if path
             .extension()
-            .is_some_and(|e| e == "cwasm" || e == "wasm" || e == "lock" || e == "mjs")
+            .is_some_and(|e| e == "native" || e == "wasm" || e == "lock" || e == "mjs")
             && unused_for(&path).is_some_and(|time| time > KEPT)
         {
             let _ = std::fs::remove_file(&path);
@@ -596,12 +596,12 @@ mod tests {
         let key = |text: &str| hd_base::hash128(text.as_bytes());
         let wasm = b"\0asm\x01\0\0\0";
         let image = hd_run::artifact::encode(vec![1], wasm, key("ours"))?;
-        let in_cache = Path::new("/cache/native/stages/hd-1.cwasm");
+        let in_cache = Path::new("/cache/native/stages/hd-1.native");
         assert_eq!(shipped(&dir, key("ours"), in_cache), None);
-        std::fs::write(dir.join("hd-1.cwasm"), image).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("hd-1.native"), image).map_err(|e| e.to_string())?;
         assert_eq!(
             shipped(&dir, key("ours"), in_cache),
-            Some(dir.join("hd-1.cwasm"))
+            Some(dir.join("hd-1.native"))
         );
         assert_eq!(shipped(&dir, key("other"), in_cache), None);
         Ok(())
@@ -676,31 +676,31 @@ mod tests {
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-unused-images");
         let hours_ago = |hours| std::time::SystemTime::now() - Duration::from_hours(hours);
         for (name, hours) in [
-            ("old.cwasm", 121),
+            ("old.native", 121),
             ("old.wasm", 121),
             ("old.lock", 121),
             ("old.mjs", 121),
-            ("used.cwasm", 121),
-            ("kept.cwasm", 119),
+            ("used.native", 121),
+            ("kept.native", 119),
             ("host.js", 121),
         ] {
             std::fs::File::create(dir.join(name))?.set_modified(hours_ago(hours))?;
         }
-        mark_used(&dir.join("used.cwasm"));
+        mark_used(&dir.join("used.native"));
         remove_unused(&dir);
         // cost: the test's own seven files.
         let mut left: Vec<_> = std::fs::read_dir(&dir)?
             .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
             .collect::<Result<_, _>>()?;
         left.sort_stable();
-        assert_eq!(left, ["host.js", "kept.cwasm", "used.cwasm"]);
+        assert_eq!(left, ["host.js", "kept.native", "used.native"]);
         let recent = hours_ago(0) - Duration::from_mins(59);
         std::fs::File::options()
             .append(true)
-            .open(dir.join("used.cwasm"))?
+            .open(dir.join("used.native"))?
             .set_modified(recent)?;
-        mark_used(&dir.join("used.cwasm"));
-        assert_eq!(dir.join("used.cwasm").metadata()?.modified()?, recent);
+        mark_used(&dir.join("used.native"));
+        assert_eq!(dir.join("used.native").metadata()?.modified()?, recent);
         Ok(())
     }
 }

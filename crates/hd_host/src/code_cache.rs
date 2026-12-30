@@ -323,7 +323,7 @@ fn with_pack<T>(
 
 /// [`compile`] for a module hd built itself (the property engine,
 /// `Goal::Engine`): a warm run loads the whole module from its image. A user's
-/// program never takes this path; its native form is a `.cwasm` (#2385).
+/// program never takes this path; its native form is a `.native` (#2385).
 ///
 /// The image is native code, so it lives only where packs do: where
 /// [`install_code_cache`] installs no store, the module compiles on every
