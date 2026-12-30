@@ -1,0 +1,82 @@
+# fixture-runtime-profile: pending-tick
+# test: an omitted argument of a local function refers to a value that its default makes, or to a captured local
+# Spec 07 Default Values: fn.default.eval, fn.default.scope; Spec 13: ref.dep.scope.temporary.
+# expect-stdout: made3made1
+# expect-stdout: made3made2
+# expect-stdout: made3made4
+# expect-stdout: made3made5made7
+# expect-stdout: made3made5made7
+# expect-stdout: made3made7made3made6made3made8made3made6made3made6
+# expect-stdout: made3made9ab
+# expect-stdout: made3made9ab
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Part:
+    s: string
+
+trait Named:
+    fn name(&self) -> string
+
+struct Tally:
+    part: Part
+
+impl Tally:
+    fn whole(&self) -> &Part:
+        &self.part
+
+impl Named for Tally:
+    fn name(&self) -> string:
+        self.part.s
+
+fn plain(n: i32) -> Tally:
+    Tally { part: Part { s: "made${n}" } }
+
+fn make(n: i32) -> *mut Tally:
+    box(plain(n))
+
+fn named(n: i32) -> *dyn Named:
+    make(n)
+
+# New objects of the same sizes take the room of any that was freed too early.
+fn churn() -> string:
+    junk := [for k in 0..40 => make(k)]
+    junk[3].part.s
+
+fn waits_for_nothing() -> string:
+    held := plain(6)
+    fn captured(t: &Part = &held.part) -> string:
+        churn() + t.s
+    fn outer(n: i32) -> string:
+        fn inner(t: &Part = make(n).whole()) -> string:
+            churn() + t.s
+        inner() + captured()
+    each := fn(n: i32) -> string: outer(n) + captured()
+    outer(7) + each(8)
+
+fn generic[T](v: T) -> string:
+    fn show(t: &Part = &make(9).part, all: &List[string] = &["a" + "b"]) -> string:
+        churn() + t.s + all[0]
+    _ := v
+    show()
+
+pub fn main!() -> void $ Console + Tick:
+    $.use(Tick).tick!("wait")
+    held := make(5)
+    fn field(t: &Part = &make(1).part) -> string:
+        churn() + t.s
+    fn receiver(n: i32, t: &Part = make(n).whole()) -> string:
+        churn() + t.s
+    fn object(t: &dyn Named = named(4)) -> string:
+        churn() + t.name()
+    fn captured(t: &Part = &held.part, u: &dyn Named = named(7)) -> string:
+        churn() + t.s + u.name()
+    println(field())
+    println(receiver(2))
+    println(object())
+    println(captured())
+    $.use(Tick).tick!("wait")
+    println(captured())
+    println(waits_for_nothing())
+    println(generic(1))
+    println(generic("x"))

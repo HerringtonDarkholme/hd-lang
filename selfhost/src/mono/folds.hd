@@ -13,7 +13,7 @@
 use pkg.mono.lanes.{Shape, lane_at}
 use pkg.mono.sccp.{Facts, LITERAL, PURE, Shapes, Values, transparent, values, values_at}
 use pkg.mono.value.Value
-use pkg.tir.body.{Body, CONST_BIT, L_PARAM, Slot, is_const, takes_call_loans, word}
+use pkg.tir.body.{Body, CHECKED, CONST_BIT, L_PARAM, Slot, is_const, takes_call_loans, word}
 use pkg.tir.facts.{is_value, params}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.splice.push_record
@@ -53,6 +53,7 @@ use pkg.tir.tag.{
     READ,
     REF,
     RELEASE,
+    RETURN,
     SCOPE,
     STORE,
     SWITCH_INT,
@@ -263,6 +264,7 @@ fn fold_values(b: &Body, found: &Values, shapes: &(Shapes?), swept: bool) -> Bod
             clear(&mut out, i, empty)
     if shapes.is_some():
         dead_values(&mut out, found, &mut live, empty)
+        tail_void_return(&mut out, &mut live, empty)
     # A block whose tail comes after a member that never finishes has no
     # value, as a dead arm's block has none.
     for i in 0..out.len():
@@ -399,6 +401,108 @@ fn dead_values(out: &mut Body, found: &Values, live: &mut List[bool], empty: u32
                 uses[v] -= 1
         clear(out, i, empty)
         live[i] = false
+
+# Whether instruction `i` is an empty cleared block with no tail.
+fn is_empty_block(b: &Body, i: usize) -> bool:
+    b.tags[i] == BLOCK && b.record_len(b.a[i]) == 0 && b.b[i] == NONE
+
+# Whether `i` is a bare void `Return` (`a == NONE` or a `void` constant, and no
+# exit flags such as `RETURN_CANCELLED` or `RETURN_BORROWED`).
+fn is_void_return(b: &Body, i: usize) -> bool:
+    if b.tags[i] != RETURN || b.b[i] != NONE:
+        return false
+    a := b.a[i]
+    if a == NONE:
+        return true
+    if is_const(a):
+        return match b.const_of(a):
+            .Some((ty, _)) => ty == VOID
+            .None => false
+    false
+
+# Eliminates a redundant trailing void `Return` at the end of a checked
+# `void` sub-body (and any empty suiteless unlabelled `Scope` that only
+# wrapped it), matching LLVM's `SimplifyCFG` turning a tail `ret void` into
+# fallthrough. Cost: O(tail depth + label count) per sub-body.
+fn tail_void_return(out: &mut Body, live: &mut List[bool], empty: u32) -> void:
+    if out.phase != CHECKED || !out.exit_drops.is_empty():
+        return
+    let mut labelled: List[bool] = []
+    for root in out.sub_root.clone():
+        r := usize(root)
+        if r >= out.len() || out.tags[r] != BLOCK || out.ty[r] != VOID || out.b[r] != NONE:
+            continue
+        let mut path: List[usize] = []
+        let at = r
+        let found: usize? = .None
+        while true:
+            tag := out.tags[at]
+            if tag == BLOCK:
+                if out.b[at] != NONE:
+                    break
+                list := out.a[at]
+                start := usize(list) + 1
+                let k = out.record_len(list)
+                let last: usize? = .None
+                while k > 0:
+                    k -= 1
+                    m := usize(out.extra[start + k])
+                    if is_empty_block(out, m):
+                        continue
+                    last = .Some(m)
+                    break
+                let .Some(m) = last else:
+                    break
+                path.push(at)
+                at = m
+            else if tag == SCOPE:
+                if out.record_len(out.b[at]) != 0:
+                    break
+                path.push(at)
+                at = usize(out.a[at])
+            else if is_void_return(out, at):
+                found = .Some(at)
+                break
+            else:
+                break
+        let .Some(ret) = found else:
+            continue
+        if labelled.is_empty() && !out.label_inst.is_empty():
+            labelled = List::filled(out.len(), false)
+            for target in &out.label_inst:
+                if *target != NONE && usize(*target) < labelled.len():
+                    labelled[usize(*target)] = true
+        clear(out, ret, empty)
+        live[ret] = false
+        let empty_below = true
+        let idx = path.len()
+        while idx > 1:
+            idx -= 1
+            node := path[idx]
+            if out.tags[node] == BLOCK:
+                if out.ty[node] == NEVER:
+                    out.ty[node] = VOID
+                let has_live = false
+                list := out.a[node]
+                start := usize(list) + 1
+                for k in 0..out.record_len(list):
+                    if !is_empty_block(out, usize(out.extra[start + k])):
+                        has_live = true
+                        break
+                is_target := !labelled.is_empty() && labelled[node]
+                if has_live || is_target:
+                    empty_below = false
+            else if out.tags[node] == SCOPE:
+                if empty_below:
+                    inner := usize(out.a[node])
+                    clear(out, inner, empty)
+                    live[inner] = false
+                    clear(out, node, empty)
+                    live[node] = false
+                else:
+                    if out.ty[node] == NEVER:
+                        out.ty[node] = VOID
+                    empty_below = false
 
 ## Makes arm `dead` of an `If` or a `Match`, which never runs, hold only an
 ## `Unreachable`: the first instruction it lists becomes one (its index

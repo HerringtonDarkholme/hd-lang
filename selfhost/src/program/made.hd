@@ -21,6 +21,7 @@ use pkg.program.build.{Build, Kept, gives_handle}
 use pkg.tir.body.{Body, CHOICE_BUILTIN, CHOICE_IMPL, KIND_FACT, KIND_HANDLE, word}
 use pkg.tir.facts.{shares, sub_is_generic}
 use pkg.tir.lift.{Lifting, lifting}
+use pkg.tir.omitted.Room
 use pkg.tir.rechoose.Chosen
 use pkg.tir.tag.CLOSURE
 use pkg.types.intern.NONE
@@ -57,6 +58,8 @@ pub struct Made:
     # the functions that an instance is the code of, their template.
     liftings: *mut Map[u32, *Lifting]
     templates: *mut Map[(u32, u32), (*Body)?]
+    # Per default, what its value refers to (`pkg.program.omitted`).
+    pub rooms: *mut Map[u32, Kept[*List[Room]]]
 
 pub fn made() -> Made:
     Made {
@@ -68,6 +71,7 @@ pub fn made() -> Made:
         around: box({}),
         liftings: box({}),
         templates: box({}),
+        rooms: box({}),
     }
 
 # What `make` works out for `key`, once: kept with the frame of what that

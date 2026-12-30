@@ -1,0 +1,22 @@
+# @dump: own
+# `ref.dep.temporary`: the result of `make(n).whole()` keeps the temporary.
+# expected: the receiver has a local of its own, with one `Drop` after the
+# last use of `part`, and no `Retain` of it.
+struct Part:
+    s: string
+
+struct Tally:
+    n: i32
+    part: Part
+
+impl Tally:
+    fn whole(&self) -> &Part:
+        &self.part
+
+fn make(n: i32) -> *Tally:
+    box(Tally { n, part: Part { s: "${n}" } })
+
+# subject
+fn read(n: i32) -> usize:
+    part := make(n).whole()
+    part.s.len()

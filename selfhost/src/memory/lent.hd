@@ -66,8 +66,6 @@ pub struct Links:
     pub quiet: List[u32] = []
     ## The coercions to a trait value that make its table, ascending.
     pub tables: List[u32] = []
-    ## The default arguments that give a reference to a new object, ascending.
-    pub made: List[u32] = []
 
 # What the pass asks of an instruction of each tag: whether it borrows, whether it
 # forwards a borrow, as a coercion, a wrapper, a selection or a scope that a borrow
@@ -238,8 +236,6 @@ fn views_only(cx: &mut Cx, b: &Body, links: &Links, lent: &List[bool], i: usize)
 
 ## Writes into `b` what holds no count, and takes out the counts of it.
 pub fn run(cx: &mut Cx, b: &mut Body, links: &Links) -> void:
-    for i in &links.made:
-        b.ty[usize(*i)] = owning(cx, b.ty[usize(*i)])
     found := find(cx, b, links)
     if !found.any:
         return
@@ -263,19 +259,10 @@ pub fn run(cx: &mut Cx, b: &mut Body, links: &Links) -> void:
     if !gone.is_empty():
         unlist(b, &gone)
 
-# The counted reference to what reference type `t` names.
-fn owning(cx: &mut Cx, t: u32) -> u32:
-    match cx.pool.get(t):
-        .Ref(inner, mutable, false) => cx.pool.reference(inner, mutable, true)
-        _ => t
-
 # What local reference takes over a count, which its type does not say: of a value
-# that gives it up to a coercion or a borrow of a trait value, or of an object that
-# `links` says a default makes. Any other use has its operand's type.
-fn owns(cx: &mut Cx, b: &Body, links: &Links) -> string?:
-    for i in &links.made:
-        if !cx.holds(b.ty[usize(*i)], COUNTED):
-            return .Some("%$i makes an object, and its type counts nothing")
+# that gives it up to a coercion or a borrow of a trait value. Any other use has its
+# operand's type.
+fn owns(cx: &mut Cx, b: &Body) -> string?:
     # The block of each borrow of a trait value, whose tail is that value.
     let mut borrow: Map[u32, u32] = {}
     for i in 0..b.len():
@@ -398,7 +385,7 @@ pub fn check(cx: &mut Cx, b: &Body, links: &Links) -> string?:
         last = .Some(*v)
     if b.phase == LOWERED:
         return .None
-    wrong := owns(cx, b, links)
+    wrong := owns(cx, b)
     if wrong.is_some():
         return wrong
     sub := subs(b)
@@ -597,24 +584,6 @@ tests:
         assert_equal(
             check(&mut cx, &b, &Links {}),
             .Some("function 0 drops \$$held at its end, which holds no count"),
-        )
-
-    it("a default that makes an object gives a value that counts it"):
-        let mut cx = types()
-        local := cx.pool.reference(u32(I32), false, false)
-        let mut d = draft()
-        v := d.call(7, [], local)
-        end := d.drop_value(v)
-        let mut b = d.body()
-        links := Links { made: [v] }
-        run(&mut cx, &mut b, &links)
-        assert_equal(b.ty[usize(v)], cx.pool.reference(u32(I32), false, true))
-        assert_equal(b.tags[usize(end)], tag.DROP)
-        assert_equal(check(&mut cx, &b, &links), .None)
-        b.ty[usize(v)] = local
-        assert_equal(
-            check(&mut cx, &b, &links),
-            .Some("%$v makes an object, and its type counts nothing"),
         )
 
     it("the verifier finds a local reference that takes a count"):

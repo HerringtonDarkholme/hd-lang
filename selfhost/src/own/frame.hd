@@ -25,8 +25,7 @@
 ##    through a reference may become a borrow, which lives on what it
 ##    reads, so its uses keep those locals alive too (`dep`).
 ## 3. **Escapes.** A candidate keeps its cell when a value with its origin
-##    is stored where no local of the body holds it, returned (a default
-##    argument's body returns its value), awaited,
+##    is stored where no local of the body holds it, returned, awaited,
 ##    captured, read by a cleanup suite (which runs after a jump dropped
 ##    what it leaves), or consumed by an instruction other than a call
 ##    whose value holds no reference.

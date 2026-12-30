@@ -1847,6 +1847,9 @@ lang/control-flow/for-loops/iterator-shape-versus-value-changes.hd	runtime	accep
 std/collections/map-methods/map-properties.hd	runtime	accept	std/collections.md#r-std-collections.map.entries.clone-elements
 lang/modules/prelude/map-remove-absent-key.hd	runtime	accept	std/collections.md#r-std-collections.core.methods
 lang/functions/parameters/defaults-reference-earlier-parameters.hd	runtime	accept	lang/07-functions.md#default-values
+lang/functions/parameters/a-default-may-refer-to-what-it-makes.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/a-waiting-call-keeps-what-a-default-refers-to.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/a-local-function-default-may-refer-to-what-it-makes-or-captures.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
 lang/functions/parameters/default-later-parameter-earlier-twin.hd	type	reject	lang/07-functions.md#default-values
 lang/expressions/primary-expressions/copy-update-source-order-observed.hd	runtime	accept	lang/05-expressions.md#data-expressions
 lang/expressions/primary-expressions/copy-update-reads-source-at-spread.hd	runtime	accept	lang/05-expressions.md#r-expr.update.copy-time
@@ -2005,6 +2008,8 @@ lang/traits/method-resolution/unavailable-trait-method-not-found.hd	type	reject	
 lang/traits/method-resolution/available-trait-method-beside-promoted.hd	type	reject	lang/09-traits.md#method-resolution
 lang/names/member-resolution/available-trait-method-across-packages.hd	runtime	accept	lang/03-names-and-scopes.md#member-resolution
 lang/names/member-resolution/depth-two-promotion.hd	runtime	accept	lang/03-names-and-scopes.md#member-resolution
+lang/names/member-resolution/promoted-field-writes.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.promoted.path
+lang/names/member-resolution/promoted-field-write-readonly.hd	type	reject	lang/03-names-and-scopes.md#r-names.promoted.path
 lang/names/member-resolution/same-depth-promotion-conflict.hd	type	reject	lang/03-names-and-scopes.md#member-resolution
 lang/names/member-resolution/shorter-promotion-path-wins.hd	runtime	accept	lang/03-names-and-scopes.md#member-resolution
 lang/traits/embedding-and-trait-satisfaction/part-trait-method-not-promoted.hd	type	reject	lang/09-traits.md#embedding-and-trait-satisfaction
@@ -6007,6 +6012,7 @@ lang/references/dependent-results/origins/dependent-result-optional-match.hd	typ
 lang/references/dependent-results/dependent-result-generic-enum.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.result
 lang/references/dependent-results/origins/dependent-result-try.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.origin.try
 lang/references/dependent-results/dependent-result-call.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.call
+lang/references/dependent-results/a-receiver-that-only-a-result-refers-to-stays-alive.hd	runtime	accept	lang/13-values-and-references.md#r-ref.dep.temporary
 lang/references/dependent-results/a-returned-function-parameter-takes-no-capturing-closure.hd	type	reject	lang/13-values-and-references.md#r-ref.local.escape.fn-capture
 lang/references/dependent-results/dependent-result-capture-static.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.static.fn-conjunction
 lang/references/dependent-results/dependent-result-trait.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.trait

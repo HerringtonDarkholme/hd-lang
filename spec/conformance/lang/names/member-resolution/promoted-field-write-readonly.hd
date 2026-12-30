@@ -1,0 +1,16 @@
+# test: storing an item through a promoted field fails with not-writable on a readonly receiver
+# Spec 03 Promotion: names.promoted.path, names.promoted.readonly.
+struct Holder:
+    pub xs: List[i32]
+
+struct Core:
+    pub f: Holder
+
+struct Mid:
+    Core
+
+struct Outer:
+    Mid
+
+fn readonly_store(outer: &Outer) -> void:
+    outer.f.xs[0] = 1 # diagnostic: not-writable

@@ -72,7 +72,7 @@ fn call_edges(
                         if runs_instance(&t): .Some(t.key) else: .None
                     .CrossingNumber(t, _) =>
                         if runs_instance(&t): .Some(t.key) else: .None
-                    .Default(t, _, _) =>
+                    .Default(t, _) =>
                         if runs_instance(&t): .Some(t.key) else: .None
                     .KnownClosure(key) => .Some(key)
                     .Dyn =>

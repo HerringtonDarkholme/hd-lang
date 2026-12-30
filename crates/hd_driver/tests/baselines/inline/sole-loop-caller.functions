@@ -32,9 +32,9 @@ rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:panic#3
-rt:panic#4
 rt:release_spilled#0
 rt:release_spilled#1
+rt:panic#4
 rt:panic#5
 rt:release_ref
 rt:release_known

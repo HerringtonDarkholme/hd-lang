@@ -627,7 +627,6 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
@@ -678,15 +677,7 @@
     end
     local.get $t0
     i32.const 0
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
     call $HostSettings.tls_roots
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
     local.set $t2
     local.set $t3
     local.set $t4
@@ -856,7 +847,6 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
@@ -916,15 +906,7 @@
     local.set $t2
     local.set $t3
     local.set $t4
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
     call $HostSettings.tls_roots
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
     local.set $t5
     local.set $t6
     local.set $t7

@@ -44,6 +44,7 @@ use pkg.tir.tag.{
     STORE,
 }
 use pkg.tir.enforced.Enforced
+use pkg.tir.suspend.Waiting
 use pkg.types.intern.NONE
 
 ## The bit of a value word that names a constant row.
@@ -491,6 +492,9 @@ pub struct Body:
     ## it for its own copy (`pkg.own.pointer.enforce`). Empty in a stored body,
     ## and in one whose functions take no loan and check none.
     pub enforced: List[*Enforced] = []
+    ## In a link's own copy, per sub-body where its function may wait and what it
+    ## keeps then (`pkg.memory.suspend`). Empty where no function of it suspends.
+    pub suspends: List[*Waiting] = []
 
 ## Where a function builds value `value`, which one write fills. With `constant`,
 ## all of its bytes are known before the program runs.

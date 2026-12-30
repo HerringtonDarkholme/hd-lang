@@ -1,5 +1,6 @@
-## Owner locals for the temporaries that local references borrow. The
-## temporary then has the lifetime of a named collection: frame analysis
+## Owner locals for the temporaries that local references borrow, and for the
+## counted ones whose referent a call's result may refer to (`ref.dep.temporary`).
+## The temporary then has the lifetime of a named collection: frame analysis
 ## follows its references to their last uses.
 ##
 ## Cost: a fixed number of passes over the instructions, each read's root
@@ -8,10 +9,10 @@
 use pkg.own.cx.OwnCx
 use pkg.own.places.rooted_at
 use pkg.own.shape.owned_value
-use pkg.own.shared.TopoCache
-use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, L_READ, word}
+use pkg.own.shared.{TopoCache, topo_cache}
+use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, L_READ, READ_COPY, is_const, word}
 use pkg.tir.splice.{Insert, edits}
-use pkg.tir.tag.{DROP, READ, REF, STORE}
+use pkg.tir.tag.{CALL, DROP, READ, REF, STORE}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.VOID
@@ -26,8 +27,39 @@ fn borrowed(b: &Body, cx: *dyn OwnCx, i: usize) -> u32?:
         return .None
     view(b, b.a[i]).value()
 
+# The receiver of call `i` that counts what its result may refer to, or the read that
+# it is a part of: `make()` of `make().name()`, where `name` takes a `&self`. An
+# explicit argument has a `Ref` of its own.
+fn counted_receiver(b: &Body, cx: *dyn OwnCx, i: usize) -> u32?:
+    if b.tags[i] != CALL:
+        return .None
+    v := b.call_arg(i, 0)?
+    if is_const(v):
+        return .None
+    from := whole_read(b, v)
+    reads := b.tags[usize(from)] == READ
+    # Most receivers are read from a local.
+    if reads && view(b, b.a[usize(from)]).value().is_none() || !cx.holds_local_ref(b.ty[i]):
+        return .None
+    ty := b.ty[usize(v)]
+    if !cx.counted_refs_only(ty) && !(reads && cx.trait_value(ty)):
+        return .None
+    def := match b.callee(i)?:
+        .Item(def, _) => def
+        .TraitMethod(_, method, _, _, _, _) => method
+    if !cx.local_ref_param(def, 0, b.call_args(i).len()):
+        return .None
+    .Some(if reads: from else: v)
+
+# What value `v` is with another type, past each coercion that keeps it.
+fn whole_read(b: &Body, v: u32) -> u32:
+    let v = v
+    while b.same_value_coercion(usize(v)) && !is_const(b.a[usize(v)]):
+        v = b.a[usize(v)]
+    v
+
 pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
-    if !b.tags.contains(&REF):
+    if !b.tags.contains(&REF) && !b.tags.contains(&CALL):
         return .Ok(())
     n := b.len()
     # A read already denotes storage. Follow each value-rooted read once, to
@@ -36,7 +68,16 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, 
     let mut seen: List[bool] = List::filled(n, false)
     let mut pending: List[u32] = []
     let planned = false
+    let mut calls: List[(u32, u32)] = []
     for i in 0..n:
+        match counted_receiver(b, cx, i):
+            .Some(v) if b.tags[usize(v)] != READ =>
+                calls.push((word(i), v))
+                planned = true
+            .Some(v) if !seen[usize(v)] =>
+                seen[usize(v)] = true
+                pending.push(v)
+            _ => pass
         let .Some(v) = borrowed(b, cx, i) else:
             continue
         if b.tags[usize(v)] != READ:
@@ -65,20 +106,18 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, 
     # puts the store right after the source instead, on every path.
     let mut first: List[u32] = List::filled(n, NONE)
     let mut nested: List[bool] = List::filled(n, false)
-    for i in 0..n:
-        if sources[i] == NONE:
-            continue
-        v := usize(sources[i])
+    let mut borrowers = [for i in 0..n if sources[i] != NONE => (word(i), sources[i])]
+    borrowers.extend(calls.clone())
+    for (i, v) in &borrowers:
+        let (i, v) = (usize(i), usize(v))
         if cache.topo.blk[v] == cache.topo.blk[i]:
             if cache.topo.pos[i] < first[v]:
                 first[v] = cache.topo.pos[i]
         else:
             nested[v] = true
     let mut ed = edits()
-    for i in 0..n:
-        if sources[i] == NONE:
-            continue
-        v := usize(sources[i])
+    for (by, source) in &borrowers:
+        let (i, v) = (usize(by), usize(source))
         # A block's value is its owner's, and a borrow has an owner.
         if (
             !owned_value(b, v)
@@ -107,7 +146,24 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, 
                 }
             )
             owners[v] = local
-        b.a[i] = owned_place(b, b.a[i], owners[v], &mut places)
+        if sources[i] != NONE:
+            b.a[i] = owned_place(b, b.a[i], owners[v], &mut places)
+    for (i, v) in &calls:
+        local := owners[usize(v)]
+        if local == NONE:
+            continue
+        read := ed.insert(
+            Insert {
+                block: cache.topo.blk[usize(i)],
+                pos: cache.topo.pos[usize(i)],
+                tag: READ,
+                a: BARE_LOCAL | local,
+                b: READ_COPY,
+                ty: b.ty[usize(v)],
+                syn: b.syn[usize(i)],
+            },
+        )
+        ed.rewrite(i, .Extra(usize(b.b[usize(i)]) + 1), read)
     # Every access after the owner's store goes through the owner, so a part
     # the borrowers do not reach moves out of it, not out of the moved value.
     for i in 0..n:
@@ -146,3 +202,47 @@ fn runs_from(topo: &Topology, i: usize, blk: u32, at: u32) -> bool:
         block = topo.blk[usize(owner)]
         pos = topo.pos[usize(owner)]
     false
+
+# The tests' local reference and trait value.
+let NEAR: u32 = 70
+let ERASED: u32 = 71
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{PAIR, POINTER, TEXT, draft, table}
+
+    it("a receiver whose referent the result may refer to has an owner"):
+        for (name, ret, ref_param, reads, want) in [
+            ("a counted value", NEAR, true, 0u32, 1usize),
+            ("a trait value behind one", NEAR, true, 1, 1),
+            ("a counted part of a struct", NEAR, true, 2, 1),
+            ("a result that refers to nothing", TEXT, true, 0, 0),
+            ("a method that takes the reference itself", NEAR, false, 0, 0),
+            ("a receiver that a local holds", NEAR, true, 3, 0),
+        ]:
+            let mut cx = table()
+            cx.local_refs = [NEAR]
+            cx.traits = [ERASED]
+            cx.ref_params = ref_param
+            let mut d = draft()
+            p := d.param(POINTER)
+            made := d.make(if reads == 2: PAIR else: POINTER)
+            v := match reads:
+                1 => d.of(made, [.Deref], READ_COPY, ERASED)
+                2 => d.of(made, [.Field(0)], READ_COPY, POINTER)
+                3 => d.copy(p, POINTER)
+                _ => made
+            _ := d.b.call(&.Item(8, 0), &[v], &.None, ret, 1)
+            let mut b = d.body()
+            run(&mut b, box(cx), &mut topo_cache()).unwrap_or_else(fn(e): panic(e))
+            assert_equal(b.local_ty.len(), 1 + want, reason=name)
+            stores := [for i in 0..b.len() if b.tags[i] == STORE => b.b[i]]
+            assert_equal(stores, List::filled(want, made), reason=name)
+            if want == 0:
+                continue
+            # The call reads its receiver from there.
+            let .Some(at) = [for i in 0..b.len() if b.tags[i] == CALL => i].last() else:
+                panic("no call")
+            read := usize(b.call_arg(at, 0).unwrap_or(NONE))
+            assert_equal(b.tags[read], READ, reason=name)
+            assert_equal(view(&b, b.a[read]).local(), .Some(1), reason=name)
