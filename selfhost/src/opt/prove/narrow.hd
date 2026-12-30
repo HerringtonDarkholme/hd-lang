@@ -28,22 +28,11 @@
 ## more than give a value. A loop gains at most 10 instructions for each check.
 use pkg.opt.prove.facts.{Facts, new_local, prim_op, selected_arm}
 use pkg.opt.prove.fill.same
+use pkg.opt.prove.kept.{Kept, kept}
 use pkg.opt.prove.memory.{is_pure, only_computes, writes_memory}
-use pkg.opt.prove.places.defs
 use pkg.opt.prove.trip.{lead, put_before, trip}
-use pkg.opt.prove.writes.{between, fields_from, raw_pointer, written}
-use pkg.tir.body.{
-    BARE_LOCAL,
-    Body,
-    CONST_BIT,
-    L_CAPTURED,
-    L_CAPTURED_ASSIGNED,
-    PROJ_FIELD,
-    PROJ_KIND,
-    READ_COPY,
-    is_const,
-    word,
-}
+use pkg.opt.prove.writes.fields_from
+use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_COPY, is_const, word}
 use pkg.tir.facts.local_read
 use pkg.tir.splice.{add_inst, push_record}
 use pkg.tir.tag.{
@@ -110,120 +99,44 @@ struct Check:
     len: u32
     call: u32
 
-# Where a body changes the fields of its locals.
-struct Fields:
-    # The stores that name each field of each local, in their order, and those
-    # that may reach more than one of its fields.
-    of: Map[(u32, u32), List[u32]] = {}
-    # The labels that a `break` leaves.
-    breaks: Set[u32] = Set::new()
-    # How many instructions before each one may store into a local through a
-    # reference to it, for a body that asks.
-    far: List[u32] = []
-
-fn fields(b: &Body) -> Fields:
-    let mut out = Fields {}
-    for i in 0..b.len():
-        if b.tags[i] == BREAK:
-            _ := out.breaks.insert(b.a[i])
-        if b.tags[i] != STORE:
-            continue
-        v := view(b, b.a[i])
-        let .Some(k) = v.local() else:
-            continue
-        step := if v.from < v.to: b.extra[v.from] else: NONE
-        key := if step & PROJ_KIND == PROJ_FIELD: step else: NONE
-        out.of.get_or_insert((k, key), []).push(word(i))
-    out
-
-impl Fields:
-    # Whether place `w` of a scalar is a field of a local, or all of it, that
-    # no instruction from `lo` to `hi` changes.
-    fn keeps(&mut self, p: &Facts, w: u32, lo: u32, hi: u32) -> bool:
-        b := &p.b
-        v := view(b, w)
-        let .Some(k) = v.local() else:
-            return false
-        l := usize(k)
-        if (
-            !fields_from(b, v.from, v.to)
-            || b.local_flags[l] & (L_CAPTURED | L_CAPTURED_ASSIGNED) != 0
-            || p.cell(lo, l)
-        ):
-            return false
-        step := if v.from < v.to: b.extra[v.from] else: NONE
-        if between(self.of.get(&(k, NONE)), lo, hi) + between(self.of.get(&(k, step)), lo, hi) != 0:
-            return false
-        if p.sets.empty_count(l) != 0 && p.sets.emptied(b, l, lo, hi, &b.extra.slice(v.from, v.to)):
-            return false
-        if !p.sets.referenced[l]:
-            return true
-        if self.far.is_empty():
-            self.far = far(p)
-        self.far[usize(lo)] == self.far[usize(hi) + 1]
-
-    # Whether loop `f`, of instructions `rows`, ends only at its test, whose block
-    # `on` goes on, and with `low` where it was read.
-    fn outlasts(&self, p: &Facts, f: &Narrow, rows: &List[u32], on: u32) -> bool:
-        b := &p.b
-        w := b.a[usize(f.low)]
-        if b.tags[usize(f.low)] != READ || !self.breaks.contains(&p.topo.label_of[usize(f.l)]):
-            return false
-        v := view(b, w)
-        let .Some(k) = v.local() else:
-            return false
-        if (
-            !fields_from(b, v.from, v.to)
-            || !p.plain_index_local(f.low, usize(k))
-            || p.sets.empty_count(usize(k)) != 0
-        ):
-            return false
-        let .Some(t) = trip(p, f.l, rows) else:
-            return false
-        if t.leaves(p, if on == NONE: f.test else: on):
-            return false
-        for key in [
-            (k, NONE),
-            (
-                k,
-                if v.from < v.to:
-                    b.extra[v.from]
-                else:
-                    NONE
-            )
-        ]:
-            match self.of.get(&key):
-                .Some(at) =>
-                    from := at.partition_point(fn(x): *x < f.low)
-                    for x in at.slice(from, at.partition_point(fn(x): *x < f.l)):
-                        if t.leaves(p, x):
-                            return false
-                .None => pass
-        true
-
-# How many instructions before each one may change a local that the body refers
-# to, other than by its name. What a raw write changes in the room of a buffer
-# is no part of a local (`pkg.opt.prove.writes`).
-fn far(p: &Facts) -> List[u32]:
+# Whether loop `f`, of instructions `rows`, ends only at its test, whose block
+# `on` goes on, and with `low` where it was read. `breaks` has the labels that a
+# `break` leaves.
+fn outlasts(
+    p: &Facts,
+    stores: &Kept,
+    breaks: &Set[u32],
+    f: &Narrow,
+    rows: &List[u32],
+    on: u32,
+) -> bool:
     b := &p.b
-    n := b.len()
-    p.scan(n)
-    let mut d = defs(b)
-    let mut w = written()
-    let mut out: List[u32] = List::with_capacity(n + 1)
-    let count: u32 = 0
-    out.push(0)
-    for i in 0..n:
-        x := word(i)
-        writes := writes_memory(p, x)
-        w.add(p, &mut d, x, writes)
-        if writes && (w.reaches(x) || (b.tags[i] == STORE && raw_pointer(p, x) == NONE)):
-            v := view(b, b.a[i])
-            named := b.tags[i] == STORE && v.local().is_some() && !v.has_deref(b)
-            if !named:
-                count += 1
-        out.push(count)
-    out
+    w := b.a[usize(f.low)]
+    if b.tags[usize(f.low)] != READ || !breaks.contains(&p.topo.label_of[usize(f.l)]):
+        return false
+    v := view(b, w)
+    let .Some(k) = v.local() else:
+        return false
+    if (
+        !fields_from(b, v.from, v.to)
+        || !p.plain_index_local(f.low, usize(k))
+        || p.sets.empty_count(usize(k)) != 0
+    ):
+        return false
+    let .Some(t) = trip(p, f.l, rows) else:
+        return false
+    if t.leaves(p, if on == NONE: f.test else: on):
+        return false
+    step := if v.from < v.to: b.extra[v.from] else: NONE
+    for key in [(k, NONE), (k, step)]:
+        match stores.of.get(&key):
+            .Some(at) =>
+                from := at.partition_point(fn(x): *x < f.low)
+                for x in at.slice(from, at.partition_point(fn(x): *x < f.l)):
+                    if t.leaves(p, x):
+                        return false
+            .None => pass
+    true
 
 # The rows of loop `l` as a trip meets them.
 struct Walk:
@@ -281,7 +194,7 @@ impl Walk:
 
     # Follows the tested value through instruction `x`, which each trip runs if
     # `always`.
-    fn follow(&mut self, p: &Facts, stores: &mut Fields, x: u32, always: bool) -> void:
+    fn follow(&mut self, p: &Facts, stores: &mut Kept, x: u32, always: bool) -> void:
         b := &p.b
         i := usize(x)
         tag := b.tags[i]
@@ -314,7 +227,7 @@ impl Walk:
             .None => pass
 
 # Loop `l` as one to narrow.
-fn plan(p: &Facts, stores: &mut Fields, l: u32) -> Narrow?:
+fn plan(p: &Facts, stores: &mut Kept, breaks: &Set[u32], l: u32) -> Narrow?:
     b := &p.b
     rows := p.nest.own(l)
     p.scan(rows.len())
@@ -409,12 +322,12 @@ fn plan(p: &Facts, stores: &mut Fields, l: u32) -> Narrow?:
             break
     if out.checks.is_empty():
         return .None
-    out.after = stores.outlasts(p, &out, &rows, goes)
+    out.after = outlasts(p, stores, breaks, &out, &rows, goes)
     .Some(out)
 
 # `If` `x` as a check of the value that the test read against a length: its arm
 # only panics, with constants.
-fn check(p: &Facts, stores: &mut Fields, walk: &Walk, x: u32) -> Check?:
+fn check(p: &Facts, stores: &mut Kept, walk: &Walk, x: u32) -> Check?:
     b := &p.b
     let (index, end) = p.guard_shape(x)?
     more := walk.more(p, index)?
@@ -431,7 +344,7 @@ fn check(p: &Facts, stores: &mut Fields, walk: &Walk, x: u32) -> Check?:
 
 # Value `v` of loop `l` as one to have in front of it: itself, or a read in the
 # loop to repeat there, of a place that the loop does not store into.
-fn ahead(p: &Facts, stores: &mut Fields, l: u32, v: u32) -> u32?:
+fn ahead(p: &Facts, stores: &mut Kept, l: u32, v: u32) -> u32?:
     if p.ty_of(v) != u32(USIZE):
         return .None
     b := &p.b
@@ -501,10 +414,14 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
     if loops.is_empty():
         return .Ok(false)
     p.scan(n)
-    let mut stores = fields(&p.b)
+    let mut stores = kept(&p.b)
+    let mut breaks: Set[u32] = Set::new()
+    for i in 0..n:
+        if p.b.tags[i] == BREAK:
+            _ := breaks.insert(p.b.a[i])
     let mut found: List[Narrow] = []
     for l in &loops:
-        match plan(p, &mut stores, *l):
+        match plan(p, &mut stores, &breaks, *l):
             .Some(mine) => found.push(mine)
             .None => pass
     if found.is_empty():

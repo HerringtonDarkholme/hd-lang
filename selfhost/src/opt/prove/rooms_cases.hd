@@ -1,0 +1,152 @@
+## Tests of `pkg.opt.prove.rooms`; what it proves of whole programs is in the
+## driver's cases `bounds/a-vector-access-*`.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Cx
+use pkg.opt.prove.run.counted
+use pkg.opt.prove.table.UNCHECKED
+use pkg.tir.body.{Body, Callee, L_PARAM, Place, READ_COPY}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{BREAK, IF, P_ADD, P_GE, P_SUB, READ, VECTOR, V_LOAD}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+
+let LIST: u32 = 9000
+let REF_LIST: u32 = 9001
+let LANES: u32 = 9002
+let US: u32 = 8
+
+# A list, a reference to one, and a vector of 8 lanes.
+struct Lists:
+    shared: bool
+
+impl Cx for Lists:
+    fn usize_bits(&self) -> u32:
+        32
+
+    fn tracked(&self, t: u32) -> bool:
+        t == LIST
+
+    fn ref_target(&self, t: u32) -> (u32, bool)?:
+        if t == REF_LIST: .Some((LIST, false)) else: .None
+
+    fn shared_ref(&self, t: u32) -> bool:
+        self.shared && t == REF_LIST
+
+    fn mutable_ref(&self, t: u32) -> bool:
+        !self.shared && t == REF_LIST
+
+    fn intrinsic(&self, callee: &Callee) -> string:
+        ""
+
+    fn call_writes(&self, callee: &Callee) -> bool:
+        true
+
+    fn vector_lanes(&self, t: u32) -> u32?:
+        if t == LANES: .Some(8) else: .None
+
+    fn checked_arithmetic(&self, b: &Body) -> bool:
+        false
+
+struct Shape:
+    # Loops one after the other, or each in the one before.
+    nested: bool = false
+    # A new offset for each loop.
+    own: bool = false
+    # Whether each loop calls something.
+    calls: bool = false
+    # What each step adds.
+    by: u64 = 8
+
+# `n` loops `size = items.len; while size - at >= 8: load(items, at); at += by`.
+fn loops(n: usize, shape: &Shape) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    items := b.local(REF_LIST, 0, L_PARAM, 0)
+    let mut at = b.local(US, 0, 0, 0)
+    zero := b.const_value(US, 0)
+    b.set(at, zero, 0)
+    let mut open: List[(u32, usize)] = []
+    for k in 0..n:
+        if shape.own && k != 0:
+            at = b.local(US, 0, 0, 0)
+            b.set(at, zero, 0)
+        size := b.local(US, 0, 0, 0)
+        length := b.place(&Place { root: .Local(items), proj: [.Deref, .Field(1)] })
+        read := b.emit(READ, length, READ_COPY, US, 0)
+        b.set(size, read, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        end := b.get(size, READ_COPY, US, 0)
+        now := b.get(at, READ_COPY, US, 0)
+        left := b.prim(P_SUB, &[end, now], US, 0)
+        eight := b.const_value(US, 8)
+        fits := b.prim(P_GE, &[left, eight], u32(BOOL), 0)
+        yes := b.open_block()
+        stay := b.close_block(yes, NONE, VOID, 0)
+        no := b.open_block()
+        _ := b.emit(BREAK, label, NONE, NEVER, 0)
+        leave := b.close_block(no, NONE, NEVER, 0)
+        arms := b.record(&[stay, leave])
+        _ := b.emit(IF, fits, arms, VOID, 0)
+        list := b.get(items, READ_COPY, REF_LIST, 0)
+        index := b.get(at, READ_COPY, US, 0)
+        args := b.record(&[list, index])
+        _ := b.emit(VECTOR, V_LOAD, args, LANES, 0)
+        if shape.calls:
+            _ := b.call(&.Item(2, 16), &[], &.None, VOID, 0)
+        before := b.get(at, READ_COPY, US, 0)
+        by := b.const_value(US, shape.by)
+        next := b.prim(P_ADD, &[before, by], US, 0)
+        b.set(at, next, 0)
+        open.push((label, block))
+        if !shape.nested:
+            close(&mut b, &mut open)
+    while !open.is_empty():
+        close(&mut b, &mut open)
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[]).unwrap()
+
+fn close(b: &mut TirBuilder, open: &mut List[(u32, usize)]) -> void:
+    let (label, mark) = open.pop().unwrap()
+    block := b.close_block(mark, NONE, VOID, 0)
+    _ := b.close_loop(label, block, VOID, 0)
+
+# How many of `n` such loads lose their check, and the work.
+fn proven(n: usize, shape: &Shape, shared: bool) -> (usize, usize):
+    let mut b = loops(n, shape)
+    work := box(0usize)
+    assert_equal(counted(&mut b, box(Lists { shared }), true, work), .Ok(()))
+    let done: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == VECTOR && b.a[i] & UNCHECKED != 0:
+            done += 1
+    (done, *work)
+
+tests:
+    it("proves the loads of loops that share an offset, or have their own"):
+        for shared in [true, false]:
+            for own in [true, false]:
+                for by in [1u64, 8]:
+                    assert_equal(proven(4, &Shape { own, by }, shared)._0, 4)
+
+    it("keeps the check behind a step past what the test found"):
+        for own in [true, false]:
+            assert_equal(proven(4, &Shape { by: 9, own }, true)._0, 0)
+
+    it("keeps the check of a list that a call may shorten"):
+        assert_equal(proven(3, &Shape { calls: true }, true)._0, 3)
+        assert_equal(proven(3, &Shape { calls: true }, false)._0, 0)
+
+    it("proves the loads of a nest whose loops have their own offsets"):
+        assert_equal(proven(5, &Shape { nested: true, own: true }, true)._0, 5)
+        # An inner loop moves the offset that the test around it found.
+        assert_equal(proven(5, &Shape { nested: true }, true)._0, 1)
+
+    it("asks each loop and each store once"):
+        for own in [false, true]:
+            let previous: usize = 0
+            for n in [32usize, 128]:
+                let (done, work) = proven(n, &Shape { own }, true)
+                assert_equal(done, n)
+                assert(previous == 0 || work <= 4 * previous + 64)
+                previous = work

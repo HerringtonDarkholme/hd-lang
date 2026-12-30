@@ -1,0 +1,21 @@
+# @dump: stdout
+# @build: dev | checked | release | native release
+# `size - at` wraps in a release build where `at` starts past the end, so the
+# loop runs, and its first load panics.
+use std.meta.inline
+use std.simd.Simd
+
+@inline(.Never)
+fn sum(items: &List[u32], from: usize) -> u32:
+    size := items.len()
+    let (at, total) = (from, 0u32)
+    while size - at >= 4:
+        total += Simd::[u32, 4]::load(items, at).reduce_sum()
+        at += 4
+    total
+
+pub fn main() -> void $ Console:
+    items := [for i in 0..21 => u32(i)]
+    println(sum(&items, 1))
+    println(sum(&items, 21))
+    println(sum(&items, 22))

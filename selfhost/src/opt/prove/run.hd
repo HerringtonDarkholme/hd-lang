@@ -16,6 +16,7 @@ use pkg.opt.prove.fill
 use pkg.opt.prove.load_reuse
 use pkg.opt.prove.loop_loads
 use pkg.opt.prove.narrow
+use pkg.opt.prove.rooms.rooms
 use pkg.opt.prove.signs
 use pkg.opt.prove.table.{UNCHECKED, proofs}
 use pkg.tir.body.{Body, Callee, L_PARAM, Place, PlaceRoot, READ_COPY, is_const, word}
@@ -60,9 +61,10 @@ pub fn counted(b: &mut Body, cx: *dyn Cx, release: bool, work: *mut usize) -> Re
         if divides || checked:
             signs.run(&mut p, divides, checked)
         let mut proven: List[u32] = []
+        let mut known = rooms(&p)
         for i in 0..p.b.len():
             if p.b.tags[i] == LOOP && !p.awaits[usize(p.topo.sub[i])]:
-                for x in proofs(&p, word(i), release):
+                for x in proofs(&p, &mut known, word(i), release):
                     proven.push(x)
         for x in &proven:
             p.b.a[usize(*x)] = p.b.a[usize(*x)] | UNCHECKED

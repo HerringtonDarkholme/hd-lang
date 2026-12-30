@@ -49,6 +49,8 @@ use pkg.tir.tag.{
     SWITCH_TAG,
     TO_ARM,
     UNREACHABLE,
+    VECTOR,
+    V_STORE,
 }
 use pkg.types.pool.{F32, F64}
 
@@ -146,7 +148,8 @@ pub fn only_computes(b: &Body, i: usize) -> bool:
 
 ## Whether instruction `x` may write memory a reference reaches, or run
 ## code that does: anything but a value, a control instruction, a loan
-## marker, a store to an unaddressed local, a pure intrinsic, a panic, or a
+## marker, a store to an unaddressed local, a pure intrinsic, a vector operation
+## that stores into no list, a panic, or a
 ## call whose callee writes nothing its caller reaches.
 pub fn writes_memory(p: &Facts, x: u32) -> bool:
     b := &p.b
@@ -170,6 +173,8 @@ pub fn writes_memory(p: &Facts, x: u32) -> bool:
         return match b.callee(i):
             .Some(c) => p.cx.call_writes(&c)
             .None => true
+    if tag == VECTOR:
+        return b.a[i] & 0x7FFF_FFFF == V_STORE
     if tag == INTRINSIC:
         # Past the bit of a string index whose check a proof cleared.
         op := b.a[i] & 0x7FFF_FFFF
