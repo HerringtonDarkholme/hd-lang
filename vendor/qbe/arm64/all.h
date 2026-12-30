@@ -36,6 +36,7 @@ void arm64_encfn(Fn *);
 /* isel.c */
 int arm64_logimm(uint64_t, int);
 int arm64_fpimm(Con *, int);
+int arm64_legal(Fn *);
 void arm64_isel(Fn *);
 typedef struct { int load, cls, lo, hi; uint offset; Ref slot; } ArmSlotPair;
 int arm64_slotpair(Ins *, uint padding, ArmSlotPair *);

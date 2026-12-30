@@ -12,6 +12,7 @@
 #
 # Cost: one text of the body for each step of its deepest place, since a field's
 # type says what the next step names.
+use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
 use pkg.resolve.item.{Field, decode_into}
 use pkg.tir.render.{TYPE_BYTES, render_kept}
@@ -19,7 +20,17 @@ use pkg.tir.wire.read_shared
 use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
 use pkg.types.pool.{Pool, new_pool}
 use pkg.types.show.within
-use pkg.types.wire.{deep_alone, learn_rows, reader, table_writer, writer}
+use pkg.types.wire.{DeepRows, deep, learn_rows, reader, table_writer, writer}
+
+struct HostDeep:
+    ask: fn(&List[u8]) -> List[u8]
+
+impl DeepRows for HostDeep:
+    fn take(&mut self, hash: Hash128) -> List[u8]:
+        let mut req = writer()
+        req.u8(1)
+        req.hash(hash)
+        (self.ask)(&req.bytes)
 
 # Field `k` of the type `t`.
 type Key = (u32, u32)
@@ -45,7 +56,7 @@ fn shown(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> string:
     let mut paths = Paths::new()
     let mut head = reader(job)
     kept := [for _ in 0..head.count() => (head.u32(), head.u32())]
-    rows := deep_alone()
+    rows := box(deep(box(HostDeep { ask })))
     learn_rows(rows, &mut head)
     let .Some(body) = read_shared(head.raw(head.left()), rows, &mut pool, &mut paths) else:
         panic("the body does not read")
@@ -111,6 +122,7 @@ fn read(
     for def in defs:
         rows.u32(tables.def(paths, *def))
     let mut asked = writer()
+    asked.u8(0)
     tables.write(paths, &mut asked)
     asked.append(rows.bytes)
     let mut r = reader(ask(&asked.bytes))
@@ -174,6 +186,8 @@ tests:
     fn declared(asked: &List[u8]) -> List[u8]:
         names := new_names()
         let mut r = reader(asked.clone())
+        if r.u8() != 0:
+            return []
         tables := read_tables(&mut r, &mut names.pool, &mut names.paths, &[]).expect("tables")
         let mut out = writer()
         for _ in 0..r.count():

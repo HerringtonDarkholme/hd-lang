@@ -48,8 +48,7 @@ use std::sync::{Arc, OnceLock};
 
 use hd_engine::Linker;
 use hd_run::journal::{
-    End, InputMeta, RecordSummary, Recorder, Replay, SESSION_CAP, SharedStage, join_chunks,
-    load_record,
+    End, InputMeta, Recorder, Replay, SESSION_CAP, SharedStage, join_chunks, load_record,
 };
 use hd_run::{HostSetup, Instance, RunEnd, StartError};
 
@@ -502,7 +501,7 @@ impl NativeSession {
                     .data()
                     .journal
                     .as_ref()
-                    .map_or(SESSION_CAP, Recorder::cap)
+                    .map_or(SESSION_CAP, |r| r.cap)
             },
             |linked| linked.cap,
         );
@@ -510,9 +509,9 @@ impl NativeSession {
             .or_else(|| self.journal())
             .ok_or("the session has no historical journal")?
             .to_vec();
-        let record = self.load_record(&source_bytes)?;
+        let (execution, inputs_meta) = self.load_record(&source_bytes)?;
         self.linked = None;
-        let (ran, instance) = self.run_record(&record, &module, code, sources)?;
+        let (ran, instance) = self.run_record(execution, &inputs_meta, &module, code, sources)?;
         // A divergent suffix must first be removed from the compiler's
         // program. Its declared ABI is not yet the initialized prefix.
         if !ran.dropped.is_empty() || ran.kept.is_empty() {
@@ -539,7 +538,7 @@ impl NativeSession {
             .and_then(Recorder::journal)
             .ok_or("the rebuilt journal is missing")?
             .to_vec();
-        let mut linked = Linked::new(cap, record.execution);
+        let mut linked = Linked::new(cap, execution);
         linked.instances.insert(0, instance);
         linked.epochs = 1;
         linked.last_code = Some(code);
@@ -557,7 +556,7 @@ impl NativeSession {
         linked.sources = inputs;
         linked.archives.push(bytes);
         linked.checkpoint = Some(self.capture_linked(&linked)?);
-        self.run.store.data_mut().journal = Some(self.new_recorder(usize::MAX, record.execution));
+        self.run.store.data_mut().journal = Some(self.new_recorder(usize::MAX, execution));
         self.linked = Some(linked);
         Ok(ran)
     }
@@ -566,7 +565,7 @@ impl NativeSession {
         Recorder::new(Arc::clone(&self.journal_backend), cap, execution)
     }
 
-    fn load_record(&self, bytes: &[u8]) -> Result<RecordSummary, String> {
+    fn load_record(&self, bytes: &[u8]) -> Result<(u128, Vec<InputMeta>), String> {
         load_record(&self.journal_backend, bytes)
     }
 
@@ -591,15 +590,15 @@ impl NativeSession {
             if recorder.journal().is_none() {
                 return Err("the journal is full".into());
             }
-            let cap = recorder.cap();
-            let execution = recorder.execution();
+            let cap = recorder.cap;
+            let execution = recorder.execution;
             self.run
                 .store
                 .data_mut()
                 .journal
                 .as_mut()
                 .expect("journal")
-                .set_cap(usize::MAX);
+                .cap = usize::MAX;
             Linked::new(cap, execution)
         };
         let result = (|| {
@@ -972,7 +971,7 @@ impl NativeSession {
         let mut tail_inputs = if bytes.is_empty() {
             Vec::new()
         } else {
-            self.load_record(&bytes)?.inputs
+            self.load_record(&bytes)?.1
         };
         tail_inputs.retain(|input| Some(input.number) != linked.cancelled);
         linked.restore_failed = Some(bytes);
@@ -1084,23 +1083,24 @@ impl NativeSession {
         )
     }
 
-    /// Replays `record`'s inputs into a new instance of `module`, skipping
+    /// Replays `inputs` into a new instance of `module`, skipping
     /// stopped ones; after a divergence, replays the kept ones again.
     fn run_record(
         &mut self,
-        record: &RecordSummary,
+        execution: u128,
+        inputs: &[InputMeta],
         module: &hd_engine::Module,
         code: Hash128,
         sources: &[(u32, &str)],
     ) -> Result<(Ran, hd_engine::Instance), String> {
         let supplied = source_index(sources);
         let mut ran = Ran::default();
-        let recorder = self.new_recorder(usize::MAX, record.execution);
+        let recorder = self.new_recorder(usize::MAX, execution);
         self.restart(recorder)?;
         let instance = self.instantiate(module)?;
         // The kept inputs, for a second start.
         let mut kept: Vec<(&InputMeta, &str)> = Vec::new();
-        for (at, input) in record.inputs.iter().enumerate() {
+        for (at, input) in inputs.iter().enumerate() {
             if matches!(input.end, Some(End::Stopped | End::Cancelled)) {
                 ran.skipped.push(input.number);
                 continue;
@@ -1121,7 +1121,7 @@ impl NativeSession {
                     kept.push((input, text));
                 }
                 Err(reason) => {
-                    ran.dropped = record.inputs[at..].iter().map(|i| i.number).collect();
+                    ran.dropped = inputs[at..].iter().map(|i| i.number).collect();
                     ran.reason = Some(reason);
                     break;
                 }
@@ -1129,7 +1129,7 @@ impl NativeSession {
         }
         let mut instance = instance;
         if !ran.dropped.is_empty() {
-            let recorder = self.new_recorder(usize::MAX, record.execution);
+            let recorder = self.new_recorder(usize::MAX, execution);
             self.restart(recorder)?;
             instance = self.instantiate(module)?;
             for (input, text) in kept {
@@ -1316,7 +1316,7 @@ impl NativeSession {
                     .data()
                     .journal
                     .as_ref()
-                    .map_or(SESSION_CAP, Recorder::cap)
+                    .map_or(SESSION_CAP, |r| r.cap)
             },
             |linked| linked.cap,
         );
@@ -1331,11 +1331,10 @@ impl NativeSession {
                     .journal
                     .as_ref()
                     .filter(|j| j.journal().is_some())
-                    .map(Recorder::execution)
+                    .map(|r| r.execution)
             })
             .ok_or("the session has no journal")?;
-        let mut recorder = self.new_recorder(usize::MAX, execution);
-        recorder.set_cap(cap);
+        let recorder = self.new_recorder(cap, execution);
         self.restart(recorder)?;
         self.linked = None;
         Ok(())

@@ -4,7 +4,7 @@
 ##
 ## Reference: CrashMonkey (Mohan et al., OSDI 2018) checks crash consistency so,
 ## from the points where a persistence operation returns.
-use pkg.durable.machine.Machine
+use pkg.durable.machine.{Machine, RunDisk}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 
 struct Node:
@@ -32,6 +32,8 @@ pub struct Model:
     open: List[(usize, bool)] = []
     ## How many bytes `read_at` gave.
     pub read: usize = 0
+    ## Injected open errors by path (for testing unreadable existing files).
+    pub fail_open: Map[string, string] = {}
 
 let ABSENT: string = "no such file"
 
@@ -212,6 +214,52 @@ impl Machine for Model:
         let (at, lock) = self.open[usize(number)]
         if lock:
             self.nodes[at].locked = false
+
+## Suspending [`RunDisk`] view over a [`Model`] (keeps `Machine` methods
+## unambiguous on `Model` while sharing its state and fault injection).
+pub struct ModelDisk:
+    pub model: *mut Model
+
+impl Model:
+    pub fn disk(*mut self) -> *mut ModelDisk:
+        box(ModelDisk { model: self })
+
+impl RunDisk for ModelDisk:
+    fn exists!(&mut self, path: string) -> Result[bool, string]:
+        .Ok(self.model.exists(path))
+
+    fn list!(&mut self, path: string) -> Result[List[string], string]:
+        self.model.list(path)
+
+    fn read!(&mut self, path: string) -> Result[List[u8], string]:
+        self.model.read(path)
+
+    fn open_read!(&mut self, path: string) -> Result[(u32, u64)?, string]:
+        for why in self.model.fail_open.get(&path):
+            return .Err(*why)
+        if self.model.find(path).is_none():
+            return .Ok(.None)
+        match self.model.open(path):
+            .Ok(opened) => .Ok(.Some(opened))
+            .Err(why) => .Err(why)
+
+    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
+        self.model.read_at(file, at, most)
+
+    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
+        self.model.write(path, bytes)
+
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
+        self.model.rename(from, to)
+
+    fn sync_dir!(&mut self, path: string) -> Result[void, string]:
+        self.model.sync_dir(path)
+
+    fn lock!(&mut self, path: string) -> Result[u32?, string]:
+        self.model.lock(path)
+
+    fn close!(&mut self, number: u32) -> void:
+        self.model.close(number)
 
 tests:
     it("keeps what was synced, or all, after a crash"):

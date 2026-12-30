@@ -1226,12 +1226,6 @@ pub fn probe_session_ended_by(extra_calls: usize) -> (usize, usize) {
     let session = selfhost::Session::holding(2);
     let first_err = {
         let mut held = session.hold().expect("initial hold");
-        // Empty columns (`syntax` with no source text would still run, so use
-        // an invalid job through `does`? No — `file` with a failing runner or
-        // `does` on a trapped/empty answer triggers `failed` only on runner error).
-        // `selfhost::Session::hold` rejects nested hold on the same thread, OR
-        // even simpler: use `plans` with an unknown job? Actually `run` only
-        // records `instances.failed` when `front.run(...)` returns `Err`.
         // Send a job that traps in `front.wasm` (`parse bad` panics on parse usize).
         held.does(
             b"parse bad 00000000000000000000000000000000".to_vec(),

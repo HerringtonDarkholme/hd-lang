@@ -28,9 +28,8 @@
 ## | `paths` | paths | the real path of each, as far as it exists |
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
 ## | `exec` | a [`Start`] | why the program does not start, if so |
-## | `runs` | where durable runs are kept | each [`Kept`] run |
-## | `cancel`, `resume` | that and a run's id | why not, if so |
-## | `pinned` | the same | what selects the run's host providers |
+## | `resume` | a durable run's directory, id, and providers | why not, if refused |
+## | `sync-dir` | a directory path | nothing |
 ##
 ## The compiler keeps each program and each module until the command ends, and
 ## a module is written or run from there.
@@ -48,6 +47,7 @@ use pkg.deps.sources.Sources
 use pkg.command.providers.Consent
 use pkg.diag.record.{Report, read_reports}
 use pkg.disk.std_tree.Place
+use pkg.durable.runs.Config
 use pkg.graph.owners.{Owners, read_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
@@ -619,6 +619,10 @@ pub struct Durable:
     pub package: string? = .None
     ## A file of the package, or an absolute path.
     pub file: string
+    ## The identities of the package host providers bound at start.
+    pub providers: List[string] = []
+    ## The working directory pinned for the run.
+    pub cwd: string = ""
 
 ## What provides a program's package host traits
 ## ([`pkg.command.providers.select`]).
@@ -682,14 +686,34 @@ pub fn put_libraries(w: &mut Writer, libraries: &List[Library]) -> void:
         for text in [l.module, l.name, l.package, l.triple, l.path]:
             w.str(text)
 
+fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
+    w.len(texts.len())
+    for text in texts:
+        w.str(*text)
+
+fn put_config_bytes(start: &Start, run: &Durable) -> List[u8]:
+    let mut cfg = writer()
+    put_texts(&mut cfg, &run.providers)
+    cfg.str(start.name)
+    cfg.str("default")
+    cfg.str(if start.engine == .Native: "native" else: "node")
+    start.limits.write(&mut cfg)
+    start.consent.write(&mut cfg)
+    cfg.u8(if start.time_limit.is_some(): 1 else: 0)
+    for limit in start.time_limit:
+        cfg.u64(limit)
+    put_texts(&mut cfg, &start.args)
+    cfg.str(run.cwd)
+    put_text(&mut cfg, run.package)
+    put_text(&mut cfg, .Some(run.file))
+    cfg.bytes
+
 ## Has `start` run as the last thing of this command, which must end now.
 ## Gives a durable run's id.
 pub fn exec!(start: &Start) -> Result[string?, string] $ Launcher:
     let mut setup = writer()
     setup.str(start.name)
-    setup.len(start.args.len())
-    for arg in &start.args:
-        setup.str(*arg)
+    put_texts(&mut setup, &start.args)
     put_engine(&mut setup, start.engine)
     start.limits.write(&mut setup)
     start.consent.write(&mut setup)
@@ -711,56 +735,35 @@ pub fn exec!(start: &Start) -> Result[string?, string] $ Launcher:
         .Some(run) =>
             w.u8(1)
             w.str(run.root)
-            put_text(&mut w, run.package)
-            w.str(run.file)
+            w.blob(&put_config_bytes(start, run))
     asked!(w, read_text)
 
-## A durable run that is kept.
-pub struct Kept:
-    ## 32 lowercase hex digits.
-    pub id: string
-    ## Its program's name, empty when its configuration does not read.
-    pub program: string
-    ## In nanoseconds since the Unix epoch.
-    pub started: u64
-    ## Those of its journal.
-    pub rows: u64
-    pub status: Status
-
-pub enum Status:
-    ## A resume goes on with it.
-    Stopped
-    ## In this process, when it said which.
-    Running(process: u64?)
-    Cancelled
-    Exited(status: u64)
-    Panicked(category: string)
-    ## It needs another `hd`.
-    Incompatible(why: string)
-    Corrupt(why: string)
-
-## The durable runs below the directory `root`, oldest first.
-pub fn runs!(root: string) -> Result[List[Kept], string] $ Launcher:
-    let mut w = job("runs")
-    w.str(root)
-    asked!(w, fn(r): [for _ in 0..r.count() => read_kept(r)])
-
-fn read_kept(r: &mut Reader) -> Kept:
-    id := r.str()
-    program := r.str()
-    started := r.u64()
-    rows := r.u64()
-    status := match r.u8():
-        0 => Status.Stopped
-        1 =>
-            process := r.u64()
-            Status.Running(if process == 0: .None else: .Some(process))
-        2 => .Cancelled
-        3 => .Exited(r.u64())
-        4 => .Panicked(r.str())
-        5 => .Incompatible(r.str())
-        _ => .Corrupt(r.str())
-    Kept { id, program, started, rows, status }
+## Encodes a resumed run's host setup in the same wire format `exec!` uses.
+pub fn resume_setup(config: &Config, time_limit: u64?, json: bool) -> List[u8]:
+    let mut setup = writer()
+    setup.str(config.program)
+    put_texts(&mut setup, &config.args)
+    put_engine(&mut setup, .Native)
+    setup.len(config.limits.len())
+    for (key, entries) in &config.limits:
+        setup.str(key)
+        setup.u8(if entries.is_some(): 1 else: 0)
+        for entries in entries.as_ref():
+            put_texts(&mut setup, entries)
+    setup.len(config.consent.len())
+    for (key, consents) in &config.consent:
+        setup.str(key)
+        setup.u8(if consents: 1 else: 0)
+    effective := time_limit.or(config.time_limit_ms)
+    setup.u8(if effective.is_some(): 1 else: 0)
+    for limit in effective:
+        setup.u64(limit)
+    put_text(&mut setup, .None)
+    put_text(&mut setup, .None)
+    setup.u8(if json: 1 else: 0)
+    setup.u64(0)
+    setup.u64(0)
+    setup.bytes
 
 ## Why a durable run is refused.
 pub enum Refusal:
@@ -773,69 +776,38 @@ fn read_refusal(r: &mut Reader) -> Refusal?:
         1 => .Some(.Missing)
         _ => .Some(.For(r.str()))
 
-## A job of the run `id` below `root`.
-fn of_run(kind: string, root: string, id: string) -> Writer:
-    let mut w = job(kind)
-    w.str(root)
-    w.str(id)
-    w
-
-## Marks a run cancelled, unless it is refused.
-pub fn cancel!(root: string, id: string) -> Result[Refusal?, string] $ Launcher:
-    asked!(of_run("cancel", root, id), read_refusal)
-
-## What selects a run's host providers again.
-pub struct Pinned:
-    ## The program whose packages have them: a package's directory and a file of
-    ## it, or no package and a file's absolute path.
-    pub package: string?
-    pub file: string
-    ## The traits that the run's program needs.
-    pub contract: Contract
-    pub tables: List[Table]
-    ## Those that the run was granted, and those that it was denied.
-    pub grants: List[(string, Grant)]
-
-## None for a run without package host traits, and for one that `resume!`
-## refuses.
-pub fn pinned!(root: string, id: string) -> Result[Pinned?, string] $ Launcher:
-    asked!(of_run("pinned", root, id), read_pinned)
-
-fn read_pinned(r: &mut Reader) -> Pinned?:
-    if r.u8() == 0:
-        return .None
-    package := read_text(r)
-    file := r.str()
-    said := read_said(r)
-    grants := [for _ in 0..r.count() => read_grant(r)]
-    let .Ok(said) = said else:
-        return .None
-    .Some(Pinned { package, file, contract: said.contract, tables: said.tables, grants })
-
 ## Has a stopped run go on as the last thing of this command, which must end
-## now, unless it is refused. `libraries` provide its host traits, if it has any,
-## or are why nothing does.
+## now, unless it is refused. `providers` are the served provider identities (or
+## why none are served), `cwd` and `setup` are the pinned host configuration,
+## and `libraries` are the selected C libraries.
 pub fn resume!(
     root: string,
     id: string,
-    time_limit: u64?,
-    json: bool,
-    libraries: Result[List[Library], string]?,
+    providers: Result[List[string], string],
+    cwd: string,
+    setup: List[u8],
+    libraries: List[Library],
 ) -> Result[Refusal?, string] $ Launcher:
-    let mut w = of_run("resume", root, id)
-    w.u8(if time_limit.is_some(): 1 else: 0)
-    for limit in time_limit:
-        w.u64(limit)
-    w.u8(if json: 1 else: 0)
-    match libraries:
-        .None => w.u8(0)
-        .Some(.Ok(libraries)) =>
+    let mut w = job("resume")
+    w.str(root)
+    w.str(id)
+    match providers:
+        .Ok(names) =>
+            w.u8(0)
+            put_texts(&mut w, &names)
+        .Err(why) =>
             w.u8(1)
-            put_libraries(&mut w, &libraries)
-        .Some(.Err(why)) =>
-            w.u8(2)
             w.str(why)
+    w.str(cwd)
+    w.blob(&setup)
+    put_libraries(&mut w, &libraries)
     asked!(w, read_refusal)
+
+## Syncs the directory `path` (`fsync` on Unix, no-op on Windows).
+pub fn sync_dir!(path: string) -> Result[void, string] $ Launcher:
+    let mut w = job("sync-dir")
+    w.str(path)
+    asked!(w, fn(_r): ())
 
 tests:
     use pkg.command.machine.FakeLauncher

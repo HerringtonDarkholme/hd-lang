@@ -46,7 +46,6 @@ mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
 mod collected;
-mod copies;
 pub mod diagnostics;
 mod front;
 use body_facts::BodyFacts;
@@ -64,16 +63,13 @@ pub mod opt_stage;
 mod own;
 pub use own::copy_report_label;
 pub mod paths;
-use own::kept::KeptBody;
 mod positions;
-mod recollect;
 mod report;
 pub mod sched;
 pub mod selfhost;
 mod session;
 mod starts;
 mod stdlib;
-mod table_stage;
 mod tables;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -634,14 +630,8 @@ struct ProgramTables {
     bodies: Bodies,
     /// The template of each trait that has one, the first in item order.
     templates: OnceLock<HashMap<DefId, DefId>>,
-    /// The nodes that the dev ownership walks reached, or probed the store
-    /// for (`own::Run::owned_bottom_up`).
-    probed: Mutex<HashSet<own::Node>>,
-    /// What the scans of each owned body and of its exclusive copy ask for
-    /// (`pkg.mono.scans`), which only the stage reads.
-    scans: Mutex<HashMap<own::Node, Arc<[u8]>>>,
-    /// The copies that the optimizer's instances share.
-    copies: copies::Copies,
+    /// Thin cross-worker shared byte tables for the back half.
+    back: own::SharedBackHalf,
     /// The program's non-std declarations' deep hashes ([`Run::decls`]),
     /// made on first use: a stored owned form's recorded declarations
     /// and a stored unit's key read them.
@@ -893,15 +883,12 @@ struct InitStep {
     insts: std::ops::Range<u32>,
 }
 
-/// A body once decoded, and with the ownership passes on, the body after them.
+/// A body once decoded, with lazily hashed wire metadata.
 #[derive(Default)]
 struct BodyForms {
     body: OnceLock<Option<Body>>,
     /// Set once the build read its code or gave it to a stage.
     read: OnceLock<()>,
-    owned: OnceLock<StageResult<KeptBody>>,
-    /// Set once a rendering build has offered the body to its view.
-    rendered: OnceLock<()>,
     /// The body's TIR hash, read from its bytes once per run
     /// ([`LazyBody::tir_hash`]).
     tir: OnceLock<Option<Hash128>>,
@@ -1018,9 +1005,6 @@ struct Run<'a> {
     checked_report: bool,
     /// Whether validated cache hits are audited again in this build.
     cache_verification: CacheVerification,
-    /// The release summaries of the bodies the passes ran over
-    /// (`own.rs`); `None` in a dev build, which computes none.
-    summaries: Option<Box<own::recorded::Summaries>>,
     /// Per package, in the table's order: whether it is fetched, so not
     /// the user's own code (`module.dbg.own-code`).
     fetched: Vec<bool>,
@@ -1066,18 +1050,10 @@ struct Run<'a> {
 /// once-set results and its counters, built by `Default` on the heap.
 #[derive(Default)]
 struct RunCaches {
-    /// Each generic instance's body after the passes
-    /// (`Env::instance_body`), owned once by the bottom-up walk
-    /// (`own::Run::owned_bottom_up`); or that it has none, or why the passes
-    /// refused it.
-    instances: Mutex<HashMap<own::Node, StageResult<Option<Arc<KeptBody>>>>>,
-    /// The instances that a stage told or an entry named.
-    nodes: own::nodes::Nodes,
-    /// The rows of deep types that a stage told or an entry named (`own::deep`).
+    /// Append-only arena of owned/inlined body wire blobs indexed by `BlobId`.
+    blobs: own::kept::Blobs,
+    /// The rows of deep types that a stage told or an entry named.
     deep: Mutex<HashMap<Hash128, Arc<[u8]>>>,
-    /// For the `own` view, the sub-bodies of the generic local functions an
-    /// instance is the code of.
-    lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
     /// The roots only the entry calls (`Env::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
@@ -1759,7 +1735,6 @@ fn run_setup<'r>(
         build_profile,
         checked_report: packages.report,
         cache_verification: packages.cache_verification,
-        summaries: gates.optimized.then(Box::default),
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -1972,12 +1947,6 @@ impl Run<'_> {
     /// Whether the ownership passes' output is verified.
     fn verifies_own(&self) -> bool {
         self.gates.verify
-    }
-
-    /// Whether the ownership summaries are made and read: the summary
-    /// step's gate.
-    fn summarizes(&self) -> bool {
-        self.summaries.is_some()
     }
 
     /// Cache hits share the fresh artifact's key; the audit selection
@@ -2263,9 +2232,7 @@ impl Run<'_> {
                 own_error: Mutex::new(None),
             },
             templates: OnceLock::new(),
-            probed: Mutex::default(),
-            scans: Mutex::default(),
-            copies: copies::Copies::new(crate::sched::map_width()),
+            back: own::SharedBackHalf::new(crate::sched::map_width()),
             decls: OnceLock::new(),
         }));
         self.program.get().map(AsRef::as_ref)
@@ -2292,48 +2259,12 @@ impl Run<'_> {
                 .all(|r| r.module != module.path)
     }
 
-    /// The owned body of `def` ([`Bodies`]), whose code is read on first use
-    /// ([`Run::kept_body`]).
-    fn body_of<'p>(&self, p: &'p ProgramTables, def: DefId) -> Option<&'p KeptBody> {
-        let b = self.lazy_body(p, def)?;
-        // Every body the program reaches is the ownership passes' output
-        // (`docs/compiler/tir-v2.md`, "Where and when the passes run"):
-        // once per body, after decoding, or a std body's from the store.
-        // An intrinsic's placeholder has none.
-        let owned = b.owned.get().or_else(|| {
-            self.owned_bottom_up(p, &[self.plain_node(def)]);
-            b.owned.get()
-        });
-        let out = match owned {
-            Some(Ok(owned)) => Some(owned),
-            Some(Err(e)) => {
-                lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
-                None
-            }
-            None => {
-                if self.decode(def, b).is_none() {
-                    p.bodies
-                        .bad
-                        .store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                None
-            }
-        };
-        if !self.host.render_tir.is_empty()
-            && b.rendered.set(()).is_ok()
-            && let Some(body) = out.and_then(|out| self.kept_body(p, out))
-        {
-            self.render_own(p, def, 0, body);
-        }
-        out
-    }
-
     /// The `own` fixture view's text of body `def` when `Host::render_tir`
     /// names it ([`Output::own_text`]), once: the body as collection reads
     /// it, after the ownership passes.
     /// A lifted generic local function's own body, sub-body `sub`
     /// (`pkg.tir.lift`), renders as `path#sub`.
-    fn render_own(&self, p: &ProgramTables, def: DefId, sub: u16, body: &Body) {
+    fn render_own(&self, p: &ProgramTables, def: DefId, sub: u16, body: &Body, summary_view: &str) {
         let item = self.paths.path(def);
         if !self.renders_tir(&item) {
             return;
@@ -2347,9 +2278,7 @@ impl Run<'_> {
             return;
         }
         let mut text = self.render_owned(p, body);
-        if let Some(all) = &self.summaries {
-            text.push_str(&own::summary_line(self.plain_node(body.item), all));
-        }
+        text.push_str(summary_view);
         let own = OwnText {
             text,
             syn: body.nodes(),
@@ -2373,16 +2302,17 @@ impl Run<'_> {
         // The function values each call may keep (`Env::kept_args`).
         let kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();
-        let mut deep = Writer::default();
-        self.tell_deep(
-            own::deep::tables_of(body).into_iter(),
-            &mut HashSet::default(),
-            &mut deep,
-        );
-        deep.bytes.extend_from_slice(body.bytes());
-        tir_view::text(&self.paths, &deep.bytes, &kept, &|def| {
-            p.items.section(p.items.section_of(def)?)
-        })
+        let mut wire = Writer::default();
+        // Deep type rows are fetched on demand via `tir_view::DeepLookup`.
+        wire.u32(0);
+        wire.bytes.extend_from_slice(body.bytes());
+        tir_view::text(
+            &self.paths,
+            &wire.bytes,
+            &kept,
+            &|def| p.items.section(p.items.section_of(def)?),
+            &|h| self.deep_take(h).map_or_default(|b| b.to_vec()),
+        )
     }
 
     /// A body, decoding its wire bytes on first use.
@@ -2419,7 +2349,9 @@ impl Run<'_> {
     /// an unheld one.
     fn scenario_hold(&self, p: &ProgramTables) -> Option<(DefId, bool)> {
         let (def, active) = self.scenario_hold_target()?;
-        self.body_of(p, def).is_some().then_some((def, active))
+        self.lazy_body(p, def)
+            .is_some_and(LazyBody::present)
+            .then_some((def, active))
     }
 
     /// The held declaration's identity, without querying or owning its body.
@@ -2591,16 +2523,19 @@ impl Run<'_> {
                     .chain(std::iter::once(full.starts.cases.len())),
             )
             .collect();
-        let collected = crate::sched::par_map(&bounds, |&(lo, hi)| {
-            self.with_env(p, |env| {
-                let starts = Starts {
-                    cases: full.starts.cases[lo..hi].to_vec(),
-                    price: None,
-                };
-                self.collect_program(p, env, starts, full.prog_key)
+        let collected: Option<Vec<CollectOut>> = bounds
+            .iter()
+            .map(|&(lo, hi)| {
+                self.with_env(p, |env| {
+                    let starts = Starts {
+                        cases: full.starts.cases[lo..hi].to_vec(),
+                        price: None,
+                    };
+                    self.collect_program(p, env, starts, full.prog_key)
+                })
             })
-        });
-        let collected: Vec<CollectOut> = collected.into_iter().collect::<Option<_>>()?;
+            .collect();
+        let collected = collected?;
         let counts = bounds.iter().map(|&(lo, hi)| u32_of(hi - lo)).collect();
         Some((counts, collected))
     }
@@ -2637,11 +2572,20 @@ impl Run<'_> {
                 .filter(|def| {
                     p.items.get(*def).is_some_and(Row::has_sig)
                         && self
-                            .body_of(p, *def)
-                            .is_some_and(|b| b.kind == crate::tir::BodyKind::Fn)
+                            .lazy_body(p, *def)
+                            .and_then(|b| b.code())
+                            .and_then(|(_, bytes)| crate::tir::body::outline(bytes))
+                            .is_some_and(|(kind, _)| kind == crate::tir::BodyKind::Fn)
                 })
                 .collect();
             definitions.sort_stable_by_key(|d| names.path(*d));
+            if !self.host.render_tir.is_empty()
+                && self
+                    .stage(Stage::Collect, env.own_roots(&definitions))
+                    .is_none()
+            {
+                return false;
+            }
             // Their modules do not matter: the program starts from the case's.
             let cases = (definitions.iter().copied())
                 .filter(|d| !env.is_generic(*d))
@@ -2788,29 +2732,6 @@ impl Env<'_> {
     fn init_suspends(&self, def: DefId) -> bool {
         let facts = (self.run.item_module(def)).and_then(|m| self.run.body_facts(m.idx()));
         facts.is_some_and(|facts| facts.awaits.contains(&self.run.paths.path_hash(def)))
-    }
-}
-
-/// What collection asks of the program's tables (`collect_stage.rs`).
-impl Env<'_> {
-    /// `item`'s body after the ownership passes, whose outline says what each of
-    /// its closures captures; `None` before they ran on it.
-    pub(crate) fn owned_body(&self, item: DefId) -> Option<&Body> {
-        let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
-        self.run.kept_body(self.p, owned.as_ref().ok()?)
-    }
-
-    /// `def`'s body at `args`, with its types substituted, its impls
-    /// rechosen, its facts folded, then, in release, inlined; and owned.
-    /// Collection and emission both use it in place of the ordinary body,
-    /// and in release its summary decides how the instance takes its
-    /// parameters (`pkg.program.job.Stage.decide_lending`). `None` keeps the ordinary body.
-    pub(crate) fn instance_body(&self, node: own::Node) -> StageResult<Option<Arc<KeptBody>>> {
-        // A non-generic item's own body is its one instance's.
-        if !node.generic {
-            return Ok(None);
-        }
-        self.owned_instance(node)
     }
 }
 

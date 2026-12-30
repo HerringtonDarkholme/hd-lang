@@ -1,5 +1,6 @@
 ## How a stage asks the compiler a question whose words are bytes.
 use pkg.host.Compiler
+use pkg.types.bytes_out.bytes_out
 
 ## Answers `kind` questions: the types, items and callees of a request are in
 ## the wire form's tables, and so are those of its answer.
@@ -27,12 +28,15 @@ impl Host:
 
 impl Asker for Host:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
-        let mut line = "$kind ".to_utf8()
-        line.append(&mut request.clone())
+        extra := if self.mark.is_some(): 2usize else: 1usize
+        let mut line = bytes_out(kind.len() + extra + request.len())
+        line.str_raw(kind)
+        line.u8(32)
+        line.bytes(request, 0, request.len())
         match self.mark:
-            .Some(mark) => line.push(mark)
+            .Some(mark) => line.u8(mark)
             .None => pass
-        self.read(&line)
+        self.read(&line.done())
 
 tests:
     use std.testing.assert_equal
