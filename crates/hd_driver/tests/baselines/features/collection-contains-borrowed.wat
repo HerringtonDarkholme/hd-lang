@@ -2,7 +2,7 @@
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()]" (param i32 i32) (result i32)))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $set_has (param $items i32) (param $needle i32) (result i32)
     ;; 12 |     items.contains(needle)
     local.get $items

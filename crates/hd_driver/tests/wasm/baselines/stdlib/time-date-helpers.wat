@@ -73,13 +73,13 @@
     local.tee $t1
     i64.const 0
     i64.ge_s
-    if (result i64)
-      local.get $t1
-    else
-      local.get $t1
-      i64.const 399
-      i64.sub
-    end
+    local.set $t0
+    local.get $t1
+    local.get $t1
+    i64.const 399
+    i64.sub
+    local.get $t0
+    select
     i64.const 400
     i64.div_s
     local.set $t4
@@ -189,13 +189,13 @@
     local.tee $t1
     i64.const 0
     i64.ge_s
-    if (result i64)
-      local.get $t1
-    else
-      local.get $t1
-      i64.const 399
-      i64.sub
-    end
+    local.set $t0
+    local.get $t1
+    local.get $t1
+    i64.const 399
+    i64.sub
+    local.get $t0
+    select
     i64.const 400
     i64.div_s
     local.set $t4

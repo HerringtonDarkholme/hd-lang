@@ -452,7 +452,6 @@ std/text/impl string.find#0
 std/text/search_from#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
-std/rt.hash/impl FoldHasher.write_long_str#0
 std/text/impl Iterator[string] for Split.next#0
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0

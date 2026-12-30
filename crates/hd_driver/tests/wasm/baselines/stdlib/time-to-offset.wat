@@ -88,27 +88,26 @@
     local.get $t2
     i64.extend_i32_u
     local.set $t13
-    local.set $t14
+    local.tee $t14
     local.get $t12
     i64.const 2
     i64.le_s
-    if (result i64)
-      local.get $t14
-      i64.const 1
-      i64.sub
-    else
-      local.get $t14
-    end
+    local.set $t0
+    i64.const 1
+    i64.sub
+    local.get $t14
+    local.get $t0
+    select
     local.tee $t14
     i64.const 0
     i64.ge_s
-    if (result i64)
-      local.get $t14
-    else
-      local.get $t14
-      i64.const 399
-      i64.sub
-    end
+    local.set $t0
+    local.get $t14
+    local.get $t14
+    i64.const 399
+    i64.sub
+    local.get $t0
+    select
     i64.const 400
     i64.div_s
     local.set $t15
@@ -121,18 +120,16 @@
     local.get $t12
     i64.const 2
     i64.gt_s
-    if (result i64)
-      local.get $t12
-      i64.const 3
-      i64.sub
-    else
-      local.get $t12
-      i64.const 9
-      i64.add
-    end
-    local.set $t12
+    local.set $t0
     i64.const 153
     local.get $t12
+    i64.const 3
+    i64.sub
+    local.get $t12
+    i64.const 9
+    i64.add
+    local.get $t0
+    select
     i64.mul
     i64.const 2
     i64.add
@@ -393,27 +390,26 @@
     local.get $t2
     i64.extend_i32_u
     local.set $t13
-    local.set $t14
+    local.tee $t14
     local.get $t12
     i64.const 2
     i64.le_s
-    if (result i64)
-      local.get $t14
-      i64.const 1
-      i64.sub
-    else
-      local.get $t14
-    end
+    local.set $t0
+    i64.const 1
+    i64.sub
+    local.get $t14
+    local.get $t0
+    select
     local.tee $t14
     i64.const 0
     i64.ge_s
-    if (result i64)
-      local.get $t14
-    else
-      local.get $t14
-      i64.const 399
-      i64.sub
-    end
+    local.set $t0
+    local.get $t14
+    local.get $t14
+    i64.const 399
+    i64.sub
+    local.get $t0
+    select
     i64.const 400
     i64.div_s
     local.set $t15
@@ -426,18 +422,16 @@
     local.get $t12
     i64.const 2
     i64.gt_s
-    if (result i64)
-      local.get $t12
-      i64.const 3
-      i64.sub
-    else
-      local.get $t12
-      i64.const 9
-      i64.add
-    end
-    local.set $t12
+    local.set $t0
     i64.const 153
     local.get $t12
+    i64.const 3
+    i64.sub
+    local.get $t12
+    i64.const 9
+    i64.add
+    local.get $t0
+    select
     i64.mul
     i64.const 2
     i64.add

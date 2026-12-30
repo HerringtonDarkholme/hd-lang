@@ -18,11 +18,11 @@ use pkg.inline.policy.{
     metadata_fits,
     result_holds_local,
 }
-use pkg.inline.price.EachRow
+use pkg.inline.price.{EachRow, cold_rows, lowered_size}
 use pkg.inline.program.{Hashed, Hint, Signature}
 use pkg.tir.body.{BARE_LOCAL, Body, KIND_FN, L_PARAM, READ_COPY, READ_USE, word}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{LOOP, READ, RETURN, STORE, WITH, CALL}
+use pkg.tir.tag.{IF, LOOP, P_ADD, READ, RETURN, SCOPE, STORE, WITH, CALL}
 use pkg.tir.wire.{compacted}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, I32, NEVER, Pool, VOID, new_pool}
@@ -361,3 +361,51 @@ tests:
         assert_equal(extents(pool, Fake {}, t, true), .Some((0, 0)))
         assert_equal(extents(pool, Fake { lent: { 1: 1u64 } }, t, true), .Some((1, 0)))
         assert_equal(extents(pool, Fake { lent: { 2: 1u64 } }, t, true), .Some((1, 0)))
+
+    it(
+        "admits single-call `@inline(.Always)` `&mut` wrappers while keeping ordinary calling writers out of line",
+    ):
+        let pool: *mut Pool = box(new_pool())
+        m := reference(pool, true, false)
+        wrapper := reader(m, u32(I32), fn(b, _p):
+            v := call(b, 2, &[], u32(I32))
+            one := b.const_value(u32(I32), 1)
+            b.prim(P_ADD, &[v, one], u32(I32), NONE)
+        )
+        assert(!policy(Fake {}).always_wrapper(pool, &wrapper))
+        assert(policy(Fake { hints: { 2: .Always } }).always_wrapper(pool, &wrapper))
+        # A counted `*mut` receiver keeps its call boundary.
+        counted := reference(pool, true, true)
+        counted_wrapper := reader(counted, u32(I32), fn(b, _p):
+            v := call(b, 2, &[], u32(I32))
+            one := b.const_value(u32(I32), 1)
+            b.prim(P_ADD, &[v, one], u32(I32), NONE)
+        )
+        assert(!policy(Fake { hints: { 2: .Always } }).always_wrapper(pool, &counted_wrapper))
+        two_calls := reader(m, u32(I32), fn(b, _p):
+            _ := call(b, 2, &[], u32(I32))
+            call(b, 3, &[], u32(I32))
+        )
+        assert(!policy(Fake { hints: { 2: .Always, 3: .Always } }).always_wrapper(pool, &two_calls))
+
+    it("marks nested scopes inside a never-returning arm as cold"):
+        let mut b = builder(1, KIND_FN)
+        root := b.open_block()
+        cond := b.const_value(u32(I32), 1)
+        arm := b.open_block()
+        inner := b.open_block()
+        nested_call := call(&mut b, 9, &[], u32(I32))
+        inner_blk := b.close_block(inner, nested_call, u32(I32), NONE)
+        empty := b.record(&[])
+        _ := b.emit(SCOPE, inner_blk, empty, u32(I32), NONE)
+        panic_call := call(&mut b, 10, &[], NEVER)
+        then := b.close_block(arm, NONE, NEVER, NONE)
+        arms := b.record(&[then])
+        _ := b.emit(IF, cond, arms, VOID, NONE)
+        done := b.close_block(root, NONE, VOID, NONE)
+        built := finish(b, done)
+        cold := cold_rows(&built)
+        assert(cold[usize(nested_call)])
+        assert(cold[usize(panic_call)])
+        sz := lowered_size(&built, 100, &EachRow {}).unwrap_or(100)
+        assert(sz < built.len())

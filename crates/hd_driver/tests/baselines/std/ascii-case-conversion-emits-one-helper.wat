@@ -291,20 +291,18 @@
           local.get $t2
           i32.le_u
           if
+            local.get $t7
+            i32.const 32
+            i32.sub
+            i32.const 255
+            i32.and
+            local.get $t7
+            i32.const 32
+            i32.add
+            i32.const 255
+            i32.and
             local.get $t4
-            if (result i32)
-              local.get $t7
-              i32.const 32
-              i32.sub
-              i32.const 255
-              i32.and
-            else
-              local.get $t7
-              i32.const 32
-              i32.add
-              i32.const 255
-              i32.and
-            end
+            select
             local.set $t7
             local.get $t6
             local.get $t5

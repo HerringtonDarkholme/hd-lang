@@ -223,7 +223,6 @@ std/rt.checked/freeable#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
-std/rt.hash/impl FoldHasher.write_long_str#0
 std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0

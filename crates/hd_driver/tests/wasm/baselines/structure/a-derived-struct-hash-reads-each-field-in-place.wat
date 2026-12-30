@@ -267,16 +267,16 @@
       i32.sub
       local.tee $t6
       i32.eqz
-      if (result i64)
-        i64.const 0
-      else
-        local.get $t1
-        i32.const 128
-        local.get $t0
-        i32.sub
-        i64.extend_i32_u
-        i64.shr_u
-      end
+      local.set $t5
+      i64.const 0
+      local.get $t1
+      i32.const 128
+      local.get $t0
+      i32.sub
+      i64.extend_i32_u
+      i64.shr_u
+      local.get $t5
+      select
       local.set $t3
       i64.const 0
       local.set $t2
@@ -422,16 +422,16 @@
         i32.sub
         local.tee $t5
         i32.eqz
-        if (result i64)
-          i64.const 0
-        else
-          local.get $t1
-          i32.const 128
-          local.get $self
-          i32.sub
-          i64.extend_i32_u
-          i64.shr_u
-        end
+        local.set $t0
+        i64.const 0
+        local.get $t1
+        i32.const 128
+        local.get $self
+        i32.sub
+        i64.extend_i32_u
+        i64.shr_u
+        local.get $t0
+        select
         local.set $t3
         i64.const 0
         local.set $t2

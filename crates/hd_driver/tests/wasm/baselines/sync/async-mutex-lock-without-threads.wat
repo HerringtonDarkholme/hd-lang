@@ -6,7 +6,6 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "impl Disposable for Waiters.dispose" (func $"impl Disposable for Waiters.dispose" (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -423,7 +422,26 @@
                 global.set $forbid
                 local.get $t1
                 i32.load $heap offset=24
-                call $"impl Disposable for Waiters.dispose"
+                local.set $t6
+                block
+                  block
+                    local.get $t6
+                    local.tee $t3
+                    i32.load $heap
+                    i32.const 1
+                    i32.eq
+                    if
+                      local.get $t3
+                      i32.const 0
+                      i32.store $heap
+                      br 1
+                    end
+                    local.get $t6
+                    i32.const 10
+                    call_indirect $table0 (param i32)
+                    br 1
+                  end
+                end
                 global.get $forbid
                 i32.const -1
                 i32.add
@@ -436,16 +454,16 @@
               end
               local.get $t1
               i32.load $heap offset=28
-              local.tee $t4
+              local.tee $t3
               if
-                local.get $t4
+                local.get $t3
                 i32.const 8
                 i32.sub
                 i32.load $heap
                 global.get $tracing
                 i32.or
                 if
-                  local.get $t4
+                  local.get $t3
                   call $rt:release_known
                 end
               end
@@ -458,7 +476,26 @@
               global.set $forbid
               local.get $t1
               i32.load $heap offset=24
-              call $"impl Disposable for Waiters.dispose"
+              local.set $t3
+              block
+                block
+                  local.get $t3
+                  local.tee $t4
+                  i32.load $heap
+                  i32.const 1
+                  i32.eq
+                  if
+                    local.get $t4
+                    i32.const 0
+                    i32.store $heap
+                    br 1
+                  end
+                  local.get $t3
+                  i32.const 10
+                  call_indirect $table0 (param i32)
+                  br 1
+                end
+              end
               global.get $forbid
               i32.const -1
               i32.add

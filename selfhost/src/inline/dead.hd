@@ -9,6 +9,7 @@
 ## counts, then each instruction, operand and store edge released once,
 ## by worklists: no native recursion.
 use std.testing.{assert, assert_equal}
+use pkg.opt.prove.facts.prim_op
 use pkg.tir.body.{
     Body,
     CHECKED,
@@ -43,10 +44,14 @@ use pkg.tir.tag.{
     NEW_VARIANT,
     OPS_A,
     OP_PLACE,
+    PRIM,
+    P_BIT_OR,
+    P_DIV,
     READ,
     REF,
     SCOPE,
     STORE,
+    is_total_prim,
 }
 use pkg.tir.topo.{Root, view}
 use pkg.types.intern.NONE
@@ -77,6 +82,7 @@ fn gives_value(tag: u8) -> bool:
         tag == READ
         || tag == REF
         || tag == COERCE
+        || tag == PRIM
         || tag == NEW_STRUCT
         || tag == NEW_VARIANT
         || tag == NEW_TUPLE
@@ -103,6 +109,8 @@ fn inert_value[E < Effects](b: &Body, i: usize, e: &E) -> bool:
             .None => false
     if tag == COERCE:
         return b.same_value_coercion(i) && !e.drops(b.ty[i])
+    if tag == PRIM:
+        return is_total_prim(prim_op(b, i)) && !e.drops(b.ty[i])
     if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE || tag == COPY_STRUCT:
         return !e.drops(b.ty[i])
     # A closure that shares a variable makes it an object whose every
@@ -660,3 +668,19 @@ tests:
         assert(!loan_stays(false, false))
         assert(loan_stays(true, false))
         assert(loan_stays(false, true))
+
+    it("deletes dead total primitive ops while keeping potentially-trapping ones"):
+        let mut t = builder(3, KIND_FN)
+        block := t.open_block()
+        p := t.local(INT, 0, L_ASSIGNED, 1)
+        one := t.const_value(INT, 1)
+        two := t.const_value(INT, 2)
+        t.set(p, one, 1)
+        a := t.get(p, 0, INT, 1)
+        _ := t.prim(P_BIT_OR, &[a, two], INT, 1)
+        _ := t.prim(P_DIV, &[a, two], INT, 1)
+        root := t.close_block(block, NONE, VOID, 1)
+        let mut b = t.body.clone()
+        b.sub_root[0] = root
+        assert(remove_dead(&mut b, &Fixed { quiet: false, drops: false }))
+        assert_equal(count_of(&b, PRIM), 1)

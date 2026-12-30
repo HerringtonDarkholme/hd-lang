@@ -249,22 +249,26 @@ fn bind_references[C < RowCost](
                     .None => pass
                 return .Some(Binding { by_value: values, by_ref: refs & ~values })
             .None => pass
-        if borrowed_writer:
-            # Ordinary owning bindings keep the call's loans.
-            return .Some(Binding { by_value: 0, by_ref: 0 })
         if b.kind != KIND_INIT:
             match p.reference_extents(pool, copy, true, .Some((a.key.def, a.key.args))):
                 .Some(e) =>
+                    let ok = true
                     if e.needs != 0:
                         if facts.statics.is_none():
                             facts.statics = .Some(statics(b))
                         match &mut facts.statics:
                             .Some(index) =>
                                 if e.needs & ~p.loan_free(pool, b, c, index, true) != 0:
-                                    return .None
+                                    ok = false
                             .None => pass
-                    return .Some(Binding { by_value: 0, by_ref: e.refs })
+                    if ok:
+                        return .Some(Binding { by_value: 0, by_ref: e.refs })
+                    if !borrowed_writer:
+                        return .None
                 .None => pass
+        if borrowed_writer:
+            # Ordinary owning bindings keep the call's loans.
+            return .Some(Binding { by_value: 0, by_ref: 0 })
         return if a.in_loop: .Some(Binding { by_value: 0, by_ref: 0 }) else: .None
     if args & mask == mask && kept == 0:
         return .Some(Binding { by_value: mask, by_ref: 0 })
@@ -331,8 +335,9 @@ pub fn choose[C < RowCost](
     if loops_only && !a.in_loop && !always && writer_refs.is_none():
         return .None
     result := p.declared(&a.key, &copy.body)
+    writer := borrowed_writer || (release && p.always_wrapper(pool, &copy.body))
     bound := if a.hint == .Default && p.takes_reference(pool, result, &copy.body):
-        bind_references(p, pool, b, facts, a, &copy.body, known, writer_refs, borrowed_writer)?
+        bind_references(p, pool, b, facts, a, &copy.body, known, writer_refs, writer)?
     else:
         Binding { by_value: 0, by_ref: 0 }
     if !always && !single:

@@ -3207,20 +3207,18 @@
     local.get $t3
     i64.extend_i32_u
     i64.add
-    local.set $t0
+    local.get $t2
+    i32.const 1000000000
+    i32.add
+    local.get $t1
+    i32.sub
+    local.get $t2
+    local.get $t1
+    i32.sub
     local.get $t3
-    if (result i32)
-      local.get $t2
-      i32.const 1000000000
-      i32.add
-      local.get $t1
-      i32.sub
-    else
-      local.get $t2
-      local.get $t1
-      i32.sub
-    end
+    select
     local.set $t2
+    local.set $t0
     block
       block
         local.get $t0
@@ -3346,25 +3344,24 @@
     end
     local.get $t2
     i64.eqz
-    if (result i64)
-      local.get $t3
-    else
-      local.get $t3
-      i64.const 4503599627370496
-      i64.or
-    end
-    local.set $t1
+    local.set $t4
+    local.get $t3
+    local.get $t3
+    i64.const 4503599627370496
+    i64.or
+    local.get $t4
+    select
+    local.tee $t1
     local.get $t2
     i64.eqz
-    if (result i64)
-      i64.const -1074
-    else
-      local.get $t2
-      i64.const 1075
-      i64.sub
-    end
-    local.tee $t2
-    local.get $t1
+    local.set $t4
+    i64.const -1074
+    local.get $t2
+    i64.const 1075
+    i64.sub
+    local.get $t4
+    select
+    local.set $t2
     i64.const 4294967295
     i64.and
     i64.const 1000000000
@@ -3399,6 +3396,7 @@
     i64.shr_u
     i64.add
     local.set $t1
+    local.get $t2
     i64.const 0
     i64.ge_s
     if
@@ -3568,14 +3566,12 @@
         call $rt:panic'4
         unreachable
       end
+      local.get $t8
+      i64.const 1
+      i64.add
+      local.get $t8
       local.get $t4
-      if (result i64)
-        local.get $t8
-        i64.const 1
-        i64.add
-      else
-        local.get $t8
-      end
+      select
       return
     end
     local.get $t2
@@ -3623,14 +3619,12 @@
         call $rt:panic'4
         unreachable
       end
+      local.get $t1
+      i64.const 1
+      i64.add
+      local.get $t1
       local.get $t4
-      if (result i64)
-        local.get $t1
-        i64.const 1
-        i64.add
-      else
-        local.get $t1
-      end
+      select
       return
     end
     local.get $t1
@@ -3747,14 +3741,12 @@
       call $rt:panic'4
       unreachable
     end
+    local.get $t1
+    i64.const 1
+    i64.add
+    local.get $t1
     local.get $t4
-    if (result i64)
-      local.get $t1
-      i64.const 1
-      i64.add
-    else
-      local.get $t1
-    end
+    select
   )
   (func $moved (param $point.seconds i64) (param $point.nanos i32) (param $delay i64) (result i64 i32) (local $t0 i32) (local $t3 i32) (local $t2 i64) (local $t1 i32)
     ;; 13 |     point.checked_add(delay).unwrap().checked_sub(delay).unwrap()

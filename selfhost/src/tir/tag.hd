@@ -190,6 +190,32 @@ pub let PRIM_OPS: List[string] = [
     "SatSub", "Select",
 ]
 
+## Whether `PrimOp` `op` (from [`pkg.opt.prove.facts.prim_op`]) never traps in
+## any build profile, including checked overflow builds.
+pub fn is_total_prim(op: u32) -> bool:
+    (
+        op == P_EQ
+        || op == P_NE
+        || op == P_LT
+        || op == P_LE
+        || op == P_GT
+        || op == P_GE
+        || op == P_AND
+        || op == P_OR
+        || op == P_BIT_AND
+        || op == P_BIT_OR
+        || op == P_BIT_XOR
+        || op == P_NOT
+        || op == P_MIN
+        || op == P_MAX
+        || op == P_SELECT
+    )
+
+## Whether `PrimOp` `op` traps only on checked integer overflow and never traps
+## when overflow wraps.
+pub fn is_wrapping_prim(op: u32) -> bool:
+    op == P_ADD || op == P_SUB || op == P_MUL || op == P_SHL || op == P_SHR || op == P_NEG
+
 ## An `Intrinsic`'s operation (`IntrinsicOp`).
 pub let I_STR_INDEX: u32 = 0
 pub let I_STR_CONCAT: u32 = 1

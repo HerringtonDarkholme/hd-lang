@@ -162,13 +162,13 @@
     end
     local.get $t2
     i64.eqz
-    if (result i64)
-      local.get $t3
-    else
-      local.get $t3
-      i64.const 4503599627370496
-      i64.or
-    end
+    local.set $t4
+    local.get $t3
+    local.get $t3
+    i64.const 4503599627370496
+    i64.or
+    local.get $t4
+    select
     local.tee $t3
     i32.const 520
     call $alloc
@@ -363,13 +363,13 @@
       local.get $t10
       i64.const 0
       i64.lt_s
-      if (result i64)
-        i64.const 0
-        local.get $t10
-        i64.sub
-      else
-        i64.const 0
-      end
+      local.set $t8
+      i64.const 0
+      local.get $t10
+      i64.sub
+      i64.const 0
+      local.get $t8
+      select
       local.set $t9
       block
         loop
@@ -862,13 +862,13 @@
       local.get $t9
       i64.const 0
       i64.lt_s
-      if (result i64)
-        i64.const 0
-        local.get $t9
-        i64.sub
-      else
-        local.get $t9
-      end
+      local.set $t12
+      i64.const 0
+      local.get $t9
+      i64.sub
+      local.get $t9
+      local.get $t12
+      select
       local.tee $t15
       i32.const 1
       local.set $t6

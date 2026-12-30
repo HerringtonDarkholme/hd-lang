@@ -9,7 +9,7 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (param i32 i32 i32 i64) (result i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (param i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[Item]" (func $"impl[T] List[T].push[Item]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[Item]" (func $"impl[T < Clone] List[T] #2.cloned[Item]" (param i32 i32 i32) (result i32 i32 i32)))
@@ -223,9 +223,7 @@
     i32.const 718 ;; &"a"
     i32.const 1
     i64.const 1
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]"
-    drop
-    drop
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
     local.get $t0
     i32.load $heap offset=56
     local.set $block
@@ -444,9 +442,7 @@
     i32.const 718 ;; &"a"
     i32.const 1
     i64.const 1
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]"
-    drop
-    drop
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     local.get $t0
     ;; 54 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
@@ -872,9 +868,7 @@
     i32.const 718 ;; &"a"
     i32.const 1
     i64.const 1
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]"
-    drop
-    drop
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
     local.get $t0
     local.get $t0
     i32.load $heap offset=56
