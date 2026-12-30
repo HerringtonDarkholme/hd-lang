@@ -36,10 +36,10 @@ fn fill(n: usize) -> List[usize]:
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()
 >   %3 = Ref mut local frame [$1] : &mut List[usize]
->   %4 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%3, 0:usize) : ()
+>   %4 = Call std/collections.list/push_in_room[usize] (%3, 0:usize) : ()
 >   %5 = LoanEnd [%3] : ()
 >   %6 = Ref mut local frame [$1] : &mut List[usize]
->   %7 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%6, 0:usize) : ()
+>   %7 = Call std/collections.list/push_in_room[usize] (%6, 0:usize) : ()
 >   %8 = LoanEnd [%6] : ()
 >   %9 = Read move [$1] : List[usize]
 >   %10 = Intrinsic Empty [] : ()

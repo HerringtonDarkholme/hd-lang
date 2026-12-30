@@ -6,7 +6,6 @@ std/rt.cycle/push#0
 std/rt.alloc/local_page#0
 std/rt.alloc/drain#0
 std/rt.alloc/owns#0
-std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/rt.alloc/registry#0
 std/rt.alloc/owner#0
@@ -33,6 +32,7 @@ std/rt.cycle/detach#0
 std/rt.thread/wait#0
 std/rt.alloc/held#0
 std/thread/scope#0 [u32, std.rt_tests.stage_case.main#closure1]
+std/collections.list/grow_one#0 [usize]
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt_tests.stage_case/on_threads#0
@@ -94,7 +94,6 @@ std/rt.cycle/push#0
 std/rt.alloc/local_page#0
 std/rt.alloc/drain#0
 std/rt.alloc/owns#0
-std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/rt.alloc/registry#0
 std/rt_tests.stage_case/main#0
@@ -109,6 +108,7 @@ std/rt.alloc/adopted#0
 std/rt_tests.stage_case/main#1
 std/rt.cycle/detach#0
 std/rt.alloc/held#0
+std/collections.list/grow_one#0 [usize]
 std/thread/impl[T < Send] Handle[T].join#0 [u32]
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -138,8 +138,8 @@ rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:panic#3
-rt:release_spilled
 rt:panic#4
+rt:release_spilled
 rt:panic#5
 rt:panic#6
 rt:panic#7

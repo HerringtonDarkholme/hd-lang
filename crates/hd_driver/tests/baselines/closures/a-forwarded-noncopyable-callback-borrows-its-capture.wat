@@ -95,7 +95,7 @@
       i32.const -2147450878
       call $rt:new/class-1
       local.tee $t1
-      i32.const 8
+      i32.const 9
       i32.store $heap
       local.get $t1
       local.get $predicate
@@ -228,7 +228,7 @@
       i32.const -2147450878
       call $rt:new
       local.tee $t1
-      i32.const 7
+      i32.const 8
       i32.store $heap
       local.get $t1
       local.get $predicate
@@ -267,9 +267,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -277,6 +275,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i32)
     ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     local.get $env
@@ -295,20 +294,9 @@
     local.get $t1
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $t1
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
       local.get $ctx
-      local.get $t1
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[i32]"
+      i32.const 10
+      call_indirect $table0 (param i32)
     end
     local.get $ctx
     i32.load $heap
@@ -336,7 +324,7 @@
     i32.const 48
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -357,7 +345,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t1
-    i32.const 9
+    i32.const 11
     i32.store $heap
     local.get $t1
     local.get $t0

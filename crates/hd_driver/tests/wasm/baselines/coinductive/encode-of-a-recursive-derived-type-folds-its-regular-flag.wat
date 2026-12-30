@@ -11,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $entry (param $n.kids.buffer.ptr i32) (param $n.kids.buffer.capacity i32) (param $n.kids.len i32) (result i32 i32) (local $t0 i32)
     ;; 16 |     if Node::regular():
     global.get $stack
@@ -127,7 +127,7 @@
       i32.const 8
       i32.add
       i32.const 1056 ;; &vtable[_]
-      i32.const 8
+      i32.const 10
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

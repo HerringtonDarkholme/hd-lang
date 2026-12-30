@@ -4,14 +4,13 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[i32]" (func $"impl[T] Buffer[T].capacity[i32]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Bag]" (func $"release_value[Bag]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $fill (param $self.inclusive i32) (param $self.end i32) (param $self.start i32) (param $t1 i32) (param $t2 i32) (param $other.label.0 i32) (param $other.label.1 i32) (param $other.items.buffer.ptr i32) (param $other.items.buffer.capacity i32) (param $other.items.len i32) (param $n i32) (result i32) (local $bag i32) (local $t0 i32) (local $t3 i64)
     ;; 9 |     match other.label:
     global.get $stack
@@ -319,10 +318,10 @@
                       i32.le_u
                       if
                         local.get $self.inclusive
-                        local.get $self.start
                         i32.const 1
-                        call $collection_capacity_sum
-                        call $"impl[T] List[T].reserve_for[i32]"
+                        call_indirect $table0 (param i32)
+                        i32.const 0
+                        local.set $t1
                       end
                       local.get $self.inclusive
                       local.get $self.start

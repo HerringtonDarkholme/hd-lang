@@ -58,6 +58,7 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release app.main.Tree (last use)
 >   release List[*mut app.main.Node] (last use)
+>   release std.rt.memory.Buffer[*mut app.main.Node] (last use)
 >   release string (last use)
     t.nodes.push(box(Node { key: 0, value: 0 }))
     t.nodes.push(box(Node { key: 5, value: 1 }))

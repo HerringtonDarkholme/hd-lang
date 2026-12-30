@@ -13,8 +13,6 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[u64]" (func $"impl[T] List[T].reserve_for[u64]" (param i32 i32)))
   (import "fixture" "release_value[std.regex.Captures]" (func $"release_value[std.regex.Captures]" (param i32)))
   (import "fixture" "impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -29,7 +27,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t7 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t12 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t15 i32) (local $t17 i32) (local $t13 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
@@ -392,22 +390,11 @@
                 local.get $t11
                 i32.le_u
                 if
-                  i32.const 1
-                  i32.const -1
-                  local.get $t11
-                  i32.sub
-                  i32.gt_u
-                  if
-                    call $rt:panic'3
-                    unreachable
-                  end
                   local.get $t0
                   i32.const 56
                   i32.add
-                  local.get $t11
-                  i32.const 1
-                  i32.add
-                  call $"impl[T] List[T].reserve_for[u64]"
+                  i32.const 9
+                  call_indirect $table0 (param i32)
                 end
                 local.get $t0
                 i32.load $heap offset=56
@@ -1165,22 +1152,11 @@
                   local.get $t12
                   i32.le_u
                   if
-                    i32.const 1
-                    i32.const -1
-                    local.get $t12
-                    i32.sub
-                    i32.gt_u
-                    if
-                      call $rt:panic'3
-                      unreachable
-                    end
                     local.get $t0
                     i32.const 56
                     i32.add
-                    local.get $t12
-                    i32.const 1
-                    i32.add
-                    call $"impl[T] List[T].reserve_for[u64]"
+                    i32.const 9
+                    call_indirect $table0 (param i32)
                   end
                   local.get $t0
                   i32.load $heap offset=56
@@ -1580,7 +1556,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 9
+    i32.const 12
     i32.const 0
     return_call $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]"
   )
@@ -1612,7 +1588,7 @@
       end
       i32.const 1394 ;; &"whole"
       i32.const 5
-      i32.const 11
+      i32.const 18
       call_indirect $table0 (param i32 i32)
       unreachable
     end

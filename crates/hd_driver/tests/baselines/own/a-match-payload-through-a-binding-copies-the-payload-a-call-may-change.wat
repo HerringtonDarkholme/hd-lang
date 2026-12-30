@@ -3,17 +3,15 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Inst]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Inst]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Inst]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Inst]" (param i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T] List[T].len[Inst]" (func $"impl[T] List[T].len[Inst]" (param i32) (result i32)))
+  (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
+  (import "fixture" "push_in_room[Inst]" (func $"push_in_room[Inst]" (param i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].new[i32]" (func $"impl[T] List[T].new[i32]" (result i32 i32 i32)))
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[Inst]" (func $"impl[T] Iterable[T] for List[T].into_iter[Inst]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[Inst]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[Inst]" (param i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T] Buffer[T].capacity[Inst]" (func $"impl[T] Buffer[T].capacity[Inst]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
+  (import "fixture" "impl[T] Buffer[T].capacity[i32]" (func $"impl[T] Buffer[T].capacity[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[i32]]" (func $"release_value[std.collections.list.ListIntoIter[i32]]" (param i32)))
@@ -22,6 +20,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32)
     ;; 26 |     r := lower([Inst.Char(+1), Inst.Class([+1, +2], false), Inst.Done])
     global.get $stack
@@ -91,12 +90,12 @@
       i32.store $heap offset=8
       local.get $t10
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $t7
       local.get $t10
       i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $t7
       local.get $t10
@@ -128,7 +127,7 @@
       local.get $t3
       local.get $t2
       local.get $t1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Inst]"
+      call $"push_in_room[Inst]"
       i32.const 0
       local.set $t1
       local.get $t4
@@ -137,7 +136,7 @@
       local.get $t9
       local.get $t8
       local.get $t7
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Inst]"
+      call $"push_in_room[Inst]"
       i32.const 0
       local.set $t1
       local.get $t4
@@ -146,7 +145,7 @@
       local.get $t14
       local.get $t13
       local.get $t12
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Inst]"
+      call $"push_in_room[Inst]"
       i32.const 0
       local.set $t1
       local.get $t4
@@ -180,7 +179,7 @@
       i32.store $heap offset=8
     ;; 27 |     println(r.len())
       local.get $t4
-      call $"impl[T] List[T].len[Inst]"
+      call $"impl[T] List[T].len[i32]"
       local.set $t1
       i32.const 0
       local.set $t2
@@ -388,10 +387,10 @@
                     block
                       block
                         local.get $inst.3
-                        call $"impl[T] List[T].len[Inst]"
+                        call $"impl[T] List[T].len[i32]"
                         local.set $bounds.len
                         local.get $inst.3
-                        call $"impl[T] Buffer[T].capacity[Inst]"
+                        call $"impl[T] Buffer[T].capacity[i32]"
                         local.set $inst.4
                         i32.const 0
                         local.set $program.buffer.capacity
@@ -400,10 +399,10 @@
                         i32.le_u
                         if
                           local.get $inst.3
-                          local.get $bounds.len
-                          i32.const 1
-                          call $collection_capacity_sum
-                          call $"impl[T] List[T].reserve_for[i32]"
+                          i32.const 2
+                          call_indirect $table0 (param i32)
+                          i32.const 0
+                          local.set $inst.4
                         end
                         local.get $inst.3
                         local.get $bounds.len
@@ -508,10 +507,10 @@
                           block
                             block
                               local.get $value
-                              call $"impl[T] List[T].len[Inst]"
+                              call $"impl[T] List[T].len[i32]"
                               local.set $negated
                               local.get $value
-                              call $"impl[T] Buffer[T].capacity[Inst]"
+                              call $"impl[T] Buffer[T].capacity[i32]"
                               local.set $bounds.len
                               i32.const 0
                               local.set $inst.4
@@ -520,10 +519,10 @@
                               i32.le_u
                               if
                                 local.get $value
-                                local.get $negated
-                                i32.const 1
-                                call $collection_capacity_sum
-                                call $"impl[T] List[T].reserve_for[i32]"
+                                i32.const 2
+                                call_indirect $table0 (param i32)
+                                i32.const 0
+                                local.set $bounds.len
                               end
                               local.get $value
                               local.get $negated
@@ -585,10 +584,10 @@
                 block
                   block
                     local.get $program.buffer.capacity
-                    call $"impl[T] List[T].len[Inst]"
+                    call $"impl[T] List[T].len[i32]"
                     local.set $value
                     local.get $program.buffer.capacity
-                    call $"impl[T] Buffer[T].capacity[Inst]"
+                    call $"impl[T] Buffer[T].capacity[i32]"
                     local.set $negated
                     i32.const 0
                     local.set $bounds.len
@@ -597,10 +596,10 @@
                     i32.le_u
                     if
                       local.get $program.buffer.capacity
-                      local.get $value
-                      i32.const 1
-                      call $collection_capacity_sum
-                      call $"impl[T] List[T].reserve_for[i32]"
+                      i32.const 2
+                      call_indirect $table0 (param i32)
+                      i32.const 0
+                      local.set $negated
                     end
                     local.get $program.buffer.capacity
                     local.get $value

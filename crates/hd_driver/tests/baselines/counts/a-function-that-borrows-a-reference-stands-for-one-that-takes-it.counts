@@ -24,7 +24,7 @@ fn borrows(p: Both[&List[i64]]) -> usize:
 fn give(f: fn(Both[*List[i64]]) -> usize, x: *List[i64]) -> usize:
     f(Both { seen: x, own: Own { n: 1 } })
 > app/main/give
->   release counted reference (last use)
+>   release app.main.Both[*List[i64]] [seen] (last use)
 >   release fn(app.main.Both[*List[i64]]) -> usize (last use)
 
 pub fn main() -> void $ Console:
@@ -60,12 +60,14 @@ fn borrows(p: Both[&List[i64]]) -> usize:
 fn give(f: fn(Both[*List[i64]]) -> usize, x: *List[i64]) -> usize:
     f(Both { seen: x, own: Own { n: 1 } })
 > app/main/give
->   release counted reference (last use)
+>   release app.main.Both[*List[i64]] [seen] (last use)
 
 pub fn main() -> void $ Console:
     let sum: usize = 0
-> app/main/main
->   release string (last use)
     for _ in 0..12:
+> app/main/main
+>   release counted reference (overwritten)
         sum += give(borrows, box(List.with_capacity(50_000_000)))
+>   release fn(app.main.Both[*List[i64]]) -> usize (last use)
     println("$sum")
+>   release string (last use)

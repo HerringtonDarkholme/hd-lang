@@ -7,7 +7,7 @@
   (import "fixture" "assert_equal[f64?]" (func $"assert_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "impl f64.from_bits" (func $"impl f64.from_bits" (param i64) (result f64)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
+  (import "fixture" "push_in_room[i64]" (func $"push_in_room[i64]" (param i32 i64)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
   (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
@@ -306,17 +306,17 @@
       i32.store $heap offset=8
       local.get $t6
       i64.const 3
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+      call $"push_in_room[i64]"
       i32.const 0
       local.set $t2
       local.get $t6
       i64.const -4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+      call $"push_in_room[i64]"
       i32.const 0
       local.set $t2
       local.get $t6
       i64.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+      call $"push_in_room[i64]"
       i32.const 0
       local.set $t2
       local.get $t6
@@ -546,7 +546,7 @@
   (func $scalar_sort (param $values i32)
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $values
-    i32.const 4
+    i32.const 5
     ;; (no span)
     call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )
@@ -586,7 +586,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $integer_min (param $left i64) (param $right i64) (result i64)
     ;; 24 |     min(left, right)
     local.get $left
@@ -619,14 +619,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 96
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 96
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -818,7 +818,7 @@
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
     local.get $t0
-    i32.const 96
+    i32.const 24
     i32.add
     global.set $stack
   )

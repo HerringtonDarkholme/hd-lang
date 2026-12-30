@@ -4,8 +4,6 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[FsError]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[FsError]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[SyncError]" (func $"impl[T] List[T].reserve_for[SyncError]" (param i32 i32)))
   (import "fixture" "retain_value[SyncError]" (func $"retain_value[SyncError]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[FsError]" (func $"impl[T] Drop for ListIntoIter[T].drop[FsError]" (param i32)))
@@ -15,20 +13,20 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $t2 i32)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -101,19 +99,6 @@
         local.get $t1
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t1
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t1
-          i32.const 1
-          i32.add
-          local.set $t2
           local.get $t0
           local.get $errors.len
           i32.store $heap offset=24
@@ -121,13 +106,10 @@
           local.get $errors.buffer.ptr
           i32.store $heap offset=28
           local.get $t0
-          local.get $t1
-          i32.store $heap offset=32
-          local.get $t0
           i32.const 24
           i32.add
-          local.get $t2
-          call $"impl[T] List[T].reserve_for[SyncError]"
+          i32.const 1
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap offset=24
           local.get $t0
@@ -179,7 +161,7 @@
     local.get $errors.buffer.ptr
     local.get $t1
     local.get $t0
-    i32.const 40
+    i32.const 32
     i32.add
     global.set $stack
   )
@@ -188,14 +170,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -278,19 +260,6 @@
         local.get $t2
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t2
-          i32.const 1
-          i32.add
-          local.set $t3
           local.get $t0
           local.get $errors.len
           i32.store $heap offset=24
@@ -298,13 +267,10 @@
           local.get $errors.buffer.ptr
           i32.store $heap offset=28
           local.get $t0
-          local.get $t2
-          i32.store $heap offset=32
-          local.get $t0
           i32.const 24
           i32.add
-          local.get $t3
-          call $"impl[T] List[T].reserve_for[SyncError]"
+          i32.const 1
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap offset=24
           local.get $t0
@@ -352,7 +318,7 @@
     local.get $errors.buffer.ptr
     local.get $t2
     local.get $t0
-    i32.const 40
+    i32.const 32
     i32.add
     global.set $stack
   )

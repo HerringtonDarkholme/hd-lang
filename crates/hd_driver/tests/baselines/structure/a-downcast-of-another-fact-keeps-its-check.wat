@@ -11,7 +11,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t0 i32) (local $destination i32)
     ;; 60 |     println("${Marked::count()}")
     call $"derive Probe for Marked.count"

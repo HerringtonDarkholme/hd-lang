@@ -1,0 +1,241 @@
+## A list literal writes its items to room it has. The list protocol starts one
+## with room for its items (`expr.list.builder`) and pushes each, and a push asks
+## for room, so its code has a call for more that never runs and that needs the
+## list in memory. Here each push that has its room becomes `push_in_room`, which
+## only writes: the list's fields are then plain values, and an item is a store.
+## C#'s compiler lowers a `List<T>` collection expression so, to `SetCount` and
+## stores through a span, and Swift's an array literal to
+## `_allocateUninitializedArray` and stores.
+##
+## A list is followed from its start, whose room is a constant, through its pushes
+## in the same block. Any other use of its local may change its room or its
+## length, so what comes after that stays a push: the items after a spread do.
+##
+## Cost: one pass over the instructions; the block structure only of a body that
+## starts a list.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{Body, Callee, CHOICE_IMPL, L_ASSIGNED, Place, REF_LOCAL, REF_MUT, is_const, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.facts.{stored_local, use_counts}
+use pkg.tir.splice.push_record
+use pkg.tir.slots.{HOLDS_A, HOLDS_B, HOLDS_PLACE}
+use pkg.tir.tag.{CALL, REF}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, I32, Pool, USIZE, VOID, new_pool}
+
+## The items the pass knows: `List`, the protocol's `literal_with_capacity` and
+## `literal_push`, and the function of `List`'s module that writes an item to room
+## that is there.
+@derive(Clone)
+pub struct Builders:
+    pub list: u32 = NONE
+    pub start: u32 = NONE
+    pub push: u32 = NONE
+    pub in_room: u32 = NONE
+
+# A list on its way: the block that its local's store is in, how many more items
+# it has room for, and the reference to it that its next push takes.
+struct Open:
+    block: u32
+    room: u64
+    lent: u32 = NONE
+
+# The room that call `i` starts a list with, where that is a constant.
+fn started(pool: &Pool, b: &Body, known: &Builders, i: u32) -> u64?:
+    if is_const(i) || !calls(pool, b, known, usize(i), known.start):
+        return .None
+    n := b.call_arg(usize(i), 0)?
+    if is_const(n): .Some(b.const_of(n)?._1) else: .None
+
+# Whether instruction `i` calls the protocol's `method` of a `List`.
+fn calls(pool: &Pool, b: &Body, known: &Builders, i: usize, method: u32) -> bool:
+    if b.tags[i] != CALL:
+        return false
+    match b.callee(i):
+        .Some(.TraitMethod(_, m, of, _, choice, _)) =>
+            m == method && choice == CHOICE_IMPL && pool.sole_arg(of, known.list).is_some()
+        _ => false
+
+## Makes each push of a list literal that has its room a write, but in a list of
+## type `facts`, whose pushes other passes read.
+pub fn run(pool: &Pool, b: &mut Body, known: &Builders, facts: u32?) -> void:
+    if known.in_room == NONE:
+        return
+    let first = 0
+    while first < b.len() && !calls(pool, b, known, first, known.push):
+        first += 1
+    if first == b.len():
+        return
+    topo := topology(b)
+    uses := use_counts(b, false)
+    let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
+    for l in &b.cap_local:
+        captured[usize(*l)] = true
+    let mut lists: Map[u32, Open] = {}
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == CALL:
+            if lists.is_empty() || !calls(pool, b, known, i, known.push):
+                continue
+            to := b.call_arg(i, 0).unwrap_or(NONE)
+            if to == NONE || is_const(to) || b.tags[usize(to)] != REF:
+                continue
+            let .Some(l) = view(b, b.a[usize(to)]).local() else:
+                continue
+            let .Some(open) = lists.get(&l).copied() else:
+                continue
+            if open.lent != to || open.block != topo.blk[i]:
+                continue
+            let .Some(.TraitMethod(_, _, _, targs, _, _)) = b.callee(i) else:
+                continue
+            words := Callee.Item(known.in_room, targs).words()
+            b.a[i] = push_record(b, &words)
+            lists[l] = Open { block: open.block, room: open.room - 1 }
+            continue
+        for (holds, w) in [(HOLDS_A[usize(tag)], b.a[i]), (HOLDS_B[usize(tag)], b.b[i])]:
+            if holds != HOLDS_PLACE || w == NONE:
+                continue
+            place := view(b, w)
+            let .Some(l) = place.local() else:
+                continue
+            match stored_local(b, i):
+                .Some((_, true)) =>
+                    room := started(pool, b, known, b.b[i]).unwrap_or(0)
+                    if room > 0 && .Some(b.local_ty[usize(l)]) != facts && !captured[usize(l)]:
+                        lists[l] = Open { block: topo.blk[i], room }
+                        continue
+                _ => pass
+            let .Some(open) = lists.get(&l).copied() else:
+                continue
+            lends := tag == REF && b.b[i] & REF_MUT != 0 && place.whole() && uses[i] == 1
+            if lends && open.lent == NONE && open.room > 0:
+                lists[l] = Open { block: open.block, room: open.room, lent: word(i) }
+            else:
+                _ := lists.remove(&l)
+
+let KNOWN: Builders = Builders { list: 60, start: 61, push: 62, in_room: 63 }
+
+# A body under test: its builder, the type of its lists and `&mut` of it.
+struct Case:
+    b: TirBuilder
+    list: u32
+    to: u32
+    targs: u32
+
+impl Case:
+    fn new(pool: &mut Pool) -> Case:
+        list := pool.applied(KNOWN.list, u32(I32))
+        Case {
+            b: builder(1, 0),
+            list,
+            to: pool.reference(list, true, false),
+            targs: pool.list(&[u32(I32)]),
+        }
+
+    # A local that starts with room for `room` items.
+    fn start(&mut self, room: u64) -> u32:
+        l := self.b.local(self.list, 0, L_ASSIGNED, 0)
+        n := self.b.const_value(u32(USIZE), room)
+        start := Callee.TraitMethod(50, KNOWN.start, self.list, self.targs, CHOICE_IMPL, 0)
+        v := self.b.call(&start, &[n], &.None, self.list, 0)
+        self.b.set(l, v, 0)
+        l
+
+    fn lend(&mut self, l: u32) -> u32:
+        at := self.b.place(&Place { root: .Local(l), proj: [] })
+        self.b.emit(REF, at, REF_LOCAL | REF_MUT, self.to, 0)
+
+    fn push(&mut self, l: u32) -> void:
+        r := self.lend(l)
+        item := self.b.const_value(u32(I32), 7)
+        push := Callee.TraitMethod(50, KNOWN.push, self.list, self.targs, CHOICE_IMPL, 0)
+        _ := self.b.call(&push, &[r, item], &.None, VOID, 0)
+
+# For each push of the body that `build` writes, whether it became a write.
+fn writes(facts: bool, build: fn(&mut Case) -> void) -> List[bool]:
+    let mut pool = new_pool()
+    let mut c = Case::new(&mut pool)
+    root := c.b.open_block()
+    build(&mut c)
+    block := c.b.close_block(root, NONE, VOID, 0)
+    let mut b = c.b.finish(block, &[], &[]).unwrap()
+    run(&pool, &mut b, &KNOWN, if facts: .Some(c.list) else: .None)
+    let mut out: List[bool] = []
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        match b.callee(i):
+            .Some(.Item(def, targs)) if def == KNOWN.in_room =>
+                assert_equal(targs, c.targs)
+                assert_equal(b.call_args(i).len(), 2)
+                out.push(true)
+            .Some(.TraitMethod(_, m, _, _, _, _)) if m == KNOWN.push => out.push(false)
+            _ => pass
+    out
+
+tests:
+    it("writes the items that a list has room for"):
+        found := writes(false, fn(c):
+            l := c.start(2)
+            for _ in 0..3:
+                c.push(l)
+        )
+        assert_equal(found, [true, true, false])
+
+    it("follows each of several lists"):
+        found := writes(false, fn(c):
+            l := c.start(2)
+            c.push(l)
+            m := c.start(1)
+            c.push(m)
+            c.push(l)
+            c.push(m)
+        )
+        assert_equal(found, [true, true, true, false])
+
+    it("keeps the pushes after another use of the list, as a spread is"):
+        found := writes(false, fn(c):
+            l := c.start(3)
+            c.push(l)
+            r := c.lend(l)
+            _ := c.b.call(&.Item(9, EMPTY_LIST), &[r], &.None, VOID, 0)
+            c.push(l)
+        )
+        assert_equal(found, [true, false])
+
+    it("keeps a push through a reference that something else has too"):
+        found := writes(false, fn(c):
+            l := c.start(3)
+            r := c.lend(l)
+            item := c.b.const_value(u32(I32), 7)
+            push := Callee.TraitMethod(50, KNOWN.push, c.list, c.targs, CHOICE_IMPL, 0)
+            _ := c.b.call(&push, &[r, item], &.None, VOID, 0)
+            _ := c.b.call(&push, &[r, item], &.None, VOID, 0)
+        )
+        assert_equal(found, [false, false])
+
+    it("keeps a push in a block of its own, which may run more than once"):
+        found := writes(false, fn(c):
+            l := c.start(3)
+            inner := c.b.open_block()
+            c.push(l)
+            _ := c.b.close_block(inner, NONE, VOID, 0)
+        )
+        assert_equal(found, [false])
+
+    it("leaves a list of facts and one whose room is not known"):
+        assert_equal(
+            writes(true, fn(c):
+                l := c.start(1)
+                c.push(l)
+            ),
+            [false],
+        )
+        assert_equal(
+            writes(false, fn(c):
+                l := c.b.local(c.list, 0, L_ASSIGNED, 0)
+                c.push(l)
+            ),
+            [false],
+        )

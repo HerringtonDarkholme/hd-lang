@@ -1121,19 +1121,19 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s2 i32) (local $capacity'6 i32) (local $alignment i32) (local $s5 i32) (local $t1 i32) (local $capacity'1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $capacity'2 i32) (local $t4 i32) (local $t5 i32) (local $capacity'3 i32) (local $t6 i32) (local $t7 i32) (local $capacity'4 i32) (local $t8 i32) (local $t9 i32) (local $capacity'5 i32) (local $s0 i32) (local $s1 i32)
+  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $s5 i32) (local $t1 i32) (local $capacity'1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $capacity'2 i32) (local $t4 i32) (local $t5 i32) (local $capacity'3 i32) (local $t6 i32) (local $t7 i32) (local $capacity'4 i32) (local $t8 i32) (local $t9 i32) (local $capacity'5 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 240
+    i32.const 192
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 240
+    i32.const 192
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1263,7 +1263,7 @@
     ;; 38 |         s3 += sorted[i]
             i32.add
             local.set $s2
-            local.get $capacity'6
+            local.get $s3
             local.get $t6
             local.get $capacity'5
             i32.const 4
@@ -1272,8 +1272,8 @@
             i32.load $heap
     ;; 39 |         s4 += compared[i]
             i32.add
-            local.set $capacity'6
-            local.get $alignment
+            local.set $s3
+            local.get $s4
             local.get $capacity'4
             local.get $capacity'5
             i32.const 4
@@ -1282,7 +1282,7 @@
             i32.load $heap
     ;; 40 |         s5 += keyed[i]
             i32.add
-            local.set $alignment
+            local.set $s4
             local.get $s5
             local.get $t9
             local.get $capacity'5
@@ -1367,7 +1367,7 @@
               call $rt:panic'2
               unreachable
             end
-            local.get $capacity'6
+            local.get $s3
             local.get $t6
             local.get $capacity'5
             i32.const 4
@@ -1376,7 +1376,7 @@
             i32.load $heap
     ;; 39 |         s4 += compared[i]
             i32.add
-            local.set $capacity'6
+            local.set $s3
             local.get $capacity'5
             local.get $t7
             i32.ge_u
@@ -1384,7 +1384,7 @@
               call $rt:panic'2
               unreachable
             end
-            local.get $alignment
+            local.get $s4
             local.get $capacity'4
             local.get $capacity'5
             i32.const 4
@@ -1393,7 +1393,7 @@
             i32.load $heap
     ;; 40 |         s5 += keyed[i]
             i32.add
-            local.set $alignment
+            local.set $s4
             local.get $capacity'5
             local.get $t8
             i32.ge_u
@@ -1440,19 +1440,16 @@
       i32.const 8
       i32.add
       call $"impl[T] Drop for Buffer[T].drop[usize]"
-      ;; ...
-    ;; (no span)
-      local.set $t1
-      local.set $n
     end
-    local.get $n
-    local.get $t1
+    ;; (no span)
+    local.get $s0
+    local.get $s1
     local.get $s2
-    local.get $capacity'6
-    local.get $alignment
+    local.get $s3
+    local.get $s4
     local.get $s5
     local.get $t0
-    i32.const 240
+    i32.const 192
     i32.add
     global.set $stack
   )

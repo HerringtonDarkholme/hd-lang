@@ -10,6 +10,7 @@ pub use self.{
     fact_specialize,
     known_ctor,
     known_variant,
+    list_literal,
     lowering,
     modes,
     phases,

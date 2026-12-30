@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
@@ -11,19 +10,19 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $other.0.len i32) (local $other.0.buffer.ptr i32) (local $other.0.buffer.capacity i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $other.0.buffer.ptr i32) (local $other.0.buffer.capacity i32) (local $other.0.len i32) (local $t1 i32)
     ;; 6 |     pair := ([3, 4], 5)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -35,55 +34,33 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
+    local.tee $block
+    i32.const 3
+    i32.store $heap
+    local.get $block
+    i32.const 4
+    i32.store $heap offset=4
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    i32.const 2
     i32.store $heap offset=16
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 3
-    call $"impl[T] List[T].push[usize]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 4
-    call $"impl[T] List[T].push[usize]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $other.0.len
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $other.0.len
-    i32.store $heap offset=40
-    local.get $t0
     i32.const 5
-    i32.store $heap offset=44
+    i32.store $heap offset=20
     ;; 7 |     let mut other = pair.clone()
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"impl[T < Tuple] Clone for T by Structure.clone[(List[usize], usize)]"
     local.set $block
@@ -109,20 +86,20 @@
     ;; 9 |     println(pair._0[0])
     i32.const 0
     local.get $t0
-    i32.load $heap offset=40
+    i32.load $heap offset=16
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=8
     i32.load $heap
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[usize]"
     ;; 10 |     println(other._0[0])
@@ -148,7 +125,7 @@
       call $free_room
     end
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )
