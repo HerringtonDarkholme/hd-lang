@@ -485,6 +485,300 @@ movebytes(Fn *fn)
 	return any;
 }
 
+/* A variable of a loop that goes on by a constant. */
+typedef struct {
+	Blk *h;
+	Phi *p;
+	int64_t c;
+} Step;
+
+/* base + (v << k), or base + v * k, of such a variable or its next value */
+typedef struct {
+	uint step;
+	Ref base;
+	int op;
+	int64_t k;
+	int next;
+	uint blk, at;
+} Elem;
+
+/* an instruction to add at the end of b */
+typedef struct {
+	Blk *b;
+	Ins i;
+} Init;
+
+static int
+elemcmp(const void *pa, const void *pb)
+{
+	const Elem *a, *b;
+
+	a = pa;
+	b = pb;
+	if (a->step != b->step)
+		return a->step < b->step ? -1 : 1;
+	if (a->base.type != b->base.type)
+		return a->base.type < b->base.type ? -1 : 1;
+	if (a->base.val != b->base.val)
+		return a->base.val < b->base.val ? -1 : 1;
+	if (a->op != b->op)
+		return a->op < b->op ? -1 : 1;
+	if (a->k != b->k)
+		return a->k < b->k ? -1 : 1;
+	if (a->next != b->next)
+		return a->next < b->next ? -1 : 1;
+	if (a->blk != b->blk)
+		return a->blk < b->blk ? -1 : 1;
+	return a->at < b->at ? -1 : a->at > b->at;
+}
+
+/* The blocks' places in a walk of the dominators' tree, and the sizes of the
+ * trees below: dom() in constant time. */
+typedef struct {
+	uint *at, *size;
+} Tree;
+
+static void
+filltree(Fn *fn, Tree *t)
+{
+	Blk *b;
+	uint n, *next;
+
+	t->at = alloc(fn->nblk * sizeof t->at[0]);
+	t->size = alloc(fn->nblk * sizeof t->size[0]);
+	next = alloc(fn->nblk * sizeof next[0]);
+	for (n=fn->nblk; n-->0;) {
+		t->size[n]++;
+		if ((b = fn->rpo[n]->idom))
+			t->size[b->id] += t->size[n];
+	}
+	for (n=0; n<fn->nblk; n++) {
+		if ((b = fn->rpo[n]->idom)) {
+			t->at[n] = next[b->id];
+			next[b->id] += t->size[n];
+		}
+		next[n] = t->at[n] + 1;
+	}
+}
+
+static int
+covers(Tree *t, Blk *a, Blk *b)
+{
+	return t->at[b->id] - t->at[a->id] < t->size[a->id];
+}
+
+/* the variables of loops, and of[t] = 2 * v for the variable v's temporary t
+ * and 2 * v + 1 for that of its next value, v from 1 on */
+static uint
+steps(Fn *fn, Tree *t, Step **st, uint *of)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i;
+	Ref r;
+	int64_t c;
+	uint a, n, back;
+
+	n = 0;
+	for (b=fn->start; b; b=b->link) {
+		for (a=0; a<b->npred && !covers(t, b, b->pred[a]); a++)
+			;
+		if (a == b->npred)
+			continue;
+		for (p=b->phi; p; p=p->link) {
+			r = R;
+			back = 0;
+			for (a=0; a<p->narg; a++)
+				if (covers(t, b, p->blk[a])) {
+					if (back++ && !req(r, p->arg[a]))
+						break;
+					r = p->arg[a];
+				}
+			if (a < p->narg || back == 0 || back == p->narg
+			|| p->cls != Kw)
+				continue;
+			i = defby(fn, r, Oadd, Osub);
+			if (!i || i->cls != Kw || !req(i->arg[0], p->to)
+			|| !isconbits(fn, i->arg[1], &c) || of[i->to.val])
+				continue;
+			vgrow(st, ++n + 1);
+			(*st)[n] = (Step){b, p, i->op == Osub ? (int64_t)-(uint64_t)c : c};
+			of[p->to.val] = 2*n;
+			of[i->to.val] = 2*n + 1;
+		}
+	}
+	return n;
+}
+
+static void
+drop(Fn *fn, Ref r)
+{
+	Ins *i;
+
+	if (rtype(r) != RTmp || --fn->tmp[r.val].nuse > 0)
+		return;
+	i = fn->tmp[r.val].def;
+	if (i && (i->op == Oshl || i->op == Omul))
+		*i = (Ins){.op = Onop};
+}
+
+static void
+renamed(Ref *r, Ref *new, uint n)
+{
+	if (rtype(*r) == RTmp && r->val < n && !req(new[r->val], R))
+		*r = new[r->val];
+}
+
+/* A loop that computes the address of an element for its variable and for the
+ * variable's next value computes the same address twice, in two trips. The
+ * address is a variable of the loop too then, that goes on by the size of an
+ * element. LLVM's loop strength reduction does so where it saves instructions;
+ * here it saves one of two in each trip and costs no register, as the
+ * address takes the place of the first one. Returns 0 if there is none.
+ * O(I) and a sort of such addresses. */
+int
+loopaddrs(Fn *fn)
+{
+	Blk *b, *h;
+	Ins *i, *x;
+	Phi *p, *q;
+	Step *st, *s;
+	Elem *el, *e, *f, *g, *end;
+	Ref r, w, *new;
+	int64_t k;
+	Tree t;
+	Init *in;
+	uint *of, a, m, n, nel, nin, nt;
+	int any;
+
+	nt = fn->ntmp;
+	of = alloc(nt * sizeof of[0]);
+	st = vnew(0, sizeof st[0], PFn);
+	filltree(fn, &t);
+	if (steps(fn, &t, &st, of) == 0)
+		return 0;
+	fillloop(fn);
+	el = vnew(0, sizeof el[0], PFn);
+	nel = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op != Oadd || i->cls != Kw)
+				continue;
+			for (a=0; a<2; a++) {
+				x = defby(fn, i->arg[a], Oshl, Oshl);
+				if (!x)
+					x = defby(fn, i->arg[a], Omul, Omul);
+				if (!x || x->cls != Kw || rtype(x->arg[0]) != RTmp
+				|| !(m = of[x->arg[0].val])
+				|| !isconbits(fn, x->arg[1], &k))
+					continue;
+				r = i->arg[!a];
+				h = st[m/2].h;
+				if (rtype(r) != RTmp || !covers(&t, h, b)
+				|| covers(&t, h, fn->rpo[fn->tmp[r.val].bid]))
+					continue;
+				vgrow(&el, ++nel);
+				el[nel-1] = (Elem){m/2, r, x->op, k, m&1,
+					n, i - b->ins};
+				break;
+			}
+		}
+	}
+	if (nel < 2)
+		return 0;
+	qsort(el, nel, sizeof el[0], elemcmp);
+	any = 0;
+	nin = 0;
+	in = vnew(0, sizeof in[0], PFn);
+	new = alloc(nt * sizeof new[0]);
+	end = &el[nel];
+	for (e=el; e<end; e=g) {
+		/* [e, f) is of the variable and [f, g) of its next value */
+		for (g=e; g<end && g->step == e->step && req(g->base, e->base)
+		&& g->op == e->op && g->k == e->k; g++)
+			;
+		for (f=e; f<g && !f->next; f++)
+			;
+		s = &st[e->step];
+		h = s->h;
+		for (m=0; m<(uint)(f-e); m++)
+			if (fn->rpo[e[m].blk]->loop >= h->loop)
+				break;
+		if (m == (uint)(f-e))
+			continue;
+		p = s->p;
+		for (; f<g; f++) {
+			b = fn->rpo[f->blk];
+			for (a=0; a<p->narg; a++)
+				if (covers(&t, h, p->blk[a])
+				&& !covers(&t, b, p->blk[a]))
+					break;
+			if (a == p->narg)
+				break;
+		}
+		if (f == g)
+			continue;
+		any = 1;
+		r = newtmp("elem", Kw, fn);
+		k = f->op == Oshl ? (uint64_t)s->c << (f->k & 31)
+			: (uint64_t)s->c * f->k;
+		i = &b->ins[f->at];
+		w = req(i->arg[0], f->base) ? i->arg[1] : i->arg[0];
+		drop(fn, w);
+		*i = (Ins){.op = Oadd, .cls = Kw, .to = i->to,
+			.arg = {r, getcon((int32_t)k, fn)}};
+		w = i->to;
+		for (; e<f && !e->next; e++) {
+			i = &fn->rpo[e->blk]->ins[e->at];
+			new[i->to.val] = r;
+			drop(fn, req(i->arg[0], f->base) ? i->arg[1] : i->arg[0]);
+			*i = (Ins){.op = Onop};
+		}
+		q = alloc(sizeof *q);
+		q->to = r;
+		q->cls = Kw;
+		q->narg = p->narg;
+		q->arg = vnew(q->narg, sizeof q->arg[0], PFn);
+		q->blk = vnew(q->narg, sizeof q->blk[0], PFn);
+		for (a=0; a<p->narg; a++) {
+			b = q->blk[a] = p->blk[a];
+			if (covers(&t, h, b)) {
+				q->arg[a] = w;
+				continue;
+			}
+			/* the base is outside the loop, thus above b */
+			r = newtmp("elem", Kw, fn);
+			q->arg[a] = newtmp("elem", Kw, fn);
+			vgrow(&in, nin+2);
+			in[nin++] = (Init){b, {.op = f->op, .cls = Kw,
+				.to = r, .arg = {p->arg[a], getcon(f->k, fn)}}};
+			in[nin++] = (Init){b, {.op = Oadd, .cls = Kw,
+				.to = q->arg[a], .arg = {f->base, r}}};
+		}
+		q->link = h->phi;
+		h->phi = q;
+	}
+	if (!any)
+		return 0;
+	for (n=0; n<nin; n++) {
+		b = in[n].b;
+		vgrow(&b->ins, ++b->nins);
+		b->ins[b->nins-1] = in[n].i;
+	}
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				renamed(&p->arg[a], new, nt);
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			renamed(&i->arg[0], new, nt);
+			renamed(&i->arg[1], new, nt);
+		}
+		renamed(&b->jmp.arg, new, nt);
+	}
+	return 1;
+}
+
 /* What a reference and up to this many bytes, added in 32 bits, wraps to is an
  * address that no program of hd's reads or writes: its data starts there
  * (STATIC_BASE). */

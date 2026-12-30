@@ -173,6 +173,8 @@ compile(Fn *fn, FILE *outf)
 	}
 	if (fuse_rotate(fn))
 		filluse(fn);
+	if (loopaddrs(fn))
+		filluse(fn);
 	hdopt(fn);
 	if (T.gpr0 == 1 && !T.arm64) {
 		splitpaths(fn);
