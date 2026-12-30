@@ -64,6 +64,7 @@ fn from_word(w: u32) -> Reason:
         2 => .LastUse
         3 => .Overwritten
         4 => .Cancelled
+        5 => .Conservative("copy read")
         6 => .PointerLoan
         8 => .ByDesign
         9 => .LastUse
@@ -77,21 +78,13 @@ pub fn because(em: &mut Em, why: Reason) -> Reason?:
 pub fn again(em: &mut Em, was: Reason?) -> void:
     em.code.f.reason = was
 
-## The reason of the counts that instruction `i` writes: a copy's own, a
-## count statement's, or the instruction itself, whose code counts with no
-## statement for it.
+## The reason of the counts that instruction `i` writes: the one its record
+## gives (`pkg.own.copy_reasons` writes a copy's), or the instruction itself,
+## whose code counts with no statement for it.
 pub fn reason_at(em: &Em, i: u32) -> Reason?:
     b := em.b
     k := usize(i)
     t := b.tags[k]
-    # A copy's stated `Retain` gives its read's reason.
-    copied := if t == tag.RETAIN: b.a[k] else: i
-    match em.copy_reasons.get(&em.body_at):
-        .Some(reasons) =>
-            match reasons.get_ref(&copied):
-                .Some(why) => return .Some(why.clone())
-                .None => pass
-        .None => pass
     if t == tag.RETAIN || t == tag.RELEASE:
         return .Some(from_word(b.extra[usize(b.b[k]) + 4]))
     if t == tag.DROP:

@@ -4,6 +4,7 @@ pub use self.{
     capture_env,
     cold,
     copy_modes,
+    copy_reasons,
     copy_struct,
     counts,
     cx,

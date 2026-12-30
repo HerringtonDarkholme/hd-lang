@@ -13,14 +13,19 @@ use pkg.own.draft.{TEXT, draft, table}
 use pkg.own.elaborate.elaborate
 use pkg.own.shape.consumers
 use pkg.tir.bits.BitArena
-use pkg.tir.body.{Body, word}
+use pkg.tir.body.{Body, READ_COPY, READ_MOVE, word}
 use pkg.tir.count.{
     AT_EXIT,
     AT_OPERATION,
     AT_VALUE,
+    Info,
     PART_RESULT,
     R_CANCELLED,
+    R_COPY_READ,
     R_OVERWRITTEN,
+    R_SECOND_OWNER,
+    R_STORED,
+    copy_of,
     member,
     read_info,
 }
@@ -52,6 +57,10 @@ fn adjacent(b: &Body, topo: &Topology, target: u32, i: usize) -> bool:
             b.a[usize(before)] == target && (c.at == AT_OPERATION || result)
         .None => false
 
+# Whether `Retain` `i` may give `reason`, one that only a copying read has.
+fn explained(b: &Body, i: usize, reason: u32) -> bool:
+    (reason == R_SECOND_OWNER || reason == R_COPY_READ) && copy_of(b, i).is_some()
+
 pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
     all := expected(b, cx, topo, &consumers(b, topo, cx, &operand_table(b)))
     let mut index: Map[Key, usize] = {}
@@ -76,7 +85,13 @@ pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[Verify
             sound := if info.at == AT_OPERATION:
                 tag == RELEASE && info.reason == R_OVERWRITTEN
             else:
-                info.part == PART_RESULT && info.reason == (if tag == RELEASE: R_CANCELLED else: 0)
+                (
+                    info.part == PART_RESULT
+                    && (if tag == RELEASE:
+                        info.reason == R_CANCELLED
+                    else:
+                        info.reason == R_STORED || explained(b, i, info.reason))
+                )
             if !sound:
                 err(errs, word(i), "a count without its operation fact")
             continue
@@ -275,3 +290,21 @@ tests:
         assert(findings(&b).contains(&"a count without its operation fact"))
         b.extra[usize(b.b[x])] = 3
         assert(findings(&b).contains(&"a malformed count record"))
+
+    it("only a copying read's count says that its source keeps one"):
+        for copies in [true, false]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            v := d.part(p, [], if copies: READ_COPY else: READ_MOVE, TEXT)
+            x := usize(d.b.emit(RETAIN, v, NONE, u32(VOID), 1))
+            let mut b = d.body()
+            for (reason, known) in [
+                (R_STORED, true),
+                (R_SECOND_OWNER, copies),
+                (R_COPY_READ, copies),
+                (R_CANCELLED, false),
+                (R_OVERWRITTEN, false),
+            ]:
+                b.b[x] = Info { at: AT_VALUE, part: PART_RESULT, reason }.write(&mut b)
+                let stated: List[string] = if known: [] else: ["a count without its operation fact"]
+                assert_equal(findings(&b), stated)

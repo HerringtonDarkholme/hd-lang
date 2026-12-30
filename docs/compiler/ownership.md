@@ -148,6 +148,11 @@ when a reason holds:
 | any | by design | a `*dyn`'s data count, a suspension's counted reference |
 | any | conservative | a fact was not computed (a size cap); reported, and its budget may only fall |
 
+A `Retain`'s reason is in its record, which a build that names its counts
+(a checked build, or one with instruction origins) fills in on a link's
+finished body (`selfhost/src/own/copy_reasons.hd`). It changes no code, so
+no other build computes it.
+
 Read modes come from the checker: `copy` for a `Copy` type, `move`
 where the value moves, and `borrow` otherwise
 ([tir-v2.md](tir-v2.md#the-checker-marks-every-read)). The passes keep

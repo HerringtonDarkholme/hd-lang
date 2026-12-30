@@ -3,7 +3,7 @@
 ## whose value, operation or function boundary it counts; its second is
 ## the record `[4, at, part, index, reason]` that [`read_info`] decodes.
 use std.testing.{assert, assert_equal}
-use pkg.tir.body.{Body, word}
+use pkg.tir.body.{Body, READ_COPY, is_const, word}
 use pkg.tir.tag.{BLOCK, READ, RELEASE, RETAIN}
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
@@ -39,9 +39,13 @@ pub let PART_RESULTS: u32 = 9
 pub let PART_DYNAMIC_RECEIVER: u32 = 10
 
 ## Why a count statement or a `Drop` stands where it does (`own::reason`).
+pub let R_STORED: u32 = 0
+pub let R_SECOND_OWNER: u32 = 1
 pub let R_LAST_USE: u32 = 2
 pub let R_OVERWRITTEN: u32 = 3
 pub let R_CANCELLED: u32 = 4
+## A copy whose passes left no fact behind it.
+pub let R_COPY_READ: u32 = 5
 pub let R_EXIT_DROP: u32 = 9
 
 @derive(Eq)
@@ -74,6 +78,15 @@ pub fn read_info(b: &Body, i: usize) -> Info?:
     else:
         part == PART_OPERAND || index == 0
     if known: .Some(Info { at, part, index, reason }) else: .None
+
+## The copying read whose value `Retain` `i` counts; `.None` for another
+## count, whose value no read gave.
+pub fn copy_of(b: &Body, i: usize) -> u32?:
+    if b.tags[i] != RETAIN || !read_info(b, i).is_some_and(fn(c): c.at == AT_VALUE):
+        return .None
+    v := b.a[i]
+    copies := !is_const(v) && b.tags[usize(v)] == READ && b.b[usize(v)] == READ_COPY
+    if copies: .Some(v) else: .None
 
 ## Whether instruction `i` is a count statement with record `info`.
 pub fn has_info(b: &Body, i: usize, info: &Info) -> bool:

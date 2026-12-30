@@ -1,6 +1,8 @@
-## Why each copy that a body reads was copied, for the counts that a checked
-## build and development tools name (`docs/compiler/ownership.md`, "The One
-## Place Each Count Is Decided"). The names change no code.
+## Why each copy counts, written on the `Retain` that counts it, for the
+## builds and development tools that name their counts
+## (`docs/compiler/ownership.md`, "The One Place Each Count Is Decided").
+## Runs on a finished body, whose reads and counts no pass moves any more, and
+## changes a record alone: no code follows from it.
 ##
 ## A copy is `Stored` when a use of its value consumes it while its source
 ## keeps a count of its own: the source has none to give (a lent parameter, a
@@ -10,40 +12,63 @@
 ## nothing. It is a `SecondOwner` when its value only lends and a write may
 ## change its source while it lives: a store into the same local, a `&mut` of
 ## it, or, for a place behind a dereference, a store through one and any call
-## that may write. No fact here explains any other copy.
+## that may write. No fact here explains any other copy (`R_COPY_READ`).
 ##
-## Cost: a few passes over a body that has a copy, and a sort of the
-## statements around each use of what a copy reads.
+## Cost: a few passes over a body that counts a copy, a question for each
+## argument of a call, and a sort of the statements around each use of what a
+## copy reads.
 use std.cmp.min
-use pkg.emit.boundary.lends_operand
-use pkg.emit.layout.Cx
-use pkg.emit.own.is_boundary
-use pkg.program.sites.Counts
-use pkg.emit.sym.Reason
-use pkg.own.shape.{is_borrow, lends_arg, loan_read, owner_takes_tail}
+use pkg.own.cx.OwnCx
+use pkg.own.shape.{arg_count, is_borrow, lending_coercion, lends_arg, loan_read, owner_takes_tail}
 use pkg.own.values.{PLACE, classify}
-use pkg.tir.body.{Body, READ_COPY, READ_MOVE, REF_MUT, S_BORROWED_RESULT, is_const, word}
+use pkg.tir.body.{Body, Callee, READ_COPY, READ_MOVE, REF_MUT, S_BORROWED_RESULT, is_const, word}
+use pkg.tir.count.{
+    AT_VALUE,
+    Info,
+    PART_RESULT,
+    R_COPY_READ,
+    R_SECOND_OWNER,
+    R_STORED,
+    boundary,
+    copy_of,
+    read_info,
+}
 use pkg.tir.facts.shares
 use pkg.tir.slots.{Operand, Use, operands, slots}
 use pkg.tir.tag
 use pkg.tir.topo.{Root, Topology, halts, topology, view}
 use pkg.types.intern.NONE
+use pkg.types.pool.POISON
 
 fn copies(b: &Body, i: usize) -> bool:
     b.tags[i] == tag.READ && b.b[i] == READ_COPY
 
-## The reason of each copy read of `b`, by instruction. `calls` says what its
-## calls do.
-pub fn reasons(cx: &mut Cx, b: &Body, calls: &Counts, quiet: &List[u32]) -> Map[u32, Reason]:
-    let mut out: Map[u32, Reason] = {}
-    let any = false
+## Writes the reason of each counted copy of `b` on its `Retain`.
+pub fn explain(b: &mut Body, cx: *dyn OwnCx) -> void:
+    let mut counts: List[usize] = []
     for i in 0..b.len():
-        any = any || copies(b, i)
-    if !any:
-        return out
+        if copy_of(b, i).is_some():
+            counts.push(i)
+    if counts.is_empty():
+        return
+    why := reasons(b, cx)
+    # A record for each reason, which its counts share.
+    let mut records = [NONE, NONE, NONE]
+    for i in counts:
+        let .Some(read) = copy_of(b, i) else:
+            continue
+        reason := why[usize(read)]
+        k := if reason == R_STORED: 0usize else if reason == R_SECOND_OWNER: 1 else: 2
+        if records[k] == NONE:
+            records[k] = Info { at: AT_VALUE, part: PART_RESULT, index: 0, reason }.write(b)
+        b.b[i] = records[k]
+
+# The reason of each copy read of `b`, by instruction.
+fn reasons(b: &Body, cx: *dyn OwnCx) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.len(), R_COPY_READ)
     topo := topology(b)
     places := places_of(b)
-    let mut uses = value_uses(cx, b, &topo, calls)
+    let mut uses = value_uses(b, cx, &topo)
     bind_locals(b, &mut uses)
     # A `move` read hands on what it took: a reader that consumes it consumes
     # the value it reads. Arms come before decisions in the columns, so a
@@ -56,17 +81,15 @@ pub fn reasons(cx: &mut Cx, b: &Body, calls: &Counts, quiet: &List[u32]) -> Map[
                     .Value(v) => uses.consumed[usize(v)] = true
                     _ => pass
     again := used_again(b, &topo, &places)
-    changed := changes(b, &topo, &places, quiet, &uses.last)
+    changed := changes(b, cx, &topo, &places, &uses.last)
     for r in 0..b.len():
         if !copies(b, r):
             continue
-        let why: Reason = .Conservative("copy read")
         if !uses.consumed[r]:
             if changed[r]:
-                why = .SecondOwner
+                out[r] = R_SECOND_OWNER
         else if again[r] || !gives(b, &places, r):
-            why = .Stored
-        out[word(r)] = why
+            out[r] = R_STORED
     out
 
 # How the values of a body are used: whether some use consumes each, the last
@@ -76,7 +99,7 @@ struct Values:
     last: List[u32]
     count: List[u32]
 
-fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &Counts) -> Values:
+fn value_uses(b: &Body, cx: *dyn OwnCx, topo: &Topology) -> Values:
     n := b.len()
     let mut out = Values {
         consumed: List::filled(n, false),
@@ -85,11 +108,9 @@ fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &Counts) -> Values:
     }
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
-    # The next rows of `calls`, which follow the instructions.
-    let owned: usize = 0
-    let kept: usize = 0
     for i in 0..n:
         operands(b, i, &mut scratch, &mut ops)
+        callee := if b.tags[i] == tag.CALL || b.tags[i] == tag.AWAIT: b.callee(i) else: .None
         for op in &ops:
             takes := match op.role:
                 .Dropped => continue
@@ -97,22 +118,13 @@ fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &Counts) -> Values:
                 # does, may still be handed the count.
                 .Lend => b.tags[i] == tag.COERCE && took_source(b, topo, i)
                 .Consume =>
-                    b.tags[i] != tag.COERCE || !lends_operand(cx, b, i) || took_source(b, topo, i)
+                    (
+                        b.tags[i] != tag.COERCE
+                        || !lending_coercion(b, cx, i)
+                        || took_source(b, topo, i)
+                    )
                 .Tail => gives_tail(b, topo, i)
-                .Arg(k) =>
-                    at := (word(i), k)
-                    while owned < calls.owned.len() && calls.owned[owned] < at:
-                        owned += 1
-                    while kept < calls.kept.len() && calls.kept[kept] < at:
-                        kept += 1
-                    if b.tags[i] == tag.CONTEXT_NEW:
-                        cx.is_trait_value(b.record_at(b.a[i], 2 * usize(k)))
-                    else:
-                        (
-                            calls.owned.get(owned) == .Some(at)
-                            && calls.kept.get(kept) != .Some(at)
-                            && !lends_arg(b, i, k)
-                        )
+                .Arg(k) => takes_arg(b, cx, &callee, i, k)
             v := usize(op.value)
             out.last[v] = word(i)
             out.count[v] += 1
@@ -131,6 +143,21 @@ fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &Counts) -> Values:
                     out.last[usize(v)] = word(i)
             _ => pass
     out
+
+# Whether `i`, a call of `callee` where its target is known, takes argument `k`
+# with its count.
+fn takes_arg(b: &Body, cx: *dyn OwnCx, callee: &(Callee?), i: usize, k: u32) -> bool:
+    t := b.tags[i]
+    if t == tag.CONTEXT_NEW:
+        return cx.trait_value(b.record_at(b.a[i], 2 * usize(k)))
+    let (at, n) = (usize(k), arg_count(b, i))
+    taken := match callee:
+        .Some(c) => cx.passes(&c, at, n) == .Owned
+        .None if t == tag.CALL_VALUE =>
+            on := b.value_ty(b.a[i]).unwrap_or(u32(POISON))
+            cx.pass_value(on, at, n) == .Owned && !cx.function_lends_counts(on, at, n)
+        .None => false
+    taken && !lends_arg(b, i, k)
 
 # Whether the owner of block `i`, or its sub-body's result, takes its tail.
 fn gives_tail(b: &Body, topo: &Topology, i: usize) -> bool:
@@ -178,7 +205,7 @@ fn following(b: &Body, topo: &Topology, i: usize) -> u32:
     list := b.a[usize(blk)]
     for k in usize(topo.pos[i]) + 1..b.record_len(list):
         x := b.record_at(list, k)
-        if !is_boundary(b, usize(x)):
+        if !boundary(b, usize(x)):
             return x
     NONE
 
@@ -320,9 +347,9 @@ fn read_start(b: &Body, topo: &Topology, r: usize) -> u32:
 # and through a dereference, and answers each read at its value's last use.
 fn changes(
     b: &Body,
+    cx: *dyn OwnCx,
     topo: &Topology,
     places: &Places,
-    quiet: &List[u32],
     last: &List[u32],
 ) -> List[bool]:
     n := b.len()
@@ -335,7 +362,6 @@ fn changes(
             head[end] = word(r)
     let mut written: List[u32] = List::filled(b.local_ty.len(), NONE)
     let indirect = NONE
-    let next_quiet: usize = 0
     let mut out: List[bool] = List::filled(n, false)
     for i in 0..n:
         t := b.tags[i]
@@ -347,9 +373,10 @@ fn changes(
             if t == tag.STORE && p.has_deref(b):
                 indirect = word(i)
         else if t == tag.CALL:
-            while next_quiet < quiet.len() && quiet[next_quiet] < word(i):
-                next_quiet += 1
-            if quiet.get(next_quiet) != .Some(word(i)):
+            writes := match b.callee(i):
+                .Some(callee) => cx.may_write(&callee)
+                .None => true
+            if writes:
                 indirect = word(i)
         else if t == tag.CALL_VALUE:
             indirect = word(i)
@@ -575,63 +602,84 @@ fn exits_of(b: &Body, topo: &Topology) -> Exits:
     out.depth = depth
     out
 
+# A counted reference and a trait value of the tests.
+let CELL: u32 = 2_000_000
+let SHOWN: u32 = 2_000_001
+
 tests:
     use std.testing.assert_equal
-    use pkg.emit.layout.{new_cx, new_env}
-    use pkg.own.draft.draft
+    use pkg.own.draft.{Draft, TEXT, draft, table}
     use pkg.tir.body.Place
     use pkg.tir.tag.C_REF_TO_TRAIT_VALUE
-    use pkg.types.pool.{I32, STRING, VOID, new_pool}
+    use pkg.types.pool.VOID
 
-    ## The reason of a copy of a parameter that a call is given, straight or
-    ## from a local it is stored in. The call `takes` it or borrows it, and
-    ## the parameter is written before the call or not.
-    fn reason(takes: bool, writes: bool, binding: bool) -> Reason:
-        s := u32(STRING)
+    # A copy of all of local `l`, and the count of it.
+    fn count(d: &mut Draft, l: u32, ty: u32) -> (u32, u32):
+        read := d.copy(l, ty)
+        info := Info { at: AT_VALUE, part: PART_RESULT, index: 0, reason: R_STORED }
+        record := info.write(&mut d.b.body)
+        (read, d.b.emit(tag.RETAIN, read, record, u32(VOID), 1))
+
+    # The reason that count `i` of `d`'s body is given.
+    fn reason(d: Draft, i: u32) -> u32:
+        let mut cx = table()
+        cx.takes = [9]
+        cx.traits = [SHOWN]
+        cx.counted.push(CELL)
+        cx.counted.push(SHOWN)
+        let mut b = d.body()
+        explain(&mut b, box(cx))
+        read_info(&b, usize(i)).unwrap().reason
+
+    ## A copy of a parameter that a call is given, straight or from a local it
+    ## is stored in. The call `takes` it or borrows it, and the parameter is
+    ## written before the call or not.
+    fn handed(takes: bool, writes: bool, binding: bool) -> u32:
         let mut d = draft()
-        p := d.param(s)
-        read := d.copy(p, s)
+        p := d.param(TEXT)
+        let (read, counted) = count(&mut d, p, TEXT)
         let argument = read
         let bound = NONE
         if binding:
-            bound = d.binding(s)
+            bound = d.binding(TEXT)
             d.put(bound, [], read)
         if writes:
-            fresh := d.make(s)
+            fresh := d.make(TEXT)
             d.put(p, [], fresh)
         if binding:
-            argument = d.copy(bound, s)
-        call := d.call(if takes: 9 else: 8, [argument], u32(VOID))
-        let owned: List[(u32, u32)] = if takes: [(call, 0)] else: []
-        let mut cx = new_cx(new_pool(), new_env(), false)
-        found := reasons(&mut cx, &d.body(), &Counts { owned }, &[])
-        found.get_ref(&read).unwrap().clone()
+            argument = d.copy(bound, TEXT)
+        _ := d.call(if takes: 9 else: 8, [argument], u32(VOID))
+        reason(d, counted)
 
     it("a copy is stored by what consumes it, or made for a write while it lives"):
-        assert_equal(reason(true, false, false), .Stored)
-        assert_equal(reason(false, true, false), .SecondOwner)
-        assert_equal(reason(false, true, true), .SecondOwner)
-        assert_equal(reason(false, false, false), .Conservative("copy read"))
+        assert_equal(handed(true, false, false), R_STORED)
+        assert_equal(handed(false, true, false), R_SECOND_OWNER)
+        assert_equal(handed(false, true, true), R_SECOND_OWNER)
+        assert_equal(handed(false, false, false), R_COPY_READ)
 
     it("a trait value that takes its source's count stores the copy it came from"):
-        let mut cx = new_cx(new_pool(), new_env(), false)
-        counter := cx.pool.reference(u32(I32), true, true)
-        shown := cx.pool.intern_ty(&.TraitValue(9, 0, []))
-        for handed in [true, false]:
+        for takes in [true, false]:
             let mut d = draft()
-            first := d.local(counter)
-            cell := d.binding(counter)
-            read := d.copy(first, counter)
+            first := d.local(CELL)
+            cell := d.binding(CELL)
+            let (read, counted) = count(&mut d, first, CELL)
             d.put(cell, [], read)
-            moved := d.part(cell, [], READ_MOVE, counter)
-            _ := d.coerce(C_REF_TO_TRAIT_VALUE, moved, shown)
+            moved := d.part(cell, [], READ_MOVE, CELL)
+            _ := d.coerce(C_REF_TO_TRAIT_VALUE, moved, SHOWN)
             # The loan of the source ends right there when it hands its count on.
-            if handed:
+            if takes:
                 at := d.b.place(&Place { root: .Value(moved), proj: [] })
                 _ := d.b.emit(tag.LOAN_END, at, NONE, u32(VOID), 1)
             else:
                 _ := d.drop_value(moved)
-            _ := d.part(first, [.Deref], READ_COPY, u32(I32))
-            found := reasons(&mut cx, &d.body(), &Counts {}, &[])
-            let expected: Reason = if handed: .Stored else: .Conservative("copy read")
-            assert_equal(found.get_ref(&read).unwrap(), &expected)
+            _ := d.part(first, [.Deref], READ_COPY, TEXT)
+            assert_equal(reason(d, counted), if takes: R_STORED else: R_COPY_READ)
+
+    it("leaves a body with no counted copy as it was"):
+        let mut d = draft()
+        p := d.param(TEXT)
+        d.look(d.copy(p, TEXT))
+        let mut b = d.body()
+        words := b.extra.len()
+        explain(&mut b, box(table()))
+        assert_equal(b.extra.len(), words)

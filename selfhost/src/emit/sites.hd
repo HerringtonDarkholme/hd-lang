@@ -6,6 +6,7 @@
 ## Cost: for a body, one pass for its counts, and one for its quiet calls where
 ## something reads them; a callee's answers are asked once a link.
 use std.collections.Set
+use pkg.own.copy_reasons.explain
 use pkg.program.build.Build
 use pkg.program.effects.effects
 use pkg.program.owning.{Job, Owning, own_types, owning}
@@ -15,9 +16,7 @@ use pkg.tir.body.Body
 # What answers for the callees.
 struct Asked:
     build: Build
-    cx: Owning
-    # Whether the build names its counts.
-    named: bool
+    cx: *Owning
 
 pub struct Sites:
     # `.None` in a link that a test makes, whose calls take nothing with a
@@ -29,9 +28,9 @@ pub struct Sites:
     notes: Map[u32, List[u32]] = {}
 
 ## The answers for the bodies of the link that `build` answers for.
-pub fn sites_of(build: &Build, named: bool) -> Sites:
-    cx := owning(build, &own_types(effects(build.clone())), Job {})
-    Sites { asked: .Some(Asked { build: build.clone(), cx, named }) }
+pub fn sites_of(build: &Build) -> Sites:
+    cx := box(owning(build, &own_types(effects(build.clone())), Job {}))
+    Sites { asked: .Some(Asked { build: build.clone(), cx }) }
 
 pub fn no_sites() -> Sites:
     Sites { asked: .None }
@@ -44,12 +43,20 @@ impl Sites:
             .None => pass
         made := box(
             match self.answers():
-                .Some(on) => counts_of(&on.cx, b, on.named)
+                .Some(on) => counts_of(&*on.cx, b)
                 .None => Counts {}
         )
         self.used(at)
         self.counts[at] = made
         made
+
+    ## Writes why each copy of `b`, the link's body `at`, counts, in a build
+    ## that names its counts (`pkg.own.copy_reasons`).
+    pub fn explain(&mut self, at: u32, b: &mut Body) -> void:
+        match self.answers():
+            .Some(on) => explain(b, on.cx)
+            .None => pass
+        self.used(at)
 
     ## The calls of `b`, the link's body `at`, that write no memory their
     ## caller can reach. Only a short loan of a pointer's target and the
@@ -61,7 +68,7 @@ impl Sites:
         let none: List[u32] = []
         made := box(
             match self.answers():
-                .Some(on) => quiet_calls(&on.cx, b)
+                .Some(on) => quiet_calls(&*on.cx, b)
                 .None => none
         )
         self.used(at)

@@ -2,7 +2,7 @@
 //! "The One Place Each Count Is Decided"), as the emitter names it in a
 //! checked build's or a test's unit: a `Drop` carries its reason in its data
 //! word b, and a copy's follows from the statement
-//! (`selfhost/src/emit/copied.hd`). Where the passes compute no fact behind
+//! (`selfhost/src/own/copy_reasons.hd`). Where the passes compute no fact behind
 //! a count, it is `Conservative`, naming the site that placed it.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

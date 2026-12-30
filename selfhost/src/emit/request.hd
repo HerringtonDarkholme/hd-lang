@@ -921,7 +921,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             asking: .Some(asking),
             request: i.r,
             bodies,
-            sites: sites_of(&asking.build, options & (ORIGINS | CHECKED) != 0),
+            sites: sites_of(&asking.build),
             callees,
             addressed: replace(&mut starting.addressed, {}),
             constants: replace(&mut starting.constants, {}),
