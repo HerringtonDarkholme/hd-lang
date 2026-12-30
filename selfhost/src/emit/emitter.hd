@@ -446,6 +446,7 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
     let mut link = link
     let mut insts = replace(&mut link.insts, [])
     let mut adapts = replace(&mut link.adapts, {})
+    own_bodies(&mut link, &mut insts, &mut adapts)
     # The instances that each body's code is asked for by, in order.
     let mut users: Map[u32, List[usize]] = {}
     for k in 0..insts.len():
@@ -478,6 +479,42 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
     for unit in shim.units(&mut em, shims, had):
         take(unit, [])
     (em.link, em.steps)
+
+# How many functions of each sub-body a link has so far, and the copies of each
+# body: the first is for the second function of a sub-body.
+struct Copies:
+    seen: Map[(u32, u32), usize] = {}
+    copies: Map[u32, List[u32]] = {}
+
+impl Copies:
+    # Gives `inst` a body where no function before it is the same sub-body.
+    fn own(&mut self, link: &mut Link, inst: &mut Inst) -> void:
+        let .Some(at) = inst.body else:
+            return
+        n := self.seen.get(&(at, inst.sub)).copied().unwrap_or(0)
+        self.seen[(at, inst.sub)] = n + 1
+        if n == 0:
+            return
+        of := self.copies.get_or_insert(at, [])
+        if of.len() < n:
+            of.push(link.body_again(at))
+        inst.body = .Some(of[n - 1])
+
+# Gives each function a body where no other is the same sub-body. The request
+# holds bodies of the same bytes once, though what a link knows of two such
+# functions differs: a further one gets a copy of its own.
+#
+# Cost: O(instances).
+fn own_bodies(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
+    let mut copies = Copies {}
+    for k in 0..insts.len():
+        copies.own(&mut *link, &mut insts[k])
+        match adapts.get_mut(&k):
+            .Some(gives) =>
+                match &mut gives.call:
+                    .Some(call) => copies.own(&mut *link, &mut *call)
+                    .None => pass
+            .None => pass
 
 ## The functions that the code of `inst` is written from, each of a body.
 fn asked['a](inst: &'a Inst, gives: (&'a Adapts)?) -> List[Ask['a]]:
