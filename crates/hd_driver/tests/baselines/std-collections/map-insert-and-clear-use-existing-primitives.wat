@@ -27,9 +27,6 @@
       i32.eqz
       br_if 0
       local.get $values
-      i32.load $heap
-      local.set $t0
-      local.get $values
       i32.const 0
       i32.store $heap offset=20
       local.get $values
@@ -38,16 +35,17 @@
       block
         local.get $values
         i32.load $heap offset=16
-        local.tee $values
+        local.tee $t0
         i32.eqz
         br_if 1
-        local.get $t0
         local.get $values
+        i32.load $heap
+        local.get $t0
         i32.const 16
         i32.mul
         i32.add
         i32.const 128
-        local.get $values
+        local.get $t0
         i32.const 2
         i32.shr_u
         i32.const 40
@@ -86,9 +84,6 @@
       i32.eqz
       br_if 0
       local.get $values
-      i32.load $heap
-      local.set $t0
-      local.get $values
       i32.const 0
       i32.store $heap offset=20
       local.get $values
@@ -97,16 +92,17 @@
       block
         local.get $values
         i32.load $heap offset=16
-        local.tee $values
+        local.tee $t0
         i32.eqz
         br_if 1
-        local.get $t0
         local.get $values
+        i32.load $heap
+        local.get $t0
         i32.const 16
         i32.mul
         i32.add
         i32.const 128
-        local.get $values
+        local.get $t0
         i32.const 2
         i32.shr_u
         i32.const 40

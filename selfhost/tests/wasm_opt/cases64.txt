@@ -1,11 +1,6 @@
 # The functions of `cases.txt` on a 64-bit heap: addresses, lengths and indices
 # are `i64` words.
 memory64
-# Counted loops with an unread counter: empty-loops
-empty-u I I I Block; Loop; get 1; get 0; I64LtU; I32Eqz; BrIf 1; get 1; i64 1; I64Add; set 1; Br 0; End; End; get 0
-empty-s II I I get 1; set 2; Block; Loop; get 2; get 0; I64LtS; I32Eqz; BrIf 1; get 2; i64 1; I64Add; set 2; Br 0; End; End; get 0
-skips I I I Block; Loop; get 1; get 0; I64LtU; I32Eqz; BrIf 1; get 1; i64 1; I64Add; set 1; Br 0; End; i64 7; set 1; End; get 1
-again I II I Block; Loop; get 2; i64 3; I64GeU; BrIf 1; get 2; i64 1; I64Add; set 2; Loop; get 1; get 0; I64LtU; I32Eqz; BrIf 1; get 1; i64 1; I64Add; set 1; Br 0; End; End; End; get 2
 # Minimum and maximum updates: minmax
 best-I32LtS II III II get 0; I64Load 0 3 0; set 3; Loop; get 0; get 2; i64 4; I64Mul; I64Add; I64Load 0 3 0; tee 4; get 3; I64LtS; If; get 4; set 3; get 2; set 1; End; get 2; i64 1; I64Add; tee 2; i64 9; I64LtU; BrIf 0; End; get 3; get 1
 keep-I32LtS II III II Loop; get 0; get 2; i64 4; I64Mul; I64Add; I64Load 0 3 0; set 4; get 3; get 4; I64LtS; If; get 4; set 3; End; get 2; i64 1; I64Add; tee 2; i64 9; I64LtU; BrIf 0; End; get 3; get 1

@@ -11,7 +11,6 @@ use pkg.wasm_opt.count_tests
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
-use pkg.wasm_opt.empty_loops
 use pkg.wasm_opt.fill
 use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.symbol
@@ -62,7 +61,6 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "inline-acyclic-counts" => _ := counts.inline(f, env, true)
             "buried-drops" => _ := buried.run(f, env)
             "byte-searches" => _ := byte_search.run(f)
-            "empty-loops" => _ := empty_loops.run(f)
             "minmax" => _ := minmax.run(f)
             "shrink-frame" => _ := shrink_wrap.run(f, env)
             "loop-bases" =>

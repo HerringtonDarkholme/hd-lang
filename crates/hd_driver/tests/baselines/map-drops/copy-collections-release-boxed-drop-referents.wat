@@ -10,6 +10,11 @@
   (func $"impl[T] Drop for List[T].drop[*std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
     block
     ;; (no span)
+      i32.const 1
+      i32.eqz
+      if
+        br 1
+      end
       i32.const 0
       local.set $t0
       block
@@ -48,6 +53,11 @@
   (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
     block
     ;; (no span)
+      i32.const 1
+      i32.eqz
+      if
+        br 1
+      end
       i32.const 0
       local.set $t0
       block
