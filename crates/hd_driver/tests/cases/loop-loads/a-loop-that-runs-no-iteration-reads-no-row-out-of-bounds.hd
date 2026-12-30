@@ -1,9 +1,8 @@
 # @dump: wat stdout
 # @build: release
-# #2935: a loop that runs no iteration has no entry test here, so the
-# row `a[i]` is read before it only when its index is in bounds, and
-# its check stays in the loop behind the flag that read sets. An empty
-# loop with a bad row prints; a running one panics at the access.
+# #2935: the first trip that stands in front of the loop keeps the loop's
+# test before the check and the read of the row `a[i]`. An empty loop with a
+# bad row prints; a running one panics at the access.
 use std.meta.inline
 
 @inline(.Never)

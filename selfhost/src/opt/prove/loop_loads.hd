@@ -34,6 +34,10 @@
 ## place is a field or a dereference of a live reference, never an
 ## element or a payload, so it reads valid memory, right before the loop.
 ##
+## A part of a local that lives in a cell or slot, or in the frame of a function
+## that suspends, such as `xs.buffer.ptr` of a list that a `&mut` call built, is
+## in memory too, so a loop that writes none gives that load up.
+##
 ## A guard `if i >= n: panic(..)` in such a loop whose test is `i < m`,
 ## with `i` the exact induction from 0 by 1 (`Lists.induction`), is
 ## decided when `n` and `m` are the same value or loads of one place that
@@ -43,12 +47,17 @@
 ## backend folds as any literal condition. `i <= m` and any other test keep
 ## the guard.
 ##
+## A load that a check of the loop guards cannot go before it: the loop's first
+## trip does (`pkg.opt.prove.peel`).
+##
 ## Cost: one census marks, by preorder number, the writers, the loads
 ## through a reference and the guards; a loop asks by a binary search per
 ## block it runs and walks only its marked members.
 use pkg.opt.prove.facts.{Facts, Induction, loop_test, new_local}
 use pkg.opt.prove.load_reuse.range_end
 use pkg.opt.prove.memory.{is_pure, writes_memory}
+use pkg.opt.prove.peel
+use pkg.opt.prove.peel.Peel
 use pkg.opt.prove.places.{Def, Defs, defs}
 use pkg.opt.prove.readback.available
 use pkg.opt.prove.writes.{Written, class_of, fields_from, written}
@@ -267,7 +276,7 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
                 reads.visit(p, x, &c.kills)
         if kill:
             writers.push((e, x))
-        else if in_loop && c.load_through_ref(p, x):
+        else if in_loop && (c.load_through_ref(p, x) || in_memory(p, x)):
             loads.push((e, x))
         else if in_loop && p.guard_shape(x).is_some():
             guards.push((e, x))
@@ -277,6 +286,7 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
     by_entry(&mut guards)
     let mut decided: List[u32] = []
     let mut hoists: List[Hoist] = []
+    let mut peels: List[Peel] = []
     # Outer loops first (a loop follows its body), so a load leaves the
     # outermost loop it is invariant in.
     let at = n
@@ -294,6 +304,10 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
         body := p.members(l, &loads)
         c.decide_guards(p, &guards, &mut decided)
         c.invariant_loads(p, &body, &mut hoists)
+        if c.read_only:
+            match peel.plan(p, l, &c.claimed):
+                .Some(found) => peels.push(found)
+                .None => pass
     let mut ed = edits()
     reads.apply(p, &mut ed, &mut decided)
     if !decided.is_empty():
@@ -303,9 +317,13 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
             p.b.a[usize(*g)] = no
     for h in &hoists:
         c.hoist(p, h, &mut ed)
-    changed := !decided.is_empty() || !ed.is_empty()
+    changed := !decided.is_empty() || !ed.is_empty() || !peels.is_empty()
     if !ed.is_empty():
-        _ := ed.apply(&mut p.b, &p.topo)?
+        new_of := ed.apply(&mut p.b, &p.topo)?
+        for found in &mut peels:
+            found.renumber(&new_of)
+    if !peels.is_empty():
+        peel.apply(&mut p.b, &peels, p.cx.load_name())?
     .Ok(changed)
 
 # The first instruction of the outermost loop around `at` that loop `l` is
@@ -411,8 +429,28 @@ impl Census:
         key := self.holds(p, &d, from)?
         if self.defs.deref_count(key) != 0: .Some(key) else: .None
 
-    # The loop's loads through a reference whose place nothing in the loop
-    # changes, grouped by place, type and mode.
+    # The key of copy `x` of a part of a local that lives in memory, which a
+    # loop that writes no memory never stores into nor empties.
+    fn slot_key(&mut self, p: &Facts, x: u32) -> u32?:
+        if !self.read_only || !in_memory(p, x):
+            return .None
+        d := self.defs.place(p, &view(&p.b, p.b.a[usize(x)]), x)?
+        r := usize(self.defs.root_of(d.key))
+        stores := &p.sets.stores
+        if (
+            self.defs.deref_count(d.key) == 0
+            && d.root_at >= self.first
+            && stores.before(r, self.first) == stores.before(r, self.l)
+            && (
+                p.sets.empty_count(r) == 0
+                || !p.sets.emptied(&p.b, r, self.first, self.l, &self.defs.proj(d.key))
+            )
+        ):
+            return .Some(d.key)
+        .None
+
+    # The loop's loads whose place nothing in the loop changes, grouped by
+    # place, type and mode.
     fn invariant_loads(&mut self, p: &Facts, body: &List[u32], out: &mut List[Hoist]) -> void:
         b := &p.b
         let mut found: List[Hoist] = []
@@ -426,7 +464,7 @@ impl Census:
             # would stay live across every call.
             if self.crosses_call && p.topo.loop_of[i] != self.l:
                 continue
-            let .Some(key) = self.load_key(p, *x, self.before_loop()) else:
+            let .Some(key) = self.load_key(p, *x, self.before_loop()).or(self.slot_key(p, *x)) else:
                 continue
             if !self.ready(p, self.defs.root_of(key)):
                 continue
@@ -588,6 +626,17 @@ fn loads_place(p: &Facts, x: u32) -> bool:
         && b.a[i] & BARE_LOCAL == 0
         && (b.b[i] == READ_BORROW || (b.b[i] == READ_COPY && !p.cx.tracked(b.ty[i])))
     )
+
+# Whether `x` copies a part of a local that lives in a cell or slot, or in the
+# frame of a function that suspends.
+fn in_memory(p: &Facts, x: u32) -> bool:
+    b := &p.b
+    i := usize(x)
+    if b.tags[i] != READ || b.b[i] != READ_COPY || !loads_place(p, x):
+        return false
+    match view(b, b.a[i]).local():
+        .Some(l) => p.cell(x, usize(l)) || p.awaits[usize(p.topo.sub[i])]
+        .None => false
 
 # Loop `inner`'s down counter: its only update reads the counter after the
 # positive test and before the store, in the same loop.
