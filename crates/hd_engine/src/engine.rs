@@ -107,6 +107,8 @@ impl Config {
         self
     }
 
+    /// The most frames of the stack that a trace reads. A body that is in place
+    /// of its call is in the trace too, and takes none.
     pub fn wasm_backtrace_max_frames(&mut self, count: Option<NonZeroUsize>) -> &mut Self {
         self.frames = count.map_or(0, NonZeroUsize::get);
         self
