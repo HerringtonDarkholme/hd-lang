@@ -1,14 +1,20 @@
-//! Unit tests for the front stage host protocol (`hd_driver::front`):
-//! 1. Bidirectional lockstep verification between Rust `front::op` (including
-//!    `RUN_*`, `ORDER_*`, `Project.flags`, `ASKS_*`, and `GOAL_*`) and
-//!    `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`, and
-//!    `selfhost/src/graph/about.hd`.
-//! 2. Every unknown opcode or sub-opcode records a stage bug and triggers
-//!    `OP_STOP_CHECK` so the run stops immediately instead of reading as
-//!    "no entry".
-//! 3. Partial or total worker thread spawn failure completes without hanging.
-//! 4. Unreadable REPL `leaves` reports a stage bug instead of vanishing.
-//! 5. One failed front instance reports once across subsequent callers.
+//! Unit tests for the unified `DriverHost` (`hd_driver::host`) and front stage
+//! protocol (`hd_driver::front`):
+//! 1. Bidirectional lockstep verification between:
+//!    - Rust `host::op` and `selfhost/src/driver/protocol.hd`.
+//!    - Rust `front::op` (including `SESS_*`, `FOUND_*`, `ORDER_*`, `NS_*`,
+//!      `RUN_*`, `Project.flags`, `ASKS_*`, and `GOAL_*`) and
+//!      `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`, and
+//!      `selfhost/src/graph/about.hd`.
+//! 2. Every unknown opcode, unknown sub-opcode, malformed request, or
+//!    out-of-context coordinator request records a stage bug and triggers
+//!    `OP_SRC_STATUS` so the run stops immediately.
+//! 3. `DriverHost` primitive invariants: `OP_BLOB_FREE` drops backing `Arc`,
+//!    `OP_BLOB_GATHER(GATHER_BLOB_IF_CHANGED)` skips allocation when unchanged,
+//!    and `ClaimGuard` resets unfinished claims on job drop.
+//! 4. Partial or total worker thread spawn failure completes without hanging.
+//! 5. Unreadable REPL `leaves` reports a stage bug instead of vanishing.
+//! 6. One failed front instance reports once across subsequent callers.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,8 +22,8 @@ use hd_base::Hash128;
 use hd_base::wire::Writer;
 use hd_cache::MemoryStore;
 use hd_driver::testing::{
-    front_op as op, probe_corrupt_leaves, probe_front_request, probe_session_ended_by,
-    with_front_spawn_limit,
+    front_op, host_op, probe_corrupt_leaves, probe_front_request, probe_host_primitives,
+    probe_session_ended_by, with_front_spawn_limit,
 };
 use hd_driver::{Executor, Goal, Packages, build_packages};
 use hd_project::MemorySources;
@@ -68,41 +74,31 @@ fn parse_pub_lets(src: &str) -> PubLets<'_> {
     PubLets { u8s, u32s }
 }
 
-/// Every `pub let` constant in `selfhost/src/front/protocol.hd`,
-/// `selfhost/src/graph/project.hd` (`Project.flags` and `ASKS_*`), and
-/// `selfhost/src/graph/about.hd` (`GOAL_*`) matches `hd_driver::front::op`
-/// in name, type, value, and order, with no duplicates within each namespace.
+/// Every `pub let` constant in `selfhost/src/driver/protocol.hd`,
+/// `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`, and
+/// `selfhost/src/graph/about.hd` matches `hd_driver::host::op` and
+/// `hd_driver::front::op` in name, type, value, and order.
 #[test]
 fn protocol_constants_match_selfhost_protocol_hd() {
-    let protocol_src = include_str!("../../../../selfhost/src/front/protocol.hd");
-    let protocol = parse_pub_lets(protocol_src);
+    // 1. Unified `DriverHost` protocol (`selfhost/src/driver/protocol.hd`).
+    let host_src = include_str!("../../../../selfhost/src/driver/protocol.hd");
+    let host_proto = parse_pub_lets(host_src);
     assert_eq!(
-        protocol.u8s.as_slice(),
-        op::ALL_U8,
-        "selfhost/src/front/protocol.hd and hd_driver::front::op u8 constants drifted"
+        host_proto.u8s.as_slice(),
+        host_op::ALL_U8,
+        "selfhost/src/driver/protocol.hd and hd_driver::host::op u8 constants drifted"
     );
     assert_eq!(
-        protocol.u32s.as_slice(),
-        op::ALL_U32,
-        "selfhost/src/front/protocol.hd and hd_driver::front::op u32 constants drifted"
+        host_proto.u32s.as_slice(),
+        host_op::ALL_U32,
+        "selfhost/src/driver/protocol.hd and hd_driver::host::op u32 constants drifted"
     );
 
     for prefix in [
-        "OP_",
-        "KIND_",
-        "WORK_",
-        "PB_",
-        "FS_",
-        "SESS_",
-        "W_",
-        "PART_",
-        "SKIM_MODE_",
-        "REC_",
-        "FOUND_",
-        "ORDER_",
+        "OP_", "GATHER_", "PIECE_", "KIND_", "CLAIM_", "SRC_", "RT_", "WORK_", "TASK_",
     ] {
         let mut seen = BTreeSet::new();
-        for &(name, val) in op::ALL_U8 {
+        for &(name, val) in host_op::ALL_U8 {
             if name.starts_with(prefix) {
                 assert!(
                     seen.insert(val),
@@ -119,8 +115,35 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
     }
 
+    // 2. Front-specific wire constants (`selfhost/src/front/protocol.hd`).
+    let front_src = include_str!("../../../../selfhost/src/front/protocol.hd");
+    let front_proto = parse_pub_lets(front_src);
+    assert_eq!(
+        front_proto.u8s.as_slice(),
+        front_op::ALL_U8,
+        "selfhost/src/front/protocol.hd and hd_driver::front::op u8 constants drifted"
+    );
+    assert_eq!(
+        front_proto.u32s.as_slice(),
+        front_op::ALL_U32,
+        "selfhost/src/front/protocol.hd and hd_driver::front::op u32 constants drifted"
+    );
+
+    for prefix in ["SESS_", "FOUND_", "ORDER_", "NS_"] {
+        let mut seen = BTreeSet::new();
+        for &(name, val) in front_op::ALL_U8 {
+            if name.starts_with(prefix) {
+                assert!(
+                    seen.insert(val),
+                    "duplicate value {val} for `{name}` in `{prefix}*`"
+                );
+            }
+        }
+        assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
+    }
+
     let mut run_bits = BTreeSet::new();
-    for &(name, val) in op::ALL_U32 {
+    for &(name, val) in front_op::ALL_U32 {
         if name.starts_with("RUN_") {
             assert!(
                 val.is_power_of_two(),
@@ -131,7 +154,7 @@ fn protocol_constants_match_selfhost_protocol_hd() {
     }
     assert!(!run_bits.is_empty(), "missing RUN_* constants");
 
-    // `selfhost/src/graph/project.hd`: `Project.flags` and `ASKS_*`.
+    // 3. `selfhost/src/graph/project.hd`: `Project.flags` and `ASKS_*`.
     let project_src = include_str!("../../../../selfhost/src/graph/project.hd");
     let (project_flags_section, _) = project_src
         .split_once("## What is true of a module")
@@ -141,7 +164,7 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         .into_iter()
         .collect();
     let mut proj_bits = BTreeSet::new();
-    for &(name, val) in op::project::ALL_U32 {
+    for &(name, val) in front_op::project::ALL_U32 {
         assert_eq!(
             proj_u32.get(name).copied(),
             Some(val),
@@ -158,11 +181,11 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         .collect();
     assert_eq!(
         hd_asks.as_slice(),
-        op::project::ALL_U8,
+        front_op::project::ALL_U8,
         "ASKS_* drifted between graph/project.hd and front::op::project"
     );
 
-    // `selfhost/src/graph/about.hd`: `GOAL_*`.
+    // 4. `selfhost/src/graph/about.hd`: `GOAL_*`.
     let about_src = include_str!("../../../../selfhost/src/graph/about.hd");
     let hd_goals: Vec<(&str, u8)> = parse_pub_lets(about_src)
         .u8s
@@ -171,35 +194,71 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         .collect();
     assert_eq!(
         hd_goals.as_slice(),
-        op::goal::ALL_U8,
+        front_op::goal::ALL_U8,
         "GOAL_* drifted between graph/about.hd and front::op::goal"
     );
 }
 
 /// Every unknown opcode, unknown sub-opcode, or out-of-context coordinator
-/// request records a stage bug and triggers `OP_STOP_CHECK`.
+/// request records a stage bug and triggers `OP_SRC_STATUS`.
 #[test]
 fn unknown_front_requests_record_stage_bug_and_stop() {
     let sources = MemorySources::default();
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
 
-    let mut bad_record = Writer::default();
-    bad_record.u8(op::OP_RECORD_WRITE);
-    bad_record.hash(Hash128(1));
-    bad_record.u32(0);
-    bad_record.u32(0);
-    bad_record.u8(0);
-    bad_record.blob(&[]);
-    bad_record.u32(1);
-    bad_record.u8(99);
+    let mut bad_gather_piece = Writer::default();
+    bad_gather_piece.u8(host_op::OP_BLOB_GATHER);
+    bad_gather_piece.u8(host_op::GATHER_BYTES);
+    bad_gather_piece.u8(0);
+    bad_gather_piece.u32(1);
+    bad_gather_piece.u8(99);
 
-    let mut bad_worker_idx = Writer::default();
-    bad_worker_idx.u8(op::OP_START_JOB);
-    bad_worker_idx.u32(99);
-    bad_worker_idx.u32(0);
-    bad_worker_idx.str("Parse bad");
-    bad_worker_idx.blob(&[]);
+    let mut bad_cache_get = Writer::default();
+    bad_cache_get.u8(host_op::OP_CACHE_GET);
+    bad_cache_get.u8(99);
+    bad_cache_get.u8(0);
+    bad_cache_get.u8(0);
+    bad_cache_get.u8(0);
+    bad_cache_get.u32(0);
+
+    let mut bad_cache_put = Writer::default();
+    bad_cache_put.u8(host_op::OP_CACHE_PUT);
+    bad_cache_put.u8(99);
+    bad_cache_put.u8(0);
+    bad_cache_put.hash(Hash128(1));
+    bad_cache_put.u32(0);
+
+    let mut bad_cache_abandon = Writer::default();
+    bad_cache_abandon.u8(host_op::OP_CACHE_ABANDON);
+    bad_cache_abandon.u8(99);
+    bad_cache_abandon.hash(Hash128(1));
+
+    let mut bad_claim_finish = Writer::default();
+    bad_claim_finish.u8(host_op::OP_CLAIM_FINISH);
+    bad_claim_finish.u8(0);
+    bad_claim_finish.u32(7);
+    bad_claim_finish.blob(&[]);
+
+    let mut bad_pool_send = Writer::default();
+    bad_pool_send.u8(host_op::OP_POOL_SEND);
+    bad_pool_send.u32(99);
+    bad_pool_send.u32(0);
+    bad_pool_send.u8(host_op::TASK_PARSE);
+    bad_pool_send.str("Parse bad");
+    bad_pool_send.blob(&[]);
+
+    let mut bad_work_add = Writer::default();
+    bad_work_add.u8(host_op::OP_RUNTIME);
+    bad_work_add.u8(host_op::RT_WORK_ADD);
+    bad_work_add.u8(99);
+    bad_work_add.u64(1);
+
+    let mut bad_task_begin = Writer::default();
+    bad_task_begin.u8(host_op::OP_RUNTIME);
+    bad_task_begin.u8(host_op::RT_TASK_BEGIN);
+    bad_task_begin.u8(99);
+    bad_task_begin.str("bad");
 
     let cases: &[(&str, Vec<u8>, bool, &str)] = &[
         ("empty request", vec![], true, "empty host request"),
@@ -210,68 +269,92 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             "unknown host request opcode 85",
         ),
         (
-            "coordinator-only opcode outside coordinator",
-            vec![op::OP_INIT_SOURCES],
+            "coordinator-only OP_SRC_BIND outside coordinator",
+            vec![host_op::OP_SRC_BIND],
             false,
             "coordinator-only request opcode",
         ),
         (
+            "coordinator-only OP_PAR_MAP outside coordinator",
+            vec![host_op::OP_PAR_MAP],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_POOL_START outside coordinator",
+            vec![host_op::OP_POOL_START],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "unknown OP_BLOB_GATHER mode",
+            vec![host_op::OP_BLOB_GATHER, 99],
+            true,
+            "unknown OP_BLOB_GATHER mode 99",
+        ),
+        (
+            "unknown OP_BLOB_GATHER piece tag",
+            bad_gather_piece.bytes,
+            true,
+            "unknown OP_BLOB_GATHER piece tag 99",
+        ),
+        (
             "unknown OP_CACHE_GET kind",
-            vec![op::OP_CACHE_GET, 99],
+            bad_cache_get.bytes,
             true,
             "unknown cache entry kind 99",
         ),
         (
             "unknown OP_CACHE_PUT kind",
-            vec![op::OP_CACHE_PUT, 99],
+            bad_cache_put.bytes,
             true,
             "unknown cache entry kind 99",
         ),
         (
-            "unknown OP_WORK_ADD counter",
-            vec![op::OP_WORK_ADD, 99, 1, 0, 0, 0, 0, 0, 0, 0],
+            "unknown OP_CACHE_ABANDON kind",
+            bad_cache_abandon.bytes,
+            true,
+            "unknown cache entry kind 99",
+        ),
+        (
+            "OP_CLAIM_FINISH without active claim",
+            bad_claim_finish.bytes,
+            true,
+            "OP_CLAIM_FINISH without active claim",
+        ),
+        (
+            "unknown OP_SRC_READ mode",
+            vec![host_op::OP_SRC_READ, 99],
+            true,
+            "unknown OP_SRC_READ mode 99",
+        ),
+        (
+            "unknown OP_RUNTIME sub-opcode",
+            vec![host_op::OP_RUNTIME, 99],
+            true,
+            "unknown OP_RUNTIME sub-opcode 99",
+        ),
+        (
+            "unknown RT_WORK_ADD counter",
+            bad_work_add.bytes,
             true,
             "unknown work counter 99",
         ),
         (
-            "unknown OP_HOST_FS sub-opcode",
-            vec![op::OP_HOST_FS, 99],
+            "unknown RT_TASK_BEGIN task kind",
+            bad_task_begin.bytes,
             true,
-            "unknown OP_HOST_FS sub-opcode 99",
+            "unknown task kind tag 99",
         ),
         (
-            "unknown OP_SESSION sub-opcode",
-            vec![op::OP_SESSION, 99],
+            "unknown OP_EXT session sub-opcode",
+            vec![host_op::OP_EXT, 99],
             true,
-            "unknown OP_SESSION sub-opcode 99",
+            "unknown OP_EXT session sub-opcode 99",
         ),
         (
-            "unknown OP_PUBLISH_BATCH tag",
-            vec![op::OP_PUBLISH_BATCH, 99],
-            true,
-            "unknown OP_PUBLISH_BATCH tag 99",
-        ),
-        (
-            "unknown OP_WORKER_GET sub-opcode",
-            vec![op::OP_WORKER_GET, 99],
-            true,
-            "unknown OP_WORKER_GET sub-opcode 99",
-        ),
-        (
-            "unknown OP_WORKER_GET check-part slot",
-            vec![op::OP_WORKER_GET, op::W_CHECK_PART, 0, 0, 0, 0, 99],
-            true,
-            "check-part slot 99",
-        ),
-        (
-            "unknown OP_RECORD_WRITE piece tag",
-            bad_record.bytes,
-            true,
-            "unknown OP_RECORD_WRITE piece tag 99",
-        ),
-        (
-            "out-of-range OP_START_JOB worker index",
-            bad_worker_idx.bytes,
+            "out-of-range OP_POOL_SEND worker index",
+            bad_pool_send.bytes,
             true,
             "out-of-range worker index 99",
         ),
@@ -284,8 +367,16 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             msg.contains(expected),
             "{label}: expected `{expected}` in `{msg}`"
         );
-        assert!(stopped, "{label}: OP_STOP_CHECK did not signal stop");
+        assert!(stopped, "{label}: OP_SRC_STATUS did not signal stop");
     }
+}
+
+#[test]
+fn driver_host_blob_free_gather_and_claim_raii() {
+    let sources = MemorySources::default();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    probe_host_primitives(&host);
 }
 
 fn multi_module_sources() -> MemorySources {
@@ -332,7 +423,7 @@ fn second_worker_failing_to_start_still_completes() {
 }
 
 /// If no worker thread starts, the coordinator falls back to serial in-process
-/// execution (`workers = 0`, `parallel = false`) and produces identical Wasm.
+/// execution (`workers = 0`) and produces identical Wasm.
 #[test]
 fn all_workers_failing_to_start_falls_back_to_serial() {
     let expected = build_multi_module(4);

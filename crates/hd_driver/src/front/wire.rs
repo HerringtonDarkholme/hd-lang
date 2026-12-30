@@ -19,9 +19,9 @@ use hd_project::{
     Module, ModuleTable, PackageIn, Role, Scope, ShownRoot, SourceEntry, SourceSet, Unit, role_of,
 };
 
-use super::host::{FrontState, op};
-use super::{Decided, FrontBack, FrontOut, HeldIface, NO_ROWS, Planned};
+use super::{Decided, FrontBack, FrontOut, HeldIface, NO_ROWS, Planned, op};
 use crate::diagnostics::decode as decode_diags;
+use crate::host::DriverHost;
 use crate::host_declarations::HostPackage;
 use crate::ide::Ask;
 use crate::session::Session;
@@ -49,10 +49,6 @@ pub(crate) fn r_strs(r: &mut Reader<'_>) -> Vec<String> {
 
 pub(super) fn r_u32s(r: &mut Reader<'_>) -> Vec<u32> {
     (0..r.count()).map(|_| r.u32()).collect()
-}
-
-pub(super) fn r_u16(r: &mut Reader<'_>) -> u16 {
-    u16::from_le_bytes([r.u8(), r.u8()])
 }
 
 fn w_opt(w: &mut Writer, s: Option<&str>) {
@@ -145,7 +141,7 @@ pub(super) fn encode_start(
     toolchain: Hash128,
     build_profile: BuildProfile,
     gates: &crate::opt::Gates,
-    workers: usize,
+    max_workers: usize,
 ) -> Vec<u8> {
     let report = cfg!(feature = "checked-report") && gates.checked && packages.report;
     let is_repl = matches!(goal, Goal::ReplInput { .. });
@@ -328,10 +324,20 @@ pub(super) fn encode_start(
     };
     let mut w = Writer::default();
     w.bytes.extend_from_slice(b"graph run\n");
+    w.hash(toolchain);
+    w.len_of(sets);
+    for s in sets {
+        if let Some(id) = s.identity() {
+            w.u8(1);
+            w.hash(id);
+        } else {
+            w.u8(0);
+        }
+    }
     w.blob(&open_w.bytes);
     w.blob(&about_w.bytes);
     w.u32(run_flags);
-    w.u32(u32_of(workers));
+    w.u32(u32_of(max_workers));
     w.u8(order);
     if order == op::ORDER_SEEDED {
         w.u64(seed);
@@ -355,7 +361,7 @@ pub(super) fn encode_start(
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn decode_front_done<'a>(
-    state: &FrontState<'a>,
+    driver: &DriverHost<'a>,
     packages: &Packages<'_>,
     ins: &[PackageIn<'a>],
     toolchain: Hash128,
@@ -363,7 +369,7 @@ pub(super) fn decode_front_done<'a>(
     pipeline: Hash128,
     bytes: &[u8],
 ) -> Option<FrontOut<'a>> {
-    let keep = &state.keep;
+    let keep = &driver.keep;
     let mut r = Reader::new(bytes);
     let (_stopped, mut go_on, need_pos, depfiles_hit, has_tir) =
         (r.u8() != 0, r.u8() != 0, r.u8() != 0, r.u8(), r.u8() != 0);
@@ -595,7 +601,7 @@ pub(super) fn decode_front_done<'a>(
         })
         .collect();
 
-    let mut counters = *std::mem::take(&mut *lock(&state.counters));
+    let mut counters = *std::mem::take(&mut *lock(&driver.counters));
     (
         counters.modules_checked,
         counters.ifaces_built,
@@ -630,7 +636,7 @@ pub(super) fn decode_front_done<'a>(
     }
     out.counters = counters;
 
-    let texts = state.texts.get().cloned().unwrap_or_default();
+    let texts = driver.sources.texts.get().cloned().unwrap_or_default();
     let back = if go_on || !tir_render.is_empty() {
         Some(FrontBack {
             keep: Arc::clone(keep),
@@ -794,30 +800,10 @@ pub(crate) const fn runs_in(of: u8, profile: BuildProfile) -> bool {
 #[cfg(feature = "testing")]
 #[must_use]
 pub fn probe_corrupt_leaves(host: &Host<'_>) -> Option<(String, bool)> {
-    use std::sync::{Mutex, OnceLock, atomic::AtomicBool};
+    use crate::host::HostKeep;
 
-    use super::host::FrontKeep;
-    use super::pool::{Blobs, IndexJob, SharedBoard};
-    use crate::selfhost;
-
-    let keep = Arc::new(FrontKeep::empty_for_test(
-        selfhost::Session::holding(1),
-        Blobs::default(),
-        SharedBoard::default(),
-        IndexJob::default(),
-    ));
-    let state = FrontState {
-        host,
-        toolchain: Hash128(1),
-        declaration_sources: Vec::new(),
-        session: None,
-        failed_inputs: Vec::new(),
-        keep,
-        texts: OnceLock::new(),
-        stage_stop: Mutex::default(),
-        aborted: AtomicBool::new(false),
-        counters: Mutex::default(),
-    };
+    let keep = Arc::new(HostKeep::new(1));
+    let driver = DriverHost::new(host, Hash128(1), keep, Vec::new(), Vec::new(), None);
     let mut w = Writer::default();
     w.u8(0); // stopped
     w.u8(1); // go_on
@@ -861,7 +847,7 @@ pub fn probe_corrupt_leaves(host: &Host<'_>) -> Option<(String, bool)> {
     w.u32(0); // coherence
 
     let mut out = decode_front_done(
-        &state,
+        &driver,
         &Packages::default(),
         &[],
         Hash128(1),

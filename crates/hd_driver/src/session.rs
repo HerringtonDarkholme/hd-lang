@@ -9,7 +9,8 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{HashSet, SliceSort as _};
 
-use crate::front::{Blobs, BuiltRepl, HeldIface, NO_ROWS, op, r_strs, w_u32s, write_sections};
+use crate::front::{BuiltRepl, HeldIface, NO_ROWS, op, r_strs, w_u32s};
+use crate::host::blobs::{BlobArena, write_sections};
 use crate::{CacheSection, CheckOut, Goal, Packages};
 
 /// The REPL inputs among a run's modules.
@@ -132,7 +133,7 @@ impl Session {
     pub(crate) fn serve(
         session: Option<&Session>,
         failed: &[u32],
-        blobs: &Blobs,
+        blobs: &BlobArena,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, u8> {
         let mut w = Writer::default();
@@ -229,7 +230,7 @@ impl Session {
         built: &BTreeMap<u32, BuiltRepl>,
         ifaces: &[Option<HeldIface>],
         checks: &[Option<CheckOut>],
-        blobs: &Blobs,
+        blobs: &BlobArena,
     ) -> Option<Session> {
         let (mut r, mut out) = (Reader::new(bytes), Session::default());
         for _ in 0..r.count() {

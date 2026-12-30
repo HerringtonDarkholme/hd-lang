@@ -1,0 +1,108 @@
+## Unified, domain-agnostic binary host protocol (`pkg.driver.protocol`),
+## mirrored verbatim in `crates/hd_driver/src/host/mod.rs` (`hd_driver::host::op`)
+## and verified in lockstep by `crates/hd_driver/tests/unit/front.rs`.
+##
+## Every request begins with a single opcode byte in `1..=29`, keeping it
+## disjoint from ASCII text commands such as `"next"` (`0x6E`) and `"source -"`
+## (`0x73`).
+##
+## Cost: O(1) dispatch per request, zero payload copies across Wasm for
+## unchanged blobs and cache entries.
+
+# Request opcodes (`1..=29`).
+pub let OP_BLOB_PUT: u8 = 1
+pub let OP_BLOB_READ: u8 = 2
+pub let OP_BLOB_GATHER: u8 = 3
+pub let OP_BLOB_SPLIT: u8 = 4
+pub let OP_BLOB_FREE: u8 = 5
+pub let OP_CACHE_GET: u8 = 6
+pub let OP_CACHE_PUT: u8 = 7
+pub let OP_CACHE_ABANDON: u8 = 8
+pub let OP_KV_GET: u8 = 9
+pub let OP_KV_PUT: u8 = 10
+pub let OP_KV_APPEND: u8 = 11
+pub let OP_KV_TAIL: u8 = 12
+pub let OP_CLAIM: u8 = 13
+pub let OP_CLAIM_FINISH: u8 = 14
+pub let OP_CLAIM_EVICT: u8 = 15
+pub let OP_SRC_BIND: u8 = 16
+pub let OP_SRC_LIST: u8 = 17
+pub let OP_SRC_READ: u8 = 18
+pub let OP_SRC_SKIM: u8 = 19
+pub let OP_SRC_STATUS: u8 = 20
+pub let OP_STD_INDEX_GET: u8 = 21
+pub let OP_STD_INDEX_PUT: u8 = 22
+pub let OP_PAR_MAP: u8 = 23
+pub let OP_POOL_START: u8 = 24
+pub let OP_POOL_SEND: u8 = 25
+pub let OP_POOL_WAIT: u8 = 26
+pub let OP_POOL_END: u8 = 27
+pub let OP_RUNTIME: u8 = 28
+pub let OP_EXT: u8 = 29
+
+# `OP_BLOB_GATHER` output modes.
+pub let GATHER_BYTES: u8 = 0
+pub let GATHER_BLOB: u8 = 1
+pub let GATHER_BLOB_IF_CHANGED: u8 = 2
+
+# `OP_BLOB_GATHER` piece tags.
+pub let PIECE_INLINE: u8 = 0
+pub let PIECE_LEN_INLINE: u8 = 1
+pub let PIECE_BLOB: u8 = 2
+pub let PIECE_LEN_BLOB: u8 = 3
+pub let PIECE_SLICE: u8 = 4
+pub let PIECE_BLOB_EQ: u8 = 5
+
+# `OP_CACHE_*` entry kinds.
+pub let KIND_PARSE: u8 = 0
+pub let KIND_CHECK: u8 = 1
+pub let KIND_LINT: u8 = 2
+pub let KIND_USES: u8 = 3
+pub let KIND_GRAPH: u8 = 4
+pub let KIND_PLACE: u8 = 5
+
+# `OP_CACHE_GET` flag bits.
+pub let CACHE_OWE: u8 = 1
+pub let CACHE_COUNT: u8 = 2
+pub let CACHE_PARALLEL: u8 = 4
+
+# `OP_CACHE_PUT` flag bits.
+pub let PUT_INLINE: u8 = 0
+pub let PUT_FROM_BLOBS: u8 = 1
+pub let PUT_FREE_BLOBS: u8 = 2
+
+# `OP_CLAIM` result tags.
+pub let CLAIM_WON: u8 = 0
+pub let CLAIM_HIT: u8 = 1
+
+# `OP_SRC_READ` modes.
+pub let SRC_MOD_BYTES: u8 = 0
+pub let SRC_MOD_BLOB_AND_BYTES: u8 = 1
+pub let SRC_SET_PATH: u8 = 2
+
+# `OP_RUNTIME` sub-opcodes.
+pub let RT_WORK_ADD: u8 = 0
+pub let RT_TASK_BEGIN: u8 = 1
+pub let RT_TASK_END: u8 = 2
+pub let RT_ABORT: u8 = 3
+
+# `RT_WORK_ADD` counter tags.
+pub let WORK_DISCOVERED_FILES: u8 = 0
+pub let WORK_STAGE_JOBS: u8 = 1
+pub let WORK_STAGE_PARSES: u8 = 2
+pub let WORK_STAGE_IFACES: u8 = 3
+pub let WORK_STAGE_INTERFACES: u8 = 4
+pub let WORK_STAGE_BODIES: u8 = 5
+pub let WORK_LEXED_BYTES: u8 = 6
+
+# `OP_POOL_SEND` / `RT_TASK_BEGIN` / `RT_ABORT` task & stage tags.
+pub let TASK_PARSE: u8 = 0
+pub let TASK_UNIT_IFACE: u8 = 1
+pub let TASK_HEADER_CHECK: u8 = 2
+pub let TASK_MODULE_PREP: u8 = 3
+pub let TASK_TOGETHER: u8 = 4
+pub let TASK_UNIT_GRAPH: u8 = 5
+
+# `OP_BLOB_READ` length sentinels.
+pub let READ_ALL: u32 = 0xFFFF_FFFF
+pub let READ_LEN_PREFIXED: u32 = 0xFFFF_FFFE

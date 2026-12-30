@@ -16,7 +16,7 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore as _, MemoryStore};
 use hd_driver::selfhost::{self, Front, StageRunner, UnitColumns};
-use hd_driver::testing::front_op as op;
+use hd_driver::testing::{front_op, host_op};
 use hd_driver::{Executor, Goal, Host, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_stages::Program;
@@ -110,7 +110,7 @@ impl Front for BuggyFront {
             return self.run_loop(bug, job, serve);
         }
         // What the loop starts from: the skims of files with no record.
-        let bug = if job.starts_with(b"syntax ") {
+        let bug = if job.starts_with(b"syntax ") || job.starts_with(b"skim ") {
             Bug::None
         } else {
             bug
@@ -125,8 +125,8 @@ impl Front for BuggyFront {
                 let mut trapped = false;
                 let ran = self.0.run(job, &mut |request| {
                     let answer = serve(request);
-                    done.asked(request, &answer);
-                    trapped |= request.first() == Some(&op::OP_PARSED);
+                    done.asked(request, &answer, true);
+                    trapped |= request.starts_with(&[host_op::OP_CLAIM_FINISH, front_op::NS_PARSE]);
                     answer
                 });
                 locked(&DONE).push(done);
@@ -157,12 +157,24 @@ impl Front for BuggyFront {
 
 impl Done {
     /// Counts what the job asked for.
-    fn asked(&mut self, request: &[u8], answer: &[u8]) {
-        if request.first() == Some(&op::OP_SOURCE) || request.starts_with(b"source ") {
+    fn asked(&mut self, request: &[u8], answer: &[u8], worker: bool) {
+        if request.starts_with(&[
+            host_op::OP_RUNTIME,
+            host_op::RT_WORK_ADD,
+            host_op::WORK_STAGE_PARSES,
+        ]) {
+            self.parses += 1;
+        } else if request.starts_with(b"source ") {
             self.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
         }
-        self.interfaces += usize::from(request.starts_with(&[op::OP_WORKER_GET, op::W_INTERFACE]));
-        self.project |= request == [op::OP_WORKER_GET, op::W_PROJECT];
+        if worker {
+            self.interfaces += usize::from(request.starts_with(&[
+                host_op::OP_RUNTIME,
+                host_op::RT_WORK_ADD,
+                host_op::WORK_STAGE_INTERFACES,
+            ]));
+        }
+        self.project |= request.starts_with(&[host_op::OP_KV_GET, front_op::NS_PROJECT]);
     }
 }
 
@@ -184,7 +196,7 @@ impl BuggyFront {
     }
 
     /// The loop that names the jobs. On several threads its instance does no
-    /// job; on one it does them all, between a `start` and its `end`.
+    /// job; on one it does them all, between a `task_begin` and its `task_end`.
     fn run_loop(
         &mut self,
         bug: Bug,
@@ -192,12 +204,19 @@ impl BuggyFront {
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<UnitColumns, String> {
         let mut jr = Reader::new(job.get(10..).unwrap_or_default());
-        jr.blob();
-        jr.blob();
-        jr.u32();
-        let alone = jr.u32() == 0;
+        jr.hash(); // toolchain
+        for _ in 0..jr.count() {
+            if jr.u8() != 0 {
+                jr.hash();
+            }
+        }
+        jr.blob(); // open_blob
+        jr.blob(); // about_blob
+        jr.u32(); // run_flags
+        let alone = jr.u32() <= 1;
         let mut trapped = false;
         let mut done = None::<Done>;
+        let mut opening_parses = 0usize;
         let mut inner = std::mem::replace(&mut self.0, Box::new(Gone));
         let mut sent_unknown = false;
         let ran = inner.run(job, &mut |request| {
@@ -210,43 +229,44 @@ impl BuggyFront {
                 let _ = serve(&[0x55]);
             }
             let answer = serve(request);
-            if alone
-                && request.first() == Some(&op::OP_PAR_SKIMS)
-                && answer.first() == Some(&op::SKIM_MODE_SERIAL)
-            {
-                // Serial opening parses uncached files in-process.
-                let mut r = Reader::new(&answer[1..]);
-                let mut parsed = 0;
-                while !r.at_end() {
-                    let tag = r.u8();
-                    if tag != op::SKIM_NONE {
-                        r.blob();
-                    }
-                    if tag == op::SKIM_TEXT {
-                        parsed += 1;
-                    }
-                }
-                if parsed > 0 {
-                    locked(&DONE).push(Done {
-                        instance: self.1,
-                        job: "syntax".to_owned(),
-                        parses: parsed,
-                        ..Done::default()
-                    });
-                }
-            } else if alone && request.first() == Some(&op::OP_START_JOB) {
-                let mut rr = Reader::new(&request[1..]);
-                let (_w, _k, _name, payload) = (rr.u32(), rr.u32(), rr.str(), rr.blob());
-                let begun = self.begins(payload);
+            if alone && request.starts_with(&[host_op::OP_RUNTIME, host_op::RT_TASK_BEGIN]) {
+                let mut rr = Reader::new(&request[2..]);
+                let (task_kind, name) = (rr.u8(), rr.str());
+                let job_label = if task_kind == host_op::TASK_UNIT_IFACE {
+                    format!("iface {name}")
+                } else {
+                    name.to_owned()
+                };
+                let begun = Done {
+                    instance: self.1,
+                    job: job_label,
+                    ..Done::default()
+                };
                 trapped = traps(bug, &begun);
                 done = Some(begun);
-            } else if alone && request.first() == Some(&op::OP_END_JOB) {
+            } else if alone && request.starts_with(&[host_op::OP_RUNTIME, host_op::RT_TASK_END]) {
                 locked(&DONE).extend(done.take());
             } else if let Some(done) = &mut done {
-                done.asked(request, &answer);
+                done.asked(request, &answer, false);
+            } else if alone
+                && request.starts_with(&[
+                    host_op::OP_RUNTIME,
+                    host_op::RT_WORK_ADD,
+                    host_op::WORK_STAGE_PARSES,
+                ])
+            {
+                opening_parses += 1;
             }
             answer
         });
+        if opening_parses > 0 {
+            locked(&DONE).push(Done {
+                instance: self.1,
+                job: "syntax".to_owned(),
+                parses: opening_parses,
+                ..Done::default()
+            });
+        }
         self.0 = inner;
         self.2 = trapped;
         if trapped {

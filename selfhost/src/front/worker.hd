@@ -1,34 +1,37 @@
-## Worker-side driver (`WorkerDriver`) implementing `Questions` over binary
-## host RPC (`pkg.front.protocol`), reusing the two-generation file cache
-## (`pkg.driver.Files`).
+## Worker-side driver (`WorkerDriver`) implementing `Questions` over the
+## domain-agnostic `DriverHost` (`pkg.driver.host`), reusing the two-generation
+## file cache (`pkg.driver.Files`).
 ##
-## Used by parallel worker instances (`workers > 0`) and by post-front lazy
-## requests (`template_plans`, `declaration`, `node`, `syntax`).
+## Used by parallel worker instances (`workers > 0`), `OP_PAR_MAP` skim jobs,
+## and post-front lazy requests (`template_plans`, `declaration`, `node`,
+## `syntax`).
 use pkg.driver.{Files, Gone, new_files}
+use pkg.driver.host.DriverHost
+use pkg.driver.protocol.{
+    KIND_GRAPH,
+    OP_EXT,
+    PIECE_BLOB,
+    PIECE_INLINE,
+    PIECE_LEN_BLOB,
+    WORK_LEXED_BYTES,
+    WORK_STAGE_INTERFACES,
+    WORK_STAGE_PARSES,
+}
 use pkg.front.protocol.{
-    OP_INDEX_GET,
-    OP_INDEX_PUT,
-    OP_PARSED,
-    OP_SESSION,
-    OP_SOURCE,
-    OP_WORKER_GET,
-    PART_BINDINGS,
-    PART_FLOW,
-    PART_JOINT,
-    Rpc,
+    NS_CHECK_SLOTS,
+    NS_ERRORS,
+    NS_IFACE,
+    NS_LOOSE,
+    NS_PARSE,
+    NS_PROJECT,
+    NS_SETTLED,
+    NS_STD_INDEX,
     SESS_LINES,
-    W_ANCHORS,
-    W_CHECK_PART,
-    W_DEEP,
-    W_HAS_ERRORS,
-    W_INTERFACE,
-    W_LOOSE,
-    W_PROJECT,
-    W_SETTLED,
 }
 use pkg.graph.project.{NONE, PUBLISHED, Project, TEST, USABLE, read_project}
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.hints.{ImportIndex, read_index}
+use pkg.resolve.iface.{finish, tagged}
 use pkg.resolve.job.Job
 use pkg.resolve.world.{Place, Questions}
 use pkg.syntax.file.File
@@ -37,45 +40,206 @@ use pkg.types.wire.{reader, writer}
 
 let TEXT: u8 = 0
 let WANTED: u8 = 1
+let NO_ROWS: List[u8] = [0u8, 0, 0, 0]
+
+## Cached unit-interface metadata fetched from `KvBoard` (`NS_IFACE`).
+pub struct IfaceMeta:
+    pub deep: Hash128
+    pub blob: u32
+    pub anchors: u32
+    pub private: u32
+    pub looped: u32
+    pub broken: u32
+    pub uses: u32
+    pub tail: List[u8]
+
+## Encodes `IfaceMeta` for `KvBoard` (`NS_IFACE`).
+pub fn encode_iface_meta(
+    deep: Hash128,
+    blob: u32,
+    anchors: u32,
+    private: u32,
+    looped: u32,
+    broken: u32,
+    uses: u32,
+    tail: &List[u8],
+) -> List[u8]:
+    let mut w = writer()
+    w.hash(deep)
+    w.u32(blob)
+    w.u32(anchors)
+    w.u32(private)
+    w.u32(looped)
+    w.u32(broken)
+    w.u32(uses)
+    w.raw(tail)
+    w.bytes
+
+## Decodes `IfaceMeta` from `KvBoard` (`NS_IFACE`).
+pub fn decode_iface_meta(bytes: List[u8]) -> IfaceMeta:
+    let mut r = reader(bytes)
+    deep := r.hash()
+    blob := r.u32()
+    anchors := r.u32()
+    private := r.u32()
+    looped := r.u32()
+    broken := r.u32()
+    uses := r.u32()
+    tail := r.rest()
+    IfaceMeta { deep, blob, anchors, private, looped, broken, uses, tail }
+
+## Assembles a unit interface byte payload in one `OP_BLOB_GATHER` RPC.
+pub fn gather_interface_bytes(host: &DriverHost, meta: &IfaceMeta) -> List[u8]:
+    host.work_add(WORK_STAGE_INTERFACES, 1)
+    let mut pieces = writer()
+    pieces.u8(PIECE_LEN_BLOB)
+    pieces.u32(meta.blob)
+    pieces.u8(PIECE_BLOB)
+    pieces.u32(meta.private)
+    pieces.u8(PIECE_BLOB)
+    pieces.u32(meta.looped)
+    if meta.broken == 0:
+        pieces.u8(PIECE_INLINE)
+        pieces.blob(&NO_ROWS)
+    else:
+        pieces.u8(PIECE_BLOB)
+        pieces.u32(meta.broken)
+    pieces.u8(PIECE_BLOB)
+    pieces.u32(meta.uses)
+    pieces.u8(PIECE_INLINE)
+    pieces.blob(&meta.tail)
+    host.gather_bytes(6, pieces.bytes)
+
+## Assembles a unit anchors payload in one `OP_BLOB_GATHER` RPC.
+pub fn gather_anchors_bytes(host: &DriverHost, blob: u32, anchors: u32) -> List[u8]:
+    let mut pieces = writer()
+    pieces.u8(PIECE_LEN_BLOB)
+    pieces.u32(blob)
+    pieces.u8(PIECE_BLOB)
+    pieces.u32(anchors)
+    host.gather_bytes(2, pieces.bytes)
+
+## Parses or fetches a shared module parse via `OP_CLAIM(NS_PARSE, m)` +
+## `OP_BLOB_GATHER`. Used by parallel workers and coordinator when `workers > 0`.
+pub fn load_shared_file(host: &DriverHost, m: usize, chain_limit: u32) -> *File:
+    match host.claim(NS_PARSE, u32(m)):
+        .Some(val) =>
+            let mut r = reader(val)
+            text_blob := r.u32()
+            cols_blob := r.u32()
+            let mut pieces = writer()
+            pieces.u8(PIECE_LEN_BLOB)
+            pieces.u32(text_blob)
+            pieces.u8(PIECE_BLOB)
+            pieces.u32(cols_blob)
+            box(File::read(host.gather_bytes(2, pieces.bytes)))
+        .None =>
+            let (text_blob, text_bytes) = host.src_read_mod_blob(m)
+            text_len := text_bytes.len()
+            file := box(File::new(text_bytes, chain_limit))
+            cols_blob := host.blob_put(&file.columns())
+            let mut val = writer()
+            val.u32(text_blob)
+            val.u32(cols_blob)
+            host.claim_finish(NS_PARSE, u32(m), &val.bytes)
+            host.work_add(WORK_STAGE_PARSES, 1)
+            host.work_add(WORK_LEXED_BYTES, u64(text_len))
+            file
+
+pub fn std_index_key(std_hash: Hash128) -> Hash128:
+    let mut k = tagged("import-index")
+    k.hash(std_hash)
+    finish(&k)
+
+## Fetches std's import index via process cache + `OP_CLAIM(NS_STD_INDEX)` +
+## `CacheStore`. If `.None` is returned, this caller owns the active claim and
+## must call `store_std_index` once built.
+pub fn fetch_std_index(host: &DriverHost) -> ((*ImportIndex)?, Hash128):
+    let (std_hash, held) = host.std_index_get()
+    if !held.is_empty():
+        return (.Some(box(read_index(string::from_utf8_lossy(held)))), std_hash)
+    match host.claim(NS_STD_INDEX, 0):
+        .Some(bytes) =>
+            if !bytes.is_empty():
+                return (.Some(box(read_index(string::from_utf8_lossy(bytes)))), std_hash)
+            (.None, std_hash)
+        .None =>
+            let (_, held2) = host.std_index_get()
+            if !held2.is_empty():
+                host.claim_finish(NS_STD_INDEX, 0, &held2)
+                return (.Some(box(read_index(string::from_utf8_lossy(held2)))), std_hash)
+            key := std_index_key(std_hash)
+            for ids in host.cache_get(KIND_GRAPH, key, false, count=false):
+                bytes := if ids.is_empty(): [] else: host.blob_read(ids[0])
+                if !bytes.is_empty():
+                    host.std_index_put(&bytes)
+                    host.claim_finish(NS_STD_INDEX, 0, &bytes)
+                    return (.Some(box(read_index(string::from_utf8_lossy(bytes)))), std_hash)
+            (.None, std_hash)
+
+## Publishes a newly built std import index and releases `NS_STD_INDEX`.
+pub fn store_std_index(host: &DriverHost, std_hash: Hash128, index: *ImportIndex) -> void:
+    bytes := index.rows().to_utf8()
+    host.std_index_put(&bytes)
+    _ := host.cache_put_inline(KIND_GRAPH, std_index_key(std_hash), &[&bytes])
+    host.claim_finish(NS_STD_INDEX, 0, &bytes)
 
 ## Driver used by worker instances and post-front single-job queries.
 pub struct WorkerDriver:
-    pub rpc: *mut Rpc
+    pub host: *mut DriverHost
     ## The longest chain a file's parser takes (`PAGE_CHAIN_LINKS` in `hd_web`).
     pub chain_limit: u32 = MAX_CHAIN_LINKS
     pub files: Files
     index: (*ImportIndex)? = .None
+    std_hash: Hash128 = Hash128 { lo: 0, hi: 0 }
     places: Map[string, *Place] = {}
     project: (*mut Project)? = .None
+    iface_meta: Map[usize, *IfaceMeta] = {}
     unit: usize = NONE
     starts: List[usize] = []
     reach: List[usize]? = .None
     loose: List[usize] = []
     settled: usize = 0
 
-pub fn new_worker_driver(rpc: *mut Rpc) -> *mut WorkerDriver:
-    box(WorkerDriver { rpc, files: new_files() })
+pub fn new_worker_driver(host: *mut DriverHost) -> *mut WorkerDriver:
+    box(WorkerDriver { host, files: new_files() })
 
 impl WorkerDriver:
     ## Takes the next job from the stage harness; empty when done.
     pub fn next(&mut self) -> List[u8]:
         self.reset()
-        self.rpc.call(&"next".to_utf8())
+        self.host.call(&"next".to_utf8())
 
     pub fn reset(&mut self) -> void:
         self.reach = .None
         self.starts = []
         self.unit = NONE
 
+    ## Parses module `m` for `OP_PAR_MAP` opening skims, publishing its columns
+    ## under `NS_PARSE` so later jobs reuse the parse without re-lexing.
+    pub fn skim_module(&self, m: usize) -> List[u8]:
+        match self.host.claim(NS_PARSE, u32(m)):
+            .Some(_) =>
+                text := self.host.src_read_mod(m)
+                File::new(text, self.chain_limit).skim_bytes()
+            .None =>
+                let (text_blob, text_bytes) = self.host.src_read_mod_blob(m)
+                text_len := text_bytes.len()
+                file := File::new(text_bytes, self.chain_limit)
+                cols_blob := self.host.blob_put(&file.columns())
+                let mut val = writer()
+                val.u32(text_blob)
+                val.u32(cols_blob)
+                self.host.claim_finish(NS_PARSE, u32(m), &val.bytes)
+                self.host.work_add(WORK_STAGE_PARSES, 1)
+                self.host.work_add(WORK_LEXED_BYTES, u64(text_len))
+                file.skim_bytes()
+
     ## Starts `job`, dropping files of settled units and aged-out files.
     pub fn begin(&mut self, job: &Job) -> Gone:
         project := self.project()
         let mut settled: List[string] = []
-        let mut w = writer()
-        w.u8(OP_WORKER_GET)
-        w.u8(W_SETTLED)
-        w.len(self.settled)
-        let mut more = reader(self.rpc.call(&w.bytes))
+        let mut more = reader(self.host.kv_tail(NS_SETTLED, self.settled * 4))
         while !more.at_end():
             unit := &project.units[usize(more.u32())]
             self.settled += 1
@@ -102,7 +266,7 @@ impl WorkerDriver:
     pub fn standalone_file(&mut self, key: string) -> *File:
         for file in self.files.get(key):
             return file
-        let mut answer = self.rpc.call(&"source -".to_utf8())
+        let mut answer = self.host.call(&"source -".to_utf8())
         form := answer.pop().unwrap_or(TEXT)
         file := if form == TEXT || form == WANTED:
             box(File::new(answer, self.chain_limit))
@@ -113,7 +277,7 @@ impl WorkerDriver:
 
     ## Whether the run has recorded an error so far.
     pub fn has_errors(&self) -> bool:
-        !self.rpc.call_sub(OP_WORKER_GET, W_HAS_ERRORS).is_empty()
+        self.host.kv_get(NS_ERRORS, 0).is_some()
 
     fn opens(&mut self, path: string) -> bool:
         project := self.project()
@@ -136,11 +300,7 @@ impl WorkerDriver:
         set := project.reach_of(&starts, true)
         let mut found: List[usize] = []
         if loose:
-            let mut w = writer()
-            w.u8(OP_WORKER_GET)
-            w.u8(W_LOOSE)
-            w.len(self.loose.len())
-            let mut more = reader(self.rpc.call(&w.bytes))
+            let mut more = reader(self.host.kv_tail(NS_LOOSE, self.loose.len() * 4))
             while !more.at_end():
                 self.loose.push(usize(more.u32()))
             found = [for v in &self.loose if project.leads(&set, *v) => *v]
@@ -149,22 +309,25 @@ impl WorkerDriver:
             found = project.members(&set)
         [for v in &found => project.units[*v].path].join(",")
 
-    fn unit_req(&mut self, sub: u8, path: string) -> List[u8]:
-        let .Some(u) = self.project().unit(path) else:
-            return []
-        let mut w = writer()
-        w.u8(OP_WORKER_GET)
-        w.u8(sub)
-        w.len(u)
-        self.rpc.call(&w.bytes)
+    fn unit_meta(&mut self, path: string) -> (*IfaceMeta)?:
+        u := self.project().unit(path)?
+        match self.iface_meta.get(&u):
+            .Some(meta) => return .Some(*meta)
+            .None => pass
+        raw := self.host.kv_get(NS_IFACE, u32(u))?
+        meta := box(decode_iface_meta(raw))
+        self.iface_meta[u] = meta
+        .Some(meta)
 
-    fn check_part(&self, m: usize, slot: u8) -> List[u8]:
-        let mut w = writer()
-        w.u8(OP_WORKER_GET)
-        w.u8(W_CHECK_PART)
-        w.len(m)
-        w.u8(slot)
-        self.rpc.call(&w.bytes)
+    fn check_part(&self, m: usize, slot: usize) -> List[u8]:
+        let .Some(raw) = self.host.kv_get(NS_CHECK_SLOTS, u32(m)) else:
+            return []
+        let mut r = reader(raw)
+        flow := r.u32()
+        joint := r.u32()
+        bindings := r.u32()
+        id := if slot == 0: flow else if slot == 1: joint else: bindings
+        self.host.blob_read(id)
 
 impl Questions for WorkerDriver:
     fn file(&mut self, key: string, module: string) -> *File:
@@ -172,19 +335,8 @@ impl Questions for WorkerDriver:
             return file
         let .Some(m) = self.project().module(module) else:
             return box(File::new([], self.chain_limit))
-        let mut answer = self.rpc.call_u32(OP_SOURCE, u32(m))
-        form := answer.pop().unwrap_or(TEXT)
-        file := if form == TEXT || form == WANTED:
-            box(File::new(answer, self.chain_limit))
-        else:
-            box(File::read(answer))
-        if form == WANTED:
-            let mut w = writer()
-            w.u8(OP_PARSED)
-            w.len(m)
-            w.take_blob(file.columns())
-            self.rpc.send(&w.bytes)
-        self.files.add(key, file, form != TEXT)
+        file := load_shared_file(self.host, m, self.chain_limit)
+        self.files.add(key, file, true)
         file
 
     fn ask(&mut self, question: string, key: string) -> string:
@@ -192,10 +344,11 @@ impl Questions for WorkerDriver:
             "iface" if !self.opens(key) => "0"
             "iface" if self.reach.is_some() => "1"
             "iface" =>
-                if self.unit_req(W_DEEP, key).get(0) == .Some(1): "1" else: "0"
+                if self.unit_meta(key).is_some(): "1" else: "0"
             "deep" =>
-                let mut r = reader(self.unit_req(W_DEEP, key))
-                if r.at_end() || r.u8() == 0: "-" else: r.hash().hex()
+                match self.unit_meta(key):
+                    .Some(meta) => meta.deep.hex()
+                    .None => "-"
             "outside" => self.project().outside.get(&key).copied().unwrap_or("")
             "universe" => self.closure(key, true)
             "closure" => self.closure(key, false)
@@ -205,9 +358,8 @@ impl Questions for WorkerDriver:
         match self.project:
             .Some(known) => return known
             .None => pass
-        found := box(
-            read_project(self.rpc.call_sub(OP_WORKER_GET, W_PROJECT)).expect("the project reads"),
-        )
+        bytes := self.host.kv_get(NS_PROJECT, 0).unwrap_or([])
+        found := box(read_project(bytes).expect("the project reads"))
         self.project = .Some(found)
         found
 
@@ -216,22 +368,25 @@ impl Questions for WorkerDriver:
             "flow" =>
                 let .Some(m) = key.parse::[usize]().ok() else:
                     return []
-                self.check_part(m, PART_FLOW)
+                self.check_part(m, 0)
             "joint" =>
                 let .Some(m) = key.parse::[usize]().ok() else:
                     return []
-                self.check_part(m, PART_JOINT)
-            "anchors" => self.unit_req(W_ANCHORS, key)
+                self.check_part(m, 1)
+            "anchors" =>
+                let .Some(meta) = self.unit_meta(key) else:
+                    return []
+                gather_anchors_bytes(self.host, meta.blob, meta.anchors)
             "session" =>
                 let .Some(m) = self.project().module(key) else:
                     return []
                 let .Some(n) = self.project().input_of(m) else:
                     return []
                 let mut w = writer()
-                w.u8(OP_SESSION)
+                w.u8(OP_EXT)
                 w.u8(SESS_LINES)
                 w.u32(n)
-                self.rpc.call(&w.bytes)
+                self.host.call(&w.bytes)
             _ => []
 
     fn place(&mut self, module: string) -> *Place:
@@ -255,23 +410,22 @@ impl Questions for WorkerDriver:
         place
 
     fn interface(&mut self, key: string) -> List[u8]:
-        self.unit_req(W_INTERFACE, key)
+        let .Some(meta) = self.unit_meta(key) else:
+            return []
+        gather_interface_bytes(self.host, meta)
 
     fn bindings(&mut self, module: string) -> List[u8]:
         let .Some(m) = self.project().module(module) else:
             return []
-        self.check_part(m, PART_BINDINGS)
+        self.check_part(m, 2)
 
     fn held_index(&mut self) -> (*ImportIndex)?:
         if self.index.is_none():
-            rows := self.rpc.call_op(OP_INDEX_GET)
-            if !rows.is_empty():
-                self.index = .Some(box(read_index(string::from_utf8_lossy(rows))))
+            let (found, h) = fetch_std_index(self.host)
+            self.std_hash = h
+            self.index = found
         self.index
 
     fn keep_index(&mut self, index: *ImportIndex) -> void:
         self.index = .Some(index)
-        let mut w = writer()
-        w.u8(OP_INDEX_PUT)
-        w.take_blob(index.rows().to_utf8())
-        self.rpc.send(&w.bytes)
+        store_std_index(self.host, self.std_hash, index)
