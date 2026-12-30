@@ -701,8 +701,17 @@ lowers their instructions.
   on the tag, and a store writes only those whose bytes no wider one holds
   (`outermost`), as LLVM copies an enum by its widest scalars. Every counted
   address is a whole value.
-- **Matches on enums.** A decision's chain of
-  `SwitchTag`s on one value branches once on the tag: two targets that
+- **Decisions come made.** The last pass over a body, `lowering`, writes
+  each decision as the backend translates it, one instruction at a time
+  (`selfhost/src/opt/decisions.hd`), as rustc lowers a match to one
+  `SwitchInt` before codegen. A chain of `SwitchTag`s on one value is one
+  switch that names each variant once, a match that only picks a constant
+  is a tag map, and a chain or run of `==` tests of one integer that a
+  table serves is a `SwitchInt` (`selfhost/src/opt/equal_chains.hd`). Two
+  side columns say what one instruction cannot: the relations asked of a
+  comparison that only decisions read (`Body.relations`), and the string
+  tests that share what they read (`Body.text_tests`).
+- **Matches on enums.** A `SwitchTag` branches once on the tag: two targets that
   only go to arms are one `br_if`. A single window of fewer than four
   entries uses direct comparisons for its non-default entries, following
   LLVM's default minimum jump-table size. The index is evaluated once.
@@ -712,9 +721,9 @@ lowers their instructions.
   values every use only decides on or reaches a part of is a per-body
   fact (`Em::part_only`), one pass over the operands, so each read asks
   in O(1).
-- **Matches that only pick a constant** (`selfhost/src/emit/tagmap.hd`).
+- **Matches that only pick a constant** (`selfhost/src/opt/tag_map.hd`).
   A value match whose arms are each a constant integer, decided by one
-  such chain, computes its value from the tag with no branch, as LLVM's
+  such switch, computes its value from the tag with no branch, as LLVM's
   `SimplifyCFG` folds a switch feeding a phi of constants: one value is
   the constant; two are a `select` on one variant's test or a bit of a
   mask of the tags; more are `c + tag * d` or a shift of a 64-bit bitmap

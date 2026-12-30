@@ -18,7 +18,6 @@ use pkg.emit.arith.{OPERATOR, operate}
 use pkg.emit.boundary.{Census, census, holds_blocks}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
-use pkg.emit.chain.{Chains, chain, find_runs}
 use pkg.emit.clean
 use pkg.emit.pack
 use pkg.emit.code.{Code, I32, I64, new_code}
@@ -27,7 +26,6 @@ use pkg.emit.kernel
 use pkg.emit.count.{Counts, new_counts}
 use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
-use pkg.emit.decide.Ladders
 use pkg.emit.dyn_value
 use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
 use pkg.emit.linked
@@ -287,13 +285,9 @@ pub struct Em:
     ## The state machine of a suspending body (`susp.hd`).
     pub susp: Susp
     guards: Guards
-    pub chains: Chains
-    pub ladders: Ladders
     pub texts: Texts
     ## The matches being decided, the innermost last.
     pub deciding: List[u32]
-    ## The comparisons that only decisions read (`ordering.queries`).
-    pub orderings: Map[u32, u32]
     ## The parameters this function borrows (`boundary.hd`).
     pub borrowed: Dense[bool]
     ## Each inlined anchor's own anchor in the function with the one of the
@@ -588,11 +582,8 @@ pub fn new_em(link: Link) -> Em:
         stated: {},
         susp: Susp::none(),
         guards: Guards::none(),
-        chains: Chains::none(),
-        ladders: Ladders::none(),
         texts: Texts::none(),
         deciding: [],
-        orderings: {},
         borrowed: new_dense(),
         frame_of: new_dense(),
         last_frame: (NONE, NONE, NONE),
@@ -827,11 +818,8 @@ impl Em:
         self.ctl_at = {}
         self.work = []
         self.guards = Guards::new(&*(self.b), &self.facts.rows[usize(self.sub)], &*self.calls)
-        self.chains = Chains::none()
-        self.ladders = Ladders::none()
         self.texts = Texts::none()
         self.deciding = []
-        self.orderings = ordering.queries(self)
         self.counts.start_unit()
         self.borrowed.clear()
         self.moved.clear()
@@ -1551,9 +1539,7 @@ impl Em:
             match task:
                 .Block(blk, dest) => self.block(blk, dest)
                 .EndBlock(blk, dest, tail, labelled) => self.end_block(blk, dest, tail, labelled)?
-                .Inst(i) =>
-                    if !self.chains.skip.contains_key(&i):
-                        self.inst(i)?
+                .Inst(i) => self.inst(i)?
                 .Br(depth) => self.code.op1(op.BR, depth)
                 .EndInst(i, was) => self.end_inst(i, was)
                 .Case(i, k) => decide.case(self, i, k)?
@@ -1604,7 +1590,6 @@ impl Em:
         self.work.push(.EndBlock(blk, dest, tail, labelled))
         if susp.range(self, blk).is_some():
             return susp.resume_list(self, &items)
-        find_runs(self, &items)
         for k in 0..items.len():
             self.work.push(.Inst(items[items.len() - 1 - k]))
 
@@ -1688,12 +1673,6 @@ impl Em:
         if t == tag.IF:
             arms := self.b.record(w)
             self.branch_value(i)?
-            match self.chains.runs.remove(&i):
-                .Some(run) => return decide.chain_switch(self, &run, NONE)
-                .None => pass
-            match chain(self, i):
-                .Some(c) => return decide.chain_switch(self, &c, i)
-                .None => pass
             match self.known(a):
                 .Some(on) =>
                     self.enter(arms.get(if on: 0 else: 1).unwrap_or(NONE), i)
@@ -1712,8 +1691,6 @@ impl Em:
                 self.enter(arms[0], i)
             return .Ok(())
         if t == tag.MATCH:
-            if tagmap.match_value(self, i)?:
-                return .Ok(())
             return self.decision(i, &self.b.record(w))
         if t == tag.TO_ARM:
             let .Some(m) = self.deciding.last() else:
@@ -1870,7 +1847,7 @@ impl Em:
         if t == tag.INTRINSIC:
             # Whether a parameter is owned is a constant where it is used.
             if a == I_TAG_MAP:
-                return tagmap.chosen(self, i)
+                return tagmap.write(self, i)
             if a == I_EMPTY:
                 return value.empty(self, self.emptied(i))
             if a & ~IN_RANGE == I_STR_INDEX:

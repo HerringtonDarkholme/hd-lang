@@ -45,24 +45,22 @@ fn phrase_len(s: HttpStatus) -> usize:
 >   %7 = Ref local [@app/main/HttpStatus.Busy.phrase] : &string
 >   %8 = LoanBegin %7 #0 : ()
 >   %9 = Block %7 : &string
->   %10 = SwitchTag %0 [#1 %6 %9] : &string
->   %11 = Block %10 : &string
->   %12 = SwitchTag %0 [#0 %3 %11] : &string
->   %13 = Ref local [*%12] : &string
->   %14 = LoanBegin %13 #0 : ()
->   %15 = Store [$1] %13 : ()
->   %16 = Drop [%12] : ()
->   %17 = Read borrow [*$1] : string
->   %18 = Call std/core/bytes_len[] (%17) : usize
->   %19 = Break L0 %18 : never
->   %20 = Block - : usize
->   %21 = Scope %20 [] : usize
->   %22 = LoanClose %2 : ()
->   %23 = LoanClose %5 : ()
->   %24 = LoanClose %8 : ()
->   %25 = LoanClose %14 : ()
->   %26 = Drop [$1] : ()
->   %27 = Block %21 : usize
+>   %10 = SwitchTag %0 [#0 %3 #1 %6 %9] : &string
+>   %11 = Ref local [*%10] : &string
+>   %12 = LoanBegin %11 #0 : ()
+>   %13 = Store [$1] %11 : ()
+>   %14 = Drop [%10] : ()
+>   %15 = Read borrow [*$1] : string
+>   %16 = Call std/core/bytes_len[] (%15) : usize
+>   %17 = Break L0 %16 : never
+>   %18 = Block - : usize
+>   %19 = Scope %18 [] : usize
+>   %20 = LoanClose %2 : ()
+>   %21 = LoanClose %5 : ()
+>   %22 = LoanClose %8 : ()
+>   %23 = LoanClose %12 : ()
+>   %24 = Drop [$1] : ()
+>   %25 = Block %19 : usize
 >   summary kept []
 
 fn phrase_of(s: HttpStatus) -> string:
@@ -79,8 +77,6 @@ fn phrase_of(s: HttpStatus) -> string:
 >   %7 = Read copy [@app/main/HttpStatus.Busy.phrase] : string
 >   %8 = Retain %7 Value #0 : ()
 >   %9 = Block %7 : string
->   %10 = SwitchTag %0 [#1 %6 %9] : string
+>   %10 = SwitchTag %0 [#0 %3 #1 %6 %9] : string
 >   %11 = Block %10 : string
->   %12 = SwitchTag %0 [#0 %3 %11] : string
->   %13 = Block %12 : string
 >   summary kept []

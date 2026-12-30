@@ -131,8 +131,10 @@ fn index(
                     let mut arms: Map[u32, u32] = {}
                     let k: usize = 0
                     while k + 2 < cases.len():
-                        if !arms.contains_key(&cases[k]):
-                            arms[cases[k]] = cases[k + 1]
+                        # An ordinal is a `u32`: a greater key names none.
+                        key := b.int_case(cases[k])
+                        if key < u64(NONE):
+                            arms[u32(key)] = cases[k + 1]
                         k += 2
                     switches[*r] = Dispatch { offset, arms, default: cases[cases.len() - 1] }
                 .None => pass
@@ -476,7 +478,7 @@ fn dispatch(width: u32, depth: usize, aliases: usize) -> (Body, Trip):
                 break
             held := b.close_block(inner, NONE, VOID, 0)
             _ := b.close_scope(scope, held, VOID, 0)
-        cases.push(k)
+        cases.push(b.const_value(us, u64(k)))
         cases.push(b.close_block(arm, NONE, VOID, 0))
     other := b.open_block()
     cases.push(b.close_block(other, NONE, VOID, 0))
