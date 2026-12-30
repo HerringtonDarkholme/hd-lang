@@ -146,6 +146,7 @@ foldint(Con *res, int op, int w, Con *cl, Con *cr)
 	case Oextuh: x = (uint16_t)l.u; break;
 	case Oextsw: x = (int32_t)l.u;  break;
 	case Oextuw: x = (uint32_t)l.u; break;
+	case Otruncl: x = (uint32_t)l.u; break;
 	case Ostosi:
 	case Ostoui:
 	case Odtosi:

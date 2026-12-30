@@ -64,12 +64,7 @@ fn cell(l: &mut Lower, s: u32) -> Result[u32?, string]:
     flat := l.flat(l.b.value_ty(s).unwrap_or(NONE))?
     match &flat.disc:
         .One(_) => .Ok(.None)
-        .Cell(d) =>
-            vs := l.values(s)?
-            if flat.mem.is_block():
-                .Ok(.Some(l.load_leaf(vs[0], &d.leaf)))
-            else:
-                .Ok(.Some(vs[usize(d.value)]))
+        .Cell(d) => .Ok(.Some(l.cell_of(s, &d)?))
 
 # The `width` bits of `map` that the variant of `s` has.
 fn entry(l: &mut Lower, s: u32, map: u64, width: u32) -> Result[u32, string]:
