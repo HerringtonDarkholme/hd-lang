@@ -204,7 +204,13 @@ pub fn facts(b: &Body) -> Facts:
                 m := usize(b.record_at(b.a[i], k))
                 f.blk[m] = u32(i)
                 f.pos[m] = u32(k)
-        else if t == tag.STORE:
+            # Its statements are no operands, so only its tail is asked for.
+            words.clear()
+            if b.b[i] != NONE:
+                words.push(Operand { at: .Data(1), value: b.b[i], slot: .Tail })
+        else:
+            slots(b, i, &mut words)
+        if t == tag.STORE:
             match view(b, b.a[i]).root:
                 .Local(l) => f.stored[usize(l)] = true
                 _ => pass
@@ -215,7 +221,6 @@ pub fn facts(b: &Body) -> Facts:
             row := b.record(b.b[i])
             for c in row[0]..row[0] + row[1]:
                 captured[(b.a[i], b.cap_local[usize(c)])] = true
-        slots(b, i, &mut words)
         # A value's end is a use here.
         let (part, used) = parts(b, i)
         for w in &words:
@@ -244,9 +249,13 @@ pub fn facts(b: &Body) -> Facts:
             f.last_user[usize(w.value)] = u32(i)
     place(b, &mut f, owner)
     names(b, &mut f)
+    if b.sub_root.len() == 1:
+        f.rows[0] = [for i in 0..b.len() => u32(i)]
+    else:
+        for i in 0..b.len():
+            f.rows[usize(f.sub[i])].push(u32(i))
     for i in 0..b.len():
         t := b.tags[i]
-        f.rows[usize(f.sub[i])].push(u32(i))
         if t == tag.CLOSURE && f.made_by[usize(b.a[i])] == NONE:
             f.made_by[usize(b.a[i])] = u32(i)
         if t == tag.FLAG_SET || t == tag.FLAG_CLEAR:
