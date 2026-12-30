@@ -6011,6 +6011,8 @@ lang/references/dependent-results/dependent-result-generic-enum.hd	type	accept	l
 lang/references/dependent-results/origins/dependent-result-try.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.origin.try
 lang/references/dependent-results/dependent-result-call.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.call
 lang/references/dependent-results/a-receiver-that-only-a-result-refers-to-stays-alive.hd	runtime	accept	lang/13-values-and-references.md#r-ref.dep.temporary
+lang/references/dependent-results/a-list-of-references-to-each-iterations-temporary-outlives-them.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.scope.loop
+lang/references/dependent-results/a-comprehension-may-give-references-to-the-list-it-reads.hd	runtime	accept	lang/13-values-and-references.md#r-ref.dep.scope.temporary
 lang/references/dependent-results/a-returned-function-parameter-takes-no-capturing-closure.hd	type	reject	lang/13-values-and-references.md#r-ref.local.escape.fn-capture
 lang/references/dependent-results/dependent-result-capture-static.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.static.fn-conjunction
 lang/references/dependent-results/dependent-result-trait.hd	type	accept	lang/13-values-and-references.md#r-ref.dep.trait
