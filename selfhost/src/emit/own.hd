@@ -96,7 +96,7 @@ pub fn reason_at(em: &Em, i: u32) -> Reason?:
         return .Some(from_word(b.extra[usize(b.b[k]) + 4]))
     if t == tag.DROP:
         return .Some(from_word(b.b[k]))
-    if t == tag.READ && b.b[k] == READ_COPY:
+    if t == tag.READ && b.read_mode(k) == READ_COPY:
         return .Some(.Conservative("copy read"))
     counts := [
         (tag.CALL, "Call"),
@@ -471,7 +471,7 @@ pub fn lent_portion(em: &Em, t: u32) -> u8?:
 ## fields stay with the caller while the unique ones beside them move.
 ## O(arguments + parameters).
 fn input_carriers(em: &mut Em, callee: u32, args: &List[u32]) -> Result[List[List[Lent]], string]:
-    let (list, _, _) = provider.function(em, em.ty_of(callee))?
+    let (list, _, _) = provider.function(&em.link.cx, em.ty_of(callee))?
     params := em.link.cx.pool.list_items(list)
     em.steps += u64(args.len() + params.len())
     let mut out: List[List[Lent]] = []
@@ -744,7 +744,7 @@ fn taken_in(em: &mut Em, blk: u32) -> *Map[u32, List[Taken]]:
     em.steps += u64(members.len())
     for k in 0..members.len():
         m := usize(members[k])
-        if b.tags[m] != tag.DROP && (b.tags[m] != tag.READ || b.b[m] != READ_MOVE):
+        if b.tags[m] != tag.DROP && (b.tags[m] != tag.READ || b.read_mode(m) != READ_MOVE):
             continue
         let .Some(p) = b.decode_place(b.a[m]) else:
             continue

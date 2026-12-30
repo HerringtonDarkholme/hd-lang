@@ -105,7 +105,7 @@ pub fn uses(em: &mut Em, v: u32) -> u32:
 ## The words of the place that value `x` reads, when it is a read that
 ## moves nothing. A bare local has none of its own: its place word is it.
 pub fn read_words(b: &Body, x: u32) -> List[u32]?:
-    if b.tags[usize(x)] != tag.READ || b.b[usize(x)] == READ_MOVE:
+    if b.tags[usize(x)] != tag.READ || b.read_mode(usize(x)) == READ_MOVE:
         return .None
     p := b.decode_place(b.a[usize(x)])?
     .Some(p.words().unwrap_or([b.a[usize(x)]]))

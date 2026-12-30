@@ -15,7 +15,7 @@ use std.mem.replace
 use std.ops.FnMut
 use pkg.emit.adapter
 use pkg.emit.arith.{OPERATOR, operate}
-use pkg.emit.boundary.{Census, census, holds_blocks}
+use pkg.emit.boundary.{Census, census}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.chain.{Chains, chain, find_runs}
@@ -106,6 +106,7 @@ use pkg.tir.body.{
     Place,
     Proj,
     READ_BORROW,
+    READ_MODE,
     READ_MOVE,
     RETURN_BORROWED,
     RETURN_CANCELLED,
@@ -476,16 +477,18 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
 # calls reach other code in each, and a pass writes what the calls say into the
 # rows of the function.
 fn apart(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
-    let mut had = Had {}
+    let mut had = Had { first: List::filled(usize(link.body_count()), NONE) }
     for k in 0..insts.len():
         had.add(link, &mut insts[k])
         match adapts.get_mut(&k).and_then(fn(gives): gives.call.as_mut()):
             .Some(call) => had.add(link, call)
             .None => pass
 
-# How many functions each sub-body of a body has so far, and the bodies past
-# the first that each body has for them.
+# The functions that each body has so far: the sub-body of its first one, as most
+# have no other; how many each sub-body has of a body with more; and the bodies
+# past the first that each body has for them.
 struct Had:
+    first: List[u32]
     made: Map[(u32, u32), usize] = {}
     more: Map[u32, List[u32]] = {}
 
@@ -493,7 +496,11 @@ impl Had:
     fn add(&mut self, link: &mut Link, inst: &mut Inst) -> void:
         let .Some(at) = inst.body else:
             return
-        count := self.made.get_or_insert((at, inst.sub), 0)
+        first := self.first[usize(at)]
+        if first == NONE:
+            self.first[usize(at)] = inst.sub
+            return
+        count := self.made.get_or_insert((at, inst.sub), if first == inst.sub: 1 else: 0)
         nth := *count
         *count += 1
         if nth == 0:
@@ -520,7 +527,7 @@ fn asked['a](inst: &'a Inst, gives: (&'a Adapts)?) -> List[Ask['a]]:
 ## it: what tests and the step counts of `bin/emit_steps.hd` start from.
 pub fn em_of_body(b: Body) -> Em:
     let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
-    em.know(0, b)
+    em.add_body(0, b, &[]).unwrap()
     em.b = em.bodies[&0]
     em.facts = em.facts_of[&0]
     em
@@ -731,7 +738,7 @@ impl Em:
         address := if self.link.on(WASM64): I64 else: I32
         let mut params: List[u8] = []
         if self.sub != 0:
-            let (result, suspends) = provider.signature(self, self.ty_of(made_by))?
+            let (result, suspends) = provider.signature(&self.link.cx, self.ty_of(made_by))?
             suspending = suspends
             ret = result
             plocals = self.b.sub_param_locals(usize(self.sub))
@@ -830,7 +837,7 @@ impl Em:
             arrivals.extend(closure.arrivals(self, made_by))
         if suspending && points && indirect.holds_any(self, &arrivals):
             susp.keep_blocks(self)
-        indirect.open(self, &arrivals)?
+        indirect.open(self)?
         if suspending:
             susp.keep_arrivals(self, &arrivals)?
         loan.open(self, inst.kept, inst.lent)?
@@ -1035,15 +1042,15 @@ impl Em:
             quiet := self.link.sites.quiet(at, &b)
             found := copied.reasons(&mut self.link.cx, &b, &*counts, &*quiet)
             self.copy_reasons[at] = box(found)
-        linked.run(&mut self.link, at, &mut b, asks)?
-        self.know(at, b)
+        let (f, blocks) = linked.run(&mut self.link, at, &mut b, asks)?
+        self.know(at, b, f, blocks)
         .Ok(())
 
-    # Keeps `b` as body `at` with what it says of itself.
-    fn know(&mut self, at: u32, b: Body) -> void:
-        f := facts(&b, &self.link.sites.counts(at, &b).owned)
+    # Keeps `b` as body `at` with its facts `f`. `blocks`: some type of it is
+    # one that no register holds.
+    fn know(&mut self, at: u32, b: Body, f: Facts, blocks: bool) -> void:
         let mut found = census(&mut self.link.cx, &b, &f)
-        found.blocks = holds_blocks(&mut self.link.cx, &b)
+        found.blocks = blocks
         self.census_of[at] = box(found)
         self.facts_of[at] = box(f)
         self.steps += u64(b.len())
@@ -1625,7 +1632,7 @@ impl Em:
             self.code.f.reason = own.reason_at(self, i)
         loan.access(self, i)?
         if t == tag.READ:
-            return self.read(i, a, w)
+            return self.read(i, a, w & READ_MODE)
         if t == tag.STORE:
             return self.store_place(i, a, w)
         if t == tag.REF:

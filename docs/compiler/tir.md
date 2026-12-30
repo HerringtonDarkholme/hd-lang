@@ -542,7 +542,8 @@ pub struct Body {
     // the ownership passes' output, empty in the checker's TIR; the wire's owned section
     pub exit_drops: Vec<(SubId, LocalId)>, // the exit set
     pub storage: Vec<(SubId, LocalId, Storage)>, // where a local lives when not in Wasm locals
-                                        // and, in a link's copy, the drop flags after its value
+                                        // and, in a link's copy, the drop flags after its value,
+                                        // and where each local that no register holds lies
     pub cancel: Vec<(u32, u32)>,        // each suspension point's cancel block: (point, block)
     pub forwarded_reads: Vec<(u32, u32)>, // unary RC forwarding identities
     pub tail_calls: Vec<u32>,           // calls a release build may lower as tail calls
@@ -811,7 +812,7 @@ dereference writes or addresses a referent, not the local, and the passes and th
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
-| `Read` | a: place, b: `ReadMode` (`Use` from the checker; `Copy`, `Move` or `Borrow` after the ownership passes) | the place's type; the value at the place |
+| `Read` | a: place, b: `ReadMode` (`Use` from the checker; `Copy`, `Move` or `Borrow` after the ownership passes); in a link's copy also whether the value is the bytes where they lie, and whether only its tag and parts of a variant are read (`selfhost/src/memory/reads.hd`) | the place's type; the value at the place |
 | `Store` | a: place, b: value | `void`; replaces the value at the place. The place is writable (invariant 21) |
 | `Ref` | a: place, b: `0` shared or `1` mutable (`REF_MUT` in `selfhost/src/tir/body.hd`), plus `8` (`REF_LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`REF_TAKES`) after the move pass, and `16` (`REF_FRAME`) after insertion for a frame local's (`own/frame.hd`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
 

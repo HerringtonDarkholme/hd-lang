@@ -89,6 +89,13 @@ pub let READ_USE: u32 = 0
 pub let READ_COPY: u32 = 1
 pub let READ_MOVE: u32 = 2
 pub let READ_BORROW: u32 = 3
+## The bits of a `Read`'s `b` word that hold its mode, and those that a link
+## adds to its own copy of a body (`pkg.memory.reads`): its value is the bytes
+## where they lie, not a copy of them, since nothing writes them while it lasts;
+## and what reads it only decides on its tag or takes parts of a variant.
+pub let READ_MODE: u32 = 3
+pub let READ_IN_PLACE: u32 = 4
+pub let READ_BY_TAG: u32 = 8
 ## Each read mode's name in the text form.
 pub let READ_NAMES: List[string] = ["use", "copy", "move", "borrow"]
 
@@ -622,6 +629,10 @@ impl Body:
             return []
         from := usize(start) + 1
         self.extra.slice(from, from + usize(len))
+
+    ## The mode of `Read` `i`.
+    pub fn read_mode(&self, i: usize) -> u32:
+        self.b[i] & READ_MODE
 
     ## The type of value word `v`; `.None` when it names no row.
     pub fn value_ty(&self, v: u32) -> u32?:

@@ -3,18 +3,36 @@
 ## and cannot see broken: it would write or read the wrong bytes.
 ##
 ## Cost: linear in the body.
+use std.cmp.min
+use pkg.emit.facts.part_use
 use pkg.emit.layout.Cx
+use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER, holds_blocks}
+use pkg.memory.reads.effects
+use pkg.memory.ways.last_through
+use pkg.own.shape.is_borrow
 use pkg.own.storage.IN_SLOT
-use pkg.tir.body.{Body, FLAG_PATHS, L_UNREAD_SLOT, STORED_IN}
+use pkg.tir.body.{
+    Body,
+    FLAG_PATHS,
+    L_UNREAD_SLOT,
+    LOWERED,
+    READ_BY_TAG,
+    READ_IN_PLACE,
+    STORED_IN,
+    is_const,
+}
 use pkg.tir.facts.{local_in_place, shares}
+use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag
-use pkg.tir.topo.{subs, view}
+use pkg.tir.topo.{Topology, subs, topology, view}
+use pkg.types.intern.NONE
 
 ## What is wrong with `b`, `.None` for nothing.
 pub fn check(cx: &mut Cx, b: &Body) -> string?:
-    match stored(cx, b):
-        .None => flagged(cx, b)
-        found => found
+    stored(cx, b)
+        .or_else(fn(): flagged(cx, b))
+        .or_else(fn(): housed(cx, b))
+        .or_else(fn(): lasts(cx, b))
 
 # A local whose storage a thin reference takes has a row that says where it
 # lives, in the sub-body of the reference. A closure's own copy of a capture
@@ -42,7 +60,8 @@ fn stored(cx: &Cx, b: &Body) -> string?:
 
 # The flags after a value of a type with a `Drop` hook: every body that shares
 # the local reads the same ones, a cell has all, as what frees it knows its
-# type alone, and a statement of a part's flag has one to write.
+# type alone, and a statement of a part's flag has one to write. A home has
+# none: ownership gives a local that needs a flag a slot.
 fn flagged(cx: &mut Cx, b: &Body) -> string?:
     let mut kinds: Map[u32, u8] = {}
     for (_, l, kind) in &b.storage:
@@ -55,6 +74,10 @@ fn flagged(cx: &mut Cx, b: &Body) -> string?:
                 return .Some("\$$l has drop flags and no hook")
             continue
         flags := kind & ~STORED_IN
+        if kind & STORED_IN >= IN_HOME:
+            if flags != 0:
+                return .Some("the home of \$$l has drop flags")
+            continue
         if kind & STORED_IN != IN_SLOT && flags != FLAG_PATHS:
             return .Some("the cell of \$$l has not every drop flag")
         if kinds.insert(l, flags).unwrap_or(flags) != flags:
@@ -72,3 +95,183 @@ fn flagged(cx: &mut Cx, b: &Body) -> string?:
                 return .Some("%$i names a part's flag that its slot does not have")
             _ => pass
     .None
+
+# What a function does with a local of a type that no register holds: how often
+# it writes all of it, the last such store, and what writes a part.
+struct Writes:
+    whole: u32 = 0
+    store: u32 = NONE
+    part: u32 = NONE
+
+# Each local of a type that no register holds has a row in each function that
+# reads or writes it. What a function was given in memory, it does not write; and
+# a local that only names what lies in another one names bytes that stay.
+fn housed(cx: &mut Cx, b: &Body) -> string?:
+    let mut kinds: Map[(u32, u32), u8] = {}
+    let homes = false
+    for (sub, l, kind) in &b.storage:
+        kinds[(sub, l)] = kind & STORED_IN
+        if kind & STORED_IN >= IN_HOME:
+            homes = true
+            if !cx.is_block(b.local_ty[usize(l)]):
+                return .Some("\$$l has a home and fits registers")
+    if !homes && !holds_blocks(cx, b):
+        return .None
+    sub := subs(b)
+    let mut writes: Map[(u32, u32), Writes] = {}
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t != tag.READ && t != tag.STORE:
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        if !kinds.contains_key(&(sub[i], l)) && cx.is_block(b.local_ty[usize(l)]):
+            return .Some("no row says where \$$l lies, which %$i names")
+        if t == tag.READ || p.has_deref(b):
+            continue
+        w := writes.get_or_insert((sub[i], l), Writes {})
+        if p.whole():
+            w.whole += 1
+            w.store = u32(i)
+        else:
+            w.part = u32(i)
+    for (sub, l, _) in &b.storage:
+        kind := kinds[&(sub, l)]
+        none := Writes {}
+        w := writes.get(&(sub, l)).unwrap_or(&none)
+        if kind == GIVEN && (w.whole != 0 || w.part != NONE):
+            return .Some("\$$l is written in the memory it was given in")
+        if kind != NAMES_ANOTHER:
+            continue
+        v := if w.whole == 1 && w.part == NONE: b.b[usize(w.store)] else: NONE
+        if v == NONE || !is_borrow(b, v):
+            return .Some("\$$l names no other local by one borrow")
+        let .Some(from) = local_in_place(b, b.a[usize(v)]) else:
+            return .Some("\$$l names a place in no local")
+        of := writes.get(&(sub, from)).unwrap_or(&none)
+        still := of.part == NONE && of.whole <= 1
+        if !still || from >= l || kinds.get(&(sub, from)).copied().unwrap_or(0) < IN_HOME:
+            return .Some("\$$l names the bytes of \$$from, which may change")
+    .None
+
+# Nothing writes the bytes that a read gives where they lie before the last use
+# of its value, and all that uses one read by its tag takes a part of it. What
+# code outside the function reaches may change at any statement that runs some,
+# but for a loan and for what no one may write. A write counts here when it is a
+# statement of the read's own block: one inside another statement may leave
+# before the use.
+#
+# Cost: linear, and a binary search for each use.
+fn lasts(cx: &mut Cx, b: &Body) -> string?:
+    let any = false
+    for i in 0..b.len():
+        any = any || b.tags[i] == tag.READ && b.b[i] & READ_IN_PLACE != 0
+    # A count shim's body only counts.
+    if !any || b.phase == LOWERED:
+        return .None
+    topo := topology(b)
+    # The statements that store to each local, by block and in order, and with
+    # no local those that may write what others reach.
+    let mut found: List[(u32, u32, u32, u32)] = []
+    for i in 0..b.len():
+        if topo.blk[i] == NONE:
+            continue
+        if effects(b.tags[i])._0:
+            found.push((topo.blk[i], NONE, topo.pos[i], u32(i)))
+        if b.tags[i] != tag.STORE:
+            continue
+        match local_in_place(b, b.a[i]):
+            .Some(l) => found.push((topo.blk[i], l, topo.pos[i], u32(i)))
+            .None => pass
+    found.sort()
+    let mut writes: Map[(u32, u32), List[(u32, u32)]] = {}
+    for (blk, l, pos, i) in &found:
+        writes.get_or_insert((blk, l), []).push((pos, i))
+    from := origins(b)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        if b.tags[i] == tag.LOAN_END:
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            v := op.value
+            if is_const(v) || b.tags[usize(v)] != tag.READ || b.b[usize(v)] & READ_IN_PLACE == 0:
+                continue
+            if b.b[usize(v)] & READ_BY_TAG != 0 && part_use(b, i) != v:
+                return .Some("%$i takes all of %$v, which is read by its tag")
+            blk := topo.blk[usize(v)]
+            first := from[usize(v)]
+            home := local_in_place(b, b.a[usize(first)])
+            let .Some(rows) = writes.get(&(blk, home.unwrap_or(NONE))) else:
+                continue
+            let .Some(at) = statement_of(b, &topo, blk, u32(i)) else:
+                continue
+            k := rows.partition_point(fn(r): r._0 < at)
+            if k == 0:
+                continue
+            let (pos, by) = rows[k - 1]
+            if pos <= topo.pos[usize(v)]:
+                continue
+            breaks := match home:
+                .Some(_) => overlap(b, b.a[usize(by)], b.a[usize(first)])
+                .None => may_change(cx, b, first)
+            if breaks:
+                return .Some("%$by may write what %$v reads in place before %$i uses it")
+    .None
+
+# For each read in place, the one whose bytes it lies in: a part of a value read
+# in place lies in what that value does.
+fn origins(b: &Body) -> List[u32]:
+    let mut from = [for i in 0..u32(b.len()) => i]
+    for i in 0..b.len():
+        if b.tags[i] != tag.READ || b.b[i] & READ_IN_PLACE == 0:
+            continue
+        p := view(b, b.a[i])
+        match p.value():
+            .Some(v) if (
+                !p.has_deref(b)
+                && !is_const(v)
+                && b.tags[usize(v)] == tag.READ
+                && b.b[usize(v)] & READ_IN_PLACE != 0
+            ) =>
+                from[i] = from[usize(v)]
+            _ => pass
+    from
+
+# Whether code outside the function may write what read `v` names while its
+# value lasts: it is no loan and no part of a value, and the reference that it
+# goes through lets others write or its target's counts change.
+fn may_change(cx: &mut Cx, b: &Body, v: u32) -> bool:
+    if is_borrow(b, v):
+        return false
+    let .Some(p) = b.decode_place(b.a[usize(v)]) else:
+        return true
+    root := match p.root:
+        .Local(l) => b.local_ty[usize(l)]
+        .Value(from) if !p.proj.contains(&.Deref) => return false
+        .Value(from) => b.value_ty(from).unwrap_or(NONE)
+        _ => return true
+    match last_through(cx, root, &p.proj):
+        .Ok(.Some(d)) => cx.ref_mutable(d.ty) || cx.needs_drop(d.target)
+        _ => true
+
+# The position in block `blk` of the statement that holds instruction `i`.
+fn statement_of(b: &Body, topo: &Topology, blk: u32, i: u32) -> u32?:
+    if topo.blk[usize(i)] == blk:
+        return .Some(topo.pos[usize(i)])
+    list := b.record(b.a[usize(blk)])
+    k := list.partition_point(fn(m): *m < i)
+    let .Some(m) = list.get(k) else:
+        return .None
+    if topo.first[usize(m)] <= i: .Some(u32(k)) else: .None
+
+# Whether place words `p` and `q` of one local share bytes: one's path starts the
+# other's.
+fn overlap(b: &Body, p: u32, q: u32) -> bool:
+    let (p, q) = (view(b, p), view(b, q))
+    for k in 0..min(p.to - p.from, q.to - q.from):
+        if b.extra[p.from + k] != b.extra[q.from + k]:
+            return false
+    true

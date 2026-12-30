@@ -5,12 +5,10 @@
 ## its own copies bytes, once, with `memory.copy`.
 ##
 ## The bytes at a value's address stay as they are for as long as the value
-## is read. Each local of such a type, but for a cell, has a home: a slot of
-## the function's frame, or, for a parameter that the body only reads, its
-## caller's own memory (rustc's `LocalRef::Place`). A read of a home, or of
-## a place behind a reference, names the bytes where they lie when nothing
-## can write them before its last use, and else copies them to a room of the
-## frame.
+## is read. Where each local of such a type lies, and which reads of one name
+## the bytes there, the body says (`pkg.memory.homes`, `pkg.memory.reads`): a
+## home is a room of the function's frame, and any other read copies the bytes
+## to a room.
 ##
 ## A construction, a branch or a call whose value heads for a place writes it
 ## there: a plan walks back from each place to what fills it, as GHC's and
@@ -39,39 +37,26 @@ use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
 use pkg.emit.unit.Func
 use pkg.own.shape.borrowed_alias
 use pkg.hash.xxh3.Hash128
-use pkg.tir.body.{LOWERED, Place, PlaceRoot, Proj, READ_BORROW, is_const}
+use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER}
+use pkg.memory.ways
+use pkg.tir.body.{PlaceRoot, Proj, READ_IN_PLACE, STORED_IN, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use std.mem.replace
-
-## Where one block's instructions may write memory.
-struct Order:
-    ## For each place in the block, the first at or after it that may write a
-    ## place some code outside the function reaches.
-    any: List[u32]
-    ## The same for one that may write a home.
-    home: List[u32]
 
 ## The values one function keeps or writes in memory.
 pub struct Homes:
     ## Each local with a home: the local that holds an address, and the bytes
     ## past it.
     pub locals: Map[u32, (u32, u32)] = {}
-    ## Those whose bytes stay as they are once the value is whole.
-    fixed: Map[u32, bool] = {}
+    # Those that only name what lies in another one.
+    named: Map[u32, bool] = {}
     ## The parameter that holds the address the result goes to, and the
     ## result's type.
     pub result: (u32, u32)? = .None
     ## The values planned in place, and those written there already.
     pub placed: Map[u32, (u32, u32)] = {}
     written: Map[u32, bool] = {}
-    ## The borrowed reads that a local only names again.
-    aliased: Map[u32, bool] = {}
-    ## The values that some part is moved out of, with zeros left there, and
-    ## the `Drop` of each block.
-    emptied: Map[u32, bool] = {}
-    drops: Map[u32, u32] = {}
-    orders: Map[u32, *Order] = {}
     ## The static data of each literal asked about.
     constants: Map[u32, DataAddr?] = {}
 
@@ -250,15 +235,17 @@ pub fn landed(em: &mut Em, i: u32) -> Result[void, string]:
 
 # Reads and stores.
 
-## `Read` `i` of a block `off` bytes past the address in local `at`, which
-## `p` names: the address itself while the bytes there stay as they are, else
-## a copy.
-pub fn read(em: &mut Em, i: u32, p: &Place, at: u32, off: u32) -> Result[void, string]:
-    own := em.homes.placed.contains_key(&i) || em.homes.emptied.contains_key(&i)
-    if !own && (steady(em, i, p)? || quiet(em, i, p)):
+## `Read` `i` of a block `off` bytes past the address in local `at`: the
+## address itself where the read says that the bytes there stay, else a copy.
+pub fn read(em: &mut Em, i: u32, at: u32, off: u32) -> Result[void, string]:
+    if in_place(em, i) && !em.homes.placed.contains_key(&i):
         address(em, at, off)
         return em.store(i)
     copied(em, i, at, off)
+
+## Whether what `Read` `i` gives is the bytes where they lie.
+pub fn in_place(em: &Em, i: u32) -> bool:
+    em.b.b[usize(i)] & READ_IN_PLACE != 0
 
 ## Gives value `i`, a block, a copy of the bytes `off` past the address in
 ## local `at`, where it is planned.
@@ -267,118 +254,6 @@ pub fn copied(em: &mut Em, i: u32, at: u32, off: u32) -> Result[void, string]:
     to := destination(em, i, t)?
     em.code.copy(to, (at, off), memory(em, t)?.size)
     landed(em, i)
-
-## Whether nothing writes the bytes at `p` while value `i`, read there, lasts.
-fn steady(em: &mut Em, i: u32, p: &Place) -> Result[bool, string]:
-    # A count shim's body only counts.
-    if em.b.phase == LOWERED:
-        return .Ok(true)
-    parts := !em.susp.on && !em.facts.whole[usize(i)]
-    if p.proj.contains(&Proj.Deref):
-        return .Ok(parts && place.lent(em, i, p)?)
-    .Ok(
-        match p.root:
-            .Value(v) => !em.homes.emptied.contains_key(&v) && !em.lazies.contains_key(&v)
-            .Local(l) if em.homes.locals.contains_key(&l) =>
-                em.homes.fixed.contains_key(&l) || parts && em.b.b[usize(i)] == READ_BORROW
-            _ => false
-    )
-
-## Whether nothing reads `i`, read at `p`, or its one use comes before
-## anything that may write there, and itself is done with the bytes before it
-## writes any.
-fn quiet(em: &mut Em, i: u32, p: &Place) -> bool:
-    n := uses(em, i)
-    if n == 0 && !em.homes.drops.contains_key(&i):
-        return true
-    if n != 1:
-        return false
-    let user = em.facts.last_user[usize(i)]
-    if user == NONE:
-        user = em.homes.drops.get(&i).copied().unwrap_or(NONE)
-    blk := em.facts.blk[usize(i)]
-    if user == NONE || blk == NONE || em.facts.blk[usize(user)] != blk:
-        return false
-    # Only this function's own code writes a home.
-    let home = false
-    match p.root:
-        .Local(l) => home = em.homes.locals.contains_key(&l) && !p.proj.contains(&Proj.Deref)
-        _ => pass
-    let (from, to) = (em.facts.pos[usize(i)] + 1, em.facts.pos[usize(user)])
-    if to < from:
-        return false
-    order := order_of(em, blk)
-    next := if home: order.home[usize(from)] else: order.any[usize(from)]
-    if next < to:
-        return false
-    t := em.b.tags[usize(user)]
-    if t == tag.NEW_STRUCT:
-        return em.link.cx.newtype(em.b.ty[usize(user)]).is_none()
-    if t == tag.NEW_TUPLE || t == tag.NEW_VARIANT || t == tag.DROP:
-        return true
-    if t == tag.READ:
-        return !is_block(em, em.ty_of(user))
-    if t == tag.STORE:
-        return home || !own.store_releases(em, user)
-    if t == tag.RETURN:
-        return em.homes.result.is_some()
-    home && (t == tag.CALL || t == tag.CALL_VALUE || t == tag.DEFAULT_CALL)
-
-## Block `blk`'s order, made at its first use.
-fn order_of(em: &mut Em, blk: u32) -> *Order:
-    match em.homes.orders.get(&blk):
-        .Some(got) => return *got
-        .None => pass
-    b := em.b
-    items := b.record(b.a[usize(blk)])
-    n := items.len()
-    let mut any: List[u32] = List::filled(n + 1, u32(n))
-    let mut home: List[u32] = List::filled(n + 1, u32(n))
-    let k = n
-    while k > 0:
-        k -= 1
-        let (writes, own_writes) = effects(em, items[k])
-        any[k] = if writes: u32(k) else: any[k + 1]
-        home[k] = if own_writes: u32(k) else: home[k + 1]
-    em.steps += u64(n)
-    made := box(Order { any, home })
-    em.homes.orders[blk] = made
-    made
-
-## Whether instruction `i` may write memory that other code reaches, and
-## whether it may write a home.
-fn effects(em: &Em, i: u32) -> (bool, bool):
-    t := em.b.tags[usize(i)]
-    still := (
-        t == tag.READ
-        || t == tag.PRIM
-        || t == tag.VECTOR
-        || t == tag.REF
-        || t == tag.NEW_STRUCT
-        || t == tag.NEW_TUPLE
-        || t == tag.NEW_VARIANT
-        || t == tag.COERCE
-        || t == tag.RETAIN
-        || t == tag.ITEM_REF
-        || t == tag.LOAN_BEGIN
-        || t == tag.LOAN_END
-        || t == tag.LOAN_CLOSE
-        || t == tag.FLAG_SET
-        || t == tag.FLAG_CLEAR
-        || t == tag.IS
-    )
-    if still:
-        return (false, false)
-    called := (
-        t == tag.CALL
-        || t == tag.CALL_VALUE
-        || t == tag.DEFAULT_CALL
-        || t == tag.DROP
-        || t == tag.RELEASE
-        || t == tag.PROVIDER_GET
-        || t == tag.CONTEXT_NEW
-    )
-    (true, !called)
 
 ## Emits `Store` `i` of `v` in a local with a home, or in a part of it: a
 ## value written there already is done. Whether `i` is one.
@@ -393,14 +268,14 @@ pub fn store(em: &mut Em, i: u32, v: u32) -> Result[bool, string]:
         return .Ok(false)
     if p.proj.contains(&Proj.Deref):
         return .Ok(false)
-    if v == NONE || em.homes.aliased.contains_key(&v):
+    if v == NONE || em.homes.named.contains_key(&l):
         return .Ok(true)
     if em.diverges(v):
         em.code.op(op.UNREACHABLE)
         return .Ok(true)
-    let .Some(path) = place.fields(&p.proj) else:
+    let .Some(path) = ways.fields(&p.proj) else:
         return .Err("a store to a payload")
-    let (t, part) = place.fold(em, em.b.local_ty[usize(l)], &path)?
+    let (t, part) = ways.fold(&mut em.link.cx, em.b.local_ty[usize(l)], &path)?
     to := off + part.offset
     if em.homes.lies_at(v, at, to):
         return .Ok(true)
@@ -435,18 +310,6 @@ pub fn clear(em: &mut Em, l: u32) -> Result[bool, string]:
 
 # Plans.
 
-## What the body does with one local kept by address: its whole stores, the
-## last one and its value, and whether it writes a part, reads the local
-## whole, moves it or drops it.
-struct Seen:
-    stores: u32 = 0
-    store: u32 = NONE
-    value: u32 = NONE
-    parts: bool = false
-    whole: bool = false
-    moved: bool = false
-    dropped: bool = false
-
 ## Whether the function holds a value kept by address: a local, or what an
 ## instruction gives. A lent parameter's bytes may lie in a frame that a
 ## resumed body outlives, so such a body needs one of its own.
@@ -466,113 +329,38 @@ pub fn holds_any(em: &mut Em, plocals: &List[u32]) -> bool:
                 return true
     false
 
-## Finds the function's locals kept by address and gives each its home:
-## `plocals`, its parameters and captures, whose locals hold the addresses
-## they came at, stay there while the body only reads them.
-pub fn open(em: &mut Em, plocals: &List[u32]) -> Result[void, string]:
-    if !em.census.blocks:
-        return .Ok(())
-    b := em.b
-    let mut seen: Map[u32, Seen] = {}
-    let mut params: Map[u32, bool] = {}
-    for l in plocals:
-        params[*l] = true
-        if is_block(em, b.local_ty[usize(*l)]) && !em.is_cell(*l):
-            seen[*l] = Seen {}
-    rows := em.facts.rows[usize(em.sub)].clone()
-    em.steps += u64(rows.len())
-    for row in &rows:
-        i := usize(*row)
-        t := b.tags[i]
-        if t == tag.INTRINSIC && b.a[i] == tag.I_EMPTY:
-            empties(em, em.emptied(*row))
+## Gives each local kept by address the bytes that its storage row says. A
+## parameter or a capture that the body only reads stays where it came, but in
+## a body that waits, which its caller's frame may not outlive.
+pub fn open(em: &mut Em) -> Result[void, string]:
+    rows := em.facts.storage[usize(em.sub)].clone()
+    for (l, kind) in rows:
+        if kind & STORED_IN < IN_HOME:
             continue
-        if t == tag.CLOSURE:
-            # A capture that takes the count leaves zeros.
-            for l in &closure.moves(em, *row):
-                if !em.is_cell(*l) && is_block(em, b.local_ty[usize(*l)]):
-                    let mut s = seen.remove(l).unwrap_or(Seen {})
-                    s.parts = true
-                    seen[*l] = s
-            continue
-        if t != tag.READ && t != tag.STORE && t != tag.REF && t != tag.DROP && t != tag.LOAN_END:
-            continue
-        let .Some(p) = b.decode_place(b.a[i]) else:
-            continue
-        let .Local(l) = p.root else:
-            match p.root:
-                .Value(v) if t == tag.DROP && p.proj.is_empty() => em.homes.drops[v] = *row
-                _ => pass
-            continue
-        if em.is_cell(l) || !is_block(em, b.local_ty[usize(l)]):
-            continue
-        let mut s = seen.remove(&l).unwrap_or(Seen {})
-        whole := p.proj.is_empty()
-        if t == tag.STORE && whole:
-            s.stores += 1
-            s.store = *row
-            s.value = b.b[i]
-        else if t == tag.STORE:
-            s.parts = true
-        else if t == tag.READ:
-            s.whole = s.whole || whole
-            s.moved = s.moved || b.b[i] != READ_BORROW
-        else if t == tag.DROP:
-            s.dropped = true
-        else if t == tag.REF:
-            s.whole = true
-        seen[l] = s
-    let mut order = [for l in seen.keys() => *l]
-    order.sort()
-    for l in order:
-        s := &seen[&l]
-        given := params.contains_key(&l)
-        size := memory(em, b.local_ty[usize(l)])?.size
-        still := !s.parts && s.stores <= (if given: 0 else: 1)
-        if given && still && em.susp.slots == 0:
-            em.homes.locals[l] = (em.locals[&l][0], 0)
-            em.homes.fixed[l] = true
-            continue
-        match again(em, l, s)?:
-            .Some(at) if !given && still =>
-                em.homes.locals[l] = at
-                em.homes.fixed[l] = true
-                em.homes.aliased[s.value] = true
-                continue
-            _ => pass
-        em.homes.locals[l] = room(em, size)
-        if still:
-            em.homes.fixed[l] = true
+        em.homes.locals[l] = if kind == GIVEN && em.susp.slots == 0:
+            (em.locals[&l][0], 0)
+        else if kind == NAMES_ANOTHER:
+            named(em, l)?
+        else:
+            size := memory(em, em.b.local_ty[usize(l)])?.size
+            room(em, size)
     .Ok(())
 
-## Notes the value that the place word `w` of an `Empty` leaves zeros in.
-fn empties(em: &mut Em, w: u32) -> void:
-    match em.b.decode_place(w).map(fn(p): p.root):
-        .Some(.Value(v)) => em.homes.emptied[v] = true
-        _ => pass
-
-## The home of local `l` that only borrows what another home holds: its one
-## store's value is a borrowed read of fields of a local before it.
-fn again(em: &mut Em, l: u32, s: &Seen) -> Result[(u32, u32)?, string]:
-    v := s.value
-    if s.stores != 1 || !is_inst(v) || s.moved || s.dropped || s.whole:
-        return .Ok(.None)
-    if em.b.tags[usize(v)] != tag.READ || em.b.b[usize(v)] != READ_BORROW || uses(em, v) != 1:
-        return .Ok(.None)
-    if em.facts.captured.contains_key(&l):
-        return .Ok(.None)
-    let .Some(p) = em.b.decode_place(em.b.a[usize(v)]) else:
-        return .Ok(.None)
-    let .Local(from) = p.root else:
-        return .Ok(.None)
-    let .Some((at, off)) = em.homes.locals.get(&from).copied() else:
-        return .Ok(.None)
-    let .Some(path) = place.fields(&p.proj) else:
-        return .Ok(.None)
-    if !em.homes.fixed.contains_key(&from):
-        return .Ok(.None)
-    let (_, part) = place.fold(em, em.b.local_ty[usize(from)], &path)?
-    .Ok(.Some((at, off + part.offset)))
+## The bytes of local `l`, which only names fields of another: the one its
+## store's value reads.
+fn named(em: &mut Em, l: u32) -> Result[(u32, u32), string]:
+    em.homes.named[l] = true
+    b := em.b
+    read := usize(b.b[usize(em.facts.declared[usize(l)])])
+    let .Some(p) = b.decode_place(b.a[read]) else:
+        return .Err("a malformed place")
+    match (p.root, ways.fields(&p.proj)):
+        (.Local(from), .Some(path)) =>
+            let .Some((at, off)) = em.homes.locals.get(&from).copied() else:
+                return .Err("a local that names one with no home")
+            let (_, part) = ways.fold(&mut em.link.cx, b.local_ty[usize(from)], &path)?
+            .Ok((at, off + part.offset))
+        _ => .Err("a local that names no other one")
 
 ## Copies each parameter kept by address that the body writes, or that its
 ## caller's frame may not outlive, to its home.
@@ -612,7 +400,7 @@ pub fn plan(em: &mut Em, tail: u32) -> Result[void, string]:
         if b.tags[usize(*i)] != tag.STORE || !is_inst(b.b[usize(*i)]):
             continue
         v := b.b[usize(*i)]
-        if em.homes.aliased.contains_key(&v) || uses(em, v) != 1:
+        if uses(em, v) != 1:
             continue
         # A declaration's place holds nothing before it.
         let .Some(p) = b.decode_place(b.a[usize(*i)]) else:
@@ -621,6 +409,7 @@ pub fn plan(em: &mut Em, tail: u32) -> Result[void, string]:
             continue
         if (
             !p.proj.is_empty()
+            || em.homes.named.contains_key(&l)
             || em.facts.declared[usize(l)] != *i
             || em.loan_locals.contains_key(&l)
             || own.store_releases(em, *i)

@@ -80,6 +80,13 @@ impl Facts:
     pub fn uses(&self, b: &Body, v: u32) -> u32:
         self.operands[operand_at(b, v)]
 
+    ## Takes `rows` for where the locals live.
+    pub fn place(&mut self, rows: &List[(u32, u32, u8)]) -> void:
+        for ls in &mut self.storage:
+            ls.clear()
+        for (s, l, kind) in rows:
+            self.storage[usize(s)].push((l, kind))
+
 ## How a use treats its value's count: it leaves it, or takes it; or, for a
 ## block's tail, the block's owner may; or a context takes provider
 ## `k` of a key's trait, by [`GIVES`]` + k`.
@@ -133,8 +140,7 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
         f.labelled[*l] = true
     for l in &b.cap_local:
         f.captured[*l] = true
-    for (s, l, kind) in &b.storage:
-        f.storage[usize(s)].push((l, kind))
+    f.place(&b.storage)
     for (s, l) in &b.exit_drops:
         f.exits[usize(s)].push(l)
     for ls in &mut f.exits:
@@ -157,7 +163,7 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
             match view(b, b.a[i]).root:
                 .Local(l) => f.stored[usize(l)] = true
                 _ => pass
-        else if t == tag.DROP || t == tag.READ && b.b[i] == READ_MOVE:
+        else if t == tag.DROP || t == tag.READ && b.read_mode(i) == READ_MOVE:
             p := view(b, b.a[i])
             if !p.whole():
                 match p.root:
@@ -315,7 +321,7 @@ pub fn whole_local(b: &Body, i: usize) -> u32:
 
 ## The one value instruction `i` uses only to decide on its tag, to reach a
 ## part of a variant or to end it, `NONE` for none.
-fn part_use(b: &Body, i: usize) -> u32:
+pub fn part_use(b: &Body, i: usize) -> u32:
     t := b.tags[i]
     if t == tag.SWITCH_TAG:
         return b.a[i]

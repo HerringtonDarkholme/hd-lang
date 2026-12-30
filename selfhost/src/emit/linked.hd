@@ -14,14 +14,22 @@
 ## instruction, by which the request names calls and loans.
 ##
 ## Cost: each pass is linear in the body and in the calls asked of it.
-use pkg.emit.request.{HELD, Inst, Link, PROMOTE_ARGS, ROOT, SUSPENDS}
+use pkg.emit.facts.{Facts, facts}
+use pkg.emit.provider.signature
+use pkg.emit.request.{GIVES, HELD, Inst, Link, PROMOTE_ARGS, ROOT, SUSPENDS, WORKER}
+use pkg.emit.signed.DynCall
+use pkg.emit.susp.may_wait
 use pkg.memory.by_value
 use pkg.memory.by_value.Takes
 use pkg.memory.flags
+use pkg.memory.homes
+use pkg.memory.homes.holds_blocks
+use pkg.memory.reads
+use pkg.memory.reads.Runs
 use pkg.memory.verify.check
 use pkg.tir.body.Body
 use pkg.tir.tag
-use pkg.tir.topo.subs
+use pkg.tir.topo.{is_await, subs}
 use pkg.types.intern.NONE
 
 ## What the link asks of one function of a body.
@@ -32,18 +40,77 @@ pub struct Ask['a]:
     pub cold: bool
 
 ## Runs the passes on `b`, the link's copy of its body `at`, whose functions
-## are `asks`.
-pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[void, string]:
+## are `asks`. Gives the body's facts, and whether some type of it is one that no
+## register holds.
+pub fn run(
+    link: &mut Link,
+    at: u32,
+    b: &mut Body,
+    asks: &List[Ask],
+) -> Result[(Facts, bool), string]:
     if link.verifies() && twice(asks):
         return .Err("two functions of one sub-body")
     let (calls, awaits) = (takes(link, b, asks), counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
+    let mut f = facts(b, &link.sites.counts(at, b).owned)
+    blocks := holds_blocks(&mut link.cx, b)
+    let mut kept: Map[(u32, u32), bool] = {}
+    let mut still: Map[(u32, u32), bool] = {}
+    if blocks:
+        for (sub, l, _) in &b.storage:
+            kept[(sub, l)] = true
+        still = homes.run(&mut link.cx, b, &f, &kept)
+        f.place(&b.storage)
+    how := runs(link, b, &f, asks)?
+    reads.run(&mut link.cx, b, &f, &still, kept, &how, blocks)?
     if link.verifies():
         match check(&mut link.cx, b):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
-    .Ok(())
+    .Ok((f, blocks))
+
+# What the link makes of each sub-body of `asks`.
+fn runs(link: &mut Link, b: &Body, f: &Facts, asks: &List[Ask]) -> Result[List[Runs?], string]:
+    let mut out: List[Runs?] = [for _ in &b.sub_root => .None]
+    for ask in asks:
+        let (sub, flags) = (ask.inst.sub, ask.inst.flags)
+        let mut how = Runs {}
+        if sub != 0:
+            let (_, suspends) = signature(&link.cx, b.ty[usize(f.made_by[usize(sub)])])?
+            how.suspends = suspends
+        else:
+            how.suspends = suspends(link, b, f, ask)
+            both := WORKER | GIVES
+            how.gives_there = flags & both == both && link.cx.is_block(ask.inst.ret)
+        out[usize(sub)] = .Some(how)
+    .Ok(out)
+
+# Whether the body's own function keeps a frame over a wait. One that only the
+# entry calls and that never waits ends on its first poll, so it is a plain
+# function.
+fn suspends(link: &mut Link, b: &Body, f: &Facts, ask: &Ask) -> bool:
+    flags := ask.inst.flags
+    if flags & SUSPENDS == 0 || ask.cold:
+        return false
+    if flags & ROOT == 0 || flags & HELD != 0:
+        return true
+    for i in &f.rows[0]:
+        t := b.tags[usize(*i)]
+        if !is_await(t):
+            continue
+        to := ask.inst.calls.get_ref(i)
+        waits := match to:
+            .Some(.Dyn(_)) =>
+                let slot: DynCall? = .None
+                match &mut link.signed:
+                    .Some(signed) => slot = signed.call(&mut link.cx, b, usize(*i))
+                    .None => pass
+                !slot.map(fn(s): s.ready).unwrap_or(false)
+            _ => may_wait(link, t, to)
+        if waits:
+            return true
+    false
 
 # The calls of `asks` that may take an argument by value: of a promoted copy,
 # or of an operation that only reads what its operands refer to, in an item's

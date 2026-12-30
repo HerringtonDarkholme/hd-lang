@@ -9,6 +9,7 @@
 use pkg.emit.code.HEAP
 use pkg.emit.count.count_address
 use pkg.emit.emitter.Em
+use pkg.emit.layout.Cx
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own.{PART_OPERAND, again, because, operation, operation_reason, take}
@@ -59,16 +60,16 @@ impl Providers:
         self.known.truncate(self.known.len() - n)
 
 ## The result type of function value type `t`, and whether it suspends.
-pub fn signature(em: &Em, t: u32) -> Result[(u32, bool), string]:
-    let (_, result, suspends) = function(em, t)?
+pub fn signature(cx: &Cx, t: u32) -> Result[(u32, bool), string]:
+    let (_, result, suspends) = function(cx, t)?
     .Ok((result, suspends))
 
 ## The parameter list, result and suspension of function value type `t`.
-pub fn function(em: &Em, t: u32) -> Result[(u32, u32, bool), string]:
-    view := match em.link.cx.pool.get(t):
+pub fn function(cx: &Cx, t: u32) -> Result[(u32, u32, bool), string]:
+    view := match cx.pool.get(t):
         .Closure(_, _, _, sig, _, _) => sig
         _ => t
-    match em.link.cx.stripped(view):
+    match cx.stripped(view):
         .Fn(params, result, _, suspends, _, _) => .Ok((params, result, suspends))
         _ => .Err("a call of no function type")
 

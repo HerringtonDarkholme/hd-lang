@@ -18,6 +18,7 @@ use pkg.emit.place
 use pkg.emit.susp
 use pkg.emit.own.{consume, count_locals, take}
 use pkg.own.shape.borrowed_alias
+use pkg.memory.ways
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -209,7 +210,7 @@ fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, *List[u32])?, string]:
 fn names_part(em: &mut Em, i: u32, whole: u32) -> bool:
     if em.susp.on || em.ended.contains_key(&i):
         return false
-    em.b.b[usize(i)] == READ_BORROW || !em.needs_drop(em.ty_of(whole))
+    em.b.read_mode(usize(i)) == READ_BORROW || !em.needs_drop(em.ty_of(whole))
 
 ## `Read` `i` of a part, `p`, of a local or a value.
 pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, string]:
@@ -223,7 +224,7 @@ pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, stri
                         return em.store(i)
                     .None => pass
             .None => pass
-        match (p.root, place.fields(&p.proj)):
+        match (p.root, ways.fields(&p.proj)):
             (.Local(l), .Some(path)) if em.is_cell(l) => return cell.move_part(em, i, l, &path)
             _ => pass
     if p.proj.contains(&Proj.Deref):
@@ -276,7 +277,7 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
             return .Ok(())
         if proj.is_empty():
             return cell.set(em, i, l, v)
-        let .Some(path) = place.fields(proj) else:
+        let .Some(path) = ways.fields(proj) else:
             return .Err("a store to a payload")
         return cell.set_part(em, i, l, &path, v)
     ls := em.local(l)?
@@ -366,7 +367,7 @@ fn empty_bytes(em: &mut Em, v: u32, proj: &List[Proj]) -> Result[void, string]:
     while k < proj.len():
         match proj[k]:
             .Field(f) =>
-                let (t, part) = place.step(em, ty, f)?
+                let (t, part) = ways.step(&mut em.link.cx, ty, f)?
                 ty = t
                 off += part.offset
             .Variant(w) =>

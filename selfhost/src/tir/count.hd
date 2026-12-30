@@ -127,9 +127,14 @@ pub fn following(b: &Body, topo: &Topology, target: u32, tag: u8) -> Info?:
 ## keeps its child.
 pub fn operation(b: &Body, topo: &Topology, target: u32, tag: u8, part: u32, index: u32) -> Info?:
     blk := topo.blk.get(usize(target))?
+    operation_at(b, (blk, topo.pos[usize(target)]), target, tag, part, index)
+
+## [`operation`] of `target`, which lies `at` a block and a position there.
+pub fn operation_at(b: &Body, at: (u32, u32), target: u32, tag: u8, part: u32, index: u32) -> Info?:
+    let (blk, pos) = at
     if blk == NONE:
         return .None
-    let pos = topo.pos[usize(target)] + 1
+    let pos = pos + 1
     while true:
         i := usize(member(b, blk, pos)?)
         info := read_info(b, i)?

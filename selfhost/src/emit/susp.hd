@@ -22,7 +22,7 @@ use pkg.emit.own
 use pkg.emit.own.{again, because, count_locals, operation_reason, release_value}
 use pkg.emit.place.memory
 use pkg.emit.provider
-use pkg.emit.request.{READY, RELEASE, SUSPENDS, Target}
+use pkg.emit.request.{Link, READY, RELEASE, SUSPENDS, Target}
 use pkg.emit.signed.DynCall
 use pkg.emit.rt.frame.{
     ABANDONED,
@@ -161,14 +161,23 @@ pub fn is_point(t: u8) -> bool:
 pub fn ready_callee(em: &Em, i: u32) -> u32?:
     if em.b.tags[usize(i)] != tag.AWAIT:
         return .None
-    match em.calls.get(&i):
-        .Some(.Call(c)) =>
-            match &c.kind:
-                .Instance(at) =>
-                    ready := em.link.callees[usize(at)].flags & READY != 0
-                    if ready: .Some(at) else: .None
-                _ => .None
-        _ => .None
+    ready_instance(&em.link, em.calls.get(&i)?)
+
+fn ready_instance(link: &Link, to: &Target) -> u32?:
+    let .Call(c) = to else:
+        return .None
+    let .Instance(at) = c.kind else:
+        return .None
+    if link.callees[usize(at)].flags & READY != 0: .Some(at) else: .None
+
+## Whether a bang call of tag `t`, which reaches `to`, may have to wait.
+pub fn may_wait(link: &Link, t: u8, to: (&Target)?) -> bool:
+    if t != tag.AWAIT:
+        return is_point(t)
+    match to:
+        .Some(.Dyn(.Some(slot))) => !slot.ready
+        .Some(other) => ready_instance(link, other).is_none()
+        .None => true
 
 ## The method of dynamic bang call `i`.
 pub fn dyn_target(em: &Em, i: u32) -> (*DynCall)?:
@@ -185,7 +194,7 @@ fn ready_slot(em: &Em, i: u32) -> bool:
         .None => false
 
 fn waits(em: &Em, i: u32) -> bool:
-    is_point(em.b.tags[usize(i)]) && ready_callee(em, i).is_none() && !ready_slot(em, i)
+    may_wait(&em.link, em.b.tags[usize(i)], em.calls.get(&i))
 
 ## The blocks instruction `i` runs, in order (`susp::operand_blocks`).
 fn operand_blocks(b: &Body, i: u32) -> List[u32]:

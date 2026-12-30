@@ -53,7 +53,7 @@ use pkg.types.pool.{NEVER, POISON, VOID}
 
 ## Whether value `v` is a `borrow` read's value.
 pub fn is_borrow(b: &Body, v: u32) -> bool:
-    !is_const(v) && b.tags.get(usize(v)) == .Some(READ) && b.b[usize(v)] == READ_BORROW
+    !is_const(v) && b.tags.get(usize(v)) == .Some(READ) && b.read_mode(usize(v)) == READ_BORROW
 
 # The canonical source read of forwarding value `v` (`forwarded_read`).
 fn forwarded_read(b: &Body, v: u32) -> u32?:

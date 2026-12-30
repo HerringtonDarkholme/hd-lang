@@ -667,16 +667,20 @@ lowers their instructions.
   (§23.3) is one leaf: a load gives its address and a store copies its
   bytes.
 - **Blocks in a body** (`emit/indirect.hd`). The bytes at a block's address
-  stay as they are for as long as the value is read. Each local of a block
-  type has a home, a slot of the function's frame, or, for a parameter
-  that the body only reads, its caller's memory (rustc's
-  `LocalRef::Place`). A read names the bytes where they lie when nothing
-  can write them before its last use, and else copies them once to the
-  frame. A literal, a branch or a call whose value heads for a place writes
-  it there (destination-passing style, as in GHC and MLIR), so a nest of
-  literals writes each byte once. A direct call takes the address its
-  result goes to, as `sret` does. Code is constant for each value, field
-  and call.
+  stay as they are for as long as the value is read. Two passes over the
+  link's copy of the body say where they are, so a backend only translates.
+  `memory/homes.hd` gives each local of a block type a storage row: a home,
+  a slot of the function's frame; for a parameter that the body only reads,
+  its caller's memory (rustc's `LocalRef::Place`); or the place that the
+  local only names a part of. `memory/reads.hd` marks each `Read` that names
+  the bytes where they lie, since nothing can write them before its last use
+  (rustc's `OperandValue::Ref`); any other copies them once to the frame.
+  `memory/verify.hd` checks both in a build that verifies its code: no
+  statement writes the bytes of a marked read before a use of it. A
+  literal, a branch or a call whose value heads for a place writes it there
+  (destination-passing style, as in GHC and MLIR), so a nest of literals
+  writes each byte once. A direct call takes the address its result goes to,
+  as `sret` does. Code is constant for each value, field and call.
 - **Structs and tuples** are their fields' values: a literal pushes them,
   a field read picks some, and a copy-update rebuilds the value from the
   source's values and the replacements. The checker writes a struct's
@@ -711,8 +715,9 @@ lowers their instructions.
   to decide and bind parts loads the tag once and each arm's fields where
   the arm binds them, not every value first. Which
   values every use only decides on or reaches a part of is a per-body
-  fact (`Em::part_only`), one pass over the operands, so each read asks
-  in O(1).
+  fact (`Facts::part_only`), one pass over the operands. Such a read whose
+  enum stays as it is meanwhile is marked in the link's copy of the body
+  (`READ_BY_TAG`, `memory/reads.hd`).
 - **Matches that only pick a constant** (`selfhost/src/emit/tagmap.hd`).
   A value match whose arms are each a constant integer, decided by one
   such chain, computes its value from the tag with no branch, as LLVM's

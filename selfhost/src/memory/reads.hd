@@ -1,0 +1,612 @@
+## Which reads of a value in memory give the bytes where they lie, and which a
+## copy. A type that no register holds is the address of its bytes, so a read
+## of one may name them there when nothing can write them before its last use.
+## So may a read of an enum that a match only decides on and takes parts of,
+## whose bytes are then never loaded whole.
+##
+## The pass writes [`READ_IN_PLACE`] and [`READ_BY_TAG`] into the word of each
+## such `Read` of the link's copy of a body. Two ways show that the bytes stay:
+## the place is one that nothing writes while the value lasts, as rustc's
+## `Operand::Move` of a place it owns, or the value's one use comes before
+## anything that may write there.
+##
+## Cost: one pass over the body, the steps of each place, and for a body with
+## such types one visit of each block's statements.
+use pkg.emit.facts.Facts
+use pkg.emit.layout.Cx
+use pkg.memory.ways.{Through, last_through}
+use pkg.own.shape.is_borrow
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    LOWERED,
+    Place,
+    Proj,
+    READ_BY_TAG,
+    READ_IN_PLACE,
+    READ_MOVE,
+    ROOT_PTR,
+    is_const,
+}
+use pkg.tir.count.{PART_RESULT, operation_at}
+use pkg.tir.tag
+use pkg.tir.topo.{step, view}
+use pkg.types.intern.NONE
+
+# A read of an enum by its tag, whose bytes stay where they lie.
+let BY_TAG: u32 = READ_IN_PLACE | READ_BY_TAG
+
+## What the link makes of a sub-body: whether it keeps a frame over a wait, and
+## whether it writes a result in memory where its caller says.
+pub struct Runs:
+    pub suspends: bool = false
+    pub gives_there: bool = false
+
+# Where a block's statements may write memory: for each place in it, the first
+# statement at or after it that may write a place some code outside the function
+# reaches, and the first that may write a home.
+struct Order:
+    any: List[u32]
+    home: List[u32]
+
+struct Pass['a]:
+    cx: &'a mut Cx
+    b: &'a mut Body
+    f: &'a Facts
+    # The locals whose bytes stay once they are whole, by sub-body.
+    still: &'a Map[(u32, u32), bool]
+    # The locals with a storage row of their own in a stored body.
+    kept: Map[(u32, u32), bool]
+    # The values that some part is moved out of, with zeros left there, and
+    # the `Drop` of each whole value.
+    emptied: Map[u32, bool]
+    drops: Map[u32, u32]
+    orders: Map[u32, Order]
+    # The type of the reference that each value read by its tag was read
+    # through.
+    tagged: Map[u32, u32]
+
+## Marks the reads of `b`, whose facts are `f`, of each sub-body of `runs`.
+## `still` are the locals whose bytes stay as they are once the value is whole,
+## and `kept` those that a stored body gives memory; `blocks` says whether the
+## body has a type that no register holds.
+pub fn run(
+    cx: &mut Cx,
+    b: &mut Body,
+    f: &Facts,
+    still: &Map[(u32, u32), bool],
+    kept: Map[(u32, u32), bool],
+    runs: &List[Runs?],
+    blocks: bool,
+) -> Result[void, string]:
+    let mut p = Pass { cx, b, f, still, kept, emptied: {}, drops: {}, orders: {}, tagged: {} }
+    if blocks:
+        p.ends()
+    for i in 0..u32(p.b.len()):
+        at := usize(i)
+        if p.b.tags[at] != tag.READ:
+            continue
+        # A register's value that is read whole from another, or whose uses
+        # take all of it, is no address but for what a pointer names.
+        if !blocks:
+            w := p.b.a[at]
+            if w & BARE_LOCAL != 0 || !f.part_only[at] && p.b.extra[usize(w) + 1] != ROOT_PTR:
+                continue
+        let .Some(how) = &runs[usize(f.sub[at])] else:
+            continue
+        if f.part_only[at] && !how.suspends && p.by_tag(i)?:
+            p.b.b[at] |= BY_TAG
+        else if p.ends_there(i, &how) || blocks && p.stays(i, &how)?:
+            p.b.b[at] |= READ_IN_PLACE
+    .Ok(())
+
+impl['a] Pass['a]:
+    # Notes the values that some part leaves with zeros in its place, and
+    # where each whole value is dropped.
+    fn ends(&mut self) -> void:
+        b := &*self.b
+        for i in 0..b.len():
+            t := b.tags[i]
+            if t == tag.DROP:
+                p := view(b, b.a[i])
+                match p.value():
+                    .Some(v) if p.whole() => self.drops[v] = u32(i)
+                    _ => pass
+            else if t == tag.INTRINSIC && b.a[i] == tag.I_EMPTY:
+                from := self.moved_before(i)
+                let left: u32? = if from == NONE: .None else: view(b, b.a[usize(from)]).value()
+                match left:
+                    .Some(v) => self.emptied[v] = true
+                    .None => pass
+
+    # The move that `Empty` `i` follows, past that move's counts.
+    fn moved_before(&self, i: usize) -> u32:
+        b := &*self.b
+        if self.f.blk[i] == NONE:
+            return NONE
+        list := b.a[usize(self.f.blk[i])]
+        let k = usize(self.f.pos[i])
+        while k > 0:
+            k -= 1
+            x := b.record_at(list, k)
+            if b.tags[usize(x)] != tag.RETAIN && b.tags[usize(x)] != tag.RELEASE:
+                return x
+        NONE
+
+    # Whether read `i`, of whose value only a tag and parts of a variant are
+    # used, is of an enum that stays where it lies: one behind a reference, or
+    # one in a payload of another such enum. The outer read may come later in
+    # the columns, as a decision's does after an arm's, so it is decided first.
+    fn by_tag(&mut self, i: u32) -> Result[bool, string]:
+        let last = i
+        let mut left: List[u32] = []
+        while true:
+            match self.outer(last):
+                .Some(a) if a > i && !self.tagged.contains_key(&a) =>
+                    left.push(last)
+                    last = a
+                _ => break
+        while true:
+            ty := self.tag_through(last)?
+            if ty != NONE || last != i:
+                self.tagged[last] = ty
+            match left.pop():
+                .Some(x) => last = x
+                .None => return .Ok(ty != NONE)
+
+    # The read whose value read `i` takes one payload field of.
+    fn outer(&self, i: u32) -> u32?:
+        b := &*self.b
+        p := view(b, b.a[usize(i)])
+        v := p.value()?
+        if p.to - p.from != 2 || is_const(v) || b.tags[usize(v)] != tag.READ:
+            return .None
+        match step(b.extra[p.from]):
+            .Variant(_) if self.f.part_only[usize(v)] => .Some(v)
+            _ => .None
+
+    # The type of the reference that read `i` finds an enum through that it may
+    # read by its tag, or `NONE`.
+    fn tag_through(&mut self, i: u32) -> Result[u32, string]:
+        match self.outer(i):
+            .Some(a) =>
+                through := self.tagged.get(&a).copied().unwrap_or(NONE)
+                t := self.b.ty[usize(i)]
+                ok := through != NONE && self.is_enum(t) && self.lent(i, through, t)
+                return .Ok(if ok: through else: NONE)
+            .None => pass
+        # Most such reads are of a value whose type is no enum.
+        if !self.is_enum(self.b.ty[usize(i)]):
+            return .Ok(NONE)
+        let .Some(p) = self.b.decode_place(self.b.a[usize(i)]) else:
+            return .Ok(NONE)
+        if p.proj.last() != .Some(.Deref):
+            return .Ok(NONE)
+        let .Some(d) = self.through(&p)? else:
+            return .Ok(NONE)
+        ok := !d.fat && self.is_enum(d.target) && self.lent(i, d.ty, d.target)
+        .Ok(if ok: d.ty else: NONE)
+
+    fn is_enum(&self, t: u32) -> bool:
+        self.cx.is_value(t) && self.cx.is_sum(t)
+
+    # The last dereference of `p`.
+    fn through(&mut self, p: &Place) -> Result[Through?, string]:
+        root := match p.root:
+            .Local(l) => self.b.local_ty[usize(l)]
+            .Value(v) => self.b.value_ty(v).unwrap_or(NONE)
+            .Global(_, t) => t
+            .Ptr(_) => return .Ok(.None)
+        last_through(self.cx, root, &p.proj)
+
+    # Whether a `t` behind a reference of type `through` stays as it is while
+    # what read `i` gives lasts: the read is a loan of it, or no one may write
+    # through the reference and no count in it changes.
+    fn lent(&mut self, i: u32, through: u32, t: u32) -> bool:
+        is_borrow(self.b, i) || !self.cx.ref_mutable(through) && !self.cx.needs_drop(t)
+
+    # Whether read `i` of what a pointer names has its `Drop` right after it,
+    # which then ends the value where it lies.
+    fn ends_there(&mut self, i: u32, how: &Runs) -> bool:
+        b := &*self.b
+        at := usize(i)
+        if b.a[at] & BARE_LOCAL != 0 || b.extra[usize(b.a[at]) + 1] != ROOT_PTR:
+            return false
+        blk := self.f.blk[at]
+        if how.suspends || blk == NONE || b.b[usize(blk)] == i || self.f.uses(b, i) != 1:
+            return false
+        list := b.a[usize(blk)]
+        next := usize(self.f.pos[at]) + 1
+        if next >= b.record_len(list):
+            return false
+        x := usize(b.record_at(list, next))
+        p := view(b, b.a[x])
+        b.tags[x] == tag.DROP && p.whole() && p.value() == .Some(i) && self.cx.needs_drop(b.ty[at])
+
+    # Whether read `i` is of a type that no register holds, and its bytes stay
+    # where they are while the value lasts.
+    fn stays(&mut self, i: u32, how: &Runs) -> Result[bool, string]:
+        if !self.cx.is_block(self.b.ty[usize(i)]) || self.emptied.contains_key(&i):
+            return .Ok(false)
+        let .Some(p) = self.b.decode_place(self.b.a[usize(i)]) else:
+            return .Ok(false)
+        # What leaves a cell leaves zeros there.
+        if self.b.read_mode(usize(i)) == READ_MOVE && !p.proj.is_empty() && self.in_cell(i, &p):
+            return .Ok(false)
+        .Ok(self.steady(i, &p, how)? || self.quiet(i, &p, how))
+
+    fn in_cell(&self, i: u32, p: &Place) -> bool:
+        match p.root:
+            .Local(l) => self.kept.contains_key(&(self.f.sub[usize(i)], l))
+            _ => false
+
+    # Whether `p` is in a local with bytes of its own, which only the function's
+    # own code writes.
+    fn in_home(&mut self, i: u32, p: &Place) -> bool:
+        match p.root:
+            .Local(l) if !p.proj.contains(&Proj.Deref) =>
+                self.cx.is_block(self.b.local_ty[usize(l)]) && !self.in_cell(i, p)
+            _ => false
+
+    # Whether nothing writes the bytes at `p` while value `i`, read there, lasts.
+    fn steady(&mut self, i: u32, p: &Place, how: &Runs) -> Result[bool, string]:
+        # A count shim's body only counts.
+        if self.b.phase == LOWERED:
+            return .Ok(true)
+        parts := !how.suspends && !self.f.whole[usize(i)]
+        if p.proj.contains(&Proj.Deref):
+            if !parts:
+                return .Ok(false)
+            return .Ok(
+                match self.through(p)?:
+                    .Some(d) => self.lent(i, d.ty, d.target)
+                    .None => false
+            )
+        .Ok(
+            match p.root:
+                .Value(v) =>
+                    (
+                        !self.emptied.contains_key(&v)
+                        && self.tagged.get(&v).copied().unwrap_or(NONE) == NONE
+                    )
+                .Local(l) if self.in_home(i, p) =>
+                    (
+                        self.still.contains_key(&(self.f.sub[usize(i)], l))
+                        || parts && is_borrow(self.b, i)
+                    )
+                _ => false
+        )
+
+    # Whether nothing reads `i`, read at `p`, or its one use comes before
+    # anything that may write there, and itself is done with the bytes before it
+    # writes any.
+    fn quiet(&mut self, i: u32, p: &Place, how: &Runs) -> bool:
+        f := self.f
+        n := f.uses(self.b, i)
+        ends := self.drops.get(&i).copied()
+        if n == 0 && ends.is_none():
+            return true
+        if n != 1:
+            return false
+        user := if f.last_user[usize(i)] != NONE: f.last_user[usize(i)] else: ends.unwrap_or(NONE)
+        blk := f.blk[usize(i)]
+        if user == NONE || blk == NONE || f.blk[usize(user)] != blk:
+            return false
+        home := self.in_home(i, p)
+        let (from, to) = (f.pos[usize(i)] + 1, f.pos[usize(user)])
+        if to < from || self.next_write(blk, from, home) < to:
+            return false
+        t := self.b.tags[usize(user)]
+        if t == tag.NEW_STRUCT:
+            return self.cx.newtype(self.b.ty[usize(user)]).is_none()
+        if t == tag.NEW_TUPLE || t == tag.NEW_VARIANT || t == tag.DROP:
+            return true
+        if t == tag.READ:
+            return !self.cx.is_block(self.b.ty[usize(user)])
+        if t == tag.STORE:
+            at := (blk, to)
+            return home || operation_at(self.b, at, user, tag.RELEASE, PART_RESULT, 0).is_none()
+        if t == tag.RETURN:
+            return how.gives_there
+        home && (t == tag.CALL || t == tag.CALL_VALUE || t == tag.DEFAULT_CALL)
+
+    # The first statement of block `blk` from `from` on that may write a home,
+    # or, for another place, one that code outside the function reaches.
+    fn next_write(&mut self, blk: u32, from: u32, home: bool) -> u32:
+        if !self.orders.contains_key(&blk):
+            self.orders[blk] = order_of(self.b, blk)
+        order := &self.orders[&blk]
+        if home: order.home[usize(from)] else: order.any[usize(from)]
+
+fn order_of(b: &Body, blk: u32) -> Order:
+    items := b.record(b.a[usize(blk)])
+    n := items.len()
+    let mut out = Order { any: List::filled(n + 1, u32(n)), home: List::filled(n + 1, u32(n)) }
+    let k = n
+    while k > 0:
+        k -= 1
+        let (writes, own_writes) = effects(b.tags[usize(items[k])])
+        out.any[k] = if writes: u32(k) else: out.any[k + 1]
+        out.home[k] = if own_writes: u32(k) else: out.home[k + 1]
+    out
+
+## Whether a statement of tag `t` may write memory that other code reaches, and
+## whether it may write a home.
+pub fn effects(t: u8) -> (bool, bool):
+    still := (
+        t == tag.READ
+        || t == tag.PRIM
+        || t == tag.VECTOR
+        || t == tag.REF
+        || t == tag.NEW_STRUCT
+        || t == tag.NEW_TUPLE
+        || t == tag.NEW_VARIANT
+        || t == tag.COERCE
+        || t == tag.RETAIN
+        || t == tag.ITEM_REF
+        || t == tag.LOAN_BEGIN
+        || t == tag.LOAN_END
+        || t == tag.LOAN_CLOSE
+        || t == tag.FLAG_SET
+        || t == tag.FLAG_CLEAR
+        || t == tag.IS
+    )
+    if still:
+        return (false, false)
+    called := (
+        t == tag.CALL
+        || t == tag.CALL_VALUE
+        || t == tag.DEFAULT_CALL
+        || t == tag.DROP
+        || t == tag.RELEASE
+        || t == tag.PROVIDER_GET
+        || t == tag.CONTEXT_NEW
+    )
+    (true, !called)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.facts.facts
+    use pkg.emit.layout.{DROP, ENUM, new_cx, new_env}
+    use pkg.memory.homes
+    use pkg.memory.verify.check
+    use pkg.own.draft.{Draft, draft}
+    use pkg.tir.body.{READ_BORROW, READ_COPY}
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool}
+
+    # Seventeen `i32`s, which no register holds; that with an `i32` after it;
+    # the first with a `Drop` hook; an enum of nothing or an `i32`, or of
+    # nothing or that enum; and references, one to write through.
+    struct Types:
+        wide: u32
+        outer: u32
+        hooked: u32
+        maybe: u32
+        nested: u32
+        see_wide: u32
+        write_wide: u32
+        see_maybe: u32
+        write_maybe: u32
+        see_nested: u32
+
+    fn types() -> (Cx, Types):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        let mut tys = [for k in 5..10 => cx.pool.intern_ty(&.Adt(.Declared(k), EMPTY_LIST))]
+        many := [for _ in 0..17 => u32(I32)]
+        cx.env.add(tys[0], tys[0], 0, [], many.clone())
+        cx.env.add(tys[1], tys[1], 0, [], [tys[0], u32(I32)])
+        cx.env.add(tys[2], tys[2], DROP, [], many)
+        cx.env.add(tys[3], tys[3], ENUM, [[], [u32(I32)]], [])
+        cx.env.add(tys[4], tys[4], ENUM, [[], [tys[3]]], [])
+        t := Types {
+            wide: tys[0],
+            outer: tys[1],
+            hooked: tys[2],
+            maybe: tys[3],
+            nested: tys[4],
+            see_wide: cx.pool.reference(tys[0], false, false),
+            write_wide: cx.pool.reference(tys[0], true, false),
+            see_maybe: cx.pool.reference(tys[3], false, false),
+            write_maybe: cx.pool.reference(tys[3], true, false),
+            see_nested: cx.pool.reference(tys[4], false, false),
+        }
+        (cx, t)
+
+    # How the pass marks the read that `make` gives, in a function that is as
+    # `how` says, and what the verifier says once the read is marked `then`.
+    fn marked(how: Runs, then: u32, make: fn(&mut Draft, &Types) -> u32) -> (u32, string?):
+        let (mut cx, t) = types()
+        let mut d = draft()
+        read := usize(make(&mut d, &t))
+        let mut b = d.body()
+        f := facts(&b, &[])
+        blocks := homes.holds_blocks(&mut cx, &b)
+        still := homes.run(&mut cx, &mut b, &f, &{})
+        run(&mut cx, &mut b, &f, &still, {}, &[.Some(how)], blocks).unwrap()
+        assert_equal(check(&mut cx, &b), .None)
+        found := b.b[read] & BY_TAG
+        b.b[read] |= then
+        (found, check(&mut cx, &b))
+
+    fn copies(then: u32, why: string?, make: fn(&mut Draft, &Types) -> u32) -> void:
+        let (found, said) = marked(Runs {}, then, make)
+        assert_equal(found, 0)
+        assert_equal(said.map(fn(s): s.contains(why.unwrap_or(""))), why.map(fn(_s): true))
+
+    fn lies(make: fn(&mut Draft, &Types) -> u32) -> void:
+        assert_equal(marked(Runs {}, 0, make), (READ_IN_PLACE, .None))
+
+    # A read of all that `r` refers to.
+    fn named(d: &mut Draft, r: u32, ty: u32) -> u32:
+        d.part(r, [.Deref], READ_COPY, ty)
+
+    it("a read of bytes that stay is in place whatever runs before its use"):
+        lies(fn(d: &mut Draft, t: &Types) -> u32:
+            l := d.local(t.wide)
+            v := d.copy(l, t.wide)
+            d.wait()
+            d.look(v)
+            d.look(v)
+            v
+        )
+
+    it("a read of a home that changes is in place when its one use comes first"):
+        lies(fn(d: &mut Draft, t: &Types) -> u32:
+            l := d.local(t.wide)
+            v := d.copy(l, t.wide)
+            d.look(v)
+            d.b.set(l, d.make(t.wide), 1)
+            v
+        )
+
+    it("a read of a home written before the use is a copy"):
+        copies(READ_IN_PLACE, .Some("may write what"), fn(d: &mut Draft, t: &Types) -> u32:
+            l := d.local(t.wide)
+            next := d.make(t.wide)
+            v := d.copy(l, t.wide)
+            d.b.set(l, next, 1)
+            d.look(v)
+            v
+        )
+        copies(READ_IN_PLACE, .Some("may write what"), fn(d: &mut Draft, t: &Types) -> u32:
+            l := d.local(t.wide)
+            next := d.make(u32(I32))
+            v := d.copy(l, t.wide)
+            d.put(l, [.Field(3)], next)
+            d.look(v)
+            v
+        )
+
+    it("a part of a value in place lies in the same bytes"):
+        copies(READ_IN_PLACE, .Some("may write what"), fn(d: &mut Draft, t: &Types) -> u32:
+            l := d.local(t.outer)
+            next := d.make(t.outer)
+            v := d.copy(l, t.outer)
+            w := d.of(v, [.Field(0)], READ_COPY, t.wide)
+            d.b.set(l, next, 1)
+            d.look(w)
+            # Marked, the copy that `w` is a part of lies in `l`.
+            v
+        )
+
+    it("a write to other bytes of the local breaks no read"):
+        copies(READ_IN_PLACE, .None, fn(d: &mut Draft, t: &Types) -> u32:
+            l := d.local(t.outer)
+            next := d.make(u32(I32))
+            v := d.part(l, [.Field(0)], READ_COPY, t.wide)
+            d.put(l, [.Field(1)], next)
+            d.look(v)
+            v
+        )
+
+    it("a read through a reference lasts while no one may write there"):
+        lies(fn(d: &mut Draft, t: &Types) -> u32:
+            v := named(d, d.param(t.see_wide), t.wide)
+            d.look(d.make(u32(I32)))
+            d.look(d.of(v, [.Field(2)], READ_COPY, u32(I32)))
+            v
+        )
+        copies(READ_IN_PLACE, .Some("may write what"), fn(d: &mut Draft, t: &Types) -> u32:
+            v := named(d, d.param(t.write_wide), t.wide)
+            d.look(d.make(u32(I32)))
+            d.look(d.of(v, [.Field(2)], READ_COPY, u32(I32)))
+            v
+        )
+
+    it("a function that waits keeps no address of what others may write"):
+        reads := fn(d: &mut Draft, t: &Types) -> u32:
+            v := named(d, d.param(t.see_wide), t.wide)
+            d.wait()
+            d.look(d.of(v, [.Field(2)], READ_COPY, u32(I32)))
+            v
+        assert_equal(marked(Runs { suspends: true }, 0, reads), (0, .None))
+
+    it("a store of what a reference names reads it there, before it writes"):
+        lies(fn(d: &mut Draft, t: &Types) -> u32:
+            r := d.param(t.write_wide)
+            l := d.empty(t.wide)
+            v := named(d, r, t.wide)
+            d.b.set(l, v, 1)
+            v
+        )
+
+    it("a return reads a home there when the caller says where the result goes"):
+        gives := fn(d: &mut Draft, t: &Types) -> u32:
+            l := d.local(t.wide)
+            d.b.set(l, d.make(t.wide), 1)
+            v := d.copy(l, t.wide)
+            _ := d.b.emit(tag.RETURN, v, 0, u32(VOID), 1)
+            v
+        assert_equal(marked(Runs { gives_there: true }, 0, gives), (READ_IN_PLACE, .None))
+        assert_equal(marked(Runs {}, 0, gives), (0, .None))
+
+    it("a part taken from a value that is emptied is a copy"):
+        takes := fn(d: &mut Draft, t: &Types) -> (u32, u32):
+            v := d.make(t.outer)
+            (v, d.of(v, [.Field(0)], READ_MOVE, t.wide))
+        lies(fn(d: &mut Draft, t: &Types) -> u32:
+            let (_, w) = takes(d, t)
+            d.look(d.make(u32(I32)))
+            d.look(w)
+            w
+        )
+        copies(0, .None, fn(d: &mut Draft, t: &Types) -> u32:
+            let (_, w) = takes(d, t)
+            _ := d.b.emit(tag.INTRINSIC, tag.I_EMPTY, d.b.record(&[]), u32(VOID), 1)
+            d.look(w)
+            w
+        )
+
+    # A read of what a pointer names, and its drop, with a call between when
+    # `apart`.
+    fn ended(d: &mut Draft, t: &Types, apart: bool) -> u32:
+        pointer := d.make(t.see_wide)
+        at := d.b.place(&Place { root: .Ptr(pointer), proj: [] })
+        v := d.b.emit(tag.READ, at, READ_MOVE, t.hooked, 1)
+        if apart:
+            d.look(d.make(u32(I32)))
+        _ := d.drop_value(v)
+        v
+
+    it("what a pointer names ends where it lies when its drop is next"):
+        lies(fn(d: &mut Draft, t: &Types) -> u32: ended(d, t, false))
+        copies(
+            READ_IN_PLACE,
+            .Some("may write what"),
+            fn(d: &mut Draft, t: &Types) -> u32: ended(d, t, true)
+        )
+
+    # A read of the enum that a parameter of type `through` refers to, and one
+    # of its payload.
+    fn matched(d: &mut Draft, through: u32, ty: u32, mode: u32) -> u32:
+        v := d.part(d.param(through), [.Deref], mode, ty)
+        d.look(d.make(u32(I32)))
+        d.look(d.of(v, [.Variant(1), .Field(0)], READ_COPY, u32(I32)))
+        v
+
+    it("an enum behind a reference that a match only takes parts of is read by its tag"):
+        shared := fn(d: &mut Draft, t: &Types) -> u32: matched(d, t.see_maybe, t.maybe, READ_COPY)
+        lent := fn(d: &mut Draft, t: &Types) -> u32: matched(d, t.write_maybe, t.maybe, READ_BORROW)
+        assert_equal(marked(Runs {}, 0, shared), (BY_TAG, .None))
+        assert_equal(marked(Runs {}, 0, lent), (BY_TAG, .None))
+        assert_equal(marked(Runs { suspends: true }, 0, shared), (0, .None))
+        copies(
+            BY_TAG,
+            .Some("may write what"),
+            fn(d: &mut Draft, t: &Types) -> u32: matched(d, t.write_maybe, t.maybe, READ_COPY)
+        )
+
+    it("an enum that some use takes whole is not read by its tag"):
+        copies(BY_TAG, .Some("which is read by its tag"), fn(d: &mut Draft, t: &Types) -> u32:
+            v := named(d, d.param(t.see_maybe), t.maybe)
+            d.look(v)
+            v
+        )
+
+    it("an enum in the payload of one read by its tag is read by its own"):
+        inner := fn(d: &mut Draft, t: &Types) -> u32:
+            v := named(d, d.param(t.see_nested), t.nested)
+            w := d.of(v, [.Variant(1), .Field(0)], READ_COPY, t.maybe)
+            d.look(d.of(w, [.Variant(1), .Field(0)], READ_COPY, u32(I32)))
+            w
+        assert_equal(marked(Runs {}, 0, inner), (BY_TAG, .None))

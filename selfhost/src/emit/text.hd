@@ -189,7 +189,7 @@ fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
         from.words() == p.words() && from.root.words() == p.root.words()
         || fixed_place(&*b, left) && fixed_place(&*b, store)
     )
-    mode := b.b[usize(left)]
+    mode := b.read_mode(usize(left))
     borrowed := mode == READ_BORROW
     if !borrowed && (mode != READ_COPY || !own.result_retained(em, left)):
         return .Ok(false)

@@ -1,0 +1,315 @@
+## Where each local of a type that no register holds lies (`Cx.is_block`). Such
+## a value is the address of its bytes, so each local of one has bytes that
+## stay while it is read:
+##
+## - a home, bytes of its own in the function's frame;
+## - for a parameter or a capture that the function only reads, the memory it
+##   was given in, as rustc's `LocalRef::Place` keeps its caller's;
+## - for a local that only names what lies in another one, that place.
+##
+## Each is a storage row of the link's copy of a body, next to those of slots
+## and cells, whose locals have one already.
+##
+## Cost: one pass over the body, and a sort of the locals found.
+use pkg.emit.facts.Facts
+use pkg.emit.layout.Cx
+use pkg.tir.body.{Body, CAP_MOVE, READ_BORROW, is_const}
+use pkg.tir.facts.{only_fields, shares}
+use pkg.tir.tag
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## The kinds of a storage row that a link adds.
+pub let IN_HOME: u8 = 3
+pub let GIVEN: u8 = 4
+pub let NAMES_ANOTHER: u8 = 5
+
+# What a function does with one such local: its whole stores and the last one,
+# whether it writes or empties a part, reads or refers to all of it, takes its
+# value, or drops it. `given`: a parameter or a capture.
+struct Seen:
+    given: bool = false
+    stores: u32 = 0
+    store: u32 = NONE
+    parts: bool = false
+    whole: bool = false
+    moved: bool = false
+    dropped: bool = false
+
+impl Seen:
+    # Whether its bytes stay as they are once the value is whole.
+    fn still(&self) -> bool:
+        !self.parts && self.stores <= (if self.given: 0 else: 1)
+
+## Whether a local or a value of `b` is of a type that no register holds.
+pub fn holds_blocks(cx: &mut Cx, b: &Body) -> bool:
+    holds_block(cx, &b.local_ty) || holds_block(cx, &b.ty)
+
+# Whether no register holds some type of `tys`. Neighbours are often alike, and
+# such a run asks once.
+fn holds_block(cx: &mut Cx, tys: &List[u32]) -> bool:
+    let was = NONE
+    for t in tys:
+        if *t != was && *t != NONE && cx.is_block(*t):
+            return true
+        was = *t
+    false
+
+## Adds the storage row of each such local of `b`, whose facts are `f`, but for
+## those of `kept`, by sub-body, which have one. Gives the ones whose bytes stay
+## as they are once the value is whole.
+pub fn run(
+    cx: &mut Cx,
+    b: &mut Body,
+    f: &Facts,
+    kept: &Map[(u32, u32), bool],
+) -> Map[(u32, u32), bool]:
+    let mut seen: Map[(u32, u32), Seen] = {}
+    for sub in 0..u32(b.sub_root.len()):
+        params := if sub == 0: f.params.clone() else: b.sub_param_locals(usize(sub))
+        for l in &params:
+            if lies_bare(cx, b, kept, sub, *l):
+                seen[(sub, *l)] = Seen { given: true }
+    for i in 0..b.len():
+        t := b.tags[i]
+        sub := f.sub[i]
+        if t == tag.CLOSURE:
+            itself := f.self_local.get(&u32(i)).copied()
+            row := b.record(b.b[i])
+            for c in usize(row[0])..usize(row[0] + row[1]):
+                l := b.cap_local[c]
+                if itself == .Some(l):
+                    continue
+                shared := shares(b.cap_mode[c]) && !f.recursive.contains_key(&l)
+                if !shared && lies_bare(cx, b, kept, b.a[i], l):
+                    seen.get_or_insert((b.a[i], l), Seen {}).given = true
+                # A capture that takes the count leaves zeros.
+                if b.cap_mode[c] == CAP_MOVE && lies_bare(cx, b, kept, sub, l):
+                    seen.get_or_insert((sub, l), Seen {}).parts = true
+            continue
+        if t != tag.READ && t != tag.STORE && t != tag.REF && t != tag.DROP && t != tag.LOAN_END:
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        if !lies_bare(cx, b, kept, sub, l):
+            continue
+        s := seen.get_or_insert((sub, l), Seen {})
+        if t == tag.STORE && p.whole():
+            s.stores += 1
+            s.store = u32(i)
+        else if t == tag.STORE:
+            s.parts = true
+        else if t == tag.READ:
+            s.whole = s.whole || p.whole()
+            s.moved = s.moved || b.read_mode(i) != READ_BORROW
+        else if t == tag.DROP:
+            s.dropped = true
+        else if t == tag.REF:
+            s.whole = true
+    let mut order = [for at in seen.keys() => *at]
+    order.sort()
+    let mut still: Map[(u32, u32), bool] = {}
+    for at in order:
+        s := &seen[&at]
+        let kind = IN_HOME
+        if s.still():
+            if s.given:
+                kind = GIVEN
+            else if names_another(b, f, at, s, &still):
+                kind = NAMES_ANOTHER
+            still[at] = true
+        b.storage.push((at._0, at._1, kind))
+    b.storage.sort()
+    still
+
+# Whether local `l` of sub-body `sub` needs a row: no register holds it, and no
+# row says where it lies.
+fn lies_bare(cx: &mut Cx, b: &Body, kept: &Map[(u32, u32), bool], sub: u32, l: u32) -> bool:
+    !kept.contains_key(&(sub, l)) && cx.is_block(b.local_ty[usize(l)])
+
+# Whether local `at` only names what lies in another local: its one store's
+# value is a borrowed read of fields of one before it, whose bytes stay.
+fn names_another(
+    b: &Body,
+    f: &Facts,
+    at: (u32, u32),
+    s: &Seen,
+    still: &Map[(u32, u32), bool],
+) -> bool:
+    if s.stores != 1 || s.moved || s.dropped || s.whole || f.captured.contains_key(&at._1):
+        return false
+    v := b.b[usize(s.store)]
+    if v == NONE || is_const(v) || b.tags[usize(v)] != tag.READ || f.uses(b, v) != 1:
+        return false
+    p := view(b, b.a[usize(v)])
+    (
+        b.read_mode(usize(v)) == READ_BORROW
+        && only_fields(b, &p)
+        && p.local().map(fn(from): still.contains_key(&(at._0, from))) == .Some(true)
+    )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.facts.facts
+    use pkg.emit.layout.{DROP, new_cx, new_env}
+    use pkg.memory.verify.check
+    use pkg.own.draft.{Draft, draft}
+    use pkg.own.storage.{IN_CELL, IN_SLOT}
+    use pkg.tir.body.{FLAG_PATHS, READ_COPY}
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool}
+
+    # Seventeen `i32`s, which no register holds, and that with an `i32` after it.
+    fn types() -> (Cx, u32, u32):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        wide := cx.pool.intern_ty(&.Adt(.Declared(5), EMPTY_LIST))
+        cx.env.add(wide, wide, 0, [], [for _ in 0..17 => u32(I32)])
+        outer := cx.pool.intern_ty(&.Adt(.Declared(6), EMPTY_LIST))
+        cx.env.add(outer, outer, 0, [], [wide, u32(I32)])
+        (cx, wide, outer)
+
+    type Make = fn(&mut Draft, u32, u32) -> void
+
+    # The rows of a body that `make` writes, given the two types, and the locals
+    # that stay as they are, and what the verifier says of it with row `k`
+    # `then`.
+    fn rows(make: Make, then: (usize, u8)?) -> (List[(u32, u32, u8)], List[(u32, u32)], string?):
+        let (mut cx, wide, outer) = types()
+        let mut d = draft()
+        make(&mut d, wide, outer)
+        let mut b = d.body()
+        f := facts(&b, &[])
+        still := run(&mut cx, &mut b, &f, &{})
+        assert_equal(check(&mut cx, &b), .None)
+        found := b.storage.clone()
+        match then:
+            .Some((k, kind)) => b.storage[k]._2 = kind
+            .None => pass
+        let mut stays = [for at in still.keys() => *at]
+        stays.sort()
+        (found, stays, check(&mut cx, &b))
+
+    it("a local written once has a home whose bytes stay"):
+        once := fn(d: &mut Draft, wide: u32, _outer: u32) -> void:
+            l := d.local(wide)
+            d.look(d.copy(l, wide))
+        assert_equal(rows(once, .None), ([(0, 0, IN_HOME)], [(0, 0)], .None))
+
+    it("a local written again, or in part, has a home that changes"):
+        twice := fn(d: &mut Draft, wide: u32, _outer: u32) -> void:
+            l := d.local(wide)
+            d.b.set(l, d.make(wide), 1)
+        part := fn(d: &mut Draft, wide: u32, _outer: u32) -> void:
+            l := d.local(wide)
+            d.put(l, [.Field(1)], d.make(u32(I32)))
+        let both: List[Make] = [twice, part]
+        for make in both:
+            assert_equal(rows(make, .None), ([(0, 0, IN_HOME)], [], .None))
+
+    it("a parameter that the function only reads stays where it was given"):
+        reads := fn(d: &mut Draft, wide: u32, _outer: u32) -> void:
+            l := d.param(wide)
+            d.look(d.copy(l, wide))
+        assert_equal(rows(reads, .None), ([(0, 0, GIVEN)], [(0, 0)], .None))
+
+    it("a parameter that the function writes has a home of its own"):
+        whole := fn(d: &mut Draft, wide: u32, _outer: u32) -> void:
+            l := d.param(wide)
+            d.b.set(l, d.make(wide), 1)
+        part := fn(d: &mut Draft, wide: u32, _outer: u32) -> void:
+            l := d.param(wide)
+            d.put(l, [.Field(1)], d.make(u32(I32)))
+        let both: List[Make] = [whole, part]
+        for make in both:
+            assert_equal(
+                rows(make, .Some((0, GIVEN))),
+                ([(0, 0, IN_HOME)], [], .Some("\$0 is written in the memory it was given in")),
+            )
+
+    # A local that binds a read of the first field of one before it.
+    fn named(d: &mut Draft, wide: u32, outer: u32, mode: u32) -> (u32, u32):
+        from := d.local(outer)
+        l := d.binding(wide)
+        d.b.set(l, d.part(from, [.Field(0)], mode, wide), 1)
+        d.look(d.part(l, [.Field(2)], READ_BORROW, u32(I32)))
+        (from, l)
+
+    it("a local that names a field of another has no bytes of its own"):
+        borrows := fn(d: &mut Draft, wide: u32, outer: u32) -> void:
+            _ := named(d, wide, outer, READ_BORROW)
+        assert_equal(
+            rows(borrows, .None),
+            ([(0, 0, IN_HOME), (0, 1, NAMES_ANOTHER)], [(0, 0), (0, 1)], .None),
+        )
+
+    it("a copy, and a name of bytes that change, have a home"):
+        copies := fn(d: &mut Draft, wide: u32, outer: u32) -> void:
+            _ := named(d, wide, outer, READ_COPY)
+        changes := fn(d: &mut Draft, wide: u32, outer: u32) -> void:
+            let (from, _) = named(d, wide, outer, READ_BORROW)
+            d.put(from, [.Field(1)], d.make(u32(I32)))
+        again := fn(d: &mut Draft, wide: u32, outer: u32) -> void:
+            let (from, _) = named(d, wide, outer, READ_BORROW)
+            d.b.set(from, d.make(outer), 1)
+        let all: List[(Make, List[(u32, u32)], string)] = [
+            (copies, [(0, 0), (0, 1)], "\$1 names no other local by one borrow"),
+            (changes, [(0, 1)], "\$1 names the bytes of \$0, which may change"),
+            (again, [(0, 1)], "\$1 names the bytes of \$0, which may change"),
+        ]
+        for (make, stays, why) in all:
+            assert_equal(
+                rows(make, .Some((1, NAMES_ANOTHER))),
+                ([(0, 0, IN_HOME), (0, 1, IN_HOME)], stays, .Some(why)),
+            )
+
+    it("a capture lies in its environment, and one moved out leaves its local"):
+        let (mut cx, wide, _) = types()
+        let mut d = draft()
+        l := d.local(wide)
+        d.modes = [CAP_MOVE]
+        d.closure([l])
+        let mut b = d.body()
+        f := facts(&b, &[])
+        still := run(&mut cx, &mut b, &f, &{})
+        assert_equal(&b.storage, &[(0, l, IN_HOME), (1, l, GIVEN)])
+        assert_equal(still.contains_key(&(0, l)), false)
+        assert_equal(still.contains_key(&(1, l)), true)
+
+    it("a slot, a cell and what registers hold get no row"):
+        let (mut cx, wide, _) = types()
+        let mut d = draft()
+        let (slot, cell) = (d.local(wide), d.local(wide))
+        _ := d.local(u32(I32))
+        let mut b = d.body()
+        b.storage = [(0, slot, IN_SLOT), (0, cell, IN_CELL)]
+        f := facts(&b, &[])
+        _ := run(&mut cx, &mut b, &f, &{ (0, slot): true, (0, cell): true })
+        assert_equal(&b.storage, &[(0, slot, IN_SLOT), (0, cell, IN_CELL)])
+        b.storage.push((0, 2, IN_HOME))
+        assert_equal(check(&mut cx, &b), .Some("\$2 has a home and fits registers"))
+        b.storage = [(0, slot, IN_SLOT)]
+        assert_equal(
+            check(&mut cx, &b).map(fn(why): why.contains("no row says where \$1 lies")),
+            .Some(true),
+        )
+
+    it("only a type that no register holds makes a body hold one"):
+        let (mut cx, wide, _) = types()
+        for (t, want) in [(u32(I32), false), (u32(VOID), false), (wide, true)]:
+            let mut d = draft()
+            _ := d.make(t)
+            assert_equal(holds_blocks(&mut cx, &d.body()), want)
+
+    it("the home of a type with a `Drop` hook has no drop flags"):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        hooked := cx.pool.intern_ty(&.Adt(.Declared(5), EMPTY_LIST))
+        cx.env.add(hooked, hooked, DROP, [], [for _ in 0..17 => u32(I32)])
+        let mut d = draft()
+        _ := d.local(hooked)
+        let mut b = d.body()
+        f := facts(&b, &[])
+        _ := run(&mut cx, &mut b, &f, &{})
+        assert_equal(&b.storage, &[(0, 0, IN_HOME)])
+        assert_equal(check(&mut cx, &b), .None)
+        b.storage[0]._2 = IN_HOME | FLAG_PATHS
+        assert_equal(check(&mut cx, &b), .Some("the home of \$0 has drop flags"))

@@ -90,20 +90,6 @@ fn forwards(t: u8) -> bool:
         || t == tag.SWITCH_INT
     )
 
-## Whether a local or a value of `b` is kept by address ([`Census.blocks`]).
-pub fn holds_blocks(cx: &mut Cx, b: &Body) -> bool:
-    holds_block(cx, &b.local_ty) || holds_block(cx, &b.ty)
-
-# Whether some type of `tys` is kept by address. Neighbours are often alike,
-# and such a run asks once.
-fn holds_block(cx: &mut Cx, tys: &List[u32]) -> bool:
-    let was = NONE
-    for t in tys:
-        if *t != was && *t != NONE && cx.is_block(*t):
-            return true
-        was = *t
-    false
-
 ## The census of `b`, whose facts are `f`.
 pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
     let mut out = Census {
@@ -143,7 +129,7 @@ pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
                 if b.a[i] & BARE_LOCAL == 0:
                     used.parted = true
             .Value(v) =>
-                if t == tag.READ && b.b[i] == READ_MOVE:
+                if t == tag.READ && b.read_mode(i) == READ_MOVE:
                     out.moved[v] = true
             _ => pass
     out
