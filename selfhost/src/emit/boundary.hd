@@ -13,10 +13,11 @@
 use pkg.emit.emitter.Em
 use pkg.emit.facts.Facts
 use pkg.emit.layout.{COUNTED, Cx, INPUT_OWNED, INPUT_TRANSFER, TRACKED}
-use pkg.emit.own.{AT_ENTRY, PART_LOCAL, input_transfers, stated_reason}
+use pkg.emit.own.{input_transfers, stated_reason}
 use pkg.emit.sym.Reason
 use pkg.own.shape.{is_borrow, is_borrowed_coercion}
 use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, READ_MOVE, REF_TAKES, S_ONCE, is_const}
+use pkg.tir.count.{AT_ENTRY, PART_LOCAL}
 use pkg.tir.facts.shares
 use pkg.tir.tag
 use pkg.tir.topo.{is_await, view}

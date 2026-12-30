@@ -9,6 +9,7 @@
 use pkg.own.call_row.transfers
 use pkg.own.shape.lends_arg
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
+use pkg.tir.count.{Stated, stated}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
 use pkg.tir.topo.{step, topology, view}
@@ -56,6 +57,8 @@ pub struct Facts:
     ## The last instruction that uses each value for more than its end, or a
     ## loan to a call.
     pub last_user: List[u32]
+    ## The counts that the body states.
+    pub stated: Stated
     ## Whether every use of a value decides on its tag, reaches a part of a
     ## variant, or ends it.
     pub part_only: List[bool]
@@ -111,6 +114,7 @@ pub fn facts(b: &Body) -> Facts:
         operands: List::filled(b.len() + b.consts.len(), 0),
         last_user: List::filled(b.len(), NONE),
         part_only: List::filled(b.len(), true),
+        stated: stated(b),
         rows: [for s in &b.sub_root => []],
         made_by: List::filled(b.sub_root.len(), NONE),
         exits: [for s in &b.sub_root => []],

@@ -41,6 +41,7 @@ use pkg.emit.rt.frame.{
 }
 use pkg.emit.sym.{Global, Helper, Reason, Sym}
 use pkg.tir.body.Body
+use pkg.tir.count.{AT_COLD, AT_EXIT, PART_CHILD, PART_REFERENT, PART_RESULTS, PART_WAKER, boundary}
 use pkg.tir.exits.cancel_block
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -53,11 +54,6 @@ pub let FRAME: u32 = 0
 ## saved value.
 pub let SPILL_BASE: u8 = 0xF0
 pub let LOAD_ALL: u8 = 0xF1
-
-## The parts of a count statement (`ir::count::Part`).
-let PART_CHILD: u32 = 4
-let PART_WAKER: u32 = 5
-let PART_RESULTS: u32 = 9
 
 ## What a `join!` point keeps while it waits: the mask of the children that
 ## are done, the waker node, and each child with the locals and the type of
@@ -540,7 +536,7 @@ pub fn open_resumed(em: &mut Em) -> void:
 ## it.
 pub fn hold_referents(em: &mut Em, plocals: &List[u32]) -> Result[void, string]:
     for l in plocals:
-        if !own.states_part(em, tag.RETAIN, own.AT_COLD, own.PART_REFERENT, *l):
+        if !own.states_part(em, tag.RETAIN, AT_COLD, PART_REFERENT, *l):
             continue
         let mut r = FrameRefs { local: *l, guards: [], refs: [], held: [], conditional: [] }
         t := em.b.local_ty[usize(*l)]
@@ -786,7 +782,7 @@ fn point(em: &mut Em, i: u32, a: u32, w: u32) -> Result[void, string]:
 
 ## `Release` `s` of a cancel block: of a value it gives up whole.
 fn release_stated(em: &mut Em, s: u32) -> Result[void, string]:
-    if own.is_boundary(&*(em.b), usize(s)):
+    if boundary(&*(em.b), usize(s)):
         return .Ok(())
     match own.reason_at(em, s):
         .Some(why) =>
@@ -1411,7 +1407,7 @@ pub fn release_all(em: &mut Em) -> Result[void, string]:
     em.code.f.origin_at = em.code.f.origin_root
     let mut held: List[(u32, bool, u32?, Reason)] = []
     for r in &em.susp.refs:
-        why := own.stated_reason(em, tag.RELEASE, own.AT_EXIT, own.PART_REFERENT, r.local)
+        why := own.stated_reason(em, tag.RELEASE, AT_EXIT, PART_REFERENT, r.local)
         let .Some(why) = why else:
             return .Err("a parameter's object that states no release")
         for k in 0..r.held.len():

@@ -110,6 +110,7 @@ use pkg.tir.body.{
     RETURN_CANCELLED,
     is_const,
 }
+use pkg.tir.count.boundary
 use pkg.tir.tag
 use pkg.tir.tag.{
     COERCIONS,
@@ -274,8 +275,6 @@ pub struct Em:
     pub pointed_drops: Dense[u32]
     ## The function's pointer loans (`loan.hd`).
     pub borrows: Borrows
-    ## The counts the function's boundary states (`own.boundary_counts`).
-    pub stated: Map[(u8, u32, u32, u32), u32]
     ## The state machine of a suspending body (`susp.hd`).
     pub susp: Susp
     guards: Guards
@@ -527,7 +526,6 @@ pub fn new_em(link: Link) -> Em:
         lazies: new_dense(),
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
-        stated: {},
         susp: Susp::none(),
         guards: Guards::none(),
         chains: Chains::none(),
@@ -758,7 +756,6 @@ impl Em:
             || inst.name.starts_with("std/rt.")
         )
         self.vals.clear()
-        self.stated = own.boundary_counts(self)
         self.frame_of.clear()
         self.last_frame = (NONE, NONE, NONE)
         self.frame_index = {}
@@ -1441,11 +1438,7 @@ impl Em:
         for k in 0..n:
             i := self.b.record_at(list, k)
             t := self.b.tags[usize(i)]
-            if (
-                t != tag.BLOCK
-                && (lowered || t != tag.RELEASE)
-                && !own.is_boundary(&*(self.b), usize(i))
-            ):
+            if t != tag.BLOCK && (lowered || t != tag.RELEASE) && !boundary(&*(self.b), usize(i)):
                 out.push(i)
         out
 

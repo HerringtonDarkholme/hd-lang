@@ -42,6 +42,7 @@ use pkg.tir.body.{
     READ_MOVE,
     is_const,
 }
+use pkg.tir.count.{AT_OPERATION, AT_VALUE, PART_ARGUMENTS, PART_OPERAND, PART_RESULT}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.wasm_opt.ins.remap
@@ -113,24 +114,6 @@ pub fn reason_at(em: &Em, i: u32) -> Reason?:
         if t == counting:
             return .Some(.Conservative(name))
     .None
-
-## Where and what a count statement counts, as its record numbers them
-## (`hd_driver::tir::count`).
-let AT_VALUE: u32 = 0
-let AT_OPERATION: u32 = 1
-pub let AT_ENTRY: u32 = 2
-pub let AT_EXIT: u32 = 3
-pub let AT_COLD: u32 = 4
-pub let AT_MATERIALIZE: u32 = 7
-pub let AT_FRAME_DROP: u32 = 8
-let PART_RESULT: u32 = 0
-pub let PART_LOCAL: u32 = 1
-pub let PART_ROW: u32 = 2
-pub let PART_OPERAND: u32 = 3
-pub let PART_CHILD: u32 = 4
-pub let PART_REFERENT: u32 = 6
-pub let PART_CAPTURES: u32 = 7
-let PART_ARGUMENTS: u32 = 8
 
 # Counts of values in locals.
 
@@ -241,53 +224,17 @@ pub fn count_arg(em: &mut Em, i: u32, k: usize, r: u32, t: u32, lends: u64) -> R
             .None => _ := take(em, r, i)
     .Ok(())
 
-## Whether the count statements right after `target` say `t` of its part
-## (`hd_driver::tir::count::operation`). They end at the first that is of
-## another target or no operation's.
+## Whether `target` states a count `t` of its part.
 pub fn operation(em: &Em, target: u32, t: u8, part: u32, index: u32) -> bool:
-    operation_reason(em, target, t, part, index).is_some()
+    em.facts.stated.reason(target, t, AT_OPERATION, part, index).is_some()
 
-## Why they say it, when they do.
+## Why it states that count.
 pub fn operation_reason(em: &Em, target: u32, t: u8, part: u32, index: u32) -> Reason?:
-    b := em.b
-    blk := em.facts.blk[usize(target)]
-    if blk == NONE:
-        return .None
-    list := usize(b.a[usize(blk)])
-    n := b.record_len(u32(list))
-    let k = usize(em.facts.pos[usize(target)]) + 1
-    while k < n:
-        i := usize(b.extra[list + 1 + k])
-        if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE || b.a[i] != target:
-            return .None
-        at := usize(b.b[i])
-        if b.extra[at + 1] != AT_OPERATION:
-            return .None
-        if b.tags[i] == t && b.extra[at + 2] == part && b.extra[at + 3] == index:
-            return .Some(from_word(b.extra[at + 4]))
-        k += 1
-    .None
+    em.facts.stated.reason(target, t, AT_OPERATION, part, index).map(from_word)
 
-## Whether a `Retain` right after value `v` says it holds a count.
+## Whether a `Retain` at the definition of value `v` says it holds a count.
 pub fn result_retained(em: &Em, v: u32) -> bool:
-    b := em.b
-    blk := em.facts.blk[usize(v)]
-    if blk == NONE:
-        return false
-    list := usize(b.a[usize(blk)])
-    n := b.record_len(u32(list))
-    let k = usize(em.facts.pos[usize(v)]) + 1
-    while k < n:
-        i := usize(b.extra[list + 1 + k])
-        if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE || b.a[i] != v:
-            return false
-        at := usize(b.b[i])
-        if b.tags[i] == tag.RETAIN:
-            return b.extra[at + 1] == AT_VALUE && b.extra[at + 2] == PART_RESULT
-        if b.extra[at + 1] != AT_OPERATION:
-            return false
-        k += 1
-    false
+    em.facts.stated.reason(v, tag.RETAIN, AT_VALUE, PART_RESULT, 0).is_some()
 
 ## One count less on the `t` value that a store overwrites.
 pub fn release_old(em: &mut Em, lies: &Lies, t: u32) -> Result[void, string]:
@@ -301,39 +248,18 @@ pub fn release_old(em: &mut Em, lies: &Lies, t: u32) -> Result[void, string]:
 pub fn store_releases(em: &Em, i: u32) -> bool:
     em.appended.get(&i).copied() != .Some(true) && operation(em, i, tag.RELEASE, PART_RESULT, 0)
 
-## Whether `i` is a count statement that its target's operation or the
-## function's boundary lowers (`hd_driver::tir::count::boundary`).
-pub fn is_boundary(b: &Body, i: usize) -> bool:
-    if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE:
-        return false
-    b.at(usize(b.b[i]) + 1) != .Some(AT_VALUE)
-
 ## Whether the function's boundary states `t` of part `part` numbered `index`
 ## at `where`.
 pub fn states_part(em: &Em, t: u8, where: u32, part: u32, index: u32) -> bool:
-    em.stated.contains_key(&(t, where, part, index))
+    boundary_reason(em, t, where, part, index).is_some()
 
 ## Why it states that count.
 pub fn stated_reason(em: &Em, t: u8, where: u32, part: u32, index: u32) -> Reason?:
-    .Some(from_word(em.stated.get(&(t, where, part, index)).copied()?))
+    boundary_reason(em, t, where, part, index).map(from_word)
 
-## The counts that the function's boundary states, the first of each kind,
-## by its tag, where, part and index, with its reason's word. Cost: one pass
-## over the function's instructions.
-pub fn boundary_counts(em: &Em) -> Map[(u8, u32, u32, u32), u32]:
-    b := em.b
-    root := b.sub_root[usize(em.sub)]
-    let mut out: Map[(u8, u32, u32, u32), u32] = {}
-    for i in &em.facts.rows[usize(em.sub)]:
-        k := usize(*i)
-        t := b.tags[k]
-        if t != tag.RETAIN && t != tag.RELEASE || b.a[k] != root:
-            continue
-        at := usize(b.b[k])
-        key := (t, b.extra[at + 1], b.extra[at + 2], b.extra[at + 3])
-        if !out.contains_key(&key):
-            out[key] = b.extra[at + 4]
-    out
+fn boundary_reason(em: &Em, t: u8, where: u32, part: u32, index: u32) -> u32?:
+    root := em.b.sub_root[usize(em.sub)]
+    em.facts.stated.reason(root, t, where, part, index)
 
 ## Whether a function value takes its input of type `t` with its count.
 pub fn input_transfers(em: &Em, t: u32) -> bool:

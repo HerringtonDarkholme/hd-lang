@@ -43,6 +43,17 @@ use pkg.emit.decide.holds
 use pkg.emit.sym.{Helper, Reason, Sym}
 use pkg.emit.unit.{Edit, FrameSpill, Func, Ins}
 use pkg.tir.body.{BARE_LOCAL, PlaceRoot}
+use pkg.tir.count.{
+    AT_COLD,
+    AT_EXIT,
+    AT_FRAME_DROP,
+    AT_MATERIALIZE,
+    PART_CAPTURES,
+    PART_CHILD,
+    PART_LOCAL,
+    PART_REFERENT,
+    PART_ROW,
+}
 use pkg.tir.exits.cancel_block
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -395,7 +406,7 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
         let (local, held, conditional) = referents(em, k)
         of := em.susp.refs[k].block.map(fn(b): b._0)
         ls := load_saved(em, f, &held)?
-        was := stated(em, tag.RELEASE, own.AT_FRAME_DROP, own.PART_REFERENT, local)?
+        was := stated(em, tag.RELEASE, AT_FRAME_DROP, PART_REFERENT, local)?
         for j in 0..ls.len():
             release_referent(em, ls[j], conditional[j], of)?
         again(em, was)
@@ -416,7 +427,7 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
     if made.ready:
         em.code.op(op.END)
     if !em.susp.provs.is_empty():
-        was := stated(em, tag.RELEASE, own.AT_FRAME_DROP, own.PART_ROW, 0)?
+        was := stated(em, tag.RELEASE, AT_FRAME_DROP, PART_ROW, 0)?
         for l in &em.susp.provs.clone():
             match f.at(*l):
                 .Some((at, v)) =>
@@ -425,7 +436,7 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
                     release_ref(em)
                 .None => pass
         again(em, was)
-    match own.stated_reason(em, tag.RELEASE, own.AT_FRAME_DROP, own.PART_CHILD, 0):
+    match own.stated_reason(em, tag.RELEASE, AT_FRAME_DROP, PART_CHILD, 0):
         .Some(why) =>
             was := because(em, why)
             em.code.get(FRAME)
@@ -480,14 +491,14 @@ fn constructor(em: &mut Em, made: &Made, f: &Frame, lent: bool) -> Result[Func, 
         if em.sub != 0 && transferred(em, made, k):
             match lent_portion(em, t):
                 .Some(portion) =>
-                    was := stated(em, tag.RETAIN, own.AT_COLD, own.PART_LOCAL, l)?
+                    was := stated(em, tag.RETAIN, AT_COLD, PART_LOCAL, l)?
                     count_portion(em, &Lies.Locals(ls), t, portion, true)?
                     again(em, was)
                 .None => pass
             continue
         if transferred(em, made, k) || em.link.cx.holds_drop(t):
             continue
-        match own.stated_reason(em, tag.RETAIN, own.AT_COLD, own.PART_LOCAL, l):
+        match own.stated_reason(em, tag.RETAIN, AT_COLD, PART_LOCAL, l):
             .Some(why) =>
                 was := because(em, why)
                 count_locals(em, &ls, t, true)?
@@ -524,7 +535,7 @@ fn constructor(em: &mut Em, made: &Made, f: &Frame, lent: bool) -> Result[Func, 
                         .None => pass
             .None => pass
     if !em.susp.provs.is_empty():
-        was := stated(em, tag.RETAIN, own.AT_COLD, own.PART_ROW, 0)?
+        was := stated(em, tag.RETAIN, AT_COLD, PART_ROW, 0)?
         for l in &em.susp.provs.clone():
             susp.retain_ref(em, *l - 1)
         again(em, was)
@@ -599,7 +610,7 @@ fn keep_referents(em: &mut Em, f: &Frame, fr: u32, k: usize) -> Result[void, str
         x := em.code.local(I32)
         em.code.set(x)
         active.push(x)
-    was := stated(em, tag.RETAIN, own.AT_COLD, own.PART_REFERENT, local)?
+    was := stated(em, tag.RETAIN, AT_COLD, PART_REFERENT, local)?
     match em.susp.refs[k].block:
         .Some((t, off)) =>
             count_portion(em, &Lies.Locals(values.clone()), t, REFERENT, true)?
@@ -632,7 +643,7 @@ fn keep_referents(em: &mut Em, f: &Frame, fr: u32, k: usize) -> Result[void, str
 ## Reads closure `ci`'s captures from its environment, the constructor's
 ## first parameter, into the frame, with a count of each.
 fn keep_captures(em: &mut Em, f: &Frame, fr: u32, ci: u32) -> Result[void, string]:
-    copies := own.stated_reason(em, tag.RETAIN, own.AT_COLD, own.PART_CAPTURES, 0)
+    copies := own.stated_reason(em, tag.RETAIN, AT_COLD, PART_CAPTURES, 0)
     was := em.code.f.reason.clone()
     match &copies:
         .Some(why) => em.code.f.reason = .Some(why.clone())
@@ -693,7 +704,7 @@ fn spill_edit(
                 .Some((at, _)) => row.push(at)
                 .None => pass
         if !em.susp.provs.is_empty():
-            reason = own.stated_reason(em, tag.RETAIN, own.AT_MATERIALIZE, own.PART_ROW, 0)
+            reason = own.stated_reason(em, tag.RETAIN, AT_MATERIALIZE, PART_ROW, 0)
             if reason.is_none():
                 return .Err("a frame that states no count")
     spill := FrameSpill { start, size, row, reason, origin, names_counts }
@@ -801,7 +812,7 @@ fn ready_poll(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
                 again(em, reason)
                 em.locals[l] = was
             .None =>
-                if !moved && own.states_part(em, tag.RETAIN, own.AT_COLD, own.PART_LOCAL, l):
+                if !moved && own.states_part(em, tag.RETAIN, AT_COLD, PART_LOCAL, l):
                     ls := [for x in &*em.computed_local(l) => args[usize(*x)]]
                     reason := because(em, .ByDesign)
                     release_locals(em, &ls, t)?
@@ -811,7 +822,7 @@ fn ready_poll(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
     for k in 0..em.susp.refs.len():
         let (local, held, conditional) = referents(em, k)
         of := em.susp.refs[k].block.map(fn(b): b._0)
-        was := stated(em, tag.RELEASE, own.AT_EXIT, own.PART_REFERENT, local)?
+        was := stated(em, tag.RELEASE, AT_EXIT, PART_REFERENT, local)?
         for j in 0..held.len():
             x := load_saved(em, f, &[held[j]])?[0]
             release_referent(em, x, conditional[j], of)?

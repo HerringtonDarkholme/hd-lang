@@ -15,7 +15,6 @@ use pkg.emit.layout.{COUNTED, TRACKED}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own.{
-    PART_OPERAND,
     again,
     because,
     count_locals,
@@ -31,11 +30,9 @@ use pkg.emit.signed.{DynCall, referent}
 use pkg.emit.sym.{Helper, TypeIdParts, with_parts}
 use pkg.emit.value.{From, new_variant, variant_from}
 use pkg.tir.body.is_const
+use pkg.tir.count.{PART_DYNAMIC_RECEIVER, PART_OPERAND}
 use pkg.tir.tag
 use pkg.types.intern.NONE
-
-## The count statement's part that a receiver read through a reference is.
-let PART_RECEIVER: u32 = 10
 
 fn is_dyn(em: &Em, t: u32) -> bool:
     match em.link.cx.pool.get(t):
@@ -104,7 +101,7 @@ pub fn through(
     match &found:
         .Some(v) =>
             if v.loaded:
-                let .Some(why) = operation_reason(em, i, tag.RETAIN, PART_RECEIVER, 0) else:
+                let .Some(why) = operation_reason(em, i, tag.RETAIN, PART_DYNAMIC_RECEIVER, 0) else:
                     return .Err("a loaded receiver that states no count")
                 was := because(em, why)
                 count_locals(em, v.ls, v.ty, true)?
@@ -146,7 +143,13 @@ pub fn through(
     match &found:
         .Some(v) =>
             if v.loaded:
-                let .Some(why) = operation_reason(em, i, tag.RELEASE, PART_RECEIVER, 0) else:
+                let .Some(why) = operation_reason(
+                    em,
+                    i,
+                    tag.RELEASE,
+                    PART_DYNAMIC_RECEIVER,
+                    0,
+                ) else:
                     return .Err("a loaded receiver that states no release")
                 was := because(em, why)
                 em.code.get(v.ls[0])

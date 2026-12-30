@@ -11,11 +11,12 @@ use pkg.emit.count.count_address
 use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.op.mem
-use pkg.emit.own.{PART_OPERAND, again, because, operation, operation_reason, take}
+use pkg.emit.own.{again, because, operation, operation_reason, take}
 use pkg.emit.request.ROW_PARAMS
 use pkg.emit.signed.Row
 use pkg.emit.sym.{Helper, Reason}
 use pkg.tir.body.Providers as Footer
+use pkg.tir.count.{PART_OPERAND, PART_ROW}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
@@ -23,9 +24,6 @@ use pkg.types.intern.NONE
 let DATA: u32 = 24
 
 ## The count statement's part that a context's entries are
-## (`ir::count::Part::Row`).
-let PART_ROW: u32 = 2
-
 ## The providers in scope, the innermost last, each by the locals of its
 ## data and its vtable; the context of the open row; and how many
 ## providers the function took itself.

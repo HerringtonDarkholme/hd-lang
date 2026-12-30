@@ -16,21 +16,14 @@ use pkg.emit.layout.{HEADER, INPUT_OWNED, Leaf, Mem, Part}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
-use pkg.emit.own.{
-    PART_CAPTURES,
-    PART_OPERAND,
-    again,
-    because,
-    count_locals,
-    operation_reason,
-    retain_copy,
-}
+use pkg.emit.own.{again, because, count_locals, operation_reason, retain_copy}
 use pkg.emit.indirect
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.provider
 use pkg.emit.request.OPTIMIZED
 use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym, with_parts}
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
+use pkg.tir.count.{AT_ENTRY, PART_CAPTURES, PART_OPERAND}
 use pkg.tir.tag
 use pkg.hash.xxh3.Hash128
 use pkg.types.intern.NONE
@@ -602,7 +595,7 @@ pub fn retain_captures(
     let copies: Reason? = if takes:
         .None
     else:
-        own.stated_reason(em, tag.RETAIN, own.AT_ENTRY, PART_CAPTURES, 0)
+        own.stated_reason(em, tag.RETAIN, AT_ENTRY, PART_CAPTURES, 0)
     for l in &held:
         if params.contains_key(l):
             continue

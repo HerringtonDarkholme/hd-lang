@@ -26,6 +26,7 @@ use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
 use pkg.own.places.{fixed_place, same_place}
 use pkg.tir.body.{Body, PlaceRoot, Proj, READ_BORROW, READ_COPY, is_const}
+use pkg.tir.count.boundary
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
@@ -271,7 +272,7 @@ fn between(em: &mut Em, i: u32, store: u32, root: &PlaceRoot) -> Between:
     for k in em.facts.pos[usize(i)] + 1..em.facts.pos[usize(store)]:
         s := usize(b.extra[list + usize(k)])
         t := b.tags[s]
-        if own.is_boundary(&*b, s) || t == tag.LOAN_END:
+        if boundary(&*b, s) || t == tag.LOAN_END:
             continue
         if t == tag.LOAN_CLOSE:
             found = .Closes
