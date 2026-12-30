@@ -17,7 +17,6 @@ use pkg.emit.op
 use pkg.emit.own.{
     again,
     because,
-    consume,
     count_locals,
     count_portion,
     count_value,
@@ -477,13 +476,11 @@ pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
     let (t, part) = fold(em, target, &path)?
     m := memory(em, t)?
     ls := [for l in &m.leaves => em.code.local(l.val)]
-    moved := take(em, v, i)
+    _ := take(em, v, i)
     em.push(v)?
     em.set_all(&ls)
     if ls.is_empty():
         return .Ok(())
-    if !moved:
-        count_portion(em, &Lies.Locals(ls.clone()), t, ALL, true)?
     # The field lies within its object, so its offset cannot wrap: the accesses
     # take it, and no address of the field is made.
     leaves := [for l in &m.leaves => Leaf { ...*l, offset: l.offset + part.offset }]
@@ -522,7 +519,7 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
     let .Some(address) = slot else:
         to := [for k in part.first..part.first + part.count => (u32(k), vs[k])]
         if drops:
-            consume(em, v, i)?
+            _ := take(em, v, i)
         if releases:
             old := [for (_, class) in &to => em.code.local(class)]
             for k in 0..to.len():
@@ -541,7 +538,7 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
     whole := path.is_empty()
     old := if whole: [for l in &leaves => em.code.local(l.val)] else: []
     if drops:
-        consume(em, v, i)?
+        _ := take(em, v, i)
     if releases && whole:
         for k in 0..old.len():
             em.code.get(a)
@@ -751,7 +748,7 @@ pub fn pointed(em: &mut Em, i: u32, p: u32) -> Result[void, string]:
             return .Ok(())
         from := Place { root: .Ptr(p), proj: [] }
         return found(em, i, &from, &.Mem(at, 0), em.ty_of(i))
-    consume(em, v, i)?
+    _ := take(em, v, i)
     store_src(em, at, 0, &m.leaves, &.Ref(v))
 
 ## `Ref` `i` of place word `w`: the place's address, or the trait value there.

@@ -868,6 +868,7 @@ pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     chains.finish(b)
     unread_flags(b, &topo, &mut out.gone, &mut out.blocks)
     b.exit_empty.clear()
+    b.takes = [for v in 0..n if taken[v] != NONE => (word(v), taken[v])]
     b.cancel.extend(cold_roots)
     relist(b, &mut out)
     place(b, n, &out.spans, &out.gone)?

@@ -855,7 +855,7 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   (the place's count, and zeros left in what it read) or borrows (no
   count) as its mode says. A `Drop` releases a value or a local and
   zeroes it, so a later drop of it releases nothing. A value moves into
-  the one use that consumes it (`pkg.own.shape.consumers`, `Em::take`), which zeroes it once read (`Em::settle`). A `Store`
+  the one use that consumes it (`Body::takes`, `take` in `pkg.emit.own`), which zeroes it once read (`Em::settle`). A `Store`
   takes its new value (moved in, or counted) before it releases the old
   one.
 - **One exit.** A function that holds a counted value runs its body in a
@@ -869,8 +869,7 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   saw: a list push and a map store move their value in, as a
   `Store` does (the passes count them as consumers); an `@intrinsic` call
   is lowered in place and lends every argument, so the passes pass them
-  lent (`passes` in selfhost/src/program/calls.hd); a lent argument a callee instance owns takes a
-  count (`push_args`); a parameter its caller lends takes one on entry
+  lent (`passes` in selfhost/src/program/calls.hd); a parameter its caller lends takes one on entry
   when the body owns it (its sub-body's exit set lists it), while one the
   borrow pass left unowned takes none, and an instance that receives it
   owned (a type parameter's) releases it by its stated exit `Release`

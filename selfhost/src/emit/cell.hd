@@ -524,7 +524,7 @@ pub fn set(em: &mut Em, i: u32, l: u32, v: u32) -> Result[void, string]:
         flagged := em.facts.flagged.contains_key(&(em.sub, l))
         return init_slots(em, l, c, if flagged: .None else: .Some(true))
     if v != NONE && !em.loan_locals.contains_key(&l):
-        own.consume(em, v, i)?
+        _ := own.take(em, v, i)
     if em.cells[&l] == i:
         c := cell_of(em, l)?
         if v == NONE:
@@ -545,7 +545,7 @@ pub fn set_part(em: &mut Em, i: u32, l: u32, path: &List[u32], v: u32) -> Result
     let (t, part) = place.fold(em, em.b.local_ty[usize(l)], path)?
     leaves := [for x in &memory(em, t)?.leaves => x.after(part.offset)]
     if em.needs_drop(t):
-        own.consume(em, v, i)?
+        _ := own.take(em, v, i)
         if own.store_releases(em, i):
             own.release_old(em, &Lies.Mem(c, 0, leaves.clone()), t)?
     store_src(em, c, 0, &leaves, &.Ref(v))

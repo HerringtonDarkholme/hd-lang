@@ -196,7 +196,8 @@ fn local_ref(em: &Em, t: u32) -> bool:
 # Moves.
 
 ## Whether operand `r` moves its count into `user`, the instruction or block
-## that reads it. Outside a frame that a cancellation may release nothing
+## that reads it, as the body states (`Body.takes`). A copy's count is a
+## statement of its own. Outside a frame that a cancellation may release nothing
 ## reads a moved value's locals again, so they stay as they are.
 pub fn take(em: &mut Em, r: u32, user: u32) -> bool:
     if !em.counting || r == NONE || is_const(r) || em.moved.contains_key(&r):
@@ -208,11 +209,6 @@ pub fn take(em: &mut Em, r: u32, user: u32) -> bool:
     em.moved[r] = true
     susp.note_moved(em, r, user)
     true
-
-## Operand `r` of `user`, which consumes it: moved in at its only use, else a
-## copy with a count of its own. Either way its values stay where they are.
-pub fn consume(em: &mut Em, r: u32, user: u32) -> Result[void, string]:
-    if take(em, r, user): .Ok(()) else: retain_copy(em, r)
 
 ## One count more on value `r`, for a place that keeps a copy. A constant is
 ## static data, which has no count.
@@ -242,7 +238,7 @@ pub fn count_arg(em: &mut Em, i: u32, k: usize, r: u32, t: u32, lends: u64) -> R
                 was := because(em, why)
                 retain_copy(em, r)?
                 again(em, was)
-            .None => consume(em, r, i)?
+            .None => _ := take(em, r, i)
     .Ok(())
 
 ## Whether the count statements right after `target` say `t` of its part

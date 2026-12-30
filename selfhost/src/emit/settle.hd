@@ -246,7 +246,7 @@ tests:
         let mut b = d.body()
         b.storage = [(0, l, u8(SLOT))]
         em.b = box(b)
-        em.facts = box(facts(&*em.b, &[]))
+        em.facts = box(facts(&*em.b))
         em.link.options |= PROMOTE_ARGS
         let mut calls: Map[u32, Target] = {}
         for (i, kind) in kinds:

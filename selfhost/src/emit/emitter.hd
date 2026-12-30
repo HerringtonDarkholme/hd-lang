@@ -497,7 +497,7 @@ pub fn new_em(link: Link) -> Em:
         vals: new_dense(),
         locals: new_dense(),
         facts_of: {},
-        facts: box(facts(&Body { item: 0, kind: 0 }, &[])),
+        facts: box(facts(&Body { item: 0, kind: 0 })),
         counts: new_counts(paths),
         key: Hash128 { lo: 0, hi: 0 },
         sub: 0,
@@ -998,7 +998,7 @@ impl Em:
 
     # Keeps `b` as body `at` with what it says of itself.
     fn know(&mut self, at: u32, b: *Body) -> void:
-        f := facts(&*b, &self.link.sites.counts(at, &*b).owned)
+        f := facts(&*b)
         let mut found = census(&mut self.link.cx, &*b, &f)
         found.blocks = holds_blocks(&mut self.link.cx, &*b)
         self.census_of[at] = box(found)

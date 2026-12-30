@@ -404,6 +404,9 @@ pub struct Body:
     pub exits: List[(u32, u32)] = []
     pub exit_empty: List[(u32, u32)] = []
     pub pointers: Pointers = Pointers {}
+    ## The values whose count their one use takes, each with that use: an
+    ## instruction, or the block whose tail it is. In order of the values.
+    pub takes: List[(u32, u32)] = []
 
 pub fn is_call(tag: u8) -> bool:
     tag == CALL || tag == AWAIT

@@ -46,11 +46,12 @@ passes (`pkg.own.run`). Within them, never-addressed locals become
 values and a storage pass picks where each remaining place lives. The
 passes write every retain, release and loan as a TIR statement with a
 reason, and a checked build verifies each reason. The emitter lowers
-those statements as written. It still reads each read's `ReadMode` and
-decides two things: whether a consumed value's count moves into its one
-consumer (`take` in `selfhost/src/emit/own.hd`), and
-whether an exit's `Drop` of a local releases anything
-(`open_exit` there).
+those statements as written. An elaborated body also names each value
+whose count its one use takes (`Body::takes`), as an OSSA use in Swift's SIL
+is a consuming one or not: any other use lends the value, or a `Retain`
+states its count. The emitter still reads each read's `ReadMode` and decides
+whether an exit's `Drop` of a local releases anything (`open_exit` in
+`selfhost/src/emit/own.hd`).
 
 The reasons are `crates/hd_driver/src/tir/own/reason.rs`, and the checked build's
 verifier is `selfhost/src/tir/owned/verify.hd`. Pointer loans are `LoanBegin` and `LoanClose`

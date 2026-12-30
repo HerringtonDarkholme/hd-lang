@@ -13,7 +13,7 @@ use pkg.emit.layout.{CYCLE_VALUE, HEADER, Leaf}
 use pkg.emit.loan
 use pkg.emit.op
 use pkg.emit.op.mem
-use pkg.emit.own.{consume, counted}
+use pkg.emit.own.{counted, take}
 use pkg.emit.place.memory
 use pkg.emit.provider
 use pkg.emit.request.READY
@@ -347,7 +347,7 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
             return .Err("a step of no host leaf")
         em.code.addr(0)
         if em.link.cx.holds_drop(em.ty_of(args[0])):
-            consume(em, args[0], i)?
+            _ := take(em, args[0], i)
         em.push(args[0])?
         em.code.helper(leaf)
     else if key == "task_race_frame":

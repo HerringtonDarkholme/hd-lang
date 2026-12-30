@@ -18,7 +18,6 @@ use pkg.emit.own.{
     PART_OPERAND,
     again,
     because,
-    consume,
     count_locals,
     operation_reason,
     result_retained,
@@ -180,7 +179,7 @@ pub fn cold_operand(
                 .None => retain_copy(em, r)?
             again(em, was)
     else if em.link.cx.holds_drop(em.ty_of(r)):
-        consume(em, r, i)?
+        _ := take(em, r, i)
     em.push(r)
 
 ## Pushes a copy of value `r` with a count of its own when local `child` is 0,

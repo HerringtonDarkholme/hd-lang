@@ -1,6 +1,6 @@
-## What an instance's boundary does with counts: which use takes each value's
-## count, which parameters and captures the function only borrows, and what
-## each parameter's entry counts (`docs/compiler/tir-v2.md`, "Conventions").
+## What an instance's boundary does with counts: which parameters and captures
+## the function only borrows, and what each parameter's entry counts
+## (`docs/compiler/tir-v2.md`, "Conventions").
 ##
 ## A caller's convention and an instance's own choice meet here, so the
 ## decisions wait for the instance, as Swift's `OwnershipModelEliminator`
@@ -8,24 +8,15 @@
 ## them is one [`Census`], shared by its instances; an instance adds its lend
 ## mask and whether it suspends.
 ##
-## Cost: two passes over the body and one over its types, then one visit of
+## Cost: a pass over the body and one over its types, then one visit of
 ## each read of a parameter and, for a closure, of its own instructions.
 use pkg.emit.emitter.Em
-use pkg.emit.facts.{Facts, GIVES, LEAVES, TAIL}
+use pkg.emit.facts.Facts
 use pkg.emit.layout.{COUNTED, Cx, INPUT_OWNED, INPUT_TRANSFER, TRACKED}
 use pkg.emit.own.{AT_ENTRY, PART_LOCAL, input_transfers, stated_reason}
 use pkg.emit.sym.Reason
-use pkg.own.shape.{is_borrow, is_borrowed_coercion, owned_value, owner_takes_tail}
-use pkg.tir.body.{
-    BARE_LOCAL,
-    Body,
-    L_PARAM,
-    READ_MOVE,
-    REF_TAKES,
-    S_BORROWED_RESULT,
-    S_ONCE,
-    is_const,
-}
+use pkg.own.shape.{is_borrow, is_borrowed_coercion}
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, READ_MOVE, REF_TAKES, S_ONCE, is_const}
 use pkg.tir.facts.shares
 use pkg.tir.tag
 use pkg.tir.topo.{is_await, view}
@@ -117,7 +108,7 @@ fn holds_block(cx: &mut Cx, tys: &List[u32]) -> bool:
 pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
     let mut out = Census {
         ...Census.none(),
-        consumers: consumers(cx, b, f),
+        consumers: takers(cx, b),
         lends: [for _ in &b.sub_root => []],
     }
     for l in 0..b.local_flags.len():
@@ -157,37 +148,14 @@ pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
             _ => pass
     out
 
-## The one use that takes each value's count, or `NONE`: a value with one use
-## that may take it, as a statement of the value's own block or as that
-## block's tail, which the block's owner takes. The passes gave every other
-## owned value a `Drop` by the same rule. Cost: O(1) for each value.
-fn consumers(cx: &mut Cx, b: &Body, f: &Facts) -> List[u32]:
+# The use that the body says takes each value's count, `NONE` for a value
+# that it ends elsewhere, or whose layout counts nothing here. Cost: O(1)
+# for each row.
+fn takers(cx: &mut Cx, b: &Body) -> List[u32]:
     let mut out: List[u32] = List::filled(b.len(), NONE)
-    borrows := b.sub_flags.get(0).unwrap_or(0) & S_BORROWED_RESULT != 0
-    for v in 0..b.len():
-        how := f.last_use[v]
-        if how == LEAVES || f.uses_left[v] != 1 || f.blk[v] == NONE:
-            continue
-        user := f.last_user[v]
-        u := usize(user)
-        if how == TAIL:
-            if user != f.blk[v]:
-                continue
-            root := b.sub_root[usize(f.sub[u])] == user
-            if root && borrows && f.sub[u] == 0:
-                continue
-            if !root && f.owner[u] != NONE && !owner_takes_tail(b, f.owner[u], user):
-                continue
-        else if f.blk[u] != f.blk[v]:
-            continue
-        else if how >= GIVES:
-            key := b.record_at(b.a[u], 2 * usize(how - GIVES))
-            if !cx.is_trait_value(key):
-                continue
-        else if b.tags[u] == tag.COERCE && lends_operand(cx, b, u):
-            continue
-        if cx.needs_drop(b.ty[v]) && owned_value(b, v):
-            out[v] = user
+    for (v, user) in &b.takes:
+        if cx.needs_drop(b.ty[usize(v)]):
+            out[usize(v)] = user
     out
 
 ## Whether coercion `i` lends a counted reference as a local one, or a
@@ -407,7 +375,7 @@ tests:
 
     fn census_of(d: Draft) -> Census:
         b := d.body()
-        census(&mut new_cx(new_pool(), new_env(), false), &b, &facts(&b, &[]))
+        census(&mut new_cx(new_pool(), new_env(), false), &b, &facts(&b))
 
     it("a parameter is changed by a store or a reference, and not through its target"):
         s := u32(STRING)

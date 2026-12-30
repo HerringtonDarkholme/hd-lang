@@ -408,7 +408,7 @@ pub fn store(em: &mut Em, i: u32, v: u32) -> Result[bool, string]:
     if em.loan_locals.contains_key(&l):
         _ := own.take(em, v, i)
     else if em.needs_drop(t):
-        own.consume(em, v, i)?
+        _ := own.take(em, v, i)
         if own.store_releases(em, i):
             own.release_old(em, &.Mem(at, to, m.leaves.clone()), t)?
     store_src(em, at, to, &m.leaves, &.Ref(v))?
@@ -787,7 +787,7 @@ fn put(
     if em.homes.lies_at(r, base, at):
         return .Ok(())
     if !borrowed:
-        own.consume(em, r, i)?
+        _ := own.take(em, r, i)
     store_src(em, base, at, &memory(em, t)?.leaves, &.Ref(r))
 
 ## Gives tuple `i`, a block, the members whose values locals `parts` hold.

@@ -810,6 +810,10 @@ statement is that an LLVM backend could lower it as written.
 - **Layout** is `pkg.emit.layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([layout.hd](../../selfhost/src/emit/layout.hd)).
+- **Takes** (invariant 25, `owned::counted`): `Body::takes` lists each
+  value whose one use takes its count, with that use: an instruction, or
+  the block whose tail it is. A backend moves the count there, unless the
+  instance's layout counts nothing in it, and adds none at any other use.
 - **Tail calls** (`pkg.own.tail`, release only): `Body::tail_calls`
   lists the calls whose value the sub-body returns with nothing run
   after it and no argument into the frame; a backend lowers each as a

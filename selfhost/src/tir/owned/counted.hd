@@ -13,7 +13,7 @@ use pkg.own.draft.{TEXT, draft, table}
 use pkg.own.elaborate.elaborate
 use pkg.own.shape.consumers
 use pkg.tir.bits.BitArena
-use pkg.tir.body.{Body, word}
+use pkg.tir.body.{Body, ELABORATED, word}
 use pkg.tir.count.{
     AT_EXIT,
     AT_OPERATION,
@@ -52,8 +52,36 @@ fn adjacent(b: &Body, topo: &Topology, target: u32, i: usize) -> bool:
             b.a[usize(before)] == target && (c.at == AT_OPERATION || result)
         .None => false
 
+## Invariant 25: an elaborated body says of each value whose count its one
+## use takes that it does, in order of the values, and of no other value.
+## `taken_by` gives the body's [`pkg.own.shape.consumers`]. Cost: the rows and
+## the values.
+fn takes(b: &Body, taken_by: &List[u32], errs: &mut List[VerifyError]) -> void:
+    wants := b.phase == ELABORATED
+    let mut said: List[bool] = List::filled(b.len(), false)
+    for k in 0..b.takes.len():
+        let (v, by) = b.takes[k]
+        what := if !wants:
+            "a take before the exits are elaborated"
+        else if k > 0 && b.takes[k - 1]._0 >= v:
+            "the take of %$v is out of order"
+        else if by == NONE || taken_by.get(usize(v)) != .Some(by):
+            "%$by is not the one use that takes %$v"
+        else:
+            said[usize(v)] = true
+            continue
+        errs.push(VerifyError { invariant: 25, inst: v, what })
+    if !wants:
+        return
+    for v in 0..said.len():
+        if taken_by[v] != NONE && !said[v]:
+            what := "the take by %${taken_by[v]} is not stated"
+            errs.push(VerifyError { invariant: 25, inst: word(v), what })
+
 pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
-    all := expected(b, cx, topo, &consumers(b, topo, cx, &operand_table(b)))
+    taken_by := consumers(b, topo, cx, &operand_table(b))
+    takes(b, &taken_by, errs)
+    all := expected(b, cx, topo, &taken_by)
     let mut index: Map[Key, usize] = {}
     for k in 0..all.len():
         index[key(all[k].tag, all[k].target, &all[k].info)] = k
@@ -264,6 +292,32 @@ tests:
                 let mut wrong = b.clone()
                 restate(&mut wrong, *x, again)
                 assert_equal(findings(&wrong), [WAY_OUT])
+
+    it("an elaborated body states each take, once and in order"):
+        fn takers(ends: bool) -> Body:
+            let mut d = draft()
+            for _ in 0..2:
+                l := d.local(TEXT)
+                v := d.make(TEXT)
+                d.put(l, [], v)
+            stated(d.body(), ends)
+        b := takers(true)
+        assert_equal(findings(&b), [])
+        let (first, second) = (b.takes[0], b.takes[1])
+        for (start, what) in [
+            ([second], "the take by %${first._1} is not stated"),
+            ([first, first, second], "the take of %${first._0} is out of order"),
+            ([(first._0, second._1), second], "is not the one use that takes"),
+            ([(first._0, NONE), second], "is not the one use that takes"),
+            ([first, second, (word(b.len()), 0)], "is not the one use that takes"),
+        ]:
+            let mut wrong = b.clone()
+            wrong.takes = start
+            wrong.takes.extend(b.takes.slice(2, b.takes.len()))
+            assert(findings(&wrong).any(fn(e): e.contains(what)), findings(&wrong).join("; "))
+        let mut early = takers(false)
+        early.takes = b.takes.clone()
+        assert(findings(&early).contains(&"a take before the exits are elaborated"))
 
     it("refuses a count record no operation states"):
         let mut b = stated(handed(false), false)
