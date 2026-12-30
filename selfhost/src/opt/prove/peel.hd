@@ -77,9 +77,9 @@ fn loads(p: &Facts, x: u32) -> bool:
         if b.b[i] != READ_BORROW && (b.b[i] != READ_COPY || p.cx.tracked(b.ty[i])):
             return false
         v := view(b, b.a[i])
+        # A binding of a module is a number that the build knows, or lies where no
+        # check has to pass before a load of it, so it earns no trip of its own.
         return match v.root:
-            # A whole scalar is a constant, or near enough to one.
-            .Global(_, _) => !v.whole()
             .Ptr(_) => true
             _ => v.has_deref(b)
     if tag == INTRINSIC:

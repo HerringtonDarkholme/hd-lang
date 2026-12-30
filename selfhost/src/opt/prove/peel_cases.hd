@@ -20,7 +20,7 @@ use pkg.tir.tag.{
     SCOPE,
     STORE,
 }
-use pkg.tir.topo.{Root, topology, view}
+use pkg.tir.topo.{topology, view}
 use pkg.tir.verify.verify_structure
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
@@ -66,8 +66,6 @@ enum Between:
     Skips
     # `row = i`: another row on the next trip.
     Moves
-    # It adds a global number, and loads no row.
-    Global
 
 # `for i in 0..n: if row >= *xs .0: panic; ..; sum += *ptr_ref(*xs .1 + row) .0`,
 # `loops` times.
@@ -110,14 +108,10 @@ fn row_loops(loops: usize, between: Between) -> Body:
             .Leaves => arm(&mut b, asked, RETURN, 0)
             .Skips => arm(&mut b, asked, CONTINUE, label)
             .Moves => b.set(row, at, 0)
-            .Global => pass
         rows := part(&mut b, &.Local(xs), 1)
         room := b.call(&.Item(3, 16), &[rows, index], &.None, POINTER, 0)
         found := b.call(&.Item(4, 16), &[room], &.None, ROW, 0)
-        value := if between == .Global:
-            b.read_global(7, READ_COPY, US, 0)
-        else:
-            part(&mut b, &.Value(found), 0)
+        value := part(&mut b, &.Value(found), 0)
         so_far := b.get(sum, READ_COPY, US, 0)
         total := b.prim(P_ADD, &[so_far, value], US, 0)
         b.set(sum, total, 0)
@@ -125,6 +119,31 @@ fn row_loops(loops: usize, between: Between) -> Body:
         _ := b.close_loop(label, closed, VOID, 0)
     block := b.close_block(root, NONE, VOID, 0)
     b.finish(block, &[], &[]).unwrap()
+
+# `while i < @9: i += 1`, or `while i < *@9 .0`.
+fn bounded(through: bool) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    i := b.local(US, 0, 0, 0)
+    zero := b.const_value(US, 0)
+    one := b.const_value(US, 1)
+    b.set(i, zero, 0)
+    label := b.open_loop()
+    block := b.open_block()
+    at := b.get(i, READ_COPY, US, 0)
+    end := if through:
+        part(&mut b, &.Global(9, ROW), 0)
+    else:
+        place := b.place(&Place { root: .Global(9, US), proj: [] })
+        b.emit(READ, place, READ_COPY, US, 0)
+    done := b.prim(P_GE, &[at, end], u32(BOOL), 0)
+    arm(&mut b, done, BREAK, label)
+    next := b.prim(P_ADD, &[at, one], US, 0)
+    b.set(i, next, 0)
+    closed := b.close_block(block, NONE, VOID, 0)
+    _ := b.close_loop(label, closed, VOID, 0)
+    out := b.close_block(root, NONE, VOID, 0)
+    b.finish(out, &[], &[]).unwrap()
 
 fn part(b: &mut TirBuilder, root: &PlaceRoot, k: u32) -> u32:
     place := b.place(&Place { root: root.clone(), proj: [.Deref, .Field(k)] })
@@ -163,11 +182,6 @@ fn loads(b: &Body) -> (usize, usize, usize):
                     inside += 1
     (all, inside, decided)
 
-fn is_global(root: &Root) -> bool:
-    match root:
-        .Global(_, _) => true
-        _ => false
-
 fn proved(b: &mut Body) -> usize:
     work := box(0usize)
     assert_equal(counted(b, box(Rows {}), true, work), .Ok(()))
@@ -187,13 +201,12 @@ tests:
             _ := proved(&mut b)
             assert_equal(loads(&b), (1, 1, 0), reason="${debug(&between)}")
 
-    it("reads a global number on each trip, which costs no copy"):
-        let mut b = row_loops(1, .Global)
-        _ := proved(&mut b)
-        reads := [for i in 0..b.len() if b.tags[i] == READ && is_global(
-            &view(&b, b.a[i]).root,
-        ) => i]
-        assert_equal(reads.len(), 1)
+    it("copies no trip to read a module's binding"):
+        for through in [false, true]:
+            let mut b = bounded(through)
+            before := b.len()
+            _ := proved(&mut b)
+            assert_equal(b.len() > before, through)
 
     it("copies each loop once, in linear work"):
         let previous: usize = 0

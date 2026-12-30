@@ -2,7 +2,6 @@
 std/rt.cycle/push#0
 std/rt.text/fmt_i64#0
 std/rt.alloc/init_classes#0
-std/rt.tail/init.init#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/release_acyclic#0
