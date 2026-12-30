@@ -111,13 +111,16 @@ writes the function as any other, but every wait goes to one block that leaves, 
 a resumed run starts at one block that goes on, by a switch, where it waited. No
 code that a resumed run passed the time before is on its way, so:
 
-- A value or a variable that something reads past the block that resumes has a slot
-  of the frame. The block that leaves writes them all and the one that resumes reads
-  them all, so between two waits each is in a register. A number or an address that
-  costs nothing is worked out again.
-- The function's own bytes lie in the frame from the start where an address of them
-  may be read past a wait, and stay on the stack otherwise. The frame is then made
-  when the function starts, else when it first waits.
+- A value or a variable that something reads past the block that resumes has a place
+  in the frame. It is written where the value is given or the variable set. A block
+  reads it back unless one that dominates it did, or set it, so between two waits it
+  is in a register, and neither a wait nor a resumed run costs more for what lives
+  over it. A number or an address that costs nothing is worked out again.
+- A new run has no frame until it waits. Its places are on QBE's stack first, and
+  one copy moves them into the frame that it makes then.
+- The function's own bytes that something may still name past a wait cannot move, so
+  they lie in the frame from the start, which a new run then makes at once. The
+  others stay on the stack.
 - What the frame's other makers and readers know (its arguments, providers and
   captures, and the flags of what its glue releases) lies where the Wasm emitter
   puts it (`emit/susp_end.hd`), and what only the body reads comes after that, at

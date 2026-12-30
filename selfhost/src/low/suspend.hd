@@ -1,8 +1,8 @@
 ## A function that waits, over its frame (`docs/compiler/wasm.md` §23.21). It takes
 ## the reference to a frame first, 0 for a new run, and gives one last: 0 when it is
 ## done, else the frame that it left in, which waits or was cancelled. A frame that
-## its caller made holds the arguments, and one that the function leaves holds what
-## `pkg.low.frame` finds.
+## its caller made holds the arguments, and one that the function leaves holds
+## besides what `pkg.low.frame` finds.
 ##
 ## A point is written as what a new run does there and what a resumed one does,
 ## which meet where the result is known. The one switch over the points is at the
@@ -305,10 +305,10 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     l.ways_out()?
     if !l.machine.cancels.is_empty():
         return .Err("a wait on a way out")
-    let (leaves, resumed) = (l.label(), resumes)
+    let (moves, leaves, resumed) = (l.label(), l.label(), resumes)
     waits := l.goes_to(l.machine.park)
     if waits:
-        leave_waiting(l, fr, leaves)
+        leave_waiting(l, fr, from, moves, leaves)
         resume(l, resumed)
     else if l.goes_to(resumed):
         l.place(resumed)
@@ -317,9 +317,13 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     let mut k = Kept {
         at: l.machine.at,
         makes: l.block_of(made),
+        there: l.block_of(there),
+        start: l.block_of(start),
+        moves: if waits: l.block_of(moves) else: NO_VALUE,
         leaves: if waits: l.block_of(leaves) else: NO_VALUE,
         resumes: if waits: l.block_of(resumed) else: NO_VALUE,
         places: if waits: places else: [],
+        zeros: if waits: [for (off, _) in &fr.objects => off] else: [],
         bytes,
         fresh: vars,
         given: [l.machine.child],
@@ -367,9 +371,12 @@ fn ensure(l: &mut Lower) -> void:
     l.place(after)
 
 # The block that every wait goes to.
-fn leave_waiting(l: &mut Lower, fr: &Frame, leaves: u32) -> void:
+fn leave_waiting(l: &mut Lower, fr: &Frame, from: u32, moves: u32, leaves: u32) -> void:
     l.place(l.machine.park)
     ensure(l)
+    l.branch(l.nonzero(from), leaves, moves)
+    l.place(moves)
+    l.jump(leaves)
     l.place(leaves)
     at := frame(l)
     to := l.address(at)

@@ -212,9 +212,10 @@ pub fn direct(f: &mut Func, i: &Instruction) -> Result[void, string]:
     .Ok(())
 
 # Where each slot of `f` lies on the program's stack, or `NO_VALUE` for one whose
-# address is only that of accesses, and how many bytes the others take.
+# address is only that of accesses, also through a variable that has one slot's
+# alone, and how many bytes the others take.
 #
-# Cost: one pass over the operands.
+# Cost: two passes over the operands.
 fn shared(f: &Code) -> (List[u32], u32):
     # The slot that each value is an address in.
     let mut of: List[u32] = List::filled(f.op.len(), NO_VALUE)
@@ -222,6 +223,13 @@ fn shared(f: &Code) -> (List[u32], u32):
     let mut kept: List[bool] = []
     if !f.op.contains(&Op.Slot):
         return (out, 0)
+    # The first slot that each variable is set to.
+    let mut held: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+    for i in 0..f.op.len():
+        if f.op[i] == .Set && held[usize(f.imm[i])] == NO_VALUE:
+            v := f.args[f.operands(i)._0]
+            if f.op[usize(v)] == .Slot:
+                held[usize(f.imm[i])] = v
     for i in 0..f.op.len():
         op := f.op[i]
         kept.push(false)
@@ -229,6 +237,11 @@ fn shared(f: &Code) -> (List[u32], u32):
             of[i] = u32(i)
             continue
         let (from, to) = f.operands(i)
+        if op == .Get:
+            of[i] = held[usize(f.imm[i])]
+            continue
+        if op == .Set && held[usize(f.imm[i])] == f.args[from]:
+            continue
         # How many of the operands may be the address of an access.
         reaches := match op:
             .Offset => 1usize
