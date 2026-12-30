@@ -319,15 +319,18 @@ pub fn push_record(b: &mut Body, words: &List[u32]) -> u32:
     at
 
 ## Appends an instruction with the source of `of`, which no block lists yet: its
-## number, past all others, so that each other one keeps its own.
+## number, past all others, so that each other one keeps its own. Its anchor is that
+## of `of`: its own number says how many came before it, which is not the source.
+## Cost: O(1), but the first in a body that lists no anchors writes them.
 pub fn add_inst(b: &mut Body, of: u32, t: u8, words: (u32, u32), ty: u32) -> u32:
     b.tags.push(t)
     b.a.push(words._0)
     b.b.push(words._1)
     b.ty.push(ty)
     b.syn.push(b.syn[usize(of)])
-    if !b.anchors.is_empty():
-        b.anchors.push(b.anchors.get(usize(of)).unwrap_or(NONE))
+    if b.anchors.is_empty():
+        b.anchors = [for k in 0..b.syn.len() - 1 => word(k)]
+    b.anchors.push(b.anchor(of))
     word(b.len() - 1)
 
 ## Keeps the instructions of `order`, in that order, and renumbers the
@@ -543,6 +546,18 @@ tests:
         assert_equal(b.b[3], 2)
         assert_equal(b.record(b.b[2]), [1, 1])
         assert_equal(b.sub_root, [3])
+
+    it("an added instruction has the anchor of its source, however many came before it"):
+        let (t, root) = chain(3)
+        let mut b = t.finish(root, &[], &[]).unwrap()
+        n := word(b.len())
+        anchors := [for i in 0..n => b.anchor(i)]
+        first := add_inst(&mut b, 1, PRIM, (0, 0), u32(I32))
+        second := add_inst(&mut b, first, PRIM, (0, 0), u32(I32))
+        third := add_inst(&mut b, 2, PRIM, (0, 0), u32(I32))
+        assert_equal((first, second, third), (n, n + 1, n + 2))
+        assert_equal([for i in [first, second, third] => b.anchor(i)], [1, 1, 2])
+        assert_equal([for i in 0..n => b.anchor(i)], anchors)
 
     it("keeps the recording order of edits at one position"):
         let (t, root) = chain(1)

@@ -133,6 +133,14 @@ pub fn live_tail(b: &Body, blk: u32) -> u32:
 fn operand_at(b: &Body, v: u32) -> usize:
     if is_const(v): b.len() + usize(v & ~CONST_BIT) else: usize(v)
 
+## A number past every anchor that `b` names.
+pub fn past_anchors(b: &Body) -> u32:
+    let past = u32(b.len())
+    for a in &b.anchors:
+        if *a != NONE && *a >= past:
+            past = *a + 1
+    past
+
 ## The facts of `b`.
 pub fn facts(b: &Body) -> Facts:
     let mut f = Facts {
@@ -159,11 +167,8 @@ pub fn facts(b: &Body) -> Facts:
         breaks: {},
         captured: {},
         provides: false,
-        anchor_len: u32(b.len()),
+        anchor_len: past_anchors(b),
     }
-    for a in &b.anchors:
-        if *a != NONE && *a >= f.anchor_len:
-            f.anchor_len = *a + 1
     for l in &b.label_inst:
         f.labelled[*l] = true
     for l in &b.cap_local:

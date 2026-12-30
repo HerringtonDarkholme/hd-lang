@@ -14,7 +14,7 @@
 ## instruction, by which the request names calls and loans.
 ##
 ## Cost: each pass is linear in the body and in the calls asked of it.
-use pkg.emit.facts.Facts
+use pkg.emit.facts.{Facts, past_anchors}
 use pkg.emit.provider.function
 use pkg.emit.request.{
     CallKind,
@@ -69,6 +69,9 @@ pub struct Linked:
 pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[Linked, string]:
     if link.verifies() && twice(asks):
         return .Err("two functions of one sub-body")
+    # Of the stored body: how many instructions the passes add says which of its
+    # functions this request asks for, and no unit may depend on that.
+    anchors := past_anchors(b)
     # The references that lend are read as they were taken, so this comes first.
     pointer_loans(link, b, asks)?
     made_by := if asks.any(fn(a): a.inst.sub != 0): makers(b) else: []
@@ -85,11 +88,12 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
     functions := conventions(link, b, asks, &made_by)?
-    let (facts, blocks) = passes.run(&mut link.cx, b, &functions)?
+    let (mut facts, blocks) = passes.run(&mut link.cx, b, &functions)?
     if link.verifies():
         match passes.check(&mut link.cx, b, &functions):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
+    facts.anchor_len = anchors
     .Ok(Linked { facts, blocks, functions })
 
 # Whether an instruction of a tag may read a row: a scope, a read of a provider, a
