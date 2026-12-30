@@ -12,16 +12,40 @@
 ## - A local that holds one ends the same way, and its `LoanEnd` keeps why. No
 ##   store releases what it held, and no exit does.
 ##
+## An object that lies in the function's frame has no count at all: a closure's
+## environment, an object of one's image, a box or a trait value's data that the
+## ownership passes put there. So none of its copies has one either, and the pass
+## takes out each count of such a value and of a local that holds only those
+## (`Body.frame_objects`). Such a value just ends, and its local with a `LoanEnd`.
+##
 ## Each instruction keeps its number: one that goes leaves its block's list.
 ##
-## Cost: a pass over the body, one over its block lists where a count goes, and
-## what the short loans take.
+## Cost: a pass over the body, one over its block lists where a count goes, two for
+## a body with an object in its frame, and what the short loans take.
 use std.collections.Set
 use pkg.emit.layout.{COUNTED, Cx}
 use pkg.memory.short
 use pkg.own.shape.is_borrowed_coercion
-use pkg.tir.body.{BARE_LOCAL, Body, LOWERED, READ_BORROW, is_const, word}
-use pkg.tir.count.{AT_OPERATION, AT_VALUE, PART_RESULT, R_LAST_PART, drop_reason, read_info}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    ENV_FRAME,
+    LOWERED,
+    READ_BORROW,
+    REF_FRAME,
+    S_FRAME_ENV,
+    is_const,
+    word,
+}
+use pkg.tir.count.{
+    AT_OPERATION,
+    AT_VALUE,
+    PART_OPERAND,
+    PART_RESULT,
+    R_LAST_PART,
+    drop_reason,
+    read_info,
+}
 use pkg.tir.splice.{push_record, vacate}
 use pkg.tir.tag
 use pkg.tir.topo.{subs, view}
@@ -39,12 +63,13 @@ pub struct Links:
 # What the pass asks of an instruction of each tag: whether it borrows, whether it
 # forwards a borrow, as a coercion, a wrapper, a selection or a scope that a borrow
 # breaks out of may, whether a local holds what it stores, whether it counts what
-# holds nothing, or nothing.
+# holds nothing, whether it makes or names an object in the frame, or nothing.
 let NOTHING: u8 = 0
 let BORROWS: u8 = 1
 let FORWARDS: u8 = 2
 let STORES: u8 = 3
 let COUNTS: u8 = 4
+let FRAMES: u8 = 5
 let ASKED: List[u8] = [for t in 0..tag.TAG_NAMES.len() => asked(u8(t))]
 
 fn asked(t: u8) -> u8:
@@ -54,6 +79,8 @@ fn asked(t: u8) -> u8:
         return STORES
     if t == tag.DROP || t == tag.RETAIN || t == tag.RELEASE:
         return COUNTS
+    if t == tag.REF || t == tag.ENV_NEW || t == tag.ENV_OF:
+        return FRAMES
     forwards := (
         t == tag.NEW_STRUCT
         || t == tag.NEW_TUPLE
@@ -74,24 +101,48 @@ fn borrows(b: &Body, i: usize) -> bool:
         return b.read_mode(i) == READ_BORROW
     what == FORWARDS && is_borrowed_coercion(b, word(i))
 
+# Whether instruction `i` makes an object in the function's frame, or an address of
+# one.
+fn in_frame(b: &Body, i: usize) -> bool:
+    t := b.tags[i]
+    if t == tag.REF:
+        return b.b[i] & REF_FRAME != 0
+    if t == tag.ENV_NEW:
+        return b.sub_flags.get(usize(b.a[i])).unwrap_or(0) & S_FRAME_ENV != 0
+    if t == tag.ENV_OF:
+        return b.b[i] == ENV_FRAME
+    t == tag.COERCE && b.dyn_in_frame(i)
+
 struct Found:
     values: List[bool]
     any: bool = false
-    ## The locals that hold a loan, by sub-body.
+    ## The locals that hold a loan or an object in the frame, by sub-body.
     locals: Set[(u32, u32)] = Set::new()
+    ## The values that are an object in the frame, none for a body without one.
+    framed: List[bool] = []
     ## The statements that count.
     counts: List[u32] = []
+
+impl Found:
+    # Whether `v` is an object in the frame.
+    fn in_frame(&self, v: u32) -> bool:
+        !is_const(v) && self.framed.get(usize(v)).unwrap_or(false)
 
 fn find(cx: &mut Cx, b: &Body, links: &Links) -> Found:
     let mut out = Found { values: List::filled(b.len(), false) }
     # The stores of a loan, each after what it stores, and the trait values.
     let mut stores: List[u32] = []
     let mut traits: List[u32] = []
+    let frames = false
     for i in 0..b.len():
         t := b.tags[i]
         what := ASKED[usize(t)]
         if what == NOTHING:
             continue
+        if what == FRAMES || t == tag.COERCE:
+            frames = frames || in_frame(b, i)
+            if what == FRAMES:
+                continue
         if what == COUNTS:
             out.counts.push(word(i))
             continue
@@ -124,7 +175,30 @@ fn find(cx: &mut Cx, b: &Body, links: &Links) -> Found:
             if !kept[usize(*i)] && views_only(cx, b, links, &out.values, usize(*i)):
                 out.any = true
                 out.values[usize(*i)] = true
+    if frames:
+        framed(cx, b, &mut out)
     out
+
+# Adds the objects in the frame. Only the function itself makes one: the closures of
+# a body read those they capture through their environments.
+fn framed(cx: &Cx, b: &Body, out: &mut Found) -> void:
+    in_root := [for s in &subs(b) => *s == 0]
+    objects := b.frame_objects(
+        &in_root,
+        fn(i): in_root[i] && in_frame(b, i),
+        fn(_i): false,
+        fn(i): trait_value(cx, b.ty[i])
+    )
+    for l in 0..objects.locals.len():
+        if objects.locals[l]:
+            _ := out.locals.insert((0, word(l)))
+    out.framed = objects.values
+    out.any = true
+
+fn trait_value(cx: &Cx, t: u32) -> bool:
+    match cx.pool.get(t):
+        .TraitValue(_, _, _) => true
+        _ => false
 
 # Whether `i` makes a trait value of another value.
 fn views(b: &Body, i: usize) -> bool:
@@ -207,7 +281,7 @@ enum End:
     Stays
     ## Its value or local ends with no count.
     Lends
-    ## It is of a part, whose owner ends it.
+    ## It is of a part, whose owner ends it, or of an object that the frame ends.
     Goes
 
 fn ends(b: &Body, found: &Found, sub: &List[u32], i: usize) -> End:
@@ -216,15 +290,14 @@ fn ends(b: &Body, found: &Found, sub: &List[u32], i: usize) -> End:
     p := view(b, b.a[i])
     match (p.value(), p.local()):
         (.Some(v), _) =>
-            if (
-                is_const(v)
-                || !found.values[usize(v)]
-                || !p.whole()
-                || drop_reason(b, i) == R_LAST_PART
-            ):
+            if is_const(v) || !p.whole() || drop_reason(b, i) == R_LAST_PART:
                 .Stays
-            else:
+            else if found.values[usize(v)]:
                 .Lends
+            else if found.in_frame(v):
+                .Goes
+            else:
+                .Stays
         (_, .Some(l)) =>
             # What lies behind a local's reference is not the local's.
             if found.locals.is_empty() || p.has_deref(b):
@@ -241,18 +314,32 @@ fn ends(b: &Body, found: &Found, sub: &List[u32], i: usize) -> End:
 fn counts_lent(b: &Body, found: &Found, sub: &List[u32], i: usize) -> bool:
     of := usize(b.a[i])
     if b.extra[usize(b.b[i]) + 1] == AT_VALUE:
-        return found.values[of]
-    if found.locals.is_empty() || b.tags[i] != tag.RELEASE:
+        return found.values[of] || found.in_frame(word(of))
+    retains := b.tags[i] == tag.RETAIN
+    if (if retains: found.framed.is_empty() else: found.locals.is_empty()):
         return false
     let .Some(c) = read_info(b, i) else:
         return false
-    if c.at != AT_OPERATION || c.part != PART_RESULT:
+    if c.at != AT_OPERATION:
         return false
+    if retains:
+        # The copy that an operation makes of an operand.
+        return (
+            c.part == PART_OPERAND
+            && operand(b, of, c.index).is_some_and(fn(v): found.in_frame(v))
+        )
     # What a store finds in such a local is no one's to release.
-    if b.tags[of] != tag.STORE:
+    if c.part != PART_RESULT || b.tags[of] != tag.STORE:
         return false
     p := view(b, b.a[of])
     p.whole() && p.local().is_some_and(fn(l): found.locals.contains(&(sub[i], l)))
+
+# The operand that a count of number `k` at instruction `i` is of: an argument, or
+# the closure that a function value in the frame copies.
+fn operand(b: &Body, i: usize, k: u32) -> u32?:
+    if b.closure_in_frame(i):
+        return if k == 0: .Some(b.a[i]) else: .None
+    b.call_arg(i, usize(k))
 
 ## What is wrong with who holds no count in `b`, after [`run`] with `links` and the
 ## passes behind it, `.None` for nothing: each value that the body lists lives on
@@ -292,7 +379,7 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.emit.layout.{new_cx, new_env}
     use pkg.own.draft.{Draft, TEXT, draft}
-    use pkg.tir.body.READ_COPY
+    use pkg.tir.body.{READ_COPY, REF_LOCAL}
     use pkg.tir.count.{Info, R_LAST_USE}
     use pkg.types.pool.{I32, VOID, new_pool}
 
@@ -394,6 +481,73 @@ tests:
         assert_equal(
             check(&mut cx, &b, &Links {}),
             .Some("function 0 drops \$$l at its end, which holds no count"),
+        )
+
+    # A reference to a box in the frame that a local holds, a copy of it that a call
+    # takes, and each count of them: the body, the local and those statements.
+    fn boxed(cx: &mut Cx, flags: u32) -> (Body, u32, List[u32]):
+        reference := cx.pool.reference(u32(I32), false, false)
+        let mut d = draft()
+        l := d.binding(u32(I32))
+        d.put(l, [], d.make(u32(I32)))
+        r := d.b.emit(tag.REF, l | BARE_LOCAL, flags, reference, 1)
+        held := d.binding(reference)
+        d.put(held, [], r)
+        store := word(d.b.body.len()) - 1
+        v := d.copy(held, reference)
+        to := d.call(7, [v], u32(VOID))
+        operand := Info { at: AT_OPERATION, part: PART_OPERAND, index: 0, reason: 0 }
+        record := operand.write(&mut d.b.body)
+        counts := [
+            count(&mut d, tag.RETAIN, v, AT_VALUE),
+            d.b.emit(tag.RETAIN, to, record, u32(VOID), 1),
+            count(&mut d, tag.RELEASE, store, AT_OPERATION),
+            d.drop_value(v),
+            d.drop_local(held),
+        ]
+        let mut b = d.body()
+        b.exit_drops = [(0, held)]
+        (b, held, counts)
+
+    it("nothing counts an object in the frame, a copy of it or the local that holds it"):
+        let mut cx = types()
+        let (mut b, _, counts) = boxed(&mut cx, REF_LOCAL | REF_FRAME)
+        run(&mut cx, &mut b, &Links {})
+        # It lends no other's count.
+        assert(b.lent_values.is_empty())
+        assert(b.exit_drops.is_empty())
+        tags := [for i in &counts => b.tags[usize(*i)]]
+        assert_equal(tags, [tag.BLOCK, tag.BLOCK, tag.BLOCK, tag.BLOCK, tag.LOAN_END])
+        assert_equal(check(&mut cx, &b, &Links {}), .None)
+
+    it("one in a box of its own keeps each of them"):
+        let mut cx = types()
+        let (before, _, counts) = boxed(&mut cx, REF_LOCAL)
+        let mut b = before.clone()
+        run(&mut cx, &mut b, &Links {})
+        for i in &counts:
+            assert_equal(b.tags[usize(*i)], before.tags[usize(*i)])
+        assert_equal(&b.exit_drops, &before.exit_drops)
+        assert_equal(check(&mut cx, &b, &Links {}), .None)
+
+    it("the verifier knows each count of an object in the frame"):
+        let mut cx = types()
+        let (before, held, counts) = boxed(&mut cx, REF_LOCAL | REF_FRAME)
+        for k in 0..counts.len():
+            let mut b = before.clone()
+            run(&mut cx, &mut b, &Links {})
+            i := usize(counts[k])
+            b.tags[i] = before.tags[i]
+            b.a[i] = before.a[i]
+            b.b[i] = before.b[i]
+            does := if k < 3: "counts" else: "drops"
+            assert_equal(check(&mut cx, &b, &Links {}), .Some("%$i $does what holds no count"))
+        let mut b = before
+        run(&mut cx, &mut b, &Links {})
+        b.exit_drops = [(0, held)]
+        assert_equal(
+            check(&mut cx, &b, &Links {}),
+            .Some("function 0 drops \$$held at its end, which holds no count"),
         )
 
     it("and each wrong list of the values"):

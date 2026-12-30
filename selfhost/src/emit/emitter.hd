@@ -91,7 +91,6 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     ELABORATED,
-    FrameObjects,
     INLINED,
     KIND_INIT,
     LOWERED,
@@ -104,7 +103,6 @@ use pkg.tir.body.{
     RETURN_BORROWED,
     RETURN_CANCELLED,
     is_const,
-    no_frame_objects,
 }
 use pkg.tir.count.{boundary, drop_reason, starts}
 use pkg.tir.tag
@@ -241,16 +239,10 @@ pub struct Em:
     ## the local references that own the object they name (`own.hd`).
     pub moved: Dense[bool]
     pub loans: Dense[bool]
-    ## Single-pass classification of frame-promoted values and single-store
-    ## locals (`Body.frame_objects`), whose count is zero and needs no retain
-    ## or release.
-    pub frame_objects: FrameObjects
     ## The arguments that a call through a value ends.
     pub ended: Dense[Ended]
     pub owned_refs: Dense[bool]
     pub owned_locals: Dense[bool]
-    ## The values that took their stated count before they were written.
-    pub pre_retained: Dense[bool]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Dense[Lazy]
     ## `Read [ptr %p]` instructions whose value is immediately dropped in place.
@@ -540,11 +532,9 @@ pub fn new_em(link: Link) -> Em:
         census: box(Census::none()),
         moved: new_dense(),
         loans: new_dense(),
-        frame_objects: no_frame_objects(),
         ended: new_dense(),
         owned_refs: new_dense(),
         owned_locals: new_dense(),
-        pre_retained: new_dense(),
         lazies: new_dense(),
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
@@ -763,11 +753,9 @@ impl Em:
         self.counts.start_unit()
         self.moved.clear()
         self.loans.clear()
-        self.frame_objects = no_frame_objects()
         self.ended.clear()
         self.owned_refs.clear()
         self.owned_locals.clear()
-        self.pre_retained.clear()
         self.lazies.clear()
         self.pointed_drops.clear()
         self.entered = []

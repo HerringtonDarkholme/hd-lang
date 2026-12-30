@@ -238,7 +238,6 @@ pub fn same_object(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
             was := because(em, why)
             retain_copy(em, a)?
             again(em, was)
-        .None if em.tracked(em.ty_of(a)) => return .Err("a frame closure that states no count")
         .None => pass
     em.push(a)?
     em.store(i)
