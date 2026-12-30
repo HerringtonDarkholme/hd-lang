@@ -587,11 +587,11 @@ pub fn spread(em: &mut Em, r: u32, params: &List[u32], next: usize) -> Result[us
 # The leaf ABI.
 
 ## Ends the unit of an instance whose worker is written: its own function
-## calls the worker with a block of its frame for the result, a `ret`, and
+## calls the worker with a block of its frame for the result, and
 ## gives the address of it, which stays whole until another function runs.
-pub fn wrap(em: &mut Em, key: Hash128, ret: u32) -> Result[void, string]:
-    size := memory(em, ret)?.size
-    worker := Sym.Part(key, SymPart.Indirect)
+pub fn wrap(em: &mut Em) -> Result[void, string]:
+    size := memory(em, em.asked.ret)?.size
+    worker := Sym.Part(em.key, SymPart.Indirect)
     id := em.code.symbol(worker.clone())
     f := replace(&mut em.code.f, Func {})
     outer := Func {
@@ -601,5 +601,5 @@ pub fn wrap(em: &mut Em, key: Hash128, ret: u32) -> Result[void, string]:
         memory64: f.memory64,
     }
     em.code.unit.defines.push((id, f))
-    em.code.f = made(em, outer, fn(b): in_own_bytes(b, worker.clone(), &b.params(), size))?
+    em.code.f = made(em, outer, fn(b): in_own_bytes(b, worker.clone(), &b.params(), size))
     .Ok(())

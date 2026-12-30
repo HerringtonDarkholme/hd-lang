@@ -9,7 +9,7 @@ use pkg.emit.direct
 use pkg.emit.emitter.Em
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
 use pkg.emit.place.memory
-use pkg.emit.request.{Adapts, CallKind, Inst, NATIVE, ROW_PARAMS, SUSPENDS, Target}
+use pkg.emit.request.{Adapts, CallKind, Inst, ROW_PARAMS, SUSPENDS, Target}
 use pkg.emit.sym.{Counted, Part, Sym}
 use pkg.emit.type_counts.{ALL, REST, THIN}
 use pkg.emit.unit.Func
@@ -47,14 +47,11 @@ fn callee(em: &Em, inst: &Inst) -> Result[Callee, string]:
 # Writes `call`, the function that makes the one call of adapter `inst`, beside it.
 fn beside(em: &mut Em, inst: &Inst, call: Inst) -> Result[Callee, string]:
     key := call.key
-    em.function(call, true)?
+    em.function(call)?
     # It is a worker itself if its result lies in memory: only the adapter calls it.
     gives := em.census.gives_there
     let to: Sym = if gives: .Part(key, Part.Indirect) else: .Inst(key)
     id := em.code.symbol(to.clone())
-    if em.link.on(NATIVE):
-        made := direct.lowered(em, .Some(id))?
-        em.straight.extend(made)
     f := replace(&mut em.code.f, Func {})
     em.code.unit.defines.push((id, f))
     .Ok(Callee { to, lends: 0, ret: inst.ret, row: inst.row.clone(), flags: inst.flags, gives })
@@ -103,7 +100,7 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
         if gives.borrowed_result:
             a.result = counts(em, to.ret, ALL, true)?
     f := Func { name: inst.name, params, results, memory64: em.link.cx.wasm64 }
-    em.code.f = direct.made(em, f, fn(b): to_low(b, &a))?
+    em.code.f = direct.made(em, f, fn(b): to_low(b, &a))
     .Ok(())
 
 fn counts(em: &mut Em, t: u32, portion: u8, retain: bool) -> Result[Counted, string]:

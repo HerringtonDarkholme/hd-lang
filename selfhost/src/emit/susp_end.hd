@@ -45,10 +45,9 @@ pub fn finish(em: &mut Em, transfers: List[bool]) -> Result[void, string]:
         # nothing more.
         frame.settle(frame.start)
         em.code.unit.edits.push(.Frame(em.key, frame.size))
-        direct.held_there(em, &frame, &transfers, &name, id)?
+        direct.held_there(em, &frame, &transfers, &name)?
     else:
-        if !direct.machine(em, &mut frame)?:
-            over(em, &mut frame)?
+        over(em, &mut frame)?
         replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
     em.code.unit.defines.push((id, body))
     direct.besides(em, frame, transfers, &name)

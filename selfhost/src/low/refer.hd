@@ -42,7 +42,11 @@ fn address_of(l: &mut Lower, i: u32, p: &Place, fat: bool) -> Result[void, strin
             l.vals[i] = [l.f.add(.Named, .Some(l.reference()), &[], imm=u64(name))]
             return .Ok(())
         _ => pass
-    let (at, t) = l.walk(p)?
+    let (at, t) = match p.root:
+        .Global(def, root) =>
+            at := l.binding(def, root, true)?
+            l.down(at, root, p)?
+        _ => l.walk(p)?
     # A reference to a trait value is its two values.
     if fat:
         vs := l.load(&at, t)?

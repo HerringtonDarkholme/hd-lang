@@ -27,12 +27,10 @@ use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.provider
 use pkg.emit.request.{
-    Aggregate,
     CHECKED,
     COINDUCTIVE,
     HELD,
     HELD_ACTIVE,
-    Inst,
     NATIVE,
     OPTIMIZED,
     ORIGINS,
@@ -44,7 +42,7 @@ use pkg.emit.request.{
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Reason, Sym, TypeIdParts}
-use pkg.emit.unit.{Address, Count, Func, Ins, LOW, Of, Packed, Site, Unit}
+use pkg.emit.unit.{Address, Count, CountAction, Func, Ins, LOW, Of, Packed, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.{counts, lowered as passed}
 use pkg.low.beside
@@ -54,7 +52,7 @@ use pkg.low.call.{Callee, Target}
 use pkg.low.held.{Frame, held}
 use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
-use pkg.low.runtime.{For, Rt, over}
+use pkg.low.runtime.{For, Rt, over as builder}
 use pkg.low.stored.{small, stored}
 use pkg.low.suspend.Cold
 use pkg.low.wasm
@@ -62,32 +60,6 @@ use pkg.low.wide
 use pkg.tir.body.{Body, KIND_INIT}
 use pkg.types.intern.NONE
 use std.mem.replace
-
-## What is asked of an instance's function.
-pub struct Asked:
-    pub flags: u32 = 0
-    pub ret: u32 = NONE
-    # How many keys its row has.
-    pub row: usize = 0
-    pub consts: List[(Hash128, u32, u64)] = []
-    pub aggregates: List[Aggregate] = []
-
-pub fn asked(inst: &Inst) -> Asked:
-    Asked {
-        flags: inst.flags,
-        ret: inst.ret,
-        row: inst.row.len(),
-        consts: inst.consts.clone(),
-        aggregates: inst.aggregates.clone(),
-    }
-
-## A function's stored form and its names.
-pub struct Direct:
-    bytes: List[u8]
-    names: List[Ins]
-    # The symbol of the function beside the instance's own that it is, if it is one:
-    # its worker, or the body that runs over its frame.
-    symbol: u32?
 
 struct Names['a]:
     em: &'a mut Em
@@ -99,29 +71,44 @@ struct Names['a]:
     # Why it counts what it counts now.
     why: Reason = .Conservative("drop")
 
-## The function that [`Em.function`] just wrote, from its body, or `.None` where
-## that body has what is not lowered yet. One that waits has its own already
-## ([`waiting`]). `symbol` is the one of a function that will be beside the unit's own.
-pub fn lowered(em: &mut Em, symbol: u32?) -> Result[Direct?, string]:
-    if !direct(em) || em.susp.on:
-        return .Ok(.None)
-    s := shape(em)?
-    if !s.gives || symbol.is_some():
-        return .Ok(function(em, &s, symbol).ok())
-    id := em.code.symbol(.Part(em.key, .Indirect))
-    let .Some(at) = em.code.unit.defines.iter().position(fn(d): d._0 == id) else:
-        return .Err("a function of no code")
-    # The frames of its anchors are that function's.
-    outer := replace(&mut em.code.f, Func {})
-    em.code.f = replace(&mut em.code.unit.defines[at]._1, Func {})
-    made := function(em, &s, .Some(id))
-    inner := replace(&mut em.code.f, outer)
-    em.code.unit.defines[at]._1 = inner
-    .Ok(made.ok())
-
-# Whether the instance's functions are written for the machine.
-fn direct(em: &Em) -> bool:
+## Whether the functions of the link are written for the machine.
+pub fn native(em: &Em) -> bool:
     em.link.on(NATIVE) && !em.link.on(ORIGINS)
+
+## Writes the function that [`Em.function`] started, which never waits.
+pub fn write(em: &mut Em) -> Result[void, string]:
+    s := shape(em)?
+    function(em, &s)
+
+## Writes the functions of the instance that [`Em.function`] started, whose body may
+## wait: that body, which runs over a frame, and those beside it.
+pub fn waiting(em: &mut Em) -> Result[void, string]:
+    let mut frame = frame(em)?
+    name := em.code.f.name.clone()
+    transfers := replace(&mut em.asked.transfers, [])
+    # The body's places are its own past the ones that a cold frame has.
+    frame.settle(frame.start)
+    frame.stores = stores(em)
+    em.code.unit.edits.push(.Frame(em.key, frame.size))
+    if em.asked.flags & HELD != 0:
+        em.code.f = held_there(em, &frame, &transfers, &name)?
+    else:
+        over(em, &frame)?
+    body := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
+    id := em.code.symbol(.Part(em.key, .Body))
+    em.code.unit.defines.push((id, body))
+    besides(em, frame, transfers, &name)
+
+# The body, over `frame`; one that always completes at once is a plain function,
+# over none.
+fn over(em: &mut Em, frame: &Frame) -> Result[void, string]:
+    let mut s = shape(em)?
+    if em.asked.flags & READY == 0:
+        s.frame = .Some(frame.clone())
+    else:
+        _ := em.code.f.params.remove(0)
+        _ := em.code.f.results.pop()
+    function(em, &s)
 
 # What the function of the instance being written is, besides its code.
 fn shape(em: &mut Em) -> Result[Shape, string]:
@@ -136,7 +123,7 @@ fn shape(em: &mut Em) -> Result[Shape, string]:
             result: provider.signature(&em.link.cx, em.ty_of(made))?._0,
         }
     else:
-        s.providers = of.row
+        s.providers = of.row.len()
         s.context = of.flags & ROW_PARAMS != 0
         s.gives = em.census.gives_there && !em.susp.on
     if em.susp.on:
@@ -150,39 +137,6 @@ pub fn frame(em: &mut Em) -> Result[Frame, string]:
     let (b, facts, key, ready) = (em.b, em.facts, em.key, em.asked.flags & READY != 0)
     let mut names = Names { em, native: false }
     held(&mut names, &*b, &*facts, &s, key, ready)
-
-## Writes the body of a waiting function for the machine, in place of the one that is
-## in `em.code.f`, and settles `frame`. Whether it did: not for a Wasm program. A body
-## that is not lowered is an error.
-pub fn machine(em: &mut Em, frame: &mut Frame) -> Result[bool, string]:
-    if !direct(em):
-        return .Ok(false)
-    let mut own = frame.clone()
-    # Its places are its own past the ones that a cold frame has.
-    own.settle(own.start)
-    own.stores = stores(em)
-    ready := em.asked.flags & READY != 0
-    let mut s = shape(em)?
-    if !ready:
-        s.frame = .Some(own.clone())
-    em.code.unit.edits.push(.Frame(em.key, own.size))
-    id := em.code.symbol(.Part(em.key, .Body))
-    made := function(em, &s, .Some(id))?
-    em.straight.push(made)
-    *frame = own
-    f := &mut em.code.f
-    if ready:
-        # A plain function, over no frame.
-        _ := f.params.remove(0)
-        _ := f.results.pop()
-    empty(f)
-    .Ok(true)
-
-# Leaves `f` a function of no code, which [`Direct.put`] gives its own.
-fn empty(f: &mut Func) -> void:
-    f.locals = []
-    f.labels = []
-    f.body = [.Op(plain(op.UNREACHABLE))]
 
 # The functions beside a body.
 enum Which:
@@ -216,18 +170,17 @@ pub fn besides(
         all.push((.Lent, .Lent, "$name.lent"))
     for (part, which, shown) in all:
         id := em.code.symbol(.Part(em.key, part))
-        made := one_beside(em, &w, &which, shown, .Some(id))?
+        made := one_beside(em, &w, &which, shown)?
         em.code.unit.defines.push((id, made))
-    em.code.f = one_beside(em, &w, &.Cold, name.clone(), .None)?
+    em.code.f = one_beside(em, &w, &.Cold, name.clone())?
     .Ok(())
 
-## The body, of symbol `id`, of a call that a runtime's scenario holds.
+## The body of a call that a runtime's scenario holds.
 pub fn held_there(
     em: &mut Em,
     frame: &Frame,
     transfers: &List[bool],
     name: &string,
-    id: u32,
 ) -> Result[Func, string]:
     ready := em.asked.flags & READY != 0
     w := Beside {
@@ -239,22 +192,16 @@ pub fn held_there(
         ready,
     }
     em.code.f = Func { memory64: em.link.cx.wasm64 }
-    native := direct(em)
+    native := native(em)
     let mut names = Names { em, native }
     f := beside.held_body(&w, &mut names)?
-    written(names, name.clone(), f, .Some(id))
+    .Ok(written(names, name.clone(), f))
 
-fn one_beside(
-    em: &mut Em,
-    w: &Beside,
-    which: &Which,
-    name: string,
-    symbol: u32?,
-) -> Result[Func, string]:
+fn one_beside(em: &mut Em, w: &Beside, which: &Which, name: string) -> Result[Func, string]:
     em.code.f = Func { memory64: em.link.cx.wasm64 }
     em.no_frames()
     em.trace()
-    native := direct(em)
+    native := native(em)
     flags := em.asked.flags
     let mut names = Names { em, native }
     f := match which:
@@ -267,30 +214,29 @@ fn one_beside(
         .Drop => beside.drop(w, &mut names)?
         .Lent => beside.cold(w, &mut names, true)?
         .Cold => beside.cold(w, &mut names, false)?
-    written(names, name, f, symbol)
+    .Ok(written(names, name, f))
 
 ## A function of no body: `f` has its name, its parameters and its results, and `write`
 ## builds its code.
-pub fn made(em: &mut Em, f: Func, write: fn(&mut Rt) -> void) -> Result[Func, string]:
-    native := direct(em)
+pub fn made(em: &mut Em, f: Func, write: fn(&mut Rt) -> void) -> Func:
+    machine := native(em)
     program := For {
         memory64: em.link.cx.wasm64,
-        native,
-        in_place: native && em.link.on(OPTIMIZED) && !em.link.on(CHECKED),
+        native: machine,
+        in_place: machine && em.link.on(OPTIMIZED) && !em.link.on(CHECKED),
         retains: em.link.runtime.retain,
     }
     let mut code = replace(&mut em.code, new_code("", [], [], false))
     name := f.name.clone()
     code.f = f
-    let mut b = over(code, program)
+    let mut b = builder(code, program)
     write(&mut b)
     let (f, names, code) = b.built()
     em.code = code
-    written(Names { em, names, native }, name, f, .None)
+    written(Names { em, names, native: machine }, name, f)
 
-# The function `f` that asked for `names`: its Wasm, or one of no code, which
-# [`Direct.put`] gives that for the machine.
-fn written(names: Names, name: string, f: low.Func, symbol: u32?) -> Result[Func, string]:
+# The function `f` that asked for `names`, for the machine or in Wasm.
+fn written(names: Names, name: string, f: low.Func) -> Func:
     let mut names = names
     class := fn(ty: &low.Ty) -> u8:
         match ty:
@@ -305,15 +251,13 @@ fn written(names: Names, name: string, f: low.Func, symbol: u32?) -> Result[Func
     names.em.code.f.params = [for t in &f.params => if *t == .Ptr: word else: class(t)]
     names.em.code.f.results = [for t in &f.results => if *t == .Ptr: word else: class(t)]
     if names.native:
-        made := names.direct(f, symbol)?
-        names.em.straight.push(made)
-        empty(&mut names.em.code.f)
+        names.keep(f)
     else:
         if f.op.contains(&low.Op.Slot):
             names.stack()
         names.em.code.f.origin_at = names.em.code.f.origin_root
         wasm.write(&f, &names.names, &mut names.em.code)
-    .Ok(replace(&mut names.em.code.f, Func { memory64: names.em.link.cx.wasm64 }))
+    replace(&mut names.em.code.f, Func { memory64: names.em.link.cx.wasm64 })
 
 # Whether a type of the body is a local reference to what holds one, or holds one
 # itself: only through those may a call write one argument where another leads.
@@ -332,47 +276,38 @@ fn stores(em: &mut Em) -> bool:
                 return true
     false
 
-fn function(em: &mut Em, shape: &Shape, symbol: u32?) -> Result[Direct, string]:
+fn function(em: &mut Em, shape: &Shape) -> Result[void, string]:
     b := em.b
     let (facts, counting) = (em.facts, em.counting)
     let mut names = Names { em, native: true }
     made := to_low(b, facts, &mut names, counting, shape)?
-    names.direct(made, symbol)
-
-impl Direct:
-    ## Puts the function in `unit` for the one that is there.
-    pub fn put(self, unit: &mut Unit) -> void:
-        # No locals of Wasm's.
-        let mut bytes: List[u8] = [0, LOW]
-        small(&mut bytes, u64(self.bytes.len()))
-        let mut own = self.bytes
-        bytes.append(&mut own)
-        end := u32(bytes.len())
-        let f = &mut unit.main
-        for (id, beside) in &mut unit.defines:
-            if self.symbol == .Some(id):
-                f = beside
-        f.origins = .Some([for _ in &self.names => .Some(end)])
-        f.body = self.names
-        f.packed = .Some(Packed { bytes, head: 1, locals: 0 })
-        f.locals = []
-        f.labels = []
-        f.small = false
-        f.coalesced = true
-        f.cleaned = true
+    names.keep(made)
+    .Ok(())
 
 impl['a] Names['a]:
-    # The stored form of `whole`, a function for the machine.
-    fn direct(&mut self, whole: low.Func, symbol: u32?) -> Result[Direct, string]:
+    # Stores `whole`, a function for the machine, as the one being written.
+    fn keep(&mut self, whole: low.Func) -> void:
         let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
         f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
-        let mut bytes: List[u8] = []
+        let mut code: List[u8] = []
         if f.op.contains(&low.Op.Slot):
-            small(&mut bytes, u64(self.names.from.len()) + 1)
+            small(&mut code, u64(self.names.from.len()) + 1)
             self.stack()
         else:
-            bytes.push(0)
-        bytes.append(&mut stored(&f))
+            code.push(0)
+        code.append(&mut stored(&f))
+        # No locals of Wasm's.
+        let mut bytes: List[u8] = [0, LOW]
+        small(&mut bytes, u64(code.len()))
+        bytes.append(&mut code)
+        end := u32(bytes.len())
+        names := replace(&mut self.names.ins, [])
+        to := &mut self.em.code.f
+        to.origins = .Some([for _ in &names => .Some(end)])
+        to.body = names
+        to.packed = .Some(Packed { bytes, head: 1, locals: 0 })
+        to.coalesced = true
+        to.cleaned = true
         match self.size:
             .Some(n) =>
                 key := self.em.key
@@ -381,7 +316,6 @@ impl['a] Names['a]:
                         .Frame(of, _) if of == key => *e = .Frame(of, n)
                         _ => pass
             .None => pass
-        .Ok(Direct { bytes, names: replace(&mut self.names.ins, []), symbol })
 
     # The three names of the program's stack, which come last.
     fn stack(&mut self) -> void:
@@ -467,11 +401,11 @@ impl['a] Program for Names['a]:
         itself := key == self.em.key
         .Ok(.Function(Callee { symbol, ret: c.ret, params, owned, gives, itself, first, forbids }))
 
-    fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
+    fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[Binding, string]:
         h := self.em.link.paths.hash(def)
         classes := self.em.classes_of(t)?
         match self.em.link.constants.get(&h).copied():
-            .Some(bits) if classes.len() == 1 && !self.em.link.cx.is_block(t) =>
+            .Some(bits) if !lies && classes.len() == 1 && !self.em.link.cx.is_block(t) =>
                 return .Ok(.Number(bits))
             _ => pass
         match self.em.link.addressed.get(&h).map(fn(at): at.clone()):
@@ -507,7 +441,7 @@ impl['a] Program for Names['a]:
 
     fn once(&mut self, t: u32) -> Result[Once, string]:
         em := &mut *self.em
-        if em.asked.flags & COINDUCTIVE != 0:
+        if onces.flagged(em):
             cell := onces.flag(em)
             return .Ok(.Flagged(em.code.global(cell)))
         if !onces.applies(em):
@@ -528,7 +462,7 @@ impl['a] Program for Names['a]:
         let mut out: List[Start] = []
         if self.em.b.kind != KIND_INIT:
             return .Ok(out)
-        aggregates := self.em.asked.aggregates.clone()
+        aggregates := replace(&mut self.em.asked.aggregates, [])
         for v in &aggregates:
             s := constant.aggregate(self.em, v)?
             for f in &s.fresh:
@@ -543,7 +477,7 @@ impl['a] Program for Names['a]:
                             id := self.em.code.global(.Storage(s.binding, u32(k), leaf.val))
                             .Variable(id, leaf, word)
                 )
-        for (h, t, bits) in &self.em.asked.consts.clone():
+        for (h, t, bits) in &replace(&mut self.em.asked.consts, []):
             let .Some(slot) = self.em.link.addressed.get(&h).map(fn(at): at.clone()) else:
                 continue
             match place.memory(self.em, t)?.leaves.first():

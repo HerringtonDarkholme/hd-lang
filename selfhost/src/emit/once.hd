@@ -8,7 +8,7 @@ use pkg.emit.op
 use pkg.emit.own
 use pkg.emit.own.count_locals
 use pkg.emit.place.memory
-use pkg.emit.request.CHECKED
+use pkg.emit.request.{CHECKED, COINDUCTIVE}
 use pkg.emit.sym.{Global, Helper, Import, Sym}
 use pkg.emit.unit.StoredBinding
 use pkg.hash.xxh3.{Hash128, xxh3_128}
@@ -114,6 +114,10 @@ pub fn leave(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
 # A flag method on a call cycle (`Reentry`): a call that finds its own
 # instance evaluating answers `true` at once, co-SLD resolution's rule,
 # whose fixpoint is the greatest.
+
+## Whether the function is a flag method on a call cycle.
+pub fn flagged(em: &Em) -> bool:
+    em.sub == 0 && em.asked.flags & COINDUCTIVE != 0
 
 ## The flag's cell: 1 while the method runs.
 fn evaluating(em: &Em) -> Hash128:

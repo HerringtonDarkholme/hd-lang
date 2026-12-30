@@ -11,29 +11,29 @@ use pkg.types.intern.NONE
 pub fn of(l: &mut Lower, i: u32, w: u32) -> Result[u32, string]:
     let .Some((s, plan)) = decode(&*l.b, w) else:
         return .Err("a malformed match plan")
-    n := l.num(l.b.ty[usize(i)])?
-    wide := n.bits == 64
+    ty := l.tys(l.b.ty[usize(i)])?.first().ok_or("a number of no value")?
+    wide := ty == .I64
     let bits: u64 = if wide: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
     cut := fn(v: u64) -> u64: v & bits
     match plan:
-        .One(v) => .Ok(l.f.number(n.ty, cut(v)))
+        .One(v) => .Ok(l.f.number(ty, cut(v)))
         .Two(test, yes, no) =>
             on := holds(l, s, &test)?
             if !wide && yes == 1 && no == 0:
                 return .Ok(on)
             if !wide && yes == 0 && no == 1:
                 return .Ok(l.is_zero(on))
-            let (a, b) = (l.f.number(n.ty, cut(yes)), l.f.number(n.ty, cut(no)))
-            .Ok(l.f.add(.Select, .Some(n.ty), &[on, a, b]))
+            let (a, b) = (l.f.number(ty, cut(yes)), l.f.number(ty, cut(no)))
+            .Ok(l.f.add(.Select, .Some(ty), &[on, a, b]))
         .Line(c, d) =>
             v := tag(l, s)?
             let r = if wide: l.wide(v) else: v
             if d != 1:
-                by := l.f.number(n.ty, cut(d))
-                r = l.two(.Mul, n.ty, r, by)
+                by := l.f.number(ty, cut(d))
+                r = l.two(.Mul, ty, r, by)
             if c != 0:
-                start := l.f.number(n.ty, cut(c))
-                r = l.two(.Add, n.ty, r, start)
+                start := l.f.number(ty, cut(c))
+                r = l.two(.Add, ty, r, start)
             .Ok(r)
         .Bits(map, width) =>
             v := entry(l, s, map, width)?
@@ -48,7 +48,7 @@ pub fn of(l: &mut Lower, i: u32, w: u32) -> Result[u32, string]:
             each := l.f.number(.I64, u64(size))
             by := l.two(.Mul, .I64, l.wide(tag(l, s)?), each)
             from := l.f.add(.Offset, .Some(.Ptr), &[at, by])
-            .Ok(l.f.add(.LoadU, .Some(n.ty), &[from], size=u8(size)))
+            .Ok(l.f.add(.LoadU, .Some(ty), &[from], size=u8(size)))
 
 # The variant of enum value `s`.
 fn tag(l: &mut Lower, s: u32) -> Result[u32, string]:
