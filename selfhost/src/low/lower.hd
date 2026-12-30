@@ -136,10 +136,6 @@ pub trait Program:
     fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]
     ## Whether a `t` value counts as one address, the start of its allocation.
     fn known_address(&mut self, t: u32) -> Result[bool, string]
-    ## Whether value `v` is an object of the frame's, which has no count, and the
-    ## same of a local.
-    fn in_frame(&self, v: u32) -> bool
-    fn frame_local(&self, l: u32) -> bool
     ## The drop flags after a `t` value, if it has any.
     fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]
     ## What releases the value in a cell of type `t`, which reads those flags.
@@ -2057,12 +2053,6 @@ tests:
 
         fn known_address(&mut self, t: u32) -> Result[bool, string]:
             panic("no body here asks for it")
-
-        fn in_frame(&self, v: u32) -> bool:
-            false
-
-        fn frame_local(&self, l: u32) -> bool:
-            false
 
         fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:
             panic("no body here asks for it")

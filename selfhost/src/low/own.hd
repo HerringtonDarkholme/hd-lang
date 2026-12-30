@@ -62,10 +62,8 @@ pub fn moves(l: &mut Lower, r: u32, user: u32) -> bool:
     t := l.b.ty[usize(r)]
     l.cx().needs_drop(t)
 
-## `Retain` right after value `v`: one that holds no count takes none.
+## `Retain` right after value `v`.
 pub fn retain(l: &mut Lower, i: u32, v: u32) -> Result[void, string]:
-    if l.program.in_frame(v):
-        return .Ok(())
     vs := l.values(v)?
     count(l, l.b.ty[usize(v)], &.Values(vs), true, starts(&*l.b, usize(i)))
 
@@ -91,7 +89,7 @@ pub fn argument(l: &mut Lower, i: u32, k: usize, r: u32) -> Result[void, string]
     if l.facts.stated.reason(i, tag.RETAIN, AT_OPERATION, PART_OPERAND, u32(k)).is_none():
         return .Ok(())
     # A constant is static data, which has no count.
-    if r == NONE || is_const(r) || l.program.in_frame(r):
+    if r == NONE || is_const(r):
         return .Ok(())
     vs := l.values(r)?
     count(l, l.b.ty[usize(r)], &.Values(vs), true, false)
@@ -147,13 +145,7 @@ pub fn drop(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
         return drop_part(l, &p, reason == R_LAST_PART, at_start)
     let .Value(v) = p.root else:
         return .Err("a drop of no local or value")
-    if (
-        is_const(v)
-        || !l.made(v)
-        || l.spent.contains(&v)
-        || l.program.in_frame(v) && !l.owned_refs.contains(&v)
-        || by_tag(l, v)
-    ):
+    if is_const(v) || !l.made(v) || l.spent.contains(&v) || by_tag(l, v):
         return .Ok(())
     t := l.b.ty[usize(v)]
     if !l.cx().needs_drop(t):
@@ -206,7 +198,7 @@ fn drop_local(l: &mut Lower, p: u32, reason: u32, at_start: bool) -> Result[void
             release_owned(l, t, &vs)?
         else:
             unless_null(l, vs[0], fn(l): address(l, vs[0], true, false))
-    else if !l.program.frame_local(p):
+    else:
         count(l, t, &.Vars(vars.clone()), false, at_start)?
     if !stays:
         l.clear_vars(&vars)

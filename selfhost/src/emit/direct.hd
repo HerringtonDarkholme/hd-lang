@@ -372,12 +372,6 @@ impl['a] Program for Names['a]:
     fn known_address(&mut self, t: u32) -> Result[bool, string]:
         own.known_address(self.em, t)
 
-    fn in_frame(&self, v: u32) -> bool:
-        own.frame_value(self.em, v)
-
-    fn frame_local(&self, l: u32) -> bool:
-        own.frame_local(self.em, l)
-
     fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:
         cell.slots_of(self.em, t)
 
