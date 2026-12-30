@@ -117,6 +117,57 @@ function l $most(l %i) {
 	ret %c
 }
 
+# a symbol and a stack slot are in no register before their own lea
+data $table = align 8 { l 11, l 22, l 33, l 44 }
+
+export
+function l $symbol(l %i) {
+@start
+	%o =l mul %i, 8
+	%q =l add $table, %o
+	ret %q
+}
+
+export
+function l $symboloff(l %i) {
+@start
+	%o =l mul %i, 8
+	%p =l add %o, 16
+	%q =l add $table, %p
+	%r =l add %q, 5
+	ret %r
+}
+
+export
+function l $slot(l %i) {
+@start
+	%p =l alloc8 32
+	storel 11, %p
+	%p1 =l add %p, 8
+	storel 22, %p1
+	%o =l mul %i, 8
+	%q =l add %p, %o
+	%r =l call $same(l %q)
+	%v =l loadl %r
+	ret %v
+}
+
+export
+function l $slotoff(l %i) {
+@start
+	%p =l alloc8 32
+	%p2 =l add %p, 16
+	storel 33, %p2
+	%p3 =l add %p, 24
+	storel 44, %p3
+	%o =l mul %i, 8
+	%q =l add %p, 16
+	%r =l add %q, %o
+	%s =l call $same(l %r)
+	%v =l loadl %s
+	ret %v
+}
+
 # >>> driver
 # #include <assert.h>
 # #include <stdint.h>
@@ -126,12 +177,20 @@ function l $most(l %i) {
 # extern unsigned located(unsigned, unsigned);
 # extern long suml(long, long), mixed(long, unsigned);
 # extern uint64_t most(uint64_t);
+# extern char *symbol(long), *symboloff(long);
+# extern long slot(long), slotoff(long);
+# char *same(char *p) { return p; }
 # static unsigned v[] = {0, 1, 2, 3, 100, 0x7fffffff, 0x80000000, 0xfffffffc, 0xffffffff};
 # int main(void) {
 # 	static char p[200];
 # 	unsigned m, n, a, i;
 # 	for (n=0; n<200; n++)
 # 		p[n] = n;
+# 	for (n=0; n<4; n++)
+# 		assert(*(long *)symbol(n) == 11 * (n + 1));
+# 	assert(symboloff(1) == symbol(3) + 5);
+# 	assert(slot(0) == 11 && slot(1) == 22);
+# 	assert(slotoff(0) == 33 && slotoff(1) == 44);
 # 	assert(base(p, 3) == 135);
 # 	assert(base(p, -4u) == 128);
 # 	assert(scaled(p, 5) == 20);
