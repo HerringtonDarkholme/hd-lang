@@ -39,6 +39,8 @@ pub enum Op:
     ## What name `imm` holds: a reference to a piece of the static data, or a
     ## variable of the instance's.
     Named
+    ## Gives the variable that name `imm` is its next value.
+    SetNamed
     ## What variable `imm` holds, and its next value.
     Get
     Set
@@ -323,6 +325,7 @@ impl Func:
             .Const => count == 0 && ty.is_some()
             .Symbol => count == 0 && ty == .Some(.Ptr)
             .Named => count == 0 && ty.is_some() && ty != .Some(.Ptr)
+            .SetNamed => count == 1 && ty.is_none() && self.ty[usize(a)] != .Some(.Ptr)
             .Poll => count == 0 && ty.is_none()
             .Get => count == 0 && ty.is_some() && self.vars.get(usize(self.imm[i])) == ty
             .Set => count == 1 && ty.is_none() && self.is_ty(a, self.vars.get(usize(self.imm[i])))
@@ -596,6 +599,20 @@ tests:
         _ := f.add(.Add, .Some(.I64), &[a, b])
         _ := f.add(.Return, .None, &[])
         assert_equal(f.verify(), .Some("%2: Op.Add of other types"))
+
+    it("writes a named variable with a number, and gives nothing"):
+        let mut f = Func { params: [.I32] }
+        _ := f.block()
+        a := f.add(.Param, .Some(.I32), &[])
+        _ := f.add(.SetNamed, .None, &[a], imm=3)
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .None)
+        let mut g = Func {}
+        _ := g.block()
+        at := g.add(.Heap, .Some(.Ptr), &[])
+        _ := g.add(.SetNamed, .None, &[at], imm=3)
+        _ := g.add(.Return, .None, &[])
+        assert_equal(g.verify(), .Some("%1: Op.SetNamed of other types"))
 
     # Block 0 goes to 1 or 2, both go to 3, which returns a value of block
     # `from`.

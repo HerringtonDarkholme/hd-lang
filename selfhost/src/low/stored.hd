@@ -88,6 +88,7 @@ fn number(op: Op) -> u8:
         .Branch => 75
         .Return => 76
         .Stop => 77
+        .SetNamed => 78
 
 let OPS: List[Op] = [
     Op.Param,
@@ -168,6 +169,7 @@ let OPS: List[Op] = [
     Op.Branch,
     Op.Return,
     Op.Stop,
+    Op.SetNamed,
 ]
 
 let TYS: List[Ty] = [.I32, .I64, .F32, .F64, .V128, .Ptr]

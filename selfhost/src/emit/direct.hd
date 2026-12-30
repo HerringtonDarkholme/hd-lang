@@ -6,22 +6,27 @@
 ## its code is.
 ##
 ## Cost: a walk of the body, and one of what it was made to.
+use pkg.emit.cell
 use pkg.emit.code.{ABSOLUTE, V128}
 use pkg.emit.emitter.Em
 use pkg.emit.frame.EXHAUSTED
 use pkg.emit.kernel.runs
-use pkg.emit.layout.Cx
+use pkg.emit.layout.{COUNTED, Cx, HEADER}
 use pkg.emit.once as onces
 use pkg.emit.op
-use pkg.emit.op.with
+use pkg.emit.op.{plain, with}
+use pkg.emit.own
+use pkg.emit.place
 use pkg.emit.request.{COINDUCTIVE, GIVES, Inst, ORIGINS, ROW_PARAMS, SUSPENDS, THREADS, WORKER}
-use pkg.emit.sym.{DataAddr, Global, Helper, Part, Sym}
-use pkg.emit.unit.{Func, Ins, LOCAL, LOW, Packed, Site, Unit}
+use pkg.emit.runtime.Runtime
+use pkg.emit.slots.Slots
+use pkg.emit.sym.{Counted, DataAddr, Helper, Part, Sym, with_parts}
+use pkg.emit.unit.{Func, Ins, LOW, Packed, Site, Unit}
+use pkg.hash.xxh3.Hash128
 use pkg.low.func as low
 use pkg.low.lower.{Binding, Program, Target, lower as to_low}
 use pkg.low.stored.{small, stored}
 use pkg.tir.body.{Body, KIND_INIT}
-use pkg.types.intern.NONE
 use std.mem.replace
 
 ## What is asked of an instance's function.
@@ -49,13 +54,14 @@ pub struct Direct:
 struct Names['a]:
     em: &'a mut Em
     names: List[Ins]
+    # How many names they are: one may take more than one instruction.
+    count: u32
 
 ## The function that [`Em.function`] just wrote, from its body, or `.None` where
 ## that body has what is not lowered yet.
 pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
     if (
-        em.counting
-        || em.susp.on
+        em.susp.on
         || em.borrows.any()
         || em.sub != 0
         || of.rows
@@ -84,13 +90,13 @@ pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
 
 fn function(em: &mut Em, ret: u32, worker: bool) -> Result[Direct, string]:
     b := em.b
-    params := em.facts.params.clone()
-    let mut names = Names { em, names: [] }
-    f := to_low(b, &mut names, &params, ret)?
+    let (facts, counting) = (em.facts, em.counting)
+    let mut names = Names { em, names: [], count: 0 }
+    f := to_low(b, facts, &mut names, counting, ret)?
     let mut bytes: List[u8] = []
     if f.op.contains(&low.Op.Slot):
         # The three names of the program's stack come last.
-        small(&mut bytes, u64(names.names.len()) + 1)
+        small(&mut bytes, u64(names.count) + 1)
         top := names.em.code.global(.Stack)
         limit := names.em.code.global(.StackLimit)
         names.names.extend([Ins.GlobalGet(top), .GlobalGet(limit)])
@@ -123,7 +129,8 @@ impl Direct:
 impl['a] Names['a]:
     fn name(&mut self, i: Ins) -> u32:
         self.names.push(i)
-        u32(self.names.len()) - 1
+        self.count += 1
+        self.count - 1
 
     # The name of a call of `s` from the instruction being lowered.
     fn call(&mut self, s: Sym) -> u32:
@@ -162,7 +169,13 @@ impl['a] Program for Names['a]:
         let (key, gives) = (to.key, to.gives_block)
         if self.em.link.cx.is_block(c.ret) && !gives:
             return .Err("a call that gives a block of its own")
-        .Ok(.Function(self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))))
+        lent := c.lends | to.promoted
+        owned := [for k in 0..to.params.len() => (
+            (k >= 64 || (lent >> u64(k)) & 1 == 0)
+            && self.em.link.cx.holds(to.params[k], COUNTED)
+        )]
+        symbol := self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))
+        .Ok(.Function(symbol, c.ret, owned))
 
     fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
         h := self.em.link.paths.hash(def)
@@ -191,7 +204,7 @@ impl['a] Program for Names['a]:
         at := self.em.code.literal(u64(k), text)
         .Ok(self.address(at))
 
-    fn runtime(
+    fn helper(
         &mut self,
         i: u32,
         key: &string,
@@ -210,3 +223,78 @@ impl['a] Program for Names['a]:
 
     fn cx(&mut self) -> &mut Cx:
         &mut self.em.link.cx
+
+    fn on(&self, bit: u32) -> bool:
+        self.em.link.on(bit)
+
+    fn symbol(&mut self, i: u32, s: Sym) -> u32:
+        self.em.anchor_at(i)
+        self.call(s)
+
+    fn runtime(&self) -> Runtime:
+        self.em.link.runtime.clone()
+
+    fn way(&mut self, t: u32, of: u8, retain: bool) -> Result[Counted, string]:
+        em := &mut *self.em
+        em.counts.one(&mut em.link.cx, &mut em.code.unit.shims, t, of, retain)
+
+    fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]:
+        em := &mut *self.em
+        em.counts.in_place(&mut em.link.cx, &mut em.code.unit.shims, t, of, retain)
+
+    fn known_address(&mut self, t: u32) -> Result[bool, string]:
+        own.known_address(self.em, t)
+
+    fn lent(&self, v: u32) -> bool:
+        self.loan(v) || own.frame_value(self.em, v)
+
+    fn loan(&self, v: u32) -> bool:
+        self.em.loans.contains_key(&v)
+
+    fn shares(&self, v: u32) -> bool:
+        self.em.short_holders.contains_key(&v) || own.frame_value(self.em, v)
+
+    fn loan_local(&self, l: u32) -> bool:
+        self.em.loan_locals.contains_key(&l)
+
+    fn lent_local(&self, l: u32) -> bool:
+        self.loan_local(l) || own.frame_local(self.em, l)
+
+    fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:
+        cell.slots_of(self.em, t)
+
+    fn cell_glue(&mut self, t: u32) -> Result[Sym?, string]:
+        m := place.memory(self.em, t)?
+        cell.cell_glue(self.em, t, &*m)
+
+    fn static_cell(&mut self, l: u32) -> Result[u32, string]:
+        at := cell.static_place(self.em, l)?
+        .Ok(self.address(at))
+
+    fn object_glue(&mut self, t: u32) -> Result[(Sym, Sym)?, string]:
+        m := place.memory(self.em, t)?
+        parts := cell.typed_parts(self.em, t)?
+        let .Some(release) = cell.drop_parts(&*m, &parts) else:
+            return .Ok(.None)
+        .Ok(.Some((release, .Helper(with_parts(.RetainFields(m.leaves.clone(), parts))))))
+
+    fn descriptor(&mut self, glue: Sym, cyclic: bool, recursive: bool) -> u32:
+        id := self.em.code.symbol(glue)
+        name := self.name(.Glue(id))
+        flags := if cyclic: cell.CYCLIC + 1 else: 1u32
+        self.names.extend([Ins.Op(with(op.I32_CONST, u64(flags))), .Op(plain(op.I32_ADD))])
+        if cyclic || recursive:
+            self.names.push(.DrainGlue(id))
+        name
+
+    fn constant(&mut self, r: u32) -> Result[u32, string]:
+        at := place.constant(self.em, r)?
+        .Ok(self.address(at))
+
+    fn empty_buffer(&mut self) -> u32:
+        at := self.em.code.empty_data(HEADER)
+        self.address(at)
+
+    fn forbidding(&mut self) -> (u32, u32):
+        id := self.em.code.global(.Forbid)
+        (self.name(.GlobalSet(id)), self.name(.GlobalGet(id)))

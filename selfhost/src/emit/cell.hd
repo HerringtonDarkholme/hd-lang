@@ -32,77 +32,23 @@ use pkg.emit.place
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.request.{CHECKED, THREADS}
 use pkg.emit.rt.frame.F_SAVED
+use pkg.emit.slots.{CELL, Node, SLOT, STATIC, Slots}
 use pkg.emit.susp
 use pkg.emit.sym.{Counted, DataAddr, Helper, Sym, with_parts}
 use pkg.emit.unit.Address
 use pkg.hash.xxh3.xxh3_128
 use pkg.memory.ways
-use pkg.tir.body.{
-    FLAG_PATHS,
-    FLAG_ROOT,
-    L_PARAM,
-    L_UNREAD_SLOT,
-    PlaceRoot,
-    Proj,
-    READ_MOVE,
-    STORED_IN,
-}
+use pkg.tir.body.{FLAG_PATHS, FLAG_ROOT, L_PARAM, L_UNREAD_SLOT, Proj, STORED_IN}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.wire.writer
 
-## The kinds of a storage row (`hd_driver::tir::ir::Storage`).
-pub let SLOT: u32 = 0
-pub let CELL: u32 = 1
-pub let STATIC: u32 = 2
-
 ## The descriptor bit of an object that takes part in cycle collection
 ## (`gc.descriptor.cyclic`).
-let CYCLIC: u32 = 0x8000_0000
+pub let CYCLIC: u32 = 0x8000_0000
 
 ## The largest object a class allocator makes, header and all.
 let CLASS_BYTES: u32 = 2048
-
-## A node of a type's drop slots: the step that reaches it from the node
-## above, how many steps from the root that is, and where its subtree ends
-## in the list.
-pub struct Node:
-    step: Proj
-    depth: u32
-    end: usize
-
-## The slots after a cell's value: the first one's offset, and a node each.
-pub struct Slots:
-    base: u32
-    nodes: List[Node]
-
-impl Slots:
-    fn offset(&self, k: usize) -> u32:
-        self.base + 4 * u32(k)
-
-    ## The node at `path`, `.None` where the type has none, and the nodes
-    ## above it, the root first.
-    fn find(&self, path: &List[Proj]) -> (usize?, List[usize]):
-        let mut above: List[usize] = []
-        let at: usize = 0
-        for step in path:
-            above.push(at)
-            let k = at + 1
-            while k < self.nodes[at].end && self.nodes[k].step != *step:
-                k = self.nodes[k].end
-            if k >= self.nodes[at].end:
-                return (.None, above)
-            at = k
-        (.Some(at), above)
-
-    ## The children of node `at`.
-    fn children(&self, at: usize) -> List[usize]:
-        let mut out: List[usize] = []
-        let k = at + 1
-        while k < self.nodes[at].end:
-            out.push(k)
-            k = self.nodes[k].end
-        out
 
 ## What is left to list of a type's nodes.
 enum Visit:
@@ -228,7 +174,7 @@ pub fn plan(em: &mut Em, framed: bool) -> Result[void, string]:
         if place == SLOT:
             slots.push(l)
         else if place == STATIC:
-            em.static_cells[l] = true
+            em.static_cells[l] = .None
     if slots.is_empty():
         return .Ok(())
     slots.sort()
@@ -321,7 +267,7 @@ pub fn cyclic_holding(em: &Em, t: u32) -> bool:
 
 ## The release glue of a cell holding a `t` laid out as `m`: its slots' drop
 ## shim, or one count less on the value whole.
-fn cell_glue(em: &mut Em, t: u32, m: &Mem) -> Result[Sym?, string]:
+pub fn cell_glue(em: &mut Em, t: u32, m: &Mem) -> Result[Sym?, string]:
     parts := typed_parts(em, t)?
     if slots_of(em, t)?.is_none():
         return .Ok(drop_parts(m, &parts))
@@ -356,16 +302,26 @@ fn make(em: &mut Em, l: u32, kind: u32) -> Result[u32, string]:
 ## Local `l`'s cell in static data, which no count changes and which lives as
 ## long as the program.
 fn static_cell(em: &mut Em, l: u32, at: u32) -> Result[void, string]:
+    slot := Address.Static(static_place(em, l)?)
+    em.code.address(&slot)
+    em.code.set(at)
+    .Ok(())
+
+## Its place, asked for once.
+pub fn static_place(em: &mut Em, l: u32) -> Result[DataAddr, string]:
+    match em.static_cells.get(&l).copied():
+        .Some(.Some(at)) => return .Ok(at)
+        _ => pass
     m := cell_mem(em, l)?
     base := em.code.static_slot(HEADER + m.size, 8)
     let mut w = writer()
     w.hash(em.key)
     w.u32(l)
-    let slot: Address = .Static(DataAddr { data: base.data, offset: base.offset + HEADER })
-    place.note_stored(em, xxh3_128(&w.bytes), em.b.local_ty[usize(l)], &.Some(slot.clone()))?
-    em.code.address(&slot)
-    em.code.set(at)
-    .Ok(())
+    slot := DataAddr { data: base.data, offset: base.offset + HEADER }
+    em.static_cells[l] = .Some(slot)
+    note := Address.Static(slot)
+    place.note_stored(em, xxh3_128(&w.bytes), em.b.local_ty[usize(l)], &.Some(note))?
+    .Ok(slot)
 
 ## Stores `src` into the cell at `at`; its slots start `init`, or are left to
 ## the flag statements after a store.
@@ -570,7 +526,7 @@ fn mark(code: &mut Code, c: u32, s: &Slots, path: &List[Proj], live: bool) -> vo
     let (found, above) = s.find(path)
     match found:
         .Some(at) =>
-            for k in at..s.nodes[at].end:
+            for k in s.under(at):
                 code.get(c)
                 code.i32(value)
                 code.put(mem(op.I32_STORE, u64(s.offset(k)), 2, HEAP))

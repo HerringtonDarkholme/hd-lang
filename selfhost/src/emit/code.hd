@@ -635,13 +635,17 @@ impl Code:
     ## Pushes the address of the static empty buffer's payload, past its
     ## header.
     pub fn empty_buffer(&mut self, header: u32) -> void:
+        at := self.empty_data(header)
+        self.push(.Static(at))
+
+    pub fn empty_data(&mut self, header: u32) -> DataAddr:
         at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: header }
         self.unit.statics.push(.Bytes(List::filled(32, 0), 8))
         if self.f.origins.is_some():
             self.unit.labels.push((at, "empty-buffer"))
         # No value of the program's: tools read nothing of it here.
         self.f.data_refs.push(at)
-        self.push(.Static(at))
+        at
 
     ## Panics with `message`: the helper never returns.
     pub fn panic(&mut self, message: string) -> void:

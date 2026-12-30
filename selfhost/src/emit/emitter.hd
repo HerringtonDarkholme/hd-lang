@@ -17,7 +17,6 @@ use pkg.emit.adapter
 use pkg.emit.arith.operate
 use pkg.emit.census.{Census, census}
 use pkg.emit.cell
-use pkg.emit.cell.Slots
 use pkg.emit.clean
 use pkg.emit.pack
 use pkg.emit.code.{Code, I32, I64, new_code}
@@ -85,7 +84,8 @@ use pkg.emit.request.{
     WASM64,
     read_link,
 }
-use pkg.emit.sym.{Global, Reason, Sym}
+use pkg.emit.slots.Slots
+use pkg.emit.sym.{DataAddr, Global, Reason, Sym}
 use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.naming.{refused_lanes, shown_type}
@@ -225,7 +225,7 @@ pub struct Em:
     ## local, `NONE` until its first use, and size; and each type's slots.
     pub cells: Map[u32, u32]
     pub slots: Map[u32, u32]
-    pub static_cells: Map[u32, bool]
+    pub static_cells: Map[u32, DataAddr?]
     ## The drop flags after the value of each that has any (`FLAG_ROOT`).
     pub kept: Map[u32, u8]
     pub param_vals: Map[u32, *List[u32]]
@@ -1746,7 +1746,7 @@ impl Em:
             if a == I_TAG_MAP:
                 return tagmap.write(self, i)
             if a == I_EMPTY:
-                return value.empty(self, self.emptied(i))
+                return value.empty(self, self.facts.emptied(self.b, i))
             if a & ~IN_RANGE == I_STR_INDEX:
                 args := self.b.record(w)
                 return text.at(self, i, args[0], args[1], a & IN_RANGE == 0)
@@ -1785,20 +1785,6 @@ impl Em:
         # `Unreachable`, the last tag [`lowers`] takes.
         self.code.op(op.UNREACHABLE)
         .Ok(())
-
-    ## The place word of the move that `Empty` `i` follows, past that move's
-    ## counts.
-    pub fn emptied(&self, i: u32) -> u32:
-        blk := self.facts.blk[usize(i)]
-        list := self.b.a[usize(blk)]
-        let k = usize(self.facts.pos[usize(i)])
-        while k > 0:
-            k -= 1
-            x := usize(self.b.record_at(list, k))
-            t := self.b.tags[x]
-            if t != tag.RETAIN && t != tag.RELEASE:
-                return self.b.a[x]
-        self.b.a[usize(i)]
 
     ## `Match` `i` whose decision and arms are `blocks`: a block for each arm
     ## around the decision, which leaves for one of them, and one around all

@@ -1,0 +1,134 @@
+## Counts in the low-level IR: one more or one less of a value, where it lies,
+## in the way its type says (`pkg.emit.type_counts`).
+##
+## Cost: O(1) for a count, but for the values that a shim takes.
+use pkg.emit.sym.{Helper, ShimSyms, Skip, Sym}
+use pkg.emit.type_counts.ALL
+use pkg.low.func.NO_VALUE
+use pkg.low.lower.{At, Lower}
+use pkg.low.variant
+
+## One more count (`retain`) or one less of the `t` value at `at`. `starts` says
+## that each address it counts is the start of its allocation.
+pub fn count(l: &mut Lower, t: u32, at: &At, retain: bool, starts: bool) -> Result[void, string]:
+    portion(l, t, ALL, at, retain, starts)
+
+## [`count`] of portion `of` of what the value counts.
+pub fn portion(
+    l: &mut Lower,
+    t: u32,
+    of: u8,
+    at: &At,
+    retain: bool,
+    starts: bool,
+) -> Result[void, string]:
+    match l.program.way(t, of, retain)?:
+        .None => pass
+        .Address(index, known) =>
+            v := part(l, t, at, index)?
+            address(l, v, known || starts, retain)
+        .Optional(index, known) =>
+            v := part(l, t, at, index)?
+            unless_null(l, v, fn(l): address(l, v, known || starts, retain))
+        .Shims(s) => shims(l, t, &*s, at, retain)?
+    .Ok(())
+
+## One count more or less of the object that reference `v` names: of its
+## allocation, which starts there when it is `known`.
+pub fn address(l: &mut Lower, v: u32, known: bool, retain: bool) -> void:
+    let to: Sym = if known:
+        .Helper(if retain: Helper.RetainKnown else: Helper.ReleaseKnown)
+    else if retain:
+        .Inst(l.program.runtime().retain)
+    else:
+        .Helper(Helper.ReleaseRef)
+    l.call(to, &[v])
+
+# Runs `then` unless reference `v` is null.
+pub fn unless_null(l: &mut Lower, v: u32, then: fn(&mut Lower) -> void) -> void:
+    let (go, after) = (l.label(), l.label())
+    l.branch(l.nonzero(v), go, after)
+    l.place(go)
+    then(l)
+    l.place(after)
+
+# Value `k` of the `t` value at `at`.
+fn part(l: &mut Lower, t: u32, at: &At, k: u32) -> Result[u32, string]:
+    match at:
+        .Mem(a, off) =>
+            leaf := l.mem(t)?.leaves[usize(k)].after(off)
+            from := l.address(a)
+            .Ok(l.load_leaf(from, &leaf))
+        _ => .Ok(l.load(at, t)?[usize(k)])
+
+fn shims(l: &mut Lower, t: u32, s: &ShimSyms, at: &At, retain: bool) -> Result[void, string]:
+    key := if retain: s.retain else: s.release
+    # A value in memory is its address.
+    in_memory := l.mem(t)?.is_block()
+    let home: (u32, u32)? = match at:
+        .Mem(a, off) if (if retain: s.retain_at else: s.release_at) => .Some((a, off))
+        .Mem(_, _) => .None
+        _ if in_memory => .Some((l.load(at, t)?[0], 0u32))
+        _ => .None
+    let mut vs: List[u32] = if home.is_some(): [] else: l.load(at, t)?
+    after := l.label()
+    match s.skip.as_ref():
+        .Some(skip) =>
+            on := guard(l, skip, &home, &vs)
+            go := l.label()
+            l.branch(on, go, after)
+            l.place(go)
+        .None => pass
+    match (&home, &s.in_place):
+        (.Some((a, off)), _) =>
+            from := l.address(a)
+            there := l.past(from, off)
+            l.call(.Shim(key, retain, 1, !retain && s.hooked), &[there])
+        # A hook takes a reference, so its value is written to bytes of its own.
+        (.None, .Some(_)) if s.hooked && !retain =>
+            to := l.slot(t)?
+            l.write(to, 0, t, &vs)?
+            l.call(.Shim(key, retain, 1, true), &[to])
+        _ => l.call(.Shim(key, retain, s.width, !retain && s.hooked), &vs)
+    l.place(after)
+    .Ok(())
+
+# Whether the value at `home`, or the one that `vs` are, calls its shim: each
+# level's test, or the next one's where its value says so. Each reads bytes of
+# the value, whatever variant it holds.
+fn guard(l: &mut Lower, skip: &Skip, home: &((u32, u32)?), vs: &List[u32]) -> u32:
+    let mut levels: List[(u32, u32)] = []
+    let at = skip
+    let last = NO_VALUE
+    while true:
+        c := match home:
+            .Some((a, off)) =>
+                from := l.address(a)
+                l.load_leaf(from, &at.leaf.after(off))
+            .None => vs[usize(at.cell)]
+        lo := l.f.number(.I32, u64(at.lo))
+        from := if at.lo == 0: c else: l.two(.Sub, .I32, c, lo)
+        on := if at.mask.wrapping_add(1) & at.mask == 0:
+            most := l.f.number(.I32, u64(at.mask.count_ones()))
+            l.two(.LessU, .I32, from, most)
+        else:
+            # A value past the mask calls the shim, which does nothing.
+            bits := l.f.number(.I32, 63)
+            by := l.two(.And, .I32, from, bits)
+            mask := l.f.number(.I64, at.mask)
+            moved := l.f.add(.ShrU, .Some(.I64), &[mask, by])
+            low := l.f.add(.Narrow, .Some(.I32), &[moved])
+            one := l.f.number(.I32, 1)
+            l.two(.And, .I32, low, one)
+        let .Some(then) = at.then.as_ref() else:
+            last = on
+            break
+        raw := l.f.number(.I32, u64(then._0))
+        inner := l.two(.Equal, .I32, c, raw)
+        levels.push((on, inner))
+        at = &then._1
+    while true:
+        let .Some((on, inner)) = levels.pop() else:
+            break
+        last = l.f.add(.Select, .Some(.I32), &[inner, last, on])
+    last

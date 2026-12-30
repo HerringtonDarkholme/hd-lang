@@ -29,6 +29,7 @@ pub use self.{
     runtime,
     rt,
     signed,
+    slots,
     sym,
     tables,
     type_counts,

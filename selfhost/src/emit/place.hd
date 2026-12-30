@@ -775,15 +775,19 @@ fn copied(em: &mut Em, i: u32, ls: &List[u32], t: u32) -> Result[void, string]:
 ## `Ref` `i` of constant `r`: the address of its value in static data, as
 ## rustc's promoted constants.
 fn literal(em: &mut Em, i: u32, r: u32) -> Result[void, string]:
+    at := constant(em, r)?
+    em.code.static_addr(at)
+    em.store(i)
+
+## The static data that holds the value of constant `r`.
+pub fn constant(em: &mut Em, r: u32) -> Result[DataAddr, string]:
     let .Some((t, bits)) = em.b.const_of(r) else:
         return .Err("a malformed constant")
     m := memory(em, t)?
     let mut relocs: List[(u32, DataAddr)] = []
     let mut bytes: List[u8] = List::filled(usize(m.size), 0)
     write_constant(em, r, 0, &mut bytes, &mut relocs)?
-    at := em.code.record(bytes, m.align, relocs)
-    em.code.static_addr(at)
-    em.store(i)
+    .Ok(em.code.record(bytes, m.align, relocs))
 
 ## Writes the bits of constant `r` at `off` in `bytes`, and the places of
 ## the static addresses among them. A `void` one has none.
