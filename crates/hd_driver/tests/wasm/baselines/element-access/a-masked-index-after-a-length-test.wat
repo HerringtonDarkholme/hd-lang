@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $uniq_after_guard (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t3 i32) (local $t2 i32)
+  (func $uniq_after_guard (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $key i32)
     ;; 38 |     for i in 0..n:
     local.get $xs
     i32.load $heap offset=8
@@ -11,14 +11,11 @@
     i32.load $heap
     local.set $xs
     block
-      local.get $t1
+      i32.const 0
       local.get $n
       i32.ge_u
       br_if 0
-      local.get $t1
-      local.tee $value
       i32.const 1
-      i32.add
       local.set $t1
     ;; 39 |         sum += xs[head] * xs[(xs.len() - 1) & (head + i)]
       local.get $head
@@ -34,16 +31,14 @@
       i32.mul
       i32.add
       i32.load $heap
-      local.tee $t2
-      local.set $t3
+      local.tee $sum
+      local.set $t2
       local.get $t0
       i32.const 1
       i32.sub
       local.get $head
-      local.get $value
-      i32.add
       i32.and
-      local.tee $value
+      local.tee $key
       local.get $t0
       i32.ge_u
       if
@@ -51,62 +46,55 @@
         unreachable
       end
       local.get $sum
-      local.get $t3
       local.get $xs
-      local.get $value
+      local.get $key
       i32.const 4
       i32.mul
       i32.add
       i32.load $heap
       i32.mul
-      i32.add
       local.set $sum
     ;; 38 |     for i in 0..n:
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t1
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.ge_u
+          br_if 1
+          local.get $t1
+          local.tee $key
+          i32.const 1
+          i32.add
+          local.set $t1
     ;; 39 |         sum += xs[head] * xs[(xs.len() - 1) & (head + i)]
-        local.get $head
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t0
-        i32.const 1
-        i32.sub
-        local.get $head
-        local.get $value
-        i32.add
-        i32.and
-        local.tee $value
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $sum
-        local.get $t2
-        local.get $xs
-        local.get $value
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.mul
-        i32.add
-        local.set $sum
+          local.get $t0
+          i32.const 1
+          i32.sub
+          local.get $head
+          local.get $key
+          i32.add
+          i32.and
+          local.tee $key
+          local.get $t0
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $sum
+          local.get $t2
+          local.get $xs
+          local.get $key
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.mul
+          i32.add
+          local.set $sum
     ;; 38 |     for i in 0..n:
-        br 0
+          br 0
+        end
       end
     end
     ;; 40 |     sum

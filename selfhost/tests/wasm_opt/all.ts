@@ -32,7 +32,6 @@ const GROUPS: { flags: string[]; passes: string[] }[] = [
       "tables",
       "tail-calls",
       "rotate",
-      "peel",
       "version-bounds",
     ],
   },

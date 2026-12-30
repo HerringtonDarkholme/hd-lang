@@ -3,7 +3,7 @@
 ## body serves Wasm32 and Wasm64.
 ##
 ## Cost: O(1) an instruction.
-use pkg.emit.code.{Code, HEAP, I32, I64, new_code}
+use pkg.emit.code.{Code, HEAP, I64, new_code}
 use pkg.emit.op
 use pkg.emit.op.{Op, mem, with}
 use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
@@ -175,10 +175,6 @@ impl Asm:
     pub fn narrow(&mut self) -> void:
         if self.f.memory64:
             self.op(op.I32_WRAP_I64)
-
-    ## The largest address.
-    pub fn addr_ones(&mut self) -> void:
-        self.int(self.f.memory64, ONES)
 
     ## An access of the heap at `offset`, `1 << align` aligned.
     pub fn at(&mut self, code: u8, offset: u64, align: u32) -> void:

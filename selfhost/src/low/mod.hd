@@ -1,4 +1,6 @@
 pub use self.{
+    blocks,
+    build,
     call,
     drive,
     frame,
@@ -14,5 +16,6 @@ pub use self.{
     text,
     variant,
     vector,
+    wasm,
     wide,
 }

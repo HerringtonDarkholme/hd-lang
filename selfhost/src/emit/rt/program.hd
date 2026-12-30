@@ -8,6 +8,7 @@ use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.ConstInit
 use pkg.emit.unit.{FrameSpill, StoredBinding}
 use pkg.hash.xxh3.Hash128
+use pkg.low.build.{Build, new_build}
 
 ## The descriptor's fields: the release glue's table slot plus one, the
 ## allocation class, and the two collector flags. The glue field's top bit
@@ -36,6 +37,8 @@ pub struct Masks:
 pub struct Program:
     pub runtime: Runtime
     pub memory64: bool = false
+    ## The functions are for the native backend, in the low-level IR.
+    pub native: bool = false
     ## No object takes part in cycle collection.
     pub acyclic: bool = false
     ## Something reachable starts a thread.
@@ -83,6 +86,9 @@ impl Program:
     ## A new function of the runtime, named `name`.
     pub fn func(&self, name: string, params: List[u8], results: List[u8]) -> Asm:
         new_asm(name, params, results, self.memory64)
+
+    pub fn build(&self, name: string, params: List[u8], results: List[u8]) -> Build:
+        new_build(name, &params, &results, self.memory64, self.native)
 
     pub fn checked(&self) -> bool:
         self.runtime.checked.is_some()

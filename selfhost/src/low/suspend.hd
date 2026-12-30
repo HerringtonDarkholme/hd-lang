@@ -226,6 +226,13 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         at := l.slot(b.local_ty[usize(p)])?
         bytes[at] = off
         l.homes[p] = at
+    # The environment of a closure may go before its task ends.
+    let mut apart: Map[u32, u32] = {}
+    for p in &closure.named(l):
+        if !l.homes.contains_key(p):
+            at := l.slot(b.local_ty[usize(*p)])?
+            apart[*p] = at
+            l.homes[*p] = at
     l.open_homes(&[])?
     l.clear_locals()?
     closure.plan(l)?
@@ -263,6 +270,15 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     l.jump(start)
     l.place(cold)
     for (p, offs) in &fr.locals:
+        match apart.get(&p).copied():
+            .Some(to) =>
+                t := b.local_ty[usize(p)]
+                tys := l.tys(t)?
+                at := l.address(from)
+                vs := [for k in 0..tys.len() => at_frame(l, at, tys[k], offs[k])]
+                l.write(to, 0, t, &vs)?
+                continue
+            .None => pass
         if l.homes.contains_key(&p):
             continue
         into := match l.cells.get(&p).map(fn(c): c.held):
@@ -277,7 +293,7 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     at := l.address(from)
     for (x, off) in &places:
         ty := l.f.vars[usize(x)]
-        l.set(x, l.f.add(.LoadU, .Some(ty), &[at], imm=u64(off), size=u8(bytes_of(ty))))
+        l.set(x, at_frame(l, at, ty, off))
     l.place(start)
     l.hidden = []
     for k in 0..shape.providers:
@@ -314,6 +330,10 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     out := over(&f, &mut k)
     l.program.frame_size(k.size)
     .Ok(out)
+
+# The value of type `ty` that the frame at address `at` holds at `off`.
+fn at_frame(l: &mut Lower, at: u32, ty: Ty, off: u32) -> u32:
+    l.f.add(.LoadU, .Some(ty), &[at], imm=u64(off), size=u8(bytes_of(ty)))
 
 # Has frame `of` say that its body runs, and keeps what it said.
 fn set_running(l: &mut Lower, of: u32) -> void:
@@ -491,6 +511,11 @@ pub fn got(l: &mut Lower, t: u32) -> Result[Got, string]:
 pub fn given(l: &Lower, g: &Got) -> List[Ty]:
     [for x in &g.vars => l.f.vars[usize(*x)]]
 
+## The values that `g` holds: the address of one in memory.
+pub fn gives(l: &mut Lower, g: &Got) -> List[u32]:
+    vs := [for x in &g.vars => l.get(*x)]
+    if g.block: [l.address(vs[0])] else: vs
+
 # Takes the values `vs`. Bytes are the callee's, which leaves them as they are until
 # the next call, so they are copied; one that waits gives none.
 pub fn take(l: &mut Lower, g: &Got, vs: &List[u32]) -> Result[void, string]:
@@ -514,14 +539,12 @@ fn nothing(l: &mut Lower, g: &Got) -> Result[void, string]:
     l.set(g.vars[0], l.referred(to))
     .Ok(())
 
-# Has `g` be the value of point `i`, which arrives with its count.
+# Has `g` be the value of point `i`, which arrives with its count, if any.
 fn result(l: &mut Lower, i: u32, g: &Got) -> void:
     if l.b.ty[usize(i)] == pool.NEVER:
         l.stop()
         return
-    l.vals[i] = [for x in &g.vars => l.get(*x)]
-    if l.counting && l.cx().local_ref(g.t, true):
-        _ := l.owned_refs.insert(i)
+    l.vals[i] = gives(l, g)
 
 ## `Await`, `AwaitValue` or `AwaitAll` `i` of `a` or the values in `w`.
 pub fn await(l: &mut Lower, i: u32, a: u32, w: u32) -> Result[void, string]:

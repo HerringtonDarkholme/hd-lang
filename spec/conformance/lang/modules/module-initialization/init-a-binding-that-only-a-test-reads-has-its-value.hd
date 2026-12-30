@@ -1,0 +1,23 @@
+# test: a binding that only a `tests:` block reads has its value there
+# Spec 10 Entry Behavior: module.init.tests; Module Initialization: module.init.binding.
+# No other code names the binding of the tree's src/marks.hd, or `limit`.
+# fixture-package-tree: init-needed/src/marked.hd
+struct Limit:
+    most: i32
+    name: string
+
+let limit: Limit? = .Some(Limit { most: 3, name: "three" })
+
+tests:
+    use pkg.marks.{marks}
+    use std.testing.assert_equal
+
+    it("reads another module's binding"):
+        let .Some(found) = &marks else:
+            panic("the module did not start")
+        assert_equal("${found.first}${found.rest.len()}", "a2")
+
+    it("reads its own module's binding"):
+        let .Some(found) = &limit else:
+            panic("the module did not start")
+        assert_equal("${found.name}${found.most}", "three3")

@@ -12,6 +12,11 @@
 ## - A local that holds one ends the same way, and its `LoanEnd` keeps why. No
 ##   store releases what it held, and no exit does.
 ##
+## The type of a reference says whether it counts, and a local one never owns what
+## it names. A default argument of a local reference type may give a new object with
+## the one count of it, so its value has the counted type here, and its `Drop`
+## releases it as any other.
+##
 ## An object that lies in the function's frame has no count at all: a closure's
 ## environment, an object of one's image, a box or a trait value's data that the
 ## ownership passes put there. So none of its copies has one either, and the pass
@@ -25,7 +30,7 @@
 use std.collections.Set
 use pkg.emit.layout.{COUNTED, Cx}
 use pkg.memory.short
-use pkg.own.shape.is_borrowed_coercion
+use pkg.own.shape.{is_borrowed_coercion, is_lent, provider_ref}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -61,6 +66,8 @@ pub struct Links:
     pub quiet: List[u32] = []
     ## The coercions to a trait value that make its table, ascending.
     pub tables: List[u32] = []
+    ## The default arguments that give a reference to a new object, ascending.
+    pub made: List[u32] = []
 
 # What the pass asks of an instruction of each tag: whether it borrows, whether it
 # forwards a borrow, as a coercion, a wrapper, a selection or a scope that a borrow
@@ -231,6 +238,8 @@ fn views_only(cx: &mut Cx, b: &Body, links: &Links, lent: &List[bool], i: usize)
 
 ## Writes into `b` what holds no count, and takes out the counts of it.
 pub fn run(cx: &mut Cx, b: &mut Body, links: &Links) -> void:
+    for i in &links.made:
+        b.ty[usize(*i)] = owning(cx, b.ty[usize(*i)])
     found := find(cx, b, links)
     if !found.any:
         return
@@ -253,6 +262,38 @@ pub fn run(cx: &mut Cx, b: &mut Body, links: &Links) -> void:
         b.exit_drops.retain(fn(row): !found.locals.contains(row))
     if !gone.is_empty():
         unlist(b, &gone)
+
+# The counted reference to what reference type `t` names.
+fn owning(cx: &mut Cx, t: u32) -> u32:
+    match cx.pool.get(t):
+        .Ref(inner, mutable, false) => cx.pool.reference(inner, mutable, true)
+        _ => t
+
+# What local reference takes over a count, which its type does not say: of a value
+# that gives it up to a coercion or a borrow of a trait value, or of an object that
+# `links` says a default makes. Any other use has its operand's type.
+fn owns(cx: &mut Cx, b: &Body, links: &Links) -> string?:
+    for i in &links.made:
+        if !cx.holds(b.ty[usize(*i)], COUNTED):
+            return .Some("%$i makes an object, and its type counts nothing")
+    # The block of each borrow of a trait value, whose tail is that value.
+    let mut borrow: Map[u32, u32] = {}
+    for i in 0..b.len():
+        if b.tags[i] == tag.REF_DYN:
+            borrow[b.a[i]] = word(i)
+    for (v, user) in &b.takes:
+        by := usize(borrow.get(&user).copied().unwrap_or(user))
+        if b.tags[by] != tag.COERCE && b.tags[by] != tag.REF_DYN:
+            continue
+        if !cx.local_ref(b.ty[by], false) && !cx.local_ref(b.ty[by], true):
+            continue
+        # A provider is its row's, in the code of a function that this link's copy is
+        # not for too.
+        if is_lent(b, v) || b.tags[by] == tag.COERCE && provider_ref(b, by):
+            continue
+        if cx.holds(b.ty[usize(v)], COUNTED) && b.lent_values.binary_search(&v).is_err():
+            return .Some("%$by takes the count of %$v, and its type counts nothing")
+    .None
 
 # Takes what `gone` marks out of its blocks' lists. Cost: the lists.
 fn unlist(b: &mut Body, all: &List[u32]) -> void:
@@ -357,6 +398,9 @@ pub fn check(cx: &mut Cx, b: &Body, links: &Links) -> string?:
         last = .Some(*v)
     if b.phase == LOWERED:
         return .None
+    wrong := owns(cx, b, links)
+    if wrong.is_some():
+        return wrong
     sub := subs(b)
     found := find(cx, b, links)
     for i in 0..b.len():
@@ -554,6 +598,57 @@ tests:
             check(&mut cx, &b, &Links {}),
             .Some("function 0 drops \$$held at its end, which holds no count"),
         )
+
+    it("a default that makes an object gives a value that counts it"):
+        let mut cx = types()
+        local := cx.pool.reference(u32(I32), false, false)
+        let mut d = draft()
+        v := d.call(7, [], local)
+        end := d.drop_value(v)
+        let mut b = d.body()
+        links := Links { made: [v] }
+        run(&mut cx, &mut b, &links)
+        assert_equal(b.ty[usize(v)], cx.pool.reference(u32(I32), false, true))
+        assert_equal(b.tags[usize(end)], tag.DROP)
+        assert_equal(check(&mut cx, &b, &links), .None)
+        b.ty[usize(v)] = local
+        assert_equal(
+            check(&mut cx, &b, &links),
+            .Some("%$v makes an object, and its type counts nothing"),
+        )
+
+    it("the verifier finds a local reference that takes a count"):
+        let mut cx = types()
+        local := cx.pool.reference(u32(I32), false, false)
+        whole := cx.pool.reference(u32(I32), false, true)
+        for by in [tag.COERCE, tag.REF_DYN]:
+            for ty in [local, whole]:
+                let mut d = draft()
+                let mut v: u32 = 0
+                let user = if by == tag.REF_DYN:
+                    inner := d.b.open_block()
+                    v = d.make(whole)
+                    blk := d.b.close_block(inner, v, whole, 1)
+                    d.b.emit(tag.REF_DYN, blk, NONE, ty, 1)
+                else:
+                    v = d.make(whole)
+                    d.coerce(tag.C_WEAKEN, v, ty)
+                let mut b = d.body()
+                b.takes = [(v, if by == tag.REF_DYN: b.a[usize(user)] else: user)]
+                says := "%$user takes the count of %$v, and its type counts nothing"
+                assert_equal(check(&mut cx, &b, &Links {}), if ty == local: .Some(says) else: .None)
+
+    it("a reference to a provider takes no count, whichever function reads it"):
+        let mut cx = types()
+        local := cx.pool.reference(u32(I32), false, false)
+        whole := cx.pool.reference(u32(I32), false, true)
+        for from in [tag.PROVIDER_GET, tag.GIVEN]:
+            let mut d = draft()
+            v := d.b.emit(from, 0, NONE, whole, 1)
+            i := d.coerce(tag.C_PROVIDER_AS_REF, v, local)
+            let mut b = d.body()
+            b.takes = [(v, i)]
+            assert_equal(check(&mut cx, &b, &Links {}), .None)
 
     it("and each wrong list of the values"):
         let mut cx = types()

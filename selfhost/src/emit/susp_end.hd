@@ -22,7 +22,7 @@ use pkg.emit.op
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.own
 use pkg.emit.own.{again, because, count_locals, count_portion, lent_portion}
-use pkg.emit.place.memory
+use pkg.emit.place.{memory, store_src}
 use pkg.emit.request.{CHECKED, READY}
 use pkg.emit.resident.{Saved, initial, load_op, resident, save_area, store_op}
 use pkg.emit.rt.frame.{
@@ -699,6 +699,11 @@ fn keep_captures(em: &mut Em, f: &Frame, fr: u32) -> Result[void, string]:
             .None => pass
         for k in 0..ls.len():
             save(em, f, fr, ls[k], loaded[k])
+        match em.captured.get(&l).copied():
+            .Some((_, off)) if em.susp.slots != 0 =>
+                leaves := memory(em, em.b.local_ty[usize(l)])?.leaves.clone()
+                store_src(em, fr, off, &leaves, &.Locals(loaded))?
+            _ => pass
     again(em, was)
     if takes:
         closure.give_up(em, 0)

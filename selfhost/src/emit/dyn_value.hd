@@ -12,7 +12,7 @@ use pkg.emit.closure
 use pkg.emit.code.{Code, HEAP, I32}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
-use pkg.emit.layout.{COUNTED, TRACKED}
+use pkg.emit.layout.TRACKED
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own.{again, because, count_locals, operation_reason, retain_copy, take}
@@ -68,12 +68,7 @@ pub fn call(em: &mut Em, i: u32, to: &DynCall, args: &List[u32]) -> Result[void,
     t := em.ty_of(i)
     results := em.classes_of(t)?
     through(em, i, to, args, (*results).clone(), t, .None, to.slot)?
-    em.results(i, t)?
-    # A method that gives a counted trait value the checker typed as a
-    # local reference gives its count too.
-    if to.owned && em.link.cx.local_ref(t, true):
-        em.owned_refs[i] = true
-    .Ok(())
+    em.results(i, t)
 
 ## Pushes `results` of slot `slot` of the method `to` names, called with
 ## `args`, the receiver first, and with the address in `buffer` last. The
@@ -250,17 +245,6 @@ pub fn widening(em: &mut Em, from: u32, to: u32) -> List[u32]?:
     let signed = em.link.signed.as_mut()?
     let (trait_, args) = signed.table_trait(to)?
     signed.walk(value, trait_, args)
-
-## Notes that `i`, a `&dyn` made from value `made` that it or `user` consumes,
-## owns the trait value it is.
-pub fn own_made(em: &mut Em, i: u32, made: u32, user: u32) -> void:
-    if !em.link.cx.local_ref(em.ty_of(i), true) || made == NONE || is_const(made):
-        return
-    by := em.consumer(made)
-    if by != user && by != i || em.loans.contains_key(&made):
-        return
-    if em.link.cx.holds(em.ty_of(made), COUNTED):
-        em.owned_refs[i] = true
 
 # Types at run time.
 

@@ -1,0 +1,6 @@
+let widths: List[i32] = []
+
+pub let narrow: i32 = widths[0]
+
+pub fn wide() -> i32:
+    80

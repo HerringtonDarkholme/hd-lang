@@ -190,6 +190,7 @@ fn linker(input: &mut Input, r: &Runtime) -> Linker:
     let mut p = Program {
         runtime: r.clone(),
         memory64: input.memory64,
+        native: input.native,
         threads: input.threads,
         optimized: input.optimized,
         allocation_kinds: reports && !fixture,

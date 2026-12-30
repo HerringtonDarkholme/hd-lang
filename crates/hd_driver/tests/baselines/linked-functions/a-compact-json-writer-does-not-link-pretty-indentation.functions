@@ -574,7 +574,6 @@ std/rt.cycle/push#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [usize, usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, usize]
 std/rt.text/fmt_i64#0
-std/encoding.serde/init.init#0
 std/rt.cycle/scan#0
 app/main/Row.structure handle 0 1#0
 std/console/println#0 [std.encoding.json.Json]
@@ -672,6 +671,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectEn
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/encoding.json/impl JsonObject.index_dense#0
 std/rt.alloc/alloc#0
+std/float_text_internal/init.init#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, usize]
 std/rt.alloc/init_table#0
 std/rt.bytes/impl TextRoom.grow#0

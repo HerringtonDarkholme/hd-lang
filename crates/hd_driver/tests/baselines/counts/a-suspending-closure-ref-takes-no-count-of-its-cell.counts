@@ -103,7 +103,8 @@ fn copied!() -> i64:
 > app/main/copied
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (cancelled)
+> app/main/copied
+>   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/copied
 >   retain counted reference (stored)

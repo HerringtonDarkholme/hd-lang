@@ -14,7 +14,7 @@ use pkg.low.loan
 use pkg.low.lower.Lower
 use pkg.low.provider
 use pkg.low.suspend
-use pkg.low.suspend.{Cold, Got, field, given, got, null, number, only_if, poll, take}
+use pkg.low.suspend.{Cold, Got, field, given, gives, got, null, number, only_if, poll, take}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
@@ -183,7 +183,7 @@ fn result(l: &mut Lower, i: u32, g: &Got, ready: u32, seen: u32) -> Result[void,
             l.set(out.vars[k], one[k])
         l.jump(end)
     l.place(end)
-    l.vals[i] = [for x in &out.vars => l.get(*x)]
+    l.vals[i] = gives(l, &out)
     .Ok(())
 
 # Variant `v` of the answer of `block_on` `i`, of the result `g`.
