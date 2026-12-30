@@ -1,0 +1,102 @@
+## A match that only says a number for each variant (`pkg.tir.tag_map`): a
+## constant, a choice of two, a line, a packed word or static data.
+##
+## Cost: O(1) when it runs, and a table's entries to write.
+use pkg.low.lower.Lower
+use pkg.low.variant
+use pkg.tir.tag_map.{TagTest, decode}
+use pkg.types.intern.NONE
+
+## The number of tag map `i`, whose record is `w`.
+pub fn of(l: &mut Lower, i: u32, w: u32) -> Result[u32, string]:
+    let .Some((s, plan)) = decode(&*l.b, w) else:
+        return .Err("a malformed match plan")
+    ty := l.tys(l.b.ty[usize(i)])?.first().ok_or("a number of no value")?
+    wide := ty == .I64
+    let bits: u64 = if wide: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
+    cut := fn(v: u64) -> u64: v & bits
+    match plan:
+        .One(v) => .Ok(l.f.number(ty, cut(v)))
+        .Two(test, yes, no) =>
+            on := holds(l, s, &test)?
+            if !wide && yes == 1 && no == 0:
+                return .Ok(on)
+            if !wide && yes == 0 && no == 1:
+                return .Ok(l.is_zero(on))
+            let (a, b) = (l.f.number(ty, cut(yes)), l.f.number(ty, cut(no)))
+            .Ok(l.f.add(.Select, .Some(ty), &[on, a, b]))
+        .Line(c, d) =>
+            v := tag(l, s)?
+            let r = if wide: l.wide(v) else: v
+            if d != 1:
+                by := l.f.number(ty, cut(d))
+                r = l.two(.Mul, ty, r, by)
+            if c != 0:
+                start := l.f.number(ty, cut(c))
+                r = l.two(.Add, ty, r, start)
+            .Ok(r)
+        .Bits(map, width) =>
+            v := entry(l, s, map, width)?
+            .Ok(if wide: l.wide(v) else: v)
+        .Table(values) =>
+            size := if wide: 8usize else: 4
+            let mut bytes: List[u8] = List::with_capacity(size * values.len())
+            for v in &values:
+                bytes.extend(v.to_le_bytes().slice(0, size))
+            name := l.program.record(bytes, u32(size))
+            at := l.address(l.static_(name))
+            each := l.f.number(.I64, u64(size))
+            by := l.two(.Mul, .I64, l.wide(tag(l, s)?), each)
+            from := l.f.add(.Offset, .Some(.Ptr), &[at, by])
+            .Ok(l.f.add(.LoadU, .Some(ty), &[from], size=u8(size)))
+
+# The variant of enum value `s`.
+fn tag(l: &mut Lower, s: u32) -> Result[u32, string]:
+    flat := l.flat(l.b.value_ty(s).unwrap_or(NONE))?
+    match &flat.disc:
+        .One(k) => .Ok(l.f.number(.I32, u64(k)))
+        .Cell(d) =>
+            v := cell(l, s)?.ok_or("an enum of no cell")?
+            .Ok(variant.index(&mut l.f, &d, v))
+
+# What says the variant of enum value `s`, if some part of it does.
+fn cell(l: &mut Lower, s: u32) -> Result[u32?, string]:
+    flat := l.flat(l.b.value_ty(s).unwrap_or(NONE))?
+    match &flat.disc:
+        .One(_) => .Ok(.None)
+        .Cell(d) => .Ok(.Some(l.cell_of(s, &d)?))
+
+# The `width` bits of `map` that the variant of `s` has.
+fn entry(l: &mut Lower, s: u32, map: u64, width: u32) -> Result[u32, string]:
+    v := tag(l, s)?
+    by := if width == 1:
+        v
+    else:
+        bits := l.f.number(.I32, u64(width))
+        l.two(.Mul, .I32, v, bits)
+    all := l.f.number(.I64, map)
+    r := l.f.add(.ShrU, .Some(.I64), &[all, by])
+    low := l.f.add(.Narrow, .Some(.I32), &[r])
+    if width >= 32:
+        return .Ok(low)
+    ones := l.f.number(.I32, (u64(1) << width) - 1)
+    .Ok(l.two(.And, .I32, low, ones))
+
+# Whether enum value `s` is of the variants that `test` says.
+fn holds(l: &mut Lower, s: u32, test: &TagTest) -> Result[u32, string]:
+    match test:
+        .Is(v) =>
+            flat := l.flat(l.b.value_ty(s).unwrap_or(NONE))?
+            match &flat.disc:
+                .One(k) =>
+                    .Ok(l.f.number(.I32, if k == v: 1 else: 0))
+                .Cell(d) =>
+                    at := cell(l, s)?.ok_or("an enum of no cell")?
+                    .Ok(variant.holds(&mut l.f, at, &d.enc.is_of(v)))
+        .Mask(m) => entry(l, s, m, 1)
+        .Below(k) =>
+            most := l.f.number(.I32, u64(k))
+            .Ok(l.two(.LessU, .I32, tag(l, s)?, most))
+        .From(k) =>
+            least := l.f.number(.I32, u64(k))
+            .Ok(l.two(.LessEqualU, .I32, least, tag(l, s)?))

@@ -22,8 +22,8 @@
 ## constant for each value, field or call, whatever a value's size.
 use pkg.emit.cell
 use pkg.emit.code.HEAP
+use pkg.emit.direct.made
 use pkg.emit.emitter.Em
-use pkg.emit.frame
 use pkg.emit.op
 use pkg.emit.own
 use pkg.emit.place
@@ -32,6 +32,7 @@ use pkg.emit.susp.FRAME
 use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
 use pkg.emit.unit.Func
 use pkg.hash.xxh3.Hash128
+use pkg.low.adapter.in_own_bytes
 use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
 use pkg.tir.body.{PlaceRoot, Proj, READ_IN_PLACE, STORED_IN, is_const}
@@ -70,16 +71,6 @@ impl Homes:
 
 fn round8(x: u32) -> u32:
     x.saturating_add(7) & ~7
-
-## Gives the local where each of `plocals` kept by address arrives, and its
-## home when they differ.
-pub fn moved_in(em: &Em, plocals: &List[u32]) -> List[(u32, (u32, u32))]:
-    let mut out: List[(u32, (u32, u32))] = []
-    for l in plocals:
-        match em.homes.locals.get(l).copied():
-            .Some(home) => out.push((*l, home))
-            .None => pass
-    out
 
 ## Pushes the address in local `at` plus `off`.
 pub fn address(em: &mut Em, at: u32, off: u32) -> void:
@@ -174,26 +165,6 @@ pub fn push_result(em: &mut Em, r: u32) -> Result[void, string]:
 ## The bytes of a `t` that a call gives by address, else 0.
 pub fn result_room(em: &mut Em, t: u32) -> Result[u32, string]:
     .Ok(if is_block(em, t): memory(em, t)?.size else: 0)
-
-## In a function that the emitter writes itself: a frame of its own for the
-## `t` whose address is in local `ls[0]`, which a function it called gave,
-## until [`let_go`]. `.None` for a `t` in locals.
-pub fn hold(em: &mut Em, ls: &List[u32], t: u32) -> Result[(u32, u32)?, string]:
-    if !is_block(em, t):
-        return .Ok(.None)
-    at := ls[0]
-    size := memory(em, t)?.size
-    base := em.code.local(em.code.ptr())
-    frame.take(&mut em.code, base, round8(size))
-    em.code.copy((base, 0), (at, 0), size)
-    em.code.get(base)
-    em.code.set(at)
-    .Ok(.Some((base, round8(size))))
-
-pub fn let_go(em: &mut Em, held: (u32, u32)?) -> void:
-    match held:
-        .Some((base, size)) => frame.give(&mut em.code, base, size)
-        .None => pass
 
 ## Stores the call result on the stack as `i`'s. A block's address is in the
 ## frame its callee just left, so its bytes are copied at once.
@@ -323,7 +294,8 @@ pub fn holds_any(em: &mut Em, plocals: &List[u32]) -> bool:
 
 ## Gives each local kept by address the bytes that its storage row says. A
 ## parameter or a capture that the body only reads stays where it came, but in
-## a body that waits, which its caller's frame may not outlive.
+## a body that waits, which its caller's frame may not outlive: its frame has bytes
+## for each.
 pub fn open(em: &mut Em) -> Result[void, string]:
     rows := em.facts.storage[usize(em.sub)].clone()
     for (l, kind) in rows:
@@ -334,8 +306,9 @@ pub fn open(em: &mut Em) -> Result[void, string]:
         else if kind == NAMES_ANOTHER:
             named(em, l)?
         else:
-            size := memory(em, em.b.local_ty[usize(l)])?.size
-            room(em, size)
+            match em.susp.place(l):
+                .Some(at) if em.susp.slots != 0 => at
+                _ => room(em, memory(em, em.b.local_ty[usize(l)])?.size)
     .Ok(())
 
 ## The bytes of local `l`, which only names fields of another: the one its
@@ -614,29 +587,19 @@ pub fn spread(em: &mut Em, r: u32, params: &List[u32], next: usize) -> Result[us
 # The leaf ABI.
 
 ## Ends the unit of an instance whose worker is written: its own function
-## calls the worker with a block of its frame for the result, a `ret`, and
+## calls the worker with a block of its frame for the result, and
 ## gives the address of it, which stays whole until another function runs.
-pub fn wrap(em: &mut Em, key: Hash128, ret: u32) -> Result[void, string]:
-    size := round8(memory(em, ret)?.size)
-    made := &em.code.f
-    own_params := made.params.slice(0, made.params.len() - 1)
-    n := own_params.len()
+pub fn wrap(em: &mut Em) -> Result[void, string]:
+    size := memory(em, em.asked.ret)?.size
+    worker := Sym.Part(em.key, SymPart.Indirect)
+    id := em.code.symbol(worker.clone())
+    f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
     outer := Func {
-        name: "${em.code.f.name}#leaves",
-        params: own_params,
+        name: "${f.name}#leaves",
+        params: f.params.slice(0, f.params.len() - 1),
         results: [em.code.ptr()],
-        memory64: em.code.f.memory64,
+        memory64: f.memory64,
     }
-    inner := replace(&mut em.code.f, outer)
-    base := em.code.local(em.code.ptr())
-    frame.take(&mut em.code, base, size)
-    for k in 0..n:
-        em.code.get(u32(k))
-    em.code.get(base)
-    worker := Sym.Part(key, SymPart.Indirect)
-    em.code.call(worker.clone())
-    frame.give(&mut em.code, base, size)
-    em.code.get(base)
-    id := em.code.symbol(worker)
-    em.code.unit.defines.push((id, inner))
+    em.code.unit.defines.push((id, f))
+    em.code.f = made(em, outer, fn(b): in_own_bytes(b, worker.clone(), &b.params(), size))
     .Ok(())

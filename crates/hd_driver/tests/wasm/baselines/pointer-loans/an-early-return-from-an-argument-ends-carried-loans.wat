@@ -164,7 +164,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $probe (param $p i32) (param $alias i32) (param $fail i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 29 |     .Ok(observe(p.items.at(0), later_maybe(alias, fail)?))
     local.get $p

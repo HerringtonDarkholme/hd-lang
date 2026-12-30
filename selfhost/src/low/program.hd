@@ -1,0 +1,228 @@
+## A linked program, as the machine code backend and its engine take it: what the
+## code can name, in tables, and the code of the functions as it is.
+##
+## First come [`MAGIC`], the number of the function that runs as an instance
+## starts, or [`NONE`], and how many functions there are. Then comes how many
+## bytes each part has, and the parts, one after the other. Each number is a word,
+## 32 bits with the low ones first, and each part starts at a word.
+##
+## The rows of a table have as many words each, so a reader finds one by its
+## number and copies nothing. Go's object files are made alike
+## (`cmd/internal/goobj`), so that its linker reads them in place. An engine reads
+## the same tables (`crates/hd_engine/src/compile/meta.rs`), and keeps them with
+## the machine code, up to [`COUNTS`]: the parts from there on are for the
+## translation alone.
+##
+## Cost: a write is one pass over what is written.
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+
+## `hdp1`.
+pub let MAGIC: u32 = 0x31706468
+
+## No function, or none of what a word names.
+pub let NONE: u32 = 0xFFFFFFFF
+
+# The parts, by number, and the words of a row. A text is two words: where in
+# `TEXT` it starts and its bytes. A signature is three: where in `TEXT` the types
+# of the parameters are, before those of the results, and how many both are. A
+# value is the two words of the one step that gives it, whose operation is the
+# upper half of the row's first word, or with [`STEPPED`] there, the first of its
+# steps in `STEPS` and how many.
+
+## The functions that the outside knows, by number: the function and its
+## signature. They are the imports, then those that are exported or run first. An
+## engine enters no other, so it needs to know the type of no other.
+pub let KNOWN: usize = 0
+## The module and the name, each a text, and the kind, one of [`FUNCTION`] and
+## those after it. The first of a kind is the number 0 of that kind.
+pub let IMPORTS: usize = 1
+## The tables, the imports first: a table's flags, its least length and its
+## most, two words each. So are the memories, in pages.
+pub let TABLES: usize = 2
+pub let MEMORIES: usize = 3
+## The variables of an instance, the imports first: the type, plus [`CHANGES`] if
+## it does, and its first value, which one of an import is not.
+pub let GLOBALS: usize = 4
+## What gives a value: an operation, numbered as in Wasm, and two words for what
+## follows it. One that takes two values takes those of the steps before it. A
+## vector constant is two steps, its low half first.
+pub let STEPS: usize = 5
+## Functions that a table gets: 1 if an instance starts with them there, the
+## table, the value that says where, the first of [`ITEMS`], and how many.
+pub let ELEMENTS: usize = 6
+## A function for each and its signature's number, or [`NONE`] and 0.
+pub let ITEMS: usize = 7
+## Bytes that a memory gets: 1 if an instance starts with them there, the memory,
+## the value that says where, and where in [`BYTES`] they are and how many.
+pub let DATA: usize = 8
+## The name, a text, the kind and the number.
+pub let EXPORTS: usize = 9
+## The functions that have a name, by number: the function, and the name, a text.
+pub let NAMES: usize = 10
+pub let TEXT: usize = 11
+pub let BYTES: usize = 12
+## How often the code ran when that was recorded (`pkg.qbe.module`).
+pub let COUNTS: usize = 13
+## The signatures that code names, each with the number that a call through a
+## table compares. No two others have one number.
+pub let SIGNATURES: usize = 14
+## Which of those each function has, the imports first.
+pub let FUNCTIONS: usize = 15
+## The code of each function that is no import: where in [`CODE`] it is, its
+## bytes, and what its locations count from.
+pub let CODES: usize = 16
+pub let CODE: usize = 17
+pub let PARTS: usize = 18
+
+## The words of a row of each table.
+pub let KNOWN_ROW: usize = 4
+pub let IMPORT_ROW: usize = 5
+pub let LIMITS_ROW: usize = 5
+pub let GLOBAL_ROW: usize = 3
+pub let STEP_ROW: usize = 3
+pub let ITEM_ROW: usize = 2
+pub let EXPORT_ROW: usize = 4
+pub let SIGNATURE_ROW: usize = 4
+pub let CODE_ROW: usize = 3
+
+## The kinds of what a program imports and exports.
+pub let FUNCTION: u32 = 0
+pub let TABLE: u32 = 1
+pub let MEMORY: u32 = 2
+pub let GLOBAL: u32 = 3
+
+## The flags of a table and a memory: it has a most, threads share it, and its
+## addresses have 64 bits.
+pub let BOUNDED: u32 = 1
+pub let SHARED: u32 = 2
+pub let WIDE: u32 = 4
+
+## The flag of a variable that changes, which no type has.
+pub let CHANGES: u32 = 0x100
+
+## The operation of a value that takes more than one step.
+pub let STEPPED: u32 = 0
+
+# The words before the first part.
+let HEAD: usize = 3 + PARTS
+
+# The size of a part with what comes after it up to a word.
+fn up(size: usize) -> usize:
+    (size + 3) & ~3
+
+## A program that is being written.
+pub struct Making:
+    parts: List[BytesOut]
+    ## The function that runs as an instance starts.
+    pub start: u32
+
+pub fn making() -> Making:
+    Making { parts: [for _ in 0..PARTS => bytes_out(0)], start: NONE }
+
+impl Making:
+    ## Adds a row to the table `part`.
+    pub fn row(&mut self, part: usize, words: &List[u32]) -> void:
+        self.parts[part].words(words, 0, words.len())
+
+    ## Adds the bytes of `from` from `start` up to `end` to `part`, and says where
+    ## they are there.
+    pub fn bytes(&mut self, part: usize, from: &List[u8], start: usize, end: usize) -> u32:
+        out := &mut self.parts[part]
+        at := out.written()
+        out.bytes(from, start, end)
+        u32(at)
+
+    ## How many bytes `part` has.
+    pub fn size(&self, part: usize) -> usize:
+        self.parts[part].written()
+
+    pub fn done(self) -> List[u8]:
+        let at = 4 * HEAD
+        let mut head: List[u32] = [MAGIC, self.start, u32(self.size(FUNCTIONS) / 4)]
+        for part in &self.parts:
+            head.push(u32(part.written()))
+            at += up(part.written())
+        let mut out = bytes_out(at)
+        out.words(&head, 0, head.len())
+        for part in &self.parts:
+            out.bytes(part.raw_bytes(), 0, part.written())
+            while out.written() & 3 != 0:
+                out.u8(0)
+        out.done()
+
+## Where the program in `bytes` that starts at `at` has its parts: the function
+## that runs first, then the first byte and the size of each.
+pub struct Program:
+    pub start: u32
+    parts: List[(usize, usize)]
+
+fn word(bytes: &List[u8], at: usize) -> u32:
+    (
+        u32(bytes[at])
+        | (u32(bytes[at + 1]) << 8)
+        | (u32(bytes[at + 2]) << 16)
+        | (u32(bytes[at + 3]) << 24)
+    )
+
+pub fn program_at(bytes: &List[u8], at: usize) -> Program:
+    if word(bytes, at) != MAGIC:
+        panic("not a linked program")
+    let mut parts: List[(usize, usize)] = []
+    let next = at + 4 * HEAD
+    for k in 0..PARTS:
+        size := usize(word(bytes, at + 12 + 4 * k))
+        parts.push((next, size))
+        next += up(size)
+    Program { start: word(bytes, at + 4), parts }
+
+## The program in `bytes` without the parts that only the translation reads, as
+## an engine keeps it.
+pub fn without_code(bytes: &List[u8]) -> List[u8]:
+    let (end, _) = program_at(bytes, 0).part(COUNTS)
+    let mut out = bytes.slice(0, end)
+    for k in 12 + 4 * COUNTS..12 + 4 * PARTS:
+        out[k] = 0
+    out
+
+impl Program:
+    ## The first byte of `part` and how many it has.
+    pub fn part(&self, part: usize) -> (usize, usize):
+        self.parts[part]
+
+    ## The words of the table `part`.
+    pub fn words(&self, bytes: &List[u8], part: usize) -> List[u32]:
+        let (at, size) = self.parts[part]
+        [for k in 0..size / 4 => word(bytes, at + 4 * k)]
+
+tests:
+    use std.testing.assert_equal
+
+    it("has each part where its head says"):
+        let mut program = making()
+        program.start = 7
+        text := "name".to_utf8()
+        assert_equal(program.bytes(TEXT, &text, 0, 3), 0)
+        assert_equal(program.bytes(TEXT, &text, 1, 4), 3)
+        program.row(EXPORTS, &[3, 3, FUNCTION, 7])
+        program.row(ITEMS, &[NONE, 0])
+        # It may come after something else.
+        let mut bytes: List[u8] = [1, 2, 3]
+        bytes.extend(program.done())
+        read := program_at(&bytes, 3)
+        assert_equal(read.start, 7)
+        assert_equal(read.words(&bytes, EXPORTS), [3, 3, FUNCTION, 7])
+        assert_equal(read.words(&bytes, ITEMS), [NONE, 0])
+        assert(read.words(&bytes, CODE).is_empty())
+        let (at, size) = read.part(TEXT)
+        assert_equal(bytes.slice(at, at + size), "namame".to_utf8())
+        assert_equal((at - 3) & 3, 0)
+
+    it("is a program without its code too"):
+        let mut program = making()
+        program.row(EXPORTS, &[3, 3, FUNCTION, 7])
+        program.row(CODES, &[0, 4, 9])
+        _ := program.bytes(CODE, &"code".to_utf8(), 0, 4)
+        kept := without_code(&program.done())
+        read := program_at(&kept, 0)
+        assert_equal(read.words(&kept, EXPORTS), [3, 3, FUNCTION, 7])
+        assert_equal(read.part(CODE), (kept.len(), 0))

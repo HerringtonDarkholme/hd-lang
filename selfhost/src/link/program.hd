@@ -16,13 +16,13 @@ use pkg.emit.layout.too_large
 use pkg.emit.request.{
     DOUBLE_ADD,
     MUL_DIVIDE,
+    NATIVE as FOR_NATIVE,
     OPEN_WORLD,
     OPTIMIZED,
     ORIGINS,
     PROMOTE_ARGS,
     RELEASE,
     WASM64,
-    WIDE_ARITHMETIC,
 }
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{ShimRequest, Unit}
@@ -59,14 +59,14 @@ pub let VERSION: u32 = 4
 
 # The bits of its flags word: code outside the module may call any function
 # (`Input.open`); a tool asks what each function holds; a checked build audits
-# its counts; it is the link of one input of a REPL session; the engine has
-# wide arithmetic; the compiler stores its units; and each stored one is
+# its counts; it is the link of one input of a REPL session; only hd's own
+# engine runs the module; the compiler stores its units; and each stored one is
 # emitted again and compared.
 let OPEN: u32 = 1
 let TOOLS: u32 = 2
 let AUDITS: u32 = 4
 let INPUT: u32 = 8
-let WIDE: u32 = 16
+let NATIVE: u32 = 16
 let STORES: u32 = 32
 let COMPARES: u32 = 64
 
@@ -114,7 +114,7 @@ impl Job:
             (self.has(F_MUL_DIVIDE), MUL_DIVIDE),
             (self.has(F_DOUBLE_ADD), DOUBLE_ADD),
             (self.on(OPEN), OPEN_WORLD),
-            (self.on(WIDE), WIDE_ARITHMETIC),
+            (self.on(NATIVE), FOR_NATIVE),
             (self.on(TOOLS | AUDITS), ORIGINS),
         ]:
             if on:
@@ -348,6 +348,7 @@ fn prepared(
     previous := replace(&mut job.previous, .None)
     input := Input {
         memory64: job.settings.wasm64,
+        native: job.on(NATIVE),
         optimized: job.has(F_EMIT_OPTIMIZED),
         inline_counts: job.has(F_INLINE_COUNTS),
         double: job.has(F_DOUBLE_ADD),
@@ -467,7 +468,8 @@ impl Job:
     fn kept(&self, units: &mut Units, insts: &mut List[Inst]) -> void:
         # The passes of a build for tools or for a check of its counts read more
         # than an entry says.
-        if !self.on(STORES) || !self.has(F_EMIT_OPTIMIZED) || self.on(TOOLS | AUDITS):
+        # Those of a native one do not run.
+        if !self.on(STORES) || !self.has(F_EMIT_OPTIMIZED) || self.on(NATIVE | TOOLS | AUDITS):
             return
         let mut keys: List[Hash128] = []
         let mut of: List[usize] = []
@@ -499,7 +501,7 @@ impl Job:
                         build.paths,
                         file,
                         self.run,
-                        self.on(WIDE),
+                        self.on(NATIVE),
                         decls,
                         &self.named,
                         bodies,

@@ -23,10 +23,10 @@ fn photo(width: u32) -> Photo?:
 >   %2 = Box #1 #0 : ()
 >   %3 = Store [$1] %1 : ()
 >   %4 = Ref mut local frame [$1] : &mut List[u8]
->   %5 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%4, 1:u8) : ()
+>   %5 = Call std/collections.list/push_in_room[u8] (%4, 1:u8) : ()
 >   %6 = LoanEnd [%4] : ()
 >   %7 = Ref mut local frame [$1] : &mut List[u8]
->   %8 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%7, 2:u8) : ()
+>   %8 = Call std/collections.list/push_in_room[u8] (%7, 2:u8) : ()
 >   %9 = LoanEnd [%7] : ()
 >   %10 = Read move [$1] : List[u8]
 >   %11 = Intrinsic Empty [] : ()
@@ -195,18 +195,20 @@ fn photo(width: u32) -> Photo?:
     .Some(Photo { width: width, pixels: [1, 2] })
 > app/main/photo
 >   local $0 width: u32 [param read]
->   local $1 $ref: List[u8] [read assigned captured captured-assigned]
+>   local $1 $ref: List[u8] [read assigned mutated]
 >   local $3 item: u8 [read]
->   local $5 item: u8 [read]
->   local $7 capacity: usize [read]
->   local $8 capacity: usize [read]
->   local $13 block: usize [:= read assigned]
+>   local $5 index: usize [read]
+>   local $7 item: u8 [read]
+>   local $9 index: usize [read]
+>   local $11 capacity: usize [read]
+>   local $12 capacity: usize [read]
+>   local $17 block: usize [:= read assigned]
 >   %0 = Read copy [$0] : u32
 >   %1 = Block - : ()
 >   %2 = Block - : ()
->   %3 = Store [$7] 2:usize : ()
->   %4 = Read copy [$7] : usize
->   %5 = Store [$8] %4 : ()
+>   %3 = Store [$11] 2:usize : ()
+>   %4 = Read copy [$11] : usize
+>   %5 = Store [$12] %4 : ()
 >   %6 = Block - : ()
 >   %8 = Block - : ()
 >   %9 = Block - : ()
@@ -237,58 +239,72 @@ fn photo(width: u32) -> Photo?:
 >   %37 = Block - : ()
 >   %38 = Coerce 10:usize [Identity -] : usize
 >   %39 = Call std/rt.alloc/alloc[] (%38) : usize
->   %40 = Store [$13] %39 : ()
->   %41 = Read copy [$13] : usize
+>   %40 = Store [$17] %39 : ()
+>   %41 = Read copy [$17] : usize
 >   %42 = Call std/rt.memory/store_u32[] (%41, 1:u32) : ()
->   %43 = Read copy [$13] : usize
+>   %43 = Read copy [$17] : usize
 >   %44 = Prim Add wraps [%43 4:usize] : usize
 >   %45 = Call std/rt.memory/store_u32[] (%44, 0:u32) : ()
->   %46 = Read copy [$13] : usize
+>   %46 = Read copy [$17] : usize
 >   %47 = Prim Add wraps [%46 8:usize] : usize
->   %48 = Break L2 %47 : never
+>   %48 = Break L4 %47 : never
 >   %49 = Block - : usize
 >   %50 = Scope %49 [] : usize
 >   %51 = NewStruct [%50] : Ptr[u8]
->   %52 = Read copy [$8] : usize
+>   %52 = Read copy [$12] : usize
 >   %53 = NewStruct [%51 %52] : Buffer[u8]
->   %54 = Break L3 %53 : never
+>   %54 = Break L5 %53 : never
 >   %55 = Block - : Buffer[u8]
 >   %56 = Scope %55 [] : Buffer[u8]
 >   %57 = NewStruct [%56 0:usize] : List[u8]
->   %58 = Break L4 %57 : never
+>   %58 = Break L6 %57 : never
 >   %59 = Block - : List[u8]
 >   %60 = Scope %59 [] : List[u8]
->   %61 = Break L5 %60 : never
+>   %61 = Break L7 %60 : never
 >   %62 = Block - : List[u8]
 >   %63 = Scope %62 [] : List[u8]
->   %64 = Box #1 #0 : ()
->   %65 = Store [$1] %63 : ()
->   %66 = Ref mut local frame [$1] : &mut List[u8]
->   %67 = Store [$5] 1:u8 : ()
->   %68 = Read borrow [%66] : &mut List[u8]
->   %69 = Coerce %68 [Identity -] : &mut List[u8]
->   %70 = Read copy [$5] : u8
->   %71 = Call std/collections.list/impl[T] List[T].push[u8] (%69, 1:u8) : ()
->   %72 = Break L1 - : never
->   %73 = Block - : ()
->   %74 = Scope %73 [] : ()
->   %75 = LoanEnd [%66] : ()
->   %76 = Ref mut local frame [$1] : &mut List[u8]
->   %77 = Store [$3] 2:u8 : ()
->   %78 = Read borrow [%76] : &mut List[u8]
->   %79 = Coerce %78 [Identity -] : &mut List[u8]
->   %80 = Read copy [$3] : u8
->   %81 = Call std/collections.list/impl[T] List[T].push[u8] (%79, 2:u8) : ()
->   %82 = Break L0 - : never
->   %83 = Block - : ()
->   %84 = Scope %83 [] : ()
->   %85 = LoanEnd [%76] : ()
->   %86 = Read move [$1] : List[u8]
->   %87 = Intrinsic Empty [] : ()
->   %88 = NewStruct [%0 %86] : Photo
->   %89 = NewVariant #1 [%88] : Photo?
->   %90 = Block %89 : Photo?
->   storage sub 0: $1 slot
+>   %64 = Store [$1] %63 : ()
+>   %65 = Store [$7] 1:u8 : ()
+>   %66 = Block - : ()
+>   %67 = Read copy [$1 .len] : usize
+>   %68 = Store [$9] %67 : ()
+>   %69 = Read copy [$1 .buffer .ptr] : Ptr[u8]
+>   %70 = Read copy [$9] : usize
+>   %71 = Call std/rt.memory/impl[T] Ptr[T].offset[u8] (%69, %70) : Ptr[u8]
+>   %72 = Break L2 %71 : never
+>   %73 = Block - : Ptr[u8]
+>   %74 = Scope %73 [] : Ptr[u8]
+>   %75 = Read copy [$7] : u8
+>   %76 = Store [ptr %74] 1:u8 : ()
+>   %77 = Read copy [$1 .len] : usize
+>   %78 = Prim Add wraps [%77 1:usize] : usize
+>   %79 = Store [$1 .len] %78 : ()
+>   %80 = Break L3 - : never
+>   %81 = Block - : ()
+>   %82 = Scope %81 [] : ()
+>   %83 = Store [$3] 2:u8 : ()
+>   %84 = Block - : ()
+>   %85 = Read copy [$1 .len] : usize
+>   %86 = Store [$5] %85 : ()
+>   %87 = Read copy [$1 .buffer .ptr] : Ptr[u8]
+>   %88 = Read copy [$5] : usize
+>   %89 = Call std/rt.memory/impl[T] Ptr[T].offset[u8] (%87, %88) : Ptr[u8]
+>   %90 = Break L0 %89 : never
+>   %91 = Block - : Ptr[u8]
+>   %92 = Scope %91 [] : Ptr[u8]
+>   %93 = Read copy [$3] : u8
+>   %94 = Store [ptr %92] 2:u8 : ()
+>   %95 = Read copy [$1 .len] : usize
+>   %96 = Prim Add wraps [%95 1:usize] : usize
+>   %97 = Store [$1 .len] %96 : ()
+>   %98 = Break L1 - : never
+>   %99 = Block - : ()
+>   %100 = Scope %99 [] : ()
+>   %101 = Read move [$1] : List[u8]
+>   %102 = Intrinsic Empty [] : ()
+>   %103 = NewStruct [%0 %101] : Photo
+>   %104 = NewVariant #1 [%103] : Photo?
+>   %105 = Block %104 : Photo?
 >   summary kept []
 
 fn picked(flag: bool) -> u32:

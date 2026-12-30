@@ -1,0 +1,49 @@
+## Counts in the runtime's functions, over the count of a value where it lies
+## (`pkg.low.count`).
+##
+## Cost: O(1) for a count, but for the values that a shim takes.
+use pkg.emit.sym.{Counted, RefLayout}
+use pkg.low.counted.{Lies, one}
+use pkg.low.runtime.Rt
+
+pub fn counts(c: &Counted) -> bool:
+    match c:
+        .None => false
+        _ => true
+
+## One more count (`retain`) or one less of the value where it lies. A value that
+## is a reference to a block is null once it moved out, which counts nothing.
+pub fn count(b: &mut Rt, way: &Counted, lies: &Lies, retain: bool) -> void:
+    match (way, lies):
+        (.Shims(s), .Values(vs)) if s.retain_at && !retain =>
+            after := b.then(b.nonzero(vs[0]))
+            one(b, way, lies, retain, false)
+            b.place(after)
+        _ => one(b, way, lies, retain, false)
+
+## [`count`], of a small struct with no call of its shim.
+pub fn count_here(b: &mut Rt, way: &Counted, lies: &Lies, retain: bool) -> void:
+    match way:
+        .Shims(s) if s.small.is_some() =>
+            for c in s.small.as_ref().unwrap():
+                count(b, c, lies, retain)
+        _ => count(b, way, lies, retain)
+
+## The values that reference `at` names, with a count of their own.
+pub fn load_value(b: &mut Rt, at: u32, value: &RefLayout) -> List[u32]:
+    vs := b.leaves(at, 0, &value.leaves)
+    count(b, &value.counted, &.Values(&vs), true)
+    vs
+
+## One count more on the values `vs`, when the callee that they are lent to owns
+## that parameter.
+##
+## ruled out: a value with a `Drop` hook. It is unique, so its caller moves
+## or clones it: a retain would let the hook run twice.
+pub fn own_lent(b: &mut Rt, way: &Counted, vs: &List[u32]) -> void:
+    match way:
+        .Shims(s) =>
+            if s.hooked:
+                panic("a unique value lent to a parameter that owns it")
+        _ => pass
+    count(b, way, &.Values(vs), true)

@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -16,19 +15,19 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $key.0 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $destination i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $key.0 i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $destination i32) (local $at i32)
     ;; 87 |     for key in ["key00", "key03", "key15", "other", "x", ""]:
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -40,13 +39,66 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
+    local.tee $block
+    local.tee $key.0
+    i32.const 405 ;; &"key00"
+    i32.store $heap
+    local.get $key.0
+    i32.const 5
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 8
+    i32.add
+    local.tee $key.0
+    i32.const 410 ;; &"key03"
+    i32.store $heap
+    local.get $key.0
+    i32.const 5
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 16 ;; &""
+    i32.add
+    local.tee $key.0
+    i32.const 415 ;; &"key15"
+    i32.store $heap
+    local.get $key.0
+    i32.const 5
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 24
+    i32.add
+    local.tee $key.0
+    i32.const 420 ;; &"other"
+    i32.store $heap
+    local.get $key.0
+    i32.const 5
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 32
+    i32.add
+    local.tee $key.0
+    i32.const 425 ;; &"x"
+    i32.store $heap
+    local.get $key.0
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 40
+    i32.add
+    local.tee $key.0
+    i32.const 16 ;; &""
+    i32.store $heap
+    local.get $key.0
+    i32.const 0
+    i32.store $heap offset=4
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 6
@@ -55,67 +107,12 @@
     i32.const 0
     i32.store $heap offset=16
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 517 ;; &"key00"
-    i32.const 5
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 522 ;; &"key03"
-    i32.const 5
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 527 ;; &"key15"
-    i32.const 5
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 532 ;; &"other"
-    i32.const 5
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 537 ;; &"x"
-    i32.const 1
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $block
-    local.set $key.0
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $key.0
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=40
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=44
+    i32.const 6
+    i32.store $heap offset=20
     block
       loop
         local.get $t0
-        i32.const 32
+        i32.const 8
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $block
@@ -517,15 +514,15 @@
       end
     end
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -536,7 +533,7 @@
     i32.eq
     local.set $key.1
     local.get $key.0
-    i32.const 517 ;; &"key00"
+    i32.const 405 ;; &"key00"
     local.get $key.1
     select
     local.set $key.0
@@ -815,7 +812,7 @@
               i32.eq
               local.set $key.1
               local.get $key.0
-              i32.const 517 ;; &"key00"
+              i32.const 405 ;; &"key00"
               local.get $key.1
               select
               local.set $key.0
@@ -891,7 +888,7 @@
     i32.eq
     local.set $key.1
     local.get $key.0
-    i32.const 517 ;; &"key00"
+    i32.const 405 ;; &"key00"
     local.get $key.1
     select
     local.set $key.0
@@ -990,7 +987,7 @@
                                       i32.eq
                                       local.set $key.1
                                       local.get $key.0
-                                      i32.const 517 ;; &"key00"
+                                      i32.const 405 ;; &"key00"
                                       local.get $key.1
                                       select
                                       local.set $key.0

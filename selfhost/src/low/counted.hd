@@ -1,0 +1,224 @@
+## Counts in the low-level IR: one more or one less of a value, where it lies,
+## in the way its type says (`pkg.emit.type_counts`). The code of bodies and the
+## runtime's functions count alike.
+##
+## An optimized build does in place what most counts at run time are: nothing,
+## for a null, static data or a frame's object; and one more or one less in the
+## header of an object that others hold too. Only the rest is a call. Swift's and
+## CPython's (PEP 683) compilers put the same tests in place. A checked build's
+## audit sees each count, so there all are calls.
+##
+## Cost: O(1) for a count, but for the values that a shim takes.
+use pkg.emit.layout.Leaf
+use pkg.emit.sym.{Counted, Global, Helper, ShimSyms, Skip, Sym, with_parts}
+use pkg.emit.unit.Of
+use pkg.hash.xxh3.Hash128
+use pkg.low.build.Build
+use pkg.low.func.{NO_VALUE, Ty}
+
+## What a function that counts is written with.
+pub trait Counts:
+    fn build(&mut self) -> &mut Build
+    ## Whether its counts are done in place.
+    fn in_place(&self) -> bool
+    ## Whether it writes a value that a hook takes to bytes of its own frame. Else a
+    ## function of the runtime does, as a frame takes a test of the stack's end where
+    ## the machine has none.
+    fn spills(&self) -> bool
+    ## The value of variable `g` of the instance's, of type `ty`.
+    fn holds(&mut self, g: Global, ty: Ty) -> u32
+    ## Std's function that retains a reference.
+    fn retains(&self) -> Hash128
+    ## Calls `to`, which gives nothing: one more count (`retain`) or one less of
+    ## `of`, or, of `.None`, a release that runs hooks.
+    fn count(&mut self, to: Sym, args: &List[u32], retain: bool, of: Of?) -> void
+
+## Where a value being counted lies: its values, or memory `base` bytes past the
+## reference or address `at`, laid out there as `leaves`. A count of one in
+## memory loads only what it counts.
+pub enum Lies['a]:
+    Values(vs: &'a List[u32])
+    Mem(at: u32, base: u32, leaves: &'a List[Leaf])
+
+impl['a] Lies['a]:
+    fn part(&self, b: &mut Build, k: u32) -> u32:
+        match self:
+            .Values(vs) => vs[usize(k)]
+            .Mem(at, base, leaves) => b.leaf(at, base, &leaves[usize(k)])
+
+## One more count (`retain`) or one less of the value where it lies, which counts
+## in the way `way`. One in memory whose shim counts it in place gives its
+## address, and one in values whose release runs a hook is written to bytes of
+## its own for it. `starts` says that each address it counts is the start of its
+## allocation.
+pub fn one[C < Counts](c: &mut C, way: &Counted, lies: &Lies, retain: bool, starts: bool) -> void:
+    match way:
+        .None => pass
+        .Address(index, known) =>
+            v := lies.part(c.build(), index)
+            address(c, v, known || starts, retain)
+        .Optional(index, known) =>
+            v := lies.part(c.build(), index)
+            unless_null(c, v, fn(c): address(c, v, known || starts, retain))
+        .Shims(s) => shims(c, &*s, lies, retain)
+
+## One count more or less of the object that reference `v` names: of its
+## allocation, which starts there when it is `known`.
+pub fn address[C < Counts](c: &mut C, v: u32, known: bool, retain: bool) -> void:
+    if !c.in_place():
+        return called(c, v, known, retain)
+    after := c.build().label()
+    if known:
+        in_header(c, v, retain, after)
+    else:
+        # A count is of an address in the heap alone.
+        floor := c.holds(.HeapFloor, c.build().reference())
+        b := c.build()
+        at := b.referred(v)
+        go := b.label()
+        b.branch(b.pair(.LessU, at, floor), after, go)
+        b.place(go)
+        called(c, v, false, retain)
+    c.build().place(after)
+
+# The count of the object at `v`, or of none if that is null, and then on to
+# `after`. A static object's count is 0, and stays. The last count's release is a
+# call, and so is one that the collector has to hear of: any while it traces, and
+# one of an object that may be part of a cycle and is no candidate yet.
+fn in_header[C < Counts](c: &mut C, v: u32, retain: bool, after: u32) -> void:
+    b := c.build()
+    some := b.label()
+    b.branch(b.nonzero(v), some, after)
+    b.place(some)
+    at := b.header(b.address(v))
+    held := b.f.add(.LoadU, .Some(.I32), &[at], size=4)
+    let (more, slow) = (b.label(), b.label())
+    if retain:
+        b.branch(held, more, after)
+        b.place(more)
+        new := b.with(.Add, held, 1)
+        _ := b.f.add(.Store, .None, &[at, new], size=4)
+        return
+    few := b.label()
+    one := b.f.number(.I32, 1)
+    b.branch(b.pair(.LessU, one, held), more, few)
+    b.place(few)
+    traces := c.holds(.Tracing, .I32)
+    ends := c.build().pair(.Or, held, traces)
+    c.build().branch(ends, slow, after)
+    c.build().place(more)
+    one_less(c, held, at, slow, after)
+    c.build().place(slow)
+    called(c, v, true, false)
+
+# One count less of the object whose header is at `at` and has count `held`, or
+# on to `slow`.
+fn one_less[C < Counts](c: &mut C, held: u32, at: u32, slow: u32, after: u32) -> void:
+    traces := c.holds(.Tracing, .I32)
+    b := c.build()
+    quiet := b.label()
+    b.branch(traces, slow, quiet)
+    b.place(quiet)
+    # The two high bits say whether it may be part of a cycle, and is a
+    # candidate.
+    says := b.f.add(.LoadU, .Some(.I32), &[at], imm=4, size=4)
+    plain := b.label()
+    b.branch(b.with(.LessS, says, 0xC000_0000), slow, plain)
+    b.place(plain)
+    new := b.with(.Sub, held, 1)
+    _ := b.f.add(.Store, .None, &[at, new], size=4)
+    b.jump(after)
+
+fn called[C < Counts](c: &mut C, v: u32, known: bool, retain: bool) -> void:
+    let to: Sym = if known:
+        .Helper(if retain: Helper.RetainKnown else: Helper.ReleaseKnown)
+    else if retain:
+        .Inst(c.retains())
+    else:
+        .Helper(Helper.ReleaseRef)
+    c.count(to, &[v], retain, .Some(if known: .Known else: .Address))
+
+## Runs `then` unless reference `v` is null.
+pub fn unless_null[C < Counts](c: &mut C, v: u32, then: fn(&mut C) -> void) -> void:
+    b := c.build()
+    after := b.then(b.nonzero(v))
+    then(c)
+    c.build().place(after)
+
+fn shims[C < Counts](c: &mut C, s: &ShimSyms, lies: &Lies, retain: bool) -> void:
+    key := if retain: s.retain else: s.release
+    hooked := !retain && s.hooked
+    home := at_home(c.build(), s, lies, retain)
+    let (value, place): (Of?, Of?) = if hooked: (.None, .None) else: (.Some(.Value), .Some(.Place))
+    after := c.build().label()
+    match &s.skip:
+        .Some(skip) =>
+            b := c.build()
+            on := guard(b, &skip, home, lies)
+            go := b.label()
+            b.branch(on, go, after)
+            b.place(go)
+        .None => pass
+    if home != NO_VALUE:
+        c.count(.Shim(key, retain, 1, hooked), &[home], retain, place)
+    else:
+        spills := c.spills()
+        b := c.build()
+        vs := [for k in 0..s.width => lies.part(b, k)]
+        match &s.in_place:
+            # A hook takes a reference.
+            .Some((size, leaves)) if hooked && !spills =>
+                to := with_parts(.ReleaseSpilled(size, leaves.clone(), key))
+                c.count(.Helper(to), &vs, retain, .None)
+            .Some((size, leaves)) if hooked =>
+                at := b.bytes(size, 8)
+                b.write_leaves(at, leaves, &vs)
+                c.count(.Shim(key, retain, 1, true), &[at], retain, .None)
+            _ => c.count(.Shim(key, retain, s.width, hooked), &vs, retain, value)
+    c.build().place(after)
+
+# Where a value that a shim counts in place lies, or `NO_VALUE`.
+fn at_home(b: &mut Build, s: &ShimSyms, lies: &Lies, retain: bool) -> u32:
+    match lies:
+        .Values(vs) =>
+            return if s.retain_at: vs[0] else: NO_VALUE
+        .Mem(at, base, leaves) =>
+            if !(if retain: s.retain_at else: s.release_at):
+                return NO_VALUE
+            let .Some(first) = leaves.first_ref() else:
+                return b.past(at, base)
+            # The value is a part of what the leaves lie in.
+            match s.in_place.as_ref().and_then(fn(kept): kept._1.first_ref()):
+                .Some(own) => b.past(at, base + first.offset - own.offset)
+                .None => NO_VALUE
+
+# Whether the value at `home`, or else where it lies, calls its shim: each
+# level's test, or the next one's where its value says so. Each reads bytes of
+# the value, whatever variant it holds.
+fn guard(b: &mut Build, skip: &Skip, home: u32, lies: &Lies) -> u32:
+    let mut levels: List[(u32, u32)] = []
+    let at = skip
+    let last = NO_VALUE
+    while true:
+        c := if home != NO_VALUE: b.leaf(home, 0, &at.leaf) else: lies.part(b, at.cell)
+        from := if at.lo == 0: c else: b.with(.Sub, c, u64(at.lo))
+        on := if at.mask.wrapping_add(1) & at.mask == 0:
+            b.with(.LessU, from, u64(at.mask.count_ones()))
+        else:
+            # A value past the mask calls the shim, which does nothing.
+            by := b.with(.And, from, 63)
+            mask := b.f.number(.I64, at.mask)
+            moved := b.pair(.ShrU, mask, by)
+            low := b.f.add(.Narrow, .Some(.I32), &[moved])
+            b.with(.And, low, 1)
+        let .Some(then) = at.then.as_ref() else:
+            last = on
+            break
+        inner := b.with(.Equal, c, u64(then._0))
+        levels.push((on, inner))
+        at = &then._1
+    while true:
+        let .Some((on, inner)) = levels.pop() else:
+            break
+        last = b.f.add(.Select, .Some(.I32), &[inner, last, on])
+    last

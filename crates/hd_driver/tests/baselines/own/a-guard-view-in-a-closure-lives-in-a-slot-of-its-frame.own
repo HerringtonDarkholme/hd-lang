@@ -39,10 +39,10 @@ fn fetch!(n: i64) -> Result[i64, E]:
 >   %5 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (2:usize) : List[i64]
 >   %7 = Store [$1] %5 : ()
 >   %8 = Ref mut local [$1] : &mut List[i64]
->   %9 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%8, 2:i64) : ()
+>   %9 = Call std/collections.list/push_in_room[i64] (%8, 2:i64) : ()
 >   %10 = LoanEnd [%8] : ()
 >   %11 = Ref mut local [$1] : &mut List[i64]
->   %12 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%11, 3:i64) : ()
+>   %12 = Call std/collections.list/push_in_room[i64] (%11, 3:i64) : ()
 >   %13 = LoanEnd [%11] : ()
 >   %14 = Read move [$1] : List[i64]
 >   %15 = Intrinsic Empty [] : ()
@@ -177,10 +177,10 @@ pub fn main!() -> void $ Console:
 >   %105 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (2:usize) : List[i64]
 >   %107 = Store [$13] %105 : ()
 >   %108 = Ref mut local [$13] : &mut List[i64]
->   %109 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%108, 2:i64) : ()
+>   %109 = Call std/collections.list/push_in_room[i64] (%108, 2:i64) : ()
 >   %110 = LoanEnd [%108] : ()
 >   %111 = Ref mut local [$13] : &mut List[i64]
->   %112 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%111, 3:i64) : ()
+>   %112 = Call std/collections.list/push_in_room[i64] (%111, 3:i64) : ()
 >   %113 = LoanEnd [%111] : ()
 >   %114 = Read move [$13] : List[i64]
 >   %115 = Intrinsic Empty [] : ()

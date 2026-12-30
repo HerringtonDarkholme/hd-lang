@@ -59,6 +59,7 @@ impl Config {
                 epochs: false,
                 counts: false,
                 records: false,
+                linked: false,
                 threads: usize::MAX,
             },
             stack: 512 << 10,
@@ -83,10 +84,18 @@ impl Config {
     /// often it started, then how often what is after each `loop`, `if`,
     /// `else`, `end` and `br_if` of it ran. In a section `hd.counts` of the
     /// module, they are what its code is laid out by
-    /// (`Module.counts` of `selfhost/src/qbe/wasm.hd`).
+    /// (`Module.counts` of `selfhost/src/qbe/module.hd`).
     pub fn record(&mut self, dir: &Path) -> &mut Self {
         self.options.records = true;
         self.records = Some(dir.to_owned());
+        self
+    }
+
+    /// Takes modules that hd's own link wrote for this engine, whose functions
+    /// may be in hd's low-level IR, which is not checked. No other module may
+    /// go to such an engine.
+    pub fn linked(&mut self, on: bool) -> &mut Self {
+        self.options.linked = on;
         self
     }
 
@@ -107,6 +116,8 @@ impl Config {
         self
     }
 
+    /// The most frames of the stack that a trace reads. A body that is in place
+    /// of its call is in the trace too, and takes none.
     pub fn wasm_backtrace_max_frames(&mut self, count: Option<NonZeroUsize>) -> &mut Self {
         self.frames = count.map_or(0, NonZeroUsize::get);
         self

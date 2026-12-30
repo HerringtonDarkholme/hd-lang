@@ -1,0 +1,371 @@
+## One trip of a loop that holds no other: where each way through it leads, what
+## every trip runs, and what gives the same value on each. The passes that
+## rewrite a whole loop ask it (`pkg.opt.prove.peel`, `pkg.opt.prove.fill`).
+##
+## Cost: two walks of the loop's own instructions; a value's sources are looked
+## up, not followed.
+use pkg.opt.prove.facts.Facts
+use pkg.opt.prove.memory.is_pure
+use pkg.opt.prove.places.single
+use pkg.tir.body.{Body, L_CAPTURED, L_CAPTURED_ASSIGNED, L_PARAM, READ_MOVE, is_const, word}
+use pkg.tir.copy.local_words
+use pkg.tir.facts.stored_local
+use pkg.tir.splice.{add_inst, push_record, reorder}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CALL,
+    CLOSURE,
+    CONTINUE,
+    DEFER,
+    IF,
+    INTRINSIC,
+    I_STR_EQ,
+    I_STR_INDEX,
+    LOOP,
+    MATCH,
+    OR,
+    PRIM,
+    READ,
+    REF,
+    RETURN,
+    SCOPE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+# No arm, or more than one, goes on to the next trip.
+let NO_ARM: u32 = 0xFFFF_FFFE
+
+# Where the ways from a point of the loop lead: to the next trip, out of the
+# loop. A panic is neither.
+pub let ON: u8 = 1
+pub let OUT: u8 = 2
+
+# One loop's instructions, `first` the lowest. The lists are by distance from it.
+pub struct Trip:
+    pub l: u32
+    body: u32
+    pub first: u32
+    # Per block, the ways from its end; then those from its start, once the walk
+    # has gone through it.
+    after: List[u8]
+    ways: List[u8]
+    # Per instruction that runs blocks, the ways from right after it.
+    next: List[u8]
+    # Whether some way to the next trip goes round an instruction, and whether it
+    # gives one value on every trip.
+    passed: List[bool]
+    pub fixed: List[bool]
+
+## A trip of loop `l`, `rows` its instructions. `.None` for a loop with a
+## result, with another way out than one, with no next trip, or with something
+## that a copy cannot hold twice. A panic is no way out.
+pub fn trip(p: &Facts, l: u32, rows: &List[u32]) -> Trip?:
+    b := &p.b
+    body := b.a[usize(l)]
+    if b.b[usize(l)] != NONE || b.ty[usize(l)] != VOID || b.b[usize(body)] != NONE:
+        return .None
+    p.scan(rows.len())
+    first := p.topo.first[usize(l)]
+    size := usize(l - first)
+    let mut t = Trip {
+        l,
+        body,
+        first,
+        after: List::filled(size, 0),
+        ways: List::filled(size, 0),
+        next: List::filled(size, 0),
+        passed: List::filled(size, false),
+        fixed: List::filled(size, false),
+    }
+    if !t.leads(p, rows):
+        return .None
+    t.conditions(p, rows)
+    .Some(t)
+
+impl Trip:
+    ## Whether some way to the next trip goes round instruction `x`.
+    pub fn skips(&self, x: u32) -> bool:
+        self.passed[self.slot(x)]
+
+    ## Whether the next trip may follow right after instruction `x`.
+    pub fn goes_on(&self, x: u32) -> bool:
+        self.next[self.slot(x)] & ON != 0
+
+    pub fn slot(&self, x: u32) -> usize:
+        usize(x - self.first)
+
+    # Fills `after`, `ways` and `next`, from the end of the loop to its start.
+    # Whether the loop has one way out, a next trip, and nothing that a copy
+    # cannot hold twice.
+    fn leads(&mut self, p: &Facts, rows: &List[u32]) -> bool:
+        b := &p.b
+        let exits: u32 = 0
+        # The instructions that run a block the walk is in.
+        let mut open: List[u32] = []
+        let n = rows.len()
+        while n > 0:
+            n -= 1
+            x := rows[n]
+            i := usize(x)
+            k := self.slot(x)
+            tag := b.tags[i]
+            if tag == LOOP || tag == CLOSURE || tag == DEFER:
+                return false
+            if tag == BLOCK:
+                owner := p.topo.owner[i]
+                self.after[k] = if owner == self.l:
+                    ON
+                else if owner == NONE:
+                    0
+                else if b.tags[usize(owner)] == BLOCK:
+                    # Several instructions of that block run this one.
+                    ON | OUT
+                else:
+                    self.next[self.slot(owner)]
+                self.ways[k] = self.after[k]
+            else:
+                at := self.slot(p.topo.blk[i])
+                self.next[k] = self.ways[at]
+                if tag == BREAK || tag == CONTINUE || tag == RETURN:
+                    to := if tag == RETURN: NONE else: b.label_inst[usize(b.a[i])]
+                    if to == self.l && tag == CONTINUE:
+                        self.ways[at] = ON
+                    else if to < self.first || to >= self.l:
+                        exits += 1
+                        self.ways[at] = OUT
+                    else:
+                        self.ways[at] = self.after[self.slot(to)]
+                else if p.topo.first[i] != x:
+                    open.push(x)
+                else if tag == TO_ARM:
+                    self.ways[at] = ON | OUT
+                else if b.ty[i] == NEVER:
+                    self.ways[at] = 0
+            # What starts here ends the walk of each one that it is the first of.
+            while !open.is_empty() && p.topo.first[usize(open[open.len() - 1])] == x:
+                self.close(p, open[open.len() - 1])
+                _ := open.pop()
+        exits == 1 && self.ways[self.slot(self.body)] & ON != 0
+
+    # The ways from the start of `x`, whose blocks the walk has gone through.
+    fn close(&mut self, p: &Facts, x: u32) -> void:
+        b := &p.b
+        tag := b.tags[usize(x)]
+        let ways: u8 = 0
+        if tag == SCOPE:
+            ways = self.ways[self.slot(b.a[usize(x)])]
+        else if tag == IF || tag == MATCH || tag == SWITCH_TAG || tag == SWITCH_INT:
+            for arm in arms(b, x):
+                ways |= if arm == NONE: self.next[self.slot(x)] else: self.ways[self.slot(arm)]
+        else if tag == AND || tag == OR:
+            ways = self.next[self.slot(x)] | self.ways[self.slot(b.b[usize(x)])]
+        else:
+            ways = ON | OUT
+        self.ways[self.slot(p.topo.blk[usize(x)])] = ways
+
+    # The one arm of `x` that the next trip may follow from, or `NO_ARM`.
+    fn only_arm(&self, p: &Facts, x: u32) -> u32:
+        let found = NO_ARM
+        for arm in arms(&p.b, x):
+            if arm == NONE:
+                return NO_ARM
+            if self.ways[self.slot(arm)] & ON != 0:
+                if found != NO_ARM && found != arm:
+                    return NO_ARM
+                found = arm
+        found
+
+    # Marks what some way to the next trip goes round: what an arm holds when
+    # another goes on too, and what a transfer jumps over.
+    fn conditions(&mut self, p: &Facts, rows: &List[u32]) -> void:
+        b := &p.b
+        let mut only: Map[u32, u32] = {}
+        let mut inside: List[bool] = List::filled(self.passed.len(), false)
+        # The end of the furthest block that a transfer so far goes to.
+        let past: u32 = 0
+        for x in rows:
+            self.passed[self.slot(*x)] = *x < past
+            tag := b.tags[usize(*x)]
+            if tag != BREAK && tag != CONTINUE:
+                continue
+            target := b.label_inst[usize(b.a[usize(*x)])]
+            to := if target == self.l && tag == CONTINUE: self.body else: target
+            within := self.first <= to && to < self.l
+            if within && to > past && self.after[self.slot(to)] & ON != 0:
+                past = to
+        # A block follows what it holds, so its owner is decided first.
+        let n = rows.len()
+        while n > 0:
+            n -= 1
+            x := rows[n]
+            k := self.slot(x)
+            if b.tags[usize(x)] != BLOCK:
+                up := p.topo.blk[usize(x)]
+                inside[k] = up == NONE || inside[self.slot(up)]
+                self.passed[k] = self.passed[k] || inside[k]
+                continue
+            owner := p.topo.owner[usize(x)]
+            if owner == self.l:
+                continue
+            # A listed block that nothing runs is what a pass left of a statement.
+            if owner == NONE:
+                inside[k] = true
+                continue
+            tag := b.tags[usize(owner)]
+            inside[k] = inside[self.slot(owner)]
+            if inside[k] || tag == SCOPE:
+                continue
+            branches := tag == IF || tag == MATCH || tag == SWITCH_TAG || tag == SWITCH_INT
+            if !only.contains_key(&owner):
+                only[owner] = if branches: self.only_arm(p, owner) else: NO_ARM
+            inside[k] = only[&owner] != x
+
+    ## Whether value `v` is one value on every trip.
+    pub fn same(&self, p: &Facts, v: u32) -> bool:
+        if is_const(v):
+            return true
+        s := p.counters.source(v)
+        is_const(s) || s < self.first || (s < self.l && self.fixed[self.slot(s)])
+
+    fn all_same(&self, p: &Facts, values: &List[u32]) -> bool:
+        for v in values:
+            if !self.same(p, *v):
+                return false
+        true
+
+    # Whether local `l` holds one value on every trip where `x` reads it.
+    fn local_same(&self, p: &Facts, l: u32, x: u32) -> bool:
+        k := usize(l)
+        match single(p, k, x):
+            .Some(v) if self.same(p, v) => return true
+            _ => pass
+        stores := &p.sets.stores
+        (
+            stores.before(k, self.first) == stores.before(k, self.l)
+            && (p.sets.empty_count(k) == 0 || !p.sets.emptied(&p.b, k, self.first, self.l, &[]))
+        )
+
+    # Whether place word `w`, which `x` names, is one place on every trip.
+    fn place_same(&self, p: &Facts, w: u32, x: u32) -> bool:
+        match view(&p.b, w).root:
+            .Local(l) => self.local_same(p, l, x)
+            .Value(v) => self.same(p, v)
+            .Ptr(v) => self.same(p, v)
+            .Const(_) => true
+            .Global(_, _) => true
+            .Other => false
+
+    ## Whether instruction `x` gives one value on every trip that runs it.
+    pub fn gives_one(&self, p: &Facts, x: u32) -> bool:
+        b := &p.b
+        i := usize(x)
+        s := p.counters.source(x)
+        if s != x:
+            return self.same(p, s)
+        tag := b.tags[i]
+        if tag == READ:
+            return b.b[i] != READ_MOVE && self.place_same(p, b.a[i], x)
+        if tag == REF:
+            return self.place_same(p, b.a[i], x)
+        if tag == PRIM:
+            return self.all_same(p, &b.record(b.b[i]))
+        if tag == INTRINSIC:
+            op := b.a[i] & 0x7FFF_FFFF
+            return (op == I_STR_INDEX || op == I_STR_EQ) && self.all_same(p, &b.record(b.b[i]))
+        tag == CALL && is_pure(p.intrinsic(x)) && self.all_same(p, &b.call_args(i))
+
+    ## How the test of `x` comes out on every trip that another follows, when
+    ## its other arm only panics.
+    pub fn outcome(&self, p: &Facts, x: u32) -> bool?:
+        sides := p.b.record(p.b.b[usize(x)])
+        if sides.len() != 2:
+            return .None
+        if self.only_panics(sides[0]):
+            return .Some(false)
+        if self.only_panics(sides[1]): .Some(true) else: .None
+
+    # Whether arm `arm` neither goes on nor leaves the loop.
+    fn only_panics(&self, arm: u32) -> bool:
+        arm != NONE && self.ways[self.slot(arm)] == 0
+
+# The arms of `x`, which picks one: `NONE` for one that runs nothing.
+fn arms(b: &Body, x: u32) -> List[u32]:
+    list := b.record(b.b[usize(x)])
+    tag := b.tags[usize(x)]
+    if tag == IF:
+        return list
+    # A `match` names its decision first.
+    if tag == MATCH:
+        return list.slice(1, list.len())
+    # A switch names a key before each arm but the last.
+    let mut out: List[u32] = []
+    let k: usize = 1
+    while k < list.len():
+        out.push(list[k])
+        k += 2
+    out.push(if list.is_empty(): NONE else: list[list.len() - 1])
+    out
+
+## The locals of `b` that live inside one trip of one of the loops whose
+## instructions `loop_of` numbers from 1: every mention is in that loop, and the
+## first is a store of all of it. By local, the loop's number, or 0.
+pub fn private(b: &Body, loop_of: &List[u32]) -> List[u32]:
+    let shared = NONE
+    let mut out: List[u32] = List::filled(b.local_ty.len(), 0)
+    for (_, l, _) in &b.storage:
+        out[usize(l)] = shared
+    for (_, l) in &b.exit_drops:
+        out[usize(l)] = shared
+    for (_, snapshot, creator) in &b.inlined.captures:
+        out[usize(snapshot)] = shared
+        out[usize(creator)] = shared
+    for l in 0..out.len():
+        if b.local_flags[l] & (L_PARAM | L_CAPTURED | L_CAPTURED_ASSIGNED) != 0:
+            out[l] = shared
+    let mut named: List[u32] = []
+    for i in 0..b.len():
+        named.clear()
+        local_words(b, i, fn(l: u32): named.push(l))
+        for l in &named:
+            k := usize(*l)
+            if out[k] == 0:
+                begins := loop_of[i] != 0 && stored_local(b, i) == .Some((*l, true))
+                out[k] = if begins: loop_of[i] else: shared
+            else if out[k] != loop_of[i]:
+                out[k] = shared
+    out
+
+## Makes loop `at`, which `label` names, the scope of the statements `ahead` and
+## of the loop itself, whose block becomes the scope's. Gives the loop's new
+## block and row, which go before that block.
+pub fn lead(b: &mut Body, label: u32, at: u32, ahead: &List[u32]) -> List[u32]:
+    block := usize(b.a[usize(at)])
+    again := add_inst(b, word(block), BLOCK, (b.a[block], NONE), b.ty[block])
+    loop_ := add_inst(b, at, LOOP, (again, NONE), VOID)
+    b.label_inst[usize(label)] = loop_
+    let mut members = ahead.clone()
+    members.extend([again, loop_])
+    b.a[block] = push_record(b, &members)
+    b.ty[block] = VOID
+    b.tags[usize(at)] = SCOPE
+    b.b[usize(at)] = push_record(b, &[])
+    [again, loop_]
+
+## Numbers the instructions that a pass added past the `n` of the old body, each
+## before the one that `before` lists it under.
+pub fn put_before(b: &mut Body, n: usize, before: &mut Map[u32, List[u32]]) -> Result[void, string]:
+    let mut order: List[u32] = List::with_capacity(b.len())
+    for i in 0..word(n):
+        match before.remove(&i):
+            .Some(rows) => order.extend(rows)
+            .None => pass
+        order.push(i)
+    _ := reorder(b, &order)?
+    .Ok(())

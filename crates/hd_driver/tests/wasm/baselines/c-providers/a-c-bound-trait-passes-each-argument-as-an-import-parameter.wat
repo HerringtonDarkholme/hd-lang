@@ -3,9 +3,9 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:alloc_class/1" (func $rt:alloc_class/1 (result i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
+  (import "fixture" "push_in_room[u8]" (func $"push_in_room[u8]" (param i32 i32)))
   (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -201,13 +201,13 @@
             local.get $provider1.vtable
             local.tee $provider1
             i32.const 1
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+            call $"push_in_room[u8]"
             i32.const 0
             local.set $provider1
             local.get $provider1.vtable
             local.tee $provider1
             i32.const 2
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+            call $"push_in_room[u8]"
             i32.const 0
             local.set $provider1
             local.get $provider1.vtable
@@ -316,7 +316,7 @@
             local.get $t7
             local.tee $provider1
             i32.const 3
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+            call $"push_in_room[i32]"
             i32.const 0
             local.set $provider1
             local.get $t7
@@ -1708,60 +1708,17 @@
     i32.const -2
     i32.and
     i32.store $heap offset=12
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
+      i32.const 0
       return
     end
-    i32.const 0
-    return
-  )
-  (func $main.cancel (param $t1 i32) (local $t0 i32)
-    ;; 18 |     disk := $.use(Disk)
-    global.get $ab_seen
-    i32.const 0
-    global.set $ab_seen
-    local.set $t0
-    block
-      local.get $t1
-      call $rt:cancel_check
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.load $heap offset=8
-      i32.eqz
-      br_if 0
-      local.get $t1
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 16
-      i32.or
-      i32.store $heap offset=12
-      local.get $t1
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      call $main
-      i32.eqz
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const -17
-        i32.and
-        i32.store $heap offset=12
-      end
-    end
-    local.get $t1
     local.get $t0
-    call $rt:cancel_leave
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
   )
   (func $main.drop (param $t0 i32)
     ;; 18 |     disk := $.use(Disk)
@@ -1780,22 +1737,63 @@
     call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
+    local.tee $t0
     if
       local.get $t0
-      i32.load $heap offset=16
       call $rt:release_ref
     end
   )
-  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/write (param $t5 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 f32) (result i32)
+  (func $main.cancel (param $t1 i32) (local $t0 i32)
+    ;; 18 |     disk := $.use(Disk)
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
+    local.set $t0
+    local.get $t1
+    call $rt:cancel_check
+    if
+      local.get $t1
+      i32.load $heap offset=8
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 16
+        i32.or
+        i32.store $heap offset=12
+        local.get $t1
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        call $main
+        i32.eqz
+        if
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const -17
+          i32.and
+          i32.store $heap offset=12
+        end
+      end
+    end
+    local.get $t1
+    local.get $t0
+    call $rt:cancel_leave
+  )
+  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/write (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t0 i32) (param $t4 i32) (param $t5 f32) (result i32)
     ;; (no span)
     local.get $t0
-    local.get $t1
-    local.get $t2
     i32.load $heap
+    local.set $t1
     local.get $t2
-    i32.load $heap offset=8
     local.get $t3
+    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
     local.get $t4
+    local.get $t5
     call $hd:pkg:4a5136287679f55232773dc2d414152a/write
   )
   (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/fill (param $t1 i32) (param $t0 i32) (result i32)
@@ -1854,8 +1852,7 @@
     i32.eqz
     if
       call $rt:frame
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       local.get $t0
       i32.load $heap offset=12
       i32.const 128

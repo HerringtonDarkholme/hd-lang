@@ -13,8 +13,8 @@ std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.alloc/unlink#0
@@ -33,8 +33,8 @@ std/rt.cycle/trace_resolved#0
 std/rt.cycle/collection_due#0
 std/fs/read_text#0
 std/fs/read_text#0.poll
-std/fs/read_text#0.cancel
 std/fs/read_text#0.drop
+std/fs/read_text#0.cancel
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
@@ -53,10 +53,10 @@ rt:panic#1
 rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
-rt:frame#0
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
+rt:frame#0
 rt:frame_ensure#1
 rt:frame#1
 rt:entry_init

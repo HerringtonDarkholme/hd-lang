@@ -68,12 +68,27 @@ okgraph(Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
 	return 1;
 }
 
+/* the comparison that gives a phi's 1 and 0, or 0 and 1 */
+static int
+truth(Fn *fn, Phi *p, Blk *thenb, Blk *elseb)
+{
+	int64_t t, e;
+
+	if (p->cls != Kw
+	|| !isconbits(fn, phiarg(p, thenb), &t)
+	|| !isconbits(fn, phiarg(p, elseb), &e)
+	|| (t | e) != 1 || (t & e) != 0)
+		return 0;
+	return t ? Ocnew : Oceqw;
+}
+
 static void
-convert(Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
+convert(Fn *fn, Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
 {
 	Ins *ins, sel;
 	Phi *p;
 	uint nins;
+	int op, n;
 
 	ins = vnew(0, sizeof ins[0], PHeap);
 	nins = 0;
@@ -83,7 +98,17 @@ convert(Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
 	if (elseb != ifb)
 		addbins(&ins, &nins, elseb);
 	assert(joinb->npred == 2);
-	if (joinb->phi) {
+	n = 0;
+	for (p=joinb->phi; p; p=p->link) {
+		op = truth(fn, p, thenb, elseb);
+		if (op) {
+			sel = (Ins){.op = op, .cls = Kw, .to = p->to,
+				.arg = {ifb->jmp.arg, CON_Z}};
+			addins(&ins, &nins, &sel);
+		} else
+			n++;
+	}
+	if (n) {
 		sel = (Ins){
 			.op = Osel0, .cls = Kw,
 			.arg = {ifb->jmp.arg},
@@ -92,6 +117,8 @@ convert(Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
 	}
 	sel = (Ins){.op = Osel1};
 	for (p=joinb->phi; p; p=p->link) {
+		if (truth(fn, p, thenb, elseb))
+			continue;
 		sel.to = p->to;
 		sel.cls = p->cls;
 		sel.arg[0] = phiarg(p, thenb);
@@ -131,7 +158,7 @@ ifconvert(Fn *fn)
 					"    @%s -> @%s, @%s -> @%s\n",
 					ifb->name, thenb->name, elseb->name,
 					joinb->name);
-			convert(ifb, thenb, elseb, joinb);
+			convert(fn, ifb, thenb, elseb, joinb);
 			changed = 1;
 		}
 

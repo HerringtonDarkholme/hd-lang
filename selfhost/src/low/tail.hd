@@ -1,0 +1,344 @@
+## Tail calls: a call that lowering marked ([`TAIL`]) keeps the mark where the
+## function returns at once what the call gives, and loses it elsewhere, so that
+## a backend may jump there. A marked call of the function itself ([`OWN`]) goes
+## back to its start instead, and what the way out adds to the call's result goes
+## into a sum that every other return adds. This is LLVM's
+## `TailRecursionElimination`, whose accumulator is the same sum.
+##
+## TIR says which calls run nothing afterwards but such adds, which wrap
+## (`Body.tail_calls`). Here the code after one is read, as LLVM's instruction
+## selection does (`isInTailCallPosition`). In the call's block it may add to the
+## result and work out numbers that cannot stop the program. Then come only
+## blocks that hand the result on, through variables, up to a return.
+##
+## The function starts again with the bytes of its frame in use, so one that has
+## such bytes keeps its calls: an argument may be in them.
+##
+## Cost: a pass over the instructions for the blocks that hand on, one over what
+## follows each marked call in its block, and one to write a changed function.
+use pkg.low.func.{Func, NO_VALUE, OWN, Op, TAIL}
+use std.collections.Map
+use std.testing.assert_equal
+
+# What a way out does with the result of its call.
+struct Way:
+    # The instructions that work out what it adds, and the values added.
+    code: List[u32] = []
+    added: List[u32] = []
+
+## Makes the marked calls of `f` loops, or leaves the mark only where the
+## function returns what the call gives.
+pub fn run(f: &mut Func) -> void:
+    let mut calls: List[(usize, usize)] = []
+    for b in 0..f.blocks.len():
+        for i in usize(f.blocks[b])..f.block_end(b):
+            if f.known[i] & TAIL != 0:
+                calls.push((i, b))
+    if calls.is_empty():
+        return
+    out := returned(f)
+    can_loop := !f.op.contains(&Op.Slot)
+    let mut loops: Map[u32, Way] = Map::new()
+    let sums = false
+    for (i, b) in &calls:
+        match way_out(f, &out, i, b):
+            .Some(w) if can_loop && f.known[i] & OWN != 0 =>
+                sums = sums || !w.added.is_empty()
+                loops[u32(i)] = w
+            .Some(w) if w.added.is_empty() => pass
+            _ => f.known[i] = f.known[i] & ~TAIL
+    if loops.is_empty():
+        return
+    if sums:
+        # What another function returns is not yet the sum.
+        for (i, _) in &calls:
+            f.known[i] = f.known[i] & ~TAIL
+    *f = looped(f, &loops, sums)
+
+# For each block, the variables whose values the function returns when control
+# comes there, where it does nothing else.
+#
+# Cost: each block is read once, when its next one is known.
+fn returned(f: &Func) -> List[List[u32]?]:
+    n := f.blocks.len()
+    let mut out: List[List[u32]?] = List::filled(n, .None)
+    let mut seen: List[bool] = List::filled(n, false)
+    let mut way: List[usize] = []
+    for start in 0..n:
+        let b = start
+        while !seen[b]:
+            seen[b] = true
+            way.push(b)
+            if f.op[f.block_end(b) - 1] == .Jump:
+                b = usize(f.next[b]._0)
+        # A block that is still on the way goes around, and returns nothing.
+        while way.len() > 0:
+            at := way.pop().unwrap_or(0)
+            out[at] = handed(f, &out, at)
+    out
+
+# The variables that block `b` hands on, if it does nothing else.
+fn handed(f: &Func, out: &List[List[u32]?], b: usize) -> List[u32]?:
+    # The variable whose value, from before the block, each value and each
+    # variable has.
+    let mut values: Map[u32, u32] = Map::new()
+    let mut vars: Map[u32, u32] = Map::new()
+    end := f.block_end(b) - 1
+    for i in usize(f.blocks[b])..end:
+        match f.op[i]:
+            .Get =>
+                x := u32(f.imm[i])
+                values[u32(i)] = vars.get(&x).copied().unwrap_or(x)
+            .Set =>
+                let (at, _) = f.operands(i)
+                vars[u32(f.imm[i])] = values.get(&f.args[at]).copied()?
+            _ => return .None
+    match f.op[end]:
+        .Return =>
+            let (from, to) = f.operands(end)
+            let mut given: List[u32] = []
+            for k in from..to:
+                given.push(values.get(&f.args[k]).copied()?)
+            .Some(given)
+        .Jump =>
+            match &out[usize(f.next[b]._0)]:
+                .Some(wanted) => .Some([for x in wanted => vars.get(x).copied().unwrap_or(*x)])
+                .None => .None
+        _ => .None
+
+# Whether `op` works out a number from its operands alone and cannot stop the
+# program.
+fn settled(op: Op) -> bool:
+    match op:
+        .Const => true
+        .Add => true
+        .Sub => true
+        .Mul => true
+        .And => true
+        .Or => true
+        .Xor => true
+        .Shl => true
+        .ShrS => true
+        .ShrU => true
+        .Equal => true
+        .Unequal => true
+        .LessS => true
+        .LessU => true
+        .LessEqualS => true
+        .LessEqualU => true
+        .Select => true
+        .Narrow => true
+        .WidenS => true
+        .WidenU => true
+        .SignOf => true
+        _ => false
+
+# The way out from call `i` in block `b`, if the function returns what the call
+# gives, all of it in order, with no more than sums added to it.
+fn way_out(f: &Func, out: &List[List[u32]?], i: usize, b: usize) -> Way?:
+    let mut w = Way {}
+    # Which result of the call each value and each variable is, and with how many
+    # of the sums. One that has fewer than all of them may not be read again.
+    let mut held: Map[u32, (u32, usize)] = Map::new()
+    let mut vars: Map[u32, (u32, usize)] = Map::new()
+    end := f.block_end(b) - 1
+    let j = i + 1
+    if f.ty[i].is_some():
+        held[u32(i)] = (0, 0)
+        while j < end && f.op[j] == .Result:
+            held[u32(j)] = (u32(held.len()), 0)
+            j += 1
+    count := held.len()
+    if count != f.results.len():
+        return .None
+    for at in j..end:
+        x := if f.op[at] == .Get || f.op[at] == .Set: u32(f.imm[at]) else: NO_VALUE
+        let (from, to) = f.operands(at)
+        let mut uses: List[usize] = []
+        for k in from..to:
+            match held.get(&f.args[k]):
+                .Some(v) if v._1 == w.added.len() => uses.push(k)
+                .Some(_) => return .None
+                .None => pass
+        match f.op[at]:
+            .Get =>
+                match vars.get(&x).copied():
+                    .Some(v) => held[u32(at)] = v
+                    .None => w.code.push(u32(at))
+            .Set if !uses.is_empty() => vars[x] = held.get(&f.args[from]).copied()?
+            .Set =>
+                _ := vars.remove(&x)
+                w.code.push(u32(at))
+            op if !settled(op) => return .None
+            _ if uses.is_empty() => w.code.push(u32(at))
+            .Add if uses.len() == 1 && count == 1 =>
+                w.added.push(f.args[from + to - 1 - uses[0]])
+                held[u32(at)] = (0, w.added.len())
+            _ => return .None
+    let (from, to) = f.operands(end)
+    given := match f.op[end]:
+        .Return => [for k in from..to => held.get(&f.args[k]).copied()]
+        .Jump =>
+            match &out[usize(f.next[b]._0)]:
+                .Some(wanted) => [for x in wanted => vars.get(x).copied()]
+                .None => return .None
+        _ => return .None
+    for k in 0..given.len():
+        if given[k] != .Some((u32(k), w.added.len())):
+            return .None
+    .Some(w)
+
+# `f` with each call of `loops` a jump back to its start, past its parameters,
+# which are variables from then on. If `sums`, it keeps a sum of what the ways
+# out add.
+fn looped(f: &Func, loops: &Map[u32, Way], sums: bool) -> Func:
+    let mut to = Func { params: f.params.clone(), results: f.results.clone(), vars: f.vars.clone() }
+    to.follow(f, 0)
+    params := [for t in &f.params => to.var_(*t)]
+    sum := if sums: to.var_(f.results[0]) else: NO_VALUE
+    # The new value of each value that something reads.
+    let mut moved: List[u32] = List::filled(f.op.len(), NO_VALUE)
+    _ := to.block()
+    let start: usize = 0
+    while f.op[start] == .Param:
+        copy(f, start, &mut moved, &mut to)
+        start += 1
+    for k in 0..start:
+        _ := to.add(.Set, .None, &[moved[k]], imm=u64(params[usize(f.imm[k])]))
+    if sums:
+        zero := to.number(f.results[0], 0)
+        _ := to.add(.Set, .None, &[zero], imm=u64(sum))
+    to.jump(1)
+    for b in 0..f.blocks.len():
+        _ := to.block()
+        let from = usize(f.blocks[b])
+        if b == 0:
+            _ := to.add(.Poll, .None, &[])
+            for k in 0..start:
+                moved[k] = to.add(.Get, f.ty[k], &[], imm=u64(params[usize(f.imm[k])]))
+            from = start
+        let i = from
+        end := f.block_end(b)
+        while i < end:
+            to.follow(f, i)
+            match loops.get(&u32(i)):
+                .Some(w) =>
+                    let (first, last) = f.operands(i)
+                    let mut given = [for a in f.args.slice(first, last) => moved[usize(a)]]
+                    for c in &w.code:
+                        copy(f, usize(*c), &mut moved, &mut to)
+                    for a in &w.added:
+                        add(&mut to, sum, moved[usize(*a)], true)
+                    for k in 0..given.len():
+                        _ := to.add(.Set, .None, &[given[k]], imm=u64(params[k]))
+                    to.jump(1)
+                    break
+                .None => pass
+            if sums && f.op[i] == .Return:
+                let (at, _) = f.operands(i)
+                v := add(&mut to, sum, moved[usize(f.args[at])], false)
+                _ := to.add(.Return, .None, &[v])
+                break
+            copy(f, i, &mut moved, &mut to)
+            if i + 1 == end:
+                let (yes, no) = f.next[b]
+                last := to.next.len() - 1
+                to.next[last] = (after(yes), after(no))
+            i += 1
+    to
+
+# The number of block `b` past a new one.
+fn after(b: u32) -> u32:
+    if b == NO_VALUE: b else: b + 1
+
+# Adds `v` to what variable `sum` holds, and keeps it there if it `stays`.
+fn add(to: &mut Func, sum: u32, v: u32, stays: bool) -> u32:
+    ty := to.ty[usize(v)]
+    so_far := to.add(.Get, ty, &[], imm=u64(sum))
+    new := to.add(.Add, ty, &[so_far, v])
+    if stays:
+        _ := to.add(.Set, .None, &[new], imm=u64(sum))
+    new
+
+# Writes instruction `i` of `f` at the end of `to`.
+fn copy(f: &Func, i: usize, moved: &mut List[u32], to: &mut Func) -> void:
+    let (from, end) = f.operands(i)
+    args := [for a in f.args.slice(from, end) => moved[usize(a)]]
+    v := to.add(f.op[i], f.ty[i], &args, imm=f.imm[i], size=f.size[i])
+    to.known[usize(v)] = f.known[i]
+    moved[i] = v
+
+tests:
+    # A function of one parameter that gives itself, `calls`, with what `after`
+    # makes of the result, for a parameter that is not 0, and 7 for 0.
+    fn recursive(known: u8, after: fn(&mut Func, u32) -> u32, frame: bool = false) -> Func:
+        let mut f = Func { params: [.I64], results: [.I64] }
+        out := f.var_(.I64)
+        _ := f.block()
+        n := f.add(.Param, .Some(.I64), &[])
+        zero := f.number(.I64, 0)
+        on := f.add(.Equal, .Some(.I32), &[n, zero])
+        f.branch(on, 1, 2)
+        _ := f.block()
+        if frame:
+            _ := f.add(.Slot, .Some(.Ptr), &[], imm=8, size=8)
+        seven := f.number(.I64, 7)
+        _ := f.add(.Set, .None, &[seven], imm=u64(out))
+        f.jump(3)
+        _ := f.block()
+        one := f.number(.I64, 1)
+        less := f.add(.Sub, .Some(.I64), &[n, one])
+        call := f.add(.Call, .Some(.I64), &[less])
+        f.known[usize(call)] = known
+        v := after(&mut f, call)
+        _ := f.add(.Set, .None, &[v], imm=u64(out))
+        f.jump(3)
+        _ := f.block()
+        given := f.add(.Get, .Some(.I64), &[], imm=u64(out))
+        _ := f.add(.Return, .None, &[given])
+        assert_equal(f.verify(), .None)
+        f
+
+    # The marks of the calls that `f` has after [`run`], and its variables.
+    fn ran(f: Func) -> (List[u8], usize):
+        let mut g = f
+        run(&mut g)
+        assert_equal(g.verify(), .None)
+        ([for i in 0..g.op.len() if g.op[i] == .Call => g.known[i]], g.vars.len())
+
+    it("a call of the function itself is a loop"):
+        assert_equal(ran(recursive(TAIL | OWN, fn(f, v): v)), ([], 2))
+
+    it("what a way out adds goes into a sum"):
+        two := fn(f: &mut Func, v: u32) -> u32:
+            n := f.number(.I64, 2)
+            sum := f.add(.Add, .Some(.I64), &[n, v])
+            f.add(.Add, .Some(.I64), &[sum, n])
+        f := recursive(TAIL | OWN, two)
+        assert_equal(ran(f), ([], 3))
+
+    it("a call of another function whose result is returned keeps its mark"):
+        assert_equal(ran(recursive(TAIL, fn(f, v): v)), ([TAIL], 1))
+
+    it("a call of another function whose result is added to loses it"):
+        assert_equal(
+            ran(recursive(TAIL, fn(f, v): f.add(.Add, .Some(.I64), &[v, v - 1]))),
+            ([0], 1),
+        )
+
+    it("a call whose result is used otherwise stays a call"):
+        times := fn(f: &mut Func, v: u32) -> u32: f.add(.Mul, .Some(.I64), &[v, v - 1])
+        twice := fn(f: &mut Func, v: u32) -> u32: f.add(.Add, .Some(.I64), &[v, v])
+        again := fn(f: &mut Func, v: u32) -> u32:
+            w := f.add(.Add, .Some(.I64), &[v, v - 1])
+            f.add(.Add, .Some(.I64), &[v, w])
+        old := fn(f: &mut Func, v: u32) -> u32:
+            _ := f.add(.Add, .Some(.I64), &[v, v - 1])
+            v
+        let ways: List[fn(&mut Func, u32) -> u32] = [times, twice, again, old]
+        for way in ways:
+            assert_equal(ran(recursive(TAIL | OWN, way)), ([OWN], 1))
+
+    it("a function with bytes of its frame keeps its calls"):
+        f := recursive(TAIL | OWN, fn(f, v): v, frame=true)
+        assert_equal(ran(f), ([TAIL | OWN], 1))

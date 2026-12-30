@@ -13,8 +13,9 @@ use pkg.emit.op
 use pkg.emit.place.{memory, note_stored, write_leaf}
 use pkg.emit.request.Aggregate
 use pkg.emit.sym.DataAddr
-use pkg.emit.unit.Static
+use pkg.emit.unit.{Address, Static}
 use pkg.emit.layout.{HEADER, Leaf}
+use pkg.hash.xxh3.Hash128
 
 ## The forms of a constant's words (`hd_driver::tir::const_value`).
 let SCALAR: u32 = 0
@@ -24,13 +25,13 @@ let FIELDS: u32 = 3
 
 ## One value of a constant: bits, a static address, or the address of a
 ## literal that the link places only if some function still pushes it.
-enum Piece:
+pub enum Piece:
     Bits(bits: u64)
     Addr(at: DataAddr)
     Pending(at: DataAddr)
 
 ## A piece, and where it lies in its binding's or its object's bytes.
-type Placed = (Piece, Leaf)
+pub type Placed = (Piece, Leaf)
 
 ## Where a list's values go: a literal's data, data the code writes, or
 ## data a static object names.
@@ -47,10 +48,10 @@ enum Step:
     Boxed(t: u32, home: Home, from: usize, at: Leaf)
 
 ## A written room, its pristine copy and its length in bytes.
-struct Fresh:
-    room: DataAddr
-    pristine: DataAddr
-    len: u32
+pub struct Fresh:
+    pub room: DataAddr
+    pub pristine: DataAddr
+    pub len: u32
 
 ## The words being read.
 struct Words:
@@ -69,36 +70,47 @@ impl Words:
         low := self.next()?
         .Ok(u64(low) | u64(self.next()?) << 32)
 
+## A binding that an init sets, at the address `slot` or in globals: its values
+## in order, and the rooms that start again from a copy.
+pub struct Set:
+    pub binding: Hash128
+    pub slot: Address?
+    pub parts: List[Placed]
+    pub fresh: List[Fresh] = []
+
+## What aggregate `v` sets.
+pub fn aggregate(em: &mut Em, v: &Aggregate) -> Result[Set, string]:
+    let mut fresh: List[Fresh] = []
+    parts := pieces(em, v, &mut fresh)?
+    slot := em.link.addressed.get(&v.binding).map(fn(at): at.clone())
+    if v.written:
+        note_stored(em, v.binding, v.ty, &slot)?
+    if slot.is_none():
+        m := memory(em, v.ty)?
+        if m.is_block() || parts.len() != m.leaves.len():
+            return .Err("a constant value of another layout")
+    .Ok(Set { binding: v.binding, slot, parts, fresh })
+
 ## Stores each of `values` in its binding, its globals or its memory.
 pub fn aggregates(em: &mut Em, values: &List[Aggregate]) -> Result[void, string]:
     for v in values:
-        let mut fresh: List[Fresh] = []
-        parts := pieces(em, v, &mut fresh)?
+        s := aggregate(em, v)?
         # Values that code writes in place start again from a copy.
-        for f in &fresh:
+        for f in &s.fresh:
             em.code.static_addr(f.room)
             em.code.static_addr(f.pristine)
             em.code.addr(f.len)
             em.code.op1(op.MEMORY_COPY, HEAP)
-        slot := em.link.addressed.get(&v.binding).map(fn(at): at.clone())
-        match &slot:
-            .Some(at) =>
-                for (part, leaf) in &parts:
+        for k in 0..s.parts.len():
+            let (part, leaf) = &s.parts[k]
+            match &s.slot:
+                .Some(at) =>
                     em.code.address(&at)
                     push(em, &part, leaf.val)
                     em.code.store_leaf(&leaf, 0)
-                if v.written:
-                    note_stored(em, v.binding, v.ty, &slot)?
-            .None =>
-                if v.written:
-                    note_stored(em, v.binding, v.ty, &.None)?
-                m := memory(em, v.ty)?
-                if m.is_block() || parts.len() != m.leaves.len():
-                    return .Err("a constant value of another layout")
-                for k in 0..parts.len():
-                    val := parts[k]._1.val
-                    push(em, &parts[k]._0, val)
-                    em.code.global_set(.Storage(v.binding, u32(k), val))
+                .None =>
+                    push(em, &part, leaf.val)
+                    em.code.global_set(.Storage(s.binding, u32(k), leaf.val))
     .Ok(())
 
 fn push(em: &mut Em, p: &Piece, val: u8) -> void:

@@ -32,7 +32,8 @@ pub enum Arg:
     Const(value: i64)
     ## The code of a function of the module, or of an import's stub.
     Func(index: u32)
-    ## The code that the host calls functions of a type by.
+    ## The code by which the host calls a function that the outside knows, by its
+    ## number among those (`pkg.low.program`).
     Entry(index: u32)
     ## The code that makes a request of the engine.
     Request(index: u32)
@@ -41,8 +42,8 @@ pub enum Arg:
 let WORDS: u32 = 0x57454251
 let FUNCTION: u32 = 1
 let LABEL: u32 = 1000
-let PHI: u32 = 1001
 let CALL: u32 = 1002
+let BLIT: u32 = 1003
 let LOC: u32 = 1004
 let JUMP: u32 = 1005
 let BRANCH: u32 = 1006
@@ -58,6 +59,9 @@ let VECTOR: u32 = 5
 # Whether an instruction has a result, and where its lane is.
 let RESULT: u32 = 1 << 19
 let LANE: u32 = 20
+# What a load has there, `QBE_BIT` and `QBE_FREE` of `vendor/qbe/qbe.h`.
+pub let BIT: u32 = 1
+let FREE: u32 = 2
 # A function of no result.
 let VOID: u32 = 15
 
@@ -79,8 +83,12 @@ pub struct Il:
     # and by such a number which of them it is, from 1 on, or 0 if none.
     symbols: List[u32]
     known: List[u32]
-    # Where the function's record starts.
+    # Where the function's record starts, and the code of its first block.
     record: usize
+    first: usize
+    # The temporaries that hold the addresses of its frame's bytes, and how many
+    # there are.
+    slots: List[(u32, u32)]
     # The symbols of the entries and the requests, after those of functions.
     entries: u32
     requests: u32
@@ -88,16 +96,19 @@ pub struct Il:
     ## (`QBE_LABEL` in `vendor/qbe/qbe.h`), or 0 if nobody knows.
     pub weight: u32
 
-## An empty one for a module of so many functions and types.
-pub fn il(functions: usize, types: usize) -> Il:
+## An empty one for a module of so many functions, of which the outside knows
+## `known`.
+pub fn il(functions: usize, known: usize) -> Il:
     entries := u32(functions)
     Il {
         out: bytes_out(0),
         symbols: [],
-        known: List::filled(functions + types + REQUESTS.len(), 0),
+        known: List::filled(functions + known + REQUESTS.len(), 0),
         record: 0,
+        first: 0,
+        slots: [],
         entries,
-        requests: entries + u32(types),
+        requests: entries + u32(known),
         weight: 0,
     }
 
@@ -113,19 +124,25 @@ fn kind(arg: Arg) -> u32:
         _ => ADDRESS
 
 impl Il:
+    fn word(&mut self, word: u32) -> void:
+        self.out.u32(word)
+
+    # Two words, with one store.
+    fn pair(&mut self, first: u32, second: u32) -> void:
+        self.out.u64(u64(first) | (u64(second) << 32))
+
     fn arg(&mut self, arg: Arg) -> void:
         symbol := match arg:
-            .Tmp(number) => return self.out.u32(number)
+            .Tmp(number) => return self.word(number)
             .Const(value) =>
                 if kind(arg) == INT:
-                    return self.out.u32(u32(value))
+                    return self.word(u32(value))
                 return self.out.u64(u64(value))
             .Func(index) => index
             .Entry(index) => self.entries + index
             .Request(index) => self.requests + index
         number := self.symbol(symbol)
-        self.out.u32(number)
-        self.out.u32(0)
+        self.pair(number, 0)
 
     # Which of the function's symbols is the module's `symbol`.
     fn symbol(&mut self, symbol: u32) -> u32:
@@ -138,59 +155,67 @@ impl Il:
 
     # The word that starts an instruction: `more` is its operands' kinds.
     fn sets(&mut self, to: u32, ty: u8, op: u32, more: u32) -> void:
-        self.out.u32(op | (class(ty) << 10) | RESULT | more)
-        self.out.u32(to)
+        self.pair(op | (class(ty) << 10) | RESULT | more, to)
 
     ## Opens the function `name`, whose first block, 0, follows. Its
     ## parameters are the first temporaries.
     pub fn begin(&mut self, name: Arg, result: u8?, params: &List[u8]) -> void:
-        self.out.u32(WORDS)
-        self.out.u32(ops.OPERATIONS)
+        self.pair(WORDS, ops.OPERATIONS)
         self.record = self.out.written()
         given := match result:
             .Some(ty) => class(ty)
             .None => VOID
         # Exported, as other parts of the module call it, and what of it
         # seldom runs is apart (`QBE_COLD` in `vendor/qbe/qbe.h`).
-        self.out.u32(FUNCTION | (1 << 8) | (1 << 10) | (given << 16))
-        self.out.u32(0)
+        self.pair(FUNCTION | (1 << 8) | (1 << 10) | (given << 16), 0)
         symbol := match name:
             .Entry(index) => self.entries + index
             .Request(index) => self.requests + index
             .Func(index) => index
             _ => panic("a function has a symbol")
         number := self.symbol(symbol)
-        self.out.u32(number)
-        self.out.len(params.len())
-        self.out.u32(0)
-        self.out.u32(0)
+        self.pair(number, u32(params.len()))
+        self.pair(0, 0)
         for k in 0..params.len():
-            self.out.u32(class(params[k]) | (u32(k) << 4))
+            self.word(class(params[k]) | (u32(k) << 4))
         self.label(0)
+        self.first = self.out.written()
 
     ## Ends the function, which has so many temporaries and blocks.
+    ##
+    ## Cost: the function's words move once if its frame has bytes.
     pub fn end(&mut self, temporaries: usize, blocks: u32) -> void:
+        if !self.slots.is_empty():
+            code := self.out.cut(self.first)
+            for (to, size) in replace(&mut self.slots, []):
+                by := if size <= 4: ops.ALLOC4 else if size <= 8: ops.ALLOC8 else: ops.ALLOC16
+                self.one(to, I64, by, .Const(i64(size)))
+            self.out.bytes(&code, 0, code.len())
         length := (self.out.written() - self.record) / 4
         self.out.set_u32(self.record + 4, u32(length))
         self.out.set_u32(self.record + 16, u32(temporaries))
         self.out.set_u32(self.record + 20, blocks)
+
+    ## `to` is the address of `size` bytes of the function's frame, the same ones
+    ## each time: QBE has them where the first block asks, wherever this is.
+    pub fn slot(&mut self, to: u32, size: u32) -> void:
+        self.slots.push((to, size))
 
     ## Says after a function's end where its body is in the module, which its
     ## symbols are, and which bodies are in it in place of calls, whose
     ## locations are so many: the body, that number, how many symbols and how
     ## many bodies there are, then all of them.
     pub fn place(&mut self, body: u32, places: u32, sites: &List[Site]) -> void:
-        self.out.u32(body)
-        self.out.u32(places)
-        self.out.len(self.symbols.len())
-        self.out.len(sites.len())
-        for symbol in &self.symbols:
-            self.known[usize(*symbol)] = 0
-            self.out.u32(*symbol)
+        self.pair(body, places)
+        self.pair(u32(self.symbols.len()), u32(sites.len()))
+        for k in 0..self.symbols.len():
+            symbol := self.symbols[k]
+            self.known[usize(symbol)] = 0
+            self.word(symbol)
         self.symbols.clear()
         for site in sites:
-            for word in [site.place, site.body, site.function, site.caller]:
-                self.out.u32(word)
+            self.pair(site.place, site.body)
+            self.pair(site.function, site.caller)
 
     ## `to`, of type `ty`, is `op` of no operand, of `a`, or of `a` and `b`.
     pub fn none(&mut self, to: u32, ty: u8, op: u32) -> void:
@@ -202,6 +227,12 @@ impl Il:
 
     pub fn two(&mut self, to: u32, ty: u8, op: u32, a: Arg, b: Arg) -> void:
         self.lane(to, ty, op, a, b, 0)
+
+    ## A load from `a` that may go if nothing reads what it gives. `more` is
+    ## [`BIT`] for a byte that is 0 or 1, or else 0.
+    pub fn load(&mut self, to: u32, ty: u8, op: u32, a: Arg, more: u32) -> void:
+        self.sets(to, ty, op, (kind(a) << 13) | ((FREE | more) << LANE))
+        self.arg(a)
 
     ## The same for one lane of a vector `a`.
     pub fn lane(&mut self, to: u32, ty: u8, op: u32, a: Arg, b: Arg, lane: u32) -> void:
@@ -224,7 +255,7 @@ impl Il:
         address: Arg,
     ) -> void:
         self.two(to, ty, op, expected, address)
-        self.out.u32(kind(new))
+        self.word(kind(new))
         self.arg(new)
 
     ## `to` is the lanes of `a` and `b` whose numbers are the 16 bytes `low`
@@ -242,9 +273,16 @@ impl Il:
 
     ## `op` stores `value` at `address`.
     pub fn store(&mut self, op: u32, value: Arg, address: Arg) -> void:
-        self.out.u32(op | (kind(value) << 13) | (kind(address) << 16))
+        self.word(op | (kind(value) << 13) | (kind(address) << 16))
         self.arg(value)
         self.arg(address)
+
+    ## Copies `size` bytes at `from` to `to`, a few at a time.
+    pub fn blit(&mut self, from: Arg, to: Arg, size: u32) -> void:
+        self.word(BLIT | (kind(from) << 13) | (kind(to) << 16))
+        self.arg(from)
+        self.arg(to)
+        self.word(size)
 
     ## Calls `callee` with arguments of types and gives the result, if any. All
     ## code that gives an i32 is QBE's, which leaves zeros above it.
@@ -256,66 +294,57 @@ impl Il:
     pub fn tail_call(&mut self, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
         self.call_with(3, to, callee, args)
 
+    ## Calls C's `memmove`, which QBE writes out if it finds how few the bytes are.
+    pub fn move_call(&mut self, callee: Arg, args: &List[(u8, Arg)]) -> void:
+        self.call_with(4, .None, callee, args)
+
     # `lane` is what `QBE_CALL` in `vendor/qbe/qbe.h` says of it.
     fn call_with(&mut self, lane: u32, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
         more := (kind(callee) << 13) | (lane << LANE)
         match to:
             .Some((to, ty)) => self.sets(to, ty, CALL, more)
-            .None => self.out.u32(CALL | more)
+            .None => self.word(CALL | more)
         self.arg(callee)
-        self.out.len(args.len())
+        self.word(u32(args.len()))
         for (ty, arg) in args:
-            self.out.u32(class(ty) | (kind(arg) << 4))
+            self.word(class(ty) | (kind(arg) << 4))
             self.arg(arg)
 
     ## Gives a further result, before a `ret` of the first.
     pub fn give(&mut self, ty: u8, value: Arg) -> void:
-        self.out.u32(ops.RETVAL | (class(ty) << 10) | (kind(value) << 13))
+        self.word(ops.RETVAL | (class(ty) << 10) | (kind(value) << 13))
         self.arg(value)
 
     ## `to` is the next further result of the call just above.
     pub fn result(&mut self, to: u32, ty: u8) -> void:
         self.sets(to, ty, ops.RESULT, 0)
 
-    ## `to` is the argument beside the block that control comes from.
-    pub fn phi(&mut self, to: u32, ty: u8, a: (u32, Arg), b: (u32, Arg)) -> void:
-        self.sets(to, ty, PHI, 0)
-        self.out.u32(2)
-        for (from, arg) in [a, b]:
-            self.out.u32(from)
-            self.out.u32(kind(arg))
-            self.arg(arg)
-
     pub fn label(&mut self, label: u32) -> void:
-        self.out.u32(LABEL | (replace(&mut self.weight, 0) << 10))
-        self.out.u32(label)
+        self.pair(LABEL | (replace(&mut self.weight, 0) << 10), label)
 
     pub fn jump(&mut self, to: u32) -> void:
-        self.out.u32(JUMP)
-        self.out.u32(to)
+        self.pair(JUMP, to)
 
     ## Goes to `yes` if `condition` is not zero.
     pub fn branch(&mut self, condition: Arg, yes: u32, no: u32) -> void:
-        self.out.u32(BRANCH | (kind(condition) << 13))
+        self.word(BRANCH | (kind(condition) << 13))
         self.arg(condition)
-        self.out.u32(yes)
-        self.out.u32(no)
+        self.pair(yes, no)
 
     pub fn ret(&mut self, value: Arg?) -> void:
         match value:
             .Some(value) =>
-                self.out.u32(RETURN | (kind(value) << 13))
+                self.word(RETURN | (kind(value) << 13))
                 self.arg(value)
-            .None => self.out.u32(RETURN)
+            .None => self.word(RETURN)
 
-    ## Stops with the trap of an `unreachable`.
-    pub fn stop(&mut self) -> void:
-        self.out.u32(STOP)
+    ## Stops with the trap of an `unreachable`, or says that no way leads here.
+    pub fn stop(&mut self, unreached: bool = false) -> void:
+        self.word(STOP | (if unreached: 1 << 13 else: 0))
 
     ## The code that follows is of the instruction at `offset` of the body.
     pub fn at(&mut self, offset: u32) -> void:
-        self.out.u32(LOC)
-        self.out.u32(offset)
+        self.pair(LOC, offset)
 
     ## The words, which leaves this empty.
     pub fn take(&mut self) -> List[u8]:

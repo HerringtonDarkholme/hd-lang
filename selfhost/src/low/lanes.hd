@@ -1,0 +1,88 @@
+## The operations of SIMD128 by number, which [`Op.Vector`](pkg.low.func) and a
+## Wasm module both hold.
+##
+## Cost: O(1) an answer.
+use pkg.low.func.Ty
+
+## The numbers of SIMD128's operations that a lowering writes (`op::simd`). Of a list, entry `w` is
+## the one for lanes of `8 << w` bits; of an `F_*` one, for `f32`, then
+## `f64`. The compares of a width are `eq ne lt_s lt_u gt_s gt_u le_s le_u
+## ge_s ge_u`, of 64-bit lanes `eq ne lt_s gt_s le_s ge_s`, and of floats
+## `eq ne lt gt le ge`; `F_ADD` begins `add sub mul div min max`.
+pub let CONST: u32 = 0x0C
+pub let SHUFFLE: u32 = 0x0D
+pub let SWIZZLE: u32 = 0x0E
+pub let SPLAT: u32 = 0x0F
+pub let I8_EXTRACT_U: u32 = 0x16
+pub let EXTRACT: List[u32] = [0x16, 0x19, 0x1B, 0x1D]
+pub let REPLACE: List[u32] = [0x17, 0x1A, 0x1C, 0x1E]
+pub let EQ: List[u32] = [0x23, 0x2D, 0x37, 0xD6]
+pub let NOT: u32 = 0x4D
+pub let AND: u32 = 0x4E
+pub let OR: u32 = 0x50
+pub let XOR: u32 = 0x51
+pub let BITSELECT: u32 = 0x52
+pub let ANY_TRUE: u32 = 0x53
+pub let DEMOTE_ZERO: u32 = 0x5E
+pub let PROMOTE_LOW: u32 = 0x5F
+pub let NEG: List[u32] = [0x61, 0x81, 0xA1, 0xC1]
+pub let ALL_TRUE: List[u32] = [0x63, 0x83, 0xA3, 0xC3]
+pub let BITMASK: List[u32] = [0x64, 0x84, 0xA4, 0xC4]
+pub let NARROW_S: List[u32] = [0x65, 0x85]
+pub let SHL: List[u32] = [0x6B, 0x8B, 0xAB, 0xCB]
+pub let SHR_S: List[u32] = [0x6C, 0x8C, 0xAC, 0xCC]
+pub let ADD: List[u32] = [0x6E, 0x8E, 0xAE, 0xCE]
+pub let ADD_SAT_S: List[u32] = [0x6F, 0x8F]
+pub let SUB: List[u32] = [0x71, 0x91, 0xB1, 0xD1]
+pub let SUB_SAT_S: List[u32] = [0x72, 0x92]
+pub let MIN_S: List[u32] = [0x76, 0x96, 0xB6]
+pub let EXTADD_PAIRWISE_U: List[u32] = [0x7D, 0x7F]
+pub let EXTEND_LOW_S: List[u32] = [0x87, 0xA7, 0xC7]
+## None of 8 bits.
+pub let MUL: List[u32] = [0, 0x95, 0xB5, 0xD5]
+pub let DOT_I16X8_S: u32 = 0xBA
+## `i32x4.trunc_sat_f32x4_s`; the others follow (`float_cast`).
+pub let TRUNC_SAT_S: u32 = 0xF8
+pub let F_SPLAT: List[u32] = [0x13, 0x14]
+pub let F_EXTRACT: List[u32] = [0x1F, 0x21]
+pub let F_REPLACE: List[u32] = [0x20, 0x22]
+pub let F_EQ: List[u32] = [0x41, 0x47]
+pub let F_NEG: List[u32] = [0xE1, 0xED]
+pub let F_ADD: List[u32] = [0xE4, 0xF0]
+
+## The types of the operands and the result of operation `code` of SIMD128, and how
+## many lanes it may name.
+pub fn types(code: u32) -> (List[Ty], Ty, u32):
+    let ways: List[(Ty, u32)] = [(.I32, 16), (.I32, 8), (.I32, 4), (.I64, 2), (.F32, 4), (.F64, 2)]
+    if code == CONST:
+        return ([.I64, .I64], .V128, 0)
+    if code == SHUFFLE:
+        return ([.V128, .V128, .I64, .I64], .V128, 0)
+    if code >= SPLAT && code < SPLAT + 6:
+        return ([ways[usize(code - SPLAT)]._0], .V128, 0)
+    # The lanes taken out and put in: two takes for 8 and 16 bits, by their sign.
+    let at: List[usize] = [0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
+    let puts: List[u32] = [0x17, 0x1A, 0x1C, 0x1E, 0x20, 0x22]
+    if code >= SPLAT + 6 && usize(code - SPLAT - 6) < at.len():
+        let (ty, lanes) = ways[at[usize(code - SPLAT - 6)]]
+        return if puts.contains(&code): ([.V128, ty], .V128, lanes) else: ([.V128], ty, lanes)
+    if code == BITSELECT:
+        return ([.V128, .V128, .V128], .V128, 0)
+    # From here on the integers of a width have 32 numbers each.
+    in_width := code >= 0x60 && code < 0xE0
+    low := code % 0x20
+    if code == ANY_TRUE || in_width && (low == 3 || low == 4):
+        return ([.V128], .I32, 0)
+    if in_width && low >= 0x0B && low <= 0x0D:
+        return ([.V128, .I32], .V128, 0)
+    let one: List[u32] = [
+        0x4D, 0x5E, 0x5F, 0x62, 0x67, 0x68, 0x69, 0x6A, 0x74, 0x75, 0x7A, 0x7C, 0x7D, 0x7E, 0x7F,
+        0x94, 0xE0, 0xE1, 0xE3, 0xEC, 0xED, 0xEF,
+    ]
+    if (
+        one.contains(&code)
+        || in_width && (low < 2 || code > 0x80 && low >= 7 && low <= 0x0A)
+        || code >= 0xF8
+    ):
+        return ([.V128], .V128, 0)
+    ([.V128, .V128], .V128, 0)

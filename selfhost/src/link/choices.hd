@@ -14,6 +14,7 @@ use pkg.emit.op.mem
 use pkg.emit.rt.object.drop_mask
 use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
 use pkg.emit.sym.{Helper, Sym, with_parts}
+use pkg.emit.tables.TOOLCHAIN
 use pkg.emit.unit.{Ins, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.{Linker, key_of}
@@ -234,8 +235,11 @@ fn in_order(l: &Linker, glues: &mut List[u32]) -> void:
 ## Lowers the calls that the program's facts settle: a direct call of a
 ## `@cold` function goes through the table, where no engine inlines it; a
 ## question whether anything can be cancelled is its answer; and the mark of a
-## cancellation's root is nothing.
+## cancellation's root is nothing. Native code keeps each call: no engine but
+## ours reads it.
 pub fn settle(l: &mut Linker, cold: &Set[Hash128]) -> void:
+    if l.p.native:
+        return l.reach()
     # The signature of each cold function, by symbol, and the two helpers.
     let mut ways: Map[u32, List[Ins]] = {}
     # A packed function's call of a wide signature passes a frame already.
@@ -271,6 +275,8 @@ fn through_table(id: u32, sig: u32) -> List[Ins]:
 ## helper across all vtables in the program becomes `[drop, call target]`,
 ## and its now-unread vtable slot is cleared to `NONE`; any polymorphic or
 ## open-world dispatch expands to its vtable walk + `i32.load` + `call_indirect`.
+## Native code keeps the call of the helper, which our engine writes the
+## helper's code in place of (`pkg.emit.rt.slot`).
 ##
 ## Cost: one scan of the module's symbols and vtables, plus one `Edits` pass
 ## over the functions.
@@ -296,13 +302,19 @@ pub fn settle_dyn(
             match index.get(&(family, slot)).copied():
                 .Some(at) =>
                     target_id := l.name(&devirt[at]._2)
-                    ways[u32(id)] = [
-                        ins(op.DROP),
-                        .Call(target_id, Site { at: .None, tail: false }),
-                    ]
+                    if !l.p.native:
+                        ways[u32(id)] = [
+                            ins(op.DROP),
+                            .Call(target_id, Site { at: .None, tail: false }),
+                        ]
+                    # The helper is one that asks the slot so far.
+                    l.p.single[(family, slot)] = devirt[at]._2.clone()
+                    l.m.funcs[id] = .None
                     continue
                 .None => pass
         _ := indirect_reads.insert((family, slot))
+        if l.p.native:
+            continue
         let mut code: List[Ins] = []
         for off in steps:
             code.push(.Op(mem(op.I32_LOAD, u64(*off), 2, HEAP)))
@@ -348,7 +360,6 @@ tests:
     use pkg.wasm_opt.case.case
     use pkg.wasm_opt.constant.VTable
     use pkg.wasm_opt.object
-    use pkg.emit.tables.TOOLCHAIN
     use std.testing.{assert, assert_equal}
 
     fn plain() -> (Hash128, Hash128):
@@ -442,6 +453,21 @@ tests:
         assert_equal(&l.m.vtables[0].slots, &[NONE])
         assert_equal(&l.m.vtables[1].slots, &[2])
         assert(l.func(d1).is_none() && l.func(d2).is_none())
+
+    it("a dispatch helper that a call still names is a function that ends in a tail call"):
+        let mut l = made(&[(0, 0, ""), (1, 0, "get 0; Drop")])
+        l.p.optimized = true
+        let (one, two) = (key(100), key(200))
+        d1 := l.name(&.Helper(with_parts(.DynDispatch(one, 0, [], [I32], []))))
+        d2 := l.name(&.Helper(with_parts(.DynDispatch(two, 0, [4], [I32], []))))
+        l.m.vtables = [VTable { slots: [1] }]
+        l.retained.extend([d1, d2])
+        settle_dyn(&mut l, &[(one, 0u32, Sym.Inst(key(1)))], &[[one]], false)
+        assert_equal(body(&l, d1), "get 0; call 1 tail")
+        assert_equal(
+            body(&l, d2),
+            "get 0; get 1; I32Load 4 2 0; I32Load 0 2 0; call_indirect 0 tail",
+        )
 
     it("open-world builds keep DynDispatch indirect even with one target"):
         let mut l = made(&[(0, 0, ""), (1, 0, "get 0; Drop")])

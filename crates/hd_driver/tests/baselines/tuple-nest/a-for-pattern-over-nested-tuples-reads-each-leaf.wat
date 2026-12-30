@@ -6,13 +6,12 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[string]" (func $"impl[T] Buffer[T].capacity[string]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[(string, (string, (string, string)))?]" (func $"release_value[(string, (string, (string, string)))?]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[(string, (string, (string, string)))]]" (func $"release_value[std.collections.list.ListIntoIter[(string, (string, (string, string)))]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $a2.0 i32) (local $t0 i32) (local $a2.1 i32) (local $out i32) (local $t1 i32) (local $a0.1 i32) (local $a1.0 i32) (local $a1.1 i32) (local $a0.0 i32) (local $value.1 i32) (local $value.0 i32) (local $size i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
     ;; ...
     block
@@ -137,10 +136,10 @@
                   i32.le_u
                   if
                     local.get $a0.0
-                    local.get $size
                     i32.const 1
-                    call $collection_capacity_sum
-                    call $"impl[T] List[T].reserve_for[string]"
+                    call_indirect $table0 (param i32)
+                    i32.const 0
+                    local.set $t2
                   end
                   local.get $a0.0
                   local.get $size

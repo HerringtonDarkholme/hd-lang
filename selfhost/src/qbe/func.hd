@@ -11,10 +11,13 @@
 use std.cmp.max
 use std.mem.replace
 use pkg.qbe.ops
+use pkg.qbe.rows
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, Site, V128, il}
 use pkg.qbe.layout.{
+    COPY,
     DEADLINE,
     EPOCH,
+    FILL,
     GO_ON,
     Layout,
     MEMORY_BOUNDS,
@@ -26,7 +29,8 @@ use pkg.qbe.layout.{
     result_places,
 }
 use pkg.qbe.uses.Uses
-use pkg.qbe.wasm.{Bytes, Module, Signature, signature}
+use pkg.qbe.module.{Code, Module, Signature, signature}
+use pkg.qbe.wasm.Bytes
 
 ## What a function's code is made from besides its body.
 pub struct Env:
@@ -53,36 +57,10 @@ impl Value:
             .Const(k) if self.ty == I64 => .Some(u64(k))
             _ => .None
 
-# Integer comparisons in the order of their instructions, of 32 and of 64
-# bits, and the place of each one's opposite.
-let COMPARISONS: List[u32] = [
-    ops.CEQW,
-    ops.CNEW,
-    ops.CSLTW,
-    ops.CULTW,
-    ops.CSGTW,
-    ops.CUGTW,
-    ops.CSLEW,
-    ops.CULEW,
-    ops.CSGEW,
-    ops.CUGEW,
-    ops.CEQL,
-    ops.CNEL,
-    ops.CSLTL,
-    ops.CULTL,
-    ops.CSGTL,
-    ops.CUGTL,
-    ops.CSLEL,
-    ops.CULEL,
-    ops.CSGEL,
-    ops.CUGEL,
-]
-let OPPOSITES: List[usize] = [1, 0, 8, 9, 6, 7, 4, 5, 2, 3, 11, 10, 18, 19, 16, 17, 14, 15, 12, 13]
-
 # How a temporary was computed, for the code that tests it.
 enum Def:
     Other
-    ## By a comparison, by its place in `COMPARISONS`.
+    ## By a comparison, by its place in `rows.COMPARISONS`.
     Compared(by: usize, a: Arg, b: Arg)
     ## Whether it is zero.
     Not(of: Arg)
@@ -137,10 +115,6 @@ pub struct Outer:
     site: usize
     ran: f64
     scale: f64
-
-## Where a job's first byte is in the module, which its letter, its choices and
-## the end of the heap's part are before, so 2^32 - 10.
-pub let OWN: u32 = 0xFFFFFFF6
 
 ## The least place of an instruction that is written in place of a call. QBE
 ## keeps 29 bits of a place, of which the module and these have half each.
@@ -235,7 +209,7 @@ pub fn new_func(env: *Env, r: Bytes) -> Func:
         start: 0,
         sites: [],
         next_place: INLINED,
-        il: il(env.module.functions.len(), env.module.types.len()),
+        il: il(env.module.functions.len(), env.module.known.len()),
         r,
         heap: .Const(0),
         stack: [],
@@ -295,6 +269,13 @@ impl Func:
         self.defs.push(.Other)
         u32(self.defs.len() - 1)
 
+    ## So many, and gives the first.
+    pub fn temporaries(&mut self, count: usize) -> u32:
+        first := u32(self.defs.len())
+        for _ in 0..count:
+            self.defs.push(.Other)
+        first
+
     pub fn new_label(&mut self) -> u32:
         self.labels += 1
         self.labels - 1
@@ -303,6 +284,12 @@ impl Func:
     pub fn one(&mut self, ty: u8, op: u32, a: Arg) -> Arg:
         to := self.temporary()
         self.il.one(to, ty, op, a)
+        .Tmp(to)
+
+    ## A load that may go if nothing reads it, of what `more` says.
+    pub fn load(&mut self, ty: u8, op: u32, at: Arg, more: u32 = 0) -> Arg:
+        to := self.temporary()
+        self.il.load(to, ty, op, at, more)
         .Tmp(to)
 
     pub fn two(&mut self, ty: u8, op: u32, a: Arg, b: Arg) -> Arg:
@@ -351,7 +338,7 @@ impl Func:
             .Tmp(number) => self.defs[usize(number)]
             _ => .Other
 
-    ## Pushes the comparison `by`, of `COMPARISONS`.
+    ## Pushes the comparison `by`, of `rows.COMPARISONS`.
     pub fn compare(&mut self, by: usize) -> void:
         b := self.pop().arg
         a := self.pop().arg
@@ -359,14 +346,14 @@ impl Func:
 
     fn compare_of(&mut self, by: usize, a: Arg, b: Arg) -> void:
         to := self.temporary()
-        self.il.two(to, I32, COMPARISONS[by], a, b)
+        self.il.two(to, I32, rows.COMPARISONS[by], a, b)
         self.defs[usize(to)] = .Compared(by, a, b)
         self.push(I32, .Tmp(to))
 
     pub fn is_zero(&mut self) -> void:
         a := self.pop()
         match self.def(a.arg):
-            .Compared(by, x, y) => return self.compare_of(OPPOSITES[by], x, y)
+            .Compared(by, x, y) => return self.compare_of(rows.OPPOSITES[by], x, y)
             _ => pass
         to := self.temporary()
         self.il.two(to, I32, if a.ty == I32: ops.CEQW else: ops.CEQL, a.arg, .Const(0))
@@ -475,8 +462,8 @@ impl Func:
         r := self.one(ty, ops.LOAD, from)
         self.push(ty, r)
 
-    # The first byte of a memory.
-    fn base(&mut self, memory: usize) -> Arg:
+    ## The first byte of a memory.
+    pub fn base(&mut self, memory: usize) -> Arg:
         if memory == 0: self.heap else: self.field(self.env.layout.memories[memory] + 8)
 
     ## The length of a memory in bytes.
@@ -532,16 +519,19 @@ impl Func:
             self.trap_if(past, MEMORY_BOUNDS)
         self.two(I64, ops.ADD, base, index)
 
-    ## Calls a function of the engine, whose address is at `place`.
-    pub fn builtin(&mut self, place: i64, args: &List[(u8, Arg)], result: bool) -> Arg:
+    ## Copies `size` bytes from `from` to `to`, of which the two may share some. QBE
+    ## drops the load of the address where it writes the copy out.
+    pub fn copy(&mut self, to: Arg, from: Arg, size: Arg) -> void:
         self.mark()
-        callee := self.field(place)
-        if !result:
-            self.il.call(.None, callee, args)
-            return .Const(0)
-        to := self.temporary()
-        self.il.call(.Some((to, I64)), callee, args)
-        .Tmp(to)
+        at := self.place(COPY)
+        callee := self.load(I64, ops.LOAD, at)
+        self.il.move_call(callee, &[(I64, to), (I64, from), (I64, size)])
+
+    ## Writes `byte` into `size` bytes from `to` on.
+    pub fn fill(&mut self, to: Arg, byte: Arg, size: Arg) -> void:
+        self.mark()
+        callee := self.field(FILL)
+        self.il.call(.None, callee, &[(I64, to), (I32, byte), (I64, size)])
 
     ## Has the engine do `request` for the instance.
     pub fn request(&mut self, request: u32, args: List[Arg]) -> Arg:
@@ -553,6 +543,12 @@ impl Func:
         to := self.temporary()
         self.il.call(.Some((to, I64)), .Request(request), &given)
         .Tmp(to)
+
+    ## Orders the accesses of memory before it and after it. Any locked operation
+    ## does, and nothing reads this one's place.
+    pub fn fence(&mut self) -> void:
+        at := self.place(RESULTS)
+        _ := self.two(I64, ops.ATADD64, .Const(0), at)
 
     ## Asks the engine whether to go on, if its epoch passed the deadline.
     pub fn check_epoch(&mut self) -> void:
@@ -611,8 +607,8 @@ impl Func:
     pub fn enter_body(&mut self, of: *Signature) -> void:
         self.enter(.Body, of, 0)
 
-    ## Leaves the caller for the body at `body` of the job.
-    pub fn leave_for(&mut self, body: usize) -> Outer:
+    ## Leaves the caller for the body `body`.
+    pub fn leave_for(&mut self, body: &Code) -> Outer:
         outer := Outer {
             locals: replace(&mut self.locals, []),
             known: replace(&mut self.known, []),
@@ -626,7 +622,7 @@ impl Func:
             ran: self.ran,
             scale: self.scale,
         }
-        self.r.at = body
+        self.r.at = body.from
         outer
 
     ## Starts a body of the type `of` in place of a call, whose arguments are on
@@ -671,19 +667,12 @@ impl Func:
         self.scale = outer.scale
         self.nested = 0
 
-    ## Gives the `size` bytes at `body` of the job places of their own.
-    pub fn apart(&mut self, function: usize, body: usize, size: usize) -> void:
+    ## Gives the bytes of the body `body` places of their own.
+    pub fn apart(&mut self, function: usize, body: &Code) -> void:
         place := self.next_place
-        self.sites.push(
-            Site {
-                place,
-                body: OWN.wrapping_add(u32(body)),
-                function: u32(function),
-                caller: self.at,
-            },
-        )
-        self.next_place += u32(size)
-        self.shift = place.wrapping_sub(u32(body))
+        self.sites.push(Site { place, body: body.place, function: u32(function), caller: self.at })
+        self.next_place += u32(body.to - body.from)
+        self.shift = place.wrapping_sub(u32(body.from))
 
     pub fn enter_block(&mut self, of: *Signature) -> void:
         self.enter(.Block, of, self.stack.len() - of.params.len())
@@ -870,13 +859,14 @@ impl Func:
     ## of these blocks where it can.
     pub fn choose(&mut self, condition: Arg, ty: u8, a: Arg, b: Arg) -> Arg:
         let (yes, no, end) = (self.new_label(), self.new_label(), self.new_label())
+        to := self.temporary()
         self.branch(condition, yes, no)
         self.il.label(yes)
+        self.il.one(to, ty, ops.COPY, a)
         self.il.jump(end)
         self.il.label(no)
+        self.il.one(to, ty, ops.COPY, b)
         self.il.label(end)
-        to := self.temporary()
-        self.il.phi(to, ty, (yes, a), (no, b))
         .Tmp(to)
 
     # Takes the arguments of a call of the type `of` off the stack.

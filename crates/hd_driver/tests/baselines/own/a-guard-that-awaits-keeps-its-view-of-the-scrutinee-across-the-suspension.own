@@ -34,13 +34,13 @@ fn fetch!(n: i64) -> Result[i64, E]:
 >   %7 = Store [$1] %5 : ()
 >   %8 = Read copy [$0] : i64
 >   %9 = Ref mut local [$1] : &mut List[i64]
->   %10 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%9, 2:i64) : ()
+>   %10 = Call std/collections.list/push_in_room[i64] (%9, 2:i64) : ()
 >   %11 = LoanEnd [%9] : ()
 >   %12 = Ref mut local [$1] : &mut List[i64]
->   %13 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%12, 3:i64) : ()
+>   %13 = Call std/collections.list/push_in_room[i64] (%12, 3:i64) : ()
 >   %14 = LoanEnd [%12] : ()
 >   %15 = Ref mut local [$1] : &mut List[i64]
->   %16 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%15, %8) : ()
+>   %16 = Call std/collections.list/push_in_room[i64] (%15, %8) : ()
 >   %17 = LoanEnd [%15] : ()
 >   %18 = Read move [$1] : List[i64]
 >   %19 = Intrinsic Empty [] : ()
@@ -211,30 +211,32 @@ fn fetch!(n: i64) -> Result[i64, E]:
     if n > 0:
 > std/rt_tests.stage_case/fetch
 >   local $0 n: i64 [param read]
->   local $1 $ref: List[i64] [read assigned captured captured-assigned]
+>   local $1 $ref: List[i64] [read assigned mutated]
 >   local $3 item: i64 [read]
->   local $5 item: i64 [read]
+>   local $5 index: usize [read]
 >   local $7 item: i64 [read]
->   local $9 capacity: usize [read]
->   local $10 capacity: usize [read]
->   local $15 block: usize [:= read assigned]
+>   local $9 index: usize [read]
+>   local $11 item: i64 [read]
+>   local $13 index: usize [read]
+>   local $15 capacity: usize [read]
+>   local $16 capacity: usize [read]
+>   local $21 block: usize [:= read assigned]
 >   %0 = Read copy [$0] : i64
 >   %1 = Prim Gt [%0 0:i64] : bool
->   %106 = If %1 [%4 %105] : Result[i64, E]
->   %107 = Block %106 : Result[i64, E]
+>   %129 = If %1 [%4 %128] : Result[i64, E]
+>   %130 = Block %129 : Result[i64, E]
         .Ok(n)
 >   %2 = Read copy [$0] : i64
 >   %3 = NewVariant #0 [%2] : Result[i64, E]
 >   %4 = Block %3 : Result[i64, E]
     else:
->   %68 = Box #1 #0 : ()
->   %105 = Block %104 : Result[i64, E]
+>   %128 = Block %127 : Result[i64, E]
         .Err(.Bad([2, 3, n]))
 >   %5 = Block - : ()
 >   %6 = Block - : ()
->   %7 = Store [$9] 3:usize : ()
->   %8 = Read copy [$9] : usize
->   %9 = Store [$10] %8 : ()
+>   %7 = Store [$15] 3:usize : ()
+>   %8 = Read copy [$15] : usize
+>   %9 = Store [$16] %8 : ()
 >   %10 = Block - : ()
 >   %12 = Block - : ()
 >   %13 = Block - : ()
@@ -265,67 +267,90 @@ fn fetch!(n: i64) -> Result[i64, E]:
 >   %41 = Block - : ()
 >   %42 = Coerce 32:usize [Identity -] : usize
 >   %43 = Call std/rt.checked/allocate[] (%42) : usize
->   %44 = Store [$15] %43 : ()
->   %45 = Read copy [$15] : usize
+>   %44 = Store [$21] %43 : ()
+>   %45 = Read copy [$21] : usize
 >   %46 = Call std/rt.memory/store_u32[] (%45, 1:u32) : ()
->   %47 = Read copy [$15] : usize
+>   %47 = Read copy [$21] : usize
 >   %48 = Prim Add wraps [%47 4:usize] : usize
 >   %49 = Call std/rt.memory/store_u32[] (%48, 0:u32) : ()
->   %50 = Read copy [$15] : usize
+>   %50 = Read copy [$21] : usize
 >   %51 = Prim Add wraps [%50 8:usize] : usize
->   %52 = Break L3 %51 : never
+>   %52 = Break L6 %51 : never
 >   %53 = Block - : usize
 >   %54 = Scope %53 [] : usize
 >   %55 = NewStruct [%54] : Ptr[i64]
->   %56 = Read copy [$10] : usize
+>   %56 = Read copy [$16] : usize
 >   %57 = NewStruct [%55 %56] : Buffer[i64]
->   %58 = Break L4 %57 : never
+>   %58 = Break L7 %57 : never
 >   %59 = Block - : Buffer[i64]
 >   %60 = Scope %59 [] : Buffer[i64]
 >   %61 = NewStruct [%60 0:usize] : List[i64]
->   %62 = Break L5 %61 : never
+>   %62 = Break L8 %61 : never
 >   %63 = Block - : List[i64]
 >   %64 = Scope %63 [] : List[i64]
->   %65 = Break L6 %64 : never
+>   %65 = Break L9 %64 : never
 >   %66 = Block - : List[i64]
 >   %67 = Scope %66 [] : List[i64]
->   %69 = Store [$1] %67 : ()
->   %70 = Read copy [$0] : i64
->   %71 = Ref mut local [$1] : &mut List[i64]
->   %72 = Store [$7] 2:i64 : ()
->   %73 = Read borrow [%71] : &mut List[i64]
->   %74 = Coerce %73 [Identity -] : &mut List[i64]
->   %75 = Read copy [$7] : i64
->   %76 = Call std/collections.list/impl[T] List[T].push[i64] (%74, 2:i64) : ()
->   %77 = Break L2 - : never
->   %78 = Block - : ()
->   %79 = Scope %78 [] : ()
->   %80 = LoanEnd [%71] : ()
->   %81 = Ref mut local [$1] : &mut List[i64]
->   %82 = Store [$5] 3:i64 : ()
->   %83 = Read borrow [%81] : &mut List[i64]
->   %84 = Coerce %83 [Identity -] : &mut List[i64]
->   %85 = Read copy [$5] : i64
->   %86 = Call std/collections.list/impl[T] List[T].push[i64] (%84, 3:i64) : ()
->   %87 = Break L1 - : never
->   %88 = Block - : ()
->   %89 = Scope %88 [] : ()
->   %90 = LoanEnd [%81] : ()
->   %91 = Ref mut local [$1] : &mut List[i64]
->   %92 = Store [$3] %70 : ()
->   %93 = Read borrow [%91] : &mut List[i64]
->   %94 = Coerce %93 [Identity -] : &mut List[i64]
->   %95 = Read copy [$3] : i64
->   %96 = Call std/collections.list/impl[T] List[T].push[i64] (%94, %95) : ()
->   %97 = Break L0 - : never
->   %98 = Block - : ()
->   %99 = Scope %98 [] : ()
->   %100 = LoanEnd [%91] : ()
->   %101 = Read move [$1] : List[i64]
->   %102 = Intrinsic Empty [] : ()
->   %103 = NewVariant #0 [%101] : E
->   %104 = NewVariant #1 [%103] : Result[i64, E]
->   storage sub 0: $1 slot
+>   %68 = Store [$1] %67 : ()
+>   %69 = Read copy [$0] : i64
+>   %70 = Store [$11] 2:i64 : ()
+>   %71 = Block - : ()
+>   %72 = Read copy [$1 .len] : usize
+>   %73 = Store [$13] %72 : ()
+>   %74 = Read copy [$1 .buffer .ptr] : Ptr[i64]
+>   %75 = Read copy [$13] : usize
+>   %76 = Call std/rt.memory/impl[T] Ptr[T].offset[i64] (%74, %75) : Ptr[i64]
+>   %77 = Break L4 %76 : never
+>   %78 = Block - : Ptr[i64]
+>   %79 = Scope %78 [] : Ptr[i64]
+>   %80 = Read copy [$11] : i64
+>   %81 = Store [ptr %79] 2:i64 : ()
+>   %82 = Read copy [$1 .len] : usize
+>   %83 = Prim Add wraps [%82 1:usize] : usize
+>   %84 = Store [$1 .len] %83 : ()
+>   %85 = Break L5 - : never
+>   %86 = Block - : ()
+>   %87 = Scope %86 [] : ()
+>   %88 = Store [$7] 3:i64 : ()
+>   %89 = Block - : ()
+>   %90 = Read copy [$1 .len] : usize
+>   %91 = Store [$9] %90 : ()
+>   %92 = Read copy [$1 .buffer .ptr] : Ptr[i64]
+>   %93 = Read copy [$9] : usize
+>   %94 = Call std/rt.memory/impl[T] Ptr[T].offset[i64] (%92, %93) : Ptr[i64]
+>   %95 = Break L2 %94 : never
+>   %96 = Block - : Ptr[i64]
+>   %97 = Scope %96 [] : Ptr[i64]
+>   %98 = Read copy [$7] : i64
+>   %99 = Store [ptr %97] 3:i64 : ()
+>   %100 = Read copy [$1 .len] : usize
+>   %101 = Prim Add wraps [%100 1:usize] : usize
+>   %102 = Store [$1 .len] %101 : ()
+>   %103 = Break L3 - : never
+>   %104 = Block - : ()
+>   %105 = Scope %104 [] : ()
+>   %106 = Store [$3] %69 : ()
+>   %107 = Block - : ()
+>   %108 = Read copy [$1 .len] : usize
+>   %109 = Store [$5] %108 : ()
+>   %110 = Read copy [$1 .buffer .ptr] : Ptr[i64]
+>   %111 = Read copy [$5] : usize
+>   %112 = Call std/rt.memory/impl[T] Ptr[T].offset[i64] (%110, %111) : Ptr[i64]
+>   %113 = Break L0 %112 : never
+>   %114 = Block - : Ptr[i64]
+>   %115 = Scope %114 [] : Ptr[i64]
+>   %116 = Read copy [$3] : i64
+>   %117 = Store [ptr %115] %116 : ()
+>   %118 = Read copy [$1 .len] : usize
+>   %119 = Prim Add wraps [%118 1:usize] : usize
+>   %120 = Store [$1 .len] %119 : ()
+>   %121 = Break L1 - : never
+>   %122 = Block - : ()
+>   %123 = Scope %122 [] : ()
+>   %124 = Read move [$1] : List[i64]
+>   %125 = Intrinsic Empty [] : ()
+>   %126 = NewVariant #0 [%124] : E
+>   %127 = NewVariant #1 [%126] : Result[i64, E]
 >   summary none
 
 fn retryable!(error: &E) -> bool:

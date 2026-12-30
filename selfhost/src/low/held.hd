@@ -1,0 +1,243 @@
+## What the frame of a function that waits holds before its body starts: its
+## arguments, what a closure captures, the flags that say which of them are still
+## there, its row, and the objects that its reference parameters name. The body, the
+## functions beside it (`pkg.low.beside`) and both backends find them by this one
+## layout, as the fields of rustc's coroutine types are found by theirs.
+##
+## A value kept by address lies there itself. A local whose cell others share has the
+## reference to that. Any other has a place for each of its values. A capture that the
+## code names in place has bytes too, as its environment may go before the task ends:
+## a reference names those, which nothing changes and which count nothing.
+##
+## Cost: O(parameters, captures and flags), and the references of the parameters.
+use pkg.emit.code.V128
+use pkg.emit.facts.Facts
+use pkg.emit.layout.Discr
+use pkg.emit.rt.frame.F_SAVED
+use pkg.emit.slots.{SLOT, STATIC}
+use pkg.emit.type_counts.REFERENT
+use pkg.hash.xxh3.Hash128
+use pkg.low.frame.up
+use pkg.low.lower.{Program, Shape}
+use pkg.low.variant
+use pkg.memory.homes.IN_ENVIRONMENT
+use pkg.tir.body.{Body, STORED_IN}
+use pkg.tir.count.{AT_COLD, PART_REFERENT}
+use pkg.tir.exits.{cancel_block, cancel_reads}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use std.cmp.max
+use std.collections.Set
+
+## The variant test that holds some references of a parameter, inside another.
+@derive(Eq, Hash)
+pub struct Guard:
+    pub parent: usize?
+    pub discr: Discr
+    pub variant: u32
+
+## The objects that a parameter's local references name, which the frame counts: a
+## place for each value that is one, which holds 0 while it names none.
+pub struct Referents:
+    pub of: u32
+    ## Which parameter that is.
+    pub of_param: usize
+    ## For a parameter kept by address, its type and where the frame has a copy of it.
+    ## The one place says where that is, or 0 while the frame counts nothing.
+    pub block: (u32, u32)? = .None
+    ## Each test once, after the one around it.
+    pub guards: List[Guard] = []
+    ## Each reference: the test that holds it, the value that it is, and its place.
+    pub refs: List[(usize?, u32, usize)] = []
+    pub places: List[u32] = []
+
+pub struct Frame:
+    pub key: Hash128 = Hash128 { lo: 0, hi: 0 }
+    ## The places of the values of its parameters, captures and flags, but for those
+    ## kept by address.
+    pub locals: List[(u32, List[u32])] = []
+    ## The bytes of those, and of the captures that a reference names in place.
+    pub bytes: List[(u32, u32)] = []
+    ## Where `locals` has each, and where the bytes of each lie.
+    pub index: Map[u32, usize] = {}
+    pub lies: Map[u32, u32] = {}
+    ## The locals among them that say whether another is still there, and those that a
+    ## cancellation of the whole body reads or ends.
+    pub flags: List[u32] = []
+    pub owned: List[u32] = []
+    ## The values that it takes for its row, and those that the frame counts.
+    pub row: List[u32] = []
+    pub counted: List[usize] = []
+    pub referents: List[Referents] = []
+    ## The environment of a closure that completes at once, which its body reads.
+    pub env: u32? = .None
+    ## The end of the bytes, and that of all its places.
+    pub start: u32 = F_SAVED
+    pub size: u32 = 0
+    ## What the places are aligned to.
+    pub align: u32 = 8
+    ## Whether a type of the body holds a local reference where a call may write one.
+    pub stores: bool = false
+
+impl Frame:
+    ## The places of local `p`, unless it is kept by address.
+    pub fn of(&self, p: u32) -> List[u32]?:
+        .Some(self.locals[self.index.get(&p).copied()?]._1.clone())
+
+    ## Where the bytes of parameter or capture `p` lie, if it is kept by address or
+    ## named in place.
+    pub fn byte_place(&self, p: u32) -> u32?:
+        self.lies.get(&p).copied()
+
+    fn put(&mut self, p: u32, at: List[u32]) -> void:
+        self.index[p] = self.locals.len()
+        self.locals.push((p, at))
+
+    ## A place for `bytes` bytes more.
+    fn place(&mut self, bytes: u32) -> u32:
+        self.align = max(self.align, bytes)
+        at := up(self.size, bytes)
+        self.size = at + bytes
+        at
+
+    ## Puts the places of values past the first `from` bytes, where a backend has more
+    ## of its own after the bytes. Cost: O(places).
+    pub fn settle(&mut self, from: u32) -> void:
+        by := up(from, self.align)
+        for k in 0..self.locals.len():
+            for off in &mut self.locals[k]._1:
+                *off += by
+        for off in &mut self.row:
+            *off += by
+        for r in &mut self.referents:
+            for off in &mut r.places:
+                *off += by
+        self.env = self.env.map(fn(off): off + by)
+        self.size = up(self.size + by, 8)
+
+## What a closure's code reads of its environment before all else: the locals that
+## `Capture`s give, each with its field, or `NONE` for the environment itself; and
+## whether an `EnvTaken` follows them. They start the root block of a closure's code,
+## and no other's.
+pub fn captures(b: &Body, sub: u32) -> (List[(u32, u32)], bool):
+    list := b.a[usize(b.sub_root[usize(sub)])]
+    let mut out: List[(u32, u32)] = []
+    for k in 0..b.record_len(list):
+        i := usize(b.record_at(list, k))
+        if b.tags[i] != tag.CAPTURE:
+            return (out, b.tags[i] == tag.ENV_TAKEN)
+        out.push((b.a[i], b.b[i]))
+    (out, false)
+
+## The frame of the instance `key` of a function that waits, whose places are yet to
+## be settled past its bytes. `ready` says that it always completes at once.
+pub fn held(
+    program: &mut dyn Program,
+    b: &Body,
+    facts: &Facts,
+    shape: &Shape,
+    key: Hash128,
+    ready: bool,
+) -> Result[Frame, string]:
+    s := usize(shape.sub)
+    let mut f = Frame { key }
+    let mut kinds: Map[u32, u32] = {}
+    let mut in_place: Set[u32] = Set::new()
+    for (p, row) in &facts.storage[s]:
+        if u32(row & STORED_IN) <= STATIC:
+            kinds[p] = u32(row & STORED_IN)
+        else if row & STORED_IN == IN_ENVIRONMENT:
+            _ := in_place.insert(p)
+    word := if program.cx().wasm64: 8u32 else: 4
+    let mut known = shape.params.clone()
+    if shape.sub != 0:
+        for (p, k) in &captures(b, shape.sub)._0:
+            # The closure's own value, or a cell that it shares.
+            if k == NONE || b.environments[s][usize(k)]._1:
+                f.put(p, [f.place(word)])
+            else:
+                known.push(p)
+        if ready:
+            f.env = .Some(f.place(word))
+    for p in &known:
+        t := b.local_ty[usize(*p)]
+        m := program.cx().mem(t).ok_or("a parameter with no layout")?
+        match kinds.get(p).copied():
+            .Some(kind) if kind == SLOT => return .Err("a parameter in a slot")
+            .Some(_) =>
+                f.put(*p, [f.place(word)])
+                continue
+            .None => pass
+        if m.is_block() || in_place.contains(p):
+            f.bytes.push((*p, f.start))
+            f.lies[*p] = f.start
+            f.start = up(f.start.saturating_add(m.size), 8)
+        if !m.is_block():
+            f.put(*p, [for l in &m.leaves => f.place(size_of(l.val))])
+    match cancel_block(b, b.sub_root[s]):
+        .Some(blk) =>
+            let (flags, ends) = cancel_reads(b, blk)
+            for l in &flags:
+                f.put(*l, [f.place(4)])
+            f.owned = ends
+            f.owned.extend(flags.clone())
+            f.flags = flags
+        .None => pass
+    for k in 0..shape.providers + (if shape.context: 1 else: 0):
+        f.counted.push(f.row.len())
+        # A provider's data and its vtable.
+        for _ in 0..(if k < shape.providers: 2 else: 1):
+            f.row.push(f.place(word))
+    for k in 0..shape.params.len():
+        p := &shape.params[k]
+        if facts.stated.reason(b.sub_root[s], tag.RETAIN, AT_COLD, PART_REFERENT, *p).is_some():
+            objects(program, &mut f, (k, *p), b.local_ty[usize(*p)], word)?
+    .Ok(f)
+
+fn size_of(class: u8) -> u32:
+    if class == V128: 16 else if class == 1 || class == 3: 8 else: 4
+
+# Gives the objects that parameter `p` of type `t` refers to their places.
+fn objects(
+    program: &mut dyn Program,
+    f: &mut Frame,
+    p: (usize, u32),
+    t: u32,
+    word: u32,
+) -> Result[void, string]:
+    let mut r = Referents { of: p._1, of_param: p._0 }
+    if program.cx().is_block(t):
+        match program.way(t, REFERENT, true)?:
+            .None => return .Ok(())
+            _ => pass
+        r.block = .Some((t, f.start))
+        size := program.cx().mem(t).ok_or("a parameter with no layout")?.size
+        f.start = up(f.start.saturating_add(size), 8)
+        r.places.push(f.place(word))
+        f.referents.push(r)
+        return .Ok(())
+    let mut guard_at: Map[Guard, usize] = {}
+    let mut place_of: Map[u32, usize] = {}
+    for leaf in &program.cx().ref_leaves(t):
+        if leaf.counted:
+            continue
+        let parent: usize? = .None
+        for (discr, variant, _) in &leaf.guards:
+            g := Guard { parent, discr: discr.clone(), variant: u32(variant) }
+            match guard_at.get(&g).copied():
+                .Some(k) => parent = .Some(k)
+                .None =>
+                    parent = .Some(r.guards.len())
+                    guard_at[g.clone()] = r.guards.len()
+                    r.guards.push(g)
+        at := match place_of.get(&leaf.value).copied():
+            .Some(k) => k
+            .None =>
+                k := r.places.len()
+                place_of[leaf.value] = k
+                r.places.push(f.place(word))
+                k
+        r.refs.push((parent, leaf.value, at))
+    if !r.refs.is_empty():
+        f.referents.push(r)
+    .Ok(())

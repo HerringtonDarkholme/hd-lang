@@ -5,10 +5,88 @@ use hd_testkit::stages::node_host::{self, Ran};
 use hd_testkit::stages::{Build, Program, program_wasm};
 use std::time::Duration;
 
+#[cfg(feature = "native")]
+use {serde_json::Value, std::collections::BTreeMap};
+
+#[cfg(feature = "native")]
+#[path = "conformance/native.rs"]
+mod native;
+#[cfg(feature = "native")]
+#[path = "conformance/run.rs"]
+mod run;
+
+/// The fields of a test case's record in the order that the Node host writes
+/// them (`host/cases.ts`).
+#[cfg(feature = "native")]
+const FIELDS: [&str; 11] = [
+    "test", "row", "rows", "input", "notice", "shrink", "overruns", "status", "trapped", "stdout",
+    "stderr",
+];
+
+/// Runs a module made for hd's own engine, or its test cases
+/// (`test:init:kind,...`), whose records are without what changes from run to
+/// run, as the shared Node host's are (`host/stage-host.ts`).
+#[cfg(feature = "native")]
+fn on_native(wasm: &[u8], tests: Option<&str>) -> Result<Ran, String> {
+    let case = |one: &str| {
+        let mut parts = one.splitn(3, ':');
+        let mut number = || parts.next()?.parse().ok();
+        let run = Some((number()?, number()?));
+        Some(run::TestCase {
+            file: String::new(),
+            kind: parts.next()?.to_owned(),
+            ignored: false,
+            expect_panic: None,
+            run,
+        })
+    };
+    let work = match tests {
+        None => run::Work::Entry { scenario: None },
+        Some(tests) => run::Work::Tests {
+            cases: (tests.split(',').map(case).collect::<Option<_>>()).ok_or("no test cases")?,
+        },
+    };
+    // The guest's stack is a thread's.
+    // cost: one thread for each program.
+    let ran = std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(native::worker_stack());
+        let thread = thread.spawn_scoped(scope, || native::run(wasm, None, &work));
+        let ended = thread.map_err(|e| e.to_string())?.join();
+        ended.map_err(|_| "the native engine panicked".to_owned())?
+    })?;
+    let mut stdout = ran.stdout;
+    if tests.is_some() {
+        let mut stable = Vec::new();
+        for line in stdout.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+            let mut record: BTreeMap<String, Value> =
+                serde_json::from_slice(line).map_err(|e| e.to_string())?;
+            record.remove("us");
+            record.remove("frames");
+            let named = FIELDS.map(|name| record.remove(name).map(|value| (name.into(), value)));
+            let fields: Vec<String> = (named.into_iter().flatten().chain(record))
+                .map(|(name, value)| format!("{}:{value}", Value::from(name)))
+                .collect();
+            stable.extend(format!("{{{}}}\n", fields.join(",")).into_bytes());
+        }
+        stdout = stable;
+    }
+    Ok(Ran {
+        // Its low 8 bits, as a process exit reports it.
+        exit: ran.status.to_le_bytes()[0],
+        stdout,
+        stderr: ran.stderr,
+    })
+}
+
+#[cfg(not(feature = "native"))]
+fn on_native(_: &[u8], _: Option<&str>) -> Result<Ran, String> {
+    Err("a native build runs on hd's own engine: test with `--features native`".into())
+}
+
 #[test]
 fn stage_fixtures_match() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    hd_testkit::stages::run_dir(&dir);
+    hd_testkit::stages::run_dir(&dir, on_native);
     // Every `stdout` case of the target shares one Node host; another
     // starts only after one crashed or overran. A run narrowed by
     // HD_STAGE_ONLY may select no `stdout` case and start none.
@@ -25,14 +103,14 @@ fn stage_fixtures_match() {
 #[test]
 fn syntax_fixtures_match() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/syntax");
-    hd_testkit::stages::run_dir(&dir);
+    hd_testkit::stages::run_dir(&dir, on_native);
 }
 
 /// The cases of the linear-memory backend, most of them the code it emits.
 #[test]
 fn wasm_fixtures_match() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasm");
-    hd_testkit::stages::run_dir(&dir);
+    hd_testkit::stages::run_dir(&dir, on_native);
 }
 
 /// What a lone `node host/run.ts` run of `wasm` does.

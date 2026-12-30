@@ -360,6 +360,11 @@ dwl(Fn *fn, Ref r, int w)
 			res = w >= 1;
 			continue;
 		}
+		if (i->op == Oloadub || i->op == Oloaduh) {
+			nstk--;
+			res = w >= (i->op == Oloaduh ? 16 : i->imm & LoadBit ? 1 : 8);
+			continue;
+		}
 		if (i->op == Oand) {
 			f->kind = DwlAnd;
 			f->r = i->arg[1];
@@ -404,7 +409,8 @@ defwidthle(Fn *fn, Ref r, int w)
 	return ret;
 }
 
-static int
+/* is the ref 0 or 1 */
+int
 isw1(Fn *fn, Ref r)
 {
 	return defwidthle(fn, r, 1);
@@ -531,6 +537,7 @@ copyref(Fn *fn, Blk *b, Ins *i)
 	};
 	Ext e;
 	Tmp *t;
+	Ins *d;
 	int64_t v;
 	int w, z;
 
@@ -581,6 +588,14 @@ copyref(Fn *fn, Blk *b, Ins *i)
 	if (i->cls == Kw
 	&& (i->op == Oextsw || i->op == Oextuw))
 		return i->arg[0];
+
+	/* the low half of an extended word */
+	if (i->op == Otruncl && rtype(i->arg[0]) == RTmp) {
+		d = fn->tmp[i->arg[0].val].def;
+		if (d && d->cls == Kl && (d->op == Oextuw || d->op == Oextsw)
+		&& rtype(d->arg[0]) == RTmp && fn->tmp[d->arg[0].val].cls == Kw)
+			return d->arg[0];
+	}
 
 	if (ext(i, &e) && rtype(i->arg[0]) == RTmp) {
 		t = &fn->tmp[i->arg[0].val];

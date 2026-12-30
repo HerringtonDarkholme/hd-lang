@@ -1,0 +1,65 @@
+## Where the runtime's functions register who waits: a host operation's row in the
+## wake table, the list of the leaves that block, and a wait cell. The layouts are
+## [`pkg.emit.rt.wake`]'s.
+##
+## Cost: O(1) code each. [`remove_blocking`] walks the list, which has a leaf for
+## each drive that is inside another.
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.wake.{SLOT_BITS, WAKE_STRIDE, blocking_next, blocking_ready, epoch}
+use pkg.low.runtime.Rt
+
+## The slot of `handle`.
+pub fn slot(b: &mut Rt, handle: u32) -> u32:
+    b.with(.And, handle, u64(SLOT_BITS))
+
+## Whether that slot is in the table.
+pub fn registered(b: &mut Rt, handle: u32) -> u32:
+    b.pair(.LessU, slot(b, handle), b.global(.WakeCap, .I32))
+
+## Its registration, which is in the table.
+pub fn registration(b: &mut Rt, handle: u32) -> u32:
+    table := b.global(.WakeTab, b.reference())
+    past := b.with(.Mul, slot(b, handle), u64(WAKE_STRIDE))
+    b.pair(.Add, table, b.widen(past))
+
+## Links the current waker to the list whose cell is at `cell`.
+pub fn link_current(b: &mut Rt, cell: u32) -> void:
+    waker := b.global(.Waker, b.reference())
+    b.run(.WakeLink, &[cell, waker, b.global(.WakeBit, .I32)])
+
+## Registers the blocking leaf `leaf`, storage of a call that is still running: the
+## first of a list, as drives nest.
+pub fn register_blocking(b: &mut Rt, p: &Program, leaf: u32) -> void:
+    b.store(leaf, blocking_next(p), b.global(.BlockingWakes, b.reference()))
+    b.set_global(.BlockingWakes, leaf)
+
+## Ends its registration, wherever it is in the list: an outer drive may be
+## cancelled below an inner one.
+pub fn remove_blocking(b: &mut Rt, p: &Program, leaf: u32) -> void:
+    let (next_, ready) = (blocking_next(p), blocking_ready(p))
+    let (again, done) = (b.label(), b.label())
+    before := b.starts(b.size(0))
+    at := b.starts(b.global(.BlockingWakes, b.reference()))
+    b.place(again)
+    here := b.get(at)
+    b.leave(b.is_zero(here), done)
+    next := b.load(b.reference(), here, next_)
+    other := b.then(b.pair(.Equal, here, leaf))
+    last := b.get(before)
+    first := b.then(b.nonzero(last))
+    b.store(last, next_, next)
+    ended := b.otherwise(first)
+    b.set_global(.BlockingWakes, next)
+    b.place(ended)
+    b.store(here, next_, b.size(0))
+    b.store(here, ready, b.number(0))
+    b.jump(done)
+    b.place(other)
+    b.set(before, here)
+    b.set(at, next)
+    b.jump(again)
+    b.place(done)
+
+## The epoch of the wait cell `cell`.
+pub fn cell_epoch(b: &mut Rt, p: &Program, cell: u32) -> u32:
+    b.load(.I32, cell, epoch(p))

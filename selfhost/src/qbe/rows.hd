@@ -1,16 +1,59 @@
 ## Which of QBE's operations each instruction is, for those that are one.
-use pkg.qbe.ops
-use pkg.qbe.il.{F32, F64, I32, I64, V128}
+##
+## A row is a word: what an operation takes, plus the type that it gives, by its
+## number in a module, from the bit 16 on, plus the operation. They are written
+## as numbers, with their names beside them, for the compiler that builds the
+## stages keeps a list of those as bytes, and makes one of names by code.
+## `scripts/qbe-ops.sh` renews the numbers of the names.
 
 # What an operation takes: one operand, two, the second and then the first, two
 # with a count last, or one that a zero comes before. `NOT` is `TWO` with every
 # bit of its result turned.
-pub let ONE: u8 = 0
-pub let TWO: u8 = 1
-pub let SWAP: u8 = 2
-pub let SHIFT: u8 = 3
-pub let NEGATE: u8 = 4
-pub let NOT: u8 = 5
+pub let ONE: u32 = 0
+pub let TWO: u32 = 1 << 24
+pub let SWAP: u32 = 2 << 24
+pub let SHIFT: u32 = 3 << 24
+pub let NEGATE: u32 = 4 << 24
+pub let NOT: u32 = 5 << 24
+
+pub fn takes(row: u32) -> u32:
+    row & 0xFF00_0000
+
+pub fn type_of(row: u32) -> u8:
+    u8((row >> 16) & 0xFF)
+
+pub fn operation(row: u32) -> u32:
+    row & 0xFFFF
+
+## The type and the operation of each load, and the operation of each store, in
+## the order of their instructions.
+pub let LOADS: List[u32] = [
+    0x07F004A, # I32 LOAD
+    0x07E004A, # I64 LOAD
+    0x07D004A, # F32 LOAD
+    0x07C004A, # F64 LOAD
+    0x07F0044, # I32 LOADSB
+    0x07F0045, # I32 LOADUB
+    0x07F0046, # I32 LOADSH
+    0x07F0047, # I32 LOADUH
+    0x07E0044, # I64 LOADSB
+    0x07E0045, # I64 LOADUB
+    0x07E0046, # I64 LOADSH
+    0x07E0047, # I64 LOADUH
+    0x07E0048, # I64 LOADSW
+    0x07E0049, # I64 LOADUW
+]
+pub let STORES: List[u32] = [
+    0x000003F, # STOREW
+    0x0000040, # STOREL
+    0x0000041, # STORES
+    0x0000042, # STORED
+    0x000003D, # STOREB
+    0x000003E, # STOREH
+    0x000003D, # STOREB
+    0x000003E, # STOREH
+    0x000003F, # STOREW
+]
 
 ## The first instruction of [`SCALARS`].
 pub let FIRST_SCALAR: u32 = 0x5B
@@ -18,375 +61,510 @@ pub let FIRST_SCALAR: u32 = 0x5B
 ## The instructions from `f32.eq` to `i64.extend32_s` by number: what each
 ## takes, the type that it gives, and its operation, empty for one that is more
 ## (`pkg.qbe.arithmetic`).
-pub let SCALARS: List[(u8, u8, u32)] = [
-    (TWO, I32, ops.CEQS),
-    (TWO, I32, ops.CNES),
-    (TWO, I32, ops.CLTS),
-    (TWO, I32, ops.CGTS),
-    (TWO, I32, ops.CLES),
-    (TWO, I32, ops.CGES),
-    (TWO, I32, ops.CEQD),
-    (TWO, I32, ops.CNED),
-    (TWO, I32, ops.CLTD),
-    (TWO, I32, ops.CGTD),
-    (TWO, I32, ops.CLED),
-    (TWO, I32, ops.CGED),
-    (ONE, I32, ops.LZCNT),
-    (ONE, I32, ops.TZCNT),
-    (ONE, I32, ops.POPCNT),
-    (TWO, I32, ops.ADD),
-    (TWO, I32, ops.SUB),
-    (TWO, I32, ops.MUL),
-    (TWO, I32, ops.NONE),
-    (TWO, I32, ops.NONE),
-    (TWO, I32, ops.NONE),
-    (TWO, I32, ops.NONE),
-    (TWO, I32, ops.AND),
-    (TWO, I32, ops.OR),
-    (TWO, I32, ops.XOR),
-    (SHIFT, I32, ops.SHL),
-    (SHIFT, I32, ops.SAR),
-    (SHIFT, I32, ops.SHR),
-    (SHIFT, I32, ops.ROTL),
-    (SHIFT, I32, ops.ROTR),
-    (ONE, I64, ops.LZCNT),
-    (ONE, I64, ops.TZCNT),
-    (ONE, I64, ops.POPCNT),
-    (TWO, I64, ops.ADD),
-    (TWO, I64, ops.SUB),
-    (TWO, I64, ops.MUL),
-    (TWO, I64, ops.NONE),
-    (TWO, I64, ops.NONE),
-    (TWO, I64, ops.NONE),
-    (TWO, I64, ops.NONE),
-    (TWO, I64, ops.AND),
-    (TWO, I64, ops.OR),
-    (TWO, I64, ops.XOR),
-    (SHIFT, I64, ops.SHL),
-    (SHIFT, I64, ops.SAR),
-    (SHIFT, I64, ops.SHR),
-    (SHIFT, I64, ops.ROTL),
-    (SHIFT, I64, ops.ROTR),
-    (ONE, F32, ops.FABS),
-    (ONE, F32, ops.NEG),
-    (ONE, F32, ops.CEIL),
-    (ONE, F32, ops.FLOOR),
-    (ONE, F32, ops.FTRUNC),
-    (ONE, F32, ops.RINT),
-    (ONE, F32, ops.SQRT),
-    (TWO, F32, ops.ADD),
-    (TWO, F32, ops.SUB),
-    (TWO, F32, ops.MUL),
-    (TWO, F32, ops.DIV),
-    (TWO, F32, ops.FMIN),
-    (TWO, F32, ops.FMAX),
-    (TWO, F32, ops.FCOPYSIGN),
-    (ONE, F64, ops.FABS),
-    (ONE, F64, ops.NEG),
-    (ONE, F64, ops.CEIL),
-    (ONE, F64, ops.FLOOR),
-    (ONE, F64, ops.FTRUNC),
-    (ONE, F64, ops.RINT),
-    (ONE, F64, ops.SQRT),
-    (TWO, F64, ops.ADD),
-    (TWO, F64, ops.SUB),
-    (TWO, F64, ops.MUL),
-    (TWO, F64, ops.DIV),
-    (TWO, F64, ops.FMIN),
-    (TWO, F64, ops.FMAX),
-    (TWO, F64, ops.FCOPYSIGN),
-    (ONE, I32, ops.TRUNCL),
-    (ONE, I32, ops.NONE),
-    (ONE, I32, ops.NONE),
-    (ONE, I32, ops.NONE),
-    (ONE, I32, ops.NONE),
-    (ONE, I64, ops.EXTSW),
-    (ONE, I64, ops.EXTUW),
-    (ONE, I64, ops.NONE),
-    (ONE, I64, ops.NONE),
-    (ONE, I64, ops.NONE),
-    (ONE, I64, ops.NONE),
-    (ONE, F32, ops.SWTOF),
-    (ONE, F32, ops.UWTOF),
-    (ONE, F32, ops.SLTOF),
-    (ONE, F32, ops.ULTOF),
-    (ONE, F32, ops.TRUNCD),
-    (ONE, F64, ops.SWTOF),
-    (ONE, F64, ops.UWTOF),
-    (ONE, F64, ops.SLTOF),
-    (ONE, F64, ops.ULTOF),
-    (ONE, F64, ops.EXTS),
-    (ONE, I32, ops.CAST),
-    (ONE, I64, ops.CAST),
-    (ONE, F32, ops.CAST),
-    (ONE, F64, ops.CAST),
-    (ONE, I32, ops.EXTSB),
-    (ONE, I32, ops.EXTSH),
-    (ONE, I64, ops.EXTSB),
-    (ONE, I64, ops.EXTSH),
-    (ONE, I64, ops.EXTSW),
+pub let SCALARS: List[u32] = [
+    0x17F002D, # TWO I32 CEQS
+    0x17F0032, # TWO I32 CNES
+    0x17F0031, # TWO I32 CLTS
+    0x17F002F, # TWO I32 CGTS
+    0x17F0030, # TWO I32 CLES
+    0x17F002E, # TWO I32 CGES
+    0x17F0035, # TWO I32 CEQD
+    0x17F003A, # TWO I32 CNED
+    0x17F0039, # TWO I32 CLTD
+    0x17F0037, # TWO I32 CGTD
+    0x17F0038, # TWO I32 CLED
+    0x17F0036, # TWO I32 CGED
+    0x07F0016, # ONE I32 LZCNT
+    0x07F0015, # ONE I32 TZCNT
+    0x07F0017, # ONE I32 POPCNT
+    0x17F0001, # TWO I32 ADD
+    0x17F0002, # TWO I32 SUB
+    0x17F000C, # TWO I32 MUL
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x17F000E, # TWO I32 AND
+    0x17F000F, # TWO I32 OR
+    0x17F0010, # TWO I32 XOR
+    0x37F0013, # SHIFT I32 SHL
+    0x37F0011, # SHIFT I32 SAR
+    0x37F0012, # SHIFT I32 SHR
+    0x37F0061, # SHIFT I32 ROTL
+    0x37F0014, # SHIFT I32 ROTR
+    0x07E0016, # ONE I64 LZCNT
+    0x07E0015, # ONE I64 TZCNT
+    0x07E0017, # ONE I64 POPCNT
+    0x17E0001, # TWO I64 ADD
+    0x17E0002, # TWO I64 SUB
+    0x17E000C, # TWO I64 MUL
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x17E000E, # TWO I64 AND
+    0x17E000F, # TWO I64 OR
+    0x17E0010, # TWO I64 XOR
+    0x37E0013, # SHIFT I64 SHL
+    0x37E0011, # SHIFT I64 SAR
+    0x37E0012, # SHIFT I64 SHR
+    0x37E0061, # SHIFT I64 ROTL
+    0x37E0014, # SHIFT I64 ROTR
+    0x07D0065, # ONE F32 FABS
+    0x07D0003, # ONE F32 NEG
+    0x07D0006, # ONE F32 CEIL
+    0x07D0005, # ONE F32 FLOOR
+    0x07D0007, # ONE F32 FTRUNC
+    0x07D0060, # ONE F32 RINT
+    0x07D0004, # ONE F32 SQRT
+    0x17D0001, # TWO F32 ADD
+    0x17D0002, # TWO F32 SUB
+    0x17D000C, # TWO F32 MUL
+    0x17D0008, # TWO F32 DIV
+    0x17D0067, # TWO F32 FMIN
+    0x17D0068, # TWO F32 FMAX
+    0x17D0066, # TWO F32 FCOPYSIGN
+    0x07C0065, # ONE F64 FABS
+    0x07C0003, # ONE F64 NEG
+    0x07C0006, # ONE F64 CEIL
+    0x07C0005, # ONE F64 FLOOR
+    0x07C0007, # ONE F64 FTRUNC
+    0x07C0060, # ONE F64 RINT
+    0x07C0004, # ONE F64 SQRT
+    0x17C0001, # TWO F64 ADD
+    0x17C0002, # TWO F64 SUB
+    0x17C000C, # TWO F64 MUL
+    0x17C0008, # TWO F64 DIV
+    0x17C0067, # TWO F64 FMIN
+    0x17C0068, # TWO F64 FMAX
+    0x17C0066, # TWO F64 FCOPYSIGN
+    0x07F0062, # ONE I32 TRUNCL
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x07E0053, # ONE I64 EXTSW
+    0x07E0054, # ONE I64 EXTUW
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x07D005B, # ONE F32 SWTOF
+    0x07D005C, # ONE F32 UWTOF
+    0x07D005D, # ONE F32 SLTOF
+    0x07D005E, # ONE F32 ULTOF
+    0x07D0056, # ONE F32 TRUNCD
+    0x07C005B, # ONE F64 SWTOF
+    0x07C005C, # ONE F64 UWTOF
+    0x07C005D, # ONE F64 SLTOF
+    0x07C005E, # ONE F64 ULTOF
+    0x07C0055, # ONE F64 EXTS
+    0x07F005F, # ONE I32 CAST
+    0x07E005F, # ONE I64 CAST
+    0x07D005F, # ONE F32 CAST
+    0x07C005F, # ONE F64 CAST
+    0x07F004F, # ONE I32 EXTSB
+    0x07F0051, # ONE I32 EXTSH
+    0x07E004F, # ONE I64 EXTSB
+    0x07E0051, # ONE I64 EXTSH
+    0x07E0053, # ONE I64 EXTSW
 ]
 
 ## The conversions of floats that clamp, from `i32.trunc_sat_f32_s` on.
-pub let CLAMPS: List[u32] = [ops.STOSIS, ops.STOUIS, ops.DTOSIS, ops.DTOUIS]
+pub let CLAMPS: List[u32] = [
+    0x07F0069, # I32 STOSIS
+    0x07F006A, # I32 STOUIS
+    0x07F006B, # I32 DTOSIS
+    0x07F006C, # I32 DTOUIS
+    0x07E0069, # I64 STOSIS
+    0x07E006A, # I64 STOUIS
+    0x07E006B, # I64 DTOSIS
+    0x07E006C, # I64 DTOUIS
+]
 
 ## The instructions of vectors by number, as in [`SCALARS`]. An empty operation
 ## is that of an instruction with more than operands, or of none.
-pub let VECTORS: List[(u8, u8, u32)] = [
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VSWIZ),
-    (ONE, V128, ops.VSPLAT8),
-    (ONE, V128, ops.VSPLAT16),
-    (ONE, V128, ops.VSPLAT32),
-    (ONE, V128, ops.VSPLAT64),
-    (ONE, V128, ops.VSPLATS),
-    (ONE, V128, ops.VSPLATD),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VEQ8),
-    (NOT, V128, ops.VEQ8),
-    (SWAP, V128, ops.VGTS8),
-    (SWAP, V128, ops.VGTU8),
-    (TWO, V128, ops.VGTS8),
-    (TWO, V128, ops.VGTU8),
-    (SWAP, V128, ops.VGES8),
-    (SWAP, V128, ops.VGEU8),
-    (TWO, V128, ops.VGES8),
-    (TWO, V128, ops.VGEU8),
-    (TWO, V128, ops.VEQ16),
-    (NOT, V128, ops.VEQ16),
-    (SWAP, V128, ops.VGTS16),
-    (SWAP, V128, ops.VGTU16),
-    (TWO, V128, ops.VGTS16),
-    (TWO, V128, ops.VGTU16),
-    (SWAP, V128, ops.VGES16),
-    (SWAP, V128, ops.VGEU16),
-    (TWO, V128, ops.VGES16),
-    (TWO, V128, ops.VGEU16),
-    (TWO, V128, ops.VEQ32),
-    (NOT, V128, ops.VEQ32),
-    (SWAP, V128, ops.VGTS32),
-    (SWAP, V128, ops.VGTU32),
-    (TWO, V128, ops.VGTS32),
-    (TWO, V128, ops.VGTU32),
-    (SWAP, V128, ops.VGES32),
-    (SWAP, V128, ops.VGEU32),
-    (TWO, V128, ops.VGES32),
-    (TWO, V128, ops.VGEU32),
-    (TWO, V128, ops.VFEQ32),
-    (TWO, V128, ops.VFNE32),
-    (TWO, V128, ops.VFLT32),
-    (SWAP, V128, ops.VFLT32),
-    (TWO, V128, ops.VFLE32),
-    (SWAP, V128, ops.VFLE32),
-    (TWO, V128, ops.VFEQ64),
-    (TWO, V128, ops.VFNE64),
-    (TWO, V128, ops.VFLT64),
-    (SWAP, V128, ops.VFLT64),
-    (TWO, V128, ops.VFLE64),
-    (SWAP, V128, ops.VFLE64),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VAND),
-    (TWO, V128, ops.VANDN),
-    (TWO, V128, ops.VOR),
-    (TWO, V128, ops.VXOR),
-    (ONE, V128, ops.NONE),
-    (ONE, I32, ops.VANY),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.VTRUNCD),
-    (ONE, V128, ops.VEXTS),
-    (ONE, V128, ops.VABS8),
-    (NEGATE, V128, ops.VSUB8),
-    (ONE, V128, ops.VPOPCNT8),
-    (ONE, I32, ops.VALL8),
-    (ONE, I32, ops.VMASK8),
-    (TWO, V128, ops.VNARS16),
-    (TWO, V128, ops.VNARU16),
-    (ONE, V128, ops.VFCEIL32),
-    (ONE, V128, ops.VFFLOOR32),
-    (ONE, V128, ops.VFTRUNC32),
-    (ONE, V128, ops.VFRINT32),
-    (SHIFT, V128, ops.VSHL8),
-    (SHIFT, V128, ops.VSAR8),
-    (SHIFT, V128, ops.VSHR8),
-    (TWO, V128, ops.VADD8),
-    (TWO, V128, ops.VADDSS8),
-    (TWO, V128, ops.VADDUS8),
-    (TWO, V128, ops.VSUB8),
-    (TWO, V128, ops.VSUBSS8),
-    (TWO, V128, ops.VSUBUS8),
-    (ONE, V128, ops.VFCEIL64),
-    (ONE, V128, ops.VFFLOOR64),
-    (TWO, V128, ops.VMINS8),
-    (TWO, V128, ops.VMINU8),
-    (TWO, V128, ops.VMAXS8),
-    (TWO, V128, ops.VMAXU8),
-    (ONE, V128, ops.VFTRUNC64),
-    (TWO, V128, ops.VAVGU8),
-    (ONE, V128, ops.VPAIRS8),
-    (ONE, V128, ops.VPAIRU8),
-    (ONE, V128, ops.VPAIRS16),
-    (ONE, V128, ops.VPAIRU16),
-    (ONE, V128, ops.VABS16),
-    (NEGATE, V128, ops.VSUB16),
-    (TWO, V128, ops.VMULQ15),
-    (ONE, I32, ops.VALL16),
-    (ONE, I32, ops.VMASK16),
-    (TWO, V128, ops.VNARS32),
-    (TWO, V128, ops.VNARU32),
-    (ONE, V128, ops.VEXTLS8),
-    (ONE, V128, ops.VEXTHS8),
-    (ONE, V128, ops.VEXTLU8),
-    (ONE, V128, ops.VEXTHU8),
-    (SHIFT, V128, ops.VSHL16),
-    (SHIFT, V128, ops.VSAR16),
-    (SHIFT, V128, ops.VSHR16),
-    (TWO, V128, ops.VADD16),
-    (TWO, V128, ops.VADDSS16),
-    (TWO, V128, ops.VADDUS16),
-    (TWO, V128, ops.VSUB16),
-    (TWO, V128, ops.VSUBSS16),
-    (TWO, V128, ops.VSUBUS16),
-    (ONE, V128, ops.VFRINT64),
-    (TWO, V128, ops.VMUL16),
-    (TWO, V128, ops.VMINS16),
-    (TWO, V128, ops.VMINU16),
-    (TWO, V128, ops.VMAXS16),
-    (TWO, V128, ops.VMAXU16),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VAVGU16),
-    (TWO, V128, ops.VMULLS8),
-    (TWO, V128, ops.VMULHS8),
-    (TWO, V128, ops.VMULLU8),
-    (TWO, V128, ops.VMULHU8),
-    (ONE, V128, ops.VABS32),
-    (NEGATE, V128, ops.VSUB32),
-    (ONE, V128, ops.NONE),
-    (ONE, I32, ops.VALL32),
-    (ONE, I32, ops.VMASK32),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.VEXTLS16),
-    (ONE, V128, ops.VEXTHS16),
-    (ONE, V128, ops.VEXTLU16),
-    (ONE, V128, ops.VEXTHU16),
-    (SHIFT, V128, ops.VSHL32),
-    (SHIFT, V128, ops.VSAR32),
-    (SHIFT, V128, ops.VSHR32),
-    (TWO, V128, ops.VADD32),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VSUB32),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VMUL32),
-    (TWO, V128, ops.VMINS32),
-    (TWO, V128, ops.VMINU32),
-    (TWO, V128, ops.VMAXS32),
-    (TWO, V128, ops.VMAXU32),
-    (TWO, V128, ops.VDOT16),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VMULLS16),
-    (TWO, V128, ops.VMULHS16),
-    (TWO, V128, ops.VMULLU16),
-    (TWO, V128, ops.VMULHU16),
-    (ONE, V128, ops.VABS64),
-    (NEGATE, V128, ops.VSUB64),
-    (ONE, V128, ops.NONE),
-    (ONE, I32, ops.VALL64),
-    (ONE, I32, ops.VMASK64),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.VEXTLS32),
-    (ONE, V128, ops.VEXTHS32),
-    (ONE, V128, ops.VEXTLU32),
-    (ONE, V128, ops.VEXTHU32),
-    (SHIFT, V128, ops.VSHL64),
-    (SHIFT, V128, ops.VSAR64),
-    (SHIFT, V128, ops.VSHR64),
-    (TWO, V128, ops.VADD64),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VSUB64),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.NONE),
-    (TWO, V128, ops.VMUL64),
-    (TWO, V128, ops.VEQ64),
-    (NOT, V128, ops.VEQ64),
-    (SWAP, V128, ops.VGTS64),
-    (TWO, V128, ops.VGTS64),
-    (SWAP, V128, ops.VGES64),
-    (TWO, V128, ops.VGES64),
-    (TWO, V128, ops.VMULLS32),
-    (TWO, V128, ops.VMULHS32),
-    (TWO, V128, ops.VMULLU32),
-    (TWO, V128, ops.VMULHU32),
-    (ONE, V128, ops.VFABS32),
-    (ONE, V128, ops.VFNEG32),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.VFSQRT32),
-    (TWO, V128, ops.VFADD32),
-    (TWO, V128, ops.VFSUB32),
-    (TWO, V128, ops.VFMUL32),
-    (TWO, V128, ops.VFDIV32),
-    (TWO, V128, ops.VFMIN32),
-    (TWO, V128, ops.VFMAX32),
-    (TWO, V128, ops.VFPMIN32),
-    (TWO, V128, ops.VFPMAX32),
-    (ONE, V128, ops.VFABS64),
-    (ONE, V128, ops.VFNEG64),
-    (ONE, V128, ops.NONE),
-    (ONE, V128, ops.VFSQRT64),
-    (TWO, V128, ops.VFADD64),
-    (TWO, V128, ops.VFSUB64),
-    (TWO, V128, ops.VFMUL64),
-    (TWO, V128, ops.VFDIV64),
-    (TWO, V128, ops.VFMIN64),
-    (TWO, V128, ops.VFMAX64),
-    (TWO, V128, ops.VFPMIN64),
-    (TWO, V128, ops.VFPMAX64),
-    (ONE, V128, ops.VSTOSIS),
-    (ONE, V128, ops.VSTOUIS),
-    (ONE, V128, ops.VSWTOFS),
-    (ONE, V128, ops.VUWTOFS),
-    (ONE, V128, ops.VDTOSIS),
-    (ONE, V128, ops.VDTOUIS),
-    (ONE, V128, ops.VSWTOFD),
-    (ONE, V128, ops.VUWTOFD),
+pub let VECTORS: List[u32] = [
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x17B00DE, # TWO V128 VSWIZ
+    0x07B00D8, # ONE V128 VSPLAT8
+    0x07B00D9, # ONE V128 VSPLAT16
+    0x07B00DA, # ONE V128 VSPLAT32
+    0x07B00DB, # ONE V128 VSPLAT64
+    0x07B00DC, # ONE V128 VSPLATS
+    0x07B00DD, # ONE V128 VSPLATD
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x17B00A3, # TWO V128 VEQ8
+    0x57B00A3, # NOT V128 VEQ8
+    0x27B00A7, # SWAP V128 VGTS8
+    0x27B00AF, # SWAP V128 VGTU8
+    0x17B00A7, # TWO V128 VGTS8
+    0x17B00AF, # TWO V128 VGTU8
+    0x27B00AB, # SWAP V128 VGES8
+    0x27B00B2, # SWAP V128 VGEU8
+    0x17B00AB, # TWO V128 VGES8
+    0x17B00B2, # TWO V128 VGEU8
+    0x17B00A4, # TWO V128 VEQ16
+    0x57B00A4, # NOT V128 VEQ16
+    0x27B00A8, # SWAP V128 VGTS16
+    0x27B00B0, # SWAP V128 VGTU16
+    0x17B00A8, # TWO V128 VGTS16
+    0x17B00B0, # TWO V128 VGTU16
+    0x27B00AC, # SWAP V128 VGES16
+    0x27B00B3, # SWAP V128 VGEU16
+    0x17B00AC, # TWO V128 VGES16
+    0x17B00B3, # TWO V128 VGEU16
+    0x17B00A5, # TWO V128 VEQ32
+    0x57B00A5, # NOT V128 VEQ32
+    0x27B00A9, # SWAP V128 VGTS32
+    0x27B00B1, # SWAP V128 VGTU32
+    0x17B00A9, # TWO V128 VGTS32
+    0x17B00B1, # TWO V128 VGTU32
+    0x27B00AD, # SWAP V128 VGES32
+    0x27B00B4, # SWAP V128 VGEU32
+    0x17B00AD, # TWO V128 VGES32
+    0x17B00B4, # TWO V128 VGEU32
+    0x17B0113, # TWO V128 VFEQ32
+    0x17B0115, # TWO V128 VFNE32
+    0x17B0117, # TWO V128 VFLT32
+    0x27B0117, # SWAP V128 VFLT32
+    0x17B0119, # TWO V128 VFLE32
+    0x27B0119, # SWAP V128 VFLE32
+    0x17B0114, # TWO V128 VFEQ64
+    0x17B0116, # TWO V128 VFNE64
+    0x17B0118, # TWO V128 VFLT64
+    0x27B0118, # SWAP V128 VFLT64
+    0x17B011A, # TWO V128 VFLE64
+    0x27B011A, # SWAP V128 VFLE64
+    0x0000000, # NONE
+    0x17B006D, # TWO V128 VAND
+    0x17B0070, # TWO V128 VANDN
+    0x17B006E, # TWO V128 VOR
+    0x17B006F, # TWO V128 VXOR
+    0x0000000, # NONE
+    0x07F00F0, # ONE I32 VANY
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x07B0124, # ONE V128 VTRUNCD
+    0x07B0123, # ONE V128 VEXTS
+    0x07B0092, # ONE V128 VABS8
+    0x47B0075, # NEGATE V128 VSUB8
+    0x07B0096, # ONE V128 VPOPCNT8
+    0x07F00F1, # ONE I32 VALL8
+    0x07F00EC, # ONE I32 VMASK8
+    0x17B00D3, # TWO V128 VNARS16
+    0x17B00D5, # TWO V128 VNARU16
+    0x07B010D, # ONE V128 VFCEIL32
+    0x07B010B, # ONE V128 VFFLOOR32
+    0x07B010F, # ONE V128 VFTRUNC32
+    0x07B0111, # ONE V128 VFRINT32
+    0x37B0097, # SHIFT V128 VSHL8
+    0x37B009B, # SHIFT V128 VSAR8
+    0x37B009F, # SHIFT V128 VSHR8
+    0x17B0071, # TWO V128 VADD8
+    0x17B007C, # TWO V128 VADDSS8
+    0x17B007E, # TWO V128 VADDUS8
+    0x17B0075, # TWO V128 VSUB8
+    0x17B0080, # TWO V128 VSUBSS8
+    0x17B0082, # TWO V128 VSUBUS8
+    0x07B010E, # ONE V128 VFCEIL64
+    0x07B010C, # ONE V128 VFFLOOR64
+    0x17B0084, # TWO V128 VMINS8
+    0x17B0087, # TWO V128 VMINU8
+    0x17B008A, # TWO V128 VMAXS8
+    0x17B008D, # TWO V128 VMAXU8
+    0x07B0110, # ONE V128 VFTRUNC64
+    0x17B0090, # TWO V128 VAVGU8
+    0x07B00CD, # ONE V128 VPAIRS8
+    0x07B00CF, # ONE V128 VPAIRU8
+    0x07B00CE, # ONE V128 VPAIRS16
+    0x07B00D0, # ONE V128 VPAIRU16
+    0x07B0093, # ONE V128 VABS16
+    0x47B0076, # NEGATE V128 VSUB16
+    0x17B00D2, # TWO V128 VMULQ15
+    0x07F00F2, # ONE I32 VALL16
+    0x07F00ED, # ONE I32 VMASK16
+    0x17B00D4, # TWO V128 VNARS32
+    0x17B00D6, # TWO V128 VNARU32
+    0x07B00B5, # ONE V128 VEXTLS8
+    0x07B00B8, # ONE V128 VEXTHS8
+    0x07B00BB, # ONE V128 VEXTLU8
+    0x07B00BE, # ONE V128 VEXTHU8
+    0x37B0098, # SHIFT V128 VSHL16
+    0x37B009C, # SHIFT V128 VSAR16
+    0x37B00A0, # SHIFT V128 VSHR16
+    0x17B0072, # TWO V128 VADD16
+    0x17B007D, # TWO V128 VADDSS16
+    0x17B007F, # TWO V128 VADDUS16
+    0x17B0076, # TWO V128 VSUB16
+    0x17B0081, # TWO V128 VSUBSS16
+    0x17B0083, # TWO V128 VSUBUS16
+    0x07B0112, # ONE V128 VFRINT64
+    0x17B0079, # TWO V128 VMUL16
+    0x17B0085, # TWO V128 VMINS16
+    0x17B0088, # TWO V128 VMINU16
+    0x17B008B, # TWO V128 VMAXS16
+    0x17B008E, # TWO V128 VMAXU16
+    0x0000000, # NONE
+    0x17B0091, # TWO V128 VAVGU16
+    0x17B00C1, # TWO V128 VMULLS8
+    0x17B00C4, # TWO V128 VMULHS8
+    0x17B00C7, # TWO V128 VMULLU8
+    0x17B00CA, # TWO V128 VMULHU8
+    0x07B0094, # ONE V128 VABS32
+    0x47B0077, # NEGATE V128 VSUB32
+    0x0000000, # NONE
+    0x07F00F3, # ONE I32 VALL32
+    0x07F00EE, # ONE I32 VMASK32
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x07B00B6, # ONE V128 VEXTLS16
+    0x07B00B9, # ONE V128 VEXTHS16
+    0x07B00BC, # ONE V128 VEXTLU16
+    0x07B00BF, # ONE V128 VEXTHU16
+    0x37B0099, # SHIFT V128 VSHL32
+    0x37B009D, # SHIFT V128 VSAR32
+    0x37B00A1, # SHIFT V128 VSHR32
+    0x17B0073, # TWO V128 VADD32
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x17B0077, # TWO V128 VSUB32
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x17B007A, # TWO V128 VMUL32
+    0x17B0086, # TWO V128 VMINS32
+    0x17B0089, # TWO V128 VMINU32
+    0x17B008C, # TWO V128 VMAXS32
+    0x17B008F, # TWO V128 VMAXU32
+    0x17B00D1, # TWO V128 VDOT16
+    0x0000000, # NONE
+    0x17B00C2, # TWO V128 VMULLS16
+    0x17B00C5, # TWO V128 VMULHS16
+    0x17B00C8, # TWO V128 VMULLU16
+    0x17B00CB, # TWO V128 VMULHU16
+    0x07B0095, # ONE V128 VABS64
+    0x47B0078, # NEGATE V128 VSUB64
+    0x0000000, # NONE
+    0x07F00F4, # ONE I32 VALL64
+    0x07F00EF, # ONE I32 VMASK64
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x07B00B7, # ONE V128 VEXTLS32
+    0x07B00BA, # ONE V128 VEXTHS32
+    0x07B00BD, # ONE V128 VEXTLU32
+    0x07B00C0, # ONE V128 VEXTHU32
+    0x37B009A, # SHIFT V128 VSHL64
+    0x37B009E, # SHIFT V128 VSAR64
+    0x37B00A2, # SHIFT V128 VSHR64
+    0x17B0074, # TWO V128 VADD64
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x17B0078, # TWO V128 VSUB64
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x0000000, # NONE
+    0x17B007B, # TWO V128 VMUL64
+    0x17B00A6, # TWO V128 VEQ64
+    0x57B00A6, # NOT V128 VEQ64
+    0x27B00AA, # SWAP V128 VGTS64
+    0x17B00AA, # TWO V128 VGTS64
+    0x27B00AE, # SWAP V128 VGES64
+    0x17B00AE, # TWO V128 VGES64
+    0x17B00C3, # TWO V128 VMULLS32
+    0x17B00C6, # TWO V128 VMULHS32
+    0x17B00C9, # TWO V128 VMULLU32
+    0x17B00CC, # TWO V128 VMULHU32
+    0x07B0105, # ONE V128 VFABS32
+    0x07B0107, # ONE V128 VFNEG32
+    0x0000000, # NONE
+    0x07B0109, # ONE V128 VFSQRT32
+    0x17B00F5, # TWO V128 VFADD32
+    0x17B00F7, # TWO V128 VFSUB32
+    0x17B00F9, # TWO V128 VFMUL32
+    0x17B00FB, # TWO V128 VFDIV32
+    0x17B00FD, # TWO V128 VFMIN32
+    0x17B00FF, # TWO V128 VFMAX32
+    0x17B0101, # TWO V128 VFPMIN32
+    0x17B0103, # TWO V128 VFPMAX32
+    0x07B0106, # ONE V128 VFABS64
+    0x07B0108, # ONE V128 VFNEG64
+    0x0000000, # NONE
+    0x07B010A, # ONE V128 VFSQRT64
+    0x17B00F6, # TWO V128 VFADD64
+    0x17B00F8, # TWO V128 VFSUB64
+    0x17B00FA, # TWO V128 VFMUL64
+    0x17B00FC, # TWO V128 VFDIV64
+    0x17B00FE, # TWO V128 VFMIN64
+    0x17B0100, # TWO V128 VFMAX64
+    0x17B0102, # TWO V128 VFPMIN64
+    0x17B0104, # TWO V128 VFPMAX64
+    0x07B011F, # ONE V128 VSTOSIS
+    0x07B0120, # ONE V128 VSTOUIS
+    0x07B011B, # ONE V128 VSWTOFS
+    0x07B011C, # ONE V128 VUWTOFS
+    0x07B0121, # ONE V128 VDTOSIS
+    0x07B0122, # ONE V128 VDTOUIS
+    0x07B011D, # ONE V128 VSWTOFD
+    0x07B011E, # ONE V128 VUWTOFD
 ]
+
+## The atomic operations on a byte, which those on 2, 4 and 8 follow, and the
+## types and the widths that each has, in the order of their instructions.
+pub let ATOMICS: List[u32] = [
+    0x0000125, # ATLOAD8
+    0x0000129, # ATSTORE8
+    0x000012D, # ATADD8
+    0x0000131, # ATSUB8
+    0x0000135, # ATAND8
+    0x0000139, # ATOR8
+    0x000013D, # ATXOR8
+    0x0000141, # ATSWAP8
+    0x0000145, # ATCAS8
+]
+pub let WIDTHS: List[u32] = [
+    0x07F0002, # I32 2
+    0x07E0003, # I64 3
+    0x07F0000, # I32
+    0x07F0001, # I32 1
+    0x07E0000, # I64
+    0x07E0001, # I64 1
+    0x07E0002, # I64 2
+]
+
+## By the lanes of a vector, of 8 to 64 bits: the operations that load one, make
+## all of one, put one in, take it out, and store one.
+pub let LOAD_ONE: List[u32] = [
+    0x07F0045, # I32 LOADUB
+    0x07F0047, # I32 LOADUH
+    0x07F004A, # I32 LOAD
+    0x07E004A, # I64 LOAD
+]
+pub let SPLAT: List[u32] = [
+    0x00000D8, # VSPLAT8
+    0x00000D9, # VSPLAT16
+    0x00000DA, # VSPLAT32
+    0x00000DB, # VSPLAT64
+]
+pub let PUT: List[u32] = [
+    0x00000E0, # VINS8
+    0x00000E1, # VINS16
+    0x00000E2, # VINS32
+    0x00000E3, # VINS64
+]
+pub let GET: List[u32] = [
+    0x00000E7, # VGET8U
+    0x00000E9, # VGET16U
+    0x00000EA, # VGET32
+    0x00000EB, # VGET64
+]
+pub let STORE_ONE: List[u32] = [
+    0x000003D, # STOREB
+    0x000003E, # STOREH
+    0x000003F, # STOREW
+    0x0000040, # STOREL
+]
+
+## The instructions that take a lane out or put one in, from
+## `i8x16.extract_lane_s` on: the lane's type and the operation, of which those that
+## take one out have the higher numbers.
+pub let TAKES: List[u32] = [
+    0x07F00E6, # I32 VGET8S
+    0x07F00E7, # I32 VGET8U
+    0x07F00E0, # I32 VINS8
+    0x07F00E8, # I32 VGET16S
+    0x07F00E9, # I32 VGET16U
+    0x07F00E1, # I32 VINS16
+    0x07F00EA, # I32 VGET32
+    0x07F00E2, # I32 VINS32
+    0x07E00EB, # I64 VGET64
+    0x07E00E3, # I64 VINS64
+    0x07D00EA, # F32 VGET32
+    0x07D00E4, # F32 VINSS
+    0x07C00EB, # F64 VGET64
+    0x07C00E5, # F64 VINSD
+]
+## The operations that widen the lanes of half a vector, from
+## `v128.load8x8_s` on.
+pub let WIDENS: List[u32] = [
+    0x00000B5, # VEXTLS8
+    0x00000BB, # VEXTLU8
+    0x00000B6, # VEXTLS16
+    0x00000BC, # VEXTLU16
+    0x00000B7, # VEXTLS32
+    0x00000BD, # VEXTLU32
+]
+
+## Integer comparisons in the order of their instructions, of 32 and of 64
+## bits.
+pub let COMPARISONS: List[u32] = [
+    0x0000019, # CEQW
+    0x000001A, # CNEW
+    0x000001E, # CSLTW
+    0x0000022, # CULTW
+    0x000001C, # CSGTW
+    0x0000020, # CUGTW
+    0x000001D, # CSLEW
+    0x0000021, # CULEW
+    0x000001B, # CSGEW
+    0x000001F, # CUGEW
+    0x0000023, # CEQL
+    0x0000024, # CNEL
+    0x0000028, # CSLTL
+    0x000002C, # CULTL
+    0x0000026, # CSGTL
+    0x000002A, # CUGTL
+    0x0000027, # CSLEL
+    0x000002B, # CULEL
+    0x0000025, # CSGEL
+    0x0000029, # CUGEL
+]
+## Each one's opposite, by its place there.
+pub let OPPOSITES: List[usize] = [
+    1, 0, 8, 9, 6, 7, 4, 5, 2, 3, 11, 10, 18, 19, 16, 17, 14, 15, 12, 13,
+]
+
+tests:
+    use std.testing.assert_equal
+    use pkg.qbe.ops
+
+    it("the numbers are those of the names"):
+        assert_equal(SCALARS[0], TWO | (0x7F << 16) | ops.CEQS)
+        assert_equal(COMPARISONS[19], ops.CUGEL)
+        assert_equal(takes(VECTORS[255]), ONE)
+        assert_equal(type_of(LOADS[13]), 0x7E)
+        assert_equal(operation(LOADS[13]), ops.LOADUW)

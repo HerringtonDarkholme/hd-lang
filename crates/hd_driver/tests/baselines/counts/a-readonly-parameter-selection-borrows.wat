@@ -3,18 +3,14 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $closure (result i32)
     ;; 38 |     fn(c, a, b):
-    i32.const 488 ;; &vtable[closure#1]
+    i32.const 376 ;; &vtable[closure#1]
   )
   (func $matched (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 16 |     selected := match k:
@@ -109,20 +105,6 @@
   )
   (func $keep (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 9 |     [s]
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
     i32.const 16
     call $alloc
     local.tee $block
@@ -131,36 +113,19 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.tee $block
+    local.tee $t0
     local.get $s.0
+    i32.store $heap
+    local.get $t0
     local.get $s.1
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 1
+    i32.const 1
   )
   (func $connected (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $d.0 i32) (param $d.1 i32) (result i32)
     ;; 27 |     x := if c: a else: b
@@ -243,7 +208,7 @@
     local.get $b.0
     i32.ge_u
     if
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     end
     local.set $a.0

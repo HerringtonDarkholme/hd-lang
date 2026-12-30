@@ -4,7 +4,7 @@
 ## them), and its numbers are these.
 use std.testing.{assert, assert_equal}
 use std.cmp.max
-use pkg.qbe.wasm.Module
+use pkg.qbe.module.Module
 use pkg.qbe.il.{F32, F64, I32, I64, V128}
 
 ## A 64-bit memory's length is below `1 << REACH_64`, and past it `PAST_64`
@@ -69,7 +69,7 @@ pub struct Layout:
     pub functions: List[i64]
     ## The first byte of the part, which holds the instance's number in its
     ## store, then the address of the numbers that code which records how often
-    ## it runs counts up, eight bytes each (`pkg.qbe.wasm.Module.counts`).
+    ## it runs counts up, eight bytes each (`pkg.qbe.module.Module.counts`).
     pub start: i64
 
 ## The layout of `module`, whose part of the heap ends at `end`. The globals

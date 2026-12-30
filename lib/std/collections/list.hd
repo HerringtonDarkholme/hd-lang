@@ -34,7 +34,7 @@
 ## assert_equal(["a", "b", "c"].join("-"), "a-b-c")
 ## ```
 
-use std.meta.inline
+use std.meta.{cold, inline}
 pub use std.rt.{collection_capacity_sum}
 use std.collections.sort.{DriftOrder, drift_sort, sort_storage, sort_storage_by}
 use std.format.DebugWriter
@@ -195,6 +195,13 @@ impl List[u8]:
 fn growth_capacity(current: usize, minimum: usize) -> usize:
     capacity := if current == 0: 4 else: current.checked_mul(2).unwrap_or(minimum)
     if capacity < minimum: minimum else: capacity
+
+# Makes room for one element more in a full `buffer`. One call is all that a push
+# has of it in its own code, as in Rust's `RawVec::grow_one`.
+@cold
+fn grow_one[T](buffer: &mut Buffer[T]) -> void:
+    current := buffer.capacity()
+    buffer.grow(growth_capacity(current, collection_capacity_sum(current, 1)))
 
 impl[T] List[T]:
     ## Returns an empty list.
@@ -568,7 +575,7 @@ impl[T] List[T]:
     pub fn push(&mut self, value: T) -> void:
         size := self.len()
         if self.buffer.capacity() <= size:
-            self.reserve_for(collection_capacity_sum(size, 1))
+            grow_one(&mut self.buffer)
         self.buffer.at(size).write(value)
         self.len = size + 1
 
@@ -2179,6 +2186,13 @@ impl[T] FromIterator[T] for List[T]:
                 .Some(item) => out.push(item)
                 .None => break
         out
+
+# What a push of a list literal is to the compiler, which has counted the
+# literal's items (`selfhost/src/opt/list_literal.hd`): `items` has room for one
+# more, which nothing here checks.
+fn push_in_room[T](items: &mut List[T], item: T) -> void:
+    items.buffer.at(items.len).write(item)
+    items.len += 1
 
 # Rust's `Vec::append_elements`: one reserve and one copy of the run's
 # bytes, which moves its items, whatever `T` is. `std.iter`'s literal

@@ -44,7 +44,8 @@ static int
 canelim(Fn *fn, Ins *i)
 {
 	return isalloc(i->op)
-	|| (!fn->traps && (isload(i->op) || isdivwl(i)));
+	|| (isload(i->op) && (!fn->traps || i->imm & LoadFree))
+	|| (!fn->traps && isdivwl(i));
 }
 
 typedef struct {

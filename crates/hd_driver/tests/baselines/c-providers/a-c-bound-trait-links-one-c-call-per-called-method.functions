@@ -13,13 +13,14 @@ std/rt.alloc/release_known#0
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
+std/collections.list/push_in_room#0 [i32]
 std/rt.bytes/write_signed_sized#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
@@ -44,16 +45,11 @@ std/rt.cycle/hold_room_slow#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [i32]
-std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.cycle/trace_resolved#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32]
 std/rt.cycle/collection_due#0
-std/collections.list/impl[T] List[T].reserve_for#0 [i32]
 std/rt.cycle/drop_root#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u8]
-std/rt.memory/impl[T] Buffer[T].grow#0 [i32]
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
 std/rt.alloc/allocation_pages#0
@@ -62,6 +58,7 @@ std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
+std/collections.list/push_in_room#0 [u8]
 std/rt.alloc/release_value#0 [List[i32]]
 std/rt.alloc/release_value#0 [List[u8]]
 rt:hd:Console/write_sync
@@ -79,10 +76,10 @@ rt:panic_with
 rt:release_spilled
 rt:frame_ensure
 rt:cancel_child
-rt:frame
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
+rt:frame
 rt:entry_init
 rt:collect_poll
 rt:wake_mark
@@ -112,6 +109,7 @@ rt:cycle_release
 rt:cycle_free
 rt:dec#3
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:alloc_class/1
 rt:alloc_class/3

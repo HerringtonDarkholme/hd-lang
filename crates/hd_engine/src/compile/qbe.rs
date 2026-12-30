@@ -245,24 +245,9 @@ mod tests {
     /// when cross-target hosts are not present.
     #[test]
     fn all_qbe_targets_compile_stage_il() -> Result<()> {
-        let mut parts = Vec::new();
-        let mut rest: &[u8] = include_bytes!(env!("HD_QBE_FILES"));
-        while let Some((length, after)) = rest.split_first_chunk() {
-            let (part, after) = after.split_at(u32::from_le_bytes(*length) as usize);
-            parts.push(part);
-            rest = after;
-        }
-        let [_wasm, _places, function_parts @ ..] = &parts[..] else {
-            return Err(Error::msg("qbe.files is truncated"));
-        };
+        let (_, _, parts) = super::super::translate::own_words()?;
         let mut func_ils: Vec<Vec<u32>> = Vec::new();
-        for bytes in function_parts {
-            let words: Vec<u32> = bytes
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|word| u32::from_le_bytes(*word))
-                .collect();
+        for words in &parts {
             let mut cursor = words.as_slice();
             while !cursor.is_empty() {
                 let len = cursor[3] as usize + 2;

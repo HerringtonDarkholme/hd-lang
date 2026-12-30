@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{Repl, build_linked_input, repl, text, with_session};
+use hd_base::EngineTarget::V8;
 use hd_host::internals::SessionExt;
 use hd_run::Outcome;
 use hd_testkit::Scratch;
@@ -81,6 +82,7 @@ fn a_session_runs_and_replays_the_same_on_node() {
     let mut base_added = None;
     with_session(|session, io| {
         let mut repl = repl(session);
+        repl.target = V8;
         for input in INPUTS {
             let built = repl.build(input);
             let (number, wasm) = (built.number, built.wasm.clone());
@@ -114,13 +116,13 @@ fn a_session_runs_and_replays_the_same_on_node() {
         let last = *numbers.last().expect("inputs");
         let failed: Vec<u32> = repl.failed().into_iter().filter(|n| *n <= last).collect();
         let start = hd_driver::Session::linked();
-        let mut base = build_linked_input(&repl.files, &repl.store, &start, &failed, last);
+        let mut base = build_linked_input(&repl.files, &repl.store, &start, &failed, last, V8);
         assert!(base.diags.is_empty(), "{}", base.render());
         base_wasm = base.wasm.take().expect("the base");
         write(&dir, "base.wasm", &base_wasm);
         let mut metadata = start;
         metadata.add(base.session_added.take().expect("linked metadata"));
-        let next = build_linked_input(&repl.files, &repl.store, &metadata, &failed, number);
+        let next = build_linked_input(&repl.files, &repl.store, &metadata, &failed, number, V8);
         assert!(next.diags.is_empty(), "{}", next.render());
         write(
             &dir,
@@ -171,6 +173,7 @@ fn a_session_runs_and_replays_the_same_on_node() {
             but_modules(&journal),
             "the rebuilt journal differs from the Node journal it replayed"
         );
+        repl.target = V8;
         repl.metadata = base_added.take().expect("the base's metadata");
         repl.next = *numbers.last().expect("inputs");
         for (n, t) in &texts {

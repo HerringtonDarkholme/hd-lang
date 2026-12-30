@@ -149,18 +149,18 @@
             local.set $provider0.vtable
             local.get $t1
             local.get $provider0.vtable
-            i32.store $heap offset=12
+            i32.store $heap offset=16
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $repeated.0
             i32.store $heap
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $repeated.1
             i32.store $heap offset=4
     ;; 15 |     f := size(&text)
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $t1
             i32.load $heap offset=4
             local.get $t1
@@ -170,7 +170,7 @@
     ;; 16 |     f!()
             local.get $t1
             local.get $provider0.vtable
-            i32.store $heap offset=16
+            i32.store $heap offset=20
     ;; 14 |     let text = "x".repeat(n)
           end
     ;; 16 |     f!()
@@ -197,7 +197,7 @@
                 local.set $t4
               else
                 local.get $t1
-                i32.load $heap offset=16
+                i32.load $heap offset=20
                 local.set $n
                 i32.const 0
                 local.set $t4
@@ -292,7 +292,7 @@
               end
             end
             local.get $t1
-            i32.load $heap offset=16
+            i32.load $heap offset=20
             local.tee $provider0
             if
               local.get $provider0
@@ -308,9 +308,9 @@
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.tee $provider0
             if
               local.get $provider0
@@ -332,6 +332,24 @@
           end
     ;; 14 |     let text = "x".repeat(n)
           local.get $t1
+          i32.load $heap offset=20
+          local.tee $n
+          if
+            local.get $n
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            global.get $tracing
+            i32.or
+            if
+              local.get $n
+              call $rt:release_known
+            end
+          end
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=20
+          local.get $t1
           i32.load $heap offset=16
           local.tee $n
           if
@@ -349,24 +367,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
-          local.get $t1
-          i32.load $heap offset=12
-          local.tee $n
-          if
-            local.get $n
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $n
-              call $rt:release_known
-            end
-          end
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=12
         end
         local.get $provider0
         local.get $frame
@@ -439,7 +439,7 @@
     global.set $stack
     return
   )
-  (func $later.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $later.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 14 |     let text = "x".repeat(n)
     local.get $t0
     call $rt:poll_check
@@ -468,64 +468,19 @@
     i32.and
     i32.store $heap offset=12
     local.get $t1
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
-      local.get $t2
+      i32.const 0
+      i32.const 0
       return
     end
-    i32.const 0
-    i32.const 0
-    return
-  )
-  (func $later.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
-    ;; 14 |     let text = "x".repeat(n)
-    global.get $ab_seen
-    i32.const 0
-    global.set $ab_seen
-    local.set $t0
-    block
-      local.get $t1
-      call $rt:cancel_check
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.load $heap offset=8
-      i32.eqz
-      br_if 0
-      local.get $t1
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 16
-      i32.or
-      i32.store $heap offset=12
-      local.get $t1
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      call $later'1
-      local.set $t2
-      drop
-      local.get $t2
-      i32.eqz
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const -17
-        i32.and
-        i32.store $heap offset=12
-      end
-    end
-    local.get $t1
     local.get $t0
-    call $rt:cancel_leave
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t2
   )
   (func $later.drop (param $t0 i32) (local $t1 i32)
     ;; 14 |     let text = "x".repeat(n)
@@ -540,10 +495,9 @@
     end
     local.get $t0
     i32.load $heap offset=16
+    local.tee $t0
     if
       local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
       global.get $heap_floor
       i32.ge_u
       if
@@ -552,25 +506,66 @@
       end
     end
   )
-  (func $later'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
+  (func $later.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
+    ;; 14 |     let text = "x".repeat(n)
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
+    local.set $t0
+    local.get $t1
+    call $rt:cancel_check
+    if
+      local.get $t1
+      i32.load $heap offset=8
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 16
+        i32.or
+        i32.store $heap offset=12
+        local.get $t1
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        call $later'1
+        local.set $t2
+        drop
+        local.get $t2
+        i32.eqz
+        if
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const -17
+          i32.and
+          i32.store $heap offset=12
+        end
+      end
+    end
+    local.get $t1
+    local.get $t0
+    call $rt:cancel_leave
+  )
+  (func $later'2 (param $t3 i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 14 |     let text = "x".repeat(n)
     call $rt:frame
     local.tee $t0
     local.get $t1
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=28
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=32
-    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t1
       call $retain
     end
+    local.get $t1
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=24
     local.get $t0
   )
   (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64)
