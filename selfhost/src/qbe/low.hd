@@ -16,7 +16,7 @@
 ## Cost: O(1) an instruction, but for its operands.
 use std.cmp.max
 use pkg.low.lanes.{CONST, SHUFFLE}
-use pkg.low.func.{Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.func.{EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
 use pkg.qbe.code.{call, call_at, vector}
 use pkg.qbe.func.{Func, Value}
@@ -410,6 +410,7 @@ impl['a] Body['a]:
                         f.choose(on, given, .Const(1), b)
                 f.two(given, ops.REM, a, by)
             .Heap => f.heap
+            .Exchange => f.base(usize(EXCHANGE))
             .Slot =>
                 if self.slots.places[i] == NO_VALUE:
                     to := f.temporary()
@@ -481,9 +482,9 @@ impl['a] Body['a]:
                 f.fence()
                 none
             .Pages =>
-                bytes := f.length(0)
+                bytes := f.length(usize(imm))
                 f.two(given, ops.SHR, bytes, .Const(16))
-            .Grow => f.request(MEMORY_GROW, [.Const(0), a])
+            .Grow => f.request(MEMORY_GROW, [.Const(i64(imm)), a])
             .Jump =>
                 yes := self.label(f, code.next[k]._0)
                 f.il.jump(yes)

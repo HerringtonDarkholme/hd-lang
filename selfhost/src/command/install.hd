@@ -427,7 +427,8 @@ fn compiled!(
         name := executable.name
         if !is_name(name) || !names.insert(name.to_ascii_lowercase()):
             return .Err(reporter.fail("invalid or duplicate installed executable name `$name`"))
-        how := How { release: true, engine: choice.engine, features: .Own }
+        features := if line.portable: Features.Portable else: .Own
+        how := How { release: true, engine: choice.engine, features }
         made := unless_failed(module!(&subject, .Some(executable.file), &how), reporter)?
         module := unless_reported(&made._0, made._1, reporter)?
         for refusal in without_c(&module):
@@ -746,6 +747,9 @@ tests:
         assert(world.compiler.lines()[1].starts_with("exec 7 shop() native "))
         assert_equal(world.run!(run, ". --root=/r --engine native --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
+        assert(
+            world.compiler.lines().iter().any(fn(line): line.ends_with("release native portable"))
+        )
 
     it("a new installation takes the place of the last one, and an uninstallation removes it"):
         world := shop!(two())

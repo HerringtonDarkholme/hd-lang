@@ -109,21 +109,30 @@ impl Scanner:
     pub fn scan(&self, b: &Body, own: u32?) -> List[Effect]:
         let mut seen: Set[u32] = Set::new()
         let mut out: List[Effect] = []
-        match own:
-            .Some(sub) =>
-                for k in self.rows.from(usize(sub))..self.rows.to(usize(sub)):
-                    self.row(b, usize(self.rows.items[k]), &mut seen, &mut out)
-            .None =>
-                for i in 0..b.len():
-                    self.row(b, i, &mut seen, &mut out)
+        let (from, to) = self.span(b, own)
+        for k in from..to:
+            self.row(b, self.at(own, k), &mut seen, &mut out)
         out
 
-    ## The top-level bindings that the same code names, each once.
+    # The places of the instructions of `own`, or with `.None` of all, which
+    # `at` gives.
+    fn span(&self, b: &Body, own: u32?) -> (usize, usize):
+        match own:
+            .Some(sub) => (self.rows.from(usize(sub)), self.rows.to(usize(sub)))
+            .None => (0, b.len())
+
+    fn at(&self, own: u32?, k: usize) -> usize:
+        if own.is_some(): usize(self.rows.items[k]) else: k
+
+    ## The top-level bindings that the same code names, each once. Cost: one
+    ## step per instruction read.
     pub fn bindings(&self, b: &Body, own: u32?) -> List[u32]:
         let mut seen: Set[u32] = Set::new()
         let mut out: List[u32] = []
-        for i in 0..b.len():
-            if self.dead.get(i) == .Some(true) || own.is_some_and(fn(sub): self.subs[i] != sub):
+        let (from, to) = self.span(b, own)
+        for k in from..to:
+            i := self.at(own, k)
+            if self.dead.get(i) == .Some(true):
                 continue
             tag := usize(b.tags[i])
             for (kind, w) in [(OPS_A[tag], b.a[i]), (OPS_B[tag], b.b[i])]:
@@ -209,11 +218,36 @@ pub fn read_effects[F < FnMut(u32, bool) -> bool](
     if r.ok() && r.at_end(): .Some(Effects { asked, rows, guarded: flag == 1 }) else: .None
 
 tests:
-    use pkg.tir.body.{KIND_FN, Providers}
+    use pkg.tir.body.{KIND_FN, Providers, READ_COPY}
     use pkg.tir.builder.builder
     use pkg.types.intern.NONE
-    use pkg.types.pool.{EMPTY_LIST, VOID}
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID}
     use pkg.types.wire.writer
+
+    it("a closure names the bindings of its own code, which are read alone"):
+        for closures in [2u32, 40]:
+            let mut tb = builder(1, KIND_FN)
+            root := tb.open_block()
+            _ := tb.read_global(100, READ_COPY, u32(I32), 0)
+            for k in 0..closures:
+                m := tb.open_sub(&[])
+                inner := tb.open_block()
+                v := tb.read_global(200 + k, READ_COPY, u32(I32), 0)
+                _ := tb.read_global(200 + k, READ_COPY, u32(I32), 0)
+                end := tb.close_block(inner, v, u32(I32), 0)
+                _ := tb.close_sub(&m, end, u32(I32), 0)
+            at := tb.close_block(root, NONE, VOID, 0)
+            b := tb.finish(at, &[], &[]).ok().unwrap()
+            found := scanner(&b, false, fn(_d): false)
+            assert_equal(found.bindings(&b, .Some(0)), [100])
+            let all: usize = 0
+            for k in 0..closures:
+                assert_equal(found.bindings(&b, .Some(k + 1)), [200 + k])
+                let (from, to) = found.span(&b, .Some(k + 1))
+                all += to - from
+            # Their spans together are no more than the body.
+            assert(all < b.len())
+            assert_equal(found.bindings(&b, .None).len(), usize(closures) + 1)
 
     it("first types and every call are kept, each sub-body's alone"):
         for width in [8usize, 128]:

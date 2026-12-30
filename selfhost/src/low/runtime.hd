@@ -10,7 +10,7 @@ use pkg.emit.layout.Leaf
 use pkg.emit.op
 use pkg.emit.op.with
 use pkg.emit.passing.{counts, lowered}
-use pkg.emit.sym.{DataAddr, Global, Helper, Sym}
+use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
 use pkg.emit.unit.{Count, Ins, LOCAL, LOW, Of, Packed, Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.low.build.{Build, new_build}
@@ -19,7 +19,7 @@ use pkg.low.func.{COLD, Op, SELDOM, TAIL, Ty}
 use pkg.low.stored.{small, stored}
 use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
-use pkg.low.wasm.{Names, write}
+use pkg.low.wasm.{Names, Note, write}
 
 ## What a function of the runtime is written for.
 @derive(Clone)
@@ -243,6 +243,10 @@ impl Rt:
         at := self.code.string_data(text.bytes().collect())
         self.static_(at)
 
+    ## The two values of the string `text`, a view of static data.
+    pub fn string_(&mut self, text: &string) -> List[u32]:
+        [self.text(text), self.size(u64(text.len()))]
+
     ## The reference to vtable or function object `k`.
     pub fn table(&mut self, k: u64) -> u32:
         ty := self.reference()
@@ -319,6 +323,39 @@ impl Rt:
 
     pub fn ask_inst(&mut self, key: Hash128, args: &List[u32], ty: Ty) -> u32:
         self.call(.Inst(key), args, &[ty])[0]
+
+    ## Tells a tool that the counts called for since there were `first` names release
+    ## `subject` after its last use.
+    pub fn note_releases(&mut self, first: usize, subject: string) -> void:
+        for name in first..self.names.from.len():
+            match self.names.of(u64(name)).first_ref():
+                .Some(.CallCount(_, _)) =>
+                    self.names.notes[u32(name)] = Note {
+                        action: .Release,
+                        subject: subject.clone(),
+                        reason: .LastUse,
+                    }
+                _ => pass
+
+    ## How many names the function has so far.
+    pub fn named_so_far(&self) -> usize:
+        self.names.from.len()
+
+    ## Calls function `name` of host module `module`.
+    pub fn import(
+        &mut self,
+        module: string,
+        name: string,
+        args: &List[u32],
+        tys: &List[Ty],
+    ) -> List[u32]:
+        params := [for v in args => class_of(self.ty(*v))]
+        results := [for ty in tys => class_of(*ty)]
+        self.call(.Import(Import { module, name, params, results }), args, tys)
+
+    ## Calls a function of the host module `hd:rt`.
+    pub fn host(&mut self, name: string, args: &List[u32], tys: &List[Ty]) -> List[u32]:
+        self.import("hd:rt", name, args, tys)
 
     ## Calls `h` on a way that the function seldom goes.
     pub fn cold(&mut self, h: Helper, args: &List[u32]) -> void:

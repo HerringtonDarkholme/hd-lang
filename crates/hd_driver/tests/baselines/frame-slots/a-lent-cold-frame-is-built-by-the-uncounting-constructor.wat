@@ -149,18 +149,18 @@
             local.set $provider0.vtable
             local.get $t1
             local.get $provider0.vtable
-            i32.store $heap offset=12
+            i32.store $heap offset=16
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $repeated.0
             i32.store $heap
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $repeated.1
             i32.store $heap offset=4
     ;; 15 |     f := size(&text)
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $t1
             i32.load $heap offset=4
             local.get $t1
@@ -170,7 +170,7 @@
     ;; 16 |     f!()
             local.get $t1
             local.get $provider0.vtable
-            i32.store $heap offset=16
+            i32.store $heap offset=20
     ;; 14 |     let text = "x".repeat(n)
           end
     ;; 16 |     f!()
@@ -197,7 +197,7 @@
                 local.set $t4
               else
                 local.get $t1
-                i32.load $heap offset=16
+                i32.load $heap offset=20
                 local.set $n
                 i32.const 0
                 local.set $t4
@@ -292,7 +292,7 @@
               end
             end
             local.get $t1
-            i32.load $heap offset=16
+            i32.load $heap offset=20
             local.tee $provider0
             if
               local.get $provider0
@@ -308,9 +308,9 @@
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.tee $provider0
             if
               local.get $provider0
@@ -332,6 +332,24 @@
           end
     ;; 14 |     let text = "x".repeat(n)
           local.get $t1
+          i32.load $heap offset=20
+          local.tee $n
+          if
+            local.get $n
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            global.get $tracing
+            i32.or
+            if
+              local.get $n
+              call $rt:release_known
+            end
+          end
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=20
+          local.get $t1
           i32.load $heap offset=16
           local.tee $n
           if
@@ -349,24 +367,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
-          local.get $t1
-          i32.load $heap offset=12
-          local.tee $n
-          if
-            local.get $n
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $n
-              call $rt:release_known
-            end
-          end
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=12
         end
         local.get $provider0
         local.get $frame

@@ -241,6 +241,10 @@ pub fn adapt(l: &mut Lower, i: u32, a: u32) -> Result[void, string]:
     l.vals[i] = [object]
     .Ok(())
 
+## The captures that the code names in place, in their fields of the environment.
+pub fn named(l: &Lower) -> List[u32]:
+    [for (p, row) in &l.facts.storage[usize(l.sub)] if row & STORED_IN == IN_ENVIRONMENT => p]
+
 ## Reads what a closure's code captures from the environment `env`, as the
 ## `Capture`s that its root block starts with say: to `given` the values of each
 ## local, or the reference to those that lie in memory. A body that runs once
@@ -250,9 +254,8 @@ pub fn enter(l: &mut Lower, env: u32, given: &mut List[(u32, List[u32])]) -> Res
     let (b, sub) = (l.b, l.sub)
     let (m, parts) = environments.layout(l.cx(), b, sub).ok_or("captures of no layout")?
     let mut in_place: Map[u32, bool] = {}
-    for (p, row) in &l.facts.storage[usize(l.sub)]:
-        if row & STORED_IN == IN_ENVIRONMENT:
-            in_place[p] = true
+    for p in &named(l):
+        in_place[*p] = true
     list := l.b.a[usize(l.b.sub_root[usize(l.sub)])]
     for n in 0..l.b.record_len(list):
         i := usize(l.b.record_at(list, n))
@@ -276,7 +279,8 @@ pub fn enter(l: &mut Lower, env: u32, given: &mut List[(u32, List[u32])]) -> Res
             cell.shared(l, p, at)
             continue
         t := l.b.local_ty[usize(p)]
-        if in_place.contains_key(&p):
+        # A function that waits has bytes of its own for it.
+        if in_place.contains_key(&p) && !l.homes.contains_key(&p):
             l.homes[p] = l.past(from, part.offset)
         else if l.is_block(t)?:
             there := l.past(from, part.offset)

@@ -270,7 +270,7 @@
       i32.load $heap offset=172
       local.set $t1
       local.get $t0
-      i32.load $heap offset=184
+      i32.load $heap offset=176
       local.set $t2
       local.tee $t3
       if
@@ -327,7 +327,7 @@
     i32.store $heap offset=172
     local.get $t0
     i32.const 1
-    i32.store $heap offset=184
+    i32.store $heap offset=176
     local.get $t0
   )
   (func $"impl Process for ScriptedProcess.status" (param $t5 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t22 i32) (local $t21 i32) (local $t20 i32) (local $t7 i64) (local $t6 i64) (local $t11 i64) (local $t9 i32) (local $t8 i32) (local $t10 i64) (local $t12 i64) (local $t13 i64) (local $t14 i64) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t31 i32) (local $t27 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t23 i32) (local $t33 i32) (local $t32 i32) (local $t29 i64) (local $t28 i64) (local $t34 i32) (local $t36 i32) (local $t35 i32) (local $t37 i32) (local $t39 i64) (local $t38 i64) (local $t15 i32) (local $t30 i32) (local $t40 i32)
@@ -2388,7 +2388,7 @@
     i32.store $heap offset=172
     local.get $t0
     i32.const 1
-    i32.store $heap offset=184
+    i32.store $heap offset=176
     local.get $t0
   )
   (func $"impl Process for ScriptedProcess.run" (param $t9 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t10 i64) (local $t12 i64) (local $t11 i64) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t32 i32) (local $t28 i32) (local $t27 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t34 i32) (local $t33 i32) (local $t30 i64) (local $t29 i64) (local $t35 i32) (local $t37 i32) (local $t36 i32) (local $t38 i32) (local $t40 i64) (local $t39 i64) (local $t16 i32) (local $t31 i32) (local $t41 i32)
@@ -5038,7 +5038,7 @@
       i32.load $heap offset=172
       local.set $t1
       local.get $t0
-      i32.load $heap offset=184
+      i32.load $heap offset=176
       local.set $t2
       local.set $t3
       block
@@ -5119,7 +5119,7 @@
     i32.store $heap offset=172
     local.get $t0
     i32.const 1
-    i32.store $heap offset=184
+    i32.store $heap offset=176
     local.get $t0
   )
   (func $"impl Process for ScriptedProcess.status" (param $t5 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t22 i32) (local $t21 i32) (local $t20 i32) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t30 i32) (local $t29 i32) (local $t28 i32) (local $t25 i32) (local $t24 i32) (local $t23 i32) (local $t32 i32) (local $t31 i32) (local $t26 i64) (local $t33 i32) (local $t35 i32) (local $t34 i32) (local $t36 i32) (local $t37 i64) (local $t16 i32) (local $t27 i32) (local $t38 i32)
@@ -7995,7 +7995,7 @@
     i32.store $heap offset=172
     local.get $t0
     i32.const 1
-    i32.store $heap offset=184
+    i32.store $heap offset=176
     local.get $t0
   )
   (func $"impl Process for ScriptedProcess.run" (param $t9 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t10 i64) (local $t11 i64) (local $t12 i64) (local $t13 i32) (local $t14 i64) (local $t15 i64) (local $t16 i64) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t31 i32) (local $t30 i32) (local $t29 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t33 i32) (local $t32 i32) (local $t27 i64) (local $t34 i32) (local $t36 i32) (local $t35 i32) (local $t37 i32) (local $t38 i64) (local $t17 i32) (local $t28 i32) (local $t39 i32)

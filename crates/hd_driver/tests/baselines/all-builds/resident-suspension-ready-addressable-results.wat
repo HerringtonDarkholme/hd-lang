@@ -137,18 +137,18 @@
                 i32.const 32
                 i32.add
                 local.tee $early
-                i32.store $heap offset=4
+                i32.store $heap offset=8
                 local.get $t1
-                i32.load $heap offset=4
+                i32.load $heap offset=8
                 i32.const 40
                 i32.store $heap
     ;; 16 |     first := read!(&value)
                 local.get $t1
-                i32.load $heap offset=4
+                i32.load $heap offset=8
                 local.set $early
                 local.get $t1
                 local.get $early
-                i32.store $heap offset=8
+                i32.store $heap offset=12
     ;; 15 |     let value = +40
               end
     ;; 16 |     first := read!(&value)
@@ -176,7 +176,7 @@
                   end
                   local.get $early
                   local.get $t1
-                  i32.load $heap offset=8
+                  i32.load $heap offset=12
                   call $read'1
                   local.set $tag.1
                   local.set $second
@@ -249,7 +249,7 @@
                 local.set $early
                 local.get $t1
                 local.get $early
-                i32.store $heap offset=8
+                i32.store $heap offset=12
                 i32.const 0
                 local.set $early
                 i32.const 0
@@ -264,19 +264,19 @@
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=8
+              i32.store $heap offset=12
               local.get $second
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=12
+              i32.store $heap offset=16
     ;; 17 |     second := read!(&value)
               local.get $t1
-              i32.load $heap offset=4
+              i32.load $heap offset=8
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=16
+              i32.store $heap offset=20
     ;; 15 |     let value = +40
             end
     ;; 17 |     second := read!(&value)
@@ -304,7 +304,7 @@
                 end
                 local.get $early
                 local.get $t1
-                i32.load $heap offset=16
+                i32.load $heap offset=20
                 call $read'1
                 local.set $tag.1
                 local.set $second
@@ -377,7 +377,7 @@
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=16
+              i32.store $heap offset=20
               i32.const 0
               local.set $early
               i32.const 0
@@ -392,12 +392,12 @@
             local.set $early
             local.get $t1
             local.get $early
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             i32.const 0
             local.set $early
             local.get $t1
             local.get $early
-            i32.store $heap offset=4
+            i32.store $heap offset=8
     ;; 18 |     tag := "ready"
             i32.const 624 ;; &"ready"
             i32.const 5
@@ -410,7 +410,7 @@
             if
     ;; 20 |         return (first + second, tag)
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=16
               local.tee $t1
               i64.extend_i32_s
               local.tee $t7
@@ -465,7 +465,7 @@
             end
     ;; 21 |     (first + second + 1, tag)
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.tee $t1
             i64.extend_i32_s
             local.tee $t7
@@ -2602,18 +2602,18 @@
                 i32.const 32
                 i32.add
                 local.tee $early
-                i32.store $heap offset=4
+                i32.store $heap offset=8
                 local.get $t1
-                i32.load $heap offset=4
+                i32.load $heap offset=8
                 i32.const 40
                 i32.store $heap
     ;; 16 |     first := read!(&value)
                 local.get $t1
-                i32.load $heap offset=4
+                i32.load $heap offset=8
                 local.set $early
                 local.get $t1
                 local.get $early
-                i32.store $heap offset=8
+                i32.store $heap offset=12
     ;; 15 |     let value = +40
               end
     ;; 16 |     first := read!(&value)
@@ -2641,7 +2641,7 @@
                   end
                   local.get $early
                   local.get $t1
-                  i32.load $heap offset=8
+                  i32.load $heap offset=12
                   call $read'1
                   local.set $tag.1
                   local.set $second
@@ -2714,7 +2714,7 @@
                 local.set $early
                 local.get $t1
                 local.get $early
-                i32.store $heap offset=8
+                i32.store $heap offset=12
                 i32.const 0
                 local.set $early
                 i32.const 0
@@ -2729,19 +2729,19 @@
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=8
+              i32.store $heap offset=12
               local.get $second
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=12
+              i32.store $heap offset=16
     ;; 17 |     second := read!(&value)
               local.get $t1
-              i32.load $heap offset=4
+              i32.load $heap offset=8
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=16
+              i32.store $heap offset=20
     ;; 15 |     let value = +40
             end
     ;; 17 |     second := read!(&value)
@@ -2769,7 +2769,7 @@
                 end
                 local.get $early
                 local.get $t1
-                i32.load $heap offset=16
+                i32.load $heap offset=20
                 call $read'1
                 local.set $tag.1
                 local.set $second
@@ -2842,7 +2842,7 @@
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=16
+              i32.store $heap offset=20
               i32.const 0
               local.set $early
               i32.const 0
@@ -2857,12 +2857,12 @@
             local.set $early
             local.get $t1
             local.get $early
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             i32.const 0
             local.set $early
             local.get $t1
             local.get $early
-            i32.store $heap offset=4
+            i32.store $heap offset=8
     ;; 18 |     tag := "ready"
             i32.const 1056 ;; &"ready"
             i32.const 5
@@ -2875,7 +2875,7 @@
             if
     ;; 20 |         return (first + second, tag)
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=16
               local.tee $t1
               i64.extend_i32_s
               local.tee $t7
@@ -2930,7 +2930,7 @@
             end
     ;; 21 |     (first + second + 1, tag)
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.tee $t1
             i64.extend_i32_s
             local.tee $t7
@@ -5103,18 +5103,18 @@
               local.get $frame
               i32.const 32
               i32.add
-              i32.store $heap offset=4
+              i32.store $heap offset=8
               local.get $t1
-              i32.load $heap offset=4
+              i32.load $heap offset=8
               i32.const 40
               i32.store $heap
     ;; 16 |     first := read!(&value)
               local.get $t1
-              i32.load $heap offset=4
+              i32.load $heap offset=8
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=8
+              i32.store $heap offset=12
     ;; 15 |     let value = +40
             end
     ;; 16 |     first := read!(&value)
@@ -5142,7 +5142,7 @@
                 end
                 local.get $early
                 local.get $t1
-                i32.load $heap offset=8
+                i32.load $heap offset=12
                 call $read'1
                 local.set $tag.1
                 local.set $second
@@ -5222,7 +5222,7 @@
               local.set $early
               local.get $t1
               i32.const 0
-              i32.store $heap offset=8
+              i32.store $heap offset=12
               i32.const 0
               local.tee $second
               local.set $t1
@@ -5232,17 +5232,17 @@
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=8
+            i32.store $heap offset=12
             local.get $t1
             local.get $second
-            i32.store $heap offset=12
+            i32.store $heap offset=16
     ;; 17 |     second := read!(&value)
             local.get $t1
-            i32.load $heap offset=4
+            i32.load $heap offset=8
             local.set $early
             local.get $t1
             local.get $early
-            i32.store $heap offset=16
+            i32.store $heap offset=20
     ;; 15 |     let value = +40
           end
     ;; 17 |     second := read!(&value)
@@ -5270,7 +5270,7 @@
               end
               local.get $early
               local.get $t1
-              i32.load $heap offset=16
+              i32.load $heap offset=20
               call $read'1
               local.set $tag.1
               local.set $second
@@ -5348,7 +5348,7 @@
             local.set $early
             local.get $t1
             i32.const 0
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             i32.const 0
             local.tee $second
             local.set $t1
@@ -5358,10 +5358,10 @@
           end
           local.get $t1
           i32.const 0
-          i32.store $heap offset=16
+          i32.store $heap offset=20
           local.get $t1
           i32.const 0
-          i32.store $heap offset=4
+          i32.store $heap offset=8
     ;; 18 |     tag := "ready"
           i32.const 576 ;; &"ready"
           local.set $early
@@ -5373,7 +5373,7 @@
           if
     ;; 20 |         return (first + second, tag)
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $second
             i32.add
             i32.const 576 ;; &"ready"
@@ -5386,7 +5386,7 @@
           end
     ;; 21 |     (first + second + 1, tag)
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap offset=16
           local.get $second
           i32.add
           i32.const 1
@@ -7308,18 +7308,18 @@
               local.get $frame
               i32.const 32
               i32.add
-              i32.store $heap offset=4
+              i32.store $heap offset=8
               local.get $t1
-              i32.load $heap offset=4
+              i32.load $heap offset=8
               i32.const 40
               i32.store $heap
     ;; 16 |     first := read!(&value)
               local.get $t1
-              i32.load $heap offset=4
+              i32.load $heap offset=8
               local.set $early
               local.get $t1
               local.get $early
-              i32.store $heap offset=8
+              i32.store $heap offset=12
     ;; 15 |     let value = +40
             end
     ;; 16 |     first := read!(&value)
@@ -7347,7 +7347,7 @@
                 end
                 local.get $early
                 local.get $t1
-                i32.load $heap offset=8
+                i32.load $heap offset=12
                 call $read'1
                 local.set $tag.1
                 local.set $second
@@ -7431,7 +7431,7 @@
               local.set $early
               local.get $t1
               i32.const 0
-              i32.store $heap offset=8
+              i32.store $heap offset=12
               i32.const 0
               local.tee $second
               local.set $t1
@@ -7441,17 +7441,17 @@
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=8
+            i32.store $heap offset=12
             local.get $t1
             local.get $second
-            i32.store $heap offset=12
+            i32.store $heap offset=16
     ;; 17 |     second := read!(&value)
             local.get $t1
-            i32.load $heap offset=4
+            i32.load $heap offset=8
             local.set $early
             local.get $t1
             local.get $early
-            i32.store $heap offset=16
+            i32.store $heap offset=20
     ;; 15 |     let value = +40
           end
     ;; 17 |     second := read!(&value)
@@ -7479,7 +7479,7 @@
               end
               local.get $early
               local.get $t1
-              i32.load $heap offset=16
+              i32.load $heap offset=20
               call $read'1
               local.set $tag.1
               local.set $second
@@ -7561,7 +7561,7 @@
             local.set $early
             local.get $t1
             i32.const 0
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             i32.const 0
             local.tee $second
             local.set $t1
@@ -7571,10 +7571,10 @@
           end
           local.get $t1
           i32.const 0
-          i32.store $heap offset=16
+          i32.store $heap offset=20
           local.get $t1
           i32.const 0
-          i32.store $heap offset=4
+          i32.store $heap offset=8
     ;; 18 |     tag := "ready"
           i32.const 1056 ;; &"ready"
           local.set $early
@@ -7586,7 +7586,7 @@
           if
     ;; 20 |         return (first + second, tag)
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $second
             i32.add
             i32.const 1056 ;; &"ready"
@@ -7599,7 +7599,7 @@
           end
     ;; 21 |     (first + second + 1, tag)
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap offset=16
           local.get $second
           i32.add
           i32.const 1

@@ -82,6 +82,8 @@ programs that are slower than on Wasmtime are the test of the code's speed.
   it from TIR, with a file each for intrinsics, strings, variants, counts and
   drops, cells and references. `low/tail.hd` makes loops of calls of the function
   itself. `low/stored.hd` is a function's bytes. None of them knows a backend.
+- `low/suspend.hd` is a function that waits, `low/drive.hd` what drives one, and
+  `low/frame.hd` finds what such a function keeps in its frame.
 - `qbe/low.hd` writes QBE's input from it.
 - `emit/direct.hd` lowers an instance beside the Wasm emitter and puts the
   bytes in its unit. A function that the lowering refuses stays Wasm's, until
@@ -102,8 +104,35 @@ a result there. So either form calls the other.
 **The frame** is QBE's where only the function's own accesses name its bytes, and
 the program's stack, with its check, where a reference does.
 
+## A Function That Waits
+
+It follows LLVM's coroutine split (`CoroSplit.cpp`, `CoroFrame.cpp`). Lowering
+writes the function as any other, but every wait goes to one block that leaves, and
+a resumed run starts at one block that goes on, by a switch, where it waited. No
+code that a resumed run passed the time before is on its way, so:
+
+- A value or a variable that something reads past the block that resumes has a place
+  in the frame. It is written where the value is given or the variable set. A block
+  reads it back unless one that dominates it did, or set it, so between two waits it
+  is in a register, and neither a wait nor a resumed run costs more for what lives
+  over it. A number or an address that costs nothing is worked out again.
+- A new run has no frame until it waits. Its places are on QBE's stack first, and
+  one copy moves them into the frame that it makes then.
+- The function's own bytes that something may still name past a wait cannot move, so
+  they lie in the frame from the start, which a new run then makes at once. The
+  others stay on the stack.
+- What the frame's other makers and readers know (its arguments, providers and
+  captures, and the flags of what its glue releases) lies where the Wasm emitter
+  puts it (`emit/susp_end.hd`), and what only the body reads comes after that, at
+  places of `low/frame.hd`'s own.
+
+A block is written after one that reaches it (the reverse of a depth-first
+postorder), because QBE's stage reads a block that only later ones reach as dead.
+
+The function's cold start, its poll, its cancel and its drop are still the Wasm
+emitter's.
+
 ## Not Covered
 
-Closures and trait values, providers, inits, suspension, `DefaultCall`, maps by
-tag, loans that a build checks, float remainder, vectors, and some of the
-runtime's intrinsics (`held_locks_add`).
+The functions of a build that asks for each instruction's place in the source
+(`ORIGINS`), and the one whose polls a test of the runtime holds (`HELD`).

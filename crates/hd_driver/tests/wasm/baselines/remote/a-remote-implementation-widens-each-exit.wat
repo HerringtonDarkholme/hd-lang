@@ -22,10 +22,10 @@
                   if
                     local.get $t0
                     i64.const 0
-                    i64.store $heap offset=24
+                    i64.store $heap offset=32
                     local.get $t0
                     i32.const 0
-                    i32.store $heap offset=20
+                    i32.store $heap offset=24
                     br 3
                   end
                   br 1
@@ -35,9 +35,9 @@
             end
             block
               local.get $t0
-              i32.load $heap offset=20
+              i32.load $heap offset=24
               local.get $t0
-              i64.load $heap offset=24
+              i64.load $heap offset=32
               local.tee $n
               i64.const 255
               i64.and
@@ -57,7 +57,7 @@
     ;; 34 |             k => .Err(Fault.Odd(k))
               local.get $t0
               local.get $n
-              i64.store $heap offset=32
+              i64.store $heap offset=40
     ;; 33 |             7 => return .Ok(self.base)
               br 1
     ;; 32 |         match checked(n)?:
@@ -79,7 +79,7 @@
           end
     ;; 34 |             k => .Err(Fault.Odd(k))
           local.get $t0
-          i64.load $heap offset=32
+          i64.load $heap offset=40
           local.set $n
           i32.const 1
     ;; 32 |         match checked(n)?:

@@ -17,7 +17,7 @@ use std.mem.replace
 
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.start.start
-use pkg.emit.sym.{DataAddr, Global, Sym, with_parts}
+use pkg.emit.sym.{DataAddr, Global, Helper, Sym, with_parts}
 use pkg.emit.unit.{CountAction, Ins, LOCAL}
 use pkg.hash.xxh3.Hash128
 use pkg.emit.runtime.{Hooks, Runtime}
@@ -354,11 +354,15 @@ struct Named['a]:
     l: &'a mut Linker
 
 impl['a] Helpers for Named['a]:
-    fn copy(&mut self, from: u32, to: u32) -> u32:
-        self.l.name(&.Helper(.MemoryCopy(from, to)))
+    fn copy(&mut self, from: u32, to: u32) -> u32?:
+        self.helper(.MemoryCopy(from, to))
 
-    fn fill(&mut self, memory: u32) -> u32:
-        self.l.name(&.Helper(.MemoryFill(memory)))
+    fn fill(&mut self, memory: u32) -> u32?:
+        self.helper(.MemoryFill(memory))
+
+impl['a] Named['a]:
+    fn helper(&mut self, h: Helper) -> u32?:
+        if self.l.p.native: .None else: .Some(self.l.name(&.Helper(h)))
 
 # Makes each bulk operation, each wide signature and each call of a trivial
 # function what the final code has; gives what stands for the calls in the

@@ -1,8 +1,9 @@
-//! A module to machine code: threads check its functions part by part, then
-//! take each part to QBE's input and through QBE, and all of them are linked
-//! into one image.
+//! A module to machine code: threads check its functions part by part and make
+//! a program of it, then take each part to QBE's input and through QBE, and all
+//! of them are linked into one image.
 
 pub mod meta;
+pub mod program;
 pub mod qbe;
 mod translate;
 pub mod units;
@@ -11,16 +12,17 @@ use std::ops::Range;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use wasmparser::{Parser, Payload, ValidPayload, Validator, WasmFeatures};
+use wasmparser::{Parser, ValidPayload, Validator, WasmFeatures};
 
 use crate::Result;
 use crate::layout::{self, EVERY_REQUEST, Layout};
 use hd_base::SliceSort as _;
 use meta::{Meta, bad};
+use program::Program;
 use qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
 use translate::{Made, Part, Work, words};
 pub use translate::{StageFiles, keep_stage, stage_image};
-use units::{Asks, Unit, Units};
+use units::{Asks, Translated, Unit, Units};
 
 /// The choices that a module's code depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,41 +94,27 @@ fn features() -> WasmFeatures {
         | WasmFeatures::WIDE_ARITHMETIC
 }
 
-/// Checks all of `wasm` but its functions' code, which it cuts into parts, and
-/// says where that ends.
-fn parts(wasm: &[u8], imported: u32) -> Result<(Vec<Part>, usize)> {
+/// Checks all of `wasm` but its functions' code, which it cuts into parts.
+fn parts(wasm: &[u8]) -> Result<Vec<Part>> {
     let mut validator = Validator::new_with_features(features());
     let mut parts: Vec<Part> = Vec::new();
-    let mut end = wasm.len();
-    if end >= INLINED as usize {
+    if wasm.len() >= INLINED as usize {
         return Err(bad("the module is too large"));
     }
-    for (payload, first) in Parser::new(0)
-        .parse_all(wasm)
-        .map(|payload| (payload, imported))
-    {
+    for payload in Parser::new(0).parse_all(wasm) {
         let payload = payload.map_err(bad)?;
-        if let Payload::CodeSectionStart { range, .. } = &payload {
-            end = range.end as usize;
-        }
         if let ValidPayload::Func(check, body) = validator.payload(&payload).map_err(bad)? {
             let body = place_of(&body.range());
-            if let Some(part) = parts.last_mut().filter(|part| part.size < PART) {
+            if parts.last().is_none_or(|part| part.size >= PART) {
+                parts.push(Part::default());
+            }
+            if let Some(part) = parts.last_mut() {
                 part.size += body.len();
                 part.checks.push((check, body));
-            } else {
-                let first = parts
-                    .last()
-                    .map_or(first, |last| last.first + last.checks.len() as u32);
-                parts.push(Part {
-                    first,
-                    size: body.len(),
-                    checks: vec![(check, body)],
-                });
             }
         }
     }
-    Ok((parts, end))
+    Ok(parts)
 }
 
 fn place_of(range: &Range<u64>) -> Range<usize> {
@@ -137,65 +125,59 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Compiles `wasm`, which `meta` describes, but for the code that the store
-/// has.
-pub fn compile(
-    wasm: &[u8],
-    meta: &Meta,
-    options: Options,
-    mut store: Option<Units<'_>>,
-) -> Result<(Layout, Code)> {
-    let end = layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))?;
-    // One that shares another's memory has its place in this process.
-    let of_all = !layout::is_beside(end);
-    let known = store.as_mut().filter(|_| of_all).and_then(Units::module);
-    let (places, units) = if let Some(known) = known {
-        known
-    } else {
-        let made = translated(wasm, meta, options, end, store.as_mut())?;
-        if let Some(store) = store.filter(|_| of_all) {
-            store.keep(&made.0, &made.1);
-        }
-        made
-    };
-    let layout =
-        Layout::new(meta, places, end).ok_or_else(|| bad("the translation left a place out"))?;
-    Ok((layout, link(meta, &units)?))
+/// What a module is compiled to.
+pub struct Compiled {
+    /// Its program without the code.
+    pub rest: Vec<u8>,
+    pub meta: Meta,
+    pub layout: Layout,
+    pub code: Code,
 }
 
-/// Checks and translates `wasm`, whose instance's part of the heap ends at
-/// `end`: the places in that part, and the code of all functions.
-fn translated(
-    wasm: &[u8],
-    meta: &Meta,
-    options: Options,
-    end: i64,
-    store: Option<&mut Units<'_>>,
-) -> Result<(Box<[i32]>, Vec<Unit>)> {
-    let (parts, code_end) = parts(wasm, meta.imported_funcs)?;
-    let count = parts.len() + 1;
-    let made = Made {
-        parts: std::iter::repeat_with(|| None).take(count).collect(),
-        ..Made::default()
+/// Where the instance's part of the heap ends, which can be another place at
+/// each call.
+fn end_of(meta: &Meta) -> Result<i64> {
+    layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))
+}
+
+/// Compiles `wasm`, but for the code that the store has.
+pub fn compile(wasm: &[u8], options: Options, mut store: Option<Units<'_>>) -> Result<Compiled> {
+    let known = store.as_mut().and_then(Units::module);
+    let is_known = known.is_some();
+    let (made, meta, end) = if let Some(known) = known {
+        let meta = Meta::read(Program::of(&known.rest)?)?;
+        let end = end_of(&meta)?;
+        (known, meta, end)
+    } else {
+        translated(wasm, options, store.as_mut())?
     };
-    let work = Arc::new(Work {
-        wasm: wasm[..code_end].to_vec(),
-        choices: u8::from(options.epochs)
-            | (u8::from(options.counts) << 1)
-            | (u8::from(options.records) << 2),
-        end,
-        parts: parts
-            .iter()
-            .map(|part| (part.first, part.checks.len() as u32))
-            .collect(),
-        taken: AtomicUsize::new(0),
-        made: Mutex::new(made),
-    });
-    let pool = pool()?;
-    let threads = options.threads.min(pool.current_num_threads()).min(count);
-    // All before the first is translated, which reads others' bodies too.
+    // One that shares another's memory has its place in this process.
+    if let Some(store) = store.filter(|_| !is_known && !layout::is_beside(end)) {
+        store.keep(&made);
+    }
+    let layout = Layout::new(&meta, made.places, end)
+        .ok_or_else(|| bad("the translation left a place out"))?;
+    let code = link(&meta, &made.units)?;
+    Ok(Compiled {
+        rest: made.rest,
+        meta,
+        layout,
+        code,
+    })
+}
+
+/// Checks the functions of `parts` and makes the program of `wasm` meanwhile.
+fn checked(
+    pool: &rayon::ThreadPool,
+    wasm: &[u8],
+    parts: Vec<Part>,
+    options: Options,
+) -> Result<Vec<u8>> {
+    let threads = options.threads.min(pool.current_num_threads());
+    let threads = threads.min(parts.len());
     let left = Mutex::new(parts.into_iter());
     let error = Mutex::new(None);
+    let mut program = Err(bad("no thread made the program"));
     let check = || {
         loop {
             // Its own statement, so that others take parts meanwhile.
@@ -207,41 +189,101 @@ fn translated(
             }
         }
     };
-    let (asks, asked) = store.as_deref().map(Units::asks).unzip();
-    let asks = asks.unwrap_or_default();
+    // cost: a task for each thread, and one for the program.
+    pool.scope(|scope| {
+        scope.spawn(|_| program = translate::program_of(wasm));
+        (0..threads).for_each(|_| scope.spawn(|_| check()));
+    });
+    match lock(&error).take() {
+        Some(error) => Err(error),
+        None => program,
+    }
+}
+
+/// Cuts the functions of `program` into parts, each the first one's number and
+/// how many it has.
+fn cut(program: Program<'_>, imported: u32) -> Result<Vec<(u32, u32)>> {
+    let mut parts: Vec<(u32, u32)> = Vec::new();
+    let mut size = PART;
+    for (function, [_, bytes, _]) in (imported..).zip(program.rows(program::CODES)?) {
+        if size >= PART {
+            parts.push((function, 0));
+            size = 0;
+        }
+        size += bytes as usize;
+        if let Some((_, count)) = parts.last_mut() {
+            *count += 1;
+        }
+    }
+    Ok(parts)
+}
+
+/// Checks and translates `wasm`: what is made of it, what an instance reads of
+/// it, and where the instance's part of the heap ends.
+fn translated(
+    wasm: &[u8],
+    options: Options,
+    store: Option<&mut Units<'_>>,
+) -> Result<(Translated, Meta, i64)> {
+    let checks = parts(wasm)?;
+    let pool = pool()?;
     // A thread waits for the tasks, which no caller may do that is a worker of
     // another pool: it would run that pool's other tasks meanwhile, above the
     // locks that it holds.
     let compile = |asks: Asks| {
-        // cost: a task for each thread, at most one for each part.
-        pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| check())));
-        if lock(&error).is_some() {
-            return;
-        }
+        let bytes = checked(pool, wasm, checks, options)?;
+        let program = Program::of(&bytes)?;
+        let rest = program.without_code()?;
+        let meta = Meta::read(program)?;
+        meta.has_numbers()?;
+        let end = end_of(&meta)?;
+        let parts = cut(program, meta.imported_funcs)?;
+        let count = parts.len() + 1;
+        let threads = options.threads.min(pool.current_num_threads()).min(count);
+        let made = Made {
+            parts: std::iter::repeat_with(|| None).take(count).collect(),
+            ..Made::default()
+        };
+        let work = Arc::new(Work {
+            program: bytes,
+            choices: u8::from(options.epochs)
+                | (u8::from(options.counts) << 1)
+                | (u8::from(options.records) << 2),
+            end,
+            parts,
+            taken: AtomicUsize::new(0),
+            made: Mutex::new(made),
+        });
         pool.scope(|scope| {
             for asks in std::iter::repeat_n(asks, threads) {
                 // cost: a task for each thread, at most one for each part.
                 scope.spawn(|_| work.run(asks));
             }
         });
+        let made = std::mem::take(&mut *lock(&work.made));
+        if let Some(error) = made.error {
+            return Err(error);
+        }
+        let units = made.parts.into_iter().collect::<Option<Vec<_>>>();
+        let units = units.ok_or_else(|| bad("the translation left a part out"))?;
+        let made = Translated {
+            rest,
+            places: made.places,
+            units: units.into_iter().flatten().collect(),
+        };
+        Ok((made, meta, end))
     };
+    let (asks, asked) = store.as_deref().map(Units::asks).unzip();
+    let asks = asks.unwrap_or_default();
     std::thread::scope(|scope| {
         // cost: one thread; the store is asked once for each part.
-        scope.spawn(|| compile(asks));
+        let made = scope.spawn(|| compile(asks));
         if let (Some(store), Some(asked)) = (store, asked) {
             store.serve(&asked);
         }
-    });
-    if let Some(error) = lock(&error).take() {
-        return Err(error);
-    }
-    let made = std::mem::take(&mut *lock(&work.made));
-    if let Some(error) = made.error {
-        return Err(error);
-    }
-    let parts = made.parts.into_iter().collect::<Option<Vec<_>>>();
-    let parts = parts.ok_or_else(|| bad("the translation left a part out"))?;
-    Ok((made.places, parts.into_iter().flatten().collect()))
+        made.join()
+            .map_err(|_| bad("a thread that compiles stopped"))?
+    })
 }
 
 /// Stack size for compiler worker threads. QBE's passes are iterative, so a
