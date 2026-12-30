@@ -232,7 +232,7 @@ pub fn new_func(env: *Env, r: Bytes) -> Func:
         start: 0,
         sites: [],
         next_place: INLINED,
-        il: il(env.module.functions.len(), env.module.types.len()),
+        il: il(env.module.functions.len(), env.module.known.len()),
         r,
         heap: .Const(0),
         stack: [],

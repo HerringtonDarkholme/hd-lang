@@ -47,7 +47,7 @@ fn knows(f: &Func, env: &Env) -> bool:
     true
 
 fn cleaned(f: &mut Func, env: &Env, double: bool) -> usize:
-    if f.raw.is_some():
+    if f.raw.is_some() || f.is_low():
         return 0
     if !knows(f, env):
         return f.body.len()
@@ -64,10 +64,10 @@ pub fn stack(em: &mut Em, unit: &mut Unit) -> Result[u64, string]:
     env := environment(em, unit)?
     let steps: usize = 0
     for (_, f) in &mut unit.defines:
-        if f.raw.is_none():
+        if f.raw.is_none() && !f.is_low():
             steps += f.body.len()
             stacked.run(f, &env)
-    if unit.main.raw.is_none():
+    if unit.main.raw.is_none() && !unit.main.is_low():
         steps += unit.main.body.len()
         stacked.run(&mut unit.main, &env)
     .Ok(u64(steps))
@@ -97,7 +97,7 @@ fn function(unit: &Unit, k: usize) -> &Func:
     if k < unit.defines.len(): &unit.defines[k]._1 else: &unit.main
 
 fn shortened(f: &mut Func, env: &Env) -> usize:
-    if f.raw.is_some() || !knows(f, env):
+    if f.raw.is_some() || f.is_low() || !knows(f, env):
         return f.body.len()
     was := f.body.len()
     locals.run(f, env)

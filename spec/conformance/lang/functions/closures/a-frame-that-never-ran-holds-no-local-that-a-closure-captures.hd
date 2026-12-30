@@ -1,0 +1,39 @@
+# test: a frame that never ran holds no local that its body makes and a closure captures
+# Rules: req.discard.cold.
+use std.fs.{FsRead, FsWrite, MemoryFs, TempDir, read_text, temp_dir, write_text}
+use std.meta.cold
+use std.path.Path
+use std.testing.assert_equal
+
+struct Batch:
+    dir: TempDir
+    names: List[string]
+
+@cold
+fn batch!(files: *mut MemoryFs) -> Batch:
+    $.with(FsWrite=files):
+        dir := temp_dir!("batch").unwrap()
+        write_text!(dir.path.join("a.txt"), "one").unwrap()
+        Batch { dir, names: ["a.txt"] }
+
+@cold
+fn read_all!() -> string:
+    files := MemoryFs::new()
+    made := batch!(files)
+    assert_equal(made.names.clone(), ["a.txt"])
+    text := fn!(k: usize) -> string:
+        $.with(FsRead=files):
+            read_text!(made.dir.path.join(made.names[k])).unwrap()
+    assert_equal(text!(0), "one")
+    assert_equal(text!(0), "one")
+    text!(0)
+
+@cold
+fn start(call: fn!() -> string) -> Suspend[string]:
+    call()
+
+pub fn main!() -> void:
+    let ran = start(read_all)
+    assert_equal(ran!(), "one")
+    let left = start(read_all)
+    _ := left.cancel!()

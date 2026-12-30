@@ -4,8 +4,8 @@ std/console/println#0 [string]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/io/Read.read_to_string#0 [std.fs.File]
 std/io/Read.read_to_string#0.poll
-std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0.drop
+std/io/Read.read_to_string#0.cancel
 std/rt.cycle/compact#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
@@ -23,8 +23,8 @@ std/rt.scan/utf8_vector_start#5
 std/rt.alloc/release_known#0
 std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
-std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
+std/io/read_exact#0.cancel
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
@@ -35,8 +35,8 @@ std/result/impl[T, E] Result[T, E].map_err#0 [string, std.text.Utf8Error, std.io
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 std/io/error Display for IoError.to_string#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
@@ -75,8 +75,8 @@ std/rt.alloc/free_block#0
 std/rt.scan/utf8_vector_start#0
 std/io/Read.read_exact#0 [std.fs.File]
 std/io/Read.read_exact#0.poll
-std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0.drop
+std/io/Read.read_exact#0.cancel
 std/rt.scan/utf8_valid_len#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.cycle/trace_resolved#0
@@ -92,8 +92,8 @@ std/text/impl string.from_utf8#0
 std/rt.alloc/allocation_pages#0
 std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
-std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
+std/io/read_to_end#0.cancel
 std/rt.alloc/alloc_from_span#0
 std/rt.scan/utf8_vector_start#3
 std/rt.cycle/visit#0
@@ -125,10 +125,10 @@ rt:panic#0
 rt:panic#1
 rt:frame_ensure#0
 rt:cancel_child
-rt:frame#0
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
+rt:frame#0
 rt:release_known
 rt:panic#2
 rt:frame_ensure#1
@@ -193,6 +193,7 @@ rt:dec#7
 rt:dec#8
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:alloc_class/2
 rt:host_cancel
@@ -206,8 +207,8 @@ std/console/println#0 [string]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/io/Read.read_to_string#0 [std.fs.File]
 std/io/Read.read_to_string#0.poll
-std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0.drop
+std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0
 std/rt.cycle/compact#0
 std/rt.cycle/marking#0
@@ -237,8 +238,8 @@ std/text/impl StringBuilder.value_at#0
 std/rt.memory/run_of_room#0 [u8]
 std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
-std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
+std/io/read_exact#0.cancel
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
 std/rt.alloc/settle#0
 std/rt.cycle/takes_part#0
@@ -252,8 +253,8 @@ std/result/impl[T, E] Result[T, E].map_err#0 [string, std.text.Utf8Error, std.io
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 app/main/main#0
 std/io/error Display for IoError.to_string#0
 std/rt.cycle/item#0
@@ -335,8 +336,8 @@ std/rt.bytes/unsigned_width#0
 std/rt.scan/utf8_vector_start#0
 std/io/Read.read_exact#0 [std.fs.File]
 std/io/Read.read_exact#0.poll
-std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0.drop
+std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0
 std/format/impl Display for string.to_string#0
 std/rt.scan/utf8_valid_len#0
@@ -379,8 +380,8 @@ std/rt.alloc/allocation_pages#0
 std/format/Display.write#0 [std.path.Path]
 std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
-std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
+std/io/read_to_end#0.cancel
 std/rt.alloc/alloc_from_span#0
 std/collections.list/impl[T] List[T].capacity#0 [u8]
 std/rt.scan/utf8_vector_start#3
@@ -427,11 +428,11 @@ rt:panic#0
 rt:panic#1
 rt:frame_ensure#0
 rt:cancel_child
-rt:frame#0
 rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
+rt:frame#0
 rt:release_known
 rt:panic#2
 rt:frame_ensure#1
@@ -503,6 +504,7 @@ rt:dec#9
 rt:dec#10
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:host_cancel
 rt:memory_copy/0/0
@@ -513,8 +515,8 @@ rt:memory_copy/1/0
 std/console/println#0 [string]
 std/io/Read.read_to_string#0 [std.fs.File]
 std/io/Read.read_to_string#0.poll
-std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0.drop
+std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0
 std/rt.cycle/compact#0
 std/rt.cycle/push#0
@@ -532,8 +534,8 @@ std/rt.alloc/release_known#0
 std/rt.memory/run_of_room#0 [u8]
 std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
-std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
+std/io/read_exact#0.cancel
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
@@ -541,8 +543,8 @@ std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/rt.alloc/release#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 app/main/main#0
 std/io/error Display for IoError.to_string#0
 std/rt.alloc/move_table#0
@@ -577,8 +579,8 @@ std/rt.alloc/free_block#0
 std/rt.scan/utf8_vector_start#0
 std/io/Read.read_exact#0 [std.fs.File]
 std/io/Read.read_exact#0.poll
-std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0.drop
+std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0
 std/rt.scan/utf8_valid_len#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
@@ -591,8 +593,8 @@ std/rt.alloc/alloc_large#0
 std/text/impl string.from_utf8#0
 std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
-std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
+std/io/read_to_end#0.cancel
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
@@ -619,11 +621,11 @@ rt:panic#0
 rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
-rt:frame#0
 rt:panic#1
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
+rt:frame#0
 rt:panic#2
 rt:frame_ensure#1
 rt:frame#1

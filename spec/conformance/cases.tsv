@@ -1839,7 +1839,9 @@ lang/types/numeric-conversions/f32-display-width-through-generics.hd	runtime	acc
 lang/types/optional-types/i32-minimum-through-generic-optional.hd	runtime	accept	lang/04-type-system.md#optional-types
 lang/expressions/unary-and-binary-operators/string-identity.hd	type	reject	lang/05-expressions.md#unary-and-binary-operators
 lang/functions/closures/closure-mutable-capture-runtime.hd	runtime	accept	lang/07-functions.md#captures
+lang/functions/closures/a-capture-read-in-place-ends-once.hd	runtime	accept	lang/07-functions.md#captures
 lang/functions/closures/a-cold-recursive-closure-keeps-its-captured-edges.hd	runtime	accept	lang/07-functions.md#captures
+lang/functions/closures/a-frame-that-never-ran-holds-no-local-that-a-closure-captures.hd	runtime	accept	lang/07-functions.md#captures
 lang/functions/closures/a-suspending-reference-copies-its-cell-and-not-a-fresh-capture.hd	runtime	accept	lang/07-functions.md#captures
 lang/references/local-references/a-plain-entry-borrows-its-cell-reference.hd	runtime	accept	lang/13-values-and-references.md#local-references
 lang/types/collection-values/list-copy-iterator-unaffected.hd	runtime	accept	lang/04-type-system.md#r-types.coll.move

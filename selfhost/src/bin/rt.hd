@@ -99,16 +99,16 @@ fn roots(p: &Program) -> List[(string, Helper)]:
                 RootProvider { ...plain.clone(), key: 1, supers: [] },
                 RootProvider { ...wrapped.clone(), key: 2, supers: [] },
             ],
-            0,
+            [],
             .None,
             [(key(35), true)],
-            .None,
+            false,
             .Some([plain, wrapped]),
             0,
         ),
     )
     cases := [for k in 0..CASES => with_parts(
-        .EntryPoll(key(1000 + k), [], 0, .None, [], .None, .None, 0),
+        .EntryPoll(key(1000 + k), [], [], .None, [], false, .None, 0),
     )]
     inits := [for k in 0..CASES => [(key(1000 + k), k % 2 == 1)]]
     graph := TestGraph {

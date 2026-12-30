@@ -35,10 +35,11 @@ impl Build:
         self.reached.push(false)
         u32(self.labels.len() - 1)
 
-    ## Whether code goes to `label`, and has some go there.
+    ## Whether code goes to `label`.
     pub fn goes_to(&self, label: u32) -> bool:
         self.reached[usize(label)]
 
+    ## Has code go to `label` that is written later, or by another part.
     pub fn reach(&mut self, label: u32) -> void:
         self.reached[usize(label)] = true
 

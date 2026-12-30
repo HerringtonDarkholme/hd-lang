@@ -4,10 +4,10 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
@@ -45,13 +45,10 @@
     if
       local.get $frame
       i32.load $heap offset=24
-      local.set $env
+      local.set $count
       local.get $frame
       i32.load $heap offset=28
       local.set $ctx
-      local.get $frame
-      i32.load $heap offset=32
-      local.set $count
       local.get $frame
       i32.load $heap offset=8
       local.set $env
@@ -122,7 +119,7 @@
       i32.store $heap offset=12
     end
   )
-  (func $counter#1.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $counter#1.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 15 |     fn!() -> usize:
     local.get $t0
     call $rt:poll_check
@@ -150,61 +147,19 @@
     i32.and
     i32.store $heap offset=12
     local.get $t1
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
-      local.get $t2
+      i32.const 0
+      i32.const 0
       return
     end
-    i32.const 0
-    i32.const 0
-    return
-  )
-  (func $counter#1.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
-    ;; 15 |     fn!() -> usize:
-    call $rt:cancel_enter
-    local.set $t0
-    block
-      local.get $t1
-      call $rt:cancel_check
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.load $heap offset=8
-      i32.eqz
-      br_if 0
-      local.get $t1
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 16
-      i32.or
-      i32.store $heap offset=12
-      local.get $t1
-      i32.const 0
-      i32.const 0
-      call $counter#1'1
-      local.set $t2
-      local.set $t3
-      local.get $t2
-      i32.eqz
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const -17
-        i32.and
-        i32.store $heap offset=12
-      end
-    end
-    local.get $t1
     local.get $t0
-    call $rt:cancel_leave
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t2
   )
   (func $counter#1.drop (param $t0 i32)
     ;; 15 |     fn!() -> usize:
@@ -215,31 +170,66 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=32
+      i32.load $heap offset=24
       call $rt:release_known
     end
     local.get $t0
     i32.load $heap offset=28
     call $rt:release_ref
   )
-  (func $counter#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $counter#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
+    ;; 15 |     fn!() -> usize:
+    call $rt:cancel_enter
+    local.set $t0
+    local.get $t1
+    call $rt:cancel_check
+    if
+      local.get $t1
+      i32.load $heap offset=8
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 16
+        i32.or
+        i32.store $heap offset=12
+        local.get $t1
+        i32.const 0
+        i32.const 0
+        call $counter#1'1
+        local.set $t2
+        drop
+        local.get $t2
+        i32.eqz
+        if
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const -17
+          i32.and
+          i32.store $heap offset=12
+        end
+      end
+    end
+    local.get $t1
+    local.get $t0
+    call $rt:cancel_leave
+  )
+  (func $counter#1'2 (param $t2 i32) (param $t1 i32) (result i32) (local $t0 i32)
     ;; 15 |     fn!() -> usize:
     call $rt:frame
     local.tee $t0
     local.get $t1
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=28
-    local.get $t2
     call $retain
     local.get $t1
+    i32.store $heap offset=28
+    local.get $t2
     i32.load $heap offset=4
-    local.tee $t1
+    local.tee $t2
     call $retain_known
     local.get $t0
-    local.get $t1
-    i32.store $heap offset=32
+    local.get $t2
+    i32.store $heap offset=24
     local.get $t0
   )
   (func $generic (param $captured.0 i32) (param $captured.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)

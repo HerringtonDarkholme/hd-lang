@@ -233,7 +233,7 @@ what the spec names as intrinsic or what only it can build.
 | `selfhost/src/link/{program,units,keys,batch}.hd` | one call links a program: which units the store has, which are emitted again, and in what parts (§23.41) |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies (`rt:memory_copy` and `rt:memory_fill` are Wasm's alone: native code calls C's `memmove` and `memset`), the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/low/{runtime,blocks,wasm}.hd` | the runtime's functions in the low-level IR: the builder that `emit/rt` writes them with, which is that of ordinary functions (`low/build.hd`) and a unit's names, and Wasm of them for a target that is not native: blocks nested by dominance (Ramsey, ICFP 2022) and values left on the stack where one read takes them (LLVM's `WebAssemblyRegStackify`) |
-| `selfhost/src/emit/rt/{frame,task,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
+| `selfhost/src/emit/rt/{frame,state,task,waits,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
 | `hd_driver/src/link.rs` | the host of that call: the store's entries, the bodies, and the other instances of the stage |
 | `crates/hd_driver/src/wasm` | the module as the compiler sees it: its features, what a REPL session keeps of it, its origins and its count audit |
 | code generation | `selfhost/src/emit` is the sole code generator; commands have no backend-selection flag |
@@ -1435,9 +1435,15 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   regression alongside planning, slot accesses and dispatch construction.
 - **The parts.** The instance's own function
   is the cold constructor and the body, poll and cancel are its parts
-  (`Part`). The frame's release glue is a fourth part. Until the body has
-  left, the glue releases each place the body owns that the save area
-  holds, the results a `join!` kept, the providers and the child. The
+  (`Part`). The frame's release glue is a fourth part. The constructor, poll,
+  cancel and glue are written once for both backends, in the lower form
+  (`selfhost/src/low/beside.hd`), over the one layout of what a frame holds
+  before its body starts (`low/held.hd`): its arguments, captures, drop flags
+  and row, and the objects its reference parameters name. The glue of a frame
+  whose body never started releases those, by the cancel block of the body's
+  root (rustc's `coroutine_drop`). A body that waits ends what it owns when it
+  leaves or is cancelled, so the glue then has what it borrows from the frame, the
+  providers and the child. The
   body is `(frame, args..., providers...) -> (results..., frame)`. A frame
   of 0 starts fresh, and the frame is made at the first Pending (§14.3).
   The cold constructor stores its arguments and providers in a fresh
@@ -3244,7 +3250,8 @@ stored emits nothing and starts no other instance.
   instance itself whether its parameters transfer their count
   (`Inst.transfers`).
 - **Suspending bodies** (`susp.hd`, `susp_end.hd`, `resident.hd`,
-  `drive.hd`) are §23.21's state machine, frame and `block_on`. The
+  `drive.hd`) are §23.21's state machine, frame and `block_on`. The functions
+  beside a body come from `low/beside.hd` through `emit/direct.hd`. The
   frame's layout, its vtable slots and its symbols are what the kernels of
   `emit/rt/task.hd` read.
 - **Count shims** (`shim.hd`) are units as well: the stage builds a shim's

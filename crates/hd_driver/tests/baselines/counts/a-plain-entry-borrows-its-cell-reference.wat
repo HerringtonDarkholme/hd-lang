@@ -101,11 +101,11 @@
       local.get $frame
       local.get $frame
       i32.load $heap offset=12
-      local.tee $env
+      local.tee $ctx
       i32.const 128
       i32.and
       local.set $t0
-      local.get $env
+      local.get $ctx
       i32.const 128
       i32.or
       i32.store $heap offset=12
@@ -118,9 +118,6 @@
     if
       local.get $frame
       i32.load $heap offset=24
-      local.set $env
-      local.get $frame
-      i32.load $heap offset=28
       local.set $ctx
       local.get $frame
       i32.load $heap offset=8
@@ -202,40 +199,35 @@
     i32.const -2
     i32.and
     i32.store $heap offset=12
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
+      i32.const 0
       return
     end
-    i32.const 0
-    return
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
   )
   (func $pause#1.drop (param $t0 i32)
     ;; 34 |     step := fn!() -> void: pass
     local.get $t0
-    i32.load $heap offset=28
+    i32.load $heap offset=24
     call $rt:release_ref
   )
-  (func $pause#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $pause#1'2 (param $t0 i32) (param $t1 i32) (result i32)
     ;; 34 |     step := fn!() -> void: pass
     call $rt:frame'2
     local.tee $t0
     local.get $t1
+    call $retain
+    local.get $t1
     i32.store $heap offset=24
     local.get $t0
-    local.get $t2
-    i32.store $heap offset=28
-    local.get $t2
-    call $retain
-    local.get $t0
   )
-  (func $pause (param $frame i32) (result i32) (local $t3 i32) (local $t8 i32) (local $step i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
+  (func $pause (param $frame i32) (result i32) (local $t3 i32) (local $t7 i32) (local $step i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $t6 i32)
     ;; 34 |     step := fn!() -> void: pass
     global.get $stack
     global.get $stack_limit
@@ -327,15 +319,12 @@
             local.set $t5
             local.set $t6
             call $rt:frame'2
-            local.tee $t7
-            local.get $t6
-            i32.store $heap offset=24
-            local.get $t7
-            local.get $t5
-            i32.store $heap offset=28
+            local.tee $t6
             local.get $t5
             call $retain
-            local.get $t7
+            local.get $t5
+            i32.store $heap offset=24
+            local.get $t6
             local.get $step
             i32.const 16
             i32.add
@@ -463,7 +452,7 @@
             local.get $step
             i32.store $heap offset=4
             i32.const 1
-            local.set $t8
+            local.set $t7
             br 1
           end
     ;; 34 |     step := fn!() -> void: pass
@@ -485,7 +474,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t8
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame
@@ -631,27 +620,25 @@
     i32.const -2
     i32.and
     i32.store $heap offset=12
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
+      i32.const 0
       return
     end
-    i32.const 0
-    return
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
   )
   (func $pause.drop (param $t0 i32)
     ;; 34 |     step := fn!() -> void: pass
     local.get $t0
     i32.load $heap offset=16
+    local.tee $t0
     if
       local.get $t0
-      i32.load $heap offset=16
       call $rt:release_ref
     end
   )
@@ -991,7 +978,7 @@
       i32.store $heap offset=12
     end
   )
-  (func $helper.poll (param $t0 i32) (result i32 i32 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $helper.poll (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t1 i32)
     ;; 17 |     pause!()
     local.get $t0
     local.tee $t1
@@ -1035,23 +1022,21 @@
     i32.and
     i32.store $heap offset=12
     local.get $t2
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
-      local.get $t4
-      local.get $t3
+      i32.const 0
+      i32.const 0
+      i32.const 0
       return
     end
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    return
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t4
+    local.get $t3
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
     ;; 34 |     step := fn!() -> void: pass

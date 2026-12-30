@@ -239,158 +239,139 @@
     ;; (no span)
     i32.const 36
     local.get $t0
+    i32.const 1
+    i32.add
     i32.const 2
     i32.shl
     i32.add
     i32.load $heap
     local.set $t1
-    local.get $t0
-    i32.const 1
-    i32.add
-    local.set $t0
     i32.const 36
     local.get $t0
     i32.const 2
     i32.shl
     i32.add
     i32.load $heap
-    local.set $t2
-    block
-      loop
-        local.get $t1
-        local.get $t2
-        i32.ge_u
+    local.set $t0
+    loop
+      local.get $t1
+      local.get $t0
+      i32.gt_u
+      if
+        i32.const 280
+        i32.const 36
+        local.get $t0
+        i32.const 2
+        i32.shl
+        i32.add
+        i32.load $heap
+        i32.add
+        local.tee $t2
+        i32.load8_u $heap
+        i32.eqz
+        if
+          local.get $t2
+          i32.const 1
+          i32.store8 $heap
+        end
+        local.get $t0
+        i32.const 1
+        i32.add
+        local.set $t0
+        br 1
+      end
+    end
+    i32.const 17
+    local.set $t0
+    loop
+      local.get $t0
+      if
+        local.get $t0
+        i32.const 1
+        i32.sub
+        local.set $t0
+        i32.const 280
+        local.get $t0
+        i32.add
+        i32.load8_u $heap
+        i32.const 1
+        i32.ne
         br_if 1
+        local.get $t0
+        i32.const 6
+        i32.add
+        local.set $t1
+        i32.const 36
+        local.get $t1
+        i32.const 1
+        i32.add
+        i32.const 2
+        i32.shl
+        i32.add
+        i32.load $heap
+        local.set $t2
         i32.const 36
         local.get $t1
         i32.const 2
         i32.shl
         i32.add
         i32.load $heap
-        local.set $t3
-        i32.const 280
-        local.get $t3
-        i32.add
-        i32.load8_u $heap
-        i32.eqz
-        if
-          i32.const 280
-          local.get $t3
-          i32.add
-          i32.const 1
-          i32.store8 $heap
-        end
-        local.get $t1
-        i32.const 1
-        i32.add
         local.set $t1
-        br 0
-      end
-    end
-    i32.const 17
-    local.set $t3
-    block
-      loop
-        local.get $t3
-        i32.eqz
-        br_if 1
-        local.get $t3
-        i32.const 1
-        i32.sub
-        local.set $t3
-        i32.const 280
-        local.get $t3
-        i32.add
-        i32.load8_u $heap
-        i32.const 1
-        i32.eq
-        if
-          local.get $t3
-          i32.const 6
-          i32.add
-          local.set $t0
-          i32.const 36
-          local.get $t0
-          i32.const 2
-          i32.shl
-          i32.add
-          i32.load $heap
-          local.set $t1
-          local.get $t0
-          i32.const 1
-          i32.add
-          local.set $t0
-          i32.const 36
-          local.get $t0
-          i32.const 2
-          i32.shl
-          i32.add
-          i32.load $heap
-          local.set $t2
-          block
-            loop
-              local.get $t1
-              local.get $t2
-              i32.ge_u
-              br_if 1
-              i32.const 36
-              local.get $t1
-              i32.const 2
-              i32.shl
-              i32.add
-              i32.load $heap
-              local.set $t0
-              i32.const 280
-              local.get $t0
-              i32.add
-              i32.load8_u $heap
-              i32.eqz
-              if
-                i32.const 280
-                local.get $t0
-                i32.add
-                i32.const 1
-                i32.store8 $heap
-              end
-              local.get $t1
+        loop
+          local.get $t2
+          local.get $t1
+          i32.gt_u
+          if
+            i32.const 280
+            i32.const 36
+            local.get $t1
+            i32.const 2
+            i32.shl
+            i32.add
+            i32.load $heap
+            i32.add
+            local.tee $t3
+            i32.load8_u $heap
+            i32.eqz
+            if
+              local.get $t3
               i32.const 1
-              i32.add
-              local.set $t1
-              br 0
+              i32.store8 $heap
             end
+            local.get $t1
+            i32.const 1
+            i32.add
+            local.set $t1
+            br 1
           end
         end
-        br 0
+        br 1
       end
     end
-    i32.const 17
-    local.set $t2
-    block
-      loop
-        local.get $t3
-        local.get $t2
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t0
+      i32.const 17
+      i32.ne
+      if
         i32.const 280
-        local.get $t3
+        local.get $t0
         i32.add
+        local.tee $t1
         i32.load8_u $heap
         i32.const 1
         i32.eq
         if
-          i32.const 280
-          local.get $t3
-          i32.add
+          local.get $t1
           i32.const 2
           i32.store8 $heap
-          local.get $t3
+          local.get $t0
           call $rt:test_init
         end
-        local.get $t3
+        local.get $t0
         i32.const 1
         i32.add
-        local.set $t3
-        br 0
+        local.set $t0
+        br 1
       end
     end
   )

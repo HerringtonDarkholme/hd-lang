@@ -16,6 +16,10 @@ pub fn class_ty(val: u8) -> Ty:
         return .F32
     if val == VAL_F64: .F64 else: .V128
 
+## Those of values of the classes `vals`.
+pub fn types(vals: &List[u8]) -> List[Ty]:
+    [for v in vals => class_ty(*v)]
+
 ## The layout's class of a value of type `ty`, which is no address.
 pub fn class_of(ty: Ty) -> u8:
     match ty:

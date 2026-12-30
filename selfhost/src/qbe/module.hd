@@ -23,6 +23,9 @@ use pkg.low.program.{
     IMPORTS,
     IMPORT_ROW,
     ITEMS,
+    ITEM_ROW,
+    KNOWN,
+    KNOWN_ROW,
     LIMITS_ROW,
     MEMORIES,
     NONE,
@@ -62,8 +65,9 @@ pub struct Code:
 
 pub struct Module:
     pub types: List[*Signature]
-    ## The first type that is equal to each, whose entry serves both.
-    pub first: List[usize]
+    ## The functions that the outside knows, the imports first. The host calls the
+    ## others of them.
+    pub known: List[usize]
     ## The type of each function, the imports first, as for the others.
     pub functions: List[usize]
     pub tables: List[Table]
@@ -131,7 +135,6 @@ pub fn read_module(r: &mut Bytes) -> Module:
     of := program_at(&r.bytes, r.at)
     let (text, _) = of.part(TEXT)
     let mut types: List[*Signature] = []
-    let mut first: List[usize] = []
     for row in of.words(&r.bytes, SIGNATURES).chunks_exact(SIGNATURE_ROW):
         results := text + usize(row[0] + row[1])
         types.push(
@@ -143,7 +146,6 @@ pub fn read_module(r: &mut Bytes) -> Module:
                 },
             ),
         )
-        first.push(usize(row[4]))
     # How many of each kind are imports, which come first.
     let mut imported: List[usize] = List::filled(4, 0)
     for row in of.words(&r.bytes, IMPORTS).chunks_exact(IMPORT_ROW):
@@ -169,16 +171,16 @@ pub fn read_module(r: &mut Bytes) -> Module:
     let mut named: List[usize] = []
     let mut globals: List[Global] = []
     for row in of.words(&r.bytes, GLOBALS).chunks_exact(GLOBAL_ROW):
-        value := if row[0] & CHANGES == 0: constant(row[1], row[2], row[3]) else: .None
+        value := if row[0] & CHANGES == 0: constant(row[0] >> 16, row[1], row[2]) else: .None
         globals.push(Global { ty: u8(row[0] & 0xFF), value })
-    for function in of.words(&r.bytes, ITEMS):
-        if function != NONE:
-            named.push(usize(function))
-    if of.start != NONE:
-        named.push(usize(of.start))
+    for row in of.words(&r.bytes, ITEMS).chunks_exact(ITEM_ROW):
+        if row[0] != NONE:
+            named.push(usize(row[0]))
+    known := [for row in of.words(&r.bytes, KNOWN).chunks_exact(KNOWN_ROW) => usize(row[0])]
+    for function in &known:
+        if *function >= imported[usize(FUNCTION)]:
+            named.push(*function)
     for row in of.words(&r.bytes, EXPORTS).chunks_exact(EXPORT_ROW):
-        if row[2] == FUNCTION:
-            named.push(usize(row[3]))
         # Whoever imports a table can make it longer.
         if row[2] == TABLE:
             tables[usize(row[3])].fixed = .None
@@ -186,7 +188,7 @@ pub fn read_module(r: &mut Bytes) -> Module:
     r.at = at
     Module {
         types,
-        first,
+        known,
         functions,
         tables,
         memories,
@@ -207,9 +209,11 @@ tests:
     it("keeps what a program's code can name"):
         let mut of = making()
         _ := of.bytes(TEXT, &[I32, I32, I64], 0, 3)
-        of.row(SIGNATURES, &[1, 1, 1, 9, 0])
-        of.row(IMPORTS, &[0, 0, 0, 0, FUNCTION, 0])
-        of.row(IMPORTS, &[0, 0, 0, 0, TABLE, 0])
+        of.row(SIGNATURES, &[1, 1, 1, 9])
+        of.row(KNOWN, &[0, 1, 1, 1])
+        of.row(KNOWN, &[1, 1, 1, 1])
+        of.row(IMPORTS, &[0, 0, 0, 0, FUNCTION])
+        of.row(IMPORTS, &[0, 0, 0, 0, TABLE])
         of.row(FUNCTIONS, &[0, 0])
         of.row(CODES, &[2, 3, 77])
         # An import that may grow, one that its owner may lengthen, and one of
@@ -218,10 +222,10 @@ tests:
             of.row(TABLES, &[flags, 3, 0, 0, 0])
         of.row(EXPORTS, &[0, 0, TABLE, 1])
         of.row(MEMORIES, &[WIDE, 1, 0, 0, 0])
-        of.row(GLOBALS, &[u32(I32), 0x41, 0xFFFFFFFE, 0])
-        of.row(GLOBALS, &[u32(I32) | CHANGES, 0x41, 0xFFFFFFFE, 0])
-        of.row(ITEMS, &[0])
-        of.row(ITEMS, &[NONE])
+        of.row(GLOBALS, &[u32(I32) | 0x41_0000, 0xFFFFFFFE, 0])
+        of.row(GLOBALS, &[u32(I32) | CHANGES | 0x41_0000, 0xFFFFFFFE, 0])
+        of.row(ITEMS, &[0, 9])
+        of.row(ITEMS, &[NONE, 0])
         of.start = 1
         # 5, then 1 shifted by 2, then no run of two.
         _ := of.bytes(COUNTS, &[5, 0x41, 0, 1], 0, 4)

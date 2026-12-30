@@ -75,9 +75,7 @@ pub fn run(l: &mut Lower, i: u32) -> Result[void, string]:
     given := b.call_args(usize(i))
     match l.program.callee(&*b, i)?:
         .Dead => l.stop()
-        .Number(bits) =>
-            n := l.num(b.ty[usize(i)])?
-            l.vals[i] = [l.constant(&n, bits)]
+        .Number(bits) => l.vals[i] = l.constant(b.ty[usize(i)], bits)?
         .Function(to) => return function(l, i, &to, &given)
         .Cold(to) => return drive.cold(l, i, &to)
         .Method(to) =>

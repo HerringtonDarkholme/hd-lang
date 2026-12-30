@@ -132,8 +132,8 @@ fn object(l: &mut Lower, i: u32, c: &Crossing) -> Result[u32, string]:
             at := cell.place(l, x)
             .Ok(l.referred(at))
         .Binding(def) =>
-            match l.program.binding(def, c.object)?:
-                .At(data) => .Ok(l.f.add(.Named, .Some(l.reference()), &[], imm=u64(data)))
+            match l.binding(def, c.object, true)?:
+                .Mem(at, _) => .Ok(at)
                 _ => .Err("a root object of no slot")
         .Read(read, steps) => pointer(l, read, steps)
         .Step(steps) => pointer(l, i, steps)
