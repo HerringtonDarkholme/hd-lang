@@ -10,6 +10,8 @@
 
 #[cfg(feature = "threads")]
 use std::any::Any;
+#[cfg(all(feature = "threads", feature = "testing"))]
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{
@@ -485,85 +487,131 @@ fn failed(name: &str, why: &str) -> NotImplemented {
     )
 }
 
-/// Runs the coordinator with `threads` parallel worker threads (or serially
-/// in-process when `threads <= 1`).
+#[cfg(all(feature = "threads", feature = "testing"))]
+thread_local! {
+    static FRONT_SPAWN_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Runs `f` while allowing at most `limit` front-stage worker threads to start
+/// on the current thread (simulating OS thread-spawn failure in tests).
+#[cfg(feature = "testing")]
+pub fn with_front_spawn_limit<R>(limit: usize, f: impl FnOnce() -> R) -> R {
+    #[cfg(feature = "threads")]
+    {
+        struct Reset(Option<usize>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                FRONT_SPAWN_LIMIT.set(self.0);
+            }
+        }
+        let prev = FRONT_SPAWN_LIMIT.replace(Some(limit));
+        let _guard = Reset(prev);
+        f()
+    }
+    #[cfg(not(feature = "threads"))]
+    {
+        let _ = limit;
+        f()
+    }
+}
+
+/// Runs the coordinator with up to `threads` parallel worker threads (or
+/// serially in-process when `threads <= 1` or when no worker thread starts).
+/// `make_start` receives the actual number of started worker threads (`0` means
+/// the coordinator executes jobs itself).
 pub(super) fn run_with_pool<'a, 's>(
     state: &'s Arc<FrontState<'a>>,
     looping: Option<&selfhost::Session>,
     sets: &[&'a dyn SourceSet],
     listed: &[Vec<SourceEntry>],
-    start: Vec<u8>,
+    make_start: impl FnOnce(usize) -> Vec<u8>,
     threads: usize,
 ) -> Result<Vec<u8>, NotImplemented> {
-    let run_coord = |board: &Board, parallel: bool| -> Result<Vec<u8>, NotImplemented> {
-        let _span = hd_base::trace::span("phase", || "graph".to_owned());
-        let mut inst = looping.unwrap_or(&state.keep.stages).hold()?;
-        let (own, mut rest) = (RefCell::new(None::<JobCtx<'s>>), JobCtx::default());
-        let co = CoordCtx {
-            board,
-            sets,
-            listed,
-            own: &own,
-            parallel,
-        };
-        let res = hd_cache::task(|| {
-            inst.does(
-                start,
-                &mut |req| {
-                    let is_lifecycle = matches!(
-                        req.first().copied(),
-                        Some(op::OP_START_JOB | op::OP_END_JOB)
-                    );
-                    if is_lifecycle {
-                        return state.keep.serve(
+    let run_coord =
+        |board: &Board, start: Vec<u8>, parallel: bool| -> Result<Vec<u8>, NotImplemented> {
+            let _span = hd_base::trace::span("phase", || "graph".to_owned());
+            let stages = if parallel {
+                looping.unwrap_or(&state.keep.stages)
+            } else {
+                &state.keep.stages
+            };
+            let mut inst = stages.hold()?;
+            let (own, mut rest) = (RefCell::new(None::<JobCtx<'s>>), JobCtx::default());
+            let co = CoordCtx {
+                board,
+                sets,
+                listed,
+                own: &own,
+                parallel,
+            };
+            let res = hd_cache::task(|| {
+                inst.does(
+                    start,
+                    &mut |req| {
+                        let is_lifecycle = matches!(
+                            req.first().copied(),
+                            Some(op::OP_START_JOB | op::OP_END_JOB)
+                        );
+                        if is_lifecycle {
+                            return state.keep.serve(
+                                state.host,
+                                state.toolchain,
+                                state.texts.get(),
+                                Some(state),
+                                Some(&co),
+                                &mut rest,
+                                req,
+                                parallel,
+                            );
+                        }
+                        let mut cur = own.borrow_mut();
+                        let job = cur.as_mut().unwrap_or(&mut rest);
+                        state.keep.serve(
                             state.host,
                             state.toolchain,
                             state.texts.get(),
                             Some(state),
                             Some(&co),
-                            &mut rest,
+                            job,
                             req,
                             parallel,
-                        );
-                    }
-                    let mut cur = own.borrow_mut();
-                    let job = cur.as_mut().unwrap_or(&mut rest);
-                    state.keep.serve(
-                        state.host,
-                        state.toolchain,
-                        state.texts.get(),
-                        Some(state),
-                        Some(&co),
-                        job,
-                        req,
-                        parallel,
-                    )
-                },
-                |why| failed(own.borrow().as_ref().map_or("graph", |j| &j.name), why),
-            )
-        });
-        if let Some(mut j) = own.borrow_mut().take()
-            && let Some(bug) = j.failed.take()
-        {
-            lock(&state.stage_stop).get_or_insert((bug.stage, bug));
-        }
-        if let Some(bug) = rest.failed.take() {
-            lock(&state.stage_stop).get_or_insert((bug.stage, bug));
-        }
-        res
-    };
+                        )
+                    },
+                    |why| failed(own.borrow().as_ref().map_or("graph", |j| &j.name), why),
+                )
+            });
+            if let Some(mut j) = own.borrow_mut().take()
+                && let Some(bug) = j.failed.take()
+            {
+                lock(&state.stage_stop).get_or_insert((bug.stage, bug));
+            }
+            if let Some(bug) = rest.failed.take() {
+                lock(&state.stage_stop).get_or_insert((bug.stage, bug));
+            }
+            res
+        };
     #[cfg(feature = "threads")]
     if threads > 1 {
         let board = &Board::new(threads);
         let mut res = Err(failed("graph", "did not run"));
         std::thread::scope(|scope| {
-            for w in 0..threads {
-                let _ = std::thread::Builder::new()
-                    .name(format!("hd-front-{w}"))
-                    .stack_size(crate::sched::pool::WORKER_STACK)
-                    .spawn_scoped(scope, move || worker_loop(state, board, w));
-            }
-            res = run_coord(board, true);
+            let started = (0..threads)
+                .map_while(|w| {
+                    #[cfg(feature = "testing")]
+                    if FRONT_SPAWN_LIMIT.get().is_some_and(|max| w >= max) {
+                        return None;
+                    }
+                    std::thread::Builder::new()
+                        .name(format!("hd-front-{w}"))
+                        .stack_size(crate::sched::pool::WORKER_STACK)
+                        .spawn_scoped(scope, move || worker_loop(state, board, w))
+                        .ok()
+                })
+                .count();
+            lock(&board.boxes).jobs.truncate(started);
+            let parallel = started > 0;
+            let start = make_start(started);
+            res = run_coord(board, start, parallel);
             lock(&board.boxes).closed = true;
             board.mail.iter().for_each(Condvar::notify_one);
         });
@@ -573,7 +621,7 @@ pub(super) fn run_with_pool<'a, 's>(
         return res;
     }
     let _ = threads;
-    run_coord(&Board::new(0), false)
+    run_coord(&Board::new(0), make_start(0), false)
 }
 
 #[cfg(feature = "threads")]

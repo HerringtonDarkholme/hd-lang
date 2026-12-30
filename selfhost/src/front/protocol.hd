@@ -110,6 +110,25 @@ pub let REC_MADE: u8 = 1
 pub let FOUND_DECLARATION: u8 = 6
 pub let FOUND_NODE: u8 = 7
 
+# Task scheduling order tags passed in `encode_start`.
+pub let ORDER_ASKED: u8 = 0
+pub let ORDER_RANK: u8 = 1
+pub let ORDER_SEEDED: u8 = 2
+
+# Run configuration bits passed in `encode_start`.
+pub let RUN_METADATA_ONLY: u32 = 1
+pub let RUN_WANTS_POSITIONS: u32 = 2
+pub let RUN_DOC_SCOPES: u32 = 4
+pub let RUN_C_TABLES: u32 = 8
+pub let RUN_HAS_SESSION: u32 = 16
+pub let RUN_HAS_GRANTS: u32 = 32
+pub let RUN_HAS_QUERY: u32 = 64
+pub let RUN_PROGRAM_GOAL: u32 = 128
+pub let RUN_TESTS_GOAL: u32 = 256
+pub let RUN_HAS_HOSTS: u32 = 512
+pub let RUN_RENDER_TIR: u32 = 1024
+pub let RUN_IS_REPL: u32 = 2048
+
 # Whole-blob read sentinel (`u32::MAX`).
 pub let READ_ALL: u32 = 0xFFFF_FFFF
 

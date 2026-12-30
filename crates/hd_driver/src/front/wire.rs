@@ -19,7 +19,7 @@ use hd_project::{
     Module, ModuleTable, PackageIn, Role, Scope, ShownRoot, SourceEntry, SourceSet, Unit, role_of,
 };
 
-use super::host::FrontState;
+use super::host::{FrontState, op};
 use super::{Decided, FrontBack, FrontOut, HeldIface, NO_ROWS, Planned};
 use crate::diagnostics::decode as decode_diags;
 use crate::host_declarations::HostPackage;
@@ -218,20 +218,25 @@ pub(super) fn encode_start(
         packages.verify_tir,
     );
     about_w.u32(bits(&[
-        (2, metadata_only),
-        (4, v_tir),
-        (512, packages.lints),
-        (1024, packages.wasm_target == hd_base::WasmTarget::Wasm64),
-        (2048, build_profile == BuildProfile::Release),
+        (op::project::INTERFACES, metadata_only),
+        (op::project::VERIFY, v_tir),
+        (op::project::LINTS, packages.lints),
+        (
+            op::project::WASM64,
+            packages.wasm_target == hd_base::WasmTarget::Wasm64,
+        ),
+        (op::project::RELEASE, build_profile == BuildProfile::Release),
     ]));
     let (gtag, gmods): (u8, &[String]) = match goal {
-        Goal::Program { entry } | Goal::Scenario { entry, .. } => (0, std::slice::from_ref(entry)),
-        Goal::Engine => (1, &[]),
-        Goal::Fixture { modules } => (2, modules),
-        Goal::Tests { .. } => (3, &[]),
-        Goal::CheckTests => (4, &[]),
-        Goal::Analyze => (5, &[]),
-        Goal::ReplInput { .. } => (6, &[]),
+        Goal::Program { entry } | Goal::Scenario { entry, .. } => {
+            (op::goal::GOAL_PROGRAM, std::slice::from_ref(entry))
+        }
+        Goal::Engine => (op::goal::GOAL_ENGINE, &[]),
+        Goal::Fixture { modules } => (op::goal::GOAL_FIXTURE, modules),
+        Goal::Tests { .. } => (op::goal::GOAL_TESTS, &[]),
+        Goal::CheckTests => (op::goal::GOAL_CHECK_TESTS, &[]),
+        Goal::Analyze => (op::goal::GOAL_CHECK, &[]),
+        Goal::ReplInput { .. } => (op::goal::GOAL_INPUT, &[]),
     };
     about_w.u8(gtag);
     w_strs(&mut about_w, gmods);
@@ -241,13 +246,13 @@ pub(super) fn encode_start(
     }
     w_opt_strs(&mut about_w, packages.check_roots.as_deref());
     let (asks, offset, qfile) = match &packages.query {
-        None => (0, 0, None),
+        None => (op::project::ASKS_NOTHING, 0, None),
         Some(q) => (
             match q.ask {
-                Ask::Complete => 1,
-                Ask::Refers => 2,
-                Ask::Uses => 3,
-                Ask::Annotate => 4,
+                Ask::Complete => op::project::ASKS_COMPLETION,
+                Ask::Refers => op::project::ASKS_NAMES,
+                Ask::Uses => op::project::ASKS_USES,
+                Ask::Annotate => op::project::ASKS_ANNOTATE,
             },
             q.offset,
             Some(q.file.as_str()),
@@ -294,26 +299,32 @@ pub(super) fn encode_start(
     about_w.u32(0);
 
     let run_flags = bits(&[
-        (1, metadata_only),
+        (op::RUN_METADATA_ONLY, metadata_only),
         (
-            2,
+            op::RUN_WANTS_POSITIONS,
             packages.check_output == CheckOutput::DiagnosticsAndPositions || is_prog,
         ),
-        (4, packages.doc_scopes),
-        (8, packages.c_tables),
-        (16, packages.session.is_some()),
-        (32, packages.grants.is_some()),
-        (64, packages.query.is_some()),
-        (128, is_prog),
-        (256, matches!(goal, Goal::Tests { .. })),
-        (512, packages.host_packages.iter().any(HostPackage::lists)),
-        (1024, crate::tir_view::PRINTS && !host.render_tir.is_empty()),
-        (2048, is_repl),
+        (op::RUN_DOC_SCOPES, packages.doc_scopes),
+        (op::RUN_C_TABLES, packages.c_tables),
+        (op::RUN_HAS_SESSION, packages.session.is_some()),
+        (op::RUN_HAS_GRANTS, packages.grants.is_some()),
+        (op::RUN_HAS_QUERY, packages.query.is_some()),
+        (op::RUN_PROGRAM_GOAL, is_prog),
+        (op::RUN_TESTS_GOAL, matches!(goal, Goal::Tests { .. })),
+        (
+            op::RUN_HAS_HOSTS,
+            packages.host_packages.iter().any(HostPackage::lists),
+        ),
+        (
+            op::RUN_RENDER_TIR,
+            crate::tir_view::PRINTS && !host.render_tir.is_empty(),
+        ),
+        (op::RUN_IS_REPL, is_repl),
     ]);
     let (order, seed) = match host.executor {
-        Executor::Serial(crate::sched::SerialOrder::Fifo) => (0u8, 0u64),
-        Executor::Serial(crate::sched::SerialOrder::Shuffled(s)) => (2u8, s),
-        _ => (1u8, 0u64),
+        Executor::Serial(crate::sched::SerialOrder::Fifo) => (op::ORDER_ASKED, 0u64),
+        Executor::Serial(crate::sched::SerialOrder::Shuffled(s)) => (op::ORDER_SEEDED, s),
+        _ => (op::ORDER_RANK, 0u64),
     };
     let mut w = Writer::default();
     w.bytes.extend_from_slice(b"graph run\n");
@@ -322,7 +333,7 @@ pub(super) fn encode_start(
     w.u32(run_flags);
     w.u32(u32_of(workers));
     w.u8(order);
-    if order == 2 {
+    if order == op::ORDER_SEEDED {
         w.u64(seed);
     }
     if let Goal::Tests { module, filter } = goal {
@@ -532,9 +543,21 @@ pub(super) fn decode_front_done<'a>(
             )
         })
         .collect();
-    let leaves = (!leaves_blob.is_empty())
-        .then(|| Session::decode_leaves(leaves_blob, &built_map, &iface, &check, &keep.blobs))
-        .flatten();
+    let leaves = if leaves_blob.is_empty() {
+        None
+    } else if let Some(session) =
+        Session::decode_leaves(leaves_blob, &built_map, &iface, &check, &keep.blobs)
+    {
+        Some(session)
+    } else {
+        let bug = NotImplemented::bug(
+            Stage::PackageResult,
+            "the front stage failed on the session: what its inputs leave does not read",
+        );
+        crate::diagnostics::report_stop(&mut out.diags, Stage::PackageResult, &bug);
+        go_on = false;
+        None
+    };
 
     let ug = r.blob();
     if !ug.is_empty() {
@@ -763,4 +786,90 @@ pub(crate) const fn runs_in(of: u8, profile: BuildProfile) -> bool {
                 BuildProfile::Checked => 2,
                 BuildProfile::Release => 4,
             }
+}
+
+/// Test-only probe that feeds a valid `FrontDone` carrying a truncated
+/// `leaves_blob` into `decode_front_done`, returning `(rendered_diags, go_on)`.
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn probe_corrupt_leaves(host: &Host<'_>) -> (String, bool) {
+    use std::sync::{Mutex, OnceLock, atomic::AtomicBool};
+
+    use super::host::FrontKeep;
+    use super::pool::{Blobs, IndexJob, SharedBoard};
+    use crate::selfhost;
+
+    let keep = Arc::new(FrontKeep::empty_for_test(
+        selfhost::Session::holding(1),
+        Blobs::default(),
+        SharedBoard::default(),
+        IndexJob::default(),
+    ));
+    let state = FrontState {
+        host,
+        toolchain: Hash128(1),
+        declaration_sources: Vec::new(),
+        session: None,
+        failed_inputs: Vec::new(),
+        keep,
+        texts: OnceLock::new(),
+        stage_stop: Mutex::default(),
+        aborted: AtomicBool::new(false),
+        counters: Mutex::default(),
+    };
+    let mut w = Writer::default();
+    w.u8(0); // stopped
+    w.u8(1); // go_on
+    w.u8(0); // need_pos
+    w.u8(0); // depfiles_hit
+    w.u8(0); // has_tir
+    w.hash(Hash128(0)); // package
+    w.hash(Hash128(0)); // settings
+    w.u64(0); // build_id
+    w.u8(0); // no program_key
+    w.u8(0); // no bug
+    w.u32(0); // 0 unsup
+    w.str(""); // no poison
+    w.u32(0); // 0 diags
+    w.u32(0); // 0 analysis_diags
+    w.u32(0); // 0 roots
+    w.u32(0); // 0 modules
+    w.u32(0); // 0 units
+    w.u32(0); // 0 shown_roots
+    w.u32(0); // 0 ifaces
+    w.u32(0); // 0 checks
+    w.u32(0); // 0 init_runs
+    w.u32(0); // 0 repl_sorted
+    w.blob(&[1, 0, 0, 0, 0xFF]); // non-empty truncated leaves blob (count=1, missing fields)
+    w.u32(0); // 0 built_map
+    w.blob(&[]); // ungranted
+    w.u32(0); // 0 case_needs
+    w.blob(&[]); // host_owners
+    w.u8(0); // no editor
+    w.u32(0); // 0 doc_pages
+    w.u32(0); // 0 scopes
+    w.blob(&[]); // test_plan
+    w.u32(0); // 0 tir_render
+    w.u32(0); // modules_checked
+    w.u32(0); // ifaces_built
+    w.u32(0); // parsed
+    w.u32(0); // check_keys
+    w.u32(0); // deep_hashes
+    w.u32(0); // header
+    w.u32(0); // order
+    w.u32(0); // coherence
+
+    let mut out = decode_front_done(
+        &state,
+        &Packages::default(),
+        &[],
+        Hash128(1),
+        BuildProfile::Checked,
+        Hash128(0),
+        &w.bytes,
+    )
+    .expect("FrontDone header decodes");
+    let go_on = out.back.as_ref().is_some_and(|b| b.go_on);
+    out.out.settle();
+    (out.out.render(), go_on)
 }

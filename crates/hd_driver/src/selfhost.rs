@@ -192,6 +192,8 @@ struct Instances {
     /// The run's first failure of an instance, which ends the others'
     /// work too: no job starts after it.
     failed: Option<NotImplemented>,
+    /// Whether that failure has already been reported to the run's diagnostics.
+    told: bool,
 }
 
 #[derive(Default)]
@@ -326,6 +328,15 @@ impl Session {
             freed: Condvar::new(),
             most: most.max(1),
         }
+    }
+
+    /// When `e` is the failure that ended the run's work, which every later
+    /// job gives its caller too: whether this is the first call about it,
+    /// to report it once.
+    pub(crate) fn ended_by(&self, e: &NotImplemented) -> Option<bool> {
+        let mut instances = self.lock();
+        let failed = instances.failed.as_ref()?;
+        (failed.what == e.what).then(|| !std::mem::replace(&mut instances.told, true))
     }
 
     /// Ends the instances that wait, once the run asks them nothing more: the

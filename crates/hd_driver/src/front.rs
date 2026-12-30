@@ -25,10 +25,14 @@ use hd_base::{
 use hd_project::ModuleTable;
 
 pub use host::op;
-#[cfg(feature = "testing")]
-pub use host::probe_front_request;
 pub(crate) use host::{FrontKeep, Tool, run};
+#[cfg(feature = "testing")]
+pub use host::{probe_front_request, probe_session_ended_by};
+#[cfg(feature = "testing")]
+pub use pool::with_front_spawn_limit;
 pub(crate) use pool::{Blobs, write_sections};
+#[cfg(feature = "testing")]
+pub use wire::probe_corrupt_leaves;
 pub(crate) use wire::{BuiltRepl, body_index, r_strs, rechunk, runs_in, w_u32s};
 
 use crate::session::Session;

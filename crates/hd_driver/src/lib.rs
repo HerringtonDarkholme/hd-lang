@@ -992,6 +992,8 @@ impl Drop for Owed<'_> {
 struct Run<'a> {
     host: &'a Host<'a>,
     package: String,
+    /// Whether the root package is a single-file program
+    /// ([`Packages::single_file`]).
     single_file: bool,
     goal: Goal,
     table: ModuleTable,
@@ -1003,6 +1005,7 @@ struct Run<'a> {
     target: WasmTarget,
     paths: Arc<PathTable>,
     toolchain: Hash128,
+    /// What the settings and the packages decide, from the front half.
     decided: front::Decided,
     features: HostTargets<WasmFeatures>,
     /// Its key is in every owned body's and unit's key.
@@ -1018,24 +1021,44 @@ struct Run<'a> {
     /// The release summaries of the bodies the passes ran over
     /// (`own.rs`); `None` in a dev build, which computes none.
     summaries: Option<Box<own::recorded::Summaries>>,
-    /// Per package, in the table's order: whether it is fetched.
+    /// Per package, in the table's order: whether it is fetched, so not
+    /// the user's own code (`module.dbg.own-code`).
     fetched: Vec<bool>,
     front: front::FrontBack,
     out: Output,
+    /// Per module: the modules only its `tests:` block uses.
     test_uses: Vec<Vec<ModuleId>>,
+    /// Per module: the modules it depends on, sorted, itself left out.
     deps: Vec<Vec<ModuleId>>,
     iface: Vec<Option<HeldIface>>,
+    /// Per module, the member steps of the tuple templates that it declares
+    /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
     check: Vec<Option<CheckOut>>,
+    /// Per unit: `InitOrder`'s runs, one list per module cycle of the
+    /// unit whose statements sit in several modules.
     init_runs: Vec<Vec<Vec<InitRun>>>,
+    /// The price a test program's chunks are cut at, when it may split
+    /// ([`Packages::test_chunks`]).
     test_chunks: Option<ChunkPrice>,
     map_instructions: bool,
+    /// The session this run links one more module of ([`Packages::session`]).
     session: Option<&'a Session>,
+    /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
+    /// Per module: what its flow tells of its bodies, read once
+    /// ([`Run::body_facts`]).
     body_facts: Vec<OnceLock<BodyFacts>>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
+    /// The checks a test armed on the thread that started this run,
+    /// which every thread of the run reads (`own::test_hooks`).
     #[cfg(feature = "testing")]
     armed: std::sync::Arc<own::test_hooks::Armed>,
+    /// The run's tables that start empty and fill as its tasks run, on
+    /// the heap: `Run` derefs to them, as rustc's `TyCtxt` derefs to its
+    /// `GlobalCtxt`. A `Run` is built once in a frame of the caller's
+    /// thread, and every field it holds inline sits in that frame two or
+    /// three times over (#2423).
     caches: Box<RunCaches>,
 }
 
@@ -1043,10 +1066,20 @@ struct Run<'a> {
 /// once-set results and its counters, built by `Default` on the heap.
 #[derive(Default)]
 struct RunCaches {
+    /// Each generic instance's body after the passes
+    /// (`Env::instance_body`), owned once by the bottom-up walk
+    /// (`own::Run::owned_bottom_up`); or that it has none, or why the passes
+    /// refused it.
     instances: Mutex<HashMap<own::Node, StageResult<Option<Arc<KeptBody>>>>>,
+    /// The instances that a stage told or an entry named.
     nodes: own::nodes::Nodes,
+    /// The rows of deep types that a stage told or an entry named (`own::deep`).
     deep: Mutex<HashMap<Hash128, Arc<[u8]>>>,
+    /// For the `own` view, the sub-bodies of the generic local functions an
+    /// instance is the code of.
     lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
+    /// The roots only the entry calls (`Env::entry_root`): `main`, or the
+    /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     program: OnceLock<Box<ProgramTables>>,
     collect: OnceLock<Box<CollectOut>>,
@@ -1055,12 +1088,16 @@ struct RunCaches {
     fixture_layouts: OnceLock<Vec<FixtureLayout>>,
     fixture_modules: OnceLock<HashSet<String>>,
     wasm: OnceLock<Vec<u8>>,
+    /// A split test program: each chunk's collection, its number of
+    /// running cases, and its program ([`Output::chunks`]).
     chunk_collects: OnceLock<Vec<CollectOut>>,
     chunk_cases: OnceLock<Vec<u32>>,
     chunk_wasm: OnceLock<Vec<Vec<u8>>>,
     instruction_origins: OnceLock<Vec<FunctionOrigins>>,
+    /// What this run's module adds to that session ([`Output::session_added`]).
     session_added: OnceLock<Session>,
     diags: Mutex<DiagBuf>,
+    source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
 }
@@ -1671,7 +1708,10 @@ fn build_packages_inner(
     (run_output(run, packages), owners)
 }
 
-/// Builds `Run` for the back half (`Collect` / `Link`) or TIR rendering.
+/// The run of a build's back half (`Collect` / `Link`) or TIR rendering: its
+/// tables, interners and settings, on the heap. A frame of its own, so its
+/// temporaries never sit under the run's tasks or its output on the
+/// caller's stack (#2423).
 #[inline(never)]
 fn run_setup<'r>(
     (host, package, packages, goal): (&'r Host<'r>, &str, &Packages<'r>, &Goal),
@@ -1762,7 +1802,8 @@ fn run_setup<'r>(
     run
 }
 
-/// The output of a finished run, in a frame of its own.
+/// The output of a finished run, in a frame of its own: its temporaries
+/// never sit under the run's tasks, which run on the caller's stack (#2423).
 #[inline(never)]
 fn run_output(mut run: Box<Run<'_>>, packages: &Packages<'_>) -> Output {
     let _span = phase("output");
@@ -1970,17 +2011,21 @@ impl Run<'_> {
         })
     }
 
+    /// A provider publishes its failed read before this flag. Healthy tasks
+    /// do one constant-time probe; only the first failure copies a message.
     fn stop_source_error(&self) -> bool {
         let std = self.host.std.has_read_errors();
         let changed = self.texts.changed();
         if !std && changed.is_none() {
             return false;
         }
-        let mut diags = lock(&self.diags);
-        match changed {
-            Some(why) if !std => diags.internal_error(NOWHERE, why),
-            _ => std_source_error(self.host.std, &mut diags),
-        }
+        self.source_error_reported.get_or_init(|| {
+            let mut diags = lock(&self.diags);
+            match changed {
+                Some(why) if !std => diags.internal_error(NOWHERE, why),
+                _ => std_source_error(self.host.std, &mut diags),
+            }
+        });
         true
     }
 
@@ -1993,6 +2038,10 @@ impl Run<'_> {
         })();
     }
 
+    /// Does a part of the run, unless an input failed to read before it. The
+    /// pool may run it inside another task's join on the same thread;
+    /// [`hd_cache::task`] tells the cache so, and a claimed miss there does
+    /// not wait while the outer task's claim is held (#2018).
     fn part<R>(&self, name: &'static str, f: impl FnOnce() -> R) -> Option<R> {
         if self.stop_source_error() {
             return None;
@@ -2004,7 +2053,13 @@ impl Run<'_> {
         Some(given)
     }
 
+    /// Records a stage's answer. A "not implemented" answer is
+    /// reported as an internal `unsupported` diagnostic, in analysis too: a
+    /// package whose checking stops at a construct is not a checked package.
+    /// A failed internal check is reported as an internal error.
     fn stage<T>(&self, s: Stage, r: StageResult<T>) -> Option<T> {
+        // A load failure is the input diagnostic, not an unsupported feature
+        // or an internal failure caused by the missing input's metadata.
         if self.host.std.has_read_errors() {
             return None;
         }
@@ -2017,8 +2072,23 @@ impl Run<'_> {
         }
     }
 
+    /// Reports a stop at the construct, or at the sentinel span when the
+    /// stage has no position: a construct this build does not support, or
+    /// a compiler bug ([`NotImplemented::bug`]). A front stage's instance
+    /// that failed stops every later job alike: that is one report, whose
+    /// text names what failed, whichever caller it stopped first. The others
+    /// return once it is reported, since one of them may end the run.
     fn stop(&self, s: Stage, e: &NotImplemented) {
         let mut diags = lock(&self.diags);
+        let ended;
+        let (s, e) = match self.front.keep.ended_by(e) {
+            None => (s, e),
+            Some(true) => {
+                ended = NotImplemented::bug(e.stage, e.what.clone());
+                (e.stage, &ended)
+            }
+            Some(false) => return,
+        };
         diagnostics::report_stop(&mut diags, s, e);
     }
 

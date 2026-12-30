@@ -14,8 +14,15 @@ use crate::{CacheSection, CheckOut, Goal, Packages};
 
 /// The REPL inputs among a run's modules.
 pub(crate) struct ReplInputs {
+    /// By number: the module of each, and whether its session holds
+    /// `src/lib.hd`, which `selfhost/src/modules/session.hd` decides.
     pub(crate) sorted: Vec<(u32, usize, bool)>,
+    /// The numbers of the inputs this run builds, from the first to the
+    /// goal's input ([`Packages::inputs_from`]); `None` for every other
+    /// goal.
     pub(crate) built: Option<(u32, u32)>,
+    /// Whether the run builds them as one module of several inputs, with
+    /// numbered entry exports ([`Packages::inputs_from`]).
     pub(crate) joined: bool,
 }
 
@@ -37,6 +44,7 @@ impl ReplInputs {
         }
     }
 
+    /// Whether the run builds input `number` ([`ReplInputs::built`]).
     pub(crate) fn builds(&self, number: u32) -> bool {
         self.built
             .is_some_and(|(first, last)| (first..=last).contains(&number))
@@ -47,21 +55,48 @@ impl ReplInputs {
 /// module ([`Packages::session`]), such as the inputs before a REPL input.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
+    /// Each REPL input's entries, by number. The build of a later input
+    /// reads an earlier input here instead of computing its keys over the
+    /// inputs before it and reading the store, so it does not redo the
+    /// session's earlier inputs (docs/compiler/live-execution.md).
     pub(crate) inputs: BTreeMap<u32, InputEntries>,
+    /// Each name an input brings into the session scope, with the numbers
+    /// of the inputs that bring it in, ascending: the session's name
+    /// table, which a later input's build resolves its identifiers in
+    /// (`selfhost/src/modules/session.hd`) instead of nesting every earlier
+    /// input's scope.
     pub(crate) names: BTreeMap<String, Vec<u32>>,
+    /// The inputs that declare an implementation, which a later input
+    /// reaches without naming it (method calls, operators, coherence).
     pub(crate) impls: BTreeSet<u32>,
+    /// Private linking ABI for initialized REPL modules; absent in what a
+    /// build adds without linking.
     pub(crate) linked: Option<crate::wasm::Session>,
 }
 
 /// A REPL input's interface, header findings and `check` entry, as its build
-/// read or wrote them ([`Session::inputs`]).
+/// read or wrote them ([`Session::inputs`]). An input's entries never change
+/// in its session: its text, `src/lib.hd` and the inputs before it are fixed
+/// until a rebuild starts a new one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct InputEntries {
+    /// The earlier inputs a build that reads this one needs too: those its
+    /// interface mentions, those that declare its bindings' types, and,
+    /// when it declares code or types a later build may instantiate or lay
+    /// out, those its identifiers name. A binding's initializer is not
+    /// among them: it ran in its own input's build.
     pub(crate) deps: Vec<u32>,
+    /// A binding can outlive the input that imported its type. Retain
+    /// the defining module for method lookup, without rerunning the initializer.
     pub(crate) providers: Vec<String>,
+    /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
     pub(crate) lib: bool,
+    /// The names it binds in the session's scope: what it declares and
+    /// brings in with `use` (its top-level names), which a completion
+    /// offers ([`crate::ide`]).
     pub(crate) scope: Vec<String>,
     pub(crate) iface: Option<HeldIface>,
+    /// What its uses report.
     pub(crate) header: Option<Vec<u8>>,
     pub(crate) check: Option<crate::Entry>,
 }

@@ -79,7 +79,10 @@ pub fn analyze(
     query: Query,
 ) -> Answered {
     let overlay = Overlay::new(host.sources, open.iter().copied());
+    // Both borrow the overlay from here on.
     let mut packages: Packages<'_> = packages;
+    // The packages' copy of the root's sources, which resolves the paths of
+    // host traits, reads the open texts too.
     for s in &mut packages.host_declaration_sources {
         if std::ptr::addr_eq(*s, host.sources) {
             *s = &overlay;
@@ -89,10 +92,16 @@ pub fn analyze(
         sources: &overlay,
         ..*host
     };
+    // A use may be in any module, and so may an example's test; a question
+    // about one name narrows the check to the open files.
     packages.check_roots = matches!(query.ask, Ask::Refers | Ask::Complete)
         .then(|| open.iter().map(|(f, _)| (*f).to_owned()).collect());
+    // The queried module keeps its whole entry; the rest need none.
     packages.check_output = CheckOutput::Diagnostics;
+    // An editor shows no report about the manifest.
     packages.grants = None;
+    // A REPL input is analyzed as the REPL builds it, which gives it the
+    // earlier inputs' names; the query stops the run at its checks.
     let goal = match repl_input(&query.file) {
         Some(input) => Goal::ReplInput { input },
         None => Goal::CheckTests,

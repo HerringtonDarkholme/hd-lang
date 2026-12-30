@@ -43,12 +43,42 @@ macro_rules! protocol_ops {
     (
         u8 { $( $(#[$m8:meta])* $n8:ident = $v8:expr, )* }
         u32 { $( $(#[$m32:meta])* $n32:ident = $v32:expr, )* }
+        project_u32 { $( $pu32:ident = $pvu32:expr, )* }
+        project_u8 { $( $pu8:ident = $pvu8:expr, )* }
+        goal_u8 { $( $gu8:ident = $gvu8:expr, )* }
     ) => {
         /// Shared binary host protocol constants mirrored verbatim in
-        /// `selfhost/src/front/protocol.hd`.
+        /// `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`,
+        /// and `selfhost/src/graph/about.hd`.
         pub mod op {
             $( $(#[$m8])* pub const $n8: u8 = $v8; )*
             $( $(#[$m32])* pub const $n32: u32 = $v32; )*
+
+            /// `Project.flags` and `ASKS_*` wire values mirrored in
+            /// `selfhost/src/graph/project.hd`.
+            pub mod project {
+                $( pub const $pu32: u32 = $pvu32; )*
+                $( pub const $pu8: u8 = $pvu8; )*
+
+                #[cfg(feature = "testing")]
+                pub const ALL_U32: &[(&str, u32)] = &[
+                    $( (stringify!($pu32), $pu32), )*
+                ];
+                #[cfg(feature = "testing")]
+                pub const ALL_U8: &[(&str, u8)] = &[
+                    $( (stringify!($pu8), $pu8), )*
+                ];
+            }
+
+            /// `Goal` wire tags mirrored in `selfhost/src/graph/about.hd`.
+            pub mod goal {
+                $( pub const $gu8: u8 = $gvu8; )*
+
+                #[cfg(feature = "testing")]
+                pub const ALL_U8: &[(&str, u8)] = &[
+                    $( (stringify!($gu8), $gu8), )*
+                ];
+            }
 
             /// Complete list of shared `u8` protocol constants for drift tests.
             #[cfg(feature = "testing")]
@@ -162,10 +192,52 @@ protocol_ops! {
         // `Found` entry kinds sent by Rust's post-front `report` queries.
         FOUND_DECLARATION = 6,
         FOUND_NODE = 7,
+
+        // Task scheduling order tags passed in `encode_start`.
+        ORDER_ASKED = 0,
+        ORDER_RANK = 1,
+        ORDER_SEEDED = 2,
     }
     u32 {
+        // Run configuration bits passed in `encode_start`.
+        RUN_METADATA_ONLY = 1,
+        RUN_WANTS_POSITIONS = 2,
+        RUN_DOC_SCOPES = 4,
+        RUN_C_TABLES = 8,
+        RUN_HAS_SESSION = 16,
+        RUN_HAS_GRANTS = 32,
+        RUN_HAS_QUERY = 64,
+        RUN_PROGRAM_GOAL = 128,
+        RUN_TESTS_GOAL = 256,
+        RUN_HAS_HOSTS = 512,
+        RUN_RENDER_TIR = 1024,
+        RUN_IS_REPL = 2048,
+
         // Whole-blob read sentinel (`u32::MAX`).
         READ_ALL = u32::MAX,
+    }
+    project_u32 {
+        INTERFACES = 2,
+        VERIFY = 4,
+        LINTS = 512,
+        WASM64 = 1024,
+        RELEASE = 2048,
+    }
+    project_u8 {
+        ASKS_NOTHING = 0,
+        ASKS_COMPLETION = 1,
+        ASKS_NAMES = 2,
+        ASKS_USES = 3,
+        ASKS_ANNOTATE = 4,
+    }
+    goal_u8 {
+        GOAL_PROGRAM = 0,
+        GOAL_ENGINE = 1,
+        GOAL_FIXTURE = 2,
+        GOAL_TESTS = 3,
+        GOAL_CHECK_TESTS = 4,
+        GOAL_CHECK = 5,
+        GOAL_INPUT = 6,
     }
 }
 
@@ -276,8 +348,29 @@ impl FrontState<'_> {
 }
 
 impl FrontKeep {
+    #[cfg(feature = "testing")]
+    pub(super) fn empty_for_test(
+        stages: selfhost::Session,
+        blobs: Blobs,
+        shared: SharedBoard,
+        index_job: IndexJob,
+    ) -> Self {
+        Self {
+            stages,
+            blobs,
+            shared,
+            parses: OnceLock::new(),
+            index_entry: OnceLock::new(),
+            index_job,
+        }
+    }
+
     pub(crate) fn end_stages(&self) {
         self.stages.end();
+    }
+
+    pub(crate) fn ended_by(&self, e: &NotImplemented) -> Option<bool> {
+        self.stages.ended_by(e)
     }
 
     fn held_index<'a>(&'a self, host: &'a Host<'_>, toolchain: Hash128) -> Option<&'a [u8]> {
@@ -930,24 +1023,32 @@ pub(crate) fn run<'a>(
         counters: Mutex::default(),
     });
     let looping = (threads > 1).then(|| selfhost::Session::holding(1));
-    let start = encode_start(
-        host,
-        package,
-        packages,
-        goal,
-        metadata_only,
-        ins,
-        sets,
-        &listed,
-        toolchain,
-        build_profile,
-        gates,
-        if threads > 1 { threads } else { 0 },
-    );
     let started = host.clock.now_ns();
     let answer = {
         let _tasks = hd_base::trace::span("phase", || "tasks".to_owned());
-        run_with_pool(&state, looping.as_ref(), sets, &listed, start, threads)
+        run_with_pool(
+            &state,
+            looping.as_ref(),
+            sets,
+            &listed,
+            |workers| {
+                encode_start(
+                    host,
+                    package,
+                    packages,
+                    goal,
+                    metadata_only,
+                    ins,
+                    sets,
+                    &listed,
+                    toolchain,
+                    build_profile,
+                    gates,
+                    workers,
+                )
+            },
+            threads,
+        )
     };
     state.count_task("UnitGraph", started);
     if let Some(l) = &looping {
@@ -1114,6 +1215,42 @@ impl Tool<'_> {
                 .collect()
         })
     }
+}
+
+/// Test-only probe exercising `selfhost::Session::ended_by` after a front
+/// stage failure: triggers one failure, then performs `extra_calls` additional
+/// `hold()` calls and returns how many times `ended_by` reported `Some(true)`.
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn probe_session_ended_by(extra_calls: usize) -> (usize, usize) {
+    let session = selfhost::Session::holding(2);
+    let first_err = {
+        let mut held = session.hold().expect("initial hold");
+        // Empty columns (`syntax` with no source text would still run, so use
+        // an invalid job through `does`? No — `file` with a failing runner or
+        // `does` on a trapped/empty answer triggers `failed` only on runner error).
+        // `selfhost::Session::hold` rejects nested hold on the same thread, OR
+        // even simpler: use `plans` with an unknown job? Actually `run` only
+        // records `instances.failed` when `front.run(...)` returns `Err`.
+        // Send a job that traps in `front.wasm` (`parse bad` panics on parse usize).
+        held.does(
+            b"parse bad 00000000000000000000000000000000".to_vec(),
+            &mut |_| Vec::new(),
+            |why| NotImplemented::bug(Stage::Parse, format!("probe trap: {why}")),
+        )
+        .expect_err("expected front trap")
+    };
+    let mut told = usize::from(session.ended_by(&first_err) == Some(true));
+    let mut silenced = 0;
+    for _ in 0..extra_calls {
+        let err = session.hold().err().expect("later hold must see failure");
+        match session.ended_by(&err) {
+            Some(true) => told += 1,
+            Some(false) => silenced += 1,
+            None => {}
+        }
+    }
+    (told, silenced)
 }
 
 /// Test-only probe that sends one raw request `req` to `FrontKeep::serve` and

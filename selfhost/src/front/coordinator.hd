@@ -62,12 +62,26 @@ use pkg.front.protocol.{
     OP_START_JOB,
     OP_STOP_CHECK,
     OP_WAIT_JOBS,
+    ORDER_ASKED,
+    ORDER_RANK,
     PB_CHECK,
     PB_FOUND,
     PB_IFACE,
     PB_SETTLE,
     REC_MADE,
     REC_STORED,
+    RUN_C_TABLES,
+    RUN_DOC_SCOPES,
+    RUN_HAS_GRANTS,
+    RUN_HAS_HOSTS,
+    RUN_HAS_QUERY,
+    RUN_HAS_SESSION,
+    RUN_IS_REPL,
+    RUN_METADATA_ONLY,
+    RUN_PROGRAM_GOAL,
+    RUN_RENDER_TIR,
+    RUN_TESTS_GOAL,
+    RUN_WANTS_POSITIONS,
     Rpc,
     SESS_BEFORE,
     SESS_BINDS,
@@ -131,20 +145,6 @@ let FOUND_TOGETHER: u8 = 3
 let FOUND_RELEASED: u8 = 4
 let FOUND_FETCHED: u8 = 5
 let FOUND_PARSE: u8 = 8
-
-# Run configuration bits passed by Rust `FrontHost::encode_start`.
-let RUN_METADATA_ONLY: u32 = 1
-let RUN_WANTS_POSITIONS: u32 = 2
-let RUN_DOC_SCOPES: u32 = 4
-let RUN_C_TABLES: u32 = 8
-let RUN_HAS_SESSION: u32 = 16
-let RUN_HAS_GRANTS: u32 = 32
-let RUN_HAS_QUERY: u32 = 64
-let RUN_PROGRAM_GOAL: u32 = 128
-let RUN_TESTS_GOAL: u32 = 256
-let RUN_HAS_HOSTS: u32 = 512
-let RUN_RENDER_TIR: u32 = 1024
-let RUN_IS_REPL: u32 = 2048
 
 let TEXT_FORM: u8 = 0
 let WANTED_FORM: u8 = 1
@@ -705,10 +705,13 @@ pub fn run_coordinator(
     about_blob := r.blob()
     run_flags := r.u32()
     workers := usize(r.u32())
-    order := match r.u8():
-        0 => Order.Asked
-        1 => .Rank
-        _ => .Seeded(r.u64())
+    order_tag := r.u8()
+    order := if order_tag == ORDER_ASKED:
+        Order.Asked
+    else if order_tag == ORDER_RANK:
+        .Rank
+    else:
+        .Seeded(r.u64())
     let test_module: string? = if run_flags & RUN_TESTS_GOAL != 0: read_opt_str(&mut r) else: .None
     let test_filter: string? = if run_flags & RUN_TESTS_GOAL != 0: read_opt_str(&mut r) else: .None
     let mut grants: List[List[string]] = []
