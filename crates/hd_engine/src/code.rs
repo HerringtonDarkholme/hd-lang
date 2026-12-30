@@ -597,12 +597,15 @@ impl Inner {
         self.address(u32::from_le_bytes(self.funcs()[func as usize]) as usize)
     }
 
-    /// The code that calls the function `func` from the host, if it may.
-    pub fn entry(&self, func: u32) -> Option<*const u8> {
-        let entry = self.meta.position(func)?;
-        let entry = entry.checked_sub(self.meta.imported_funcs as usize)?;
-        let place = self.entries().get(entry)?;
-        Some(self.address(u32::from_le_bytes(*place) as usize))
+    /// The code by which the host calls the function at the place `known`, no
+    /// import, and that function's own.
+    pub fn entry(&self, known: u32) -> (*const u8, *const u8) {
+        let entry = self.entries()[(known - self.meta.imported_funcs) as usize];
+        let (func, _) = self.meta.known[known as usize];
+        (
+            self.address(u32::from_le_bytes(entry) as usize),
+            self.function(func),
+        )
     }
 
     /// Which code is at `pc`. None for that of an import or an entry.

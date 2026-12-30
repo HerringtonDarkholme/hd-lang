@@ -294,6 +294,13 @@ impl Core {
         unsafe { self.heaps[data.heap as usize].field(place).read() }
     }
 
+    /// What a table has for a function that the outside knows.
+    pub fn entry_of_known(&self, instance: u32, known: u32) -> Entry {
+        let meta = &self.instances[instance as usize].module.0.meta;
+        let (func, ty) = &meta.known[known as usize];
+        self.entry_of(instance, *func, ty.number())
+    }
+
     /// What a table has for a function whose type has `number`.
     pub fn entry_of(&self, instance: u32, func: u32, number: u32) -> Entry {
         Entry {

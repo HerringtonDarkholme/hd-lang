@@ -304,10 +304,7 @@ impl Table {
         let Ref::Func(func) = value;
         let entry = match func.map(|func| func.place) {
             None => Entry::default(),
-            Some(Place::Code { instance, func }) => {
-                let module = &core.instances[instance as usize].module.0;
-                core.entry_of(instance, func, module.meta.signature(func).number())
-            }
+            Some(Place::Code { instance, known }) => core.entry_of_known(instance, known),
             Some(Place::Host(_)) => return Err(Error::msg("a table takes functions of instances")),
         };
         let old = core.tables[self.table as usize].grow(count, entry);
@@ -352,13 +349,13 @@ impl Instance {
         let data = self.data(core);
         let store = self.store;
         match place {
-            meta::Extern::Func(func) => match data.funcs.get(func as usize) {
+            meta::Extern::Func(known) => match data.funcs.get(known as usize) {
                 Some(import) => Extern::Func(*import),
                 None => Extern::Func(Func {
                     store,
                     place: Place::Code {
                         instance: self.index,
-                        func,
+                        known,
                     },
                 }),
             },
@@ -539,7 +536,7 @@ impl Instance {
         let start = inner
             .meta
             .start
-            .map(|func| instance.export(core, meta::Extern::Func(func)));
+            .map(|known| instance.export(core, meta::Extern::Func(known)));
         Ok((instance, start.and_then(Extern::into_func)))
     }
 
@@ -665,14 +662,11 @@ fn link<T: 'static>(
         funcs.push(func);
         let host = match func.place {
             Place::Host(host) => Arc::clone(&store.hosts[host as usize]),
-            Place::Code {
-                instance,
-                func: other,
-            } => {
+            Place::Code { instance, known } => {
                 let place = module.0.layout.function(own as usize);
                 if store.core.instances[instance as usize].heap == heap {
-                    let code = store.core.code_of(instance, other);
-                    store.core.heaps[heap as usize].set(place, code);
+                    let entry = store.core.entry_of_known(instance, known);
+                    store.core.heaps[heap as usize].set(place, entry.code);
                     continue;
                 }
                 // Its code wants its own heap's address.
@@ -714,12 +708,12 @@ fn check<T: 'static>(core: &Core, wants: &crate::ExternType, given: &Given<T>) -
         (Ty::Func(ty), Given::Extern(Extern::Func(func))) => {
             store(func.store)?;
             match func.place {
-                Place::Code { instance, func } => {
+                Place::Code { instance, known } => {
                     ty == core.instances[instance as usize]
                         .module
                         .0
                         .meta
-                        .signature(func)
+                        .signature(known)
                 }
                 Place::Host(_) => true,
             }

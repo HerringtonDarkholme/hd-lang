@@ -49,7 +49,8 @@ pub(crate) enum Place {
     /// A function that an instance defines.
     Code {
         instance: u32,
-        func: u32,
+        /// Which of those that the outside knows (`Meta::known`).
+        known: u32,
     },
     Host(u32),
 }
@@ -86,11 +87,11 @@ impl Func {
 
     pub(crate) fn type_in<T>(&self, store: &Inner<T>) -> FuncType {
         match self.place {
-            Place::Code { instance, func } => store.core.instances[instance as usize]
+            Place::Code { instance, known } => store.core.instances[instance as usize]
                 .module
                 .0
                 .meta
-                .signature(func)
+                .signature(known)
                 .clone(),
             Place::Host(index) => store.hosts[index as usize].ty.clone(),
         }
@@ -146,8 +147,8 @@ impl Func {
             ));
         }
         match self.place {
-            Place::Code { instance, func } => {
-                drive(store, instance, func, buffer.as_mut_ptr()).await
+            Place::Code { instance, known } => {
+                drive(store, instance, known, buffer.as_mut_ptr()).await
             }
             Place::Host(index) => {
                 let func = Arc::clone(&store.hosts[index as usize]);
@@ -342,16 +343,14 @@ impl Drop for Nested {
 async fn drive<T: 'static>(
     store: &mut Inner<T>,
     instance: u32,
-    func: u32,
+    known: u32,
     buffer: *mut u128,
 ) -> Result<()> {
     store.core.prepare()?;
     let data = &store.core.instances[instance as usize];
     let heap = store.core.heaps[data.heap as usize].address();
     let module = &data.module.0;
-    let entry = module.entry(func);
-    let entry = entry.ok_or_else(|| Error::msg("the host has no way into the function"))?;
-    let callee = module.function(func);
+    let (entry, callee) = module.entry(known);
     let nested = Nested {
         core: &raw mut store.core,
         activation: *store.core.activation,

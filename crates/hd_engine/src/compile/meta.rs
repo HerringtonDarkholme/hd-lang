@@ -31,7 +31,8 @@ pub struct Import {
     pub ty: Extern,
 }
 
-/// An import's or an export's kind, with the type or the place of it.
+/// An import's or an export's kind, with the place of it. That of a function
+/// is in [`Meta::known`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extern {
     Func(u32),
@@ -75,6 +76,7 @@ pub struct Meta {
     pub exports: Vec<(String, Extern)>,
     pub elements: Vec<Element>,
     pub data: Vec<Data>,
+    /// The place in `known` of the function that runs first.
     pub start: Option<u32>,
 }
 
@@ -186,7 +188,6 @@ impl Meta {
     /// cost: one pass over the tables.
     pub fn read(program: Program<'_>) -> Result<Meta> {
         let mut m = Meta {
-            start: program.start()?,
             functions: program.functions()?,
             ..Meta::default()
         };
@@ -230,15 +231,16 @@ impl Meta {
         }
         for [name, size, kind, index] in program.rows(program::EXPORTS)? {
             let name = program.text(name, size)?.to_owned();
-            m.exports.push((name, place(kind, index)?));
+            let place = match place(kind, index)? {
+                Extern::Func(func) => Extern::Func(m.known(func)?),
+                place => place,
+            };
+            m.exports.push((name, place));
         }
-        // Whoever has a function asks for its type.
-        let exports = m.exports.iter().filter_map(|(_, place)| match place {
-            Extern::Func(func) => Some(*func),
-            _ => None,
-        });
-        for func in exports.chain(0..m.imported_funcs).chain(m.start) {
-            m.position(func).ok_or_else(cut)?;
+        m.start = program.start()?.map(|start| m.known(start)).transpose()?;
+        let imported = (0..m.imported_funcs).zip(&m.known);
+        if imported.filter(|(own, (func, _))| own == func).count() != m.imported_funcs as usize {
+            return Err(cut());
         }
         let items = program.rows(program::ITEMS)?;
         let items = items.map(|[func, number]| (func != u32::MAX).then_some((func, number)));
@@ -267,20 +269,17 @@ impl Meta {
         Ok(m)
     }
 
-    /// Which of the functions that the outside knows `func` is.
+    /// The place of a function in `known`.
     ///
     /// cost: the logarithm of how many there are.
-    pub fn position(&self, func: u32) -> Option<usize> {
-        self.known.binary_search_by_key(&func, |(own, _)| *own).ok()
+    fn known(&self, func: u32) -> Result<u32> {
+        let found = self.known.binary_search_by_key(&func, |(own, _)| *own);
+        Ok(u32::try_from(found.map_err(|_| cut())?)?)
     }
 
-    /// The type of a function that the outside knows.
-    ///
-    /// # Panics
-    /// If it does not: no one else has its number.
-    pub fn signature(&self, func: u32) -> &FuncType {
-        let position = self.position(func).expect("the outside knows the function");
-        &self.known[position].1
+    /// The type of the function at the place `known`.
+    pub fn signature(&self, known: u32) -> &FuncType {
+        &self.known[known as usize].1
     }
 
     pub fn extern_type(&self, place: Extern) -> ExternType {
