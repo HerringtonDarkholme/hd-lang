@@ -3,6 +3,7 @@
 //! of what it said of itself (`selfhost/src/bin/qbe_files.hd`).
 
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -224,15 +225,67 @@ pub fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// The stage, compiled and with its imports. cost: about a tenth of a second,
-/// once a process.
+/// Where a host keeps the code of the stage from one process to the next, in a
+/// file that nothing changes once it is there.
+#[derive(Clone, Copy)]
+pub struct StageFiles {
+    /// The file `name`, if there is one that only this user or a release wrote:
+    /// the code in it runs.
+    pub find: fn(name: &str) -> Option<PathBuf>,
+    /// Puts `image` in the file `name`, whole or not at all.
+    pub keep: fn(name: &str, image: &[u8]),
+}
+
+static FILES: OnceLock<StageFiles> = OnceLock::new();
+
+/// Has this process take the stage's code from a file, and leave it in one. The
+/// first call counts, before the first module that is compiled.
+pub fn keep_stage(files: StageFiles) {
+    let _ = FILES.set(files);
+}
+
+/// The stage's code, for a release to hold, and the name of its file, which
+/// says what made it. cost: a compile of the stage, or a copy of its code.
+pub fn stage_image() -> Result<(String, Vec<u8>)> {
+    let module = stage()?.module();
+    Ok((file_name(module.engine()), module.serialize()?))
+}
+
+/// The name has the hash of the stage and of all that made its code.
+fn file_name(engine: &Engine) -> String {
+    format!("qbe-{:016x}.cwasm", engine.compatibility())
+}
+
+/// The stage, compiled and with its imports. cost: the map of a file, or about a
+/// tenth of a second where there is none, once a process.
 fn stage() -> Result<&'static InstancePre<Talk>> {
     static STAGE: OnceLock<std::result::Result<InstancePre<Talk>, String>> = OnceLock::new();
     let made = STAGE.get_or_init(|| load().map_err(|error| format!("QBE's stage: {error}")));
     made.as_ref().map_err(Error::msg)
 }
 
-fn load() -> Result<InstancePre<Talk>> {
+/// The stage's module of its file, or else of its code in QBE's input, which
+/// then goes to its file. A file that is cut is as good as none.
+#[expect(unsafe_code, reason = "it runs the code of a file")]
+fn module(engine: &Engine) -> Result<Module> {
+    let Some(files) = FILES.get() else {
+        return compiled(engine);
+    };
+    let name = file_name(engine);
+    let kept = (files.find)(&name).and_then(|path| {
+        // SAFETY: the host says that the file is one that `keep` wrote or that a
+        // release has (`stage_image`), and that nothing changes it.
+        unsafe { Module::deserialize_file(engine, path) }.ok()
+    });
+    if let Some(kept) = kept {
+        return Ok(kept);
+    }
+    let module = compiled(engine)?;
+    (files.keep)(&name, &module.serialize()?);
+    Ok(module)
+}
+
+fn compiled(engine: &Engine) -> Result<Module> {
     let mut parts = Vec::new();
     let mut rest: &[u8] = include_bytes!(env!("HD_QBE_FILES"));
     while let Some((length, after)) = rest.split_first_chunk() {
@@ -244,15 +297,19 @@ fn load() -> Result<InstancePre<Talk>> {
         return Err(Error::msg("its files are cut"));
     };
     let places = words(places);
-    let mut config = Config::new();
-    config.max_wasm_stack(4 << 20);
-    let engine = Engine::new(&config)?;
-    let module = Module::of_words(
-        &engine,
+    Module::of_words(
+        engine,
         program,
         places.into_iter().map(u32::cast_signed).collect(),
         functions,
-    )?;
+    )
+}
+
+fn load() -> Result<InstancePre<Talk>> {
+    let mut config = Config::new();
+    config.max_wasm_stack(4 << 20);
+    let engine = Engine::new(&config)?;
+    let module = module(&engine)?;
     let mut linker = Linker::new(&engine);
     for import in module.imports() {
         let crate::ExternType::Func(ty) = import.ty() else {

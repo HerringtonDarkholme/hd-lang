@@ -10,6 +10,15 @@ pub(crate) fn stage_key(metered: bool) -> Result<hd_base::Hash128, String> {
     hd_host::stage_key(metered)
 }
 
+/// Has the engine keep the code of its own stage, which makes QBE's input, beside
+/// the images of the compiler's.
+pub(crate) fn keep_own() {
+    hd_host::keep_stage(hd_host::StageFiles {
+        find: crate::selfhost::found,
+        keep: crate::selfhost::keep_image,
+    });
+}
+
 /// The runner of `images`; `unusable` hears why one cannot be made or loaded.
 pub(crate) fn stage_runner(
     images: Vec<(hd_stages::Program, crate::selfhost::Image)>,

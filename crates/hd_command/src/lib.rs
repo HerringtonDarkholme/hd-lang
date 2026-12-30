@@ -72,6 +72,8 @@ pub fn main() -> ExitCode {
     work::return_freed_memory();
     let work = work::start();
     let trace = work::start_trace();
+    #[cfg(feature = "native")]
+    engine::stages::keep_own();
     let status = match std::thread::Builder::new()
         .name("main".to_owned())
         .stack_size(hd_driver::sched::pool::WORKER_STACK)

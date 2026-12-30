@@ -188,7 +188,7 @@ enum {
 	QBE_JMP,   /* block */
 	QBE_JNZ,   /* operand; block if it is not 0, block if it is */
 	QBE_RET,   /* operand, or QBE_NONE */
-	QBE_HLT,
+	QBE_HLT,   /* 1 in the kind if no way leads here */
 	QBE_JTBL,  /* operand w; the block for a value past the table;
 	            * the count, then the block for 0, 1 and so on */
 };

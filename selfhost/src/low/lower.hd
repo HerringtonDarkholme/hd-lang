@@ -28,7 +28,7 @@ use pkg.low.counted.Counts
 use pkg.low.drive.Driven
 use pkg.low.dynamic
 use pkg.low.empty.empty
-use pkg.low.func.{Func, Op, SELDOM, Ty}
+use pkg.low.func.{Func, NEVER, Op, SELDOM, Ty}
 use pkg.low.held.Frame
 use pkg.low.loan
 use pkg.low.loan.Loans
@@ -792,8 +792,7 @@ impl['a] Lower['a]:
     pub fn values(&mut self, r: u32) -> Result[List[u32], string]:
         match self.b.const_of(r):
             .Some((t, bits)) =>
-                p := self.program.cx().strip(t)
-                if p == u32(pool.STRING):
+                if self.program.cx().strip(t) == u32(pool.STRING):
                     return self.text(usize(bits))
                 return self.constant(t, bits)
             .None => pass
@@ -1438,8 +1437,24 @@ impl['a] Lower['a]:
                     self.branch(on, to[0]._1, if n == 2: to[1]._1 else: other.unwrap_or(NONE))
                     return .Ok(())
                 v := variant.index(&mut self.f, &d, cell)
-                self.pick(v, &to, 0, n, other, 0, .Some(u64(flat.positions.len())))
+                count := u64(flat.positions.len())
+                if other.is_none() && n > 2:
+                    self.at_most(v, count)
+                self.pick(v, &to, 0, n, other, 0, .Some(count))
         .Ok(())
+
+    # Says that `v` is less than `count`: another number goes to a block that no
+    # way leads to, as `llvm.assume` has it, so that a backend may give the
+    # targets a table without a test, or find that they do the same with `v`.
+    fn at_most(&mut self, v: u32, count: u64) -> void:
+        let (fits, past) = (self.label(), self.label())
+        most := self.f.number(.I32, count)
+        on := self.two(.LessU, .I32, v, most)
+        self.branch(on, fits, past)
+        self.place(past)
+        self.stop()
+        self.note(self.f.op.len() - 1, NEVER)
+        self.place(fits)
 
     # Goes to the label of `v` among `to[from..end]`, found by halves, or to
     # `other`; with none, `v` is one of them. The tests so far say that `v` is
@@ -1487,12 +1502,11 @@ impl['a] Lower['a]:
     #
     # Cost: O(steps), and the values of each type on the way.
     pub fn walk(&mut self, p: &Place) -> Result[(At, u32), string]:
-        root := self.root(p)?
-        self.walk_from(p, root)
+        let (at, ty) = self.root(p)?
+        self.down(at, ty, p)
 
-    ## The same from the root that `from` says and its type.
-    pub fn walk_from(&mut self, p: &Place, from: (At, u32)) -> Result[(At, u32), string]:
-        let (at, ty) = from
+    # What the steps of place `p` name from its root's `ty` at `at`, and its type.
+    pub fn down(&mut self, at: At, ty: u32, p: &Place) -> Result[(At, u32), string]:
         let mut at = at
         let ty = ty
         let k: usize = 0

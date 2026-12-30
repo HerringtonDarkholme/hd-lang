@@ -131,8 +131,9 @@ rt:frame_ensure#5
 rt:frame#5
 rt:race_cold
 rt:frame_ensure#6
+rt:release_spilled#0
 rt:frame#6
-rt:release_spilled
+rt:release_spilled#1
 rt:frame_ensure#7
 rt:frame#7
 rt:waker_new
@@ -424,8 +425,9 @@ rt:frame_ensure#5
 rt:frame#5
 rt:race_cold
 rt:frame_ensure#6
+rt:release_spilled#0
 rt:frame#6
-rt:release_spilled
+rt:release_spilled#1
 rt:frame_ensure#7
 rt:frame#7
 rt:waker_new
@@ -507,7 +509,6 @@ std/rt.alloc/move_table#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 app/main/producer#0
 app/main/producer#0.poll
-app/main/producer#0.drop
 app/main/producer#0.cancel
 app/main/producer#0
 std/task/impl[T < Copy & 'static] Receiver[T].recv#0 [i32]
@@ -608,6 +609,7 @@ rt:frame#5
 rt:new/class-3
 rt:race_cold
 rt:frame_ensure#6
+rt:release_spilled
 rt:frame#6
 rt:frame_ensure#7
 rt:frame#7
@@ -708,7 +710,6 @@ std/text/impl StringBuilder.room_unsigned#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 app/main/producer#0
 app/main/producer#0.poll
-app/main/producer#0.drop
 app/main/producer#0.cancel
 app/main/producer#0
 std/rt.checked/audit#0
@@ -834,8 +835,9 @@ rt:frame_ensure#5
 rt:frame#5
 rt:race_cold
 rt:frame_ensure#6
+rt:release_spilled#0
 rt:frame#6
-rt:release_spilled
+rt:release_spilled#1
 rt:frame_ensure#7
 rt:frame#7
 rt:panic#9
