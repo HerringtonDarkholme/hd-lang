@@ -195,7 +195,7 @@ pub fn close(l: &mut Lower, begin: u32, mode: u32) -> Result[void, string]:
         .None => .Ok(())
 
 # Ends what `loan` holds on this path: a hold's variable is 0 once it ended.
-fn finish(l: &mut Lower, loan: &Loan, transfer: bool) -> Result[void, string]:
+pub fn finish(l: &mut Lower, loan: &Loan, transfer: bool) -> Result[void, string]:
     plan := l.lent.plan
     for k in usize(loan.first)..usize(loan.last):
         held := l.lent.held[k]

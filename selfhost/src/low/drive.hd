@@ -1,0 +1,206 @@
+## `block_on`, and the cold calls that it drives (`pkg.emit.drive`): a call that one
+## `block_on` alone reads starts where it stands, and a frame is made only if it
+## waits. The drive polls that frame and waits in the host in turn, as a
+## single-threaded executor's loop does.
+##
+## Cost: O(1) a drive, plus the values of its result and of a host leaf's arguments.
+use pkg.emit.layout.{Cx, HEADER}
+use pkg.emit.rt.frame.{ABANDONED, CANCELLED, F_FLAGS, UNWINDING}
+use pkg.emit.signed.DynCall
+use pkg.emit.sym.{Helper, Part}
+use pkg.low.call
+use pkg.low.func.Ty
+use pkg.low.loan
+use pkg.low.lower.Lower
+use pkg.low.provider
+use pkg.low.suspend
+use pkg.low.suspend.{Cold, Got, field, given, got, null, number, only_if, poll, take}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## A host leaf's bytes before its arguments, and the most each argument's
+## value takes.
+pub let LEAF_ARGS: u32 = 32
+pub let LEAF_WORD: u32 = 8
+
+## The variants of a drive's answer.
+pub let COMPLETED: u32 = 0
+pub let WAS_CANCELLED: u32 = 1
+pub let WAS_ABANDONED: u32 = 2
+
+## The `T` of `Suspend[T]` `t`, or of `Ptr[T]`.
+pub fn inner(cx: &Cx, t: u32) -> Result[u32, string]:
+    match cx.pool.get(t):
+        .Adt(_, args) => cx.pool.list_items(args).first().ok_or("a suspension of no result")
+        _ => .Err("a suspension of no result")
+
+## What a cold call that a `block_on` drives left for it: its result, the reference
+## to the bytes of a host leaf, and whether the call always completes.
+pub struct Driven:
+    got: Got
+    buffer: u32?
+    complete: bool
+
+## Cold call `i` of `c`: its frame, 0 for one that its `block_on` finds done.
+pub fn cold(l: &mut Lower, i: u32, c: &Cold) -> Result[void, string]:
+    let .Some((on, closes)) = l.program.driven(i) else:
+        return suspend.cold(l, i, c)
+    # A cold call's argument loans end before `block_on` polls: what it drives may
+    # take loans of its own.
+    for x in &closes:
+        loan.close(l, l.b.a[usize(*x)], l.b.b[usize(*x)])?
+    check(l, on)
+    of := l.b.ty[usize(i)]
+    t := inner(l.cx(), of)?
+    g := got(l, t)?
+    args := suspend.cold_args(l, i, &c.transfers)?
+    frame := if c.ready:
+        vs := l.given(.Part(c.key, Part.Body), &given(l, &g), &args)
+        take(l, &g, &vs)?
+        null(l)
+    else:
+        suspend.run_body(l, c, null(l), &args, &g)?
+    provider.release(l, i)?
+    l.driven[on] = Driven { got: g, buffer: .None, complete: c.ready }
+    l.vals[i] = [frame]
+    .Ok(())
+
+# The check that `block_on` `on` makes, by its place in the source.
+fn check(l: &mut Lower, on: u32) -> void:
+    was := l.now
+    l.now = on
+    l.call(.Helper(Helper.ForbidCheck), &[])
+    l.now = was
+
+## Cold call `i` of the method that `to` names, likewise.
+pub fn cold_method(l: &mut Lower, i: u32, to: &DynCall) -> Result[void, string]:
+    let .Some(slot) = to.blocking else:
+        return suspend.cold_method(l, i, to)
+    let .Some((on, _)) = l.program.driven(i) else:
+        return suspend.cold_method(l, i, to)
+    of := l.b.ty[usize(i)]
+    t := inner(l.cx(), of)?
+    g := got(l, t)?
+    l.call(.Helper(Helper.ForbidCheck), &[])
+    let n: usize = 0
+    args := l.b.call_args(usize(i))
+    for k in 1..args.len():
+        t := l.b.value_ty(args[k]).unwrap_or(NONE)
+        n += l.tys(t)?.len()
+    room := l.frame_object((HEADER + LEAF_ARGS + LEAF_WORD * u32(n) + 7) & ~7)
+    buffer := l.referred(l.past(room, HEADER))
+    frame := suspend.drive(l, i, to, slot, &g, .Some(buffer))?
+    l.driven[on] = Driven { got: g, buffer: .Some(buffer), complete: false }
+    l.vals[i] = [frame]
+    .Ok(())
+
+## `block_on(s)`, call `i`: polls until the suspension completes or its cleanup ends,
+## waiting in the host in between.
+pub fn block_on(l: &mut Lower, i: u32, s: u32) -> Result[void, string]:
+    before := l.driven.remove(&i)
+    let buffer: u32? = .None
+    let first: Got? = .None
+    match before:
+        .Some(d) =>
+            if d.complete:
+                l.vals[i] = answer(l, i, COMPLETED, .Some(&d.got))?
+                return .Ok(())
+            buffer = d.buffer
+            first = .Some(d.got)
+        .None => l.call(.Helper(Helper.ForbidCheck), &[])
+    fused := first.is_some()
+    g := match first:
+        .Some(g) => g
+        .None =>
+            of := l.b.value_ty(s).unwrap_or(NONE)
+            t := inner(l.cx(), of)?
+            got(l, t)?
+    frame := l.referred(l.one(s)?)
+    let (ready, seen, waited) = (l.f.var_(.I32), l.f.var_(.I32), l.f.var_(.I32))
+    l.clear_vars(&[seen, waited])
+    let (loop_, polls, done) = (l.label(), l.label(), l.label())
+    # A call that ran up to its first wait is polled after the host's.
+    if fused:
+        l.set(ready, l.is_zero(frame))
+    else:
+        l.reach(polls)
+        l.place(polls)
+        l.set(ready, poll(l, frame, &g)?)
+    l.jump(loop_)
+    l.reach(loop_)
+    l.place(loop_)
+    pending := l.label()
+    l.branch(l.get(ready), done, pending)
+    l.place(pending)
+    after := only_if(l, l.given(.Helper(Helper.CanCancel), &[Ty.I32], &[])[0])
+    flags := field(l, frame, F_FLAGS)
+    l.set(seen, flags)
+    ended := l.two(.And, .I32, flags, number(l, CANCELLED | UNWINDING))
+    l.branch(l.two(.Equal, .I32, ended, number(l, CANCELLED)), done, after)
+    l.place(after)
+    # An abandon may have ended a cleanup that a party waits on with no wake, and a
+    # host wait may hand over an outer drive's completions, which no later one
+    # repeats: poll again.
+    let (again, idle) = (l.label(), l.label())
+    l.set(waited, number(l, 1))
+    l.branch(l.global(.Rewake, .I32), again, idle)
+    l.place(again)
+    l.set_global(.Rewake, number(l, 0))
+    l.jump(polls)
+    l.place(idle)
+    woken := l.given(.Helper(Helper.IdleBlock), &[Ty.I32], &[])
+    l.call(.Helper(Helper.WakeMark), &woken)
+    l.jump(polls)
+    if fused:
+        l.place(polls)
+        l.set(ready, poll(l, frame, &g)?)
+        l.jump(loop_)
+    l.place(done)
+    # The outer drive polls again too.
+    l.set_global(.Rewake, l.two(.Or, .I32, l.get(waited), l.global(.Rewake, .I32)))
+    match buffer:
+        .Some(at) => drop_leaf(l, frame, at)
+        .None => pass
+    result(l, i, &g, ready, seen)
+
+# The answer of `block_on` `i`, by whether the task was `ready` and the flags `seen`.
+fn result(l: &mut Lower, i: u32, g: &Got, ready: u32, seen: u32) -> Result[void, string]:
+    t := l.b.ty[usize(i)]
+    out := got(l, t)?
+    let (whole, stopped, end) = (l.label(), l.label(), l.label())
+    can := l.label()
+    l.branch(l.given(.Helper(Helper.CanCancel), &[Ty.I32], &[])[0], can, whole)
+    l.place(can)
+    l.branch(l.get(ready), whole, stopped)
+    l.place(stopped)
+    let (gone, cancelled) = (l.label(), l.label())
+    l.branch(l.two(.And, .I32, l.get(seen), number(l, ABANDONED)), gone, cancelled)
+    for (at, v) in [(gone, WAS_ABANDONED), (cancelled, WAS_CANCELLED), (whole, COMPLETED)]:
+        l.place(at)
+        vs := answer(l, i, v, if v == COMPLETED: .Some(g) else: .None)?
+        one := if out.block: [l.referred(vs[0])] else: vs
+        for k in 0..one.len():
+            l.set(out.vars[k], one[k])
+        l.jump(end)
+    l.place(end)
+    l.vals[i] = [for x in &out.vars => l.get(*x)]
+    .Ok(())
+
+# Variant `v` of the answer of `block_on` `i`, of the result `g`.
+fn answer(l: &mut Lower, i: u32, v: u32, g: (&Got)?) -> Result[List[u32], string]:
+    fields := match g:
+        .Some(g) => [[for x in &g.vars => l.get(*x)]]
+        .None => []
+    l.variant_of(l.b.ty[usize(i)], v, &fields)
+
+# Runs the drop of a host leaf that the drive kept in the bytes at `buffer`, once:
+# nothing else releases it.
+fn drop_leaf(l: &mut Lower, frame: u32, buffer: u32) -> void:
+    let at: u32 = if l.reference() == .I64: 28 else: 20
+    here := only_if(l, l.two(.Equal, .I32, frame, buffer))
+    drop := field(l, frame, at)
+    live := only_if(l, l.two(.LessEqualS, .I32, number(l, 0), drop))
+    suspend.set_field(l, frame, at, number(l, 0xFFFF_FFFF))
+    _ := call.call(l, &.Value(drop), &[], &[frame])
+    l.place(live)
+    l.place(here)

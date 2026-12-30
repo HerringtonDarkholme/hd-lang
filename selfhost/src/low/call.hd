@@ -11,12 +11,14 @@ use pkg.emit.layout.{COUNTED, INPUT_OWNED, INPUT_THIN, INPUT_TRANSFER}
 use pkg.emit.signed.DynCall
 use pkg.emit.type_counts.{ALL, THIN}
 use pkg.low.count.{address, count, portion}
+use pkg.low.drive
 use pkg.low.dynamic
 use pkg.low.func.{OWN, TAIL, Ty}
 use pkg.low.intrinsic.{builtin, intrinsic}
 use pkg.low.lower.{At, Lower}
 use pkg.low.own
 use pkg.low.provider
+use pkg.low.suspend.Cold
 use pkg.low.variant.class_of
 use pkg.tir.body.is_const
 use pkg.tir.count.{AT_OPERATION, PART_ARGUMENTS, PART_DYNAMIC_RECEIVER}
@@ -24,14 +26,15 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool
 
-## What a call reaches: a function; a method through a trait value; an intrinsic at
-## its type arguments; an operation of a primitive type, which takes the operands
-## of `reads` by reference; a number that the build knows; or nothing, where the
-## program never comes.
+## What a call reaches: a function, or one that suspends; a method through a trait
+## value; an intrinsic at its type arguments; an operation of a primitive type,
+## which takes the operands of `reads` by reference; a number that the build knows;
+## or nothing, where the program never comes.
 pub enum Target:
     Dead
     Number(bits: u64)
     Function(of: Callee)
+    Cold(of: Cold)
     Method(of: *DynCall)
     Intrinsic(key: string, targs: List[u32])
     Builtin(self_ty: u32, op: u8, reads: u64)
@@ -78,8 +81,14 @@ pub fn run(l: &mut Lower, i: u32) -> Result[void, string]:
             n := l.num(b.ty[usize(i)])?
             l.vals[i] = [l.constant(&n, bits)]
         .Function(to) => return function(l, i, &to, &given)
-        .Method(to) => return method(l, i, &*to, &given)
+        .Cold(to) => return drive.cold(l, i, &to)
+        .Method(to) =>
+            if to.suspends:
+                return drive.cold_method(l, i, &*to)
+            return method(l, i, &*to, &given)
         .Intrinsic(key, targs) =>
+            if key == "block_on":
+                return drive.block_on(l, i, given[0])
             match intrinsic(&mut *l, i, &key, &targs, &given)?:
                 .Some(vs) => l.vals[i] = vs
                 .None =>
@@ -194,7 +203,7 @@ fn function(l: &mut Lower, i: u32, to: &Callee, given: &List[u32]) -> Result[voi
     provider.release(l, i)
 
 # Adds the values of argument `r`.
-fn pass_(l: &mut Lower, args: &mut List[u32], r: u32) -> Result[void, string]:
+pub fn pass_(l: &mut Lower, args: &mut List[u32], r: u32) -> Result[void, string]:
     for v in l.values(r)?:
         args.push(l.referred(v))
     .Ok(())
@@ -244,9 +253,8 @@ fn spread(
 pub fn value(l: &mut Lower, i: u32, callee: u32) -> Result[void, string]:
     b := l.b
     given := b.call_args(usize(i))
-    let (params, ret, suspends) = l.program.function(b.value_ty(callee).unwrap_or(NONE))?
-    if suspends:
-        return .Err("a call of a function value that suspends")
+    let (params, answer, suspends) = l.program.function(b.value_ty(callee).unwrap_or(NONE))?
+    ret := if suspends: b.ty[usize(i)] else: answer
     env := l.one(callee)?
     let mut args = [l.referred(env)]
     if params.len() == given.len():
@@ -391,8 +399,6 @@ pub fn end_argument(
 
 ## Call `i` of a trait's method through the trait value `args[0]`.
 fn method(l: &mut Lower, i: u32, to: &DynCall, given: &List[u32]) -> Result[void, string]:
-    if to.suspends:
-        return .Err("a call of a trait's method that suspends")
     found := dynamic.reached(l, given[0])?
     if found.loaded:
         if !says(l, i, tag.RETAIN):

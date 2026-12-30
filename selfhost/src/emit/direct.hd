@@ -16,16 +16,27 @@ use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
 use pkg.emit.frame.EXHAUSTED
 use pkg.emit.kernel.runs
-use pkg.emit.layout.{COUNTED, Cx, HEADER}
+use pkg.emit.layout.{COUNTED, Cx, HEADER, LOCAL}
 use pkg.emit.once as onces
 use pkg.emit.op
 use pkg.emit.op.{plain, with}
 use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.provider
-use pkg.emit.request.{Aggregate, COINDUCTIVE, Inst, ORIGINS, ROW_PARAMS, SUSPENDS, THREADS}
+use pkg.emit.request.{
+    Aggregate,
+    COINDUCTIVE,
+    HELD,
+    Inst,
+    ORIGINS,
+    READY,
+    ROW_PARAMS,
+    SUSPENDS,
+    THREADS,
+}
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
+use pkg.emit.susp.Layout
 use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Sym, TypeIdParts}
 use pkg.emit.unit.{Address, Func, Ins, LOW, Packed, Site, Unit}
 use pkg.hash.xxh3.Hash128
@@ -35,8 +46,10 @@ use pkg.low.call.{Callee, Target}
 use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
 use pkg.low.stored.{small, stored}
+use pkg.low.suspend.{Cold, Frame}
 use pkg.low.wide
 use pkg.tir.body.{Body, KIND_INIT}
+use pkg.types.intern.NONE
 use std.mem.replace
 
 ## What is asked of an instance's function.
@@ -61,8 +74,9 @@ pub fn asked(inst: &Inst) -> Asked:
 pub struct Direct:
     bytes: List[u8]
     names: List[Ins]
-    # Whether it is the instance's worker, and not its own function.
-    worker: bool
+    # The symbol of the function beside the instance's own that it is, if it is one:
+    # its worker, or the body that runs over its frame.
+    symbol: u32?
 
 struct Names['a]:
     em: &'a mut Em
@@ -70,11 +84,13 @@ struct Names['a]:
     names: List[Ins]
     # How many names they are: one may take more than one instruction.
     count: u32
+    # The size of its frame, if it runs over one.
+    size: u32? = .None
 
 ## The function that [`Em.function`] just wrote, from its body, or `.None` where
 ## that body has what is not lowered yet.
 pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
-    if em.susp.on || of.flags & SUSPENDS != 0 || em.link.on(ORIGINS):
+    if em.link.on(ORIGINS) || of.flags & HELD != 0:
         return .Ok(.None)
     let mut shape = Shape { params: em.facts.params.clone(), result: of.ret }
     if em.sub != 0:
@@ -88,25 +104,107 @@ pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
     else:
         shape.providers = of.row
         shape.context = of.flags & ROW_PARAMS != 0
-        shape.gives = em.census.gives_there
-    worker := shape.gives
-    # The frames of its anchors are the worker's.
-    let mut outer = Func {}
-    n := em.code.unit.defines.len()
-    if worker:
-        outer = replace(&mut em.code.f, Func {})
-        em.code.f = replace(&mut em.code.unit.defines[n - 1]._1, Func {})
-    made := function(em, of, &shape)
-    if worker:
-        inner := replace(&mut em.code.f, outer)
-        em.code.unit.defines[n - 1]._1 = inner
+        shape.gives = em.census.gives_there && !em.susp.on
+    if em.susp.on:
+        shape.plan = em.susp.plan
+    if em.susp.on && of.flags & READY == 0:
+        shape.frame = .Some(framed(em, &shape)?)
+    beside := if em.susp.on:
+        Option.Some(Sym.Part(em.key, .Body))
+    else if shape.gives:
+        Option.Some(Sym.Part(em.key, .Indirect))
+    else:
+        .None
+    let Option.Some(s) = beside else:
+        return .Ok(function(em, of, &shape, .None).ok())
+    id := em.code.symbol(s)
+    let .Some(at) = em.code.unit.defines.iter().position(fn(d): d._0 == id) else:
+        return .Err("a function of no code")
+    # The frames of its anchors are that function's.
+    outer := replace(&mut em.code.f, Func {})
+    em.code.f = replace(&mut em.code.unit.defines[at]._1, Func {})
+    made := function(em, of, &shape, .Some(id))
+    inner := replace(&mut em.code.f, outer)
+    em.code.unit.defines[at]._1 = inner
     .Ok(made.ok())
 
-fn function(em: &mut Em, of: &Asked, shape: &Shape) -> Result[Direct, string]:
+# What the frame of the suspending function just written holds before it starts.
+#
+# Cost: its parameters and captures, and the types of the body.
+fn framed(em: &mut Em, shape: &Shape) -> Result[Frame, string]:
+    let .Some(over) = em.susp.layout.take() else:
+        return .Err("a frame of no layout")
+    let mut locals: List[(u32, List[u32])] = []
+    let mut known = shape.params.clone()
+    if em.sub != 0:
+        known.extend([for (l, _) in &closure.prologue(em)._0 => l])
+    known.extend(over.flags.clone())
+    known.sort()
+    known.dedup()
+    for l in &known:
+        let .Some(ls) = em.locals.get(l).copied() else:
+            continue
+        let mut at: List[u32] = []
+        for x in &*ls:
+            match slot_of(&over, *x):
+                .Some(off) => at.push(off)
+                .None => pass
+        if at.is_empty() && !ls.is_empty():
+            continue
+        if at.len() != ls.len():
+            return .Err("a frame that holds a part of a local")
+        locals.push((*l, at))
+    let mut row: List[u32] = []
+    let mut counted: List[usize] = []
+    for k in 0..em.hidden.len():
+        counted.push(row.len())
+        values := if k < shape.providers: 2u32 else: 1
+        for x in 0..values:
+            row.push(slot_of(&over, em.hidden[k] + x).ok_or("a frame of no row")?)
+    let mut objects: List[(u32, u32?)] = []
+    for r in &em.susp.refs:
+        for x in &r.held:
+            at := slot_of(&over, *x).ok_or("a frame of no referent")?
+            objects.push((at, r.block.map(fn(b): b._0)))
+    .Ok(
+        Frame {
+            key: em.key,
+            locals,
+            bytes: em.susp.kept.clone().into_iter().collect(),
+            row,
+            counted,
+            objects,
+            size: over.end,
+            stores: stores(em),
+        },
+    )
+
+fn slot_of(over: &Layout, x: u32) -> u32?:
+    over.slots.get(usize(x)).unwrap_or(.None).map(fn(at): at._0)
+
+# Whether a type of the body is a local reference to what holds one, or holds one
+# itself: only through those may a call write one argument where another leads.
+fn stores(em: &mut Em) -> bool:
+    b := em.b
+    let mut seen: Map[u32, bool] = {}
+    for tys in [&b.local_ty, &b.ty]:
+        for t in tys:
+            if *t == NONE || seen.contains_key(t):
+                continue
+            seen[*t] = true
+            of := match em.link.cx.stripped(*t):
+                .Ref(target, _, _) => target
+                _ => *t
+            if em.link.cx.holds(of, LOCAL):
+                return true
+    false
+
+fn function(em: &mut Em, of: &Asked, shape: &Shape, symbol: u32?) -> Result[Direct, string]:
     b := em.b
     let (facts, counting) = (em.facts, em.counting)
     let mut names = Names { em, of, names: [], count: 0 }
     whole := to_low(b, facts, &mut names, counting, shape)?
+    size := names.size
     let reference: low.Ty = if names.em.link.cx.wasm64: .I64 else: .I32
     f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
     let mut bytes: List[u8] = []
@@ -120,7 +218,16 @@ fn function(em: &mut Em, of: &Asked, shape: &Shape) -> Result[Direct, string]:
     else:
         bytes.push(0)
     bytes.append(&mut stored(&f))
-    .Ok(Direct { bytes, names: names.names, worker: shape.gives })
+    made := Direct { bytes, names: names.names, symbol }
+    match size:
+        .Some(n) =>
+            key := em.key
+            for e in &mut em.code.unit.edits:
+                match e:
+                    .Frame(of, _) if of == key => *e = .Frame(of, n)
+                    _ => pass
+        .None => pass
+    .Ok(made)
 
 impl Direct:
     ## Puts the function in `unit` for the one that is there.
@@ -131,8 +238,10 @@ impl Direct:
         let mut own = self.bytes
         bytes.append(&mut own)
         end := u32(bytes.len())
-        n := unit.defines.len()
-        f := if self.worker: &mut unit.defines[n - 1]._1 else: &mut unit.main
+        let f = &mut unit.main
+        for (id, beside) in &mut unit.defines:
+            if self.symbol == .Some(id):
+                f = beside
         f.origins = .Some([for _ in &self.names => .Some(end)])
         f.body = self.names
         f.packed = .Some(Packed { bytes, head: 1, locals: 0 })
@@ -207,7 +316,12 @@ impl['a] Program for Names['a]:
             .Instance(at) => at
         to := &self.em.link.callees[usize(at)]
         if to.flags & SUSPENDS != 0:
-            return .Err("a call that suspends")
+            cold := Cold {
+                key: to.key,
+                transfers: to.transfers.clone(),
+                ready: to.flags & READY != 0,
+            }
+            return .Ok(.Cold(cold))
         let (key, gives, params) = (to.key, to.gives_block, to.params.clone())
         lent := c.lends | to.promoted
         owned := [for k in 0..params.len() => (
@@ -448,6 +562,13 @@ impl['a] Program for Names['a]:
 
     fn widening(&mut self, from: u32, to: u32) -> List[u32]?:
         dyn_value.widening(self.em, from, to)
+
+    fn driven(&self, i: u32) -> (u32, List[u32])?:
+        on := drive.block_on_of(&*self.em, i)?
+        .Some((on, drive.closed_before(&*self.em, i, on)))
+
+    fn frame_size(&mut self, size: u32) -> void:
+        self.size = .Some(size)
 
     fn type_parts(&self, t: u32) -> Result[TypeIdParts, string]:
         dyn_value.parts(&*self.em, t)

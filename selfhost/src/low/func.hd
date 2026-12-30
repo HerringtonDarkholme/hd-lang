@@ -519,7 +519,7 @@ impl Func:
 # search, with its paths compressed. Here a block of a function that stops the
 # program has an edge from every check, where the iterative algorithm walks to
 # the top for each.
-fn within(next: &List[(u32, u32)]) -> List[(u32, u32)]:
+pub fn within(next: &List[(u32, u32)]) -> List[(u32, u32)]:
     n := next.len()
     let mut into: List[List[u32]] = [for _ in 0..n => []]
     # The search: each block's number, and by number its block and parent.

@@ -98,6 +98,14 @@ pub struct Driven:
     pub buffer: u32?
     pub complete: bool
 
+## Where the frame's makers and its glue find what it holds before the body starts:
+## each saved local's offset and class, the flags that its glue tests, and the end of
+## those.
+pub struct Layout:
+    pub slots: List[(u32, u8)?]
+    pub flags: List[u32]
+    pub end: u32
+
 ## The state machine of the function being emitted.
 pub struct Susp:
     ## Whether the function runs over a frame.
@@ -141,6 +149,8 @@ pub struct Susp:
     ## frame's area for host leaves: its offset and size.
     pub driven: Map[u32, Driven] = {}
     pub drive_buffer: (u32, u32)? = .None
+    ## Of a finished one.
+    pub layout: Layout? = .None
 
 impl Susp:
     pub fn none() -> Susp:

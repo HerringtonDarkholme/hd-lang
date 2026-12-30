@@ -276,7 +276,8 @@ pub fn enter(l: &mut Lower, env: u32, given: &mut List[(u32, List[u32])]) -> Res
             cell.shared(l, p, at)
             continue
         t := l.b.local_ty[usize(p)]
-        if in_place.contains_key(&p):
+        # A frame has bytes of its own for it.
+        if in_place.contains_key(&p) && !l.homes.contains_key(&p):
             l.homes[p] = l.past(from, part.offset)
         else if l.is_block(t)?:
             there := l.past(from, part.offset)

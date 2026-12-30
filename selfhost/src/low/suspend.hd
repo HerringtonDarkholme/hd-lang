@@ -1,0 +1,1066 @@
+## A function that waits, over its frame (`docs/compiler/wasm.md` §23.21). It takes
+## the reference to a frame first, 0 for a new run, and gives one last: 0 when it is
+## done, else the frame that it left in, which waits or was cancelled. A frame that
+## its caller made holds the arguments, and one that the function leaves holds what
+## `pkg.low.frame` finds.
+##
+## A point is written as what a new run does there and what a resumed one does,
+## which meet where the result is known. The one switch over the points is at the
+## start of a resumed run, as in LLVM's coroutine split, and every wait goes to one
+## block that leaves.
+##
+## Cost: O(1) a point, plus its operands, and a switch by halves over the points.
+use pkg.emit.request.RELEASE
+use pkg.emit.rt.frame.{
+    ABANDONED,
+    CANCELLED,
+    EXITED,
+    F_CANCEL,
+    F_CHILD,
+    F_FLAGS,
+    F_POLL,
+    F_STATE,
+    RUNNING,
+    UNWINDING,
+}
+use pkg.emit.signed.DynCall
+use pkg.emit.sym.{Global, Helper, Part, Sym}
+use pkg.emit.type_counts.REFERENT
+use pkg.hash.xxh3.Hash128
+use pkg.low.call
+use pkg.low.call.{Target, To}
+use pkg.low.cell
+use pkg.low.closure
+use pkg.low.count.{address, count, portion, unless_null}
+use pkg.low.dynamic
+use pkg.low.frame.{Kept, bytes_of, over}
+use pkg.low.func.{Func, NO_VALUE, Ty}
+use pkg.low.loan
+use pkg.low.lower.{At, Lower, Shape}
+use pkg.low.own
+use pkg.low.provider
+use pkg.tir.body.{REF_LENT, is_const}
+use pkg.tir.count.{AT_OPERATION, PART_DYNAMIC_RECEIVER, PART_RESULTS, boundary}
+use pkg.tir.exits.cancel_block
+use pkg.tir.suspend.Waiting
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool
+use std.mem.replace
+
+## What the frame of a function holds before its body starts, by offsets that its
+## maker and its glue know too.
+pub struct Frame:
+    pub key: Hash128
+    ## The values of its parameters, captures and flags; for a local that lies in
+    ## memory, its address.
+    pub locals: List[(u32, List[u32])]
+    ## The bytes of those kept by address.
+    pub bytes: List[(u32, u32)]
+    ## The values that it takes for its row, and those that the frame counts.
+    pub row: List[u32]
+    pub counted: List[usize]
+    ## The objects that its reference parameters name and that the frame counts, each
+    ## a reference, or the address of a value of a type whose references do.
+    pub objects: List[(u32, u32?)]
+    ## The end of its places.
+    pub size: u32
+    ## Whether a type of the body holds a local reference where a call may write one.
+    pub stores: bool
+
+## A suspending function that a call reaches: by its key, how it takes each argument,
+## and whether it always completes at once.
+pub struct Cold:
+    pub key: Hash128
+    pub transfers: List[bool]
+    pub ready: bool
+
+# What a `join!` keeps: the children that are done, a bit each, the waker, and the
+# result of each child that is.
+struct Join:
+    done: u32
+    node: u32
+    parts: List[Got]
+
+## The state machine of the function being made. The variables hold the reference to
+## its frame; the mark `RUNNING` that the frame had; whether this run made it and it
+## never waited; whether the run ends by its cancellation; and the child and the
+## state that a wait leaves.
+pub struct Machine:
+    pub on: bool = false
+    pub at: u32 = 0
+    before: u32 = 0
+    own: u32 = 0
+    cancelled: u32 = 0
+    child: u32 = 0
+    state: u32 = 0
+    row: List[u32] = []
+    counted: List[usize] = []
+    objects: List[(u32, u32?)] = []
+    key: Hash128 = Hash128 { lo: 0, hi: 0 }
+    pub plan: *Waiting = box(Waiting {})
+    park: u32 = 0
+    # Where a resumed run goes on, by its state.
+    lands: List[(u64, u32)] = []
+    # The cancelled ways out that are not written yet: the point and its label, and
+    # for one that comes after its cleanup the label past that.
+    cancels: List[(u32, u32, u32)] = []
+    joins: Map[u32, Join] = {}
+    # How many cleanup suites that hold a bang call the code is in.
+    pub shield: u32 = 0
+    # The function's bytes that its result leaves in.
+    last: List[u32] = []
+
+## The machine of a function that never waits.
+pub fn none() -> Machine:
+    Machine {}
+
+# Small pieces.
+
+pub fn number(l: &mut Lower, n: u32) -> u32:
+    l.f.number(.I32, u64(n))
+
+fn word(l: &Lower) -> u8:
+    if l.reference() == .I64: 8 else: 4
+
+fn frame(l: &mut Lower) -> u32:
+    l.get(l.machine.at)
+
+# The `I32` at `off` in the frame that reference `of` names, and its next value.
+pub fn field(l: &mut Lower, of: u32, off: u32) -> u32:
+    at := l.address(of)
+    l.f.add(.LoadU, .Some(.I32), &[at], imm=u64(off), size=4)
+
+pub fn set_field(l: &mut Lower, of: u32, off: u32, v: u32) -> void:
+    at := l.address(of)
+    _ := l.f.add(.Store, .None, &[at, v], imm=u64(off), size=4)
+
+fn child(l: &mut Lower, of: u32) -> u32:
+    at := l.address(of)
+    l.f.add(.LoadU, .Some(l.reference()), &[at], imm=u64(F_CHILD), size=word(l))
+
+fn set_child(l: &mut Lower, of: u32, v: u32) -> void:
+    at := l.address(of)
+    _ := l.f.add(.Store, .None, &[at, v], imm=u64(F_CHILD), size=word(l))
+
+# Sets or clears flags `bits` of a frame.
+fn mark(l: &mut Lower, of: u32, bits: u32, on: bool) -> void:
+    old := field(l, of, F_FLAGS)
+    by := number(l, if on: bits else: ~bits)
+    new := l.two(if on: .Or else: .And, .I32, old, by)
+    set_field(l, of, F_FLAGS, new)
+
+# Whether a frame has one of the flags `bits`.
+fn has(l: &mut Lower, of: u32, bits: u32) -> u32:
+    old := field(l, of, F_FLAGS)
+    l.two(.And, .I32, old, number(l, bits))
+
+pub fn null(l: &mut Lower) -> u32:
+    l.f.number(l.reference(), 0)
+
+# Runs what follows only where `on` is not 0, up to where the label that it gives is
+# placed.
+pub fn only_if(l: &mut Lower, on: u32) -> u32:
+    let (go, after) = (l.label(), l.label())
+    l.branch(on, go, after)
+    l.place(go)
+    after
+
+# The function.
+
+## The function of the body of `l`, whose frame is `fr`.
+pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
+    b := l.b
+    ref_ := l.reference()
+    from := l.param(ref_)
+    env := if shape.sub != 0: l.param(ref_) else: NONE
+    let mut given: List[(u32, List[u32])] = []
+    for p in &shape.params:
+        tys := l.tys(b.local_ty[usize(*p)])?
+        given.push((*p, [for t in &tys => l.param(if *t == .Ptr: ref_ else: *t)]))
+    passed := [for _ in &fr.row => l.param(ref_)]
+    match l.program.once(shape.result)?:
+        .Always => pass
+        _ => return .Err("a function that waits and runs once")
+    block := l.is_block(shape.result)?
+    l.f.results = if block: [ref_] else: l.tys(shape.result)?
+    l.f.results.push(ref_)
+    let mut m = &mut l.machine
+    m.on = true
+    m.key = fr.key
+    m.counted = fr.counted.clone()
+    m.objects = fr.objects.clone()
+    let mut vars: List[u32] = []
+    for ty in [ref_, .I32, .I32, .I32, ref_, .I32]:
+        vars.push(l.f.var_(ty))
+    m = &mut l.machine
+    m.at = vars[0]
+    m.before = vars[1]
+    m.own = vars[2]
+    m.cancelled = vars[3]
+    m.child = vars[4]
+    m.state = vars[5]
+    m.row = [for _ in &fr.row => l.f.var_(ref_)]
+    l.machine.park = l.label()
+    l.clear_vars(&vars)
+    l.set(l.machine.at, from)
+    # A new run makes its frame now, if anything lies there from the start.
+    let (there, none, setup, resumes) = (l.label(), l.label(), l.label(), l.label())
+    l.branch(l.nonzero(from), there, none)
+    l.place(none)
+    made := l.label()
+    l.place(made)
+    make(l)
+    l.jump(setup)
+    l.place(there)
+    set_running(l, from)
+    if l.machine.plan.waits():
+        l.branch(field(l, from, F_STATE), resumes, setup)
+    l.place(setup)
+    # What the body finds its locals by, whoever made the frame.
+    let mut places: List[(u32, u32)] = []
+    let mut bytes: Map[u32, u32] = {}
+    loan.open(l)
+    cell.plan(l)?
+    for (p, off) in &fr.bytes:
+        at := l.slot(b.local_ty[usize(p)])?
+        bytes[at] = off
+        l.homes[p] = at
+    l.open_homes(&[])?
+    l.clear_locals()?
+    closure.plan(l)?
+    if block:
+        l.own_result = true
+        l.result_at = .Some(l.slot(shape.result)?)
+    if l.counting:
+        call.plan(l)?
+        l.nodes = [for _ in &b.exit_tree => l.label()]
+    joins(l)?
+    l.end = l.label()
+    # A frame that its caller made has the arguments, and their counts.
+    let (cold, start) = (l.label(), l.label())
+    fresh := l.label()
+    l.branch(l.nonzero(from), cold, fresh)
+    l.place(fresh)
+    if shape.sub != 0:
+        closure.enter(l, env, &mut given)?
+    for (p, vs) in &given:
+        if l.cells.contains_key(&p):
+            continue
+        t := b.local_ty[usize(p)]
+        match l.homes.get(&p).copied():
+            .Some(at) => l.write(at, 0, t, vs)?
+            .None =>
+                to := l.local(p)?
+                l.set_all(&to, vs)
+    for k in 0..passed.len():
+        l.set(l.machine.row[k], passed[k])
+    if l.counting:
+        own.enter(l, &given)?
+    for (p, vs) in &given:
+        if l.cells.contains_key(&p):
+            cell.param(l, p, vs)?
+    l.jump(start)
+    l.place(cold)
+    for (p, offs) in &fr.locals:
+        if l.homes.contains_key(&p):
+            continue
+        into := match l.cells.get(&p).map(fn(c): c.held):
+            .Some(held) => [held]
+            .None => l.local(p)?
+        if into.len() != offs.len():
+            return .Err("a frame that holds a local another way")
+        for k in 0..into.len():
+            places.push((into[k], offs[k]))
+    for k in 0..fr.row.len():
+        places.push((l.machine.row[k], fr.row[k]))
+    at := l.address(from)
+    for (x, off) in &places:
+        ty := l.f.vars[usize(x)]
+        l.set(x, l.f.add(.LoadU, .Some(ty), &[at], imm=u64(off), size=u8(bytes_of(ty))))
+    l.place(start)
+    l.hidden = []
+    for k in 0..shape.providers:
+        l.hidden.push([l.get(l.machine.row[2 * k]), l.get(l.machine.row[2 * k + 1])])
+    if shape.context:
+        l.hidden.push([l.get(l.machine.row[2 * shape.providers])])
+    l.work_on(b.sub_root[usize(shape.sub)])?
+    cancels(l)?
+    l.ways_out()?
+    if !l.machine.cancels.is_empty():
+        return .Err("a wait on a way out")
+    let (leaves, resumed) = (l.label(), resumes)
+    waits := l.goes_to(l.machine.park)
+    if waits:
+        leave_waiting(l, fr, leaves)
+        resume(l, resumed)
+    else if l.goes_to(resumed):
+        l.place(resumed)
+        l.stop()
+    f := l.finish()?
+    let mut k = Kept {
+        at: l.machine.at,
+        makes: l.block_of(made),
+        leaves: if waits: l.block_of(leaves) else: NO_VALUE,
+        resumes: if waits: l.block_of(resumed) else: NO_VALUE,
+        places: if waits: places else: [],
+        bytes,
+        fresh: vars,
+        given: [l.machine.child],
+        last: replace(&mut l.machine.last, []),
+        stores: fr.stores,
+        size: fr.size,
+    }
+    out := over(&f, &mut k)
+    l.program.frame_size(k.size)
+    .Ok(out)
+
+# Has frame `of` say that its body runs, and keeps what it said.
+fn set_running(l: &mut Lower, of: u32) -> void:
+    old := field(l, of, F_FLAGS)
+    bit := number(l, RUNNING)
+    l.set(l.machine.before, l.two(.And, .I32, old, bit))
+    set_field(l, of, F_FLAGS, l.two(.Or, .I32, old, bit))
+
+fn restore_running(l: &mut Lower, of: u32) -> void:
+    rest := has(l, of, ~RUNNING)
+    set_field(l, of, F_FLAGS, l.two(.Or, .I32, rest, l.get(l.machine.before)))
+
+# Makes the frame of a new run, which it owns until it waits.
+fn make(l: &mut Lower) -> void:
+    at := l.given(.Helper(.Frame(l.machine.key)), &[l.reference()], &[])[0]
+    l.set(l.machine.at, at)
+    l.set(l.machine.own, number(l, 1))
+    set_field(l, at, F_FLAGS, number(l, RUNNING))
+
+# Has the run leave in a frame, which then counts the providers and the context.
+fn ensure(l: &mut Lower) -> void:
+    let (has_, none) = (l.label(), l.label())
+    l.branch(l.nonzero(frame(l)), has_, none)
+    l.place(none)
+    make(l)
+    l.place(has_)
+    after := only_if(l, l.get(l.machine.own))
+    for k in &l.machine.counted.clone():
+        address(l, l.get(l.machine.row[*k]), false, true)
+    l.clear_vars(&[l.machine.own])
+    l.place(after)
+
+# The block that every wait goes to.
+fn leave_waiting(l: &mut Lower, fr: &Frame, leaves: u32) -> void:
+    l.place(l.machine.park)
+    ensure(l)
+    l.place(leaves)
+    at := frame(l)
+    to := l.address(at)
+    size := word(l)
+    for (p, offs) in &fr.locals:
+        match l.homes.get(&p).copied():
+            .Some(home) =>
+                what := l.referred(home)
+                _ := l.f.add(.Store, .None, &[to, what], imm=u64(offs[0]), size=size)
+            .None => pass
+    set_child(l, at, l.get(l.machine.child))
+    set_field(l, at, F_STATE, l.get(l.machine.state))
+    restore_running(l, at)
+    let mut vs = zeros(l)
+    vs.push(frame(l))
+    _ := l.f.add(.Return, .None, &vs)
+    l.open = false
+
+# Zeros for the results, but the frame.
+fn zeros(l: &mut Lower) -> List[u32]:
+    tys := l.f.results.clone()
+    [for k in 0..tys.len() - 1 => l.f.number(tys[k], 0)]
+
+# The block that a resumed run starts at.
+fn resume(l: &mut Lower, resumed: u32) -> void:
+    l.place(resumed)
+    state := field(l, frame(l), F_STATE)
+    let mut to = replace(&mut l.machine.lands, [])
+    to.sort_by_key(fn(c): c._0)
+    n := to.len()
+    l.pick(state, &to, 0, n, .None)
+
+## The end of the function, past its ends, with the result `vs`.
+pub fn leave(l: &mut Lower, vs: &List[u32]) -> Result[void, string]:
+    at := frame(l)
+    release_all(l, at)?
+    let mut given = vs.clone()
+    match l.result_at:
+        .Some(from) =>
+            # The frame may go with this return, and its bytes with it.
+            to := l.slot(l.result)?
+            l.machine.last.push(to)
+            l.write(to, 0, l.result, &[from])?
+            given = [l.referred(to)]
+        .None => pass
+    let (cancelled, done) = (l.label(), l.label())
+    l.branch(l.get(l.machine.cancelled), cancelled, done)
+    l.place(cancelled)
+    mark(l, at, EXITED, true)
+    mark(l, at, UNWINDING, false)
+    restore_running(l, at)
+    let mut none = zeros(l)
+    none.push(at)
+    _ := l.f.add(.Return, .None, &none)
+    l.open = false
+    l.place(done)
+    after := only_if(l, l.nonzero(at))
+    let (own_, other) = (l.label(), l.label())
+    l.branch(l.get(l.machine.own), own_, other)
+    l.place(other)
+    mark(l, at, EXITED, true)
+    restore_running(l, at)
+    l.jump(after)
+    l.place(own_)
+    l.call(.Helper(Helper.FreeFrame), &[at])
+    l.place(after)
+    given.push(null(l))
+    _ := l.f.add(.Return, .None, &given)
+    l.open = false
+    .Ok(())
+
+# Releases what the frame holds of the parameters' objects, and the wakers.
+fn release_all(l: &mut Lower, at: u32) -> Result[void, string]:
+    objects := l.machine.objects.clone()
+    if l.counting && !objects.is_empty():
+        after := only_if(l, l.nonzero(at))
+        for (off, of) in &objects:
+            from := l.address(at)
+            v := l.f.add(.LoadU, .Some(l.reference()), &[from], imm=u64(off), size=word(l))
+            some := only_if(l, l.nonzero(v))
+            match of:
+                .Some(t) => portion(l, t, REFERENT, &.Mem(v, 0), false, false)?
+                .None => address(l, v, false, false)
+            l.place(some)
+        l.place(after)
+    let mut nodes = [for j in l.machine.joins.values() => j.node]
+    nodes.sort()
+    for x in nodes:
+        v := l.get(x)
+        unless_null(l, v, fn(l): address(l, v, false, false))
+    .Ok(())
+
+## `Return` `i` that ends a cancelled run, or the end of such a way out.
+pub fn cancelled(l: &mut Lower, i: u32) -> Result[void, string]:
+    if !l.machine.on:
+        return .Err("a cancellation of no suspending body")
+    l.set(l.machine.cancelled, number(l, 1))
+    none := if l.result_at.is_some(): [] else: zeros(l)
+    l.go_out(i, &none)
+    .Ok(())
+
+# The variables of each `join!`, 0 before it runs.
+#
+# Cost: O(instructions).
+fn joins(l: &mut Lower) -> Result[void, string]:
+    facts := l.facts
+    for i in &facts.rows[usize(l.sub)]:
+        if l.b.tags[usize(*i)] != tag.AWAIT_ALL:
+            continue
+        given := l.b.ty[usize(*i)]
+        whole := l.cx().strip(given)
+        tys := l.cx().tuple_members(whole)
+        if tys.len() != l.b.record_len(l.b.b[usize(*i)]) || tys.len() > 31:
+            return .Err("a join of other results")
+        let mut parts: List[Got] = []
+        for t in &tys:
+            parts.push(got(l, *t)?)
+        j := Join { done: l.f.var_(.I32), node: l.f.var_(l.reference()), parts }
+        l.clear_vars(&[j.done, j.node])
+        l.machine.joins[*i] = j
+    .Ok(())
+
+# Points.
+
+# Where the result of a call that may wait goes: a variable for each value, or one
+# that holds the reference to its bytes.
+@derive(Clone)
+pub struct Got:
+    pub t: u32
+    pub block: bool
+    pub vars: List[u32]
+
+pub fn got(l: &mut Lower, t: u32) -> Result[Got, string]:
+    block := l.is_block(t)?
+    tys := if block: [l.reference()] else: l.tys(t)?
+    .Ok(Got { t, block, vars: [for ty in &tys => l.f.var_(*ty)] })
+
+# The types of the values that a call gives for `g`.
+pub fn given(l: &Lower, g: &Got) -> List[Ty]:
+    [for x in &g.vars => l.f.vars[usize(*x)]]
+
+# Takes the values `vs`. Bytes are the callee's, which leaves them as they are until
+# the next call, so they are copied; one that waits gives none.
+pub fn take(l: &mut Lower, g: &Got, vs: &List[u32]) -> Result[void, string]:
+    if !g.block:
+        for k in 0..vs.len():
+            l.set(g.vars[k], vs[k])
+        return .Ok(())
+    to := l.slot(g.t)?
+    l.set(g.vars[0], l.referred(to))
+    after := only_if(l, l.nonzero(vs[0]))
+    l.write(to, 0, g.t, vs)?
+    l.place(after)
+    .Ok(())
+
+fn nothing(l: &mut Lower, g: &Got) -> Result[void, string]:
+    if !g.block:
+        l.clear_vars(&g.vars)
+        return .Ok(())
+    to := l.slot(g.t)?
+    l.zero(to, 0, g.t)?
+    l.set(g.vars[0], l.referred(to))
+    .Ok(())
+
+# Has `g` be the value of point `i`, which arrives with its count.
+fn result(l: &mut Lower, i: u32, g: &Got) -> void:
+    if l.b.ty[usize(i)] == pool.NEVER:
+        l.stop()
+        return
+    l.vals[i] = [for x in &g.vars => l.get(*x)]
+    if l.counting && l.cx().local_ref(g.t, true):
+        _ := l.owned_refs.insert(i)
+
+## `Await`, `AwaitValue` or `AwaitAll` `i` of `a` or the values in `w`.
+pub fn await(l: &mut Lower, i: u32, a: u32, w: u32) -> Result[void, string]:
+    let mut to: Reach = .Stored
+    if l.b.tags[usize(i)] == tag.AWAIT:
+        match l.program.callee(&*l.b, i)?:
+            .Cold(c) =>
+                if c.ready:
+                    return ready(l, i, &c)
+                to = .Direct(c)
+            .Method(m) =>
+                match m.drive:
+                    .Some(slot) =>
+                        if m.ready:
+                            g := got(l, l.b.ty[usize(i)])?
+                            _ := drive(l, i, &*m, slot, &g, .None)?
+                            result(l, i, &g)
+                            return .Ok(())
+                        to = .Driven(m, slot)
+                    .None => to = .Method(m)
+            .Dead =>
+                l.stop()
+                return .Ok(())
+            _ => return .Err("an await of no function")
+    let .Some(state) = l.machine.plan.states.get(&i).copied() else:
+        return .Err("a suspension point of no state")
+    land := l.label()
+    l.machine.lands.push((u64(state), land))
+    shielded := l.machine.shield > 0
+    let cancel = NONE
+    if !shielded:
+        cancel = l.label()
+        l.machine.cancels.push((i, cancel, NONE))
+    p := Point { i, state, land, shielded, cancel }
+    if l.b.tags[usize(i)] == tag.AWAIT_ALL:
+        return all(l, &p, &l.b.record(w))
+    match to:
+        .Direct(c) => direct(l, &p, &c)?
+        .Driven(m, slot) => driven(l, &p, &*m, slot)?
+        .Method(m) => stored(l, &p, .Some(m), a)?
+        .Stored => stored(l, &p, .None, a)?
+    .Ok(())
+
+enum Reach:
+    Direct(of: Cold)
+    Driven(of: *DynCall, slot: u32)
+    Method(of: *DynCall)
+    Stored
+
+# A point: its instruction and state, where a resumed run goes on, and where its
+# cancellation starts, which one in a cleanup suite has none of.
+struct Point:
+    i: u32
+    state: u32
+    land: u32
+    shielded: bool
+    cancel: u32
+
+# Starts the code of a resumed run at `p`, which a cancelled one leaves at once: the
+# child that it waits on.
+fn landed(l: &mut Lower, p: &Point) -> u32:
+    l.reach(p.land)
+    l.place(p.land)
+    if !p.shielded:
+        on := l.label()
+        l.branch(has(l, frame(l), CANCELLED), p.cancel, on)
+        l.place(on)
+    child(l, frame(l))
+
+# Waits at `p` for the frame that `s` names.
+fn park(l: &mut Lower, p: &Point, s: u32) -> void:
+    l.set(l.machine.child, s)
+    l.set(l.machine.state, number(l, p.state))
+    l.jump(l.machine.park)
+
+# Waits at `p` on `s`, or cancels this run when `s` is cancelled.
+fn waits(l: &mut Lower, p: &Point, s: u32) -> void:
+    if !p.shielded:
+        after := only_if(l, has(l, s, CANCELLED))
+        ensure(l)
+        set_child(l, frame(l), s)
+        mark(l, frame(l), CANCELLED | UNWINDING, true)
+        l.jump(p.cancel)
+        l.place(after)
+    park(l, p, s)
+
+# Ends the count that the frame had of its child, if that is one.
+fn release_child(l: &mut Lower, s: u32) -> void:
+    after := only_if(l, l.nonzero(s))
+    set_child(l, frame(l), null(l))
+    address(l, s, false, false)
+    l.place(after)
+
+# The end of point `p`, once it has its result.
+fn ends(l: &mut Lower, p: &Point, g: &Got) -> void:
+    blk := cancel_block(&*l.b, p.i).unwrap_or(NONE)
+    if p.shielded && blk != NONE && l.b.record_len(l.b.a[usize(blk)]) > 0:
+        # Once it completes in a task cancelled meanwhile, the rest of the suites run.
+        let (some, rest, on) = (l.label(), l.label(), l.label())
+        l.branch(l.nonzero(frame(l)), some, on)
+        l.place(some)
+        l.branch(has(l, frame(l), CANCELLED), rest, on)
+        l.machine.cancels.push((p.i, rest, on))
+        l.place(on)
+    result(l, p.i, g)
+
+# Writes the cancelled ways out of the points so far.
+fn cancels(l: &mut Lower) -> Result[void, string]:
+    while true:
+        let .Some((i, at, on)) = l.machine.cancels.pop() else:
+            break
+        after := on != NONE
+        l.place(at)
+        if !l.open:
+            continue
+        l.now = i
+        if !after:
+            cancel(l, i)?
+        cancel_loans(l, i)?
+        match cancel_block(&*l.b, i):
+            .Some(blk) =>
+                if l.counting && !after:
+                    for s in &l.b.record(l.b.a[usize(blk)]):
+                        if l.b.tags[usize(*s)] == tag.RELEASE && !boundary(&*l.b, usize(*s)):
+                            release(l, l.b.a[usize(*s)])?
+                l.effects(blk)?
+                if l.open && after: l.jump(on) else if l.open: cancelled(l, i)?
+            .None => cancelled(l, i)?
+    .Ok(())
+
+# Cancels what point `i` waits on, waits for one that still unwinds, and lets go of
+# it.
+fn cancel(l: &mut Lower, i: u32) -> Result[void, string]:
+    state := l.machine.plan.states.get(&i).copied().unwrap_or(0)
+    p := Point { i, state, land: NONE, shielded: true, cancel: NONE }
+    join := l.machine.joins.get(&i).map(fn(j): (j.done, j.node, j.parts.clone()))
+    let .Some((done, node, parts)) = join else:
+        wait := l.given(.Helper(Helper.CancelChild), &[Ty.I32], &[frame(l)])[0]
+        c := child(l, frame(l))
+        on := only_if(l, wait)
+        park(l, &p, c)
+        l.place(on)
+        release_child(l, c)
+        return .Ok(())
+    children := l.b.record(l.b.b[usize(i)])
+    seen := l.given(.Helper(Helper.CancelEnter), &[Ty.I32], &[])[0]
+    wait := l.f.var_(.I32)
+    l.clear_vars(&[wait])
+    for j in 0..children.len():
+        on := only_if(l, l.is_zero(is_done(l, done, j)))
+        cancel_task(l, l.one(children[j])?, wait)
+        l.place(on)
+    l.call(.Helper(Helper.CancelLeave), &[frame(l), seen])
+    on := only_if(l, l.get(wait))
+    park(l, &p, null(l))
+    l.place(on)
+    if l.facts.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_RESULTS, 0).is_some():
+        for j in 0..parts.len():
+            g := &parts[j]
+            if !l.cx().needs_drop(g.t):
+                continue
+            on := only_if(l, is_done(l, done, j))
+            at := if g.block: At.Mem(l.get(g.vars[0]), 0) else: .Vars(g.vars.clone())
+            count(l, g.t, &at, false, false)?
+            l.place(on)
+    l.clear_vars(&[done])
+    address(l, l.get(node), false, false)
+    l.clear_vars(&[node])
+    .Ok(())
+
+# Cancels the task that `c` names, if any, and sets `wait` when it still unwinds.
+fn cancel_task(l: &mut Lower, c: u32, wait: u32) -> void:
+    after := only_if(l, l.nonzero(c))
+    _ := call.call(l, &.Value(field(l, c, F_CANCEL)), &[], &[c])
+    on := only_if(l, has(l, c, UNWINDING))
+    l.set(wait, number(l, 1))
+    l.place(on)
+    l.place(after)
+
+# Whether child `j` of a `join!` is in the variable `done`.
+fn is_done(l: &mut Lower, done: u32, j: usize) -> u32:
+    bit := number(l, 1 << u32(j))
+    l.two(.And, .I32, l.get(done), bit)
+
+# Calls the body of `c` over the frame that reference `of` names with the arguments
+# `args`: its result into `g`, and the frame that it gives.
+pub fn run_body(l: &mut Lower, c: &Cold, of: u32, args: &List[u32], g: &Got) -> Result[u32, string]:
+    let mut tys = given(l, g)
+    tys.push(l.reference())
+    let mut all = [of]
+    all.extend(args.clone())
+    let mut vs = l.given(.Part(c.key, Part.Body), &tys, &all)
+    now := vs.pop().unwrap_or(NONE)
+    take(l, g, &vs)?
+    .Ok(now)
+
+# The arguments and the row of cold call `i`, which `transfers` says how it takes.
+pub fn cold_args(l: &mut Lower, i: u32, transfers: &List[bool]) -> Result[List[u32], string]:
+    given := l.b.call_args(usize(i))
+    if transfers.len() != given.len():
+        return .Err("a cold call of other arguments")
+    let mut args: List[u32] = []
+    for k in 0..given.len():
+        if transfers[k]:
+            own.argument(l, i, k, given[k])?
+        call.pass_(l, &mut args, given[k])?
+    provider.pass_row(l, &mut args, i)?
+    .Ok(args)
+
+# `g!(x)` of a known callee: its body, called with the frame's child when it is
+# resumed.
+fn direct(l: &mut Lower, p: &Point, c: &Cold) -> Result[void, string]:
+    g := got(l, l.b.ty[usize(p.i)])?
+    let (now, held) = (l.f.var_(l.reference()), l.f.var_(l.reference()))
+    after := l.label()
+    args := cold_args(l, p.i, &c.transfers)?
+    l.clear_vars(&[held])
+    l.set(now, run_body(l, c, null(l), &args, &g)?)
+    provider.release(l, p.i)?
+    if p.shielded:
+        shield(l, now, true)
+    l.jump(after)
+    # A resumed callee reads its arguments in its own frame.
+    s := landed(l, p)
+    l.set(held, s)
+    done := l.label()
+    if p.shielded:
+        unless_abandoned(l, s, &g, done)?
+    none := [for v in &args => l.f.number(l.f.ty[usize(*v)].unwrap_or(.I32), 0)]
+    l.set(now, run_body(l, c, s, &none, &g)?)
+    if p.shielded:
+        shield(l, now, false)
+    l.place(after)
+    on := only_if(l, l.nonzero(l.get(now)))
+    waits(l, p, l.get(now))
+    l.place(on)
+    l.place(done)
+    release_child(l, l.get(held))
+    ends(l, p, &g)
+    .Ok(())
+
+# `g!(x)` of a callee that completes at once: a plain call of its body.
+fn ready(l: &mut Lower, i: u32, c: &Cold) -> Result[void, string]:
+    g := got(l, l.b.ty[usize(i)])?
+    args := cold_args(l, i, &c.transfers)?
+    vs := l.given(.Part(c.key, Part.Body), &given(l, &g), &args)
+    take(l, &g, &vs)?
+    provider.release(l, i)?
+    result(l, i, &g)
+    .Ok(())
+
+# Polls the suspension that `s` names: whether it is ready, its result in `g`.
+pub fn poll(l: &mut Lower, s: u32, g: &Got) -> Result[u32, string]:
+    let mut tys = [Ty.I32]
+    tys.extend(given(l, g))
+    vs := call.call(l, &.Value(field(l, s, F_POLL)), &tys, &[s])
+    take(l, g, &vs.slice(1, vs.len()))?
+    .Ok(vs[0])
+
+# What slot `at` of the method that `to` names gives, called for `i`, with a
+# `buffer` last if the slot takes one: values of the types `tys`, of which those
+# after the first go to `g`.
+fn method(
+    l: &mut Lower,
+    i: u32,
+    to: &DynCall,
+    at: u32,
+    g: (&Got)?,
+    buffer: u32?,
+) -> Result[u32, string]:
+    given_ := l.b.call_args(usize(i))
+    found := dynamic.reached(l, given_[0])?
+    if found.loaded:
+        if l.facts.stated.reason(i, tag.RETAIN, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0).is_none():
+            return .Err("a loaded receiver that states no count")
+        count(l, found.ty, &.Values(found.values.clone()), true, false)?
+    let mut args = [l.referred(found.values[0])]
+    for k in 1..given_.len():
+        if to.transfers.get(k).unwrap_or(false):
+            own.argument(l, i, k, given_[k])?
+        call.pass_(l, &mut args, given_[k])?
+    if to.row.is_some():
+        provider.pass_row(l, &mut args, i)?
+    match buffer:
+        .Some(v) => args.push(l.referred(v))
+        .None => pass
+    let mut tys = [l.reference()]
+    match g:
+        .Some(g) => tys.extend(given(l, g))
+        .None => pass
+    by := dynamic.slot(l, to.family, at, &to.steps, &mut args, found.values[1], &tys)
+    vs := call.call(l, &by, &tys, &args)
+    match g:
+        .Some(g) => take(l, g, &vs.slice(1, vs.len()))?
+        .None => pass
+    if found.loaded:
+        if l.facts.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0).is_none():
+            return .Err("a loaded receiver that states no release")
+        address(l, found.values[0], false, false)
+    provider.release(l, i)?
+    .Ok(vs[0])
+
+## Starts cold call `i` through drive slot `slot` of `to`: the frame, 0 once it is
+## done, with its result in `g`.
+pub fn drive(
+    l: &mut Lower,
+    i: u32,
+    to: &DynCall,
+    slot: u32,
+    g: &Got,
+    buffer: u32?,
+) -> Result[u32, string]:
+    method(l, i, to, slot, .Some(g), buffer)
+
+# An await of a suspension as a value, polled through its poll slot: value `a`, which
+# the frame counts while it waits, or the cold frame of the method that `to` names,
+# whose count the frame takes.
+fn stored(l: &mut Lower, p: &Point, to: (*DynCall)?, a: u32) -> Result[void, string]:
+    if p.shielded:
+        return .Err("a shielded suspension value")
+    g := got(l, l.b.ty[usize(p.i)])?
+    let (s, held) = (l.f.var_(l.reference()), l.f.var_(.I32))
+    go := l.label()
+    first := match &to:
+        .Some(m) => method(l, p.i, &*m, m.slot, .None, .None)?
+        .None => l.referred(l.one(a)?)
+    l.set(s, first)
+    l.clear_vars(&[held])
+    l.jump(go)
+    l.set(s, landed(l, p))
+    l.set(held, number(l, 1))
+    l.place(go)
+    done := l.label()
+    pending := l.label()
+    l.branch(poll(l, l.get(s), &g)?, done, pending)
+    l.place(pending)
+    if to.is_none():
+        taken := only_if(l, l.is_zero(l.get(held)))
+        address(l, l.get(s), false, true)
+        l.place(taken)
+    waits(l, p, l.get(s))
+    l.place(done)
+    if to.is_some():
+        let (ours, new, on) = (l.label(), l.label(), l.label())
+        l.branch(l.get(held), ours, new)
+        l.place(new)
+        address(l, l.get(s), false, false)
+        l.jump(on)
+        l.place(ours)
+        release_child(l, l.get(s))
+        l.place(on)
+    else:
+        on := only_if(l, l.get(held))
+        release_child(l, l.get(s))
+        l.place(on)
+    ends(l, p, &g)
+    .Ok(())
+
+# `x.m!(args)` through drive slot `slot`: a new start gives a frame only when it
+# waits, and a resumed run polls that.
+fn driven(l: &mut Lower, p: &Point, to: &DynCall, slot: u32) -> Result[void, string]:
+    g := got(l, l.b.ty[usize(p.i)])?
+    let (now, held) = (l.f.var_(l.reference()), l.f.var_(l.reference()))
+    after := l.label()
+    l.clear_vars(&[held])
+    l.set(now, drive(l, p.i, to, slot, &g, .None)?)
+    if p.shielded:
+        shield(l, now, true)
+    l.jump(after)
+    s := landed(l, p)
+    l.set(held, s)
+    done := l.label()
+    if p.shielded:
+        unless_abandoned(l, s, &g, done)?
+    ready := poll(l, s, &g)?
+    l.set(now, l.f.add(.Select, .Some(l.reference()), &[ready, null(l), s]))
+    if p.shielded:
+        shield(l, now, false)
+    l.place(after)
+    on := only_if(l, l.nonzero(l.get(now)))
+    waits(l, p, l.get(now))
+    l.place(on)
+    l.place(done)
+    release_child(l, l.get(held))
+    ends(l, p, &g)
+    .Ok(())
+
+# `join!(a, b, ...)`: the first poll polls every child, and a later one the
+# unfinished children whose bit is set in the waker, which holds the ones around it
+# alive.
+fn all(l: &mut Lower, p: &Point, children: &List[u32]) -> Result[void, string]:
+    join := l.machine.joins.get(&p.i).map(fn(j): (j.done, j.node, j.parts.clone()))
+    let .Some((done, node, parts)) = join else:
+        return .Err("a join of no variables")
+    every := u32(0x7FFF_FFFF) >> (31 - u32(children.len()))
+    l.clear_vars(&[done])
+    l.set(node, l.given(.Helper(Helper.WakerNew), &[l.reference()], &[number(l, every)])[0])
+    go := l.label()
+    l.jump(go)
+    _ := landed(l, p)
+    l.place(go)
+    at := l.get(node)
+    l.call(.Helper(Helper.WakerParent), &[at])
+    outer := l.global(.Waker, l.reference())
+    outer_bit := l.global(.WakeBit, .I32)
+    gone := l.f.var_(.I32)
+    l.clear_vars(&[gone])
+    bits := if l.reference() == .I64: 12u32 else: 8
+    for j in 0..children.len():
+        bit := number(l, 1 << u32(j))
+        left := l.is_zero(is_done(l, done, j))
+        woken := l.nonzero(l.two(.And, .I32, field(l, at, bits), bit))
+        zero := number(l, 0)
+        runs := l.two(.And, .I32, left, l.two(.Unequal, .I32, woken, zero))
+        after := only_if(l, runs)
+        rest := number(l, ~(u32(1) << u32(j)))
+        set_field(l, at, bits, l.two(.And, .I32, field(l, at, bits), rest))
+        l.set_global(.Waker, at)
+        l.set_global(.WakeBit, bit)
+        if !l.program.on(RELEASE):
+            polls := l.global(.AllPolls, .I32)
+            l.set_global(.AllPolls, l.two(.Add, .I32, polls, number(l, 1)))
+        s := l.referred(l.one(children[j])?)
+        ready := poll(l, s, &parts[j])?
+        l.set_global(.Waker, outer)
+        l.set_global(.WakeBit, outer_bit)
+        let (yes, no) = (l.label(), l.label())
+        l.branch(ready, yes, no)
+        l.place(yes)
+        l.set(done, l.two(.Or, .I32, l.get(done), bit))
+        l.jump(after)
+        l.place(no)
+        l.set(gone, l.two(.Or, .I32, l.get(gone), has(l, s, CANCELLED)))
+        l.place(after)
+    on := only_if(l, l.two(.Unequal, .I32, l.get(done), number(l, every)))
+    if !p.shielded:
+        goes := only_if(l, l.get(gone))
+        ensure(l)
+        mark(l, frame(l), CANCELLED | UNWINDING, true)
+        l.jump(p.cancel)
+        l.place(goes)
+    park(l, p, null(l))
+    l.place(on)
+    address(l, l.get(node), false, false)
+    # The results move into the tuple, so the way out must not release them.
+    l.clear_vars(&[node, done])
+    t := l.b.ty[usize(p.i)]
+    g := got(l, t)?
+    if g.block:
+        to := l.slot(t)?
+        members := l.cx().members(t)
+        for j in 0..parts.len():
+            vs := [for x in &parts[j].vars => l.get(*x)]
+            l.write(to, members.parts[j].offset, members.tys[j], &vs)?
+        l.set(g.vars[0], l.referred(to))
+    else:
+        let k: usize = 0
+        for part in &parts:
+            for x in &part.vars:
+                l.set(g.vars[k], l.get(*x))
+                k += 1
+    ends(l, p, &g)
+    .Ok(())
+
+# Points in a cleanup suite.
+
+# A resumed run under `abandon()` kills its waiting child `s` with no step, and goes
+# on at `done` with the result zero.
+fn unless_abandoned(l: &mut Lower, s: u32, g: &Got, done: u32) -> Result[void, string]:
+    after := only_if(l, l.global(.Aband, .I32))
+    wait := l.f.var_(.I32)
+    cancel_task(l, s, wait)
+    nothing(l, g)?
+    l.jump(done)
+    l.place(after)
+    .Ok(())
+
+# After a step in a cleanup suite left its waiting child, or 0, in `now`: one that
+# waits under `abandon()`, or was cancelled elsewhere, is abandoned, and so is this
+# cleanup. A child that a `fresh` step made loses its count.
+fn shield(l: &mut Lower, now: u32, fresh: bool) -> void:
+    s := l.get(now)
+    after := only_if(l, l.nonzero(s))
+    ends_ := l.two(.Or, .I32, l.global(.Aband, .I32), has(l, s, CANCELLED))
+    on := only_if(l, ends_)
+    framed := only_if(l, l.nonzero(frame(l)))
+    mark(l, frame(l), ABANDONED, true)
+    l.place(framed)
+    abandon_by(l, 1)
+    wait := l.f.var_(.I32)
+    cancel_task(l, s, wait)
+    abandon_by(l, 0xFFFF_FFFF)
+    if fresh:
+        address(l, s, false, false)
+    l.clear_vars(&[now])
+    l.place(on)
+    l.place(after)
+
+pub fn abandon_by(l: &mut Lower, by: u32) -> void:
+    old := l.global(.Aband, .I32)
+    l.set_global(.Aband, l.two(.Add, .I32, old, number(l, by)))
+
+# Statements.
+
+# Ends the loans that point `i` may hold as its cancelled way out starts: a release
+# may free a loan's object.
+fn cancel_loans(l: &mut Lower, i: u32) -> Result[void, string]:
+    plan := l.lent.plan
+    let k = plan.cancels.partition_point(fn(c): c._0 < i)
+    while k < plan.cancels.len() && plan.cancels[k]._0 == i:
+        loan.finish(l, &plan.loans[usize(plan.cancels[k]._1)], false)?
+        k += 1
+    .Ok(())
+
+# Gives up value `v`, which a cancelled point holds, whole.
+fn release(l: &mut Lower, v: u32) -> Result[void, string]:
+    if is_const(v) || !l.made(v): .Ok(()) else: own.end_value(l, v, false)
+
+# Cold calls.
+
+## Cold call `i` of `c`: its frame. When only this body awaits the frame, and the
+## locals that its reference arguments name outlive it, it counts none of their
+## objects.
+pub fn cold(l: &mut Lower, i: u32, c: &Cold) -> Result[void, string]:
+    args := cold_args(l, i, &c.transfers)?
+    to := if lends(l, i): Sym.Part(c.key, .Lent) else: Sym.Inst(c.key)
+    l.vals[i] = l.given(to, &[l.reference()], &args)
+    provider.release(l, i)
+
+# Whether some argument of cold call `i` is a reference to a local that outlives the
+# frame.
+fn lends(l: &Lower, i: u32) -> bool:
+    for r in &l.b.call_args(usize(i)):
+        k := usize(*r)
+        if l.b.tags.get(k) == .Some(tag.REF) && l.b.b[k] & REF_LENT != 0:
+            return true
+    false
+
+## Cold call `i` of the method that `to` names: its frame.
+pub fn cold_method(l: &mut Lower, i: u32, to: &DynCall) -> Result[void, string]:
+    l.vals[i] = [method(l, i, to, to.slot, .None, .None)?]
+    .Ok(())

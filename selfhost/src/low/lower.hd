@@ -22,6 +22,7 @@ use pkg.low.cell
 use pkg.low.cell.Cell
 use pkg.low.closure
 use pkg.low.count.count
+use pkg.low.drive.Driven
 use pkg.low.dynamic
 use pkg.low.empty.empty
 use pkg.low.func.{Func, NO_VALUE, OWN, Op, SELDOM, TAIL, Ty}
@@ -32,6 +33,8 @@ use pkg.low.once.Once
 use pkg.low.own
 use pkg.low.provider
 use pkg.low.refer.refer
+use pkg.low.suspend
+use pkg.low.suspend.{Frame, Machine}
 use pkg.low.tag_map
 use pkg.low.tail
 use pkg.low.text
@@ -39,9 +42,21 @@ use pkg.low.variant
 use pkg.low.vector
 use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
-use pkg.tir.body.{Body, LOWERED, Place, Proj, READ_IN_PLACE, READ_MOVE, STORED_IN, is_const}
+use pkg.tir.body.{
+    Body,
+    LOWERED,
+    Place,
+    Proj,
+    READ_IN_PLACE,
+    READ_MOVE,
+    RETURN_CANCELLED,
+    STORED_IN,
+    is_const,
+}
 use pkg.tir.count.{AT_OPERATION, PART_RESULT}
+use pkg.tir.suspend.Waiting
 use pkg.tir.tag
+use pkg.tir.topo.is_await
 use pkg.tir.tag.{
     IN_RANGE,
     NONNEG,
@@ -180,6 +195,11 @@ pub trait Program:
     ## Where each vtable lies in the one before it, from that of a trait value that
     ## a `from` reaches to that of trait value type `to`.
     fn widening(&mut self, from: u32, to: u32) -> List[u32]?
+    ## The `block_on` that alone reads the frame of cold call `i`, and the loans that
+    ## end between the two.
+    fn driven(&self, i: u32) -> (u32, List[u32])?
+    ## The frame of the function has `size` bytes.
+    fn frame_size(&mut self, size: u32) -> void
     ## The names of type `t` at run time.
     fn type_parts(&self, t: u32) -> Result[TypeIdParts, string]
     ## What tells the type of a trait value of type `t`: the trait whose first slot
@@ -199,8 +219,9 @@ enum Task:
     Test(blk: u32, yes: u32, no: u32)
     # Sets the value of `and` or `or` that its left operand decided.
     Known(i: u32, value: u64)
-    # The code leaves a context that may not suspend.
+    # The code leaves a context that may not suspend, or a cleanup suite that does.
     Allow
+    Unshield
 
 # A number's type: its bits in a value of type `ty`, which an integer below 32
 # bits is extended to.
@@ -245,6 +266,8 @@ pub struct Lower['a]:
     # The values of each instruction that has run, one a leaf of its type, or
     # the first of the variables that its paths set.
     pub vals: Map[u32, List[u32]] = {}
+    # What each `block_on` drives where it stands.
+    pub driven: Map[u32, Driven] = {}
     slots: Map[u32, u32] = {}
     # Where the bytes of values that need some of their own are.
     rooms: Map[u32, u32] = {}
@@ -262,10 +285,12 @@ pub struct Lower['a]:
     # Where a result in memory goes, and whether those are the function's own bytes,
     # whose address it returns.
     pub result_at: u32? = .None
-    own_result: bool = false
+    pub own_result: bool = false
     # The values that the function takes for its row: the two of each provider, and
     # then its context.
-    hidden: List[List[u32]] = []
+    pub hidden: List[List[u32]] = []
+    # Its state machine, if it waits.
+    pub machine: Machine = suspend.none()
     # The bytes of the images that its calls take.
     pub image_at: u32? = .None
     # The arguments that a function value's code may have ended.
@@ -278,8 +303,8 @@ pub struct Lower['a]:
     exits: Map[u32, u32] = {}
     heads: Map[u32, u32] = {}
     # The label of each node of the ways out, and of the one end after them.
-    nodes: List[u32] = []
-    end: u32 = NONE
+    pub nodes: List[u32] = []
+    pub end: u32 = NONE
     # The labels of the arms of each match whose decision is being written.
     deciding: List[List[u32]] = []
     # The block of each label, once it has one, and whether code goes there.
@@ -308,6 +333,10 @@ pub struct Shape:
     ## Else it returns the address of bytes of its own, which its caller reads
     ## before anything writes over them.
     pub gives: bool = false
+    ## Where it may wait, and the cleanup suites that hold a bang call.
+    pub plan: *Waiting = box(Waiting {})
+    ## What its frame holds from the start, if it runs over one.
+    pub frame: Frame? = .None
 
 ## The function of body `b` that `shape` says. A parameter in memory is a reference
 ## to it, which its caller keeps as it is while the call runs.
@@ -329,7 +358,11 @@ pub fn lower(
         result: shape.result,
         targets: b.label_inst.clone().into_iter().collect(),
     }
+    l.machine.plan = shape.plan
     _ := l.f.block()
+    match &shape.frame:
+        .Some(fr) => return suspend.body(&mut l, shape, fr)
+        .None => pass
     env := if shape.sub != 0: l.param(l.reference()) else: NONE
     let mut given: List[(u32, List[u32])] = []
     for p in &shape.params:
@@ -370,8 +403,7 @@ pub fn lower(
             cell.param(&mut l, p, vs)?
     l.end = l.label()
     l.start()?
-    l.work.push(.Block(b.sub_root[usize(shape.sub)], RESULT))
-    l.run()?
+    l.work_on(b.sub_root[usize(shape.sub)])?
     l.ways_out()?
     l.finish()
 
@@ -428,7 +460,7 @@ impl['a] Lower['a]:
     pub fn static_(&mut self, name: u32) -> u32:
         self.f.add(.Named, .Some(self.reference()), &[], imm=u64(name))
 
-    fn param(&mut self, ty: Ty) -> u32:
+    pub fn param(&mut self, ty: Ty) -> u32:
         self.f.params.push(ty)
         self.f.add(.Param, .Some(ty), &[], imm=u64(self.f.params.len() - 1))
 
@@ -436,7 +468,7 @@ impl['a] Lower['a]:
     # parameter that the body only reads stays where its caller has it.
     #
     # Cost: O(rows + instructions).
-    fn open_homes(&mut self, given: &List[(u32, List[u32])]) -> Result[void, string]:
+    pub fn open_homes(&mut self, given: &List[(u32, List[u32])]) -> Result[void, string]:
         facts := self.facts
         for i in &facts.rows[usize(self.sub)]:
             if self.b.tags[usize(*i)] == tag.INTRINSIC && self.b.a[usize(*i)] == tag.I_EMPTY:
@@ -445,6 +477,9 @@ impl['a] Lower['a]:
                     _ => pass
         for (l, row) in &facts.storage[usize(self.sub)]:
             if row & STORED_IN < IN_HOME || row & STORED_IN == IN_ENVIRONMENT:
+                continue
+            # One that the function's frame has.
+            if self.homes.contains_key(&l):
                 continue
             t := self.b.local_ty[usize(l)]
             self.homes[l] = if row == GIVEN:
@@ -470,7 +505,7 @@ impl['a] Lower['a]:
     # some way there may not have set.
     #
     # Cost: O(instructions), and the values of those locals.
-    fn clear_locals(&mut self) -> Result[void, string]:
+    pub fn clear_locals(&mut self) -> Result[void, string]:
         if !self.counting:
             return .Ok(())
         let mut seen: Set[u32] = Set::new()
@@ -606,7 +641,8 @@ impl['a] Lower['a]:
     pub fn given(&mut self, to: Sym, tys: &List[Ty], args: &List[u32]) -> List[u32]:
         symbol := self.program.symbol(self.now, to)
         given := [for v in args => self.referred(*v)]
-        let mut vs = [self.f.add(.Call, tys.first(), &given, imm=u64(symbol))]
+        v := self.f.add(.Call, tys.first(), &given, imm=u64(symbol))
+        let mut vs = if tys.is_empty(): [] else: [v]
         for k in 1..tys.len():
             vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
         vs
@@ -670,6 +706,13 @@ impl['a] Lower['a]:
         self.reached.push(false)
         u32(self.labels.len() - 1)
 
+    # Whether code goes to `label`, and has some go there.
+    pub fn goes_to(&self, label: u32) -> bool:
+        self.reached[usize(label)]
+
+    pub fn reach(&mut self, label: u32) -> void:
+        self.reached[usize(label)] = true
+
     # Code goes on at `label`, if any goes there.
     pub fn place(&mut self, label: u32) -> void:
         self.jump(label)
@@ -704,7 +747,7 @@ impl['a] Lower['a]:
         self.f.known[self.f.op.len() - 1] = SELDOM
         self.place(on_)
 
-    fn finish(&mut self) -> Result[Func, string]:
+    pub fn finish(&mut self) -> Result[Func, string]:
         for (at, reason, i) in &replace(&mut self.stops, []):
             self.place(at)
             symbol := self.program.stops(i, reason)
@@ -721,7 +764,7 @@ impl['a] Lower['a]:
         tail.run(&mut self.f)
         .Ok(replace(&mut self.f, Func {}))
 
-    fn block_of(&self, label: u32) -> u32:
+    pub fn block_of(&self, label: u32) -> u32:
         if label == NO_VALUE: label else: self.labels[usize(label)]
 
     # Values.
@@ -736,7 +779,7 @@ impl['a] Lower['a]:
         ty := self.f.vars[usize(var_)]
         self.f.add(.Get, .Some(ty), &[], imm=u64(var_))
 
-    fn set_all(&mut self, vars: &List[u32], vs: &List[u32]) -> void:
+    pub fn set_all(&mut self, vars: &List[u32], vs: &List[u32]) -> void:
         for k in 0..vars.len():
             self.set(vars[k], vs[k])
 
@@ -881,6 +924,15 @@ impl['a] Lower['a]:
 
     # The walk.
 
+    # Writes the function's own block `root`, and block `blk` for its effects.
+    pub fn work_on(&mut self, root: u32) -> Result[void, string]:
+        self.work.push(.Block(root, RESULT))
+        self.run()
+
+    pub fn effects(&mut self, blk: u32) -> Result[void, string]:
+        self.work.push(.Block(blk, NONE))
+        self.run()
+
     fn run(&mut self) -> Result[void, string]:
         while true:
             let .Some(task) = self.work.pop() else:
@@ -906,6 +958,7 @@ impl['a] Lower['a]:
                 .Allow =>
                     if self.open:
                         self.forbid(0xFFFF_FFFF)
+                .Unshield => self.machine.shield -= 1
                 .Inst(i) =>
                     # What follows a jump never runs.
                     if self.open:
@@ -947,22 +1000,37 @@ impl['a] Lower['a]:
         match self.result_at:
             .Some(at) => self.write(at, 0, self.result, vs)?
             .None => pass
-        let given: List[u32] = if self.result_at.is_some(): [] else: vs.clone()
+        given := if self.result_at.is_some(): [] else: vs.clone()
+        self.go_out(i, &given)
+        .Ok(())
+
+    # The types of the values that a way out takes along: a function that waits gives
+    # its frame besides.
+    fn answers(&self) -> List[Ty]:
+        let mut tys = self.f.results.clone()
+        if self.machine.on:
+            _ := tys.pop()
+        tys
+
+    # Leaves at `i` with `given`, the values that are the result.
+    pub fn go_out(&mut self, i: u32, given: &List[u32]) -> void:
         match self.b.exits.binary_search_by_key(&i, fn(x): x._0):
             .Ok(k) if self.counting =>
                 if !given.is_empty():
-                    tys := self.f.results.clone()
-                    self.put(ANSWER, &tys, &given)
+                    tys := self.answers()
+                    self.put(ANSWER, &tys, given)
                 self.jump(self.nodes[usize(self.b.exits[k]._1)])
             _ =>
-                match self.once:
-                    .Always => self.give_back(&given)
-                    _ =>
-                        if !given.is_empty():
-                            tys := self.f.results.clone()
-                            self.put(ANSWER, &tys, &given)
-                        self.jump(self.end)
-        .Ok(())
+                straight := match self.once:
+                    .Always => !self.machine.on
+                    _ => false
+                if straight:
+                    self.give_back(given)
+                    return
+                if !given.is_empty():
+                    tys := self.answers()
+                    self.put(ANSWER, &tys, given)
+                self.jump(self.end)
 
     # Returns the values `vs` at once.
     pub fn give_back(&mut self, vs: &List[u32]) -> void:
@@ -977,7 +1045,7 @@ impl['a] Lower['a]:
     # that comes before it in their list, or to the end.
     #
     # Cost: O(nodes) and their statements.
-    fn ways_out(&mut self) -> Result[void, string]:
+    pub fn ways_out(&mut self) -> Result[void, string]:
         n := self.nodes.len()
         for k in 0..n:
             let (_, blk, next) = self.b.exit_tree[n - 1 - k]
@@ -989,13 +1057,15 @@ impl['a] Lower['a]:
         self.place(self.end)
         if self.open:
             let mut vs: List[u32] = []
+            count := self.answers().len()
             match self.slots.get(&ANSWER).copied():
                 .Some(first) =>
-                    for c in 0..u32(self.f.results.len()):
+                    for c in 0..u32(count):
                         vs.push(self.get(first + c))
-                .None if !self.f.results.is_empty() && !self.own_result =>
-                    return .Err("ways out with no result")
+                .None if count > 0 && !self.own_result => return .Err("ways out with no result")
                 .None => pass
+            if self.machine.on:
+                return suspend.leave(self, &vs)
             once.leave(self, &vs)?
             self.give_back(&vs)
         .Ok(())
@@ -1159,13 +1229,18 @@ impl['a] Lower['a]:
             if self.b.value_ty(a) == .Some(pool.NEVER):
                 self.stop()
                 return .Ok(())
+            if w == RETURN_CANCELLED:
+                return suspend.cancelled(self, i)
             vs := if self.tys(self.result)?.is_empty(): [] else: self.values(a)?
             return self.leave(i, &vs)
         if t == tag.REF:
             return refer(self, i, a, w)
         if t == tag.SCOPE:
-            # A cleanup suite may not suspend.
-            if w == NONE:
+            # A cleanup suite may not suspend, but for one that holds a bang call.
+            if w == NONE && self.machine.plan.bangs.contains_key(&i):
+                self.machine.shield += 1
+                self.work.push(.Unshield)
+            else if w == NONE:
                 self.forbid(1)
                 self.work.push(.Allow)
             self.work.push(.Block(a, i))
@@ -1239,6 +1314,8 @@ impl['a] Lower['a]:
             return call.run(self, i)
         if t == tag.CALL_VALUE:
             return call.value(self, i, a)
+        if is_await(t):
+            return suspend.await(self, i, a, w)
         if t == tag.ITEM_REF:
             code := self.program.code_of(i).ok_or("a function reference of no adapter")?
             name := self.program.function_value(code)
@@ -1430,7 +1507,14 @@ impl['a] Lower['a]:
 
     # Goes to the label of `v` among `to[from..end]`, found by halves, or to
     # `other`; with none, `v` is one of them.
-    fn pick(&mut self, v: u32, to: &List[(u64, u32)], from: usize, end: usize, other: u32?) -> void:
+    pub fn pick(
+        &mut self,
+        v: u32,
+        to: &List[(u64, u32)],
+        from: usize,
+        end: usize,
+        other: u32?,
+    ) -> void:
         if from == end:
             match other:
                 .Some(label) => self.jump(label)
@@ -2133,6 +2217,12 @@ tests:
 
         fn widening(&mut self, from: u32, to: u32) -> List[u32]?:
             .None
+
+        fn driven(&self, i: u32) -> (u32, List[u32])?:
+            .None
+
+        fn frame_size(&mut self, size: u32) -> void:
+            panic("no body here asks for it")
 
         fn type_parts(&self, t: u32) -> Result[TypeIdParts, string]:
             panic("no body here asks for it")

@@ -39,7 +39,7 @@ use pkg.emit.rt.frame.{
     mark,
 }
 use pkg.emit.susp
-use pkg.emit.susp.{FRAME, FrameRefs, LOAD_ALL, release_ref, release_referent}
+use pkg.emit.susp.{FRAME, FrameRefs, LOAD_ALL, Layout, release_ref, release_referent}
 use pkg.emit.decide.holds
 use pkg.emit.sym.{Helper, Reason, Sym}
 use pkg.emit.unit.{Edit, FrameSpill, Func, Ins}
@@ -103,8 +103,12 @@ pub fn finish(em: &mut Em, made: &Made) -> Result[void, string]:
     let mut classes = em.code.f.params.clone()
     classes.extend(em.code.f.locals.clone())
     let (flags, owned) = cold_reads(em)
-    kept := saved(em, made, classes.len(), &flags)
-    let (area, size) = save_area(&classes, &kept, start)
+    # What a frame holds before the body starts comes first: only the body reads the
+    # rest, so another backend's gives it places of its own.
+    let (over, first) = saved(em, made, classes.len(), &flags)
+    let (mut area, end) = save_area(&classes, &first, start)
+    let (more, size) = save_area(&classes, &over, end)
+    area.extend(more)
     em.code.unit.edits.push(.Frame(em.key, size))
     let mut slots: List[(u32, u8)?] = List::filled(classes.len(), .None)
     for (l, at, v) in &area:
@@ -112,6 +116,7 @@ pub fn finish(em: &mut Em, made: &Made) -> Result[void, string]:
     let mut body = taken(em)
     let mut results = body.results.clone()
     _ := results.pop()
+    em.susp.layout = .Some(Layout { slots: slots.clone(), flags: flags.clone(), end })
     f := Frame {
         name: body.name.clone(),
         params: body.params.clone(),
@@ -185,32 +190,33 @@ fn taken(em: &mut Em) -> Func:
 
 # What the frame saves.
 
-## Whether each of the function's `n` locals has a slot: those that a
-## resume may read, and what the other functions read of a frame that never
-## ran, its arguments, providers and captures.
-fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> List[bool]:
-    let mut out: List[bool] = List::filled(n, false)
+## Which of the function's `n` locals have a slot: those that a resume may read
+## alone, and what the other functions read of a frame that never ran, its
+## arguments, providers and captures.
+fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> (List[bool], List[bool]):
+    let mut over: List[bool] = List::filled(n, false)
     if em.code.f.body.any(resumes):
         for v in &em.susp.plan.values:
             match em.held(*v):
                 .Some(ls) =>
                     for x in &*ls:
-                        out[usize(*x)] = true
+                        over[usize(*x)] = true
                 .None => pass
             match em.ended.get(v).map(fn(e): e.flag):
-                .Some(flag) => out[usize(flag)] = true
+                .Some(flag) => over[usize(flag)] = true
                 .None => pass
         for l in &em.susp.plan.locals:
             for x in &*em.computed_local(*l):
-                out[usize(*x)] = true
+                over[usize(*x)] = true
         for x in &loan.kept(em):
-            out[usize(*x)] = true
+            over[usize(*x)] = true
         for all in em.susp.alls.values():
-            out[usize(all.done)] = true
-            out[usize(all.node)] = true
+            over[usize(all.done)] = true
+            over[usize(all.node)] = true
             for (_, ls, _) in &all.parts:
                 for x in ls:
-                    out[usize(*x)] = true
+                    over[usize(*x)] = true
+    let mut out: List[bool] = List::filled(n, false)
     for l in 1..em.code.f.params.len():
         out[l] = true
     for l in &em.susp.provs:
@@ -242,8 +248,20 @@ fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> List[bool]:
     for (_, ls) in &em.param_vals:
         skipped.extend((*(*ls)).clone())
     for l in &skipped:
+        over[usize(*l)] = false
         out[usize(*l)] = false
-    out
+    # A frame's maker puts there each value that a closure captures and that its body
+    # reads.
+    if em.sub != 0:
+        for (l, _) in &closure.prologue(em)._0:
+            match em.locals.get(&l):
+                .Some(ls) =>
+                    for x in &*(*ls):
+                        out[usize(*x)] = out[usize(*x)] || over[usize(*x)]
+                .None => pass
+    for l in 0..n:
+        over[l] = over[l] && !out[l]
+    (over, out)
 
 # Whether `i` is where a frame's values are loaded.
 fn resumes(i: &Ins) -> bool:

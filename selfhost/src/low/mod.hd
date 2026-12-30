@@ -1,5 +1,7 @@
 pub use self.{
     call,
+    drive,
+    frame,
     func,
     host,
     intrinsic,
@@ -7,6 +9,7 @@ pub use self.{
     lower,
     once,
     stored,
+    suspend,
     tail,
     text,
     variant,
