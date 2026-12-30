@@ -32,6 +32,12 @@ it("does what Node does in each profile and for each target", timeout=5minutes):
         assert_equal((node._0, node._1), (3, "mean 249.75\n"), node._2)
         assert_equal(ended!(&at, "native", args.clone()), node, args.join(" "))
 
+it("runs a file that has no `main` and only stores constants", timeout=2minutes):
+    native()
+    at := place!("lone", [("one.hd", "let log = \"\"\n\nfn said() -> string:\n    log\n")])
+    for args in [["one.hd"], ["--release", "one.hd"]]:
+        assert_equal(ended!(&at, "native", args.clone()), (0, "", ""), args.join(" "))
+
 it("runs its native image, and no other engine does", timeout=5minutes):
     native()
     at := shop!("pub fn main() -> void $ Console:\n    println(\"shop\")\n")

@@ -741,8 +741,9 @@ rebuildcfg(Fn *fn)
 	}
 }
 
-/* whether no run takes the edge from p to b any more; p is done if its id is
- * less than b's. A jump by table that is left may go to each of its blocks. */
+/* whether no run takes the edge from p to b any more, for a p that is done: its
+ * id is less than b's. A jump by table that is left may go to each of its
+ * blocks. */
 static int
 deadedge(Blk *p, Blk *b, char *dead)
 {
@@ -752,18 +753,32 @@ deadedge(Blk *p, Blk *b, char *dead)
 
 /* Leaves the edges that no run takes out of b's phis, for what a constant jump
  * decided to be seen below it: a phi with one value left is that value, as in
- * the conditional constant propagation of Wegman and Zadeck. Returns 1 if b has
- * no edge left. O(edges + arguments of the phis there) */
+ * the conditional constant propagation of Wegman and Zadeck. Returns 1 if no
+ * run comes to b: each way in is dead, or comes from a block that only b leads
+ * to, as the end of its loop. A phi with just the values of such a loop could
+ * be its own value. O(edges + arguments of the phis there) */
 static int
 livephis(Blk *b, char *dead)
 {
 	Phi *p;
-	uint n, n0;
+	Blk *d;
+	uint n, n0, live, loop;
 
-	for (n=n0=0; n<b->npred; n++)
-		n0 += deadedge(b->pred[n], b, dead);
-	if (n0 == 0 || n0 == b->npred)
-		return n0 > 0;
+	n0 = live = loop = 0;
+	for (n=0; n<b->npred; n++) {
+		d = b->pred[n];
+		if (deadedge(d, b, dead))
+			n0++;
+		else if (d->id < b->id)
+			live = 1;
+		else if (dom(b, d))
+			loop++;
+	}
+	if (n0 == 0)
+		return 0;
+	if (!live)
+		/* else a loop with two ways in, whose phis stay as they are */
+		return n0 + loop == b->npred;
 	for (p=b->phi; p; p=p->link) {
 		for (n=n0=0; n<p->narg; n++)
 			if (!deadedge(p->blk[n], b, dead)) {
