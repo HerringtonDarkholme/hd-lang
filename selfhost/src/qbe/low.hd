@@ -135,18 +135,16 @@ fn single_operation(op: Op) -> u32?:
         .BitsOf => .Some(ops.CAST)
         _ => .None
 
-# The first of the operations, for 1, 2, 4 and 8 bytes, that `op` is one of.
+# The first of the operations, for 1, 2, 4 and 8 bytes, that `op`, which
+# changes what is in memory, is one of.
 fn atomic(op: Op) -> u32?:
     match op:
-        .AtomicLoad => .Some(ops.ATLOAD8)
-        .AtomicStore => .Some(ops.ATSTORE8)
         .AtomicAdd => .Some(ops.ATADD8)
         .AtomicSub => .Some(ops.ATSUB8)
         .AtomicAnd => .Some(ops.ATAND8)
         .AtomicOr => .Some(ops.ATOR8)
         .AtomicXor => .Some(ops.ATXOR8)
         .AtomicSwap => .Some(ops.ATSWAP8)
-        .AtomicCompare => .Some(ops.ATCAS8)
         _ => .None
 
 # The load of `size` bytes, which extends an integer to its type.
@@ -340,7 +338,8 @@ impl['a] Body['a]:
             .None => q.I64
         none := Arg.Const(0)
         slot := self.slots.of[i]
-        if slot != NO_VALUE && op != .Slot:
+        # Not of the slot itself.
+        if slot != NO_VALUE && usize(slot) != i:
             # What takes a reference to it takes this one in its place.
             at := self.values[usize(slot)]
             return .Ok(if code.ty[i] == .Some(.Ptr): at_offset(f, at, self.slots.by[i]) else: none)
@@ -454,7 +453,9 @@ impl['a] Body['a]:
                 self.push(f, from, to)
                 height := f.stack.len() - count
                 # A panic's call is one, not its body.
-                stops := code.op[i + 1] == .Stop
+                stops := match code.op[i + 1]:
+                    .Stop => true
+                    _ => false
                 last := code.known[i] & TAIL != 0 && self.slots.size == 0
                 call(f, self.function(imm), last, stops)?
                 self.take(f, height)
@@ -505,21 +506,18 @@ impl['a] Body['a]:
                 f.il.stop(code.known[i] & NEVER != 0)
                 f.dead = true
                 none
+            .AtomicStore =>
+                f.il.store(ops.ATSTORE8 + code.size[i].trailing_zeros(), b, a)
+                none
+            .AtomicLoad => f.one(given, ops.ATLOAD8 + code.size[i].trailing_zeros(), a)
+            .AtomicCompare =>
+                to := f.temporary()
+                f.il.exchange(to, given, ops.ATCAS8 + code.size[i].trailing_zeros(), b, c, a)
+                .Tmp(to)
             _ =>
                 match (atomic(op), single_operation(op), operation(op, of)):
                     (.Some(first), _, _) =>
-                        by := first + code.size[i].trailing_zeros()
-                        if op == .AtomicStore:
-                            f.il.store(by, b, a)
-                            none
-                        else if op == .AtomicLoad:
-                            f.one(given, by, a)
-                        else if op == .AtomicCompare:
-                            to := f.temporary()
-                            f.il.exchange(to, given, by, b, c, a)
-                            .Tmp(to)
-                        else:
-                            f.two(given, by, b, a)
+                        f.two(given, first + code.size[i].trailing_zeros(), b, a)
                     (_, .Some(o), _) => f.one(given, o, a)
                     (_, _, .Some(o)) => f.two(given, o, a, b)
                     _ => panic("each operation has one of QBE's")

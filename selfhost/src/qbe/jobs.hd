@@ -30,8 +30,7 @@ use pkg.qbe.glue.glue
 use pkg.qbe.layout.layout_of
 use pkg.qbe.uses.uses_of
 use pkg.qbe.module.read_module
-use pkg.qbe.wasm.bytes_of
-pub use pkg.qbe.wasm.{program_of}
+pub use pkg.qbe.wasm.{bytes_of, program_of}
 use pkg.types.bytes_out.bytes_out
 
 let GLUE: u8 = 0x67

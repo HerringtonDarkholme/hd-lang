@@ -143,19 +143,29 @@ pub fn number_of(params: &List[u8], results: &List[u8]) -> u32:
         hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
     if hash >> 1 == 0: 1 else: hash >> 1
 
-## The signatures of a program, by the number that tells each from the others.
-pub struct Numbers:
-    pub known: Map[u32, (List[u8], List[u8])] = {}
-
-impl Numbers:
-    ## The number of a signature, or that another one has it.
-    pub fn of(&mut self, params: List[u8], results: List[u8]) -> Result[u32, string]:
-        number := number_of(&params, &results)
-        this := (params, results)
-        known := self.known.get_or_insert(number, this.clone())
-        if known._0 != this._0 || known._1 != this._1:
-            return .Err("two types of functions have one number")
-        .Ok(number)
+## Whether two different `types`, each a signature's parameters, a zero and its
+## results, have one number of `numbers`, which a call through a table would take
+## for one another.
+##
+## Cost: a sort by the bits of the number, the low ones first, which takes a step
+## for each bit of each type, whatever the numbers are.
+pub fn shares_number(types: &List[List[u8]], numbers: &List[u32]) -> bool:
+    let mut order: List[usize] = [for k in 0..types.len() => k]
+    for bit in 0u32..32:
+        let mut zeros: List[usize] = []
+        let mut ones: List[usize] = []
+        for k in &order:
+            if (numbers[*k] >> bit) & 1 == 0:
+                zeros.push(*k)
+            else:
+                ones.push(*k)
+        zeros.append(&mut ones)
+        order = zeros
+    for k in 1..order.len():
+        let (a, b) = (order[k - 1], order[k])
+        if numbers[a] == numbers[b] && types[a] != types[b]:
+            return true
+    false
 
 # The words before the first part.
 let HEAD: usize = 3 + PARTS
@@ -233,6 +243,15 @@ pub fn program_at(bytes: &List[u8], at: usize) -> Program:
         next += up(size)
     Program { start: word(bytes, at + 4), parts }
 
+## The program in `bytes` without the parts that only the translation reads, as
+## an engine keeps it.
+pub fn without_code(bytes: &List[u8]) -> List[u8]:
+    let (end, _) = program_at(bytes, 0).part(COUNTS)
+    let mut out = bytes.slice(0, end)
+    for k in 12 + 4 * COUNTS..12 + 4 * PARTS:
+        out[k] = 0
+    out
+
 impl Program:
     ## The first byte of `part` and how many it has.
     pub fn part(&self, part: usize) -> (usize, usize):
@@ -243,26 +262,8 @@ impl Program:
         let (at, size) = self.parts[part]
         [for k in 0..size / 4 => word(bytes, at + 4 * k)]
 
-    ## The rows of the table `part`, which have `width` words each.
-    ##
-    ## Cost: a list for each row, so not for a table with a row for each function.
-    pub fn rows(&self, bytes: &List[u8], part: usize, width: usize) -> List[List[u32]]:
-        words := self.words(bytes, part)
-        [for k in 0..words.len() / width => words.slice(k * width, (k + 1) * width)]
-
 tests:
     use std.testing.assert_equal
-
-    it("refuses two signatures of one number"):
-        # Two of nine parameters each, whose hash is the same.
-        let first: List[u8] = [0x7F, 0x7F, 0x7C, 0x7F, 0x7C, 0x7F, 0x7C, 0x7D, 0x7C]
-        let second: List[u8] = [0x7F, 0x7E, 0x7F, 0x7C, 0x7D, 0x7E, 0x7D, 0x7E, 0x7F]
-        let mut numbers = Numbers {}
-        number := numbers.of(first.clone(), []).unwrap()
-        assert_equal(number, number_of(&second, &[]))
-        assert(numbers.of(second, []).is_err())
-        # One may be there twice.
-        assert_equal(numbers.of(first, []), .Ok(number))
 
     it("has each part where its head says"):
         let mut program = making()
@@ -279,8 +280,17 @@ tests:
         assert_equal(read.start, 7)
         assert_equal(read.words(&bytes, EXPORTS), [3, 3, FUNCTION, 7])
         assert_equal(read.words(&bytes, ITEMS), [NONE, 0])
-        assert_equal(read.rows(&bytes, EXPORTS, 2), [[3, 3], [FUNCTION, 7]])
         assert(read.words(&bytes, CODE).is_empty())
         let (at, size) = read.part(TEXT)
         assert_equal(bytes.slice(at, at + size), "namame".to_utf8())
         assert_equal((at - 3) & 3, 0)
+
+    it("is a program without its code too"):
+        let mut program = making()
+        program.row(EXPORTS, &[3, 3, FUNCTION, 7])
+        program.row(CODES, &[0, 4, 9])
+        _ := program.bytes(CODE, &"code".to_utf8(), 0, 4)
+        kept := without_code(&program.done())
+        read := program_at(&kept, 0)
+        assert_equal(read.words(&kept, EXPORTS), [3, 3, FUNCTION, 7])
+        assert_equal(read.part(CODE), (kept.len(), 0))

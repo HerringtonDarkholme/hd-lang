@@ -18,9 +18,10 @@ fn program() -> Vec<u8> {
     parts[9] = words(&[1, 3, 0, 0]);
     parts[14] = words(&[0, 0, 1, 1]);
     parts[15] = words(&[0]);
-    // It has no bytes of the program's stack, and names nothing.
-    parts[18] = vec![0, 0, 1, 0, 0, 1, 1, 9, 7, 76, 32, 1];
-    parts[16] = words(&[0, 12, 0, 0]);
+    // It has no bytes of the program's stack, costs nothing, calls none, and names
+    // nothing.
+    parts[18] = vec![0, 0, 0, 0, 1, 0, 0, 1, 1, 9, 7, 76, 32, 1];
+    parts[16] = words(&[0, 14, 0, 0]);
     let mut out = b"hdp1".to_vec();
     out.extend(u32::MAX.to_le_bytes());
     out.extend(1u32.to_le_bytes());

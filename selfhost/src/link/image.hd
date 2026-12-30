@@ -41,7 +41,6 @@ use pkg.low.program.{
     Making,
     NONE,
     NUMBER,
-    Numbers,
     PARTS,
     REFERS,
     REFER_ROW,
@@ -56,7 +55,9 @@ use pkg.low.program.{
     VARIABLE,
     WIDE,
     making,
+    number_of,
     program_at,
+    shares_number,
 }
 use pkg.wasm_opt.ins.word
 use pkg.wasm_opt.object.{Object, Reloc}
@@ -199,16 +200,19 @@ impl Bodies:
     ) -> Result[List[u8], string]:
         let mut out = self
         n := &s.numbers
-        let mut numbers = Numbers {}
+        let mut all: List[List[u8]] = []
         let mut signatures: List[List[u32]] = []
         for (params, results) in &n.types:
             let mut types = [for ty in params => class(*ty)]
             back := [for ty in results => class(*ty)]
-            number := numbers.of(types.clone(), back.clone())?
+            number := number_of(&types, &back)
+            all.push([types.clone()..., 0, back.clone()...])
             types.extend(back)
             at := out.to.bytes(TEXT, &types, 0, types.len())
             signatures.push([at, u32(params.len()), u32(results.len()), number])
             out.to.row(SIGNATURES, &signatures[signatures.len() - 1])
+        if shares_number(&all, &[for row in &signatures => row[3]]):
+            return .Err("two types of functions have one number")
         for of in imports:
             out.import(of)
         out.to.row(FUNCTIONS, &n.functions.slice(s.imports.len(), n.functions.len()))

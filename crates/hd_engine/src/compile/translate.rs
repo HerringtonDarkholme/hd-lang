@@ -279,24 +279,44 @@ fn module(engine: &Engine) -> Result<Module> {
     Ok(module)
 }
 
-fn compiled(engine: &Engine) -> Result<Module> {
-    let mut parts = Vec::new();
+/// What the stage said of itself: its program without the code, its places, and
+/// the words of its functions, in parts that threads share.
+///
+/// cost: one pass over its files.
+pub fn own_words() -> Result<(&'static [u8], Vec<u32>, Vec<Vec<u32>>)> {
+    let cut = || Error::msg("its files are cut");
     let mut rest: &[u8] = include_bytes!(env!("HD_QBE_FILES"));
-    while let Some((length, after)) = rest.split_first_chunk() {
-        let (part, after) = after.split_at(u32::from_le_bytes(*length) as usize);
-        parts.push(part);
-        rest = after;
-    }
-    let [program, places, functions @ ..] = &parts[..] else {
-        return Err(Error::msg("its files are cut"));
+    let mut next = || {
+        let (length, after) = rest.split_first_chunk()?;
+        let part;
+        (part, rest) = after.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+        Some(part)
     };
-    let places = words(places);
-    Module::of_words(
-        engine,
-        program,
-        places.into_iter().map(u32::cast_signed).collect(),
-        functions,
-    )
+    let program = next().ok_or_else(cut)?;
+    let places = small_words(next().ok_or_else(cut)?);
+    let functions = std::iter::from_fn(next).map(small_words).collect();
+    Ok((program, places, functions))
+}
+
+/// The words in `bytes`, seven bits a byte, the low ones first.
+fn small_words(bytes: &[u8]) -> Vec<u32> {
+    let mut words = Vec::with_capacity(bytes.len() / 2);
+    let (mut word, mut shift) = (0, 0);
+    for byte in bytes {
+        word |= u32::from(byte & 0x7F) << shift;
+        shift += 7;
+        if *byte < 0x80 {
+            words.push(word);
+            (word, shift) = (0, 0);
+        }
+    }
+    words
+}
+
+fn compiled(engine: &Engine) -> Result<Module> {
+    let (program, places, functions) = own_words()?;
+    let places = places.into_iter().map(u32::cast_signed).collect();
+    Module::of_words(engine, program, places, &functions)
 }
 
 fn load() -> Result<InstancePre<Talk>> {
