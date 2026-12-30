@@ -12,5 +12,5 @@ fn widened(dog: *dyn Dog) -> *dyn Animal:
     nested := box(dog)
     nested
 > app/main/widened
->   retain app.main.Dog (stored)
+>   retain app.main.Animal (stored)
 >   release **app.main.Dog (last use)

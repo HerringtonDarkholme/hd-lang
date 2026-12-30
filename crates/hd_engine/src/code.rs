@@ -12,9 +12,9 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use sha2::{Digest as _, Sha256};
 
 use crate::compile::meta::{Extern, Meta};
-use crate::compile::qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
+use crate::compile::qbe::{FRAMED, INLINED, NO_LOC, Site};
 use crate::compile::units::Units;
-use crate::compile::{self, Code, Cold, Frame};
+use crate::compile::{self, Code};
 use crate::layout::{Layout, is_beside};
 use crate::os::{Map, page_size};
 use crate::types::{ExportType, ExternType, ImportType};
@@ -35,14 +35,56 @@ pub(crate) struct Inner {
     code: Range<usize>,
     /// Where the constants after it end.
     end: usize,
-    pub funcs: Vec<u32>,
-    pub entries: Vec<u32>,
-    pub colds: Vec<Cold>,
-    locs: Vec<Loc>,
-    sites: Vec<Site>,
-    frames: Vec<Frame>,
+    /// The tables that say what code is where, as an image has them.
+    numbers: Bytes,
+    /// Where each table starts in those, in words, and where the last ends.
+    tables: [usize; 7],
     /// How often each part of the code ran, if it records that.
     records: Option<Map>,
+}
+
+/// The tables of a module: where each function's code is, that of each type's
+/// entry, what has a cold part, the locations, what is in place of a call, and
+/// the frames. They stay in the image's mapping, as Wasmtime's and Go's
+/// `pclntab` do, so a run that never stops reads no page of them.
+const FUNCS: usize = 0;
+const ENTRIES: usize = 1;
+const COLDS: usize = 2;
+const LOCS: usize = 3;
+const SITES: usize = 4;
+const FRAMES: usize = 5;
+
+/// A row of a table: numbers of four bytes, of which the first is a place in
+/// the code, or a location.
+type Row<const N: usize> = [[u8; 4]; N];
+
+/// The numbers of a row.
+fn read<const N: usize>(row: &Row<N>) -> [u32; N] {
+    row.map(u32::from_le_bytes)
+}
+
+/// The last of `rows` that starts at or before `place`. Cost: the logarithm of
+/// how many there are.
+fn last_at<const N: usize>(rows: &[Row<N>], place: u32) -> Option<[u32; N]> {
+    let after = rows.partition_point(|row| u32::from_le_bytes(row[0]) <= place);
+    rows.get(after.checked_sub(1)?).map(read)
+}
+
+/// Where tables of so many rows start, in words, and where the last ends.
+fn table_starts([funcs, entries, colds, locs, sites, frames]: [usize; 6]) -> [usize; 7] {
+    let words = [
+        funcs,
+        entries,
+        2 * colds,
+        2 * locs,
+        Site::WORDS * sites,
+        2 * frames,
+    ];
+    let mut out = [0; 7];
+    for (k, words) in words.into_iter().enumerate() {
+        out[k + 1] = out[k] + words;
+    }
+    out
 }
 
 /// What an address in the code is of.
@@ -313,6 +355,23 @@ impl Module {
             frames,
         } = code;
         let map = Map::from_bytes(&image)?;
+        let tables = table_starts([
+            funcs.len(),
+            entries.len(),
+            colds.len(),
+            locs.len(),
+            sites.len(),
+            frames.len(),
+        ]);
+        let mut numbers = Vec::with_capacity(tables[6] * 4);
+        numbers.extend(
+            (funcs.iter().chain(&entries).copied())
+                .chain(colds.iter().flat_map(|cold| [cold.offset, cold.func]))
+                .chain(locs.iter().flat_map(|loc| [loc.offset, loc.wasm]))
+                .chain(sites.iter().flat_map(|site| site.words()))
+                .chain(frames.iter().flat_map(|f| [f.offset, f.size]))
+                .flat_map(u32::to_le_bytes),
+        );
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -321,12 +380,8 @@ impl Module {
             map,
             code: 0..text as usize,
             end: image.len(),
-            funcs,
-            entries,
-            colds,
-            locs,
-            sites,
-            frames,
+            numbers: Bytes::Own(numbers.into()),
+            tables,
             records: None,
         };
         Module::register(inner)
@@ -361,36 +416,23 @@ impl Module {
             end: inner.layout.end.cast_unsigned(),
             rest: count(inner.rest().len()),
             places: count(inner.layout.places.len()),
-            funcs: count(inner.funcs.len()),
-            entries: count(inner.entries.len()),
-            colds: count(inner.colds.len()),
-            locs: count(inner.locs.len()),
-            sites: count(inner.sites.len()),
+            funcs: count(inner.funcs().len()),
+            entries: count(inner.entries().len()),
+            colds: count(inner.colds().len()),
+            locs: count(inner.rows::<2>(LOCS).len()),
+            sites: count(inner.rows::<{ Site::WORDS }>(SITES).len()),
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
-            frames: count(inner.frames.len()),
+            frames: count(inner.rows::<2>(FRAMES).len()),
         };
         let starts = header
             .places()
             .ok_or_else(|| Error::msg("the module is too large"))?;
         let mut out = Vec::with_capacity(starts[3]);
         out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
-        let colds = inner.colds.iter().flat_map(|cold| [cold.offset, cold.func]);
-        let locs = inner.locs.iter().flat_map(|loc| [loc.offset, loc.wasm]);
-        let sites = inner.sites.iter().flat_map(|site| site.words());
-        let frames = inner.frames.iter().flat_map(|f| [f.offset, f.size]);
-        let places = inner
-            .layout
-            .places
-            .iter()
-            .map(|place| place.cast_unsigned());
-        let numbers = places
-            .chain(inner.funcs.iter().chain(&inner.entries).copied())
-            .chain(colds)
-            .chain(locs)
-            .chain(sites)
-            .chain(frames);
-        out.extend(numbers.flat_map(u32::to_le_bytes));
+        let places = inner.layout.places.iter();
+        out.extend(places.flat_map(|place| place.to_le_bytes()));
+        out.extend(inner.bytes(&inner.numbers));
         out.extend(inner.rest());
         out.resize(starts[2], 0);
         // SAFETY: the code and its constants are mapped to read.
@@ -452,35 +494,24 @@ impl Module {
                 "of a module that shares another's memory, whose place is this process's",
             ));
         }
-        let mut words = bytes[numbers..rest]
-            .as_chunks()
-            .0
+        let tables = table_starts(
+            [
+                header.funcs,
+                header.entries,
+                header.colds,
+                header.locs,
+                header.sites,
+                header.frames,
+            ]
+            .map(|rows| rows as usize),
+        );
+        let numbers = numbers..numbers + header.places as usize * 4;
+        let places = bytes[numbers.clone()].as_chunks().0;
+        let places = places
             .iter()
-            .map(|word| u32::from_le_bytes(*word));
-        let places = words
-            .by_ref()
-            .take(header.places as usize)
-            .map(u32::cast_signed)
+            .map(|word| i32::from_le_bytes(*word))
             .collect();
-        let funcs = words.by_ref().take(header.funcs as usize).collect();
-        let entries = words.by_ref().take(header.entries as usize).collect();
-        let colds = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
-            .take(header.colds as usize)
-            .flatten()
-            .map(|(offset, func)| Cold { offset, func })
-            .collect();
-        let locs = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
-            .take(header.locs as usize)
-            .flatten()
-            .map(|(offset, wasm)| Loc { offset, wasm })
-            .collect();
-        let sites = words.by_ref().take(header.sites as usize * Site::WORDS);
-        let sites = Site::all(&sites.collect::<Vec<_>>());
-        let frames = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
-            .take(header.frames as usize)
-            .flatten()
-            .map(|(offset, size)| Frame { offset, size })
-            .collect();
+        let numbers = numbers.end..rest;
         let rest = rest..rest + header.rest as usize;
         let meta = Meta::read(&bytes[rest.clone()])?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
@@ -492,12 +523,8 @@ impl Module {
             map,
             code: code..code + header.text as usize,
             end,
-            funcs,
-            entries,
-            colds,
-            locs,
-            sites,
-            frames,
+            numbers: Bytes::Mapped(numbers),
+            tables,
             records: None,
         };
         Module::register(inner)
@@ -561,7 +588,11 @@ impl Inner {
     }
 
     pub fn rest(&self) -> &[u8] {
-        match &self.rest {
+        self.bytes(&self.rest)
+    }
+
+    fn bytes<'a>(&'a self, of: &'a Bytes) -> &'a [u8] {
+        match of {
             Bytes::Own(bytes) => bytes,
             // SAFETY: the mapping holds the range, to read, as long as `self`.
             Bytes::Mapped(range) => unsafe {
@@ -586,40 +617,58 @@ impl Inner {
         unsafe { self.map.first().add(self.code.start + offset) }
     }
 
+    /// The rows of table `at`.
+    fn rows<const N: usize>(&self, at: usize) -> &[Row<N>] {
+        let words = self.bytes(&self.numbers).as_chunks().0;
+        words[self.tables[at]..self.tables[at + 1]].as_chunks().0
+    }
+
+    /// Where the code of each function starts.
+    pub fn funcs(&self) -> &[[u8; 4]] {
+        self.rows::<1>(FUNCS).as_flattened()
+    }
+
+    /// Where the code that enters a function of each type starts.
+    pub fn entries(&self) -> &[[u8; 4]] {
+        self.rows::<1>(ENTRIES).as_flattened()
+    }
+
+    /// Where the cold part of a function starts, and which function's it is.
+    pub fn colds(&self) -> &[Row<2>] {
+        self.rows(COLDS)
+    }
+
     /// The code of a function, or of an import's way to the host.
     pub fn function(&self, func: u32) -> *const u8 {
-        self.address(self.funcs[func as usize] as usize)
+        self.address(u32::from_le_bytes(self.funcs()[func as usize]) as usize)
     }
 
     /// The code that calls a function of `func`'s type from the host.
     pub fn entry(&self, func: u32) -> *const u8 {
-        self.address(self.entries[self.meta.funcs[func as usize] as usize] as usize)
+        self.address(
+            u32::from_le_bytes(self.entries()[self.meta.funcs[func as usize] as usize]) as usize,
+        )
     }
 
     /// Which code is at `pc`. None for that of an import or an entry.
     pub fn place(&self, pc: usize) -> Option<Place> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
-        let (func, start) = match self.colds.first() {
-            Some(first) if first.offset <= offset => {
-                let after = self.colds.partition_point(|cold| cold.offset <= offset);
-                let cold = self.colds[after - 1];
-                (cold.func as usize, cold.offset)
-            }
-            _ => {
-                let own = self.meta.imported_funcs as usize;
-                // The functions are in the order of their indices, the
-                // imports' and the entries' code before them.
-                let after = self.funcs[own..].partition_point(|start| *start <= offset);
-                let func = own + after.checked_sub(1)?;
-                (func, self.funcs[func])
-            }
+        let (func, start) = if let Some([start, func]) = last_at(self.colds(), offset) {
+            (func as usize, start)
+        } else {
+            let own = self.meta.imported_funcs as usize;
+            // The functions are in the order of their indices, the
+            // imports' and the entries' code before them.
+            let funcs = &self.rows::<1>(FUNCS)[own..];
+            let after = funcs.partition_point(|row| read(row)[0] <= offset);
+            let func = after.checked_sub(1)?;
+            (own + func, read(&funcs[func])[0])
         };
-        let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
-        let loc = loc.filter(|loc| loc.offset >= start);
+        let loc = last_at(self.rows(LOCS), offset).filter(|[at, _]| *at >= start);
         Some(Place {
             func: u32::try_from(func).ok()?,
             offset: loc
-                .map(|loc| loc.wasm & !FRAMED)
+                .map(|[_, wasm]| wasm & !FRAMED)
                 .filter(|wasm| *wasm != NO_LOC),
         })
     }
@@ -628,14 +677,12 @@ impl Inner {
     /// function, an import or an entry.
     pub fn returns(&self, pc: usize) -> Option<Return<'_>> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
-        let after = self.frames.partition_point(|frame| frame.offset <= offset);
-        let frame = self.frames[..after].last()?;
-        let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
-        let loc = loc.filter(|loc| loc.offset >= frame.offset);
-        if loc.is_some_and(|loc| loc.wasm & FRAMED != 0) {
-            return Some(Return::Framed(frame.size));
+        let [start, size] = last_at(self.rows(FRAMES), offset)?;
+        let loc = last_at(self.rows(LOCS), offset).filter(|[at, _]| *at >= start);
+        if loc.is_some_and(|[_, wasm]| wasm & FRAMED != 0) {
+            return Some(Return::Framed(size));
         }
-        let from = loc.map_or(frame.offset, |loc| loc.offset);
+        let from = loc.map_or(start, |[at, _]| at);
         // SAFETY: the code is mapped to read as long as `self`, and `offset` is
         // in it: a frame is of code, and `pc` of the same.
         Some(Return::Unframed(unsafe {
@@ -649,9 +696,8 @@ impl Inner {
         if offset < INLINED {
             return None;
         }
-        let after = self.sites.partition_point(|site| site.place <= offset);
-        let site = self.sites.get(after.checked_sub(1)?)?;
-        Some((site.func, site.body + (offset - site.place), site.caller))
+        let [place, body, func, caller] = last_at(self.rows(SITES), offset)?;
+        Some((func, body + (offset - place), caller))
     }
 }
 

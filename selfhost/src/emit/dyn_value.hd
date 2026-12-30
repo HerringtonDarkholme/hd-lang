@@ -15,15 +15,7 @@ use pkg.emit.indirect
 use pkg.emit.layout.{COUNTED, TRACKED}
 use pkg.emit.op
 use pkg.emit.op.mem
-use pkg.emit.own.{
-    again,
-    because,
-    count_locals,
-    operation_reason,
-    result_retained,
-    retain_copy,
-    take,
-}
+use pkg.emit.own.{again, because, count_locals, operation_reason, retain_copy, take}
 use pkg.emit.place.{memory, store_src}
 use pkg.emit.provider
 use pkg.emit.request.{OPEN_WORLD, OPTIMIZED}
@@ -169,16 +161,18 @@ pub fn cold_operand(
 ) -> Result[void, string]:
     if transfers:
         if !take(em, r, i) && r != NONE && !is_const(r) && em.link.cx.holds(em.ty_of(r), TRACKED):
-            let .Some(why) = operation_reason(em, i, tag.RETAIN, PART_OPERAND, u32(k)) else:
-                return .Err("a cold operand that states no count")
-            was := because(em, why)
-            match child:
-                .Some(c) =>
-                    copy_once(em, r, c)?
+            match operation_reason(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
+                .Some(why) =>
+                    was := because(em, why)
+                    match child:
+                        .Some(c) =>
+                            copy_once(em, r, c)?
+                            again(em, was)
+                            return .Ok(())
+                        .None => retain_copy(em, r)?
                     again(em, was)
-                    return .Ok(())
-                .None => retain_copy(em, r)?
-            again(em, was)
+                # An object in the frame has no count.
+                .None => pass
     else if em.link.cx.holds_drop(em.ty_of(r)):
         _ := take(em, r, i)
     em.push(r)
@@ -239,15 +233,8 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let .Some(path) = widening(em, from, em.ty_of(i)) else:
         return .Err("a widening to another trait")
     let found: Found? = if is_dyn(em, from): .None else: .Some(reached(em, a)?)
-    retained := result_retained(em, i)
     match &found:
         .Some(v) =>
-            if v.loaded && retained:
-                # A loaded pair takes its count before the vtable's loads.
-                was := because(em, .Stored)
-                count_locals(em, v.ls, v.ty, true)?
-                again(em, was)
-                em.pre_retained[i] = true
             em.code.get(v.ls[0])
             em.code.get(v.ls[1])
         .None =>

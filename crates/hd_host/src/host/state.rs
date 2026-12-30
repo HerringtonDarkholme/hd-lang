@@ -33,6 +33,33 @@ pub struct HostIo {
     pub input: Option<Box<dyn BufRead + Send>>,
 }
 
+/// Standard input buffered lazily on first read so programs that never touch
+/// stdin do not eagerly allocate an 8 KiB `BufReader` buffer at startup.
+struct LazyStdin(Option<std::io::BufReader<std::io::Stdin>>);
+
+impl LazyStdin {
+    fn reader(&mut self) -> &mut std::io::BufReader<std::io::Stdin> {
+        self.0
+            .get_or_insert_with(|| std::io::BufReader::new(std::io::stdin()))
+    }
+}
+
+impl std::io::Read for LazyStdin {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.reader().read(buf)
+    }
+}
+
+impl BufRead for LazyStdin {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        self.reader().fill_buf()
+    }
+
+    fn consume(&mut self, amt: usize) {
+        self.reader().consume(amt);
+    }
+}
+
 impl HostIo {
     /// The process's standard output, error and input.
     #[must_use]
@@ -40,7 +67,7 @@ impl HostIo {
         HostIo {
             out: super::output::process_stdout(),
             err: super::output::process_stderr(),
-            input: Some(Box::new(std::io::BufReader::new(std::io::stdin()))),
+            input: Some(Box::new(LazyStdin(None))),
         }
     }
 }

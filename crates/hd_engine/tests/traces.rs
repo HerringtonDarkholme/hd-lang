@@ -76,5 +76,27 @@ fn a_trace_has_the_functions_in_place_of_calls() -> Result<()> {
         .collect();
     // The last stops, and the others call.
     assert_eq!(frames, [(2, 0x00), (1, 0x10), (0, 0x10)]);
+    // Deserializing from a mapped file keeps zero-copy tables and round-trips
+    // identically through `serialize()`.
+    let serialized = compiled.serialize()?;
+    let path = std::env::temp_dir().join(format!("hd-engine-trace-{}.cwasm", std::process::id()));
+    std::fs::write(&path, &serialized)?;
+    #[expect(unsafe_code, reason = "the engine's own bytes")]
+    let mapped = unsafe { hd_engine::Module::deserialize_file(&engine, &path) }?;
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(mapped.serialize()?, serialized);
+    let mut store = hd_engine::Store::new(&engine, ());
+    let instance = hd_engine::Linker::new(&engine).instantiate(&mut store, &mapped)?;
+    let run = instance.get_typed_func::<i32, ()>(&mut store, "run")?;
+    let error = run.call(&mut store, 1).err().ok_or("it stops")?;
+    let trace = error
+        .downcast_ref::<hd_engine::WasmBacktrace>()
+        .ok_or("no trace")?;
+    let mapped_frames: Vec<_> = trace
+        .frames()
+        .iter()
+        .map(|frame| (frame.func_index(), wasm[frame.module_offset().unwrap_or(0)]))
+        .collect();
+    assert_eq!(mapped_frames, frames);
     Ok(())
 }
