@@ -54,8 +54,6 @@ pub struct DynCall:
     ## Whether every implementation completes at once.
     pub ready: bool
     pub suspends: bool
-    ## Whether the method gives a counted trait value.
-    pub owned: bool
     ## Of a suspending method, whether the slot takes each declared parameter
     ## with its count.
     pub transfers: List[bool]
@@ -216,13 +214,6 @@ impl Signed:
         let mut all = [value]
         all.extend(given.clone())
         args := pool.list(&all)
-        let owned = false
-        match env.ret(method):
-            .Some(t) =>
-                match lay.counted_ref(t):
-                    .Some((_, fat)) => owned = fat
-                    .None => pass
-            .None => pass
         let row: Row? = if slot_context(pool, env, method):
             keys := env.row_keys(pool, method, at_trait_value(pool, targs))
             .Some(Row { keys, open: given.any(fn(t): arg_is_open(&*pool, *t)) })
@@ -243,7 +234,6 @@ impl Signed:
                 blocking: if can && says & BLOCKING != 0: .Some(slots.drive(k, true)) else: .None,
                 ready: says & COMPLETES != 0,
                 suspends,
-                owned,
                 transfers: self.transfers(lay, method, args),
                 row,
                 steps,
