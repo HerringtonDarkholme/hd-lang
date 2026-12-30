@@ -13,9 +13,7 @@ use pkg.qbe.low.direct
 use pkg.qbe.layout.{
     BAD_SIGNATURE,
     CALL_OF_NULL,
-    COPY,
     DATA_DROP,
-    FILL,
     MEMORY_GROW,
     MEMORY_INIT,
     MISALIGNED,
@@ -439,13 +437,13 @@ fn memory_copy(f: &mut Func, to_memory: usize, from_memory: usize) -> void:
     length := f.wide(a)
     from := f.range(from_memory, b, length)
     to := f.range(to_memory, c, length)
-    _ := f.builtin(COPY, &[(I64, to), (I64, from), (I64, length)], false)
+    f.copy(to, from, length)
 
 fn memory_fill(f: &mut Func, memory: usize) -> void:
     let (a, byte, c) = (f.pop(), f.pop().arg, f.pop())
     length := f.wide(a)
     to := f.range(memory, c, length)
-    _ := f.builtin(FILL, &[(I64, to), (I32, byte), (I64, length)], false)
+    f.fill(to, byte, length)
 
 # Asks the engine to wait at an address, or to wake those that do.
 fn wait_or_wake(f: &mut Func, request: u32, i: &Instruction, at: Value, given: List[Value]) -> void:

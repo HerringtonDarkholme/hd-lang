@@ -294,6 +294,10 @@ impl Il:
     pub fn tail_call(&mut self, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
         self.call_with(3, to, callee, args)
 
+    ## Calls C's `memmove`, which QBE writes out if it finds how few the bytes are.
+    pub fn move_call(&mut self, callee: Arg, args: &List[(u8, Arg)]) -> void:
+        self.call_with(4, .None, callee, args)
+
     # `lane` is what `QBE_CALL` in `vendor/qbe/qbe.h` says of it.
     fn call_with(&mut self, lane: u32, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
         more := (kind(callee) << 13) | (lane << LANE)

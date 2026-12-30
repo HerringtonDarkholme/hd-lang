@@ -23,7 +23,7 @@ use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il as q
 use pkg.qbe.il.Arg
 use pkg.qbe.instruction.{Instruction, VECTOR, next}
-use pkg.qbe.layout.{COPY, FILL, MEMORY_GROW, NOTIFY, WAIT}
+use pkg.qbe.layout.{MEMORY_GROW, NOTIFY, WAIT}
 use pkg.qbe.ops
 use pkg.qbe.slots.{Slots, slots}
 
@@ -431,14 +431,17 @@ impl['a] Body['a]:
                     none
                 else:
                     size := Arg.Const(i64(imm))
-                    f.builtin(COPY, &[(q.I64, a), (q.I64, b), (q.I64, size)], false)
-            .Move => f.builtin(COPY, &[(q.I64, a), (q.I64, b), (q.I64, c)], false)
+                    f.copy(a, b, size)
+                    none
+            .Move =>
+                f.copy(a, b, c)
+                none
             .Fill =>
                 match (b, c):
                     (.Const(0), .Const(size)) if size >= 0 && size <= INLINE_ZEROS =>
                         zeros(f, a, u64(size))
-                        none
-                    _ => f.builtin(FILL, &[(q.I64, a), (q.I32, b), (q.I64, c)], false)
+                    _ => f.fill(a, b, c)
+                none
             .Result => self.given[usize(imm)]
             .LoadS => f.load(given, load(given, code.size[i], true), at_offset(f, a, imm))
             .LoadU => f.load(given, load(given, code.size[i], false), at_offset(f, a, imm))
