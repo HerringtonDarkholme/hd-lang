@@ -6,6 +6,8 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
@@ -142,22 +144,46 @@
     i32.add
     global.set $stack
   )
-  (func $rt:hd:Vault/keep (param $t6 i32) (param $t0 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (result i32 i32 i32 i32) (local $t2 i32) (local $t1 i64)
+  (func $rt:hd:Vault/keep (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i64)
     ;; (no span)
-    local.get $t0
-    i64.extend_i32_s
-    local.set $t1
-    local.get $t2
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 0
     local.get $t1
+    local.get $t2
+    local.get $t3
+    local.get $t4
+    local.set $t5
+    local.set $t6
+    local.set $t7
+    local.set $t8
+    local.set $t9
+    local.get $t8
+    i64.extend_i32_s
+    local.set $t10
+    local.get $t9
+    local.get $t10
     i64.const 1
     i64.shl
-    local.get $t1
+    local.get $t10
     i64.const 63
     i64.shr_s
     i64.xor
     call $rt:leb_put
-    local.get $t3
-    local.get $t4
+    local.get $t7
+    local.get $t6
     local.get $t5
     call $rt:enc
     call $hd:Vault/keep
@@ -166,19 +192,44 @@
     call $rt:dec'1
     call $rt:dec'2
     drop
+    local.set $t11
+    local.set $t12
+    local.set $t13
+    local.set $t14
+    local.get $t0
+    local.get $t1
+    i32.store $heap
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=4
     local.get $t0
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t4
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 4
+    i32.add
+    local.tee $t5
+    call $"impl[T] Drop for List[T].drop[string]"
     local.get $t5
-    call $rt:release_spilled
+    call $"impl[T] Drop for Buffer[T].drop[string]"
+    local.get $t14
+    local.get $t13
+    local.get $t12
+    local.get $t11
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
   )
   (func $rt:dec'1 (param $t0 i32) (result i32 i32) (local $t1 i64)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
     local.set $t0
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 1
     i64.shr_u
     i64.const 0
@@ -187,8 +238,7 @@
     i64.and
     i64.sub
     i64.xor
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 32
     i64.shl
     i64.const 32
@@ -203,108 +253,8 @@
     i32.wrap_i64
     local.get $t0
   )
-  (func $rt:dec'2 (param $t0 i32) (result i32 i32 i32 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32)
+  (func $rt:dec'2 (param $t1 i32) (result i32 i32 i32 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t13 i32) (local $t2 i64) (local $t10 i32) (local $t11 i32) (local $t12 i32)
     ;; (no span)
-    local.get $t0
-    call $rt:leb_get
-    local.set $t0
-    local.set $t1
-    local.get $t1
-    i64.const 4294967295
-    i64.gt_u
-    if
-      call $rt:panic'3
-      unreachable
-    end
-    local.get $t1
-    i32.wrap_i64
-    local.set $t2
-    local.get $t2
-    memory.size $buf
-    i32.const 16
-    i32.shl
-    local.get $t0
-    i32.sub
-    i32.gt_u
-    if
-      call $rt:panic'3
-      unreachable
-    end
-    local.get $t2
-    i32.const 8
-    i32.const 4
-    call $room
-    local.set $t3
-    local.get $t3
-    local.set $t4
-    block
-      loop
-        local.get $t5
-        local.get $t2
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        call $rt:dec'3
-        local.set $t0
-        local.set $t6
-        local.set $t7
-        local.get $t4
-        local.get $t7
-        i32.store $heap
-        local.get $t4
-        local.get $t6
-        i32.store $heap offset=4
-        local.get $t4
-        i32.const 8
-        i32.add
-        local.set $t4
-        local.get $t5
-        i32.const 1
-        i32.add
-        local.set $t5
-        br 0
-      end
-    end
-    local.get $t3
-    local.get $t2
-    local.set $t8
-    local.set $t9
-    i32.const 0
-    local.set $t10
-    local.get $t8
-    if
-      i32.const 8
-      i32.eqz
-      local.set $t10
-    else
-      i32.const 1
-      local.set $t10
-    end
-    local.get $t10
-    if
-      i32.const 4
-      local.set $t9
-    end
-    local.get $t9
-    local.get $t8
-    i32.const 0
-    local.get $t8
-    local.set $t5
-    local.set $t3
-    local.set $t4
-    local.set $t6
-    local.get $t2
-    i32.const 0
-    local.set $t8
-    local.tee $t9
-    i32.const 8
-    i32.const 4
-    call $room
-    local.get $t9
-    local.get $t8
-    local.set $t2
-    local.set $t7
-    local.set $t11
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -317,29 +267,129 @@
     global.get $stack
     i32.const 24
     i32.sub
-    local.tee $t12
+    local.tee $t0
     global.set $stack
-    local.get $t12
-    i64.const 0
-    i64.store $heap
-    local.get $t12
-    i32.const 8
-    i32.add
-    local.set $t13
-    local.get $t13
-    local.get $t11
-    i32.store $heap
-    local.get $t13
-    local.get $t7
-    i32.store $heap offset=4
-    local.get $t13
+    local.get $t1
+    call $rt:leb_get
+    local.set $t1
+    local.tee $t2
+    i64.const 4294967295
+    i64.gt_u
+    if
+      call $rt:panic'3
+      unreachable
+    end
     local.get $t2
-    i32.store $heap offset=8
-    local.get $t13
-    local.get $t6
+    i32.wrap_i64
+    local.set $t3
+    memory.size $buf
+    i32.const 16
+    i32.shl
+    local.get $t1
+    i32.sub
+    local.get $t3
+    i32.lt_u
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $t3
+    i32.const 8
+    i32.const 4
+    call $room
+    local.tee $t4
+    local.set $t5
+    i32.const 0
+    local.set $t6
+    loop
+      local.get $t3
+      local.get $t6
+      i32.gt_u
+      if
+        local.get $t1
+        call $rt:dec'3
+        local.set $t7
+        local.set $t8
+        local.set $t9
+        local.get $t5
+        local.get $t9
+        i32.store $heap
+        local.get $t5
+        local.get $t8
+        i32.store $heap offset=4
+        local.get $t5
+        i32.const 8
+        i32.add
+        local.set $t5
+        local.get $t6
+        i32.const 1
+        i32.add
+        local.set $t6
+        local.get $t7
+        local.set $t1
+        br 1
+      end
+    end
     local.get $t4
     local.get $t3
+    local.set $t10
+    local.set $t11
+    i32.const 0
+    local.set $t12
+    local.get $t10
+    if
+      i32.const 8
+      i32.eqz
+      local.set $t12
+    else
+      i32.const 1
+      local.set $t12
+    end
+    local.get $t12
+    if
+      i32.const 4
+      local.set $t11
+    end
+    local.get $t11
+    local.get $t10
+    i32.const 0
+    local.get $t10
+    local.set $t7
+    local.set $t8
+    local.set $t9
+    local.set $t4
+    local.get $t3
+    i32.const 0
+    local.set $t10
+    local.tee $t11
+    i32.const 8
+    i32.const 4
+    call $room
+    local.get $t11
+    local.get $t10
+    local.set $t3
+    local.set $t5
+    local.set $t6
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.tee $t13
+    local.get $t6
+    i32.store $heap
+    local.get $t13
     local.get $t5
+    i32.store $heap offset=4
+    local.get $t13
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t13
+    local.get $t4
+    local.get $t9
+    local.get $t8
+    local.get $t7
     call $"list_extend_run[string]"
     local.get $t13
     i32.load $heap
@@ -347,19 +397,18 @@
     i32.load $heap offset=4
     local.get $t13
     i32.load $heap offset=8
-    local.get $t12
+    local.get $t1
+    local.get $t0
     i32.const 24
     i32.add
     global.set $stack
-    local.get $t0
   )
-  (func $rt:dec'3 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t1 i64) (local $t2 i32) (local $t4 i32) (local $t5 i32)
+  (func $rt:dec'3 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t6 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
     local.set $t0
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 4294967295
     i64.gt_u
     if
@@ -369,13 +418,13 @@
     local.get $t1
     i32.wrap_i64
     local.set $t2
-    local.get $t2
     memory.size $buf
     i32.const 16
     i32.shl
     local.get $t0
     i32.sub
-    i32.gt_u
+    local.get $t2
+    i32.lt_u
     if
       call $rt:panic'3
       unreachable
@@ -407,8 +456,9 @@
       local.get $t4
       i32.const 8
       i32.add
+      local.tee $t6
       local.set $t3
-      local.get $t3
+      local.get $t6
       local.get $t0
       local.get $t2
       call $rt:memory_copy/1/0
@@ -421,7 +471,7 @@
     local.get $t2
     local.get $t0
   )
-  (func $rt:enc (param $t6 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32)
+  (func $rt:enc (param $t6 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -443,8 +493,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     local.get $t2
     i32.store $heap
     local.get $t1
@@ -464,21 +513,25 @@
     local.set $t2
     local.get $t1
     i32.load $heap offset=8
+    local.set $t1
+    local.get $t2
     local.set $t3
+    local.get $t1
+    local.set $t4
     local.get $t6
-    local.get $t3
+    local.get $t1
     i64.extend_i32_u
     call $rt:leb_put
-    local.set $t6
-    block
-      loop
+    local.set $t2
+    loop
+      local.get $t2
+      local.set $t1
+      local.get $t4
+      if
+        local.get $t1
         local.get $t3
-        i32.eqz
-        br_if 1
-        local.get $t6
-        local.get $t2
         i32.load $heap
-        local.get $t2
+        local.get $t3
         i32.load $heap offset=4
         local.set $t5
         local.set $t7
@@ -489,30 +542,29 @@
         local.tee $t8
         local.get $t5
         i32.add
+        local.tee $t9
         call $rt:fit
         local.get $t8
         local.get $t7
         local.get $t5
         call $rt:memory_copy/0/1
-        local.get $t8
-        local.get $t5
-        i32.add
-        local.set $t6
-        local.get $t2
-        i32.const 8
-        i32.add
+        local.get $t9
         local.set $t2
         local.get $t3
+        i32.const 8
+        i32.add
+        local.set $t3
+        local.get $t4
         i32.const 1
         i32.sub
-        local.set $t3
-        br 0
+        local.set $t4
+        br 1
       end
     end
+    local.get $t2
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
-    local.get $t6
   )
 )

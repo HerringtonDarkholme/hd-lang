@@ -8,7 +8,6 @@
 ##
 ## Cost: O(1) an instruction of the body, but for its operands.
 use pkg.emit.code.EMPTY_STRING
-use pkg.emit.discr.{making}
 use pkg.emit.facts.{Facts, statements}
 use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
 use pkg.emit.literals.Literals
@@ -1340,34 +1339,7 @@ impl['a] Lower['a]:
                         .None => pass
                 .One(_) => pass
             return .Ok([to])
-        m := making(&*flat, usize(v))
-        let mut out: List[u32] = []
-        for c in 0..flat.mem.leaves.len():
-            s := &flat.mem.leaves[c]
-            ty := variant.class_ty(s.val)
-            made := match m.value(&*flat, c):
-                .Zero => self.f.number(ty, 0)
-                .Raw(raw) => self.f.number(ty, u64(raw))
-                .Leaf(p) => given[m.own[p].f][m.own[p].k]
-                .Bits(pieces) =>
-                    let all: u32? = .None
-                    for p in pieces:
-                        piece := &m.own[p]
-                        bits := variant.to_bits(
-                            &mut self.f,
-                            s,
-                            &piece.leaf,
-                            given[piece.f][piece.k],
-                        )
-                            .ok_or("a vector over other values")?
-                        all = match all:
-                            .Some(old) => .Some(self.two(.Or, .I64, old, bits))
-                            .None => .Some(bits)
-                    if ty == .V128:
-                        return .Err("a vector over other values")
-                    variant.from_bits(&mut self.f, s, all.ok_or("bits of nothing")?)
-            out.push(made)
-        .Ok(out)
+        variant.values(&mut self.f, &*flat, usize(v), given).ok_or("a vector over other values")
 
     # Switch `i` on `a`, whose cases are values and blocks in turn, then the
     # block of any other value or none.

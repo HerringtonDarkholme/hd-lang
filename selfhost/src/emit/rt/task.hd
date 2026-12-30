@@ -13,7 +13,7 @@ use pkg.emit.count.{Lies, emit, emit_at}
 use pkg.emit.layout.{HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.op.mem
-use pkg.emit.rt.boundary.{arg_classes, classes, hand_on, push_args, receive, release_arguments}
+use pkg.emit.rt.boundary.{arg_classes, classes, stored}
 use pkg.emit.rt.context.{begin_roots, push_context, push_providers, release_all, root_rows}
 use pkg.emit.rt.entry.Root
 use pkg.emit.rt.frame.{
@@ -58,7 +58,7 @@ use pkg.emit.rt.wake.{
     remove_blocking,
 }
 use pkg.emit.rt.write.{Asm, BUF}
-use pkg.emit.sym.{Counted, Elem, Helper, HostArg, HostCounts, HostRes, Sym, with_parts}
+use pkg.emit.sym.{Counted, Elem, Helper, HostArg, HostCounts, HostRes, LTy, Sym, with_parts}
 use pkg.emit.unit.Unit
 
 ## A leaf's arguments, after its handle at [`F_SAVED`], laid out as one
@@ -112,6 +112,95 @@ impl['a] HostLeaf['a]:
     ## The parameters in locals from 1 on.
     fn given(&self, f: &Asm) -> Lies:
         .Locals([for k in 0..arg_classes(self.args, f.ptr()).len() => u32(k + 1)])
+
+## Writes the structured ones of `args`, whose values `lies` holds, to the
+## exchange buffer, then pushes the import's arguments: the scalars in
+## order, and the buffer's length when it has one. The import's parameters.
+fn push_args(f: &mut Asm, args: &List[HostArg], lies: &Lies) -> List[u8]:
+    ptr := f.ptr()
+    length := f.local(I32)
+    let mut encoded = false
+    let mut k: u32 = 0
+    let mut scalars: List[(u32, &HostArg)] = []
+    for a in args:
+        match a:
+            .Str =>
+                lies.push(&mut f.Code, k)
+                lies.push(&mut f.Code, k + 1)
+                f.run(.ToBuf)
+                f.set(length)
+                encoded = true
+                k += 2
+            .Buf(t) =>
+                f.get(length)
+                n := u32(classes(t).len())
+                for i in 0..n:
+                    lies.push(&mut f.Code, k + i)
+                f.run(with_parts(.Enc(t.clone())))
+                f.set(length)
+                encoded = true
+                k += n
+            _ =>
+                scalars.push((k, a))
+                k += 1
+    let mut params: List[u8] = []
+    for (at, a) in scalars:
+        lies.push(&mut f.Code, at)
+        match a:
+            .Scalar(v) => params.push(v)
+            .Usize =>
+                f.narrow()
+                params.push(I32)
+            .Span((base, len)) =>
+                f.inst(base)
+                lies.push(&mut f.Code, at)
+                f.inst(len)
+                params.extend([ptr, ptr])
+            # ruled out: the first loop wrote these.
+            _ => panic("a structured argument among the scalars")
+    if encoded:
+        f.get(length)
+        params.push(I32)
+    params
+
+## One count less on `parts` of a call's arguments, which `given` holds. The
+## results may lie on the stack.
+fn release_arguments(f: &mut Asm, p: &Program, parts: &List[(u32, Counted)], given: &Lies) -> void:
+    let .Locals(ls) = given else:
+        panic("arguments that are no parameters")
+    start := f.Code.f.body.len()
+    for (first, way) in parts:
+        emit(&mut f.Code, p.runtime.retain, &way, &ls.slice(usize(first), ls.len()), false)
+    if p.tools:
+        f.Code.f.note_runtime_count(start, .Release, "host arguments", .LastUse)
+
+## Decodes the result of type `t` at the buffer's start onto the stack. One
+## kept by address goes in a frame of this function's, whose address and
+## bytes these are, for [`hand_on`].
+fn receive(f: &mut Asm, t: &LTy) -> (u32, u32)?:
+    match stored(t):
+        .Some(size) =>
+            bytes := (size + 7) / 8 * 8
+            base := f.enter(bytes)
+            f.i32(0)
+            f.get(base)
+            f.run(with_parts(.Dec(t.clone())))
+            f.op(op.DROP)
+            .Some((base, bytes))
+        .None =>
+            f.i32(0)
+            f.run(with_parts(.Dec(t.clone())))
+            f.op(op.DROP)
+            .None
+
+## Ends the frame that [`receive`] made, after the last call of this function,
+## and pushes the address: the caller copies the value before it calls more.
+fn hand_on(f: &mut Asm, held: (u32, u32)?) -> void:
+    match held:
+        .Some((base, bytes)) =>
+            f.leave(base, bytes)
+            f.get(base)
+        .None => pass
 
 ## The glue that releases `parts` of a leaf's arguments; `.None` for none.
 fn leaf_drop(area: &Elem, parts: &List[(u32, Counted)]) -> Sym?:

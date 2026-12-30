@@ -5,7 +5,7 @@
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (func $rt:hd:Vault/keep (param $t5 i32) (param $t0 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t2 i32) (local $t1 i64)
+  (func $rt:hd:Vault/keep (param $t5 i32) (param $t0 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t6 i32) (local $t2 i32) (local $t1 i64)
     ;; (no span)
     local.get $t0
     i64.extend_i32_s
@@ -25,14 +25,12 @@
     call $hd:Vault/keep
     drop
     i32.const 0
-    i32.const 0
-    local.set $t5
     call $rt:dec
+    local.set $t5
     local.set $t0
-    local.set $t3
-    local.get $t0
+    local.get $t5
     call $rt:leb_get
-    local.set $t0
+    local.set $t5
     local.tee $t1
     i64.const 2
     i64.ge_u
@@ -42,27 +40,26 @@
     end
     local.get $t1
     i32.wrap_i64
-    local.set $t4
+    local.set $t2
     local.get $t1
     i64.const 1
     i64.eq
     if
-      local.get $t0
+      local.get $t5
       call $rt:dec
       drop
-      local.set $t5
+      local.set $t6
     end
-    local.get $t3
-    local.get $t4
-    local.get $t5
+    local.get $t0
+    local.get $t2
+    local.get $t6
   )
   (func $rt:dec (param $t0 i32) (result i32 i32) (local $t1 i64)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
     local.set $t0
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 1
     i64.shr_u
     i64.const 0
@@ -71,8 +68,7 @@
     i64.and
     i64.sub
     i64.xor
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 32
     i64.shl
     i64.const 32
@@ -87,31 +83,32 @@
     i32.wrap_i64
     local.get $t0
   )
-  (func $rt:enc (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t3 i64)
+  (func $rt:enc (param $t0 i32) (param $t1 i32) (param $t3 i32) (result i32) (local $t2 i32) (local $t4 i64)
     ;; (no span)
     local.get $t0
     local.get $t1
     i64.extend_i32_u
     call $rt:leb_put
-    local.set $t0
+    local.tee $t0
+    local.set $t2
     local.get $t1
     i32.const 1
     i32.eq
     if
-      local.get $t2
-      i64.extend_i32_s
-      local.set $t3
-      local.get $t0
       local.get $t3
+      i64.extend_i32_s
+      local.set $t4
+      local.get $t0
+      local.get $t4
       i64.const 1
       i64.shl
-      local.get $t3
+      local.get $t4
       i64.const 63
       i64.shr_s
       i64.xor
       call $rt:leb_put
-      local.set $t0
+      local.set $t2
     end
-    local.get $t0
+    local.get $t2
   )
 )
