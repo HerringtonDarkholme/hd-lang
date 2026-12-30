@@ -233,6 +233,7 @@ fn translated(
     let compile = |asks: Asks| {
         let bytes = checked(pool, wasm, checks, options)?;
         let program = Program::of(&bytes)?;
+        program.has_numbers()?;
         let rest = program.without_code()?;
         let meta = Meta::read(program)?;
         let end = end_of(&meta)?;

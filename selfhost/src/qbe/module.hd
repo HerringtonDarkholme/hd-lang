@@ -135,7 +135,7 @@ pub fn read_module(r: &mut Bytes) -> Module:
     of := program_at(&r.bytes, r.at)
     let (text, _) = of.part(TEXT)
     let mut types: List[*Signature] = []
-    for row in of.words(&r.bytes, SIGNATURES).chunks_exact(SIGNATURE_ROW):
+    for row in of.rows(&r.bytes, SIGNATURES, SIGNATURE_ROW):
         results := text + usize(row[0] + row[1])
         types.push(
             box(
@@ -148,39 +148,37 @@ pub fn read_module(r: &mut Bytes) -> Module:
         )
     # How many of each kind are imports, which come first.
     let mut imported: List[usize] = List::filled(4, 0)
-    for row in of.words(&r.bytes, IMPORTS).chunks_exact(IMPORT_ROW):
+    for row in of.rows(&r.bytes, IMPORTS, IMPORT_ROW):
         imported[usize(row[4])] += 1
     let (code, _) = of.part(CODE)
     functions := [for signature in of.words(&r.bytes, FUNCTIONS) => usize(signature)]
-    bodies := [for row in of.words(&r.bytes, CODES).chunks_exact(CODE_ROW) => Code {
-        from: code + usize(row[0]),
-        to: code + usize(row[0] + row[1]),
-        place: row[2],
+    codes := of.words(&r.bytes, CODES)
+    bodies := [for k in 0..codes.len() / CODE_ROW => Code {
+        from: code + usize(codes[k * CODE_ROW]),
+        to: code + usize(codes[k * CODE_ROW] + codes[k * CODE_ROW + 1]),
+        place: codes[k * CODE_ROW + 2],
     }]
     let mut tables: List[Table] = []
-    for row in of.words(&r.bytes, TABLES).chunks_exact(LIMITS_ROW):
+    for row in of.rows(&r.bytes, TABLES, LIMITS_ROW):
         # Nobody makes one longer that is as long as it may be.
         whole := row[0] & BOUNDED != 0 && row[3] == row[1] && row[4] == row[2]
         kept := whole || tables.len() >= imported[usize(TABLE)]
         short := row[2] == 0 && row[1] < 1 << 31
         tables.push(Table { fixed: if kept && short: .Some(row[1]) else: .None })
-    memories := [for row in of.words(&r.bytes, MEMORIES).chunks_exact(LIMITS_ROW) => (
-        row[0] & WIDE
-        != 0
-    )]
+    memories := [for row in of.rows(&r.bytes, MEMORIES, LIMITS_ROW) => (row[0] & WIDE != 0)]
     let mut named: List[usize] = []
     let mut globals: List[Global] = []
-    for row in of.words(&r.bytes, GLOBALS).chunks_exact(GLOBAL_ROW):
+    for row in of.rows(&r.bytes, GLOBALS, GLOBAL_ROW):
         value := if row[0] & CHANGES == 0: constant(row[0] >> 16, row[1], row[2]) else: .None
         globals.push(Global { ty: u8(row[0] & 0xFF), value })
-    for row in of.words(&r.bytes, ITEMS).chunks_exact(ITEM_ROW):
+    for row in of.rows(&r.bytes, ITEMS, ITEM_ROW):
         if row[0] != NONE:
             named.push(usize(row[0]))
-    known := [for row in of.words(&r.bytes, KNOWN).chunks_exact(KNOWN_ROW) => usize(row[0])]
+    known := [for row in of.rows(&r.bytes, KNOWN, KNOWN_ROW) => usize(row[0])]
     for function in &known:
         if *function >= imported[usize(FUNCTION)]:
             named.push(*function)
-    for row in of.words(&r.bytes, EXPORTS).chunks_exact(EXPORT_ROW):
+    for row in of.rows(&r.bytes, EXPORTS, EXPORT_ROW):
         # Whoever imports a table can make it longer.
         if row[2] == TABLE:
             tables[usize(row[3])].fixed = .None
