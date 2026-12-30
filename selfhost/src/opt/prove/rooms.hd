@@ -1,0 +1,326 @@
+## Offsets that a loop keeps within a list or a string: in
+##
+##     while size - at >= 16:
+##         .. at .. at + 15 ..
+##         at += 12
+##
+## the lanes at `at` are all in the room, if `at <= size` at each test. The
+## difference wraps in a release build, so the test alone proves nothing of an
+## `at` past the end. That it never is one is shown as an induction, as LLVM's
+## `ScalarEvolution` proves an `add` with no wrap from the guard of its loop:
+## `at` starts at 0, or where a test found it below the length, and each step
+## adds at most what a test of the loop around it just found to be left.
+##
+## A string's length is one number. A list's may change, so all the tests and
+## the steps have to see one length: nothing from the first to the last of them
+## changes it, on any way that a value of `at` takes from one to another
+## (`pkg.opt.prove.kept`).
+##
+## Cost: each loop's test and each store of a tested local is looked at once. A
+## start that is no constant takes a walk of the statements before it.
+use pkg.opt.prove.facts.{Facts, read_local, value_field}
+use pkg.opt.prove.kept.{Kept, kept}
+use pkg.opt.prove.table.{UNCHECKED, never_stored, terms}
+use pkg.tir.body.{L_CAPTURED, L_CAPTURED_ASSIGNED, L_PARAM, is_const, word}
+use pkg.tir.tag.{
+    IF,
+    NEW_TUPLE,
+    PRIM,
+    P_ADD,
+    P_GE,
+    P_GT,
+    P_SUB,
+    READ,
+    VECTOR,
+    V_LOAD,
+    V_LOAD_STR,
+    V_STORE,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, USIZE}
+use std.cmp.{max, min}
+
+# The field of a `List` that has its length.
+let LEN: u32 = 1
+
+## What holds the items: a local that is a string, or the list of a key.
+@derive(Eq, Hash)
+pub enum Room:
+    Text(local: usize)
+    List(key: u32)
+
+# That `len - at >= least`, where `read` gives the length.
+struct Offset:
+    at: usize
+    room: Room
+    least: u64
+    read: u32
+
+# How a local never passes a room's length: its first store; and the first and
+# last of the instructions that take it on from 0, the reads of the length among
+# them.
+struct Rise:
+    start: u32
+    first: u32
+    last: u32
+    first_read: u32
+    last_read: u32
+
+impl Rise:
+    fn takes(&mut self, x: u32) -> void:
+        self.first = min(self.first, x)
+        self.last = max(self.last, x)
+
+    fn reads(&mut self, x: u32) -> void:
+        self.takes(x)
+        self.first_read = min(self.first_read, x)
+        self.last_read = max(self.last_read, x)
+
+## The rooms of one body.
+pub struct Rooms:
+    # Whether a vector is loaded from a list, or stored into one.
+    lists: bool
+    kept: Kept? = .None
+    # What each loop's test says, and where each local stays.
+    asked: Map[u32, List[Offset]] = {}
+    rises: Map[(usize, Room), Rise?] = {}
+
+pub fn rooms(p: &Facts) -> Rooms:
+    let lists = false
+    if p.b.tags.contains(&VECTOR):
+        for i in 0..p.b.len():
+            if p.b.tags[i] == VECTOR:
+                op := p.b.a[i] & ~UNCHECKED
+                lists = lists || op == V_LOAD || op == V_STORE
+    Rooms { lists }
+
+impl Rooms:
+    fn kept(&mut self, p: &Facts) -> &mut Kept:
+        self.kept.get_or_insert_with(fn(): kept(&p.b))
+
+    ## The room that vector access `x` is of.
+    pub fn accessed(&mut self, p: &Facts, x: u32) -> Room?:
+        b := &p.b
+        op := b.a[usize(x)] & ~UNCHECKED
+        args := b.record(b.b[usize(x)])
+        if op == V_LOAD_STR:
+            return .Some(.Text(text_local(p, args.get(0)?)?))
+        list := args.get(if op == V_STORE: 1 else: 0)?
+        .Some(.List(self.kept(p).referent(p, list)?))
+
+    ## Each local that loop `l`'s test finds to have some items of a room left,
+    ## with the room and how many, and that is never past its end.
+    pub fn offsets(&mut self, p: &Facts, l: u32) -> List[(usize, Room, u64)]:
+        let mut out: List[(usize, Room, u64)] = []
+        for o in self.test(p, l):
+            match self.rise(p, o.at, o.room):
+                .Some(rise) if self.one_length(p, l, &o, rise) => out.push((o.at, o.room, o.least))
+                _ => pass
+        out
+
+    # What loop `l`'s test says where the loop goes on.
+    fn test(&mut self, p: &Facts, l: u32) -> List[Offset]:
+        match self.asked.get(&l):
+            .Some(known) => return known.clone()
+            .None => pass
+        let mut out: List[Offset] = []
+        match p.loop_guard(l):
+            .Some((test, false)) =>
+                let mut work: usize = 0
+                for c in terms(&p.b, p.b.a[usize(test)], true, &mut work):
+                    match self.offset(p, c):
+                        .Some(o) => out.push(o)
+                        .None => pass
+                p.scan(work)
+            _ => pass
+        self.asked[l] = out.clone()
+        out
+
+    fn offset(&mut self, p: &Facts, cond: u32) -> Offset?:
+        b := &p.b
+        if !p.is_prim(cond, P_GE) || b.record_len(b.b[usize(cond)]) != 2:
+            return .None
+        diff := b.record_get(b.b[usize(cond)], 0)?
+        least := p.const_usize(b.record_get(b.b[usize(cond)], 1)?)?
+        if !p.is_prim(diff, P_SUB) || b.record_len(b.b[usize(diff)]) != 2:
+            return .None
+        now := b.record_get(b.b[usize(diff)], 1)?
+        at := read_local(b, now)?
+        if b.local_ty[at] != u32(USIZE) || !p.plain_index_local(now, at):
+            return .None
+        let (room, read) = self.length(p, b.record_get(b.b[usize(diff)], 0)?)?
+        .Some(Offset { at, room, least, read })
+
+    # The room whose length value `len` is, through single stores and inlined
+    # results, and the instruction that reads it.
+    fn length(&mut self, p: &Facts, len: u32) -> (Room, u32)?:
+        read := p.source(len)
+        if is_const(read):
+            return .None
+        if p.intrinsic(read) == "bytes_len":
+            return .Some((.Text(text_local(p, p.b.call_args(usize(read)).get(0)?)?), read))
+        if !self.lists || p.b.tags[usize(read)] != READ:
+            return .None
+        .Some((.List(self.kept(p).holder(p, read, LEN)?), read))
+
+    # How local `at` stays at or below the length of `room`: each of its stores
+    # is a start, or a step. A read of it comes after one, as its declaration
+    # does and any other way to give it a value.
+    fn rise(&mut self, p: &Facts, at: usize, room: Room) -> Rise?:
+        match self.rises.get(&(at, room)):
+            .Some(known) => return known.clone()
+            .None => pass
+        found := self.climb(p, at, room)
+        self.rises[(at, room)] = found.clone()
+        found
+
+    fn climb(&mut self, p: &Facts, at: usize, room: Room) -> Rise?:
+        stores := &p.sets.stores
+        n := stores.count(at)
+        if n == 0 || p.b.local_flags[at] & L_PARAM != 0:
+            return .None
+        start := stores.get(at, 0)._0
+        let mut out = Rise { start, first: NONE, last: 0, first_read: NONE, last_read: 0 }
+        for k in 0..n:
+            p.scan(1)
+            let (st, value) = stores.get(at, k)
+            if value == NONE:
+                return .None
+            from := p.source(tuple_part(p, p.source(value)))
+            if p.const_usize(from) == .Some(0):
+                continue
+            let read = self.bounded(p, st, from, room)
+            if read.is_none():
+                read = self.step(p, at, room, value)
+            out.takes(st)
+            out.reads(read?)
+        .Some(out)
+
+    # The read of the length that shows `value` to be a step of `at`: `at + k`,
+    # read in a loop's own statements after its test found that at least `k` are
+    # left, and before any store of `at` in the loop.
+    fn step(&mut self, p: &Facts, at: usize, room: Room, value: u32) -> u32?:
+        b := &p.b
+        if !p.is_prim(value, P_ADD) || b.record_len(b.b[usize(value)]) != 2:
+            return .None
+        now := b.record_get(b.b[usize(value)], 0)?
+        more := p.const_usize(b.record_get(b.b[usize(value)], 1)?)?
+        if read_local(b, now) != .Some(at):
+            return .None
+        l := p.topo.loop_of[usize(now)]
+        if l == NONE:
+            return .None
+        found := self.test(p, l)
+        let (test, _) = p.loop_guard(l)?
+        if !p.after_test(test, true, now):
+            return .None
+        # The block of `now` is one stretch of instructions, so it holds all of
+        # the loop's stores if it holds the first and the last.
+        stores := &p.sets.stores
+        from := stores.before(at, p.topo.first[usize(l)])
+        to := stores.before(at, l)
+        if from < to:
+            for k in [from, to - 1]:
+                if !p.dominates(now, stores.get(at, k)._0):
+                    return .None
+        for o in found:
+            if o.at == at && o.room == room && more <= o.least:
+                return .Some(o.read)
+        .None
+
+    # The read of the length that a test in front of store `st` found `from`, a
+    # local that is never stored, to be below: `if from >= size: return`.
+    fn bounded(&mut self, p: &Facts, st: u32, from: u32, room: Room) -> u32?:
+        b := &p.b
+        local := read_local(b, from)?
+        if !never_stored(p, from, local):
+            return .None
+        let cur = st
+        while true:
+            blk := p.topo.blk[usize(cur)]
+            if blk == NONE:
+                return .None
+            at := usize(b.a[usize(blk)]) + 1
+            n := usize(p.topo.pos[usize(cur)])
+            p.scan(n)
+            for k in 0..n:
+                match self.sends_away(p, b.extra[at + k], local, room):
+                    .Some(read) => return .Some(read)
+                    .None => pass
+            cur = blk
+        .None
+
+    fn sends_away(&mut self, p: &Facts, g: u32, local: usize, room: Room) -> u32?:
+        b := &p.b
+        if b.tags[usize(g)] != IF:
+            return .None
+        cond := b.a[usize(g)]
+        if !p.is_prim(cond, P_GE) && !p.is_prim(cond, P_GT):
+            return .None
+        arm := b.record_get(b.b[usize(g)], 0)?
+        args := b.record(b.b[usize(cond)])
+        if (
+            arm == NONE
+            || b.ty[usize(arm)] != NEVER
+            || args.len() != 2
+            || read_local(b, args[0]) != .Some(local)
+        ):
+            return .None
+        let (of, read) = self.length(p, args[1])?
+        if of == room: .Some(read) else: .None
+
+    # Whether each read of the length of `o`'s room that has a part in `rise`, or
+    # in a trip of loop `l`, gives the same one.
+    fn one_length(&mut self, p: &Facts, l: u32, o: &Offset, rise: Rise) -> bool:
+        let .List(key) = o.room else:
+            return true
+        let mut all = rise
+        all.reads(o.read)
+        all.takes(l)
+        # The innermost block with all the stores and the reads. A loop around it
+        # may bring another list, or a longer one, as each trip gives `at` and the
+        # length anew. A loop in it counts whole.
+        let blk = p.topo.blk[usize(min(all.start, all.first_read))]
+        while blk != NONE:
+            p.scan(1)
+            let whole = true
+            for x in [all.start, all.first_read, all.last_read, all.first, all.last]:
+                whole = whole && p.nest.child_above(blk, x).is_some()
+            if whole:
+                break
+            owner := p.topo.owner[usize(blk)]
+            blk = if owner == NONE: NONE else: p.topo.blk[usize(owner)]
+        if blk == NONE:
+            return false
+        let (.Some(from), .Some(to)) = (
+            p.nest.child_above(blk, all.first),
+            p.nest.child_above(blk, all.last),
+        ) else:
+            return false
+        first := min(all.first, p.topo.first[usize(from)])
+        self.kept(p).holds(p, key, LEN, first, max(all.last, to))
+
+# The string local that value `s` reads, when no store changes it.
+fn text_local(p: &Facts, s: u32) -> usize?:
+    r := p.source(s)
+    t := read_local(&p.b, r)?
+    if (
+        p.sets.stores.count(t) == 0
+        && p.b.local_flags[t] & (L_CAPTURED | L_CAPTURED_ASSIGNED) == 0
+        && !p.cell(r, t)
+    ):
+        return .Some(t)
+    .None
+
+# Element `k` of a tuple literal that read `v` reads as `.k`, else `v`.
+fn tuple_part(p: &Facts, v: u32) -> u32:
+    b := &p.b
+    if is_const(v):
+        return v
+    match value_field(b, usize(v)):
+        .Some((from, k)) =>
+            base := p.source(from)
+            if !is_const(base) && b.tags[usize(base)] == NEW_TUPLE && b.a[usize(base)] == NONE:
+                return b.record_get(b.b[usize(base)], usize(k)).unwrap_or(v)
+            v
+        .None => v

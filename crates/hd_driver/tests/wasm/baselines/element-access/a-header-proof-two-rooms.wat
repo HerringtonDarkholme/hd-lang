@@ -13,94 +13,51 @@
     local.get $first
     i32.load $heap offset=8
     local.set $first
-    local.get $n
-    local.get $first
-    i32.le_u
-    if
-      block
-        loop
-          local.get $i
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+    block
+      loop
+        local.get $i
+        local.get $n
+        i32.lt_u
+        i32.eqz
+        br_if 1
     ;; 21 |         first.room.at(i).write(i)
-          local.get $t0
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $i
-          i32.store $heap
+        local.get $t0
+        local.get $i
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $i
+        i32.store $heap
     ;; 22 |         second.room.at(i).write(i)
-          local.get $second
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $i
-          i32.store $heap
-    ;; 25 |         total = total + i
-          local.get $total
-          local.get $i
-          i32.add
-          local.set $total
-    ;; 26 |         i = i + 1
-          local.get $i
-          i32.const 1
-          i32.add
-          local.set $i
-    ;; 20 |     while i < n:
-          br 0
-        end
-      end
-    else
-      block
-        loop
-          local.get $i
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
-    ;; 21 |         first.room.at(i).write(i)
-          local.get $t0
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $i
-          i32.store $heap
-    ;; 22 |         second.room.at(i).write(i)
-          local.get $second
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $i
-          i32.store $heap
+        local.get $second
+        local.get $i
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $i
+        i32.store $heap
     ;; 23 |         if i >= first.length:
-          local.get $i
-          local.get $first
-          i32.ge_u
-          if
+        local.get $i
+        local.get $first
+        i32.ge_u
+        if
     ;; 24 |             panic_with("index", "index")
-            call $rt:panic
-            unreachable
+          call $rt:panic
+          unreachable
     ;; 23 |         if i >= first.length:
-          end
-    ;; 25 |         total = total + i
-          local.get $total
-          local.get $i
-          i32.add
-          local.set $total
-    ;; 26 |         i = i + 1
-          local.get $i
-          i32.const 1
-          i32.add
-          local.set $i
-    ;; 20 |     while i < n:
-          br 0
         end
+    ;; 25 |         total = total + i
+        local.get $total
+        local.get $i
+        i32.add
+        local.set $total
+    ;; 26 |         i = i + 1
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i
+    ;; 20 |     while i < n:
+        br 0
       end
     end
     ;; ...

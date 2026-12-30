@@ -31,7 +31,6 @@ const GROUPS: { flags: string[]; passes: string[] }[] = [
       "tables",
       "tail-calls",
       "rotate",
-      "version-bounds",
     ],
   },
   { flags: ["--counts", "1"], passes: ["inline-counts", "count-tests"] },
