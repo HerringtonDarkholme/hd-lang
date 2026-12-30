@@ -67,6 +67,7 @@ std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/fs/error Display for FsError.to_string#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -144,7 +145,6 @@ rt:drop#1
 rt:frame#3
 rt:frame_ensure#4
 rt:frame#4
-rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
 rt:frame_ensure#6
@@ -316,12 +316,14 @@ std/rt.cycle/set_item#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/format/impl Display for usize.to_string#0
+std/collections.list/impl[T] ExactSizeIterator[T] for ListIntoIter[T].len#0 [u8]
 std/rt.checked/notify#0
 std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
 std/rt.cycle/hold_room_slow#0
 std/console/println#0 [usize]
 std/rt.alloc/span_pages#0
+std/rt.text/fmt_u64#0
 std/rt.checked/free_sized#0
 std/fs/error Display for FsError.to_string#0
 std/format/format_int#0 [usize]
@@ -354,6 +356,7 @@ std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 std/rt.scan/utf8_vector_start#6
+std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].size_hint#0 [u8]
 std/rt.checked/stale#0
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
@@ -450,7 +453,6 @@ rt:str
 rt:frame_ensure#4
 rt:frame#4
 rt:retain_known
-rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
 rt:frame_ensure#6
@@ -568,6 +570,7 @@ std/rt.alloc/init_table#0
 std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/fs/error Display for FsError.to_string#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -638,7 +641,6 @@ rt:panic#4
 rt:frame_ensure#4
 rt:frame#4
 rt:panic#5
-rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
 rt:panic#6

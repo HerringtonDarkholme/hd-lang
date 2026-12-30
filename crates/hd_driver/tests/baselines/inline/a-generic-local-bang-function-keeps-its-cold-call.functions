@@ -36,6 +36,7 @@ std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 app/main/main#1 [string]
@@ -68,7 +69,6 @@ rt:frame_ensure
 rt:cancel_child
 rt:frame#1
 rt:panic#2
-rt:fmt_u64
 rt:frame#2
 rt:entry_init
 rt:collect_poll
@@ -176,6 +176,7 @@ std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
 std/console/println#0 [usize]
 std/rt.alloc/span_pages#0
+std/rt.text/fmt_u64#0
 std/format/format_int#0 [usize]
 std/rt.checked/fail#0
 std/rt.checked/link#0
@@ -235,7 +236,6 @@ rt:cancel_child
 rt:frame#1
 rt:str
 rt:retain_known
-rt:fmt_u64
 rt:frame#2
 rt:entry_init
 rt:checked_poll
@@ -298,6 +298,7 @@ std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/rt.cycle/release#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 app/main/main#1 [string]
@@ -326,7 +327,6 @@ rt:frame_ensure
 rt:cancel_child
 rt:frame#1
 rt:panic#3
-rt:fmt_u64
 rt:frame#2
 rt:panic#4
 rt:entry_init
@@ -408,6 +408,7 @@ std/rt.checked/released#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
@@ -446,7 +447,6 @@ rt:frame_ensure
 rt:cancel_child
 rt:frame#1
 rt:panic#3
-rt:fmt_u64
 rt:frame#2
 rt:panic#4
 rt:panic#5

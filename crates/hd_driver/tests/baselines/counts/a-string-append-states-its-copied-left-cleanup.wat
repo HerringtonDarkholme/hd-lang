@@ -2,7 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -61,7 +61,7 @@
     local.get $ctx
     local.get $suffix.0
     local.get $suffix.1
-    call $rt:str_append
+    call $str_append
     local.set $suffix.0
     local.get $env
     i32.load $heap
@@ -87,7 +87,7 @@
     i32.load $heap offset=4
     local.get $suffix.0
     local.get $suffix.1
-    call $rt:str_append
+    call $str_append
     local.set $suffix.0
     i32.store $heap
     local.get $text
@@ -230,7 +230,7 @@
     local.get $t0
     local.get $t3
     local.get $t2
-    call $rt:str_append
+    call $str_append
     local.set $t0
     local.set $t1
     local.get $t3
@@ -418,7 +418,7 @@
     local.get $env
     local.get $t2
     local.get $t1
-    call $rt:str_append
+    call $str_append
     local.set $env
     local.get $ctx
     i32.load $heap

@@ -6,7 +6,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]" (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]" (func $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "std/rt.text/str_eq" (func $std/rt.text/str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "derive Eq for Rec.eq" (func $"derive Eq for Rec.eq" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Rec]" (func $"release_value[Rec]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -195,7 +195,7 @@
     local.get $a.1
     local.get $b.0
     local.get $b.1
-    call $rt:str_eq
+    call $std/rt.text/str_eq
   )
   (func $rec_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (result i32) (local $t0 i32)
     ;; 18 |     a == b

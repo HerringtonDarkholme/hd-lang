@@ -95,8 +95,8 @@ pub fn area(x: Shape) -> i64:
 >   %45 = Break L0 %44 : never
 >   %46 = Block - : i64
 >   %47 = Scope %46 [] : i64
->   %48 = Prim Mul [%27 %47] : i64
->   %49 = Prim Mul [%48 3:i64] : i64
+>   %48 = Prim Mul wraps [%27 %47] : i64
+>   %49 = Prim Mul wraps [%48 3:i64] : i64
 >   %50 = Block %49 : i64
 >   %51 = Block 0:i64 : i64
 >   %52 = If %7 [%50 %51] : i64
@@ -131,7 +131,7 @@ pub fn opt(x: i64?) -> i64:
 >   %22 = Break L0 %21 : never
 >   %23 = Block - : i64
 >   %24 = Scope %23 [] : i64
->   %25 = Prim Add [%24 1:i64] : i64
+>   %25 = Prim Add wraps [%24 1:i64] : i64
 >   %26 = Block %25 : i64
 >   %27 = Block 0:i64 : i64
 >   %28 = If %7 [%26 %27] : i64

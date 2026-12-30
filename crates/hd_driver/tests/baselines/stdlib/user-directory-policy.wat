@@ -1608,8 +1608,7 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "join" (func $join (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.host.HostError]" (func $"release_value[std.host.HostError]" (param i32 i32 i32 i32 i32)))
@@ -2061,8 +2060,7 @@
     global.set $stack
     local.get $t0
     i32.const 1
-    call $rt:map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]"
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -2163,8 +2161,7 @@
     i32.store $heap offset=64
     local.get $t0
     i32.const 1
-    call $rt:map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]"
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]"
     local.set $t1
     local.set $t2
     local.set $t3

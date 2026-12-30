@@ -317,7 +317,7 @@
       local.set $t1
       i32.const 0
       local.set $t1
-      i32.const 10020 ;; &vtable[]
+      i32.const 10208 ;; &vtable[]
       local.set $t1
       i32.const 0
       local.set $t2
@@ -601,7 +601,7 @@
       local.set $t1
       i32.const 0
       local.set $t1
-      i32.const 10452 ;; &vtable[]
+      i32.const 10644 ;; &vtable[]
       local.set $t1
       i32.const 0
       local.set $t2
@@ -837,7 +837,7 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t1
-    i32.const 5888 ;; &vtable[]
+    i32.const 6076 ;; &vtable[]
     local.get $t0
     i32.const 120
     i32.add
@@ -1099,7 +1099,7 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t1
-    i32.const 6368 ;; &vtable[]
+    i32.const 6556 ;; &vtable[]
     local.get $t0
     i32.const 120
     i32.add

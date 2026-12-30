@@ -36,7 +36,7 @@ fn copied(s: string) -> usize:
 >   %13 = Break L1 %12 : never
 >   %14 = Block - : usize
 >   %15 = Scope %14 [] : usize
->   %16 = Prim Add [%10 %15] : usize
+>   %16 = Prim Add wraps [%10 %15] : usize
 >   summary kept [] borrows [$0]
 
 fn shared_list(s: string) -> usize:
@@ -140,14 +140,14 @@ fn shared_list(s: string) -> usize:
 >   %79 = Block - : ()
 >   %80 = Prim Not [0:usize] : usize
 >   %81 = Read copy [$19] : usize
->   %82 = Prim Sub [%80 %81] : usize
+>   %82 = Prim Sub wraps [%80 %81] : usize
 >   %83 = Prim Gt [1:usize %82] : bool
 >   %84 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %85 = Block - : never
 >   %86 = If %83 [%85 -] : ()
 >   %87 = Read copy [$19] : usize
 >   %88 = Block - : ()
->   %89 = Prim Add [%87 1:usize] : usize
+>   %89 = Prim Add wraps [%87 1:usize] : usize
 >   %90 = Break L9 %89 : never
 >   %91 = Block - : usize
 >   %92 = Scope %91 [] : usize
@@ -179,7 +179,7 @@ fn shared_list(s: string) -> usize:
 >   %118 = Store [ptr %115] %116 : ()
 >   %119 = Release %118 Operation #3 : ()
 >   %120 = Read copy [$16] : usize
->   %121 = Prim Add [%120 1:usize] : usize
+>   %121 = Prim Add wraps [%120 1:usize] : usize
 >   %122 = Store [$2 .len] %121 : ()
 >   %123 = Break L12 - : never
 >   %124 = Block - : ()
@@ -212,14 +212,14 @@ fn shared_list(s: string) -> usize:
 >   %150 = Block - : ()
 >   %151 = Prim Not [0:usize] : usize
 >   %152 = Read copy [$10] : usize
->   %153 = Prim Sub [%151 %152] : usize
+>   %153 = Prim Sub wraps [%151 %152] : usize
 >   %154 = Prim Gt [1:usize %153] : bool
 >   %155 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %156 = Block - : never
 >   %157 = If %154 [%156 -] : ()
 >   %158 = Read copy [$10] : usize
 >   %159 = Block - : ()
->   %160 = Prim Add [%158 1:usize] : usize
+>   %160 = Prim Add wraps [%158 1:usize] : usize
 >   %161 = Break L4 %160 : never
 >   %162 = Block - : usize
 >   %163 = Scope %162 [] : usize
@@ -251,7 +251,7 @@ fn shared_list(s: string) -> usize:
 >   %189 = Store [ptr %186] %187 : ()
 >   %190 = Release %189 Operation #3 : ()
 >   %191 = Read copy [$7] : usize
->   %192 = Prim Add [%191 1:usize] : usize
+>   %192 = Prim Add wraps [%191 1:usize] : usize
 >   %193 = Store [$2 .len] %192 : ()
 >   %194 = Break L7 - : never
 >   %195 = Block - : ()
@@ -298,7 +298,7 @@ fn copy_shares(s: string) -> usize:
 >   %4 = Break L3 %3 : never
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
->   %7 = Prim Add [%1 %6] : usize
+>   %7 = Prim Add wraps [%1 %6] : usize
 >   %8 = Store [$1] %7 : ()
 >   %9 = Block - : ()
 >   %10 = Block - : ()
@@ -314,7 +314,7 @@ fn copy_shares(s: string) -> usize:
 >   %19 = Break L2 %18 : never
 >   %20 = Block - : usize
 >   %21 = Scope %20 [] : usize
->   %22 = Prim Add [%16 %21] : usize
+>   %22 = Prim Add wraps [%16 %21] : usize
 >   %23 = Store [$1] %22 : ()
 >   %24 = Block - : ()
 >   %25 = Block - : ()
@@ -366,14 +366,14 @@ fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
 >   %27 = Block - : ()
 >   %28 = Prim Not [0:usize] : usize
 >   %29 = Read copy [$7] : usize
->   %30 = Prim Sub [%28 %29] : usize
+>   %30 = Prim Sub wraps [%28 %29] : usize
 >   %31 = Prim Gt [1:usize %30] : bool
 >   %32 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %33 = Block - : never
 >   %34 = If %31 [%33 -] : ()
 >   %35 = Read copy [$7] : usize
 >   %36 = Block - : ()
->   %37 = Prim Add [%35 1:usize] : usize
+>   %37 = Prim Add wraps [%35 1:usize] : usize
 >   %38 = Break L1 %37 : never
 >   %39 = Block - : usize
 >   %40 = Scope %39 [] : usize
@@ -394,7 +394,7 @@ fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
 >   %55 = Store [ptr %52] %53 : ()
 >   %56 = Release %55 Operation #3 : ()
 >   %57 = Read copy [$4] : usize
->   %58 = Prim Add [%57 1:usize] : usize
+>   %58 = Prim Add wraps [%57 1:usize] : usize
 >   %59 = Store [*$2 .len] %58 : ()
 >   %60 = Break L4 - : never
 >   %61 = Block - : ()

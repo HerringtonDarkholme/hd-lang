@@ -1167,12 +1167,10 @@
       local.get $b.1
       i32.const 0
       call $text_after
-      local.set $b.0
-      local.get $b.0
+      local.tee $b.0
       local.get $t0
       i32.add
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       local.get $a.0
       local.get $self
       call $rt:memory_copy/0/0
