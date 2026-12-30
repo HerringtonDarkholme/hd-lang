@@ -517,10 +517,10 @@ impl Func:
             _ => count == 2 && self.is_ty(a, ty) && self.is_ty(b, ty)
         if ok: .None else: .Some("${debug(op)} of other types")
 
-# For each block of a graph from block 0, the first and the last number of the
-# blocks it dominates, in an order from 1 where each block's own come together;
-# 0 for a block that nothing reaches.
-fn within(next: &List[(u32, u32)]) -> List[(u32, u32)]:
+## For each block of a graph from block 0, the first and the last number of the
+## blocks it dominates, in an order from 1 where each block's own come together;
+## 0 for a block that nothing reaches.
+pub fn within(next: &List[(u32, u32)]) -> List[(u32, u32)]:
     let (order, idom) = dominators(next)
     count := order.len()
     # How many blocks each dominates, then where its own start.

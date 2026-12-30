@@ -24,21 +24,12 @@ use pkg.emit.susp.Driven
 use pkg.emit.sym.{Elem, Helper, HostCounts, with_parts}
 use pkg.emit.value.{From, variant_from}
 use pkg.low.call.{NO_FRAME, WHOLE}
+use pkg.low.drive.{COMPLETED, LEAF_ARGS, LEAF_WORD, WAS_ABANDONED, WAS_CANCELLED, inner}
 use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE}
 use pkg.tir.driven
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool
-
-## A host leaf's bytes before its arguments, and the most each argument's
-## value takes.
-let LEAF_ARGS: u32 = 32
-let LEAF_WORD: u32 = 8
-
-## The variants of a drive's answer.
-let COMPLETED: u32 = 0
-let WAS_CANCELLED: u32 = 1
-let WAS_ABANDONED: u32 = 2
 
 fn is_block_on(em: &Em, x: u32) -> bool:
     match em.calls.get(&x):
@@ -52,15 +43,9 @@ fn is_block_on(em: &Em, x: u32) -> bool:
 pub fn block_on_of(em: &Em, c: u32) -> u32?:
     driven.block_on_of(&*em.b, &em.facts.blk, &em.facts.pos, c, fn(x): is_block_on(em, x))
 
-## The `T` of `Suspend[T]` `t`, or of `Ptr[T]`.
-pub fn inner(em: &Em, t: u32) -> Result[u32, string]:
-    match em.link.cx.pool.get(t):
-        .Adt(_, args) => em.link.cx.pool.list_items(args).first().ok_or("a suspension of no result")
-        _ => .Err("a suspension of no result")
-
 ## The result locals of driven call `i`.
 fn result_locals(em: &mut Em, i: u32) -> Result[(List[u32], List[u8]), string]:
-    vs := em.classes_of(inner(em, em.ty_of(i))?)?
+    vs := em.classes_of(inner(&em.link.cx, em.ty_of(i))?)?
     .Ok(([for v in &*vs => em.code.local(*v)], (*vs).clone()))
 
 ## Cold dynamic call `i` through drive slot `slot`, which `block_on` `on`
@@ -73,7 +58,7 @@ pub fn call_dyn(em: &mut Em, i: u32, to: *DynCall, slot: u32, on: u32) -> Result
     buffer := host_buffer(em, &args)?
     let mut results = [em.code.ptr()]
     results.extend(vs)
-    t := inner(em, em.ty_of(i))?
+    t := inner(&em.link.cx, em.ty_of(i))?
     dyn_value.through(em, i, to, &args, results, t, .Some(buffer), slot)?
     em.set_all(&values)
     indirect.kept(em, &values, t)?
@@ -119,7 +104,7 @@ pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]
         em.code.addr(0)
     em.code.set(frame)
     em.set_all(&values)
-    indirect.kept(em, &values, inner(em, em.ty_of(i))?)?
+    indirect.kept(em, &values, inner(&em.link.cx, em.ty_of(i))?)?
     provider.release(em, i)?
     em.susp.driven[on] = Driven { values, buffer: .None, complete }
     em.code.get(frame)
@@ -148,7 +133,7 @@ fn host_buffer(em: &mut Em, args: &List[u32]) -> Result[u32, string]:
 ## `block_on(s)`, call `i`: polls until the suspension completes or its
 ## cleanup ends, waiting in the host in between.
 pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
-    t := inner(em, em.ty_of(s))?
+    t := inner(&em.link.cx, em.ty_of(s))?
     classes := em.classes_of(t)?
     driven := em.susp.driven.remove(&i)
     let buffer: u32? = .None
@@ -327,25 +312,25 @@ pub fn runs(
         "task_cleanup_frame" => (.CleanupCold, [(0, 0)])
         "task_wait_frame" => (.WaitCold, [(0, 0)])
         "task_pending_frame" =>
-            results := em.classes_of(inner(em, em.ty_of(i))?)?
+            results := em.classes_of(inner(&em.link.cx, em.ty_of(i))?)?
             (with_parts(.PendingCold((*results).clone())), [])
         "task_wait_cell" => (.WaitCell, [])
         "task_idle_hook" => (.IdleHook, [(0, 0)])
         "task_wait_signal" => (.WaitSignal, [(0, 0)])
         "task_thread_frame" => (thread_watch(em), [(NO_FRAME, 0), (0, 0), (1, 0)])
         "task_step_frame" =>
-            reply := inner(em, em.ty_of(i))?
+            reply := inner(&em.link.cx, em.ty_of(i))?
             let .Some(leaf) = em.link.step_leaf(em.ty_of(args[0]), reply) else:
                 return .Err("a step of no host leaf")
             (leaf, [(NO_FRAME, 0), (0, WHOLE)])
         "task_race_frame" =>
-            t := inner(em, em.ty_of(i))?
+            t := inner(&em.link.cx, em.ty_of(i))?
             results := em.classes_of(t)?
             way := counted(em, t)?
             room := indirect.result_room(em, t)?
             (with_parts(.Race(0, (*results).clone(), way, room)), [(1, 0), (2, 0)])
         "task_all_frame" =>
-            elem := element(em, inner(em, inner(em, em.ty_of(args[1]))?)?)?
+            elem := element(em, inner(&em.link.cx, inner(&em.link.cx, em.ty_of(args[1]))?)?)?
             (with_parts(.All(0, elem)), [(1, 0), (2, 0)])
         _ => return .Ok(.None)
     .Ok(.Some(found))
