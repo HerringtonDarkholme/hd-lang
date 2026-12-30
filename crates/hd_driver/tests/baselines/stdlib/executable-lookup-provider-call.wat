@@ -498,22 +498,8 @@
     local.get $t0
     local.get $t2
   )
-  (func $rt:hd:Process/which.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $rt:hd:Process/which.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32)
     ;; (no span)
-    local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
     local.get $t0
     call $rt:poll_check
     if
@@ -527,110 +513,56 @@
       i32.const 0
       i32.const 0
       i32.const 0
-      local.get $t0
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
       return
     end
-    local.get $t0
-    i32.load $heap offset=24
-    local.set $t1
-    local.get $t1
-    i32.const 0
-    i32.lt_s
-    if
+    block
       local.get $t0
-      i32.load $heap offset=32
+      i32.load $heap offset=12
+      local.tee $t1
+      i32.const 128
+      i32.and
+      local.set $t2
       local.get $t0
-      i32.load $heap offset=36
-      call $rt:to_buf
-      local.set $t1
       local.get $t1
-      call $hd:Process/which.start
-      local.set $t1
+      i32.const 128
+      i32.or
+      i32.store $heap offset=12
+      local.get $t0
+      i32.load $heap offset=24
+      local.tee $t1
+      i32.const 0
+      i32.lt_s
       if
         local.get $t0
-        local.get $t1
-        i32.store $heap offset=24
+        i32.load $heap offset=32
+        local.get $t0
+        i32.load $heap offset=36
+        call $rt:to_buf
+        call $hd:Process/which.start
+        local.set $t1
+        local.set $t3
+        local.get $t3
+        if
+          local.get $t0
+          local.get $t1
+          i32.store $heap offset=24
+          local.get $t1
+          call $rt:wake_register
+        else
+          br 2
+        end
+      else
         local.get $t1
         call $rt:wake_register
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        local.get $t0
+        local.get $t1
+        call $rt:wake_take
         if
-          local.get $t0
-          local.get $t0
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
-          local.get $t2
-          i32.or
-          i32.store $heap offset=12
+          local.get $t1
+          call $hd:Process/which.finish
+          local.set $t1
+          br 2
         end
-        return
       end
-    else
-      local.get $t1
-      call $rt:wake_register
-      local.get $t1
-      call $rt:wake_take
-      i32.eqz
-      if
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        local.get $t0
-        if
-          local.get $t0
-          local.get $t0
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
-          local.get $t2
-          i32.or
-          i32.store $heap offset=12
-        end
-        return
-      end
-      local.get $t1
-      call $hd:Process/which.finish
-      local.set $t1
-    end
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 4
-    i32.or
-    i32.store $heap offset=12
-    i32.const 1
-    i32.const 0
-    call $rt:dec
-    drop
-    local.get $t0
-    if
       local.get $t0
       local.get $t0
       i32.load $heap offset=12
@@ -639,7 +571,54 @@
       local.get $t2
       i32.or
       i32.store $heap offset=12
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      return
     end
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 0
+    call $rt:dec
+    drop
+    local.set $t3
+    local.set $t1
+    local.set $t4
+    local.set $t5
+    local.set $t6
+    local.set $t7
+    local.set $t8
+    local.set $t9
+    local.set $t10
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t2
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t10
+    local.get $t9
+    local.get $t8
+    local.get $t7
+    local.get $t6
+    local.get $t5
+    local.get $t4
+    local.get $t1
+    local.get $t3
   )
 )
 == @build: release checked program
@@ -1096,22 +1075,8 @@
     local.get $t0
     local.get $t2
   )
-  (func $rt:hd:Process/which.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $rt:hd:Process/which.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
-    local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
     local.get $t0
     call $rt:poll_check
     if
@@ -1125,94 +1090,71 @@
       i32.const 0
       i32.const 0
       i32.const 0
-      local.get $t0
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
       return
     end
-    local.get $t0
-    i32.load $heap offset=24
-    local.tee $t1
-    i32.const 0
-    i32.lt_s
-    if
+    block
       local.get $t0
-      i32.load $heap offset=32
+      i32.load $heap offset=12
+      local.tee $t1
+      i32.const 128
+      i32.and
+      local.set $t2
       local.get $t0
-      i32.load $heap offset=36
-      call $rt:to_buf
-      call $hd:Process/which.start
-      local.set $t1
+      local.get $t1
+      i32.const 128
+      i32.or
+      i32.store $heap offset=12
+      local.get $t0
+      i32.load $heap offset=24
+      local.tee $t1
+      i32.const 0
+      i32.lt_s
       if
+        local.get $t0
+        i32.load $heap offset=32
+        local.get $t0
+        i32.load $heap offset=36
+        call $rt:to_buf
+        call $hd:Process/which.start
+        local.set $t1
+        i32.eqz
+        br_if 1
         local.get $t0
         local.get $t1
         i32.store $heap offset=24
         local.get $t1
         call $rt:wake_register
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        local.get $t0
+      else
+        local.get $t1
+        call $rt:wake_register
+        local.get $t1
+        call $rt:wake_take
         if
-          local.get $t0
-          local.get $t0
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
-          local.get $t2
-          i32.or
-          i32.store $heap offset=12
+          local.get $t1
+          call $hd:Process/which.finish
+          drop
+          br 2
         end
-        return
       end
-    else
-      local.get $t1
-      call $rt:wake_register
-      local.get $t1
-      call $rt:wake_take
-      i32.eqz
-      if
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        local.get $t0
-        if
-          local.get $t0
-          local.get $t0
-          i32.load $heap offset=12
-          i32.const -129
-          i32.and
-          local.get $t2
-          i32.or
-          i32.store $heap offset=12
-        end
-        return
-      end
-      local.get $t1
-      call $hd:Process/which.finish
-      drop
+      local.get $t0
+      local.get $t0
+      i32.load $heap offset=12
+      i32.const -129
+      i32.and
+      local.get $t2
+      i32.or
+      i32.store $heap offset=12
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      return
     end
     local.get $t0
     local.get $t0
@@ -1224,16 +1166,21 @@
     i32.const 0
     call $rt:dec
     drop
+    local.set $t1
+    local.set $t3
+    local.set $t4
+    local.set $t5
     local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t2
+    i32.or
+    i32.store $heap offset=12
+    local.get $t5
+    local.get $t4
+    local.get $t3
+    local.get $t1
   )
 )

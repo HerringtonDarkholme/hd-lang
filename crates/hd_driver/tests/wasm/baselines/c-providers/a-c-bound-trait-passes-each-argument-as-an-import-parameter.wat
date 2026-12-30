@@ -20,7 +20,6 @@
   (import "fixture" "rt:free_class_loaded" (func $rt:free_class_loaded (param i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/write" (func $hd:pkg:4a5136287679f55232773dc2d414152a/write (param i32 i32 i32 i32 i32 f32) (result i32)))
   (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/fill" (func $hd:pkg:4a5136287679f55232773dc2d414152a/fill (param i32 i32) (result i32)))
   (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/wait.start" (func $hd:pkg:4a5136287679f55232773dc2d414152a/wait.start (param i32) (result i32 i32)))
@@ -1722,7 +1721,7 @@
     i32.const 0
     return
   )
-  (func $main.cancel (param $t1 i32) (local $t0 i32)
+  (func $main.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 18 |     disk := $.use(Disk)
     global.get $ab_seen
     i32.const 0
@@ -1761,7 +1760,23 @@
     end
     local.get $t1
     local.get $t0
-    call $rt:cancel_leave
+    local.set $t2
+    local.tee $t3
+    i32.load $heap offset=12
+    global.get $ab_seen
+    i32.const 32
+    i32.and
+    i32.or
+    local.set $t4
+    local.get $t3
+    local.get $t4
+    i32.store $heap offset=12
+    local.get $t2
+    local.get $t4
+    i32.const 32
+    i32.and
+    i32.or
+    global.set $ab_seen
   )
   (func $main.drop (param $t0 i32)
     ;; 18 |     disk := $.use(Disk)

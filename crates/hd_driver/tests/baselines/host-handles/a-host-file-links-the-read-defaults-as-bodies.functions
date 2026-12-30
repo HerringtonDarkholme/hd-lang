@@ -128,7 +128,6 @@ rt:cancel_child
 rt:frame#0
 rt:poll_check
 rt:cancel_check
-rt:cancel_leave
 rt:release_known
 rt:panic#2
 rt:frame_ensure#1

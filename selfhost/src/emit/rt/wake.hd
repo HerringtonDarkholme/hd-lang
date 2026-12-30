@@ -549,58 +549,6 @@ pub fn wake_take(p: &Program) -> Unit:
     f.i32(1)
     f.finish()
 
-## Registers the blocking leaf in local `leaf`, storage of a call that is
-## still running: the first of a list, as drives nest.
-pub fn register_blocking(f: &mut Asm, p: &Program, leaf: u32) -> void:
-    f.get(leaf)
-    f.global_get(.BlockingWakes)
-    f.store_word(blocking_next(p))
-    f.get(leaf)
-    f.global_set(.BlockingWakes)
-
-## Ends its registration, wherever it is in the list: an outer drive may be
-## cancelled below an inner one.
-pub fn remove_blocking(f: &mut Asm, p: &Program, leaf: u32) -> void:
-    ptr := f.ptr()
-    before := f.local(ptr)
-    at := f.local(ptr)
-    next := f.local(ptr)
-    f.addr(0)
-    f.set(before)
-    f.global_get(.BlockingWakes)
-    f.set(at)
-    f.while_address(at)
-    f.get(at)
-    f.load_word(blocking_next(p))
-    f.set(next)
-    f.get(at)
-    f.get(leaf)
-    f.on_addr(op.I32_EQ)
-    f.then()
-    f.get(before)
-    f.addr_nonzero()
-    f.then()
-    f.get(before)
-    f.get(next)
-    f.store_word(blocking_next(p))
-    f.otherwise()
-    f.get(next)
-    f.global_set(.BlockingWakes)
-    f.end()
-    f.get(at)
-    f.addr(0)
-    f.store_word(blocking_next(p))
-    f.get(at)
-    f.i32(0)
-    f.store32(blocking_ready(p))
-    f.br(2)
-    f.end()
-    f.get(at)
-    f.set(before)
-    f.get(next)
-    f.set(at)
-    f.repeat()
-
 ## Marks each blocking leaf that waits on local `handle` as completed.
 fn mark_blocking(f: &mut Asm, p: &Program, handle: u32) -> void:
     at := f.local(f.ptr())

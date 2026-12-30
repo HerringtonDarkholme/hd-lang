@@ -78,13 +78,6 @@ pub fn abandon_by(code: &mut Code, by: u32) -> void:
     code.op(op.I32_ADD)
     code.global_set(.Aband)
 
-## Pushes `bits` under `abandon()`, else 0.
-pub fn abandoned(f: &mut Asm) -> void:
-    f.global_get(.Aband)
-    f.op(op.I32_EQZ)
-    f.op(op.I32_EQZ)
-    f.with_i32(op.I32_MUL, ABANDONED)
-
 ## A zeroed object of `size` payload bytes: its release glue, whether it
 ## takes part in cycle collection, and its kind in the report. `fixed` lets
 ## the allocation take the size's class directly.
@@ -295,19 +288,6 @@ pub fn poll_check(p: &Program) -> Unit:
     b.place(ended)
     b.give(&[b.number(1)])
     b.finish()
-
-## Panics when the frame in local `t` is active, or, for a poll, done.
-pub fn refuse(f: &mut Asm, t: u32, cancels: bool) -> void:
-    has(&mut f.Code, t, ACTIVE)
-    f.then()
-    f.run(.Panic(REENTRANT))
-    f.end()
-    if cancels:
-        return
-    has(&mut f.Code, t, DONE)
-    f.then()
-    f.run(.Panic(INVALID))
-    f.end()
 
 ## `rt:cancel_check(frame) -> goes_on`: marks the frame cancelled, and
 ## abandoned under `abandon()`. A done frame, or a cancelled one that no

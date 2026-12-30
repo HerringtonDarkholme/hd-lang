@@ -62,7 +62,6 @@ rt:hd:Console/write_sync
 rt:frame#0
 rt:poll_check
 rt:cancel_check
-rt:cancel_leave
 rt:release_known
 rt:panic#0
 rt:panic_with

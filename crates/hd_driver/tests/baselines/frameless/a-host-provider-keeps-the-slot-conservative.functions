@@ -67,7 +67,6 @@ rt:cancel_child
 rt:frame#0
 rt:poll_check
 rt:cancel_check
-rt:cancel_leave
 rt:panic#1
 rt:panic#2
 rt:panic_with
