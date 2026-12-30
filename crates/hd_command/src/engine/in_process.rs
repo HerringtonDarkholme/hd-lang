@@ -38,12 +38,6 @@ pub(super) fn run(
     sampling: Option<&std::path::Path>,
     durable: Option<&super::DurableEngine>,
 ) -> Result<RunEnd, String> {
-    let _code = match image {
-        hd_run::artifact::Image::Wasm(_) => code_cache(),
-        hd_run::artifact::Image::Native(_) => None,
-    };
-    let mut config = host::EngineConfig::run(host.limits.wall_ms, sampling.is_some());
-    config.compilation_jobs = crate::default_jobs();
     let io = host::HostIo::process();
     let libraries = libraries(c);
     let module = match image {
@@ -61,7 +55,12 @@ pub(super) fn run(
         ..Default::default()
     };
     match image {
-        hd_run::artifact::Image::Wasm(wasm) => host::run_wasm(config, wasm, host, io, &options),
+        hd_run::artifact::Image::Wasm(wasm) => {
+            let _code = code_cache();
+            let mut config = host::EngineConfig::run(host.limits.wall_ms, sampling.is_some());
+            config.compilation_jobs = crate::default_jobs();
+            host::run_wasm(config, wasm, host, io, &options)
+        }
         // SAFETY: the CLI only passes an explicitly selected native
         // artifact or its own build/install output, held open for this run.
         // Its writers publish replacements instead of modifying existing

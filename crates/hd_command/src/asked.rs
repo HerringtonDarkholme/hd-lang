@@ -99,6 +99,23 @@ pub(crate) fn ask_of(kind: u8) -> Result<Ask, String> {
 /// The answer to `job`, or why it has none. `desk` has the program's session
 /// of a REPL.
 pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
+    let mut r = Reader::new(job);
+    let kind = r.str();
+    let answer = match without_stages(kind, &mut r) {
+        Some(answer) => answer,
+        None => with_stages().and_then(|()| compiled(kind, r, desk)),
+    };
+    // A std that cannot be read fails the command, whatever it found.
+    let unread = stdlib::errors();
+    if unread.is_empty() {
+        answer
+    } else {
+        Err(unread.join("\n"))
+    }
+}
+
+/// Has the driver run the compiler's stages, once.
+fn with_stages() -> Result<(), String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
     READY
         .get_or_init(|| {
@@ -108,22 +125,15 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             }
             crate::selfhost::install()
         })
-        .clone()?;
-    let mut r = Reader::new(job);
-    let answer = match r.str() {
-        "flags" => check_cmd::flags(&mut r),
-        "check" => deep(check_cmd::check, r.rest()),
-        "test kept" => test_cmd::kept(&mut r),
-        "test programs" => deep(test_cmd::programs, r.rest()),
-        "test keep" => test_cmd::keep(&mut r),
-        "test classes" => test_cmd::classes(&mut r),
-        "test frames" => deep(test_cmd::frames, r.rest()),
-        "test run" => test_run::here(&mut r),
-        "test node" => test_run::on_node(&mut r),
-        "tested" => test_run::tested(&mut r),
-        "test source" => test_cmd::source(&mut r),
+        .clone()
+}
+
+/// The answer to a job that asks nothing of the compiler, or `None` for one that
+/// may: a program that is built already starts without the stages.
+fn without_stages(kind: &str, r: &mut Reader<'_>) -> Option<Result<Vec<u8>, String>> {
+    Some(match kind {
         // Where std is, which hd reads itself.
-        "std" => whole(&r).and_then(|()| {
+        "std" => whole(r).and_then(|()| {
             let place = stdlib::place()?;
             let mut out = Writer::default();
             out.str(&place.root.to_string_lossy());
@@ -132,13 +142,8 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             out.hash(hd_driver::NATIVE_STD_HASH);
             Ok(out.bytes)
         }),
-        "doc" => deep(
-            |r| whole(&r).and_then(|()| check_cmd::check_std()),
-            r.rest(),
-        ),
-        "examples" => ide_examples(&mut r),
         // The files that this `hd` holds for the doc pages: the templates and `DOC_ASSETS`.
-        "page-files" => whole(&r).map(|()| {
+        "page-files" => whole(r).map(|()| {
             let mut out = Writer::default();
             out.len_of(&DOC_TEMPLATES);
             for (name, text) in DOC_TEMPLATES {
@@ -152,12 +157,10 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             }
             out.bytes
         }),
-        "analyze" => ide_analyze(&mut r),
-        "source" => ide_source(&mut r),
         // Forgets the project `root`, which has no open document.
         "close" => {
             let root = r.str();
-            whole(&r).map(|()| {
+            whole(r).map(|()| {
                 ide(|s| {
                     s.completed.take_if(|(of, _)| of == root);
                     s.refers.take_if(|(of, _)| of == root);
@@ -165,6 +168,51 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
                 Vec::new()
             })
         }
+        "write" => build::write(r),
+        "prebuilt" => build::prebuilt(r),
+        "paths" => build::paths(r),
+        "node" => crate::node::site(r),
+        // `hd`: the path of this program, which hashes it: it is the runner too.
+        "hd" => whole(r).map(|()| {
+            let hd = std::env::current_exe().unwrap_or_default();
+            let mut out = Writer::default();
+            out.str(&hd.to_string_lossy());
+            out.bytes
+        }),
+        "exec" => run::exec(r),
+        "sync-dir" => {
+            let path = r.str().to_owned();
+            whole(r).and_then(|()| {
+                hd_run::durable::files::sync_dir(std::path::Path::new(&path))
+                    .map(|()| Vec::new())
+                    .map_err(|e| e.to_string())
+            })
+        }
+        _ => return None,
+    })
+}
+
+/// The answer to a job of the compiler.
+fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, String> {
+    match kind {
+        "flags" => check_cmd::flags(&mut r),
+        "check" => deep(check_cmd::check, r.rest()),
+        "test kept" => test_cmd::kept(&mut r),
+        "test programs" => deep(test_cmd::programs, r.rest()),
+        "test keep" => test_cmd::keep(&mut r),
+        "test classes" => test_cmd::classes(&mut r),
+        "test frames" => deep(test_cmd::frames, r.rest()),
+        "test run" => test_run::here(&mut r),
+        "test node" => test_run::on_node(&mut r),
+        "tested" => test_run::tested(&mut r),
+        "test source" => test_cmd::source(&mut r),
+        "doc" => deep(
+            |r| whole(&r).and_then(|()| check_cmd::check_std()),
+            r.rest(),
+        ),
+        "examples" => ide_examples(&mut r),
+        "analyze" => ide_analyze(&mut r),
+        "source" => ide_source(&mut r),
         "session" => {
             let (engine, terminal) = (build::engine(&mut r)?, flag(&mut r));
             let program = taken(&mut r)?;
@@ -194,36 +242,9 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "granted" => granted(&mut r),
         "module" => deep(build::module, r.rest()),
         "package" => deep(build::package, r.rest()),
-        "write" => build::write(&mut r),
         "native" => build::native(&mut r),
-        "prebuilt" => build::prebuilt(&mut r),
-        "paths" => build::paths(&mut r),
-        "node" => crate::node::site(&mut r),
-        // `hd`: the path of this program, which hashes it: it is the runner too.
-        "hd" => whole(&r).map(|()| {
-            let hd = std::env::current_exe().unwrap_or_default();
-            let mut out = Writer::default();
-            out.str(&hd.to_string_lossy());
-            out.bytes
-        }),
-        "exec" => run::exec(&mut r),
         "resume" => durable::resume(&mut r),
-        "sync-dir" => {
-            let path = r.str().to_owned();
-            whole(&r).and_then(|()| {
-                hd_run::durable::files::sync_dir(std::path::Path::new(&path))
-                    .map(|()| Vec::new())
-                    .map_err(|e| e.to_string())
-            })
-        }
         kind => Err(format!("the compiler has no job `{kind}`")),
-    };
-    // A std that cannot be read fails the command, whatever it found.
-    let unread = stdlib::errors();
-    if unread.is_empty() {
-        answer
-    } else {
-        Err(unread.join("\n"))
     }
 }
 

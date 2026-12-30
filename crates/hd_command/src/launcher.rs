@@ -85,7 +85,7 @@ fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     let contract = hd_host_abi::schema::from_wasm(&native.metadata)?.unwrap_or_default();
     let host = setup(&contract, args);
     let io = hd_host::HostIo::process();
-    let end = native::command(&image, &contract, &host, io, &Arc::default())?;
+    let end = native::command(native, &contract, &host, io, &Arc::default())?;
     Ok((end, crate::asked::run::next()))
 }
 
