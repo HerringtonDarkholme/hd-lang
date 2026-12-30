@@ -843,6 +843,8 @@ parseline(PState ps)
 				 * returns comes with zeros above */
 				s = str(c->sym.id);
 				imm = s[0] == 'f' && isdigit((uchar)s[1]);
+				if (strcmp(s, "memmove") == 0)
+					imm = MoveCall;
 			}
 		}
 		parserefl(1);
