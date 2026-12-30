@@ -69,7 +69,7 @@ struct Names['a]:
     # The size of its frame, if it runs over one.
     size: u32? = .None
     # Why it counts what it counts now.
-    why: Reason = .Conservative("drop")
+    why: Reason? = .None
 
 ## Whether the functions of the link are written for the machine.
 pub fn native(em: &Em) -> bool:
@@ -595,16 +595,21 @@ impl['a] Program for Names['a]:
             "counted reference"
         else:
             self.em.link.shown(t).subject
+        let said: Reason? = match &self.why:
+            .Some(why) => .Some(why.clone())
+            .None if i != NONE => own.reason_at(self.em, i)
+            _ => .None
+        why := said.unwrap_or(Reason.Conservative("drop"))
         self.names.notes[at] = wasm.Note {
             action: if retain: .Retain else: .Release,
             subject,
-            reason: self.why.clone(),
+            reason: why,
             source: true,
         }
         at
 
     fn because(&mut self, why: u32) -> void:
-        self.why = own.from_word(why)
+        self.why = if why == NONE: .None else: .Some(own.from_word(why))
 
     fn native(&self) -> bool:
         self.native

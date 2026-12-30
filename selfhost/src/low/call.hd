@@ -412,5 +412,5 @@ fn method(l: &mut Lower, i: u32, to: &DynCall, given: &List[u32]) -> Result[void
         address(l, found.values[0], false, false)
     provider.release(l, i)
 
-fn says(l: &Lower, i: u32, t: u8) -> bool:
-    l.facts.stated.reason(i, t, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0).is_some()
+fn says(l: &mut Lower, i: u32, t: u8) -> bool:
+    l.states(i, t, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0)

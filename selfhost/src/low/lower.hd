@@ -152,7 +152,8 @@ pub trait Program:
     ## The same of a call that counts a value of type `t`, or a reference where that is
     ## `NONE`, of which it takes `width` values.
     fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32
-    ## Has the counts from here on be for the reason `why` (`pkg.tir.count`).
+    ## Has the counts from here on be for the reason `why` (`pkg.tir.count`), or where
+    ## that is `NONE` for the one that their instruction says.
     fn because(&mut self, why: u32) -> void
     ## Whether the function is written for the machine, and not as Wasm.
     fn native(&self) -> bool
@@ -645,11 +646,8 @@ impl['a] Lower['a]:
         count(self, t, &.Values(old), false, self.facts.stated.starts(i))
 
     # Whether `Store` `i` gives up the count that its place holds.
-    pub fn releases(&self, i: u32) -> bool:
-        (
-            self.counting
-            && self.facts.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_RESULT, 0).is_some()
-        )
+    pub fn releases(&mut self, i: u32) -> bool:
+        self.counting && self.states(i, tag.RELEASE, AT_OPERATION, PART_RESULT, 0)
 
     # Writes the `t` value `vs` in place `at`.
     pub fn assign(&mut self, at: &At, t: u32, vs: &List[u32]) -> Result[void, string]:
@@ -1074,9 +1072,20 @@ impl['a] Lower['a]:
     ## The code that follows is instruction `i`'s.
     pub fn at_inst(&mut self, i: u32) -> void:
         self.now = i
-        # One that the source has no place for is where the code before it is.
-        if self.f.here.is_some() && self.b.syn.get(usize(i)).unwrap_or(NONE) != NONE:
-            self.f.here = .Some(i)
+        if self.f.here.is_some():
+            # One that the source has no place for is where the code before it is.
+            if self.b.syn.get(usize(i)).unwrap_or(NONE) != NONE && self.b.anchor(i) != NONE:
+                self.f.here = .Some(i)
+            self.program.because(NONE)
+
+    ## Whether instruction `i` states a count of tag `t` at `at`, of its `part`
+    ## numbered `index`: the counts from here on are for its reason.
+    pub fn states(&mut self, i: u32, t: u8, at: u32, part: u32, index: u32) -> bool:
+        match self.facts.stated.reason(i, t, at, part, index):
+            .Some(why) =>
+                self.program.because(why)
+                true
+            .None => false
 
     fn inst(&mut self, i: u32) -> Result[void, string]:
         self.at_inst(i)

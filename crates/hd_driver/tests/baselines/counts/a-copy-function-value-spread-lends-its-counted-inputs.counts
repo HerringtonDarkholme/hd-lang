@@ -8,4 +8,5 @@ app/main/spread
   release (List[string], usize) (last use)
   release fn(List[string], usize) -> usize (last use)
 == @build: native release
-no count operations
+app/main/spread
+  release (List[string], usize) (last use)
