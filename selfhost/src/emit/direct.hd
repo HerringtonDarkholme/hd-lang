@@ -1,0 +1,716 @@
+## An instance's function in the low-level IR (`pkg.low`), for the native
+## engine: its unit holds the stored form in place of the code that a link
+## patches, and the instructions that name what the function names after it, one
+## for each. So a link numbers a function, a static address or a variable of the
+## instance's in both forms alike, as an object file's relocations do whatever
+## its code is.
+##
+## The functions beside a waiting one's body (`pkg.low.beside`) are written in that IR
+## for both backends: for the other one, Wasm is written of it (`pkg.low.wasm`).
+##
+## Cost: a walk of the body, and one of what it was made to.
+use pkg.emit.cell
+use pkg.emit.closure
+use pkg.emit.constant
+use pkg.emit.constant.Piece
+use pkg.emit.code.{ABSOLUTE, F32, F64, I32, I64, V128, new_code}
+use pkg.emit.drive
+use pkg.emit.dyn_value
+use pkg.emit.emitter.Em
+use pkg.emit.frame.EXHAUSTED
+use pkg.emit.kernel.runs
+use pkg.emit.layout.{COUNTED, Cx, HEADER, LOCAL}
+use pkg.emit.once as onces
+use pkg.emit.op
+use pkg.emit.op.{plain, with}
+use pkg.emit.own
+use pkg.emit.place
+use pkg.emit.request.{
+    CHECKED,
+    COINDUCTIVE,
+    HELD,
+    HELD_ACTIVE,
+    NATIVE,
+    OPTIMIZED,
+    ORIGINS,
+    READY,
+    ROW_PARAMS,
+    SUSPENDS,
+    THREADS,
+}
+use pkg.emit.runtime.Runtime
+use pkg.emit.slots.Slots
+use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Reason, Sym, TypeIdParts}
+use pkg.emit.unit.{Address, Count, CountAction, CountOrigin, Func, Ins, LOW, Of, Packed, Site}
+use pkg.hash.xxh3.Hash128
+use pkg.link.wide.{counts, lowered as passed}
+use pkg.low.beside
+use pkg.low.beside.Beside
+use pkg.low.func as low
+use pkg.low.call.{Callee, Target}
+use pkg.low.held.{Frame, held}
+use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
+use pkg.low.once.Once
+use pkg.low.runtime.{For, Rt, over as builder}
+use pkg.low.stored.{small, stored}
+use pkg.low.suspend.Cold
+use pkg.low.wasm
+use pkg.low.wide
+use pkg.tir.body.{Body, KIND_INIT}
+use pkg.types.intern.NONE
+use std.mem.replace
+
+struct Names['a]:
+    em: &'a mut Em
+    names: wasm.Names = wasm.Names {}
+    # Whether the function is for the machine.
+    native: bool
+    # The size of its frame, if it runs over one.
+    size: u32? = .None
+    # Why it counts what it counts now.
+    why: Reason? = .None
+
+## Whether the functions of the link are written for the machine.
+pub fn native(em: &Em) -> bool:
+    em.link.on(NATIVE)
+
+## Writes the function that [`Em.function`] started, which never waits.
+pub fn write(em: &mut Em) -> Result[void, string]:
+    s := shape(em)?
+    function(em, &s)
+
+## Writes the functions of the instance that [`Em.function`] started, whose body may
+## wait: that body, which runs over a frame, and those beside it.
+pub fn waiting(em: &mut Em) -> Result[void, string]:
+    let mut frame = frame(em)?
+    name := em.code.f.name.clone()
+    transfers := replace(&mut em.asked.transfers, [])
+    # The body's places are its own past the ones that a cold frame has.
+    frame.settle(frame.start)
+    frame.stores = stores(em)
+    em.code.unit.edits.push(.Frame(em.key, frame.size))
+    if em.asked.flags & HELD != 0:
+        em.code.f = held_there(em, &frame, &transfers, &name)?
+    else:
+        over(em, &frame)?
+    body := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
+    id := em.code.symbol(.Part(em.key, .Body))
+    em.code.unit.defines.push((id, body))
+    besides(em, frame, transfers, &name)
+
+# The body, over `frame`; one that always completes at once is a plain function,
+# over none.
+fn over(em: &mut Em, frame: &Frame) -> Result[void, string]:
+    let mut s = shape(em)?
+    if em.asked.flags & READY == 0:
+        s.frame = .Some(frame.clone())
+    else:
+        _ := em.code.f.params.remove(0)
+        _ := em.code.f.results.pop()
+    function(em, &s)
+
+# What the function of the instance being written is, besides its code.
+fn shape(em: &mut Em) -> Result[Shape, string]:
+    of := &em.asked
+    let mut s = Shape { params: em.facts.params.clone(), result: of.ret }
+    if em.sub != 0:
+        made := em.facts.made_by[usize(em.sub)]
+        s = Shape {
+            sub: em.sub,
+            params: em.b.sub_param_locals(usize(em.sub)),
+            context: true,
+            result: em.link.cx.function(em.ty_of(made))?._1,
+        }
+    else:
+        s.providers = of.row.len()
+        s.context = of.flags & ROW_PARAMS != 0
+        s.gives = em.census.gives_there && !em.susp.on
+    if em.susp.on:
+        s.plan = em.susp.plan
+    .Ok(s)
+
+## What the frame of the waiting function that is about to be written holds before its
+## body starts.
+pub fn frame(em: &mut Em) -> Result[Frame, string]:
+    s := shape(em)?
+    let (b, facts, key, ready) = (em.b, em.facts, em.key, em.asked.flags & READY != 0)
+    let mut names = Names { em, native: false }
+    held(&mut names, &*b, &*facts, &s, key, ready)
+
+# The functions beside a body.
+enum Which:
+    Poll
+    Cancel
+    Drop
+    Lent
+    Cold
+
+## Writes the functions beside the waiting one whose frame is `frame`, and leaves the
+## one that makes a cold frame, the unit's own, in `em.code.f`. `transfers` says which
+## parameters arrive with their count, and `name` is the function's.
+##
+## Cost: O(parameters, captures and flags), as `pkg.low.beside` says.
+pub fn besides(
+    em: &mut Em,
+    frame: Frame,
+    transfers: List[bool],
+    name: &string,
+) -> Result[void, string]:
+    ready := em.asked.flags & READY != 0
+    lent := !frame.referents.is_empty()
+    w := Beside { b: em.b, facts: em.facts, shape: shape(em)?, frame, transfers, ready }
+    let mut all: List[(Part, Which, string)] = [
+        (.Poll, .Poll, "$name.poll"),
+        (.Drop, .Drop, "$name.drop"),
+    ]
+    if !ready:
+        all.push((.Cancel, .Cancel, "$name.cancel"))
+    if lent:
+        all.push((.Lent, .Lent, "$name.lent"))
+    for (part, which, shown) in all:
+        id := em.code.symbol(.Part(em.key, part))
+        made := one_beside(em, &w, &which, shown)?
+        em.code.unit.defines.push((id, made))
+    em.code.f = one_beside(em, &w, &.Cold, name.clone())?
+    .Ok(())
+
+## The body of a call that a runtime's scenario holds.
+pub fn held_there(
+    em: &mut Em,
+    frame: &Frame,
+    transfers: &List[bool],
+    name: &string,
+) -> Result[Func, string]:
+    ready := em.asked.flags & READY != 0
+    w := Beside {
+        b: em.b,
+        facts: em.facts,
+        shape: shape(em)?,
+        frame: frame.clone(),
+        transfers: transfers.clone(),
+        ready,
+    }
+    em.code.f = Func { memory64: em.link.cx.wasm64 }
+    em.trace()
+    native := native(em)
+    let mut names = Names { em, native }
+    f := beside.held_body(&w, &mut names)?
+    .Ok(written(names, name.clone(), f))
+
+fn one_beside(em: &mut Em, w: &Beside, which: &Which, name: string) -> Result[Func, string]:
+    em.code.f = Func { memory64: em.link.cx.wasm64 }
+    em.no_frames()
+    em.trace()
+    native := native(em)
+    flags := em.asked.flags
+    let mut names = Names { em, native }
+    f := match which:
+        .Poll =>
+            if flags & HELD != 0:
+                beside.held_poll(w, &mut names, flags & HELD_ACTIVE != 0)?
+            else:
+                beside.poll(w, &mut names)?
+        .Cancel => beside.cancel(w, &mut names)?
+        .Drop => beside.drop(w, &mut names)?
+        .Lent => beside.cold(w, &mut names, true)?
+        .Cold => beside.cold(w, &mut names, false)?
+    .Ok(written(names, name, f))
+
+## A function of no body: `f` has its name, its parameters and its results, and `write`
+## builds its code.
+pub fn made(em: &mut Em, f: Func, write: fn(&mut Rt) -> void) -> Func:
+    machine := native(em)
+    program := For {
+        memory64: em.link.cx.wasm64,
+        native: machine,
+        in_place: machine && em.link.on(OPTIMIZED) && !em.link.on(CHECKED),
+        retains: em.link.runtime.retain,
+    }
+    let mut code = replace(&mut em.code, new_code("", [], [], false))
+    name := f.name.clone()
+    code.f = f
+    let mut b = builder(code, program)
+    write(&mut b)
+    let (f, names, code) = b.built()
+    em.code = code
+    written(Names { em, names, native: machine }, name, f)
+
+# The function `f` that asked for `names`, for the machine or in Wasm.
+fn written(names: Names, name: string, f: low.Func) -> Func:
+    let mut names = names
+    class := fn(ty: &low.Ty) -> u8:
+        match ty:
+            .I32 => I32
+            .I64 => I64
+            .F32 => F32
+            .F64 => F64
+            .V128 => V128
+            .Ptr => I32
+    word := names.em.code.ptr()
+    names.em.code.f.name = name
+    names.em.code.f.params = [for t in &f.params => if *t == .Ptr: word else: class(t)]
+    names.em.code.f.results = [for t in &f.results => if *t == .Ptr: word else: class(t)]
+    if names.native:
+        names.keep(f)
+    else:
+        if f.op.contains(&low.Op.Slot):
+            names.stack()
+        names.em.code.f.origin_at = names.em.code.f.origin_root
+        wasm.write(&f, &names.names, &mut names.em.code)
+    replace(&mut names.em.code.f, Func { memory64: names.em.link.cx.wasm64 })
+
+# Whether a type of the body is a local reference to what holds one, or holds one
+# itself: only through those may a call write one argument where another leads.
+fn stores(em: &mut Em) -> bool:
+    b := em.b
+    let mut seen: Map[u32, bool] = {}
+    for tys in [&b.local_ty, &b.ty]:
+        for t in tys:
+            if *t == NONE || seen.contains_key(t):
+                continue
+            seen[*t] = true
+            of := match em.link.cx.stripped(*t):
+                .Ref(target, _, _) => target
+                _ => *t
+            if em.link.cx.holds(of, LOCAL):
+                return true
+    false
+
+fn function(em: &mut Em, shape: &Shape) -> Result[void, string]:
+    b := em.b
+    let (facts, counting) = (em.facts, em.counting)
+    let mut names = Names { em, native: true }
+    made := to_low(b, facts, &mut names, counting, shape)?
+    names.keep(made)
+    .Ok(())
+
+impl['a] Names['a]:
+    # Stores `whole`, a function for the machine, as the one being written.
+    fn keep(&mut self, whole: low.Func) -> void:
+        let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
+        f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
+        let mut code: List[u8] = []
+        if f.op.contains(&low.Op.Slot):
+            small(&mut code, u64(self.names.from.len()) + 1)
+            self.stack()
+        else:
+            code.push(0)
+        code.append(&mut stored(&f))
+        # No locals of Wasm's.
+        let mut bytes: List[u8] = [0, LOW]
+        small(&mut bytes, u64(code.len()))
+        bytes.append(&mut code)
+        end := u32(bytes.len())
+        if self.em.link.on(ORIGINS):
+            self.trace(&f)
+        names := replace(&mut self.names.ins, [])
+        to := &mut self.em.code.f
+        to.origins = .Some([for _ in &names => .Some(end)])
+        to.body = names
+        to.packed = .Some(Packed { bytes, head: 1, locals: 0 })
+        to.coalesced = true
+        to.cleaned = true
+        match self.size:
+            .Some(n) =>
+                key := self.em.key
+                for e in &mut self.em.code.unit.edits:
+                    match e:
+                        .Frame(of, _) if of == key => *e = .Frame(of, n)
+                        _ => pass
+            .None => pass
+
+    # Notes for tools where each instruction of `f` is from, and what those that
+    # count do, as [`Func.push`](pkg.emit.unit.Func) and `note_count` do for Wasm's.
+    #
+    # Cost: O(instructions), and the copies around each.
+    fn trace(&mut self, f: &low.Func) -> void:
+        let mut origins: List[u32?] = []
+        # Neighbours are often from one place.
+        let last = NONE
+        let own: u32? = .None
+        for i in 0..f.op.len():
+            at := f.from.get(i).unwrap_or(NONE)
+            if at != last:
+                last = at
+                own = if at == NONE: .None else: self.em.own_anchor(at)
+            origins.push(own)
+        to := &mut self.em.code
+        to.f.origins_before_opt = origins.clone()
+        base := to.f.count_origin_base.unwrap_or(0)
+        for i in 0..f.op.len():
+            if f.op[i] != .Call:
+                continue
+            note := match self.names.notes.get(&u32(f.imm[i])).map(fn(n): n.clone()):
+                .Some(note) => note
+                .None =>
+                    action := match self.names.of(f.imm[i]).first():
+                        .Some(.Call(id, _)) => to.count_action(id)
+                        _ => .None
+                    let .Some(action) = action else:
+                        continue
+                    reason := Reason.Conservative("drop")
+                    wasm.Note { action, subject: "counted reference", reason, source: true }
+            to.f.count_origin_base = .Some(base)
+            at := base + u32(to.f.count_origins.len())
+            to.f.count_origins.push(
+                CountOrigin {
+                    origin: origins[i],
+                    site: to.f.count_sites,
+                    action: note.action,
+                    subject: note.subject,
+                    reason: note.reason,
+                    inlined: false,
+                },
+            )
+            to.f.count_sites += 1
+            origins[i] = .Some(at)
+        to.f.low_origins = origins
+
+    # The three names of the program's stack, which come last.
+    fn stack(&mut self) -> void:
+        top := self.em.code.global(.Stack)
+        limit := self.em.code.global(.StackLimit)
+        _ := self.name(.GlobalGet(top))
+        _ := self.name(.GlobalGet(limit))
+        _ := self.call(.Helper(.Panic(EXHAUSTED)))
+
+    fn name(&mut self, i: Ins) -> u32:
+        self.names.add([i])
+
+    # The name of a call of `s` from the instruction being lowered.
+    fn call(&mut self, s: Sym) -> u32:
+        id := self.em.code.symbol(s)
+        self.name(.Call(id, Site { at: self.em.code.f.at, tail: false }))
+
+    fn address(&mut self, at: DataAddr) -> u32:
+        if at.data == ABSOLUTE:
+            return self.name(.Op(with(op.I32_CONST, u64(at.offset))))
+        self.em.code.f.mark_static(at)
+        self.name(.Static(at))
+
+    # The address that names a top-level binding's memory.
+    fn slot(&mut self, at: &Address) -> u32:
+        match at:
+            .Static(at) => self.address(at)
+            .Binding(key) =>
+                id := self.em.code.global(.Binding(key))
+                self.name(.GlobalGet(id))
+
+    fn word(&mut self, p: &Piece) -> Word:
+        match p:
+            .Bits(bits) => .Bits(bits)
+            .Addr(at) => .Named(self.address(at))
+            .Pending(at) =>
+                self.em.code.f.name_static(at)
+                .Named(self.name(.Static(at)))
+
+impl['a] Program for Names['a]:
+    fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]:
+        self.em.anchor_at(i)
+        calls := self.em.calls
+        let first: u64? = .None
+        let forbids = false
+        c := match calls.get(&i):
+            .Some(.Call(c)) => c
+            .Some(.CrossingNumber(c, number)) =>
+                first = .Some(number)
+                c
+            .Some(.Default(c, bracket)) =>
+                forbids = bracket
+                c
+            .Some(.ConstDefault(bits)) => return .Ok(.Number(bits))
+            .Some(.Dyn(.Some(to))) => return .Ok(.Method(to))
+            .Some(.Dead) => return .Ok(.Dead)
+            _ => return .Err("a call of another kind")
+        at := match &c.kind:
+            .Intrinsic(key, targs) =>
+                if key == "threads_reachable":
+                    return .Ok(.Number(if self.em.link.on(THREADS): 1 else: 0))
+                return .Ok(.Intrinsic(key.clone(), targs.clone()))
+            .Builtin(t, which, reads, _) =>
+                return match which:
+                    .Some(o) => .Ok(.Builtin(t, o, reads))
+                    .None => .Err("a builtin of no number")
+            .Instance(at) => at
+        to := &self.em.link.callees[usize(at)]
+        if to.flags & SUSPENDS != 0:
+            cold := Cold {
+                key: to.key,
+                transfers: to.transfers.clone(),
+                ready: to.flags & READY != 0,
+            }
+            return .Ok(.Cold(cold))
+        let (key, gives, params) = (to.key, to.gives_block, to.params.clone())
+        lent := c.lends | to.promoted
+        owned := [for k in 0..params.len() => (
+            (k >= 64 || (lent >> u64(k)) & 1 == 0)
+            && self.em.link.cx.holds(params[k], COUNTED)
+        )]
+        symbol := self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))
+        itself := key == self.em.key
+        .Ok(.Function(Callee { symbol, ret: c.ret, params, owned, gives, itself, first, forbids }))
+
+    fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[Binding, string]:
+        h := self.em.link.paths.hash(def)
+        classes := self.em.classes_of(t)?
+        match self.em.link.constants.get(&h).copied():
+            .Some(bits) if !lies && classes.len() == 1 && !self.em.link.cx.is_block(t) =>
+                return .Ok(.Number(bits))
+            _ => pass
+        match self.em.link.addressed.get(&h).map(fn(at): at.clone()):
+            .Some(at) => return .Ok(.At(self.slot(&at)))
+            .None => pass
+        if self.em.link.cx.is_block(t):
+            return .Err("a block in no place")
+        let mut parts: List[u32] = []
+        for k in 0..classes.len():
+            parts.push(self.em.code.global(.Storage(h, u32(k), classes[k])))
+        .Ok(.Parts(parts))
+
+    fn variable(&mut self, id: u32, writes: bool) -> u32:
+        self.name(if writes: .GlobalSet(id) else: .GlobalGet(id))
+
+    fn stored(&mut self, def: u32, t: u32) -> Result[void, string]:
+        h := self.em.link.paths.hash(def)
+        slot := self.em.link.addressed.get(&h).map(fn(at): at.clone())
+        place.note_stored(self.em, h, t, &slot)
+
+    fn global(&mut self, g: Global) -> u32:
+        self.em.code.global(g)
+
+    fn text(&mut self, k: usize?, text: &string) -> Result[u32, string]:
+        at := match k:
+            .Some(k) => self.em.code.literal(u64(k), text)
+            .None => self.em.code.string_data(text.clone().to_utf8())
+        .Ok(self.address(at))
+
+    fn room(&mut self, size: u32) -> u32:
+        at := self.em.code.static_slot(size, 8)
+        self.address(at)
+
+    fn once(&mut self, t: u32) -> Result[Once, string]:
+        em := &mut *self.em
+        if onces.flagged(em):
+            cell := onces.flag(em)
+            return .Ok(.Flagged(em.code.global(cell)))
+        if !onces.applies(em):
+            return .Ok(.Always)
+        let results: List[u8] = if em.link.cx.is_block(t):
+            [em.code.ptr()]
+        else:
+            (*em.classes_of(t)?).clone()
+        onces.note_kept(em, &results, t)?
+        let mut values: List[u32] = []
+        for k in 0..=results.len():
+            cell := onces.global(em, &results, k)
+            values.push(em.code.global(cell))
+        done := values.pop().ok_or("no variable")?
+        .Ok(.Kept(values, done, onces.note()))
+
+    fn starts(&mut self) -> Result[List[Start], string]:
+        let mut out: List[Start] = []
+        if self.em.b.kind != KIND_INIT:
+            return .Ok(out)
+        aggregates := replace(&mut self.em.asked.aggregates, [])
+        for v in &aggregates:
+            s := constant.aggregate(self.em, v)?
+            for f in &s.fresh:
+                out.push(.Bytes(self.address(f.room), self.address(f.pristine), f.len))
+            for k in 0..s.parts.len():
+                let (part, leaf) = s.parts[k].clone()
+                word := self.word(&part)
+                out.push(
+                    match &s.slot:
+                        .Some(at) => .Data(self.slot(&at), leaf, word)
+                        .None =>
+                            id := self.em.code.global(.Storage(s.binding, u32(k), leaf.val))
+                            .Variable(id, leaf, word)
+                )
+        for (h, t, bits) in &replace(&mut self.em.asked.consts, []):
+            let .Some(slot) = self.em.link.addressed.get(&h).map(fn(at): at.clone()) else:
+                continue
+            match place.memory(self.em, t)?.leaves.first():
+                .Some(leaf) => out.push(.Data(self.slot(&slot), leaf, .Bits(bits)))
+                .None => pass
+        .Ok(out)
+
+    fn helper(
+        &mut self,
+        i: u32,
+        key: &string,
+        args: &List[u32],
+    ) -> Result[(u32, List[(usize, usize)]), string]:
+        found := match runs(self.em, key, args):
+            .None => drive.runs(self.em, i, key, args)?
+            .Some(found) => Option.Some(found)
+        let (h, parts) = found.ok_or("the runtime's $key")?
+        self.em.anchor_at(i)
+        .Ok((self.call(.Helper(h)), parts))
+
+    fn known(&mut self, v: u32) -> bool?:
+        self.em.guards.value(v, self.em.link.on(THREADS))
+
+    fn stops(&mut self, i: u32, why: string) -> u32:
+        self.em.anchor_at(i)
+        self.call(.Helper(.Panic(why)))
+
+    fn cx(&mut self) -> &mut Cx:
+        &mut self.em.link.cx
+
+    fn on(&self, bit: u32) -> bool:
+        self.em.link.on(bit)
+
+    fn symbol(&mut self, i: u32, s: Sym) -> u32:
+        self.em.anchor_at(i)
+        self.call(s)
+
+    fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32:
+        self.em.anchor_at(i)
+        if self.native && !self.em.link.on(ORIGINS):
+            return self.call(s)
+        at := match of:
+            .Some(of) if !self.native =>
+                count := Count { to: self.em.code.symbol(s), width: u16(width), retain, of }
+                self.name(.CallCount(count, Site { at: self.em.code.f.at, tail: false }))
+            # A release that runs hooks, and any of the machine's.
+            _ => self.call(s)
+        subject := if t == NONE || !self.em.link.on(ORIGINS):
+            "counted reference"
+        else:
+            self.em.link.shown(t).subject
+        let said: Reason? = match &self.why:
+            .Some(why) => .Some(why.clone())
+            .None if i != NONE => own.reason_at(self.em, i)
+            _ => .None
+        why := said.unwrap_or(Reason.Conservative("drop"))
+        self.names.notes[at] = wasm.Note {
+            action: if retain: .Retain else: .Release,
+            subject,
+            reason: why,
+            source: true,
+        }
+        at
+
+    fn because(&mut self, why: u32) -> void:
+        self.why = if why == NONE: .None else: .Some(own.from_word(why))
+
+    fn native(&self) -> bool:
+        self.native
+
+    fn runtime(&self) -> Runtime:
+        self.em.link.runtime.clone()
+
+    fn way(&mut self, t: u32, of: u8, retain: bool) -> Result[Counted, string]:
+        em := &mut *self.em
+        em.counts.one(&mut em.link.cx, &mut em.code.unit.shims, t, of, retain)
+
+    fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]:
+        em := &mut *self.em
+        em.counts.in_place(&mut em.link.cx, &mut em.code.unit.shims, t, of, retain)
+
+    fn float_op(&self, which: usize) -> Result[Sym, string]:
+        key := self.em.link.float_ops[which].ok_or("a float operator collection did not reach")?
+        .Ok(.Inst(key))
+
+    fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:
+        cell.slots_of(self.em, t)
+
+    fn cell_glue(&mut self, t: u32) -> Result[Sym?, string]:
+        m := place.memory(self.em, t)?
+        cell.cell_glue(self.em, t, &*m)
+
+    fn static_cell(&mut self, l: u32) -> Result[u32, string]:
+        at := cell.static_place(self.em, l)?
+        .Ok(self.address(at))
+
+    fn counted(&mut self, t: u32) -> Result[Counted, string]:
+        em := &mut *self.em
+        em.counts.glue(&mut em.link.cx, &mut em.code.unit.shims, t)
+
+    fn descriptor(&mut self, glue: Sym, cyclic: bool, recursive: bool) -> u32:
+        id := self.em.code.symbol(glue)
+        flags := if cyclic: cell.CYCLIC + 1 else: 1u32
+        let mut of: List[Ins] = [
+            .Glue(id),
+            .Op(with(op.I32_CONST, u64(flags))),
+            .Op(plain(op.I32_ADD)),
+        ]
+        if cyclic || recursive:
+            of.push(.DrainGlue(id))
+        self.names.add(of)
+
+    fn constant(&mut self, r: u32) -> Result[u32, string]:
+        at := place.constant(self.em, r)?
+        .Ok(self.address(at))
+
+    fn empty_buffer(&mut self) -> u32:
+        at := self.em.code.empty_data(HEADER)
+        self.address(at)
+
+    fn printed(&self, t: u32) -> string:
+        self.em.link.printed(t)
+
+    fn record(&mut self, bytes: List[u8], align: u32) -> u32:
+        at := self.em.code.record(bytes, align, [])
+        self.address(at)
+
+    fn signature(&mut self, i: u32, params: List[u8], results: List[u8]) -> u32:
+        self.em.anchor_at(i)
+        word := if self.em.link.cx.wasm64: I64 else: I32
+        many := counts(u32(params.len()), u32(results.len()))
+        let (params, results) = if many: passed(&params, &results, word) else: (params, results)
+        of := self.em.code.signature(params, results)
+        self.name(.CallIndirect(of, Site { at: self.em.code.f.at, tail: false }))
+
+    fn code_of(&self, i: u32) -> Sym?:
+        calls := self.em.calls
+        match calls.get(&i):
+            .Some(.Closure(key)) => .Some(.Inst(key))
+            .Some(.KnownClosure(key)) => .Some(.Inst(key))
+            _ => .None
+
+    fn table_slot(&mut self, code: Sym) -> u32:
+        id := self.em.code.symbol(code)
+        self.name(.TableSlot(id))
+
+    fn function_value(&mut self, code: Sym) -> u32:
+        at := self.em.code.object_of(code)
+        self.name(.VTable(at))
+
+    fn function(&mut self, t: u32) -> Result[(List[u32], u32, bool), string]:
+        let (list, result, suspends) = self.em.link.cx.function(t)?
+        .Ok((self.em.link.cx.pool.list_items(list), result, suspends))
+
+    fn adapter(&mut self, i: u32, a: u32) -> Result[Sym, string]:
+        closure.adapter(self.em, i, a)
+
+    fn key(&mut self, k: u32) -> u64:
+        self.em.link.key_id(k)
+
+    fn makes_vtable(&self, i: u32) -> bool:
+        calls := self.em.calls
+        match calls.get(&i):
+            .Some(.VTable(_)) => true
+            _ => false
+
+    fn vtable(&mut self, i: u32, from: u32) -> u32:
+        at := self.em.code.table_of(i, from)
+        self.name(.VTable(at))
+
+    fn widening(&mut self, from: u32, to: u32) -> List[u32]?:
+        dyn_value.widening(self.em, from, to)
+
+    fn driven(&self, i: u32) -> (u32, List[u32])?:
+        on := drive.block_on_of(&*self.em, i)?
+        .Some((on, drive.closed_before(&*self.em, i, on)))
+
+    fn frame_size(&mut self, size: u32) -> void:
+        self.size = .Some(size)
+
+    fn type_parts(&self, t: u32) -> Result[TypeIdParts, string]:
+        dyn_value.parts(&*self.em, t)
+
+    fn inspectable(&mut self, t: u32) -> (Hash128, List[u32])?:
+        let signed = self.em.link.signed.as_mut()?
+        steps := signed.inspectable(t)?
+        .Some((signed.inspectable_family(), steps))

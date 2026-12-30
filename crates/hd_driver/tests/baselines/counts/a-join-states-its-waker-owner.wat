@@ -546,7 +546,7 @@
     global.set $stack
     return
   )
-  (func $both.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $both.poll (param $t0 i32) (result i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 7 |     join!(a, b)
     local.get $t0
     call $rt:poll_check
@@ -576,66 +576,21 @@
     i32.and
     i32.store $heap offset=12
     local.get $t1
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
-      local.get $t3
-      local.get $t2
+      i32.const 0
+      i32.const 0
+      i32.const 0
       return
     end
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    return
-  )
-  (func $both.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
-    ;; 7 |     join!(a, b)
-    global.get $ab_seen
-    i32.const 0
-    global.set $ab_seen
-    local.set $t0
-    block
-      local.get $t1
-      call $rt:cancel_check
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.load $heap offset=8
-      i32.eqz
-      br_if 0
-      local.get $t1
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 16
-      i32.or
-      i32.store $heap offset=12
-      local.get $t1
-      i32.const 0
-      i32.const 0
-      call $both'1
-      local.set $t2
-      drop
-      drop
-      local.get $t2
-      i32.eqz
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const -17
-        i32.and
-        i32.store $heap offset=12
-      end
-    end
-    local.get $t1
     local.get $t0
-    call $rt:cancel_leave
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t3
+    local.get $t2
   )
   (func $both.drop (param $t0 i32) (local $t1 i32)
     ;; 7 |     join!(a, b)
@@ -677,6 +632,47 @@
         end
       end
     end
+  )
+  (func $both.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
+    ;; 7 |     join!(a, b)
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
+    local.set $t0
+    local.get $t1
+    call $rt:cancel_check
+    if
+      local.get $t1
+      i32.load $heap offset=8
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 16
+        i32.or
+        i32.store $heap offset=12
+        local.get $t1
+        i32.const 0
+        i32.const 0
+        call $both'1
+        local.set $t2
+        drop
+        drop
+        local.get $t2
+        i32.eqz
+        if
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const -17
+          i32.and
+          i32.store $heap offset=12
+        end
+      end
+    end
+    local.get $t1
+    local.get $t0
+    call $rt:cancel_leave
   )
   (func $both'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 7 |     join!(a, b)

@@ -1,0 +1,282 @@
+## Strings: concatenations, slices, characters and equalities, of values that are
+## an address and a length. Every empty string is the one static empty value.
+##
+## An equality with a short literal is a test of the length and at most two loads
+## that overlap, as LLVM's `ExpandMemCmp` writes `memcmp(..) == 0`, and the tests
+## of one string that follow each other share those loads (`Body.text_tests`).
+##
+## Cost: O(parts) a concatenation, O(1) anything else, plus the steps of a place
+## that an append takes the count of.
+use pkg.emit.code.EMPTY_STRING
+use pkg.emit.literals.some_bytes
+use pkg.emit.sym.{Helper, Sym}
+use pkg.low.count.count
+use pkg.low.empty.vacate
+use pkg.low.func.{Op, Ty}
+use pkg.low.loan
+use pkg.low.lower.{At, Lower}
+use pkg.low.own
+use pkg.tir.body.{READ_BORROW, is_const}
+use pkg.tir.count.{AT_OPERATION, PART_PLACE, PLACE_EMPTIED, PLACE_LEFT, STORE_CHECKS}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool.STRING
+
+fn empty_text(l: &mut Lower) -> u32:
+    l.f.number(l.reference(), u64(EMPTY_STRING))
+
+# The address and the length of string `r`.
+fn view(l: &mut Lower, r: u32) -> Result[(u32, u32), string]:
+    vs := l.values(r)?
+    .Ok((vs[0], vs[1]))
+
+# The string that `std.rt` gives for `args`.
+fn made(l: &mut Lower, to: Sym, args: &List[u32]) -> List[u32]:
+    ty := l.reference()
+    l.given(to, &[ty, ty], args)
+
+# Concatenation.
+
+## Value `i`, a concatenation or an interpolation of `parts`: one part is itself,
+## `x = x + y` appends to the buffer that place `x` holds, and more are copied
+## behind the first when that one lies at the end of a buffer with room, else into
+## one new buffer.
+pub fn concat(l: &mut Lower, i: u32, parts: &List[u32]) -> Result[List[u32], string]:
+    ty := l.reference()
+    if parts.is_empty():
+        return .Ok([empty_text(l), l.f.number(ty, 0)])
+    if parts.len() == 1:
+        return l.values(parts[0])
+    let mut of: List[(u32, u32)] = []
+    for p in parts:
+        of.push(view(l, *p)?)
+    if parts.len() == 2:
+        given := [of[0]._0, of[0]._1, of[1]._0, of[1]._1]
+        append := Sym.Inst(l.program.runtime().str_append)
+        match l.facts.stated.index(i, tag.RELEASE, AT_OPERATION, PART_PLACE):
+            .Some(how) =>
+                store := l.b.taker(i)
+                # A store that a loan forbids panics with the string still there.
+                if how & STORE_CHECKS == 0:
+                    loan.check(l, store)?
+                take_place(l, store, parts[0], &given, how & ~STORE_CHECKS)?
+                return .Ok(made(l, append, &given))
+            .None => pass
+        if own.moves(l, parts[0], i):
+            return .Ok(made(l, append, &given))
+    let len = of[0]._1
+    for k in 1..of.len():
+        len = l.two(.Add, ty, len, of[k]._1)
+    if !is_const(parts[0]):
+        at := after(l, of[0], len)
+        to := l.two(.Add, ty, at, of[0]._1)
+        copy(l, &of.slice(1, of.len()), to)
+        return .Ok([at, len])
+    # A literal part's bytes say that the whole is not empty.
+    b := l.b
+    let mut some = false
+    for p in parts:
+        some = some || some_bytes(&*b, l.program.cx(), *p)
+    at := if some:
+        room(l, len)
+    else:
+        text := l.f.var_(ty)
+        none := empty_text(l)
+        l.set(text, none)
+        let (go, after) = (l.label(), l.label())
+        l.branch(l.nonzero(len), go, after)
+        l.place(go)
+        l.set(text, room(l, len))
+        l.place(after)
+        l.get(text)
+    copy(l, &of, at)
+    .Ok([at, len])
+
+# The address of a new string's `len` bytes.
+fn room(l: &mut Lower, len: u32) -> u32:
+    ty := l.reference()
+    l.given(.Helper(Helper.Str), &[ty], &[len])[0]
+
+# The address of a string of `len` bytes that starts with those of `text`
+# (`std.rt.tail.text_after`).
+fn after(l: &mut Lower, text: (u32, u32), len: u32) -> u32:
+    to := Sym.Inst(l.program.runtime().text_after)
+    not_kept := l.f.number(.I32, 0)
+    l.given(to, &[l.reference()], &[text._0, text._1, len, not_kept])[0]
+
+# Copies the strings `of` to the address `to` on.
+fn copy(l: &mut Lower, of: &List[(u32, u32)], to: u32) -> void:
+    let to = to
+    for k in 0..of.len():
+        let (from, len) = of[k]
+        let (there, here) = (l.address(to), l.address(from))
+        if l.f.op[usize(len)] == Op.Const:
+            _ := l.f.add(.Copy, .None, &[there, here], imm=l.f.imm[usize(len)])
+        else:
+            n := l.wide(len)
+            _ := l.f.add(.Move, .None, &[there, here, n])
+        if k + 1 < of.len():
+            to = l.two(.Add, l.reference(), to, len)
+
+# Takes the count that the place of `store` holds, of a concatenation of `left` and
+# another string, the values `held` (`PART_PLACE`, `pkg.own.appends`): the helper
+# that appends grows a buffer that the string alone holds.
+fn take_place(
+    l: &mut Lower,
+    store: u32,
+    left: u32,
+    held: &List[u32],
+    how: u32,
+) -> Result[void, string]:
+    if how == PLACE_LEFT:
+        return .Ok(())
+    p := l.b.decode_place(l.b.a[usize(store)]).ok_or("a malformed place")?
+    let (at, t) = l.walk(&p)?
+    if how == PLACE_EMPTIED:
+        return vacate(l, &at, t)
+    text := At.Values(held.slice(0, 2))
+    borrowed := l.b.read_mode(usize(left)) == READ_BORROW
+    there := l.load(&at, t)?[0]
+    same := l.two(.Equal, .I32, there, held[0])
+    let (yes, no, after) = (l.label(), l.label(), l.label())
+    l.branch(same, yes, no)
+    l.place(yes)
+    if !borrowed:
+        count(l, u32(STRING), &text, false, false)?
+    vacate(l, &at, t)?
+    l.jump(after)
+    l.place(no)
+    if borrowed:
+        count(l, u32(STRING), &text, true, false)?
+    l.place(after)
+    # The read's count moved too, so its end finds none.
+    if !borrowed:
+        _ := l.spent.insert(left)
+    .Ok(())
+
+# Bytes and slices.
+
+## The byte of `text` at `index`, which is tested against the length when
+## `checked`.
+pub fn at(l: &mut Lower, text: u32, index: u32, checked: bool) -> Result[u32, string]:
+    let (from, len) = view(l, text)?
+    k := l.one(index)?
+    if checked:
+        fits := l.two(.LessU, .I32, k, len)
+        out := l.is_zero(fits)
+        l.stop_if(out, "index-out-of-bounds: string index out of bounds")
+    there := l.two(.Add, l.reference(), from, k)
+    a := l.address(there)
+    .Ok(l.f.add(.LoadU, .Some(.I32), &[a], size=1))
+
+## The view of `args[0]`'s bytes from `args[1]` to `args[2]`: the empty value when
+## it has none.
+pub fn slice(l: &mut Lower, args: &List[u32], checked: bool) -> Result[List[u32], string]:
+    ty := l.reference()
+    let (from, len) = view(l, args[0])?
+    let (lo, hi) = (l.one(args[1])?, l.one(args[2])?)
+    if checked:
+        reversed := l.two(.LessU, .I32, hi, lo)
+        past := l.two(.LessU, .I32, len, hi)
+        out := l.two(.Or, .I32, reversed, past)
+        l.stop_if(out, "index-out-of-bounds: string slice out of bounds")
+    there := l.two(.Add, ty, from, lo)
+    none := empty_text(l)
+    some := l.two(.Unequal, .I32, lo, hi)
+    .Ok([l.f.add(.Select, .Some(ty), &[some, there, none]), l.two(.Sub, ty, hi, lo)])
+
+## The string of the `args[last]` bytes that `args[0]` holds, `args[1]` past its
+## start when there are three, whose allocation moves into it.
+pub fn of_bytes(l: &mut Lower, args: &List[u32]) -> Result[List[u32], string]:
+    let from = l.values(args[0])?[0]
+    if args.len() == 3:
+        by := l.one(args[1])?
+        from = l.two(.Add, l.reference(), from, by)
+    .Ok([from, l.one(args[args.len() - 1])?])
+
+## A string of `args[0]` bytes that nothing wrote yet, but for the first `args[2]`,
+## which are those at `args[1]`.
+pub fn new_text(l: &mut Lower, args: &List[u32]) -> Result[List[u32], string]:
+    ty := l.reference()
+    len := l.one(args[0])?
+    if args.len() == 3:
+        n := l.one(args[2])?
+        if l.f.op[usize(n)] != Op.Const || l.f.imm[usize(n)] != 0:
+            from := l.values(args[1])?[0]
+            return .Ok([after(l, (from, n), len), len])
+    text := l.f.var_(ty)
+    none := empty_text(l)
+    l.set(text, none)
+    let (go, end) = (l.label(), l.label())
+    l.branch(l.nonzero(len), go, end)
+    l.place(go)
+    l.set(text, room(l, len))
+    l.place(end)
+    .Ok([l.get(text), len])
+
+## The `char?` `t` of the scalar `point`, or `.None` for a number that is none.
+pub fn char_from_scalar(l: &mut Lower, t: u32, point: u32) -> Result[List[u32], string]:
+    p := l.one(point)?
+    most := l.f.number(.I32, 0x10_FFFF)
+    below := l.two(.LessEqualU, .I32, p, most)
+    first := l.f.number(.I32, 0xD800)
+    from := l.two(.Sub, .I32, p, first)
+    surrogates := l.f.number(.I32, 0x7FF)
+    other := l.two(.LessU, .I32, surrogates, from)
+    ok := l.two(.And, .I32, below, other)
+    some := l.variant_of(t, 1, &[[p]])?
+    none := l.variant_of(t, 0, &[])?
+    .Ok(
+        [for k in 0..some.len() => l.f.add(
+            .Select,
+            l.f.ty[usize(some[k])],
+            &[ok, some[k], none[k]],
+        )],
+    )
+
+# Equality.
+
+## `i`, whether strings `args` are equal. No load reads outside the view: on
+## another length it reads the literal's own bytes.
+pub fn equal(l: &mut Lower, i: u32, args: &List[u32]) -> Result[u32, string]:
+    let (left, right) = (view(l, args[0])?, view(l, args[1])?)
+    b := l.b
+    let first = l.literals.short(&*b, l.program.cx(), args[0])
+    let second = l.literals.short(&*b, l.program.cx(), args[1])
+    let (text, literal, bytes) = match (first, second):
+        (.Some(x), .Some(y)) =>
+            return .Ok(l.f.number(.I32, if x == y: 1 else: 0))
+        (_, .Some(y)) => (left, right._0, y)
+        (.Some(x), _) => (right, left._0, x)
+        _ =>
+            to := Sym.Inst(l.program.runtime().str_eq)
+            return .Ok(l.given(to, &[Ty.I32], &[left._0, left._1, right._0, right._1])[0])
+    size := u32(bytes.len())
+    group := b.shared_text(i).unwrap_or(NONE)
+    let mut words = l.words.get(&group).map(fn(x): x.clone()).unwrap_or([])
+    fresh := words.is_empty()
+    if fresh:
+        n := l.f.number(l.reference(), u64(size))
+        words.push(l.two(.Equal, .I32, text._1, n))
+    let all = words[0]
+    if size == 0:
+        return .Ok(all)
+    let width: u32 = if size >= 8: 8 else if size >= 4: 4 else if size >= 2: 2 else: 1
+    let loads: List[u32] = if size == width: [0] else: [0, size - width]
+    ty := if width == 8: Ty.I64 else: Ty.I32
+    if fresh:
+        at := l.f.add(.Select, .Some(l.reference()), &[all, text._0, literal])
+        there := l.address(at)
+        for off in &loads:
+            words.push(l.f.add(.LoadU, .Some(ty), &[there], imm=u64(*off), size=u8(width)))
+        # The others of its group run after it alone.
+        if group == i:
+            l.words[i] = words.clone()
+    for j in 0..loads.len():
+        let word: u64 = 0
+        for k in 0..width:
+            word |= u64(bytes[usize(loads[j] + k)]) << (8 * k)
+        n := l.f.number(ty, word)
+        same := l.two(.Equal, .I32, words[j + 1], n)
+        all = l.two(.And, .I32, all, same)
+    .Ok(all)

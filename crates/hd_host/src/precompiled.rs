@@ -138,14 +138,21 @@ fn precompile_span(jobs: usize) -> hd_base::trace::Span {
 /// [`precompile`] that reuses the machine code of each function that the last
 /// build of `artifact` (its output path) had too, from the installed code
 /// cache (#2826); without one, [`precompile`]. The image is the same either
-/// way.
+/// way. `linked` says that hd's own link wrote the module for this engine
+/// (`EngineConfig::linked`).
 pub fn precompile_reusing(
     wasm: &[u8],
     jobs: usize,
     artifact: &[u8],
     epochs: bool,
+    linked: bool,
 ) -> Result<Vec<u8>, String> {
-    let engine = engine(jobs, epochs)?;
+    let engine = engine_of(EngineConfig {
+        compilation_jobs: jobs,
+        epochs,
+        linked,
+        ..EngineConfig::default()
+    })?;
     let Some(packs) = crate::code_cache::installed() else {
         return precompile_on(&engine, wasm);
     };

@@ -37,6 +37,7 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.count.{PART_CAPTURES, PART_OPERAND}
+use pkg.low.held.captures
 use pkg.tir.tag
 use pkg.hash.xxh3.Hash128
 use pkg.types.intern.NONE
@@ -283,6 +284,23 @@ pub fn image(em: &mut Em, i: u32, a: u32, lies: u32) -> Result[void, string]:
 ## context it is called with, by the walk that the conversion's evidence gives
 ## it, and captures no provider.
 pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    code := adapter(em, i, a)?
+    from := em.ty_of(a)
+    _ := own.take(em, a, i)
+    let fields: List[u32?] = [.Some(from)]
+    let .Some((m, parts)) = em.link.cx.env_mem(&fields) else:
+        return .Err("a row adapter of no layout")
+    cyclic := cell.cyclic_holding(em, from)
+    counted := counted_parts(em, &fields, &parts)?
+    at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
+    store_slot(em, at, code)
+    p := parts[0]
+    store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Ref(a))?
+    em.code.get(at)
+    em.store(i)
+
+## The code that `RowAdapt` `i` puts around function value `a`.
+pub fn adapter(em: &mut Em, i: u32, a: u32) -> Result[Sym, string]:
     let .Some(evidence) = em.b.row_adaptation(usize(i)) else:
         return .Err("a row adapter of no evidence")
     from := em.ty_of(a)
@@ -323,22 +341,7 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let code: Hash128? = match em.calls.get(&a):
         .Some(.Closure(key)) => .Some(key)
         _ => .None
-    _ := own.take(em, a, i)
-    let fields: List[u32?] = [.Some(from)]
-    let .Some((m, parts)) = em.link.cx.env_mem(&fields) else:
-        return .Err("a row adapter of no layout")
-    cyclic := cell.cyclic_holding(em, from)
-    counted := counted_parts(em, &fields, &parts)?
-    at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
-    store_slot(
-        em,
-        at,
-        .Helper(with_parts(.RowAdapter(RowAdapter { params, results, entries, open, code, room }))),
-    )
-    p := parts[0]
-    store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Ref(a))?
-    em.code.get(at)
-    em.store(i)
+    .Ok(.Helper(with_parts(.RowAdapter(RowAdapter { params, results, entries, open, code, room }))))
 
 ## A new area of the frame for an object of `size` payload bytes, which no
 ## count reaches: the local of its payload's address.
@@ -396,21 +399,6 @@ fn past_header(em: &mut Em, base: u32, off: u32) -> u32:
     em.code.set(at)
     at
 
-## What the function's code reads of its environment before all else: the locals
-## that `Capture`s give, each with its field, or `NONE` for the environment itself;
-## and whether an `EnvTaken` follows them. They start the root block of a closure's
-## code, and no other's.
-pub fn prologue(em: &Em) -> (List[(u32, u32)], bool):
-    b := em.b
-    list := b.a[usize(b.sub_root[usize(em.sub)])]
-    let mut out: List[(u32, u32)] = []
-    for k in 0..b.record_len(list):
-        i := usize(b.record_at(list, k))
-        if b.tags[i] != tag.CAPTURE:
-            return (out, b.tags[i] == tag.ENV_TAKEN)
-        out.push((b.a[i], b.b[i]))
-    (out, false)
-
 ## The captures that the environment holds by address and that the code reads there
 ## or in a copy: each has a local of its own for that address, made here.
 pub fn arrivals(em: &mut Em) -> List[u32]:
@@ -434,16 +422,18 @@ pub fn leaves(em: &mut Em) -> Result[List[(u32, List[Leaf])], string]:
 pub fn named(em: &Em) -> List[u32]:
     [for (l, kind) in &em.facts.storage[usize(em.sub)] if kind & STORED_IN == IN_ENVIRONMENT => l]
 
-## Finds the bytes that hold each capture named in place while the function's
-## frame, which outlives its environment, holds its captures.
+## Finds the bytes that hold each capture named in place while a suspending function
+## runs: its frame's, or, in a body that never waits, where a local of its own leads.
 pub fn keep_named(em: &mut Em) -> Result[void, string]:
     for l in named(em):
-        size := memory(em, em.b.local_ty[usize(l)])?.size
-        em.captured[l] = indirect.room(em, size)
+        em.captured[l] = if em.susp.slots == 0:
+            (em.code.local(em.code.ptr()), 0)
+        else:
+            em.susp.place(l).ok_or("a capture of no place")?
     .Ok(())
 
-## Writes the captures that [`keep_named`] found bytes for, which nothing changes
-## and which count nothing there: the locals have the count.
+## Writes the captures that [`keep_named`] found bytes for in the frame, which nothing
+## changes and which count nothing there: the locals have the count.
 pub fn lay_named(em: &mut Em) -> Result[void, string]:
     for l in named(em):
         let (base, off) = em.captured[&l]
@@ -456,11 +446,11 @@ pub fn lay_named(em: &mut Em) -> Result[void, string]:
 ## environment that parameter `env` holds. A suspending body's frame, `env` past
 ## it, holds a count of each.
 pub fn enter(em: &mut Em, env: u32) -> Result[void, string]:
-    let (captures, takes) = prologue(em)
+    let (captures, takes) = captures(&*em.b, em.sub)
     em.prologue = u32(captures.len()) + (if takes: 1 else: 0)
     fields := leaves(em)?
     let mut in_place: Map[u32, bool] = {}
-    if !em.susp.on:
+    if em.susp.slots == 0:
         for l in named(em):
             in_place[l] = true
     for (l, k) in &captures:
@@ -472,7 +462,13 @@ pub fn enter(em: &mut Em, env: u32) -> Result[void, string]:
         shared := em.b.environments[usize(em.sub)][usize(k)]._1
         boxed := !shared && em.is_cell(l)
         if in_place.contains_key(&l):
-            em.captured[l] = (env, fields[usize(k)]._0)
+            off := fields[usize(k)]._0
+            if em.susp.on:
+                em.code.get(env)
+                em.code.addr_add(off)
+                em.code.set(em.captured[&l]._0)
+            else:
+                em.captured[l] = (env, off)
         kept := !shared && em.link.cx.is_block(em.b.local_ty[usize(l)])
         let ls: *List[u32] = if boxed:
             box([for v in &*em.classes_of(em.b.local_ty[usize(l)])? => em.code.local(*v)])
@@ -486,7 +482,7 @@ pub fn enter(em: &mut Em, env: u32) -> Result[void, string]:
             em.code.set(ls[n])
         if boxed:
             cell.param_cell(em, l, ls)?
-    # A frame's constructor takes them when it fills the frame (`susp_end.hd`).
+    # A frame's constructor takes them when it fills the frame (`pkg.low.beside`).
     if takes && env == 0:
         give_up(em, env)
     .Ok(())

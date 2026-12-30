@@ -37,10 +37,10 @@ fn fetch!(n: i64) -> Result[string, E]:
 >   %4 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (2:usize) : List[i64]
 >   %6 = Store [$1] %4 : ()
 >   %7 = Ref mut local [$1] : &mut List[i64]
->   %8 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%7, 2:i64) : ()
+>   %8 = Call std/collections.list/push_in_room[i64] (%7, 2:i64) : ()
 >   %9 = LoanEnd [%7] : ()
 >   %10 = Ref mut local [$1] : &mut List[i64]
->   %11 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%10, 3:i64) : ()
+>   %11 = Call std/collections.list/push_in_room[i64] (%10, 3:i64) : ()
 >   %12 = LoanEnd [%10] : ()
 >   %13 = Read move [$1] : List[i64]
 >   %14 = Intrinsic Empty [] : ()

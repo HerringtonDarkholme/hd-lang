@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $dot (param $a i32) (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t4 f64) (local $t2 i32) (local $t3 i32) (local $t5 i32)
+  (func $dot (param $a i32) (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 f64)
     ;; 9 |     for k in 0..n:
     local.get $a
     i32.load $heap offset=8
@@ -12,14 +12,11 @@
     i32.load $heap
     local.set $a
     block
-      local.get $t1
+      i32.const 0
       local.get $n
       i32.ge_u
       br_if 0
-      local.get $t1
-      local.tee $value
       i32.const 1
-      i32.add
       local.set $t1
     ;; 10 |         total += a[i][k] * t[j][k]
       local.get $i
@@ -34,11 +31,12 @@
       i32.const 12
       i32.mul
       i32.add
-      local.set $a
-      local.get $value
-      local.get $a
+      local.tee $a
       i32.load $heap offset=8
-      local.tee $t2
+      local.tee $i
+      local.set $t0
+      i32.const 0
+      local.get $i
       i32.ge_u
       if
         call $rt:panic
@@ -46,13 +44,10 @@
       end
       local.get $a
       i32.load $heap
-      local.tee $t3
-      local.get $value
-      i32.const 8
-      i32.mul
-      i32.add
+      local.tee $a
+      local.set $i
+      local.get $a
       f64.load $heap
-      local.set $t4
       local.get $j
       local.get $t.len
       i32.ge_u
@@ -65,11 +60,12 @@
       i32.const 12
       i32.mul
       i32.add
-      local.set $a
-      local.get $value
-      local.get $a
+      local.tee $a
       i32.load $heap offset=8
-      local.tee $t5
+      local.tee $j
+      local.set $t2
+      i32.const 0
+      local.get $j
       i32.ge_u
       if
         call $rt:panic
@@ -78,80 +74,111 @@
       local.get $a
       i32.load $heap
       local.tee $a
-      local.get $value
-      i32.const 8
-      i32.mul
-      i32.add
-      local.set $value
-      local.get $total
-      local.get $t4
-      local.get $value
+      local.set $j
+      local.get $a
       f64.load $heap
       f64.mul
+      local.set $total
+      f64.const 0x0p+0
+      local.get $total
       f64.add
       local.set $total
     ;; 9 |     for k in 0..n:
-      loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t1
+      local.get $n
+      local.get $t0
+      i32.le_u
+      local.get $n
+      local.get $t2
+      i32.le_u
+      i32.and
+      if
+        block
+          loop
+            local.get $t1
+            local.get $n
+            i32.ge_u
+            br_if 1
+            local.get $t1
+            local.tee $a
+            i32.const 1
+            i32.add
+            local.set $t1
     ;; 10 |         total += a[i][k] * t[j][k]
-        local.get $i
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $value
-        local.get $t2
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t3
-        local.get $value
-        i32.const 8
-        i32.mul
-        i32.add
-        f64.load $heap
-        local.set $t4
-        local.get $j
-        local.get $t.len
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $value
-        local.get $t5
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $a
-        local.get $value
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $value
-        local.get $total
-        local.get $t4
-        local.get $value
-        f64.load $heap
-        f64.mul
-        f64.add
-        local.set $total
+            local.get $i
+            local.get $a
+            i32.const 8
+            i32.mul
+            i32.add
+            f64.load $heap
+            local.set $t3
+            local.get $j
+            local.get $a
+            i32.const 8
+            i32.mul
+            i32.add
+            local.set $a
+            local.get $total
+            local.get $t3
+            local.get $a
+            f64.load $heap
+            f64.mul
+            f64.add
+            local.set $total
     ;; 9 |     for k in 0..n:
-        br 0
+            br 0
+          end
+        end
+      else
+        block
+          loop
+            local.get $t1
+            local.get $n
+            i32.ge_u
+            br_if 1
+            local.get $t1
+            local.tee $a
+            i32.const 1
+            i32.add
+            local.set $t1
+    ;; 10 |         total += a[i][k] * t[j][k]
+            local.get $a
+            local.get $t0
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $i
+            local.get $a
+            i32.const 8
+            i32.mul
+            i32.add
+            f64.load $heap
+            local.set $t3
+            local.get $a
+            local.get $t2
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $j
+            local.get $a
+            i32.const 8
+            i32.mul
+            i32.add
+            local.set $a
+            local.get $total
+            local.get $t3
+            local.get $a
+            f64.load $heap
+            f64.mul
+            f64.add
+            local.set $total
+    ;; 9 |     for k in 0..n:
+            br 0
+          end
+        end
       end
     end
     ;; 8 |     let mut total = 0.0

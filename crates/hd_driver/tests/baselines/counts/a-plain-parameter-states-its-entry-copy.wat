@@ -12,7 +12,6 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -20,7 +19,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 24 funcref))
+  (import "fixture" "table0" (table $table0 25 funcref))
   (func $"same[i32]" (param $value i32) (result i32)
     ;; 19 |     value
     local.get $value
@@ -65,14 +64,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -404,13 +403,10 @@
     i32.const 0
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
     i32.const 8
     i32.add
-    i32.const 1
-    call $"impl[T] List[T].reserve_for[i32]"
+    i32.const 15
+    call_indirect $table0 (param i32)
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
@@ -423,7 +419,7 @@
     local.get $items.buffer.ptr
     local.get $t1
     i32.const 1
-    i32.const 15
+    i32.const 16
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
     local.set $t1
     local.set $items.buffer.ptr
@@ -455,7 +451,7 @@
       call $rt:release_ref
     end
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -471,7 +467,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 16
+    i32.const 17
     i32.store $heap
     local.get $t0
     local.get $value
@@ -485,7 +481,7 @@
   )
   (func $make (result i32)
     ;; 27 |     fn(value: string) -> string: value
-    i32.const 552 ;; &vtable[make#1]
+    i32.const 620 ;; &vtable[make#1]
   )
   (func $read (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 31 |     value.len()
@@ -514,7 +510,7 @@
     i32.const 2
     call $rt:new/class-2
     local.tee $t0
-    i32.const 18
+    i32.const 19
     i32.store $heap
     local.get $t0
     local.get $value.0
@@ -530,7 +526,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 19
+    i32.const 20
     i32.store $heap
     local.get $t0
     local.get $value

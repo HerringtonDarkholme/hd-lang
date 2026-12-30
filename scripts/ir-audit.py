@@ -12,8 +12,8 @@ against measurements (scripts/ir-audit-verify.py checks it finds what it claims,
 not that what it finds matters).
 
 With no DIR it reads the stage baselines of hd_driver. A DIR may
-also hold modules `hd build` printed: `HD_WAT=1 hd build --release` writes
-`build/release/NAME.wat` beside the `.wasm`, every function by hd's name. It
+also hold modules `hd build` printed: `HD_WAT=1 hd build --release --format wasm`
+writes `build/release/NAME.wat` beside the `.wasm`, every function by hd's name. It
 simulates the Wasm stack inside each basic block, so a finding is a fact about
 that block. Elided code (`;; ...`) ends a block, and a function with elided code
 skips the whole-function checks.
@@ -465,8 +465,8 @@ def self_test():
 
 
 def bench_test(hd):
-    """Builds bench/programs/nbody/main.hd with `HD_WAT=1 HD build --release` and checks
-    the audit reads it: every call names its callee, and the module has sites of
+    """Builds bench/programs/nbody/main.hd with `HD_WAT=1 HD build --release --format wasm` and
+    checks the audit reads it: every call names its callee, and the module has sites of
     `repeat-bounds`, which nbody holds (13 on 2026-11-17)."""
     import shutil
     import subprocess
@@ -479,7 +479,7 @@ def bench_test(hd):
             f.write('[package]\nname = "nbody"\n\n[capabilities]\nConsole = true\n')
         shutil.copy(os.path.join(ROOT, "bench", "programs", "nbody", "main.hd"), os.path.join(d, "src", "main.hd"))
         env = dict(os.environ, HD_WAT="1", HD_CACHE=os.path.join(d, "cache"))
-        subprocess.run([hd, "build", "--release"], cwd=d, env=env, check=True, timeout=120)
+        subprocess.run([hd, "build", "--release", "--format", "wasm"], cwd=d, env=env, check=True, timeout=120)
         text = open(os.path.join(d, "build", "release", "nbody.wat")).read()
     found = collections.Counter()
     sigs = signatures(text)

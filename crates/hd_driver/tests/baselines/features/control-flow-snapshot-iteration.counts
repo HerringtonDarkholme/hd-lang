@@ -21,8 +21,8 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
     for first in snapshot.iter():
 >   release List[string] (last use)
 >   release List[string] (last use)
->   release List[string] (last use)
         items.push(s)
         return first.len() + items.len()
     items.push(s)
+>   release List[string] (last use)
     items.len()

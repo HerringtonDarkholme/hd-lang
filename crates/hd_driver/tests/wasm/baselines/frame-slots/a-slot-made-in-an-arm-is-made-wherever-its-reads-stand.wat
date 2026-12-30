@@ -4,11 +4,10 @@
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $maybe (param $n i32) (result i32) (local $s i32) (local $xs i32) (local $t0 i32)
     ;; 10 |     let s: usize = 0
     global.get $stack
@@ -94,20 +93,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
       local.get $xs
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[usize]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $xs
     i32.load $heap

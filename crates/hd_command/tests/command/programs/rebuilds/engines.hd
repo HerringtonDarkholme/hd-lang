@@ -1,0 +1,29 @@
+## A program that calls functions of the runtime of each kind: a search of a
+## text, a list that is released, a call through a vtable and one of an init.
+trait Named:
+    fn name(&self) -> string
+
+struct Stone:
+    of: string
+
+struct Count:
+    of: i64
+
+impl Named for Stone:
+    fn name(&self) -> string:
+        self.of.clone()
+
+impl Named for Count:
+    fn name(&self) -> string:
+        "${self.of}"
+
+let ALL: List[string] = ["quartz", "amber", "a stone of no name"]
+
+pub fn main() -> void $ Console:
+    text := ALL.join(", and then ")
+    at := text.find("amber").unwrap_or(0)
+    println(text.slice(at, at + "amber".len()))
+    println("amber".len())
+    let things: List[*dyn Named] = [box(Stone { of: ALL[1].clone() }), box(Count { of: 12 })]
+    for (k, thing) in things.iter().enumerate():
+        println("${k + 1}: ${thing.name()}")

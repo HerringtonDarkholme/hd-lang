@@ -7,8 +7,6 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[u8]" (func $"impl[T] Buffer[T].capacity[u8]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
@@ -22,7 +20,7 @@
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "impl[T] List[T] #2.map[string, string, rounds#closure1]" (func $"impl[T] List[T] #2.map[string, string, rounds#closure1]" (param i32 i32 i32 i32) (result i32 i32 i32)))
@@ -36,6 +34,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $eat (param $t1 i32) (param $t2 i32) (result i32) (local $s i32) (local $t0 i32)
     ;; 9 |     s.len()
     global.get $stack
@@ -137,10 +136,10 @@
           i32.le_u
           if
             local.get $env
-            local.get $size
-            i32.const 1
-            call $collection_capacity_sum
-            call $"impl[T] List[T].reserve_for[string]"
+            i32.const 3
+            call_indirect $table0 (param i32)
+            i32.const 0
+            local.set $t0
           end
           local.get $env
           local.get $size
@@ -364,7 +363,7 @@
       local.get $t2
       i32.const 537 ;; &"a"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t1
       local.get $t2
@@ -623,7 +622,7 @@
               local.set $tag.0
     ;; 15 |         xs = xs.map(fn(x): "$x$tag")
               local.get $t2
-              i32.const 4
+              i32.const 5
               local.get $tag.0
               local.get $self.end
               i32.const 0
@@ -855,7 +854,7 @@
       local.get $t1
       i32.const 537 ;; &"a"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $add.1
       local.get $t1
@@ -897,7 +896,7 @@
     ;; 23 |     let mut add = fn() -> void: xs.push("b")
       local.get $t1
       call $retain_known
-      i32.const 5
+      i32.const 6
       local.get $t1
       local.set $add.1
       local.set $add.0

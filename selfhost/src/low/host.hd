@@ -1,0 +1,113 @@
+## Calls that the runtime or the engine answers and that take more than one
+## function of theirs: lines to the console of a run, threads, the steps of a
+## durable run, and the end of a task.
+##
+## Cost: O(1) a call.
+use pkg.emit.code.{I32, I64}
+use pkg.emit.rt.frame.{F_CANCEL, F_FLAGS}
+use pkg.emit.sym.{Helper, Import, Sym, with_parts}
+use pkg.low.call.{To, call}
+use pkg.low.func.Ty
+use pkg.low.lower.Lower
+use pkg.low.provider.pass_row
+use pkg.low.variant.class_of
+use pkg.types.pool
+
+## A function of the runtime's host module.
+fn import(name: string, params: List[u8], results: List[u8]) -> Sym:
+    .Import(Import { module: "hd:rt", name, params, results })
+
+## The class of a reference.
+fn word(l: &Lower) -> u8:
+    if l.reference() == .I64: I64 else: I32
+
+## The values of call `i` of the intrinsic `key` if it is one of those.
+pub fn run(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List[u32]?, string]:
+    vs := match key:
+        "entry_write" => line(l, "stderr", args[0])?
+        "dbg_write" => line(l, "stderr", args[0])?
+        "repl_write" => line(l, "stdout", args[0])?
+        "step_mode" => l.given(import("step_mode", [], [I32]), &[.I32], &[])
+        "step_foreign" =>
+            let mut row: List[u32] = []
+            pass_row(l, &mut row, i)?
+            ty := l.reference()
+            l.given(.Helper(Helper.StepForeign), &[ty, ty], &row)
+        "thread_spawn" => thread(l, args)?
+        "string_lower" => primitive(l, i, key, args)?
+        "string_upper" => primitive(l, i, key, args)?
+        "snapshot_update" => primitive(l, i, key, args)?
+        "held_locks_add" =>
+            old := l.global(.HeldLocks, .I32)
+            more := l.one(args[0])?
+            new := l.two(.Add, .I32, old, more)
+            l.set_global(.HeldLocks, new)
+            []
+        "task_abandon" => abandon(l, args[0])?
+        _ => return .Ok(.None)
+    .Ok(.Some(vs))
+
+# Writes the string `r` and the end of its line to `to`, which needs no
+# `Console`.
+fn line(l: &mut Lower, to: string, r: u32) -> Result[List[u32], string]:
+    text := l.values(r)?
+    end := l.text_of("\n")?
+    for vs in [text, end]:
+        length := l.given(.Helper(Helper.ToBuf), &[.I32], &vs)
+        l.call(import(to, [I32], []), &length)
+    .Ok([])
+
+# Starts a thread with the block at `args[0]`, after the numbers of the code of
+# the function values `args[1]` and `args[2]` lie there.
+fn thread(l: &mut Lower, args: &List[u32]) -> Result[List[u32], string]:
+    from := l.one(args[0])?
+    block := l.address(from)
+    ty := l.reference()
+    let size: u32 = if ty == .I64: 8 else: 4
+    for (k, at) in [(1usize, 2 * size), (2, 5 * size)]:
+        v := l.one(args[k])?
+        what := l.referred(v)
+        _ := l.f.add(.Store, .None, &[block, what], imm=u64(at), size=u8(size))
+    .Ok(l.given(import("thread_spawn", [word(l)], [I32]), &[.I32], &[from]))
+
+# A call of the host's `key`, which gives a string or a number.
+fn primitive(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List[u32], string]:
+    t := l.b.ty[usize(i)]
+    tys := l.tys(t)?
+    text := l.program.cx().strip(t) == u32(pool.STRING)
+    let result: u8? = if text: .None else: tys.first().map(fn(ty): class_of(ty))
+    let mut given: List[u32] = []
+    for r in args:
+        given.append(&mut l.values(*r)?)
+    .Ok(l.given(.Helper(with_parts(.HostPrim(key.clone(), result))), &tys, &given))
+
+# `Suspend[T].abandon` of the task `r`: its own cancel, with the depth of
+# `abandon()` raised. One that did something may have ended a cleanup that
+# parties wait on with no wake, so the driver polls again.
+fn abandon(l: &mut Lower, r: u32) -> Result[List[u32], string]:
+    l.call(.Helper(Helper.CancellationRoot), &[])
+    task := l.one(r)?
+    frame := l.address(task)
+    flags := fn(l: &mut Lower): l.f.add(.LoadU, .Some(.I32), &[frame], imm=u64(F_FLAGS), size=4)
+    before := flags(l)
+    deeper(l, 1)
+    cancel := l.f.add(.LoadU, .Some(.I32), &[frame], imm=u64(F_CANCEL), size=4)
+    _ := call(l, &To.Value(cancel), &[], &[task])
+    deeper(l, 0xFFFF_FFFF)
+    after := flags(l)
+    changed := l.two(.Unequal, .I32, before, after)
+    let (yes, done) = (l.label(), l.label())
+    l.branch(changed, yes, done)
+    l.place(yes)
+    one := l.f.number(.I32, 1)
+    l.set_global(.Rewake, one)
+    l.jump(done)
+    l.place(done)
+    .Ok([])
+
+# Adds `by` to the depth of `abandon()`.
+fn deeper(l: &mut Lower, by: u32) -> void:
+    old := l.global(.Aband, .I32)
+    more := l.f.number(.I32, u64(by))
+    new := l.two(.Add, .I32, old, more)
+    l.set_global(.Aband, new)

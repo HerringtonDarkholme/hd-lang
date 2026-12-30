@@ -223,10 +223,10 @@ impl Defs:
             key = self.child(key, b.extra[k])
         .Is(.Some(Def { ...from, key }))
 
-# The value local `l`'s one store gives it where `at` reads it: a local no
-# reference, cell or capture can change behind its store, and not a counted
-# pointer a run-time loan goes through.
-fn single(p: &Facts, l: usize, at: u32) -> u32?:
+## The value local `l`'s one store gives it where `at` reads it: a local no
+## reference, cell or capture can change behind its store, and not a counted
+## pointer a run-time loan goes through.
+pub fn single(p: &Facts, l: usize, at: u32) -> u32?:
     let (set, value) = p.sets.stores.only(l)?
     b := &p.b
     if (

@@ -27,11 +27,11 @@ app/main/main
   %71 = Prim Add wraps [%69 %70] : usize
   %72 = NewStruct [%71] : Ptr[Flat]
   %73 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Flat] (%72) : &Flat
-  %74 = Break L22 %73 : never
+  %74 = Break L24 %73 : never
   %75 = Block - : &Flat
   %76 = Scope %75 [] : &Flat
   %77 = Call app/main/run[] (%76) : ()
   %78 = LoanEnd [%76] : ()
   %79 = Drop [$2] : ()
-  storage sub 0: $1 cell, $3 slot, $4 cell, $7 cell, $9 slot, $10 cell, $11 slot
+  storage sub 0: $1 cell, $4 cell, $7 cell, $10 cell, $11 slot
   summary kept [] writes

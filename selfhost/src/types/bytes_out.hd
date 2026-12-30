@@ -88,8 +88,9 @@ impl BytesOut:
         self.at += 4
 
     pub fn u64(&mut self, v: u64) -> void:
-        self.u32(u32(v & 0xFFFFFFFF))
-        self.u32(u32(v >> 32))
+        self.need(8)
+        Simd::[u64, 2]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, self.at)
+        self.at += 8
 
     ## A length.
     pub fn len(&mut self, n: usize) -> void:
@@ -213,6 +214,12 @@ impl BytesOut:
             self.bytes[at + k] = u8(rest & 0x7F) | (if rest >= 0x80: 0x80 else: 0)
             rest >>= 7
         size
+
+    ## Takes the bytes from `at` on back.
+    pub fn cut(&mut self, at: usize) -> List[u8]:
+        out := byte_slice(&self.bytes, at, self.at)
+        self.at = at
+        out
 
     ## The bytes written.
     pub fn done(self) -> List[u8]:

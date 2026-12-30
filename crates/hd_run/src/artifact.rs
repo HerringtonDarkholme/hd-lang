@@ -161,6 +161,9 @@ pub fn encode(mut native: Vec<u8>, wasm: &[u8], key: Hash128) -> Result<Vec<u8>,
 #[derive(Clone, Copy)]
 pub enum Image<'a> {
     Wasm(&'a [u8]),
+    /// A module that hd itself linked for the engine that runs it: on hd's own
+    /// engine its functions may be in hd's low-level IR.
+    Linked(&'a [u8]),
     Native(&'a Native),
 }
 

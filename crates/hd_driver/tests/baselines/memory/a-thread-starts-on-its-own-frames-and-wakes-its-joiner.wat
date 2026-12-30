@@ -2,8 +2,6 @@
 (module
   ;; @helper std/rt.thread/wait: inlined or removed by this build
   (import "fixture" "started[bool]" (func $"started[bool]" (param i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "detach" (func $detach (result i32)))
   (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
@@ -12,11 +10,10 @@
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "wake_tab" (global $wake_tab (mut i32)))
   (import "fixture" "wake_cap" (global $wake_cap (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $"impl['s] Scope['s].spawn[bool]" (param $t1 i32) (param $t0 i32) (result i32) (local $t2 i32)
     ;; (no span)
     local.get $t0
@@ -35,20 +32,9 @@
     local.get $t2
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $t2
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
       local.get $t1
-      local.get $t2
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[usize]"
+      i32.const 3
+      call_indirect $table0 (param i32)
     end
     local.get $t1
     i32.load $heap
@@ -136,7 +122,7 @@
   )
   (func $run (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
-    i32.const 3
+    i32.const 4
     call $"scope[bool, std.rt_tests.stage_case.run#closure1]"
   )
   (func $run#2 (param $env i32) (param $ctx i32) (result i32)
@@ -161,25 +147,18 @@
       local.get $t1
       i32.load $heap offset=4
       global.set $stack_limit
-      global.get $forbid
-      i32.const 1
-      i32.add
-      global.set $forbid
-      global.get $forbid
-      i32.const -1
-      i32.add
-      global.set $forbid
       local.get $t1
       i32.load $heap offset=8
+      local.tee $t0
       local.get $t1
       i32.const 0
-      local.get $t1
-      i32.load $heap offset=8
+      local.get $t0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32)
       global.get $wake_tab
+      local.tee $t0
       if
-        global.get $wake_tab
+        local.get $t0
         call $free_block
         i32.const 0
         global.set $wake_tab
@@ -188,20 +167,23 @@
       end
       local.get $t1
       i32.load $heap offset=12
+      local.tee $t0
       local.get $t1
       i32.const 0
-      local.get $t1
-      i32.load $heap offset=12
+      local.get $t0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32)
     else
       local.get $t1
+      i32.const 16
+      i32.add
+      local.tee $t0
       i32.const 3
-      i32.atomic.rmw.add offset=16
+      i32.atomic.rmw.add
       drop
-      local.get $t1
+      local.get $t0
       i32.const -1
-      memory.atomic.notify $heap offset=16
+      memory.atomic.notify $heap
       drop
     end
   )

@@ -124,7 +124,7 @@ pub fn run_it() -> void:
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
 >   %3 = Ref mut local frame [$0] : &mut List[i32]
->   %4 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%3, 1:i32) : ()
+>   %4 = Call std/collections.list/push_in_room[i32] (%3, 1:i32) : ()
 >   %5 = LoanEnd [%3] : ()
 >   %6 = Read move [$0] : List[i32]
 >   %7 = Intrinsic Empty [] : ()
@@ -132,7 +132,7 @@ pub fn run_it() -> void:
 >   %9 = Box #1 #0 : ()
 >   %10 = Store [$1] %8 : ()
 >   %11 = Ref mut local frame [$1] : &mut List[i32]
->   %12 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%11, 1:i32) : ()
+>   %12 = Call std/collections.list/push_in_room[i32] (%11, 1:i32) : ()
 >   %13 = LoanEnd [%11] : ()
 >   %14 = Read move [$1] : List[i32]
 >   %15 = Intrinsic Empty [] : ()

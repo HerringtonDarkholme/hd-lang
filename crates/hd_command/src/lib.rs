@@ -712,7 +712,7 @@ mod stored_artifact_tests {
         write("config.json", config.to_string().as_bytes());
         let outcome = engine::run(
             kind,
-            hd_run::artifact::Image::Wasm(wasm),
+            hd_run::artifact::Image::Linked(wasm),
             &host,
             Some(site),
             &[],

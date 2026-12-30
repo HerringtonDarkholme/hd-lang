@@ -37,6 +37,7 @@ fn local_index(k: usize) -> usize:
     let mut keys: List[string] = []
 > app/main/local_index
 >   release List[string] (last use)
+>   release std.rt.memory.Buffer[string] (last use)
     keys.push("a$k")
     keys.push("bb$k")
     let total: usize = 0

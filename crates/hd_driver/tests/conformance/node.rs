@@ -10,7 +10,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Ran, Work};
+use super::run::{Ran, Work};
 
 /// How many runs a process does before another replaces it, which is cheap
 /// insurance against growth of V8's heap.

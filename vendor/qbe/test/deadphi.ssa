@@ -1,0 +1,121 @@
+# what a constant jump decides is known below it: no jump is left
+
+export
+function w $f(w %x) {
+@start
+	%bits =w copy 0
+	%total =w add %bits, 64
+	%c =w csltw %total, 128
+	jnz %c, @some, @full
+@some
+	%a =w shl %x, 1
+	jmp @next
+@full
+	%b =w sub %total, 128
+	jmp @next
+@next
+	%n =w phi @some %total, @full %b
+	%v =w phi @some %a, @full %x
+	%d =w csltw %n, 65
+	jnz %d, @small, @large
+@small
+	%r1 =w add %v, %n
+	ret %r1
+@large
+	%r2 =w mul %v, %n
+	ret %r2
+}
+
+# a loop below a dead way in keeps its own edge
+export
+function w $g(w %x) {
+@start
+	%c =w copy 0
+	jnz %c, @dead, @loop
+@dead
+	%y =w mul %x, 3
+	jmp @loop
+@loop
+	%i =w phi @start 0, @dead %y, @loop %j
+	%j =w add %i, 1
+	%e =w csltw %j, %x
+	jnz %e, @loop, @end
+@end
+	ret %j
+}
+
+# a loop that no run comes to has only its own values left
+export
+function w $h(w %n, w %k) {
+@start
+	%c =w copy 0
+	jnz %c, @one, @zero
+@one
+	%p =w copy 1
+	jmp @join
+@zero
+	%p =w copy 0
+@join
+	%m =w mul %k, 3
+	%c =w ceqw %p, 1
+	jnz %c, @pre, @out
+@pre
+	%x =w copy %m
+	%i =w copy 0
+@loop
+	%t =w csltw %i, %n
+	jnz %t, @body, @end
+@body
+	%y =w copy %x
+	%d =w call $f(w %y)
+	%x =w copy %y
+	%i =w add %i, 1
+	jmp @loop
+@end
+	ret %x
+@out
+	ret %m
+}
+
+# the same with a second way into the loop, which its first block does not
+# dominate
+export
+function w $k(w %n, w %k) {
+@start
+	%c =w copy 0
+	jnz %c, @one, @zero
+@one
+	%p =w copy 1
+	jmp @join
+@zero
+	%p =w copy 0
+@join
+	%m =w mul %k, 3
+	%x =w copy %m
+	%i =w copy 0
+	%c =w ceqw %p, 1
+	jnz %c, @pre, @out
+@pre
+	jnz %n, @loop, @body
+@loop
+	%t =w csltw %i, %n
+	jnz %t, @body, @end
+@body
+	%y =w copy %x
+	%d =w call $f(w %y)
+	%x =w copy %y
+	%i =w add %i, 1
+	jmp @loop
+@end
+	ret %x
+@out
+	ret %m
+}
+
+# >>> driver
+# extern int f(int), g(int), h(int, int), k(int, int);
+# int main() {
+# 	return !(f(5) == 74 && g(7) == 7 && g(-1) == 1
+# 		&& h(2, 5) == 15 && k(2, 5) == 15);
+# }
+# <<<

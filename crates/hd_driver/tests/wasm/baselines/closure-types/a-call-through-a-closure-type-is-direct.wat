@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -169,12 +169,12 @@
       i32.store $heap offset=8
       local.get $t4
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
       i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
@@ -255,7 +255,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t8
       local.get $t1
-      i32.const 501 ;; &" "
+      i32.const 451 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t8

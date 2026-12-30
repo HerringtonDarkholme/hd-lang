@@ -1,0 +1,359 @@
+## Calls that are no function's: std's named intrinsics on numbers and on
+## memory, and the operations of the primitive types' methods. What needs the
+## runtime is a call of one of its functions.
+##
+## Cost: O(1) a call.
+use pkg.emit.code.I64
+use pkg.emit.layout.COUNTED
+use pkg.emit.sym.Import
+use pkg.hash.xxh3.Hash128
+use pkg.low.func.{Op, Ty}
+use pkg.low.closure.GLUE
+use pkg.low.count.count
+use pkg.low.dynamic
+use pkg.low.host
+use pkg.low.lower.{Lower, Num}
+use pkg.low.text
+use pkg.tir.body.is_const
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## The operation that says the type of a value when the program runs.
+let B_RUNTIME_TYPE: u8 = 22
+
+## The reads and writes of memory: the operation, the type of the value and
+## its bytes.
+let MEMORY: Map[string, (Op, Ty, u8)] = {
+    "mem_load_u8": (Op.LoadU, Ty.I32, 1),
+    "mem_load_u16": (Op.LoadU, Ty.I32, 2),
+    "mem_load_u32": (Op.LoadU, Ty.I32, 4),
+    "mem_load_u64": (Op.LoadU, Ty.I64, 8),
+    "mem_store_u8": (Op.Store, Ty.I32, 1),
+    "mem_store_u16": (Op.Store, Ty.I32, 2),
+    "mem_store_u32": (Op.Store, Ty.I32, 4),
+    "mem_store_u64": (Op.Store, Ty.I64, 8),
+    "mem_atomic_load_u32": (Op.AtomicLoad, Ty.I32, 4),
+    "mem_atomic_store_u32": (Op.AtomicStore, Ty.I32, 4),
+    "mem_atomic_add_u32": (Op.AtomicAdd, Ty.I32, 4),
+    "mem_atomic_sub_u32": (Op.AtomicSub, Ty.I32, 4),
+    "mem_atomic_cmpxchg_u32": (Op.AtomicCompare, Ty.I32, 4),
+    "mem_atomic_swap_u32": (Op.AtomicSwap, Ty.I32, 4),
+    "mem_atomic_and_u32": (Op.AtomicAnd, Ty.I32, 4),
+    "mem_atomic_or_u32": (Op.AtomicOr, Ty.I32, 4),
+    "mem_atomic_xor_u32": (Op.AtomicXor, Ty.I32, 4),
+    "mem_atomic_load_u64": (Op.AtomicLoad, Ty.I64, 8),
+    "mem_atomic_store_u64": (Op.AtomicStore, Ty.I64, 8),
+    "mem_atomic_add_u64": (Op.AtomicAdd, Ty.I64, 8),
+    "mem_atomic_sub_u64": (Op.AtomicSub, Ty.I64, 8),
+    "mem_atomic_cmpxchg_u64": (Op.AtomicCompare, Ty.I64, 8),
+    "mem_atomic_swap_u64": (Op.AtomicSwap, Ty.I64, 8),
+    "mem_atomic_and_u64": (Op.AtomicAnd, Ty.I64, 8),
+    "mem_atomic_or_u64": (Op.AtomicOr, Ty.I64, 8),
+    "mem_atomic_xor_u64": (Op.AtomicXor, Ty.I64, 8),
+}
+
+## Those whose value is one of their operand's values: which one.
+let PARTS: Map[string, usize] = {
+    "ptr_ref": 0,
+    "ptr_mut": 0,
+    "char_scalar": 0,
+    "bytes_len": 1,
+    # A string's bytes, and the place that a reference names, are its address.
+    "mem_string_bytes": 0,
+    "mem_ref_address": 0,
+}
+
+let WRAPPING: Map[string, Op] = {
+    "int_wrapping_add": Op.Add,
+    "int_wrapping_sub": Op.Sub,
+    "int_wrapping_mul": Op.Mul,
+}
+
+## The values of call `i` of the intrinsic `key` at the type arguments `targs`,
+## or `.None` for one that is a call of the runtime.
+pub fn intrinsic(
+    l: &mut Lower,
+    i: u32,
+    key: &string,
+    targs: &List[u32],
+    args: &List[u32],
+) -> Result[List[u32]?, string]:
+    match PARTS.get(key).copied():
+        .Some(k) => return .Ok(.Some([l.values(args[0])?[k]]))
+        .None => pass
+    match MEMORY.get(key).copied():
+        .Some((op, ty, bytes)) =>
+            from := l.one(args[0])?
+            let mut vs = [l.address(from)]
+            for a in args.slice(1, args.len()):
+                vs.push(l.one(a)?)
+            writes := op == .Store || op == .AtomicStore
+            v := l.f.add(op, if writes: .None else: .Some(ty), &vs, size=bytes)
+            return .Ok(.Some(if writes: [] else: [v]))
+        .None => pass
+    if key == "mem_atomic_wait_u32" || key == "mem_atomic_notify":
+        # Its count of threads, or the word that it expects and how long it
+        # waits.
+        from := l.one(args[0])?
+        let mut vs = [l.address(from)]
+        for a in args.slice(1, args.len()):
+            vs.push(l.one(a)?)
+        waits := key == "mem_atomic_wait_u32"
+        v := l.f.add(if waits: .AtomicWait else: .AtomicWake, .Some(.I32), &vs, size=4)
+        return .Ok(.Some([v]))
+    if key == "mem_atomic_fence":
+        _ := l.f.add(.Fence, .None, &[])
+        return .Ok(.Some([]))
+    if key == "mem_pages":
+        n := l.f.add(.Pages, .Some(.I64), &[])
+        return .Ok(.Some([l.index(n)]))
+    if key == "descriptor_glue_mask":
+        n := l.f.number(.I64, u64(GLUE))
+        return .Ok(.Some([l.index(n)]))
+    if key == "mem_grow":
+        # Too many pages read as `.None`.
+        more := l.one(args[0])?
+        by := l.wide(more)
+        old := l.f.add(.Grow, .Some(.I64), &[by])
+        least := l.f.number(.I64, 0)
+        some := l.two(.LessEqualS, .I32, least, old)
+        return .Ok(.Some([some, l.index(old)]))
+    if key == "mem_copy" || key == "mem_fill":
+        copies := key == "mem_copy"
+        let (a, b, n) = (l.one(args[0])?, l.one(args[1])?, l.one(args[2])?)
+        to := l.address(a)
+        from := if copies: l.address(b) else: b
+        count := l.wide(n)
+        _ := l.f.add(if copies: .Move else: .Fill, .None, &[to, from, count])
+        return .Ok(.Some([]))
+    match WRAPPING.get(key).copied():
+        .Some(op) =>
+            n := l.num(l.b.value_ty(args[0]).unwrap_or(0))?
+            let (x, y) = (l.one(args[0])?, l.one(args[1])?)
+            r := l.two(op, n.ty, x, y)
+            return .Ok(.Some([l.cut(r, &n)]))
+        .None => pass
+    match host.run(l, i, key, args)?:
+        .Some(vs) => return .Ok(.Some(vs))
+        .None => pass
+    match text_call(l, i, key, args)?:
+        .Some(vs) => return .Ok(.Some(vs))
+        .None => pass
+    if key == "type_id_of":
+        return .Ok(.Some([dynamic.type_of(l, targs[0])?]))
+    if key == "downcast_ref" || key == "downcast_mut" || key == "downcast_ref_proven":
+        proven := key == "downcast_ref_proven"
+        return .Ok(.Some(dynamic.downcast(l, i, targs[0], args[0], proven)?))
+    if key.starts_with("ptr_"):
+        return .Ok(.Some([pointer(l, key, targs, args)?]))
+    if key.starts_with("int_"):
+        return .Ok(integer(l, i, key, args)?)
+    if key.starts_with("f32_") || key.starts_with("f64_"):
+        # The bit casts keep every bit, a NaN's too.
+        let to: Ty = match key:
+            "f64_to_bits" => .I64
+            "f64_from_bits" => .F64
+            "f32_to_bits" => .I32
+            "f32_from_bits" => .F32
+            _ => return .Err("intrinsic $key")
+        x := l.one(args[0])?
+        return .Ok(.Some([l.f.add(.BitsOf, .Some(to), &[x])]))
+    .Ok(.None)
+
+# The values of call `i` of `key` if it is one on strings, their bytes or
+# characters, or one of the few that the host or the counts answer.
+fn text_call(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List[u32]?, string]:
+    checked := !l.b.call_check_cleared(usize(i))
+    vs := match key:
+        "bytes_at" => [text.at(l, args[0], args[1], checked)?]
+        "bytes_slice" => text.slice(l, args, checked)?
+        "string_from_bytes" => text.of_bytes(l, args)?
+        "mem_new_string" => text.new_text(l, args)?
+        "char_from_scalar" => text.char_from_scalar(l, l.b.ty[usize(i)], args[0])?
+        "bytes_index" => scan(l, l.program.runtime().bytes_index, args)?
+        "bytes_index_pair" => scan(l, l.program.runtime().bytes_index_pair, args)?
+        "bytes_index_set" => scan(l, l.program.runtime().bytes_index_set, args)?
+        "bytes_mismatch" => scan(l, l.program.runtime().bytes_mismatch, args)?
+        "format_int" => format_int(l, args)?
+        "map_hash_seed" =>
+            seed := Import { module: "hd:rt", name: "hash_seed", params: [], results: [I64] }
+            l.given(.Import(seed), &[Ty.I64], &[])
+        "count_retain" => counted(l, args[0], true)?
+        "count_release" => counted(l, args[0], false)?
+        _ => return .Ok(.None)
+    .Ok(.Some(vs))
+
+# The text of the integer `args[0]` as `args[1]` says.
+fn format_int(l: &mut Lower, args: &List[u32]) -> Result[List[u32], string]:
+    n := l.num(l.b.value_ty(args[0]).unwrap_or(0))?
+    x := l.one(args[0])?
+    let mut given = [x]
+    if n.ty == .I32:
+        given[0] = l.f.add(if n.signed: .WidenS else: .WidenU, .Some(.I64), &[x])
+    given.extend(l.values(args[1])?)
+    runtime := l.program.runtime()
+    ty := l.reference()
+    .Ok(l.given(.Inst(if n.signed: runtime.fmt_i64 else: runtime.fmt_u64), &[ty, ty], &given))
+
+# One count more or less of `r`, which is lent and stays its holder's.
+fn counted(l: &mut Lower, r: u32, retain: bool) -> Result[List[u32], string]:
+    if r != NONE && !is_const(r):
+        vs := l.values(r)?
+        count(l, l.b.ty[usize(r)], &.Values(vs), retain, false)?
+    .Ok([])
+
+# A scan of `std.rt.scan` over the values of `args`: the place that it finds.
+fn scan(l: &mut Lower, code: Hash128, args: &List[u32]) -> Result[List[u32], string]:
+    let mut given: List[u32] = []
+    for a in args:
+        given.extend(l.values(*a)?)
+    ty := l.reference()
+    .Ok(l.given(.Inst(code), &[ty], &given))
+
+# `Ptr[T]`'s sizes and offsets: a `T` there has the layout of a list's element
+# (`module.rt.ptr.*`).
+fn pointer(l: &mut Lower, key: &string, targs: &List[u32], args: &List[u32]) -> Result[u32, string]:
+    t := targs.last().ok_or("a pointer to no type")?
+    if key == "ptr_needs_drop":
+        held := l.program.cx().holds(t, COUNTED)
+        return .Ok(l.f.number(.I32, if held: 1 else: 0))
+    m := l.mem(t)?
+    ty := l.reference()
+    if key == "ptr_align_of":
+        return .Ok(l.f.number(ty, u64(m.align)))
+    if key == "ptr_size_of":
+        return .Ok(l.f.number(ty, u64(m.size)))
+    if key != "ptr_offset":
+        return .Err("intrinsic $key")
+    let (at, n) = (l.one(args[0])?, l.one(args[1])?)
+    size := l.f.number(ty, u64(m.size))
+    by := l.two(.Mul, ty, n, size)
+    .Ok(l.two(.Add, ty, at, by))
+
+fn integer(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List[u32]?, string]:
+    if key == "int_widening_mul":
+        let (x, y) = (l.one(args[0])?, l.one(args[1])?)
+        low := l.two(.Mul, .I64, x, y)
+        return .Ok(.Some([low, l.two(.MulHighU, .I64, x, y)]))
+    if key == "int_min" || key == "int_max":
+        n := l.num(l.b.ty[usize(i)])?
+        ones := u64(0xFFFF_FFFF_FFFF_FFFF) >> (64 - n.bits)
+        least := if n.signed: ~(ones >> 1) else: 0
+        bits := if key == "int_min": least else if n.signed: ones >> 1 else: ones
+        return .Ok(.Some([l.f.number(n.ty, if n.bits == 64: bits else: bits & 0xFFFF_FFFF)]))
+    n := l.num(l.b.value_ty(args[0]).unwrap_or(0))?
+    let counts: Op? = match key:
+        "int_count_ones" => .Some(.Ones)
+        "int_leading_zeros" => .Some(.LeadingZeros)
+        "int_trailing_zeros" => .Some(.TrailingZeros)
+        _ => .None
+    x := l.one(args[0])?
+    match counts:
+        .Some(op) => return .Ok(.Some([count_bits(l, op, &n, x)]))
+        .None => pass
+    if key != "int_rotate_left" && key != "int_rotate_right":
+        return .Ok(.None)
+    left := key == "int_rotate_left"
+    by := l.one(args[1])?
+    if n.bits >= 32:
+        return .Ok(.Some([l.two(if left: .TurnLeft else: .TurnRight, n.ty, x, by)]))
+    # The low bits twice over, so that a shift brings in what the other end
+    # loses.
+    low := l.low_bits(x, &n)
+    let doubled = low
+    let have = n.bits
+    while have < 32:
+        more := l.f.number(.I32, u64(have))
+        up := l.two(.Shl, .I32, doubled, more)
+        doubled = l.two(.Or, .I32, doubled, up)
+        have *= 2
+    r := l.two(if left: .TurnLeft else: .TurnRight, .I32, doubled, by)
+    .Ok(.Some([l.cut(r, &n)]))
+
+# The bits of `x` that `op` counts, as a `u32`.
+fn count_bits(l: &mut Lower, op: Op, n: &Num, x: u32) -> u32:
+    let from = x
+    if n.bits < 32 && op == .TrailingZeros:
+        # Zero has as many zeros as the type has bits.
+        end := l.f.number(.I32, u64(1) << n.bits)
+        from = l.two(.Or, .I32, x, end)
+    else if n.bits < 32:
+        from = l.low_bits(x, n)
+    r := l.f.add(op, .Some(n.ty), &[from])
+    if n.ty == .I64:
+        return l.f.add(.Narrow, .Some(.I32), &[r])
+    if n.bits < 32 && op == .LeadingZeros:
+        above := l.f.number(.I32, 32 - u64(n.bits))
+        return l.two(.Sub, .I32, r, above)
+    r
+
+let B_EQ: u8 = 12
+let B_CMP: u8 = 13
+let B_PARTIAL_CMP: u8 = 14
+let B_COPYSIGN: u8 = 21
+
+## The values of call `i` of operation `b` of the primitive type `self_ty`,
+## whose operands are references where `reads` has a bit.
+pub fn builtin(
+    l: &mut Lower,
+    i: u32,
+    self_ty: u32,
+    b: u8,
+    reads: u64,
+    args: &List[u32],
+) -> Result[List[u32], string]:
+    if b == B_RUNTIME_TYPE:
+        return .Ok([dynamic.runtime_type(l, self_ty, args[0])?])
+    n := l.num(self_ty)?
+    let mut vs: List[u32] = []
+    for k in 0..args.len():
+        v := l.one(args[k])?
+        behind := l.program.cx().reference(l.b.value_ty(args[k]).unwrap_or(0))
+        vs.push(
+            match behind:
+                .Some((target, false)) if reads >> k & 1 != 0 => l.load(&.Mem(v, 0), target)?[0]
+                _ => v
+        )
+    if b == B_EQ:
+        return .Ok([l.operate(tag.P_EQ, self_ty, &n, &vs)?])
+    float := n.ty == .F32 || n.ty == .F64
+    let unary: Op? = match b:
+        15 => .Some(.Abs)
+        16 => .Some(.Truncate)
+        17 => .Some(.Floor)
+        18 => .Some(.Ceil)
+        19 => .Some(.Nearest)
+        20 => .Some(.Sqrt)
+        _ => .None
+    match unary:
+        .Some(op) => return .Ok([l.f.add(op, .Some(n.ty), &[vs[0]])])
+        _ => pass
+    if b == B_COPYSIGN:
+        return .Ok([l.two(.CopySign, n.ty, vs[0], vs[1])])
+    if b != B_CMP && b != B_PARTIAL_CMP:
+        return .Err("another builtin call")
+    # `>` less `<`, plus 1, is the variant of an `Ordering`.
+    less := if n.signed: Op.LessS else: Op.LessU
+    let (x, y) = (vs[0], vs[1])
+    above := l.two(less, .I32, y, x)
+    one := l.f.number(.I32, 1)
+    up := l.two(.Add, .I32, above, one)
+    below := l.two(less, .I32, x, y)
+    which := l.two(.Sub, .I32, up, below)
+    if b == B_CMP:
+        return .Ok([which])
+    t := l.b.ty[usize(i)]
+    some := l.variant_of(t, 1, &[[which]])?
+    if !float:
+        return .Ok(some)
+    # No order of what is no number.
+    none := l.variant_of(t, 0, &[])?
+    let (same_x, same_y) = (l.two(.Equal, .I32, x, x), l.two(.Equal, .I32, y, y))
+    ordered := l.two(.And, .I32, same_x, same_y)
+    .Ok(
+        [for k in 0..some.len() => l.f.add(
+            .Select,
+            l.f.ty[usize(some[k])],
+            &[ordered, some[k], none[k]],
+        )],
+    )

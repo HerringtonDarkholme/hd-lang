@@ -342,7 +342,9 @@ rdbody()
 				}
 				i->imm = getshuf(mask, fn);
 			} else if (n) {
-				if (n >= (uint)immlanes(op))
+				if (isload(op)
+				? n > LoadFree+(op == Oloadub)*LoadBit
+				: n >= (uint)immlanes(op))
 					err("invalid lane");
 				i->imm = n;
 			}
@@ -351,7 +353,7 @@ rdbody()
 			fn->leaf = 0;
 			{
 				Ins call = {.op = Ocall, .cls = k};
-				call.imm = w >> 20 & 3;
+				call.imm = w >> 20 & 7;
 				if (w >> 19 & 1)
 					call.to = rdtmp();
 				call.arg[0] = rdref(w >> 13 & 7);
@@ -408,6 +410,7 @@ rdbody()
 			break;
 		case QBE_HLT:
 			b->jmp.type = Jhlt;
+			b->never = w >> 13 & 1;
 			break;
 		case QBE_JTBL:
 			b->jmp.type = Jjtbl;
@@ -785,7 +788,7 @@ putjmp(Blk *b, Fn *f)
 		put(b->s2->id);
 		break;
 	case Jhlt:
-		put(QBE_HLT);
+		put(QBE_HLT | b->never << 13);
 		break;
 	case Jjtbl:
 		put(QBE_JTBL | kind(b->jmp.arg, f) << 13);

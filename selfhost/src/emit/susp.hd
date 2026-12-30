@@ -4,7 +4,7 @@
 ## what it keeps then (`pkg.memory.suspend`), and a subtree's states are one
 ## range. A block that holds some is entered by one `br_table` on the state,
 ## and a branch that holds the resumed state is taken whatever its condition
-## was. `susp_end.hd` makes the frame's other functions once the body is
+## was. `susp_end.hd` ends the body and has the frame's other functions
 ## written.
 ##
 ## Cost: a point writes O(its operands) code, and a block's selector O(its
@@ -15,7 +15,6 @@ use pkg.emit.type_counts.REFERENT
 use pkg.emit.dyn_value
 use pkg.emit.emitter.{Ctl, Em, Task}
 use pkg.emit.indirect
-use pkg.emit.layout.Discr
 use pkg.emit.loan
 use pkg.emit.op
 use pkg.emit.op.mem
@@ -33,17 +32,17 @@ use pkg.emit.rt.frame.{
     F_CHILD,
     F_FLAGS,
     F_POLL,
-    F_SAVED,
     F_STATE,
     UNWINDING,
     abandon_by,
     has,
     mark,
 }
-use pkg.emit.sym.{Global, Helper, Reason, Sym}
+use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.low.held.Frame
 use pkg.tir.count.boundary
 use pkg.tir.body.Body
-use pkg.tir.count.{AT_COLD, AT_EXIT, PART_CHILD, PART_REFERENT, PART_RESULTS, PART_WAKER, boundary}
+use pkg.tir.count.{AT_EXIT, PART_CHILD, PART_REFERENT, PART_RESULTS, PART_WAKER, boundary}
 use pkg.tir.exits.cancel_block
 use pkg.tir.suspend.Waiting
 use pkg.tir.tag
@@ -66,29 +65,6 @@ pub struct AllPoint:
     pub done: u32
     pub node: u32
     pub parts: List[(u32, List[u32], u32)]
-
-## The variant test that holds some references of a parameter, inside
-## another.
-@derive(Eq, Hash)
-pub struct Guard:
-    pub parent: usize?
-    pub discr: Discr
-    pub variant: u32
-
-## The objects that a parameter's local references name, which the frame
-## counts: a local for each distinct value, which is zero while it names
-## none, and whether it may. Each reference has the test that holds it, the
-## value it is and its place in `held`.
-pub struct FrameRefs:
-    pub local: u32
-    ## For a parameter kept by address, its type and where the frame keeps a
-    ## copy of it: `held` is the one address of that, 0 while the frame
-    ## counts nothing.
-    pub block: (u32, u32)? = .None
-    pub guards: List[Guard]
-    pub refs: List[(usize?, u32, usize)]
-    pub held: List[u32]
-    pub conditional: List[bool]
 
 ## What a cold call that a `block_on` drives at once left for it: the
 ## locals of its results, the area of a host leaf, and whether the call
@@ -127,16 +103,15 @@ pub struct Susp:
     ## Whether the body keeps blocks (`indirect.hd`) in its frame, which it
     ## then has from its start.
     pub blocks: bool = false
-    ## Where a cold frame holds each parameter and capture kept by address,
-    ## and with no slots the end of those.
-    pub kept: Map[u32, u32] = {}
-    pub cold: u32 = 0
+    ## What the frame holds before the body starts (`pkg.low.held`).
+    pub frame: Frame = Frame {}
     ## How many cleanup suites that hold a bang call the code is in.
     pub shield: u32 = 0
     ## The values whose counts moved into each instruction, whose locals it
     ## zeroes once it has read them.
     moving: Map[u32, List[u32]] = {}
-    pub refs: List[FrameRefs] = []
+    ## The locals of the places of each of the frame's `referents`.
+    pub held: List[List[u32]] = []
     ## Each `block_on` whose cold call was driven where it stands, and the
     ## frame's area for host leaves: its offset and size.
     pub driven: Map[u32, Driven] = {}
@@ -145,6 +120,11 @@ pub struct Susp:
 impl Susp:
     pub fn none() -> Susp:
         Susp {}
+
+    ## Where the bytes of parameter or capture `l`, one kept by address, lie in the
+    ## frame.
+    pub fn place(&self, l: u32) -> (u32, u32)?:
+        .Some((FRAME, self.frame.byte_place(l)?))
 
 # Callees.
 
@@ -355,26 +335,7 @@ pub fn own_frame(em: &mut Em) -> void:
 pub fn keep_blocks(em: &mut Em) -> void:
     em.susp.blocks = true
     if em.susp.slots == 0:
-        em.susp.slots = F_SAVED
-
-## `size` bytes of the frame that a cold constructor fills.
-fn cold_room(em: &mut Em, size: u32) -> u32:
-    if em.susp.slots != 0:
-        return indirect.room(em, size)._1
-    off := if em.susp.cold == 0: F_SAVED else: em.susp.cold
-    em.susp.cold = off.saturating_add(size).saturating_add(7) & ~7
-    off
-
-## Finds where a cold frame holds each of `arrivals` kept by address: its
-## home in a body that waits, else bytes that the body reads them from.
-pub fn keep_arrivals(em: &mut Em, arrivals: &List[u32]) -> Result[void, string]:
-    for (l, home) in indirect.moved_in(em, arrivals):
-        off := if em.susp.slots != 0:
-            home._1
-        else:
-            cold_room(em, memory(em, em.b.local_ty[usize(l)])?.size)
-        em.susp.kept[l] = off
-    .Ok(())
+        em.susp.slots = em.susp.frame.start
 
 ## Gives back the frame this run made for its slots, which nothing else
 ## counted and whose glue would release nothing.
@@ -438,64 +399,32 @@ pub fn open(em: &mut Em) -> void:
 
 ## Reads a frame's saved values and its resume point, and opens the branch
 ## that a fresh start alone takes.
-pub fn open_resumed(em: &mut Em) -> void:
+pub fn open_resumed(em: &mut Em) -> Result[void, string]:
     em.code.get(FRAME)
     em.code.addr_nonzero()
     em.code.block(op.IF)
     em.code.op(LOAD_ALL)
+    for (p, off) in &em.susp.frame.bytes.clone():
+        let .Some(ls) = em.locals.get(&p).copied() else:
+            continue
+        # One named in place has its values in locals.
+        at := em.captured.get(&p).map_or(ls[0], fn(c): c._0)
+        if at != FRAME:
+            indirect.address(em, FRAME, off)
+            em.code.set(at)
     em.code.get(FRAME)
     em.code.put(mem(op.I32_LOAD, u64(F_STATE), 2, HEAP))
     em.code.set(em.susp.pc)
     em.code.op(op.ELSE)
     if em.susp.blocks:
         own_frame(em)
-
-## Makes a local for each object that a local reference in parameters
-## `plocals` names, which the frame counts (`FrameRefs::new`). Each variant
-## test is one row, after the test around it, whatever the references under
-## it.
-pub fn hold_referents(em: &mut Em, plocals: &List[u32]) -> Result[void, string]:
-    for l in plocals:
-        if !own.states_part(em, tag.RETAIN, AT_COLD, PART_REFERENT, *l):
-            continue
-        let mut r = FrameRefs { local: *l, guards: [], refs: [], held: [], conditional: [] }
-        t := em.b.local_ty[usize(*l)]
-        if em.link.cx.is_block(t):
-            if em.counts.of(&mut em.link.cx, t, REFERENT) != .None:
-                off := cold_room(em, memory(em, t)?.size)
-                r.block = .Some((t, off))
-                r.held.push(em.code.local(em.code.ptr()))
-                r.conditional.push(true)
-                em.susp.refs.push(r)
-            continue
-        let mut guard_at: Map[Guard, usize] = {}
-        let mut slot_at: Map[u32, usize] = {}
-        for leaf in &em.link.cx.ref_leaves(em.b.local_ty[usize(*l)]):
-            if leaf.counted:
-                continue
-            let parent: usize? = .None
-            for (discr, variant, _) in &leaf.guards:
-                g := Guard { parent, discr: discr.clone(), variant: u32(variant) }
-                match guard_at.get(&g).copied():
-                    .Some(k) => parent = .Some(k)
-                    .None =>
-                        parent = .Some(r.guards.len())
-                        guard_at[g.clone()] = r.guards.len()
-                        r.guards.push(g)
-            slot := match slot_at.get(&leaf.value).copied():
-                .Some(k) => k
-                .None =>
-                    k := r.held.len()
-                    slot_at[leaf.value] = k
-                    r.held.push(em.code.local(em.code.ptr()))
-                    r.conditional.push(false)
-                    k
-            if parent.is_some():
-                r.conditional[slot] = true
-            r.refs.push((parent, leaf.value, slot))
-        if !r.refs.is_empty():
-            em.susp.refs.push(r)
     .Ok(())
+
+## Makes a local for each object that a local reference in a parameter names, which
+## the frame counts: 0 while that names none, and on a fresh start.
+pub fn hold_referents(em: &mut Em) -> void:
+    for r in &em.susp.frame.referents.clone():
+        em.susp.held.push([for _ in &r.places => em.code.local(em.code.ptr())])
 
 ## Opens the body's parking exit, when it has a point.
 pub fn open_park(em: &mut Em) -> void:
@@ -525,7 +454,7 @@ fn gone(em: &mut Em) -> void:
     leave_waiting(em)
 
 ## Clears the frame's `UNWINDING`: its cancellation ended.
-pub fn unwound(em: &mut Em) -> void:
+fn unwound(em: &mut Em) -> void:
     mark(&mut em.code, FRAME, UNWINDING, false)
 
 ## Marks the frame, if there is one, as left.
@@ -1274,12 +1203,12 @@ fn count_ref(em: &mut Em, i: u32, part: u32, c: u32, retain: bool) -> Result[voi
     .Ok(())
 
 ## One count more on the address in local `x`, which may be 0.
-pub fn retain_ref(em: &mut Em, x: u32) -> void:
+fn retain_ref(em: &mut Em, x: u32) -> void:
     em.code.get(x)
     count_address(&mut em.code, em.link.runtime.retain, false, true)
 
 ## One count less on the address on the stack, which may be 0.
-pub fn release_ref(em: &mut Em) -> void:
+fn release_ref(em: &mut Em) -> void:
     em.code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
 
 ## Notes that `r`'s count moved into `user`: a cancelled way out reads its
@@ -1323,43 +1252,23 @@ pub fn release_all(em: &mut Em) -> Result[void, string]:
     # It runs at no instruction's place but the body's.
     place := em.here()
     em.code.f.origin_at = em.code.f.origin_root
-    let mut held: List[(u32, bool, u32?, Reason)] = []
-    for r in &em.susp.refs:
-        why := own.stated_reason(em, tag.RELEASE, AT_EXIT, PART_REFERENT, r.local)
-        let .Some(why) = why else:
+    for k in 0..em.susp.held.len():
+        let (of, block) = (em.susp.frame.referents[k].of, em.susp.frame.referents[k].block)
+        let .Some(why) = own.stated_reason(em, tag.RELEASE, AT_EXIT, PART_REFERENT, of) else:
             return .Err("a parameter's object that states no release")
-        for k in 0..r.held.len():
-            held.push((r.held[k], r.conditional[k], r.block.map(fn(b): b._0), why.clone()))
-    for (l, conditional, of, why) in held:
         was := because(em, why)
-        release_referent(em, l, conditional, of)?
+        for l in &em.susp.held[k].clone():
+            match block:
+                .Some((t, _)) => own.count_portion(em, &Lies.Locals([*l]), t, REFERENT, false)?
+                .None =>
+                    em.code.get(*l)
+                    release_ref(em)
         again(em, was)
     let mut nodes = [for (i, all) in &em.susp.alls => (all.node, *i)]
     nodes.sort()
     for (node, i) in nodes:
         count_ref(em, i, PART_WAKER, node, false)?
     em.back_to(place)
-    .Ok(())
-
-## One count less on a parameter's object in local `held`, or on each that the
-## parameter of type `of` at the address there names.
-pub fn release_referent(
-    em: &mut Em,
-    held: u32,
-    conditional: bool,
-    of: u32?,
-) -> Result[void, string]:
-    match of:
-        .Some(t) => return own.count_portion(em, &Lies.Locals([held]), t, REFERENT, false)
-        .None => pass
-    if conditional:
-        em.code.get(held)
-        em.code.addr_nonzero()
-        em.code.block(op.IF)
-    em.code.get(held)
-    release_ref(em)
-    if conditional:
-        em.code.op(op.END)
     .Ok(())
 
 tests:

@@ -1,0 +1,346 @@
+## Locals that live in memory of their own: a slot of the function's frame, a
+## counted object, or static data, as their storage row says
+## (`pkg.emit.cell`). One that a reference may reach has a header before it, and
+## the drop flags of its value after it.
+##
+## Cost: a statement costs the flags that it writes and reads.
+use pkg.emit.facts.BOX_EMPTY
+use pkg.emit.layout.{COUNTED, CYCLE_VALUE, HEADER, Mem, RECURSIVE}
+use pkg.emit.request.{CHECKED, THREADS}
+use pkg.emit.slots.{CELL, SLOT, STATIC, Slots}
+use pkg.emit.sym.{Helper, Sym}
+use pkg.low.count.{address, count}
+use pkg.low.lower.Lower
+use pkg.low.own
+use pkg.tir.body.{FLAG_ROOT, L_PARAM, L_UNREAD_SLOT, Proj, STORED_IN}
+use pkg.types.intern.NONE
+use std.cmp.max
+
+## The largest object a class allocator makes, header and all.
+let CLASS_BYTES: u32 = 2048
+
+pub struct Cell:
+    kind: u32
+    # The store that declares the local, and whether that store starts the flags.
+    declared: u32
+    starts_flags: bool
+    # Whether it is made at entry, of a parameter or a capture.
+    given: bool = false
+    # Whether nothing reads the header and the flags.
+    unread: bool
+    # The address of its bytes, but for an object's.
+    at: u32
+    # The variable that holds the object's address, or whether the slot is made;
+    # 0 before it is.
+    pub held: u32
+    # The flags after the value, and whether they are one for the whole.
+    flags: (*Slots)?
+    whole: bool
+
+## Finds the cells of the function's locals. A slot has its bytes from the
+## start, and each other local's come when a `Box` makes it.
+pub fn plan(l: &mut Lower) -> Result[void, string]:
+    of(l, .None)
+
+## Finds the cells of those that `asked` has, or of all.
+pub fn of(l: &mut Lower, asked: (&Map[u32, usize])?) -> Result[void, string]:
+    facts := l.facts
+    # Those that a closure's code shares are in its environment.
+    let mut shared_: Map[u32, bool] = {}
+    if l.sub != 0:
+        for (p, shares) in &l.b.environments[usize(l.sub)]:
+            if shares:
+                shared_[p] = true
+    for (p, row) in &facts.storage[usize(l.sub)]:
+        if u32(row & STORED_IN) <= STATIC && asked.map_or(true, fn(of): of.contains_key(&p)):
+            open(l, p, row, shared_.contains_key(&p))?
+    .Ok(())
+
+fn open(l: &mut Lower, p: u32, row: u8, shared: bool) -> Result[void, string]:
+    kind := if shared: CELL else: u32(row & STORED_IN)
+    t := l.b.local_ty[usize(p)]
+    kept := row & ~STORED_IN
+    let flags: (*Slots)? = if kept == 0: .None else: l.program.flags(t)?
+    unread := kind == SLOT && l.b.local_flags[usize(p)] & L_UNREAD_SLOT != 0
+    at := if kind == SLOT:
+        m := l.mem(t)?
+        size := bytes(&*m, &flags, kept == FLAG_ROOT)
+        all := l.f.add(.Slot, .Some(.Ptr), &[], imm=u64(HEADER + size), size=8)
+        l.past(all, HEADER)
+    else if kind == STATIC:
+        name := l.program.static_cell(p)?
+        l.f.add(.Named, .Some(l.reference()), &[], imm=u64(name))
+    else:
+        NONE
+    held := l.f.var_(l.reference())
+    zero := l.f.number(l.reference(), 0)
+    l.set(held, zero)
+    l.cells[p] = Cell {
+        kind,
+        declared: l.facts.declared[usize(p)],
+        starts_flags: !l.facts.flagged.contains_key(&(l.sub, p)),
+        unread,
+        at,
+        held,
+        flags,
+        whole: kept == FLAG_ROOT,
+    }
+    .Ok(())
+
+# The bytes of a value laid out as `m` with its flags after it.
+fn bytes(m: &Mem, flags: &((*Slots)?), whole: bool) -> u32:
+    match flags:
+        .Some(s) =>
+            n := if whole: 1 else: s.count()
+            round(s.offset(0) + 4 * n, max(m.align, 4))
+        .None => m.size
+
+fn round(x: u32, align: u32) -> u32:
+    (x + align - 1) & ~(align - 1)
+
+## Where the value of cell local `p` lies: the address or reference of its bytes.
+pub fn place(l: &mut Lower, p: u32) -> u32:
+    c := &l.cells[&p]
+    let (at, held) = (c.at, c.held)
+    if at != NONE: at else: l.get(held)
+
+# Making cells.
+
+## A new object of `size` bytes whose release runs `glue`: a reference to it.
+pub fn new_object(l: &mut Lower, size: u32, glue: Sym?, cyclic: bool, recursive: bool) -> u32:
+    indexed := cyclic && glue.is_some()
+    let descriptor = l.f.number(.I32, 0)
+    match glue:
+        .Some(g) =>
+            name := l.program.descriptor(g, cyclic, recursive)
+            descriptor = l.f.add(.Named, .Some(.I32), &[], imm=u64(name))
+        .None => pass
+    # Wasm64 takes every object from std's `alloc`.
+    fixed := !l.program.on(CHECKED) && size <= CLASS_BYTES - HEADER && l.reference() == .I32
+    traced := l.program.on(THREADS) && indexed
+    helper := if fixed:
+        if traced: Helper.NewFixedCycle(size) else: Helper.NewFixed(size)
+    else if traced:
+        Helper.NewCycle
+    else:
+        Helper.New
+    all := l.f.number(l.reference(), u64(size))
+    symbol := l.program.symbol(l.now, .Helper(helper))
+    l.f.add(.Call, .Some(l.reference()), &[all, descriptor], imm=u64(symbol))
+
+# Makes the bytes of local `p`, with nothing in them yet.
+fn make(l: &mut Lower, p: u32) -> Result[void, string]:
+    c := l.cells[&p].clone()
+    if c.kind == CELL:
+        t := l.b.local_ty[usize(p)]
+        m := l.mem(t)?
+        glue := l.program.cell_glue(t)?
+        let (cyclic, recursive) = (l.cx().flag(t, CYCLE_VALUE), l.cx().flag(t, RECURSIVE))
+        at := new_object(l, bytes(&*m, &c.flags, c.whole), glue, cyclic, recursive)
+        l.set(c.held, at)
+        return .Ok(())
+    if c.kind == SLOT && !(c.unread && in_loop(l, &c)):
+        # A counted reference that reaches the slot reads its borrow state here.
+        zero := l.f.number(.I64, 0)
+        head := l.header(c.at)
+        _ := l.f.add(.Store, .None, &[head, zero], size=8)
+    one := l.f.number(l.reference(), 1)
+    l.set(c.held, one)
+    .Ok(())
+
+fn in_loop(l: &Lower, c: &Cell) -> bool:
+    c.declared != NONE && l.facts.loop_of[usize(c.declared)] != NONE
+
+## `Box` of local `p`: its cell, made where its scope starts. The last round's of
+## a loop ends here when the declaration says that it writes over it.
+pub fn make_box(l: &mut Lower, p: u32, word: u32) -> Result[void, string]:
+    let .Some(c) = l.cells.get(&p).map(fn(c): c.clone()) else:
+        return .Ok(())
+    if c.given || l.b.local_flags[usize(p)] & L_PARAM != 0:
+        return .Ok(())
+    if l.releases(c.declared):
+        release(l, p, false)?
+    make(l, p)?
+    # A path may leave before the declaration fills the cell.
+    t := l.b.local_ty[usize(p)]
+    if word & BOX_EMPTY != 0 && !c.unread && l.cx().needs_drop(t):
+        clear(l, p)?
+        start_flags(l, p, false)
+    .Ok(())
+
+## Moves the values `vs` of parameter or capture `p` into its cell, which takes
+## over their counts.
+pub fn param(l: &mut Lower, p: u32, vs: &List[u32]) -> Result[void, string]:
+    l.cells.get_mut(&p).expect("a cell local").given = true
+    make(l, p)?
+    at := place(l, p)
+    l.write(at, 0, l.b.local_ty[usize(p)], vs)?
+    start_flags(l, p, true)
+    .Ok(())
+
+## Has local `p`'s cell be the one that reference `at` names, another function's.
+pub fn shared(l: &mut Lower, p: u32, at: u32) -> void:
+    l.set(l.cells[&p].held, at)
+
+# Writes zeros over the value.
+fn clear(l: &mut Lower, p: u32) -> Result[void, string]:
+    at := place(l, p)
+    l.zero(at, 0, l.b.local_ty[usize(p)])
+
+# Ends.
+
+## One count less on local `p`'s cell: for a slot, the release of the value in it.
+pub fn release(l: &mut Lower, p: u32, at_start: bool) -> Result[void, string]:
+    c := l.cells[&p].clone()
+    t := l.b.local_ty[usize(p)]
+    if c.kind == STATIC || c.kind == SLOT && !l.cx().needs_drop(t):
+        return .Ok(())
+    held := l.get(c.held)
+    if c.kind == CELL:
+        address(l, held, true, false)
+        return .Ok(())
+    let (go, after) = (l.label(), l.label())
+    l.branch(l.nonzero(held), go, after)
+    l.place(go)
+    match &c.flags:
+        .Some(_) if !c.whole =>
+            match l.program.cell_glue(t)?:
+                .Some(glue) =>
+                    there := l.referred(c.at)
+                    l.call(glue, &[there])
+                .None => pass
+        .Some(s) =>
+            on := read_flag(l, c.at, s.offset(0))
+            live := l.label()
+            l.branch(on, live, after)
+            l.place(live)
+            count(l, t, &.Mem(c.at, 0), false, at_start)?
+        .None => count(l, t, &.Mem(c.at, 0), false, at_start)?
+    l.place(after)
+    .Ok(())
+
+## Notes that local `p`'s cell ended.
+pub fn end(l: &mut Lower, p: u32) -> void:
+    held := l.cells[&p].held
+    none := l.f.number(l.reference(), 0)
+    l.set(held, none)
+
+# Reads and writes.
+
+## `Store` `i` of `vs`, value `v`, in all of local `p`'s cell: the declaration
+## fills the cell that its `Box` made, and any other store writes it and then
+## releases the old value.
+pub fn set(l: &mut Lower, i: u32, p: u32, v: u32, vs: &List[u32]) -> Result[void, string]:
+    c := l.cells[&p].clone()
+    t := l.b.local_ty[usize(p)]
+    if c.declared == i:
+        if v == NONE:
+            clear(l, p)?
+            start_flags(l, p, false)
+            return .Ok(())
+        at := place(l, p)
+        l.write(at, 0, t, vs)?
+        if c.starts_flags:
+            start_flags(l, p, true)
+        return .Ok(())
+    at := place(l, p)
+    l.replace_late(i, &.Mem(at, 0), t, vs)
+
+## What a move of all of cell local `p` left there: zeros.
+pub fn empty(l: &mut Lower, p: u32) -> Result[void, string]:
+    t := l.b.local_ty[usize(p)]
+    if l.cells[&p].unread || !l.cx().holds(t, COUNTED):
+        return .Ok(())
+    clear(l, p)
+
+# Drop flags.
+
+fn read_flag(l: &mut Lower, at: u32, offset: u32) -> u32:
+    from := l.address(at)
+    l.f.add(.LoadU, .Some(.I32), &[from], imm=u64(offset), size=4)
+
+fn write_flag(l: &mut Lower, at: u32, offset: u32, v: u32) -> void:
+    _ := l.f.add(.Store, .None, &[at, v], imm=u64(offset), size=4)
+
+## Has all the flags say whether the value is there.
+pub fn start_flags(l: &mut Lower, p: u32, live: bool) -> void:
+    mark(l, p, &[], live)
+
+# Writes the flags of local `p`'s cell for the part at `path`: those at and under
+# it, then each above it, whole when all its parts are.
+fn mark(l: &mut Lower, p: u32, path: &List[Proj], live: bool) -> void:
+    c := l.cells[&p].clone()
+    let .Some(s) = c.flags else:
+        return
+    there := place(l, p)
+    at := l.address(there)
+    value := l.f.number(.I32, if live: 1 else: 0)
+    if c.whole:
+        write_flag(l, at, s.offset(0), value)
+        return
+    let (found, above) = s.find(path)
+    match found:
+        .Some(node) =>
+            for k in s.under(node):
+                write_flag(l, at, s.offset(k), value)
+        .None => pass
+    for n in 0..above.len():
+        node := above[above.len() - 1 - n]
+        let all = value
+        if live:
+            for k in &s.children(node):
+                one := read_flag(l, at, s.offset(*k))
+                all = l.two(.And, .I32, all, one)
+        write_flag(l, at, s.offset(node), all)
+
+## `FlagSet` or `FlagClear` of the path in place word `word`: its flag local, or a
+## cell's flags. A slot keeps its bytes after a whole move, so its flag local
+## says whether it holds a value.
+pub fn flag(l: &mut Lower, word: u32, local: u32, live: bool) -> Result[void, string]:
+    let .Some(p) = l.b.decode_place(word) else:
+        return .Ok(())
+    if p.proj.contains(&Proj.Deref):
+        return .Ok(())
+    let in_cell = false
+    match p.root:
+        .Local(x) =>
+            match l.cells.get(&x).clone():
+                .Some(c) =>
+                    slot := p.proj.is_empty() && c.kind == SLOT
+                    in_cell = c.flags.is_some() && !slot
+                    if c.flags.is_some() && (live || !slot):
+                        mark(l, x, &p.proj, live)
+                .None => pass
+        .Value(_) => pass
+        _ => return .Ok(())
+    if !in_cell:
+        to := l.local(local)?[0]
+        v := l.f.number(.I32, if live: 1 else: 0)
+        l.set(to, v)
+    .Ok(())
+
+## Whether the part in place word `word` is there: its flag, in the cell or the
+## memory that its root reaches, or 1 where no flag follows the value.
+pub fn holds(l: &mut Lower, word: u32) -> Result[u32, string]:
+    p := l.b.decode_place(word).ok_or("a cell flag of no place")?
+    let .Local(x) = p.root else:
+        return .Err("a cell flag of no local")
+    let t = l.b.local_ty[usize(x)]
+    let mut path = p.proj.clone()
+    let whole = false
+    let at = NONE
+    if p.proj.first() == .Some(Proj.Deref):
+        at = l.values_of_local(x)?[0]
+        path = path.slice(1, path.len())
+        t = l.cx().referent(t)
+    else:
+        let .Some(c) = l.cells.get(&x).clone() else:
+            return .Err("a cell flag of a local with no cell")
+        if c.flags.is_none():
+            return .Ok(l.f.number(.I32, 1))
+        whole = c.whole
+        at = place(l, x)
+    s := l.program.flags(t)?.ok_or("a cell flag of a type with no flag")?
+    let (.Some(node), _) = s.find(&path) else:
+        return .Err("a cell flag of a part with no flag")
+    .Ok(read_flag(l, at, s.offset(if whole: 0 else: node)))

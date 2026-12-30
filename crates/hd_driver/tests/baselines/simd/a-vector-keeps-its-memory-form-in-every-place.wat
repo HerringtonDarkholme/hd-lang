@@ -14,7 +14,7 @@
 == @build: std,release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $second (param $items i32) (result v128)
     ;; 42 |     items[1]
     i32.const 1

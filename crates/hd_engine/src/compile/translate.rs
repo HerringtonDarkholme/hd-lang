@@ -1,5 +1,5 @@
-//! The compiler's stage that makes QBE's input of a module, a program in hd
-//! (`selfhost/src/qbe`), and what runs it: this engine. Its own code is made
+//! The compiler's stage that makes QBE's input of a program, itself a program in
+//! hd (`selfhost/src/qbe`), and what runs it: this engine. Its own code is made
 //! of what it said of itself (`selfhost/src/bin/qbe_files.hd`).
 
 use std::ops::Range;
@@ -11,6 +11,7 @@ use wasmparser::{
     BinaryReader, FuncToValidate, FuncValidatorAllocations, FunctionBody, ValidatorResources,
 };
 
+use super::LOW;
 use super::meta::bad;
 use super::units::{Asks, Unit};
 use crate::{
@@ -18,9 +19,8 @@ use crate::{
 };
 
 /// Some functions that follow one another.
+#[derive(Default)]
 pub struct Part {
-    /// The first one's index.
-    pub first: u32,
     /// How many bytes their bodies are.
     pub size: usize,
     /// The checks of each, and where its body is.
@@ -29,8 +29,8 @@ pub struct Part {
 
 /// A module and the parts of its functions, which threads take one by one.
 pub struct Work {
-    /// The module up to the end of its code.
-    pub wasm: Vec<u8>,
+    /// The program (`Program`).
+    pub program: Vec<u8>,
     /// What the stage takes of the engine's options.
     pub choices: u8,
     /// Where the instance's part of the heap ends.
@@ -54,19 +54,36 @@ pub struct Made {
 
 /// An instance's thread.
 struct Talk {
-    work: Arc<Work>,
     /// What the instance is asked next.
     job: Vec<u8>,
+    to: To,
+}
+
+/// What an instance makes.
+enum To {
+    /// The program of a Wasm file, once it is there.
+    Program(Vec<u8>),
+    Parts(Parts),
+}
+
+/// One that takes parts of a module until none is left.
+struct Parts {
+    work: Arc<Work>,
     /// Which part it makes now, 0 the glue, or none before the first.
     now: Option<usize>,
     asks: Asks,
 }
 
 impl Part {
-    /// Checks its functions.
-    pub fn validate(self, wasm: &[u8]) -> Result<()> {
+    /// Checks its functions, but for those in hd's low-level IR where `linked`
+    /// says that hd's own link wrote the module: elsewhere such a body is Wasm
+    /// that does not validate.
+    pub fn validate(self, wasm: &[u8], linked: bool) -> Result<()> {
         let mut allocations = FuncValidatorAllocations::default();
         for (check, body) in self.checks {
+            if linked && wasm[body.clone()].starts_with(&LOW) {
+                continue;
+            }
             let mut validator = check.into_validator(allocations);
             let start = body.start as u64;
             let body = FunctionBody::new(BinaryReader::new(&wasm[body], start));
@@ -82,7 +99,7 @@ impl Work {
     fn module(&self) -> Vec<u8> {
         let mut job = vec![b'm', self.choices];
         job.extend(self.end.to_le_bytes());
-        job.extend(&self.wasm);
+        job.extend(&self.program);
         job
     }
 
@@ -112,22 +129,39 @@ impl Work {
     }
 
     fn serve(self: &Arc<Work>, asks: Asks) -> Result<()> {
-        let stage = stage()?;
-        let talk = Talk {
+        let parts = Parts {
             work: Arc::clone(self),
-            job: self.module(),
             now: None,
             asks,
         };
-        let mut store = Store::new(stage.module().engine(), talk);
-        let instance = stage.instantiate(&mut store)?;
-        instance
-            .get_typed_func::<(), ()>(&mut store, "hd.init")?
-            .call(&mut store, ())?;
-        instance
-            .get_typed_func::<i32, i32>(&mut store, "hd.poll")?
-            .call(&mut store, 0)?;
+        talk(self.module(), To::Parts(parts))?;
         Ok(())
+    }
+}
+
+/// Has a new instance answer `job` and those after it, and gives what it made.
+fn talk(job: Vec<u8>, to: To) -> Result<To> {
+    let stage = stage()?;
+    let mut store = Store::new(stage.module().engine(), Talk { job, to });
+    let instance = stage.instantiate(&mut store)?;
+    instance
+        .get_typed_func::<(), ()>(&mut store, "hd.init")?
+        .call(&mut store, ())?;
+    instance
+        .get_typed_func::<i32, i32>(&mut store, "hd.poll")?
+        .call(&mut store, 0)?;
+    Ok(store.into_data().to)
+}
+
+/// The program of a Wasm file, of which all but the functions' code is checked.
+///
+/// cost: a copy of the file and of the program, and one pass over its sections.
+pub fn program_of(wasm: &[u8]) -> Result<Vec<u8>> {
+    let mut job = vec![b'w'];
+    job.extend(wasm);
+    match talk(job, To::Program(Vec::new()))? {
+        To::Program(program) => Ok(program),
+        To::Parts(_) => Err(bad("the stage made something else")),
     }
 }
 
@@ -137,12 +171,15 @@ impl Talk {
         if !self.job.is_empty() {
             return std::mem::take(&mut self.job);
         }
-        let part = self.work.taken.fetch_add(1, Ordering::Relaxed);
-        self.now = Some(part);
-        if part > self.work.parts.len() {
+        let To::Parts(parts) = &mut self.to else {
+            return Vec::new();
+        };
+        let part = parts.work.taken.fetch_add(1, Ordering::Relaxed);
+        parts.now = Some(part);
+        if part > parts.work.parts.len() {
             return Vec::new();
         }
-        self.work.job(part)
+        parts.work.job(part)
     }
 
     /// Takes the answer to the last job, or in column 2 why there is none.
@@ -150,17 +187,25 @@ impl Talk {
         if column != 1 {
             return Err(Error::msg(String::from_utf8_lossy(bytes)));
         }
-        let Some(at) = self.now else {
+        let parts = match &mut self.to {
+            To::Parts(parts) => parts,
+            To::Program(program) => {
+                *program = bytes.to_vec();
+                return Ok(());
+            }
+        };
+        let Some(at) = parts.now else {
             let places = words(bytes).into_iter().map(u32::cast_signed).collect();
-            self.work
+            parts
+                .work
                 .made
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .places = places;
             return Ok(());
         };
-        let units = self.asks.units(&words(bytes))?;
-        let made = &mut *self
+        let units = parts.asks.units(&words(bytes))?;
+        let made = &mut *parts
             .work
             .made
             .lock()
@@ -240,24 +285,45 @@ fn module(engine: &Engine) -> Result<Module> {
     Ok(module)
 }
 
-fn compiled(engine: &Engine) -> Result<Module> {
-    let mut parts = Vec::new();
+/// What the stage said of itself: its program without the code, its places, and
+/// the words of its functions, in parts that threads share.
+type OwnWords = (&'static [u8], Vec<u32>, Vec<Vec<u32>>);
+
+/// cost: one pass over the stage's files.
+pub fn own_words() -> Result<OwnWords> {
+    let cut = || Error::msg("its files are cut");
     let mut rest: &[u8] = include_bytes!(env!("HD_QBE_FILES"));
-    while let Some((length, after)) = rest.split_first_chunk() {
-        let (part, after) = after.split_at(u32::from_le_bytes(*length) as usize);
-        parts.push(part);
-        rest = after;
-    }
-    let [wasm, places, functions @ ..] = &parts[..] else {
-        return Err(Error::msg("its files are cut"));
+    let mut next = || {
+        let (length, after) = rest.split_first_chunk()?;
+        let part;
+        (part, rest) = after.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+        Some(part)
     };
-    let places = words(places);
-    Module::of_words(
-        engine,
-        wasm,
-        places.into_iter().map(u32::cast_signed).collect(),
-        functions,
-    )
+    let program = next().ok_or_else(cut)?;
+    let places = small_words(next().ok_or_else(cut)?);
+    let functions = std::iter::from_fn(next).map(small_words).collect();
+    Ok((program, places, functions))
+}
+
+/// The words in `bytes`, seven bits a byte, the low ones first.
+fn small_words(bytes: &[u8]) -> Vec<u32> {
+    let mut words = Vec::with_capacity(bytes.len() / 2);
+    let (mut word, mut shift) = (0, 0);
+    for byte in bytes {
+        word |= u32::from(byte & 0x7F) << shift;
+        shift += 7;
+        if *byte < 0x80 {
+            words.push(word);
+            (word, shift) = (0, 0);
+        }
+    }
+    words
+}
+
+fn compiled(engine: &Engine) -> Result<Module> {
+    let (program, places, functions) = own_words()?;
+    let places = places.into_iter().map(u32::cast_signed).collect();
+    Module::of_words(engine, program, places, &functions)
 }
 
 fn load() -> Result<InstancePre<Talk>> {

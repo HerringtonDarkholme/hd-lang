@@ -1,0 +1,220 @@
+## Tests of `pkg.opt.prove.peel`.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Cx
+use pkg.opt.prove.run.counted
+use pkg.tir.body.{Body, Callee, L_PARAM, Place, PlaceRoot, READ_COPY, is_const, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CONTINUE,
+    IF,
+    LOOP,
+    P_ADD,
+    P_GE,
+    P_LT,
+    PRIM,
+    READ,
+    RETURN,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{topology, view}
+use pkg.tir.verify.verify_structure
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+
+let ROWS: u32 = 9001
+let ROW: u32 = 9002
+let POINTER: u32 = 9003
+let US: u32 = 8
+
+# A reference to a list of rows, one to a row, and three functions.
+struct Rows:
+    bits: u32 = 64
+
+impl Cx for Rows:
+    fn usize_bits(&self) -> u32:
+        self.bits
+
+    fn tracked(&self, t: u32) -> bool:
+        false
+
+    fn ref_target(&self, t: u32) -> (u32, bool)?:
+        if t == ROWS || t == ROW: .Some((t + 100, false)) else: .None
+
+    fn shared_ref(&self, t: u32) -> bool:
+        t == ROWS || t == ROW
+
+    fn intrinsic(&self, callee: &Callee) -> string:
+        match callee:
+            .Item(2, _) => "panic"
+            .Item(3, _) => "ptr_offset"
+            .Item(4, _) => "ptr_ref"
+            _ => ""
+
+# What the loop does between its row's check and its load.
+@derive(Eq, Clone, Debug)
+enum Between:
+    Nothing
+    # A call that may write.
+    Call
+    # `if flag: return`, a second way out.
+    Leaves
+    # `if flag: continue`, a trip that loads no row.
+    Skips
+    # `row = i`: another row on the next trip.
+    Moves
+
+# `for i in 0..n: if row >= *xs .0: panic; ..; sum += *ptr_ref(*xs .1 + row) .0`,
+# `loops` times.
+fn row_loops(loops: usize, between: Between) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    xs := b.local(ROWS, 0, L_PARAM, 0)
+    n := b.local(US, 0, L_PARAM, 0)
+    flag := b.local(u32(BOOL), 0, L_PARAM, 0)
+    from := b.local(US, 0, L_PARAM, 0)
+    sum := b.local(US, 0, 0, 0)
+    zero := b.const_value(US, 0)
+    one := b.const_value(US, 1)
+    b.set(sum, zero, 0)
+    for _ in 0..loops:
+        i := b.local(US, 0, 0, 0)
+        row := b.local(US, 0, 0, 0)
+        given := b.get(from, READ_COPY, US, 0)
+        b.set(row, given, 0)
+        b.set(i, zero, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        at := b.get(i, READ_COPY, US, 0)
+        end := b.get(n, READ_COPY, US, 0)
+        done := b.prim(P_GE, &[at, end], u32(BOOL), 0)
+        arm(&mut b, done, BREAK, label)
+        next := b.prim(P_ADD, &[at, one], US, 0)
+        b.set(i, next, 0)
+        key := b.local(US, 0, 0, 0)
+        read := b.get(row, READ_COPY, US, 0)
+        b.set(key, read, 0)
+        index := b.get(key, READ_COPY, US, 0)
+        len := part(&mut b, &.Local(xs), 0)
+        out := b.prim(P_GE, &[index, len], u32(BOOL), 0)
+        arm(&mut b, out, CALL, 0)
+        let asked = b.get(flag, READ_COPY, u32(BOOL), 0)
+        match between:
+            .Nothing => pass
+            .Call => _ := b.call(&.Item(9, 16), &[], &.None, VOID, 0)
+            .Leaves => arm(&mut b, asked, RETURN, 0)
+            .Skips => arm(&mut b, asked, CONTINUE, label)
+            .Moves => b.set(row, at, 0)
+        rows := part(&mut b, &.Local(xs), 1)
+        room := b.call(&.Item(3, 16), &[rows, index], &.None, POINTER, 0)
+        found := b.call(&.Item(4, 16), &[room], &.None, ROW, 0)
+        value := part(&mut b, &.Value(found), 0)
+        so_far := b.get(sum, READ_COPY, US, 0)
+        total := b.prim(P_ADD, &[so_far, value], US, 0)
+        b.set(sum, total, 0)
+        closed := b.close_block(block, NONE, VOID, 0)
+        _ := b.close_loop(label, closed, VOID, 0)
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[]).unwrap()
+
+# `while i < @9: i += 1`, or `while i < *@9 .0`.
+fn bounded(through: bool) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    i := b.local(US, 0, 0, 0)
+    zero := b.const_value(US, 0)
+    one := b.const_value(US, 1)
+    b.set(i, zero, 0)
+    label := b.open_loop()
+    block := b.open_block()
+    at := b.get(i, READ_COPY, US, 0)
+    end := if through:
+        part(&mut b, &.Global(9, ROW), 0)
+    else:
+        place := b.place(&Place { root: .Global(9, US), proj: [] })
+        b.emit(READ, place, READ_COPY, US, 0)
+    done := b.prim(P_GE, &[at, end], u32(BOOL), 0)
+    arm(&mut b, done, BREAK, label)
+    next := b.prim(P_ADD, &[at, one], US, 0)
+    b.set(i, next, 0)
+    closed := b.close_block(block, NONE, VOID, 0)
+    _ := b.close_loop(label, closed, VOID, 0)
+    out := b.close_block(root, NONE, VOID, 0)
+    b.finish(out, &[], &[]).unwrap()
+
+fn part(b: &mut TirBuilder, root: &PlaceRoot, k: u32) -> u32:
+    place := b.place(&Place { root: root.clone(), proj: [.Deref, .Field(k)] })
+    b.emit(READ, place, READ_COPY, US, 0)
+
+# `if c:` and one way on that `tag` names, or a panic for `CALL`.
+fn arm(b: &mut TirBuilder, c: u32, tag: u8, label: u32) -> void:
+    block := b.open_block()
+    if tag == CALL:
+        _ := b.call(&.Item(2, 16), &[], &.None, NEVER, 0)
+    else:
+        _ := b.emit(
+            tag,
+            if tag == RETURN: NONE else: label,
+            if tag == RETURN: 0 else: NONE,
+            NEVER,
+            0,
+        )
+    then := b.close_block(block, NONE, NEVER, 0)
+    arms := b.record(&[then, NONE])
+    _ := b.emit(IF, c, arms, VOID, 0)
+
+# The loads through a row, and how many of them are in a loop; the tests with
+# a constant for a condition.
+fn loads(b: &Body) -> (usize, usize, usize):
+    topo := topology(b)
+    let (all, inside, decided) = (0usize, 0usize, 0usize)
+    for i in 0..b.len():
+        if b.tags[i] == IF && is_const(b.a[i]):
+            decided += 1
+        if b.tags[i] == READ && b.ty[i] == US:
+            v := view(b, b.a[i])
+            if v.value().is_some() && v.has_deref(b):
+                all += 1
+                if topo.loop_of[i] != NONE:
+                    inside += 1
+    (all, inside, decided)
+
+fn proved(b: &mut Body) -> usize:
+    work := box(0usize)
+    assert_equal(counted(b, box(Rows {}), true, work), .Ok(()))
+    assert_equal([for e in verify_structure(b) => e.what], [])
+    *work
+
+tests:
+    it("reads a checked row once, on the first trip"):
+        let mut b = row_loops(1, .Nothing)
+        assert_equal(loads(&b), (1, 1, 0))
+        _ := proved(&mut b)
+        assert_equal(loads(&b), (1, 0, 1))
+
+    it("a loop that skips the load on some trips keeps it"):
+        for between in [Between.Call, .Leaves, .Skips, .Moves]:
+            let mut b = row_loops(1, between.clone())
+            _ := proved(&mut b)
+            assert_equal(loads(&b), (1, 1, 0), reason="${debug(&between)}")
+
+    it("copies no trip to read a module's binding"):
+        for through in [false, true]:
+            let mut b = bounded(through)
+            before := b.len()
+            _ := proved(&mut b)
+            assert_equal(b.len() > before, through)
+
+    it("copies each loop once, in linear work"):
+        let previous: usize = 0
+        for k in [8usize, 16]:
+            let mut b = row_loops(k, .Nothing)
+            before := b.len()
+            work := proved(&mut b)
+            assert_equal(loads(&b), (k, 0, k))
+            assert(b.len() <= 2 * before + 4 * k)
+            assert(previous == 0 || work <= 2 * previous)
+            previous = work

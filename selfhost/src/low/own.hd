@@ -1,0 +1,214 @@
+## What a function owns, statement by statement. The body states each count
+## (`pkg.own`): a `Retain` takes one, a `Drop` gives one up, a store gives up
+## what it writes over, and a value moves into the use that takes it, which
+## takes no code. What is left to find here is which values and locals of a
+## type that counts hold no count: a loan's.
+##
+## Cost: O(1) a statement, plus the steps of its place and the values it counts.
+use pkg.emit.type_counts.{ALL, THIN}
+use pkg.low.cell
+use pkg.low.count.{address, count, portion}
+use pkg.low.lower.Lower
+use pkg.low.variant
+use pkg.tir.body.{BARE_LOCAL, Place, READ_BY_TAG, is_const}
+use pkg.tir.count.{
+    AT_ENTRY,
+    AT_OPERATION,
+    PART_LOCAL,
+    PART_OPERAND,
+    PART_REFERENCES,
+    R_EXIT_DROP,
+    R_LAST_PART,
+    R_OVERWRITTEN,
+    R_REFERENCES,
+    drop_reason,
+    starts,
+}
+use pkg.layout.shims.IN_PLACE
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## Takes the counts that the body says its function takes on entry: of the
+## parameters and captures, whose values are `given`, and of the cells that a
+## closure's code shares.
+pub fn enter(l: &mut Lower, given: &List[(u32, List[u32])]) -> Result[void, string]:
+    b := l.b
+    root := b.sub_root[usize(l.sub)]
+    for (p, why) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_LOCAL):
+        l.program.because(why)
+        t := b.local_ty[usize(p)]
+        of := given.iter().find(fn(g): g._0 == p).map(fn(g): g._1.clone())
+        let .Some(vs) = of else:
+            if l.cells.contains_key(&p):
+                at := cell.place(l, p)
+                address(l, at, true, true)
+            else:
+                at := l.at_local(p)?
+                count(l, t, &at, true, false)?
+            continue
+        count(l, t, &.Values(vs), true, false)?
+    for (p, why) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY, PART_REFERENCES):
+        l.program.because(why)
+        let .Some((_, vs)) = given.iter().find(fn(g): g._0 == p) else:
+            return .Err("an entry that counts the references of no parameter")
+        portion(l, b.local_ty[usize(p)], THIN, &.Values(vs.clone()), true, false)?
+    .Ok(())
+
+## Whether the count of value `r` moves into `user`, which reads it.
+pub fn moves(l: &mut Lower, r: u32, user: u32) -> bool:
+    if r == NONE || is_const(r) || l.b.taker(r) != user:
+        return false
+    t := l.b.ty[usize(r)]
+    l.cx().needs_drop(t)
+
+## `Retain` right after value `v`.
+pub fn retain(l: &mut Lower, i: u32, v: u32) -> Result[void, string]:
+    vs := l.values(v)?
+    count(l, l.b.ty[usize(v)], &.Values(vs), true, starts(&*l.b, usize(i)))
+
+## A count statement of a lowered body, a shim's, on value `v`. Its reason says
+## which portion it counts, and whether `v` refers to the part, which its shim
+## counts where it lies.
+pub fn shim_count(l: &mut Lower, i: u32, v: u32, retain: bool) -> Result[void, string]:
+    b := l.b
+    reason := b.extra[usize(b.b[usize(i)]) + 4]
+    of := u8(reason & ~IN_PLACE)
+    t := b.value_ty(v).unwrap_or(NONE)
+    vs := l.values(v)?
+    if reason & IN_PLACE != 0:
+        inner := l.cx().referent(t)
+        let (key, hooked) = l.program.in_place(inner, of, retain)?
+        l.call(.Shim(key, retain, 1, hooked), &vs)
+        return .Ok(())
+    portion(l, t, of, &.Values(vs), retain, false)
+
+## The count that argument `k`, `r`, of call `i` takes when its callee owns the
+## parameter and the body states that it is one more.
+pub fn argument(l: &mut Lower, i: u32, k: usize, r: u32) -> Result[void, string]:
+    if !l.states(i, tag.RETAIN, AT_OPERATION, PART_OPERAND, u32(k)):
+        return .Ok(())
+    # A constant is static data, which has no count.
+    if r == NONE || is_const(r):
+        return .Ok(())
+    vs := l.values(r)?
+    count(l, l.b.ty[usize(r)], &.Values(vs), true, false)
+
+# Ends.
+
+## `Drop` `i` of place word `w`: the end of a local, a value or a part of one.
+pub fn drop(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
+    reason := drop_reason(&*l.b, usize(i))
+    at_start := starts(&*l.b, usize(i))
+    if w & BARE_LOCAL != 0:
+        return drop_local(l, w & ~BARE_LOCAL, reason, at_start)
+    p := l.b.decode_place(w).ok_or("a malformed place")?
+    of := if reason == R_REFERENCES: THIN else: ALL
+    if !p.proj.is_empty() || of != ALL:
+        return drop_part(l, &p, of, reason == R_LAST_PART, at_start)
+    let .Value(v) = p.root else:
+        return .Err("a drop of no local or value")
+    if is_const(v) || !l.made(v) || by_tag(l, v): .Ok(()) else: end_value(l, v, at_start)
+
+## Gives up all of value `v`, which is made.
+pub fn end_value(l: &mut Lower, v: u32, at_start: bool) -> Result[void, string]:
+    if l.spent.contains(&v):
+        return .Ok(())
+    t := l.b.ty[usize(v)]
+    if !l.cx().needs_drop(t):
+        return .Ok(())
+    vs := l.values(v)?
+    count(l, t, &.Values(vs), false, at_start)
+
+# Whether value `v` only decides on the tag of an enum where that lies.
+fn by_tag(l: &Lower, v: u32) -> bool:
+    l.b.tags[usize(v)] == tag.READ && l.b.b[usize(v)] & READ_BY_TAG != 0
+
+## Gives up what local `p` holds.
+pub fn end_local(l: &mut Lower, p: u32) -> Result[void, string]:
+    drop_local(l, p, NONE, false)
+
+# Whether a local that ends for `reason` keeps what it held: nothing reads it after
+# an exit, and a store writes it after an overwrite.
+fn keeps_bits(reason: u32) -> bool:
+    reason == R_EXIT_DROP || reason == R_OVERWRITTEN
+
+fn drop_local(l: &mut Lower, p: u32, reason: u32, at_start: bool) -> Result[void, string]:
+    t := l.b.local_ty[usize(p)]
+    stays := keeps_bits(reason)
+    if l.cells.contains_key(&p):
+        # What a store overwrites in a cell is the value there.
+        if reason == R_OVERWRITTEN:
+            at := l.at_local(p)?
+            return count(l, t, &at, false, at_start)
+        cell.release(l, p, at_start)?
+        # The next round's `Box` ends a cell that no drop did.
+        if !stays:
+            cell.end(l, p)
+        return .Ok(())
+    # A home's flags guard its end, so its bytes may stay.
+    if l.homes.contains_key(&p):
+        at := l.at_local(p)?
+        return count(l, t, &at, false, at_start)
+    if !stays && !l.cx().needs_drop(t):
+        return .Ok(())
+    vars := l.local(p)?
+    if vars.is_empty():
+        return .Ok(())
+    count(l, t, &.Vars(vars.clone()), false, at_start)?
+    if !stays:
+        l.clear_vars(&vars)
+    .Ok(())
+
+# `Drop` of portion `of` of part `p` of a local or a value, while each enum on the way holds the
+# variant that the path takes. The `last` part that a value holds ends it, and
+# nothing tests for the variants on the way.
+fn drop_part(l: &mut Lower, p: &Place, of: u8, last: bool, at_start: bool) -> Result[void, string]:
+    match p.root:
+        .Local(_) => pass
+        .Value(v) =>
+            if is_const(v) || by_tag(l, v):
+                return .Ok(())
+        _ => return .Ok(())
+    after := l.label()
+    let (at, ty) = l.root(p)?
+    let mut at = at
+    let ty = ty
+    let k: usize = 0
+    while k < p.proj.len() && l.open:
+        match p.proj[k]:
+            .Variant(v) if !last =>
+                flat := l.flat(ty)?
+                match &flat.disc:
+                    .One(w) =>
+                        if w != v:
+                            l.jump(after)
+                    .Cell(d) =>
+                        cell := l.tag_of(&at, &d)?
+                        on := variant.holds(&mut l.f, cell, &d.enc.is_of(v))
+                        go := l.label()
+                        l.branch(on, go, after)
+                        l.place(go)
+            _ => pass
+        let (next, t, steps) = l.step(&at, ty, &p.proj, k)?
+        at = next
+        ty = t
+        k += steps
+    if l.open:
+        portion(l, ty, of, &at, false, at_start)?
+    l.place(after)
+    .Ok(())
+
+## `LoanEnd` of place word `w`: the holder counts nothing, so only its variables
+## go.
+pub fn loan_end(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
+    p := l.b.decode_place(w).ok_or("a malformed place")?
+    let .Local(x) = p.root else:
+        return .Ok(())
+    stays := keeps_bits(drop_reason(&*l.b, usize(i)))
+    if stays || l.homes.contains_key(&x) || l.cells.contains_key(&x):
+        return .Ok(())
+    t := l.b.local_ty[usize(x)]
+    if l.cx().needs_drop(t):
+        vars := l.local(x)?
+        l.clear_vars(&vars)
+    .Ok(())

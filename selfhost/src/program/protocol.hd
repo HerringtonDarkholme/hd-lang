@@ -82,7 +82,7 @@ pub let LINK_OPEN: u32 = 1
 pub let LINK_TOOLS: u32 = 2
 pub let LINK_AUDITS: u32 = 4
 pub let LINK_INPUT: u32 = 8
-pub let LINK_WIDE: u32 = 16
+pub let LINK_NATIVE: u32 = 16
 pub let LINK_STORES: u32 = 32
 pub let LINK_COMPARES: u32 = 64
 

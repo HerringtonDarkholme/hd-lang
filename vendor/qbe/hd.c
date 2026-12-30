@@ -5,6 +5,8 @@
 #include <ctype.h>
 #include <float.h>
 
+enum { MoveWords = 8 }; /* see movebytes() */
+
 static THREAD Ref *sub;
 static THREAD uint nsub;
 
@@ -407,6 +409,82 @@ allbits(Fn *fn, Ref r, int b)
 	return c->type == CVec && c->bits.i == -b && c->hi == -b;
 }
 
+/* Loads and stores in place of a memmove of n bytes. The two ranges may share
+ * bytes, so every load comes before the first store. The last word ends where
+ * the bytes do, over some that the one before it has too. */
+static void
+movewords(Ref to, Ref from, int n, Fn *fn)
+{
+	int at[MoveWords], w, k, op;
+	Ref r[MoveWords], a;
+
+	for (w=8; w>n; w/=2)
+		;
+	op = w == 8 ? 0 : w == 4 ? 1 : w == 2 ? 2 : 3;
+	for (k=0; k*w<n; k++)
+		at[k] = k*w+w > n ? n-w : k*w;
+	n = k;
+	for (k=n; k-->0;) {
+		static const int st[] = {Ostorel, Ostorew, Ostoreh, Ostoreb};
+		r[k] = newtmp("mov", w == 8 ? Kl : Kw, fn);
+		a = at[k] ? newtmp("mov", Kl, fn) : to;
+		emit(st[op], 0, R, r[k], a);
+		if (at[k])
+			emit(Oadd, Kl, a, to, getcon(at[k], fn));
+	}
+	for (k=n; k-->0;) {
+		static const int ld[] = {Oload, Oload, Oloaduh, Oloadub};
+		a = at[k] ? newtmp("mov", Kl, fn) : from;
+		emit(ld[op], w == 8 ? Kl : Kw, r[k], a, R);
+		if (at[k])
+			emit(Oadd, Kl, a, from, getcon(at[k], fn));
+	}
+}
+
+/* A call of memmove for a few bytes, whose number is constant once gvn is
+ * done, is their loads and stores: up to eight, as LLVM has for x86. Returns 0
+ * if there is none. O(I) */
+int
+movebytes(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	Con *c;
+	int new, any, call;
+
+	any = call = 0;
+	for (b=fn->start; b; b=b->link) {
+		new = 0;
+		for (i=&b->ins[b->nins]; i!=b->ins;) {
+			--i;
+			if (i->op != Ocall || !(i->imm & MoveCall)
+			|| rtype(i[-1].arg[0]) != RCon
+			|| (c = &fn->con[i[-1].arg[0].val])->type != CBits
+			|| (uint64_t)c->bits.i > MoveWords*8) {
+				call |= i->op == Ocall;
+				if (new)
+					emiti(*i);
+				continue;
+			}
+			assert(i - b->ins >= 3 && i[-1].op == Oarg
+				&& i[-2].op == Oarg && i[-3].op == Oarg);
+			if (!new) {
+				curi = &insb[NIns];
+				curi -= &b->ins[b->nins] - (i+1);
+				icpy(curi, i+1, &b->ins[b->nins] - (i+1));
+				new = any = 1;
+			}
+			i -= 3;
+			movewords(i[0].arg[0], i[1].arg[0], c->bits.i, fn);
+		}
+		if (new)
+			idup(b, curi, &insb[NIns]-curi);
+	}
+	if (any && !call)
+		fn->leaf = 1;
+	return any;
+}
+
 /* "is a bit set in the lanes that are not 0?" asks for a bit of the vector:
  * vany(vxor(veq(x, 0), ones)) is vany(x). It comes before T.legal() expands
  * the operations. LLVM and Cranelift do the same. */
@@ -544,42 +622,114 @@ heap(Fn *fn)
 
 enum {
 	MinCase = 4,   /* comparisons that a table replaces, at least */
-	LoneCase = 7,  /* the same when no weights are known */
 	MaxSparse = 4, /* entries of the table for each of them, at most */
+	MaxArm = 16,   /* instructions and blocks of a target that others may equal */
+	Own = 1 << 30, /* in a key: a value of the target's, or its number */
+	Other = 1 << 29, /* and the type of another operand */
 };
 
-/* If b ends in a comparison of a value with a constant, *x is the value and
- * *k the constant. It returns the target for the constant, or 0, and sets
- * *other to the other target and *cmp to the comparison, if there is one. */
-static Blk *
-constcase(Blk *b, Fn *fn, Ref *x, int32_t *k, Blk **other, Ins **cmp)
+typedef struct Cmp Cmp;
+typedef struct Way Way;
+typedef struct Key Key;
+typedef struct Arm Arm;
+
+/* what a block compares for its jump */
+struct Cmp {
+	Ref x;
+	uint32_t k;
+	char less; /* x < k, not x == k */
+	char sgn;  /* as signed numbers */
+	char no;   /* the first block is where it does not hold */
+	Ins *cmp;
+};
+
+/* The values from lo to hi, but for those of a way before it, go from b to
+ * its first block, or to its second. */
+struct Way {
+	Blk *b;
+	int no;
+	uint32_t lo, hi;
+	uint above; /* comparisons before that of b */
+	int raw;    /* lo and hi are the constant of an == */
+};
+
+/* What targets do, as numbers. A target is a block and those that only it
+ * leads to. */
+struct Key {
+	uint32_t *w;
+	uint n;
+	uint *place; /* of each temporary set in the target, from first on */
+	uint ntmp, first, next;
+	uint uses;   /* of the target's values, in it */
+	int num;     /* the constant k and the value x are one */
+	int own;     /* one of them is in it */
+	uint32_t k;
+	Ref x;
+	Fn *fn;
+	Blk *b[MaxArm];
+	uint nb;
+};
+
+/* the target of a way */
+struct Arm {
+	uint32_t hash[2];
+	uint key[2]; /* what it does; the same without its number */
+	uint nkey;   /* 0 if it is not compared, or another stands for it */
+	int kind;    /* the key that others share with it, from 1 */
+};
+
+static Blk **
+wayto(Way *w)
+{
+	return w->no ? &w->b->s2 : &w->b->s1;
+}
+
+/* does no way lead to b? */
+static int
+isnever(Blk *b)
+{
+	return b->jmp.type == Jhlt && b->never;
+}
+
+/* does b end in a comparison of a word with a constant? */
+static int
+constcase(Blk *b, Fn *fn, Cmp *t)
 {
 	Ins *i;
-	int eq;
 
-	*cmp = 0;
+	*t = (Cmp){.x = b->jmp.arg, .no = 1};
 	if (b->jmp.type != Jjnz || b->s1 == b->s2
-	|| rtype(b->jmp.arg) != RTmp || b->jmp.arg.val < Tmp0)
+	|| rtype(t->x) != RTmp || t->x.val < Tmp0)
 		return 0;
-	*x = b->jmp.arg;
-	*k = 0;
-	eq = 0;
 	for (i=&b->ins[b->nins]; i-->b->ins;)
 		if (req(i->to, b->jmp.arg)) {
-			if ((i->op != Oceqw && i->op != Ocnew)
-			|| rtype(i->arg[0]) != RTmp
+			if (i->op < Oceqw || i->op > Ocultw
+			|| rtype(i->arg[0]) != RTmp || i->arg[0].val < Tmp0
 			|| rtype(i->arg[1]) != RCon
 			|| fn->con[i->arg[1].val].type != CBits
 			|| fn->tmp[i->to.val].nuse != 1)
 				break;
-			*x = i->arg[0];
-			*k = fn->con[i->arg[1].val].bits.i;
-			*cmp = i;
-			eq = i->op == Oceqw;
+			t->x = i->arg[0];
+			t->k = fn->con[i->arg[1].val].bits.i;
+			t->cmp = i;
+			t->less = i->op != Oceqw && i->op != Ocnew;
+			t->no = 0;
+			switch (i->op) {
+			case Ocnew:  t->no = 1; break;
+			case Ocsgew: t->no = 1; t->sgn = 1; break;
+			case Ocsgtw: t->no = 1; t->sgn = 1; t->k++; break;
+			case Ocslew: t->sgn = 1; t->k++; break;
+			case Ocsltw: t->sgn = 1; break;
+			case Ocugew: t->no = 1; break;
+			case Ocugtw: t->no = 1; t->k++; break;
+			case Oculew: t->k++; break;
+			}
+			/* nothing is less than the least */
+			if (t->less && t->k == (uint32_t)t->sgn << 31)
+				return 0;
 			break;
 		}
-	*other = eq ? b->s2 : b->s1;
-	return eq ? b->s1 : b->s2;
+	return fn->tmp[t->x.val].cls == Kw;
 }
 
 /* does b nothing but compare for its jump? */
@@ -618,141 +768,677 @@ without(float a, float b)
 
 static void addphiarg(Phi *, Blk *, Ref);
 
+/* The comparisons of one value that start with b's: each other block does
+ * nothing else, and one way leads to it, from a block before it in *pblk.
+ * *pplus is what a value and the bounds of the ways differ by, so that these
+ * are in the order that the comparisons ask for. */
 static void
-phifrom(Blk *s, Blk *from, Blk *to)
+decision(Fn *fn, Blk *b, Blk ***pblk, uint *pnblk, Way **pway, uint *pnway, uint32_t *pplus)
 {
-	Phi *p;
-	uint a;
+	Way *way, *stk, w;
+	Blk *c;
+	Cmp t;
+	Ref x;
+	uint32_t k;
+	uint n, m, s;
+	int sgn;
 
-	for (p=s->phi; p; p=p->link)
-		for (a=0; a<p->narg; a++)
-			if (p->blk[a] == from)
-				p->blk[a] = to;
+	stk = vnew(1, sizeof stk[0], PHeap);
+	stk[0] = (Way){.hi = UINT32_MAX};
+	s = 1;
+	n = m = 0;
+	sgn = -1;
+	x = R;
+	while (s) {
+		w = stk[--s];
+		c = w.b ? *wayto(&w) : b;
+		/* until an order is known, w has all values */
+		k = 0;
+		if ((w.b && (c == b || c->npred != 1 || c->phi))
+		|| !constcase(c, fn, &t)
+		|| (w.b && (!req(t.x, x) || !onlycmp(c, t.cmp)))
+		|| (t.less && sgn >= 0 && t.sgn != sgn))
+			goto Leaf;
+		if (t.less)
+			sgn = t.sgn;
+		k = t.k;
+		if (sgn >= 0) {
+			k += (uint32_t)sgn << 31;
+			if (k < w.lo + t.less || k > w.hi || w.lo == w.hi)
+				goto Leaf;
+		}
+		x = t.x;
+		vgrow(pblk, n+1);
+		(*pblk)[n++] = c;
+		if (w.b)
+			w.above++;
+		w.b = c;
+		vgrow(&stk, s+2);
+		if (t.less) {
+			w.no = !t.no;
+			stk[s] = w;
+			stk[s++].lo = k;
+			w.no = t.no;
+			stk[s] = w;
+			stk[s++].hi = k - 1;
+			continue;
+		}
+		w.no = !t.no;
+		stk[s] = w;
+		if (sgn >= 0) {
+			stk[s].lo += k == w.lo;
+			stk[s].hi -= k == w.hi;
+		}
+		s++;
+		w.no = t.no;
+		w.lo = w.hi = t.k;
+		w.raw = 1;
+	Leaf:
+		vgrow(pway, m+1);
+		(*pway)[m++] = w;
+	}
+	*pplus = sgn == 0 ? 0 : (uint32_t)1 << 31;
+	for (way=*pway; way<&(*pway)[m]; way++)
+		if (way->raw)
+			way->lo = way->hi += *pplus;
+	vfree(stk);
+	*pnblk = n;
+	*pnway = m;
 }
 
-/* Blocks that compare one value with constants, one after the other, become
- * a table: hd writes a `match` in this way if its arms are few or sparse. The
- * blocks stay as the edges to the targets, and simpljmp() drops them.
+static void
+keyref(Key *k, Ref r, int cls)
+{
+	Con *c;
+	uint i;
+
+	if (rtype(r) == RCon) {
+		c = &k->fn->con[r.val];
+		if (k->num && cls == Kw
+		&& c->type == CBits && (uint32_t)c->bits.i == k->k)
+			goto Number;
+	}
+	if (rtype(r) == RTmp && r.val >= Tmp0) {
+		if (k->num && req(r, k->x))
+			goto Number;
+		i = r.val < k->ntmp ? k->place[r.val] : 0;
+		if (i >= k->first) {
+			k->uses++;
+			k->w[k->n++] = Own | (i - k->first + 1);
+			k->w[k->n++] = Own | 1;
+			return;
+		}
+	}
+	k->w[k->n++] = Other | r.type;
+	k->w[k->n++] = r.val;
+	return;
+Number:
+	k->own = 1;
+	k->w[k->n++] = Own;
+	k->w[k->n++] = 0;
+}
+
+/* the comparison with a constant that only the jump of b uses, if b ends in
+ * one; b compares with 0 if not */
+static Ins *
+jumpcmp(Blk *b, Fn *fn)
+{
+	Ins *i;
+
+	if (b->jmp.type != Jjnz || b->nins == 0)
+		return 0;
+	i = &b->ins[b->nins-1];
+	if (!req(i->to, b->jmp.arg) || (i->op != Oceqw && i->op != Ocnew)
+	|| rtype(i->arg[1]) != RCon || fn->tmp[i->to.val].nuse != 1)
+		return 0;
+	return i;
+}
+
+/* the blocks that b goes to: if it compares, the one for equal numbers first */
+static void
+nextblks(Blk *b, Ins *cmp, Blk *s[2])
+{
+	int no;
+
+	no = b->jmp.type == Jjnz && (!cmp || cmp->op == Ocnew);
+	s[no] = b->s1;
+	s[!no] = b->s2;
+}
+
+/* is b of no other target than the one that goes to it? */
+static int
+onlyway(Blk *b)
+{
+	return b->npred == 1 && !b->phi;
+}
+
+/* the blocks of the target b; returns 0 if they are too many, or do much */
+static int
+target(Blk *b, Key *k)
+{
+	Blk *s[2];
+	uint i, size;
+	int a;
+
+	k->b[0] = b;
+	k->nb = 1;
+	size = 0;
+	for (i=0; i<k->nb; i++) {
+		b = k->b[i];
+		size += b->nins + 1;
+		if (size > MaxArm || b->jmp.type == Jjtbl)
+			return 0;
+		nextblks(b, jumpcmp(b, k->fn), s);
+		if (s[0] && s[0] == s[1])
+			return 0;
+		for (a=0; a<2; a++)
+			if (s[a] && onlyway(s[a])) {
+				if (k->nb == MaxArm)
+					return 0;
+				k->b[k->nb++] = s[a];
+			}
+	}
+	return 1;
+}
+
+/* Writes what the target does: two do the same if the numbers are, which name
+ * the target's values by their place. Returns 0 if one is used after it. */
+static int
+targetkey(Key *k)
+{
+	Ins *i, *cmp;
+	Phi *p;
+	Blk *b, *s[2];
+	uint uses, n;
+	int a;
+
+	k->own = 0;
+	k->uses = 0;
+	k->first = k->next;
+	uses = 0;
+	for (n=0; n<k->nb; n++) {
+		b = k->b[n];
+		vgrow(&k->w, k->n + 6 * b->nins + 7);
+		cmp = jumpcmp(b, k->fn);
+		for (i=b->ins; i<&b->ins[b->nins] && i!=cmp; i++) {
+			k->w[k->n++] = i->op | i->cls << 11;
+			k->w[k->n++] = i->imm;
+			for (a=0; a<2; a++)
+				keyref(k, i->arg[a], argcls(i, a));
+			if (rtype(i->to) == RTmp && i->to.val >= Tmp0
+			&& i->to.val < k->ntmp) {
+				uses += k->fn->tmp[i->to.val].nuse;
+				k->place[i->to.val] = k->next++;
+			} else if (!req(i->to, R))
+				return 0;
+		}
+		k->w[k->n++] = b->jmp.type;
+		if (b->jmp.type == Jjnz) {
+			keyref(k, cmp ? cmp->arg[0] : b->jmp.arg, Kw);
+			keyref(k, cmp ? cmp->arg[1] : getcon(0, k->fn), Kw);
+		} else
+			keyref(k, b->jmp.arg, b->jmp.type == Jretw ? Kw : Kx);
+		nextblks(b, cmp, s);
+		for (a=0; a<2; a++) {
+			if (!s[a])
+				continue;
+			if (onlyway(s[a])) {
+				/* in the order of k->b */
+				k->w[k->n++] = Own;
+				continue;
+			}
+			k->w[k->n++] = s[a]->id;
+			for (p=s[a]->phi; p; p=p->link) {
+				vgrow(&k->w, k->n + 4);
+				keyref(k, phiarg(p, b), p->cls);
+			}
+		}
+	}
+	return uses == k->uses;
+}
+
+static void
+numberis(Ref *r, int cls, Key *k)
+{
+	Con *c;
+
+	if (rtype(*r) != RCon || cls != Kw)
+		return;
+	c = &k->fn->con[r->val];
+	if (c->type == CBits && (uint32_t)c->bits.i == k->k)
+		*r = k->x;
+}
+
+/* has the block b of the target read the number k->k from k->x */
+static void
+readnumber(Blk *b, Key *k)
+{
+	Ins *i;
+	Phi *p;
+	Blk *s;
+	Ref r;
+	int a;
+
+	if (k->k == 0 && b->jmp.type == Jjnz && !jumpcmp(b, k->fn)) {
+		r = newtmp("eq", Kw, k->fn);
+		curi = insb + NIns;
+		emit(Ocnew, Kw, r, b->jmp.arg, k->x);
+		addins(&b->ins, &b->nins, curi);
+		b->jmp.arg = r;
+	}
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		for (a=0; a<2; a++)
+			numberis(&i->arg[a], argcls(i, a), k);
+	numberis(&b->jmp.arg, b->jmp.type == Jretw ? Kw : Kx, k);
+	for (s=b->s1; s; s=s==b->s1 && b->s2!=s ? b->s2 : 0)
+		for (p=s->phi; p; p=p->link)
+			numberis(&p->arg[phiargn(p, b)], p->cls, k);
+}
+
+/* a hash of a key; any constants and numbers are the same if not all count */
+static uint32_t
+keyhash(Key *k, uint at, uint n, int all)
+{
+	uint32_t h, w;
+	uint i;
+
+	h = n;
+	for (i=at; i<at+n; i++) {
+		w = k->w[i];
+		if (!all && (w == Own || w == (Other | RCon)
+		|| (w == (Other | RTmp) && k->w[i+1] == k->x.val))) {
+			w = Own;
+			i++;
+		}
+		h = (h ^ w) * 0x9E3779B1;
+		h ^= h >> 15;
+	}
+	return h;
+}
+
+/* Is key a, which has all constants, key b with the number k->k in it? */
+static int
+isnum(Key *k, uint a, uint b, uint n)
+{
+	Con *c;
+	uint i;
+
+	for (i=0; i<n; i++) {
+		if (k->w[a+i] == k->w[b+i])
+			continue;
+		if (k->w[b+i] != Own)
+			return 0;
+		if (k->w[a+i] == (Other | RCon)) {
+			c = &k->fn->con[k->w[a+i+1]];
+			if (c->type != CBits || (uint32_t)c->bits.i != k->k)
+				return 0;
+		} else if (k->w[a+i] != (Other | RTmp) || k->w[a+i+1] != k->x.val)
+			return 0;
+		i++;
+	}
+	return 1;
+}
+
+/* the way leads to the target of the way to, which does the same */
+static void
+joinways(Key *k, Way *way, Way *to)
+{
+	Blk *b, *same[MaxArm];
+	uint i;
+
+	target(*wayto(way), k);
+	memcpy(same, k->b, sizeof same);
+	b = *wayto(to);
+	target(b, k);
+	for (i=0; i<k->nb; i++)
+		if (k->b[i]->weight >= 0)
+			k->b[i]->weight = same[i]->weight < 0 ? -1
+				: k->b[i]->weight + same[i]->weight;
+	b->npred++;
+	*wayto(way) = b;
+}
+
+/* Gives targets of a decision on x that do the same one block, if they do
+ * little and one way leads to each. They may differ in a constant that is the
+ * number that leads there: it is x. So the `==` of an enum, whose arms each
+ * look for their variant in the other value, is one comparison. LLVM's
+ * SimplifyCFG sinks what is common to blocks into one after them, and its
+ * InstCombine sees that a phi of the numbers of a switch is what it is on.
  *
- * With weights, the table must save more than it costs, 7 instructions
- * against 2 for each comparison; without them, it takes LoneCase of them. */
+ * Linear in the size of the targets. */
+static int
+sametargets(Key *k, Ref x, Way *way, uint nway, uint32_t plus)
+{
+	Arm *arm, *a, *e;
+	Blk *b;
+	uint32_t h;
+	uint i, j, n, size, *tab;
+	int any, num;
+
+	for (size=8; size<4*nway; size*=2)
+		;
+	/* from 1, the way that has a key first */
+	tab = emalloc(size * sizeof tab[0]);
+	arm = emalloc(nway * sizeof arm[0]);
+	k->n = 0;
+	k->x = x;
+	any = 0;
+	for (i=0; i<nway; i++) {
+		a = &arm[i];
+		b = *wayto(&way[i]);
+		if (!onlyway(b) || isnever(b) || !target(b, k))
+			continue;
+		k->k = way[i].lo - plus;
+		for (num=0; num<2; num++) {
+			k->num = num;
+			a->key[num] = k->n;
+			if ((num && way[i].lo != way[i].hi) || !targetkey(k))
+				break;
+			n = k->n - a->key[num];
+			if (num && !k->own)
+				break;
+			a->nkey = n;
+			h = keyhash(k, a->key[num], n, 1);
+			a->hash[num] = h;
+			for (j=h; tab[j & (size-1)]; j++) {
+				e = &arm[tab[j & (size-1)] - 1];
+				if (e->hash[num] == h && e->nkey == n
+				&& (!e->kind || e->kind == num+1)
+				&& memcmp(&k->w[e->key[num]], &k->w[a->key[num]], n * sizeof k->w[0]) == 0)
+					goto Same;
+			}
+		}
+		for (num=0; num<2; num++)
+			if (a->nkey && a->hash[num]) {
+				for (j=a->hash[num]; tab[j & (size-1)]; j++)
+					;
+				tab[j & (size-1)] = i + 1;
+			}
+		continue;
+	Same:
+		e->kind = num + 1;
+		a->nkey = 0;
+		joinways(k, &way[i], &way[e - arm]);
+		any = 1;
+	}
+	if (any) {
+		/* one may have its number by chance where the others have it too */
+		memset(tab, 0, size * sizeof tab[0]);
+		for (i=0; i<nway; i++)
+			if (arm[i].kind == 2) {
+				h = keyhash(k, arm[i].key[1], arm[i].nkey, 0);
+				tab[h & (size-1)] = i + 1;
+			}
+		for (i=0; i<nway; i++) {
+			a = &arm[i];
+			if (a->nkey == 0 || a->kind || !a->hash[1])
+				continue;
+			h = keyhash(k, a->key[0], a->nkey, 0);
+			if (!tab[h & (size-1)])
+				continue;
+			e = &arm[tab[h & (size-1)] - 1];
+			k->k = way[i].lo - plus;
+			if (e->nkey == a->nkey
+			&& isnum(k, a->key[0], e->key[1], a->nkey))
+				joinways(k, &way[i], &way[e - arm]);
+		}
+	}
+	for (i=0; i<nway; i++)
+		if (arm[i].kind == 2) {
+			target(*wayto(&way[i]), k);
+			k->k = way[i].lo - plus;
+			for (j=0; j<k->nb; j++)
+				readnumber(k->b[j], k);
+		}
+	free(arm);
+	free(tab);
+	return any;
+}
+
+/* b goes to s without its comparison */
+static void
+nocase(Blk *b, Blk *s, Fn *fn)
+{
+	Cmp t;
+
+	if (constcase(b, fn, &t) && t.cmp)
+		*t.cmp = (Ins){.op = Onop};
+	b->jmp.type = Jjmp;
+	b->jmp.arg = R;
+	b->s1 = s;
+	b->s2 = 0;
+}
+
+/* do two ways end in one block, with the same values? */
+static int
+sameway(Way *w, Way *v)
+{
+	Phi *p;
+
+	if (*wayto(w) != *wayto(v))
+		return 0;
+	for (p=(*wayto(w))->phi; p; p=p->link)
+		if (!req(phiarg(p, w->b), phiarg(p, v->b)))
+			return 0;
+	return 1;
+}
+
+/* The block that a table has for a way: its target, or one before it that
+ * says which values the phis get. */
+static Blk *
+tableway(Way *w, Blk *b, Fn *fn)
+{
+	Blk *e, *s;
+	Phi *p;
+
+	s = *wayto(w);
+	if (!s->phi)
+		return s;
+	e = jumpblk(b, s, fn);
+	e->weight = w->b->weight;
+	for (p=s->phi; p; p=p->link)
+		addphiarg(p, e, phiarg(p, w->b));
+	return e;
+}
+
+/* has b go on by a table, if that saves more than it costs: 7 instructions
+ * against 2 for each comparison after the first. How many those are says how
+ * often the blocks ran, or the mean over the ways if nothing does. */
+static int
+table(Fn *fn, Blk *b, Ref x, Blk **blk, uint nblk, Way *way, uint nway, uint32_t plus)
+{
+	Way *w, *other;
+	Blk *t, *d, *s;
+	Con con;
+	Ref r;
+	uint32_t lo, hi, v;
+	uint m, size;
+	double steps;
+
+	other = way;
+	for (w=way; w<&way[nway]; w++)
+		if (w->hi == UINT32_MAX)
+			other = w;
+	lo = UINT32_MAX;
+	hi = 0;
+	steps = 0;
+	for (w=way; w<&way[nway]; w++) {
+		steps += w->above;
+		if (sameway(w, other))
+			continue;
+		if (w->lo < lo)
+			lo = w->lo;
+		if (w->hi > hi)
+			hi = w->hi;
+	}
+	if (nblk < MinCase || lo > hi || (hi - lo) / MaxSparse >= nblk)
+		return 0;
+	if (b->weight < 0)
+		steps /= nway;
+	else {
+		steps = 0;
+		for (m=1; m<nblk; m++)
+			steps += blk[m]->weight;
+		steps = b->weight > 0 ? steps / b->weight : 0;
+	}
+	if (steps * 2 <= 7)
+		return 0;
+
+	size = hi - lo + 1;
+	d = tableway(other, b, fn);
+	t = jumpblk(b, 0, fn);
+	t->jmp.type = Jjtbl;
+	t->jtbl = alloc(size * sizeof t->jtbl[0]);
+	t->njtbl = size;
+	for (w=way; w<&way[nway]; w++) {
+		if (w->lo > hi || w->hi < lo)
+			continue;
+		s = sameway(w, other) ? d : tableway(w, b, fn);
+		for (v=w->lo<lo ? lo : w->lo; v-lo<size && v<=w->hi; v++)
+			if (!t->jtbl[v-lo])
+				t->jtbl[v-lo] = s;
+	}
+	t->s1 = t->jtbl[0];
+	nocase(b, t, fn);
+	lo -= plus;
+	if (lo) {
+		con = (Con){.type = CBits, .bits.i = (int32_t)lo};
+		r = newtmp("sw", Kw, fn);
+		curi = insb + NIns;
+		emit(Osub, Kw, r, x, newcon(&con, fn));
+		addins(&b->ins, &b->nins, curi);
+		x = r;
+	}
+	t->jmp.arg = x;
+	t->weight = b->weight;
+	if (isnever(d))
+		return 1;
+	if (d->npred == 1)
+		t->weight = without(b->weight, d->weight);
+	con = (Con){.type = CBits, .bits.i = size};
+	r = newtmp("sw", Kw, fn);
+	curi = insb + NIns;
+	emit(Ocultw, Kw, r, x, newcon(&con, fn));
+	addins(&b->ins, &b->nins, curi);
+	b->jmp.type = Jjnz;
+	b->jmp.arg = r;
+	b->s2 = d;
+	return 1;
+}
+
+/* the block after b for the numbers below its constant, or for the others */
+static Blk *
+side(Blk *b, Fn *fn, int below)
+{
+	Cmp t;
+
+	if (!constcase(b, fn, &t) || !t.less)
+		return 0;
+	return t.no == below ? b->s2 : b->s1;
+}
+
+/* Takes out the comparisons that say nothing any more, as some targets are
+ * one now: both ways lead to it, or the comparison after this one asks for
+ * more. */
+static void
+fewer(Fn *fn, Blk **blk, uint nblk)
+{
+	Blk *b, *c, *to, **s;
+	uint i;
+	int a;
+
+	for (i=nblk; i-->0;) {
+		b = blk[i];
+		for (a=0; a<2; a++) {
+			s = a ? &b->s2 : &b->s1;
+			if ((*s)->visit == 2)
+				*s = (*s)->s1;
+		}
+		to = b->s1 == b->s2 ? b->s1 : 0;
+		for (a=0; a<2 && !to; a++) {
+			c = side(b, fn, a);
+			if (c && c->visit && c->npred == 1 && !c->phi
+			&& side(b, fn, !a) == side(c, fn, !a)
+			&& !side(b, fn, !a)->phi)
+				to = c;
+		}
+		if (to) {
+			nocase(b, to, fn);
+			b->visit = 2;
+		}
+	}
+	/* the first goes on to another, whose turn comes */
+	for (i=0; i<nblk; i++)
+		blk[i]->visit = i == 0 || blk[0]->jmp.type == Jjnz
+			|| blk[i] != blk[0]->s1;
+}
+
+/* Blocks that compare one value with constants become a table, as in LLVM's
+ * SwitchLoweringUtils: hd writes a `match` as a search by halves, and a
+ * program may have a row of `==`, which GCC's if-to-switch makes one switch.
+ * Before that, the targets that do the same become one.
+ *
+ * Linear in the size of the function and of the tables, which is linear in
+ * the number of comparisons. */
 static int
 switches(Fn *fn)
 {
-	Blk *b, *c, *n, *d, *t, **blk;
-	Ins *cmp, *cmp1;
-	Ref x, y, r;
-	Con con;
-	int32_t k, k1, lo, hi, *val;
-	uint m, j, size, nblk;
-	double steps;
-	int any;
+	Blk *b, **blk;
+	Way *way;
+	Cmp t;
+	Key key;
+	uint32_t plus;
+	uint j, k, nblk, m, n;
+	int a, any;
 
 	any = 0;
-	blk = vnew(0, sizeof blk[0], PFn);
-	val = vnew(0, sizeof val[0], PFn);
+	blk = vnew(0, sizeof blk[0], PHeap);
+	way = vnew(0, sizeof way[0], PHeap);
+	key = (Key){.fn = fn, .next = 1};
 	nblk = fn->nblk;
 	for (j=0; j<nblk; j++)
 		fn->rpo[j]->visit = 0;
 	for (j=0; j<nblk; j++) {
 		b = fn->rpo[j];
-		if (b->visit || !constcase(b, fn, &x, &k, &d, &cmp)
-		|| fn->tmp[x.val].cls != Kw)
-			continue;
-		lo = hi = k;
-		steps = 0;
-		m = 1;
-		vgrow(&blk, 1);
-		vgrow(&val, 1);
-		blk[0] = b;
-		val[0] = k;
-		for (c=d; c->npred == 1 && !c->phi && c != b; c=n) {
-			if (!constcase(c, fn, &y, &k1, &n, &cmp1)
-			|| !req(x, y) || !onlycmp(c, cmp1))
-				break;
-			c->visit = 1;
-			d = n;
-			if (k1 < lo)
-				lo = k1;
-			if (k1 > hi)
-				hi = k1;
-			steps += c->weight;
-			vgrow(&blk, m+1);
-			vgrow(&val, m+1);
-			blk[m] = c;
-			val[m++] = k1;
+		if (b->visit || !constcase(b, fn, &t))
+			goto Never;
+		decision(fn, b, &blk, &n, &way, &m, &plus);
+		for (k=0; k<n; k++)
+			blk[k]->visit = 1;
+		if (n < 2)
+			goto Never;
+		if (!key.place) {
+			key.place = alloc(fn->ntmp * sizeof key.place[0]);
+			key.ntmp = fn->ntmp;
+			key.w = vnew(0, sizeof key.w[0], PHeap);
 		}
-		if (m < MinCase || (int64_t)hi - lo >= MaxSparse * m)
-			continue;
-		if (b->weight < 0 ? m < LoneCase : steps * 2 <= b->weight * 7)
-			continue;
-
-		/* the edges: a new block for that of b, the others' own */
-		n = constcase(b, fn, &y, &k1, &d, &cmp);
-		if (cmp)
-			*cmp = (Ins){.op = Onop};
-		c = jumpblk(b, n, fn);
-		c->weight = without(b->weight, blk[1]->weight);
-		phifrom(n, b, c);
-		blk[0] = c;
-		for (size=1; size<m; size++) {
-			c = blk[size];
-			n = constcase(c, fn, &y, &k1, &d, &cmp);
-			if (cmp)
-				*cmp = (Ins){.op = Onop};
-			if (size == m-1) {
-				t = jumpblk(c, d, fn);
-				t->weight = c->weight;
-				if (n->npred == 1)
-					t->weight = without(c->weight, n->weight);
-				phifrom(d, c, t);
-				d = t;
-			}
-			c->jmp.type = Jjmp;
-			c->jmp.arg = R;
-			c->s1 = n;
-			c->s2 = 0;
-			if (size < m-1)
-				c->weight = without(c->weight, blk[size+1]->weight);
-			else
-				c->weight = without(c->weight, d->weight);
+		if (sametargets(&key, t.x, way, m, plus)) {
+			any = 1;
+			fewer(fn, blk, n);
+			if (b->jmp.type != Jjnz)
+				continue;
+			decision(fn, b, &blk, &n, &way, &m, &plus);
 		}
-
-		size = hi - lo + 1;
-		t = jumpblk(b, 0, fn);
-		t->weight = without(b->weight, d->weight);
-		t->jmp.type = Jjtbl;
-		t->jtbl = alloc(size * sizeof t->jtbl[0]);
-		t->njtbl = size;
-		for (; m-->0;)
-			t->jtbl[(uint32_t)val[m] - lo] = blk[m];
-		for (m=0; m<size; m++)
-			if (!t->jtbl[m])
-				t->jtbl[m] = d;
-		t->s1 = t->jtbl[0];
-		if (lo) {
-			con = (Con){.type = CBits, .bits.i = lo};
-			r = newtmp("sw", Kw, fn);
-			curi = insb + NIns;
-			emit(Osub, Kw, r, x, newcon(&con, fn));
-			addins(&b->ins, &b->nins, curi);
-			x = r;
+		if (table(fn, b, t.x, blk, n, way, m, plus)) {
+			any = 1;
+			continue;
 		}
-		t->jmp.arg = x;
-		con = (Con){.type = CBits, .bits.i = size};
-		r = newtmp("sw", Kw, fn);
-		curi = insb + NIns;
-		emit(Ocultw, Kw, r, x, newcon(&con, fn));
-		addins(&b->ins, &b->nins, curi);
-		b->jmp.arg = r;
-		b->s1 = t;
-		b->s2 = d;
-		any = 1;
+	Never:
+		if (b->jmp.type == Jjnz && b->s1 != b->s2)
+			for (a=0; a<2; a++)
+				if (isnever(a ? b->s2 : b->s1)) {
+					nocase(b, a ? b->s1 : b->s2, fn);
+					any = 1;
+					break;
+				}
 	}
+	if (key.place)
+		vfree(key.w);
 	vfree(blk);
-	vfree(val);
+	vfree(way);
 	return any;
 }
+
 
 static int
 seldom(Blk *b)

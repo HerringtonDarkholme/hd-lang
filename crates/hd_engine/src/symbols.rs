@@ -10,9 +10,10 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use wasmparser::{KnownCustom, Name, Parser, Payload};
+use hd_base::HashMap;
 
 use crate::code::Inner;
+use crate::compile::program::{NAMES, Program};
 use crate::engine::Profiler;
 use crate::{Error, Result};
 
@@ -23,27 +24,12 @@ struct Symbol<'a> {
     name: String,
 }
 
-/// The names of a module's functions, where it has any.
-fn names(wasm: &[u8]) -> hd_base::HashMap<u32, String> {
-    let sections = Parser::new(0).parse_all(wasm).filter_map(Result::ok);
-    let names = sections.filter_map(|section| match section {
-        Payload::CustomSection(section) => match section.as_known() {
-            KnownCustom::Name(names) => Some(names.into_iter().filter_map(Result::ok)),
-            _ => None,
-        },
-        _ => None,
-    });
-    let functions = names.flatten().filter_map(|names| match names {
-        Name::Function(functions) => Some(functions.into_iter().filter_map(Result::ok)),
-        _ => None,
-    });
-    let functions = functions.flatten();
-    functions.map(|f| (f.index, f.name.to_owned())).collect()
-}
-
 /// The functions of `module` that have code, by address.
-fn symbols(module: &Inner) -> Vec<Symbol<'_>> {
-    let names = names(module.rest());
+fn symbols(module: &Inner) -> Result<Vec<Symbol<'_>>> {
+    let program = Program::of(module.rest())?;
+    let names = program.rows(NAMES)?;
+    let names = names.map(|[func, at, size]| (func, program.text(at, size).unwrap_or_default()));
+    let names: HashMap<u32, &str> = names.collect();
     let name = |func: u32| {
         let name = names.get(&func).map(|name| format!("::{name}"));
         format!("wasm[0]::function[{func}]{}", name.unwrap_or_default())
@@ -76,14 +62,14 @@ fn symbols(module: &Inner) -> Vec<Symbol<'_>> {
                 name,
             })
         });
-    symbols.collect()
+    Ok(symbols.collect())
 }
 
 /// Has the profiler know the code of `module`, which runs from now on.
 pub fn register(profiler: Profiler, module: &Inner) -> Result<()> {
     match profiler {
-        Profiler::PerfMap => perf_map(&symbols(module)),
-        Profiler::JitDump => jit_dump(&symbols(module)),
+        Profiler::PerfMap => perf_map(&symbols(module)?),
+        Profiler::JitDump => jit_dump(&symbols(module)?),
     }
 }
 

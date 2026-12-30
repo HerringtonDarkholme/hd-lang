@@ -1,0 +1,950 @@
+## A function in the low-level IR: basic blocks of typed instructions, below
+## TIR and above every backend.
+##
+## Lowering has decided layouts, counts and panics by now, and nothing here is
+## of one backend: no operand stack, no nesting, no table or memory numbers,
+## and an address is a `Ptr`, whose width is the target's. A value is set
+## once. A variable is set many times, and the backend makes SSA of them, as
+## QBE does for its front ends and Cranelift for its `Variable`s.
+##
+## An instruction is one row of flat columns, as TIR's are, so that a pass
+## goes over a list and a stored function is its columns' bytes.
+##
+## Cost: O(1) to add an instruction, but for its operands. [`verify`] is one
+## pass over the instructions.
+use pkg.low.lanes.{CONST, SHUFFLE, types}
+use std.cmp.{max, min}
+use std.testing.{assert, assert_equal}
+
+## The type of a value.
+@derive(Eq, Hash, Debug)
+pub enum Ty:
+    I32
+    I64
+    F32
+    F64
+    V128
+    ## An address, of the target's width.
+    Ptr
+
+## What an instruction does. Its operands are in `args`, and `imm` is what
+## the comment calls so.
+@derive(Eq, Debug)
+pub enum Op:
+    ## The value of parameter `imm`.
+    Param
+    ## The bits `imm`, in each half of a vector.
+    Const
+    ## The address of function `imm`.
+    Symbol
+    ## What name `imm` holds: a reference to a piece of the static data, or a
+    ## variable of the instance's.
+    Named
+    ## Gives the variable that name `imm` is its next value.
+    SetNamed
+    ## What variable `imm` holds, and its next value.
+    Get
+    Set
+    # Arithmetic of operands of the result's type. Integers wrap.
+    Add
+    Sub
+    Mul
+    DivS
+    DivU
+    RemS
+    RemU
+    ## The high half of the product of two `I64`.
+    MulHighS
+    MulHighU
+    And
+    Or
+    Xor
+    ## A shift by an `I32`, which is below the bits of the first operand.
+    Shl
+    ShrS
+    ShrU
+    Neg
+    ## An integer's leading zeros, trailing zeros and ones, as an integer of its
+    ## type. A 0 has as many zeros as it has bits.
+    LeadingZeros
+    TrailingZeros
+    Ones
+    ## The bits of the first turned by an `I32`, modulo their number.
+    TurnLeft
+    TurnRight
+    # Floats: `Nearest` takes the even of two as near, and `CopySign` has the
+    # second's sign.
+    Sqrt
+    Floor
+    Ceil
+    Truncate
+    Nearest
+    Abs
+    CopySign
+    # Comparisons of two operands of one type, which give an `I32`, 0 or 1.
+    Equal
+    Unequal
+    LessS
+    LessU
+    LessEqualS
+    LessEqualU
+    ## The second operand if the first, an `I32`, is not 0, else the third.
+    ## Both have been worked out.
+    Select
+    # Conversions: the low half, an extension, and to and from floats.
+    Narrow
+    WidenS
+    WidenU
+    ## The low `size` bytes of an integer, their sign extended.
+    SignOf
+    FloatOfS
+    FloatOfU
+    ## The integer that a float is with its fraction cut off. One outside the
+    ## type gives the type's nearest, and no number gives 0.
+    IntOfS
+    IntOfU
+    ## A float as the float of the other width.
+    FloatOf
+    ## A number of the same bits: a float for an integer, or the other way.
+    BitsOf
+    ## The address that references in memory count from.
+    Heap
+    ## The address that the exchange buffer starts at, through which the program and
+    ## its host give each other text and data. An address there is the operand of an
+    ## access or of an [`Offset`] alone: no reference holds one.
+    Exchange
+    ## The address of `imm` bytes of the function's frame, aligned to `size`:
+    ## the same ones each time.
+    Slot
+    ## What a reference to an address holds: its distance from [`Heap`]. The
+    ## frame is near enough for one too.
+    RefOf
+    ## An address and an `I64`, in bytes.
+    Offset
+    ## Reads `size` bytes at an address plus `imm`, and writes them.
+    LoadS
+    LoadU
+    ## Reads a byte that is 0 or 1, as a bool's is.
+    LoadBit
+    Store
+    ## Writes at the first address the `imm` bytes at the second. The two are
+    ## apart or the same.
+    Copy
+    ## Writes at the first address the `I64` third operand's bytes at the
+    ## second, as they were before; and that many times the low byte of the
+    ## second.
+    Move
+    Fill
+    ## Reads or writes `size` bytes in one step that every thread sees in one
+    ## order. The others write what they make of the bytes and the second
+    ## operand, and give what was there; `Compare` writes the third if the bytes
+    ## are the second.
+    AtomicLoad
+    AtomicStore
+    AtomicAdd
+    AtomicSub
+    AtomicAnd
+    AtomicOr
+    AtomicXor
+    AtomicSwap
+    AtomicCompare
+    ## Sleeps while the 4 bytes at an address are the `I32` second operand, but no
+    ## longer than the `I64` third one's nanoseconds, or for ever if that is below
+    ## 0: gives 0 once it is woken, 1 if the bytes are others, and 2 if the time is
+    ## over. And wakes as many of those who sleep there as the second operand,
+    ## and gives how many they were.
+    AtomicWait
+    AtomicWake
+    ## Orders what comes before it against what comes after, for every thread.
+    Fence
+    ## The pages of 64 KiB that the heap has, and the ones that it had when it
+    ## got the first operand's more, or -1 when it can't. Where `imm` is
+    ## [`EXCHANGE`], those of the exchange buffer.
+    Pages
+    Grow
+    ## The operation of SIMD128 whose number the low half of `imm` is, on the lane
+    ## that the high half is. The bytes of a constant and those that a shuffle
+    ## takes are two `Const`s, the last operands.
+    Vector
+    ## Calls function `imm`, or the one at the slot of the table that the first
+    ## operand is, if it is of type `imm`.
+    Call
+    CallValue
+    ## Result `imm`, from 1, of the call just before; the call is result 0.
+    Result
+    ## A place where a program that runs too long may be stopped.
+    Poll
+    # How a block ends: to its one next block; to the first if the operand is
+    # not 0, else to the second; with the operands, which are the results; never.
+    Jump
+    Branch
+    Return
+    Stop
+
+impl Op:
+    # How many of its operands, from the first, are addresses that it reads or
+    # writes at, or that its result is one from.
+    fn addresses(&self) -> usize:
+        match self:
+            .Offset => 1
+            .LoadS => 1
+            .LoadU => 1
+            .LoadBit => 1
+            .Store => 1
+            .Copy => 2
+            .Move => 2
+            .Fill => 1
+            _ => 0
+
+## What is known of an instruction, a bit each, which a backend may use.
+## Nothing writes what a load reads for as long as the function runs.
+pub let FROZEN: u8 = 1
+## The branch seldom goes to its first block.
+pub let SELDOM: u8 = 2
+## The function returns at once what the call gives.
+pub let TAIL: u8 = 4
+## The call is of the function itself.
+pub let OWN: u8 = 8
+## The call seldom runs, and the body of what it calls is not written in its
+## place.
+pub let COLD: u8 = 16
+## No way leads to the `Stop`.
+pub let NEVER: u8 = 32
+
+pub let NO_VALUE: u32 = 0xFFFF_FFFF
+
+## The `imm` of [`Op.Pages`] and [`Op.Grow`] that names the exchange buffer, which
+## is its number among the memories too.
+pub let EXCHANGE: u32 = 1
+
+pub struct Func:
+    pub params: List[Ty] = []
+    pub results: List[Ty] = []
+    pub vars: List[Ty] = []
+    # Instruction `i` is value `i`: what it does, its type if it has a value,
+    # where its operands start, how many bytes it moves and what is known.
+    pub op: List[Op] = []
+    pub ty: List[Ty?] = []
+    pub first: List[u32] = []
+    pub imm: List[u64] = []
+    pub size: List[u8] = []
+    pub known: List[u8] = []
+    ## The operands of all, one after the other.
+    pub args: List[u32] = []
+    ## Each block's first instruction, and the blocks it goes to.
+    pub blocks: List[u32] = []
+    pub next: List[(u32, u32)] = []
+    ## When a tool asks, the instruction of the body that each one is from, and the
+    ## one that those added next are.
+    pub from: List[u32] = []
+    pub here: u32? = .None
+
+fn ends(op: Op) -> bool:
+    op == .Jump || op == .Branch || op == .Return || op == .Stop
+
+fn compares(op: Op) -> bool:
+    match op:
+        .Equal => true
+        .Unequal => true
+        .LessS => true
+        .LessU => true
+        .LessEqualS => true
+        .LessEqualU => true
+        _ => false
+
+# Whether `op` reads memory and writes what it makes of it in one step.
+fn changes(op: Op) -> bool:
+    match op:
+        .AtomicAdd => true
+        .AtomicSub => true
+        .AtomicAnd => true
+        .AtomicOr => true
+        .AtomicXor => true
+        .AtomicSwap => true
+        _ => false
+
+fn whole(ty: Ty?) -> bool:
+    ty == .Some(.I32) || ty == .Some(.I64)
+
+# The type of a number with as many bits as one of type `ty`.
+fn same_bits(ty: Ty?) -> Ty?:
+    match ty:
+        .Some(.I32) => .Some(.F32)
+        .Some(.F32) => .Some(.I32)
+        .Some(.I64) => .Some(.F64)
+        .Some(.F64) => .Some(.I64)
+        _ => .None
+
+fn floats(ty: Ty?) -> bool:
+    ty == .Some(.F32) || ty == .Some(.F64)
+
+impl Func:
+    ## A block with no instruction yet, which those added next go to. Another
+    ## block names it by its number, before or after.
+    pub fn block(&mut self) -> u32:
+        self.blocks.push(u32(self.op.len()))
+        self.next.push((NO_VALUE, NO_VALUE))
+        u32(self.blocks.len() - 1)
+
+    pub fn var_(&mut self, ty: Ty) -> u32:
+        self.vars.push(ty)
+        u32(self.vars.len() - 1)
+
+    ## Adds an instruction and gives its value.
+    pub fn add(&mut self, op: Op, ty: Ty?, args: &List[u32], imm: u64 = 0, size: u8 = 0) -> u32:
+        self.op.push(op)
+        self.ty.push(ty)
+        self.first.push(u32(self.args.len()))
+        self.imm.push(imm)
+        self.size.push(size)
+        self.known.push(0)
+        for a in args:
+            self.args.push(*a)
+        match self.here:
+            .Some(at) => self.from.push(at)
+            .None => pass
+        u32(self.op.len() - 1)
+
+    ## Has what is added next be from where instruction `i` of `f` is.
+    pub fn follow(&mut self, f: &Func, i: usize) -> void:
+        self.here = f.from.get(i)
+
+    pub fn number(&mut self, ty: Ty, bits: u64) -> u32:
+        self.add(.Const, .Some(ty), &[], imm=bits)
+
+    pub fn jump(&mut self, to: u32) -> void:
+        _ := self.add(.Jump, .None, &[])
+        self.goes(to, NO_VALUE)
+
+    pub fn branch(&mut self, on: u32, yes: u32, no: u32) -> void:
+        _ := self.add(.Branch, .None, &[on])
+        self.goes(yes, no)
+
+    fn goes(&mut self, yes: u32, no: u32) -> void:
+        last := self.next.len() - 1
+        self.next[last] = (yes, no)
+
+    ## The operands of instruction `i`: where they start and end.
+    pub fn operands(&self, i: usize) -> (usize, usize):
+        end := if i + 1 < self.first.len(): usize(self.first[i + 1]) else: self.args.len()
+        (usize(self.first[i]), end)
+
+    pub fn block_end(&self, b: usize) -> usize:
+        if b + 1 < self.blocks.len(): usize(self.blocks[b + 1]) else: self.op.len()
+
+    # Whether some instruction sets each variable.
+    fn set_vars(&self) -> List[bool]:
+        let mut out: List[bool] = List::filled(self.vars.len(), false)
+        for i in 0..self.op.len():
+            if self.op[i] == .Set && usize(self.imm[i]) < out.len():
+                out[usize(self.imm[i])] = true
+        out
+
+    ## Has a read of a variable that nothing sets give 0: a drop flag, once a pass
+    ## saw that no way sets it.
+    ##
+    ## Cost: O(instructions).
+    pub fn clear_unset(&mut self) -> void:
+        set := self.set_vars()
+        for i in 0..self.op.len():
+            if self.op[i] == .Get && !set[usize(self.imm[i])]:
+                self.op[i] = .Const
+                self.imm[i] = 0
+
+    fn is_ty(&self, v: u32, ty: Ty?) -> bool:
+        ty.is_some() && usize(v) < self.ty.len() && self.ty[usize(v)] == ty
+
+    ## What is wrong with the function, if anything: a block that doesn't end
+    ## or goes nowhere, an operand of another type, or one that some way to it
+    ## does not set.
+    pub fn verify(&self) -> string?:
+        if !self.from.is_empty() && self.from.len() != self.op.len():
+            return .Some(
+                "${self.from.len()} of ${self.op.len()} instructions say where they are from",
+            )
+        if self.blocks.is_empty() || self.blocks[0] != 0:
+            return .Some("no first block")
+        let mut block: List[u32] = List::with_capacity(self.op.len())
+        for b in 0..self.blocks.len():
+            start := usize(self.blocks[b])
+            end := self.block_end(b)
+            if start >= end || !ends(self.op[end - 1]):
+                return .Some("block $b does not end")
+            let (yes, no) = self.next[b]
+            wanted := match self.op[end - 1]:
+                .Jump => 1usize
+                .Branch => 2
+                _ => 0
+            for (k, to) in [yes, no].iter().enumerate():
+                if (usize(*to) < self.blocks.len()) != (k < wanted):
+                    return .Some("block $b goes to no block")
+            for i in start..end:
+                block.push(u32(b))
+                if i + 1 < end && ends(self.op[i]):
+                    return .Some("%$i ends block $b before its end")
+        set := self.set_vars()
+        for i in 0..self.op.len():
+            if self.op[i] == .Get && !set.get(usize(self.imm[i])).unwrap_or(true):
+                return .Some("%$i reads variable ${self.imm[i]}, which nothing sets")
+        within := within(&self.next)
+        # Whether each value is an address in the exchange buffer.
+        let mut outside: List[bool] = List::filled(self.op.len(), false)
+        for i in 0..self.op.len():
+            let (from, to) = self.operands(i)
+            outside[i] = self.op[i] == .Exchange
+            for k in from..to:
+                v := usize(self.args[k])
+                if v >= self.op.len() || self.ty[v].is_none():
+                    return .Some("%$i reads %$v, which is no value")
+                let (set, here) = (usize(block[v]), usize(block[i]))
+                let (first, last) = within[set]
+                let (at, _) = within[here]
+                # Nothing is wrong in a block that no way reaches.
+                if at != 0 && (if set == here: v >= i else: at < first || at > last):
+                    return .Some("%$i reads %$v, which not every way to it sets")
+                if outside[v]:
+                    if k - from >= self.op[i].addresses():
+                        return .Some("%$i keeps %$v, an address in the exchange buffer")
+                    outside[i] = self.op[i] == .Offset
+            if self.known[i] & NEVER != 0 && self.op[i] != .Stop:
+                return .Some("%$i goes on, and no way leads to it")
+            match self.typed(i, from, to - from):
+                .Some(wrong) => return .Some("%$i: $wrong")
+                .None => pass
+        .None
+
+    # Whether instruction `i` is an operation on vectors of `count` operands from
+    # `at` on that are of its types.
+    fn vector(&self, i: usize, at: usize, count: usize) -> bool:
+        let (code, lane) = (u32(self.imm[i] & 0xFFFF), self.imm[i] >> 16)
+        let (wanted, ty, lanes) = types(code)
+        if count != wanted.len() || self.ty[i] != .Some(ty) || lane >= u64(max(lanes, 1)):
+            return false
+        for k in 0..count:
+            a := self.args[at + k]
+            if !self.is_ty(a, .Some(wanted[k])):
+                return false
+            if (code == CONST || code == SHUFFLE) && wanted[k] == .I64:
+                if self.op[usize(a)] != .Const:
+                    return false
+        true
+
+    # What is wrong with the types of instruction `i`.
+    fn typed(&self, i: usize, at: usize, count: usize) -> string?:
+        op := self.op[i]
+        ty := self.ty[i]
+        a := if count > 0: self.args[at] else: NO_VALUE
+        b := if count > 1: self.args[at + 1] else: NO_VALUE
+        ok := match op:
+            .Param => count == 0 && ty.is_some() && self.params.get(usize(self.imm[i])) == ty
+            .Const => count == 0 && ty.is_some()
+            .Symbol => count == 0 && ty == .Some(.Ptr)
+            .Named => count == 0 && ty.is_some() && ty != .Some(.Ptr)
+            .SetNamed => count == 1 && ty.is_none() && self.ty[usize(a)] != .Some(.Ptr)
+            .Poll => count == 0 && ty.is_none()
+            .Fence => count == 0 && ty.is_none()
+            .Pages => count == 0 && ty == .Some(.I64) && self.imm[i] <= 1
+            .Grow => count == 1 && ty == .Some(.I64) && self.is_ty(a, ty) && self.imm[i] <= 1
+            .Get => count == 0 && ty.is_some() && self.vars.get(usize(self.imm[i])) == ty
+            .Set => count == 1 && ty.is_none() && self.is_ty(a, self.vars.get(usize(self.imm[i])))
+            .Neg => count == 1 && self.is_ty(a, ty)
+            .Narrow => count == 1 && ty == .Some(.I32) && self.is_ty(a, .Some(.I64))
+            .WidenS => count == 1 && ty == .Some(.I64) && self.is_ty(a, .Some(.I32))
+            .WidenU => count == 1 && ty == .Some(.I64) && self.is_ty(a, .Some(.I32))
+            .SignOf => count == 1 && whole(ty) && self.is_ty(a, ty) && self.size[i] <= 2
+            .FloatOfS => count == 1 && floats(ty) && whole(self.ty[usize(a)])
+            .FloatOfU => count == 1 && floats(ty) && whole(self.ty[usize(a)])
+            .IntOfS => count == 1 && whole(ty) && floats(self.ty[usize(a)])
+            .IntOfU => count == 1 && whole(ty) && floats(self.ty[usize(a)])
+            .FloatOf => count == 1 && floats(ty) && floats(self.ty[usize(a)]) && !self.is_ty(a, ty)
+            .Select =>
+                (
+                    count == 3
+                    && self.is_ty(a, .Some(.I32))
+                    && self.is_ty(b, ty)
+                    && self.is_ty(self.args[at + 2], ty)
+                )
+            .BitsOf => count == 1 && ty.is_some() && self.ty[usize(a)] == same_bits(ty)
+            .Heap => count == 0 && ty == .Some(.Ptr)
+            .Exchange => count == 0 && ty == .Some(.Ptr)
+            .Slot => count == 0 && ty == .Some(.Ptr)
+            .RefOf => count == 1 && whole(ty) && self.is_ty(a, .Some(.Ptr))
+            .Copy =>
+                (
+                    count == 2
+                    && ty.is_none()
+                    && self.is_ty(a, .Some(.Ptr))
+                    && self.is_ty(b, .Some(.Ptr))
+                )
+            .Offset =>
+                count == 2 && ty == .Some(.Ptr) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I64))
+            .LoadS => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
+            .LoadU => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
+            .LoadBit =>
+                count == 1 && ty == .Some(.I32) && self.is_ty(a, .Some(.Ptr)) && self.size[i] == 1
+            .Store => count == 2 && ty.is_none() && self.is_ty(a, .Some(.Ptr))
+            .Vector => self.vector(i, at, count)
+            .AtomicWait =>
+                (
+                    count == 3
+                    && ty == .Some(.I32)
+                    && self.is_ty(a, .Some(.Ptr))
+                    && self.is_ty(b, ty)
+                    && self.is_ty(self.args[at + 2], .Some(.I64))
+                    && self.size[i] == 4
+                )
+            .AtomicWake =>
+                (
+                    count == 2
+                    && ty == .Some(.I32)
+                    && self.is_ty(a, .Some(.Ptr))
+                    && self.is_ty(b, ty)
+                    && self.size[i] == 4
+                )
+            .Call => true
+            .CallValue => count > 0 && self.is_ty(a, .Some(.I32))
+            .Result =>
+                last := if i == 0: Op.Param else: self.op[i - 1]
+                before := if last == .Result:
+                    self.imm[i - 1]
+                else if last == .Call || last == .CallValue:
+                    0
+                else:
+                    u64(NO_VALUE)
+                count == 0 && ty.is_some() && self.imm[i] == before + 1 && self.ty[i - 1].is_some()
+            .Jump => count == 0
+            .Branch => count == 1 && self.is_ty(a, .Some(.I32))
+            .Return =>
+                let same = count == self.results.len()
+                for k in 0..min(count, self.results.len()):
+                    same = same && self.is_ty(self.args[at + k], .Some(self.results[k]))
+                same
+            .Stop => count == 0
+            .Sqrt => count == 1 && floats(ty) && self.is_ty(a, ty)
+            .Floor => count == 1 && floats(ty) && self.is_ty(a, ty)
+            .Ceil => count == 1 && floats(ty) && self.is_ty(a, ty)
+            .Truncate => count == 1 && floats(ty) && self.is_ty(a, ty)
+            .Nearest => count == 1 && floats(ty) && self.is_ty(a, ty)
+            .Abs => count == 1 && floats(ty) && self.is_ty(a, ty)
+            .CopySign => count == 2 && floats(ty) && self.is_ty(a, ty) && self.is_ty(b, ty)
+            .LeadingZeros => count == 1 && whole(ty) && self.is_ty(a, ty)
+            .TrailingZeros => count == 1 && whole(ty) && self.is_ty(a, ty)
+            .Ones => count == 1 && whole(ty) && self.is_ty(a, ty)
+            .TurnLeft => count == 2 && whole(ty) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I32))
+            .TurnRight => count == 2 && whole(ty) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I32))
+            .Move =>
+                (
+                    count == 3
+                    && ty.is_none()
+                    && self.is_ty(a, .Some(.Ptr))
+                    && self.is_ty(b, .Some(.Ptr))
+                    && self.is_ty(self.args[at + 2], .Some(.I64))
+                )
+            .Fill =>
+                (
+                    count == 3
+                    && ty.is_none()
+                    && self.is_ty(a, .Some(.Ptr))
+                    && self.is_ty(b, .Some(.I32))
+                    && self.is_ty(self.args[at + 2], .Some(.I64))
+                )
+            .AtomicLoad => count == 1 && whole(ty) && self.is_ty(a, .Some(.Ptr))
+            .AtomicStore =>
+                count == 2 && ty.is_none() && self.is_ty(a, .Some(.Ptr)) && whole(self.ty[usize(b)])
+            .AtomicCompare =>
+                (
+                    count == 3
+                    && whole(ty)
+                    && self.is_ty(a, .Some(.Ptr))
+                    && self.is_ty(b, ty)
+                    && self.is_ty(self.args[at + 2], ty)
+                )
+            _ if changes(op) =>
+                count == 2 && whole(ty) && self.is_ty(a, .Some(.Ptr)) && self.is_ty(b, ty)
+            .Shl => count == 2 && whole(ty) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I32))
+            .ShrS => count == 2 && whole(ty) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I32))
+            .ShrU => count == 2 && whole(ty) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I32))
+            _ if compares(op) => count == 2 && ty == .Some(.I32) && self.is_ty(a, self.ty[usize(b)])
+            _ => count == 2 && self.is_ty(a, ty) && self.is_ty(b, ty)
+        if ok: .None else: .Some("${debug(op)} of other types")
+
+## For each block of a graph from block 0, the first and the last number of the
+## blocks it dominates, in an order from 1 where each block's own come together;
+## 0 for a block that nothing reaches.
+pub fn within(next: &List[(u32, u32)]) -> List[(u32, u32)]:
+    let (order, idom) = dominators(next)
+    count := order.len()
+    # How many blocks each dominates, then where its own start.
+    let mut size: List[u32] = List::filled(count, 1)
+    for k in 1..count:
+        w := count - k
+        size[usize(idom[w])] += size[w]
+    let mut out: List[(u32, u32)] = List::filled(next.len(), (0, 0))
+    let mut free: List[u32] = List::filled(count, 0)
+    for w in 0..count:
+        first := if w == 0: 1u32 else: free[usize(idom[w])]
+        if w > 0:
+            free[usize(idom[w])] = first + size[w]
+        free[w] = first + 1
+        out[usize(order[w])] = (first, first + size[w] - 1)
+    out
+
+## The blocks of a graph that a way from block 0 reaches, in the order of a
+## search, and for each the place in that order of the block that dominates it
+## most nearly, which is before its own; 0 for the first.
+##
+## The dominators are those of the Semi-NCA algorithm, which LLVM uses
+## (`GenericDomTreeConstruction.h`): a pass over the graph in the order of a
+## search, with its paths compressed. Here a block of a function that stops the
+## program has an edge from every check, where the iterative algorithm walks to
+## the top for each.
+pub fn dominators(next: &List[(u32, u32)]) -> (List[u32], List[u32]):
+    n := next.len()
+    let mut into: List[List[u32]] = [for _ in 0..n => []]
+    # The search: each block's number, and by number its block and parent.
+    let mut number: List[u32] = List::filled(n, NO_VALUE)
+    let mut order: List[u32] = []
+    let mut parent: List[u32] = []
+    let mut work: List[(u32, u32)] = [(0, 0)]
+    while true:
+        let .Some((b, from)) = work.pop() else:
+            break
+        if number[usize(b)] != NO_VALUE:
+            continue
+        me := u32(order.len())
+        number[usize(b)] = me
+        order.push(b)
+        parent.push(from)
+        let (yes, no) = next[usize(b)]
+        for to in [no, yes]:
+            if to != NO_VALUE:
+                into[usize(to)].push(me)
+                work.push((to, me))
+    # By number: the semidominator, the best block of a compressed path, and
+    # that path.
+    count := order.len()
+    let mut semi: List[u32] = [for k in 0..count => u32(k)]
+    let mut best = semi.clone()
+    let mut up = parent.clone()
+    for k in 1..count:
+        w := count - k
+        let least = parent[w]
+        for from in &into[usize(order[w])]:
+            v := usize(*from)
+            if v > w:
+                compress(v, u32(w + 1), &semi, &mut best, &mut up)
+            found := if v > w: semi[usize(best[v])] else: u32(v)
+            if found < least:
+                least = found
+        semi[w] = least
+    let mut idom = parent.clone()
+    for w in 1..count:
+        while idom[w] > semi[w]:
+            idom[w] = idom[usize(idom[w])]
+    (order, idom)
+
+# Has `best[v]` be the block of the least semidominator on the path from `v`
+# up to the blocks numbered below `last`, and the path one step long.
+fn compress(
+    v: usize,
+    last: u32,
+    semi: &List[u32],
+    best: &mut List[u32],
+    up: &mut List[u32],
+) -> void:
+    let mut path: List[usize] = []
+    let at = v
+    while up[at] >= last:
+        path.push(at)
+        at = usize(up[at])
+    top := up[at]
+    let least = best[at]
+    while true:
+        let .Some(w) = path.pop() else:
+            break
+        if semi[usize(least)] < semi[usize(best[w])]:
+            best[w] = least
+        least = best[w]
+        up[w] = top
+
+tests:
+    # The sum of the numbers below the parameter.
+    fn sum() -> Func:
+        let mut f = Func { params: [.I64], results: [.I64] }
+        i := f.var_(.I64)
+        acc := f.var_(.I64)
+        _ := f.block()
+        zero := f.number(.I64, 0)
+        for v in [i, acc]:
+            _ := f.add(.Set, .None, &[zero], imm=u64(v))
+        f.jump(1)
+        _ := f.block()
+        at := f.add(.Get, .Some(.I64), &[], imm=u64(i))
+        n := f.add(.Param, .Some(.I64), &[])
+        more := f.add(.LessU, .Some(.I32), &[at, n])
+        f.branch(more, 2, 3)
+        _ := f.block()
+        k := f.add(.Get, .Some(.I64), &[], imm=u64(i))
+        old := f.add(.Get, .Some(.I64), &[], imm=u64(acc))
+        new := f.add(.Add, .Some(.I64), &[old, k])
+        _ := f.add(.Set, .None, &[new], imm=u64(acc))
+        one := f.number(.I64, 1)
+        up := f.add(.Add, .Some(.I64), &[k, one])
+        _ := f.add(.Set, .None, &[up], imm=u64(i))
+        f.jump(1)
+        _ := f.block()
+        all := f.add(.Get, .Some(.I64), &[], imm=u64(acc))
+        _ := f.add(.Return, .None, &[all])
+        f
+
+    it("accepts a loop over two variables"):
+        assert_equal(sum().verify(), .None)
+
+    # Whether a way from block 0 to `b` leaves out `a`, by going each.
+    fn avoids(next: &List[(u32, u32)], a: usize, b: usize) -> bool:
+        let mut seen: List[bool] = List::filled(next.len(), false)
+        let mut work: List[usize] = [0]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if at == a || seen[at]:
+                continue
+            seen[at] = true
+            let (yes, no) = next[at]
+            for to in [yes, no]:
+                if to != NO_VALUE:
+                    work.push(usize(to))
+        seen[b]
+
+    it("dominates what no way reaches without it, on 400 graphs"):
+        let mut seed: u32 = 7
+        let mut pairs: usize = 0
+        for round in 0..400:
+            n := 2 + round % 11
+            let mut next: List[(u32, u32)] = []
+            for _ in 0..n:
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223)
+                let (x, y) = ((seed >> 8) % u32(n), (seed >> 16) % u32(n + 2))
+                next.push((x, if usize(y) < n: y else: NO_VALUE))
+            of := within(&next)
+            for b in 0..n:
+                let (at, _) = of[b]
+                # Block 0 is never left out, so nothing is `n`'s way.
+                assert_equal(at != 0, avoids(&next, n, b))
+                if at != 0:
+                    for a in 0..n:
+                        let (first, last) = of[a]
+                        pairs += 1
+                        assert_equal(first != 0 && first <= at && at <= last, !avoids(&next, a, b))
+        assert(pairs > 5000)
+
+    it("refuses an operand of another type"):
+        let mut f = Func { params: [.I32, .I64] }
+        _ := f.block()
+        a := f.add(.Param, .Some(.I32), &[])
+        b := f.add(.Param, .Some(.I64), &[], imm=1)
+        _ := f.add(.Add, .Some(.I64), &[a, b])
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .Some("%2: Op.Add of other types"))
+
+    it("writes a named variable with a number, and gives nothing"):
+        let mut f = Func { params: [.I32] }
+        _ := f.block()
+        a := f.add(.Param, .Some(.I32), &[])
+        _ := f.add(.SetNamed, .None, &[a], imm=3)
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .None)
+        let mut g = Func {}
+        _ := g.block()
+        at := g.add(.Heap, .Some(.Ptr), &[])
+        _ := g.add(.SetNamed, .None, &[at], imm=3)
+        _ := g.add(.Return, .None, &[])
+        assert_equal(g.verify(), .Some("%1: Op.SetNamed of other types"))
+
+    it("reads 0 from a variable that nothing sets"):
+        let mut f = Func { results: [.I32], vars: [.I32, .I32] }
+        _ := f.block()
+        one := f.number(.I32, 1)
+        _ := f.add(.Set, .None, &[one], imm=1)
+        for v in 0..2:
+            _ := f.add(.Get, .Some(.I32), &[], imm=v)
+        _ := f.add(.Return, .None, &[2])
+        assert_equal(f.verify(), .Some("%2 reads variable 0, which nothing sets"))
+        f.clear_unset()
+        assert_equal(f.verify(), .None)
+        assert_equal((f.op[2], f.imm[2], f.op[3]), (.Const, 0, .Get))
+
+    it("an operation on vectors has the types of its number"):
+        # Its number, its lane, its operands' types and its own, and whether it is
+        # right.
+        let cases: List[(u32, u32, List[Ty], Ty, bool)] = [
+            (0x6E, 0, [.V128, .V128], .V128, true),
+            (0x6E, 0, [.V128, .I32], .V128, false),
+            (0x6E, 1, [.V128, .V128], .V128, false),
+            (0x11, 0, [.I32], .V128, true),
+            (0x12, 0, [.I32], .V128, false),
+            (0x1B, 3, [.V128], .I32, true),
+            (0x1B, 4, [.V128], .I32, false),
+            (0x1D, 1, [.V128], .I64, true),
+            (0x22, 1, [.V128, .F64], .V128, true),
+            (0x22, 1, [.V128, .F32], .V128, false),
+            (0xAB, 0, [.V128, .I32], .V128, true),
+            (0xAB, 0, [.V128, .V128], .V128, false),
+            (0x64, 0, [.V128], .I32, true),
+            (0x64, 0, [.V128], .V128, false),
+            (0x52, 0, [.V128, .V128, .V128], .V128, true),
+            (0xF9, 0, [.V128], .V128, true),
+            (0xC7, 0, [.V128, .V128], .V128, false),
+            # The bytes of a constant are `Const`s.
+            (CONST, 0, [.I64, .I64], .V128, false),
+        ]
+        for (code, lane, params, ty, right) in &cases:
+            let mut f = Func { params: params.clone() }
+            _ := f.block()
+            args := [for k in 0..params.len() => f.add(.Param, .Some(params[k]), &[], imm=u64(k))]
+            _ := f.add(.Vector, .Some(ty), &args, imm=u64(code) | u64(lane) << 16)
+            _ := f.add(.Return, .None, &[])
+            wrong := if right: Option.None else: .Some("%${params.len()}: Op.Vector of other types")
+            assert_equal(f.verify(), wrong)
+        let mut f = Func {}
+        _ := f.block()
+        half := f.number(.I64, 7)
+        _ := f.add(.Vector, .Some(.V128), &[half, half], imm=u64(CONST))
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .None)
+
+    it("a wait takes an address, a number and a time, and a wake an address and a number"):
+        let cases: List[(Op, List[Ty], Ty, u8, bool)] = [
+            (.AtomicWait, [.Ptr, .I32, .I64], .I32, 4, true),
+            (.AtomicWait, [.Ptr, .I32], .I32, 4, false),
+            (.AtomicWait, [.I64, .I32, .I64], .I32, 4, false),
+            (.AtomicWait, [.Ptr, .I64, .I64], .I32, 4, false),
+            (.AtomicWait, [.Ptr, .I32, .I32], .I32, 4, false),
+            (.AtomicWait, [.Ptr, .I32, .I64], .I64, 4, false),
+            (.AtomicWait, [.Ptr, .I32, .I64], .I32, 8, false),
+            (.AtomicWake, [.Ptr, .I32], .I32, 4, true),
+            (.AtomicWake, [.Ptr], .I32, 4, false),
+            (.AtomicWake, [.I64, .I32], .I32, 4, false),
+            (.AtomicWake, [.Ptr, .I64], .I32, 4, false),
+            (.AtomicWake, [.Ptr, .I32], .I64, 4, false),
+            (.AtomicWake, [.Ptr, .I32], .I32, 8, false),
+        ]
+        for (op, params, ty, size, right) in &cases:
+            # A pointer is no parameter: it is the heap's address here.
+            let mut f = Func {}
+            _ := f.block()
+            let mut args: List[u32] = []
+            for t in params:
+                args.push(if *t == .Ptr: f.add(.Heap, .Some(.Ptr), &[]) else: f.number(*t, 1))
+            _ := f.add(op, .Some(ty), &args, size=size)
+            _ := f.add(.Return, .None, &[])
+            assert_equal(f.verify().is_none(), right)
+
+    it("says of each instruction or of none where it is from"):
+        let mut f = Func { here: .Some(3) }
+        _ := f.block()
+        _ := f.number(.I32, 1)
+        let mut to = Func {}
+        _ := to.block()
+        to.follow(&f, 0)
+        _ := to.add(.Return, .None, &[])
+        assert_equal(&to.from, &[3])
+        assert_equal(to.verify(), .None)
+        # One that the pass gave no place.
+        f.here = .None
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .Some("1 of 2 instructions say where they are from"))
+
+    it("reads a bit as one byte into an i32"):
+        for (ty, size) in [(Ty.I32, 1u8), (Ty.I32, 4), (Ty.I64, 1)]:
+            let mut f = Func {}
+            _ := f.block()
+            at := f.add(.Heap, .Some(.Ptr), &[])
+            _ := f.add(.LoadBit, .Some(ty), &[at], size=size)
+            _ := f.add(.Return, .None, &[])
+            wrong := if ty == .I32 && size == 1:
+                Option.None
+            else:
+                .Some("%1: Op.LoadBit of other types")
+            assert_equal(f.verify(), wrong)
+
+    it("counts the heap's pages in 64 bits"):
+        for ty in [Ty.I64, Ty.I32]:
+            let mut f = Func {}
+            _ := f.block()
+            by := f.number(ty, 1)
+            _ := f.add(.Grow, .Some(ty), &[by])
+            _ := f.add(.Pages, .Some(.I64), &[])
+            _ := f.add(.Fence, .None, &[])
+            _ := f.add(.Return, .None, &[])
+            wrong := if ty == .I64: Option.None else: .Some("%1: Op.Grow of other types")
+            assert_equal(f.verify(), wrong)
+
+    it("an address in the exchange buffer is one of an access, and no reference holds it"):
+        for holds in [false, true]:
+            let mut f = Func {}
+            _ := f.block()
+            start := f.add(.Exchange, .Some(.Ptr), &[])
+            by := f.number(.I64, 8)
+            at := f.add(.Offset, .Some(.Ptr), &[start, by])
+            v := f.add(.LoadU, .Some(.I32), &[at], size=4)
+            _ := f.add(.Store, .None, &[at, v], size=4)
+            if holds:
+                _ := f.add(.RefOf, .Some(.I32), &[at])
+            _ := f.add(.Return, .None, &[])
+            wrong := if holds:
+                Option.Some("%5 keeps %2, an address in the exchange buffer")
+            else:
+                .None
+            assert_equal(f.verify(), wrong)
+
+    # Block 0 goes to 1 or 2, both go to 3, which returns a value of block
+    # `from`.
+    fn diamond(from: usize) -> Func:
+        let mut f = Func { results: [.I32] }
+        let mut set: List[u32] = []
+        for b in 0..4:
+            _ := f.block()
+            set.push(f.number(.I32, u64(b)))
+            if b == 0:
+                f.branch(set[0], 1, 2)
+            else if b < 3:
+                f.jump(3)
+        _ := f.add(.Return, .None, &[set[from]])
+        f
+
+    it("accepts a value that every way sets"):
+        assert_equal(diamond(0).verify(), .None)
+        assert_equal(diamond(3).verify(), .None)
+
+    it("refuses a value that one way sets"):
+        assert_equal(diamond(1).verify(), .Some("%7 reads %2, which not every way to it sets"))
+
+    it("finds what each block of a loop dominates"):
+        # 0 -> 1 -> 2 -> 1, 1 -> 3, 2 -> 3, and 4, which nothing reaches.
+        none := NO_VALUE
+        assert_equal(
+            within(&[(1, none), (2, 3), (1, 3), (none, none), (3, none)]),
+            [(1, 4), (2, 4), (3, 3), (4, 4), (0, 0)],
+        )
+
+    it("only an end that nothing follows is said to be unreached"):
+        for (to, wrong) in [(false, false), (true, true)]:
+            let mut f = Func {}
+            _ := f.block()
+            if to:
+                f.jump(1)
+                f.known[0] = NEVER
+                _ := f.block()
+            _ := f.add(.Stop, .None, &[])
+            f.known[f.op.len() - 1] = NEVER
+            assert_equal(f.verify().is_some(), wrong)
+
+    it("refuses a block that goes on into the next"):
+        let mut f = sum()
+        f.next[1] = (2, 9)
+        assert_equal(f.verify(), .Some("block 1 goes to no block"))
+        let mut g = Func {}
+        _ := g.block()
+        _ := g.number(.I32, 7)
+        assert_equal(g.verify(), .Some("block 0 does not end"))

@@ -1,14 +1,16 @@
-## Copies chosen regions of a checked body back into that body: a port of
-## `hd_driver::tir::repeat`. As LLVM's `cloneBasicBlock` and
+## Copies chosen regions of a body back into that body, before its exits are
+## elaborated: a port of `hd_driver::tir::repeat`. As LLVM's `cloneBasicBlock` and
 ## `RemapInstruction`, every copied instruction has a destination before
 ## an operand is mapped. A region is a list of instructions in evaluation
 ## order. Local storage is shared by the copies unless `locals` maps a
 ## region-private local to a fresh copy; a label defined inside the region is
-## private to each copy, and an exit to an outer label keeps its destination.
+## private to each copy, and an exit to an outer label keeps its destination. A
+## region holds no point where the body suspends, whose cancel block it would
+## share.
 use std.ops.FnMut
-use pkg.tir.body.{Body, CHECKED, is_const, word}
+use pkg.tir.body.{Body, ELABORATED, is_const, word}
 use pkg.tir.copy.{Remap, SideRows, copy_rows, grow, side_groups}
-use pkg.tir.topo.Topology
+use pkg.tir.topo.{Topology, is_await}
 use pkg.types.intern.NONE
 
 ## The side rows by instruction, shared by every copy of one body. Built
@@ -18,7 +20,11 @@ pub struct Regions:
     # Each instruction's group, 0 for one with no side row.
     group: List[u32]
     side: List[SideRows]
-    checked: bool
+    # The read that each forwarding value forwards, and the locals that are
+    # empty on each way out ([`Body.exit_empty`]).
+    forwards: Map[u32, u32]
+    empty: Map[u32, List[u32]]
+    open: bool
 
 pub fn regions(b: &Body) -> Regions:
     let mut group: List[u32] = List::filled(b.len(), 0)
@@ -37,19 +43,20 @@ pub fn regions(b: &Body) -> Regions:
             group[usize(*w)] = next
             next += 1
     side := side_groups(b, usize(next), &group)
-    checked := (
-        b.phase == CHECKED
-        && b.exit_drops.is_empty()
-        && b.storage.is_empty()
-        && b.cancel.is_empty()
-        && b.forwarded_reads.is_empty()
+    open := (
+        b.phase != ELABORATED
         && b.tail_calls.is_empty()
         && b.exit_tree.is_empty()
         && b.exits.is_empty()
-        && b.exit_empty.is_empty()
         && b.takes.is_empty()
     )
-    Regions { group, side, checked }
+    let mut forwards: Map[u32, u32] = {}
+    for (value, read) in &b.forwarded_reads:
+        forwards[value] = read
+    let mut empty: Map[u32, List[u32]] = {}
+    for (exit, l) in &b.exit_empty:
+        empty.get_or_insert(exit, []).push(l)
+    Regions { group, side, forwards, empty, open }
 
 impl Regions:
     ## The side entries and loan path words attached to instruction `row`.
@@ -79,11 +86,11 @@ impl Regions:
 
     ## Appends one copy of `rows` to `out`, which began as a copy of
     ## `source` and still agrees with it on the old numbers, constants,
-    ## locals and labels; only the live records may differ. Locals named in
-    ## `locals` map to their fresh copies in `out`. The caller reorders all
-    ## the copies in one batch. An error is a source past the ownership
-    ## passes, an instruction named twice or out of range, or a word with no
-    ## copy; `out` is then unusable.
+    ## locals and labels; only the live records may differ. `locals` gives a
+    ## local's stand-in in the copy, where it has one. The caller reorders all
+    ## the copies in one batch, and sorts the forwarded reads. An error is an
+    ## elaborated source, a point where it suspends, an instruction named twice
+    ## or out of range, or a word with no copy; `out` is then unusable.
     pub fn append(
         &self,
         source: &Body,
@@ -92,8 +99,8 @@ impl Regions:
         locals: &Map[u32, u32],
         out: &mut Body,
     ) -> Result[void, string]:
-        if !self.checked || source.phase != CHECKED:
-            return .Err("regions require pre-ownership checked TIR")
+        if !self.open:
+            return .Err("regions require TIR with no elaborated exits")
         if out.len() < source.len():
             return .Err("region output must retain the source instruction prefix")
         start := out.len()
@@ -105,6 +112,8 @@ impl Regions:
                 return .Err("region row ${row} outside source topology")
             if map.rows.contains_key(&row):
                 return .Err("duplicate region row ${row}")
+            if is_await(source.tags[usize(row)]):
+                return .Err("region row ${row} suspends")
             map.rows[row] = word(start + k)
             copies.push((row, word(start + k)))
         for (row, target) in &copies:
@@ -117,7 +126,21 @@ impl Regions:
         for row in rows:
             g := usize(self.group[usize(*row)])
             if g != 0:
+                first := out.inlined.borrowed.len()
                 self.side[g].copy(out, &mut map)?
+                # A parameter names one argument, the original's.
+                for k in first..out.inlined.borrowed.len():
+                    let (parameter, _) = out.inlined.borrowed[k]
+                    if self.side[g].borrowed.any(fn(r): r._0 == parameter):
+                        out.inlined.borrowed[k]._0 = NONE
+            match self.forwards.get(row).copied():
+                .Some(read) => out.forwarded_reads.push((map.rows[row], map.row(read)))
+                .None => pass
+            match self.empty.get(row):
+                .Some(mine) =>
+                    for l in mine:
+                        out.exit_empty.push((map.rows[row], locals.get(l).copied().unwrap_or(*l)))
+                .None => pass
         .Ok(())
 
 struct RegionMap['a]:
@@ -125,9 +148,13 @@ struct RegionMap['a]:
     labels: Map[u32, u32] = {}
     locals: &'a Map[u32, u32]
 
+impl['a] RegionMap['a]:
+    fn row(&self, w: u32) -> u32:
+        self.rows.get(&w).copied().unwrap_or(w)
+
 impl['a] Remap for RegionMap['a]:
     fn inst(&self, w: u32) -> u32?:
-        .Some(self.rows.get(&w).copied().unwrap_or(w))
+        .Some(self.row(w))
 
     fn konst(&mut self, _out: &mut Body, c: u32) -> u32?:
         .Some(c)
@@ -137,3 +164,57 @@ impl['a] Remap for RegionMap['a]:
 
     fn label(&mut self, _out: &mut Body, l: u32) -> u32?:
         .Some(self.labels.get(&l).copied().unwrap_or(l))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.tir.body.{LOWERED, L_PARAM, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.tir.tag.AWAIT
+    use pkg.tir.topo.{topology, view}
+    use pkg.types.pool.{I32, VOID}
+
+    it("copies what the ownership passes noted of an instruction"):
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        given := b.local(u32(I32), 0, L_PARAM, 0)
+        kept := b.local(u32(I32), 0, 0, 0)
+        value := b.get(given, READ_COPY, u32(I32), 0)
+        again := b.get(kept, READ_COPY, u32(I32), 0)
+        block := b.close_block(root, NONE, u32(VOID), 0)
+        let mut source = b.finish(block, &[], &[]).unwrap()
+        source.phase = LOWERED
+        source.forwarded_reads = [(again, value)]
+        source.exit_empty = [(again, given), (again, kept)]
+        source.inlined.borrowed = [(given, value)]
+        topo := topology(&source)
+        copies := regions(&source)
+        let mut out = source.clone()
+        assert_equal(
+            copies.append(&source, &topo, &[value, again], &{ kept: 7 }, &mut out),
+            .Ok(()),
+        )
+        n := word(source.len())
+        assert_equal(out.forwarded_reads.clone(), [(again, value), (n + 1, n)])
+        assert_equal(
+            out.exit_empty.clone(),
+            [(again, given), (again, kept), (n + 1, given), (n + 1, 7)],
+        )
+        # The parameter still names the one argument.
+        assert_equal(out.inlined.borrowed.clone(), [(given, value), (NONE, n)])
+        assert(view(&out, out.a[usize(n) + 1]).root == .Local(7))
+
+    it("refuses elaborated exits and a point that suspends"):
+        for spoil in 0..3:
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            given := b.local(u32(I32), 0, L_PARAM, 0)
+            _ := b.get(given, READ_COPY, u32(I32), 0)
+            block := b.close_block(root, NONE, u32(VOID), 0)
+            let mut source = b.finish(block, &[], &[]).unwrap()
+            topo := topology(&source)
+            match spoil:
+                0 => source.phase = ELABORATED
+                1 => source.exits = [(0, 0)]
+                _ => source.tags[0] = AWAIT
+            let mut out = source.clone()
+            assert(regions(&source).append(&source, &topo, &[0], &{}, &mut out).is_err())

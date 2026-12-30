@@ -1,0 +1,2477 @@
+# a match, which is a search by halves, whose targets are the same but for the
+# number that leads to each, have it in a phi or a result, or are the same all
+# the same; and one of signed numbers, a table with holes and one without a way
+# past its end
+
+export
+function w $same(w %x, l %p) {
+@start
+	%n =w cultw %x, 86
+	jnz %n, @t, @no
+@no
+	hlt 0
+@t
+	%qt0 =w cultw %x, 43
+	jnz %qt0, @tl, @tr
+@tl
+	%qt1 =w cultw %x, 21
+	jnz %qt1, @tll, @tlr
+@tll
+	%qt2 =w cultw %x, 10
+	jnz %qt2, @tlll, @tllr
+@tlll
+	%qt3 =w cultw %x, 5
+	jnz %qt3, @tllll, @tlllr
+@tllll
+	%qt4 =w cultw %x, 2
+	jnz %qt4, @tlllll, @tllllr
+@tlllll
+	%qt5 =w cultw %x, 1
+	jnz %qt5, @tllllll, @tlllllr
+@tllllll
+	jmp @a0
+@tlllllr
+	jmp @a1
+@tllllr
+	%qt6 =w cultw %x, 3
+	jnz %qt6, @tllllrl, @tllllrr
+@tllllrl
+	jmp @a2
+@tllllrr
+	%qt7 =w cultw %x, 4
+	jnz %qt7, @tllllrrl, @tllllrrr
+@tllllrrl
+	jmp @a3
+@tllllrrr
+	jmp @a4
+@tlllr
+	%qt8 =w cultw %x, 7
+	jnz %qt8, @tlllrl, @tlllrr
+@tlllrl
+	%qt9 =w cultw %x, 6
+	jnz %qt9, @tlllrll, @tlllrlr
+@tlllrll
+	jmp @a5
+@tlllrlr
+	jmp @a6
+@tlllrr
+	%qt10 =w cultw %x, 8
+	jnz %qt10, @tlllrrl, @tlllrrr
+@tlllrrl
+	jmp @a7
+@tlllrrr
+	%qt11 =w cultw %x, 9
+	jnz %qt11, @tlllrrrl, @tlllrrrr
+@tlllrrrl
+	jmp @a8
+@tlllrrrr
+	jmp @a9
+@tllr
+	%qt12 =w cultw %x, 15
+	jnz %qt12, @tllrl, @tllrr
+@tllrl
+	%qt13 =w cultw %x, 12
+	jnz %qt13, @tllrll, @tllrlr
+@tllrll
+	%qt14 =w cultw %x, 11
+	jnz %qt14, @tllrlll, @tllrllr
+@tllrlll
+	jmp @a10
+@tllrllr
+	jmp @a11
+@tllrlr
+	%qt15 =w cultw %x, 13
+	jnz %qt15, @tllrlrl, @tllrlrr
+@tllrlrl
+	jmp @a12
+@tllrlrr
+	%qt16 =w cultw %x, 14
+	jnz %qt16, @tllrlrrl, @tllrlrrr
+@tllrlrrl
+	jmp @a13
+@tllrlrrr
+	jmp @a14
+@tllrr
+	%qt17 =w cultw %x, 18
+	jnz %qt17, @tllrrl, @tllrrr
+@tllrrl
+	%qt18 =w cultw %x, 16
+	jnz %qt18, @tllrrll, @tllrrlr
+@tllrrll
+	jmp @a15
+@tllrrlr
+	%qt19 =w cultw %x, 17
+	jnz %qt19, @tllrrlrl, @tllrrlrr
+@tllrrlrl
+	jmp @a16
+@tllrrlrr
+	jmp @a17
+@tllrrr
+	%qt20 =w cultw %x, 19
+	jnz %qt20, @tllrrrl, @tllrrrr
+@tllrrrl
+	jmp @a18
+@tllrrrr
+	%qt21 =w cultw %x, 20
+	jnz %qt21, @tllrrrrl, @tllrrrrr
+@tllrrrrl
+	jmp @a19
+@tllrrrrr
+	jmp @a20
+@tlr
+	%qt22 =w cultw %x, 32
+	jnz %qt22, @tlrl, @tlrr
+@tlrl
+	%qt23 =w cultw %x, 26
+	jnz %qt23, @tlrll, @tlrlr
+@tlrll
+	%qt24 =w cultw %x, 23
+	jnz %qt24, @tlrlll, @tlrllr
+@tlrlll
+	%qt25 =w cultw %x, 22
+	jnz %qt25, @tlrllll, @tlrlllr
+@tlrllll
+	jmp @a21
+@tlrlllr
+	jmp @a22
+@tlrllr
+	%qt26 =w cultw %x, 24
+	jnz %qt26, @tlrllrl, @tlrllrr
+@tlrllrl
+	jmp @a23
+@tlrllrr
+	%qt27 =w cultw %x, 25
+	jnz %qt27, @tlrllrrl, @tlrllrrr
+@tlrllrrl
+	jmp @a24
+@tlrllrrr
+	jmp @a25
+@tlrlr
+	%qt28 =w cultw %x, 29
+	jnz %qt28, @tlrlrl, @tlrlrr
+@tlrlrl
+	%qt29 =w cultw %x, 27
+	jnz %qt29, @tlrlrll, @tlrlrlr
+@tlrlrll
+	jmp @a26
+@tlrlrlr
+	%qt30 =w cultw %x, 28
+	jnz %qt30, @tlrlrlrl, @tlrlrlrr
+@tlrlrlrl
+	jmp @a27
+@tlrlrlrr
+	jmp @a28
+@tlrlrr
+	%qt31 =w cultw %x, 30
+	jnz %qt31, @tlrlrrl, @tlrlrrr
+@tlrlrrl
+	jmp @a29
+@tlrlrrr
+	%qt32 =w cultw %x, 31
+	jnz %qt32, @tlrlrrrl, @tlrlrrrr
+@tlrlrrrl
+	jmp @a30
+@tlrlrrrr
+	jmp @a31
+@tlrr
+	%qt33 =w cultw %x, 37
+	jnz %qt33, @tlrrl, @tlrrr
+@tlrrl
+	%qt34 =w cultw %x, 34
+	jnz %qt34, @tlrrll, @tlrrlr
+@tlrrll
+	%qt35 =w cultw %x, 33
+	jnz %qt35, @tlrrlll, @tlrrllr
+@tlrrlll
+	jmp @a32
+@tlrrllr
+	jmp @a33
+@tlrrlr
+	%qt36 =w cultw %x, 35
+	jnz %qt36, @tlrrlrl, @tlrrlrr
+@tlrrlrl
+	jmp @a34
+@tlrrlrr
+	%qt37 =w cultw %x, 36
+	jnz %qt37, @tlrrlrrl, @tlrrlrrr
+@tlrrlrrl
+	jmp @a35
+@tlrrlrrr
+	jmp @a36
+@tlrrr
+	%qt38 =w cultw %x, 40
+	jnz %qt38, @tlrrrl, @tlrrrr
+@tlrrrl
+	%qt39 =w cultw %x, 38
+	jnz %qt39, @tlrrrll, @tlrrrlr
+@tlrrrll
+	jmp @a37
+@tlrrrlr
+	%qt40 =w cultw %x, 39
+	jnz %qt40, @tlrrrlrl, @tlrrrlrr
+@tlrrrlrl
+	jmp @a38
+@tlrrrlrr
+	jmp @a39
+@tlrrrr
+	%qt41 =w cultw %x, 41
+	jnz %qt41, @tlrrrrl, @tlrrrrr
+@tlrrrrl
+	jmp @a40
+@tlrrrrr
+	%qt42 =w cultw %x, 42
+	jnz %qt42, @tlrrrrrl, @tlrrrrrr
+@tlrrrrrl
+	jmp @a41
+@tlrrrrrr
+	jmp @a42
+@tr
+	%qt43 =w cultw %x, 64
+	jnz %qt43, @trl, @trr
+@trl
+	%qt44 =w cultw %x, 53
+	jnz %qt44, @trll, @trlr
+@trll
+	%qt45 =w cultw %x, 48
+	jnz %qt45, @trlll, @trllr
+@trlll
+	%qt46 =w cultw %x, 45
+	jnz %qt46, @trllll, @trlllr
+@trllll
+	%qt47 =w cultw %x, 44
+	jnz %qt47, @trlllll, @trllllr
+@trlllll
+	jmp @a43
+@trllllr
+	jmp @a44
+@trlllr
+	%qt48 =w cultw %x, 46
+	jnz %qt48, @trlllrl, @trlllrr
+@trlllrl
+	jmp @a45
+@trlllrr
+	%qt49 =w cultw %x, 47
+	jnz %qt49, @trlllrrl, @trlllrrr
+@trlllrrl
+	jmp @a46
+@trlllrrr
+	jmp @a47
+@trllr
+	%qt50 =w cultw %x, 50
+	jnz %qt50, @trllrl, @trllrr
+@trllrl
+	%qt51 =w cultw %x, 49
+	jnz %qt51, @trllrll, @trllrlr
+@trllrll
+	jmp @a48
+@trllrlr
+	jmp @a49
+@trllrr
+	%qt52 =w cultw %x, 51
+	jnz %qt52, @trllrrl, @trllrrr
+@trllrrl
+	jmp @a50
+@trllrrr
+	%qt53 =w cultw %x, 52
+	jnz %qt53, @trllrrrl, @trllrrrr
+@trllrrrl
+	jmp @a51
+@trllrrrr
+	jmp @a52
+@trlr
+	%qt54 =w cultw %x, 58
+	jnz %qt54, @trlrl, @trlrr
+@trlrl
+	%qt55 =w cultw %x, 55
+	jnz %qt55, @trlrll, @trlrlr
+@trlrll
+	%qt56 =w cultw %x, 54
+	jnz %qt56, @trlrlll, @trlrllr
+@trlrlll
+	jmp @a53
+@trlrllr
+	jmp @a54
+@trlrlr
+	%qt57 =w cultw %x, 56
+	jnz %qt57, @trlrlrl, @trlrlrr
+@trlrlrl
+	jmp @a55
+@trlrlrr
+	%qt58 =w cultw %x, 57
+	jnz %qt58, @trlrlrrl, @trlrlrrr
+@trlrlrrl
+	jmp @a56
+@trlrlrrr
+	jmp @a57
+@trlrr
+	%qt59 =w cultw %x, 61
+	jnz %qt59, @trlrrl, @trlrrr
+@trlrrl
+	%qt60 =w cultw %x, 59
+	jnz %qt60, @trlrrll, @trlrrlr
+@trlrrll
+	jmp @a58
+@trlrrlr
+	%qt61 =w cultw %x, 60
+	jnz %qt61, @trlrrlrl, @trlrrlrr
+@trlrrlrl
+	jmp @a59
+@trlrrlrr
+	jmp @a60
+@trlrrr
+	%qt62 =w cultw %x, 62
+	jnz %qt62, @trlrrrl, @trlrrrr
+@trlrrrl
+	jmp @a61
+@trlrrrr
+	%qt63 =w cultw %x, 63
+	jnz %qt63, @trlrrrrl, @trlrrrrr
+@trlrrrrl
+	jmp @a62
+@trlrrrrr
+	jmp @a63
+@trr
+	%qt64 =w cultw %x, 75
+	jnz %qt64, @trrl, @trrr
+@trrl
+	%qt65 =w cultw %x, 69
+	jnz %qt65, @trrll, @trrlr
+@trrll
+	%qt66 =w cultw %x, 66
+	jnz %qt66, @trrlll, @trrllr
+@trrlll
+	%qt67 =w cultw %x, 65
+	jnz %qt67, @trrllll, @trrlllr
+@trrllll
+	jmp @a64
+@trrlllr
+	jmp @a65
+@trrllr
+	%qt68 =w cultw %x, 67
+	jnz %qt68, @trrllrl, @trrllrr
+@trrllrl
+	jmp @a66
+@trrllrr
+	%qt69 =w cultw %x, 68
+	jnz %qt69, @trrllrrl, @trrllrrr
+@trrllrrl
+	jmp @a67
+@trrllrrr
+	jmp @a68
+@trrlr
+	%qt70 =w cultw %x, 72
+	jnz %qt70, @trrlrl, @trrlrr
+@trrlrl
+	%qt71 =w cultw %x, 70
+	jnz %qt71, @trrlrll, @trrlrlr
+@trrlrll
+	jmp @a69
+@trrlrlr
+	%qt72 =w cultw %x, 71
+	jnz %qt72, @trrlrlrl, @trrlrlrr
+@trrlrlrl
+	jmp @a70
+@trrlrlrr
+	jmp @a71
+@trrlrr
+	%qt73 =w cultw %x, 73
+	jnz %qt73, @trrlrrl, @trrlrrr
+@trrlrrl
+	jmp @a72
+@trrlrrr
+	%qt74 =w cultw %x, 74
+	jnz %qt74, @trrlrrrl, @trrlrrrr
+@trrlrrrl
+	jmp @a73
+@trrlrrrr
+	jmp @a74
+@trrr
+	%qt75 =w cultw %x, 80
+	jnz %qt75, @trrrl, @trrrr
+@trrrl
+	%qt76 =w cultw %x, 77
+	jnz %qt76, @trrrll, @trrrlr
+@trrrll
+	%qt77 =w cultw %x, 76
+	jnz %qt77, @trrrlll, @trrrllr
+@trrrlll
+	jmp @a75
+@trrrllr
+	jmp @a76
+@trrrlr
+	%qt78 =w cultw %x, 78
+	jnz %qt78, @trrrlrl, @trrrlrr
+@trrrlrl
+	jmp @a77
+@trrrlrr
+	%qt79 =w cultw %x, 79
+	jnz %qt79, @trrrlrrl, @trrrlrrr
+@trrrlrrl
+	jmp @a78
+@trrrlrrr
+	jmp @a79
+@trrrr
+	%qt80 =w cultw %x, 83
+	jnz %qt80, @trrrrl, @trrrrr
+@trrrrl
+	%qt81 =w cultw %x, 81
+	jnz %qt81, @trrrrll, @trrrrlr
+@trrrrll
+	jmp @a80
+@trrrrlr
+	%qt82 =w cultw %x, 82
+	jnz %qt82, @trrrrlrl, @trrrrlrr
+@trrrrlrl
+	jmp @a81
+@trrrrlrr
+	jmp @a82
+@trrrrr
+	%qt83 =w cultw %x, 84
+	jnz %qt83, @trrrrrl, @trrrrrr
+@trrrrrl
+	jmp @a83
+@trrrrrr
+	%qt84 =w cultw %x, 85
+	jnz %qt84, @trrrrrrl, @trrrrrrr
+@trrrrrrl
+	jmp @a84
+@trrrrrrr
+	jmp @a85
+@a0
+	%l0 =w loadub %p
+	%e0 =w ceqw %l0, 0
+	jnz %e0, @yes, @not
+@a1
+	%l1 =w loadub %p
+	%e1 =w ceqw %l1, 1
+	jnz %e1, @yes, @not
+@a2
+	%l2 =w loadub %p
+	%e2 =w ceqw %l2, 2
+	jnz %e2, @yes, @not
+@a3
+	%l3 =w loadub %p
+	%e3 =w ceqw %l3, 3
+	jnz %e3, @yes, @not
+@a4
+	%l4 =w loadub %p
+	%e4 =w ceqw %l4, 4
+	jnz %e4, @yes, @not
+@a5
+	%l5 =w loadub %p
+	%e5 =w ceqw %l5, 5
+	jnz %e5, @yes, @not
+@a6
+	%l6 =w loadub %p
+	%e6 =w ceqw %l6, 6
+	jnz %e6, @yes, @not
+@a7
+	%l7 =w loadub %p
+	%e7 =w ceqw %l7, 7
+	jnz %e7, @yes, @not
+@a8
+	%l8 =w loadub %p
+	%e8 =w ceqw %l8, 8
+	jnz %e8, @yes, @not
+@a9
+	%l9 =w loadub %p
+	%e9 =w ceqw %l9, 9
+	jnz %e9, @yes, @not
+@a10
+	%l10 =w loadub %p
+	%e10 =w ceqw %l10, 10
+	jnz %e10, @yes, @not
+@a11
+	%l11 =w loadub %p
+	%e11 =w ceqw %l11, 11
+	jnz %e11, @yes, @not
+@a12
+	%l12 =w loadub %p
+	%e12 =w ceqw %l12, 12
+	jnz %e12, @yes, @not
+@a13
+	%l13 =w loadub %p
+	%e13 =w ceqw %l13, 13
+	jnz %e13, @yes, @not
+@a14
+	%l14 =w loadub %p
+	%e14 =w ceqw %l14, 14
+	jnz %e14, @yes, @not
+@a15
+	%l15 =w loadub %p
+	%e15 =w ceqw %l15, 15
+	jnz %e15, @yes, @not
+@a16
+	%l16 =w loadub %p
+	%e16 =w ceqw %l16, 16
+	jnz %e16, @yes, @not
+@a17
+	%l17 =w loadub %p
+	%e17 =w ceqw %l17, 17
+	jnz %e17, @yes, @not
+@a18
+	%l18 =w loadub %p
+	%e18 =w ceqw %l18, 18
+	jnz %e18, @yes, @not
+@a19
+	%l19 =w loadub %p
+	%e19 =w ceqw %l19, 19
+	jnz %e19, @yes, @not
+@a20
+	%l20 =w loadub %p
+	%e20 =w ceqw %l20, 20
+	jnz %e20, @yes, @not
+@a21
+	%l21 =w loadub %p
+	%e21 =w ceqw %l21, 21
+	jnz %e21, @yes, @not
+@a22
+	%l22 =w loadub %p
+	%e22 =w ceqw %l22, 22
+	jnz %e22, @yes, @not
+@a23
+	%l23 =w loadub %p
+	%e23 =w ceqw %l23, 23
+	jnz %e23, @yes, @not
+@a24
+	%l24 =w loadub %p
+	%e24 =w ceqw %l24, 24
+	jnz %e24, @yes, @not
+@a25
+	%l25 =w loadub %p
+	%e25 =w ceqw %l25, 25
+	jnz %e25, @yes, @not
+@a26
+	%l26 =w loadub %p
+	%e26 =w ceqw %l26, 26
+	jnz %e26, @yes, @not
+@a27
+	%l27 =w loadub %p
+	%e27 =w ceqw %l27, 27
+	jnz %e27, @yes, @not
+@a28
+	%l28 =w loadub %p
+	%e28 =w ceqw %l28, 28
+	jnz %e28, @yes, @not
+@a29
+	%l29 =w loadub %p
+	%e29 =w ceqw %l29, 29
+	jnz %e29, @yes, @not
+@a30
+	%l30 =w loadub %p
+	%e30 =w ceqw %l30, 30
+	jnz %e30, @yes, @not
+@a31
+	%l31 =w loadub %p
+	%e31 =w ceqw %l31, 31
+	jnz %e31, @yes, @not
+@a32
+	%l32 =w loadub %p
+	%e32 =w ceqw %l32, 32
+	jnz %e32, @yes, @not
+@a33
+	%l33 =w loadub %p
+	%e33 =w ceqw %l33, 33
+	jnz %e33, @yes, @not
+@a34
+	%l34 =w loadub %p
+	%e34 =w ceqw %l34, 34
+	jnz %e34, @yes, @not
+@a35
+	%l35 =w loadub %p
+	%e35 =w ceqw %l35, 35
+	jnz %e35, @yes, @not
+@a36
+	%l36 =w loadub %p
+	%e36 =w ceqw %l36, 36
+	jnz %e36, @yes, @not
+@a37
+	%l37 =w loadub %p
+	%e37 =w ceqw %l37, 37
+	jnz %e37, @yes, @not
+@a38
+	%l38 =w loadub %p
+	%e38 =w ceqw %l38, 38
+	jnz %e38, @yes, @not
+@a39
+	%l39 =w loadub %p
+	%e39 =w ceqw %l39, 39
+	jnz %e39, @yes, @not
+@a40
+	%l40 =w loadub %p
+	%e40 =w ceqw %l40, 40
+	jnz %e40, @yes, @not
+@a41
+	%l41 =w loadub %p
+	%e41 =w ceqw %l41, 41
+	jnz %e41, @yes, @not
+@a42
+	%l42 =w loadub %p
+	%e42 =w ceqw %l42, 42
+	jnz %e42, @yes, @not
+@a43
+	%l43 =w loadub %p
+	%e43 =w ceqw %l43, 43
+	jnz %e43, @yes, @not
+@a44
+	%l44 =w loadub %p
+	%e44 =w ceqw %l44, 44
+	jnz %e44, @yes, @not
+@a45
+	%l45 =w loadub %p
+	%e45 =w ceqw %l45, 45
+	jnz %e45, @yes, @not
+@a46
+	%l46 =w loadub %p
+	%e46 =w ceqw %l46, 46
+	jnz %e46, @yes, @not
+@a47
+	%l47 =w loadub %p
+	%e47 =w ceqw %l47, 47
+	jnz %e47, @yes, @not
+@a48
+	%l48 =w loadub %p
+	%e48 =w ceqw %l48, 48
+	jnz %e48, @yes, @not
+@a49
+	%l49 =w loadub %p
+	%e49 =w ceqw %l49, 49
+	jnz %e49, @yes, @not
+@a50
+	%l50 =w loadub %p
+	%e50 =w ceqw %l50, 50
+	jnz %e50, @yes, @not
+@a51
+	%l51 =w loadub %p
+	%e51 =w ceqw %l51, 51
+	jnz %e51, @yes, @not
+@a52
+	%l52 =w loadub %p
+	%e52 =w ceqw %l52, 52
+	jnz %e52, @yes, @not
+@a53
+	%l53 =w loadub %p
+	%e53 =w ceqw %l53, 53
+	jnz %e53, @yes, @not
+@a54
+	%l54 =w loadub %p
+	%e54 =w ceqw %l54, 54
+	jnz %e54, @yes, @not
+@a55
+	%l55 =w loadub %p
+	%e55 =w ceqw %l55, 55
+	jnz %e55, @yes, @not
+@a56
+	%l56 =w loadub %p
+	%e56 =w ceqw %l56, 56
+	jnz %e56, @yes, @not
+@a57
+	%l57 =w loadub %p
+	%e57 =w ceqw %l57, 57
+	jnz %e57, @yes, @not
+@a58
+	%l58 =w loadub %p
+	%e58 =w ceqw %l58, 58
+	jnz %e58, @yes, @not
+@a59
+	%l59 =w loadub %p
+	%e59 =w ceqw %l59, 59
+	jnz %e59, @yes, @not
+@a60
+	%l60 =w loadub %p
+	%e60 =w ceqw %l60, 60
+	jnz %e60, @yes, @not
+@a61
+	%l61 =w loadub %p
+	%e61 =w ceqw %l61, 61
+	jnz %e61, @yes, @not
+@a62
+	%l62 =w loadub %p
+	%e62 =w ceqw %l62, 62
+	jnz %e62, @yes, @not
+@a63
+	%l63 =w loadub %p
+	%e63 =w ceqw %l63, 63
+	jnz %e63, @yes, @not
+@a64
+	%l64 =w loadub %p
+	%e64 =w ceqw %l64, 64
+	jnz %e64, @yes, @not
+@a65
+	%l65 =w loadub %p
+	%e65 =w ceqw %l65, 65
+	jnz %e65, @yes, @not
+@a66
+	%l66 =w loadub %p
+	%e66 =w ceqw %l66, 66
+	jnz %e66, @yes, @not
+@a67
+	%l67 =w loadub %p
+	%e67 =w ceqw %l67, 67
+	jnz %e67, @yes, @not
+@a68
+	%l68 =w loadub %p
+	%e68 =w ceqw %l68, 68
+	jnz %e68, @yes, @not
+@a69
+	%l69 =w loadub %p
+	%e69 =w ceqw %l69, 69
+	jnz %e69, @yes, @not
+@a70
+	%l70 =w loadub %p
+	%e70 =w ceqw %l70, 70
+	jnz %e70, @yes, @not
+@a71
+	%l71 =w loadub %p
+	%e71 =w ceqw %l71, 71
+	jnz %e71, @yes, @not
+@a72
+	%l72 =w loadub %p
+	%e72 =w ceqw %l72, 72
+	jnz %e72, @yes, @not
+@a73
+	%l73 =w loadub %p
+	%e73 =w ceqw %l73, 73
+	jnz %e73, @yes, @not
+@a74
+	%l74 =w loadub %p
+	%e74 =w ceqw %l74, 74
+	jnz %e74, @yes, @not
+@a75
+	%l75 =w loadub %p
+	%e75 =w ceqw %l75, 75
+	jnz %e75, @yes, @not
+@a76
+	%l76 =w loadub %p
+	%e76 =w ceqw %l76, 76
+	jnz %e76, @yes, @not
+@a77
+	%l77 =w loadub %p
+	%e77 =w ceqw %l77, 77
+	jnz %e77, @yes, @not
+@a78
+	%l78 =w loadub %p
+	%e78 =w ceqw %l78, 78
+	jnz %e78, @yes, @not
+@a79
+	%l79 =w loadub %p
+	%e79 =w ceqw %l79, 79
+	jnz %e79, @yes, @not
+@a80
+	%l80 =w loadub %p
+	%e80 =w ceqw %l80, 80
+	jnz %e80, @yes, @not
+@a81
+	%l81 =w loadub %p
+	%e81 =w ceqw %l81, 81
+	jnz %e81, @yes, @not
+@a82
+	%l82 =w loadub %p
+	%e82 =w ceqw %l82, 82
+	jnz %e82, @yes, @not
+@a83
+	%l83 =w loadub %p
+	%e83 =w ceqw %l83, 83
+	jnz %e83, @yes, @not
+@a84
+	%l84 =w loadub %p
+	%e84 =w ceqw %l84, 84
+	jnz %e84, @yes, @not
+@a85
+	%l85 =w loadub %p
+	%e85 =w ceqw %l85, 85
+	jnz %e85, @yes, @not
+@yes
+	ret 1
+@not
+	ret 0
+}
+
+export
+function w $few(w %x, l %p) {
+@start
+	%n =w cultw %x, 3
+	jnz %n, @t, @no
+@no
+	hlt 0
+@t
+	%qt0 =w cultw %x, 1
+	jnz %qt0, @tl, @tr
+@tl
+	jmp @a0
+@tr
+	%qt1 =w cultw %x, 2
+	jnz %qt1, @trl, @trr
+@trl
+	jmp @a1
+@trr
+	jmp @a2
+@a0
+	%l0 =w loadub %p
+	%e0 =w ceqw %l0, 0
+	jnz %e0, @yes, @not
+@a1
+	%l1 =w loadub %p
+	%e1 =w ceqw %l1, 1
+	jnz %e1, @yes, @not
+@a2
+	%l2 =w loadub %p
+	%e2 =w ceqw %l2, 2
+	jnz %e2, @yes, @not
+@yes
+	ret 1
+@not
+	ret 0
+}
+
+export
+function w $mixed(w %x, l %p) {
+@start
+	%n =w cultw %x, 40
+	jnz %n, @t, @no
+@no
+	hlt 0
+@t
+	%qt0 =w cultw %x, 20
+	jnz %qt0, @tl, @tr
+@tl
+	%qt1 =w cultw %x, 10
+	jnz %qt1, @tll, @tlr
+@tll
+	%qt2 =w cultw %x, 5
+	jnz %qt2, @tlll, @tllr
+@tlll
+	%qt3 =w cultw %x, 2
+	jnz %qt3, @tllll, @tlllr
+@tllll
+	%qt4 =w cultw %x, 1
+	jnz %qt4, @tlllll, @tllllr
+@tlllll
+	jmp @a0
+@tllllr
+	jmp @a1
+@tlllr
+	%qt5 =w cultw %x, 3
+	jnz %qt5, @tlllrl, @tlllrr
+@tlllrl
+	jmp @a2
+@tlllrr
+	%qt6 =w cultw %x, 4
+	jnz %qt6, @tlllrrl, @tlllrrr
+@tlllrrl
+	jmp @a3
+@tlllrrr
+	jmp @a4
+@tllr
+	%qt7 =w cultw %x, 7
+	jnz %qt7, @tllrl, @tllrr
+@tllrl
+	%qt8 =w cultw %x, 6
+	jnz %qt8, @tllrll, @tllrlr
+@tllrll
+	jmp @a5
+@tllrlr
+	jmp @a6
+@tllrr
+	%qt9 =w cultw %x, 8
+	jnz %qt9, @tllrrl, @tllrrr
+@tllrrl
+	jmp @a7
+@tllrrr
+	%qt10 =w cultw %x, 9
+	jnz %qt10, @tllrrrl, @tllrrrr
+@tllrrrl
+	jmp @a8
+@tllrrrr
+	jmp @a9
+@tlr
+	%qt11 =w cultw %x, 15
+	jnz %qt11, @tlrl, @tlrr
+@tlrl
+	%qt12 =w cultw %x, 12
+	jnz %qt12, @tlrll, @tlrlr
+@tlrll
+	%qt13 =w cultw %x, 11
+	jnz %qt13, @tlrlll, @tlrllr
+@tlrlll
+	jmp @a10
+@tlrllr
+	jmp @a11
+@tlrlr
+	%qt14 =w cultw %x, 13
+	jnz %qt14, @tlrlrl, @tlrlrr
+@tlrlrl
+	jmp @a12
+@tlrlrr
+	%qt15 =w cultw %x, 14
+	jnz %qt15, @tlrlrrl, @tlrlrrr
+@tlrlrrl
+	jmp @a13
+@tlrlrrr
+	jmp @a14
+@tlrr
+	%qt16 =w cultw %x, 17
+	jnz %qt16, @tlrrl, @tlrrr
+@tlrrl
+	%qt17 =w cultw %x, 16
+	jnz %qt17, @tlrrll, @tlrrlr
+@tlrrll
+	jmp @a15
+@tlrrlr
+	jmp @a16
+@tlrrr
+	%qt18 =w cultw %x, 18
+	jnz %qt18, @tlrrrl, @tlrrrr
+@tlrrrl
+	jmp @a17
+@tlrrrr
+	%qt19 =w cultw %x, 19
+	jnz %qt19, @tlrrrrl, @tlrrrrr
+@tlrrrrl
+	jmp @a18
+@tlrrrrr
+	jmp @a19
+@tr
+	%qt20 =w cultw %x, 30
+	jnz %qt20, @trl, @trr
+@trl
+	%qt21 =w cultw %x, 25
+	jnz %qt21, @trll, @trlr
+@trll
+	%qt22 =w cultw %x, 22
+	jnz %qt22, @trlll, @trllr
+@trlll
+	%qt23 =w cultw %x, 21
+	jnz %qt23, @trllll, @trlllr
+@trllll
+	jmp @a20
+@trlllr
+	jmp @a21
+@trllr
+	%qt24 =w cultw %x, 23
+	jnz %qt24, @trllrl, @trllrr
+@trllrl
+	jmp @a22
+@trllrr
+	%qt25 =w cultw %x, 24
+	jnz %qt25, @trllrrl, @trllrrr
+@trllrrl
+	jmp @a23
+@trllrrr
+	jmp @a24
+@trlr
+	%qt26 =w cultw %x, 27
+	jnz %qt26, @trlrl, @trlrr
+@trlrl
+	%qt27 =w cultw %x, 26
+	jnz %qt27, @trlrll, @trlrlr
+@trlrll
+	jmp @a25
+@trlrlr
+	jmp @a26
+@trlrr
+	%qt28 =w cultw %x, 28
+	jnz %qt28, @trlrrl, @trlrrr
+@trlrrl
+	jmp @a27
+@trlrrr
+	%qt29 =w cultw %x, 29
+	jnz %qt29, @trlrrrl, @trlrrrr
+@trlrrrl
+	jmp @a28
+@trlrrrr
+	jmp @a29
+@trr
+	%qt30 =w cultw %x, 35
+	jnz %qt30, @trrl, @trrr
+@trrl
+	%qt31 =w cultw %x, 32
+	jnz %qt31, @trrll, @trrlr
+@trrll
+	%qt32 =w cultw %x, 31
+	jnz %qt32, @trrlll, @trrllr
+@trrlll
+	jmp @a30
+@trrllr
+	jmp @a31
+@trrlr
+	%qt33 =w cultw %x, 33
+	jnz %qt33, @trrlrl, @trrlrr
+@trrlrl
+	jmp @a32
+@trrlrr
+	%qt34 =w cultw %x, 34
+	jnz %qt34, @trrlrrl, @trrlrrr
+@trrlrrl
+	jmp @a33
+@trrlrrr
+	jmp @a34
+@trrr
+	%qt35 =w cultw %x, 37
+	jnz %qt35, @trrrl, @trrrr
+@trrrl
+	%qt36 =w cultw %x, 36
+	jnz %qt36, @trrrll, @trrrlr
+@trrrll
+	jmp @a35
+@trrrlr
+	jmp @a36
+@trrrr
+	%qt37 =w cultw %x, 38
+	jnz %qt37, @trrrrl, @trrrrr
+@trrrrl
+	jmp @a37
+@trrrrr
+	%qt38 =w cultw %x, 39
+	jnz %qt38, @trrrrrl, @trrrrrr
+@trrrrrl
+	jmp @a38
+@trrrrrr
+	jmp @a39
+@a0
+	jmp @out
+@a1
+	jmp @out
+@a2
+	jmp @out
+@a3
+	jmp @out
+@a4
+	%r4 =w mul 7, 11
+	storew %r4, %p
+	jmp @out
+@a5
+	jmp @out
+@a6
+	jmp @out
+@a7
+	jmp @out
+@a8
+	jmp @out
+@a9
+	%r9 =w mul 12, 16
+	storew %r9, %p
+	jmp @out
+@a10
+	jmp @out
+@a11
+	jmp @out
+@a12
+	jmp @out
+@a13
+	jmp @out
+@a14
+	%r14 =w mul 17, 21
+	storew %r14, %p
+	jmp @out
+@a15
+	jmp @out
+@a16
+	jmp @out
+@a17
+	jmp @out
+@a18
+	jmp @out
+@a19
+	%r19 =w mul 22, 26
+	storew %r19, %p
+	jmp @out
+@a20
+	jmp @out
+@a21
+	jmp @out
+@a22
+	jmp @out
+@a23
+	jmp @out
+@a24
+	%r24 =w mul 27, 31
+	storew %r24, %p
+	jmp @out
+@a25
+	jmp @out
+@a26
+	jmp @out
+@a27
+	jmp @out
+@a28
+	jmp @out
+@a29
+	%r29 =w mul 32, 36
+	storew %r29, %p
+	jmp @out
+@a30
+	jmp @out
+@a31
+	jmp @out
+@a32
+	jmp @out
+@a33
+	jmp @out
+@a34
+	%r34 =w mul 37, 41
+	storew %r34, %p
+	jmp @out
+@a35
+	jmp @out
+@a36
+	jmp @out
+@a37
+	jmp @out
+@a38
+	jmp @out
+@a39
+	%r39 =w mul 42, 46
+	storew %r39, %p
+	jmp @out
+@out
+	%r =w phi @a0 0, @a1 1, @a2 2, @a3 3, @a4 %r4, @a5 5, @a6 6, @a7 7, @a8 8, @a9 %r9, @a10 10, @a11 11, @a12 12, @a13 13, @a14 %r14, @a15 15, @a16 16, @a17 17, @a18 18, @a19 %r19, @a20 20, @a21 21, @a22 22, @a23 23, @a24 %r24, @a25 25, @a26 26, @a27 27, @a28 28, @a29 %r29, @a30 30, @a31 31, @a32 32, @a33 33, @a34 %r34, @a35 35, @a36 36, @a37 37, @a38 38, @a39 %r39
+	ret %r
+}
+
+export
+function w $self(w %x, l %p) {
+@start
+	%n =w cultw %x, 12
+	jnz %n, @t, @no
+@no
+	hlt 0
+@t
+	%qt0 =w cultw %x, 6
+	jnz %qt0, @tl, @tr
+@tl
+	%qt1 =w cultw %x, 3
+	jnz %qt1, @tll, @tlr
+@tll
+	%qt2 =w cultw %x, 1
+	jnz %qt2, @tlll, @tllr
+@tlll
+	jmp @a0
+@tllr
+	%qt3 =w cultw %x, 2
+	jnz %qt3, @tllrl, @tllrr
+@tllrl
+	jmp @a1
+@tllrr
+	jmp @a2
+@tlr
+	%qt4 =w cultw %x, 4
+	jnz %qt4, @tlrl, @tlrr
+@tlrl
+	jmp @a3
+@tlrr
+	%qt5 =w cultw %x, 5
+	jnz %qt5, @tlrrl, @tlrrr
+@tlrrl
+	jmp @a4
+@tlrrr
+	jmp @a5
+@tr
+	%qt6 =w cultw %x, 9
+	jnz %qt6, @trl, @trr
+@trl
+	%qt7 =w cultw %x, 7
+	jnz %qt7, @trll, @trlr
+@trll
+	jmp @a6
+@trlr
+	%qt8 =w cultw %x, 8
+	jnz %qt8, @trlrl, @trlrr
+@trlrl
+	jmp @a7
+@trlrr
+	jmp @a8
+@trr
+	%qt9 =w cultw %x, 10
+	jnz %qt9, @trrl, @trrr
+@trrl
+	jmp @a9
+@trrr
+	%qt10 =w cultw %x, 11
+	jnz %qt10, @trrrl, @trrrr
+@trrrl
+	jmp @a10
+@trrrr
+	jmp @a11
+@a0
+	ret 0
+@a1
+	ret 1
+@a2
+	ret 2
+@a3
+	ret 3
+@a4
+	ret 4
+@a5
+	ret 5
+@a6
+	ret 6
+@a7
+	ret 7
+@a8
+	ret 8
+@a9
+	ret 9
+@a10
+	ret 10
+@a11
+	ret 11
+}
+
+export
+function w $shared(w %x, l %p) {
+@start
+	%n =w cultw %x, 30
+	jnz %n, @t, @no
+@no
+	hlt 0
+@t
+	%qt0 =w cultw %x, 15
+	jnz %qt0, @tl, @tr
+@tl
+	%qt1 =w cultw %x, 7
+	jnz %qt1, @tll, @tlr
+@tll
+	%qt2 =w cultw %x, 3
+	jnz %qt2, @tlll, @tllr
+@tlll
+	%qt3 =w cultw %x, 1
+	jnz %qt3, @tllll, @tlllr
+@tllll
+	jmp @a0
+@tlllr
+	%qt4 =w cultw %x, 2
+	jnz %qt4, @tlllrl, @tlllrr
+@tlllrl
+	jmp @a1
+@tlllrr
+	jmp @a2
+@tllr
+	%qt5 =w cultw %x, 5
+	jnz %qt5, @tllrl, @tllrr
+@tllrl
+	%qt6 =w cultw %x, 4
+	jnz %qt6, @tllrll, @tllrlr
+@tllrll
+	jmp @a3
+@tllrlr
+	jmp @a4
+@tllrr
+	%qt7 =w cultw %x, 6
+	jnz %qt7, @tllrrl, @tllrrr
+@tllrrl
+	jmp @a5
+@tllrrr
+	jmp @a6
+@tlr
+	%qt8 =w cultw %x, 11
+	jnz %qt8, @tlrl, @tlrr
+@tlrl
+	%qt9 =w cultw %x, 9
+	jnz %qt9, @tlrll, @tlrlr
+@tlrll
+	%qt10 =w cultw %x, 8
+	jnz %qt10, @tlrlll, @tlrllr
+@tlrlll
+	jmp @a7
+@tlrllr
+	jmp @a8
+@tlrlr
+	%qt11 =w cultw %x, 10
+	jnz %qt11, @tlrlrl, @tlrlrr
+@tlrlrl
+	jmp @a9
+@tlrlrr
+	jmp @a10
+@tlrr
+	%qt12 =w cultw %x, 13
+	jnz %qt12, @tlrrl, @tlrrr
+@tlrrl
+	%qt13 =w cultw %x, 12
+	jnz %qt13, @tlrrll, @tlrrlr
+@tlrrll
+	jmp @a11
+@tlrrlr
+	jmp @a12
+@tlrrr
+	%qt14 =w cultw %x, 14
+	jnz %qt14, @tlrrrl, @tlrrrr
+@tlrrrl
+	jmp @a13
+@tlrrrr
+	jmp @a14
+@tr
+	%qt15 =w cultw %x, 22
+	jnz %qt15, @trl, @trr
+@trl
+	%qt16 =w cultw %x, 18
+	jnz %qt16, @trll, @trlr
+@trll
+	%qt17 =w cultw %x, 16
+	jnz %qt17, @trlll, @trllr
+@trlll
+	jmp @a15
+@trllr
+	%qt18 =w cultw %x, 17
+	jnz %qt18, @trllrl, @trllrr
+@trllrl
+	jmp @a16
+@trllrr
+	jmp @a17
+@trlr
+	%qt19 =w cultw %x, 20
+	jnz %qt19, @trlrl, @trlrr
+@trlrl
+	%qt20 =w cultw %x, 19
+	jnz %qt20, @trlrll, @trlrlr
+@trlrll
+	jmp @a18
+@trlrlr
+	jmp @a19
+@trlrr
+	%qt21 =w cultw %x, 21
+	jnz %qt21, @trlrrl, @trlrrr
+@trlrrl
+	jmp @a20
+@trlrrr
+	jmp @a21
+@trr
+	%qt22 =w cultw %x, 26
+	jnz %qt22, @trrl, @trrr
+@trrl
+	%qt23 =w cultw %x, 24
+	jnz %qt23, @trrll, @trrlr
+@trrll
+	%qt24 =w cultw %x, 23
+	jnz %qt24, @trrlll, @trrllr
+@trrlll
+	jmp @a22
+@trrllr
+	jmp @a23
+@trrlr
+	%qt25 =w cultw %x, 25
+	jnz %qt25, @trrlrl, @trrlrr
+@trrlrl
+	jmp @a24
+@trrlrr
+	jmp @a25
+@trrr
+	%qt26 =w cultw %x, 28
+	jnz %qt26, @trrrl, @trrrr
+@trrrl
+	%qt27 =w cultw %x, 27
+	jnz %qt27, @trrrll, @trrrlr
+@trrrll
+	jmp @a26
+@trrrlr
+	jmp @a27
+@trrrr
+	%qt28 =w cultw %x, 29
+	jnz %qt28, @trrrrl, @trrrrr
+@trrrrl
+	jmp @a28
+@trrrrr
+	jmp @a29
+@a0
+	ret 0
+@a1
+	%c1 =w loadw %p
+	%d1 =w add %c1, 7
+	storew %d1, %p
+	ret %d1
+@a2
+	%c2 =w loadw %p
+	%d2 =w add %c2, 7
+	storew %d2, %p
+	ret %d2
+@a3
+	%c3 =w loadw %p
+	%d3 =w add %c3, 7
+	storew %d3, %p
+	ret %d3
+@a4
+	%c4 =w loadw %p
+	%d4 =w add %c4, 7
+	storew %d4, %p
+	ret %d4
+@a5
+	%c5 =w loadw %p
+	%d5 =w add %c5, 7
+	storew %d5, %p
+	ret %d5
+@a6
+	%c6 =w loadw %p
+	%d6 =w add %c6, 7
+	storew %d6, %p
+	ret %d6
+@a7
+	%c7 =w loadw %p
+	%d7 =w add %c7, 7
+	storew %d7, %p
+	ret %d7
+@a8
+	%c8 =w loadw %p
+	%d8 =w add %c8, 7
+	storew %d8, %p
+	ret %d8
+@a9
+	ret 900
+@a10
+	%c10 =w loadw %p
+	%d10 =w add %c10, 7
+	storew %d10, %p
+	ret %d10
+@a11
+	%c11 =w loadw %p
+	%d11 =w add %c11, 7
+	storew %d11, %p
+	ret %d11
+@a12
+	%c12 =w loadw %p
+	%d12 =w add %c12, 7
+	storew %d12, %p
+	ret %d12
+@a13
+	%c13 =w loadw %p
+	%d13 =w add %c13, 7
+	storew %d13, %p
+	ret %d13
+@a14
+	%c14 =w loadw %p
+	%d14 =w add %c14, 7
+	storew %d14, %p
+	ret %d14
+@a15
+	%c15 =w loadw %p
+	%d15 =w add %c15, 7
+	storew %d15, %p
+	ret %d15
+@a16
+	%c16 =w loadw %p
+	%d16 =w add %c16, 7
+	storew %d16, %p
+	ret %d16
+@a17
+	%c17 =w loadw %p
+	%d17 =w add %c17, 7
+	storew %d17, %p
+	ret %d17
+@a18
+	ret 1800
+@a19
+	%c19 =w loadw %p
+	%d19 =w add %c19, 7
+	storew %d19, %p
+	ret %d19
+@a20
+	%c20 =w loadw %p
+	%d20 =w add %c20, 7
+	storew %d20, %p
+	ret %d20
+@a21
+	%c21 =w loadw %p
+	%d21 =w add %c21, 7
+	storew %d21, %p
+	ret %d21
+@a22
+	%c22 =w loadw %p
+	%d22 =w add %c22, 7
+	storew %d22, %p
+	ret %d22
+@a23
+	%c23 =w loadw %p
+	%d23 =w add %c23, 7
+	storew %d23, %p
+	ret %d23
+@a24
+	%c24 =w loadw %p
+	%d24 =w add %c24, 7
+	storew %d24, %p
+	ret %d24
+@a25
+	%c25 =w loadw %p
+	%d25 =w add %c25, 7
+	storew %d25, %p
+	ret %d25
+@a26
+	%c26 =w loadw %p
+	%d26 =w add %c26, 7
+	storew %d26, %p
+	ret %d26
+@a27
+	ret 2700
+@a28
+	%c28 =w loadw %p
+	%d28 =w add %c28, 7
+	storew %d28, %p
+	ret %d28
+@a29
+	%c29 =w loadw %p
+	%d29 =w add %c29, 7
+	storew %d29, %p
+	ret %d29
+}
+
+export
+function w $apart(w %x, l %p) {
+@start
+	%n =w cultw %x, 40
+	jnz %n, @t, @no
+@no
+	hlt 0
+@t
+	%qt0 =w cultw %x, 20
+	jnz %qt0, @tl, @tr
+@tl
+	%qt1 =w cultw %x, 10
+	jnz %qt1, @tll, @tlr
+@tll
+	%qt2 =w cultw %x, 5
+	jnz %qt2, @tlll, @tllr
+@tlll
+	%qt3 =w cultw %x, 2
+	jnz %qt3, @tllll, @tlllr
+@tllll
+	%qt4 =w cultw %x, 1
+	jnz %qt4, @tlllll, @tllllr
+@tlllll
+	jmp @a0
+@tllllr
+	jmp @a1
+@tlllr
+	%qt5 =w cultw %x, 3
+	jnz %qt5, @tlllrl, @tlllrr
+@tlllrl
+	jmp @a2
+@tlllrr
+	%qt6 =w cultw %x, 4
+	jnz %qt6, @tlllrrl, @tlllrrr
+@tlllrrl
+	jmp @a3
+@tlllrrr
+	jmp @a4
+@tllr
+	%qt7 =w cultw %x, 7
+	jnz %qt7, @tllrl, @tllrr
+@tllrl
+	%qt8 =w cultw %x, 6
+	jnz %qt8, @tllrll, @tllrlr
+@tllrll
+	jmp @a5
+@tllrlr
+	jmp @a6
+@tllrr
+	%qt9 =w cultw %x, 8
+	jnz %qt9, @tllrrl, @tllrrr
+@tllrrl
+	jmp @a7
+@tllrrr
+	%qt10 =w cultw %x, 9
+	jnz %qt10, @tllrrrl, @tllrrrr
+@tllrrrl
+	jmp @a8
+@tllrrrr
+	jmp @a9
+@tlr
+	%qt11 =w cultw %x, 15
+	jnz %qt11, @tlrl, @tlrr
+@tlrl
+	%qt12 =w cultw %x, 12
+	jnz %qt12, @tlrll, @tlrlr
+@tlrll
+	%qt13 =w cultw %x, 11
+	jnz %qt13, @tlrlll, @tlrllr
+@tlrlll
+	jmp @a10
+@tlrllr
+	jmp @a11
+@tlrlr
+	%qt14 =w cultw %x, 13
+	jnz %qt14, @tlrlrl, @tlrlrr
+@tlrlrl
+	jmp @a12
+@tlrlrr
+	%qt15 =w cultw %x, 14
+	jnz %qt15, @tlrlrrl, @tlrlrrr
+@tlrlrrl
+	jmp @a13
+@tlrlrrr
+	jmp @a14
+@tlrr
+	%qt16 =w cultw %x, 17
+	jnz %qt16, @tlrrl, @tlrrr
+@tlrrl
+	%qt17 =w cultw %x, 16
+	jnz %qt17, @tlrrll, @tlrrlr
+@tlrrll
+	jmp @a15
+@tlrrlr
+	jmp @a16
+@tlrrr
+	%qt18 =w cultw %x, 18
+	jnz %qt18, @tlrrrl, @tlrrrr
+@tlrrrl
+	jmp @a17
+@tlrrrr
+	%qt19 =w cultw %x, 19
+	jnz %qt19, @tlrrrrl, @tlrrrrr
+@tlrrrrl
+	jmp @a18
+@tlrrrrr
+	jmp @a19
+@tr
+	%qt20 =w cultw %x, 30
+	jnz %qt20, @trl, @trr
+@trl
+	%qt21 =w cultw %x, 25
+	jnz %qt21, @trll, @trlr
+@trll
+	%qt22 =w cultw %x, 22
+	jnz %qt22, @trlll, @trllr
+@trlll
+	%qt23 =w cultw %x, 21
+	jnz %qt23, @trllll, @trlllr
+@trllll
+	jmp @a20
+@trlllr
+	jmp @a21
+@trllr
+	%qt24 =w cultw %x, 23
+	jnz %qt24, @trllrl, @trllrr
+@trllrl
+	jmp @a22
+@trllrr
+	%qt25 =w cultw %x, 24
+	jnz %qt25, @trllrrl, @trllrrr
+@trllrrl
+	jmp @a23
+@trllrrr
+	jmp @a24
+@trlr
+	%qt26 =w cultw %x, 27
+	jnz %qt26, @trlrl, @trlrr
+@trlrl
+	%qt27 =w cultw %x, 26
+	jnz %qt27, @trlrll, @trlrlr
+@trlrll
+	jmp @a25
+@trlrlr
+	jmp @a26
+@trlrr
+	%qt28 =w cultw %x, 28
+	jnz %qt28, @trlrrl, @trlrrr
+@trlrrl
+	jmp @a27
+@trlrrr
+	%qt29 =w cultw %x, 29
+	jnz %qt29, @trlrrrl, @trlrrrr
+@trlrrrl
+	jmp @a28
+@trlrrrr
+	jmp @a29
+@trr
+	%qt30 =w cultw %x, 35
+	jnz %qt30, @trrl, @trrr
+@trrl
+	%qt31 =w cultw %x, 32
+	jnz %qt31, @trrll, @trrlr
+@trrll
+	%qt32 =w cultw %x, 31
+	jnz %qt32, @trrlll, @trrllr
+@trrlll
+	jmp @a30
+@trrllr
+	jmp @a31
+@trrlr
+	%qt33 =w cultw %x, 33
+	jnz %qt33, @trrlrl, @trrlrr
+@trrlrl
+	jmp @a32
+@trrlrr
+	%qt34 =w cultw %x, 34
+	jnz %qt34, @trrlrrl, @trrlrrr
+@trrlrrl
+	jmp @a33
+@trrlrrr
+	jmp @a34
+@trrr
+	%qt35 =w cultw %x, 37
+	jnz %qt35, @trrrl, @trrrr
+@trrrl
+	%qt36 =w cultw %x, 36
+	jnz %qt36, @trrrll, @trrrlr
+@trrrll
+	jmp @a35
+@trrrlr
+	jmp @a36
+@trrrr
+	%qt37 =w cultw %x, 38
+	jnz %qt37, @trrrrl, @trrrrr
+@trrrrl
+	jmp @a37
+@trrrrr
+	%qt38 =w cultw %x, 39
+	jnz %qt38, @trrrrrl, @trrrrrr
+@trrrrrl
+	jmp @a38
+@trrrrrr
+	jmp @a39
+@a0
+	%l0 =w loadub %p
+	%w0 =w mul %l0, 3
+	%e0 =w ceqw %l0, 0
+	jnz %e0, @y0, @n0
+@y0
+	ret 0
+@n0
+	%v0 =w add %w0, 0
+	ret %v0
+@a1
+	%l1 =w loadub %p
+	%w1 =w mul %l1, 3
+	%e1 =w ceqw %l1, 1
+	jnz %e1, @y1, @n1
+@y1
+	ret 1
+@n1
+	%v1 =w add %w1, 1
+	ret %v1
+@a2
+	%l2 =w loadub %p
+	%w2 =w mul %l2, 3
+	%e2 =w ceqw %l2, 2
+	jnz %e2, @y2, @n2
+@y2
+	ret 2
+@n2
+	%v2 =w add %w2, 2
+	ret %v2
+@a3
+	%l3 =w loadub %p
+	%w3 =w mul %l3, 3
+	%e3 =w ceqw %l3, 3
+	jnz %e3, @y3, @n3
+@y3
+	ret 3
+@n3
+	%v3 =w add %w3, 3
+	ret %v3
+@a4
+	%l4 =w loadub %p
+	%w4 =w mul %l4, 3
+	%e4 =w ceqw %l4, 4
+	jnz %e4, @y4, @n4
+@y4
+	ret 4
+@n4
+	%v4 =w add %w4, 4
+	ret %v4
+@a5
+	%l5 =w loadub %p
+	%w5 =w mul %l5, 3
+	%e5 =w ceqw %l5, 5
+	jnz %e5, @y5, @n5
+@y5
+	ret 5
+@n5
+	%v5 =w add %w5, 5
+	ret %v5
+@a6
+	%l6 =w loadub %p
+	%w6 =w mul %l6, 3
+	%e6 =w ceqw %l6, 6
+	jnz %e6, @y6, @n6
+@y6
+	ret 6
+@n6
+	%v6 =w add %w6, 6
+	ret %v6
+@a7
+	%l7 =w loadub %p
+	%w7 =w mul %l7, 3
+	%e7 =w ceqw %l7, 7
+	jnz %e7, @y7, @n7
+@y7
+	ret 7
+@n7
+	%v7 =w add %w7, 7
+	ret %v7
+@a8
+	%l8 =w loadub %p
+	%w8 =w mul %l8, 3
+	%e8 =w ceqw %l8, 8
+	jnz %e8, @y8, @n8
+@y8
+	ret 8
+@n8
+	%v8 =w add %w8, 8
+	ret %v8
+@a9
+	%l9 =w loadub %p
+	%w9 =w mul %l9, 3
+	%e9 =w ceqw %l9, 9
+	jnz %e9, @y9, @n9
+@y9
+	ret 9
+@n9
+	%v9 =w add %w9, 9
+	ret %v9
+@a10
+	%l10 =w loadub %p
+	%w10 =w mul %l10, 3
+	%e10 =w ceqw %l10, 10
+	jnz %e10, @y10, @n10
+@y10
+	ret 10
+@n10
+	%v10 =w add %w10, 10
+	ret %v10
+@a11
+	%l11 =w loadub %p
+	%w11 =w mul %l11, 3
+	%e11 =w ceqw %l11, 11
+	jnz %e11, @y11, @n11
+@y11
+	ret 11
+@n11
+	%v11 =w add %w11, 11
+	ret %v11
+@a12
+	%l12 =w loadub %p
+	%w12 =w mul %l12, 3
+	%e12 =w ceqw %l12, 12
+	jnz %e12, @y12, @n12
+@y12
+	ret 12
+@n12
+	%v12 =w add %w12, 12
+	ret %v12
+@a13
+	%l13 =w loadub %p
+	%w13 =w mul %l13, 3
+	%e13 =w ceqw %l13, 13
+	jnz %e13, @y13, @n13
+@y13
+	ret 13
+@n13
+	%v13 =w add %w13, 13
+	ret %v13
+@a14
+	%l14 =w loadub %p
+	%w14 =w mul %l14, 3
+	%e14 =w ceqw %l14, 14
+	jnz %e14, @y14, @n14
+@y14
+	ret 14
+@n14
+	%v14 =w add %w14, 14
+	ret %v14
+@a15
+	%l15 =w loadub %p
+	%w15 =w mul %l15, 3
+	%e15 =w ceqw %l15, 15
+	jnz %e15, @y15, @n15
+@y15
+	ret 15
+@n15
+	%v15 =w add %w15, 15
+	ret %v15
+@a16
+	%l16 =w loadub %p
+	%w16 =w mul %l16, 3
+	%e16 =w ceqw %l16, 16
+	jnz %e16, @y16, @n16
+@y16
+	ret 16
+@n16
+	%v16 =w add %w16, 16
+	ret %v16
+@a17
+	%l17 =w loadub %p
+	%w17 =w mul %l17, 3
+	%e17 =w ceqw %l17, 17
+	jnz %e17, @y17, @n17
+@y17
+	ret 17
+@n17
+	%v17 =w add %w17, 17
+	ret %v17
+@a18
+	%l18 =w loadub %p
+	%w18 =w mul %l18, 3
+	%e18 =w ceqw %l18, 18
+	jnz %e18, @y18, @n18
+@y18
+	ret 18
+@n18
+	%v18 =w add %w18, 18
+	ret %v18
+@a19
+	%l19 =w loadub %p
+	%w19 =w mul %l19, 3
+	%e19 =w ceqw %l19, 19
+	jnz %e19, @y19, @n19
+@y19
+	ret 19
+@n19
+	%v19 =w add %w19, 19
+	ret %v19
+@a20
+	%l20 =w loadub %p
+	%w20 =w mul %l20, 3
+	%e20 =w ceqw %l20, 20
+	jnz %e20, @y20, @n20
+@y20
+	ret 20
+@n20
+	%v20 =w add %w20, 20
+	ret %v20
+@a21
+	%l21 =w loadub %p
+	%w21 =w mul %l21, 3
+	%e21 =w ceqw %l21, 21
+	jnz %e21, @y21, @n21
+@y21
+	ret 21
+@n21
+	%v21 =w add %w21, 21
+	ret %v21
+@a22
+	%l22 =w loadub %p
+	%w22 =w mul %l22, 3
+	%e22 =w ceqw %l22, 22
+	jnz %e22, @y22, @n22
+@y22
+	ret 22
+@n22
+	%v22 =w add %w22, 22
+	ret %v22
+@a23
+	%l23 =w loadub %p
+	%w23 =w mul %l23, 3
+	%e23 =w ceqw %l23, 23
+	jnz %e23, @y23, @n23
+@y23
+	ret 23
+@n23
+	%v23 =w add %w23, 23
+	ret %v23
+@a24
+	%l24 =w loadub %p
+	%w24 =w mul %l24, 3
+	%e24 =w ceqw %l24, 24
+	jnz %e24, @y24, @n24
+@y24
+	ret 24
+@n24
+	%v24 =w add %w24, 24
+	ret %v24
+@a25
+	%l25 =w loadub %p
+	%w25 =w mul %l25, 3
+	%e25 =w ceqw %l25, 25
+	jnz %e25, @y25, @n25
+@y25
+	ret 25
+@n25
+	%v25 =w add %w25, 25
+	ret %v25
+@a26
+	%l26 =w loadub %p
+	%w26 =w mul %l26, 3
+	%e26 =w ceqw %l26, 26
+	jnz %e26, @y26, @n26
+@y26
+	ret 26
+@n26
+	%v26 =w add %w26, 26
+	ret %v26
+@a27
+	%l27 =w loadub %p
+	%w27 =w mul %l27, 3
+	%e27 =w ceqw %l27, 27
+	jnz %e27, @y27, @n27
+@y27
+	ret 27
+@n27
+	%v27 =w add %w27, 27
+	ret %v27
+@a28
+	%l28 =w loadub %p
+	%w28 =w mul %l28, 3
+	%e28 =w ceqw %l28, 28
+	jnz %e28, @y28, @n28
+@y28
+	ret 28
+@n28
+	%v28 =w add %w28, 28
+	ret %v28
+@a29
+	%l29 =w loadub %p
+	%w29 =w mul %l29, 3
+	%e29 =w ceqw %l29, 29
+	jnz %e29, @y29, @n29
+@y29
+	ret 29
+@n29
+	%v29 =w add %w29, 29
+	ret %v29
+@a30
+	%l30 =w loadub %p
+	%w30 =w mul %l30, 3
+	%e30 =w ceqw %l30, 30
+	jnz %e30, @y30, @n30
+@y30
+	ret 30
+@n30
+	%v30 =w add %w30, 30
+	ret %v30
+@a31
+	%l31 =w loadub %p
+	%w31 =w mul %l31, 3
+	%e31 =w ceqw %l31, 31
+	jnz %e31, @y31, @n31
+@y31
+	ret 31
+@n31
+	%v31 =w add %w31, 31
+	ret %v31
+@a32
+	%l32 =w loadub %p
+	%w32 =w mul %l32, 3
+	%e32 =w ceqw %l32, 32
+	jnz %e32, @y32, @n32
+@y32
+	ret 32
+@n32
+	%v32 =w add %w32, 32
+	ret %v32
+@a33
+	%l33 =w loadub %p
+	%w33 =w mul %l33, 3
+	%e33 =w ceqw %l33, 33
+	jnz %e33, @y33, @n33
+@y33
+	ret 33
+@n33
+	%v33 =w add %w33, 33
+	ret %v33
+@a34
+	%l34 =w loadub %p
+	%w34 =w mul %l34, 3
+	%e34 =w ceqw %l34, 34
+	jnz %e34, @y34, @n34
+@y34
+	ret 34
+@n34
+	%v34 =w add %w34, 34
+	ret %v34
+@a35
+	%l35 =w loadub %p
+	%w35 =w mul %l35, 3
+	%e35 =w ceqw %l35, 35
+	jnz %e35, @y35, @n35
+@y35
+	ret 35
+@n35
+	%v35 =w add %w35, 35
+	ret %v35
+@a36
+	%l36 =w loadub %p
+	%w36 =w mul %l36, 3
+	%e36 =w ceqw %l36, 36
+	jnz %e36, @y36, @n36
+@y36
+	ret 36
+@n36
+	%v36 =w add %w36, 36
+	ret %v36
+@a37
+	%l37 =w loadub %p
+	%w37 =w mul %l37, 3
+	%e37 =w ceqw %l37, 37
+	jnz %e37, @y37, @n37
+@y37
+	ret 37
+@n37
+	%v37 =w add %w37, 37
+	ret %v37
+@a38
+	%l38 =w loadub %p
+	%w38 =w mul %l38, 3
+	%e38 =w ceqw %l38, 38
+	jnz %e38, @y38, @n38
+@y38
+	ret 38
+@n38
+	%v38 =w add %w38, 38
+	ret %v38
+@a39
+	%l39 =w loadub %p
+	%w39 =w mul %l39, 3
+	%e39 =w ceqw %l39, 39
+	jnz %e39, @y39, @n39
+@y39
+	ret 39
+@n39
+	%v39 =w add %w39, 39
+	ret %v39
+}
+
+export
+function w $neg(w %x, l %p) {
+@start
+@t
+	%qt0 =w csltw %x, 0
+	jnz %qt0, @tl, @tr
+@tl
+	%qt1 =w csltw %x, 4294967286
+	jnz %qt1, @tll, @tlr
+@tll
+	%qt2 =w csltw %x, 4294967281
+	jnz %qt2, @tlll, @tllr
+@tlll
+	%qt3 =w csltw %x, 4294967278
+	jnz %qt3, @tllll, @tlllr
+@tllll
+	%qt4 =w csltw %x, 4294967277
+	jnz %qt4, @tlllll, @tllllr
+@tlllll
+	jmp @a0
+@tllllr
+	jmp @a1
+@tlllr
+	%qt5 =w csltw %x, 4294967279
+	jnz %qt5, @tlllrl, @tlllrr
+@tlllrl
+	jmp @a2
+@tlllrr
+	%qt6 =w csltw %x, 4294967280
+	jnz %qt6, @tlllrrl, @tlllrrr
+@tlllrrl
+	jmp @a3
+@tlllrrr
+	jmp @a4
+@tllr
+	%qt7 =w csltw %x, 4294967283
+	jnz %qt7, @tllrl, @tllrr
+@tllrl
+	%qt8 =w csltw %x, 4294967282
+	jnz %qt8, @tllrll, @tllrlr
+@tllrll
+	jmp @a5
+@tllrlr
+	jmp @a6
+@tllrr
+	%qt9 =w csltw %x, 4294967284
+	jnz %qt9, @tllrrl, @tllrrr
+@tllrrl
+	jmp @a7
+@tllrrr
+	%qt10 =w csltw %x, 4294967285
+	jnz %qt10, @tllrrrl, @tllrrrr
+@tllrrrl
+	jmp @a8
+@tllrrrr
+	jmp @a9
+@tlr
+	%qt11 =w csltw %x, 4294967291
+	jnz %qt11, @tlrl, @tlrr
+@tlrl
+	%qt12 =w csltw %x, 4294967288
+	jnz %qt12, @tlrll, @tlrlr
+@tlrll
+	%qt13 =w csltw %x, 4294967287
+	jnz %qt13, @tlrlll, @tlrllr
+@tlrlll
+	jmp @a10
+@tlrllr
+	jmp @a11
+@tlrlr
+	%qt14 =w csltw %x, 4294967289
+	jnz %qt14, @tlrlrl, @tlrlrr
+@tlrlrl
+	jmp @a12
+@tlrlrr
+	%qt15 =w csltw %x, 4294967290
+	jnz %qt15, @tlrlrrl, @tlrlrrr
+@tlrlrrl
+	jmp @a13
+@tlrlrrr
+	jmp @a14
+@tlrr
+	%qt16 =w csltw %x, 4294967293
+	jnz %qt16, @tlrrl, @tlrrr
+@tlrrl
+	%qt17 =w csltw %x, 4294967292
+	jnz %qt17, @tlrrll, @tlrrlr
+@tlrrll
+	jmp @a15
+@tlrrlr
+	jmp @a16
+@tlrrr
+	%qt18 =w csltw %x, 4294967294
+	jnz %qt18, @tlrrrl, @tlrrrr
+@tlrrrl
+	jmp @a17
+@tlrrrr
+	%qt19 =w csltw %x, 4294967295
+	jnz %qt19, @tlrrrrl, @tlrrrrr
+@tlrrrrl
+	jmp @a18
+@tlrrrrr
+	jmp @a19
+@tr
+	%qt20 =w csltw %x, 10
+	jnz %qt20, @trl, @trr
+@trl
+	%qt21 =w csltw %x, 5
+	jnz %qt21, @trll, @trlr
+@trll
+	%qt22 =w csltw %x, 2
+	jnz %qt22, @trlll, @trllr
+@trlll
+	%qt23 =w csltw %x, 1
+	jnz %qt23, @trllll, @trlllr
+@trllll
+	jmp @a20
+@trlllr
+	jmp @a21
+@trllr
+	%qt24 =w csltw %x, 3
+	jnz %qt24, @trllrl, @trllrr
+@trllrl
+	jmp @a22
+@trllrr
+	%qt25 =w csltw %x, 4
+	jnz %qt25, @trllrrl, @trllrrr
+@trllrrl
+	jmp @a23
+@trllrrr
+	jmp @a24
+@trlr
+	%qt26 =w csltw %x, 7
+	jnz %qt26, @trlrl, @trlrr
+@trlrl
+	%qt27 =w csltw %x, 6
+	jnz %qt27, @trlrll, @trlrlr
+@trlrll
+	jmp @a25
+@trlrlr
+	jmp @a26
+@trlrr
+	%qt28 =w csltw %x, 8
+	jnz %qt28, @trlrrl, @trlrrr
+@trlrrl
+	jmp @a27
+@trlrrr
+	%qt29 =w csltw %x, 9
+	jnz %qt29, @trlrrrl, @trlrrrr
+@trlrrrl
+	jmp @a28
+@trlrrrr
+	jmp @a29
+@trr
+	%qt30 =w csltw %x, 15
+	jnz %qt30, @trrl, @trrr
+@trrl
+	%qt31 =w csltw %x, 12
+	jnz %qt31, @trrll, @trrlr
+@trrll
+	%qt32 =w csltw %x, 11
+	jnz %qt32, @trrlll, @trrllr
+@trrlll
+	jmp @a30
+@trrllr
+	jmp @a31
+@trrlr
+	%qt33 =w csltw %x, 13
+	jnz %qt33, @trrlrl, @trrlrr
+@trrlrl
+	jmp @a32
+@trrlrr
+	%qt34 =w csltw %x, 14
+	jnz %qt34, @trrlrrl, @trrlrrr
+@trrlrrl
+	jmp @a33
+@trrlrrr
+	jmp @a34
+@trrr
+	%qt35 =w csltw %x, 17
+	jnz %qt35, @trrrl, @trrrr
+@trrrl
+	%qt36 =w csltw %x, 16
+	jnz %qt36, @trrrll, @trrrlr
+@trrrll
+	jmp @a35
+@trrrlr
+	jmp @a36
+@trrrr
+	%qt37 =w csltw %x, 18
+	jnz %qt37, @trrrrl, @trrrrr
+@trrrrl
+	jmp @a37
+@trrrrr
+	%qt38 =w csltw %x, 19
+	jnz %qt38, @trrrrrl, @trrrrrr
+@trrrrrl
+	jmp @a38
+@trrrrrr
+	jmp @a39
+@a0
+	%m0 =w mul %x, 1
+	ret %m0
+@a1
+	%m1 =w mul %x, 2
+	ret %m1
+@a2
+	%m2 =w mul %x, 5
+	ret %m2
+@a3
+	%m3 =w mul %x, 10
+	ret %m3
+@a4
+	%m4 =w mul %x, 4
+	ret %m4
+@a5
+	%m5 =w mul %x, 13
+	ret %m5
+@a6
+	%m6 =w mul %x, 11
+	ret %m6
+@a7
+	%m7 =w mul %x, 11
+	ret %m7
+@a8
+	%m8 =w mul %x, 13
+	ret %m8
+@a9
+	%m9 =w mul %x, 4
+	ret %m9
+@a10
+	%m10 =w mul %x, 10
+	ret %m10
+@a11
+	%m11 =w mul %x, 5
+	ret %m11
+@a12
+	%m12 =w mul %x, 2
+	ret %m12
+@a13
+	%m13 =w mul %x, 1
+	ret %m13
+@a14
+	%m14 =w mul %x, 2
+	ret %m14
+@a15
+	%m15 =w mul %x, 5
+	ret %m15
+@a16
+	%m16 =w mul %x, 10
+	ret %m16
+@a17
+	%m17 =w mul %x, 4
+	ret %m17
+@a18
+	%m18 =w mul %x, 13
+	ret %m18
+@a19
+	%m19 =w mul %x, 11
+	ret %m19
+@a20
+	%m20 =w mul %x, 11
+	ret %m20
+@a21
+	%m21 =w mul %x, 13
+	ret %m21
+@a22
+	%m22 =w mul %x, 4
+	ret %m22
+@a23
+	%m23 =w mul %x, 10
+	ret %m23
+@a24
+	%m24 =w mul %x, 5
+	ret %m24
+@a25
+	%m25 =w mul %x, 2
+	ret %m25
+@a26
+	%m26 =w mul %x, 1
+	ret %m26
+@a27
+	%m27 =w mul %x, 2
+	ret %m27
+@a28
+	%m28 =w mul %x, 5
+	ret %m28
+@a29
+	%m29 =w mul %x, 10
+	ret %m29
+@a30
+	%m30 =w mul %x, 4
+	ret %m30
+@a31
+	%m31 =w mul %x, 13
+	ret %m31
+@a32
+	%m32 =w mul %x, 11
+	ret %m32
+@a33
+	%m33 =w mul %x, 11
+	ret %m33
+@a34
+	%m34 =w mul %x, 13
+	ret %m34
+@a35
+	%m35 =w mul %x, 4
+	ret %m35
+@a36
+	%m36 =w mul %x, 10
+	ret %m36
+@a37
+	%m37 =w mul %x, 5
+	ret %m37
+@a38
+	%m38 =w mul %x, 2
+	ret %m38
+@a39
+	%m39 =w mul %x, 1
+	ret %m39
+}
+
+# >>> driver
+# #include <assert.h>
+# extern int same(int, void *), apart(int, void *), few(int, void *), mixed(int, int *);
+# extern int self(int, void *), shared(int, int *), neg(int, void *);
+# int main(void) {
+# 	int i, j, a, k;
+# 	unsigned char c;
+# 	for (i=0; i<86; i++)
+# 		for (j=0; j<256; j++) {
+# 			c = j;
+# 			assert(same(i, &c) == (i == j));
+# 			if (i < 40)
+# 				assert(apart(i, &c) == (i == j ? i : 3 * j + i));
+# 			if (i < 3)
+# 				assert(few(i, &c) == (i == j));
+# 		}
+# 	for (i=0; i<40; i++) {
+# 		a = -1;
+# 		j = i % 5 == 4 ? (i + 3) * (i + 7) : i;
+# 		assert(mixed(i, &a) == j && a == (i % 5 == 4 ? j : -1));
+# 		if (i < 12)
+# 			assert(self(i, 0) == i);
+# 		a = i;
+# 		if (i < 30)
+# 			assert(shared(i, &a) == (i % 9 ? i + 7 : i * 100)
+# 				&& a == (i % 9 ? i + 7 : i));
+# 	}
+# 	for (i=-50; i<50; i++) {
+# 		k = i < -20 ? 0 : i > 19 ? 39 : i + 20;
+# 		assert(neg(i, 0) == i * (k * k % 13 + 1));
+# 	}
+# 	return 0;
+# }
+# <<<

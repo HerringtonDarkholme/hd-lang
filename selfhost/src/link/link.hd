@@ -7,7 +7,9 @@
 ##    collected, what each descriptor holds, which inits do nothing.
 ## 3. Optimize (`pkg.wasm_opt.module`), in an optimized build.
 ## 4. Lower counts, bulk operations and wide signatures to plain Wasm; then the
-##    optimizer's last passes, which expect the final code.
+##    optimizer's last passes, which expect the final code. For the native engine
+##    steps 3 and 4 do nothing but give each function its final type: its code is
+##    in the low-level IR (`pkg.low`), which that engine optimizes itself.
 ## 5. Encode each function once, make identical ones one, and number and write
 ##    the sections.
 ##
@@ -37,7 +39,8 @@ use pkg.link.origins
 use pkg.link.session
 use pkg.link.tiny
 use pkg.link.wide
-use pkg.link.write.{Linked, Options, write}
+use pkg.link.number.{Options, settle}
+use pkg.link.write.{Linked, write}
 use pkg.opt.builds.optimizes
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ends.{Calls, tidy_inlined}
@@ -95,19 +98,23 @@ pub fn link(input: Input) -> Result[Linked, string]:
         acyclic: l.p.acyclic,
         skipped,
         double: input.double,
-        reenters: input.reenters && input.session.is_none() && !l.p.checked(),
+        reenters: input.reenters && !input.native && input.session.is_none() && !l.p.checked(),
         limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
         # These read every body after the passes.
-        stays: !l.p.tools && hooks.is_none() && input.session.is_none(),
+        stays: !input.native && !l.p.tools && hooks.is_none() && input.session.is_none(),
         compares: input.compares,
     }
     optimize(&mut l, &settings)
-    # A fixture of a debug build shows each function's own code.
-    shown := match &input.entry:
-        .Fixture(_) => !l.p.optimized
-        _ => false
-    copied := optimizes() && !l.p.checked() && !shown
-    calls := lower(&mut l, copied)?
+    calls := if input.native:
+        wide.types(&mut l)?
+        Calls {}
+    else:
+        # A fixture of a debug build shows each function's own code.
+        shown := match &input.entry:
+            .Fixture(_) => !l.p.optimized
+            _ => false
+        copied := optimizes() && !l.p.checked() && !shown
+        lower(&mut l, copied)?
     l.m.check.width = .Some(wide.WIDTH)
     instead := if input.keeps.is_some(): calls.clone() else: Calls {}
     module.verify(&mut l.m, &"the last calls in place")
@@ -128,7 +135,9 @@ pub fn link(input: Input) -> Result[Linked, string]:
                     module.verify(&mut l.m, &"the session's imports")
                 .None => pass
         .None => pass
-    if optimizes() && l.p.optimized:
+    if input.native:
+        pass
+    else if optimizes() && l.p.optimized:
         module.finish(&mut l.m)
     else:
         module.jumps(&mut l.m)
@@ -154,7 +163,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
         sections: replace(&mut input.made.sections, []),
     }
     let mut base = replace(&mut l.base, .None)
-    let mut linked = write(&mut l, &options, base.as_mut())?
+    settled := settle(&mut l, &options)?
+    let mut linked = write(&l, settled, &options, base.as_mut())
     linked.entries = replace(&mut l.m.entries, [])
     match (base, replace(&mut input.keeps, .None)):
         (.Some(base), .Some((keys, head))) if !base.module.is_empty() =>
@@ -190,6 +200,7 @@ fn linker(input: &mut Input, r: &Runtime) -> Linker:
     let mut p = Program {
         runtime: r.clone(),
         memory64: input.memory64,
+        native: input.native,
         threads: input.threads,
         optimized: input.optimized,
         allocation_kinds: reports && !fixture,
@@ -305,12 +316,16 @@ fn settled(s: &Sym, placed: &List[u32]) -> Sym:
         _ => s.clone()
 
 # The optimizer's step. A build that is not optimized folds its inits'
-# constants too, for the bindings that then need no store and no teardown.
+# constants too, for the bindings that then need no store and no teardown, and so
+# does a native one, for which that is all.
 fn optimize(l: &mut Linker, settings: &Settings) -> void:
     l.m.roots = [for (_, id) in &l.exports => id]
     l.m.kept = l.retained.clone()
     l.m.roots.extend(l.retained.clone())
     inits.settle(l, settings)
+    if l.p.native:
+        l.reach()
+        return
     if optimizes() && l.p.optimized:
         next := l.data.len()
         l.m.records = records(next)
