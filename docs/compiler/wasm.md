@@ -512,7 +512,8 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   `ClosureToFn` whose evidence says so, an `EnvOf` in the frame in the link's
   copy; `pkg.own.frame` rule 8)
   is the same object in a slot of that frame, with count and descriptor
-  words zero, so every retain and release of it skips it as a static
+  words zero. The link's copy states no count of it
+  (`selfhost/src/memory/lent.hd`), and a callee's count skips it as a static
   object's; its captures are stored with no count, and the ownership
   passes keep the captured locals alive over every use of it (as Swift's `partial_apply [on_stack]`).
 - **A `dyn Trait` value** is `(data, vtable)`. The data is always one

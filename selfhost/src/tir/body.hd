@@ -371,9 +371,6 @@ pub struct FrameObjects:
     pub store_count: List[u32]
     pub store_val: List[u32]
 
-pub fn no_frame_objects() -> FrameObjects:
-    FrameObjects { values: [], locals: [], store_count: [], store_val: [] }
-
 ## One reference-bearing fragment of a call's argument or result
 ## (`LoanSlot`): `arg` is the argument's position, or `NONE` for the
 ## result, and each path step a field (`false`) or a variant (`true`).
@@ -747,7 +744,7 @@ impl Body:
             .None
 
     ## One-pass forward classification of uncounted frame-promoted objects,
-    ## shared by `pkg.own.frame_cells` and `pkg.emit.own`.
+    ## shared by `pkg.own.frame_cells` and `pkg.memory.lent`.
     ##
     ## Cost: two linear passes over the body (per-local store counts, then
     ## forward value/local propagation). No walk per query and no chain-length

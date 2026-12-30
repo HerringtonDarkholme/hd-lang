@@ -876,6 +876,10 @@ target's address width.
 short loan, and a trait value made of a local reference. No `Retain` counts one,
 and it ends with a `LoanEnd`, as a local that holds one does.
 
+An object that lies in the function's frame has no count at all, nor does a copy
+of its address. The same pass takes out each count of one that the ownership
+passes stated, and a local that holds only those ends with a `LoanEnd`.
+
 **Control flow and cleanup**
 
 | Tag | Operands | Type rule |
