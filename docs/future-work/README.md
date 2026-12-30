@@ -18,6 +18,7 @@ Parked work is labelled `parked` on its own GitHub issue.
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
 - [The Back Half Holds Its Program In hd](BACK_HALF_IN_HD.md): stages name types and declarations by hash, so the driver keeps only bytes (#3384).
 - [Decimal](DECIMAL.md): the proposed `std.decimal` money type, with its checked package.
+- [Constant names in derived code](DERIVED-NAMES.md) proposes literal dispatch for ordinary templates.
 
 Better native performance is a goal. Native code comes from QBE, which reads
 the program's Wasm; the next step gives QBE lowered TIR
