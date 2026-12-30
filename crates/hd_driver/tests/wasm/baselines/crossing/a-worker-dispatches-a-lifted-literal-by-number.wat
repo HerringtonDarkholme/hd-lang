@@ -1301,7 +1301,7 @@
               i32.ge_u
               if
                 local.get $self.1
-                call $rt:release_ref
+                call $rt:release_known
               end
               local.get $t1
               i32.load $heap offset=32
