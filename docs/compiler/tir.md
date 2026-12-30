@@ -73,7 +73,7 @@ own `$.with` blocks.
   module's source, which `check_key(m)` covers.
 
 **The Check Stage Frame.** `hd_driver::selfhost` runs the checker as a job
-of the front stage (`selfhost/src/front.hd`), the job
+of the front stage (`selfhost/src/front/`), the job
 `check M` of the frame of
 [docs/compiler/resolution.md §4.13](resolution.md#413-the-stage-frame).
 The job first asks for the module's row or entry by its keys, and then
@@ -1275,8 +1275,10 @@ from the solver, so neither is checked again.
   bodies are generated in Wasm (`selfhost/src/emit`), outside TIR.
 - **11.** A `SwitchTag` with no default must have a case for every
   variant of its scrutinee's enum or optional. A `SwitchInt` must have a
-  default. Its cases are `(constant Ref, Block)` pairs, and a range is not
-  encoded; the structure generator emits this switch.
+  default. Its cases are `(constant Ref, Block)` pairs, each constant of the
+  type of its value, and a range is not encoded; the structure generator
+  emits this switch, and `opt/equal_chains.hd` makes one of a dense chain of
+  `==` tests. Either switch names each case once.
 - **13.** A `Builtin` choice's value is the `BuiltinImpl` plus one, 0 when the solver answered with none, or `u32::MAX` or
   `u32::MAX - 1` while the checker still holds it. A named impl must
   answer the callee's trait.

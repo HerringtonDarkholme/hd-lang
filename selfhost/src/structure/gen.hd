@@ -554,7 +554,11 @@ impl Gen:
 
     ## `SwitchTag` or `SwitchInt` of `v`, by `tag`.
     pub fn switch(&mut self, tag: u8, v: u32, index: usize, then: u32, other: u32, ty: u32) -> u32:
-        rec := self.b.record(&[word(index), then, other])
+        key := if tag == SWITCH_INT:
+            self.b.const_value(self.b.ty_of(v), u64(index))
+        else:
+            word(index)
+        rec := self.b.record(&[key, then, other])
         self.b.emit(tag, v, rec, ty, SYN)
 
     # A block of its one instruction, which never completes.

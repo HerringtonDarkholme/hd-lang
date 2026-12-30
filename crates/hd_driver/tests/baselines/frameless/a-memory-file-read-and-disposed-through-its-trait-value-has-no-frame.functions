@@ -3,7 +3,6 @@
 std/console/println#0 [string]
 std/rt.cycle/compact#0
 std/text/slice_out_of_bounds#0
-std/rt.alloc/class_of#0
 std/fs/impl MemoryFs.path#0
 std/core/string_to_bytes#0
 std/rt.cycle/push#0
@@ -21,7 +20,6 @@ std/meta/Structure.structure tuple.structure handle 0 5#0 [std.fs.StoredFile, st
 std/rt.cycle/scan#0
 std/path_posix_internal/file_name#0
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [string]
-std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u64]
@@ -53,12 +51,12 @@ std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/path/derive Eq for Dialect.eq#0
 std/meta/Structure.structure tuple.structure handle 0 3#2 [std.fs.StoredFile, usize]
-std/rt.cycle/keep#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [u64, *std.fs.StoredFile]
 std/fs/impl FsWrite for MemoryFs.write_text#0
 std/fs/impl FsWrite for MemoryFs.write_text#0.poll
 std/fs/impl FsWrite for MemoryFs.write_text#0.drop
+std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/text/replace_text#0
 std/fs/memory_link_target#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, u32]
@@ -127,6 +125,7 @@ std/fs/impl MemoryFs.file_at#0
 std/fs/memory_unescape#0
 std/meta/Structure.structure tuple.structure handle 0 3#0 [std.fs.StoredFile, usize]
 std/path/Dialect.structure walk#0 [std.core.EqualWalker[std.path.Dialect, &()]]
+std/rt.alloc/free#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [string, string]
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -151,10 +150,12 @@ std/fs/FsRead.open#0.poll
 std/fs/FsRead.open#0.drop
 std/fs/FsRead.open#0
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/collections.list/impl[T < Clone] List[T] #2.slice#0 [string]
 std/rt.alloc/extend#0
 std/meta/Structure.structure tuple.structure handle 0 2#1 [std.fs.StoredFile, std.fs.FileId]
 std/rt.cycle/release#0
+std/rt.cycle/hold_room_slow#0
 std/collections.map/impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index#0 [u64, *std.fs.StoredFile]
 std/meta/Structure.structure tuple.structure members 0#1 [std.fs.StoredFile]
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0.poll
@@ -173,7 +174,6 @@ std/collections.list/impl[T] FromIterator[T] for List[T].from_iter#0 [string, st
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [std.meta.Member]
 std/meta/Structure.structure tuple.structure handle 0 1#1 [std.fs.StoredFile, std.fs.EntryKind]
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.fs.StoredFile]
-std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [u64, *std.fs.StoredFile]
@@ -205,6 +205,7 @@ std/text/impl Iterator[string] for Split.next#0
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.bytes/string_from_buffer#0
+std/rt.alloc/alloc_large#0
 std/text/bytes_match#0
 std/fs/impl MemoryFs.resolve#0
 std/path_parts_internal/impl Cursor.separator#0
@@ -215,6 +216,7 @@ std/rt.alloc/allocation_pages#0
 std/fs/impl MemoryFs.file_above#0
 std/path_windows_internal/component_end#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.time.Timestamp]
+std/rt.alloc/alloc_from_span#0
 std/meta/Structure.structure tuple.structure handle 0#1 [std.fs.StoredFile]
 std/path_windows_internal/file_name#0
 std/rt.cycle/visit#0
@@ -360,7 +362,6 @@ std/text/replace_text#0
 std/fs/memory_link_target#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, u32]
 std/rt.alloc/release#0
-std/rt.alloc/block_of#0
 std/path_windows_internal/normalize#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.find_bucket#0 [u64, *std.fs.StoredFile]
 std/path_windows_internal/parent#0
@@ -399,6 +400,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, 
 std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
 std/fs/impl MemoryFs.file_at#0
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, std.fs.FileId]
@@ -413,9 +415,11 @@ std/collections.list/impl[T] List[T].pop#0 [string]
 std/fs/memory_child#0
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/collections.list/impl[T < Clone] List[T] #2.slice#0 [string]
 std/text/impl string.slice#0
 std/rt.cycle/release#0
+std/rt.cycle/hold_room_slow#0
 std/collections.map/impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index#0 [u64, *std.fs.StoredFile]
 std/meta/Structure.structure tuple.structure members 0#1 [std.fs.StoredFile]
 std/path/impl Path.file_name#0
@@ -429,7 +433,6 @@ std/path_posix_internal/components#0
 std/collections.list/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/text/impl string.contains#0
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.fs.StoredFile]
-std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T < Clone] List[T] #2.take#0 [string]
 std/path_windows_internal/separator#0
@@ -453,10 +456,12 @@ std/rt.hash/impl FoldHasher.write_long_str#0
 std/text/impl Iterator[string] for Split.next#0
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
+std/rt.alloc/alloc_large#0
 std/fs/impl MemoryFs.resolve#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, u32]
 std/fs/impl MemoryFs.file_above#0
+std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/collections.list/impl[T] List[T].push#0 [std.meta.Member]
@@ -520,14 +525,14 @@ rt:new/class-14
 rt:new/class-6
 rt:panic#15
 rt:panic#16
-rt:panic#17
 rt:path_is_windows
 rt:str_eq
 rt:release_spilled#3
-rt:panic#18
+rt:panic#17
 rt:prim/string_upper
 rt:prim/string_lower
 rt:bytes_index
+rt:panic#18
 rt:release_spilled#4
 rt:bytes_index_pair
 rt:entry_init

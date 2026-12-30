@@ -72,7 +72,7 @@ fn takers(cx: &mut Cx, b: &Body) -> List[u32]:
     out
 
 ## Whether coercion `i` lends a counted reference as a local one, or a
-## closure's value as an object made in the frame.
+## closure's or a trait value's value as an object made in the frame.
 pub fn lends_operand(cx: &mut Cx, b: &Body, i: usize) -> bool:
     if is_const(b.a[i]):
         return false

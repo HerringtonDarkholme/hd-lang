@@ -63,7 +63,6 @@ fn ordinary(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
 >   local $0 callback: fn() -> i32 [param read]
 >   %0 = Read borrow [$0] : fn() -> i32
 >   %1 = Call app/main/forward[$ Tag] (%0) : i32
->   %1 keeps %0
 >   %2 = Retain %1 Operation row #0 : ()
 >   %3 = Release %1 Operation row #2 : ()
 >   %4 = Retain %1 Operation operand 0 #0 : ()
@@ -123,7 +122,6 @@ fn empty(callback: fn() -> i32) -> i32:
 >   local $0 callback: fn() -> i32 [param read]
 >   %0 = Read borrow [$0] : fn() -> i32
 >   %1 = Call app/main/forward[$()] (%0) tail : i32
->   %1 keeps %0
 >   %2 = Retain %1 Operation operand 0 #0 : ()
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()

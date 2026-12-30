@@ -11,22 +11,14 @@ fn absent(value: string?) -> bool:
 >   %1 = Ref local frame [$0] : &(string?)
 >   %2 = Block - : ()
 >   %3 = Read borrow [*%1] : string?
->   %4 = ToArm #0 : never
->   %5 = Block - : never
->   %6 = ToArm #1 : never
->   %7 = Block - : never
->   %8 = SwitchTag %3 [#0 %5 %7] : never
->   %9 = Block - : never
->   %10 = Block 1:bool : bool
->   %11 = Block 0:bool : bool
->   %12 = Match %1 [%9 %10 %11] : bool
->   %13 = LoanEnd [%1] : ()
->   %14 = Intrinsic ParamOwned [0:i32] : bool
->   %15 = Drop [$0] : ()
->   %16 = Block - : ()
->   %17 = If %14 [%16 -] : ()
->   %18 = Release %19 Exit local $0 #2 : ()
->   %19 = Block %12 : bool
+>   %4 = Intrinsic TagMap [%3 1:u64 0:u64 0:u64 1:u64 0:u64] : bool
+>   %5 = LoanEnd [%1] : ()
+>   %6 = Intrinsic ParamOwned [0:i32] : bool
+>   %7 = Drop [$0] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $0 #2 : ()
+>   %11 = Block %4 : bool
 >   storage sub 0: $0 slot
 >   summary kept [] borrows [$0]
 
@@ -38,22 +30,14 @@ fn present(value: string?) -> bool:
 >   %1 = Ref local frame [$0] : &(string?)
 >   %2 = Block - : ()
 >   %3 = Read borrow [*%1] : string?
->   %4 = ToArm #0 : never
->   %5 = Block - : never
->   %6 = ToArm #1 : never
->   %7 = Block - : never
->   %8 = SwitchTag %3 [#0 %5 %7] : never
->   %9 = Block - : never
->   %10 = Block 0:bool : bool
->   %11 = Block 1:bool : bool
->   %12 = Match %1 [%9 %10 %11] : bool
->   %13 = LoanEnd [%1] : ()
->   %14 = Intrinsic ParamOwned [0:i32] : bool
->   %15 = Drop [$0] : ()
->   %16 = Block - : ()
->   %17 = If %14 [%16 -] : ()
->   %18 = Release %19 Exit local $0 #2 : ()
->   %19 = Block %12 : bool
+>   %4 = Intrinsic TagMap [%3 1:u64 0:u64 0:u64 0:u64 1:u64] : bool
+>   %5 = LoanEnd [%1] : ()
+>   %6 = Intrinsic ParamOwned [0:i32] : bool
+>   %7 = Drop [$0] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $0 #2 : ()
+>   %11 = Block %4 : bool
 >   storage sub 0: $0 slot
 >   summary kept [] borrows [$0]
 
@@ -95,16 +79,8 @@ fn generic[T < Eq](value: &(T?)) -> bool:
 >   %1 = NewVariant #0 [] : T?
 >   %2 = Drop [%1] : ()
 >   %3 = Read borrow [*$0] : T?
->   %4 = ToArm #0 : never
->   %5 = Block - : never
->   %6 = ToArm #1 : never
->   %7 = Block - : never
->   %8 = SwitchTag %3 [#0 %5 %7] : never
->   %9 = Block - : never
->   %10 = Block 1:bool : bool
->   %11 = Block 0:bool : bool
->   %12 = Match %0 [%9 %10 %11] : bool
->   %13 = Block %12 : bool
+>   %4 = Intrinsic TagMap [%3 1:u64 0:u64 0:u64 1:u64 0:u64] : bool
+>   %5 = Block %4 : bool
 >   summary kept []
 
 fn borrowed(value: &(string?)) -> bool:
@@ -117,17 +93,9 @@ fn borrowed(value: &(string?)) -> bool:
 >   %3 = Coerce %2 [Identity -] : &(string?)
 >   %4 = Block - : ()
 >   %5 = Read borrow [*%3] : string?
->   %6 = ToArm #0 : never
->   %7 = Block - : never
->   %8 = ToArm #1 : never
->   %9 = Block - : never
->   %10 = SwitchTag %5 [#0 %7 %9] : never
->   %11 = Block - : never
->   %12 = Block 1:bool : bool
->   %13 = Block 0:bool : bool
->   %14 = Match %3 [%11 %12 %13] : bool
->   %15 = Break L0 %14 : never
->   %16 = Block - : bool
->   %17 = Scope %16 [] : bool
->   %18 = Block %17 : bool
+>   %6 = Intrinsic TagMap [%5 1:u64 0:u64 0:u64 1:u64 0:u64] : bool
+>   %7 = Break L0 %6 : never
+>   %8 = Block - : bool
+>   %9 = Scope %8 [] : bool
+>   %10 = Block %9 : bool
 >   summary kept []

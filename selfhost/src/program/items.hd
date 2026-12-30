@@ -322,6 +322,7 @@ pub fn item_facts(
                     out.lowering = lowering(key)
                 .None => pass
             if call.builtin.is_some() && raw.flags & BODY == 0:
+                out.builtin = call.builtin
                 match item.sig():
                     .Some(sig) => out.reads = read_through(pool, sig)
                     .None => pass

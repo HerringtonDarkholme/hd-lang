@@ -2356,22 +2356,240 @@
 )
 == @build: release checked
 (module
-  (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
+  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
+    ;; 12 |     bytes := text.to_utf8()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 32
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 32
+    i32.sub
+    local.tee $out
+    global.set $stack
+    local.get $text.0
+    local.get $text.1
+    call $string_to_bytes
+    local.set $text.0
+    local.set $text.1
+    local.set $bytes.buffer.ptr
+    ;; 13 |     let mut out: List[u8] = []
+    i32.const 1
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
+    ;; 15 |     while at < bytes.len():
+    block
+      loop
+        local.get $at
+        local.get $text.0
+        i32.lt_u
+        i32.eqz
+        br_if 1
+    ;; 16 |         byte := bytes[at]
+        local.get $bytes.buffer.ptr
+        local.get $at
+        i32.add
+        i32.load8_u $heap
+        local.set $byte
+    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
+        block
+    ;; 16 |         byte := bytes[at]
+          local.get $byte
+    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
+          i32.const 37
+          i32.eq
+          if
+            local.get $at
+            i32.const 2
+            i32.add
+            local.get $text.0
+            i32.lt_u
+            if
+    ;; 18 |             out.push(bytes[at + 1] + bytes[at + 2])
+              local.get $at
+              i32.const 1
+              i32.add
+              local.tee $byte
+              local.get $text.0
+              i32.ge_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $bytes.buffer.ptr
+              local.get $byte
+              i32.add
+              i32.load8_u $heap
+              local.get $at
+              i32.const 2
+              i32.add
+              local.tee $byte
+              local.get $text.0
+              i32.ge_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $bytes.buffer.ptr
+              local.get $byte
+              i32.add
+              i32.load8_u $heap
+              i32.add
+              local.set $byte
+              local.get $capacity
+              local.get $out.len
+              i32.le_u
+              if
+                i32.const 1
+                i32.const -1
+                local.get $out.len
+                i32.sub
+                i32.gt_u
+                if
+                  call $rt:panic'3
+                  unreachable
+                end
+                local.get $out.len
+                i32.const 1
+                i32.add
+                local.set $t0
+                local.get $out
+                local.get $alignment
+                i32.store $heap
+                local.get $out
+                local.get $capacity
+                i32.store $heap offset=4
+                local.get $out
+                local.get $out.len
+                i32.store $heap offset=8
+                local.get $out
+                local.get $t0
+                call $"impl[T] List[T].reserve_for[u8]"
+                local.get $out
+                i32.load $heap
+                local.get $out
+                i32.load $heap offset=4
+                local.set $capacity
+                local.set $alignment
+              end
+              local.get $alignment
+              local.get $out.len
+              i32.add
+              local.get $byte
+              i32.store8 $heap
+              local.get $out.len
+              i32.const 1
+              i32.add
+              local.set $out.len
+    ;; 19 |             at += 3
+              local.get $at
+              i32.const 3
+              i32.add
+              local.set $at
+    ;; (no span)
+              br 2
+    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
+            end
+          end
+    ;; 21 |             out.push(byte)
+          local.get $capacity
+          local.get $out.len
+          i32.le_u
+          if
+            i32.const 1
+            i32.const -1
+            local.get $out.len
+            i32.sub
+            i32.gt_u
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            local.get $out.len
+            i32.const 1
+            i32.add
+            local.set $t0
+            local.get $out
+            local.get $alignment
+            i32.store $heap offset=16
+            local.get $out
+            local.get $capacity
+            i32.store $heap offset=20
+            local.get $out
+            local.get $out.len
+            i32.store $heap offset=24
+            local.get $out
+            i32.const 16
+            i32.add
+            local.get $t0
+            call $"impl[T] List[T].reserve_for[u8]"
+            local.get $out
+            i32.load $heap offset=16
+            local.get $out
+            i32.load $heap offset=20
+            local.set $capacity
+            local.set $alignment
+          end
+          local.get $alignment
+          local.get $out.len
+          i32.add
+          local.get $byte
+          i32.store8 $heap
+          local.get $out.len
+          i32.const 1
+          i32.add
+          local.set $out.len
+    ;; 22 |             at += 1
+          local.get $at
+          i32.const 1
+          i32.add
+          local.set $at
+    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
+        end
+    ;; 15 |     while at < bytes.len():
+        br 0
+      end
+    end
+    local.get $bytes.buffer.ptr
+    local.get $text.1
+    local.get $text.0
+    call $rt:release_spilled
+    ;; 23 |     out
+    local.get $alignment
+    local.get $capacity
+    local.get $out.len
+    ;; 12 |     bytes := text.to_utf8()
+    local.get $out
+    i32.const 32
+    i32.add
+    global.set $stack
+  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 36 |     decoded := decode(&escaped)
     i32.const 996 ;; &"ab%01"
@@ -2390,7 +2608,7 @@
     local.get $decoded.len
     i32.ge_u
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     i32.load8_u $heap offset=2
@@ -2507,7 +2725,7 @@
     local.get $decoded.len
     i32.ge_u
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     i32.load8_u $heap offset=1
@@ -2594,7 +2812,7 @@
     local.get $decoded.len
     i32.ge_u
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     local.get $decoded.buffer.ptr
@@ -2661,13 +2879,34 @@
       call $skipped_test
     end
   )
-  (func $past (param $text i32) (result i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $at i32)
+  (func $past (param $text i32) (result i32) (local $bytes.buffer.capacity i32) (local $bytes.buffer.ptr i32) (local $at i32)
     ;; 26 |     bytes := text.to_utf8()
     local.get $text
     i32.load $heap
     local.get $text
     i32.load $heap offset=4
+    local.set $text
+    local.tee $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $bytes.buffer.capacity
+      call $retain
+    else
+      call $skipped_test
+    end
+    local.get $bytes.buffer.capacity
+    local.get $text
     call $string_to_bytes
+    local.get $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $bytes.buffer.capacity
+      call $rt:release_ref
+    else
+      call $skipped_test
+    end
     local.set $text
     local.set $bytes.buffer.capacity
     local.set $bytes.buffer.ptr
@@ -2693,7 +2932,7 @@
     local.get $text
     i32.ge_u
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     local.get $bytes.buffer.ptr
@@ -2706,7 +2945,7 @@
     local.get $text
     call $rt:release_spilled
   )
-  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
+  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.capacity i32) (local $bytes.buffer.ptr i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -2714,222 +2953,7 @@
     i32.const 32
     i32.lt_u
     if
-      call $rt:panic'2
-      unreachable
-    end
-    global.get $stack
-    i32.const 32
-    i32.sub
-    local.tee $out
-    global.set $stack
-    local.get $text.0
-    local.get $text.1
-    call $string_to_bytes
-    local.set $text.0
-    local.set $text.1
-    local.set $bytes.buffer.ptr
-    ;; 13 |     let mut out: List[u8] = []
-    i32.const 0
-    i32.const 1
-    i32.const 1
-    call $room
-    local.set $out.buffer.ptr
-    ;; 15 |     while at < bytes.len():
-    block
-      loop
-        local.get $at
-        local.get $text.0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-    ;; 16 |         byte := bytes[at]
-        local.get $bytes.buffer.ptr
-        local.get $at
-        i32.add
-        i32.load8_u $heap
-        local.set $byte
-    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
-        block
-    ;; 16 |         byte := bytes[at]
-          local.get $byte
-    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
-          i32.const 37
-          i32.eq
-          if
-            local.get $at
-            i32.const 2
-            i32.add
-            local.get $text.0
-            i32.lt_u
-            if
-    ;; 18 |             out.push(bytes[at + 1] + bytes[at + 2])
-              local.get $at
-              i32.const 1
-              i32.add
-              local.tee $byte
-              local.get $text.0
-              i32.ge_u
-              if
-                call $rt:panic'1
-                unreachable
-              end
-              local.get $bytes.buffer.ptr
-              local.get $byte
-              i32.add
-              i32.load8_u $heap
-              local.get $at
-              i32.const 2
-              i32.add
-              local.tee $byte
-              local.get $text.0
-              i32.ge_u
-              if
-                call $rt:panic'1
-                unreachable
-              end
-              local.get $bytes.buffer.ptr
-              local.get $byte
-              i32.add
-              i32.load8_u $heap
-              i32.add
-              local.set $byte
-              local.get $capacity
-              local.get $out.len
-              i32.le_u
-              if
-                i32.const 1
-                i32.const -1
-                local.get $out.len
-                i32.sub
-                i32.gt_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
-                local.get $out.len
-                i32.const 1
-                i32.add
-                local.set $t0
-                local.get $out
-                local.get $out.buffer.ptr
-                i32.store $heap
-                local.get $out
-                local.get $capacity
-                i32.store $heap offset=4
-                local.get $out
-                local.get $out.len
-                i32.store $heap offset=8
-                local.get $out
-                local.get $t0
-                call $"impl[T] List[T].reserve_for[u8]"
-                local.get $out
-                i32.load $heap
-                local.get $out
-                i32.load $heap offset=4
-                local.set $capacity
-                local.set $out.buffer.ptr
-              end
-              local.get $out.buffer.ptr
-              local.get $out.len
-              i32.add
-              local.get $byte
-              i32.store8 $heap
-              local.get $out.len
-              i32.const 1
-              i32.add
-              local.set $out.len
-    ;; 19 |             at += 3
-              local.get $at
-              i32.const 3
-              i32.add
-              local.set $at
-    ;; (no span)
-              br 2
-    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
-            end
-          end
-    ;; 21 |             out.push(byte)
-          local.get $capacity
-          local.get $out.len
-          i32.le_u
-          if
-            i32.const 1
-            i32.const -1
-            local.get $out.len
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $out.len
-            i32.const 1
-            i32.add
-            local.set $t0
-            local.get $out
-            local.get $out.buffer.ptr
-            i32.store $heap offset=16
-            local.get $out
-            local.get $capacity
-            i32.store $heap offset=20
-            local.get $out
-            local.get $out.len
-            i32.store $heap offset=24
-            local.get $out
-            i32.const 16
-            i32.add
-            local.get $t0
-            call $"impl[T] List[T].reserve_for[u8]"
-            local.get $out
-            i32.load $heap offset=16
-            local.get $out
-            i32.load $heap offset=20
-            local.set $capacity
-            local.set $out.buffer.ptr
-          end
-          local.get $out.buffer.ptr
-          local.get $out.len
-          i32.add
-          local.get $byte
-          i32.store8 $heap
-          local.get $out.len
-          i32.const 1
-          i32.add
-          local.set $out.len
-    ;; 22 |             at += 1
-          local.get $at
-          i32.const 1
-          i32.add
-          local.set $at
-    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
-        end
-    ;; 15 |     while at < bytes.len():
-        br 0
-      end
-    end
-    local.get $bytes.buffer.ptr
-    local.get $text.1
-    local.get $text.0
-    call $rt:release_spilled
-    ;; 23 |     out
-    local.get $out.buffer.ptr
-    local.get $capacity
-    local.get $out.len
-    ;; 12 |     bytes := text.to_utf8()
-    local.get $out
-    i32.const 32
-    i32.add
-    global.set $stack
-  )
-  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
-    ;; 12 |     bytes := text.to_utf8()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 32
-    i32.lt_u
-    if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -2941,16 +2965,39 @@
     i32.load $heap
     local.get $text
     i32.load $heap offset=4
+    local.set $text
+    local.tee $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $bytes.buffer.capacity
+      call $retain
+    else
+      call $skipped_test
+    end
+    local.get $bytes.buffer.capacity
+    local.get $text
     call $string_to_bytes
+    local.get $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $bytes.buffer.capacity
+      call $rt:release_ref
+    else
+      call $skipped_test
+    end
     local.set $text
     local.set $bytes.buffer.capacity
     local.set $bytes.buffer.ptr
     ;; 13 |     let mut out: List[u8] = []
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
-    local.set $out.buffer.ptr
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 15 |     while at < bytes.len():
     block
       loop
@@ -2987,7 +3034,7 @@
               local.get $text
               i32.ge_u
               if
-                call $rt:panic'1
+                call $rt:panic'2
                 unreachable
               end
               local.get $bytes.buffer.ptr
@@ -3001,7 +3048,7 @@
               local.get $text
               i32.ge_u
               if
-                call $rt:panic'1
+                call $rt:panic'2
                 unreachable
               end
               local.get $bytes.buffer.ptr
@@ -3010,7 +3057,7 @@
               i32.load8_u $heap
               i32.add
               local.set $byte
-              local.get $capacity
+              local.get $out.buffer.capacity
               local.get $out.len
               i32.le_u
               if
@@ -3028,10 +3075,10 @@
                 i32.add
                 local.set $t0
                 local.get $out
-                local.get $out.buffer.ptr
+                local.get $alignment
                 i32.store $heap
                 local.get $out
-                local.get $capacity
+                local.get $out.buffer.capacity
                 i32.store $heap offset=4
                 local.get $out
                 local.get $out.len
@@ -3043,10 +3090,10 @@
                 i32.load $heap
                 local.get $out
                 i32.load $heap offset=4
-                local.set $capacity
-                local.set $out.buffer.ptr
+                local.set $out.buffer.capacity
+                local.set $alignment
               end
-              local.get $out.buffer.ptr
+              local.get $alignment
               local.get $out.len
               i32.add
               local.get $byte
@@ -3066,7 +3113,7 @@
             end
           end
     ;; 21 |             out.push(byte)
-          local.get $capacity
+          local.get $out.buffer.capacity
           local.get $out.len
           i32.le_u
           if
@@ -3084,10 +3131,10 @@
             i32.add
             local.set $t0
             local.get $out
-            local.get $out.buffer.ptr
+            local.get $alignment
             i32.store $heap offset=16
             local.get $out
-            local.get $capacity
+            local.get $out.buffer.capacity
             i32.store $heap offset=20
             local.get $out
             local.get $out.len
@@ -3101,10 +3148,10 @@
             i32.load $heap offset=16
             local.get $out
             i32.load $heap offset=20
-            local.set $capacity
-            local.set $out.buffer.ptr
+            local.set $out.buffer.capacity
+            local.set $alignment
           end
-          local.get $out.buffer.ptr
+          local.get $alignment
           local.get $out.len
           i32.add
           local.get $byte
@@ -3129,8 +3176,8 @@
     local.get $text
     call $rt:release_spilled
     ;; 23 |     out
-    local.get $out.buffer.ptr
-    local.get $capacity
+    local.get $alignment
+    local.get $out.buffer.capacity
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()
     local.get $out

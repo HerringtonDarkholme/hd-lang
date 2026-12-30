@@ -6,7 +6,6 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -142,27 +141,36 @@
   )
   (func $called (param $x i64) (result i32) (local $t0 i32)
     ;; 17 |     holds(fn(): x > 0)
-    i32.const 16
-    i32.const 0
-    call $rt:new/class-2
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
     local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     i32.const 1
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $t0
     local.get $x
-    i64.store $heap offset=8
+    i64.store $heap offset=16
     local.get $t0
+    i32.const 8
+    i32.add
     call $holds'1
     local.get $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_known
-      end
-    end
+    i32.const 24
+    i32.add
+    global.set $stack
   )
 )

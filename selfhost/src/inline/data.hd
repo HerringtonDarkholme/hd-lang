@@ -177,7 +177,7 @@ fn narrow(b: &mut Body, index: &mut Statics, i: usize) -> void:
     let arm = cases[last]
     let k: usize = 0
     while k + 1 < last:
-        if u64(cases[k]) == bits & 0xFFFFFFFF:
+        if b.int_case(cases[k]) == bits:
             arm = cases[k + 1]
             break
         k += 2

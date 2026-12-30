@@ -405,6 +405,11 @@ pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
     b.exits.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
     b.exit_empty = firsts(new_of, &b.exit_empty)
     b.exit_empty.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
+    # Only the last lowering writes these two.
+    if !b.relations.is_empty():
+        b.relations = firsts(new_of, &b.relations)
+    if !b.text_tests.is_empty():
+        b.text_tests = pairs(new_of, &b.text_tests)
     # Its words name rows by distance; the last pass finds them.
     b.pointers = Pointers {}
     # The side rows.
