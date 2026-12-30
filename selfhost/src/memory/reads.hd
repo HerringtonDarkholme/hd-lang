@@ -74,20 +74,19 @@ pub fn run(
     functions: &List[Convention],
     blocks: bool,
 ) -> Result[void, string]:
+    let mut reads: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] == tag.READ && (blocks || may_name(b, f, i)):
+            reads.push(u32(i))
+    if reads.is_empty():
+        return .Ok(())
     let mut p = Pass { cx, b, f, still, kept, emptied: {}, drops: {}, orders: {}, tagged: {} }
     if blocks:
         p.ends()
     of := by_sub(p.b, functions)
-    for i in 0..u32(p.b.len()):
+    for r in &reads:
+        i := *r
         at := usize(i)
-        if p.b.tags[at] != tag.READ:
-            continue
-        # A register's value that is read whole from another, or whose uses
-        # take all of it, is no address but for what a pointer names.
-        if !blocks:
-            w := p.b.a[at]
-            if w & BARE_LOCAL != 0 || !f.part_only[at] && p.b.extra[usize(w) + 1] != ROOT_PTR:
-                continue
         let .Some(how) = of[usize(f.sub[at])] else:
             continue
         if f.part_only[at] && !how.framed && p.by_tag(i)?:
@@ -95,6 +94,13 @@ pub fn run(
         else if p.ends_there(i, how) || blocks && p.stays(i, how)?:
             p.b.b[at] |= READ_IN_PLACE
     .Ok(())
+
+# Whether read `i` of a body whose every type a register holds may give an address:
+# not one that is read whole from another register, nor one whose uses take all of
+# it, but for what a pointer names.
+fn may_name(b: &Body, f: &Facts, i: usize) -> bool:
+    w := b.a[i]
+    w & BARE_LOCAL == 0 && (f.part_only[i] || b.extra[usize(w) + 1] == ROOT_PTR)
 
 impl['a] Pass['a]:
     # Notes the values that some part leaves with zeros in its place, and

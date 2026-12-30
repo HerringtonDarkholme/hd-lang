@@ -81,7 +81,8 @@ pub struct Facts:
     ## (`own::storage::RecursiveBindings`).
     pub recursive: Map[u32, bool]
     pub self_local: Map[u32, u32]
-    ## Whether some instruction gives, finds or makes a provider or a context.
+    ## Whether some instruction may give, find or make a provider or a context:
+    ## what [`facts`] leaves to who wrote them.
     pub provides: bool
     ## A number past every anchor the body names.
     pub anchor_len: u32
@@ -214,12 +215,9 @@ pub fn facts(b: &Body) -> Facts:
             row := b.record(b.b[i])
             for c in row[0]..row[0] + row[1]:
                 captured[(b.a[i], b.cap_local[usize(c)])] = true
-        else if t >= tag.GIVEN:
-            f.provides = true
-        part := part_root(b, i)
         slots(b, i, &mut words)
         # A value's end is a use here.
-        used := part_use(b, i)
+        let (part, used) = parts(b, i)
         for w in &words:
             if w.slot.is_block():
                 if b.tags.get(usize(w.value)) != .Some(tag.BLOCK):
@@ -281,6 +279,8 @@ fn own_params(b: &Body) -> List[u32]:
 ## binding declared with its closure, which nothing refers to in place
 ## (`RecursiveBindings::new`). Cost: the body and its capture rows.
 fn names(b: &Body, f: &mut Facts) -> void:
+    if b.sub_root.len() <= 1:
+        return
     let mut addressed: List[bool] = List::filled(b.local_ty.len(), false)
     for (_, capture) in &b.inlined.shared:
         addressed[usize(b.cap_local[usize(capture)])] = true
@@ -344,40 +344,30 @@ pub fn whole_local(b: &Body, i: usize) -> u32:
             if p.whole(): l else: NONE
         _ => NONE
 
-## The one value instruction `i` uses only to decide on its tag, to reach a
-## part of a variant or to end it, `NONE` for none.
-pub fn part_use(b: &Body, i: usize) -> u32:
+## The value that instruction `i` reads only a part of, and the one that it uses
+## only to decide on its tag, to reach a part of a variant or to end it: each `NONE`
+## for none.
+pub fn parts(b: &Body, i: usize) -> (u32, u32):
     t := b.tags[i]
-    if t == tag.SWITCH_TAG:
-        return b.a[i]
-    if t == tag.INTRINSIC && b.a[i] == tag.I_TAG_MAP:
-        return b.extra[usize(b.b[i]) + 1]
-    ends := t == tag.LOAN_END || t == tag.DROP
-    if !ends && t != tag.READ && t != tag.REF || b.a[i] & BARE_LOCAL != 0:
-        return NONE
+    if t != tag.READ && t != tag.REF && t != tag.DROP && t != tag.LOAN_END:
+        if t == tag.SWITCH_TAG:
+            return (b.a[i], b.a[i])
+        if t == tag.INTRINSIC && b.a[i] == tag.I_TAG_MAP:
+            return (NONE, b.extra[usize(b.b[i]) + 1])
+        return (NONE, NONE)
+    if b.a[i] & BARE_LOCAL != 0:
+        return (NONE, NONE)
     p := view(b, b.a[i])
     let .Value(v) = p.root else:
-        return NONE
-    if ends:
-        return v
+        return (NONE, NONE)
+    if t == tag.DROP || t == tag.LOAN_END:
+        return (NONE, v)
     if p.whole():
-        return NONE
-    match step(b.extra[p.from]):
+        return (NONE, NONE)
+    used := match step(b.extra[p.from]):
         .Variant(_) => v
         _ => NONE
-
-## The value instruction `i` reads only a part of, `NONE` for none.
-fn part_root(b: &Body, i: usize) -> u32:
-    if b.tags[i] == tag.SWITCH_TAG:
-        return b.a[i]
-    if b.tags[i] != tag.READ || b.a[i] & BARE_LOCAL != 0:
-        return NONE
-    p := view(b, b.a[i])
-    if p.whole() || p.has_deref(b):
-        return NONE
-    match p.root:
-        .Value(v) => v
-        _ => NONE
+    (if t == tag.READ && !p.has_deref(b): v else: NONE, used)
 
 tests:
     use std.testing.assert_equal

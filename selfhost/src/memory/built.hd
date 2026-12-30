@@ -16,7 +16,7 @@ use pkg.emit.layout.Cx
 use pkg.memory.homes.{IN_HOME, NAMES_ANOTHER}
 use pkg.memory.borrows.Convention
 use pkg.memory.ways
-use pkg.own.shape.is_loan_value
+use pkg.own.shape.is_lent
 use pkg.own.storage.IN_SLOT
 use pkg.tir.body.{Body, Built, Into, READ_IN_PLACE, STORED_IN, is_const}
 use pkg.tir.count.{AT_OPERATION, PART_RESULT}
@@ -106,7 +106,7 @@ impl['a] Pass['a]:
             p.whole()
             && self.fills.contains_key(&(sub, l))
             && self.f.declared[usize(l)] == i
-            && !is_loan_value(b, b.b[at])
+            && !is_lent(b, b.b[at])
             && self.f.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_RESULT, 0).is_none()
         )
         if fills: .Some(l) else: .None

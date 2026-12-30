@@ -65,6 +65,7 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
         return .Err("two functions of one sub-body")
     made_by := if asks.any(fn(a): a.inst.sub != 0): makers(b) else: []
     given := rows(link, b, asks, &made_by)?
+    provides := given.any
     let wants: Rows? = if link.verifies(): .Some(given.clone()) else: .None
     arguments.run(&mut link.cx, b, given)?
     match &wants:
@@ -82,7 +83,16 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
         match passes.check(&mut link.cx, b, &functions):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
+    let mut facts = facts
+    facts.provides = provides
     .Ok(Linked { facts, blocks, functions })
+
+# Whether an instruction of a tag may read a row: a scope, a read of a provider, a
+# context or a call.
+let ROWED: List[bool] = [for t in 0..tag.TAG_NAMES.len() => rowed(u8(t))]
+
+fn rowed(t: u8) -> bool:
+    t == tag.WITH || t == tag.CONTEXT_NEW || t == tag.PROVIDER_GET || has_footer(t)
 
 # What each function of `asks` takes for its row, and what its calls pass.
 fn rows(link: &mut Link, b: &Body, asks: &List[Ask], made_by: &List[u32]) -> Result[Rows, string]:
@@ -91,6 +101,8 @@ fn rows(link: &mut Link, b: &Body, asks: &List[Ask], made_by: &List[u32]) -> Res
     let mut values: List[u32] = []
     for i in 0..b.len():
         t := b.tags[i]
+        if !ROWED[usize(t)]:
+            continue
         if t == tag.WITH || t == tag.CONTEXT_NEW:
             out.any = true
             for k in 0..b.record_len(b.a[i]) / 2:
@@ -99,7 +111,7 @@ fn rows(link: &mut Link, b: &Body, asks: &List[Ask], made_by: &List[u32]) -> Res
                 context(link, b.ty[i], &mut out)
         else if t == tag.PROVIDER_GET:
             out.any = true
-        else if has_footer(t):
+        else:
             if t == tag.CALL_VALUE:
                 values.push(u32(i))
             match b.call_providers(i):

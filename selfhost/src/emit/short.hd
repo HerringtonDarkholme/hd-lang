@@ -29,7 +29,7 @@
 use std.collections.Set
 use pkg.emit.emitter.Em
 use pkg.emit.request.{CallKind, Target}
-use pkg.own.shape.{is_borrow, is_loan_value}
+use pkg.own.shape.{is_borrow, is_lent}
 use pkg.own.uses.{UseRows, use_rows}
 use pkg.tir.body.{Body, L_PARAM, READ_MOVE, REF_MUT, REF_TAKES, is_const, word}
 use pkg.tir.tag
@@ -446,7 +446,7 @@ fn decided_in_match(em: &mut Em, u: &Uses, o: u32, loan: &Loan, path: &Path) -> 
                 return false
         if b.tags[usize(j)] == tag.STORE:
             w := b.b[usize(j)]
-            if is_loan_value(&*b, w) || !is_const(w) && em.loans.contains_key(&w):
+            if is_lent(&*b, w) || !is_const(w) && em.loans.contains_key(&w):
                 return false
     for (first, s) in &before:
         if !quiet(em, u, first, s, path, &loan.own, first, m):

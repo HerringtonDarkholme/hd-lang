@@ -1066,7 +1066,7 @@ impl Em:
         for t in &b.local_ty:
             counts = counts || self.needs_drop(*t)
         for i in 0..b.len():
-            counts = counts || !is_lent_provider(b, u32(i)) && self.needs_drop(b.ty[i])
+            counts = counts || self.needs_drop(b.ty[i]) && !is_lent_provider(b, u32(i))
         self.counted_bodies[self.body_at] = counts
         counts
 

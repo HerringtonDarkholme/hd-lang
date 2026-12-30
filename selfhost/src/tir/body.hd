@@ -564,6 +564,9 @@ impl Body:
         let .Some(at) = self.call_footer(i) else:
             return .None
         kind := self.extra[at]
+        # Most calls pass none.
+        if kind == 0:
+            return .None
         if kind == 1:
             return .Pairs(self.extra[at + 1], self.extra[at + 2])
         if kind == 2:

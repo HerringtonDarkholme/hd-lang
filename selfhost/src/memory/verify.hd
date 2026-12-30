@@ -4,7 +4,7 @@
 ##
 ## Cost: linear in the body.
 use std.cmp.min
-use pkg.emit.facts.{Facts, facts, live_tail, part_use}
+use pkg.emit.facts.{Facts, facts, live_tail, parts}
 use pkg.emit.layout.Cx
 use pkg.memory.built.makes
 use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER, holds_blocks}
@@ -201,7 +201,7 @@ fn lasts(cx: &mut Cx, b: &Body) -> string?:
             v := op.value
             if is_const(v) || b.tags[usize(v)] != tag.READ || b.b[usize(v)] & READ_IN_PLACE == 0:
                 continue
-            if b.b[usize(v)] & READ_BY_TAG != 0 && part_use(b, i) != v:
+            if b.b[usize(v)] & READ_BY_TAG != 0 && parts(b, i)._1 != v:
                 return .Some("%$i takes all of %$v, which is read by its tag")
             blk := topo.blk[usize(v)]
             first := from[usize(v)]
