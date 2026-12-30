@@ -27,7 +27,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.slots.ptr i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t6 i32) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t14 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.slots.ptr i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t6 i32) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64)
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
     global.get $stack
     global.get $stack_limit
@@ -312,10 +312,6 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t14
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable
@@ -340,24 +336,20 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t14
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable
       end
       local.get $initial.used
       i32.const 672 ;; &bytes[8]
-      local.set $t14
-      local.get $t14
+      local.set $initial.size
+      local.get $initial.size
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
       i32.const 0
-      local.set $t14
+      local.set $initial.size
       i64.load $heap
       i32.const 0
-      local.set $t14
+      local.set $initial.size
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i64]"
@@ -372,7 +364,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $gmask i32) (local $overwrite i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 20 |         self.record(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -399,10 +391,6 @@
           i32.load $heap
           i32.const 2097152
           i32.and
-          local.get $overwrite
-          i32.const 2097152
-          i32.and
-          i32.ne
           if
             call $rt:panic'2
             unreachable
@@ -1293,7 +1281,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $gmask i32) (local $overwrite i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 16 |         self.assign(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -1322,10 +1310,6 @@
               i32.load $heap
               i32.const 2097152
               i32.and
-              local.get $overwrite
-              i32.const 2097152
-              i32.and
-              i32.ne
               if
                 call $rt:panic'2
                 unreachable
@@ -2391,10 +2375,6 @@
                   i32.load $heap
                   i32.const 2097152
                   i32.and
-                  local.get $self'3
-                  i32.const 2097152
-                  i32.and
-                  i32.ne
                   if
                     call $rt:panic'2
                     unreachable
@@ -3475,7 +3455,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $gmask i32) (local $overwrite i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 24 |         if self.len() != other.len():
     global.get $stack
     global.get $stack_limit
@@ -3500,10 +3480,6 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $overwrite
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable

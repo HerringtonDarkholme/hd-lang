@@ -1,0 +1,41 @@
+# test: a write through an alias panics while a method copied into its caller holds its receiver, a field of another receiver
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.call-loan, ref.excl.alias.conflict.
+use std.meta.inline
+
+struct Leaf:
+    n: i32
+
+struct Tree:
+    leaf: *mut Leaf
+    n: i32
+
+# What a call may do makes the loans of both receivers needed.
+@inline(.Never)
+fn touch(tree: *mut Tree, leaf: *mut Leaf) -> void:
+    tree.n += 1 # panic: borrow-conflict
+    leaf.n += 1
+
+impl Leaf:
+    @inline
+    fn grow(&mut self, tree: *mut Tree, leaf: *mut Leaf, aliased: bool) -> void:
+        self.n += 1
+        if aliased:
+            touch(tree, leaf)
+        self.n += 1
+
+impl Tree:
+    @inline
+    fn grow(&mut self, tree: *mut Tree, leaf: *mut Leaf, aliased: bool) -> void:
+        self.n += 1
+        self.leaf.grow(tree, leaf, aliased)
+        self.n += 1
+
+@inline(.Never)
+fn grown(it: *mut Tree, tree: *mut Tree, leaf: *mut Leaf, aliased: bool) -> void:
+    it.grow(tree, leaf, aliased)
+
+tests:
+    it("the tree is lent to the outer method"):
+        leaf := box(Leaf { n: 0 })
+        tree := box(Tree { leaf, n: 0 })
+        grown(tree, tree, leaf, true)

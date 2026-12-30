@@ -14,13 +14,18 @@
 ## instruction, by which the request names calls and loans.
 ##
 ## Cost: each pass is linear in the body and in the calls asked of it.
-use pkg.emit.request.{HELD, Inst, Link, PROMOTE_ARGS, ROOT, SUSPENDS}
+use pkg.emit.request.{HELD, Inst, Link, PROMOTE_ARGS, RETURNED_LOANS, ROOT, SUSPENDS}
 use pkg.memory.by_value
 use pkg.memory.by_value.Takes
 use pkg.memory.verify.check
+use pkg.opt.builds.verifies
+use pkg.own.pointer.enforce.{Answers, enforce}
+use pkg.own.pointer.packed.unpacked
+use pkg.own.pointer.verify.verify_enforced
 use pkg.tir.body.Body
+use pkg.tir.enforced.Enforced
 use pkg.tir.tag
-use pkg.tir.topo.subs
+use pkg.tir.topo.{Topology, subs}
 use pkg.types.intern.NONE
 
 ## What the link asks of one function of a body.
@@ -35,6 +40,8 @@ pub struct Ask['a]:
 pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[void, string]:
     if link.verifies() && twice(asks):
         return .Err("two functions of one sub-body")
+    # The references that lend are read as they were taken, so this comes first.
+    pointer_loans(link, b, asks)?
     let (calls, awaits) = (takes(link, b, asks), counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     if link.verifies():
@@ -88,6 +95,37 @@ fn counting(b: &Body, asks: &List[Ask]) -> List[u32]:
             .Some(.Instance(_)) => pass
             _ => out.push(u32(i))
     out
+
+# What the pointer loans and the accesses of each function of `b` do, from
+# which loans the program keeps and which types they may hold.
+fn pointer_loans(link: &Link, b: &mut Body, asks: &List[Ask]) -> Result[void, string]:
+    returned := link.on(RETURNED_LOANS)
+    # Without a loan, only an access of a type that one may hold has a row.
+    if asks.all(fn(a): a.inst.kept.is_empty() && a.inst.lent.is_empty()):
+        if !(returned && b.tags.contains(&tag.LOAN_BEGIN)):
+            return .Ok(())
+    facts := unpacked(b)
+    let none: *Enforced = box(Enforced {})
+    let mut enforced: List[*Enforced] = List::filled(facts.subs.len(), none)
+    checks := verifies() && link.verifies()
+    let mut topo = Topology {}
+    if checks:
+        topo.build(b)
+    for a in asks:
+        found := &facts.subs[usize(a.inst.sub)]
+        answers := Answers { kept: a.inst.kept.clone(), lent: a.inst.lent.clone(), returned }
+        rows := enforce(b, found, &answers, fn(def): is_object(link, def))
+        if checks:
+            errs := verify_enforced(b, &topo, found, &answers, fn(def): is_object(link, def), &rows)
+            match errs.first():
+                .Some(why) => return .Err("pointer loans: $why")
+                .None => pass
+        enforced[usize(a.inst.sub)] = box(rows)
+    b.enforced = enforced
+    .Ok(())
+
+fn is_object(link: &Link, def: u32) -> bool:
+    link.objects.contains(&link.paths.hash(def))
 
 # Whether two of `asks` are one sub-body.
 fn twice(asks: &List[Ask]) -> bool:

@@ -1,0 +1,59 @@
+## Instances with a loan or two, for the tests of what is decided for them and
+## of its verifier.
+use std.ops.FnMut
+use pkg.own.draft.Draft
+use pkg.own.pointer.cases.{Facts, OBJECT, begin, close, field_of, found, function, read, write}
+use pkg.own.pointer.enforce.{Answers, enforce}
+use pkg.tir.enforced.Enforced
+use pkg.own.pointer.found.Found
+use pkg.own.pointer.verify.verify_enforced
+use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, REF_MUT}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+
+pub struct Case:
+    pub body: Body
+    pub found: *Found
+    pub answers: Answers
+
+impl Case:
+    pub fn plan(&self) -> Enforced:
+        enforce(&self.body, &*self.found, &self.answers, fn(_def): false)
+
+    pub fn judged(&self, plan: &Enforced) -> List[string]:
+        topo := topology(&self.body)
+        verify_enforced(&self.body, &topo, &*self.found, &self.answers, fn(_def): false, plan)
+
+## The body that `f` writes. The program keeps the loans that `f` gives, each a
+## site and a step, and lends `OBJECT`, exclusively if `exclusive`.
+pub fn case(exclusive: bool, mut f: impl FnMut(&mut Draft, u32, u32) -> List[(u32, u32)]) -> Case:
+    let mut kept: List[(u32, u32)] = []
+    body := function(fn(d, p, q): kept = f(d, p, q))
+    let (rows, _) = found(&[body.clone()], &Facts {})
+    answers := Answers { kept, lent: [(OBJECT, exclusive, false)], returned: false }
+    Case { body, found: rows[0], answers }
+
+## `r := &mut p.0`, then a read and a write of `q.0` and with `waits` a
+## suspension, while `r` is lent.
+pub fn exclusive(waits: bool) -> Case:
+    case(true, fn(d, p, q):
+        r := field_of(d, p, REF_MUT)
+        l := begin(d, r, LOAN_EXCL)
+        read(d, q)
+        write(d, q)
+        if waits:
+            d.wait()
+        close(d, l, NONE)
+        [(r, 0)]
+    )
+
+## The same loan as a receiver's, shared until its call.
+pub fn two_phase(kept: bool) -> Case:
+    case(true, fn(d, p, q):
+        r := field_of(d, p, REF_MUT)
+        l := begin(d, r, 0)
+        read(d, q)
+        _ := begin(d, r, LOAN_ACTIVATE)
+        close(d, l, NONE)
+        if kept: [(r, 0)] else: []
+    )

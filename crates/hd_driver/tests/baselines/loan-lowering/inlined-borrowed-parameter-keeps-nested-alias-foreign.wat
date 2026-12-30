@@ -5,7 +5,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |         self.value += 1
     block
       local.get $self
@@ -34,10 +34,6 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t2
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable
@@ -48,7 +44,7 @@
         block
           local.get $self
           i32.load $heap
-          local.set $t2
+          local.set $t0
           br 0
         end
       end
@@ -58,7 +54,7 @@
       local.get $alias
       call $rt:release_known
     end
-    local.get $t2
+    local.get $t0
   )
 )
 == @build: checked
@@ -67,7 +63,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |         self.value += 1
     block
       local.get $self
@@ -96,10 +92,6 @@
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t2
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable
@@ -110,7 +102,7 @@
         block
           local.get $self
           i32.load $heap
-          local.set $t2
+          local.set $t0
           br 0
         end
       end
@@ -120,7 +112,7 @@
       local.get $alias
       call $rt:release_known
     end
-    local.get $t2
+    local.get $t0
   )
 )
 == @build: release

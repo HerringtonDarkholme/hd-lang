@@ -8,7 +8,7 @@
 ## only moved must keep its content.
 use pkg.own.pointer.facts.{Access, Crossed, Object, Origin}
 use pkg.own.pointer.found.{Facts, Found, Global}
-use pkg.own.pointer.loans.Loan
+use pkg.own.pointer.loans.{Guards, Loan}
 use pkg.tir.body.{Body, Pointers, word}
 use pkg.types.intern.NONE
 
@@ -18,6 +18,9 @@ let CROSSES: u32 = 2
 let LABELED: u32 = 4
 let ERASED: u32 = 8
 let LENDS: u32 = 16
+let KEYED: u32 = 32
+let UNSHARED: u32 = 64
+let ARGUMENT: u32 = 128
 
 # The bits of a loan's first word.
 let ESCAPES: u32 = 1
@@ -27,6 +30,7 @@ let IS_REF: u32 = 8
 let LAST: u32 = 16
 let WHOLE: u32 = 32
 let SCOPED: u32 = 64
+let INLINED: u32 = 128
 
 struct Packer:
     out: Pointers = Pointers {}
@@ -65,6 +69,12 @@ impl Packer:
             self.put(*row - last)
             last = *row
 
+    fn pairs(&mut self, rows: &List[(u32, u32)]) -> void:
+        self.put(word(rows.len()))
+        for (a, b) in rows:
+            self.put(a)
+            self.put(b)
+
     fn object(&mut self, object: Object) -> void:
         match object:
             .Of(ty) =>
@@ -98,6 +108,9 @@ impl Packer:
             (a.label != 0, LABELED),
             (a.erased.is_some(), ERASED),
             (!a.lends.is_empty(), LENDS),
+            (!a.keys.is_empty(), KEYED),
+            (a.unshared, UNSHARED),
+            (a.argument, ARGUMENT),
         ]:
             if on:
                 bits = bits | bit
@@ -105,6 +118,9 @@ impl Packer:
         self.put(bits)
         if crosses:
             self.crossed(&a.crossed)
+        # One a step; `NONE` is 0.
+        for key in &a.keys:
+            self.put((*key).wrapping_add(1))
         if a.label != 0:
             self.put(a.label)
         match a.erased:
@@ -126,10 +142,11 @@ impl Packer:
             (l.writes, LAST),
             (l.whole.is_some(), WHOLE),
             (l.scope.is_some(), SCOPED),
+            (l.inlined, INLINED),
         ]:
             if on:
                 bits = bits | bit
-        for n in [l.at, l.from, l.to, bits]:
+        for n in [l.at, l.begin - l.at, l.from, l.to, bits, l.key.wrapping_add(1)]:
             self.put(n)
         self.crossed(&l.crossed)
         match l.whole:
@@ -172,15 +189,22 @@ pub fn packed(facts: &Facts) -> Pointers:
         p.put(word(f.loans.len()))
         for l in &f.loans:
             p.loan(l)
+        p.put(word(f.guards.len()))
+        for g in &f.guards:
+            for n in [g.begin, g.from, g.to]:
+                p.put(n)
+        p.pairs(&f.activations)
+        p.put(f.keys)
+        p.pairs(&f.counters)
         p.rows(&f.calls)
         p.rows(&f.waits)
     p.out
 
-struct Unpacker:
-    b: *Body
+struct Unpacker['t]:
+    b: &'t Body
     at: usize = 0
 
-impl Unpacker:
+impl['t] Unpacker['t]:
     fn next(&mut self) -> u32:
         n := self.b.pointers.words[self.at]
         self.at += 1
@@ -202,6 +226,13 @@ impl Unpacker:
             out.push(last)
         out
 
+    fn pairs(&mut self) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        for _ in 0..self.next():
+            first := self.next()
+            out.push((first, self.next()))
+        out
+
     fn object(&mut self) -> Object:
         if self.next() == 0: .Of(self.ty()) else: .Behind(self.def_())
 
@@ -221,9 +252,18 @@ impl Unpacker:
     fn access(&mut self, last: u32) -> Access:
         at := last + self.next()
         bits := self.next()
-        let mut out = Access { at, node: self.b.syn[usize(at)], writes: bits & WRITES != 0 }
+        let mut out = Access {
+            at,
+            node: self.b.syn[usize(at)],
+            writes: bits & WRITES != 0,
+            unshared: bits & UNSHARED != 0,
+            argument: bits & ARGUMENT != 0,
+        }
         if bits & CROSSES != 0:
             out.crossed = self.crossed()
+        if bits & KEYED != 0:
+            for _ in 0..out.crossed.steps.len():
+                out.keys.push(self.next().wrapping_sub(1))
         if bits & LABELED != 0:
             out.label = self.next()
         if bits & ERASED != 0:
@@ -236,9 +276,11 @@ impl Unpacker:
 
     fn loan(&mut self) -> Loan:
         at := self.next()
+        begin := at + self.next()
         from := self.next()
         to := self.next()
         bits := self.next()
+        key := self.next().wrapping_sub(1)
         crossed := self.crossed()
         let whole: Object? = if bits & WHOLE != 0: .Some(self.object()) else: .None
         let scope: (u32, u32)? = .None
@@ -247,6 +289,7 @@ impl Unpacker:
             scope = .Some((first, self.next()))
         Loan {
             at,
+            begin,
             from,
             to,
             escapes: bits & ESCAPES != 0,
@@ -256,6 +299,8 @@ impl Unpacker:
             crossed,
             writes: bits & LAST != 0,
             whole,
+            key,
+            inlined: bits & INLINED != 0,
             scope,
         }
 
@@ -268,6 +313,13 @@ impl Unpacker:
             out.accesses.push(access)
         for _ in 0..self.next():
             out.loans.push(self.loan())
+        for _ in 0..self.next():
+            begin := self.next()
+            from := self.next()
+            out.guards.push(Guards { begin, from, to: self.next() })
+        out.activations = self.pairs()
+        out.keys = self.next()
+        out.counters = self.pairs()
         out.calls = self.rows()
         out.waits = self.rows()
         out
@@ -281,7 +333,7 @@ impl Unpacker:
         out
 
 ## The facts [`packed`] put in `b`. Cost: the facts.
-pub fn unpacked(b: *Body) -> Facts:
+pub fn unpacked(b: &Body) -> Facts:
     if b.pointers.words.is_empty():
         return Facts { subs: [for _ in 0..b.sub_root.len() => Found {}] }
     let mut r = Unpacker { b }
@@ -311,13 +363,21 @@ tests:
         let mut b = d.body()
         # Rows are in order; a loan's first word may go back.
         accesses := [
-            Access { at: 1, node: b.syn[1], writes: true, crossed: crossed(.Local(3)) },
+            Access {
+                at: 1,
+                node: b.syn[1],
+                writes: true,
+                crossed: crossed(.Local(3)),
+                keys: [NONE, 4],
+                unshared: true,
+            },
             Access {
                 at: 2,
                 node: b.syn[2],
                 writes: false,
                 crossed: crossed(.Global(70, 12)),
                 label: 5,
+                argument: true,
                 erased: .Some(71),
             },
             Access {
@@ -330,6 +390,7 @@ tests:
         loan := fn(at: u32, whole: Object?, scope: (u32, u32)?) -> Loan:
             Loan {
                 at,
+                begin: at + 2,
                 from: at + 1,
                 to: at + 3,
                 escapes: at == 4,
@@ -339,11 +400,17 @@ tests:
                 crossed: crossed(.None),
                 writes: at == 4,
                 whole,
+                key: if at == 4: 3 else: NONE,
+                inlined: at == 4,
                 scope,
             }
         found := Found {
             accesses,
             loans: [loan(4, .Some(.Of(12)), .None), loan(2, .None, .Some((1, 7)))],
+            guards: [Guards { begin: 5, from: 1, to: 8 }],
+            activations: [(7, 1)],
+            keys: 5,
+            counters: [(2, 9)],
             calls: [0, 5, 6],
             waits: [7],
         }
@@ -357,8 +424,8 @@ tests:
         assert_equal(made.types.clone(), [12, 11])
         assert_equal(made.defs.clone(), [70, 72, 71])
         b.pointers = made
-        assert_equal(unpacked(box(b)), facts)
+        assert_equal(unpacked(&b), facts)
 
     it("a body with no facts has no words"):
         b := draft().body()
-        assert_equal(packed(&unpacked(box(b))), Pointers {})
+        assert_equal(packed(&unpacked(&b)), Pointers {})

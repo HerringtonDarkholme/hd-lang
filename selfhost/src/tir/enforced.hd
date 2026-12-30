@@ -1,0 +1,147 @@
+## Which accesses of one instance need a check, for what, and which loans it
+## takes and ends: the answers of `pkg.own.pointer.enforce`, that each backend
+## only translates. They name instructions, locals and places of the body. How
+## an object keeps the state of its loans is the backend's.
+##
+## An access is one of a crossing: an object that a place goes through or
+## lends, or that a forwarded value points to.
+use pkg.types.intern.NONE
+
+## The object that a crossing is of.
+@derive(Eq, Debug)
+pub enum Reach:
+    ## The one that holds a local, in which the place starts.
+    Cell(local: u32)
+    ## That of a top-level binding, in which the place starts.
+    Binding(def: u32)
+    ## The object of the `*T` at the first `steps` steps of the place of
+    ## instruction `read`, from which the access's root value was read.
+    Read(read: u32, steps: u32)
+    ## The object of the `*T` at the first `steps` steps of the access's place.
+    Step(steps: u32)
+    ## The object of the `*T` that the access gives, all `steps` steps of its
+    ## place, which a loan lends whole.
+    Whole(steps: u32)
+    ## The object of the trait value that the access goes through, at `steps`
+    ## steps: none where its data address is 0.
+    Erased(steps: u32)
+    ## The object of the `*T` that the value lent is. A pass put it in the
+    ## place of the read, so its check is at the `LoanBegin`.
+    Value
+
+## Why a crossing needs no check.
+@derive(Eq, Debug)
+pub enum Why:
+    ## No loan that the program keeps may hold an object of its type.
+    NoLoan
+    ## It reads, and each loan that may hold such an object is shared.
+    OnlyShared
+    ## It makes the object, which no reference reaches yet.
+    Makes
+    ## The top-level binding is no object in this program.
+    NoObject
+
+## What a crossing requires of its object, but for the loans that the function
+## took itself through the same pointer.
+@derive(Eq, Debug)
+pub enum Needs:
+    Nothing(why: Why)
+    ## That no exclusive loan holds it.
+    NoExclusive
+    ## That no loan holds it.
+    NoLoans
+
+impl Needs:
+    pub fn any(&self) -> bool:
+        match self:
+            .Nothing(_) => false
+            _ => true
+
+@derive(Eq, Debug)
+pub struct Crossing:
+    ## The instruction that checks: the access, or for a value the `LoanBegin`.
+    pub at: u32
+    pub reach: Reach
+    ## The object's type, and whether the access writes it.
+    pub object: u32
+    pub writes: bool
+    pub needs: Needs
+    ## The pointer it goes through, by its place in `keys`, or `NONE` for one
+    ## that no loan of the function goes through.
+    pub key: u32 = NONE
+    ## A loan takes its object.
+    pub held: bool = false
+
+## What a loan forbids.
+@derive(Eq, Debug)
+pub enum Kind:
+    Shared
+    Exclusive
+    ## Shared until its activation, then exclusive.
+    TwoPhase
+    ## The loans that a call hands on with its result.
+    Handed
+
+## One object's loan: the crossing that found the object, `NONE` for `Handed`.
+@derive(Eq, Debug)
+pub struct Hold:
+    pub crossing: u32
+    pub kind: Kind
+    pub key: u32 = NONE
+
+## What `LoanBegin` `begin` takes: `holds[first..last]`, the last object of the
+## place first. It may hold them at the instructions `from..to`.
+@derive(Eq, Debug)
+pub struct Loan:
+    pub begin: u32
+    pub first: u32
+    pub last: u32
+    pub from: u32
+    pub to: u32
+
+## `LoanBegin` `at`, which activates a two-phase loan: `hold` becomes exclusive,
+## or for `NONE` the program needs no loan, and only the object of `crossing`
+## is checked once more.
+@derive(Eq, Debug)
+pub struct Activation:
+    pub at: u32
+    pub crossing: u32
+    pub hold: u32
+
+## A pointer that loans of the function go through, which count.
+@derive(Eq, Debug)
+pub struct Key:
+    ## Whether the count has to be exact: it may hold as many shared loans as
+    ## the state of an object counts itself, or two exclusive ones, as
+    ## `&mut p.a` and `&mut p.b` are while that state has one flag.
+    pub exact: bool
+    ## The local that holds the count, which closures share, or `NONE`.
+    pub counter: u32 = NONE
+
+## All in the order of the instructions they name.
+@derive(Eq, Debug)
+pub struct Enforced:
+    pub crossings: List[Crossing] = []
+    pub loans: List[Loan] = []
+    pub holds: List[Hold] = []
+    pub activations: List[Activation] = []
+    ## The loans that end where a suspension's cancelled way out begins, on
+    ## which there is no `LoanClose`: each suspension with a place in `loans`.
+    pub cancels: List[(u32, u32)] = []
+    pub keys: List[Key] = []
+
+impl Enforced:
+    ## Where the crossings of instruction `i` start.
+    pub fn crossings_at(&self, i: u32) -> usize:
+        self.crossings.partition_point(fn(c): c.at < i)
+
+    pub fn loan_of(&self, begin: u32) -> Loan?:
+        k := self.loans.partition_point(fn(l): l.begin < begin)
+        if k < self.loans.len() && self.loans[k].begin == begin: .Some(self.loans[k]) else: .None
+
+    pub fn activation(&self, at: u32) -> Activation?:
+        k := self.activations.partition_point(fn(a): a.at < at)
+        if k < self.activations.len() && self.activations[k].at == at:
+            .Some(self.activations[k])
+        else:
+            .None

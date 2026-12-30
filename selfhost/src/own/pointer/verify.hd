@@ -1,0 +1,363 @@
+## Verifies what [`enforce`](pkg.own.pointer.enforce) decided for an instance,
+## against the facts of its body and the program's answers and not against the
+## pass:
+##
+## - every object that an access crosses or lends has one row, which reaches
+##   that object;
+## - a row that checks nothing has a reason that holds, and one that checks
+##   less than its access does is a loan's whose activation checks the rest;
+## - every loan that the program keeps is taken at its `LoanBegin`, by the
+##   crossing that it is on and as strong as it is, and no other is;
+## - a suspension ends all that it may hold (`pkg.tir.owned.loans`), so with
+##   the body's own rule each loan ends on every way out;
+## - what an own count has to hold fits it.
+##
+## Cost: the rows and the loans once, a binary search each, and the walk of
+## [`held_at_waits`] in a body that has a suspension and a loan.
+use std.collections.Set
+use std.ops.Fn
+use pkg.own.pointer.decide.WHOLE_STEP
+use pkg.own.pointer.enforce.{Answers, FULL}
+use pkg.tir.enforced.{Crossing, Enforced, Kind, Needs, Reach, Why}
+use pkg.own.pointer.facts.{Access, READ_STEP, ROOT_STEP}
+use pkg.own.pointer.found.Found
+use pkg.own.pointer.loans.Loan as Site
+use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_RESULT, word}
+use pkg.tir.owned.loans.held_at_waits
+use pkg.tir.tag.{LOAN_BEGIN, READ, REF}
+use pkg.tir.topo.{Topology, view}
+use pkg.types.intern.NONE
+
+struct Verify['t]:
+    b: &'t Body
+    found: &'t Found
+    plan: &'t Enforced
+    kept: Set[(u32, u32)]
+    may: Map[(u32, bool), bool]
+    # The crossings whose activation checks what a write needs.
+    activated: Set[u32]
+    errs: List[string] = []
+
+## The findings in `plan`, of the instance of the facts `found` in `b`.
+pub fn verify_enforced(
+    b: &Body,
+    topo: &Topology,
+    found: &Found,
+    answers: &Answers,
+    object: impl Fn(u32) -> bool,
+    plan: &Enforced,
+) -> List[string]:
+    let mut v = Verify { b, found, plan, kept: Set::new(), may: {}, activated: Set::new() }
+    v.kept.extend(answers.kept.clone())
+    for (ty, exclusive, erased) in &answers.lent:
+        v.may[(ty, erased)] = exclusive
+    if !v.in_order():
+        return v.errs
+    v.holds()
+    v.activations()
+    if answers.lent.is_empty():
+        if !v.kept.is_empty() || !plan.crossings.is_empty():
+            v.err("an instance that reaches no lent type has rows or loans")
+    else:
+        v.accesses(object)
+        v.loans()
+    if answers.returned:
+        for g in &found.guards:
+            if plan.loan_of(g.begin).is_none():
+                v.err("the loans that %${b.a[usize(g.begin)]} hands on are not taken")
+    v.keys()
+    v.waits(topo)
+    v.errs
+
+impl['t] Verify['t]:
+    fn err(&mut self, what: string) -> void:
+        self.errs.push(what)
+
+    # The rows are in order and name one another; the rest reads them so.
+    fn in_order(&mut self) -> bool:
+        p := self.plan
+        let mut sound = true
+        for k in 1..p.crossings.len():
+            sound = sound && p.crossings[k - 1].at <= p.crossings[k].at
+        for k in 1..p.loans.len():
+            sound = sound && p.loans[k - 1].begin < p.loans[k].begin
+        for k in 1..p.activations.len():
+            sound = sound && p.activations[k - 1].at < p.activations[k].at
+        for k in 1..p.cancels.len():
+            sound = sound && p.cancels[k - 1]._0 <= p.cancels[k]._0
+        for c in &p.crossings:
+            sound = sound && (c.key == NONE || usize(c.key) < p.keys.len())
+        for l in &p.loans:
+            sound = sound && l.first < l.last && usize(l.last) <= p.holds.len()
+        for h in &p.holds:
+            sound = sound && (h.key == NONE || usize(h.key) < p.keys.len())
+            sound = sound && (h.kind == .Handed || usize(h.crossing) < p.crossings.len())
+        for a in &p.activations:
+            sound = sound && usize(a.crossing) < p.crossings.len()
+            sound = sound && (a.hold == NONE || usize(a.hold) < p.holds.len())
+        for (_, l) in &p.cancels:
+            sound = sound && usize(l) < p.loans.len()
+        if !sound:
+            self.err("the rows are out of order or name none")
+        sound
+
+    # A hold is on its crossing's object, through its pointer.
+    fn holds(&mut self) -> void:
+        p := self.plan
+        for h in &p.holds:
+            if h.kind == .Handed:
+                continue
+            c := &p.crossings[usize(h.crossing)]
+            if !c.held || c.key != h.key:
+                self.err("the crossing of a hold at %${c.at} is not its own")
+
+    fn activations(&mut self) -> void:
+        p := self.plan
+        let mut exclusive: Set[u32] = Set::new()
+        for a in &p.activations:
+            i := usize(a.at)
+            c := &p.crossings[usize(a.crossing)]
+            site := if c.reach == .Value: self.b.a[usize(c.at)] else: c.at
+            activates := self.b.tags[i] == LOAN_BEGIN && self.b.b[i] & LOAN_ACTIVATE != 0
+            if !activates || self.b.a[i] != site:
+                self.err("%${a.at} is no activation of the loan of %$site")
+            _ := self.activated.insert(a.crossing)
+            if a.hold != NONE:
+                h := &p.holds[usize(a.hold)]
+                if h.kind != .TwoPhase || h.crossing != a.crossing || !exclusive.insert(a.hold):
+                    self.err("%${a.at} activates a hold that is not its own")
+        for k in 0..p.holds.len():
+            if p.holds[k].kind == .TwoPhase && !exclusive.contains(&word(k)):
+                self.err("nothing activates hold $k")
+
+    # Each access has a row an object, in the order of its place's steps
+    # after the whole object it lends.
+    fn accesses(&mut self, object: impl Fn(u32) -> bool) -> void:
+        p := self.plan
+        found := self.found
+        for a in &found.accesses:
+            let k = p.crossings_at(a.at)
+            whole := k < p.crossings.len() && p.crossings[k].at == a.at && lends(&p.crossings[k])
+            if whole:
+                k += 1
+            for j in 0..a.crossed.steps.len():
+                let (step, ty) = a.crossed.steps[j]
+                if k >= p.crossings.len() || p.crossings[k].at != a.at:
+                    self.err("%${a.at} crosses an object that has no row")
+                    break
+                c := &p.crossings[k]
+                if c.object != ty || c.reach != self.reach(a, step):
+                    self.err("a row of %${a.at} is of another object")
+                # What the access writes, itself or at an activation.
+                writes := a.writes && j + 1 == a.crossed.steps.len() && !whole
+                absent := match (&c.needs, &c.reach):
+                    (.Nothing(.Makes), .Cell(_)) => a.unshared
+                    (.Nothing(.NoObject), .Binding(def)) => !object(def)
+                    _ => false
+                if !absent:
+                    self.checked(c, word(k), writes)
+                k += 1
+            if k < p.crossings.len() && p.crossings[k].at == a.at:
+                self.err("%${a.at} has a row of no object")
+
+    # Row `k` checks what an access that `writes` its object needs.
+    fn checked(&mut self, c: &Crossing, k: u32, writes: bool) -> void:
+        erased := match c.reach:
+            .Erased(_) => true
+            _ => false
+        may := self.may.get(&(c.object, erased)).copied()
+        sound := match c.needs:
+            .NoLoans => true
+            .NoExclusive => !writes || self.activated.contains(&k)
+            .Nothing(.NoLoan) => may.is_none()
+            .Nothing(.OnlyShared) => may == .Some(false) && !writes
+            .Nothing(_) => false
+        if !sound:
+            done := if writes: "written" else: "read"
+            self.err("no check at %${c.at} where an object is $done, and its reason does not hold")
+
+    fn reach(&self, a: &Access, step: u32) -> Reach:
+        if step == ROOT_STEP:
+            return match a.crossed.root:
+                .Local(l) => .Cell(l)
+                .Global(def, _) => .Binding(def)
+                .None => .Value
+        if step < READ_STEP:
+            return .Step(step)
+        read := view(self.b, self.b.a[usize(a.at)]).value().unwrap_or(NONE)
+        .Read(read, step - READ_STEP)
+
+    # Each loan lends what it says, and takes what the program keeps of it.
+    fn loans(&mut self) -> void:
+        p := self.plan
+        found := self.found
+        let taken: usize = 0
+        for l in &found.loans:
+            tag := self.b.tags[usize(l.at)]
+            at := if tag == READ || tag == REF: l.at else: l.begin
+            # The rows of the site, and the last object's.
+            first := p.crossings_at(at)
+            let end = first
+            while end < p.crossings.len() && p.crossings[end].at == at:
+                end += 1
+            let lent = if end > first: end - 1 else: end
+            if l.whole.is_some():
+                lent = first
+                if first == end || !lends(&p.crossings[first]):
+                    self.err("the object that %${l.at} lends has no row")
+                    continue
+                self.checked(&p.crossings[first], word(first), l.unique)
+            let mut held: Set[u32] = Set::new()
+            match p.loan_of(l.begin):
+                .Some(loan) =>
+                    for h in loan.first..loan.last:
+                        hold := &p.holds[usize(h)]
+                        c := usize(hold.crossing)
+                        if c < first || c >= end || !held.insert(hold.crossing):
+                            self.err("%${l.begin} takes a loan of what its site does not lend")
+                            continue
+                        strong := l.unique && c == lent
+                        kind := if !strong:
+                            Kind.Shared
+                        else if l.activated:
+                            Kind.TwoPhase
+                        else:
+                            Kind.Exclusive
+                        step := step_of(&p.crossings[c].reach)
+                        if hold.kind != kind || !self.kept.contains(&(l.at, step)):
+                            self.err("%${l.begin} takes another loan than the program keeps")
+                .None => pass
+            taken += held.len()
+        # An inlined parameter's object is held by its argument's loan.
+        for a in &found.accesses:
+            if a.argument && self.kept.contains(&(a.at, 0)):
+                taken += 1
+        if taken != self.kept.len():
+            self.err("a loan that the program keeps is not taken")
+        for l in &p.loans:
+            i := usize(l.begin)
+            if self.b.tags.get(i) != .Some(LOAN_BEGIN) || self.b.b[i] & LOAN_ACTIVATE != 0:
+                self.err("%${l.begin} takes loans and is no `LoanBegin`")
+
+    fn keys(&mut self) -> void:
+        p := self.plan
+        let mut all: List[u32] = List::filled(p.keys.len(), 0)
+        let mut exclusive: List[u32] = List::filled(p.keys.len(), 0)
+        for h in &p.holds:
+            if h.key != NONE:
+                all[usize(h.key)] += 1
+                exclusive[usize(h.key)] += if h.kind == .Shared: 0 else: 1
+        for k in 0..p.keys.len():
+            fits := all[k] < FULL && exclusive[k] < 2 && p.keys[k].counter == NONE
+            if !fits && !p.keys[k].exact:
+                self.err("the own count of pointer $k does not hold its loans")
+
+    fn waits(&mut self, topo: &Topology) -> void:
+        p := self.plan
+        if p.loans.is_empty() || self.found.waits.is_empty():
+            return
+        let mut ended: Set[(u32, u32)] = Set::new()
+        for (at, l) in &p.cancels:
+            _ := ended.insert((at, p.loans[usize(l)].begin))
+        for (at, begin) in &held_at_waits(self.b, topo):
+            if p.loan_of(begin).is_some() && !ended.contains(&(at, begin)):
+                self.err("the cancelled way out of %$at does not end the loan of %$begin")
+
+# Whether crossing `c` is of the whole object that its site lends.
+fn lends(c: &Crossing) -> bool:
+    match c.reach:
+        .Whole(_) => true
+        .Erased(_) => true
+        .Value => true
+        _ => false
+
+# The step that the program names the object of `reach` by.
+fn step_of(reach: &Reach) -> u32:
+    match reach:
+        .Cell(_) => ROOT_STEP
+        .Binding(_) => ROOT_STEP
+        .Read(_, steps) => READ_STEP + steps
+        .Step(steps) => steps
+        _ => WHOLE_STEP
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.pointer.cases.{OBJECT, OTHER}
+    use pkg.own.pointer.enforce_cases.{Case, exclusive, two_phase}
+    use pkg.tir.enforced.{Hold, Loan}
+    use pkg.own.pointer.loans.Guards
+
+    # `c`'s decisions as `breaks` leaves them have the finding `what`, and
+    # those that the pass gave have none.
+    fn refuses(c: &Case, what: string, breaks: fn(&mut Enforced) -> void) -> void:
+        let mut plan = c.plan()
+        assert_equal(c.judged(&plan), [])
+        breaks(&mut plan)
+        errs := c.judged(&plan)
+        assert(errs.iter().any(fn(e): e.contains(what)), "$what is not among ${debug(errs)}")
+
+    it("an access has a row for each object, and each row an object"):
+        c := exclusive(false)
+        refuses(&c, "has no row", fn(p): _ := p.crossings.pop())
+        refuses(&c, "a row of no object", fn(p): p.crossings.push(p.crossings[2]))
+        refuses(&c, "another object", fn(p): p.crossings[1].object = OTHER)
+        refuses(&c, "another object", fn(p): p.crossings[1].reach = .Step(1))
+        refuses(&c, "another object", fn(p): p.crossings[1].reach = .Cell(1))
+        refuses(&c, "out of order", fn(p): p.crossings.reverse())
+
+    it("a row that checks nothing has a reason that holds"):
+        c := exclusive(false)
+        for why in [Why.NoLoan, Why.OnlyShared, Why.Makes, Why.NoObject]:
+            for k in [1, 2]:
+                refuses(&c, "its reason does not hold", fn(p): p.crossings[k].needs = .Nothing(why))
+        # A shared loan leaves reads unchecked, and no write.
+        let mut c = exclusive(false)
+        c.answers.lent[0]._1 = false
+        let mut plan = c.plan()
+        assert_equal(c.judged(&plan), [])
+        plan.crossings[2].needs = .Nothing(.OnlyShared)
+        assert_equal(c.judged(&plan).len(), 1)
+
+    it("a write checks for any loan, itself or at an activation"):
+        refuses(&exclusive(false), "is written", fn(p): p.crossings[2].needs = .NoExclusive)
+        c := two_phase(true)
+        refuses(&c, "nothing activates", fn(p): p.activations.clear())
+        refuses(&c, "is no activation", fn(p): p.activations[0].at -= 1)
+        refuses(&c, "a hold that is not its own", fn(p): p.activations[0].crossing = 1)
+        refuses(&two_phase(false), "is written", fn(p): p.crossings[0].needs = .NoExclusive)
+
+    it("a kept loan is taken as strong as it is, and no other"):
+        c := exclusive(false)
+        refuses(&c, "is not taken", fn(p): p.loans.clear())
+        refuses(&c, "another loan than", fn(p): p.holds[0].kind = .Shared)
+        refuses(&two_phase(true), "another loan than", fn(p): p.holds[0].kind = .Exclusive)
+        refuses(&c, "its site does not lend", fn(p): p.holds[0].crossing = 1)
+        refuses(&c, "is not its own", fn(p): p.crossings[0].held = false)
+        refuses(&c, "is not its own", fn(p): p.holds[0].key = NONE)
+        refuses(&c, "no `LoanBegin`", fn(p): p.loans[0].begin += 1)
+        refuses(&c, "name none", fn(p): p.loans[0].last = 9)
+        let mut plan = c.plan()
+        let mut none = exclusive(false)
+        none.answers.kept = []
+        assert_equal(none.judged(&plan).len(), 2)
+        none.answers.lent = []
+        assert(none.judged(&plan)[0].contains("reaches no lent type"))
+
+    it("a suspension ends what it may hold"):
+        refuses(&exclusive(true), "does not end the loan", fn(p): p.cancels.clear())
+
+    it("two exclusive loans need an exact count"):
+        refuses(&exclusive(false), "does not hold its loans", fn(p):
+            p.holds.push(p.holds[0])
+            p.loans[0].last = 2
+        )
+
+    it("the loans that a call hands on are taken where the program has any"):
+        let mut c = exclusive(false)
+        let mut found = c.found.clone()
+        found.guards = [Guards { begin: 1, from: 0, to: 9 }]
+        c.found = box(found)
+        c.answers.returned = true
+        let mut plan = c.plan()
+        plan.loans.clear()
+        assert(c.judged(&plan).iter().any(fn(e): e.contains("hands on")))

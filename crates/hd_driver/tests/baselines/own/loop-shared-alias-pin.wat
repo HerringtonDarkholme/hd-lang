@@ -21,7 +21,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $alias_push (local $t3 i32) (local $t1 i32) (local $b i32) (local $a i32) (local $t2 i32) (local $t0 i32) (local $t4 i32) (local $self i32) (local $c i32) (local $t5 i32) (local $size i32) (local $t7 i32) (local $t6 i32)
+  (func $alias_push (local $t3 i32) (local $t1 i32) (local $b i32) (local $a i32) (local $t2 i32) (local $t0 i32) (local $t4 i32) (local $self i32) (local $c i32) (local $size i32) (local $t6 i32) (local $t5 i32)
     ;; 5 |     a := box([+1, 2])
     global.get $stack
     global.get $stack_limit
@@ -203,7 +203,7 @@
                   if
                     local.get $t3
                     i32.load $heap
-                    local.tee $t5
+                    local.tee $b
                     i32.const 2031616
                     i32.and
                     i32.const 2031616
@@ -213,7 +213,7 @@
                       call $loan_unshare
                     else
                       local.get $t3
-                      local.get $t5
+                      local.get $b
                       i32.const 65536
                       i32.sub
                       i32.store $heap
@@ -237,10 +237,6 @@
               i32.load $heap
               i32.const 2097152
               i32.and
-              local.get $t5
-              i32.const 2097152
-              i32.and
-              i32.ne
               if
                 call $rt:panic'2
                 unreachable
@@ -255,8 +251,6 @@
                 i32.load $heap
                 i32.const 4128768
                 i32.and
-                local.get $t5
-                i32.ne
                 if
                   call $rt:panic'3
                   unreachable
@@ -270,10 +264,10 @@
                   local.set $size
                   local.get $self
                   call $"impl[T] Buffer[T].capacity[i32]"
-                  local.set $t6
+                  local.set $t5
                   i32.const 0
-                  local.set $t7
-                  local.get $t6
+                  local.set $t6
+                  local.get $t5
                   local.get $size
                   i32.le_u
                   if
@@ -286,10 +280,10 @@
                   local.get $self
                   local.get $size
                   call $"impl[T] Buffer[T].at[i32]"
-                  local.set $t6
+                  local.set $t5
                   i32.const 0
-                  local.set $t7
-                  local.get $t6
+                  local.set $t6
+                  local.get $t5
                   local.get $c
                   i32.store $heap
                   local.get $size
@@ -308,8 +302,6 @@
                   i32.load $heap
                   i32.const 4128768
                   i32.and
-                  local.get $t5
-                  i32.ne
                   if
                     call $rt:panic'5
                     unreachable
@@ -331,7 +323,7 @@
             if
               local.get $t3
               i32.load $heap
-              local.tee $t5
+              local.tee $b
               i32.const 2031616
               i32.and
               i32.const 2031616
@@ -341,7 +333,7 @@
                 call $loan_unshare
               else
                 local.get $t3
-                local.get $t5
+                local.get $b
                 i32.const 65536
                 i32.sub
                 i32.store $heap

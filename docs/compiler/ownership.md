@@ -73,8 +73,8 @@ Access checks are decided in the same link pass, per instance and access
 instruction: the objects the place crosses (its root object, a shared
 variable's cell or a top-level binding that is an object; a `*T`-only
 local reference's referent; each dereference of the read its root value
-is; each dereference of a thin counted pointer), with the root's binding,
-in a table (`Decisions::crossed`) the backend lowers to header checks.
+is; each dereference of a thin counted pointer), with the root's binding.
+[What A Backend Reads](#what-a-backend-reads) has the table.
 There is no `Access` statement: the crossings can only be decided on the
 final places, after inlining, which joins argument places onto a callee's
 and makes an inlined `&T` parameter bound to a `*T` argument cross that
@@ -352,6 +352,41 @@ bytes too (`docs/compiler/wasm.md` §23.15).
   liveness extension above, which def-use on values gives.
 
 
+### What A Backend Reads
+
+`own/pointer/enforce.hd` decides per function what its loans do, and a
+backend translates the rows (`Enforced`, `tir/enforced.hd`) with no
+analysis of its own. Swift splits the work so: SIL's `begin_access` says
+`[dynamic]` or `[static]`, the pass `AccessEnforcementSelection` decides
+which, and IRGen lowers it. The rows name instructions, locals and steps of
+places, and no word of a target.
+
+| Row | Says |
+| --- | --- |
+| `Crossing` | an object that an access goes through or lends: how the place reaches it, and what it needs: no loan, no exclusive loan, or nothing with the reason (`Why`) |
+| `Loan`, `Hold` | what a `LoanBegin` takes: a crossing's object, shared, exclusive or two-phase, or the loans that a call hands on; the `LoanClose`s of that begin end it |
+| `Activation` | a `LoanBegin` that makes a two-phase loan exclusive, or that only checks for a receiver whose loan the program does not need |
+| `cancels` | the loans that end where the cancelled way out of a suspension starts, on which no `LoanClose` is |
+| `Key` | a pointer whose own loans are counted: in a local or in a counter that closures share, and whether the count has to be exact |
+
+The body's facts are stored with it: what each access crosses, what each
+loan lends and where it may be held, and which pointer each goes through
+(`own/pointer/keys.hd`). `enforce` joins them with three answers that only
+the link has: which loans are kept, which types they may hold, and which
+top-level bindings are objects. So it runs there, among the passes over the
+link's own copy of a body (`emit/linked.hd`), and leaves the rows in it
+(`Body.enforced`, one a sub-body). A stored body has none, since another
+program may answer otherwise. A body that the link left without rows takes
+no loan and checks no access.
+
+A panic ends no loan: nothing catches it, so nothing runs after it.
+
+The verifier has two parts. Of the body (`tir/owned/loans.hd`): a loan that
+a path begins has ended on every way out, and an activation's loan is held.
+Of the rows (`own/pointer/verify.hd`): every crossing has a row, a row that
+checks nothing has a reason that holds, every kept loan is taken as strong
+as it is, and a suspension ends what the body's walk finds held there.
+
 ## Pointer Loans (Model A)
 
 Aliasing through a `*T`: two names that hold the same pointer. Paths with
@@ -502,7 +537,8 @@ elision removes it because `area` writes nothing through a pointer.
   matching end (`loan_unshare`) consults the table first.
 - **Own loans.** The checker counts, per pointer local and program point,
   the loans its references hold, and the emitted check compares the state
-  with that constant. Where the count is not one constant (a loan taken
+  with that constant, or with 0 through a pointer that no kept loan goes
+  through. Where the count is not one constant (a loan taken
   on one branch), a local counter holds it. Where it may reach 31 (31 or
   more loan slots through the pointer), hold two exclusive loans (two
   `&mut` or two-phase slots, as `&mut p.a` and `&mut p.b`), or is a

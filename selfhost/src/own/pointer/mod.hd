@@ -1,3 +1,17 @@
 ## Whole-program pointer-loan decisions, in a part for each body and one for
 ## the program.
-pub use self.{cases, context, decide, effects, facts, found, loans, owners, packed}
+pub use self.{
+    cases,
+    context,
+    decide,
+    effects,
+    enforce,
+    enforce_cases,
+    facts,
+    found,
+    keys,
+    loans,
+    owners,
+    packed,
+    verify,
+}

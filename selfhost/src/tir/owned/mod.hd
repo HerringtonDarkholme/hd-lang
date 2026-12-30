@@ -7,6 +7,7 @@ pub use self.{
     borrows_cases,
     counted,
     emptied,
+    loans,
     locals,
     raw_cases,
     raw_owners,

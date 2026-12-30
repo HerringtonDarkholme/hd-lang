@@ -260,7 +260,7 @@
     i32.add
     global.set $stack
   )
-  (func $borrow_then_change#1 (param $env i32) (param $ctx i32) (local $previous i32) (local $t0 i32) (local $at i32)
+  (func $borrow_then_change#1 (param $env i32) (param $ctx i32) (local $at i32) (local $t0 i32)
     ;; 11 |     let mut change = fn() -> void:
     local.get $env
     i32.load $heap offset=4
@@ -270,14 +270,14 @@
       i32.const 645 ;; &"b"
       i32.const 1
       local.set $ctx
-      local.set $previous
+      local.set $at
     ;; 11 |     let mut change = fn() -> void:
       i32.const 8
       i32.const 1
       call $rt:new/class-1
       local.tee $t0
     ;; 12 |         ps[0] = box(P { name: "b" })
-      local.get $previous
+      local.get $at
       i32.store $heap
       local.get $t0
       local.get $ctx
@@ -289,27 +289,21 @@
       local.get $env
       i32.const 4
       i32.sub
-      local.tee $previous
+      local.tee $at
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $at
-      i32.const 2097152
-      i32.and
-      i32.ne
       if
         call $rt:panic'2
         unreachable
       end
       local.get $env
-      local.get $previous
+      local.get $at
       if
-        local.get $previous
+        local.get $at
         i32.load $heap
         i32.const 4128768
         i32.and
-        local.get $at
-        i32.ne
         if
           call $rt:panic'3
           unreachable
@@ -344,9 +338,9 @@
           local.get $at
           call $"impl[T] Buffer[T].at[*P]"
           i32.const 0
-          local.set $previous
+          local.set $t0
           i32.load $heap
-          local.set $previous
+          local.set $t0
           local.get $env
           local.get $at
           call $"impl[T] Buffer[T].at[*P]"
@@ -360,10 +354,10 @@
           local.get $env
           local.get $at
           i32.store $heap
-          local.get $previous
+          local.get $t0
           call $rt:release_known
           i32.const 0
-          local.set $previous
+          local.set $t0
           br 0
         end
       end

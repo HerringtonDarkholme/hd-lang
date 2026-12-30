@@ -579,8 +579,6 @@
       i32.load $heap
       i32.const 4128768
       i32.and
-      local.get $t2
-      i32.ne
       if
         call $rt:panic'4
         unreachable
@@ -588,18 +586,18 @@
       local.get $alias
       call $"impl Slots.push"
     ;; 33 |     *r
-      local.tee $t2
-      i32.load $heap
-      local.get $t2
-      i32.load $heap offset=4
-      local.set $t2
       local.tee $value
+      i32.load $heap
+      local.get $value
+      i32.load $heap offset=4
+      local.set $value
+      local.tee $t1
       call $retain
       local.get $r
       if
         local.get $r
         i32.load $heap
-        local.tee $t1
+        local.tee $t2
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -609,7 +607,7 @@
           call $loan_unshare
         else
           local.get $r
-          local.get $t1
+          local.get $t2
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -629,8 +627,8 @@
       local.get $alias
       call $rt:release_known
     end
+    local.get $t1
     local.get $value
-    local.get $t2
   )
   (func $through_call (param $p i32) (param $alias i32) (result i32 i32) (local $r i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 26 |     r := keep(p.get_ref().expect("slot"))
@@ -711,8 +709,6 @@
       i32.load $heap
       i32.const 4128768
       i32.and
-      local.get $t3
-      i32.ne
       if
         call $rt:panic'4
         unreachable
@@ -720,18 +716,18 @@
       local.get $alias
       call $"impl Slots.push"
     ;; 28 |     *r
-      local.tee $t3
-      i32.load $heap
-      local.get $t3
-      i32.load $heap offset=4
-      local.set $t3
       local.tee $t0
+      i32.load $heap
+      local.get $t0
+      i32.load $heap offset=4
+      local.set $t0
+      local.tee $t2
       call $retain
       local.get $r
       if
         local.get $r
         i32.load $heap
-        local.tee $t2
+        local.tee $t3
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -741,7 +737,7 @@
           call $loan_unshare
         else
           local.get $r
-          local.get $t2
+          local.get $t3
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -761,7 +757,7 @@
       local.get $alias
       call $rt:release_known
     end
+    local.get $t2
     local.get $t0
-    local.get $t3
   )
 )

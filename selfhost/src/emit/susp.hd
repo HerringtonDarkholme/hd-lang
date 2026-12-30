@@ -689,7 +689,6 @@ fn cancel_task(em: &mut Em, c: u32, wait: u32) -> void:
 pub fn leave_cancelled(em: &mut Em, i: u32) -> Result[void, string]:
     if !em.susp.on:
         return .Err("a cancellation of no suspending body")
-    loan.close_cancelled(em)?
     if em.counting:
         # The exit releases only its exit set: the point released its own.
         for l in &em.ret.clone():
@@ -766,7 +765,7 @@ fn point(em: &mut Em, i: u32, a: u32, w: u32) -> Result[void, string]:
     # The cancel block runs as fresh code.
     em.code.i32(0)
     em.code.set(em.susp.pc)
-    ended := loan.cancel_entered(em)?
+    loan.cancelled(em, i)?
     # It releases what the point holds, then runs the cleanup suites around
     # it and a cancelled `Return`.
     match blk:
@@ -778,7 +777,7 @@ fn point(em: &mut Em, i: u32, a: u32, w: u32) -> Result[void, string]:
         .None => pass
     if inside.is_some():
         em.close()
-    em.work.push(.PointEnd(ended))
+    em.work.push(.Close)
     match blk:
         .Some(x) => em.enter(x, NONE)
         .None => leave_cancelled(em, i)?
@@ -893,7 +892,8 @@ fn shielded(em: &mut Em, i: u32, k: u32, a: u32, w: u32) -> Result[void, string]
     em.code.op(op.I32_EQZ)
     em.code.op1(op.BR_IF, 1)
     em.close()
-    em.work.push(.PointEnd(loan.cancel_entered(em)?))
+    loan.cancelled(em, i)?
+    em.work.push(.Close)
     em.enter(blk, NONE)
     .Ok(())
 

@@ -8,6 +8,7 @@ pub use self.{
     count,
     driven,
     edits,
+    enforced,
     exits,
     facts,
     finish,
