@@ -61,6 +61,46 @@ fn span(r: &mut Reader) -> (u32, u32)?:
     .Some((r.u32(), r.u32()))
 
 impl Skim:
+    ## The answer to `lines M`: text length, code line count, and code line byte starts.
+    pub fn code_lines(&self) -> List[u8]:
+        let (at, n) = self.told
+        if n < 4:
+            return [0, 0, 0, 0, 0, 0, 0, 0]
+        count := usize(le_u32(&self.bytes, at))
+        table := 4 * count
+        let mut w = writer()
+        w.len(self.len)
+        w.append(byte_slice(&self.bytes, at, at + 4 + table))
+        w.bytes
+
+    ## Code line count and the LF line number of each code line, for `Positions`.
+    pub fn code_line_numbers(&self) -> List[u8]:
+        let (at, n) = self.told
+        if n < 4:
+            return [0, 0, 0, 0]
+        count := usize(le_u32(&self.bytes, at))
+        table := 4 * count
+        let mut w = writer()
+        w.u32(u32(count))
+        w.append(byte_slice(&self.bytes, at + 4 + table, at + 4 + 2 * table))
+        w.bytes
+
+    ## The little-endian `u32` newline offsets of a file that may register tests.
+    pub fn newlines(&self) -> List[u8]?:
+        let (at, n) = self.told
+        if n < 5:
+            return .None
+        count := usize(le_u32(&self.bytes, at))
+        flag_at := at + 4 + 8 * count
+        if flag_at >= at + n || self.bytes[flag_at] & 2 == 0:
+            return .None
+        nl_count := usize(le_u32(&self.bytes, flag_at + 1))
+        .Some(byte_slice(&self.bytes, flag_at + 5, flag_at + 5 + 4 * nl_count))
+
+    ## Whether the file declares a `pub` `main` or `main!`.
+    pub fn public_main(&self) -> bool:
+        self.main.is_some_and(fn(m): m._2)
+
     ## What the compiler reads of it, as a blob (`TextFacts::read` of
     ## `crates/hd_driver/src/skims.rs`), empty when it kept that. Cost: one copy.
     pub fn write(&self, w: &mut Writer) -> void:
@@ -73,9 +113,17 @@ impl Skim:
         w.len(self.len)
         w.append(byte_slice(&self.bytes, at, at + n))
 
+fn le_u32(bytes: &List[u8], at: usize) -> u32:
+    (
+        u32(bytes[at])
+        | (u32(bytes[at + 1]) << 8)
+        | (u32(bytes[at + 2]) << 16)
+        | (u32(bytes[at + 3]) << 24)
+    )
+
 ## The skim that `bytes` hold, `.None` for others.
 pub fn read_skim(bytes: List[u8]) -> Skim?:
-    let mut r = reader(bytes.clone())
+    let mut r = reader(bytes)
     facts := r.count()
     told := (r.pos(), facts)
     r.skip(facts)
@@ -102,7 +150,7 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
             private.map(fn(at): (at._0, at._1, false))
     .Some(
         Skim {
-            bytes,
+            bytes: r.give(),
             source,
             api,
             templates,

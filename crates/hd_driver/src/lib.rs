@@ -17,7 +17,6 @@
 use crate::opt::Gates;
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::iface::{Items, Row};
@@ -38,7 +37,6 @@ use hd_cache::{CacheStore, EntryKind, toolchain_key};
 use hd_project::{MemorySources, ModuleTable, Overlay, PackageIn, Scope, SourceSet};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
-use modules::NOWHERE;
 use starts::Starts;
 
 mod body_facts;
@@ -49,18 +47,16 @@ pub use chunks::ChunkPrice;
 mod collect_stage;
 mod collected;
 pub mod diagnostics;
-mod entries;
-pub use entries::CaseNeed;
 mod front;
 use body_facts::BodyFacts;
-use front::{HeldIface, Unplaced, body_index};
+pub use front::CaseNeed;
+use front::{HeldIface, NOWHERE, body_index};
 mod host_declarations;
 pub mod ide;
 pub mod iface;
 #[cfg(feature = "fixtures")]
 mod layouts;
 mod link;
-mod modules;
 mod opt;
 mod opt_answers;
 pub mod opt_stage;
@@ -69,11 +65,9 @@ pub use own::copy_report_label;
 pub mod paths;
 mod positions;
 mod report;
-mod rows;
 pub mod sched;
 pub mod selfhost;
 mod session;
-mod skims;
 mod starts;
 mod stdlib;
 mod tables;
@@ -140,8 +134,8 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 pub use hd_base::Stage;
 pub use positions::{PositionPool, Positions};
 pub use report::Counters;
+use session::ReplInputs;
 pub use session::Session;
-use session::{InputEntries, ReplInputs};
 
 /// The compiler build id: `build.rs` hashes the compiler crates' sources,
 /// the workspace's lockfile and the build's configuration.
@@ -204,63 +198,6 @@ impl Executor {
             #[cfg(feature = "threads")]
             Executor::Pool(threads) => threads,
         }
-    }
-}
-
-/// A job of a unit in the front stage, as the driver answers its requests
-/// ([`Run::unit_answer`]).
-#[derive(Default)]
-struct UnitJob<'a> {
-    /// What a trace calls it, a job of the run's loop.
-    name: String,
-    _span: Option<hd_base::trace::Span>,
-    started: u64,
-    /// The file it was asked to parse, until it told its parse.
-    parsing: Option<skims::Parsing<'a>>,
-    /// Std's import index, which it builds.
-    index: Option<BuildingIndex<'a>>,
-    /// What it told the driver and does not read.
-    failed: Option<NotImplemented>,
-    /// The claims on the entries that it did not find.
-    owed: Vec<Owed<'a>>,
-}
-
-/// Which job of the run's front stage builds std's import index: one at a
-/// time, so a hint of another waits for it.
-#[derive(Default)]
-struct IndexJob {
-    building: Mutex<bool>,
-    ended: std::sync::Condvar,
-}
-
-/// The claim to build std's import index. The job that has it waits for
-/// nothing but files other jobs parse now ([`skims::FileSkims::source`]).
-struct BuildingIndex<'a>(&'a IndexJob);
-
-impl IndexJob {
-    fn claim(&self) -> Option<BuildingIndex<'_>> {
-        // A claim is made only when it is one: dropping it ends the build.
-        let taken = std::mem::replace(&mut *lock(&self.building), true);
-        if taken {
-            None
-        } else {
-            Some(BuildingIndex(self))
-        }
-    }
-
-    /// Returns once no job builds the index.
-    fn wait(&self) {
-        drop(
-            self.ended
-                .wait_while(lock(&self.building), |building| *building),
-        );
-    }
-}
-
-impl Drop for BuildingIndex<'_> {
-    fn drop(&mut self) {
-        *lock(&self.0.building) = false;
-        self.0.ended.notify_all();
     }
 }
 
@@ -1040,19 +977,12 @@ impl Drop for Owed<'_> {
 }
 
 struct Run<'a> {
-    /// Whether the linter runs on the root package's modules ([`Packages::lints`]).
-    lints: bool,
     host: &'a Host<'a>,
     package: String,
     /// Whether the root package is a single-file program
     /// ([`Packages::single_file`]).
     single_file: bool,
     goal: Goal,
-    /// Resolve package interfaces only, for native release consent.
-    metadata_only: bool,
-    host_packages: Vec<HostPackage>,
-    /// The sources of each of them, by its package's place.
-    declaration_sources: Vec<&'a dyn SourceSet>,
     table: ModuleTable,
     /// The run's module trie nodes mapped to project rows. Never cast between
     /// `PathId` and `ModuleId`: the tables have unrelated insertion orders.
@@ -1061,11 +991,9 @@ struct Run<'a> {
     /// The build's Wasm target: the width of a `usize` and of an address.
     target: WasmTarget,
     paths: Arc<PathTable>,
-    /// Per unit: its impl table and `arg_impls` section, built once per
-    /// run from its interface on first use.
     toolchain: Hash128,
-    /// What the settings and the packages decide, from the graph's job.
-    decided: modules::Decided,
+    /// What the settings and the packages decide, from the front half.
+    decided: front::Decided,
     features: HostTargets<WasmFeatures>,
     /// Its key is in every owned body's and unit's key.
     gates: Gates,
@@ -1077,53 +1005,23 @@ struct Run<'a> {
     checked_report: bool,
     /// Whether validated cache hits are audited again in this build.
     cache_verification: CacheVerification,
-    /// Checked-body verification policy captured for this run.
-    verify_tir: bool,
-    /// The root package's per-body fuel, when a test sets it
-    /// ([`Packages::body_fuel`]).
-    body_fuel: Option<u64>,
     /// Per package, in the table's order: whether it is fetched, so not
     /// the user's own code (`module.dbg.own-code`).
     fetched: Vec<bool>,
-    /// The parse of each module's file, and the stages.
-    files: skims::FileSkims,
-    /// Module checks, unit fingerprints and headers in one source-set record.
-    rows: rows::Rows<'a>,
-    /// Per package, the name of its source set, which its records are under,
-    /// and whether that lists only some of its files.
-    source_sets: Vec<(Hash128, bool)>,
-    /// The records of the skims, which the run writes when it ends.
-    skimmed: modules::Skimmed,
-    /// One completed skim per module.
-    skim: Vec<skims::TextFacts>,
-    /// Per module: the files its `use`s reach, and the modules only its `tests:` block uses.
-    uses: Vec<Vec<usize>>,
+    front: front::FrontBack,
+    out: Output,
+    /// Per module: the modules only its `tests:` block uses.
     test_uses: Vec<Vec<ModuleId>>,
-    /// Whether each file parses, once known.
-    clean: Vec<OnceLock<bool>>,
     /// Per module: the modules it depends on, sorted, itself left out.
     deps: Vec<Vec<ModuleId>>,
-    /// What the loop of the front half said so far.
-    looping: front::graph::Loop,
-    iface: Vec<OnceLock<Option<HeldIface>>>,
-    /// Per unit, the names of declarations that do not parse, which its build
-    /// left beside its rows until the run takes them.
-    built: Vec<Mutex<Option<Vec<u8>>>>,
-    /// The first body found to hold poison when no error was reported yet
-    /// ([`Run::settle_poison`]).
-    unexplained_poison: Mutex<Option<String>>,
-    /// Per module, a form of its bodies that the checker does not support,
-    /// until every error is known ([`Run::settle_unsupported`]).
-    unsupported: Mutex<std::collections::BTreeMap<usize, NotImplemented>>,
+    iface: Vec<Option<HeldIface>>,
     /// Per module, the member steps of the tuple templates that it declares
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
-    check: Vec<OnceLock<Option<CheckOut>>>,
-    /// The test plan, its cases numbered as those of one program.
-    plan: OnceLock<Vec<entries::Planned>>,
+    check: Vec<Option<CheckOut>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
-    init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
+    init_runs: Vec<Vec<Vec<InitRun>>>,
     /// The price a test program's chunks are cut at, when it may split
     /// ([`Packages::test_chunks`]).
     test_chunks: Option<ChunkPrice>,
@@ -1132,14 +1030,6 @@ struct Run<'a> {
     session: Option<&'a Session>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
-    /// The files a check is narrowed to ([`Packages::check_roots`]).
-    check_roots: Option<Vec<String>>,
-    check_output: CheckOutput,
-    /// [`Packages::query`].
-    query: Option<ide::Query>,
-    /// Per module, for a run with a query: what its check gave an editor
-    /// ([`Run::asked_of`]), which only the front stage reads.
-    told: Vec<OnceLock<Vec<u8>>>,
     /// Per module: what its flow tells of its bodies, read once
     /// ([`Run::body_facts`]).
     body_facts: Vec<OnceLock<BodyFacts>>,
@@ -1160,8 +1050,6 @@ struct Run<'a> {
 /// once-set results and its counters, built by `Default` on the heap.
 #[derive(Default)]
 struct RunCaches {
-    /// What the packages say of their host traits ([`Run::host_owners`]).
-    host_owners: OnceLock<Vec<u8>>,
     /// Append-only arena of owned/inlined body wire blobs indexed by `BlobId`.
     blobs: own::kept::Blobs,
     /// The rows of deep types that a stage told or an entry named.
@@ -1184,30 +1072,7 @@ struct RunCaches {
     instruction_origins: OnceLock<Vec<FunctionOrigins>>,
     /// What this run's module adds to that session ([`Output::session_added`]).
     session_added: OnceLock<Session>,
-    /// The entries of each REPL input this run builds, by number, as it
-    /// reads or writes them, for [`Session::inputs`].
-    input_entries: Mutex<BTreeMap<u32, InputEntries>>,
-    /// Per unit: whether it is an earlier REPL input's, read from the
-    /// session ([`Run::read_kept`]), so it has no task.
-    kept: OnceLock<Vec<bool>>,
-    /// What the front stage reads of the run's modules ([`Run::project`]).
-    project: OnceLock<Vec<u8>>,
-    /// The units with an implementation that neither its trait nor its type
-    /// leads to, in the order that the run took their interfaces.
-    loose: Mutex<Vec<u32>>,
-    /// Std's import index as the store holds it, once the front stage asked.
-    index_entry: OnceLock<Option<CacheSection>>,
-    /// The job that builds it when neither the store nor an earlier run
-    /// did.
-    index_job: IndexJob,
     diags: Mutex<DiagBuf>,
-    /// What the linter found, placed in source table order.
-    analysis_diags: Mutex<DiagBuf>,
-    /// What the jobs found and no job placed yet.
-    unplaced: Mutex<Unplaced>,
-    any_debugs: std::sync::atomic::AtomicBool,
-    any_entries: std::sync::atomic::AtomicBool,
-    any_cases: std::sync::atomic::AtomicBool,
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
@@ -1716,7 +1581,6 @@ fn build_packages_inner(
     goal: &Goal,
     metadata_only: bool,
 ) -> (Output, Vec<u8>) {
-    // The host-supplied std, or the root package itself when it is std.
     let supplied_std = (package != "std").then_some(host.std);
     let root_std;
     let std: &dyn SourceSet = if let Some(e) = supplied_std {
@@ -1726,91 +1590,18 @@ fn build_packages_inner(
         &root_std
     };
     let ins = package_ins(host, package, packages, std);
-    // Texts are read on first use: a warm run takes an unchanged file's
-    // skim from its set's last-run record and reads no text it does not
-    // check (`crates/hd_cache/DESIGN.md` §5.5).
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
     let toolchain = toolchain(
         packages.wasm_target,
         &format!("a1=bounded;std={:032x}", std_hash.0),
     );
-    let made = if host.std.has_read_errors() {
+    if host.std.has_read_errors() {
         let mut diags = DiagBuf::default();
         std_source_error(host.std, &mut diags);
-        Err(diags)
-    } else {
-        run_setup(
-            (host, package, packages, goal),
-            metadata_only,
-            &ins,
-            &sets,
-            toolchain,
-        )
-        .map_err(|why| {
-            let mut diags = DiagBuf::default();
-            diags.internal_error(modules::NOWHERE, &why);
-            diags
-        })
-    };
-    let run = match made {
-        Ok(run) => run,
-        Err(diags) => {
-            let output = failed_output(diags, packages, toolchain);
-            return (output, Vec::new());
-        }
-    };
-    {
-        let _span = phase("tasks");
-        match host.executor {
-            Executor::Serial(_) => run.goes(1),
-            #[cfg(feature = "threads")]
-            Executor::Pool(threads) => {
-                crate::sched::pool::run(threads, |threads| run.goes(threads));
-            }
-        }
+        return (failed_output(diags, packages, toolchain), Vec::new());
     }
-    let owners = if metadata_only {
-        run.host_owners().to_vec()
-    } else {
-        Vec::new()
-    };
-    (run_output(run, host, packages), owners)
-}
-
-/// The run of a build: its tables,
-/// interners and settings, on the heap, or why it has no graph. A frame of its own, so its
-/// temporaries never sit under the run's tasks or its output on the
-/// caller's stack (#2423).
-#[inline(never)]
-fn run_setup<'r>(
-    (host, package, packages, goal): (&'r Host<'r>, &str, &Packages<'r>, &Goal),
-    metadata_only: bool,
-    ins: &[PackageIn<'r>],
-    sets: &[&'r dyn SourceSet],
-    toolchain: Hash128,
-) -> Result<Box<Run<'r>>, String> {
-    let setup = phase("run setup");
-    // Every set keeps its rows, interfaces included, under a name: its
-    // own, or its package's for a set with none, as a REPL session's, a
-    // test's or a fixture's. Every row checks its own key (#2723). A REPL
-    // input lists the session up to it, so the later inputs' rows stay.
-    let session = matches!(goal, Goal::ReplInput { .. });
-    let source_sets: Vec<(Hash128, bool)> = sets
-        .iter()
-        .zip(ins)
-        .map(|(source, package)| {
-            let id = source.identity().unwrap_or_else(|| {
-                let mut h = hd_base::StableHasher::new("unnamed-source-set");
-                h.str(package.identity);
-                h.finish()
-            });
-            (id, session || source.partial())
-        })
-        .collect();
     let build_profile = match goal {
-        // The engine keeps its state across `step`s, which a checked
-        // case's end would reinitialize, so its caller picks a profile.
         Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
             packages.build_profile
         }
@@ -1818,9 +1609,6 @@ fn run_setup<'r>(
             BuildProfile::Checked
         }
     };
-    // Whether the ownership passes' output is verified
-    // ([`Packages::verify_own`]): always in a debug build, otherwise in a
-    // checked or verifying build with the `checked-builds` feature.
     let gates = Gates::new(
         (packages.target, packages.level),
         build_profile,
@@ -1828,60 +1616,92 @@ fn run_setup<'r>(
         cfg!(debug_assertions)
             || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own)),
     );
-    let graph_phase = phase("module graph");
-    let settings = modules::Settings {
-        single_file: packages.single_file,
-        checked: gates.checked,
-        report: cfg!(feature = "checked-report") && gates.checked && packages.report,
-        profile: packages.profile.as_deref(),
-        hosts: &packages.host_packages,
-        repl: match goal {
-            Goal::ReplInput { input } => Some(modules::ReplInput {
-                number: *input,
-                from: packages.inputs_from.unwrap_or(*input),
-                completing: (packages.query.as_ref()).is_some_and(|q| q.ask == ide::Ask::Complete),
-                failed: packages.failed_inputs,
-                session: packages.session,
-                text: (packages.session.is_some()
-                    && packages.inputs_from == Some(*input)
-                    && package != "std")
-                    .then(|| host.sources.text(&hd_project::repl_file(*input)))
-                    .flatten(),
-            }),
-            _ => None,
-        },
-    };
-    let opening = modules::Opening {
-        packages: ins,
-        sets,
-        settings: &settings,
-        records: modules::Records {
-            store: host.store,
+    let front_out = {
+        let _span = phase("front");
+        match front::run(
+            host,
+            package,
+            packages,
+            goal,
+            metadata_only,
+            &ins,
+            &sets,
             toolchain,
-        },
-        executor: host.executor,
+            build_profile,
+            &gates,
+        ) {
+            Ok(out) => out,
+            Err(diags) => return (failed_output(diags, packages, toolchain), Vec::new()),
+        }
     };
-    let (opened, kept) = opening.open()?;
-    let modules::Opened {
-        table,
-        deps,
-        uses,
-        test_uses,
-        skims,
-        wrong,
-        decided,
-        skimmed,
-    } = opened;
-    let modules::Kept {
-        texts,
-        files,
-        looping,
-    } = kept;
-    let inputs = decided.inputs.clone();
-    let repl_inputs = ReplInputs::new(table.modules.len(), inputs, packages, goal);
-    drop(graph_phase);
+    let owners = if metadata_only {
+        front_out.host_owners.clone()
+    } else {
+        Vec::new()
+    };
+    let Some(back) = front_out.back else {
+        let _span = phase("output");
+        let mut out = front_out.out;
+        out.texts = front_out.texts.detach();
+        out.settle();
+        return (out, owners);
+    };
+    let run = run_setup(
+        (host, package, packages, goal),
+        front_out.out,
+        front_out.texts,
+        back,
+        toolchain,
+        build_profile,
+        gates,
+    );
+    if !run.front.tir_render.is_empty() {
+        for (_, own, bodies, frames) in &run.front.tir_render {
+            let empty: &[u8] = &[];
+            let parts = [
+                empty,
+                empty,
+                own.as_ref(),
+                bodies.as_ref(),
+                empty,
+                empty,
+                empty,
+                frames.as_ref(),
+            ];
+            run.note_tir(&parts, Some((bodies, frames)));
+        }
+    }
+    if run.front.go_on {
+        let _span = phase("tasks");
+        match host.executor {
+            Executor::Serial(_) => run.goes(),
+            #[cfg(feature = "threads")]
+            Executor::Pool(threads) => {
+                crate::sched::pool::run(threads, |_| run.goes());
+            }
+        }
+    }
+    (run_output(run, packages), owners)
+}
+
+/// The run of a build's back half (`Collect` / `Link`) or TIR rendering: its
+/// tables, interners and settings, on the heap. A frame of its own, so its
+/// temporaries never sit under the run's tasks or its output on the
+/// caller's stack (#2423).
+#[inline(never)]
+fn run_setup<'r>(
+    (host, package, packages, goal): (&'r Host<'r>, &str, &Packages<'r>, &Goal),
+    mut out: Output,
+    texts: Texts<'r>,
+    mut back: front::FrontBack,
+    toolchain: Hash128,
+    build_profile: BuildProfile,
+    gates: Gates,
+) -> Box<Run<'r>> {
+    let setup = phase("run setup");
+    let repl_inputs = ReplInputs::new(std::mem::take(&mut back.repl_sorted), packages, goal);
+    let table = std::mem::take(&mut back.table);
     let n = table.modules.len();
-    let nf = table.units.len();
     let paths = Arc::new(PathTable::new());
     let module_nodes = table
         .modules
@@ -1889,65 +1709,44 @@ fn run_setup<'r>(
         .enumerate()
         .map(|(i, module)| (paths.module(&module.path), ModuleId::from_raw(u32_of(i))))
         .collect();
-    let rows = rows::Rows::new(host.store, &table);
-    // A `Run` holds about 3 KiB inline and its caches about 3 KiB more,
-    // each built in a frame of its own that holds it two or three times
-    // over: the caller's stack pays for the larger, not their sum.
     let caches = hd_base::stack::on_heap(RunCaches::default);
+    *lock(&caches.diags) = std::mem::take(&mut out.diags);
+    **lock(&caches.counters) = std::mem::take(&mut out.counters);
+    let test_uses = std::mem::take(&mut back.test_uses);
+    let deps = std::mem::take(&mut back.deps);
+    let iface = std::mem::take(&mut back.iface);
+    let check = std::mem::take(&mut back.check);
+    let init_runs = std::mem::take(&mut back.init_runs);
+    let decided = back.decided;
     let run = hd_base::stack::on_heap(|| Run {
         caches,
-        lints: packages.lints,
         host,
         package: package.to_owned(),
         single_file: packages.single_file,
         goal: goal.clone(),
-        metadata_only,
         texts,
         target: packages.wasm_target,
         paths,
         toolchain,
         decided,
-        host_packages: packages.host_packages.clone(),
-        declaration_sources: packages.host_declaration_sources.clone(),
         features: packages.wasm_features(),
         gates,
         opt: opt_stage::Instances::default(),
         build_profile,
-        body_fuel: packages.body_fuel,
         checked_report: packages.report,
         cache_verification: packages.cache_verification,
-        verify_tir: verifies_tir(
-            cfg!(debug_assertions),
-            packages.checked,
-            packages.verify_tir,
-        ),
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
             .collect(),
-        files,
-        skimmed,
-        rows,
-        source_sets,
-        skim: skims,
-        uses,
+        front: back,
+        out,
         test_uses,
-        clean: (0..n).map(|_| OnceLock::new()).collect(),
-        looping: front::graph::Loop {
-            keeps: packages.doc_scopes,
-            own: looping,
-            ..front::graph::Loop::default()
-        },
         deps,
-        iface: (0..nf).map(|_| OnceLock::new()).collect(),
-        built: (0..nf).map(|_| Mutex::default()).collect(),
-        unexplained_poison: Mutex::default(),
-        unsupported: Mutex::default(),
+        iface,
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
-        check: (0..n).map(|_| OnceLock::new()).collect(),
-        plan: OnceLock::new(),
-        init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
-        // A mapped, session, or TIR-rendering build is one program.
+        check,
+        init_runs,
         test_chunks: packages.test_chunks.filter(|_| {
             matches!(goal, Goal::Tests { .. })
                 && !packages.instruction_origins
@@ -1957,13 +1756,6 @@ fn run_setup<'r>(
         map_instructions: packages.instruction_origins,
         session: packages.session,
         repl_inputs,
-        check_roots: packages.check_roots.clone(),
-        check_output: packages.check_output,
-        query: packages.query.clone(),
-        told: match &packages.query {
-            Some(_) => (0..n).map(|_| OnceLock::new()).collect(),
-            None => Vec::new(),
-        },
         body_facts: (0..n).map(|_| OnceLock::new()).collect(),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
         #[cfg(feature = "testing")]
@@ -1971,8 +1763,6 @@ fn run_setup<'r>(
         table,
         module_nodes,
     });
-    // Without the feature a checked request would silently build an
-    // unchecked program.
     #[cfg(not(feature = "checked-builds"))]
     if packages.checked || packages.verify_own {
         run.stage::<()>(
@@ -1983,56 +1773,23 @@ fn run_setup<'r>(
             )),
         );
     }
-    lock(&run.diags).append(&wrong);
     drop(setup);
-    Ok(run)
+    run
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
-/// never sit under the run's tasks, which check on the caller's stack
-/// (#2423).
+/// never sit under the run's tasks, which run on the caller's stack (#2423).
 #[inline(never)]
-fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -> Output {
-    run.stop_source_error();
-    run.check_host_declarations();
-    let (ungranted, case_needs) = run.needs(packages.grants.as_ref());
+fn run_output(mut run: Box<Run<'_>>, packages: &Packages<'_>) -> Output {
+    let _span = phase("output");
     let c_tables = if packages.c_tables {
         run.host_owners().to_vec()
     } else {
         Vec::new()
     };
-    let records = phase("records");
-    let std = (run.package != "std").then(|| run.table.packages.len() - 1);
-    if !host.std.has_read_errors()
-        && let Some(hit) = run.skimmed.finish(
-            modules::Records {
-                store: host.store,
-                toolchain: run.toolchain,
-            },
-            std,
-        )
-    {
-        let mut c = lock(&run.counters);
-        let kind = EntryKind::Depfiles.as_str();
-        *if hit {
-            c.hits.entry(kind)
-        } else {
-            c.misses.entry(kind)
-        }
-        .or_default() += 1;
-    }
-    drop(records);
-    let _span = phase("output");
     let mut counters = *std::mem::take(&mut *lock(&run.counters));
     counters.sort();
     counters.trace();
-    let editor = run.editor();
-    // What fails here reports too, so the diagnostics are taken after it.
-    let scopes = if packages.doc_scopes && !lock(&run.diags).has_errors() {
-        run.doc_scopes()
-    } else {
-        Vec::new()
-    };
     let plan = run.test_plan();
     let diags = std::mem::take(&mut *lock(&run.diags));
     let (wasm, chunks) = if diags.has_errors() {
@@ -2047,8 +1804,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         .iter()
         .filter_map(|f| Some((f.path.clone(), run.held(f.id)?.sections[0].clone())))
         .collect();
-    // Each body by its stable item path, with its case's name: what a panic
-    // frame in the body names.
     let test_bodies = (plan.iter())
         .map(|p| {
             let names = &run.paths;
@@ -2056,65 +1811,48 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             (names.path(item), p.case.name.clone())
         })
         .collect();
-    let mut output = Output {
-        analysis_diags: if diags.has_errors() {
-            DiagBuf::default()
-        } else {
-            std::mem::take(&mut *lock(&run.analysis_diags))
-        },
-        ungranted,
-        case_needs,
-        c_tables,
-        tests: plan.into_iter().map(|p| p.case).collect(),
-        wasm,
-        chunks,
-        instruction_origins: run.instruction_origins.take().unwrap_or_default(),
-        diags,
-        reports: Vec::new(),
-        files: run.table.files.clone(),
-        texts: run.texts.detach(),
-        uses: std::mem::take(&mut run.uses),
-        source_hashes: run.skim.iter().map(|s| Some(s.source_hash)).collect(),
-        modules: run.table.modules.iter().map(|m| m.path.clone()).collect(),
-        checks: run
-            .check
-            .iter()
-            .map(|c| {
-                c.get()
-                    .and_then(Option::as_ref)
-                    .filter(|c| c.whole)
-                    .map(|c| Arc::clone(&c.sections))
-            })
-            .collect(),
-        code_lines: (run.skim.iter())
-            .map(|s| Arc::clone(&s.code_line_numbers))
-            .collect(),
-        profile: run.build_profile,
-        printed: std::mem::take(&mut run.decided.framed),
-        test_bodies,
-        shown_roots: run.table.shown_roots.clone(),
-        counters,
-        ifaces,
-        doc_pages: if packages.doc_scopes {
-            std::mem::take(&mut run.decided.doc_pages)
-        } else {
-            Vec::new()
-        },
-        scopes,
-        editor,
-        tir_text: std::mem::take(&mut *lock(&run.tir_text)),
-        own_text: std::mem::take(&mut *lock(&run.own_text)),
-        fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
-        #[cfg(feature = "fixtures")]
-        fixture_layouts: run.fixture_layouts.get().cloned().unwrap_or_default(),
-        session_added,
-        target: packages.target,
-        features: packages.features,
-        level: packages.level,
-        checked: packages.checked,
-        toolchain: run.toolchain,
-        pipeline: run.gates.key,
-    };
+    let instruction_origins = run.instruction_origins.take().unwrap_or_default();
+    let tir_text = std::mem::take(&mut *lock(&run.tir_text));
+    let own_text = std::mem::take(&mut *lock(&run.own_text));
+    let fixture_notes = run.fixture_notes.get().cloned().unwrap_or_default();
+    #[cfg(feature = "fixtures")]
+    let fixture_layouts = run.fixture_layouts.get().cloned().unwrap_or_default();
+    let Run {
+        table,
+        texts,
+        check,
+        mut out,
+        ..
+    } = *run;
+    if diags.has_errors() {
+        out.analysis_diags = DiagBuf::default();
+    }
+    out.c_tables = c_tables;
+    out.tests = plan.into_iter().map(|p| p.case).collect();
+    out.wasm = wasm;
+    out.chunks = chunks;
+    out.instruction_origins = instruction_origins;
+    out.diags = diags;
+    out.files = table.files;
+    out.texts = texts.detach();
+    out.modules = table.modules.into_iter().map(|m| m.path).collect();
+    out.checks = check
+        .into_iter()
+        .map(|c| c.filter(|c| c.whole).map(|c| c.sections))
+        .collect();
+    out.test_bodies = test_bodies;
+    out.shown_roots = table.shown_roots;
+    out.counters = counters;
+    out.ifaces = ifaces;
+    out.tir_text = tir_text;
+    out.own_text = own_text;
+    out.fixture_notes = fixture_notes;
+    #[cfg(feature = "fixtures")]
+    {
+        out.fixture_layouts = fixture_layouts;
+    }
+    out.session_added = session_added;
+    let mut output = out;
     output.settle();
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
@@ -2124,7 +1862,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         for wasm in output.wasm.iter_mut().chain(&mut output.chunks) {
             match positions.sites(wasm, &label) {
                 Ok(sites) => wasm.extend(sites),
-                Err(why) => failed.internal_error(modules::NOWHERE, &why),
+                Err(why) => failed.internal_error(NOWHERE, &why),
             }
         }
         if !failed.is_empty() {
@@ -2181,16 +1919,16 @@ fn tool<'a>(
     package: &'a str,
     sources: &'a dyn SourceSet,
     store: &'a dyn CacheStore,
-) -> modules::Tool<'a> {
-    // A skim holds lexical facts alone, which no target changes.
+) -> front::Tool<'a> {
     let toolchain = toolchain(
         WasmTarget::Wasm32,
         &format!("a1=bounded;std={:032x}", STD_HASH.0),
     );
-    modules::Tool {
+    front::Tool {
         package,
         sources,
-        records: modules::Records { store, toolchain },
+        store,
+        toolchain,
     }
 }
 
@@ -2242,14 +1980,6 @@ impl Run<'_> {
         })
     }
 
-    fn analyze(&self) -> bool {
-        matches!(self.goal, Goal::Analyze | Goal::CheckTests)
-    }
-
-    /// Runs one scheduler task. The pool may run it inside another task's
-    /// join on the same thread; [`hd_cache::task`] tells the cache so, and
-    /// a claimed miss there does not wait while the outer task's claim is
-    /// held (#2018).
     /// A provider publishes its failed read before this flag. Healthy tasks
     /// do one constant-time probe; only the first failure copies a message.
     fn stop_source_error(&self) -> bool {
@@ -2261,28 +1991,26 @@ impl Run<'_> {
         self.source_error_reported.get_or_init(|| {
             let mut diags = lock(&self.diags);
             match changed {
-                Some(why) if !std => diags.internal_error(modules::NOWHERE, why),
+                Some(why) if !std => diags.internal_error(NOWHERE, why),
                 _ => std_source_error(self.host.std, &mut diags),
             }
         });
         true
     }
 
-    /// Does all of the run, on `threads` threads: its front half, whose jobs
-    /// run side by side, and then the collection and the link of a program, whose
-    /// maps do.
-    fn goes(&self, threads: usize) {
+    /// Runs the back half (`Collect` and `Link`).
+    fn goes(&self) {
         let _: Option<()> = (|| {
-            self.part("UnitGraph", || self.front_half(threads))?;
-            self.part("PackageResult", || self.package_result())?
-                .then_some(())?;
             self.part("Collect", || self.collect())?.then_some(())?;
             self.opt.end();
             self.part("Link", || self.link())
         })();
     }
 
-    /// Does a part of the run, unless an input failed to read before it.
+    /// Does a part of the run, unless an input failed to read before it. The
+    /// pool may run it inside another task's join on the same thread;
+    /// [`hd_cache::task`] tells the cache so, and a claimed miss there does
+    /// not wait while the outer task's claim is held (#2018).
     fn part<R>(&self, name: &'static str, f: impl FnOnce() -> R) -> Option<R> {
         if self.stop_source_error() {
             return None;
@@ -2313,38 +2041,6 @@ impl Run<'_> {
         }
     }
 
-    /// Poison in a body with no error to explain it is a compiler bug
-    /// (invariant 3, `docs/compiler/tir.md` §4.13.11). `PackageResult`
-    /// asks: every header check and body of the run has reported by then,
-    /// and nothing is lowered yet.
-    fn settle_poison(&self) {
-        let Some(path) = lock(&self.unexplained_poison).take() else {
-            return;
-        };
-        if lock(&self.diags).has_errors() {
-            return;
-        }
-        let what =
-            format!("TIR verifier: invariant 3: poison in `{path}`, in a program without errors");
-        self.stage::<()>(
-            Stage::ModuleFinish,
-            Err(NotImplemented::bug(Stage::ModuleFinish, what)),
-        );
-    }
-
-    /// Reports the forms that the checker does not support, in a program
-    /// without errors: with one, the form may be what an error left of a
-    /// declaration. Asked where [`Run::settle_poison`] is.
-    fn settle_unsupported(&self) {
-        let left = std::mem::take(&mut *lock(&self.unsupported));
-        if lock(&self.diags).has_errors() {
-            return;
-        }
-        for e in left.into_values() {
-            self.stage::<()>(Stage::Body, Err(e));
-        }
-    }
-
     /// Reports a stop at the construct, or at the sentinel span when the
     /// stage has no position: a construct this build does not support, or
     /// a compiler bug ([`NotImplemented::bug`]). A front stage's instance
@@ -2354,7 +2050,7 @@ impl Run<'_> {
     fn stop(&self, s: Stage, e: &NotImplemented) {
         let mut diags = lock(&self.diags);
         let ended;
-        let (s, e) = match self.files.stages.ended_by(e) {
+        let (s, e) = match self.front.keep.ended_by(e) {
             None => (s, e),
             Some(true) => {
                 ended = NotImplemented::bug(e.stage, e.what.clone());
@@ -2450,7 +2146,7 @@ impl Run<'_> {
         };
         let mut bodies: HashMap<Hash128, LazyBody> = HashMap::default();
         for m in 0..self.table.modules.len() {
-            let Some(Some(c)) = self.check[m].get() else {
+            let Some(c) = self.check[m].as_ref() else {
                 if self.table.modules[m].package != 0 || !self.builds_module(m) {
                     continue;
                 }
@@ -2505,7 +2201,7 @@ impl Run<'_> {
         }
         // A module cycle's runs that split a module's init: one body per
         // run (`module.init.cycle.step`).
-        for cycles in self.init_runs.iter().filter_map(OnceLock::get) {
+        for cycles in &self.init_runs {
             for runs in cycles {
                 for (r, def) in runs.iter().zip(self.run_defs(runs)) {
                     let init = self.init_def(&r.module);
@@ -2558,7 +2254,6 @@ impl Run<'_> {
             && self
                 .init_runs
                 .iter()
-                .filter_map(OnceLock::get)
                 .flatten()
                 .flatten()
                 .all(|r| r.module != module.path)
@@ -2712,7 +2407,7 @@ impl Run<'_> {
             Goal::Analyze | Goal::CheckTests => return false,
         };
         // The loop gives none when a module of the package has no check.
-        let Some(&pkey) = self.looping.program.get() else {
+        let Some(pkey) = self.front.program_key else {
             return false;
         };
         // A session module's link depends on the session: it is not cached.
@@ -2725,7 +2420,7 @@ impl Run<'_> {
             return false;
         }
         // There is a program to build, and no more to check.
-        self.files.stages.end();
+        self.front.keep.end_stages();
         let Some(p) = self.program() else {
             self.stage::<()>(
                 Stage::Collect,

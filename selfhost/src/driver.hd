@@ -32,7 +32,7 @@ let TURNS: u8 = 2
 # old ones go and the young ones are old, as in V8's cache of compiled regular
 # expressions. Cost: O(1) a question, and each file read at most `TURNS` times
 # more.
-struct Files:
+pub struct Files:
     young: Map[string, *File] = {}
     old: Map[string, *File] = {}
     # Those that stay until no job of their unit is left: the compiler does not
@@ -43,8 +43,11 @@ struct Files:
     bytes: usize = 0
     room: usize = ROOM
 
+pub fn new_files() -> Files:
+    Files {}
+
 impl Files:
-    fn get(&mut self, key: string) -> (*File)?:
+    pub fn get(&mut self, key: string) -> (*File)?:
         for file in self.young.get(&key):
             return .Some(*file)
         for file in self.fixed.get(&key):
@@ -55,7 +58,7 @@ impl Files:
         .Some(file)
 
     # Holds `file`, which the compiler keeps too when `kept`.
-    fn add(&mut self, key: string, file: *File, kept: bool) -> void:
+    pub fn add(&mut self, key: string, file: *File, kept: bool) -> void:
         if !kept || self.went.get(&key).is_some_and(fn(n): *n >= TURNS):
             self.fixed[key] = file
             return
@@ -63,7 +66,7 @@ impl Files:
         self.young[key] = file
 
     # Drops the file of a module that no job is left of.
-    fn drop(&mut self, key: string) -> void:
+    pub fn drop(&mut self, key: string) -> void:
         for file in self.young.remove(&key):
             self.bytes -= file.text.len()
         _ := self.old.remove(&key)
@@ -71,7 +74,7 @@ impl Files:
         _ := self.went.remove(&key)
 
     # Ends a job. Gives the files that went, by key.
-    fn turn(&mut self) -> List[string]:
+    pub fn turn(&mut self) -> List[string]:
         if self.bytes <= self.room:
             return []
         gone := [for (key, _) in &self.old => *key]

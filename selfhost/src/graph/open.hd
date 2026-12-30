@@ -359,8 +359,8 @@ fn places(w: &mut Writer, of: &List[usize]) -> void:
         w.len(*k)
 
 impl Opened:
-    # What is wrong with the modules, their graph and that of the packages.
-    fn wrong(&self) -> List[Diag]:
+    ## What is wrong with the modules, their graph and that of the packages.
+    pub fn wrong(&self) -> List[Diag]:
         t := &self.table
         let mut out: List[Diag] = [for l in &self.loops => Diag {
             code: "module-cycle",
