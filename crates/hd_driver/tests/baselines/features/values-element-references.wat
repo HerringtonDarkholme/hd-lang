@@ -4,12 +4,11 @@
   (import "fixture" "impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, Player]" (func $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, Player]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[Player]" (func $"impl[T] List[T].reserve_for[Player]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $by_key (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i64) (local $t0 i32)
     ;; 23 |     let mut out = m
     global.get $stack
@@ -112,14 +111,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -161,19 +160,6 @@
     local.get $players.len
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $players.len
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $players.len
-      i32.const 1
-      i32.add
-      local.set $best
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -184,13 +170,10 @@
       local.get $players.buffer.capacity
       i32.store $heap offset=12
       local.get $t0
-      local.get $players.len
-      i32.store $heap offset=16
-      local.get $t0
       i32.const 8
       i32.add
-      local.get $best
-      call $"impl[T] List[T].reserve_for[Player]"
+      i32.const 0
+      call_indirect $table0 (param i32)
       local.get $t0
       i32.load $heap offset=8
       local.get $t0
@@ -222,7 +205,7 @@
     local.get $players.len
     ;; 16 |     let mut out = players
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )

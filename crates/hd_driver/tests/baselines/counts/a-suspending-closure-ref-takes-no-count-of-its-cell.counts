@@ -64,7 +64,6 @@ fn shared!() -> i64:
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/shared
->   release counted reference (cancelled)
 >   release counted reference (last use)
     let mut run = fn!() -> void: bump!(&mut tally)
 > app/main/shared

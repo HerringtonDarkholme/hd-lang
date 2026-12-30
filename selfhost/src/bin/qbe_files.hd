@@ -1,8 +1,9 @@
 # Writes what makes the first machine code of the backend's stage
-# (`qbe_stage.hd`): the program of its own module, then what it answers about
-# that, each after its length in bytes, a little-endian `u32`. The engine
-# (`crates/hd_engine`) has QBE make its code of these, and so needs no other
-# engine to start.
+# (`qbe_stage.hd`): the program of its own module, without the code, then what it
+# answers about that, each after its length in bytes, a little-endian `u32`. An
+# answer is words, most of which are small, so each has seven bits a byte. The
+# engine (`crates/hd_engine`) has QBE make its code of these, and so needs no
+# other engine to start.
 #
 #     qbe-files OUT MODULE
 #
@@ -14,7 +15,9 @@ use std.console.eprintln
 use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
 use std.path.Path
 use std.process.ExitCode
-use pkg.qbe.jobs.{open, program_of}
+use pkg.low.program.without_code
+use pkg.low.stored.small
+use pkg.qbe.jobs.{bytes_of, open, program_of}
 
 # About how many bytes of functions one answer covers, as in the engine.
 let PART: usize = 24_576
@@ -48,9 +51,9 @@ fn files_of(module: &List[u8]) -> Result[List[u8], string]:
     job.extend(made.clone())
     let mut translation = open(job)
     let mut out: List[u8] = []
-    add(&mut out, &made)
-    add(&mut out, &translation.places())
-    add(&mut out, &translation.answer([0x67])?)
+    add(&mut out, &without_code(&made))
+    add(&mut out, &packed(translation.places()))
+    add(&mut out, &packed(translation.answer([0x67])?))
     let first = translation.imported()
     let (size, index) = (0usize, first)
     sizes := translation.sizes()
@@ -61,9 +64,17 @@ fn files_of(module: &List[u8]) -> Result[List[u8], string]:
             let mut job: List[u8] = [0x66]
             job.extend(u32(first).to_le_bytes())
             job.extend(u32(index - first).to_le_bytes())
-            add(&mut out, &translation.answer(job)?)
+            add(&mut out, &packed(translation.answer(job)?))
             (first, size) = (index, 0)
     .Ok(out)
+
+# The words of `answer`, seven bits a byte.
+fn packed(answer: List[u8]) -> List[u8]:
+    let mut r = bytes_of(answer)
+    let mut out: List[u8] = []
+    while r.at < r.bytes.len():
+        small(&mut out, r.fixed(4))
+    out
 
 fn add(out: &mut List[u8], part: &List[u8]) -> void:
     out.extend(u32(part.len()).to_le_bytes())

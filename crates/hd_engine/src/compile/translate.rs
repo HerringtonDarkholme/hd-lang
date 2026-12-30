@@ -11,6 +11,7 @@ use wasmparser::{
     BinaryReader, FuncToValidate, FuncValidatorAllocations, FunctionBody, ValidatorResources,
 };
 
+use super::LOW;
 use super::meta::bad;
 use super::units::{Asks, Unit};
 use crate::{
@@ -74,10 +75,15 @@ struct Parts {
 }
 
 impl Part {
-    /// Checks its functions.
-    pub fn validate(self, wasm: &[u8]) -> Result<()> {
+    /// Checks its functions, but for those in hd's low-level IR where `linked`
+    /// says that hd's own link wrote the module: elsewhere such a body is Wasm
+    /// that does not validate.
+    pub fn validate(self, wasm: &[u8], linked: bool) -> Result<()> {
         let mut allocations = FuncValidatorAllocations::default();
         for (check, body) in self.checks {
+            if linked && wasm[body.clone()].starts_with(&LOW) {
+                continue;
+            }
             let mut validator = check.into_validator(allocations);
             let start = body.start as u64;
             let body = FunctionBody::new(BinaryReader::new(&wasm[body], start));
@@ -279,24 +285,45 @@ fn module(engine: &Engine) -> Result<Module> {
     Ok(module)
 }
 
-fn compiled(engine: &Engine) -> Result<Module> {
-    let mut parts = Vec::new();
+/// What the stage said of itself: its program without the code, its places, and
+/// the words of its functions, in parts that threads share.
+type OwnWords = (&'static [u8], Vec<u32>, Vec<Vec<u32>>);
+
+/// cost: one pass over the stage's files.
+pub fn own_words() -> Result<OwnWords> {
+    let cut = || Error::msg("its files are cut");
     let mut rest: &[u8] = include_bytes!(env!("HD_QBE_FILES"));
-    while let Some((length, after)) = rest.split_first_chunk() {
-        let (part, after) = after.split_at(u32::from_le_bytes(*length) as usize);
-        parts.push(part);
-        rest = after;
-    }
-    let [program, places, functions @ ..] = &parts[..] else {
-        return Err(Error::msg("its files are cut"));
+    let mut next = || {
+        let (length, after) = rest.split_first_chunk()?;
+        let part;
+        (part, rest) = after.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+        Some(part)
     };
-    let places = words(places);
-    Module::of_words(
-        engine,
-        program,
-        places.into_iter().map(u32::cast_signed).collect(),
-        functions,
-    )
+    let program = next().ok_or_else(cut)?;
+    let places = small_words(next().ok_or_else(cut)?);
+    let functions = std::iter::from_fn(next).map(small_words).collect();
+    Ok((program, places, functions))
+}
+
+/// The words in `bytes`, seven bits a byte, the low ones first.
+fn small_words(bytes: &[u8]) -> Vec<u32> {
+    let mut words = Vec::with_capacity(bytes.len() / 2);
+    let (mut word, mut shift) = (0, 0);
+    for byte in bytes {
+        word |= u32::from(byte & 0x7F) << shift;
+        shift += 7;
+        if *byte < 0x80 {
+            words.push(word);
+            (word, shift) = (0, 0);
+        }
+    }
+    words
+}
+
+fn compiled(engine: &Engine) -> Result<Module> {
+    let (program, places, functions) = own_words()?;
+    let places = places.into_iter().map(u32::cast_signed).collect();
+    Module::of_words(engine, program, places, &functions)
 }
 
 fn load() -> Result<InstancePre<Talk>> {

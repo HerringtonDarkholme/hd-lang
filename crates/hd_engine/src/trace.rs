@@ -114,9 +114,12 @@ impl Core {
         let most = self.engine.0.config.frames;
         let mut frames = Vec::new();
         let mut top = true;
+        // A body that is instead of a call takes no frame of the stack.
+        let mut taken = 0;
         while let Some(at) = next
-            && frames.len() < most
+            && taken < most
         {
+            taken += 1;
             let module = module_at(at.pc);
             let place = module
                 .as_ref()
@@ -146,7 +149,6 @@ impl Core {
             }
             top = false;
         }
-        frames.truncate(most);
         WasmBacktrace { frames }
     }
 }

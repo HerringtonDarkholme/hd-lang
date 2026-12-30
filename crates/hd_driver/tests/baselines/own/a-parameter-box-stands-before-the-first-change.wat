@@ -2,12 +2,11 @@
 (module
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $escaping (param $size i32) (param $t0 i32) (param $t1 i32) (result i32) (local $items i32)
     ;; 25 |     read := fn() -> usize: items.len()
     i32.const 32
@@ -57,20 +56,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
       local.get $items
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[usize]"
+      i32.const 4
+      call_indirect $table0 (param i32)
     end
     local.get $items
     i32.load $heap
@@ -103,7 +91,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $size
-    i32.const 4
+    i32.const 5
     i32.store $heap
     local.get $size
     local.get $items

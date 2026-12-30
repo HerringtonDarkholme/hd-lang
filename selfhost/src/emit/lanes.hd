@@ -1,0 +1,247 @@
+## What the two lowerings of `std.simd` vectors share: which operation of
+## SIMD128 does an operator on the lanes of a shape, and the bytes of the
+## constants and shuffles. `pkg.emit.vector` writes them as Wasm and
+## `pkg.low.vector` as `Op.Vector`, whose `imm` holds the same number.
+##
+## Cost: O(1) an answer.
+use pkg.low.lanes.{
+    SPLAT,
+    EQ,
+    NOT,
+    AND,
+    OR,
+    XOR,
+    BITSELECT,
+    DEMOTE_ZERO,
+    PROMOTE_LOW,
+    NEG,
+    SHL,
+    SHR_S,
+    ADD,
+    ADD_SAT_S,
+    SUB,
+    SUB_SAT_S,
+    MIN_S,
+    MUL,
+    TRUNC_SAT_S,
+    F_SPLAT,
+    F_EQ,
+    F_NEG,
+    F_ADD,
+}
+use pkg.tir.tag
+use pkg.types.pool
+use pkg.types.vectors.VectorShape
+
+## The bit of an operation word that says a proof cleared its bounds check
+## (`VecOp::UNCHECKED`).
+pub let UNCHECKED: u32 = 0x8000_0000
+
+## The index of the lanes' width: 0 to 3 for 8 to 64 bits.
+pub fn width(s: &VectorShape) -> usize:
+    usize(s.lane_bytes().trailing_zeros())
+
+## A float vector's place in the `F_*` tables. A mask's lanes are integers.
+pub fn float(s: &VectorShape) -> usize?:
+    if s.mask:
+        .None
+    else if s.lane == pool.F32:
+        .Some(0)
+    else if s.lane == pool.F64:
+        .Some(1)
+    else:
+        .None
+
+pub fn is_float(lane: u8) -> bool:
+    lane == pool.F32 || lane == pool.F64
+
+pub fn signed(s: &VectorShape) -> bool:
+    l := s.lane
+    l == pool.I8 || l == pool.I16 || l == pool.I32 || l == pool.I64
+
+## The operation that puts a value in each lane.
+pub fn splat_code(s: &VectorShape) -> u32:
+    match float(s):
+        .Some(f) => F_SPLAT[f]
+        .None => SPLAT + u32(width(s))
+
+## The two words of 16 bytes, byte `b` being `byte(b)`.
+pub fn halves(byte: fn(u32) -> u32) -> (u64, u64):
+    let mut words: (u64, u64) = (0, 0)
+    for b in 0..8u32:
+        words._0 |= u64(byte(b) & 0xFF) << (8 * b)
+        words._1 |= u64(byte(b + 8) & 0xFF) << (8 * b)
+    words
+
+## The lanes one piece of `s` holds, at most its own, and a lane's bytes.
+pub fn held(s: &VectorShape) -> (u32, u32):
+    per := s.pieces()._1
+    (if s.lanes < per: s.lanes else: per, s.lane_bytes())
+
+## The bytes of a shuffle that turns the lanes of `s` around.
+pub fn turned(s: &VectorShape) -> (u64, u64):
+    let (n, size) = held(s)
+    halves(fn(b: u32):
+        from := if b / size < n: n - 1 - b / size else: 0
+        from * size + b % size
+    )
+
+## The bytes of a shuffle that takes the lanes of two vectors in turn, from lane
+## `base` of the result on.
+pub fn zipped(s: &VectorShape, base: u32) -> (u64, u64):
+    let (_, size) = held(s)
+    # Lane `at` is lane `at / 2` of the first vector when `at` is even, else of
+    # the second.
+    halves(fn(b: u32):
+        at := base + b / size
+        16 * (at % 2) + at / 2 * size + b % size
+    )
+
+## The bytes of the lane indices `from, from + 1, ...` in `s`'s lanes. An index is
+## under 64: one byte.
+pub fn indices(s: &VectorShape, from: u32) -> (u64, u64):
+    size := s.lane_bytes()
+    halves(fn(b: u32):
+        if b % size == 0: from + b / size else: 0
+    )
+
+## The bytes that keep the low half of each lane of twice the width `x`.
+pub fn low_halves(x: usize) -> (u64, u64):
+    halves(fn(b: u32):
+        if b % (2 << u32(x)) < 1 << u32(x): 0xFF else: 0
+    )
+
+## The bytes of three shuffles: the high half of a vector in both halves, the low
+## halves of two vectors, and the low half of each 64-bit lane of two.
+pub fn high_half() -> (u64, u64):
+    halves(fn(b: u32): 8 + b % 8)
+
+pub fn both_low() -> (u64, u64):
+    halves(fn(b: u32): b % 8 + 16 * (b / 8))
+
+pub fn even_words() -> (u64, u64):
+    halves(fn(b: u32): b / 4 * 8 + b % 4)
+
+## The least number of operands that vector operation `v` has.
+pub fn operands(v: u32) -> usize:
+    if v == tag.V_CONST || v == tag.V_JOIN:
+        0
+    else if v == tag.V_WITH_LANE || v == tag.V_STORE:
+        3
+    else if (
+        v == tag.V_LANE
+        || v == tag.V_TEST
+        || v == tag.V_LOAD
+        || v == tag.V_LOAD_STR
+        || v == tag.V_LOOKUP16
+        || v == tag.V_SWIZZLE_DYN
+        || v == tag.V_INTERLEAVE
+        || v == tag.V_DOT_PAIRS
+        || v == tag.V_PIECE
+    ):
+        2
+    else:
+        1
+
+## The lane-wise compare `p` of two pieces of `s`.
+pub fn compare_code(p: u32, s: &VectorShape, signed: bool) -> Result[u32, string]:
+    w := width(s)
+    at := if p == tag.P_EQ:
+        0
+    else if p == tag.P_NE:
+        1
+    else if p == tag.P_LT:
+        2
+    else if p == tag.P_GT:
+        4
+    else if p == tag.P_LE:
+        6
+    else:
+        8
+    if w < 3:
+        return .Ok(EQ[w] + at + (if !signed && at > 1: 1 else: 0))
+    # `simd_legalize` flips the sign bits of an unsigned one.
+    if !signed && at > 1:
+        return .Err("an unsigned 64-bit lane compare")
+    .Ok(EQ[3] + (if at > 1: 1 + at / 2 else: at))
+
+## Lane-wise operator `p` on a piece of `s`.
+pub fn prim_code(p: u32, s: &VectorShape) -> Result[u32, string]:
+    w := width(s)
+    signs := signed(s)
+    let unsigned: u32 = if signs: 0 else: 1
+    match float(s):
+        .Some(f) => return float_code(p, f)
+        .None => pass
+    if (
+        p == tag.P_EQ
+        || p == tag.P_NE
+        || p == tag.P_LT
+        || p == tag.P_LE
+        || p == tag.P_GT
+        || p == tag.P_GE
+    ):
+        return compare_code(p, s, signs)
+    code := if p == tag.P_ADD:
+        ADD[w]
+    else if p == tag.P_SUB:
+        SUB[w]
+    else if p == tag.P_MUL && w > 0:
+        MUL[w]
+    else if p == tag.P_BIT_AND:
+        AND
+    else if p == tag.P_BIT_OR:
+        OR
+    else if p == tag.P_BIT_XOR:
+        XOR
+    else if p == tag.P_NOT:
+        NOT
+    else if p == tag.P_NEG:
+        NEG[w]
+    else if p == tag.P_SHL:
+        SHL[w]
+    else if p == tag.P_SHR:
+        SHR_S[w] + unsigned
+    else if p == tag.P_SELECT:
+        BITSELECT
+    else if p == tag.P_MIN && w < 3:
+        MIN_S[w] + unsigned
+    else if p == tag.P_MAX && w < 3:
+        MIN_S[w] + 2 + unsigned
+    else if p == tag.P_SAT_ADD && w < 2:
+        ADD_SAT_S[w] + unsigned
+    else if p == tag.P_SAT_SUB && w < 2:
+        SUB_SAT_S[w] + unsigned
+    else:
+        return .Err("a lane-wise operator of no SIMD128 row")
+    .Ok(code)
+
+## Lane-wise `p` on float lanes, `f` of the `F_*` tables: IEEE 754's
+## arithmetic, sign flip and compares.
+fn float_code(p: u32, f: usize) -> Result[u32, string]:
+    compares := [tag.P_EQ, tag.P_NE, tag.P_LT, tag.P_GT, tag.P_LE, tag.P_GE]
+    for k in 0..compares.len():
+        if compares[k] == p:
+            return .Ok(F_EQ[f] + u32(k))
+    ops := [tag.P_ADD, tag.P_SUB, tag.P_MUL, tag.P_DIV, tag.P_MIN, tag.P_MAX]
+    for k in 0..ops.len():
+        if ops[k] == p:
+            return .Ok(F_ADD[f] + u32(k))
+    if p == tag.P_NEG: .Ok(F_NEG[f]) else: .Err("a float lane-wise operator")
+
+## The conversion of a lane-wise cast of `s` to `to`, one of which has floats, if
+## the lanes are not of one type.
+pub fn cast_code(s: &VectorShape, to: &VectorShape) -> u32?:
+    from := s.lane_bytes()
+    into := to.lane_bytes()
+    let step: u32? = .None
+    if s.lane != to.lane:
+        if is_float(s.lane) && is_float(to.lane):
+            step = .Some(if from == 8: DEMOTE_ZERO else: PROMOTE_LOW)
+        else if is_float(s.lane):
+            let wide: u32 = if from == 8: 4 else: 0
+            step = .Some(TRUNC_SAT_S + wide + (if signed(to): 0 else: 1))
+        else:
+            let wide: u32 = if into == 8: 4 else: 0
+            step = .Some(TRUNC_SAT_S + 2 + wide + (if signed(s): 0 else: 1))
+    step

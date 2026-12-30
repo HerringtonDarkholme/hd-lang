@@ -876,14 +876,16 @@ pub enum Shaped:
     EntryPoll(
         main: Hash128,
         providers: List[RootProvider],
-        results: u32,
+        results: List[u8],
         report: Hash128?,
         then: List[(Hash128, bool)],
-        bang: List[u8]?,
+        waits: bool,
         context: List[RootProvider]?,
         ## The bytes of a result kept by address, else 0; so in each `room`.
         room: u32,
     )
+    ## What makes the frame of a root that waits, for its first poll.
+    RootStart(main: Hash128, providers: List[RootProvider], context: List[RootProvider]?)
     CheckedPoll(poll: *Helper, audit: Hash128)
     TestPoll(polls: List[Helper], reinit: List[Hash128])
     TestInit(inits: List[List[(Hash128, bool)]])
@@ -1159,16 +1161,21 @@ impl Coded for Shaped:
             .EntryInit(inits) =>
                 o.w.u8(4)
                 inits.put(o)
-            .EntryPoll(main, providers, results, report, then, bang, context, room) =>
+            .EntryPoll(main, providers, results, report, then, waits, context, room) =>
                 o.w.u8(5)
                 main.put(o)
                 providers.put(o)
                 results.put(o)
                 report.put(o)
                 then.put(o)
-                bang.put(o)
+                waits.put(o)
                 context.put(o)
                 room.put(o)
+            .RootStart(main, providers, context) =>
+                o.w.u8(145)
+                main.put(o)
+                providers.put(o)
+                context.put(o)
             .CheckedPoll(poll, audit) =>
                 o.w.u8(6)
                 poll.put(o)
@@ -1446,6 +1453,7 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             135 => .Race(read(i)?, read(i)?, read(i)?, read(i)?)
             136 => .RaceDrop(read(i)?, read(i)?, read(i)?)
             137 => .All(read(i)?, read(i)?)
+            145 => .RootStart(read(i)?, read(i)?, read(i)?)
             _ => return .None
     )
 
@@ -1722,3 +1730,20 @@ impl Global:
 impl Reason:
     pub fn text(&self) -> string:
         debug(self)
+
+tests:
+    use pkg.emit.codec.{new_in, new_out}
+    use std.testing.assert_equal
+
+    it("a helper is read back as the one it is, whichever enum has it"):
+        key := Hash128 { lo: 1, hi: 2 }
+        all := [
+            Helper.CollectPoll(box(Helper.WakeNotify)),
+            with_parts(.RootStart(key, [], .None)),
+            with_parts(.CheckedPoll(box(Helper.WakeNotify), key)),
+        ]
+        for h in &all:
+            let mut o = new_out()
+            h.put(&mut o)
+            let back: Helper? = read(&mut new_in(o.w.bytes, []))
+            assert_equal(back, .Some(h.clone()))

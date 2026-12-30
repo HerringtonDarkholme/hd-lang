@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[(string, (string, (string, string)))]" (func $"release_value[(string, (string, (string, string)))]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -62,25 +62,25 @@
         local.get $t4
         local.get $x.0.0
         local.get $x.0.1
-        call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+        call $"push_in_room[string]"
         i32.const 0
         local.set $t1
         local.get $t4
         local.get $x.1.0.0
         local.get $x.1.0.1
-        call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+        call $"push_in_room[string]"
         i32.const 0
         local.set $t1
         local.get $t4
         local.get $x.1.1.0.0
         local.get $x.1.1.0.1
-        call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+        call $"push_in_room[string]"
         i32.const 0
         local.set $t1
         local.get $t4
         local.get $x.1.1.1.0
         local.get $x.1.1.1.1
-        call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+        call $"push_in_room[string]"
         i32.const 0
         local.set $t1
         local.get $t4

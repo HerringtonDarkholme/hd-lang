@@ -11,12 +11,11 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "build" (func $build (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl Inflater.symbol" (func $"impl Inflater.symbol" (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "std/compress.inflate/NEED_INPUT" (global $std/compress.inflate/NEED_INPUT (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (local $block i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t0 i64)
     ;; 14 |     packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
     i32.const 11
@@ -731,22 +730,11 @@
             local.get $t5
             i32.le_u
             if
-              i32.const 1
-              i32.const -1
-              local.get $t5
-              i32.sub
-              i32.gt_u
-              if
-                call $rt:panic'3
-                unreachable
-              end
               local.get $t0
               i32.const 8
               i32.add
-              local.get $t5
-              i32.const 1
-              i32.add
-              call $"impl[T] List[T].reserve_for[u8]"
+              i32.const 0
+              call_indirect $table0 (param i32)
             end
             local.get $t0
             i32.load $heap offset=8
@@ -1139,22 +1127,11 @@
               local.get $t10
               i32.le_u
               if
-                i32.const 1
-                i32.const -1
-                local.get $t10
-                i32.sub
-                i32.gt_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
                 local.get $t0
                 i32.const 8
                 i32.add
-                local.get $t10
-                i32.const 1
-                i32.add
-                call $"impl[T] List[T].reserve_for[u8]"
+                i32.const 0
+                call_indirect $table0 (param i32)
               end
               local.get $t0
               i32.load $heap offset=8

@@ -404,17 +404,19 @@ fn mixed(xs: List[string]) -> usize:
 pub fn main() -> void $ Console:
     println(mixed(["a", "bb"])) # prints: 12
 > app/main/main
->   local $0 $ref: List[string] [read assigned captured captured-assigned]
+>   local $0 $ref: List[string] [read assigned mutated]
 >   local $2 item: string [read]
->   local $4 item: string [read]
->   local $6 capacity: usize [read]
->   local $7 capacity: usize [read]
->   local $12 block: usize [:= read assigned]
+>   local $4 index: usize [read]
+>   local $6 item: string [read]
+>   local $8 index: usize [read]
+>   local $10 capacity: usize [read]
+>   local $11 capacity: usize [read]
+>   local $16 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$6] 2:usize : ()
->   %3 = Read copy [$6] : usize
->   %4 = Store [$7] %3 : ()
+>   %2 = Store [$10] 2:usize : ()
+>   %3 = Read copy [$10] : usize
+>   %4 = Store [$11] %3 : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -445,58 +447,74 @@ pub fn main() -> void $ Console:
 >   %36 = Block - : ()
 >   %37 = Coerce 24:usize [Identity -] : usize
 >   %38 = Call std/rt.alloc/alloc[] (%37) : usize
->   %39 = Store [$12] %38 : ()
->   %40 = Read copy [$12] : usize
+>   %39 = Store [$16] %38 : ()
+>   %40 = Read copy [$16] : usize
 >   %41 = Call std/rt.memory/store_u32[] (%40, 1:u32) : ()
->   %42 = Read copy [$12] : usize
+>   %42 = Read copy [$16] : usize
 >   %43 = Prim Add wraps [%42 4:usize] : usize
 >   %44 = Call std/rt.memory/store_u32[] (%43, 0:u32) : ()
->   %45 = Read copy [$12] : usize
+>   %45 = Read copy [$16] : usize
 >   %46 = Prim Add wraps [%45 8:usize] : usize
->   %47 = Break L2 %46 : never
+>   %47 = Break L4 %46 : never
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[string]
->   %51 = Read copy [$7] : usize
+>   %51 = Read copy [$11] : usize
 >   %52 = NewStruct [%50 %51] : Buffer[string]
->   %53 = Break L3 %52 : never
+>   %53 = Break L5 %52 : never
 >   %54 = Block - : Buffer[string]
 >   %55 = Scope %54 [] : Buffer[string]
 >   %56 = NewStruct [%55 0:usize] : List[string]
->   %57 = Break L4 %56 : never
+>   %57 = Break L6 %56 : never
 >   %58 = Block - : List[string]
 >   %59 = Scope %58 [] : List[string]
->   %60 = Break L5 %59 : never
+>   %60 = Break L7 %59 : never
 >   %61 = Block - : List[string]
 >   %62 = Scope %61 [] : List[string]
->   %63 = Box #0 #0 : ()
->   %64 = Store [$0] %62 : ()
->   %65 = Ref mut local frame [$0] : &mut List[string]
->   %66 = Store [$4] "a" : ()
->   %67 = Read borrow [%65] : &mut List[string]
->   %68 = Coerce %67 [Identity -] : &mut List[string]
->   %69 = Read move [$4] : string
->   %70 = Intrinsic Empty [] : ()
->   %71 = Call std/collections.list/impl[T] List[T].push[string] (%68, %69) : ()
->   %72 = Break L1 - : never
->   %73 = Block - : ()
->   %74 = Scope %73 [] : ()
->   %75 = LoanEnd [%65] : ()
->   %76 = Ref mut local frame [$0] : &mut List[string]
->   %77 = Store [$2] "bb" : ()
->   %78 = Read borrow [%76] : &mut List[string]
->   %79 = Coerce %78 [Identity -] : &mut List[string]
->   %80 = Read move [$2] : string
->   %81 = Intrinsic Empty [] : ()
->   %82 = Call std/collections.list/impl[T] List[T].push[string] (%79, %80) : ()
->   %83 = Break L0 - : never
->   %84 = Block - : ()
->   %85 = Scope %84 [] : ()
->   %86 = LoanEnd [%76] : ()
->   %87 = Read move [$0] : List[string]
->   %88 = Intrinsic Empty [] : ()
->   %89 = Call app/main/mixed[] (%87) : usize
->   %90 = Call std/console/println[usize] (%89) tail : ()
->   %91 = Block - : ()
->   storage sub 0: $0 slot
+>   %63 = Store [$0] %62 : ()
+>   %64 = Store [$6] "a" : ()
+>   %65 = Block - : ()
+>   %66 = Read copy [$0 .len] : usize
+>   %67 = Store [$8] %66 : ()
+>   %68 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %69 = Read copy [$8] : usize
+>   %70 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%68, %69) : Ptr[string]
+>   %71 = Break L2 %70 : never
+>   %72 = Block - : Ptr[string]
+>   %73 = Scope %72 [] : Ptr[string]
+>   %74 = Read move [$6] : string
+>   %75 = Intrinsic Empty [] : ()
+>   %76 = Store [ptr %73] %74 : ()
+>   %77 = Release %76 Operation #3 : ()
+>   %78 = Read copy [$0 .len] : usize
+>   %79 = Prim Add wraps [%78 1:usize] : usize
+>   %80 = Store [$0 .len] %79 : ()
+>   %81 = Break L3 - : never
+>   %82 = Block - : ()
+>   %83 = Scope %82 [] : ()
+>   %84 = Store [$2] "bb" : ()
+>   %85 = Block - : ()
+>   %86 = Read copy [$0 .len] : usize
+>   %87 = Store [$4] %86 : ()
+>   %88 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %89 = Read copy [$4] : usize
+>   %90 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%88, %89) : Ptr[string]
+>   %91 = Break L0 %90 : never
+>   %92 = Block - : Ptr[string]
+>   %93 = Scope %92 [] : Ptr[string]
+>   %94 = Read move [$2] : string
+>   %95 = Intrinsic Empty [] : ()
+>   %96 = Store [ptr %93] %94 : ()
+>   %97 = Release %96 Operation #3 : ()
+>   %98 = Read copy [$0 .len] : usize
+>   %99 = Prim Add wraps [%98 1:usize] : usize
+>   %100 = Store [$0 .len] %99 : ()
+>   %101 = Break L1 - : never
+>   %102 = Block - : ()
+>   %103 = Scope %102 [] : ()
+>   %104 = Read move [$0] : List[string]
+>   %105 = Intrinsic Empty [] : ()
+>   %106 = Call app/main/mixed[] (%104) : usize
+>   %107 = Call std/console/println[usize] (%106) tail : ()
+>   %108 = Block - : ()
 >   summary kept [] writes

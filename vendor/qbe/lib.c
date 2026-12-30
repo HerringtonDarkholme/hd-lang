@@ -117,7 +117,12 @@ compile(Fn *fn, FILE *outf)
 		jtguard(fn);
 	fillcfg(fn);
 	filluse(fn);
-	if (promote(fn))
+	n = promote(fn);
+	if (threadvars(fn)) {
+		fillcfg(fn);
+		n = 1;
+	}
+	if (n)
 		filluse(fn);
 	if (ssa(fn))
 		filluse(fn);
@@ -138,6 +143,7 @@ compile(Fn *fn, FILE *outf)
 	check(fn);
 	gvn(fn);
 	simplcfg(fn);
+	movebytes(fn);
 	filluse(fn);
 	filldom(fn);
 	gcm(fn);

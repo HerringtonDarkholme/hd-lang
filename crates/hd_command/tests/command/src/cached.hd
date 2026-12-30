@@ -106,6 +106,8 @@ fn number(bytes: &List[u8], at: usize, len: usize) -> usize:
 let FOOT: usize = 32
 # Those of a row: the kind and the key of an entry, then where it lies.
 let ROW: usize = 34
+# An entry of so many bytes has a pack of its own, which no join copies.
+let ALONE: usize = 1 << 20
 
 # How many entries a pack has whose last [`FOOT`] bytes are `foot`, after `len` others;
 # none for one that is still written.
@@ -266,7 +268,9 @@ impl Kept:
         for (pack, held) in before.iter():
             there := keys(held)
             if !names.contains_key(pack):
-                old.extend(there)
+                # A pack of a large entry goes when another replaces it.
+                if held.len() != ROW || number(held, 26, 8) < ALONE:
+                    old.extend(there)
             else if there.any(fn(name): fresh.contains_key(name)):
                 let .Ok(bytes) = read_bytes!(objects(cache).join(*pack)) else:
                     # It is deleted by now.

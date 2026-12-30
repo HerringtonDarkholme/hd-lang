@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $widened'1 (param $xs i32) (result i64) (local $h i64) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 23 |     for i in 0..xs.len():
     local.get $xs
@@ -71,19 +71,19 @@
     ;; 12 |     h
     local.get $h
   )
-  (func $$test0 (local $block i32) (local $t0 i32) (local $t1 i32) (local $actual i64)
+  (func $$test0 (local $block i32) (local $t1 i32) (local $t0 i32) (local $actual i64)
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 312
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 312
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -169,7 +169,7 @@
       i32.const 31
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 2
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -238,7 +238,7 @@
       i32.const 2
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 2
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -307,7 +307,7 @@
       i64.const 31
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 4
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -379,13 +379,13 @@
       i64.const 6
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 4
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     local.get $t0
-    i32.const 312
+    i32.const 96
     i32.add
     global.set $stack
   )

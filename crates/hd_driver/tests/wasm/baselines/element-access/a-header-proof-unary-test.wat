@@ -14,31 +14,24 @@
         call $rt:panic
         unreachable
       end
-      local.get $total
       local.get $items
       local.get $key
       i32.const 4
       i32.mul
       i32.add
       i32.load $heap
-      local.tee $items
-      i32.add
-      local.set $total
+      local.tee $total
+      local.set $items
       ;; ...
-      loop
-        ;; ...
-        local.get $key
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
+      block
+        loop
+          ;; ...
+          local.get $total
+          local.get $items
+          i32.add
+          local.set $total
+          ;; ...
         end
-        local.get $total
-        local.get $items
-        i32.add
-        local.set $total
-        ;; ...
       end
     end
     ;; ...

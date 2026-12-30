@@ -289,7 +289,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
     s := Shapes { ptr, word, bytes: word }
     text := s.text()
     counted := Counted.Address(0, false)
-    root := with_parts(.EntryPoll(key(40), [], 0, .Some(key(41)), [], .Some([ptr, ptr]), .None, 0))
+    root := with_parts(.EntryPoll(key(40), [], [ptr, ptr], .Some(key(41)), [], true, .None, 0))
     let mut out: List[(string, Helper)] = [
         ("release_ref", .ReleaseRef),
         ("retain_any", .RetainAny),
@@ -316,7 +316,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("collect_poll", .CollectPoll(box(root))),
         (
             "poll_room",
-            with_parts(.EntryPoll(key(40), [], 0, .Some(key(42)), [], .Some([ptr]), .None, 0)),
+            with_parts(.EntryPoll(key(40), [], [ptr], .Some(key(42)), [], true, .None, 0)),
         ),
         ("fit", .Fit),
         ("leb_put", .LebPut),
@@ -478,15 +478,27 @@ fn program(checked: bool) -> Program:
         },
     }
 
-pub fn main() -> ExitCode $ Console:
-    programs := [
+fn programs() -> List[(string, Program)]:
+    [
         ("wasm32", program(false)),
         ("wasm64", Program { ...program(false), memory64: true }),
         ("plain", Program { ...program(false), wakers: false, cancellable: false, idle: false }),
         ("threads", Program { ...program(false), threads: true }),
         ("checked", program(true)),
     ]
-    for (name, p) in &programs:
+
+pub fn main() -> ExitCode $ Console:
+    for (name, p) in &programs():
         if !show(&name, build(p)):
             return ExitCode(1)
     ExitCode(0)
+
+tests:
+    use pkg.emit.rt.probe.unlowered
+    use std.testing.{assert, assert_equal}
+
+    it("native gets each function of the tasks in the low-level IR, well formed"):
+        for (name, p) in programs():
+            let (looked, wrong) = unlowered(&p, &roots(&p))
+            assert_equal((name, wrong), (name.clone(), .None))
+            assert(looked > 50)

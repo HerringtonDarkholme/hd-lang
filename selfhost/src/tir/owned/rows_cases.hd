@@ -5,7 +5,7 @@ use pkg.own.forwards.index_forwarded_reads
 use pkg.tir.body.{BARE_LOCAL, Body, ELABORATED, L_PARAM, READ_BORROW, READ_COPY, READ_MOVE, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
-use pkg.tir.tag.{BREAK, C_IDENTITY, INTRINSIC, I_EMPTY, RETURN, SCOPE}
+use pkg.tir.tag.{BREAK, C_IDENTITY, DROP, INTRINSIC, I_EMPTY, RETURN, SCOPE}
 use pkg.tir.topo.topology
 use pkg.tir.verify.VerifyError
 use pkg.types.intern.NONE
@@ -60,6 +60,18 @@ pub fn waiting() -> Body:
     blk := d.b.close_block(mark, NONE, NOTHING, 1)
     let mut b = d.body()
     b.cancel.push((point, blk))
+    b
+
+## A body whose frame, dropped before its first poll, drops a parameter of it or a
+## local that it makes.
+pub fn never_ran(param: bool) -> Body:
+    let mut d = draft()
+    l := if param: d.param(TEXT) else: d.local(TEXT)
+    mark := d.b.open_block()
+    _ := d.b.emit(DROP, BARE_LOCAL | l, NONE, NOTHING, 1)
+    blk := d.b.close_block(mark, NONE, NOTHING, 1)
+    let mut b = d.body()
+    b.cancel.push((b.sub_root[0], blk))
     b
 
 ## A move of a whole local, with its `Empty` after it or not.

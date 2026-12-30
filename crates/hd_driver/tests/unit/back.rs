@@ -145,7 +145,7 @@ fn protocol_constants_match_selfhost_back_protocol_hd() {
         ("TOOLS", back_op::LINK_TOOLS),
         ("AUDITS", back_op::LINK_AUDITS),
         ("INPUT", back_op::LINK_INPUT),
-        ("WIDE", back_op::LINK_WIDE),
+        ("NATIVE", back_op::LINK_NATIVE),
         ("STORES", back_op::LINK_STORES),
         ("COMPARES", back_op::LINK_COMPARES),
     ] {

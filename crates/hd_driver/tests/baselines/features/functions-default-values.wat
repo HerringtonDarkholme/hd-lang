@@ -3,13 +3,12 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[List[string]?]" (func $"release_value[List[string]?]" (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $reference_default.into (param $source i32) (param $fresh i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 27 |     into: &'a mut List[string] = &mut [],
     i32.const 4
@@ -86,7 +85,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -219,20 +218,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
       local.get $into
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $into
     i32.load $heap
@@ -263,7 +251,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -309,20 +297,9 @@
     local.get $size
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
       local.get $fresh
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $fresh
     i32.load $heap

@@ -53,12 +53,18 @@ use hd_project::{MemorySources, SourceSet};
 use hd_stages::testing::CONFORMANCE;
 use hd_testkit::SingleFlight;
 use hd_testkit::runner::{self, Answer};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 #[path = "conformance/node.rs"]
 mod node;
+#[path = "conformance/run.rs"]
+mod run;
+use run::{Ran, TestCase, Work};
 
+#[cfg(feature = "native")]
+#[path = "conformance/code_cache.rs"]
+mod code_cache;
 #[cfg(feature = "native")]
 #[path = "conformance/native.rs"]
 mod native;
@@ -119,28 +125,6 @@ struct Run {
     engine: String,
     profile: Option<String>,
     work: Work,
-}
-
-#[derive(Deserialize)]
-enum Work {
-    Entry { scenario: Option<String> },
-    Tests { cases: Vec<TestCase> },
-}
-
-#[derive(Serialize, Deserialize)]
-struct TestCase {
-    file: String,
-    kind: String,
-    ignored: bool,
-    expect_panic: Option<String>,
-    run: Option<(u32, u32)>,
-}
-
-/// What a program wrote, and its status.
-struct Ran {
-    status: i32,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
 }
 
 /// The suite's store. Its threads start together on a cold std, so their
@@ -204,7 +188,7 @@ impl Job<'_> {
             }
             Ask::Clock => json!(self.started.elapsed().as_secs_f64()),
             #[cfg(feature = "native")]
-            Ask::CodeCache => return Ok(Some(native::code_cache_line().into_bytes())),
+            Ask::CodeCache => return Ok(Some(code_cache::line().into_bytes())),
             #[cfg(not(feature = "native"))]
             Ask::CodeCache => Value::Null,
         };
@@ -216,7 +200,7 @@ impl Job<'_> {
         match run.engine.as_str() {
             "node" => node::run(wasm, run.profile.as_deref(), &run.work),
             #[cfg(feature = "native")]
-            "native" => native::run(wasm, run),
+            "native" => native::run(wasm, run.profile.as_deref(), &run.work),
             other => Err(format!("this build of the tests has no engine {other}")),
         }
     }
@@ -536,7 +520,7 @@ fn run(part: &Value) {
     // The drop of the native engine's code cache, after the run, writes its sizes.
     #[cfg(feature = "native")]
     let (stack, _code) = if plan["native"] == true {
-        (stack.max(native::worker_stack()), native::code_cache())
+        (stack.max(native::worker_stack()), code_cache::open())
     } else {
         (stack, None)
     };

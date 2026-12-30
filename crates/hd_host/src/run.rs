@@ -211,7 +211,7 @@ fn run_image_here(
     options: &RunOptions<'_>,
 ) -> Result<RunEnd, String> {
     let (engine, module) = match image {
-        hd_run::artifact::Image::Wasm(wasm) => {
+        hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
             let engine = NativeEngine::new_with_profile(config, options.profile)?;
             let module = engine
                 .load(wasm, &hd_cache::MemoryStore::default())

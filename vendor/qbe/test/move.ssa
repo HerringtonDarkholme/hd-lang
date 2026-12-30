@@ -1,0 +1,51 @@
+# memmove of a few bytes is loads and stores; the ranges may share bytes
+
+function $shift(l %p, l %n) {
+@start
+	%q =l add %p, 1
+	call $memmove(l %q, l %p, l %n)
+	ret
+}
+
+export
+function $moves(l %p) {
+@start
+	%n =l copy 3
+	%q =l add %p, 1
+	%a =l add %p, 16
+	%b =l add %p, 17
+	%c =l add %p, 32
+	%d =l add %p, 33
+	%e =l add %p, 64
+	%f =l add %p, 80
+	call $memmove(l %q, l %p, l %n)
+	call $memmove(l %a, l %b, l 7)
+	call $memmove(l %d, l %c, l 27)
+	call $memmove(l %e, l %f, l 0)
+	call $memmove(l %f, l %e, l 64)
+	%g =l add %p, 160
+	call $shift(l %g, l 65)
+	ret
+}
+
+# >>> driver
+# #include <string.h>
+# #include <stdio.h>
+# void moves(char *);
+# int main() {
+# 	char a[256], b[256];
+# 	int i;
+# 	for (i=0; i<256; i++) a[i] = b[i] = i;
+# 	moves(a);
+# 	memmove(b+1, b, 3);
+# 	memmove(b+16, b+17, 7);
+# 	memmove(b+33, b+32, 27);
+# 	memmove(b+80, b+64, 64);
+# 	memmove(b+161, b+160, 65);
+# 	puts(memcmp(a, b, 256) ? "bad" : "good");
+# 	return 0;
+# }
+# <<<
+# >>> output
+# good
+# <<<

@@ -25,7 +25,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 37
+pub let VERSION: u32 = 38
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -100,6 +100,10 @@ pub struct CountOrigin:
     pub reason: Reason
     pub inlined: bool
 
+## The byte that a function in the low-level IR has where Wasm's code has its
+## first instruction, which is none of Wasm's (`pkg.qbe.instruction`).
+pub let LOW: u8 = 0xFF
+
 ## The code of a function that a link only patches, in Wasm's form: an object
 ## file's code, whose relocations are the instructions of [`Func.body`]
 ## (`pkg.wasm_opt.object`).
@@ -163,6 +167,9 @@ pub struct Func:
     ## `origins[k]` is then the byte of the code before which `body[k]` comes,
     ## so that a rewrite of the body carries it along.
     pub packed: Packed? = .None
+    ## What `origins` would say of each instruction of a function in the low-level
+    ## IR, when a tool asks.
+    pub low_origins: List[u32?] = []
 
 ## A block of the unit's static data.
 @derive(Eq, Hash)
@@ -350,6 +357,13 @@ impl Func:
         match self.count_origin(at):
             .Some(note) => note.origin
             .None => .Some(at)
+
+    ## Whether its code is in the low-level IR (`pkg.emit.direct`): the link
+    ## changes what it names, and has no code to add to it.
+    pub fn is_low(&self) -> bool:
+        match &self.packed:
+            .Some(code) => code.bytes.get(usize(code.head)) == .Some(LOW)
+            .None => false
 
     ## Keeps where each instruction is from, for tools to show the code before a
     ## pass ran.
@@ -630,6 +644,10 @@ fn next_thin(i: &mut In, thin: bool) -> Func?:
             at += u32(i.r.small() & 0xFFFF_FFFF)
             places.push(.Some(at))
         f.origins = .Some(places)
+        f.low_origins = read(i)?
+        f.origin_root = read(i)?
+        f.count_origin_base = read(i)?
+        f.count_origins = read(i)?
     n := i.r.count()
     if thin || f.packed.is_some():
         end := i.r.pos() + n
@@ -862,6 +880,11 @@ impl Func:
             at := at.unwrap_or(last)
             o.w.small(u64(at - last))
             last = at
+        # Its code has no place for what a tool asks of it.
+        self.low_origins.put(o)
+        self.origin_root.put(o)
+        self.count_origin_base.put(o)
+        self.count_origins.put(o)
 
 ## The function whose code [`Func.put_code`] wrote next in `i`, with nothing
 ## beside it.

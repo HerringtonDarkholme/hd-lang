@@ -16,7 +16,7 @@ use pkg.tir.relations.B_CMP
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.provider
-use pkg.emit.request.{OPTIMIZED, THREADS, WIDE_ARITHMETIC}
+use pkg.emit.request.{OPTIMIZED, THREADS}
 use pkg.emit.closure.GLUE
 use pkg.emit.sym.{Global, Helper, Import, Sym, with_parts}
 use pkg.emit.text
@@ -188,6 +188,24 @@ let SIMPLE: Map[string, (List[(usize, usize)], Helper?)] = {
     "mem_ref_address": ([(0, 0)], .None),
     "path_is_windows": ([], .Some(Helper.PathIsWindows)),
 }
+
+## The helper that a call of the intrinsic `key` of `args` is, and the values
+## that it takes, each as its operand and its place there; `.None` for one that
+## is code of its own.
+pub fn runs(em: &Em, key: &string, args: &List[u32]) -> (Helper, List[(usize, usize)])?:
+    if key == "panic":
+        return match (written(em, args[0]), written(em, args[1])):
+            (.Some(category), .Some("")) => .Some((.Panic(category), []))
+            (.Some(category), .Some(message)) => .Some((.Panic("$category: $message"), []))
+            _ => .Some((.PanicWith, [(0, 0), (0, 1), (1, 0), (1, 1)]))
+    if key == "panic_message":
+        return match written(em, args[0]):
+            .Some(message) => .Some((.Panic("explicit-panic: $message"), []))
+            .None => .Some((.PanicStr, [(0, 0), (0, 1)]))
+    let (parts, helper) = SIMPLE.get(key)?
+    match helper:
+        .Some(h) => .Some((h.clone(), parts.clone()))
+        .None => .None
 
 ## The bit casts, which keep every bit, a NaN's too.
 let BIT_CASTS: Map[string, u8] = {
@@ -446,13 +464,8 @@ fn rotate(em: &mut Em, left: bool, args: &List[u32], n: &Num) -> Result[void, st
     wrap_to(em, n.bits, n.signed)
     .Ok(())
 
-## The 128-bit product of two `u64`s, low word first: one instruction where
-## the engine has it, else four 32-bit products.
+## The 128-bit product of two `u64`s, low word first, of four 32-bit products.
 fn widening_mul(em: &mut Em, i: u32, args: &List[u32]) -> Result[void, string]:
-    if em.link.on(WIDE_ARITHMETIC):
-        all(em, args)?
-        em.code.op(op.I64_MUL_WIDE_U)
-        return em.store(i)
     l := [for _ in 0..8 => em.code.local(I64)]
     let (a0, a1, b0, b1) = (l[0], l[1], l[2], l[3])
     let (p00, p01, p10, middle) = (l[4], l[5], l[6], l[7])

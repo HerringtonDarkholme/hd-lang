@@ -14,9 +14,9 @@ fn fetch!(key: string) -> string:
 >   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
+>   release counted reference (last use)
 > app/main/fetch
 >   release string (cancelled)
->   release counted reference (last use)
     key + "?"
 
 fn construct(key: string) -> usize:
@@ -62,10 +62,10 @@ fn closure_bang!(key: string) -> usize:
 >   release counted reference (last use)
 > app/main/closure_bang
 >   release string (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/closure_bang
 >   release string (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
 > app/main/closure_bang
 >   retain counted reference (stored)
 >   retain string (stored)
@@ -82,10 +82,6 @@ fn stored!(key: string) -> usize:
 >   release counted reference (last use)
 > app/main/stored
 >   release string (cancelled)
-> app/main/stored
->   release string (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
 > app/main/stored
 >   retain string (stored)
 >   retain counted reference (stored)

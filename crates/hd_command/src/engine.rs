@@ -135,9 +135,9 @@ pub(crate) fn run(
             if sampling.is_some() {
                 return Err("guest profiling requires `--engine native`".into());
             }
-            let hd_run::artifact::Image::Wasm(_) = image else {
+            if let hd_run::artifact::Image::Native(_) = image {
                 return Err("a .native module does not run on Node; build `--format wasm` for a portable module".into());
-            };
+            }
             let site = site.ok_or("internal: the program has no directory to run in")?;
             Ok(crate::node::run(site, &host.args))
         }

@@ -82,17 +82,17 @@ fn instruction_origins_survive_nbody_advance_and_leave_bytes_unchanged() {
                     .windows(2)
                     .all(|w| w[0].offset < w[1].offset)
             );
-            assert_eq!(
+            let offsets: Vec<_> = advance.instructions.iter().map(|i| i.offset).collect();
+            let expected: Vec<_> = if target == EngineTarget::Native {
+                // The function is in the low-level IR, whose instructions have numbers.
+                (0..u32::try_from(offsets.len()).unwrap()).collect()
+            } else {
                 operators(mapped.wasm.as_ref().unwrap(), advance.index)
                     .iter()
                     .map(|(offset, _)| *offset)
-                    .collect::<Vec<_>>(),
-                advance
-                    .instructions
-                    .iter()
-                    .map(|i| i.offset)
-                    .collect::<Vec<_>>()
-            );
+                    .collect()
+            };
+            assert_eq!(offsets, expected);
             let lines_of = |insts: &BTreeSet<u32>| -> BTreeSet<u32> {
                 let asked: Vec<_> = insts.iter().map(|&i| ("app/main/advance", i)).collect();
                 let lines = hd_testkit::stages::spans::lines(&mapped, &asked);

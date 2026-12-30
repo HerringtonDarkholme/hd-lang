@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: native release
-# #2935: the rows `a[i]` and `t[j]` change in no iteration of the `k`
-# loop, so each is read once before it, under a test of its index that
-# sets a flag. The loop tests only the flag; its failing arm reads the
-# row again, checked, so a bad row panics where the access stands.
+# #2935: the rows `a[i]` and `t[j]` change in no iteration of the `k` loop,
+# but each is in bounds only once the loop's test and its own have passed. The
+# first trip stands in front of the loop with every test, and the loop reads
+# the two rows it found.
 pub fn dot(a: &List[List[f64]], t: List[List[f64]], i: usize, j: usize, n: usize) -> f64:
     let mut total = 0.0
     for k in 0..n:

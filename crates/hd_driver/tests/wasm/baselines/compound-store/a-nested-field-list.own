@@ -17,7 +17,7 @@ struct Tape:
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
 >   %3 = Ref mut local frame [$0] : &mut List[i32]
->   %4 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%3, 0:i32) : ()
+>   %4 = Call std/collections.list/push_in_room[i32] (%3, 0:i32) : ()
 >   %5 = LoanEnd [%3] : ()
 >   %6 = Read move [$0] : List[i32]
 >   %7 = Intrinsic Empty [] : ()
@@ -88,16 +88,17 @@ struct Tape:
 >   summary kept []
     cells: List[i32] = [0]
 > app/main/Tape.cells
->   local $0 $ref: List[i32] [read assigned captured captured-assigned]
+>   local $0 $ref: List[i32] [read assigned mutated]
 >   local $2 item: i32 [read]
->   local $4 capacity: usize [read]
->   local $5 capacity: usize [read]
->   local $10 block: usize [:= read assigned]
+>   local $4 index: usize [read]
+>   local $6 capacity: usize [read]
+>   local $7 capacity: usize [read]
+>   local $12 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$4] 1:usize : ()
->   %3 = Read copy [$4] : usize
->   %4 = Store [$5] %3 : ()
+>   %2 = Store [$6] 1:usize : ()
+>   %3 = Read copy [$6] : usize
+>   %4 = Store [$7] %3 : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -128,46 +129,52 @@ struct Tape:
 >   %36 = Block - : ()
 >   %37 = Coerce 12:usize [Identity -] : usize
 >   %38 = Call std/rt.alloc/alloc[] (%37) : usize
->   %39 = Store [$10] %38 : ()
->   %40 = Read copy [$10] : usize
+>   %39 = Store [$12] %38 : ()
+>   %40 = Read copy [$12] : usize
 >   %41 = Call std/rt.memory/store_u32[] (%40, 1:u32) : ()
->   %42 = Read copy [$10] : usize
+>   %42 = Read copy [$12] : usize
 >   %43 = Prim Add wraps [%42 4:usize] : usize
 >   %44 = Call std/rt.memory/store_u32[] (%43, 0:u32) : ()
->   %45 = Read copy [$10] : usize
+>   %45 = Read copy [$12] : usize
 >   %46 = Prim Add wraps [%45 8:usize] : usize
->   %47 = Break L1 %46 : never
+>   %47 = Break L2 %46 : never
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[i32]
->   %51 = Read copy [$5] : usize
+>   %51 = Read copy [$7] : usize
 >   %52 = NewStruct [%50 %51] : Buffer[i32]
->   %53 = Break L2 %52 : never
+>   %53 = Break L3 %52 : never
 >   %54 = Block - : Buffer[i32]
 >   %55 = Scope %54 [] : Buffer[i32]
 >   %56 = NewStruct [%55 0:usize] : List[i32]
->   %57 = Break L3 %56 : never
+>   %57 = Break L4 %56 : never
 >   %58 = Block - : List[i32]
 >   %59 = Scope %58 [] : List[i32]
->   %60 = Break L4 %59 : never
+>   %60 = Break L5 %59 : never
 >   %61 = Block - : List[i32]
 >   %62 = Scope %61 [] : List[i32]
->   %63 = Box #0 #0 : ()
->   %64 = Store [$0] %62 : ()
->   %65 = Ref mut local frame [$0] : &mut List[i32]
->   %66 = Store [$2] 0:i32 : ()
->   %67 = Read borrow [%65] : &mut List[i32]
->   %68 = Coerce %67 [Identity -] : &mut List[i32]
->   %69 = Read copy [$2] : i32
->   %70 = Call std/collections.list/impl[T] List[T].push[i32] (%68, 0:i32) : ()
->   %71 = Break L0 - : never
->   %72 = Block - : ()
->   %73 = Scope %72 [] : ()
->   %74 = LoanEnd [%65] : ()
->   %75 = Read move [$0] : List[i32]
->   %76 = Intrinsic Empty [] : ()
->   %77 = Block %75 : List[i32]
->   storage sub 0: $0 slot
+>   %63 = Store [$0] %62 : ()
+>   %64 = Store [$2] 0:i32 : ()
+>   %65 = Block - : ()
+>   %66 = Read copy [$0 .len] : usize
+>   %67 = Store [$4] %66 : ()
+>   %68 = Read copy [$0 .buffer .ptr] : Ptr[i32]
+>   %69 = Read copy [$4] : usize
+>   %70 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%68, %69) : Ptr[i32]
+>   %71 = Break L0 %70 : never
+>   %72 = Block - : Ptr[i32]
+>   %73 = Scope %72 [] : Ptr[i32]
+>   %74 = Read copy [$2] : i32
+>   %75 = Store [ptr %73] 0:i32 : ()
+>   %76 = Read copy [$0 .len] : usize
+>   %77 = Prim Add wraps [%76 1:usize] : usize
+>   %78 = Store [$0 .len] %77 : ()
+>   %79 = Break L1 - : never
+>   %80 = Block - : ()
+>   %81 = Scope %80 [] : ()
+>   %82 = Read move [$0] : List[i32]
+>   %83 = Intrinsic Empty [] : ()
+>   %84 = Block %82 : List[i32]
 >   summary kept []
 
 struct Machine:

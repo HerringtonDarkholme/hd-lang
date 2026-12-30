@@ -2373,7 +2373,7 @@ impl Run<'_> {
             self.features.native,
             self.features.external,
         ] {
-            w.u8(u8::from(f.wide_arithmetic));
+            w.u8(u8::from(f.native));
         }
         w.blob(&env.link_settings());
         for h in [

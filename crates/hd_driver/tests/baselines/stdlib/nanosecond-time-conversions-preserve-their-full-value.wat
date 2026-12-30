@@ -45,7 +45,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 36 funcref))
+  (import "fixture" "table0" (table $table0 38 funcref))
   (func $checked_point_add (param $t4 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64) (local $t3 i64)
     ;; (no span)
     local.get $t0
@@ -1425,7 +1425,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 36 funcref))
+  (import "fixture" "table0" (table $table0 38 funcref))
   (func $checked_point_add (param $t4 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64) (local $t3 i64)
     ;; (no span)
     local.get $t0
@@ -2781,7 +2781,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (local $t1 f64) (local $actual i64) (local $actual.nanos i32) (local $self.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     global.get $stack
@@ -3317,7 +3317,7 @@
         i32.const 16
         local.get $t7
         local.get $t6
-        i32.const 8
+        i32.const 9
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -3536,7 +3536,7 @@
       i32.const 16
       local.get $t7
       local.get $t6
-      i32.const 8
+      i32.const 9
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

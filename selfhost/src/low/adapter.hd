@@ -1,0 +1,153 @@
+## The code of a function reference. It is a closure's code whose environment it
+## never reads: `(environment, parameters, context) -> results`, one call of its
+## target, as the shim that rustc makes for a function pointer. The common form of
+## a function value lends what copies and gives the rest, and a target's own form
+## says which parameters it owns, so the counts between the two are made here.
+##
+## Cost: each parameter and each key of the target's row once.
+use pkg.emit.sym.{Counted, Helper, Sym}
+use pkg.low.counted
+use pkg.low.runtime.Rt
+
+## A count of a parameter: the first of its values, how many it has, and how they
+## count.
+pub struct Param:
+    pub at: usize
+    pub width: usize
+    pub way: Counted
+
+## What an adapter calls, and how.
+pub struct Adapter:
+    ## The target, which takes the adapter's parameters but for the environment and
+    ## the context.
+    pub to: Sym
+    ## The ids of the keys of the target's row, which the context has.
+    pub keys: List[u64] = []
+    ## Whether the target takes the context too, for its row parameters.
+    pub context: bool = false
+    ## Whether the target writes its result where its last argument says.
+    pub gives: bool = false
+    ## The bytes of a result that lies in memory, else 0.
+    pub room: u32 = 0
+    ## What the target owns and its caller lent, and what it borrows and its caller
+    ## gave.
+    pub copied: List[Param] = []
+    pub lent: List[Param] = []
+    ## How the result counts, when it borrows from a parameter: the common form
+    ## gives it with its counts.
+    pub result: Counted = .None
+
+## The offset of an entry's provider in a context, past the id of its key.
+let DATA: u32 = 24
+
+fn count(b: &mut Rt, given: &List[u32], all: &List[Param], retain: bool) -> void:
+    for p in all:
+        vs := given.slice(p.at, p.at + p.width)
+        counted.one(b, &p.way, &.Values(&vs), retain, false)
+
+## Writes the code of `a` with `b`, whose parameters and results are the adapter's.
+pub fn write(b: &mut Rt, a: &Adapter) -> void:
+    given := b.params()
+    last := given.len() - 1
+    word := b.reference()
+    let mut row: List[u32] = []
+    for key in &a.keys:
+        id := b.long(*key)
+        at := b.ask(Helper.CtxFind, &[given[last], id], word)
+        row.push(b.load(word, at, DATA))
+        row.push(b.load(word, at, DATA + (if word == .I64: 8 else: 4)))
+    count(b, &given, &a.copied, true)
+    let mut args = given.slice(1, last)
+    args.append(&mut row)
+    if a.context:
+        args.push(given[last])
+    ends := !a.lent.is_empty() || a.result != .None
+    tys := b.f.results.clone()
+    if a.gives:
+        room := worker(b, a.to.clone(), args, a.room)
+        after(b, &given, a, &[room])
+        b.give(&[room])
+        return
+    let vs = b.call(a.to.clone(), &args, &tys)
+    if !ends:
+        b.last(&vs)
+        return
+    if a.room != 0:
+        # The counts would write over the frame that the call left.
+        room := b.room(a.room)
+        b.copy(room, vs[0], a.room)
+        vs = [room]
+    after(b, &given, a, &vs)
+    b.give(&vs)
+
+# Calls the worker `to` with `args`, which writes its result of `size` bytes in the
+# function's own: their reference. They stay whole until the caller has copied them.
+fn worker(b: &mut Rt, to: Sym, args: List[u32], size: u32) -> u32:
+    let mut args = args
+    room := b.room(size)
+    args.push(room)
+    _ := b.call(to, &args, &[])
+    room
+
+## Writes the function of a worker that gives the reference to its result, of `size`
+## bytes: a caller that knows only the function's type copies them at once.
+pub fn in_own_bytes(b: &mut Rt, to: Sym, args: &List[u32], size: u32) -> void:
+    room := worker(b, to, args.clone(), size)
+    b.give(&[room])
+
+# The counts once the call gave `vs`.
+fn after(b: &mut Rt, given: &List[u32], a: &Adapter, vs: &List[u32]) -> void:
+    counted.one(b, &a.result, &.Values(vs), true, false)
+    count(b, given, &a.lent, false)
+
+tests:
+    use pkg.emit.code.{I32, I64}
+    use pkg.emit.sym.Part
+    use pkg.hash.xxh3.Hash128
+    use pkg.low.runtime.{For, new_rt}
+    use pkg.wasm_opt.case.text
+    use std.testing.assert_equal
+
+    fn key() -> Sym:
+        .Inst(Hash128 { lo: 1, hi: 0 })
+
+    # The code of `a`, which takes `params` and gives an `I32`.
+    fn code_of(params: &List[u8], a: &Adapter) -> string:
+        let mut b = new_rt("f", params, &[I32], For { retains: Hash128 { lo: 0, hi: 0 } })
+        write(&mut b, a)
+        assert_equal(b.f.verify(), .None)
+        text(&b.finish().main)
+
+    it("a call that nothing follows is the function's last"):
+        assert_equal(code_of(&[I32, I64, I32], &Adapter { to: key() }), "get 1; call 0 tail")
+
+    it("the target takes the provider of each key, then the context"):
+        assert_equal(
+            code_of(&[I32, I32], &Adapter { to: key(), keys: [7, 9], context: true }),
+            "get 1; i64 7; call 0; tee 2; I32Load 24 2 0; set 3; get 2; I32Load 28 2 0; set 2; get 1; i64 9; call 0; set 4; get 3; get 2; get 4; I32Load 24 2 0; get 4; I32Load 28 2 0; get 1; call 1 tail",
+        )
+
+    it("a parameter that the target owns gets a count before the call"):
+        copied := [Param { at: 1, width: 1, way: .Address(0, true) }]
+        assert_equal(
+            code_of(&[I32, I32, I32], &Adapter { to: key(), copied }),
+            "get 1; retain 2147483648; get 1; call 1 tail",
+        )
+
+    it("one that it borrows is released after it, and the result is kept from that"):
+        lent := fn(): [Param { at: 1, width: 1, way: Counted.Address(0, true) }]
+        assert_equal(
+            code_of(&[I32, I32, I32], &Adapter { to: key(), lent: lent() }),
+            "get 1; call 0; set 3; get 1; release 2147483649; get 3",
+        )
+        assert_equal(
+            code_of(&[I32, I32, I32], &Adapter { to: key(), lent: lent(), room: 72 }),
+            "global.get 0; global.get 1; I32Sub; i32 72; I32LtU; If; call 2; Unreachable; End; global.get 0; i32 72; I32Sub; tee 3; global.set 0; get 3; get 1; call 0; i32 72; MemoryCopy 0 0; get 1; release 2147483649; get 3; get 3; i32 72; I32Add; global.set 0",
+        )
+
+    it("a target that writes its result does so in the adapter's own bytes"):
+        to := Sym.Part(Hash128 { lo: 1, hi: 0 }, Part.Indirect)
+        assert_equal(
+            code_of(&[I32, I32], &Adapter { to, gives: true, room: 72 }),
+            "global.get 0; global.get 1; I32Sub; i32 72; I32LtU; If; call 1; Unreachable; End; global.get 0; i32 72; I32Sub; tee 2; global.set 0; get 2; call 0; get 2; get 2; i32 72; I32Add; global.set 0",
+        )

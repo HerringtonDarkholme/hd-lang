@@ -3,25 +3,23 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 2 funcref))
-  (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $output.len i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $output i32)
+  (import "fixture" "table0" (table $table0 3 funcref))
+  (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $output.len i32) (local $t0 i32) (local $value i32) (local $output i32)
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $output
     global.set $stack
@@ -88,19 +86,6 @@
         local.get $output.len
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $output.len
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $output.len
-          i32.const 1
-          i32.add
-          local.set $t1
           local.get $output
           local.get $alignment
           i32.store $heap
@@ -108,11 +93,8 @@
           local.get $count
           i32.store $heap offset=4
           local.get $output
-          local.get $output.len
-          i32.store $heap offset=8
-          local.get $output
-          local.get $t1
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $output
           i32.load $heap
           local.get $output
@@ -141,23 +123,23 @@
     local.get $output.len
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
     local.get $output
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
-  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $alignment i32) (local $output.buffer.capacity i32) (local $output.len i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $output i32)
+  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $alignment i32) (local $output.buffer.capacity i32) (local $output.len i32) (local $t0 i32) (local $value i32) (local $output i32)
     ;; 12 |     let mut output: List[usize] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $output
     global.set $stack
@@ -192,19 +174,6 @@
         local.get $output.len
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $output.len
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $output.len
-          i32.const 1
-          i32.add
-          local.set $t1
           local.get $output
           local.get $alignment
           i32.store $heap
@@ -212,11 +181,8 @@
           local.get $output.buffer.capacity
           i32.store $heap offset=4
           local.get $output
-          local.get $output.len
-          i32.store $heap offset=8
-          local.get $output
-          local.get $t1
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $output
           i32.load $heap
           local.get $output
@@ -245,7 +211,7 @@
     local.get $output.len
     ;; 12 |     let mut output: List[usize] = []
     local.get $output
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )

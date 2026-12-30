@@ -5,6 +5,7 @@ pub use self.{
     bulk,
     combine,
     context,
+    count,
     entry,
     frame,
     glue,
@@ -13,10 +14,11 @@ pub use self.{
     program,
     slot,
     start,
+    state,
     task,
     text,
+    waits,
     wake,
-    write,
 }
 
 use pkg.emit.code.{I32, I64}
@@ -27,6 +29,7 @@ use pkg.emit.rt.task
 use pkg.emit.rt.wake
 use pkg.emit.rt.bulk
 use pkg.emit.rt.context
+use pkg.emit.rt.count
 use pkg.emit.rt.entry
 use pkg.emit.rt.glue
 use pkg.emit.rt.object
@@ -46,41 +49,39 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .MemoryCopy(from, to) => bulk.bulk(p, from, to, true)
         .MemoryFill(to) => bulk.bulk(p, to, to, false)
         .CanCancel =>
-            let mut f = p.func("rt:can_cancel", [], [I32])
-            f.i32(if p.cancellable: 1 else: 0)
-            f.finish()
-        .CancellationRoot => p.func("rt:cancellation_root", [], []).finish()
+            let mut b = p.build("rt:can_cancel", [], [I32])
+            b.give(&[b.number(if p.cancellable: 1 else: 0)])
+            b.finish()
+        .CancellationRoot => p.build("rt:cancellation_root", [], []).finish()
         .CollectPoll(poll) => entry.collect_poll(p, poll)
         .EntryReset => entry.entry_reset(p)
         .EntryCall(func) => entry.entry_call(p, func)
         .Teardown => entry.teardown(p)
         .ThreadStart => entry.thread_start(p)
         .ForbidCheck =>
-            let mut f = p.func("rt:forbid_check", [], [])
-            f.global_get(.Forbid)
-            f.then()
-            f.run(.Panic("suspension-forbidden-context: block_on in a forbidden context"))
-            f.end()
-            f.finish()
+            let mut b = p.build("rt:forbid_check", [], [])
+            b.stop_if(
+                b.global(.Forbid, .I32),
+                "suspension-forbidden-context: block_on in a forbidden context",
+            )
+            b.finish()
         .Collect => object.collect(p)
         .CycleTrace => object.cycle_trace(p)
         .CycleRelease => object.cycle_release(p)
         .CycleFree => object.cycle_free(p)
         .Opaque =>
-            let mut f = p.func("rt:opaque", [ptr], [])
-            f.get(0)
-            f.inst(p.runtime.opaque)
-            f.finish()
+            let mut b = p.build("rt:opaque", [ptr], [])
+            b.inst(p.runtime.opaque, &[b.param(0)])
+            b.finish()
         .RetainKnown =>
-            let mut f = p.func("rt:retain_known", [ptr], [])
-            f.get(0)
-            f.inst(p.runtime.retain_known)
-            f.finish()
+            let mut b = p.build("rt:retain_known", [ptr], [])
+            b.inst(p.runtime.retain_known, &[b.param(0)])
+            b.finish()
         .RetainAny =>
-            let mut f = p.func("rt:retain_any", [ptr], [])
-            f.get(0)
-            f.retain(p.runtime.retain)
-            f.finish()
+            let mut b = p.build("rt:retain_any", [ptr], [])
+            at := b.param(0)
+            count.count(&mut b, &.Address(0, false), &.Values(&[at]), true)
+            b.finish()
         .Alloc => object.alloc(p)
         .New => object.new_object(p, .None, false)
         .NewFixed(size) => object.new_object(p, .Some(size), false)
@@ -145,12 +146,10 @@ fn shaped(h: &Shaped, p: &Program) -> Unit:
     ptr := if p.memory64: I64 else: I32
     match h:
         .EntryInit(inits) => entry.entry_init(p, inits)
-        .EntryPoll(main, providers, results, report, then, .None, context, room) =>
+        .EntryPoll(main, providers, results, report, then, waits, context, room) =>
             root := entry.Root { main, providers, context, results, report, then, room }
-            entry.entry_poll(p, &root)
-        .EntryPoll(main, providers, _, report, then, .Some(results), context, room) =>
-            root := entry.Root { main, providers, context, results: 0, report, then, room }
-            task.root_poll(p, &root, results)
+            if waits: task.root_poll(p, &root) else: entry.entry_poll(p, &root)
+        .RootStart(main, providers, context) => entry.root_start(p, main, providers, context)
         .CheckedPoll(poll, audit) => entry.checked_poll(p, poll, audit)
         .TestPoll(polls, again) => entry.test_poll(p, polls, &.Some(again.clone()))
         .TestPollPart(polls) => entry.test_poll(p, polls, &.None)
@@ -203,18 +202,9 @@ fn shaped(h: &Shaped, p: &Program) -> Unit:
             }
             slot.dyn_read(p, target, read, &call)
         .DynTrap(params, results) => slot.dyn_trap(p, params, results)
-        .DynDispatch(_, word, steps, params, results) =>
-            let mut all = params.clone()
-            all.push(ptr)
-            let mut f = p.func("rt:dyn_dispatch", all, results.clone())
-            for k in 0..params.len():
-                f.get(u32(k))
-            f.get(u32(params.len()))
-            for off in steps:
-                f.vtable_step(*off)
-            f.load32(4 * word)
-            f.Code.call_indirect(params.clone(), results.clone())
-            f.finish()
+        .DynDispatch(family, word, steps, params, results) =>
+            only := p.single.get(&(family, word)).map(fn(s): s.clone())
+            slot.dyn_dispatch(p, only, word, steps, params, results)
         .TypeIdOf(parts) => slot.type_id(p, &parts, [])
         .RuntimeType(parts) => slot.type_id(p, &parts, [ptr])
         .TypeInfo(parts) => slot.type_info(p, &parts)

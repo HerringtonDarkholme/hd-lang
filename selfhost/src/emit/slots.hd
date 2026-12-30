@@ -1,0 +1,57 @@
+## Where the cells of a function's locals are, and the drop flags after a cell's
+## value: a node for each part of its type that a hook ends (`pkg.emit.cell`).
+use pkg.tir.body.Proj
+use std.ops.Range
+
+## The kinds of a storage row (`hd_driver::tir::ir::Storage`).
+pub let SLOT: u32 = 0
+pub let CELL: u32 = 1
+pub let STATIC: u32 = 2
+
+## A node of a type's drop slots: the step that reaches it from the node
+## above, how many steps from the root that is, and where its subtree ends
+## in the list.
+pub struct Node:
+    pub step: Proj
+    pub depth: u32
+    pub end: usize
+
+## The slots after a cell's value: the first one's offset, and a node each.
+pub struct Slots:
+    pub base: u32
+    pub nodes: List[Node]
+
+impl Slots:
+    pub fn offset(&self, k: usize) -> u32:
+        self.base + 4 * u32(k)
+
+    ## The node at `path`, `.None` where the type has none, and the nodes
+    ## above it, the root first.
+    pub fn find(&self, path: &List[Proj]) -> (usize?, List[usize]):
+        let mut above: List[usize] = []
+        let at: usize = 0
+        for step in path:
+            above.push(at)
+            let k = at + 1
+            while k < self.nodes[at].end && self.nodes[k].step != *step:
+                k = self.nodes[k].end
+            if k >= self.nodes[at].end:
+                return (.None, above)
+            at = k
+        (.Some(at), above)
+
+    ## Node `at` and those under it.
+    pub fn under(&self, at: usize) -> Range[usize]:
+        at..self.nodes[at].end
+
+    pub fn count(&self) -> u32:
+        u32(self.nodes.len())
+
+    ## The children of node `at`.
+    pub fn children(&self, at: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        let k = at + 1
+        while k < self.nodes[at].end:
+            out.push(k)
+            k = self.nodes[k].end
+        out

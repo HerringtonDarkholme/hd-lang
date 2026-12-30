@@ -1,0 +1,214 @@
+## Where the slots of a body are: on the program's stack, for one whose address
+## the program may keep or give to another function, and else in QBE's frame,
+## where QBE takes a slot apart into values.
+##
+## A reference to a slot is a number, its distance from the heap, and code that
+## was one method's reads through it: `a == .Some(b)` puts the option in a slot
+## and compares through a reference to it, which may be in a variable. So this
+## follows a slot's address into a reference, a variable that is set once, and
+## back. A variable may be set to null as well, once what it named is gone:
+## reads and writes are never through that, and a test for it is a use that
+## keeps the slot where it was. One that is set to other addresses too, as that of
+## the places of a function that waits is, may name the slot or not: what goes
+## through it is an access of the slot, whose place is then not known here. It is the
+## capture tracking that LLVM's SROA and mem2reg go by, without what a call does with
+## its arguments.
+##
+## Cost: two passes over the operands.
+use pkg.low.func.{Func, NO_VALUE}
+
+## Where a body's slots are.
+pub struct Slots:
+    ## The place of each slot on the program's stack, by its instruction, or
+    ## `NO_VALUE` for one that is QBE's; and how many bytes they take there.
+    pub places: List[u32]
+    pub size: u32
+    ## The slot of QBE's that each value is an address in or a reference to, or
+    ## `NO_VALUE`, and how many bytes from its start. A variable's `Set` has it
+    ## too, for it need not be written.
+    pub of: List[u32]
+    pub by: List[u64]
+
+impl Slots:
+    fn none(f: &Func) -> Slots:
+        n := f.op.len()
+        Slots {
+            places: List::filled(n, NO_VALUE),
+            size: 0,
+            of: List::filled(n, NO_VALUE),
+            by: List::filled(n, 0),
+        }
+
+# The number that the value `v` is, if it is one.
+fn number(f: &Func, v: u32) -> u64?:
+    match f.op[usize(v)]:
+        .Const => .Some(f.imm[usize(v)])
+        _ => .None
+
+fn is_heap(f: &Func, v: u32) -> bool:
+    match f.op[usize(v)]:
+        .Heap => true
+        _ => false
+
+## The places of `f`'s slots.
+pub fn slots(f: &Func) -> Slots:
+    let mut s = Slots::none(f)
+    # How often each variable is set but to 0, and the one `Set` of it that gives
+    # it a slot's address; and whether it is read before.
+    let mut sets: List[u32] = List::filled(f.vars.len(), 0)
+    let any = false
+    for i in 0..f.op.len():
+        match f.op[i]:
+            .Slot => any = true
+            .Set if number(f, f.args[usize(f.first[i])]) != .Some(0) => sets[usize(f.imm[i])] += 1
+            _ => pass
+    if !any:
+        return s
+    let mut given: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+    let mut early: List[bool] = List::filled(f.vars.len(), false)
+    # The one slot that a variable of several `Set`s may have an address in.
+    let mut near: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+    # The slot whose bytes each value is the address of, at any distance.
+    let mut inside: List[u32] = List::filled(f.op.len(), NO_VALUE)
+    let mut kept: List[bool] = List::filled(f.op.len(), false)
+    for i in 0..f.op.len():
+        let (from, to) = f.operands(i)
+        # The operand that the result is an address by, and how much further.
+        let base = NO_VALUE
+        let more: u64 = 0
+        # The slot that it is one in at a distance that is not known.
+        let near_to = NO_VALUE
+        # How many of the operands may be the address of an access.
+        let reaches = 0
+        match f.op[i]:
+            .Slot =>
+                s.of[i] = u32(i)
+                inside[i] = u32(i)
+            .Get =>
+                v := usize(f.imm[i])
+                near_to = near[v]
+                base = given[v]
+                if near_to == NO_VALUE && base == NO_VALUE:
+                    early[v] = true
+            .RefOf => base = f.args[from]
+            .WidenU => base = f.args[from]
+            .Set =>
+                v := usize(f.imm[i])
+                of := inside[usize(f.args[from])]
+                if sets[v] == 1 && !early[v]:
+                    base = f.args[from]
+                    if s.of[usize(base)] != NO_VALUE:
+                        given[v] = base
+                else if of != NO_VALUE && !early[v] && (near[v] == NO_VALUE || near[v] == of):
+                    near[v] = of
+                    reaches = 1
+            .Add =>
+                match number(f, f.args[from + 1]):
+                    .Some(by) => (base, more) = (f.args[from], by)
+                    .None => pass
+            .Offset =>
+                let (a, b) = (f.args[from], f.args[from + 1])
+                if is_heap(f, a):
+                    base = b
+                else:
+                    near_to = inside[usize(a)]
+                    reaches = 1
+                    match number(f, b):
+                        .Some(by) => (base, more) = (a, by)
+                        .None => pass
+            .LoadS => reaches = 1
+            .LoadU => reaches = 1
+            .LoadBit => reaches = 1
+            .Store => reaches = 1
+            .Copy => reaches = 2
+            _ => pass
+        if base != NO_VALUE && s.of[usize(base)] != NO_VALUE:
+            s.of[i] = s.of[usize(base)]
+            s.by[i] = s.by[usize(base)].wrapping_add(more)
+            inside[i] = s.of[i]
+            continue
+        if near_to != NO_VALUE:
+            inside[i] = near_to
+        for k in from..to:
+            slot := inside[usize(f.args[k])]
+            if slot != NO_VALUE && k - from >= reaches:
+                kept[usize(slot)] = true
+    for i in 0..f.op.len():
+        if kept[i]:
+            s.places[i] = s.size
+            s.size += (u32(f.imm[i]) + 7) & ~7
+    for i in 0..f.op.len():
+        if s.of[i] != NO_VALUE && kept[usize(s.of[i])]:
+            s.of[i] = NO_VALUE
+    s
+
+tests:
+    use pkg.low.func.Ty
+
+    # A slot of 16 bytes, a reference to its eighth byte in variable 0, and what
+    # `then` does with an address through that.
+    fn through(sets: u32, then: fn(&mut Func, u32) -> void) -> Slots:
+        let mut f = Func { vars: [.I32] }
+        _ := f.block()
+        slot := f.add(.Slot, .Some(.Ptr), &[], imm=16, size=8)
+        by := f.number(.I64, 8)
+        at := f.add(.Offset, .Some(.Ptr), &[slot, by])
+        ref := f.add(.RefOf, .Some(.I32), &[at])
+        for _ in 0..sets:
+            _ := f.add(.Set, .None, &[ref], imm=0)
+        read := f.add(.Get, .Some(.I32), &[], imm=0)
+        heap := f.add(.Heap, .Some(.Ptr), &[])
+        wide := f.add(.WidenU, .Some(.I64), &[read])
+        there := f.add(.Offset, .Some(.Ptr), &[heap, wide])
+        then(&mut f, there)
+        null := f.number(.I32, 0)
+        _ := f.add(.Set, .None, &[null], imm=0)
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .None)
+        slots(&f)
+
+    it("a slot is QBE's if all that uses its address reads and writes there"):
+        s := through(1, fn(f, at): _ := f.add(.LoadU, .Some(.I32), &[at], size=4))
+        assert_equal((s.size, s.places[0]), (0, NO_VALUE))
+        # The address that the load is given.
+        assert_equal((s.of[8], s.by[8]), (0, 8))
+
+    it("a slot whose address goes elsewhere is on the program's stack"):
+        for (sets, stores) in [(2u32, false), (1, true)]:
+            s := through(sets, fn(f, at):
+                if stores:
+                    ref := f.add(.RefOf, .Some(.I32), &[at])
+                    _ := f.add(.Store, .None, &[at, ref], size=4)
+            )
+            assert_equal((s.size, s.places[0]), (16, 0))
+            assert_equal(s.of[8], NO_VALUE)
+
+    it("a slot in a variable that has other addresses is QBE's, and what it reads is no value"):
+        for keeps in [false, true]:
+            let mut f = Func { params: [.I32], vars: [.Ptr] }
+            _ := f.block()
+            slot := f.add(.Slot, .Some(.Ptr), &[], imm=16, size=8)
+            on := f.add(.Param, .Some(.I32), &[])
+            f.branch(on, 1, 2)
+            for at in [slot, NO_VALUE]:
+                _ := f.block()
+                to := if at == NO_VALUE: f.add(.Heap, .Some(.Ptr), &[]) else: at
+                _ := f.add(.Set, .None, &[to], imm=0)
+                f.jump(3)
+            _ := f.block()
+            read := f.add(.Get, .Some(.Ptr), &[], imm=0)
+            _ := f.add(.LoadU, .Some(.I32), &[read], size=4)
+            if keeps:
+                _ := f.add(.Call, .None, &[f.add(.RefOf, .Some(.I32), &[read])])
+            _ := f.add(.Return, .None, &[])
+            assert_equal(f.verify(), .None)
+            s := slots(&f)
+            assert_equal((s.size, s.of[usize(read)]), (if keeps: 16 else: 0, NO_VALUE))
+
+    it("a slot read at a place that is worked out is QBE's"):
+        s := through(1, fn(f, at):
+            place := f.add(.LoadU, .Some(.I64), &[at], size=8)
+            there := f.add(.Offset, .Some(.Ptr), &[at, place])
+            _ := f.add(.LoadU, .Some(.I32), &[there], size=1)
+        )
+        assert_equal((s.size, s.of[8], s.of[10]), (0, 0, NO_VALUE))

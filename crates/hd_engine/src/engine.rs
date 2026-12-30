@@ -59,6 +59,7 @@ impl Config {
                 epochs: false,
                 counts: false,
                 records: false,
+                linked: false,
                 threads: usize::MAX,
             },
             stack: 512 << 10,
@@ -90,6 +91,14 @@ impl Config {
         self
     }
 
+    /// Takes modules that hd's own link wrote for this engine, whose functions
+    /// may be in hd's low-level IR, which is not checked. No other module may
+    /// go to such an engine.
+    pub fn linked(&mut self, on: bool) -> &mut Self {
+        self.options.linked = on;
+        self
+    }
+
     /// How many threads compile a module, at most: as many as there are cores
     /// unless this says fewer.
     pub fn compile_threads(&mut self, count: usize) -> &mut Self {
@@ -107,6 +116,8 @@ impl Config {
         self
     }
 
+    /// The most frames of the stack that a trace reads. A body that is in place
+    /// of its call is in the trace too, and takes none.
     pub fn wasm_backtrace_max_frames(&mut self, count: Option<NonZeroUsize>) -> &mut Self {
         self.frames = count.map_or(0, NonZeroUsize::get);
         self

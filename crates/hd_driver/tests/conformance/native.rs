@@ -1,7 +1,6 @@
 //! Runs a module on hd's own engine, in this process.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -13,7 +12,7 @@ use hd_host::{
 };
 use hd_run::{Grants, HostSetup, Limits};
 
-use super::{Ran, Run, TestCase, Work};
+use super::run::{Ran, TestCase, Work};
 
 fn setup() -> HostSetup {
     HostSetup {
@@ -24,14 +23,21 @@ fn setup() -> HostSetup {
     }
 }
 
-/// Does what `run` says on `wasm`. A failure of the engine is an error, never a
+/// Does `work` on `wasm`, with the fixture hosts of `profile`. A failure of the engine is an error, never a
 /// run on Node.
-pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
-    let config = EngineConfig::default();
-    let named = run.profile.as_deref();
+pub fn run(wasm: &[u8], named: Option<&str>, work: &Work) -> Result<Ran, String> {
+    // A program's entry is compiled as `hd run` compiles it, without the epoch
+    // checks that a scenario's deadline and a test's time limit need.
+    let config = EngineConfig {
+        linked: true,
+        ..match work {
+            Work::Entry { scenario: None } => EngineConfig::run(None, false),
+            _ => EngineConfig::default(),
+        }
+    };
     let profile = || RuntimeProfile::from_name(named.unwrap_or("default"));
     let failed = |why| format!("native: {why}");
-    match &run.work {
+    match work {
         Work::Entry { scenario: None } => {
             let ran = hd_host::run_captured_with_profile(config, profile()?, wasm, &setup());
             let ran = ran.map_err(failed)?;
@@ -211,23 +217,6 @@ fn test_results(
         })?;
     }
     Ok(results)
-}
-
-/// The code cache over `$HD_CACHE/obj` when `HD_CACHE` is set
-/// (`docs/compiler/engines-and-test-runner.md` §18.2): a later run with the
-/// same cache takes this run's machine code.
-pub fn code_cache() -> Option<hd_host::CodeCache> {
-    let dir = PathBuf::from(std::env::var_os("HD_CACHE")?);
-    hd_host::install_code_cache(hd_cache::LooseStore::new(dir.join("obj")))
-}
-
-/// What the code cache did, for the runtime report.
-pub fn code_cache_line() -> String {
-    let stats = hd_host::code_cache_stats();
-    format!(
-        "code cache: {} functions reused, {} compiled",
-        stats.hits, stats.compiled
-    )
 }
 
 /// The stack that a thread needs to host a guest.

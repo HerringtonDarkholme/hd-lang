@@ -192,7 +192,10 @@ pub(crate) struct Streams {
 
 /// Runs `body` with a new session, on a thread with the stack it needs.
 pub(crate) fn with_session(body: impl FnOnce(&mut NativeSession, &Streams) + Send) {
-    let config = EngineConfig::default();
+    let config = EngineConfig {
+        linked: true,
+        ..EngineConfig::default()
+    };
     let result = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(thread_stack(&config))
@@ -246,6 +249,8 @@ pub(crate) struct Repl<'s> {
     store: hd_testkit::OverlayStore<'static>,
     /// What the session's linked modules hold, for the next build.
     metadata: hd_driver::Session,
+    /// The engine that runs the modules, where not only the native one does.
+    target: hd_base::EngineTarget,
 }
 
 impl Repl<'_> {
@@ -276,6 +281,7 @@ impl Repl<'_> {
             &self.metadata,
             &self.failed(),
             (n, n),
+            self.target,
         );
         assert!(out.diags.is_empty(), "{file}: {}", out.render());
         Built {
@@ -341,6 +347,7 @@ pub(crate) fn repl(session: &mut NativeSession) -> Repl<'_> {
         kept: BTreeMap::new(),
         store: hd_testkit::warm_std_store(),
         metadata: hd_driver::Session::linked(),
+        target: hd_base::EngineTarget::Native,
     }
 }
 
@@ -552,30 +559,34 @@ fn build_linked_input(
     metadata: &hd_driver::Session,
     failed: &[u32],
     number: u32,
+    target: hd_base::EngineTarget,
 ) -> hd_driver::Output {
     build_linked_host(
         &hd_testkit::serial_host(files, store),
         metadata,
         failed,
         (1, number),
+        target,
     )
 }
 
 /// Builds the inputs `from` to `number` on `host`, whose std the build uses.
 /// `hd repl` builds the next input alone, `from` itself: `metadata` says which
 /// earlier ones it reaches, so a build does not grow with the session.
+/// Only a module for V8 (`target`) runs on both engines.
 fn build_linked_host(
     host: &hd_driver::Host<'_>,
     metadata: &hd_driver::Session,
     failed: &[u32],
     (from, number): (u32, u32),
+    target: hd_base::EngineTarget,
 ) -> hd_driver::Output {
     hd_driver::build_packages(
         host,
         "app",
         &hd_driver::Packages {
             build_profile: hd_driver::BuildProfile::Checked,
-            target: hd_base::EngineTarget::Native,
+            target,
             session: Some(metadata),
             failed_inputs: failed,
             inputs_from: Some(from),

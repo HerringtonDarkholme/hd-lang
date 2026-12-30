@@ -32,9 +32,9 @@ fn read!(value: &i32) -> i32:
 fn ready!(early: bool) -> (i32, string):
     let value = +40
 > app/main/ready
->   release (i32, string) [1.0] (cancelled)
-> app/main/ready
 >   release counted reference (last use)
+> app/main/ready
+>   release (i32, string) [1.0] (cancelled)
     first := read!(&value)
 > app/main/ready
 >   release counted reference (last use)
@@ -105,9 +105,9 @@ fn read!(value: &i32) -> i32:
 fn ready!(early: bool) -> (i32, string):
     let value = +40
 > app/main/ready
->   release (i32, string) [1.0] (cancelled)
-> app/main/ready
 >   release counted reference (last use)
+> app/main/ready
+>   release (i32, string) [1.0] (cancelled)
     first := read!(&value)
 > app/main/ready
 >   release counted reference (last use)
@@ -178,9 +178,9 @@ fn read!(value: &i32) -> i32:
 fn ready!(early: bool) -> (i32, string):
     let value = +40
 > app/main/ready
->   release (i32, string) [1.0] (cancelled)
-> app/main/ready
 >   release counted reference (last use)
+> app/main/ready
+>   release (i32, string) [1.0] (cancelled)
     first := read!(&value)
 > app/main/ready
 >   release counted reference (last use)
@@ -247,9 +247,9 @@ fn read!(value: &i32) -> i32:
 fn ready!(early: bool) -> (i32, string):
     let value = +40
 > app/main/ready
->   release (i32, string) [1.0] (cancelled)
-> app/main/ready
 >   release counted reference (last use)
+> app/main/ready
+>   release (i32, string) [1.0] (cancelled)
     first := read!(&value)
 > app/main/ready
 >   release counted reference (last use)

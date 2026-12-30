@@ -92,7 +92,7 @@ back_protocol_ops! {
         // Link job and emitter request versions and flags (`pkg.link.program`).
         LINK_JOB_VERSION = 4, LINK_REQUEST_VERSION = 25,
         LINK_OPEN = 1, LINK_TOOLS = 2, LINK_AUDITS = 4, LINK_INPUT = 8,
-        LINK_WIDE = 16, LINK_STORES = 32, LINK_COMPARES = 64,
+        LINK_NATIVE = 16, LINK_STORES = 32, LINK_COMPARES = 64,
     }
 }
 

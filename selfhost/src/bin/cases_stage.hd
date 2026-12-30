@@ -61,7 +61,7 @@ enum Ask:
     ## A [`Built`], after its reports and their rows.
     Built(goal: Goal, build: Build, program: Program)
     ## A [`Module`].
-    Module(build: Build, program: Program, asked: List[Asked])
+    Module(goal: Goal, build: Build, program: Program, asked: List[Asked])
     ## Each [`Body`].
     Bodies(goal: Goal, build: Build, program: Program)
     ## An [`Output`].
@@ -131,11 +131,12 @@ impl Suite for Host:
 
     fn module!(
         &mut self,
+        goal: Goal,
         build: Build,
         program: Program,
         asked: List[Asked],
     ) -> Result[Module, string]:
-        self.given(.Module(build, program, asked))
+        self.given(.Module(goal, build, program, asked))
 
     fn bodies!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[Body], string]:
         self.given(.Bodies(goal, build, program))

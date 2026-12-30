@@ -1,0 +1,108 @@
+## References to places. One to memory is its address. A value that lies in none
+## that outlives the reference goes to a new object, which owns a count of all
+## that the value counts, as `ref.expr.allocate` says.
+##
+## Cost: O(steps of the place), and the values of a copy.
+use pkg.emit.layout.{CYCLE_VALUE, RECURSIVE}
+use pkg.emit.sym.with_parts
+use pkg.low.cell
+use pkg.low.lower.{At, Lower}
+use pkg.low.own
+use pkg.tir.body.{Place, READ_BY_TAG, is_const}
+use pkg.tir.tag
+
+## A `Ref` that takes its local's count.
+let TAKES: u32 = 2
+
+## `Ref` `i`, whose word is `word`, of place word `w`.
+pub fn refer(l: &mut Lower, i: u32, w: u32, word: u32) -> Result[void, string]:
+    p := l.b.decode_place(w).ok_or("a malformed place")?
+    t := l.b.ty[usize(i)]
+    let (_, fat) = l.cx().reference(t).ok_or("a reference of another type")?
+    if word & TAKES == 0:
+        return address_of(l, i, &p, fat)
+    let .Local(x) = p.root else:
+        return .Err("a reference that takes the count of no local")
+    match l.cells.get(&x).map(fn(c): c.held):
+        # The reference takes the count of the cell, which is the local's no more.
+        .Some(held) if !fat =>
+            at := cell.place(l, x)
+            l.vals[i] = [l.referred(at)]
+            l.clear_vars(&[held])
+            return .Ok(())
+        _ => pass
+    # It took a count of its own, so the local gives up its one.
+    address_of(l, i, &p, fat)?
+    own.end_local(l, x)
+
+fn address_of(l: &mut Lower, i: u32, p: &Place, fat: bool) -> Result[void, string]:
+    match p.root:
+        .Value(v) if is_const(v) && p.proj.is_empty() =>
+            name := l.program.constant(v)?
+            l.vals[i] = [l.f.add(.Named, .Some(l.reference()), &[], imm=u64(name))]
+            return .Ok(())
+        _ => pass
+    to := l.b.ty[usize(i)]
+    lent := l.cx().local_ref(to, fat)
+    let (at, t) = match p.root:
+        .Global(def, root) =>
+            at := l.binding(def, root, true)?
+            l.down(at, root, p)?
+        # The variables of a capture have its count, and a reference names its field.
+        .Local(x) if lent && l.fields.contains_key(&x) =>
+            field := l.fields[&x]
+            l.down(.Mem(field, 0), l.b.local_ty[usize(x)], p)?
+        _ => l.walk(p)?
+    # A reference to a trait value is its two values.
+    if fat:
+        vs := l.load(&at, t)?
+        l.vals[i] = vs
+        return .Ok(())
+    match &at:
+        .Mem(a, off) if !copies(l, i, p) =>
+            l.vals[i] = [reference(l, a, off)]
+            .Ok(())
+        _ => copied(l, i, &at, t)
+
+# The reference to `off` bytes past `a`.
+fn reference(l: &mut Lower, a: u32, off: u32) -> u32:
+    if l.f.ty[usize(a)] == .Some(.Ptr):
+        there := l.past(a, off)
+        return l.referred(there)
+    if off == 0:
+        return a
+    ty := l.reference()
+    by := l.f.number(ty, u64(off))
+    l.two(.Add, ty, a, by)
+
+# Whether reference `i` to place `p` in memory is to a copy: a counted one, which
+# refers to a whole object, to bytes that are the function's own. One to a payload
+# is read only while a match goes on.
+fn copies(l: &mut Lower, i: u32, p: &Place) -> bool:
+    to := l.b.ty[usize(i)]
+    lent := l.cx().local_ref(to, false)
+    for s in &p.proj:
+        match s:
+            .Field(_) => pass
+            _ => return false
+    match p.root:
+        .Local(x) => !lent && !l.cells.contains_key(&x)
+        .Value(v) =>
+            is_const(v) || l.b.tags[usize(v)] != tag.READ || l.b.b[usize(v)] & READ_BY_TAG == 0
+        _ => false
+
+# Counted reference `i` to a new object that holds a copy of the `t` at `at`.
+fn copied(l: &mut Lower, i: u32, at: &At, t: u32) -> Result[void, string]:
+    to := l.b.ty[usize(i)]
+    if l.cx().local_ref(to, false):
+        return .Err("a local reference to a value with no address")
+    vs := l.load(at, t)?
+    m := l.mem(t)?
+    parts := l.parts(&[(0, .Some(t))])?
+    let (cyclic, recursive) = (l.cx().flag(t, CYCLE_VALUE), l.cx().flag(t, RECURSIVE))
+    object := cell.new_object(l, m.size, l.drop_glue(&*m, &parts), cyclic, recursive)
+    l.write(object, 0, t, &vs)?
+    if !parts.is_empty():
+        l.call(.Helper(with_parts(.RetainFields(m.leaves.clone(), parts))), &[object])
+    l.vals[i] = [object]
+    .Ok(())

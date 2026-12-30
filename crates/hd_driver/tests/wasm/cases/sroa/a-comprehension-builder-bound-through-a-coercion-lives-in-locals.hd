@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: v8 release
-# expected: the fill loop keeps the builder's `len`, `buffer.capacity` and `buffer.ptr` in Wasm locals; only the cold `reserve_for` call gets a spilled copy (#3159)
+# expected: the fill loop keeps the builder's `len`, `buffer.capacity` and `buffer.ptr` in Wasm locals; only the cold `grow_one` call gets a spilled copy (#3159)
 # A comprehension pushes through `literal_push(&mut self)`, whose copy
 # binds `self` to the builder's address through a same-value coercion.
 # That coercion makes the binding alone, as the address does when it is

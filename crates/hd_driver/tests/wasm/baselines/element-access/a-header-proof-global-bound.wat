@@ -3,38 +3,89 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "GLOBAL" (global $GLOBAL (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $global_bound (param $anchor i32) (param $n i32) (result i32) (local $i i32) (local $total i32)
+  (func $global_bound (param $anchor i32) (param $n i32) (result i32) (local $total i32) (local $i i32) (local $t0 i32)
     ;; 19 |     while i < n:
     block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+      i32.const 0
+      local.get $n
+      i32.lt_u
+      i32.eqz
+      br_if 0
     ;; 20 |         if i >= GLOBAL.length:
-        local.get $i
-        global.get $GLOBAL
-        i32.load $heap
-        i32.ge_u
-        if
+      global.get $GLOBAL
+      i32.load $heap
+      local.tee $i
+      local.set $t0
+      i32.const 0
+      local.get $i
+      i32.ge_u
+      if
     ;; 21 |             panic_with("index", "index")
-          call $rt:panic
-          unreachable
+        call $rt:panic
+        unreachable
     ;; 20 |         if i >= GLOBAL.length:
-        end
-    ;; 22 |         total = total + i
-        local.get $total
-        local.get $i
-        i32.add
-        local.set $total
+      end
     ;; 23 |         i = i + 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+      i32.const 1
+      local.set $i
     ;; 19 |     while i < n:
-        br 0
+      local.get $n
+      local.get $t0
+      i32.le_u
+      if
+        block
+          loop
+            local.get $i
+            local.get $n
+            i32.lt_u
+            i32.eqz
+            br_if 1
+    ;; 22 |         total = total + i
+            local.get $total
+            local.get $i
+            i32.add
+            local.set $total
+    ;; 23 |         i = i + 1
+            local.get $i
+            i32.const 1
+            i32.add
+            local.set $i
+    ;; 19 |     while i < n:
+            br 0
+          end
+        end
+      else
+        block
+          loop
+            local.get $i
+            local.get $n
+            i32.lt_u
+            i32.eqz
+            br_if 1
+    ;; 20 |         if i >= GLOBAL.length:
+            local.get $i
+            local.get $t0
+            i32.ge_u
+            if
+    ;; 21 |             panic_with("index", "index")
+              call $rt:panic
+              unreachable
+    ;; 20 |         if i >= GLOBAL.length:
+            end
+    ;; 22 |         total = total + i
+            local.get $total
+            local.get $i
+            i32.add
+            local.set $total
+    ;; 23 |         i = i + 1
+            local.get $i
+            i32.const 1
+            i32.add
+            local.set $i
+    ;; 19 |     while i < n:
+            br 0
+          end
+        end
       end
     end
     ;; ...
