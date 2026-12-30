@@ -1757,13 +1757,13 @@
           if
             i32.const 16
             call $alloc
-            local.tee $provider1
+            local.tee $provider0.vtable
             i32.const 1
             i32.store $heap
-            local.get $provider1
+            local.get $provider0.vtable
             i32.const 0
             i32.store $heap offset=4
-            local.get $provider1
+            local.get $provider0.vtable
             i32.const 8
             i32.add
             local.set $t4
