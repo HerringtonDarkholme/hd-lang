@@ -708,6 +708,114 @@ isreg(Ref r)
 {
 	return rtype(r) == RTmp && r.val < Tmp0;
 }
+
+typedef struct { uint lo, hi, depth; } SortFrame;
+
+/* Defines NAME(a, n), which sorts the n of a by LT(x, y), which takes values.
+ * An introsort: quicksort, heapsort past a depth, insertion sort for a few.
+ * It never recurses, takes O(n log n) at worst, and gives one order of equal
+ * elements on every system, as qsort() need not. */
+#define DEF_INTROSORT(NAME, T, LT)                                            \
+static void                                                                   \
+NAME##_heap(T *a, uint n)                                                     \
+{                                                                             \
+	uint start = n / 2, end = n;                                          \
+	while (end > 1) {                                                     \
+		uint root;                                                    \
+		if (start > 0) {                                              \
+			start--;                                              \
+		} else {                                                      \
+			T tmp = a[0];                                         \
+			end--;                                                \
+			a[0] = a[end];                                        \
+			a[end] = tmp;                                         \
+		}                                                             \
+		root = start;                                                 \
+		while (2 * root + 1 < end) {                                  \
+			uint ch = 2 * root + 1;                               \
+			if (ch + 1 < end && LT(a[ch], a[ch + 1]))             \
+				ch++;                                         \
+			if (LT(a[root], a[ch])) {                             \
+				T tmp = a[root];                              \
+				a[root] = a[ch];                              \
+				a[ch] = tmp;                                  \
+				root = ch;                                    \
+			} else                                                \
+				break;                                        \
+		}                                                             \
+	}                                                                     \
+}                                                                             \
+static void                                                                   \
+NAME(T *a, uint n)                                                            \
+{                                                                             \
+	SortFrame stk[64];                                                    \
+	int sp = 0;                                                           \
+	uint d = 0, m = n;                                                    \
+	while (m > 1) { d += 2; m >>= 1; }                                    \
+	if (n <= 1) return;                                                   \
+	stk[sp++] = (SortFrame){0, n, d};                                     \
+	while (sp > 0) {                                                      \
+		uint lo = stk[--sp].lo;                                       \
+		uint hi = stk[sp].hi;                                         \
+		uint dl = stk[sp].depth;                                      \
+		while (hi - lo > 16) {                                        \
+			if (dl == 0) {                                        \
+				NAME##_heap(a + lo, hi - lo);                 \
+				lo = hi;                                      \
+				break;                                        \
+			}                                                     \
+			dl--;                                                 \
+			uint mid = lo + ((hi - lo) >> 1);                     \
+			if (LT(a[mid], a[lo])) { T t = a[lo]; a[lo] = a[mid]; a[mid] = t; } \
+			if (LT(a[hi-1], a[lo])) { T t = a[lo]; a[lo] = a[hi-1]; a[hi-1] = t; } \
+			if (LT(a[hi-1], a[mid])) { T t = a[mid]; a[mid] = a[hi-1]; a[hi-1] = t; } \
+			T piv = a[mid];                                       \
+			uint i = lo, j = hi;                                  \
+			for (;;) {                                            \
+				while (LT(a[i], piv)) i++;                    \
+				do { j--; } while (LT(piv, a[j]));            \
+				if (i >= j) break;                            \
+				T t = a[i]; a[i] = a[j]; a[j] = t;            \
+				i++;                                          \
+			}                                                     \
+			uint cut = j + 1;                                     \
+			if (cut - lo < hi - cut) {                            \
+				if (hi - cut > 1)                             \
+					stk[sp++] = (SortFrame){cut, hi, dl}; \
+				hi = cut;                                     \
+			} else {                                              \
+				if (cut - lo > 1)                             \
+					stk[sp++] = (SortFrame){lo, cut, dl}; \
+				lo = cut;                                     \
+			}                                                     \
+		}                                                             \
+		for (uint i = lo + 1; i < hi; i++) {                          \
+			T v = a[i];                                           \
+			uint j = i;                                           \
+			while (j > lo && LT(v, a[j - 1])) {                   \
+				a[j] = a[j - 1];                              \
+				j--;                                          \
+			}                                                     \
+			a[j] = v;                                             \
+		}                                                             \
+	}                                                                     \
+}
+
+/* When neither successor of a conditional branch is the fallthrough block,
+ * prefer placing the hotter successor on the conditional jump (1 branch
+ * taken) and the colder successor on the trailing unconditional jump
+ * (2 branches). Also avoids arm64 cold stubs when only s2 is cold. */
+static inline int
+prefer_cond(Blk *b, Blk *s1, Blk *s2)
+{
+	if (s1->cold != s2->cold)
+		return !s1->cold;
+	if (s1->weight >= 0 && s2->weight >= 0 && s1->weight != s2->weight)
+		return s1->weight > s2->weight;
+	if (s1->loop != s2->loop)
+		return s1->loop > s2->loop;
+	return s1->id <= b->id && s2->id > b->id;
+}
 static inline int
 iscmp(int op, int *pk, int *pc)
 {

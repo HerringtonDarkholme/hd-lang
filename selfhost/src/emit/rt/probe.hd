@@ -121,7 +121,15 @@ pub fn std_given(ptr: u8) -> List[Given]:
             (19, "observe_unique", [I32], [I32]),
             (20, "drain_quarantine", [], []),
             (21, "collected", [ptr], []),
+            (22, "marking", [], [I32]),
+            (23, "loan_share", [ptr], []),
+            (24, "loan_unshare", [ptr], []),
+            (25, "loan_shared", [ptr], [I32]),
             (48, "text_after", [ptr, ptr, ptr, I32], [ptr]),
+            (49, "str_eq", [ptr, ptr, ptr, ptr], [I32]),
+            (50, "str_append", [ptr, ptr, ptr, ptr], [ptr, ptr]),
+            (51, "fmt_i64", [I64, ptr], [ptr, ptr]),
+            (52, "fmt_u64", [I64, ptr], [ptr, ptr]),
         ],
     )
 

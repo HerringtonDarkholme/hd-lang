@@ -103,6 +103,10 @@ pub fn read_info(b: &Body, i: usize) -> Info?:
         part == PART_OPERAND || index == 0
     if known: .Some(Info { at, part, index, reason }) else: .None
 
+## Where count statement `i` stands: the `at` of its record.
+pub fn count_at(b: &Body, i: usize) -> u32:
+    b.extra[usize(b.b[i]) + 1]
+
 ## Why `Drop` `i` stands.
 pub fn drop_reason(b: &Body, i: usize) -> u32:
     b.b[i] & ~STARTS

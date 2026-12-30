@@ -68,31 +68,39 @@ lclean(Fn *fn, Ref r)
 /* truncl is a move only where a zero extension relies on what it
  * clears: the other uses of a w read the low half of the l */
 static void
-droptrunc(Fn *fn, char *cl)
+droptrunc(Fn *fn, char *cl, Ins **copydef, Phi **phidef, int *wl)
 {
 	Blk *b;
 	Phi *p;
 	Ins *i;
 	char *need;
-	int chg;
+	int t, top;
 	uint a;
 
 	need = emalloc(fn->ntmp);
-	do {
-		chg = 0;
-		for (b=fn->start; b; b=b->link) {
-			for (i=b->ins; i<&b->ins[b->nins]; i++)
-				if ((i->op == Oextuw && i->cls == Kl)
-				|| (i->op == Ocopy && need[i->to.val]))
-				if (rtype(i->arg[0]) == RTmp && !need[i->arg[0].val])
-					need[i->arg[0].val] = chg = 1;
-			for (p=b->phi; p; p=p->link)
-				if (need[p->to.val])
-				for (a=0; a<p->narg; a++)
-					if (rtype(p->arg[a]) == RTmp && !need[p->arg[a].val])
-						need[p->arg[a].val] = chg = 1;
+	top = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oextuw && i->cls == Kl
+			&& rtype(i->arg[0]) == RTmp && !need[i->arg[0].val]) {
+				need[i->arg[0].val] = 1;
+				wl[top++] = i->arg[0].val;
+			}
+	while (top > 0) {
+		t = wl[--top];
+		if ((i = copydef[t]) != 0) {
+			if (rtype(i->arg[0]) == RTmp && !need[i->arg[0].val]) {
+				need[i->arg[0].val] = 1;
+				wl[top++] = i->arg[0].val;
+			}
+		} else if ((p = phidef[t]) != 0) {
+			for (a=0; a<p->narg; a++)
+				if (rtype(p->arg[a]) == RTmp && !need[p->arg[a].val]) {
+					need[p->arg[a].val] = 1;
+					wl[top++] = p->arg[a].val;
+				}
 		}
-	} while (chg);
+	}
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
 			if (i->op != Otruncl || rtype(i->arg[0]) != RTmp
@@ -115,70 +123,108 @@ zext(Fn *fn)
 	Phi *p;
 	Ins *i, *ni, t;
 	char *cl, *wide;
-	int chg, n;
+	Ins **copydef;
+	Phi **phidef;
+	int *wl, top, n, tv;
 	uint a, nins;
 	int64_t v;
 
 	cl = emalloc(fn->ntmp);
 	wide = emalloc(fn->ntmp);
+	copydef = alloc(fn->ntmp * sizeof copydef[0]);
+	phidef = alloc(fn->ntmp * sizeof phidef[0]);
+	wl = alloc(fn->ntmp * sizeof wl[0]);
 	for (n=0; n<fn->ntmp; n++)
 		cl[n] = fn->tmp[n].cls == Kw;
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			if (rtype(p->to) == RTmp)
+				phidef[p->to.val] = p;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Ocopy && rtype(i->to) == RTmp)
+				copydef[i->to.val] = i;
+	}
 	nsub = fn->ntmp;
 	sub = emalloc(nsub * sizeof sub[0]);
-	droptrunc(fn, cl);
-	do {
-		chg = 0;
-		for (b=fn->start; b; b=b->link) {
-			for (p=b->phi; p; p=p->link)
-				if (p->cls == Kw && cl[p->to.val])
-				for (a=0; a<p->narg; a++)
-					if (rtype(p->arg[a]) == RTmp && !cl[p->arg[a].val]) {
-						cl[p->to.val] = 0;
-						chg = 1;
-						break;
-					}
-			for (i=b->ins; i<&b->ins[b->nins]; i++)
-				if (rtype(i->to) == RTmp && cl[i->to.val])
-				if (!insclean(i, cl)) {
-					cl[i->to.val] = 0;
-					chg = 1;
+	droptrunc(fn, cl, copydef, phidef, wl);
+
+	/* Forward worklist for unclean values: O(I + U) instead of multi-pass. */
+	top = 0;
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			if (p->cls == Kw && cl[p->to.val])
+			for (a=0; a<p->narg; a++)
+				if (rtype(p->arg[a]) == RTmp && !cl[p->arg[a].val]) {
+					cl[p->to.val] = 0;
+					wl[top++] = p->to.val;
+					break;
 				}
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (rtype(i->to) == RTmp && cl[i->to.val])
+			if (!insclean(i, cl)) {
+				cl[i->to.val] = 0;
+				wl[top++] = i->to.val;
+			}
+	}
+	while (top > 0) {
+		tv = wl[--top];
+		Tmp *tp = &fn->tmp[tv];
+		for (a=0; a<tp->nuse; a++) {
+			Use *u = &tp->use[a];
+			if (u->type == UIns) {
+				Ins *ui = u->u.ins;
+				if (ui->op == Ocopy && rtype(ui->to) == RTmp
+				&& cl[ui->to.val] && req(ui->arg[0], TMP(tv))) {
+					cl[ui->to.val] = 0;
+					wl[top++] = ui->to.val;
+				}
+			} else if (u->type == UPhi) {
+				Phi *up = u->u.phi;
+				if (up->cls == Kw && cl[up->to.val]) {
+					cl[up->to.val] = 0;
+					wl[top++] = up->to.val;
+				}
+			}
 		}
-	} while (chg);
+	}
 
 	/* drop the extensions */
+	top = 0;
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (i->op == Oextuw && i->cls == Kl)
 			if (rtype(i->arg[0]) == RTmp && cl[i->arg[0].val]) {
-				wide[i->arg[0].val] = 1;
+				if (!wide[i->arg[0].val]) {
+					wide[i->arg[0].val] = 1;
+					wl[top++] = i->arg[0].val;
+				}
 				sub[i->to.val] = i->arg[0];
 				*i = (Ins){.op = Onop};
 			}
-	do {
-		chg = 0;
-		for (b=fn->start; b; b=b->link) {
-			for (p=b->phi; p; p=p->link)
-				if (p->cls == Kw && wide[p->to.val]) {
-					p->cls = Kl;
-					chg = 1;
-					for (a=0; a<p->narg; a++)
-						if (rtype(p->arg[a]) == RTmp)
-							wide[p->arg[a].val] = 1;
-						else if (isconbits(fn, p->arg[a], &v))
-							p->arg[a] = getcon(v & 0xffffffff, fn);
+	/* Backward worklist to widen Kw copies/phis feeding dropped Oextuw. */
+	while (top > 0) {
+		tv = wl[--top];
+		if ((p = phidef[tv]) != 0 && p->cls == Kw) {
+			p->cls = Kl;
+			for (a=0; a<p->narg; a++)
+				if (rtype(p->arg[a]) == RTmp) {
+					if (!wide[p->arg[a].val]) {
+						wide[p->arg[a].val] = 1;
+						wl[top++] = p->arg[a].val;
+					}
+				} else if (isconbits(fn, p->arg[a], &v))
+					p->arg[a] = getcon(v & 0xffffffff, fn);
+		} else if ((i = copydef[tv]) != 0 && i->cls == Kw) {
+			i->cls = Kl;
+			if (rtype(i->arg[0]) == RTmp) {
+				if (!wide[i->arg[0].val]) {
+					wide[i->arg[0].val] = 1;
+					wl[top++] = i->arg[0].val;
 				}
-			for (i=b->ins; i<&b->ins[b->nins]; i++)
-				if (i->op == Ocopy && i->cls == Kw && wide[i->to.val]) {
-					i->cls = Kl;
-					chg = 1;
-					if (rtype(i->arg[0]) == RTmp)
-						wide[i->arg[0].val] = 1;
-					else if (isconbits(fn, i->arg[0], &v))
-						i->arg[0] = getcon(v & 0xffffffff, fn);
-				}
+			} else if (isconbits(fn, i->arg[0], &v))
+				i->arg[0] = getcon(v & 0xffffffff, fn);
 		}
-	} while (chg);
+	}
 	for (n=0; n<(int)nsub; n++)
 		if (wide[n])
 			fn->tmp[n].cls = Kl, fn->tmp[n].wide = 1;
@@ -289,15 +335,15 @@ bitops(Fn *fn)
 				} else
 					x = 0;
 			}
-			if (i->op == Oand && T.gpr0 == 1 && !T.arm64)
+			if (i->op == Oand && (T.gpr0 == 1 || T.arm64))
 			for (n=0; n<2 && !x; n++) {
 				a = i->arg[n];
 				c = i->arg[!n];
 				if (rtype(a) != RTmp)
 					continue;
-				if ((x = only(fn, c, Oadd, k)))
+				if (!T.arm64 && (x = only(fn, c, Oadd, k)))
 					w = -1;
-				else if ((x = only(fn, c, Osub, k)))
+				else if (!T.arm64 && (x = only(fn, c, Osub, k)))
 					w = 1;
 				else if ((x = only(fn, c, Oxor, k)))
 					w = -1;
@@ -1303,7 +1349,6 @@ splitpaths(Fn *fn)
 			if (i->op == Ocopy && i->imm == ApartCopy
 			&& fn->tmp[i->to.val].nuse == 0)
 				*i = (Ins){.op = Onop};
-	filluse(fn);
 }
 
 /* the nearest block that dominates two; an id is above those of the

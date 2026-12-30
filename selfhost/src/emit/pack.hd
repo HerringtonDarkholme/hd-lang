@@ -220,13 +220,11 @@ fn given(em: &mut Em, unit: &Unit, name: &Sym) -> Result[List[u8]?, string]:
                     _ => .None
             .Inst(key) if key == em.key => .Some(unit.main.results.clone())
             .Inst(key) =>
-                match em.link.callee_at(key):
-                    .Some(at) => .Some(results_of(em, at)?)
-                    .None =>
-                        match (em.closures.get(&key), runtime(em, key)):
-                            (.Some(of), _) => .Some(of._1.clone())
-                            (_, .Some((_, 0))) => nothing
-                            _ => .None
+                match (runtime(em, key), em.link.callee_at(key)):
+                    (.Some(of), _) => .Some(of._1)
+                    (_, .Some(at)) => .Some(results_of(em, at)?)
+                    _ =>
+                        em.closures.get(&key).map(fn(of): of._1.clone())
             .Part(_, _) => .None
             .Loop(_, _) => .None
     )
@@ -256,9 +254,11 @@ fn results_of(em: &mut Em, at: u32) -> Result[List[u8], string]:
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.emit.code.{F32, F64}
+    use pkg.hash.xxh3.Hash128
     use pkg.link.wide.WIDTH
     use pkg.emit.emitter.em_of_body
-    use pkg.emit.rt.probe.{key, runtime as numbered}
+    use pkg.emit.rt.probe.{key, runtime as numbered, std_given}
     use pkg.tir.body.{Body, KIND_FN}
     use pkg.wasm_opt.case.{case, text}
 
@@ -287,6 +287,30 @@ tests:
         of := ran("Loop; End; get 0; I32Load 0 2 0; call 0")
         assert(of.main.packed.is_some())
         assert_equal(of.main.body.len(), 1)
+
+    it("a call that the emitter makes itself is known in a request that does not list it"):
+        # Else the bytes of a function depend on what is asked for beside it.
+        let mut em = em_of_body(Body { item: 0, kind: KIND_FN })
+        em.link.runtime = numbered(false)
+        em.link.float_ops = [.Some(key(90)), .Some(key(91)), .Some(key(92))]
+        let mut known: List[(Hash128, u32, List[u8])] = [
+            (key(90), 2, [F64]),
+            (key(91), 2, [F64]),
+            (key(92), 2, [F32]),
+        ]
+        for of in std_given(I32):
+            let .Inst(at) = of.sym else:
+                continue
+            if runtime(&em, at).is_some():
+                known.push((at, u32(of.params.len()), of.results))
+        # All that `clean.runtime` names, and the operators.
+        assert_equal(known.len(), 16)
+        of := Unit { names: [for (at, _, _) in &known => .Inst(at)] }
+        env := environment(&mut em, &of).unwrap()
+        for k in 0..known.len():
+            let (_, takes, gives) = &known[k]
+            assert_equal(env.arity[k], .Some((takes, u32(gives.len()))))
+            assert_equal(given(&mut em, &of, &of.names[k]).unwrap(), .Some(gives.clone()))
 
     it("a call of a wide signature takes its frame there"):
         of := ran("get 0; ".repeat(WIDTH + 1) + "call 1")

@@ -218,8 +218,8 @@ fn passed(link: &mut Link, b: &Body, i: u32, target: &Target) -> Result[Passes?,
 
 # The calls of `asks` that may take an argument by value: of a promoted copy,
 # or of an operation that only reads what its operands refer to, in an item's
-# own function that keeps no frame over a wait. Notes in `known` what the calls say
-# of who holds a count, but for the quiet ones.
+# own function that keeps no frame over a wait. Notes in `known` what the calls
+# say of who holds a count, but for the quiet ones.
 fn takes(link: &Link, b: &Body, asks: &List[Ask], known: &mut Links) -> Result[List[Takes], string]:
     let mut out: List[Takes] = []
     # The request of an item's own function names its closures' calls too.

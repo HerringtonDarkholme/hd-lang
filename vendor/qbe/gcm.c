@@ -593,12 +593,11 @@ groupconverts(Blk *b)
 }
 
 static void
-sinkref(Fn *fn, Blk *b, Ref *pr, Ref **pstk)
+sinkref(Fn *fn, Blk *b, Ref *pr)
 {
 	Ins i;
 	Tmp *t;
 	Ref r, cur;
-	uint nstk;
 
 	cur = *pr;
 	if (rtype(cur) != RTmp)
@@ -613,34 +612,10 @@ sinkref(Fn *fn, Blk *b, Ref *pr, Ref **pstk)
 	/* sink t->def to b */
 	i = *t->def;
 	r = newtmp("snk", t->cls, fn);
-	t = 0;  /* invalidated */
 	*pr = r;
 	i.to = r;
 	fn->tmp[r.val].gcmbid = b->id;
 	emiti(i);
-	vgrow(pstk, 2);
-	(*pstk)[0] = i.arg[1];
-	(*pstk)[1] = i.arg[0];
-	nstk = 2;
-	while (nstk) {
-		cur = (*pstk)[--nstk];
-		if (rtype(cur) != RTmp)
-			continue;
-		t = &fn->tmp[cur.val];
-		if (!t->def
-		|| t->bid == b->id
-		|| pinned_fn(fn, t->def)
-		|| !cheap(t->def))
-			continue;
-		i = *t->def;
-		r = newtmp("snk", t->cls, fn);
-		i.to = r;
-		fn->tmp[r.val].gcmbid = b->id;
-		emiti(i);
-		vgrow(pstk, nstk + 2);
-		(*pstk)[nstk++] = i.arg[1];
-		(*pstk)[nstk++] = i.arg[0];
-	}
 }
 
 /* redistribute trivial ops to point of
@@ -652,18 +627,15 @@ sink(Fn *fn)
 {
 	Blk *b;
 	Ins *i;
-	Ref *stk;
 
-	stk = vnew(0, sizeof stk[0], PHeap);
 	for (b=fn->start; b; b=b->link) {
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (isload(i->op) || INRANGE(i->op, Oatload8, Oatload64))
-				sinkref(fn, b, &i->arg[0], &stk);
+				sinkref(fn, b, &i->arg[0]);
 			else if (isstore(i->op) || isatom(i->op))
-				sinkref(fn, b, &i->arg[1], &stk);
-		sinkref(fn, b, &b->jmp.arg, &stk);
+				sinkref(fn, b, &i->arg[1]);
+		sinkref(fn, b, &b->jmp.arg);
 	}
-	vfree(stk);
 	addgcmins(fn, curi, &insb[NIns] - curi, 0);
 }
 
@@ -737,6 +709,139 @@ elimsunk(Fn *fn)
 	}
 }
 
+static inline Ref
+lcerep(Ref *rep, Ref r)
+{
+	while (rtype(r) == RTmp && !req(rep[r.val], R))
+		r = rep[r.val];
+	return r;
+}
+
+static inline int
+lcercmp(Ref a, Ref b)
+{
+	if (rtype(a) != rtype(b))
+		return rtype(a) - rtype(b);
+	return (int)a.val - (int)b.val;
+}
+
+static inline uint
+lcehash(const Ins *i)
+{
+	uint h;
+
+	h = (uint)i->op * 2654435761u ^ ((uint)i->cls << 18) ^ (uint)i->imm;
+	h = (h * 16777619u) ^ ((uint)i->arg[0].type << 29) ^ i->arg[0].val;
+	h = (h * 16777619u) ^ ((uint)i->arg[1].type << 29) ^ i->arg[1].val;
+	return h ^ (h >> 16);
+}
+
+typedef struct {
+	uint32_t gen;
+	Ins *ins;
+} LceEnt;
+
+/* Same-block local CSE after GCM/sink/schedblk (as in LLVM EarlyCSE restricted
+ * to a single basic block), for the duplicates that hoisting makes, such as
+ * repeated heap-base additions from sibling branches. It is a trade: the first
+ * result now lives to the uses of the second, which takes one more register
+ * between them where the operands live on as well. hd's bench programs run
+ * faster with it. O(I + P). */
+static void
+localcse(Fn *fn, int ntmp0)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i, *e, *w;
+	Ref *rep;
+	LceEnt *tbl;
+	uint bid, maxins, cap, mask, h, a;
+	uint32_t gen;
+	int any;
+
+	maxins = 0;
+	for (bid = 0; bid < fn->nblk; bid++)
+		if (fn->rpo[bid]->nins > maxins)
+			maxins = fn->rpo[bid]->nins;
+	if (maxins < 2)
+		return;
+	cap = 64;
+	while (cap < maxins * 2)
+		cap *= 2;
+	mask = cap - 1;
+	tbl = alloc(cap * sizeof tbl[0]);
+	rep = alloc(fn->ntmp * sizeof rep[0]);
+	gen = 0;
+	any = 0;
+
+	for (bid = 0; bid < fn->nblk; bid++) {
+		b = fn->rpo[bid];
+		gen++;
+		w = b->ins;
+		for (i = b->ins; i < &b->ins[b->nins]; i++) {
+			if (i->op == Onop)
+				continue;
+			if (any) {
+				i->arg[0] = lcerep(rep, i->arg[0]);
+				i->arg[1] = lcerep(rep, i->arg[1]);
+			}
+			if (i->op != Ocopy && !pinned_fn(fn, i)
+			&& rtype(i->to) == RTmp && !isreg(i->to)
+			&& (int)i->to.val < ntmp0
+			&& !isreg(i->arg[0]) && !isreg(i->arg[1])) {
+				Ins key = *i;
+				if (optab[key.op].commutes
+				&& lcercmp(key.arg[0], key.arg[1]) > 0) {
+					Ref t = key.arg[0];
+					key.arg[0] = key.arg[1];
+					key.arg[1] = t;
+				}
+				h = lcehash(&key) & mask;
+				for (;;) {
+					if (tbl[h].gen != gen) {
+						if (w != i)
+							*w = *i;
+						tbl[h].gen = gen;
+						tbl[h].ins = w;
+						w++;
+						break;
+					}
+					e = tbl[h].ins;
+					Ref ea0 = e->arg[0], ea1 = e->arg[1];
+					if (optab[e->op].commutes && lcercmp(ea0, ea1) > 0) {
+						Ref t = ea0;
+						ea0 = ea1;
+						ea1 = t;
+					}
+					if (e->op == key.op && e->cls == key.cls
+					&& e->imm == key.imm
+					&& req(ea0, key.arg[0]) && req(ea1, key.arg[1])) {
+						rep[i->to.val] = e->to;
+						any = 1;
+						break;
+					}
+					h = (h + 1) & mask;
+				}
+				continue;
+			}
+			if (w != i)
+				*w = *i;
+			w++;
+		}
+		b->nins = (uint)(w - b->ins);
+		if (any)
+			b->jmp.arg = lcerep(rep, b->jmp.arg);
+	}
+	if (any) {
+		for (bid = 0; bid < fn->nblk; bid++) {
+			b = fn->rpo[bid];
+			for (p = b->phi; p; p = p->link)
+				for (a = 0; a < p->narg; a++)
+					p->arg[a] = lcerep(rep, p->arg[a]);
+		}
+	}
+}
+
 /* requires use dom
  * maintains rpo pred dom
  * breaks use
@@ -766,10 +871,12 @@ gcm(Fn *fn)
 		lateblk(fn, bid, lstk);
 
 	gcmmove(fn);
+	int ntmp0 = fn->ntmp;
 	curi = &insb[NIns];
 	sink(fn);
 	elimsunk(fn);
 	schedblk(fn);
+	localcse(fn, ntmp0);
 	for (Blk *b = fn->start; b; b = b->link)
 		groupconverts(b);
 	

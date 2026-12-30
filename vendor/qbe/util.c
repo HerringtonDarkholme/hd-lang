@@ -39,11 +39,15 @@ struct Chunk {
 	Align data[];
 };
 
-static THREAD Chunk *chunks;
-static THREAD Align *cursor;
-static THREAD size_t left;
-static THREAD Chunk *spare;
-static THREAD int nspare;
+typedef struct {
+	Chunk *chunks;
+	Align *cursor;
+	size_t left;
+	Chunk *spare;
+	int nspare;
+} Arena;
+
+static THREAD Arena arena;
 
 static THREAD Bucket itbl[IMask+1]; /* string interning table */
 
@@ -71,40 +75,42 @@ emalloc(size_t n)
 void *
 alloc(size_t n)
 {
+	Arena *a;
 	Chunk *c;
 	Align *p;
 
 	if (n == 0)
 		return 0;
 	n = (n + sizeof(Align)-1) / sizeof(Align);
-	if (n > left) {
+	a = &arena;
+	if (n > a->left) {
 		if (n > NChunk) {
 			/* leave the current chunk in place */
 			c = emalloc(sizeof *c + n * sizeof(Align));
 			c->cap = n;
-			if (chunks) {
-				c->next = chunks->next;
-				chunks->next = c;
+			if (a->chunks) {
+				c->next = a->chunks->next;
+				a->chunks->next = c;
 			} else
-				chunks = c;
+				a->chunks = c;
 			return c->data;
 		}
-		c = spare;
+		c = a->spare;
 		if (c) {
-			spare = c->next;
-			nspare--;
+			a->spare = c->next;
+			a->nspare--;
 		} else {
 			c = emalloc(sizeof *c + NChunk * sizeof(Align));
 			c->cap = NChunk;
 		}
-		c->next = chunks;
-		chunks = c;
-		cursor = c->data;
-		left = NChunk;
+		c->next = a->chunks;
+		a->chunks = c;
+		a->cursor = c->data;
+		a->left = NChunk;
 	}
-	p = cursor;
-	cursor += n;
-	left -= n;
+	p = a->cursor;
+	a->cursor += n;
+	a->left -= n;
 	return p;
 }
 
@@ -118,21 +124,22 @@ static THREAD int conidx; /* constants below it are in contbl */
 void
 freeall()
 {
+	Arena *a = &arena;
 	Chunk *c, *next;
 
-	for (c=chunks; c; c=next) {
+	for (c=a->chunks; c; c=next) {
 		next = c->next;
-		if (c->cap == NChunk && nspare < NSpare) {
-			memset(c->data, 0, (c == chunks ? NChunk-left : NChunk)
+		if (c->cap == NChunk && a->nspare < NSpare) {
+			memset(c->data, 0, (c == a->chunks ? NChunk-a->left : NChunk)
 				* sizeof(Align));
-			c->next = spare;
-			spare = c;
-			nspare++;
+			c->next = a->spare;
+			a->spare = c;
+			a->nspare++;
 		} else
 			free(c);
 	}
-	chunks = 0;
-	left = 0;
+	a->chunks = 0;
+	a->left = 0;
 	conidx = 0;
 }
 
@@ -140,15 +147,16 @@ freeall()
 void
 utilreset()
 {
+	Arena *a = &arena;
 	Chunk *c;
 	Bucket *b;
 	uint i;
 
-	while ((c=spare)) {
-		spare = c->next;
+	while ((c=a->spare)) {
+		a->spare = c->next;
 		free(c);
 	}
-	nspare = 0;
+	a->nspare = 0;
 	for (b=itbl; b<&itbl[IMask+1]; b++) {
 		if (!b->nstr)
 			continue;

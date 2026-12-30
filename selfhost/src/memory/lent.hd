@@ -48,6 +48,7 @@ use pkg.tir.count.{
     PART_OPERAND,
     PART_RESULT,
     R_LAST_PART,
+    count_at,
     drop_reason,
     read_info,
 }
@@ -58,8 +59,9 @@ use pkg.types.intern.NONE
 
 ## What a link knows of a body's calls that decides who holds a count.
 pub struct Links:
-    ## The calls of `ptr_ref` that give a counted reference, and those that write nothing their caller can
-    ## reach. Only a body with some of the first needs the second.
+    ## The calls of `ptr_ref` that give a counted reference, and those that write
+    ## nothing their caller can reach. Only a body with some of the first needs
+    ## the second.
     pub refs: List[u32] = []
     pub quiet: List[u32] = []
     ## The coercions to a trait value that make its table, ascending.
@@ -350,7 +352,7 @@ fn ends(b: &Body, found: &Found, sub: &List[u32], i: usize) -> End:
 # Whether count statement `i` is of what holds no count.
 fn counts_lent(b: &Body, found: &Found, sub: &List[u32], i: usize) -> bool:
     of := usize(b.a[i])
-    if b.extra[usize(b.b[i]) + 1] == AT_VALUE:
+    if count_at(b, i) == AT_VALUE:
         return found.values[of] || found.in_frame(word(of))
     retains := b.tags[i] == tag.RETAIN
     if (if retains: found.framed.is_empty() else: found.locals.is_empty()):
@@ -402,6 +404,9 @@ pub fn check(cx: &mut Cx, b: &Body, links: &Links) -> string?:
             return .Some("%$i holds no count, and no other value's keeps what it names")
         if !listed[i] && borrows(b, i):
             return .Some("%$i borrows, and is said to hold a count")
+        # `find` reads the body once, so a value has to come before its store.
+        if b.tags[i] == tag.STORE && b.b[i] != NONE && !is_const(b.b[i]) && usize(b.b[i]) > i:
+            return .Some("%$i stores %${b.b[i]}, which comes after it")
     for x in &found.counts:
         i := usize(*x)
         if b.tags[i] == tag.DROP:
