@@ -149,12 +149,19 @@ fn ended(result: Result[u8, u8]) -> u8:
         .Err(status) => status
 
 ## The build of a program that runs at once. One with a package host trait may
-## run on another engine than the command's, unless that is named.
+## run on another engine than the command's, unless that is named. A durable run
+## keeps its module for a later hd (`cli.resume.*`), so that has only what every
+## engine takes.
 fn how(options: &Options) -> How:
     How {
         release: options.release,
         engine: options.engine.engine,
-        features: if options.engine.named: Features.Own else: Features.Chosen
+        features: if options.durable:
+            Features.Portable
+        else if options.engine.named:
+            Features.Own
+        else:
+            Features.Chosen
     }
 
 ## Whether a word names a file or a directory, not a NAME.
@@ -477,7 +484,7 @@ tests:
         (
             "--release --engine native --durable",
             [
-                "module 0 entry=src/main.hd release native own",
+                "module 0 entry=src/main.hd release native portable",
                 "exec 7 shop() native durable=/work of=/work:src/main.hd limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
@@ -514,7 +521,7 @@ tests:
             "a.hd --release --durable --engine native",
             [
                 "single jobs=0 file=a.hd holds=",
-                "module 0 release native own",
+                "module 0 release native portable",
                 "exec 7 a.hd() native durable=/work:/work/a.hd limits: consent: 0/0",
             ],
         ),

@@ -394,7 +394,7 @@ fn install!(
     word := line.operand.unwrap_or("")
     source := unless_failed(installed!(word, &builds), reporter)?
     image := choice.engine.in_process() && !line.portable
-    built := compiled!(&source, line, choice, reporter)?
+    built := compiled!(&source, line, choice, image, reporter)?
     root := unless_failed(locked!(path), reporter)?
     put := root.put!(&source, &built, image)
     root.lock.dispose!()
@@ -404,11 +404,13 @@ fn install!(
     eprintln("hd: add ${root.path.join("bin")} to PATH")
     .Ok(())
 
-## Each executable of `source`, compiled for a release.
+## Each executable of `source`, compiled for a release: to an image if `image`
+## says so, and else to a Wasm module that every engine takes.
 fn compiled!(
     source: &Installed,
     line: &Line,
     choice: Choice,
+    image: bool,
     reporter: &mut Reporter,
 ) -> Result[List[Built], u8] $ Console + Env + FsRead + Launcher + Sys:
     package := &source.package
@@ -427,7 +429,11 @@ fn compiled!(
         name := executable.name
         if !is_name(name) || !names.insert(name.to_ascii_lowercase()):
             return .Err(reporter.fail("invalid or duplicate installed executable name `$name`"))
-        how := How { release: true, engine: choice.engine, features: .Own }
+        how := How {
+            release: true,
+            engine: choice.engine,
+            features: if image: Features.Own else: Features.Portable
+        }
         made := unless_failed(module!(&subject, .Some(executable.file), &how), reporter)?
         module := unless_reported(&made._0, made._1, reporter)?
         for refusal in without_c(&module):
@@ -715,7 +721,11 @@ tests:
         at := "/r/installed/${record.generation}/shop.wasm"
         assert_equal(
             world.compiler.lines(),
-            ["programs jobs=0 /work", "module 0 entry=src/main.hd release node own", "write 7 $at"],
+            [
+                "programs jobs=0 /work",
+                "module 0 entry=src/main.hd release node portable",
+                "write 7 $at",
+            ],
         )
         assert_equal((record.source, record.revision), ("path:/work", "local"))
         assert_equal(
@@ -746,6 +756,11 @@ tests:
         assert(world.compiler.lines()[1].starts_with("exec 7 shop() native "))
         assert_equal(world.run!(run, ". --root=/r --engine native --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
+        # Another engine may run it, so it has nothing that only one takes.
+        assert_equal(
+            world.compiler.lines()[1],
+            "module 0 entry=src/main.hd release native portable",
+        )
 
     it("a new installation takes the place of the last one, and an uninstallation removes it"):
         world := shop!(two())
