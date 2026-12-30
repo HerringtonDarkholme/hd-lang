@@ -1,0 +1,25 @@
+# @dump: stdout
+# @build: release | native release
+# No resume enters the inner loop, so its first trip goes in front of
+# it and reads the row `a[i]`, and the header of `sums`, which a slot holds,
+# is read before the loop over it.
+use std.time.{Clock, ms, sleep}
+
+fn totals!(a: List[List[i64]], n: usize) -> i64 $ Clock:
+    let mut sums: List[i64] = []
+    for i in 0..a.len():
+        sleep!(ms(1))
+        let s: i64 = 0
+        for k in 0..n:
+            s += a[i][k]
+        sums.push(s)
+        sleep!(ms(1))
+    let all: i64 = 0
+    for i in 0..sums.len():
+        all = all * 100 + sums[i]
+    all
+
+pub fn main!() -> void $ Console + Clock:
+    println(totals!([[1, 2, 3], [4, 5, 6], [7, 8, 9]], 3))
+    println(totals!([[], [1]], 0))
+    println(totals!([[1, 2], [3]], 2))
