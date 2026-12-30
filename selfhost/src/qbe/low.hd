@@ -14,14 +14,15 @@
 ##
 ## Cost: O(1) an instruction, but for its operands.
 use std.cmp.max
+use pkg.low.lanes.{CONST, SHUFFLE}
 use pkg.low.func.{Func as Code, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
-use pkg.qbe.code.{call, call_at}
-use pkg.qbe.func.Func
+use pkg.qbe.code.{call, call_at, vector}
+use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il as q
 use pkg.qbe.il.Arg
-use pkg.qbe.instruction.{Instruction, next}
-use pkg.qbe.layout.{COPY, FILL, MEMORY_GROW}
+use pkg.qbe.instruction.{Instruction, VECTOR, next}
+use pkg.qbe.layout.{COPY, FILL, MEMORY_GROW, NOTIFY, WAIT}
 use pkg.qbe.ops
 
 # The longest copy that is written out: twice what a call takes to set up.
@@ -444,6 +445,20 @@ impl['a] Body['a]:
                 at := at_offset(f, args[0], imm)
                 f.il.store(store(self.ty(code.args[from + 1]), code.size[i]), args[1], at)
                 none
+            .Vector =>
+                number := u32(imm & 0xFFFF)
+                fixed := number == CONST || number == SHUFFLE
+                end := if fixed: to - 2 else: to
+                self.push(f, from, end)
+                height := f.stack.len() - (end - from)
+                let mut o = Instruction { number: VECTOR + number, b: imm >> 16 }
+                if fixed:
+                    (o.a, o.b) = (
+                        code.imm[usize(code.args[end])],
+                        code.imm[usize(code.args[end + 1])],
+                    )
+                vector(f, &o)?
+                self.take(f, height)
             .Call =>
                 f.at = self.at[usize(imm)]
                 self.push(f, from, to)
@@ -466,6 +481,8 @@ impl['a] Body['a]:
                 if f.env.epochs:
                     f.check_epoch()
                 none
+            .AtomicWait => sleep_or_wake(f, WAIT, args[0], [(q.I32, args[1]), (q.I64, args[2])])
+            .AtomicWake => sleep_or_wake(f, NOTIFY, args[0], [(q.I32, args[1])])
             .Fence =>
                 f.fence()
                 none
@@ -532,6 +549,15 @@ impl['a] Body['a]:
                 self.given.push(f.stack[v].arg)
         f.stack.truncate(height)
         self.given.first().unwrap_or(.Const(0))
+
+# Asks the engine to wait at address `at`, or to wake those that do.
+fn sleep_or_wake(f: &mut Func, request: u32, at: Arg, given: List[(u8, Arg)]) -> Arg:
+    place := f.two(q.I64, ops.SUB, at, f.heap)
+    let mut args: List[Arg] = [.Const(0), place]
+    for (ty, arg) in given:
+        args.push(f.wide(Value { ty, arg }))
+    done := f.request(request, args)
+    f.one(q.I32, ops.TRUNCL, done)
 
 # The address `more` bytes past `at`.
 fn at_offset(f: &mut Func, at: Arg, more: u64) -> Arg:

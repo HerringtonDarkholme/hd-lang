@@ -1,0 +1,99 @@
+# @dump: stdout
+# @build: dev | release | native | native release
+# Ninety parameters: past 64, a call passes them in a frame of the program's
+# stack, whether it names the function, calls a value of it, or goes through a
+# trait object.
+struct S:
+    f0: i64
+    f1: f64
+    f2: u8
+    f3: i64
+    f4: f64
+    f5: u8
+    f6: i64
+    f7: f64
+    f8: u8
+    f9: i64
+    f10: f64
+    f11: u8
+    f12: i64
+    f13: f64
+    f14: u8
+
+fn make(x: i64) -> S:
+    S {
+        f0: x + 0,
+        f1: f64(x) + 1.5,
+        f2: 2,
+        f3: x + 3,
+        f4: f64(x) + 4.5,
+        f5: 5,
+        f6: x + 6,
+        f7: f64(x) + 7.5,
+        f8: 8,
+        f9: x + 9,
+        f10: f64(x) + 10.5,
+        f11: 11,
+        f12: x + 12,
+        f13: f64(x) + 13.5,
+        f14: 14,
+    }
+
+fn sum(s: S) -> i64:
+    (
+        s.f0
+        + i64(s.f1)
+        + i64(s.f2)
+        + s.f3
+        + i64(s.f4)
+        + i64(s.f5)
+        + s.f6
+        + i64(s.f7)
+        + i64(s.f8)
+        + s.f9
+        + i64(s.f10)
+        + i64(s.f11)
+        + s.f12
+        + i64(s.f13)
+        + i64(s.f14)
+    )
+
+fn total(s0: S, s1: S, s2: S, s3: S, s4: S, s5: S) -> i64:
+    1 * sum(s0) + 2 * sum(s1) + 3 * sum(s2) + 4 * sum(s3) + 5 * sum(s4) + 6 * sum(s5)
+
+# Each call reads its own frame while it writes the next one's.
+fn turn(n: i64, s0: S, s1: S, s2: S, s3: S, s4: S, s5: S) -> i64:
+    if n == 0:
+        return total(s0, s1, s2, s3, s4, s5)
+    turn(n - 1, s1, s2, s3, s4, s5, make(n))
+
+fn through(f: fn(S, S, S, S, S, S) -> i64, s0: S, s1: S, s2: S, s3: S, s4: S, s5: S) -> i64:
+    f(s0, s1, s2, s3, s4, s5) + 1
+
+trait Adds:
+    fn add(&self, s0: S, s1: S, s2: S, s3: S, s4: S, s5: S) -> i64
+
+struct Plain:
+    by: i64
+
+struct Twice:
+    by: i64
+
+impl Adds for Plain:
+    fn add(&self, s0: S, s1: S, s2: S, s3: S, s4: S, s5: S) -> i64:
+        self.by + total(s0, s1, s2, s3, s4, s5)
+
+impl Adds for Twice:
+    fn add(&self, s0: S, s1: S, s2: S, s3: S, s4: S, s5: S) -> i64:
+        self.by + 2 * total(s0, s1, s2, s3, s4, s5)
+
+pub fn main() -> void $ Console:
+    let (s0, s1, s2, s3, s4, s5) = (make(0), make(7), make(14), make(21), make(28), make(35))
+    println(total(s0, s1, s2, s3, s4, s5))
+    println(turn(100, s0, s1, s2, s3, s4, s5))
+    by := s3.f0
+    println(through(total, s0, s1, s2, s3, s4, s5))
+    println(through(fn(a, b, c, d, e, f): total(f, e, d, c, b, a) * by, s0, s1, s2, s3, s4, s5))
+    let all: List[&dyn Adds] = [&Plain { by }, &Twice { by }]
+    for a in all:
+        println(a.add(s0, s1, s2, s3, s4, s5))
