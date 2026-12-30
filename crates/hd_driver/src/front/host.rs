@@ -1225,6 +1225,8 @@ impl Tool<'_> {
 pub fn probe_session_ended_by(extra_calls: usize) -> (usize, usize) {
     let session = selfhost::Session::holding(2);
     let first_err = {
+        // ruled out: a new session that has failed nothing gives an instance;
+        // only the test build has this probe.
         let mut held = session.hold().expect("initial hold");
         // Send a job that traps in `front.wasm` (`parse bad` panics on parse usize).
         held.does(
@@ -1237,6 +1239,7 @@ pub fn probe_session_ended_by(extra_calls: usize) -> (usize, usize) {
     let mut told = usize::from(session.ended_by(&first_err) == Some(true));
     let mut silenced = 0;
     for _ in 0..extra_calls {
+        // ruled out: a session that failed once gives no instance again.
         let err = session.hold().err().expect("later hold must see failure");
         match session.ended_by(&err) {
             Some(true) => told += 1,

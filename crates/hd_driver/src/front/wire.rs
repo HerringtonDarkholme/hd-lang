@@ -859,6 +859,8 @@ pub fn probe_corrupt_leaves(host: &Host<'_>) -> (String, bool) {
     w.u32(0); // order
     w.u32(0); // coherence
 
+    // ruled out: bytes that do not decode, as the lines above wrote them;
+    // only the test build has this probe.
     let mut out = decode_front_done(
         &state,
         &Packages::default(),

@@ -152,6 +152,17 @@ fn may_lend(b: &Body, cx: &Owning) -> u64:
             out |= bit(k)
     out
 
+# Of `noescape`, the parameters whose arguments may lie in the caller's frame,
+# when a caller passes `lends` with no count: a function value that the callee
+# takes with its count is the callee's to end, which ends nothing in a frame.
+fn framed(b: &Body, cx: &Owning, lends: u64, noescape: u64) -> u64:
+    list := params(b)
+    let out = noescape
+    for k in 0..min(list.len(), MASKED):
+        if OwnCx.function_value(cx, b.local_ty[usize(list[k])]):
+            out &= lends | ~bit(k)
+    out
+
 # Whether `b` takes a `&T` or `&mut T`.
 fn takes_reference(b: &Body, cx: &Owning) -> bool:
     n := params(b).len()
@@ -313,7 +324,8 @@ impl Passing:
                 halves[k] = .Some(half)
                 if lends & kept == 0 && noescape & kept_escape == 0:
                     continue
-                members.lend(t.input.node, lends & ~kept, noescape & ~kept_escape)
+                left := framed(&t.input.body, &*t.cx, lends & ~kept, noescape & ~kept_escape)
+                members.lend(t.input.node, lends & ~kept, left)
                 for c in &callers[k]:
                     halves[*c] = .None
                     if !waits[*c]:
@@ -407,7 +419,7 @@ impl Passing:
                 n := params(&out.body).len()
                 all := if n >= MASKED: ALL else: bit(n) - 1
                 match out.owned.kept_escape:
-                    .Some(kept) => ~kept & all
+                    .Some(kept) => framed(&out.body, &*cx, out.lends, ~kept & all)
                     .None => 0
         let .Some(plain) = plain else:
             return .Ok(out)

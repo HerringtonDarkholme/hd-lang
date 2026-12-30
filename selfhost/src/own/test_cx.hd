@@ -63,6 +63,8 @@ pub struct TestCx:
     pub lent_params: List[usize] = []
     pub ref_params: bool = false
     pub suspends: bool = false
+    ## Whether the job summarizes the body for its callers.
+    pub summarizing: bool = false
     ## How many parameters the body's own item declares, if it has one.
     pub arity: usize? = .None
 
@@ -264,7 +266,7 @@ impl OwnCx for TestCx:
         if self.unique.contains(&ty): .No else if self.open.contains(&ty): .Maybe else: .Yes
 
     fn summarizes(&self) -> bool:
-        false
+        self.summarizing
 
     fn param_fields(&self, callee: &Callee, k: usize) -> List[u32]?:
         .None
