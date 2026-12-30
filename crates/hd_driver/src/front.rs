@@ -19,9 +19,7 @@ use std::sync::Arc;
 
 use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{
-    DefId, FileId, Hash128, HashSet, ModuleId, NodeIdx, NotImplemented, Span, Stage, UnitId,
-};
+use hd_base::{FileId, Hash128, ModuleId, NodeIdx, NotImplemented, Span, Stage, UnitId};
 use hd_project::ModuleTable;
 
 pub use host::op;
@@ -36,9 +34,7 @@ pub use wire::probe_corrupt_leaves;
 pub(crate) use wire::{BuiltRepl, body_index, r_strs, rechunk, runs_in, w_u32s};
 
 use crate::session::Session;
-use crate::{
-    CacheSection, CheckOut, Goal, InitRun, Output, Plans, Run, TestCase, Texts, lock, u32_of,
-};
+use crate::{CacheSection, CheckOut, InitRun, Output, Plans, Run, TestCase, Texts, lock, u32_of};
 
 pub(crate) const NOWHERE: Span = Span {
     file: FileId::from_raw(u32::MAX),
@@ -172,16 +168,6 @@ impl Run<'_> {
         Some(s)
     }
 
-    pub(crate) fn fixture_modules(&self) -> &HashSet<String> {
-        self.fixture_modules.get_or_init(|| {
-            let Goal::Fixture { modules } = &self.goal else {
-                return HashSet::default();
-            };
-            let pkg = hd_project::package_ident(&self.package);
-            modules.iter().map(|m| format!("{pkg}.{m}")).collect()
-        })
-    }
-
     pub(crate) fn template_plans(&self, m: usize) -> Plans {
         let module = &self.table.modules[m];
         let job = format!("goal plans {} 0 {m}", module.unit.idx()).into_bytes();
@@ -189,20 +175,14 @@ impl Run<'_> {
             .front
             .keep
             .post_job(self.host, self.toolchain, &self.texts, |i, s| {
-                i.plans(&self.paths, &module.path, job, s)
+                i.plans(&module.path, job, s)
             });
         self.stage(Stage::Body, given)
             .map_or_default(|p| p.into_iter().collect())
     }
 
-    pub(crate) fn declaration(&self, def: DefId) -> Option<Span> {
-        let (mut tables, mut head, mut slot) = (self.blank(), Writer::default(), Writer::default());
-        let row = tables.def(def);
-        tables.write(&mut head);
-        slot.u32(0);
-        slot.blob(&head.bytes);
-        slot.u32(row);
-        self.place(op::FOUND_DECLARATION, 0, &slot.bytes)
+    pub(crate) fn declaration_slot(&self, slot: &[u8]) -> Option<Span> {
+        self.place(op::FOUND_DECLARATION, 0, slot)
     }
 
     pub(crate) fn node(&self, m: usize, node: NodeIdx) -> Option<Span> {
