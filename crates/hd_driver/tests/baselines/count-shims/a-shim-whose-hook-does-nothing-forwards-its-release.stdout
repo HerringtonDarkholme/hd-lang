@@ -4,7 +4,9 @@ exit: 0
 -- stdout
 100
 == @build: std native release
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+100
 == @build: std release checked
 exit: 0
 -- stdout
