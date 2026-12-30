@@ -22,6 +22,7 @@ use std.collections.Set
 use std.hash.Hash
 use std.mem.replace
 use std.ops.Fn
+use pkg.check.by_type.{ByType, by_type}
 use pkg.check.deps.layout.{Key, Layouts, local_ref, referent}
 use pkg.check.deps.sig.{ANON, DepSig, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig, ref_ids_of}
 use pkg.check.deps.var.Var
@@ -55,7 +56,7 @@ use pkg.tir.tag.{
 use pkg.tir.topo.view
 use pkg.types.few.Seen
 use pkg.types.intern.NONE
-use pkg.types.pool.Pool
+use pkg.types.pool.{Pool, VOID, is_local}
 
 # A step into a value is a place's projection word, or one of these two: a
 # list's element, which no place names, and the result of calling a function
@@ -313,14 +314,227 @@ type Life = (u32, u32)
 ## What the functions that a module's bodies call ask of the function values
 ## they take, and where the types of those hold them, each found once.
 pub struct FnParts:
-    fields: Map[u32, *List[List[u32]]] = {}
+    empty: *List[List[u32]]
+    empty_wants: *Wants
+    fields_by_def: Map[u32, *List[List[u32]]] = {}
+    fields_deref_by_def: Map[u32, *List[List[u32]]] = {}
+    paths_by: ByType[u32] = by_type(NONE)
+    paths_all: List[*List[List[u32]]] = []
     paths: Map[u32, *List[List[u32]]] = {}
     wants: Map[u32, *Wants] = {}
+    has_fn_field: Map[u32, bool] = {}
 
 pub fn fn_parts() -> FnParts:
-    FnParts {}
+    empty := box([])
+    FnParts { empty, empty_wants: box(Wants {}), paths_all: [empty] }
 
+impl FnParts:
+    # The paths to each field of struct type `t` whose declared type is a
+    # function type that writes a lifetime, through a reference at the top and
+    # through fields of struct types with lifetimes. Cached by definition id,
+    # since type arguments do not affect declared struct fields.
+    fn fn_fields(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
+        if t <= VOID:
+            return self.empty
+        pool := &ls.u.names.pool
+        let (at, deref) = match pool.ref_kind(t):
+            .Some((_, false)) => (pool.ref_inner(t), true)
+            .Some((_, true)) => return self.empty
+            .None => (t, false)
+        let .Some((def, _)) = pool.adt(at) else:
+            return self.empty
+        base := match self.fields_by_def.get(&def):
+            .Some(known) => *known
+            .None =>
+                let mut out: List[List[u32]] = []
+                # Each struct type to look in, its path and the structs it lies in.
+                let mut work: List[(u32, List[u32], List[u32])] = [(at, [], [])]
+                while true:
+                    let .Some((cur, path, outer)) = work.pop() else:
+                        break
+                    let .Some((cur_def, _)) = ls.u.names.pool.adt(cur) else:
+                        continue
+                    if outer.contains(&cur_def):
+                        continue
+                    let .Some(item) = ls.u.item(cur_def) else:
+                        continue
+                    let .Struct(fields, _) = &item.data else:
+                        continue
+                    if !item.generics.any(fn(g): g.lifetime):
+                        continue
+                    for j in 0..fields.len():
+                        f := &fields[j]
+                        here := [path.clone()..., PROJ_FIELD | word(j)]
+                        if is_fn(&ls.u.names.pool, f.ty) && f.fn_lifetimes.any(fn(l): *l != 0):
+                            out.push(here)
+                        else if ls.u.names.pool.adt(f.ty).is_some():
+                            work.push((f.ty, here, [outer.clone()..., cur_def]))
+                made := if out.is_empty(): self.empty else: box(out)
+                self.fields_by_def[def] = made
+                made
+        if !deref || base.is_empty():
+            return base
+        match self.fields_deref_by_def.get(&def):
+            .Some(known) => *known
+            .None =>
+                prefixed := box([for p in &*base => [PROJ_DEREF, p.clone()...]])
+                self.fields_deref_by_def[def] = prefixed
+                prefixed
+
+    # The parts of a value of type `t` that hold a function type whose inputs
+    # take references: `t` itself, a tuple's element, a variant's field, or a
+    # struct's.
+    fn fn_paths(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
+        if t <= VOID:
+            return self.empty
+        if !is_local(t):
+            idx := self.paths_by.get(t)
+            if idx != NONE:
+                return self.paths_all[usize(idx)]
+        else:
+            match self.paths.get(&t):
+                .Some(known) => return *known
+                .None => pass
+        let mut out: List[List[u32]] = []
+        if takes(&ls.u.names.pool, t):
+            out.push([])
+        else:
+            match ls.u.names.pool.product_parts(t):
+                .Some((es, _)) =>
+                    for j in 0..es.len():
+                        step := PROJ_FIELD | word(j)
+                        if takes(&ls.u.names.pool, es[j]):
+                            out.push([step])
+                        for p in &*self.fn_fields(ls, es[j]):
+                            out.push([step, p.clone()...])
+                .None => variant_fields(ls, t, &mut out)
+        fields := self.fn_fields(ls, t)
+        if !fields.is_empty():
+            out.extend((*fields).clone())
+        let found = self.empty
+        if !out.is_empty():
+            found = box(out)
+            if !is_local(t):
+                id := word(self.paths_all.len())
+                self.paths_all.push(found)
+                self.paths_by.set(t, id)
+            else:
+                self.paths[t] = found
+        else if !is_local(t):
+            self.paths_by.set(t, 0)
+        else:
+            self.paths[t] = found
+        found
+
+    # Whether struct or enum `def` declares any field of a function type.
+    fn adt_has_fn_field(&mut self, ls: &mut Layouts, def: u32) -> bool:
+        match self.has_fn_field.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        found := match ls.u.item(def):
+            .Some(item) =>
+                match &item.data:
+                    .Struct(fields, _) =>
+                        fields.any(fn(f): is_fn(&ls.u.names.pool, f.ty))
+                    .Enum(_, variants, _) =>
+                        variants.any(fn(v):
+                            v.fields.any(fn(f): is_fn(&ls.u.names.pool, f.ty))
+                        )
+                    _ => false
+            .None => false
+        self.has_fn_field[def] = found
+        found
+
+    # What the callee `def` asks (`call_sig`).
+    fn wanted(&mut self, ls: &mut Layouts, def: u32) -> *Wants:
+        match self.wants.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        let mut out = Wants {}
+        match sig_of(ls, def):
+            .Some(sig) => self.wanted_by(ls, def, &*sig, &mut out)
+            .None => pass
+        found := if out.at.is_empty() && out.fields.is_empty() && out.parts.is_empty():
+            self.empty_wants
+        else:
+            box(out)
+        self.wants[def] = found
+        found
+
+    fn wanted_by(&mut self, ls: &mut Layouts, def: u32, sig: &FnSig, out: &mut Wants) -> void:
+        # The map of `sig`, which few callees need.
+        let dep: DepSig? = .None
+        for p in 0..sig.params.len():
+            let (_, t) = sig.params[p]
+            rec := if p < sig.fn_lifetimes.len(): sig.fn_lifetimes[p].clone() else: []
+            # A bare `F < Fn(..)` parameter gives a closure its bound's inputs.
+            at := match ls.u.names.pool.param_of(t):
+                .Some((owner, index)) if owner == def => bound_inputs(ls.u.names, sig, usize(index))
+                _ => own_inputs(&ls.u.names.pool, t, &rec)
+            if at.any(fn(l): *l != 0):
+                out.at.push((p, at))
+            for path in &*self.fn_fields(ls, t):
+                inputs := field_inputs(ls, t, path, 0).unwrap_or([])
+                if inputs.is_empty():
+                    continue
+                if dep.is_none():
+                    dep = .Some(dep_of(ls, sig))
+                let mut ids: List[u32] = []
+                match &dep:
+                    .Some(dep) =>
+                        for (k, slot) in &inputs:
+                            while ids.len() <= k:
+                                ids.push(0)
+                            ids[k] = dep.params[p]._1.get(slot).unwrap_or(0)
+                    .None => pass
+                if ids.any(fn(l): *l != 0):
+                    out.fields.push((p, path.clone(), ids))
+            for path in &*self.fn_paths(ls, t):
+                allows := declared_allows(ls, t, path, &rec, .None)
+                out.parts.push((p, path.clone(), allows))
+
+    ## Whether `b` can possibly create any node, ask, literal or placement in
+    ## [`FnValues`]. Cost: one linear scan over `b` using only cached module
+    ## facts, allocating zero maps for the majority of bodies that pass no
+    ## function values.
+    pub fn body_needs(&mut self, ls: &mut Layouts, b: &Body, sig: (*FnSig)?) -> bool:
+        has_sig := match sig:
+            .Some(s) =>
+                if !self.fn_paths(ls, s.ret).is_empty():
+                    return true
+                true
+            .None => false
+        for i in 0..b.len():
+            tag := b.tags[i]
+            if tag == CALL_VALUE:
+                return true
+            if calls_signature(tag):
+                let def = match b.callee(i):
+                    .Some(.Item(d, _)) => d
+                    .Some(.TraitMethod(_, d, _, _, _, _)) => d
+                    .None => NONE
+                if def != NONE:
+                    wants := self.wanted(ls, def)
+                    if !wants.at.is_empty() || !wants.fields.is_empty() || !wants.parts.is_empty():
+                        return true
+            else if tag == NEW_STRUCT || tag == NEW_VARIANT:
+                match ls.u.names.pool.adt(b.ty[i]):
+                    .Some((def, _)) if self.adt_has_fn_field(ls, def) => return true
+                    _ => pass
+            else if has_sig && tag == STORE && !is_const(b.b[i]):
+                if !self.fn_paths(ls, b.ty[usize(b.b[i])]).is_empty():
+                    return true
+        false
+
+## Lightweight shell for a body's function-value analysis: holds no maps when
+## [`FnParts.body_needs`] is false (~90%+ of bodies).
 pub struct FnValues:
+    pub left: string? = .None
+    pub work: usize = 0
+    bounds: Map[u32, BoundFn]? = .None
+    active: (*mut FnActive)? = .None
+
+struct FnActive:
     known: *mut FnParts
     steps: Steps = Steps {}
     nodes: List[Node] = []
@@ -328,26 +542,20 @@ pub struct FnValues:
     ids: Map[Part, u32] = {}
     # The nodes whose own parts are found.
     done: usize = 0
+    stores_ready: bool = false
     stores: Map[u32, List[u32]] = {}
     # The lifetimes that a closure's written parameter types give its inputs,
     # by its node.
-    pub closures: Map[u32, List[u16]] = {}
+    closures: Map[u32, List[u16]] = {}
     # The closure of each sub-body, which an instance of it names.
     templates: Map[u32, u32] = {}
-    ## By named function, the slots of its type parameters that its type
-    ## arguments write `'static`.
-    pub items: Map[u32, List[Key]] = {}
-    ## By the type of each called value that is known by its bound alone, a
-    ## type parameter's or an opaque type's, what the bound says.
-    pub bounds: Map[u32, BoundFn] = {}
+    items: Map[u32, List[Key]] = {}
+    bounds: Map[u32, BoundFn] = {}
     # The function's signature and its map, for a function's body.
     sig: (*FnSig)? = .None
     mine: DepSig? = .None
     asks: Map[u32, List[Ask]] = {}
-    ## By call, each closure literal it takes, and the call's lifetimes that
-    ## the parameter's type writes at the closure's inputs, or 0
-    ## (`fn.closure.lifetime.call`).
-    pub literals: Map[u32, List[(u32, List[u16])]] = {}
+    literals: Map[u32, List[(u32, List[u16])]] = {}
     placed: List[Placed] = []
     # Each lifetime of a call that a part met: what it needs itself, and the
     # function values that the call took at it.
@@ -357,12 +565,8 @@ pub struct FnValues:
     needs: Map[(u32, usize), List[u32]] = {}
     # By part, one past the last input that has a variable.
     ends_at: Map[u32, usize] = {}
-    ## Why the body is left: a value holds a part of its own type, which has no
-    ## end, or a called function value has no type declared where this looks,
-    ## as one in a tuple or a list.
-    pub left: string? = .None
-    ## The parts, needs and limits that were looked at, for the cost tests.
-    pub work: usize = 0
+    left: string? = .None
+    work: usize = 0
     # The variables that calls made one, each with the class it is in.
     vars: Map[Var, u32] = {}
     met: Map[(u32, usize), u32] = {}
@@ -402,10 +606,7 @@ fn field_of(ls: &mut Layouts, t: u32, variant: u32, j: usize) -> (u32, List[u32]
     .Some((def, ls.u.names.pool.list_items(args), field))
 
 fn is_fn(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Fn(_, _, _, _, _, _) => true
-        .Closure(_, _, _, _, _, _) => true
-        _ => false
+    pool.is_fn_or_closure(t)
 
 # Whether `t` is a function type whose inputs or result take references.
 fn takes(pool: &Pool, t: u32) -> bool:
@@ -740,25 +941,89 @@ fn kind_of(v: &Var) -> u8:
         _ => 2
 
 impl FnValues:
-    ## Reads the stores of `b`, whose function has the signature `sig` and the
-    ## map `mine`, if it is a function's body.
+    ## A body that needs no function-value analysis: holds no maps unless
+    ## `bounds` is present.
+    pub fn empty(bounds: Map[u32, BoundFn]?) -> FnValues:
+        FnValues { bounds }
+
+    ## Prepares an active [`FnValues`] for `b`, whose function has the signature
+    ## `sig` and the map `mine`, if it is a function's body.
     pub fn new(
         known: *mut FnParts,
         b: &Body,
         sig: (*FnSig)?,
         mine: DepSig?,
         closures: Map[u32, List[u16]],
+        items: Map[u32, List[Key]],
+        bounds: Map[u32, BoundFn],
     ) -> FnValues:
-        let mut out = FnValues { known, sig, mine, closures }
+        _ := b
+        active := box(FnActive { known, sig, mine, closures, items, bounds })
+        FnValues { active: .Some(active) }
+
+    pub fn read[F < Fn() -> List[u32]](&mut self, ls: &mut Layouts, b: &Body, returned: F) -> void:
+        match self.active:
+            .Some(a) =>
+                let mut active = a
+                active.read(ls, b, returned)
+                self.left = active.left.clone()
+                self.work = active.work
+            .None => pass
+
+    pub fn misfits(&self) -> List[Misfit]:
+        match self.active:
+            .Some(a) => a.misfits()
+            .None => []
+
+    ## Whether call `i` takes a function value that asks it for a lifetime.
+    pub fn asks_call(&self, i: u32) -> bool:
+        match self.active:
+            .Some(a) => a.asks_call(i)
+            .None => false
+
+    ## The variables that call `i` makes one with its own lifetimes, as the
+    ## function values it calls or takes write them.
+    pub fn links(&mut self, i: usize, inputs: &List[u32]) -> List[(Var, Var)]:
+        match self.active:
+            .Some(a) =>
+                let mut active = a
+                out := active.links(i, inputs)
+                self.work = active.work
+                out
+            .None => []
+
+    ## Closure literals taken at call `i` with their written input lifetimes.
+    pub fn take_literals(&mut self, i: u32) -> List[(u32, List[u16])]:
+        match self.active:
+            .Some(a) =>
+                let mut active = a
+                active.literals.remove(&i).unwrap_or([])
+            .None => []
+
+    ## The function type from the `Fn` or `FnMut` bound recorded for `own`, if any.
+    pub fn bound_ty(&self, own: u32) -> u32?:
+        match self.active:
+            .Some(a) =>
+                a.bounds.get(&own).map(fn(b): b.ty)
+            .None =>
+                match &self.bounds:
+                    .Some(bs) =>
+                        bs.get(&own).map(fn(b): b.ty)
+                    .None => .None
+
+impl FnActive:
+    fn ensure_stores(&mut self, b: &Body) -> void:
+        if self.stores_ready:
+            return
+        self.stores_ready = true
         for i in 0..b.len():
-            if b.tags[i] == CLOSURE && !b.is_instantiation(i):
-                out.templates[b.a[i]] = word(i)
-            if b.tags[i] != STORE:
-                continue
-            match view(b, b.a[i]).local():
-                .Some(l) => out.stores.get_or_insert(l, []).push(word(i))
-                .None => pass
-        out
+            tag := b.tags[i]
+            if tag == CLOSURE && !b.is_instantiation(i):
+                self.templates[b.a[i]] = word(i)
+            else if tag == STORE:
+                match view(b, b.a[i]).local():
+                    .Some(l) => self.stores.get_or_insert(l, []).push(word(i))
+                    .None => pass
 
     fn node(&mut self, part: Part) -> u32:
         match self.ids.get(&part):
@@ -783,6 +1048,9 @@ impl FnValues:
 
     # Finds what each part asked for writes and is made of.
     fn expand(&mut self, ls: &mut Layouts, b: &Body) -> void:
+        if self.done >= self.nodes.len():
+            return
+        self.ensure_stores(b)
         while self.done < self.nodes.len():
             n := self.done
             self.done += 1
@@ -1135,6 +1403,8 @@ impl FnValues:
     # What the parts need, passed on from what each writes to all that are made
     # of it, and through the calls that take it at a lifetime.
     fn solve(&mut self) -> void:
+        if self.nodes.is_empty():
+            return
         let mut to = Solve { above: [for _ in &self.nodes => []] }
         for n in 0..self.nodes.len():
             for m in &self.nodes[n].next:
@@ -1271,112 +1541,14 @@ impl FnValues:
                     out.push((.Life(at[k]), var))
         out
 
-    # The paths to each field of struct type `t` whose declared type is a
-    # function type that writes a lifetime, through a reference at the top and
-    # through fields of struct types with lifetimes.
     fn fn_fields(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
-        match self.known.fields.get(&t):
-            .Some(known) => return *known
-            .None => pass
-        let mut out: List[List[u32]] = []
-        top := match ls.u.names.pool.get(t):
-            .Ref(inner, _, false) => (inner, [PROJ_DEREF], [])
-            _ => (t, [], [])
-        # Each struct type to look in, its path and the structs it lies in.
-        let mut work: List[(u32, List[u32], List[u32])] = [top]
-        while true:
-            let .Some((at, path, outer)) = work.pop() else:
-                break
-            let .Some((def, _)) = ls.u.names.pool.adt(at) else:
-                continue
-            if outer.contains(&def):
-                continue
-            let .Some(item) = ls.u.item(def) else:
-                continue
-            let .Struct(fields, _) = &item.data else:
-                continue
-            if !item.generics.any(fn(g): g.lifetime):
-                continue
-            for j in 0..fields.len():
-                f := &fields[j]
-                here := [path.clone()..., PROJ_FIELD | word(j)]
-                if is_fn(&ls.u.names.pool, f.ty) && f.fn_lifetimes.any(fn(l): *l != 0):
-                    out.push(here)
-                else if ls.u.names.pool.adt(f.ty).is_some():
-                    work.push((f.ty, here, [outer.clone()..., def]))
-        found := box(out)
-        self.known.fields[t] = found
-        found
+        self.known.fn_fields(ls, t)
 
-    # The parts of a value of type `t` that hold a function type whose inputs
-    # take references: `t` itself, a tuple's element, a variant's field, or a
-    # struct's.
     fn fn_paths(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
-        match self.known.paths.get(&t):
-            .Some(known) => return *known
-            .None => pass
-        let mut out: List[List[u32]] = []
-        if takes(&ls.u.names.pool, t):
-            out.push([])
-        else:
-            match ls.u.names.pool.product_parts(t):
-                .Some((es, _)) =>
-                    for j in 0..es.len():
-                        step := PROJ_FIELD | word(j)
-                        if takes(&ls.u.names.pool, es[j]):
-                            out.push([step])
-                        for p in &*self.fn_fields(ls, es[j]):
-                            out.push([step, p.clone()...])
-                .None => variant_fields(ls, t, &mut out)
-        out.extend((*self.fn_fields(ls, t)).clone())
-        found := box(out)
-        self.known.paths[t] = found
-        found
+        self.known.fn_paths(ls, t)
 
-    # What the callee `def` asks (`call_sig`).
     fn wanted(&mut self, ls: &mut Layouts, def: u32) -> *Wants:
-        match self.known.wants.get(&def):
-            .Some(known) => return *known
-            .None => pass
-        let mut out = Wants {}
-        match sig_of(ls, def):
-            .Some(sig) => self.wanted_by(ls, def, &*sig, &mut out)
-            .None => pass
-        found := box(out)
-        self.known.wants[def] = found
-        found
-
-    fn wanted_by(&mut self, ls: &mut Layouts, def: u32, sig: &FnSig, out: &mut Wants) -> void:
-        # The map of `sig`, which few callees need.
-        let dep: DepSig? = .None
-        for p in 0..sig.params.len():
-            let (_, t) = sig.params[p]
-            rec := if p < sig.fn_lifetimes.len(): sig.fn_lifetimes[p].clone() else: []
-            # A bare `F < Fn(..)` parameter gives a closure its bound's inputs.
-            at := match ls.u.names.pool.get(t):
-                .Param(owner, index) if owner == def => bound_inputs(ls.u.names, sig, usize(index))
-                _ => own_inputs(&ls.u.names.pool, t, &rec)
-            if at.any(fn(l): *l != 0):
-                out.at.push((p, at))
-            for path in &*self.fn_fields(ls, t):
-                inputs := field_inputs(ls, t, path, 0).unwrap_or([])
-                if inputs.is_empty():
-                    continue
-                if dep.is_none():
-                    dep = .Some(dep_of(ls, sig))
-                let mut ids: List[u32] = []
-                match &dep:
-                    .Some(dep) =>
-                        for (k, slot) in &inputs:
-                            while ids.len() <= k:
-                                ids.push(0)
-                            ids[k] = dep.params[p]._1.get(slot).unwrap_or(0)
-                    .None => pass
-                if ids.any(fn(l): *l != 0):
-                    out.fields.push((p, path.clone(), ids))
-            for path in &*self.fn_paths(ls, t):
-                allows := declared_allows(ls, t, path, &rec, .None)
-                out.parts.push((p, path.clone(), allows))
+        self.known.wanted(ls, def)
 
     ## Finds the parts that the calls and the declared types of `b` ask for,
     ## and what each needs. `returned` gives what the function returns, asked
@@ -1462,15 +1634,22 @@ impl FnValues:
     # A call of a function value passes a function value where the declared
     # type of the called one has its own.
     fn called_values(&mut self, ls: &mut Layouts, b: &Body) -> void:
-        let mut calls: List[(usize, u32)] = []
-        let mut of: Reach[(bool, u32)] = Reach {}
+        let mut found_calls: List[usize] = []
         for i in 0..b.len():
             if b.tags[i] != CALL_VALUE:
                 continue
             for a in b.call_args(i):
                 if a != NONE && !is_const(a) && !self.fn_paths(ls, b.ty[usize(a)]).is_empty():
-                    calls.push((i, of.node((false, b.a[i]))))
+                    found_calls.push(i)
                     break
+        if found_calls.is_empty():
+            return
+        self.ensure_stores(b)
+        let mut of: Reach[(bool, u32)] = Reach {}
+        let mut calls: List[(usize, u32)] = [for i in &found_calls => (
+            *i,
+            of.node((false, b.a[*i])),
+        )]
         let mut limits = Limits {}
         let mut known: Map[Source, *List[u32]] = {}
         let mut found: List[(u32, *List[u32])] = []
@@ -1597,8 +1776,7 @@ impl FnValues:
     fn stored_values(&mut self, ls: &mut Layouts, b: &Body) -> void:
         if self.sig.is_none() || self.mine.is_none():
             return
-        let mut of: Reach[(u32, u32)] = Reach {}
-        let mut stores: List[(u32, u32)] = []
+        let mut found_stores: List[(u32, (u32, u32))] = []
         for i in 0..b.len():
             if (
                 b.tags[i] != STORE
@@ -1607,8 +1785,13 @@ impl FnValues:
             ):
                 continue
             match self.behind(b, b.a[i], HERE):
-                .Some(at) => stores.push((b.b[i], of.node(at)))
+                .Some(at) => found_stores.push((b.b[i], at))
                 .None => pass
+        if found_stores.is_empty():
+            return
+        self.ensure_stores(b)
+        let mut of: Reach[(u32, u32)] = Reach {}
+        let mut stores: List[(u32, u32)] = [for (v, at) in &found_stores => (v, of.node(at))]
         let mut limits = Limits {}
         let mut leaves: List[(u32, u32)] = []
         let at: usize = 0

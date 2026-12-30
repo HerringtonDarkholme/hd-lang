@@ -186,39 +186,31 @@ pub fn is_dyn(pool: &Pool, t: u32) -> bool:
 ## Whether `t` is a direct function value, which has one checker-only slot
 ## for the origins its closure captured.
 pub fn capture_slot(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Fn(_, _, _, _, _, _) => true
-        .Closure(_, _, _, _, _, _) => true
-        _ => false
+    pool.is_fn_or_closure(t)
 
 ## What reference type `t` refers to, `void` for another.
 pub fn referent(pool: &Pool, t: u32) -> u32:
-    match pool.get(t):
-        .Ref(inner, _, _) => inner
-        _ => VOID
+    pool.referent(t).unwrap_or(VOID)
 
 ## Whether reference type `t` is counted, and refers to a trait value.
 pub fn local_ref(pool: &Pool, t: u32) -> (bool, bool)?:
-    match pool.get(t):
-        .Ref(inner, _, counted) => .Some((counted, is_dyn(pool, inner)))
-        _ => .None
+    let (_, counted) = pool.ref_kind(t)?
+    .Some((counted, is_dyn(pool, pool.ref_inner(t))))
 
 ## Whether `t` is `&T` or `&mut T`.
 pub fn uncounted(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, _, counted) => !counted
-        _ => false
+    match pool.ref_kind(t):
+        .Some((_, counted)) => !counted
+        .None => false
 
 ## Whether `t` is the type parameter `index` of `owner`.
 pub fn is_param(pool: &Pool, t: u32, owner: u32, index: u16) -> bool:
-    match pool.get(t):
-        .Param(o, i) => o == owner && i == index
-        _ => false
+    match pool.param_of(t):
+        .Some((o, i)) => o == owner && i == index
+        .None => false
 
 pub fn param_of(pool: &Pool, t: u32) -> (u32, u16)?:
-    match pool.get(t):
-        .Param(o, i) => .Some((o, i))
-        _ => .None
+    pool.param_of(t)
 
 ## Whether a write through slot `k` of layout `l` reaches storage that
 ## another holder sees: it lies behind a `&mut` or a `*mut`.
@@ -233,9 +225,9 @@ pub fn under_mut(ls: &Layouts, l: &Layout, k: usize) -> bool:
     false
 
 fn writable(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, mutable, _) => mutable
-        _ => false
+    match pool.ref_kind(t):
+        .Some((mutable, _)) => mutable
+        .None => false
 
 ## The type parameters `t` holds outside a projection, which a type argument
 ## with no slot of its own passes whole, and whether it holds a trait value
@@ -291,8 +283,8 @@ pub fn proj_holds(pool: &Pool, proj: u32, owner: u32, index: u16) -> bool:
 ## The lifetime that bounds field type `f` of `def`, a type parameter of
 ## `def` bounded by a declared one (`ref.generic.outlives.position`).
 pub fn outlives_field(pool: &Pool, def: u32, generics: &List[Generic], f: u32) -> u16?:
-    match pool.get(f):
-        .Param(owner, index) if owner == def && usize(index) < generics.len() =>
+    match pool.param_of(f):
+        .Some((owner, index)) if owner == def && usize(index) < generics.len() =>
             l := generics[usize(index)].outlives
             if l != 0: .Some(l) else: .None
         _ => .None
@@ -350,6 +342,8 @@ impl Layouts:
     ## it has no more slots than [`SlotCounts`] allows, and keeps no local
     ## reference where none may stand. Cost: one read, once it holds.
     pub fn is_sound(&mut self, t: u32) -> bool:
+        if t <= VOID:
+            return true
         pool := &mut self.u.names.pool
         if !pool.has_ref(t) || self.sound.get(t):
             return true
@@ -366,6 +360,8 @@ impl Layouts:
     ## a type that may hold origins and has no slot. Cost: one read, once `t`
     ## is laid out.
     pub fn regions(&mut self, t: u32) -> usize:
+        if t <= VOID:
+            return 0
         known := self.widths.get(t)
         if known != NONE:
             return usize(known)
@@ -382,6 +378,8 @@ impl Layouts:
 
     ## How many slots `t` has.
     pub fn count(&mut self, t: u32) -> usize:
+        if t <= VOID:
+            return 0
         self.of(t).slots.len()
 
     # Pushes the slots of `t` onto `out`. A part found to have no slots,

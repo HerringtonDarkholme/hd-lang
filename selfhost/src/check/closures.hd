@@ -172,7 +172,7 @@ pub struct FnWant:
 ## the arguments they have.
 pub struct Built:
     pub def: u32
-    pub generics: List[Generic]
+    pub item: *Item
     pub args: List[u32]
 
 ## Notes a use of local `l`, whose flags `flags` say how: it is captured into
@@ -831,9 +831,9 @@ pub fn may_borrow(ck: &Ck, c: &Member, sig: &FnSig, t: u32) -> bool:
 pub fn held(ck: &mut Ck, of: &Built, t: u32) -> Result[FnWant?, Declined]:
     let .Param(owner, index) = ck.names.pool.get(t) else:
         return .Ok(.None)
-    if owner != of.def || usize(index) >= of.generics.len():
+    if owner != of.def || usize(index) >= of.item.generics.len():
         return .Ok(.None)
-    g := &of.generics[usize(index)]
+    g := &of.item.generics[usize(index)]
     let .Some((f, _)) = bound_fn(ck, &g.bounds, &g.bound_lifetimes)? else:
         return .Ok(.None)
     ty := ck.normal(ck.names.pool.subst_owner(f.ty, of.def, &of.args))

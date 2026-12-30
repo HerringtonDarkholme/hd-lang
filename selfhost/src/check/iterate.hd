@@ -24,7 +24,7 @@ use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
 use pkg.check.cover.check_for
 use pkg.check.decide.{Arm, Part, Pattern}
-use pkg.check.goals.{UNPROVED, judge, projected, trait_call}
+use pkg.check.goals.{UNPROVED, closed, has_made, judge, projected, trait_call}
 use pkg.syntax.kind.{ELSE_CLAUSE, LITERAL_EXPR, PAREN_EXPR}
 use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ, KW_TRUE}
 use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}
@@ -113,18 +113,27 @@ enum Cursor:
 
 # Whether `t` is an iterator, and then its item type, learned.
 fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
+    self_ty := ck.infer.resolve(&mut ck.names.pool, t)
+    cacheable := closed(&ck.names.pool, self_ty) && ck.m.bounds.proves_for_all()
+    if cacheable:
+        match ck.m.cursors.get(&self_ty).copied():
+            .Some(cached) =>
+                return .Ok(if cached == NONE: .None else: .Item(cached))
+            .None => pass
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
-    goal := TraitRef {
-        trait_: ck.names.known.iterator,
-        self_ty: ck.infer.resolve(&mut ck.names.pool, t),
-        args: ck.names.pool.list(&[item]),
-    }
+    goal := TraitRef { trait_: ck.names.known.iterator, self_ty, args: ck.names.pool.list(&[item]) }
     match judge(ck, goal)?:
         .Proves(p) =>
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
                 return .Err(UNPROVED)
-            .Ok(.Item(ck.infer.resolve(&mut ck.names.pool, item)))
-        .Fails(_, _) => .Ok(.None)
+            got := ck.infer.resolve(&mut ck.names.pool, item)
+            if cacheable && closed(&ck.names.pool, got):
+                ck.m.cursors[self_ty] = got
+            .Ok(.Item(got))
+        .Fails(_, _) =>
+            if cacheable:
+                ck.m.cursors[self_ty] = NONE
+            .Ok(.None)
         .Waits(_) => .Ok(.Waits)
         # The items of a declaration in error, which its own check reports.
         _ if ck.names.pool.has_poison(goal.self_ty) =>
@@ -380,14 +389,15 @@ pub fn iterate(
                     match own:
                         .Some(t) => item = t
                         .None =>
-                            settle_source(ck, st)?
-                            trait_ := names.known.iterable
-                            some := ck.infer.fresh(&mut ck.names.pool, GENERAL)
-                            args := ck.names.pool.list(&[some])
-                            match judge(ck, TraitRef { trait_, self_ty: st, args })?:
-                                .Fails(leaf, _) if leaf.trait_ == trait_ =>
-                                    return no_items(ck, st, source)
-                                _ => pass
+                            if !has_made(ck, names.known.iterable, "into_iter", found):
+                                settle_source(ck, st)?
+                                trait_ := names.known.iterable
+                                some := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+                                args := ck.names.pool.list(&[some])
+                                match judge(ck, TraitRef { trait_, self_ty: st, args })?:
+                                    .Fails(leaf, _) if leaf.trait_ == trait_ =>
+                                        return no_items(ck, st, source)
+                                    _ => pass
                             made := trait_call(
                                 ck,
                                 names.known.iterable,

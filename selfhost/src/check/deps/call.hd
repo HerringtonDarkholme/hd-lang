@@ -87,27 +87,36 @@ impl Hash for Shape:
             folded = (folded.rotate_left(5) ^ u64(*w)).wrapping_mul(0x9E3779B97F4A7C15)
         state.write_u64(folded)
 
-# What decides the map of the plain call `i` of `callee` over `args`: the
-# callee's words, and the type of each argument and of the result.
-fn call_shape(b: &Body, i: usize, callee: &Callee, args: &List[u32], ret: u32?) -> Shape:
-    let mut out: List[u32] = List::with_capacity(args.len() * 3 + 9)
-    callee.put(&mut out)
-    for a in args:
-        if is_const(*a):
+# What decides the map of the plain call `i` of `callee` over arguments in
+# `b.extra[from..to]`: the callee's words, and the type of each argument and of
+# the result. Writes into `out` to avoid allocating a `Shape` on cache hits.
+fn fill_call_shape(
+    b: &Body,
+    i: usize,
+    callee: &Callee,
+    from: usize,
+    to: usize,
+    ret: u32?,
+    out: &mut List[u32],
+) -> void:
+    out.clear()
+    callee.put(out)
+    for k in from..to:
+        a := b.extra[k]
+        if is_const(a):
             # A constant holds no reference of the body's (`arg_ty`).
             out.push(NONE)
             continue
-        out.push(b.ty[usize(*a)])
-        tag := b.tags[usize(*a)]
+        out.push(b.ty[usize(a)])
+        tag := b.tags[usize(a)]
         if tag == COERCE:
             # A function value's own type decides too (`fn_flows`).
             out.push(2)
-            out.push(b.value_ty(stripped(b, *a)).unwrap_or(NONE))
+            out.push(b.value_ty(stripped(b, a)).unwrap_or(NONE))
         else:
             out.push(if tag == REF: 1 else: 0)
     out.push(b.ty[i])
     out.push(ret.unwrap_or(NONE))
-    Shape { words: out }
 
 # The value that the conversions of `v` start from.
 fn stripped(b: &Body, v: u32) -> u32:
@@ -257,6 +266,13 @@ struct Called:
     # is an intrinsic.
     writes: bool
     inner: bool
+    # Whether a plain, non-trait-target call with no origin-holding or open
+    # result is guaranteed silent (`CallSig.is_silent`), skipping `mapped`.
+    always_silent: bool
+    # Whether the same holds for a generic callee whenever every type argument
+    # (and `Self` for a trait method) holds no origins, params, assocs, or
+    # opaques, and no argument holds poison.
+    bare_silent: bool
 
 ## What the calls of a module's bodies ask of their callees and of types, each
 ## found once for the module.
@@ -284,18 +300,20 @@ pub struct Calls:
     ## At which lifetimes the body's function values take their inputs.
     pub values: FnValues
     ## By call, the bounds it takes whose proofs ask for `'static`.
-    pub asked: Map[u32, List[Asked]] = {}
+    pub asked: Map[u32, List[Asked]]? = .None
     pub prover: Prover
     ## What the types that name each callee write `'static`
     ## (`ref.static.form`).
-    pub written: WrittenCalls = WrittenCalls {}
+    pub written: WrittenCalls? = .None
     ## By local, the map of the default of a local function's parameter that
     ## it holds, and whether its value may refer to what it makes.
-    pub defaults: Map[u32, (DepSig, bool)] = {}
+    pub defaults: Map[u32, (DepSig, bool)]? = .None
     # The structs whose fields were read, and the bodies of the defaults
     # among them that make what they refer to.
-    owners: Set[u32] = Set::new()
-    fresh: Set[u32] = Set::new()
+    owners: Set[u32]? = .None
+    fresh: Set[u32]? = .None
+    # Scratch key for `Known.plain` probes, avoiding heap allocation on hits.
+    shape_buf: Shape = Shape { words: [] }
 
 ## The type of argument `a` for a parameter of type `decl`: its own, but a
 ## counted reference given for a local one is lent as that
@@ -661,19 +679,31 @@ impl Calls:
         result_ty := b.ty[i]
         let holds = ls.holds(result_ty)
         let held = false
+        let any_poison = ls.u.names.pool.has_poison(result_ty)
+        let arg_from: usize = 0
+        let arg_to: usize = 0
         for at in b.call_footer(i):
-            for k in usize(b.b[i]) + 1..at:
+            arg_from = usize(b.b[i]) + 1
+            arg_to = at
+            for k in arg_from..arg_to:
                 a := b.extra[k]
-                if !is_const(a) && a != NONE && ls.holds(b.ty[usize(a)]):
-                    holds = true
-                    held = true
+                if !is_const(a) && a != NONE:
+                    aty := b.ty[usize(a)]
+                    if ls.holds(aty):
+                        holds = true
+                        held = true
+                    if !any_poison && ls.u.names.pool.has_poison(aty):
+                        any_poison = true
         if !holds:
             return .Ok(.None)
-        args := b.call_args(i)
         if b.tags[i] == DEFAULT_CALL:
             return .Ok(self.of_default(ls, b, i)?.map(fn(sig): shared(sig)))
         if b.tags[i] == CALL_VALUE:
-            match self.defaults.get(&called_local(b, i)).map(fn(d): d.clone()):
+            let default_entry: (DepSig, bool)? = match &self.defaults:
+                .Some(defs) =>
+                    defs.get(&called_local(b, i)).map(fn(d): d.clone())
+                .None => .None
+            match default_entry:
                 .Some((map, fresh)) =>
                     by := Through { trait_def: NONE }
                     let mut out = self.mapped(ls, b, i, &map, &by, (NONE, .None), [])?
@@ -685,10 +715,10 @@ impl Calls:
             return .Ok(.Some(shared(self.of_value(ls, b, i, function)?)))
         let .Some(callee) = b.callee(i) else:
             return .Err("ruled out: callee (name resolution gives each one it names)")
-        let mut shape = Shape { words: [] }
-        if self.plain_call(i):
-            shape = call_shape(b, i, &callee, &args, ret)
-            match self.known.plain.get(&shape):
+        plain := self.plain_call(i)
+        if plain:
+            fill_call_shape(b, i, &callee, arg_from, arg_to, ret, &mut self.shape_buf.words)
+            match self.known.plain.get(&self.shape_buf):
                 .Some(known) => return .Ok(*known)
                 .None => pass
         let mut links: List[Link] = []
@@ -704,6 +734,31 @@ impl Calls:
             return .Ok(.Some(shared(self.of_value(ls, b, i, function)?)))
         let .Some(known) = self.called(ls, item, ret) else:
             return .Err("ruled out: callee (name resolution gives each one it names)")
+        if (
+            plain
+            && !ls.holds(result_ty)
+            && !open_result(&ls.u.names.pool, result_ty)
+            && by.target.is_none()
+            && by.own.is_none()
+            && links.is_empty()
+        ):
+            let silent_fast = known.always_silent
+            if !silent_fast && known.bare_silent && !any_poison:
+                let ok = match &callee:
+                    .TraitMethod(_, _, self_ty, _, _, _) =>
+                        !ls.holds(self_ty) && !open_result(&ls.u.names.pool, self_ty)
+                    .Item(_, _) => true
+                if ok:
+                    n_targs := ls.u.names.pool.list_len(targs)
+                    for k in 0..n_targs:
+                        t := ls.u.names.pool.list_at(targs, k)
+                        if ls.holds(t) || open_result(&ls.u.names.pool, t):
+                            ok = false
+                            break
+                silent_fast = ok
+            if silent_fast:
+                self.known.plain[Shape { words: self.shape_buf.words.clone() }] = .None
+                return .Ok(.None)
         let mut out = self.mapped(ls, b, i, &known.dep, &by, (def, .Some(known)), links)?
         self.bound_links(ls, &callee, item, &*known.sig, targs, &mut out.links)
         # A call through a bound passes at the trait's lifetimes the ones the
@@ -718,18 +773,20 @@ impl Calls:
                             out.links.push((.Life(u32(k + 1)), .Own(lts[k])))
                 .None => pass
         out.links.extend(self.values.links(i, &[]))
-        out.closures = self.values.literals.remove(&word(i)).unwrap_or([])
-        for (p, steps) in &known.paths:
-            match args.get(p):
-                .Some(a) if a != NONE && !is_const(a) => out.parts.push((p, steps.clone()))
-                _ => pass
+        out.closures = self.values.take_literals(word(i))
+        if !known.paths.is_empty():
+            args := b.call_args(i)
+            for (p, steps) in &known.paths:
+                match args.get(p):
+                    .Some(a) if a != NONE && !is_const(a) => out.parts.push((p, steps.clone()))
+                    _ => pass
         out.guard = out.result && !known.inner
         out.store = held && known.writes && out.shared()
         self.finish(ls, b, i, &mut out)
         let made: (*CallSig)? = if out.is_silent(): .None else: .Some(shared(out))
         # A closure literal among the arguments is this call's alone.
-        if !shape.words.is_empty() && made.is_none_or(fn(sig): sig.scoped.is_empty()):
-            self.known.plain[shape] = made
+        if plain && made.is_none_or(fn(sig): sig.scoped.is_empty()):
+            self.known.plain[Shape { words: self.shape_buf.words.clone() }] = made
         .Ok(made)
 
     # Whether nothing but the callee and its arguments' types decides the map
@@ -737,12 +794,13 @@ impl Calls:
     # `'static` asks for more.
     fn plain_call(&self, i: usize) -> bool:
         at := word(i)
-        !(
-            self.values.asks_call(at)
-            || self.asked.contains_key(&at)
-            || self.written.args.contains_key(&at)
-            || self.written.owners.contains_key(&at)
-        )
+        if self.values.asks_call(at):
+            return false
+        if self.asked.as_ref().is_some_and(fn(m): m.contains_key(&at)):
+            return false
+        match &self.written:
+            .Some(w) => !(w.args.contains_key(&at) || w.owners.contains_key(&at))
+            .None => true
 
     # What is known of the function `item`, whose result is `ret` where it
     # writes none.
@@ -759,20 +817,65 @@ impl Calls:
         paths := call_paths(ls, &*sig, &dep)
         held := held_inputs(&ls.u.names.pool, &*sig)
         writes := writes(ls, &*sig)
-        found := box(Called { sig, dep, paths, held, writes, inner: intrinsic(item) })
+        let bare_silent = (
+            sig.wheres.is_empty()
+            && dep.outs.is_empty()
+            && dep.whole.is_empty()
+            && dep.elided == .Missing
+            && paths.is_empty()
+            && held.is_empty()
+            && !ls.u.names.pool.has_assoc(sig.ret)
+        )
+        let has_param_decl = ls.u.names.pool.has_param(sig.ret)
+        if bare_silent:
+            for (decl, ids) in &dep.params:
+                if ls.u.names.pool.has_assoc(decl):
+                    bare_silent = false
+                    break
+                if ls.u.names.pool.has_param(decl):
+                    has_param_decl = true
+                if !ls.of(decl).slots.all(fn(s): !s.fun):
+                    bare_silent = false
+                    break
+                if !ids.all(fn(l): *l >= ANON && *l != NO_SOURCE && *l != ANY):
+                    bare_silent = false
+                    break
+        silent := bare_silent && !writes && sig.generics.is_empty() && !has_param_decl
+        found := box(
+            Called {
+                sig,
+                dep,
+                paths,
+                held,
+                writes,
+                inner: intrinsic(item),
+                always_silent: silent,
+                bare_silent,
+            },
+        )
         self.known.called[key] = found
         .Some(found)
 
     # Whether `body`, the default of a field of `owner`, makes what its value
     # refers to. The fields of a struct are read once.
     fn fresh_field(&mut self, ls: &mut Layouts, owner: u32, body: u32) -> bool:
-        if self.owners.insert(owner):
+        if self.owners.is_none():
+            self.owners = .Some(Set::new())
+        let inserted = match &mut self.owners:
+            .Some(owners) => owners.insert(owner)
+            .None => false
+        if inserted:
             for f in fields_of(ls.u, owner):
                 ls.u.work += 1
                 if f.fresh:
                     names := ls.u.names
-                    _ := self.fresh.insert(names.child(owner, HIDDEN, names.text(f.name)))
-        self.fresh.contains(&body)
+                    if self.fresh.is_none():
+                        self.fresh = .Some(Set::new())
+                    match &mut self.fresh:
+                        .Some(fresh) =>
+                            _ := fresh.insert(names.child(owner, HIDDEN, names.text(f.name)))
+                        .None => pass
+        self.fresh.as_ref().is_some_and(fn(fresh): fresh.contains(&body))
 
     # The map of the default call `i` over the arguments before its own
     # (`fn.default.earlier-borrows`); a field's borrows from no argument.
@@ -802,9 +905,7 @@ impl Calls:
         i: usize,
         own: u32,
     ) -> Result[CallSig, string]:
-        function := match self.values.bounds.get(&own):
-            .Some(bound) => bound.ty
-            .None => ls.u.names.pool.fn_view(own)
+        function := self.values.bound_ty(own).unwrap_or_else(fn(): ls.u.names.pool.fn_view(own))
         let .Some(dep) = dep_of_fn(ls, function) else:
             return .Err("ruled out: call of a value that is no function (checked before)")
         by := Through { trait_def: NONE }
@@ -848,8 +949,8 @@ impl Calls:
         # The slots that an argument of the method's trait writes as `'static`,
         # by parameter: the parameter's type, which no proof has to ask for.
         let mut stated: Seen[(usize, usize)] = Seen::new()
-        # The first lifetime of each projection.
-        let mut firsts: Map[u32, u32] = {}
+        # The first lifetime of each projection, allocated lazily.
+        let mut firsts: Map[u32, u32]? = .None
         for p in 0..dep.params.len():
             decl := dep.params[p]._0
             ids := &dep.params[p]._1
@@ -936,10 +1037,10 @@ impl Calls:
                         cats[p][k] = STATIC_PROOF
         let mut fns = FnFlows {}
         match sig:
-            .Some(sig) =>
+            .Some(sig) if !sig.generics.is_empty() =>
                 fns = fn_flows(ls, b, &args, sig, def, &took)
                 fns.stores(ls, &params)
-            .None => pass
+            _ => pass
         took.returns = replace(&mut fns.returns, {})
         match &known:
             .Some(known) if !known.held.is_empty() => took.held = known.held.clone()
@@ -1009,14 +1110,16 @@ impl Calls:
         took: &Took,
         links: &mut List[Link],
     ) -> void:
-        for list in self.written.owners.get(&word(i)):
+        let .Some(w) = &self.written else:
+            return
+        for list in w.owners.get(&word(i)):
             for key in list:
                 match key:
                     .Param(owner, index, s) =>
                         for v in took.at(owner, index, s):
                             links.push((v, .Life(STATIC)))
                     _ => pass
-        let (.Some(written), (def, .Some(known))) = (self.written.args.get(&word(i)), callee) else:
+        let (.Some(written), (def, .Some(known))) = (w.args.get(&word(i)), callee) else:
             return
         sig := known.sig
         targs := match b.callee(i):
@@ -1043,7 +1146,9 @@ impl Calls:
     # parameters stand for.
     fn proved(&mut self, ls: &mut Layouts, i: u32, took: &Took) -> Result[Seen[Var], string]:
         let mut out: Seen[Var] = Seen::new()
-        let .Some(bounds) = self.asked.get(&i) else:
+        let .Some(asked) = &self.asked else:
+            return .Ok(out)
+        let .Some(bounds) = asked.get(&i) else:
             return .Ok(out)
         # The variables by number, as the walk of a proof names them.
         let mut vars: List[Var] = []
@@ -1107,17 +1212,24 @@ impl Calls:
         &mut self,
         ls: &mut Layouts,
         proj: u32,
-        firsts: &mut Map[u32, u32],
+        firsts: &mut (Map[u32, u32]?),
         links: &mut List[Link],
     ) -> u32:
-        match firsts.get(&proj):
-            .Some(l) => return *l
+        match firsts:
+            .Some(m) =>
+                match m.get(&proj):
+                    .Some(l) => return *l
+                    .None => pass
             .None => pass
         lts := self.known.lives.of_proj(ls, proj)
         first := lts.get(0).unwrap_or(NO_SOURCE)
         for k in 1..lts.len():
             links.push((.Life(first), .Life(lts[k])))
-        firsts[proj] = first
+        if firsts.is_none():
+            *firsts = .Some({})
+        match firsts:
+            .Some(m) => m[proj] = first
+            .None => pass
         first
 
     # An argument with no slot of its own is passed as one origin set: at the
