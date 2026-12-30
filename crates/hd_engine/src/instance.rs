@@ -9,7 +9,7 @@ use crate::compile::meta::{self, Constant, Step};
 use crate::layout::is_beside;
 use crate::memory::{Heap, SharedMemory, WASM_PAGE};
 use crate::store::{
-    AsContext, AsContextMut, Core, GlobalData, Inner, InstanceData, Link, TableData,
+    AsContext, AsContextMut, Core, Entry, GlobalData, Inner, InstanceData, Link, TableData,
 };
 use crate::types::{GlobalType, MemoryType, Ref, TableType, Val, ValType};
 use crate::{Error, Func, Result, Trap, TypedFunc, WasmParams, WasmResults};
@@ -303,8 +303,11 @@ impl Table {
         let core = &mut store.as_context_mut().0.core;
         let Ref::Func(func) = value;
         let entry = match func.map(|func| func.place) {
-            None => core.entry_of(0, None),
-            Some(Place::Code { instance, func }) => core.entry_of(instance, Some(func)),
+            None => Entry::default(),
+            Some(Place::Code { instance, func }) => {
+                let module = &core.instances[instance as usize].module.0;
+                core.entry_of(instance, func, module.meta.signature(func).number())
+            }
             Some(Place::Host(_)) => return Err(Error::msg("a table takes functions of instances")),
         };
         let old = core.tables[self.table as usize].grow(count, entry);
@@ -582,7 +585,8 @@ impl Instance {
                 return Err(Trap::TableOutOfBounds.into());
             }
             for (k, item) in (offset as u32..).zip(&element.items) {
-                let entry = core.entry_of(self.index, *item);
+                let entry = item.map(|(func, number)| core.entry_of(self.index, func, number));
+                let entry = entry.unwrap_or_default();
                 core.tables[table].set(k, entry)?;
             }
         }

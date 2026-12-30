@@ -349,7 +349,9 @@ async fn drive<T: 'static>(
     let data = &store.core.instances[instance as usize];
     let heap = store.core.heaps[data.heap as usize].address();
     let module = &data.module.0;
-    let (entry, callee) = (module.entry(func), module.function(func));
+    let entry = module.entry(func);
+    let entry = entry.ok_or_else(|| Error::msg("the host has no way into the function"))?;
+    let callee = module.function(func);
     let nested = Nested {
         core: &raw mut store.core,
         activation: *store.core.activation,

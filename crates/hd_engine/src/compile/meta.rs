@@ -43,7 +43,8 @@ pub enum Extern {
 pub struct Element {
     /// The table and where in it, or none for a segment that waits.
     pub active: Option<(u32, Constant)>,
-    pub items: Vec<Option<u32>>,
+    /// A function for each, and the number that a call of it compares.
+    pub items: Vec<Option<(u32, u32)>>,
 }
 
 pub struct Data {
@@ -55,12 +56,13 @@ pub struct Data {
 /// A program without its code.
 #[derive(Default)]
 pub struct Meta {
-    pub types: Vec<FuncType>,
-    /// The first type equal to each.
-    canonical: Vec<u32>,
+    /// The functions that the outside knows, by number, with their types: the
+    /// imports, then those that the host calls.
+    pub known: Vec<(u32, FuncType)>,
+    /// How many functions there are.
+    pub functions: u32,
+    /// These have the imports first, as the functions do.
     pub imports: Vec<Import>,
-    /// The type of each function, the imports first; so are the others.
-    pub funcs: Vec<u32>,
     pub tables: Vec<TableType>,
     pub memories: Vec<MemoryType>,
     pub globals: Vec<GlobalType>,
@@ -92,11 +94,11 @@ fn value(ty: u8) -> Result<ValType> {
     })
 }
 
-/// The steps of a value.
-fn constant(value: [u32; 3], steps: &[[u32; 3]]) -> Result<Constant> {
-    let one = [value];
-    let steps = match value {
-        [STEPPED, first, count] => part(steps, first, count)?,
+/// The steps of a value. The upper half of `head` is its operation.
+fn constant(head: u32, first: u32, second: u32, steps: &[[u32; 3]]) -> Result<Constant> {
+    let one = [[head >> 16, first, second]];
+    let steps = match head >> 16 {
+        STEPPED => part(steps, first, second)?,
         _ => &one,
     };
     let mut out = Vec::with_capacity(steps.len());
@@ -185,71 +187,79 @@ impl Meta {
     pub fn read(program: Program<'_>) -> Result<Meta> {
         let mut m = Meta {
             start: program.start()?,
+            functions: program.functions()?,
             ..Meta::default()
         };
-        for [at, params, results, _, first] in program.rows(program::SIGNATURES)? {
+        for [function, at, params, results] in program.rows(program::KNOWN)? {
             let types = |at, count| {
                 let types = program.slice(program::TEXT, at, count)?;
                 types.iter().map(|ty| value(*ty)).collect::<Result<_>>()
             };
-            m.types.push(FuncType::of(
-                types(at, params)?,
-                types(at + params, results)?,
-            ));
-            m.canonical.push(first);
+            let results = types(at.checked_add(params).ok_or_else(cut)?, results)?;
+            let ty = FuncType::of(types(at, params)?, results);
+            m.known.push((function, ty));
         }
-        for [module, module_size, name, name_size, kind, index] in program.rows(program::IMPORTS)? {
-            let ty = place(kind, index)?;
-            *match ty {
-                Extern::Func(_) => &mut m.imported_funcs,
-                Extern::Table(_) => &mut m.imported_tables,
-                Extern::Memory(_) => &mut m.imported_memories,
-                Extern::Global(_) => &mut m.imported_globals,
-            } += 1;
+        let mut imported = [0; 4];
+        for [module, module_size, name, name_size, kind] in program.rows(program::IMPORTS)? {
+            let count = imported.get_mut(kind as usize).ok_or_else(cut)?;
+            let ty = place(kind, *count)?;
+            *count += 1;
             m.imports.push(Import {
                 module: program.text(module, module_size)?.to_owned(),
                 name: program.text(name, name_size)?.to_owned(),
                 ty,
             });
         }
-        let functions = program.rows(program::FUNCTIONS)?;
-        m.funcs = functions.map(|[ty]| ty).collect();
+        [
+            m.imported_funcs,
+            m.imported_tables,
+            m.imported_memories,
+            m.imported_globals,
+        ] = imported;
         let tables = program.rows(program::TABLES)?;
         m.tables = tables.map(table).collect::<Result<_>>()?;
         m.memories = program.rows(program::MEMORIES)?.map(memory).collect();
         let steps = program.rows(program::STEPS)?.collect::<Vec<_>>();
-        for [ty, op, low, high] in program.rows(program::GLOBALS)? {
-            let changes = ty & CHANGES != 0;
-            let ty = value(u8::try_from(ty & !CHANGES)?)?;
+        for [head, first, second] in program.rows(program::GLOBALS)? {
+            let changes = head & CHANGES != 0;
+            let ty = value(head.to_le_bytes()[0])?;
             m.globals.push(GlobalType::of(ty, changes));
             if m.globals.len() > m.imported_globals as usize {
-                m.starts.push(constant([op, low, high], &steps)?);
+                m.starts.push(constant(head, first, second, &steps)?);
             }
         }
         for [name, size, kind, index] in program.rows(program::EXPORTS)? {
             let name = program.text(name, size)?.to_owned();
             m.exports.push((name, place(kind, index)?));
         }
+        // Whoever has a function asks for its type.
+        let exports = m.exports.iter().filter_map(|(_, place)| match place {
+            Extern::Func(func) => Some(*func),
+            _ => None,
+        });
+        for func in exports.chain(0..m.imported_funcs).chain(m.start) {
+            m.position(func).ok_or_else(cut)?;
+        }
         let items = program.rows(program::ITEMS)?;
-        let items = items.map(|[func]| Some(func).filter(|func| *func != u32::MAX));
+        let items = items.map(|[func, number]| (func != u32::MAX).then_some((func, number)));
         let items = items.collect::<Vec<_>>();
-        for [active, table, op, low, high, item, of] in program.rows(program::ELEMENTS)? {
+        for [head, table, first, second, item, of] in program.rows(program::ELEMENTS)? {
             m.elements.push(Element {
-                active: match active {
+                active: match head & 1 {
                     0 => None,
-                    _ => Some((table, constant([op, low, high], &steps)?)),
+                    _ => Some((table, constant(head, first, second, &steps)?)),
                 },
                 items: part(&items, item, of)?.to_vec(),
             });
         }
         let bytes = program.place(program::BYTES)?;
-        for [active, memory, op, low, high, at, size] in program.rows(program::DATA)? {
+        for [head, memory, first, second, at, size] in program.rows(program::DATA)? {
             program.slice(program::BYTES, at, size)?;
             let at = bytes.start + at as usize;
             m.data.push(Data {
-                active: match active {
+                active: match head & 1 {
                     0 => None,
-                    _ => Some((memory, constant([op, low, high], &steps)?)),
+                    _ => Some((memory, constant(head, first, second, &steps)?)),
                 },
                 bytes: at..at + size as usize,
             });
@@ -257,19 +267,20 @@ impl Meta {
         Ok(m)
     }
 
-    /// Checks that a call through a table knows a type by its number, which is a
-    /// hash.
-    pub fn has_numbers(&self) -> Result<()> {
-        for (ty, first) in self.types.iter().zip(&self.canonical) {
-            if self.types.get(*first as usize) != Some(ty) {
-                return Err(bad("two function types of the module have one number"));
-            }
-        }
-        Ok(())
+    /// Which of the functions that the outside knows `func` is.
+    ///
+    /// cost: the logarithm of how many there are.
+    pub fn position(&self, func: u32) -> Option<usize> {
+        self.known.binary_search_by_key(&func, |(own, _)| *own).ok()
     }
 
+    /// The type of a function that the outside knows.
+    ///
+    /// # Panics
+    /// If it does not: no one else has its number.
     pub fn signature(&self, func: u32) -> &FuncType {
-        &self.types[self.funcs[func as usize] as usize]
+        let position = self.position(func).expect("the outside knows the function");
+        &self.known[position].1
     }
 
     pub fn extern_type(&self, place: Extern) -> ExternType {
@@ -279,10 +290,5 @@ impl Meta {
             Extern::Memory(k) => ExternType::Memory(self.memories[k as usize].clone()),
             Extern::Global(g) => ExternType::Global(self.globals[g as usize].clone()),
         }
-    }
-
-    /// The first type equal to `ty`.
-    pub fn canonical(&self, ty: u32) -> u32 {
-        self.canonical.get(ty as usize).copied().unwrap_or(ty)
     }
 }

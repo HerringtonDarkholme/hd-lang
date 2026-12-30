@@ -44,8 +44,8 @@ pub(crate) struct Inner {
     records: Option<Map>,
 }
 
-/// The tables of a module: where each function's code is, that of each type's
-/// entry, what has a cold part, the locations, what is in place of a call, and
+/// The tables of a module: where each function's code is, that of each entry,
+/// what has a cold part, the locations, what is in place of a call, and
 /// the frames. They stay in the image's mapping, as Wasmtime's and Go's
 /// `pclntab` do, so a run that never stops reads no page of them.
 const FUNCS: usize = 0;
@@ -152,7 +152,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin6");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin7");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.
@@ -581,7 +581,8 @@ impl Inner {
         self.rows::<1>(FUNCS).as_flattened()
     }
 
-    /// Where the code that enters a function of each type starts.
+    /// Where the entry of each function that the host calls starts, by number
+    /// (`Meta::known`).
     pub fn entries(&self) -> &[[u8; 4]] {
         self.rows::<1>(ENTRIES).as_flattened()
     }
@@ -596,11 +597,12 @@ impl Inner {
         self.address(u32::from_le_bytes(self.funcs()[func as usize]) as usize)
     }
 
-    /// The code that calls a function of `func`'s type from the host.
-    pub fn entry(&self, func: u32) -> *const u8 {
-        self.address(
-            u32::from_le_bytes(self.entries()[self.meta.funcs[func as usize] as usize]) as usize,
-        )
+    /// The code that calls the function `func` from the host, if it may.
+    pub fn entry(&self, func: u32) -> Option<*const u8> {
+        let entry = self.meta.position(func)?;
+        let entry = entry.checked_sub(self.meta.imported_funcs as usize)?;
+        let place = self.entries().get(entry)?;
+        Some(self.address(u32::from_le_bytes(*place) as usize))
     }
 
     /// Which code is at `pc`. None for that of an import or an entry.
