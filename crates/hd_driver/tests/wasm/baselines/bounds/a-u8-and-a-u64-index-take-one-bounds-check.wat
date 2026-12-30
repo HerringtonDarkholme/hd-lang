@@ -310,73 +310,39 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    local.get $n
-    local.get $t0
-    i32.le_u
-    if
-      block
-        loop
-          local.get $i
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+    block
+      loop
+        local.get $i
+        local.get $n
+        i32.lt_u
+        i32.eqz
+        br_if 1
     ;; 11 |         total += xs[i]
-          local.get $total
-          local.get $xs
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total
-    ;; 12 |         i += 1
-          local.get $i
-          i32.const 1
-          i32.add
-          i32.const 255
-          i32.and
-          local.set $i
-    ;; 10 |     while i < n:
-          br 0
+        local.get $i
+        local.get $t0
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
         end
-      end
-    else
-      block
-        loop
-          local.get $i
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
-    ;; 11 |         total += xs[i]
-          local.get $i
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $total
-          local.get $xs
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total
+        local.get $total
+        local.get $xs
+        local.get $i
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $total
     ;; 12 |         i += 1
-          local.get $i
-          i32.const 1
-          i32.add
-          i32.const 255
-          i32.and
-          local.set $i
+        local.get $i
+        i32.const 1
+        i32.add
+        i32.const 255
+        i32.and
+        local.set $i
     ;; 10 |     while i < n:
-          br 0
-        end
+        br 0
       end
     end
     ;; 13 |     total

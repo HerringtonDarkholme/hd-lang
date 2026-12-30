@@ -467,67 +467,46 @@
       local.set $s
     ;; 11 |     for k in 0..n:
       local.get $n
+      local.tee $a
       local.get $t0
-      i32.le_u
+      i32.ge_u
       if
-        block
-          loop
-            local.get $t1
-            local.get $n
-            i32.ge_u
-            br_if 1
-            local.get $t1
-            local.tee $a
-            i32.const 1
-            i32.add
-            local.set $t1
+        local.get $t0
+        local.set $a
+      end
+      block
+        loop
+          local.get $t1
+          local.get $a
+          i32.ge_u
+          br_if 1
+          local.get $t1
+          local.tee $t0
+          i32.const 1
+          i32.add
+          local.set $t1
     ;; 12 |         s += a[i][k]
-            local.get $s
-            local.get $i
-            local.get $a
-            i32.const 8
-            i32.mul
-            i32.add
-            i64.load $heap
-            i64.add
-            local.set $s
+          local.get $s
+          local.get $i
+          local.get $t0
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
     ;; 11 |     for k in 0..n:
-            br 0
-          end
+          br 0
         end
-      else
-        block
-          loop
-            local.get $t1
-            local.get $n
-            i32.ge_u
-            br_if 1
-            local.get $t1
-            local.tee $a
-            i32.const 1
-            i32.add
-            local.set $t1
+      end
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
     ;; 12 |         s += a[i][k]
-            local.get $a
-            local.get $t0
-            i32.ge_u
-            if
-              call $rt:panic'2
-              unreachable
-            end
-            local.get $s
-            local.get $i
-            local.get $a
-            i32.const 8
-            i32.mul
-            i32.add
-            i64.load $heap
-            i64.add
-            local.set $s
+        call $rt:panic'2
+        unreachable
     ;; 11 |     for k in 0..n:
-            br 0
-          end
-        end
       end
     end
     ;; 13 |     s

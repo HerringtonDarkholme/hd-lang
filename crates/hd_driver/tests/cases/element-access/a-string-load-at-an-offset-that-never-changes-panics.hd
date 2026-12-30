@@ -1,0 +1,16 @@
+# @dump: stdout
+# @build: release | native release
+# The loop never stores `at`, which the caller gave past the end of the text:
+# `text.len() - at` wraps, and the load panics.
+use std.meta.inline
+use std.simd.Simd
+
+@inline(.Never)
+fn first(text: string, at: usize) -> u8:
+    while text.len() - at >= 16:
+        return Simd::[u8, 16]::load_str(text, at).lane(0)
+    0
+
+pub fn main() -> void $ Console:
+    println(first("sixteen letters.", 0))
+    println(first("abc", 100))

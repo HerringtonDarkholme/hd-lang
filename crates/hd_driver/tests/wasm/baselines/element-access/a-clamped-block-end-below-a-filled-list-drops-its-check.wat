@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $alignment i32) (local $t2 i32) (local $found i32) (local $t1 i32) (local $value i32)
+  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $alignment i32) (local $t3 i32) (local $found i32) (local $t1 i32) (local $t2 i32) (local $value i32)
     ;; ...
     block
       loop
@@ -16,63 +16,44 @@
                 local.get $t0
                 local.set $t1
                 local.get $capacity
-                local.get $t2
-                i32.le_u
+                local.tee $t2
+                local.get $t3
+                i32.ge_u
                 if
-                  block
-                    loop
-                      local.get $t1
-                      local.get $capacity
-                      i32.ge_u
-                      br_if 1
-                      local.get $t1
-                      local.tee $value
-                      i32.const 1
-                      i32.add
-                      local.set $t1
+                  local.get $t3
+                  local.set $t2
+                end
+                block
+                  loop
+                    local.get $t1
+                    local.get $t2
+                    i32.ge_u
+                    br_if 1
+                    local.get $t1
+                    local.tee $value
+                    i32.const 1
+                    i32.add
+                    local.set $t1
     ;; 23 |                 found += usize(counts[x])
-                      local.get $found
-                      local.get $alignment
-                      local.get $value
-                      i32.add
-                      i32.load8_u $heap
-                      i32.add
-                      local.set $found
+                    local.get $found
+                    local.get $alignment
+                    local.get $value
+                    i32.add
+                    i32.load8_u $heap
+                    i32.add
+                    local.set $found
     ;; 22 |             for x in j..e:
-                      br 0
-                    end
+                    br 0
                   end
-                else
-                  block
-                    loop
-                      local.get $t1
-                      local.get $capacity
-                      i32.ge_u
-                      br_if 1
-                      local.get $t1
-                      local.tee $value
-                      i32.const 1
-                      i32.add
-                      local.set $t1
+                end
+                local.get $t1
+                local.get $capacity
+                i32.lt_u
+                if
     ;; 23 |                 found += usize(counts[x])
-                      local.get $value
-                      local.get $t2
-                      i32.ge_u
-                      if
-                        call $rt:panic
-                        unreachable
-                      end
-                      local.get $found
-                      local.get $alignment
-                      local.get $value
-                      i32.add
-                      i32.load8_u $heap
-                      i32.add
-                      local.set $found
+                  call $rt:panic
+                  unreachable
     ;; 22 |             for x in j..e:
-                      br 0
-                    end
-                  end
                 end
                 ;; ...
               end
