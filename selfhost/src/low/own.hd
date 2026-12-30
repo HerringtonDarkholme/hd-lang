@@ -103,7 +103,11 @@ pub fn drop(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
         return drop_part(l, &p, reason == R_LAST_PART, at_start)
     let .Value(v) = p.root else:
         return .Err("a drop of no local or value")
-    if is_const(v) || !l.made(v) || l.spent.contains(&v) || by_tag(l, v):
+    if is_const(v) || !l.made(v) || by_tag(l, v): .Ok(()) else: end_value(l, v, at_start)
+
+## Gives up all of value `v`, which is made.
+pub fn end_value(l: &mut Lower, v: u32, at_start: bool) -> Result[void, string]:
+    if l.spent.contains(&v):
         return .Ok(())
     t := l.b.ty[usize(v)]
     if !l.cx().needs_drop(t):

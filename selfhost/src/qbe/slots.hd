@@ -8,8 +8,11 @@
 ## follows a slot's address into a reference, a variable that is set once, and
 ## back. A variable may be set to null as well, once what it named is gone:
 ## reads and writes are never through that, and a test for it is a use that
-## keeps the slot where it was. It is the capture tracking that LLVM's SROA and mem2reg go by, without
-## what a call does with its arguments.
+## keeps the slot where it was. One that is set to other addresses too, as that of
+## the places of a function that waits is, may name the slot or not: what goes
+## through it is an access of the slot, whose place is then not known here. It is the
+## capture tracking that LLVM's SROA and mem2reg go by, without what a call does with
+## its arguments.
 ##
 ## Cost: two passes over the operands.
 use pkg.low.func.{Func, NO_VALUE, Op}
@@ -55,6 +58,8 @@ pub fn slots(f: &Func) -> Slots:
             sets[usize(f.imm[i])] += 1
     let mut given: List[u32] = List::filled(f.vars.len(), NO_VALUE)
     let mut early: List[bool] = List::filled(f.vars.len(), false)
+    # The one slot that a variable of several `Set`s may have an address in.
+    let mut near: List[u32] = List::filled(f.vars.len(), NO_VALUE)
     # The slot whose bytes each value is the address of, at any distance.
     let mut inside: List[u32] = List::filled(f.op.len(), NO_VALUE)
     let mut kept: List[bool] = List::filled(f.op.len(), false)
@@ -66,7 +71,9 @@ pub fn slots(f: &Func) -> Slots:
             continue
         if op == .Get:
             v := usize(f.imm[i])
-            if given[v] == NO_VALUE:
+            if near[v] != NO_VALUE:
+                inside[i] = near[v]
+            else if given[v] == NO_VALUE:
                 early[v] = true
             else:
                 from := usize(given[v])
@@ -85,8 +92,12 @@ pub fn slots(f: &Func) -> Slots:
             .WidenU => base = f.args[from]
             .Set =>
                 v := usize(f.imm[i])
+                of := inside[usize(f.args[from])]
                 if sets[v] == 1 && !early[v]:
                     base = f.args[from]
+                else if of != NO_VALUE && !early[v] && (near[v] == NO_VALUE || near[v] == of):
+                    near[v] = of
+                    reaches = 1
             .Add =>
                 let (a, b) = (f.args[from], f.args[from + 1])
                 if f.op[usize(b)] == .Const:
@@ -171,6 +182,28 @@ tests:
             )
             assert_equal((s.size, s.places[0]), (16, 0))
             assert_equal(s.of[8], NO_VALUE)
+
+    it("a slot in a variable that has other addresses is QBE's, and what it reads is no value"):
+        for keeps in [false, true]:
+            let mut f = Func { params: [.I32], vars: [.Ptr] }
+            _ := f.block()
+            slot := f.add(.Slot, .Some(.Ptr), &[], imm=16, size=8)
+            on := f.add(.Param, .Some(.I32), &[])
+            f.branch(on, 1, 2)
+            for at in [slot, NO_VALUE]:
+                _ := f.block()
+                to := if at == NO_VALUE: f.add(.Heap, .Some(.Ptr), &[]) else: at
+                _ := f.add(.Set, .None, &[to], imm=0)
+                f.jump(3)
+            _ := f.block()
+            read := f.add(.Get, .Some(.Ptr), &[], imm=0)
+            _ := f.add(.LoadU, .Some(.I32), &[read], size=4)
+            if keeps:
+                _ := f.add(.Call, .None, &[f.add(.RefOf, .Some(.I32), &[read])])
+            _ := f.add(.Return, .None, &[])
+            assert_equal(f.verify(), .None)
+            s := slots(&f)
+            assert_equal((s.size, s.of[usize(read)]), (if keeps: 16 else: 0, NO_VALUE))
 
     it("a slot read at a place that is worked out is QBE's"):
         s := through(1, fn(f, at):
