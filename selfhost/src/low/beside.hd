@@ -58,9 +58,8 @@ pub struct Beside:
 
 impl Beside:
     fn lower['a](&self, program: &'a mut dyn Program) -> Lower['a]:
-        let mut l = new_lower(self.b, self.facts, program, true, &self.shape)
-        l.now = self.root()
-        l
+        # What they do stands for no place in the source, but for a cancel block's.
+        new_lower(self.b, self.facts, program, true, &self.shape)
 
     fn root(&self) -> u32:
         self.b.sub_root[usize(self.shape.sub)]
@@ -300,7 +299,7 @@ pub fn drop(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
         .Some(blk) =>
             l.program.because(R_CANCELLED)
             l.effects(blk)?
-            l.now = w.root()
+            l.now = NONE
         .None => pass
     for r in &fr.referents:
         states(l, w.stated(tag.RELEASE, AT_FRAME_DROP, PART_REFERENT, r.of))?

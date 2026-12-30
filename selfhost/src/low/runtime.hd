@@ -403,6 +403,9 @@ impl Counts for Rt:
     fn in_place(&self) -> bool:
         self.program.in_place
 
+    fn spills(&self) -> bool:
+        true
+
     fn holds(&mut self, g: Global, ty: Ty) -> u32:
         self.global(g, ty)
 

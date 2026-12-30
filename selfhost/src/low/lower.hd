@@ -443,6 +443,9 @@ impl['a] Counts for Lower['a]:
     fn in_place(&self) -> bool:
         self.program.native() && self.program.on(OPTIMIZED) && !self.program.on(CHECKED)
 
+    fn spills(&self) -> bool:
+        self.program.native()
+
     fn holds(&mut self, g: Global, ty: Ty) -> u32:
         self.global(g, ty)
 
