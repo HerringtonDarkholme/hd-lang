@@ -542,6 +542,7 @@ pub struct Body {
     // the ownership passes' output, empty in the checker's TIR; the wire's owned section
     pub exit_drops: Vec<(SubId, LocalId)>, // the exit set
     pub storage: Vec<(SubId, LocalId, Storage)>, // where a local lives when not in Wasm locals
+                                        // and, in a link's copy, the drop flags after its value
     pub cancel: Vec<(u32, u32)>,        // each suspension point's cancel block: (point, block)
     pub forwarded_reads: Vec<(u32, u32)>, // unary RC forwarding identities
     pub tail_calls: Vec<u32>,           // calls a release build may lower as tail calls

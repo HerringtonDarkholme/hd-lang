@@ -30,6 +30,8 @@ use pkg.emit.decide
 use pkg.emit.decide.Ladders
 use pkg.emit.dyn_value
 use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
+use pkg.emit.linked
+use pkg.emit.linked.Ask
 use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
@@ -50,7 +52,6 @@ use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
 use pkg.emit.payload.specialize
-use pkg.emit.settle.{Rooted, settle}
 use pkg.emit.share
 use pkg.emit.shim
 use pkg.emit.short
@@ -213,8 +214,8 @@ pub struct Em:
     ## release profile, and in `std.rt`'s runtime modules
     ## (`types.arith.release`, `module.rt.std-only`).
     pub wraps: bool
-    ## The references read as what they name: the arguments by value
-    ## (`settle.hd`), and a builtin's operands while it runs.
+    ## The references read as what they name: a builtin's operands while it
+    ## runs.
     pub retyped: Dense[u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
     pub vals: Dense[value.Held]
@@ -233,6 +234,8 @@ pub struct Em:
     pub cells: Map[u32, u32]
     pub slots: Map[u32, u32]
     pub static_cells: Map[u32, bool]
+    ## The drop flags after the value of each that has any (`FLAG_ROOT`).
+    pub kept: Map[u32, u8]
     pub param_vals: Map[u32, *List[u32]]
     pub frame: (u32, u32)?
     pub cell_slots: Map[u32, (*Slots)?]
@@ -245,9 +248,6 @@ pub struct Em:
     ## What the boundaries of the body's instances rest on (`boundary.hd`).
     census_of: Map[u32, *Census]
     pub census: *Census
-    ## Each argument of the function that a call takes by value, with the type
-    ## it is read as (`settle.hd`).
-    pub by_value: Map[u32, u32]
     ## The operands whose counts moved into the instruction that reads
     ## them, the values and locals that hold a loan and so no count, and
     ## the local references that own the object they name (`own.hd`).
@@ -316,7 +316,6 @@ pub struct Em:
     ## (`copied.hd`).
     pub copy_reasons: Map[u32, *Map[u32, Reason]]
     pub loans_of: Map[u32, *Shared]
-    pub rooted: Map[u32, *Rooted]
     ## What the function keeps in memory (`indirect.hd`).
     pub homes: Homes
     counted_bodies: Map[u32, bool]
@@ -433,39 +432,84 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
     mut take: F,
 ) -> (Link, u64):
     let mut link = link
-    insts := replace(&mut link.insts, [])
+    let mut insts = replace(&mut link.insts, [])
     let mut adapts = replace(&mut link.adapts, {})
-    # The last instance of each body.
-    let mut last: Map[u32, usize] = {}
+    apart(&mut link, &mut insts, &mut adapts)
+    # The instances that each body's code is asked for by, in order.
+    let mut users: Map[u32, List[usize]] = {}
     for k in 0..insts.len():
-        for at in &bodies_of(&insts[k], adapts.get(&k)):
-            last[*at] = k
+        for ask in &asked(&insts[k], adapts.get(&k)):
+            users.get_or_insert(ask.inst.body.unwrap_or(NONE), []).push(k)
     let mut em = new_em(link)
-    let k: usize = 0
-    for inst in insts:
+    for k in 0..insts.len():
+        used := [for ask in &asked(&insts[k], adapts.get(&k)) => ask.inst.body.unwrap_or(NONE)]
+        let read: Result[void, string] = .Ok(())
+        for at in &used:
+            by := &users[at]
+            if by[0] == k:
+                let mut asks: List[Ask] = []
+                for n in by:
+                    asks.extend(
+                        asked(&insts[*n], adapts.get(n)).filter(fn(a): a.inst.body == .Some(*at))
+                    )
+                read = read.and(em.read_body(*at, &asks))
+        inst := replace(&mut insts[k], Inst.of_body("", NONE, NEVER))
         gives := adapts.remove(&k)
-        used := bodies_of(&inst, gives.as_ref())
-        made := em.instance(inst, gives)
+        made := match read:
+            .Ok(_) => em.instance(inst, gives)
+            .Err(why) => .Err(why)
         take(made, em.link.sites.read_by(&used))
         for at in &used:
-            if last.get(at).copied() == .Some(k):
+            if users[at].last() == .Some(k):
                 em.drop_body(*at)
-        k += 1
     shims := replace(&mut em.link.shims, [])
     had := replace(&mut em.link.shims_had, .None)
     for unit in shim.units(&mut em, shims, had):
         take(unit, [])
     (em.link, em.steps)
 
-## The bodies that the code of `inst` is written from.
-fn bodies_of(inst: &Inst, gives: (&Adapts)?) -> List[u32]:
-    let mut out: List[u32] = []
-    out.extend(inst.body)
+# Gives each further function of one sub-body a body of its own to be made from:
+# two copies of an item for the closures that they take are one body, whose
+# calls reach other code in each, and a pass writes what the calls say into the
+# rows of the function.
+fn apart(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
+    let mut had = Had {}
+    for k in 0..insts.len():
+        had.add(link, &mut insts[k])
+        match adapts.get_mut(&k).and_then(fn(gives): gives.call.as_mut()):
+            .Some(call) => had.add(link, call)
+            .None => pass
+
+# How many functions each sub-body of a body has so far, and the bodies past
+# the first that each body has for them.
+struct Had:
+    made: Map[(u32, u32), usize] = {}
+    more: Map[u32, List[u32]] = {}
+
+impl Had:
+    fn add(&mut self, link: &mut Link, inst: &mut Inst) -> void:
+        let .Some(at) = inst.body else:
+            return
+        count := self.made.get_or_insert((at, inst.sub), 0)
+        nth := *count
+        *count += 1
+        if nth == 0:
+            return
+        more := self.more.get_or_insert(at, [])
+        if more.len() < nth:
+            more.push(link.body_again(at))
+        inst.body = .Some(more[nth - 1])
+
+## The functions that the code of `inst` is written from, each of a body.
+fn asked['a](inst: &'a Inst, gives: (&'a Adapts)?) -> List[Ask['a]]:
+    let mut out: List[Ask] = []
+    if inst.body.is_some():
+        out.push(Ask { inst, cold: false })
     match gives:
         .Some(gives) =>
             match &gives.call:
-                .Some(call) => out.extend(call.body)
-                .None => pass
+                .Some(call) if call.body.is_some() => out.push(Ask { inst: call, cold: true })
+                _ => pass
         .None => pass
     out
 
@@ -473,7 +517,7 @@ fn bodies_of(inst: &Inst, gives: (&Adapts)?) -> List[u32]:
 ## it: what tests and the step counts of `bin/emit_steps.hd` start from.
 pub fn em_of_body(b: Body) -> Em:
     let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
-    em.lend_body(0, b)
+    em.know(0, b)
     em.b = em.bodies[&0]
     em.facts = em.facts_of[&0]
     em
@@ -501,6 +545,7 @@ pub fn new_em(link: Link) -> Em:
         cells: {},
         slots: {},
         static_cells: {},
+        kept: {},
         param_vals: {},
         frame: .None,
         cell_slots: {},
@@ -509,7 +554,6 @@ pub fn new_em(link: Link) -> Em:
         entered: [],
         census_of: {},
         census: box(Census::none()),
-        by_value: {},
         moved: new_dense(),
         appended: new_dense(),
         loans: new_dense(),
@@ -546,7 +590,6 @@ pub fn new_em(link: Link) -> Em:
         short_uses: {},
         copy_reasons: {},
         loans_of: {},
-        rooted: {},
         homes: Homes::new(),
         counted_bodies: {},
         settled: {},
@@ -646,7 +689,9 @@ impl Em:
     pub fn function(&mut self, inst: Inst, calls_cold: bool) -> Result[void, string]:
         let .Some(at) = inst.body else:
             return .Err("no body")
-        self.b = self.body(at)?
+        let .Some(b) = self.bodies.get(&at).copied() else:
+            return .Err("a malformed body")
+        self.b = b
         self.body_at = at
         self.facts = self.facts_of[&at]
         self.census = self.census_of[&at]
@@ -657,12 +702,8 @@ impl Em:
         # last, which a function with row parameters takes too.
         made_by := self.facts.made_by[usize(self.sub)]
         let mut calls = inst.calls
-        # The one call of a function reference's body has no number in the
-        # request ([`Inst.calls`]).
         match calls.remove(&NONE):
-            .Some(target) =>
-                at := self.b.tags.iter().position(fn(t): *t == tag.CALL).unwrap_or(0)
-                calls[u32(at)] = target
+            .Some(target) => calls[linked.call_at(&*self.b, NONE)] = target
             .None => pass
         for (i, target) in &mut calls:
             match target:
@@ -699,13 +740,7 @@ impl Em:
             state.states = {}
             state.ranges = {}
         self.susp = state
-        # An item's own function that keeps no frame passes more by value.
-        plain := (
-            inst.flags & SUSPENDS == 0
-            || inst.flags & ROOT != 0 && inst.flags & HELD == 0 && !points
-        )
-        rows := settle(self, plain)
-        cell.plan(self, &rows, suspending && points)?
+        cell.plan(self, suspending && points)?
         self.locals.clear()
         self.homes = Homes::new()
         for l in &plocals:
@@ -978,38 +1013,51 @@ impl Em:
                 part := if paths.len() == ls.len(): paths[k] else: "$k"
                 self.code.f.name_local(ls[k], "\$$l.$part")
 
-    ## Body `at` of the request, read once for the instances that share it.
-    fn body(&mut self, at: u32) -> Result[*Body, string]:
-        match self.bodies.get(&at):
-            .Some(b) => return .Ok(*b)
-            .None => pass
+    ## Reads body `at` of the request for `asks`, the functions that the link
+    ## makes from it.
+    fn read_body(&mut self, at: u32, asks: &List[Ask]) -> Result[void, string]:
         let .Some(read) = self.link.take_body(at) else:
             return .Err("a malformed body")
-        let b: *Body = box(read)
+        self.add_body(at, read, asks)
+
+    fn add_body(&mut self, at: u32, b: Body, asks: &List[Ask]) -> Result[void, string]:
+        let mut b = b
+        # Why the ownership passes copied, which they decided on this body.
+        if self.link.on(CHECKED) || self.link.on(ORIGINS):
+            counts := self.link.sites.counts(at, &b)
+            quiet := self.link.sites.quiet(at, &b)
+            found := copied.reasons(&mut self.link.cx, &b, &*counts, &*quiet)
+            self.copy_reasons[at] = box(found)
+        linked.run(&mut self.link, at, &mut b, asks)?
         self.know(at, b)
-        .Ok(b)
+        .Ok(())
 
     # Keeps `b` as body `at` with what it says of itself.
-    fn know(&mut self, at: u32, b: *Body) -> void:
-        f := facts(&*b)
-        let mut found = census(&mut self.link.cx, &*b, &f)
-        found.blocks = holds_blocks(&mut self.link.cx, &*b)
+    fn know(&mut self, at: u32, b: Body) -> void:
+        f := facts(&b)
+        let mut found = census(&mut self.link.cx, &b, &f)
+        found.blocks = holds_blocks(&mut self.link.cx, &b)
         self.census_of[at] = box(found)
         self.facts_of[at] = box(f)
         self.steps += u64(b.len())
-        self.bodies[at] = b
+        self.bodies[at] = box(b)
 
-    ## Makes `b` body `at`, one the stage made and the request does not hold.
-    pub fn lend_body(&mut self, at: u32, b: Body) -> void:
+    ## The unit of `inst`, whose body `b` the stage made and the request does
+    ## not hold. Nothing reads that body after it.
+    pub fn made(&mut self, inst: Inst, b: Body) -> Result[Unit, string]:
+        at := inst.body.unwrap_or(NONE)
         self.link.sites.counts_nothing(at)
-        self.know(at, box(b))
+        self.add_body(at, b, &[Ask { inst: &inst, cold: false }])?
+        made := self.instance(inst, .None)
+        self.drop_body(at)
+        made
 
     ## How many bodies it holds.
     pub fn held_bodies(&self) -> usize:
         self.bodies.len()
 
     ## Forgets body `at` and all that is known of it.
-    pub fn drop_body(&mut self, at: u32) -> void:
+    fn drop_body(&mut self, at: u32) -> void:
         _ := self.bodies.remove(&at)
         _ := self.facts_of.remove(&at)
         _ := self.census_of.remove(&at)
@@ -1018,7 +1066,6 @@ impl Em:
         _ := self.copy_reasons.remove(&at)
         self.link.sites.forget(at)
         _ := self.loans_of.remove(&at)
-        _ := self.rooted.remove(&at)
         _ := self.counted_bodies.remove(&at)
         _ := self.settled.remove(&at)
 
@@ -1078,12 +1125,6 @@ impl Em:
         if b.phase != ELABORATED && b.phase != LOWERED:
             return .Err("an unelaborated body")
         self.retyped.clear()
-        named := self.link.on(CHECKED) || self.link.on(ORIGINS)
-        if named && !self.copy_reasons.contains_key(&self.body_at):
-            counts := self.link.sites.counts(self.body_at, &*b)
-            quiet := self.link.sites.quiet(self.body_at, &*b)
-            found := copied.reasons(&mut self.link.cx, &*b, &*counts, &*quiet)
-            self.copy_reasons[self.body_at] = box(found)
         rows := self.facts.rows[usize(self.sub)].clone()
         self.steps += u64(rows.len())
         for i in &rows:
@@ -2235,8 +2276,7 @@ tests:
             root := b.close_block(mark, read, u32(I32_TY), NONE)
             let mut body = b.close(root, &[])
             body.phase = LOWERED
-            em.lend_body(1, body)
-            made := em.instance(Inst::of_body("reads", 1, u32(I32_TY)), .None).unwrap()
+            made := em.made(Inst::of_body("reads", 1, u32(I32_TY)), body).unwrap()
             named := [for i in &made.main.body => i.text()].join(" ")
             assert_equal(made.globals.len(), if known: 0 else: 1, named)
             assert_equal(named.contains("I32Const 12"), known, named)

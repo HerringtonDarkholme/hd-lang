@@ -223,6 +223,7 @@ what the spec names as intrinsic or what only it can build.
 | --- | --- |
 | this design | `docs/compiler/wasm.md` §23 |
 | the backend up to units: layouts and emission from TIR | `selfhost/src/emit` (§23.44) |
+| what a link decides about a body, written into its copy as TIR | `selfhost/src/memory`, run by `selfhost/src/emit/linked.hd` |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
 | `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
@@ -1165,7 +1166,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   stands at its sub-body's root and lowers in the prologue (a suspending
   body's in its cold constructor); a shared capture's arrives in the
   environment. The local's row names the kind (heap, frame slot or
-  static, as `emit/settle.hd` leaves it), so every use reads the local with no
+  static, as `memory/by_value.hd` leaves it), so every use reads the local with no
   test (`Em::cell_of`), and the declaration only fills the payload. A
   `Box` in a loop ends the last round's box, or the value in a slot, when
   its declaration overwrites it. When a return, break, continue or await
@@ -1183,7 +1184,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   rustc's elaboration gives a flag only to a moved path: elsewhere the value
   is whole or gone. Then the slot has no flag, or the root's alone where its
   `Box` or its declaration may leave it unfilled, and its release is that of
-  the value in place.
+  the value in place. The local's storage row says which flags there are
+  (`selfhost/src/memory/flags.hd`), once a link knows which rows stay.
 - **A reference at its local's last access**. `&x`, the
   address of cell local `x`'s cell with no field path, takes the local's
   count of the cell where move's rule 4 marks it (`Ref take`,
@@ -2684,7 +2686,7 @@ frame on the **local stack** instead.
   cancellation too. An await of a trait value's method builds a cold
   frame that counts the reference, which would count the caller's frame
   through the page table, so its locals keep their cells
-  (`selfhost/src/emit/settle.hd`). A body called directly runs with no
+  (`selfhost/src/memory/by_value.hd`). A body called directly runs with no
   frame until it suspends, so its first slot store makes the frame
   (`Em::own_frame`). The invocation owns that frame until a suspension or
   a cancellation hands it out, when the frame takes its count of the
@@ -2812,15 +2814,15 @@ dev builds keep the address at a call; the inliner's by-value binding
   every piece of glue (vtable slots, map key operations,
   host codecs) call the plain instance, which keeps the address; the link
   drops it when nothing calls it.
-- **The caller.** Before it writes a function, the emitter finds each such
-  argument (`selfhost/src/emit/settle.hd`): a `Ref` passed to a parameter
-  the callee instance's mark (`defaults::promoted(mask)`) takes by value.
-  It leaves out the storage row of a local only
-  such `Ref`s lend, so it lives in Wasm locals. The emitter types it as
-  its referent and emits it as a read of its place. A plain function also reads
-  the value for the primitive comparisons it lowers itself (`eq`, `cmp`,
-  `partial_cmp` on a promotable referent), which load the referent
-  anyway.
+- **The caller.** Once a link knows its callees, a pass over its copy of the
+  body (`selfhost/src/memory/by_value.hd`) finds each such argument: a `Ref`
+  passed to a parameter the callee instance's mark
+  (`defaults::promoted(mask)`) takes by value. It becomes a `Read` of its
+  place, a `borrow`, or a `move` where the `Ref` took its local's count. A
+  local that no other `Ref` lends loses its storage row, so it lives in Wasm
+  locals. A plain function also reads the value for the primitive comparisons
+  it lowers itself (`eq`, `cmp`, `partial_cmp` on a promotable referent),
+  which load the referent anyway.
 - **The inliner.** Every build copies an ordinary callee that takes
   references when each referent is one a promoted copy takes
   (`lent_referent`, counted parts allowed) and the copy only reads

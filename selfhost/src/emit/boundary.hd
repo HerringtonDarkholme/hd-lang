@@ -16,7 +16,7 @@ use pkg.emit.layout.{COUNTED, Cx, INPUT_OWNED, INPUT_TRANSFER, TRACKED}
 use pkg.emit.own.{input_transfers, stated_reason}
 use pkg.emit.sym.Reason
 use pkg.own.shape.{is_borrow, is_borrowed_coercion}
-use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, READ_MOVE, REF_TAKES, S_ONCE, is_const}
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, READ_MOVE, S_ONCE, is_const}
 use pkg.tir.count.{AT_ENTRY, PART_LOCAL}
 use pkg.tir.facts.shares
 use pkg.tir.tag
@@ -244,11 +244,6 @@ pub fn plan(
     sub := em.sub
     for x in &census.lends[usize(sub)]:
         em.loans[*x] = true
-    # An argument passed by value lends a value with a count, unless it takes
-    # its local's.
-    for (x, target) in &em.by_value.clone():
-        if b.b[usize(*x)] & REF_TAKES == 0 && em.needs_drop(*target):
-            em.loans[*x] = true
     let mut owned: Map[u32, bool] = {}
     for l in &em.facts.exits[usize(sub)]:
         owned[*l] = true

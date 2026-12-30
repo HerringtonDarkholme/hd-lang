@@ -1,0 +1,100 @@
+## What the link decides about a body, written into the link's own copy of it.
+##
+## A stored body is the same in every program, so it cannot say what only a
+## link knows: which callee takes an argument by value, or which function keeps
+## no frame. The link reads its own copy of each body, and the passes here put
+## those facts there as TIR before any code is made from it, as LLVM's link-time
+## passes rewrite the module that they merged and leave its bitcode files alone.
+## A backend then only translates.
+##
+## Each body is read with every function that the link makes from it at hand,
+## and no two of them are one sub-body: a body that the link makes two of from
+## one is read again for the second. So a pass may write what one function's
+## calls say into that function's rows. A pass keeps the number of each
+## instruction, by which the request names calls and loans.
+##
+## Cost: each pass is linear in the body and in the calls asked of it.
+use pkg.emit.request.{HELD, Inst, Link, PROMOTE_ARGS, ROOT, SUSPENDS}
+use pkg.memory.by_value
+use pkg.memory.by_value.Takes
+use pkg.memory.flags
+use pkg.memory.verify.check
+use pkg.tir.body.Body
+use pkg.tir.tag
+use pkg.tir.topo.subs
+use pkg.types.intern.NONE
+
+## What the link asks of one function of a body.
+pub struct Ask['a]:
+    pub inst: &'a Inst
+    ## It makes the one cold call of a suspending item, or an adapter's call
+    ## of another: a plain function.
+    pub cold: bool
+
+## Runs the passes on `b`, the link's copy of its body `at`, whose functions
+## are `asks`.
+pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[void, string]:
+    if link.verifies() && twice(asks):
+        return .Err("two functions of one sub-body")
+    let (calls, awaits) = (takes(link, b, asks), counting(b, asks))
+    by_value.run(&mut link.cx, b, &calls, &awaits)?
+    flags.run(&mut link.cx, b)
+    if link.verifies():
+        match check(&mut link.cx, b):
+            .Some(why) => return .Err("a pass of the link: $why")
+            .None => pass
+    .Ok(())
+
+# The calls of `asks` that may take an argument by value: of a promoted copy,
+# or of an operation that only reads what its operands refer to, in an item's
+# own function that keeps no frame over a wait.
+fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> List[Takes]:
+    let mut out: List[Takes] = []
+    for ask in asks:
+        flags := ask.inst.flags
+        plain := flags & SUSPENDS == 0 || flags & (ROOT | HELD) == ROOT
+        reads := ask.inst.sub == 0 && plain && link.on(PROMOTE_ARGS)
+        for (i, target) in &ask.inst.calls:
+            call := call_at(b, *i)
+            let .Some(c) = target.call() else:
+                continue
+            if b.tags[usize(call)] != tag.CALL:
+                continue
+            match &c.kind:
+                .Instance(at) =>
+                    args := link.callees[usize(at)].promoted
+                    if args != 0:
+                        out.push(Takes { call, args, promoted: true })
+                .Builtin(_, _, args, _) if reads && args != 0 =>
+                    out.push(Takes { call, args, promoted: false })
+                _ => pass
+    out
+
+## The instruction that the request calls `i`: the one call of a function
+## reference's body has no number there ([`Inst.calls`]).
+pub fn call_at(b: &Body, i: u32) -> u32:
+    if i != NONE: i else: u32(b.tags.position(fn(t): *t == tag.CALL).unwrap_or(0))
+
+# The awaits of the body's own function that reach no known body.
+fn counting(b: &Body, asks: &List[Ask]) -> List[u32]:
+    if b.storage.is_empty() || !b.tags.contains(&tag.AWAIT):
+        return []
+    let .Some(own) = asks.find(fn(a): a.inst.sub == 0) else:
+        return []
+    sub := subs(b)
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] != tag.AWAIT || sub[i] != 0:
+            continue
+        match own.inst.calls.get_ref(&u32(i)).and_then(fn(t): t.call()).map(fn(c): &c.kind):
+            .Some(.Instance(_)) => pass
+            _ => out.push(u32(i))
+    out
+
+# Whether two of `asks` are one sub-body.
+fn twice(asks: &List[Ask]) -> bool:
+    let mut seen: Map[u32, bool] = {}
+    for a in asks:
+        if seen.insert(a.inst.sub, true).is_some():
+            return true
+    false

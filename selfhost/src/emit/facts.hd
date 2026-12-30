@@ -36,16 +36,6 @@ pub struct Facts:
     pub declared: List[u32]
     ## The locals whose drop flags a sub-body's statements write.
     pub flagged: Map[(u32, u32), bool]
-    ## The locals of which some drop flag names a part, so that part may be
-    ## gone while the rest is there.
-    pub split: Map[u32, bool]
-    ## The locals whose cell may be left with no value in it: one its `Box`
-    ## starts empty, or that its declaration gives none.
-    pub unfilled: Map[u32, bool]
-    ## The locals of whose own flags a `CellFlag` reads one.
-    pub asked: Map[u32, bool]
-    ## The locals some part of which is moved out.
-    pub opened: Map[u32, bool]
     ## Whether some use takes a value whole, not a part of it by a path of
     ## fields and variants or its tag (`drop_flags::part_read_only`).
     pub whole: List[bool]
@@ -103,10 +93,6 @@ pub fn facts(b: &Body) -> Facts:
         stored: List::filled(b.local_ty.len(), false),
         declared: List::filled(b.local_ty.len(), NONE),
         flagged: {},
-        split: {},
-        unfilled: {},
-        asked: {},
-        opened: {},
         whole: List::filled(b.len(), false),
         operands: List::filled(b.len() + b.consts.len(), 0),
         last_user: List::filled(b.len(), NONE),
@@ -203,35 +189,10 @@ pub fn facts(b: &Body) -> Facts:
         if t == tag.FLAG_SET || t == tag.FLAG_CLEAR:
             p := view(b, b.a[i])
             match p.root:
-                .Local(l) =>
-                    f.flagged[(f.sub[i], l)] = true
-                    if !p.whole() && !p.has_deref(b):
-                        f.split[l] = true
+                .Local(l) => f.flagged[(f.sub[i], l)] = true
                 _ => pass
-        else if t == tag.READ && b.b[i] == READ_MOVE:
-            p := view(b, b.a[i])
-            match p.root:
-                .Local(l) =>
-                    if !p.whole() && !p.has_deref(b):
-                        f.opened[l] = true
-                _ => pass
-        else if t == tag.INTRINSIC:
-            match b.cell_flag_place(i):
-                .Some((_, word)) =>
-                    p := view(b, word)
-                    match p.root:
-                        .Local(l) =>
-                            if !p.has_deref(b):
-                                f.asked[l] = true
-                        _ => pass
-                .None => pass
-        else if t == tag.BOX:
-            if b.b[i] & BOX_EMPTY != 0:
-                f.unfilled[b.a[i]] = true
         else if t == tag.STORE:
             l := whole_local(b, i)
-            if l != NONE && b.b[i] == NONE:
-                f.unfilled[l] = true
             if l == NONE || f.declared[usize(l)] != NONE || b.local_flags[usize(l)] & L_PARAM != 0:
                 continue
             if !captured.contains_key(&(f.sub[i], l)):
@@ -394,30 +355,3 @@ tests:
             # The outer body has its block and the closures it makes.
             assert_equal(f.rows[0].len(), usize(n) + 1)
             assert_equal(listed + f.rows[0].len(), 2 * usize(n) + 1)
-
-    it("a local is split where a flag names a part of it, not what it refers to"):
-        fn split(at: u32, proj: List[Proj]) -> (bool, bool):
-            let mut t = builder(0, KIND_FN)
-            for _ in 0..2:
-                _ := t.local(u32(STRING), NONE, 0, NONE)
-            block := t.open_block()
-            _ := t.emit(tag.FLAG_CLEAR, t.place(&Place { root: .Local(at), proj }), 0, VOID, NONE)
-            t.body.sub_root[0] = t.close_block(block, NONE, VOID, NONE)
-            f := facts(&t.body)
-            (f.split.contains_key(&at), f.flagged.contains_key(&(0, at)))
-        assert_equal(split(1, [.Field(0)]), (true, true))
-        assert_equal(split(1, []), (false, true))
-        assert_equal(split(1, [.Deref, .Field(0)]), (false, true))
-
-    it("a slot is unfilled where its box starts empty or its declaration gives nothing"):
-        fn unfilled(row: u8, word: u32) -> bool:
-            let mut t = builder(0, KIND_FN)
-            l := t.local(u32(STRING), NONE, 0, NONE)
-            block := t.open_block()
-            at := if row == tag.BOX: l else: t.place(&Place { root: .Local(l), proj: [] })
-            _ := t.emit(row, at, word, VOID, NONE)
-            t.body.sub_root[0] = t.close_block(block, NONE, VOID, NONE)
-            facts(&t.body).unfilled.contains_key(&l)
-        assert(unfilled(tag.BOX, BOX_EMPTY))
-        assert(!unfilled(tag.BOX, 0))
-        assert(unfilled(tag.STORE, NONE))

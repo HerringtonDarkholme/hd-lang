@@ -811,6 +811,13 @@ statement is that an LLVM backend could lower it as written.
   flag is a `bool` local or cell slot that TIR reads (`own::drop_flags`);
   the backend reads none. Every move of a place is followed, past its
   counts, by its `Empty`, so the backend moves nothing.
+- **The link's own copy** ([linked.hd](../../selfhost/src/emit/linked.hd)).
+  A stored body is the same in every program, so it holds nothing that only
+  a link knows, as which callee takes an argument by value. The link reads
+  a copy of each body once, and runs its passes there with every function
+  it makes from the body at hand. They keep instruction numbers and write
+  their facts as TIR, as LLVM's link-time passes rewrite the merged module
+  and not its files.
 - **Layout** is `pkg.emit.layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([layout.hd](../../selfhost/src/emit/layout.hd)).
