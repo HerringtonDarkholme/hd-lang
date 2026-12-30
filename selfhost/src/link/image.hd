@@ -1,0 +1,389 @@
+## The linked program of a native build (`pkg.low.program`), whose numbers are
+## settled (`pkg.link.number`): what the machine code backend and its engine take
+## in place of Wasm. Its functions stay in the low-level IR, and what each names
+## is a row of numbers beside its code.
+##
+## Go's linker takes such a form from its compiler too (`cmd/internal/goobj`).
+##
+## Cost: linear in the program, mostly in block copies.
+use pkg.emit.code.{F32, F64, I32, I64, V128}
+use pkg.emit.encode.class
+use pkg.link.data.STATIC_BASE
+use pkg.link.number.{Settled, Start}
+use pkg.link.write.{Numbered, Outside, What}
+use pkg.low.program.{
+    ADD_32,
+    ADD_64,
+    BOUNDED,
+    BYTES,
+    CHANGES,
+    CODE,
+    CODES,
+    CODE_ROW,
+    CONST_32,
+    CONST_64,
+    CONST_F32,
+    CONST_F64,
+    CONST_VECTOR,
+    DATA,
+    ELEMENTS,
+    EXPORTS,
+    FUNCTION,
+    FUNCTIONS,
+    GLOBAL,
+    GLOBALS,
+    HELD,
+    IMPORTS,
+    ITEMS,
+    KNOWN,
+    MEMORIES,
+    MEMORY,
+    Making,
+    NONE,
+    NUMBER,
+    Numbers,
+    PARTS,
+    REFERS,
+    REFER_ROW,
+    SIGNATURE,
+    SIGNATURES,
+    STEPPED,
+    STEPS,
+    STEP_ROW,
+    TABLE,
+    TABLES,
+    TEXT,
+    VARIABLE,
+    WIDE,
+    making,
+    program_at,
+}
+use pkg.wasm_opt.ins.word
+use pkg.wasm_opt.object.{Object, Reloc}
+
+## The functions of a program that is being written.
+pub struct Bodies:
+    to: Making
+    ## Where the locations of the next function count from: each has a place for
+    ## each of its names, and one more, so that no two functions start at one.
+    next: u32 = 0
+    ## Where those of each do.
+    pub starts: List[u32] = []
+
+pub fn bodies() -> Bodies:
+    Bodies { to: making() }
+
+fn low(bits: u64) -> u32:
+    u32(bits & 0xFFFF_FFFF)
+
+fn high(bits: u64) -> u32:
+    u32(bits >> 32)
+
+# The row of what the relocation `r` names.
+fn name[N < Numbered](r: &Reloc, by: &mut N) -> List[u32]:
+    match r.ins:
+        .Call(to, _) => [FUNCTION, by.function(to), 0]
+        .CallCount(count, _) => [FUNCTION, by.function(count.to), 0]
+        .GlobalGet(g) => [HELD, by.global(g), 0]
+        .GlobalSet(g) => [GLOBAL, by.global(g), 0]
+        .Static(at) => [NUMBER, by.address(&at), 0]
+        .Static64(at) => [NUMBER, by.address(&at._0), by.address(&at._1)]
+        .CallIndirect(signature, _) => [SIGNATURE, by.ty(signature), 0]
+        .VTable(k) => [NUMBER, by.vtable(k), 0]
+        .Op(_) => [NUMBER, low(word(&r.ins)), high(word(&r.ins))]
+        i => [NUMBER, by.slot(&i).wrapping_add(r.plus), 0]
+
+## The rows of what the function `o` names, with the numbers that `by` has.
+pub fn names[N < Numbered](o: &Object, by: &mut N) -> List[u32]:
+    let mut out: List[u32] = List::with_capacity(3 * o.relocs.len())
+    for (k, r) in o.relocs.iter().enumerate():
+        row := name(r, by)
+        if k > 0 && o.relocs[k - 1].at == r.at:
+            # A piece of a later module's data: so far from where that lies.
+            last := out.len() - 1
+            out[last] = row[1]
+        else:
+            out.extend(row)
+    out
+
+impl Bodies:
+    ## Adds a function in the low-level IR and the rows of what it names.
+    pub fn low(&mut self, code: &List[u8], names: &List[u32]) -> void:
+        self.to.row(REFERS, names)
+        self.add(code, 0, code.len(), u32(names.len() / REFER_ROW))
+
+    ## Adds a function in Wasm.
+    pub fn wasm(&mut self, code: &List[u8]) -> void:
+        self.add(code, 0, code.len(), NONE)
+
+    # Adds the function whose code is from `from` up to `to` of `bytes`, and which has
+    # `names` names.
+    fn add(&mut self, bytes: &List[u8], from: usize, to: usize, names: u32) -> void:
+        at := self.to.bytes(CODE, bytes, from, to)
+        size := u32(to - from)
+        self.to.row(CODES, &[at, size, self.next, names])
+        self.starts.push(self.next)
+        self.next += if names == NONE: size else: names + 1
+
+    # The text `s`, as the place and the size that a row has.
+    fn text(&mut self, s: &string) -> List[u32]:
+        bytes := s.to_utf8()
+        [self.to.bytes(TEXT, &bytes, 0, bytes.len()), u32(bytes.len())]
+
+    # One thing that the program has from the outside.
+    fn import(&mut self, of: &Outside) -> void:
+        let mut row = self.text(&of.module)
+        row.extend(self.text(&of.name))
+        row.push(
+            match of.what:
+                .Function(ty) =>
+                    self.to.row(FUNCTIONS, &[ty])
+                    FUNCTION
+                .Table =>
+                    self.to.row(TABLES, &[0, 0, 0, 0, 0])
+                    TABLE
+                .Memory(flags, least, most) =>
+                    self.to.row(MEMORIES, &[flags, least, 0, most, 0])
+                    MEMORY
+                .Variable(ty, changes) =>
+                    head := u32(class(ty)) | (if changes: CHANGES else: 0)
+                    self.to.row(GLOBALS, &[head, 0, 0])
+                    GLOBAL
+        )
+        self.to.row(IMPORTS, &row)
+
+    # How a variable of the program's own starts; `data` is the one with the
+    # place of its data, if an address counts from there.
+    fn variable(&mut self, start: &Start, data: u32?, memory64: bool) -> void:
+        let op = if start.ty == I32:
+            CONST_32
+        else if start.ty == I64:
+            CONST_64
+        else if start.ty == F32:
+            CONST_F32
+        else if start.ty == F64:
+            CONST_F64
+        else:
+            STEPPED
+        let (a, b) = (
+            low(start.bits),
+            if start.ty == I64 || start.ty == F64: high(start.bits) else: 0
+        )
+        let mut steps: List[u32] = []
+        if start.ty == V128:
+            steps = [CONST_VECTOR, a, high(start.bits), CONST_VECTOR, 0, 0]
+        match data:
+            .Some(data) if start.address =>
+                past := start.bits - u64(STATIC_BASE)
+                let (number, add) = if memory64: (CONST_64, ADD_64) else: (CONST_32, ADD_32)
+                steps = [VARIABLE, data, 0, number, low(past), high(past), add, 0, 0]
+            _ => pass
+        if !steps.is_empty():
+            op = STEPPED
+            a = u32(self.to.size(STEPS) / (4 * STEP_ROW))
+            b = u32(steps.len() / STEP_ROW)
+            self.to.row(STEPS, &steps)
+        head := u32(class(start.ty)) | (if start.changes: CHANGES else: 0) | (op << 16)
+        self.to.row(GLOBALS, &[head, a, b])
+
+    ## The whole program, whose functions are all added: `imports` is what it has
+    ## from the outside, and `data` the variable with the place of a later module's
+    ## data.
+    pub fn program(
+        self,
+        s: &Settled,
+        imports: &List[Outside],
+        data: u32?,
+        threads: bool,
+        memory64: bool,
+    ) -> Result[List[u8], string]:
+        let mut out = self
+        n := &s.numbers
+        let mut numbers = Numbers {}
+        let mut signatures: List[List[u32]] = []
+        for (params, results) in &n.types:
+            let mut types = [for ty in params => class(*ty)]
+            back := [for ty in results => class(*ty)]
+            number := numbers.of(types.clone(), back.clone())?
+            types.extend(back)
+            at := out.to.bytes(TEXT, &types, 0, types.len())
+            signatures.push([at, u32(params.len()), u32(results.len()), number])
+            out.to.row(SIGNATURES, &signatures[signatures.len() - 1])
+        for of in imports:
+            out.import(of)
+        out.to.row(FUNCTIONS, &n.functions.slice(s.imports.len(), n.functions.len()))
+        match s.table:
+            .Some((length, fixed)) =>
+                most := if fixed: length else: 0
+                out.to.row(TABLES, &[if fixed: BOUNDED else: 0, length, 0, most, 0])
+            .None => pass
+        # The heap and the exchange buffer, which a later module has from the first.
+        if data.is_none():
+            if !threads:
+                wide := if memory64: WIDE else: 0
+                out.to.row(MEMORIES, &[wide, s.memory.pages, 0, 0, 0])
+            out.to.row(MEMORIES, &[0, 1, 0, 0, 0])
+        for start in &s.starts:
+            out.variable(start, data, memory64)
+        for export in &s.exports:
+            let mut row = out.text(&export.name)
+            row.extend([export.kind, export.index])
+            out.to.row(EXPORTS, &row)
+        out.to.start = s.start.unwrap_or(NONE)
+        # Those that the outside knows, by number, each once.
+        let mut known: List[bool] = List::filled(n.functions.len(), false)
+        for k in 0..s.imports.len():
+            known[k] = true
+        for export in &s.exports:
+            if export.kind == FUNCTION:
+                known[export.index] = true
+        for start in s.start:
+            known[start] = true
+        for k in 0..known.len():
+            if known[k]:
+                of := &signatures[n.functions[k]]
+                out.to.row(KNOWN, &[u32(k), of[0], of[1], of[2]])
+        if !n.slots.is_empty():
+            out.to.row(
+                ELEMENTS,
+                &[1 | (CONST_32 << 16), 0, n.table_start, 0, 0, u32(n.slots.len())],
+            )
+            for function in &n.slots:
+                out.to.row(ITEMS, &[*function, signatures[n.functions[*function]][3]])
+        out.data(&s.layout.bytes, &s.segments, data, threads, memory64)
+        .Ok(out.to.done())
+
+    # Adds the static data in `segments` of `bytes`, as [`data_rows`] says.
+    fn data(
+        &mut self,
+        bytes: &List[u8],
+        segments: &List[(usize, usize)],
+        data: u32?,
+        threads: bool,
+        memory64: bool,
+    ) -> void:
+        for row in data_rows(segments, data, threads, memory64):
+            self.to.row(DATA, &row)
+        for (from, to) in segments:
+            _ := self.to.bytes(BYTES, bytes, from, to)
+
+# The rows of the static data in `segments`, whose bytes come one after the other.
+fn data_rows(
+    segments: &List[(usize, usize)],
+    data: u32?,
+    threads: bool,
+    memory64: bool,
+) -> List[List[u32]]:
+    let at: u32 = 0
+    let mut out: List[List[u32]] = []
+    for (from, to) in segments:
+        size := u32(to - from)
+        out.push(
+            match data:
+                .Some(data) => [1 | (VARIABLE << 16), 0, data, 0, at, size]
+                .None if threads => [0, 0, 0, 0, at, size]
+                .None =>
+                    op := if memory64: CONST_64 else: CONST_32
+                    [1 | (op << 16), 0, u32(from) + STATIC_BASE, 0, at, size]
+        )
+        at += size
+    out
+
+## A function that takes the place of another: which it is of those that the program
+## defines, its code, and the rows of what it names, if it is no Wasm.
+pub struct Fresh:
+    pub at: u32
+    pub code: List[u8]
+    pub names: List[u32]?
+
+## A number that a function names and that is another now: which function that is,
+## which of its names, and the number's words.
+pub struct Moved:
+    pub at: u32
+    pub name: u32
+    pub low: u32
+    pub high: u32
+
+## The program that is at `at` of `bytes`, with `fresh`, `moved` and the static data in
+## `segments` of `data` in place of what it had, and where the locations of each
+## function count from. `fresh` and `moved` are in the order of the functions.
+##
+## Cost: a step a function and one for each of these, and a copy of the bytes.
+pub fn changed(
+    bytes: &List[u8],
+    at: usize,
+    fresh: &List[Fresh],
+    moved: &List[Moved],
+    data: (&List[u8], &List[(usize, usize)]),
+    threads: bool,
+    memory64: bool,
+) -> (List[u8], List[u32]):
+    old := program_at(bytes, at)
+    let mut out = bodies()
+    out.to.start = old.start
+    for part in 0..PARTS:
+        if part != DATA && part != BYTES && part != CODES && part != REFERS && part != CODE:
+            let (from, size) = old.part(part)
+            _ := out.to.bytes(part, bytes, from, from + size)
+    codes := old.words(bytes, CODES)
+    code := old.part(CODE)._0
+    let refers = old.part(REFERS)._0
+    let (new, next) = (0usize, 0usize)
+    for k in 0..codes.len() / CODE_ROW:
+        row := CODE_ROW * k
+        count := codes[row + 3]
+        size := if count == NONE: 0 else: 4 * REFER_ROW * usize(count)
+        if new < fresh.len() && usize(fresh[new].at) == k:
+            f := &fresh[new]
+            match &f.names:
+                .Some(names) => out.low(&f.code, names)
+                .None => out.wasm(&f.code)
+            new += 1
+        else:
+            first := out.to.size(REFERS) / 4
+            _ := out.to.bytes(REFERS, bytes, refers, refers + size)
+            from := code + usize(codes[row])
+            out.add(bytes, from, from + usize(codes[row + 1]), count)
+            while next < moved.len() && usize(moved[next].at) == k:
+                name := first + REFER_ROW * usize(moved[next].name)
+                out.to.set(REFERS, name + 1, moved[next].low)
+                out.to.set(REFERS, name + 2, moved[next].high)
+                next += 1
+        refers += size
+    out.data(data._0, data._1, .None, threads, memory64)
+    (out.to.done(), out.starts)
+
+tests:
+    use std.testing.assert_equal
+
+    # A program of three functions, of which the second is in Wasm, and its data.
+    fn whole(
+        first: (List[u8], List[u32]),
+        last: u32,
+        data: (&List[u8], &List[(usize, usize)]),
+    ) -> (List[u8], List[u32]):
+        let mut out = bodies()
+        out.to.start = 1
+        _ := out.to.bytes(TEXT, &"name".to_utf8(), 0, 4)
+        out.low(&first._0, &first._1)
+        out.wasm(&[9, 9, 9])
+        out.low(&[3], &[FUNCTION, 0, 0, NUMBER, last, 0])
+        out.data(data._0, data._1, .None, false, false)
+        (out.to.done(), out.starts)
+
+    it("a changed program is the one that a link writes"):
+        let (was, starts) = whole(([1, 2], [NUMBER, 5, 0]), 7, (&[4, 5, 6], &[(0, 3)]))
+        assert_equal(starts, [0, 2, 5])
+        data := (&[4u8, 5, 6, 0, 7], &[(0usize, 2usize), (4, 5)])
+        let code: (List[u8], List[u32]) = (
+            [8, 8, 8, 8, 8],
+            [HELD, 2, 0, NUMBER, 5, 0, FUNCTION, 1, 0],
+        )
+        fresh := [Fresh { at: 0, code: code._0.clone(), names: .Some(code._1.clone()) }]
+        moved := [Moved { at: 2, name: 1, low: 11, high: 0 }]
+        # It may come after something else.
+        let mut file: List[u8] = [1, 2, 3]
+        file.extend(was)
+        made := changed(&file, 3, &fresh, &moved, data, false, false)
+        assert_equal(made._1.clone(), [0, 4, 7])
+        assert_equal(made, whole(code, 11, data))

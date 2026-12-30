@@ -1,8 +1,7 @@
 ## A checked Wasm file ([WebAssembly core, 5.5](https://webassembly.github.io/spec/core/binary/modules.html))
 ## to a program (`pkg.low.program`), whose functions keep their Wasm code.
 ##
-## The engine has validated the file, so nothing is checked again. What a section
-## of names says is not of that: one that is out of place names nothing.
+## The engine has validated the file, so nothing is checked again.
 ##
 ## Cost: one pass over the sections, and one copy of the code and the data.
 use std.num.Integer
@@ -26,8 +25,8 @@ use pkg.low.program.{
     KNOWN,
     MEMORIES,
     Making,
-    NAMES,
     NONE,
+    Numbers,
     SIGNATURES,
     STEPPED,
     STEPS,
@@ -36,7 +35,6 @@ use pkg.low.program.{
     TEXT,
     making,
 }
-use pkg.qbe.module.number_of
 
 # The type of a function, which a table holds.
 let FUNCREF: u8 = 0x70
@@ -105,6 +103,7 @@ struct File:
     to: Making
     # The signatures, each the three words of one and its number.
     signatures: List[List[u32]]
+    numbers: Numbers = Numbers {}
     # The signature of each function.
     functions: List[u32]
     # The functions of the file that the outside knows, but for its imports, in no
@@ -142,11 +141,8 @@ impl File:
     fn section(&mut self, id: u8, end: usize) -> void:
         match id:
             0 =>
-                name := self.r.name()
-                if name == "hd.counts".to_utf8():
+                if self.r.name() == "hd.counts".to_utf8():
                     _ := self.to.bytes(COUNTS, &self.r.bytes, self.r.at, end)
-                else if name == "name".to_utf8():
-                    self.names(end)
             # How much data there is, which the data says too.
             12 => pass
             8 =>
@@ -194,8 +190,13 @@ impl File:
         self.r.at = from
         let (at, _) = self.text()
         _ := self.text()
-        number := number_of(&params, &results)
-        row := [at, u32(params.len()), u32(results.len()), number]
+        let (count, back) = (u32(params.len()), u32(results.len()))
+        number := match self.numbers.of(params, results):
+            .Ok(number) => number
+            .Err(why) =>
+                self.wrong = .Some(why)
+                0
+        row := [at, count, back, number]
         self.to.row(SIGNATURES, &row)
         self.signatures.push(row)
 
@@ -322,40 +323,7 @@ impl File:
         from := self.r.at
         self.r.at += size
         at := self.to.bytes(CODE, &self.r.bytes, from, from + size)
-        self.to.row(CODES, &[at, u32(size), u32(from)])
-
-    # The functions' names, of the subsection 1.
-    fn names(&mut self, end: usize) -> void:
-        while self.r.at < end:
-            id := self.r.u8()
-            let .Some(size) = self.number_before(end) else:
-                return
-            part := self.r.at + size
-            if part > end:
-                return
-            if id == 1:
-                let .Some(count) = self.number_before(part) else:
-                    return
-                for _ in 0..count:
-                    let .Some(function) = self.number_before(part) else:
-                        return
-                    let .Some(size) = self.number_before(part) else:
-                        return
-                    if self.r.at + size > part || function >= self.functions.len():
-                        return
-                    at := self.to.bytes(TEXT, &self.r.bytes, self.r.at, self.r.at + size)
-                    self.to.row(NAMES, &[u32(function), at, u32(size)])
-                    self.r.at += size
-            self.r.at = part
-
-    # A number that ends before `end`.
-    fn number_before(&mut self, end: usize) -> usize?:
-        let last = self.r.at
-        while last < end && self.r.bytes[last] >= 0x80:
-            last += 1
-        if last >= end || last - self.r.at > 4:
-            return .None
-        .Some(self.r.index())
+        self.to.row(CODES, &[at, u32(size), u32(from), NONE])
 
 fn low(bits: u64) -> u32:
     u32(bits & 0xFFFF_FFFF)
@@ -399,8 +367,6 @@ tests:
             # (i64.const 5), then "ab" at 7, then "c"
             [10u8, 1, 4, 0, 0x42, 5, 0x0B],
             [11u8, 2, 0, 0x41, 7, 0x0B, 2, 0x61, 0x62, 1, 1, 0x63],
-            # Names of the functions 1 and 9, of which the second is none.
-            [0u8, 4, 0x6E, 0x61, 0x6D, 0x65, 1, 7, 2, 1, 1, 0x68, 9, 1, 0x69],
         ]:
             wasm.push(section[0])
             wasm.push(u8(section.len() - 1))
@@ -427,9 +393,6 @@ tests:
         code := rows(CODES)
         assert_equal(code.slice(0, 2), [0, 4])
         assert_equal(wasm[usize(code[2]) + 1], 0x42)
-        names := rows(NAMES)
-        assert_equal((names.len(), names[0]), (3, 1))
-        assert_equal(text(names[1], names[2]), [0x68])
         assert_equal(rows(TABLES), [BOUNDED, 3, 0, 9, 0])
         assert_equal(rows(MEMORIES), [WIDE, 1, 0, 0, 0])
         assert_equal(rows(GLOBALS), [0x7F | CHANGES, 0, 0, 0x7F, 0, 3])
@@ -439,10 +402,3 @@ tests:
         assert_equal(rows(ELEMENTS), [0x41_0001, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 2])
         assert_equal(rows(ITEMS), [1, signatures[3], NONE, 0, 1, signatures[3]])
         assert_equal(rows(DATA), [0x41_0001, 0, 7, 0, 0, 2, 0, 0, 0, 0, 2, 1])
-
-    it("a section of names that is cut names nothing"):
-        # (func), without a body, and the size of a part that is past the end.
-        let mut wasm: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0]
-        wasm.extend([0, 8, 4, 0x6E, 0x61, 0x6D, 0x65, 1, 0xFF, 0xFF])
-        made := program_of(wasm).unwrap()
-        assert_equal(program_at(&made, 0).words(&made, FUNCTIONS), [0])

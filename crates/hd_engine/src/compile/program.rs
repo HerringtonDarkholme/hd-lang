@@ -4,8 +4,6 @@
 //!
 //! cost: a row is read where it is.
 
-use hd_base::HashMap;
-
 use crate::{Error, Result};
 
 const MAGIC: [u8; 4] = *b"hdp1";
@@ -21,15 +19,13 @@ pub const ELEMENTS: usize = 6;
 pub const ITEMS: usize = 7;
 pub const DATA: usize = 8;
 pub const EXPORTS: usize = 9;
-pub const NAMES: usize = 10;
-pub const TEXT: usize = 11;
-pub const BYTES: usize = 12;
-/// This part and those after it are for the translation alone.
-const COUNTS: usize = 13;
-/// Rows of the types' place in `TEXT`, how many both are, and the number.
-const SIGNATURES: usize = 14;
+pub const TEXT: usize = 10;
+pub const BYTES: usize = 11;
+/// What the section of names of the module's file has.
+pub const NAMES: usize = 12;
+/// The parts after it are for the translation alone.
 pub const CODES: usize = 16;
-const PARTS: usize = 18;
+const PARTS: usize = 19;
 
 /// Where the sizes of the parts are, after which the parts come.
 const SIZES: usize = 12;
@@ -101,27 +97,20 @@ impl<'a> Program<'a> {
         Ok(std::str::from_utf8(self.slice(TEXT, at, size)?)?)
     }
 
-    /// Checks that a call through a table knows a type by its number, which is a
-    /// hash.
-    pub fn has_numbers(self) -> Result<()> {
-        let mut known: HashMap<u32, (u32, &[u8])> = HashMap::default();
-        for [at, params, results, number] in self.rows(SIGNATURES)? {
-            let all = params.checked_add(results).ok_or_else(cut)?;
-            let ty = (params, self.slice(TEXT, at, all)?);
-            if *known.entry(number).or_insert(ty) != ty {
-                return Err(Error::msg("two types of functions have one number"));
-            }
-        }
-        Ok(())
+    pub fn names(self) -> Result<&'a [u8]> {
+        self.part(NAMES)
     }
 
     /// The program without what only the translation reads, which its last
-    /// parts are.
-    pub fn without_code(self) -> Result<Vec<u8>> {
-        let kept = self.0.get(..self.place(COUNTS)?.start);
-        let mut out = kept.ok_or_else(cut)?.to_vec();
-        let sizes = out.get_mut(SIZES + 4 * COUNTS..HEAD);
-        sizes.ok_or_else(cut)?.fill(0);
+    /// parts are, and with `names`.
+    pub fn without_code(self, names: &[u8]) -> Result<Vec<u8>> {
+        let kept = self.place(NAMES)?.start;
+        let mut out = self.0.get(..kept).ok_or_else(cut)?.to_vec();
+        let sizes = out.get_mut(SIZES + 4 * NAMES..HEAD).ok_or_else(cut)?;
+        sizes.fill(0);
+        sizes[..4].copy_from_slice(&u32::try_from(names.len())?.to_le_bytes());
+        out.extend(names);
+        out.resize(out.len().next_multiple_of(4), 0);
         Ok(out)
     }
 }
@@ -147,48 +136,18 @@ mod tests {
         let whole = program(sizes);
         let of = Program::of(&whole).unwrap();
         assert_eq!(of.place(CODES).unwrap(), HEAD + 12..HEAD + 24);
-        let kept = of.without_code().unwrap();
-        assert_eq!(kept.len(), HEAD + 12);
-        assert_eq!(
-            Program::of(&kept).unwrap().rows::<3>(CODES).unwrap().len(),
-            0
-        );
+        let kept = of.without_code(b"names").unwrap();
+        assert_eq!(kept.len(), HEAD + 12 + 8);
+        let kept = Program::of(&kept).unwrap();
+        assert_eq!(kept.names().unwrap(), b"names");
+        assert_eq!(kept.rows::<3>(CODES).unwrap().len(), 0);
         for length in MAGIC.len()..HEAD + 12 {
             let cut = Program::of(&whole[..length]).unwrap();
-            assert!(cut.without_code().is_err(), "{length} bytes");
+            assert!(cut.without_code(b"").is_err(), "{length} bytes");
         }
         // A size that is past the end of all.
         let mut wrong = whole;
         wrong[SIZES..SIZES + 4].fill(0xFF);
-        assert!(Program::of(&wrong).unwrap().without_code().is_err());
-    }
-
-    #[test]
-    fn two_types_of_one_number_are_refused() {
-        // Two of nine parameters each, whose hash is the same.
-        let first = [0x7F, 0x7F, 0x7C, 0x7F, 0x7C, 0x7F, 0x7C, 0x7D, 0x7C];
-        let second = [0x7F, 0x7E, 0x7F, 0x7C, 0x7D, 0x7E, 0x7D, 0x7E, 0x7F];
-        let number = 2_125_357_361;
-        let of = |second: [u8; 9]| {
-            let mut sizes = [0; PARTS];
-            (sizes[TEXT], sizes[SIGNATURES]) = (18, 32);
-            let mut out = program(sizes);
-            out[HEAD..HEAD + 9].copy_from_slice(&first);
-            out[HEAD + 9..HEAD + 18].copy_from_slice(&second);
-            let rows = [0, 9, 0, number, 9, 9, 0, number].map(u32::to_le_bytes);
-            out[HEAD + 20..].copy_from_slice(rows.as_flattened());
-            out
-        };
-        assert!(Program::of(&of(first)).unwrap().has_numbers().is_ok());
-        assert!(Program::of(&of(second)).unwrap().has_numbers().is_err());
-        assert_eq!(number, hash(&first));
-    }
-
-    /// The number of a function's type with these parameters and no result.
-    fn hash(params: &[u8]) -> u32 {
-        let params = params
-            .iter()
-            .map(|ty| super::super::meta::value(*ty).unwrap());
-        crate::FuncType::of(params.collect(), Box::default()).number()
+        assert!(Program::of(&wrong).unwrap().without_code(b"").is_err());
     }
 }

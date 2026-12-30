@@ -164,7 +164,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
     }
     let mut base = replace(&mut l.base, .None)
     settled := settle(&mut l, &options)?
-    let mut linked = write(&l, settled, &options, base.as_mut())
+    let mut linked = write(&l, settled, &options, base.as_mut())?
     linked.entries = replace(&mut l.m.entries, [])
     match (base, replace(&mut input.keeps, .None)):
         (.Some(base), .Some((keys, head))) if !base.module.is_empty() =>

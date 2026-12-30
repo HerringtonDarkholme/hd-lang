@@ -152,7 +152,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin7");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin8");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.
@@ -276,7 +276,7 @@ impl Module {
         places: Box<[i32]>,
         parts: &[&[u8]],
     ) -> Result<Module> {
-        let rest = Program::of(program)?.without_code()?;
+        let rest = Program::of(program)?.without_code(b"")?;
         let meta = Meta::read(Program::of(&rest)?)?;
         let layout =
             Layout::new(&meta, places, 0).ok_or_else(|| Error::msg("the places are cut"))?;
