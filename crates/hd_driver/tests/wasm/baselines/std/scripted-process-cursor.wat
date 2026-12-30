@@ -16,7 +16,7 @@
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (param i32)))
   (import "fixture" "rt:panic'6" (func $rt:panic'6))
@@ -806,7 +806,7 @@
                   end
                   local.get $t19
                   local.get $t18
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $t19
                   global.get $heap_floor
                   i32.ge_u
@@ -1309,7 +1309,7 @@
                       end
                       local.get $t20
                       local.get $t21
-                      call $rt:bytes_mismatch
+                      call $bytes_mismatch
                       local.get $t20
                       global.get $heap_floor
                       i32.ge_u
@@ -1871,7 +1871,7 @@
                         i32.load $heap offset=4
                         local.get $t32
                         local.get $t20
-                        call $rt:bytes_mismatch
+                        call $bytes_mismatch
                         local.get $t21
                         i32.load $heap offset=4
                         i32.eq
@@ -3313,7 +3313,7 @@
                   end
                   local.get $t20
                   local.get $t19
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $t20
                   global.get $heap_floor
                   i32.ge_u
@@ -3816,7 +3816,7 @@
                       end
                       local.get $t1
                       local.get $t21
-                      call $rt:bytes_mismatch
+                      call $bytes_mismatch
                       local.get $t1
                       global.get $heap_floor
                       i32.ge_u
@@ -4378,7 +4378,7 @@
                         i32.load $heap offset=4
                         local.get $t35
                         local.get $t34
-                        call $rt:bytes_mismatch
+                        call $bytes_mismatch
                         local.get $t21
                         i32.load $heap offset=4
                         i32.eq
@@ -4711,7 +4711,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (param i32)))
   (import "fixture" "rt:panic'6" (func $rt:panic'6))
@@ -5793,7 +5793,7 @@
                   end
                   local.get $t19
                   local.get $t18
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $t19
                   global.get $heap_floor
                   i32.ge_u
@@ -6545,7 +6545,7 @@
                       end
                       local.get $t30
                       local.get $t29
-                      call $rt:bytes_mismatch
+                      call $bytes_mismatch
                       local.get $t30
                       global.get $heap_floor
                       i32.ge_u
@@ -7357,7 +7357,7 @@
                         end
                         local.get $t21
                         local.get $t5
-                        call $rt:bytes_mismatch
+                        call $bytes_mismatch
                         local.get $t21
                         global.get $heap_floor
                         i32.ge_u
@@ -9142,7 +9142,7 @@
                   end
                   local.get $t20
                   local.get $t19
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $t20
                   global.get $heap_floor
                   i32.ge_u
@@ -9894,7 +9894,7 @@
                       end
                       local.get $t31
                       local.get $t30
-                      call $rt:bytes_mismatch
+                      call $bytes_mismatch
                       local.get $t31
                       global.get $heap_floor
                       i32.ge_u
@@ -10706,7 +10706,7 @@
                         end
                         local.get $t21
                         local.get $t9
-                        call $rt:bytes_mismatch
+                        call $bytes_mismatch
                         local.get $t21
                         global.get $heap_floor
                         i32.ge_u
