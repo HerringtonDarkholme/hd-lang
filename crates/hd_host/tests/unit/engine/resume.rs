@@ -11,9 +11,8 @@ use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
 use hd_host::internals::Shared;
 use hd_host::{EngineConfig, HostIo, RunOptions};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
-use hd_stages::durable::{Kind, Row};
 
-use super::journaled::{Journal, Run, ended, of, replaying};
+use super::journaled::{Journal, Kind, Row, Run, ended, of, replaying};
 
 mod power_loss;
 mod time;

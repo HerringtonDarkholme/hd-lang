@@ -31,28 +31,16 @@
 // has not exited soon after (node.ts `exitPast`).
 //
 // One JSON line per result record (cases.ts) goes to standard output.
-import { readFileSync, writeSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { exitPast } from "./node.ts";
+import { writeWhole } from "./pipe.ts";
 import { configureSignalRelay } from "./signals.ts";
 import { configOf, prestart, supervise } from "./test-run.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
 
-// Writes all of `text` to standard output. A pipe takes a long line, such
-// as one with many frames, in several writes, and refuses a write while
-// it is full.
 function writeOut(text: string): void {
-  const buf = Buffer.from(text);
-  let at = 0;
-  while (at < buf.length) {
-    try {
-      at += writeSync(1, buf, at, buf.length - at);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EAGAIN") {
-        throw error;
-      }
-    }
-  }
+  writeWhole(1, Buffer.from(text));
 }
 
 // The exit status of a Node older than the run's `node`, the repository

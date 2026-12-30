@@ -65,6 +65,9 @@ static THREAD Fix *fix;
 static THREAD size_t nfix, capfix;
 static THREAD uint *adr;  /* of the blocks */
 static THREAD size_t capadr;
+static THREAD uint *stub; /* arm64: of a cold block, the number of its stub, or 0 */
+static THREAD size_t capstub;
+static THREAD uint nstub;
 static THREAD size_t rel0; /* its first relocation */
 static THREAD size_t loc0; /* and location */
 static THREAD uint locframed; /* QBE_FRAMED or 0 */
@@ -357,17 +360,29 @@ fraglen(Frag *f, uint a)
 	}
 }
 
+static int
+iscond(Frag *f)
+{
+	return f->type == FJcc || f->type == FCbz || f->type == FTbz;
+}
+
 /* Give every jump the shortest form that reaches.  They all start
  * short, and a jump that became far stays so: each pass but the last
  * makes one far, and in practice two or three passes are enough.
  * After MaxPass of them the other jumps become far too. Those from one
- * part of the function to the other are far. len is of the two parts. */
+ * part of the function to the other are far. len is of the two parts.
+ *
+ * On arm64 a conditional jump has no relocation that reaches the cold part,
+ * and its far form is taken when the jump is not. So one from the hot part to
+ * a cold block goes to a stub behind the hot part, a `b` to the block that
+ * all jumps to it share: a bounds check that passes takes no jump. LLVM's
+ * branch relaxation and BOLT's long jump pass do the same. */
 static void
 relax(uint len[2])
 {
 	Frag *f, *fe;
-	uint a, pos;
-	int64_t d;
+	uint a, pos, to;
+	int64_t d, lim;
 	int pass, chg;
 
 	fe = frag + nfrag;
@@ -378,7 +393,7 @@ relax(uint len[2])
 			a += f->pos - pos;
 			pos = f->pos;
 			if (f->type == FCold) {
-				len[0] = a;
+				len[0] = a; /* without the stubs */
 				a = Apart;
 			}
 			f->adr = a;
@@ -391,15 +406,20 @@ relax(uint len[2])
 			if (f->far)
 				continue;
 			if (T.arm64) {
-				if (f->type != FJcc && f->type != FCbz && f->type != FTbz)
+				if (!iscond(f))
 					continue;
-				if ((adr[f->blk] ^ f->adr) & Apart) {
+				to = adr[f->blk];
+				if (to & ~f->adr & Apart) {
+					if (!stub[f->blk])
+						stub[f->blk] = ++nstub;
+					to = len[0] + 4 * (stub[f->blk] - 1);
+				} else if (~to & f->adr & Apart) {
 					f->far = 1;
 					chg = 1;
 					continue;
 				}
-				d = (int64_t)(adr[f->blk] & ~Apart) - (int64_t)(f->adr & ~Apart);
-				int64_t lim = f->type == FTbz ? (1LL << 15) : (1LL << 20);
+				d = (int64_t)(to & ~Apart) - (int64_t)(f->adr & ~Apart);
+				lim = f->type == FTbz ? (1LL << 15) : (1LL << 20);
 				if (pass >= MaxPass || d < -lim || d >= lim) {
 					f->far = 1;
 					chg = 1;
@@ -430,6 +450,11 @@ objfnstart(Fn *fn)
 	loc0 = nloc;
 	locframed = 0;
 	adr = grow(adr, &capadr, fn->nblk, sizeof *adr);
+	nstub = 0;
+	if (T.arm64) {
+		stub = grow(stub, &capstub, fn->nblk, sizeof *stub);
+		memset(stub, 0, fn->nblk * sizeof *stub);
+	}
 }
 
 static uchar *
@@ -477,7 +502,7 @@ objfnend(Fn *fn)
 	relax(len);
 	end = len[0];
 	at = alloc(fn->njt * sizeof at[0]);
-	len[0] = tableplaces(fn, end, at);
+	len[0] = tableplaces(fn, end + 4 * nstub, at);
 	t = &sec[QBE_TEXT];
 	n = -t->n & (FnAlign-1);
 	need(t, n + len[0]);
@@ -567,7 +592,8 @@ objfnend(Fn *fn)
 					break;
 				}
 				if (!f->far) {
-					d = (int32_t)((adr[f->blk] & ~Apart) - (f->adr & ~Apart));
+					a = cross ? end + 4 * (stub[f->blk] - 1) : adr[f->blk] & ~Apart;
+					d = (int32_t)(a - (f->adr & ~Apart));
 					uint32_t w;
 					if (f->type == FJcc)
 						w = 0x54000000u | ((((uint32_t)d >> 2) & 0x7ffffu) << 5) | f->cc;
@@ -640,6 +666,13 @@ objfnend(Fn *fn)
 		p = p0 + end;
 	}
 	assert(p == p0 + end);
+	for (f=frag, n=0; n<nstub; f++)
+		if (iscond(f) && !(f->adr & Apart) && stub[f->blk] == n + 1) {
+			addrel(QBE_TEXT, off + (p - p0), QBE_AARCH64_CALL26,
+				part[1], (int64_t)(adr[f->blk] & ~Apart));
+			p = put32(p, (int32_t)0x14000000u);
+			n++;
+		}
 	for (b=fn->start; b; b=b->link)
 		if (b->jmp.type == Jjtbl && at[b->jt] >= p - p0) {
 			for (; p<p0+at[b->jt]; p++)
@@ -848,6 +881,7 @@ objfree()
 	free(frag);
 	free(fix);
 	free(adr);
+	free(stub);
 	sym = 0;
 	rel = 0;
 	loc = 0;
@@ -856,9 +890,10 @@ objfree()
 	frag = 0;
 	fix = 0;
 	adr = 0;
+	stub = 0;
 	code = (Buf){0};
 	caploc = nloc = 0;
 	capcloc = ncloc = 0;
-	capsym = caprel = captbl = capfrag = capfix = capadr = 0;
+	capsym = caprel = captbl = capfrag = capfix = capadr = capstub = 0;
 	nsym = nrel = 0;
 }

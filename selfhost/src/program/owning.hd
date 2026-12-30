@@ -13,6 +13,7 @@
 ## a job.
 use std.testing.{assert, assert_equal}
 
+use pkg.hash.xxh3.Hash128
 use pkg.opt.prove.cx.Cx as Proof
 use pkg.own.cx.{CallMemory, OwnCx, ParameterMode, Pass, Tri, Writes}
 use pkg.program.calls.{Calls, calls}
@@ -35,10 +36,11 @@ use pkg.tir.body.{
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.program.effects.{Effects, effects}
-use pkg.program.memory.{read_fields, read_known, read_mask}
+use pkg.program.memory.{read_fields, read_known, read_mask, read_writes}
+use pkg.program.red_green.{R_EXCLUSIVE, R_FIELDS, R_LENT, R_MEMORY, hash_section, row}
 use pkg.program.types.{Types, pass_of}
 use pkg.types.pool.{BOOL, EMPTY_LIST, POISON, STRING, TyData, U32}
-use pkg.types.wire.Reader
+use pkg.types.wire.{Reader, reader, writer}
 
 let SUSPENDS: u32 = 1
 let HAS_ROW: u32 = 2
@@ -319,8 +321,8 @@ impl Owning:
         if self.build.whole:
             self.ask(nodes)
 
-    # Asks for what is not told of each of `nodes`. Each answer says what it
-    # read: a later job that reads one of them depends on no other.
+    # Asks for what is not told of each of `nodes`. Each answer records its own
+    # read rows in hd so a later job that reads one depends on no other.
     fn ask(&self, nodes: List[Node]) -> void:
         build := &self.build
         settled := self.kept.settled
@@ -330,20 +332,72 @@ impl Owning:
             return
         # What the construction of a suspension writes is not what its poll does.
         build.declare(&[for (def, _) in &wanted => def])
-        waits := [for (def, _) in &wanted => if build.item(def).suspends(): 1 else: 0]
-        let .Some(mut r) = build.ask_of("own_summaries", &wanted, &waits) else:
-            build.decline("type arguments with no wire form")
-            return
-        for node in wanted:
-            note := build.note_of(&mut r)
-            settled := r.u8() != 0
+        let mut req = writer()
+        req.len(wanted.len())
+        let mut ids: List[Hash128] = List::with_capacity(wanted.len())
+        let mut waits: List[bool] = List::with_capacity(wanted.len())
+        let mut instances = build.instances
+        for (def, args) in &wanted:
+            id := instances.id(def, args)
+            ids.push(id)
+            item := build.item(def)
+            w := item.suspends()
+            waits.push(w)
+            req.hash(id)
+            req.u8(if item.has_body(): 1 else: 0)
+            req.u8(if w: 1 else: 0)
+        let mut r = build.ask_body("own_summaries", &req.bytes)
+        let mut reads = build.reads
+        for (k, node) in wanted.into_iter().enumerate():
+            id := ids[k]
+            is_settled := r.u8() != 0
             let mut out = Summed {}
-            out.writes = read_known(&mut r)
-            if settled:
-                out.relies = read_mask(&mut r)
-                out.reached = read_fields(&mut r)
-                out.lends = read_mask(&mut r)
-            memo := if settled: self.kept.settled else: self.component.callees
+            let mut rows: List[u8] = []
+            has_mem := r.u8() != 0
+            if has_mem:
+                mem := r.blob()
+                if build.whole && !waits[k]:
+                    rows.extend(row(R_MEMORY, id, hash_section(.Some(&mem))))
+                out.writes = .Some(
+                    if mem.is_empty():
+                        Writes {}
+                    else:
+                        let mut mr = reader(mem)
+                        Writes { external: mr.u8() != 0, parameters: mr.u64(), handles: mr.u64() }
+                )
+            else if build.whole && !waits[k]:
+                rows.extend(row(R_MEMORY, id, hash_section(.None)))
+            if is_settled:
+                has_excl := r.u8() != 0
+                if has_excl:
+                    excl := r.blob()
+                    if build.whole:
+                        rows.extend(row(R_EXCLUSIVE, id, hash_section(.Some(&excl))))
+                    let mut er = reader(excl)
+                    out.relies = if er.left() == 0: 0 else: er.u64()
+                else if build.whole:
+                    rows.extend(row(R_EXCLUSIVE, id, hash_section(.None)))
+                has_fields := r.u8() != 0
+                if has_fields:
+                    fields := r.blob()
+                    if build.whole:
+                        rows.extend(row(R_FIELDS, id, hash_section(.Some(&fields))))
+                    let mut fw = writer()
+                    fw.blob(&fields)
+                    out.reached = read_fields(&mut reader(fw.bytes))
+                else if build.whole:
+                    rows.extend(row(R_FIELDS, id, hash_section(.None)))
+                has_lent := r.u8() != 0
+                if has_lent:
+                    lent := r.blob()
+                    if build.whole:
+                        rows.extend(row(R_LENT, id, hash_section(.Some(&lent))))
+                    let mut lr = reader(lent)
+                    out.lends = if lr.left() == 0: 0 else: lr.u64()
+                else if build.whole:
+                    rows.extend(row(R_LENT, id, hash_section(.None)))
+            note := reads.record(rows)
+            memo := if is_settled: self.kept.settled else: self.component.callees
             _ := build.keep(memo, node, box(out), &r, note, "a callee the driver does not know")
 
     # The parameters that the callers of the instance `c` runs pass with no

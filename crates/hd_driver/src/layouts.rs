@@ -3,15 +3,11 @@
 //!
 //! Cost: one job for all the types of one ask.
 
-use std::cell::RefCell;
-
 use hd_base::wire::Reader;
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
 
 use super::Env;
-use super::collect_stage::Given;
 use super::opt_stage::{LAYOUTS, Made};
-use super::table_stage::OfLink;
 
 /// Bytes of a value with values that no value of its type has: the unsigned
 /// scalar at `offset` holds only `start..=end`, which wraps.
@@ -86,17 +82,12 @@ impl Env<'_> {
         if types.is_empty() {
             return Ok(Vec::new());
         }
-        let link = OfLink {
-            callee: None,
-            given: RefCell::<Given>::default(),
-        };
-        let made = self.talk(
+        let made = self.run_job(
             |w| {
                 w.u8(LAYOUTS);
                 self.rows(w, |rows| rows.defs(types));
             },
-            &mut |asked, told| self.link_answer(asked, told, &link),
-            |r, _, _| {
+            |r| {
                 Some(
                     types
                         .iter()

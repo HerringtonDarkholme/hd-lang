@@ -10,6 +10,7 @@
 ## job's notes are one walk of the frames it reaches, each once.
 use std.cmp.max
 use std.testing.assert_equal
+use pkg.types.bytes_out.bytes_out
 use pkg.types.intern.NONE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
@@ -52,12 +53,19 @@ pub fn reads() -> Reads:
     Reads { open: [frame()] }
 
 impl Reads:
-    ## Keeps the queries that an answer starts with (`Reads` in
-    ## `crates/hd_driver/src/own/reads.rs`), and gives the note that stands
-    ## for them, or `NONE` where the answer read nothing.
+    ## Keeps the queries that an answer starts with, and gives the note that
+    ## stands for them, or `NONE` where the answer read nothing.
     pub fn learn(&mut self, r: &mut Reader) -> u32:
         queries := r.blob()
         if queries.is_empty() || !r.ok():
+            return NONE
+        self.queries.push(queries)
+        u32(self.queries.len()) - 1
+
+    ## Keeps `queries` recorded directly in hd and gives its note, or `NONE`
+    ## when empty.
+    pub fn record(&mut self, queries: List[u8]) -> u32:
+        if queries.is_empty():
             return NONE
         self.queries.push(queries)
         u32(self.queries.len()) - 1
@@ -70,6 +78,19 @@ impl Reads:
         out.len(size)
         for note in notes:
             out.raw(&self.queries[usize(*note)])
+
+    ## Concatenates the raw query bytes of `notes` with no leading length prefix.
+    pub fn raw(&self, notes: &List[u32]) -> List[u8]:
+        let size: usize = 0
+        for note in notes:
+            size += self.queries[usize(*note)].len()
+        if size == 0:
+            return []
+        let mut out = bytes_out(size)
+        for note in notes:
+            q := &self.queries[usize(*note)]
+            out.bytes(q, 0, q.len())
+        out.done()
 
     # Room to say which frame noted `note` last.
     # cost: amortized, as doubling leaves room for the notes to come.

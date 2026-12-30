@@ -102,6 +102,7 @@ static struct {
 	{ Oextuh,  Ki, "uxth %W=, %W0" },
 	{ Oextsw,  Ki, "sxtw %L=, %W0" },
 	{ Oextuw,  Ki, "mov %W=, %W0" },
+	{ Otruncl, Kw, "mov %W=, %W0" },
 	{ Oexts,   Kd, "fcvt %=, %S0" },
 	{ Otruncd, Ks, "fcvt %=, %D0" },
 	{ Ocast,   Kw, "fmov %=, %S0" },
