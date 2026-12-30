@@ -44,7 +44,7 @@ use pkg.link.write.{Linked, write}
 use pkg.opt.builds.optimizes
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ends.{Calls, tidy_inlined}
-use pkg.wasm_opt.inits.{Inits, init_symbols}
+use pkg.wasm_opt.inits.init_symbols
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
 use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.module
@@ -169,8 +169,6 @@ pub fn link(input: Input) -> Result[Linked, string]:
     match (base, replace(&mut input.keeps, .None)):
         (.Some(base), .Some((keys, head))) if !base.module.is_empty() =>
             let mut base = base
-            for (g, constant) in &l.m.folded:
-                base.edits.values[g] = constant
             base.calls = instead
             base.inits = inits_of(&l)
             linked.entries.extend(kept(base, keys, &head))
@@ -237,10 +235,7 @@ fn linker(input: &mut Input, r: &Runtime) -> Linker:
         l.counting[key] = CountAction.Release
     for key in [r.free, r.raw_free]:
         l.counting[key] = CountAction.Free
-    let mut known = Inits { keys: input.inits.clone() }
-    for c in &input.settled.const_inits:
-        known.starts[c.key] = (c.val, c.bits)
-    l.m.inits = known
+    l.m.inits = input.inits.clone()
     # The optimizer names these itself, by the module's numbers.
     _ := l.global(&.Tracing)
     _ := l.global(&.HeapFloor)
@@ -264,7 +259,7 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
     for s in replace(&mut input.shims, []):
         id := l.name(&s.sym)
         l.merge(id, s.unit, &[], TOOLCHAIN)
-    l.store(&{})
+    l.store()
     .Ok(cold)
 
 # Adds what the program's entry needs: the functions its host calls. Gives

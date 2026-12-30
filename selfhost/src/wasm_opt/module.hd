@@ -2,9 +2,8 @@
 ## module's functions and gives the optimized ones.
 ##
 ## The passes that read one function run between the steps that read them all,
-## as LLVM's module pass manager nests its function passes: the constants of
-## the inits, then what each parameter holds at every call, then the functions
-## whose calls do nothing. Each whole-program step reads a summary that one
+## as LLVM's module pass manager nests its function passes: what each
+## parameter holds at every call, then the functions whose calls do nothing. Each whole-program step reads a summary that one
 ## walk of a function gives, so the module costs its instructions and its call
 ## edges once per step.
 ##
@@ -26,8 +25,7 @@ use pkg.wasm_opt.counts
 use pkg.wasm_opt.ends.{Calls, Ended, Ends}
 use pkg.wasm_opt.entered.entered
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.inits
-use pkg.wasm_opt.inits.Inits
+use pkg.wasm_opt.inits.init_symbols
 use pkg.wasm_opt.ins.{NONE, symbol}
 use pkg.wasm_opt.kept.Edges
 use pkg.wasm_opt.last
@@ -90,8 +88,8 @@ pub struct Module:
     ## Which functions are entered only a few times and have a loop, by symbol,
     ## where the settings ask (`pkg.wasm_opt.entered`).
     pub entered: List[bool] = []
-    ## The code of the functions of `funcs` that hold only what [`fold`] and the
-    ## steps before it read (`Func.thin`). [`passes`] reads the rest.
+    ## The code of the functions of `funcs` that hold only what the steps before
+    ## [`passes`] read (`Func.thin`). [`passes`] reads the rest.
     pub bodies: Bodies = bodies([])
     ## The parameter and result classes of each symbol of no function, where
     ## they are known.
@@ -107,14 +105,13 @@ pub struct Module:
     ## The function objects among them, by number: such a one is reached only
     ## through a function that names it.
     pub objects: List[u32] = []
-    pub inits: Inits = Inits {}
+    ## The keys of the module inits' instances.
+    pub inits: List[Hash128] = []
     ## The static data that the optimizer made.
     pub records: Records = tables.records(0)
-    ## What [`rules`] rests on, for the tools that test it: the bindings it
-    ## read as constants, by global, which parameters of each function hold
-    ## only constants, and how many parameters each function whose call does
-    ## nothing takes.
-    pub folded: List[(u32, Ins)] = []
+    ## What [`rules`] rests on, for the tools that test it: which parameters of
+    ## each function hold only constants, and how many parameters each function
+    ## whose call does nothing takes.
     pub fixed: List[List[bool]] = []
     pub quiet: List[u32?] = []
     ## What the store is to keep of the units that the passes ran on, by key
@@ -180,27 +177,12 @@ pub fn optimize(m: Module, settings: &Settings) -> Module:
 
 ## The passes before the link lowers signatures: all of them but [`finish`]'s.
 pub fn rules(m: &mut Module, settings: &Settings) -> void:
-    fold(m, settings)
+    reach(m, settings)
     passes(m, settings)
     # A folded vtable word leaves its vtable unnamed.
     reach(m, settings)
 
-## Reads each binding that an init stores a constant to as that constant, for
-## the whole module. A link does this in every build: the bindings that it
-## folds, `m.folded`, need no store, and an init of nothing else needs no call.
-pub fn fold(m: &mut Module, settings: &Settings) -> void:
-    reach(m, settings)
-    if !settings.open:
-        env := environment(m)
-        is_init := inits.init_symbols(&m.names, &m.inits)
-        for id in 0..is_init.len():
-            if is_init[id]:
-                m.open(u32(id))
-        init_constants(m, &is_init, settings.skipped != NONE, &env)
-        check_all(m, &"the inits' constants", &env)
-        reach(m, settings)
-
-## The passes of [`rules`] after [`fold`]. The caller drops what nothing reaches
+## The passes of [`rules`], on what [`reach`] left. The caller drops what nothing reaches
 ## then, as a link does once it has lowered the counts.
 pub fn passes(m: &mut Module, settings: &Settings) -> void:
     let mut parts = parted(m, settings, parts.LEAST)
@@ -262,9 +244,7 @@ fn parted(m: &mut Module, settings: &Settings, least: usize) -> Parts:
     is_init := if settings.open:
         List::filled(m.names.len(), false)
     else:
-        inits.init_symbols(&m.names, &m.inits)
-    for (g, constant) in &m.folded:
-        m.bodies.edits.values[g] = constant
+        init_symbols(&m.names, &m.inits)
     funcs := &m.funcs
     let mut stored = m.bodies.take(fn(id): funcs[id].is_some())
     let mut whole: List[bool] = List::filled(m.names.len(), true)
@@ -407,11 +387,11 @@ pub fn environment(m: &mut Module) -> Env:
         m.globals.push(.HeapFloor)
     env
 
-# Drops the functions of `m` that nothing reaches from its roots and from the
-# vtables that are no function object.
-#
-# Cost: each function's body and each vtable once.
-fn reach(m: &mut Module, settings: &Settings) -> void:
+## Drops the functions of `m` that nothing reaches from its roots and from the
+## vtables that are no function object.
+##
+## Cost: each function's body and each vtable once.
+pub fn reach(m: &mut Module, settings: &Settings) -> void:
     if settings.open:
         return
     reached := reached(m, settings, &m.funcs)
@@ -496,23 +476,6 @@ fn reached[N < Names](m: &Module, settings: &Settings, names: &N) -> List[bool]:
         names.name(k, &mut to)
     to.seen
 
-# Folds what the inits store. An init's release of its binding's old value
-# reads the constant the fold just gave it, so a release of null may go, and
-# that or the fold itself may leave a helper that wrote another binding
-# unreached: then the fold runs once more.
-fn init_constants(m: &mut Module, is_init: &List[bool], checked: bool, env: &Env) -> void:
-    m.folded = inits.constants(&mut m.funcs, &m.names, &m.globals, &m.inits.starts, is_init, env)
-    let again = !m.folded.is_empty()
-    if !checked:
-        for k in 0..m.funcs.len():
-            match &mut m.funcs[k]:
-                .Some(f) if is_init[k] => again = inits.null_releases(f) || again
-                _ => pass
-    if again:
-        reach(m, &Settings {})
-        more := inits.constants(&mut m.funcs, &m.names, &m.globals, &m.inits.starts, is_init, env)
-        m.folded.extend(more)
-
 # Which parameters of each function hold only constants. A root, a function in
 # a vtable, and a suspended body, which resumes with what its frame holds, have
 # callers that no body shows.
@@ -555,19 +518,6 @@ tests:
 
     fn texts(m: &Module) -> List[string]:
         [for f in &m.funcs => f.as_ref().map(fn(f): text(f)).unwrap_or("gone")]
-
-    it("an init's constant reaches its readers, and what is left of the init goes"):
-        let mut m = made(
-            [
-                (0, 0, "call 1; global.get 3; I32Eqz; If; call 2; End"),
-                (0, 0, "i32 7; global.set 3"),
-                (0, 0, "Unreachable"),
-            ],
-            [0],
-        )
-        m.globals.push(.Storage(Hash128 { lo: 1, hi: 0 }, 0, 0))
-        m.inits.keys.push(Hash128 { lo: 1, hi: 0 })
-        assert_equal(texts(&optimize(m, &Settings {})), ["", "gone", "gone"])
 
     # `n` functions that the root calls, which give the passes a table to make,
     # a count of a constant and a call of what does nothing.
@@ -623,7 +573,7 @@ tests:
             [0],
         )
         m.globals.push(.Storage(Hash128 { lo: 1, hi: 0 }, 0, 0))
-        m.inits.keys.push(Hash128 { lo: 1, hi: 0 })
+        m.inits.push(Hash128 { lo: 1, hi: 0 })
         assert_equal(
             texts(&optimize(m, &Settings { open: true })),
             ["call 1", "i32 7; global.set 3", ""],

@@ -7,7 +7,7 @@ use pkg.emit.op.mem
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{CountOrigin, Func, Ins}
 use pkg.wasm_opt.facts.{Env, facts, stack}
-use pkg.wasm_opt.low_inits.does_nothing
+use pkg.wasm_opt.low_code.does_nothing
 use pkg.wasm_opt.ins.{
     NONE,
     NOWHERE,

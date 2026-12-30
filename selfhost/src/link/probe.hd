@@ -178,6 +178,7 @@ pub fn chain(
             paths,
             deep_alone(),
             fn(_t): .None,
+            32,
             table_writer(),
             &mut out,
         )

@@ -47,7 +47,7 @@ use pkg.memory.suspend.points.number
 use pkg.own.pointer.enforce.{Answers, enforce}
 use pkg.own.pointer.packed.unpacked
 use pkg.own.pointer.verify.verify_enforced
-use pkg.tir.body.{Body, has_footer}
+use pkg.tir.body.{Body, KIND_INIT, has_footer}
 use pkg.tir.enforced.Enforced
 use pkg.tir.suspend.Waiting
 use pkg.tir.tag
@@ -76,6 +76,8 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
     # Of the stored body: how many instructions the passes add says which of its
     # functions this request asks for, and no unit may depend on that.
     anchors := past_anchors(b)
+    if b.kind == KIND_INIT:
+        link.without_constants(b)
     # The references that lend are read as they were taken, so this comes first.
     pointer_loans(link, b, asks)?
     made_by := if asks.any(fn(a): a.inst.sub != 0): makers(b) else: []

@@ -106,8 +106,6 @@ pub struct Edits:
     pub drained: bool = false
     ## The code that stands for a direct call, by callee.
     pub ways: Map[u32, List[Ins]] = {}
-    ## The constant that each read of a global is, by global.
-    pub values: Map[u32, Ins] = {}
 
 ## What the instructions after a descriptor's glue at `k` add to it: one, and
 ## the cycle bit when it is set.
@@ -123,7 +121,6 @@ impl Edits:
         self.masks.extend(more.masks)
         self.drained = self.drained || more.drained
         self.ways.extend(more.ways)
-        self.values.extend(more.values)
 
     ## Makes the changes in `f`.
     ##
@@ -131,20 +128,10 @@ impl Edits:
     pub fn apply(&self, f: &mut Func) -> void:
         let any = false
         # A map is asked only of what its keys can be.
-        let (masks, ways, values) = (
-            !self.masks.is_empty(),
-            !self.ways.is_empty(),
-            !self.values.is_empty(),
-        )
+        let (masks, ways) = (!self.masks.is_empty(), !self.ways.is_empty())
         for k in 0..f.body.len():
             match f.body[k]:
                 .Op(_) => pass
-                .GlobalGet(g) if values =>
-                    match self.values.get(&g):
-                        .Some(constant) =>
-                            f.body[k] = *constant
-                            f.cleaned = false
-                        .None => pass
                 .Call(to, _) if ways => any = any || self.ways.contains_key(&to)
                 .Glue(g) if masks => any = any || self.masks.contains_key(&g)
                 .DrainGlue(g) => any = any || self.drained || self.masks.contains_key(&g)
@@ -346,7 +333,6 @@ impl Coded for Edits:
         [for (g, mask) in &self.masks => (*g, *mask)].put(o)
         self.drained.put(o)
         [for (to, way) in &self.ways => (*to, way.clone())].put(o)
-        [for (g, constant) in &self.values => (*g, *constant)].put(o)
 
     fn get(i: &mut In) -> Edits?:
         let mut edits = Edits {}
@@ -355,8 +341,6 @@ impl Coded for Edits:
         edits.drained = read(i)?
         for (to, way) in read::[List[(u32, List[Ins])]](i)?:
             edits.ways[to] = way
-        for (g, constant) in read::[List[(u32, Ins)]](i)?:
-            edits.values[g] = constant
         .Some(edits)
 
 ## What [`Stored.send`] wrote next in `i`, its holes filled.
@@ -418,7 +402,6 @@ tests:
             masks: { 10: 0x100 },
             drained: true,
             ways: { 11: [.TableSlot(11), .CallIndirect(31, Site { at: .None, tail: false })] },
-            values: { 20: i32c(7) },
         }
 
     fn stored(f: &Func) -> (Stored, List[u8]):
@@ -441,7 +424,7 @@ tests:
         assert(
             text(&got)
                 .ends_with(
-                    "i32 256; glue 10; i32 9; Drop; descriptor 11 2; slot 11; call_indirect 31 at 3; i32 7; global.set 20; static 41+4; call_indirect 30 at 3; object 50",
+                    "i32 256; glue 10; i32 9; Drop; descriptor 11 2; slot 11; call_indirect 31 at 3; global.get 20; global.set 20; static 41+4; call_indirect 30 at 3; object 50",
                 ),
             text(&got),
         )
@@ -473,10 +456,9 @@ tests:
             [
                 after([.Glue(10), i32c(1), .Op(plain(op.I32_ADD))]),
                 after([.Call(11, site)]),
-                after([.GlobalGet(20)]),
                 after([.Glue(12), .Call(12, site), .GlobalGet(21)]),
             ],
-            [false, false, false, true],
+            [false, false, true],
         )
 
     it("the last function that a symbol has is the one that is read"):

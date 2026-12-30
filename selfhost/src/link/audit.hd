@@ -33,7 +33,7 @@ use pkg.wasm_opt.ins.{
     word,
     word2,
 }
-use pkg.wasm_opt.low_inits.{closed, names, opened}
+use pkg.wasm_opt.low_code.{closed, names, opened}
 use std.mem.replace
 
 # The functions of the hooks.

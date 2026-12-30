@@ -44,9 +44,16 @@ though a later input's init carries its row. A checked teardown gives a written 
 test's re-init, except a runtime module's, whose bindings the count audit
 reads. A constant-initialized binding no function writes folds into its
 reads, and no statement of a module cycle waits on one.
-A runtime module's init is left out when its call does nothing: link reads
-a binding that only the init writes, with a constant, as that constant, so
-an init whose bindings no reached code writes ends empty.
+The other constants are values of a statement that stores a whole binding, which
+no other code writes and no reference refers to: a string, a number with a
+fraction, a struct, tuple or enum of constants, a conversion, or another such
+binding (`pkg.tir.init_values`). Collection finds them on the TIR and the
+program's file holds their words, so every function reads the constant, and the
+init's TIR loses the store before any code is made, as LLVM's `GlobalOpt` does
+for a global stored once. A session keeps the stores, as a later input may write.
+An init is left out when its call then does nothing. A binding that only code the
+link leaves out writes, as the collector's in a program without a cycle, is read
+as the value its global starts with (`pkg.link.inits`).
 Tests export numbered entry points. REPL histories export `hd.init.N` and
 `hd.poll.N` for each input. Programs use two memories: the heap, including
 frame storage (§23.29), and the exchange buffer. Linked REPL modules share
@@ -1108,8 +1115,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   - a top-level binding some reference refers to lives in a static slot
     of its layout instead of Wasm globals (`pkg.mono.bindings.slots`), whose
     address no count changes. A read of one that no code writes and that
-    starts with a constant of one value is that constant
-    (`Link.constants`), as LLVM's `GlobalOpt` reads one: before, one
+    starts with a constant of one value is that constant, as is a read of any
+    binding without a slot that has a constant for good (`Link.constants`), as LLVM's `GlobalOpt` reads one: before, one
     `xs.contains(&NONE)` made each read of `NONE` a load;
   - a local in a structure handle's body (kind `Handle`), which runs once
     per instance, lives in a static cell: a zero count word, then the
@@ -1613,9 +1620,6 @@ The allocator is `lib/std/rt/alloc.hd`.
     branch targets (`opt::blocks`, once before the last local cleanup
     and once at the end).
   The numbered list in the module doc of `selfhost/src/wasm_opt/mod.hd` is the full rule set.
-  Across functions, `opt::constants` reads a top-level binding as its
-  constant when an init stores that constant and nothing else writes
-  it, as the allocator's `PAGE` and tag constants.
 - **Arithmetic in `std.rt`.** The runtime modules' integer arithmetic
   wraps, as the release profile's does (`types.arith.release`): their
   values stay in range by construction, and only std may use them
@@ -3311,8 +3315,8 @@ REPL input also get each function's map and the session's new tables.
    exports first reaches it.
 2. **Whole-program choices** (`choices.hd`, `inits.hd`): whether anything is
    cancelled, whether the module needs the collector (§23.28), each
-   descriptor's mask (§23.43), cold calls through the table, and which inits
-   only store a constant.
+   descriptor's mask (§23.43), cold calls through the table, which bindings no
+   code writes after all, and which inits do nothing.
 3. **Optimize** (`wasm_opt/module.hd`) in an optimized build. A dev build's
    functions shared their locals when they were emitted. The passes that read one function run in parts, on
    several instances at once (below).

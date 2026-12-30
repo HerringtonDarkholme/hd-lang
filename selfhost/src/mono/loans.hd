@@ -218,13 +218,13 @@ pub fn link_loans(
     # Per row, what its body says.
     let mut wide: List[*Wide] = []
     let mut written: Set[u32] = Set::new()
-    # The bindings that start with a constant: their init's store of it is no
-    # row, so a store that an init holds is another one, as of a function that
-    # it calls and copied.
+    # The bindings that start with a constant before any statement: a store that an
+    # init holds is another one, as of a function that it calls and copied.
     let mut constant: Set[u32] = Set::new()
     for (_, all) in &collected.constants:
         for c in all:
-            constant.insert(c.binding)
+            if !c.stored:
+                constant.insert(c.binding)
     for k in 0..table.len():
         let .Body(sub) = table.sub[k] else:
             continue

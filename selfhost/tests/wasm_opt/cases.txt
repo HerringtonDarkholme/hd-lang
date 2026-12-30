@@ -76,11 +76,11 @@ jump-used 1 0 1 get 0; jump 3; i32 1; I32Add
 jump-self 2 0 1 get 0; i32 15; I32And; If result 0; get 0; i32 15; I32And; i32 1; I32Sub; get 1; i32 3; I32Mul; jump @jump-self; Else; get 1; End
 jump-sum 1 1 1 get 0; i32 31; I32And; tee 1; If result 0; get 1; call 1; get 1; i32 1; I32Sub; jump @jump-sum; get 1; I32Add; Else; i32 7; End
 jump-local 1 2 1 get 1; If; call 0; Unreachable; End; get 0; i32 7; I32And; tee 2; If; i32 3; set 1; get 2; i32 1; I32Sub; jump @jump-local; Return; End; get 2; i32 5; I32Add
-# Bindings that an init stores once: optimize
+# Inits, one of which stores bindings: optimize
 init-both 0 1 0 static 3 4; set 0; global.get 4; release.any 7; get 0; global.set 4; i32 12; global.set 5
 init-kept 0 0 0 i32 1; call 1
 start 1 0 1 call @init-both; call @init-kept; get 0; call @helper; Drop; get 0; call 1; global.get 5
-helper 1 0 1 get 0; global.get 4; I32Load 0 2 0; I32Add; global.get 6; I32Add
+helper 1 0 1 get 0; global.get 4; I32Load 0 2 0; I32Add
 # Calls of what does nothing: quiet; parameters that hold only constants:
 # static-counts, optimize
 drop-nothing 1 1 0 get 0; set 1

@@ -453,7 +453,7 @@ fn alike(
                 a.name == b.name
                 && a.params == b.params
                 && a.results == b.results
-                && asks(base, &a.body) == asks(base, &b.body)
+                && asks(&a.body) == asks(&b.body)
             )
         if !same:
             return .Some(false)
@@ -475,8 +475,8 @@ fn read_whole(f: &Func, code: (usize, usize)?, by: &mut Numbers, source: &mut In
 
 # What the code `body` of a packed function tells the link beside what it names,
 # in order: the release glues with what is added to each, the writes of bindings,
-# the reads of those that the link made constants, and the literals of these.
-fn asks(base: &Base, body: &List[Ins]) -> List[Ins]:
+# and the literals of those that have a constant.
+fn asks(body: &List[Ins]) -> List[Ins]:
     let mut out: List[Ins] = []
     for k in 0..body.len():
         let wanted = match body[k]:
@@ -484,7 +484,6 @@ fn asks(base: &Base, body: &List[Ins]) -> List[Ins]:
             .Descriptor(_, _) => true
             .DrainGlue(_) => true
             .GlobalSet(_) => true
-            .GlobalGet(g) => base.edits.values.contains_key(&g)
             .Static(at) => is_pending(&at)
             .Op(_) => after_glue(body, k)
             _ => false

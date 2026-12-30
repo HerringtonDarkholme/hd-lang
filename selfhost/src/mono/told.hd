@@ -9,7 +9,7 @@ use std.mem.replace
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.emit.codec.{Coded, new_out}
 use pkg.emit.tables.RUNTIME
-use pkg.mono.bindings.Slot
+use pkg.mono.bindings.{Slot, lasting}
 use pkg.mono.env.BodyRef
 use pkg.mono.keys.{Sub, canons}
 use pkg.mono.loans.Linked
@@ -593,7 +593,7 @@ fn sub_word(sub: Sub) -> u32:
 ## program's file, then with the rows of `tables` what the driver reads of it,
 ## then the bodies made here. `slots` are its bindings' that need an address,
 ## `merging` is what the merge of its units reads, `starts` is what runs, and
-## `repr` is `UnitFacts`'s. Whether every type and body it names has a wire
+## `repr` is `UnitFacts`'s, and a `usize` has `usize_bits`. Whether every type and body it names has a wire
 ## form.
 pub fn tell(
     out: &mut Collected,
@@ -606,9 +606,11 @@ pub fn tell(
     paths: *mut Paths,
     deep: *mut Deep,
     repr: fn(u32) -> u32?,
+    usize_bits: u32,
     tables: TableWriter,
     w: &mut Writer,
 ) -> bool:
+    lasting(out, loans, slots, usize_bits)
     facts := unit_facts(pool, paths, replace(&mut out.canons, canons()), repr)
     order := order_of(out, pool)
     let mut t = Teller { pool, paths, facts, tables: table_writer() }

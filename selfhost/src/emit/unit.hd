@@ -171,6 +171,21 @@ pub struct Func:
     ## IR, when a tool asks.
     pub low_origins: List[u32?] = []
 
+## One value of a constant: bits, a static address, or the address of a
+## literal that the link places only if some function still pushes it.
+@derive(Clone)
+pub enum Piece:
+    Bits(bits: u64)
+    Addr(at: DataAddr)
+    Pending(at: DataAddr)
+
+## What code reads of a binding that no code writes: each of its values, or where
+## they are in static data.
+@derive(Clone)
+pub enum Kept:
+    Parts(parts: *List[Piece])
+    At(at: DataAddr)
+
 ## A block of the unit's static data.
 @derive(Eq, Hash)
 pub enum Static:

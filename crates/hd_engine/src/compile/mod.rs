@@ -250,11 +250,15 @@ fn translated(
     // another pool: it would run that pool's other tasks meanwhile, above the
     // locks that it holds.
     let compile = |asks: Asks| {
+        let made;
         let bytes = match linked {
-            Some(program) => program.to_vec(),
-            None => checked(pool, wasm, checks, options)?,
+            Some(program) => program,
+            None => {
+                made = checked(pool, wasm, checks, options)?;
+                &made
+            }
         };
-        let program = Program::of(&bytes)?;
+        let program = Program::of(bytes)?;
         let rest = program.without_code(section(wasm, "name").unwrap_or_default())?;
         // What an instance reads later is in `rest`.
         let meta = Meta::read(Program::of(&rest)?)?;
@@ -267,7 +271,6 @@ fn translated(
             ..Made::default()
         };
         let work = Arc::new(Work {
-            program: bytes,
             choices: u8::from(options.epochs)
                 | (u8::from(options.counts) << 1)
                 | (u8::from(options.records) << 2),
@@ -279,7 +282,7 @@ fn translated(
         pool.scope(|scope| {
             for asks in std::iter::repeat_n(asks, threads) {
                 // cost: a task for each thread, at most one for each part.
-                scope.spawn(|_| work.run(asks));
+                scope.spawn(|_| work.run(bytes, asks));
             }
         });
         let made = std::mem::take(&mut *lock(&work.made));

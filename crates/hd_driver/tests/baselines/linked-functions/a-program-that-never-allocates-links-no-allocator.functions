@@ -17,7 +17,6 @@ std/text/impl StringBuilder.room_unsigned#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/hold_bytes#0
-std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.checked/released#0

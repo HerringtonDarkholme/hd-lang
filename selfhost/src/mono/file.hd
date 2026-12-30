@@ -11,7 +11,7 @@ use std.collections.Set
 use pkg.emit.codec.{new_in, read}
 use pkg.emit.runtime.Runtime
 use pkg.hash.xxh3.Hash128
-use pkg.mono.bindings.{Bindings, Placed, Several, Slot, Started}
+use pkg.mono.bindings.{Bindings, Known, Placed, Several, Slot, Started}
 use pkg.mono.keys.Sub
 use pkg.mono.program.{
     BoundaryCodecs,
@@ -533,6 +533,27 @@ impl ProgramFile:
             out.push(Several { key, ty, written, words })
         if self.ok(): .Some(out) else: .None
 
+    ## Where the words of those among them that no code writes are.
+    pub fn known(&mut self, init: &Started) -> List[Known]?:
+        self.s.r.seek(init.at)
+        let mut out: List[Known] = []
+        for _ in 0..self.s.r.count():
+            key := self.s.r.hash()
+            ty := self.ty()?
+            written := self.flag()
+            at := self.s.r.pos()
+            for _ in 0..self.s.r.count():
+                _ := self.s.r.u32()
+            if !written:
+                out.push(Known { key, ty, at })
+        if self.ok(): .Some(out) else: .None
+
+    ## The words of `k` ([`ProgramFile.known`]).
+    pub fn words_of(&mut self, k: &Known) -> List[u32]?:
+        self.s.r.seek(k.at)
+        words := [for _ in 0..self.s.r.count() => self.s.r.u32()]
+        if self.ok(): .Some(words) else: .None
+
     ## What the program's host runs, but what provides the values it gives, which only
     ## the driver reads.
     pub fn starts(&mut self) -> Starts?:
@@ -699,6 +720,7 @@ tests:
                 paths,
                 deep_alone(),
                 fn(_t): .None,
+                32,
                 table_writer(),
                 &mut w,
             )
