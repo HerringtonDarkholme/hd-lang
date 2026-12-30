@@ -288,15 +288,20 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
     if em.diverges(v):
         em.code.op(op.UNREACHABLE)
         return .Ok(())
+    if proj.is_empty():
+        return store_locals(em, i, ls, em.b.local_ty[usize(l)], v)
     let .Some(part) = place_part(em, em.b.local_ty[usize(l)], proj) else:
         return .Err("a store through a reference")
-    to := [for s in &part.slots => ls[usize(*s)]]
-    if em.needs_drop(part.ty):
+    store_locals(em, i, &[for s in &part.slots => ls[usize(*s)]], part.ty, v)
+
+# `Store` `i` of `v` in `to`, the locals of a `t`.
+fn store_locals(em: &mut Em, i: u32, to: &List[u32], t: u32, v: u32) -> Result[void, string]:
+    if em.needs_drop(t):
         _ := take(em, v, i)
         if own.store_releases(em, i):
-            own.release_old(em, i, &Lies.Locals(to.clone()), part.ty)?
+            own.release_old(em, i, &Lies.Locals(to.clone()), t)?
     em.push(v)?
-    em.set_all(&to)
+    em.set_all(to)
     .Ok(())
 
 ## `Empty` of place word `w`: what a move left there, zeros, with the niches

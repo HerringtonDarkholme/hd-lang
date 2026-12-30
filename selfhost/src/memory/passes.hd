@@ -1,8 +1,9 @@
 ## What a function's convention settles, in the order that the passes need: what it
 ## owns decides which reads borrow, what ends and which captures move, so what each
-## closure's environment is; what is left counts, unless it lives on another's count; those decide which locals' bytes stay as they are, and
-## those which reads copy nothing and where a value is
-## built. Cost: each pass once, linear in the body.
+## closure's environment is. Then what holds no count loses those that the body
+## states. Those decide which locals' bytes stay as they are, and those which reads
+## copy nothing and where a value is built. Cost: each pass once, linear in the
+## body.
 use pkg.emit.facts.{Facts, facts}
 use pkg.emit.layout.Cx
 use pkg.memory.borrows
