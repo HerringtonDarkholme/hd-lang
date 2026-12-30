@@ -755,7 +755,7 @@ impl Units:
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.emit.codec.read
-    use pkg.emit.count.RELEASE
+    use pkg.emit.type_counts.RELEASE
     use pkg.emit.rt.probe.key
     use pkg.emit.unit.next_code
     use pkg.link.keys.keys

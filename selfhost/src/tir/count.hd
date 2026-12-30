@@ -4,7 +4,7 @@
 ## the record `[4, at, part, index, reason]` that [`read_info`] decodes.
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{Body, word}
-use pkg.tir.tag.{BLOCK, READ, RELEASE, RETAIN}
+use pkg.tir.tag.{BLOCK, DROP, READ, RELEASE, RETAIN}
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
 
@@ -20,7 +20,7 @@ pub let AT_MATERIALIZE: u32 = 7
 pub let AT_FRAME_DROP: u32 = 8
 
 ## What a count statement counts (`Part`): of these, a local, an operand
-## and a referent carry an index, and the others 0.
+## a referent and a place carry an index, and the others 0.
 pub let PART_RESULT: u32 = 0
 pub let PART_LOCAL: u32 = 1
 ## Provider data an ABI row or a constructed context's row keeps.
@@ -37,12 +37,38 @@ pub let PART_ARGUMENTS: u32 = 8
 pub let PART_RESULTS: u32 = 9
 ## A dynamic receiver loaded from reference storage for one call.
 pub let PART_DYNAMIC_RECEIVER: u32 = 10
+## The count that a place holds and that the concatenation stored there takes
+## (`pkg.own.appends`). Its index is how.
+pub let PART_PLACE: u32 = 11
+## The place keeps the bits, which the store writes over.
+pub let PLACE_LEFT: u32 = 0
+## The place is empty after.
+pub let PLACE_EMPTIED: u32 = 1
+## The place may hold another string than the one that was read. When it
+## holds that one, it is empty after, and a count that the read took is
+## released; when it holds another, a read that took none takes one.
+pub let PLACE_TESTED: u32 = 2
+## A bit beside those: a loan ends before the store, which checks its access
+## itself. Else the concatenation makes the checks of the store, while the
+## string is there.
+pub let STORE_CHECKS: u32 = 4
 
 ## Why a count statement or a `Drop` stands where it does (`own::reason`).
 pub let R_LAST_USE: u32 = 2
 pub let R_OVERWRITTEN: u32 = 3
 pub let R_CANCELLED: u32 = 4
+## A count whose owner is another by design, as a frame's of what its body
+## borrows.
+pub let R_BY_DESIGN: u32 = 8
 pub let R_EXIT_DROP: u32 = 9
+## A `Drop` of the one counted part that earlier takes in its block leave of
+## a value. It ends the value, which holds the variants on the way.
+pub let R_LAST_PART: u32 = 10
+## A bit beside the reason of a `Drop` or a count statement: each address that
+## it counts is the start of its allocation, or of the empty string
+## (`pkg.own.starts`). A count of another string's or trait value's address
+## has to find the start.
+pub let STARTS: u32 = 0x100
 
 @derive(Eq)
 pub struct Info:
@@ -66,14 +92,40 @@ pub fn read_info(b: &Body, i: usize) -> Info?:
     at := b.extra[r + 1]
     part := b.extra[r + 2]
     index := b.extra[r + 3]
-    reason := b.extra[r + 4]
-    if at > AT_FRAME_DROP || part > PART_DYNAMIC_RECEIVER || reason >= 9:
+    reason := b.extra[r + 4] & ~STARTS
+    if at > AT_FRAME_DROP || part > PART_PLACE || reason >= 9:
         return .None
     known := if part == PART_LOCAL || part == PART_REFERENT:
         usize(index) < b.local_ty.len()
+    else if part == PART_PLACE:
+        index & ~STORE_CHECKS <= PLACE_TESTED && tag == RELEASE
     else:
         part == PART_OPERAND || index == 0
     if known: .Some(Info { at, part, index, reason }) else: .None
+
+## Why `Drop` `i` stands.
+pub fn drop_reason(b: &Body, i: usize) -> u32:
+    b.b[i] & ~STARTS
+
+## Whether `Drop` or count statement `i` counts only the starts of
+## allocations.
+pub fn starts(b: &Body, i: usize) -> bool:
+    if b.tags[i] == DROP:
+        return b.b[i] != NONE && b.b[i] & STARTS != 0
+    if read_info(b, i).is_none():
+        return false
+    b.extra[usize(b.b[i]) + 4] & STARTS != 0
+
+## Has statement `i` say so. Other statements may share its record.
+pub fn mark_starts(b: &mut Body, i: usize) -> void:
+    if b.tags[i] == DROP:
+        b.b[i] = b.b[i] | STARTS
+        return
+    let .Some(info) = read_info(b, i) else:
+        return
+    at := info.write(b)
+    b.extra[usize(at) + 4] = info.reason | STARTS
+    b.b[i] = at
 
 ## Whether instruction `i` is a count statement with record `info`.
 pub fn has_info(b: &Body, i: usize, info: &Info) -> bool:
@@ -104,40 +156,107 @@ pub fn member(b: &Body, blk: u32, pos: u32) -> u32?:
     list := b.a[usize(blk)]
     if usize(pos) < b.record_len(list): .Some(b.extra[usize(list) + 1 + usize(pos)]) else: .None
 
-## The count of tag `tag` in the bundle right after `target`; it ends at
-## another target's statement, or past a count of `target`'s value.
-pub fn following(b: &Body, topo: &Topology, target: u32, tag: u8) -> Info?:
-    blk := topo.blk.get(usize(target))?
-    if blk == NONE:
-        return .None
-    let pos = topo.pos[usize(target)] + 1
-    while true:
-        i := usize(member(b, blk, pos)?)
-        info := read_info(b, i)?
-        if b.a[i] != target:
-            return .None
-        if b.tags[i] == tag:
-            return .Some(info)
-        if info.at != AT_OPERATION:
-            return .None
-        pos += 1
+## The counts a body states, by the instruction each names: an operation
+## its bundle, a sub-body's root block its boundary, and a value the `Retain`
+## at its definition. As LLVM's use lists, it only finds what the body says;
+## a value's other counts are statements where they stand.
+pub struct Stated:
+    # Of each count, sorted: the instruction it names, what it is of it
+    # (`what`), its index and its reason.
+    rows: List[(u32, u32, u32, u32)] = []
+    # Where each instruction's rows start, and one past the last; empty when
+    # there is none.
+    from: List[u32] = []
 
-## The count of `tag` and `part` in the operation bundle right after
-## `target`. Several parts may take one action: an await copies its row and
-## keeps its child.
-pub fn operation(b: &Body, topo: &Topology, target: u32, tag: u8, part: u32, index: u32) -> Info?:
-    blk := topo.blk.get(usize(target))?
-    if blk == NONE:
-        return .None
-    let pos = topo.pos[usize(target)] + 1
-    while true:
-        i := usize(member(b, blk, pos)?)
-        info := read_info(b, i)?
-        if b.a[i] != target || info.at != AT_OPERATION:
+fn what(tag: u8, at: u32, part: u32) -> u32:
+    at << 16 | part << 8 | u32(tag)
+
+## The counts that `b` states. Cost: the block lists, and a sort of the
+## counts, few of which are out of order.
+pub fn stated(b: &Body) -> Stated:
+    let mut out = Stated {}
+    if !b.tags.contains(&RETAIN) && !b.tags.contains(&RELEASE):
+        return out
+    for blk in 0..b.len():
+        if b.tags[blk] != BLOCK:
+            continue
+        # The last member that is no count.
+        let last = NONE
+        list := usize(b.a[blk])
+        for k in 0..b.record_len(b.a[blk]):
+            i := usize(b.extra[list + 1 + k])
+            let .Some(info) = read_info(b, i) else:
+                last = word(i)
+                continue
+            if info.at == AT_VALUE && (b.a[i] != last || b.tags[i] != RETAIN):
+                continue
+            said := b.extra[usize(b.b[i]) + 4]
+            out.rows.push((b.a[i], what(b.tags[i], info.at, info.part), info.index, said))
+    out.rows.sort()
+    if out.rows.is_empty():
+        return out
+    out.from = List::with_capacity(b.len() + 1)
+    let k: usize = 0
+    for i in 0..word(b.len()):
+        out.from.push(word(k))
+        while k < out.rows.len() && out.rows[k]._0 == i:
+            k += 1
+    out.from.push(word(k))
+    out
+
+impl Stated:
+    ## Why instruction `target` states a count of tag `tag` at `at`, of its
+    ## `part` numbered `index`; `.None` when it states none. Cost: a binary
+    ## search of its own counts.
+    pub fn reason(&self, target: u32, tag: u8, at: u32, part: u32, index: u32) -> u32?:
+        if self.from.is_empty():
             return .None
-        if b.tags[i] == tag && info.part == part && info.index == index:
-            return .Some(info)
-        pos += 1
+        end := usize(self.from[usize(target) + 1])
+        let (low, high) = (usize(self.from[usize(target)]), end)
+        want := (what(tag, at, part), index)
+        while low < high:
+            mid := (low + high) / 2
+            if (self.rows[mid]._1, self.rows[mid]._2) < want:
+                low = mid + 1
+            else:
+                high = mid
+        if low < end && (self.rows[low]._1, self.rows[low]._2) == want:
+            return .Some(self.rows[low]._3 & ~STARTS)
+        .None
+
+    ## Whether the release of what instruction `target` overwrites counts only
+    ## the starts of allocations. Cost: its own counts.
+    pub fn starts(&self, target: u32) -> bool:
+        if self.from.is_empty():
+            return false
+        for k in usize(self.from[usize(target)])..usize(self.from[usize(target) + 1]):
+            if self.rows[k]._1 == what(RELEASE, AT_OPERATION, PART_RESULT):
+                return self.rows[k]._3 & STARTS != 0
+        false
+
+    ## The index of the count of tag `tag` at `at` that instruction `target`
+    ## states of its `part`. Cost: its own counts.
+    pub fn index(&self, target: u32, tag: u8, at: u32, part: u32) -> u32?:
+        if self.from.is_empty():
+            return .None
+        for k in usize(self.from[usize(target)])..usize(self.from[usize(target) + 1]):
+            if self.rows[k]._1 == what(tag, at, part):
+                return .Some(self.rows[k]._2)
+        .None
+
+    ## The locals that instruction `target` states a count of tag `tag` of at
+    ## `at`, in order, each with why. Cost: its own counts.
+    pub fn locals(&self, target: u32, tag: u8, at: u32) -> List[(u32, u32)]:
+        if self.from.is_empty():
+            return []
+        rows := self.rows.slice(
+            usize(self.from[usize(target)]),
+            usize(self.from[usize(target) + 1]),
+        )
+        [for (_, of, index, reason) in rows if of == what(tag, at, PART_LOCAL) => (
+            index,
+            reason & ~STARTS,
+        )]
 
 ## The insertion point just after instruction `i`, as (block, position):
 ## past the count statements that follow it, which stay next to their
@@ -180,10 +299,27 @@ tests:
         topo := topology(&b)
         assert(has_info(&b, 1, &OLD_VALUE))
         assert(boundary(&b, 2) && !boundary(&b, 3))
-        assert_equal(following(&b, &topo, 0, RETAIN).map(fn(c): c.index), .Some(7))
-        assert(operation(&b, &topo, 0, RETAIN, PART_OPERAND, 7).is_some())
-        assert(operation(&b, &topo, 0, RETAIN, PART_RESULT, 0).is_none())
         assert_equal(after(&b, &topo, 0), (4, 4))
+
+    it("finds each count by the instruction it names"):
+        let mut b = counted_read()
+        found := stated(&b)
+        assert_equal(found.reason(0, RELEASE, AT_OPERATION, PART_RESULT, 0), .Some(R_OVERWRITTEN))
+        assert_equal(found.reason(0, RETAIN, AT_OPERATION, PART_OPERAND, 7), .Some(0))
+        assert_equal(found.reason(0, RETAIN, AT_VALUE, PART_RESULT, 0), .Some(0))
+        for (target, tag, at, part, index) in [
+            (0u32, RETAIN, AT_OPERATION, PART_OPERAND, 6u32),
+            (0, RELEASE, AT_OPERATION, PART_OPERAND, 7),
+            (0, RETAIN, AT_ENTRY, PART_OPERAND, 7),
+            (3, RETAIN, AT_VALUE, PART_RESULT, 0),
+            (4, RETAIN, AT_VALUE, PART_RESULT, 0),
+        ]:
+            assert(found.reason(target, tag, at, part, index).is_none())
+        # Past another instruction, the count is of a later copy.
+        b.tags[2] = READ
+        assert(stated(&b).reason(0, RETAIN, AT_VALUE, PART_RESULT, 0).is_none())
+        b.tags = [READ, READ, READ, READ, BLOCK]
+        assert(stated(&b).reason(0, RETAIN, AT_VALUE, PART_RESULT, 0).is_none())
 
     it("refuses a malformed record"):
         let mut b = counted_read()

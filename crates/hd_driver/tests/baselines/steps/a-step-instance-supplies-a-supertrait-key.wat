@@ -313,7 +313,24 @@
             i32.store $heap offset=16
             local.get $t1
             i32.load $heap offset=16
-            call $retain
+            local.tee $t5
+            i32.const 0
+            local.set $t6
+            if
+              local.get $t5
+              i32.const 8
+              i32.sub
+              local.tee $t5
+              i32.load $heap
+              local.tee $t6
+              if
+                local.get $t5
+                local.get $t6
+                i32.const 1
+                i32.add
+                i32.store $heap
+              end
+            end
             local.get $t11
             call $rt:release_ref
             i32.const 0
@@ -466,7 +483,7 @@
           end
           local.get $t1
           i32.load $heap offset=16
-          call $rt:release_ref
+          call $rt:release_known
           i32.const 0
           local.set $provider0
           local.get $t1

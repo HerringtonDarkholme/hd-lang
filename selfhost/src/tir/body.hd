@@ -84,6 +84,13 @@ pub let CAP_NAMES: List[string] = ["Copy", "Move", "Shared", "Frame"]
 
 ## Where a local lives when not in Wasm locals (`Storage`).
 pub let STORAGE_NAMES: List[string] = ["slot", "cell", "static"]
+## The bits of a storage row's kind that say so. The others say which drop
+## flags follow the value there: one that says whether there is a value, or one
+## for each path that owns something. A link adds them to its own copy of a
+## body (`pkg.memory.flags`), so no stored body has one.
+pub let STORED_IN: u8 = 7
+pub let FLAG_ROOT: u8 = 8
+pub let FLAG_PATHS: u8 = 16
 
 ## The read modes (`ReadMode`): a `Read`'s `b` word.
 pub let READ_USE: u32 = 0
@@ -425,6 +432,9 @@ pub struct Body:
     pub exits: List[(u32, u32)] = []
     pub exit_empty: List[(u32, u32)] = []
     pub pointers: Pointers = Pointers {}
+    ## The values whose count their one use takes, each with that use: an
+    ## instruction, or the block whose tail it is. In order of the values.
+    pub takes: List[(u32, u32)] = []
     ## Each value that is a comparison only decisions read, ascending, with
     ## the relations asked of it (`pkg.tir.relations`).
     pub relations: List[(u32, u32)] = []

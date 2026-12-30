@@ -8,7 +8,7 @@ fn sum_to(limit: i32) -> i32:
 >   local $0 limit: i32 [param read]
 >   local $1 n: i32 [param read]
 >   local $2 sum: fn(i32) -> i32 [:= read assigned captured captured-assigned]
->   %0 = Retain %14 Entry captures #0 : ()
+>   %0 = Retain %14 Entry local $2 #0 : ()
 >   %13 = Drop [$2] : ()
 >   %14 = Block %11 : i32
 >   %15 = Store [$2] - : ()

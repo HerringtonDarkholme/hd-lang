@@ -157,9 +157,9 @@ fn rounds(n: usize) -> usize:
 >   %93 = Intrinsic Empty [] : ()
 >   %94 = Store [$6] %92 : ()
 >   %95 = Release %94 Operation #3 : ()
+>   %97 = Retain %139 Entry local $6 #0 : ()
         xs = xs.map(fn(x): "$x$tag")
 >   %96 = Ref local frame [$2] : &List[string]
->   %97 = Retain %139 Entry captures #0 : ()
 >   %98 = Retain %139 Entry local $7 #0 : ()
 >   %99 = Read move [$7] : &string
 >   %100 = Intrinsic Empty [] : ()
@@ -301,12 +301,12 @@ fn rounds_cell(n: usize) -> usize:
 >   %7 = Intrinsic Empty [] : ()
 >   %8 = Box #2 #1 : ()
 >   %9 = Store [$2] %6 : ()
+>   %10 = Retain %49 Entry local $2 #0 : ()
 >   %69 = Box #4 #0 : ()
 >   %143 = Box #7 #0 : ()
 >   %183 = Drop [$2] : ()
 >   %184 = Block %182 : usize
     let mut add = fn() -> void: xs.push("b")
->   %10 = Retain %49 Entry captures #0 : ()
 >   %11 = Ref mut local [$2] : &mut List[string]
 >   %12 = LoanBegin %11 #0 : ()
 >   %13 = LoanBegin %11 #2 : ()

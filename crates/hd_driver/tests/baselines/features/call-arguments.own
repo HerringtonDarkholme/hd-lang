@@ -105,8 +105,8 @@ fn by_mut(s: &mut string) -> void:
 >   local $0 s: &mut string [param read]
 >   %0 = Read borrow [*$0] : string
 >   %1 = Intrinsic StrConcat [%0 "x"] : string
->   %2 = Store [*$0] %1 : ()
->   %3 = Release %2 Operation #3 : ()
+>   %2 = Release %1 Operation place left #3 : ()
+>   %3 = Store [*$0] %1 : ()
 >   %4 = Block - : ()
 >   summary kept [] writes
 

@@ -428,7 +428,7 @@ pub fn main() -> void $ Console:
 >   %129 = Scope %128 [] : ()
 >   %130 = Call std/console/println[string] (%9) : ()
 >   %131 = Retain %130 Operation operand 0 #0 : ()
->   %132 = Drop [%9] : ()
+>   %132 = Drop [%9] start : ()
     second := consume(false)
 >   %133 = Call std/rt_tests.stage_case/consume[] (0:bool) : usize
     println("$second $drops")
@@ -563,7 +563,7 @@ pub fn main() -> void $ Console:
 >   %262 = Scope %261 [] : ()
 >   %263 = Call std/console/println[string] (%142) : ()
 >   %264 = Retain %263 Operation operand 0 #0 : ()
->   %265 = Drop [%142] : ()
+>   %265 = Drop [%142] start : ()
 >   summary kept [] writes
 == @build: std release checked
 # @dump: own stdout
@@ -846,7 +846,7 @@ pub fn main() -> void $ Console:
 >   %129 = Scope %128 [] : ()
 >   %130 = Call std/console/println[string] (%9) : ()
 >   %131 = Retain %130 Operation operand 0 #0 : ()
->   %132 = Drop [%9] : ()
+>   %132 = Drop [%9] start : ()
     second := consume(false)
 >   %133 = Call std/rt_tests.stage_case/consume[] (0:bool) : usize
     println("$second $drops")
@@ -981,5 +981,5 @@ pub fn main() -> void $ Console:
 >   %262 = Scope %261 [] : ()
 >   %263 = Call std/console/println[string] (%142) : ()
 >   %264 = Retain %263 Operation operand 0 #0 : ()
->   %265 = Drop [%142] : ()
+>   %265 = Drop [%142] start : ()
 >   summary kept [] writes

@@ -1,0 +1,333 @@
+## The counts of addresses that are the start of their allocation. A string's
+## address, or a trait value's data, may lie inside the block that holds it, so
+## a count of one searches for the block. One of a string that this body made
+## needs no search. This follows each value from where it is made through the
+## body's locals, as Swift's Ownership SSA follows forwarding uses, and marks
+## the counts of values whose every source is an allocation or the empty
+## string (`STARTS` in their reasons). A part behind a reference, a call's
+## result and a parameter break the proof.
+##
+## Cost: O(instructions + operands). Each instruction gives its value an edge
+## from each value it forwards, and a node leaves the worklist at most twice.
+use std.testing.assert_equal
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, PAIR, TEXT, draft, table}
+use pkg.tir.body.{
+    Body,
+    ELABORATED,
+    READ_MOVE,
+    REF_LOCAL,
+    PROJ_FIELD,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    is_const,
+    word,
+}
+use pkg.tir.count.{AT_VALUE, OLD_VALUE, mark_starts, read_info, starts}
+use pkg.tir.facts.params
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    COPY_STRUCT,
+    DROP,
+    IF,
+    INTRINSIC,
+    I_STR_CONCAT,
+    LOOP,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    RELEASE,
+    RETAIN,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, STRING}
+
+## The nodes: three roots, then the values, then the locals. Unknown wins over
+## a start, which wins over the empty string.
+let UNKNOWN: u32 = 0
+let START: u32 = 1
+let EMPTY: u32 = 2
+let VALUES: u32 = 3
+
+## Where values go, each node's edges a list through `next`.
+struct Flow:
+    first: List[u32]
+    to: List[u32] = []
+    next: List[u32] = []
+
+impl Flow:
+    fn edge(&mut self, from: u32, to: u32) -> void:
+        self.next.push(self.first[usize(from)])
+        self.first[usize(from)] = word(self.to.len())
+        self.to.push(to)
+
+    ## Each node's root.
+    fn origins(&self) -> List[u32]:
+        let mut origin: List[u32] = List::filled(self.first.len(), EMPTY)
+        for root in [UNKNOWN, START]:
+            origin[usize(root)] = root
+            let mut left = [root]
+            while true:
+                let .Some(node) = left.pop() else:
+                    break
+                let at = self.first[usize(node)]
+                while at != NONE:
+                    dest := self.to[usize(at)]
+                    if origin[usize(dest)] == EMPTY:
+                        origin[usize(dest)] = root
+                        left.push(dest)
+                    at = self.next[usize(at)]
+        origin
+
+# Whether the body makes such an address and counts any.
+fn concerns(b: &Body, cx: *dyn OwnCx) -> bool:
+    let makes = false
+    let counts = false
+    for i in 0..b.len():
+        makes = makes || makes_start(b, cx, i)
+        t := b.tags[i]
+        counts = counts || t == DROP || t == RELEASE || t == RETAIN
+        if makes && counts:
+            return true
+    false
+
+# Whether `i` gives the start of a new allocation: a concatenation that
+# begins with a constant, which no buffer can grow into, a new string that is
+# made after no other, and a trait value that a value was made into. One made of
+# a local reference is a loan of what that names.
+fn makes_start(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    t := b.tags[i]
+    if t == INTRINSIC:
+        if b.a[i] != I_STR_CONCAT:
+            return false
+        return b.record_len(b.b[i]) > 1 && is_const(b.record_at(b.b[i], 0))
+    if t == CALL && b.ty[i] == u32(STRING):
+        let .Some(callee) = b.callee(i) else:
+            return false
+        # One made after another string may go on in that one's buffer.
+        after := b.call_args(i).any(fn(v): b.value_ty(*v) == .Some(u32(STRING)))
+        return !after && cx.call_memory(&callee) == .Allocate
+    if t == COERCE && !b.same_value_coercion(i):
+        # An object in the frame is in no allocation.
+        if b.dyn_in_frame(i):
+            return false
+        let .Some(from) = b.value_ty(b.a[i]) else:
+            return false
+        return cx.trait_value(b.ty[i]) && !cx.trait_value(from) && !cx.holds_local_ref(from)
+    false
+
+# The node of the root of place word `w`, when what it names lies in that
+# root itself.
+fn root_node(b: &Body, w: u32) -> u32:
+    v := view(b, w)
+    for k in v.from..v.to:
+        kind := b.extra[k] & PROJ_KIND
+        if kind != PROJ_FIELD && kind != PROJ_VARIANT:
+            return UNKNOWN
+    match v.root:
+        .Local(l) => VALUES + word(b.len()) + l
+        .Value(x) => node(b, x)
+        _ => UNKNOWN
+
+# The node of value `v`. A literal's bytes have no count before them; the
+# empty string has one, which is zero.
+fn node(b: &Body, v: u32) -> u32:
+    if v == NONE:
+        return EMPTY
+    if !is_const(v):
+        return VALUES + v
+    let .Some((t, bits)) = b.const_of(v) else:
+        return UNKNOWN
+    if t != u32(STRING):
+        return EMPTY
+    if b.strings.get(usize(bits)).is_some_and(fn(s): s.is_empty()): EMPTY else: UNKNOWN
+
+# Whether an instruction of tag `t` gives what its blocks do.
+fn gives_blocks(t: u8) -> bool:
+    t == IF || t == MATCH || t == SCOPE || t == LOOP || t == SWITCH_INT || t == SWITCH_TAG
+
+# Where each value and local of `b` comes from: the root of its node.
+fn origins(b: &Body, cx: *dyn OwnCx) -> List[u32]:
+    n := word(b.len())
+    let mut flow = Flow { first: List::filled(usize(VALUES + n) + b.local_ty.len(), NONE) }
+    for l in params(b):
+        flow.edge(UNKNOWN, VALUES + n + l)
+    for sub in 1..b.sub_params.len():
+        for l in b.sub_param_locals(sub):
+            flow.edge(UNKNOWN, VALUES + n + l)
+    let mut words: List[Operand] = []
+    for i in 0..b.len():
+        t := b.tags[i]
+        a := b.a[i]
+        own := VALUES + word(i)
+        if t == STORE:
+            to := root_node(b, a)
+            if to != UNKNOWN:
+                flow.edge(node(b, b.b[i]), to)
+        else if t == REF:
+            # A write through the reference is not seen here.
+            root := root_node(b, a)
+            if root != UNKNOWN:
+                flow.edge(UNKNOWN, root)
+        else if t == BREAK:
+            to := b.label_inst[usize(a)]
+            if to != NONE:
+                flow.edge(node(b, b.b[i]), VALUES + to)
+        if !cx.counted(b.ty[i]):
+            continue
+        if t == READ:
+            flow.edge(root_node(b, a), own)
+        else if t == BLOCK:
+            flow.edge(node(b, b.b[i]), own)
+        else if (
+            t == NEW_STRUCT
+            || t == NEW_TUPLE
+            || t == NEW_VARIANT
+            || t == COPY_STRUCT
+            || gives_blocks(t)
+        ):
+            slots(b, i, &mut words)
+            for w in &words:
+                # What an `If` tests is a value that is not counted.
+                flow.edge(node(b, w.value), own)
+        else if t == COERCE && forwards(b, i):
+            flow.edge(node(b, a), own)
+        else:
+            flow.edge(if makes_start(b, cx, i): START else: UNKNOWN, own)
+    flow.origins()
+
+# Whether coercion `i` gives the addresses of its operand.
+fn forwards(b: &Body, i: usize) -> bool:
+    b.same_value_coercion(i) || b.wraps_some(i) || b.closure_to_fn(i)
+
+## The statements of elaborated body `b` that count only the starts of
+## allocations.
+pub fn found(b: &Body, cx: *dyn OwnCx) -> List[u32]:
+    if !concerns(b, cx):
+        return []
+    origin := origins(b, cx)
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        t := b.tags[i]
+        of := if t == DROP:
+            root_node(b, b.a[i])
+        else if t == RETAIN || t == RELEASE:
+            match read_info(b, i):
+                .Some(c) if c == OLD_VALUE => root_node(b, b.a[usize(b.a[i])])
+                .Some(c) if c.at == AT_VALUE => node(b, b.a[i])
+                _ => UNKNOWN
+        else:
+            UNKNOWN
+        if origin[usize(of)] == START:
+            out.push(word(i))
+    out
+
+## Marks each count of elaborated body `b` that [`found`] gives.
+pub fn run(b: &mut Body, cx: *dyn OwnCx) -> void:
+    for i in found(b, cx):
+        mark_starts(b, usize(i))
+
+# A string that starts with a constant, and so with its allocation.
+fn made(d: &mut Draft) -> u32:
+    parts := [d.b.const_str("a"), d.make(TEXT)]
+    record := d.b.record(&parts)
+    d.b.emit(INTRINSIC, I_STR_CONCAT, record, TEXT, 1)
+
+# How many of the drops of the body, and how many of its drops at all, count
+# the starts of allocations.
+fn marked(d: Draft) -> (usize, usize):
+    let mut b = d.body()
+    b.phase = ELABORATED
+    let mut cx = table()
+    cx.allocates = [12]
+    run(&mut b, box(cx))
+    let mut out: (usize, usize) = (0, 0)
+    for i in 0..b.len():
+        if b.tags[i] == DROP:
+            out._0 += if starts(&b, i): 1 else: 0
+            out._1 += 1
+    out
+
+tests:
+    it("marks the drops of what the body allocates, and of the empty string"):
+        let mut d = draft()
+        v := made(&mut d)
+        _ := d.drop_value(v)
+        _ := d.drop_value(d.call(12, [], TEXT))
+        # Through a local that holds the empty string first, and a field.
+        l := d.binding(TEXT)
+        none := d.b.const_str("")
+        d.b.set(l, none, 1)
+        w := made(&mut d)
+        d.b.set(l, w, 1)
+        _ := d.drop_local(l)
+        pair := d.b.record(&[made(&mut d), none])
+        p := d.b.emit(NEW_STRUCT, PAIR, pair, PAIR, 1)
+        _ := d.drop_value_part(p, &[0])
+        assert_equal(marked(d), (4, 4))
+
+    it("marks no drop of an address that may lie inside a block"):
+        let mut d = draft()
+        c := d.param(u32(BOOL))
+        given := d.param(TEXT)
+        _ := d.drop_local(given)
+        _ := d.drop_value(d.make(TEXT))
+        # Two sources, one of them a call's.
+        l := d.binding(TEXT)
+        d.choose(
+            c,
+            fn(d):
+                v := made(d)
+                d.b.set(l, v, 1)
+            , fn(d):
+                v := d.make(TEXT)
+                d.b.set(l, v, 1)
+        )
+        _ := d.drop_local(l)
+        # What a reference may write.
+        seen := d.local(TEXT)
+        v := made(&mut d)
+        d.b.set(seen, v, 1)
+        _ := d.reference(seen, REF_LOCAL)
+        _ := d.drop_local(seen)
+        # A literal, and one alone.
+        text := d.b.const_str("a")
+        k := d.binding(TEXT)
+        d.b.set(k, text, 1)
+        _ := d.drop_local(k)
+        # A concatenation that may go on in its first part's buffer.
+        parts := d.b.record(&[d.make(TEXT), text])
+        grown := d.b.emit(INTRINSIC, I_STR_CONCAT, parts, TEXT, 1)
+        _ := d.drop_value(grown)
+        # A new string that may go on in another's.
+        _ := d.drop_value(d.call(12, [text], TEXT))
+        assert_equal(marked(d), (0, 7))
+
+    it("follows a string through 5,000 locals and back"):
+        for whole in [true, false]:
+            let mut d = draft()
+            first := d.binding(TEXT)
+            v := if whole: made(&mut d) else: d.make(TEXT)
+            d.b.set(first, v, 1)
+            let last = first
+            for _ in 0..5000:
+                next := d.binding(TEXT)
+                got := d.b.get(last, READ_MOVE, TEXT, 1)
+                d.b.set(next, got, 1)
+                last = next
+            back := d.b.get(last, READ_MOVE, TEXT, 1)
+            d.b.set(first, back, 1)
+            _ := d.drop_local(first)
+            assert_equal(marked(d), (if whole: 1 else: 0, 1))

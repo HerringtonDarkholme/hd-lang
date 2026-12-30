@@ -8,7 +8,7 @@ app/main/forward
   %0 = Drop [$2] : ()
   %1 = Retain %20 Entry local $0 #0 : ()
   %2 = Box #0 #0 : ()
-  %3 = Retain %14 Entry captures #0 : ()
+  %3 = Retain %14 Entry local $0 #0 : ()
   %4 = Retain %14 Entry local $1 #0 : ()
   %5 = Retain %14 Entry local $2 #0 : ()
   %6 = Read borrow [$0] : F
@@ -39,7 +39,7 @@ app/main/forward
   %0 = Drop [$2] : ()
   %1 = Retain %20 Entry local $0 #0 : ()
   %2 = Box #0 #0 : ()
-  %3 = Retain %14 Entry captures #0 : ()
+  %3 = Retain %14 Entry local $0 #0 : ()
   %4 = Retain %14 Entry local $1 #0 : ()
   %5 = Retain %14 Entry local $2 #0 : ()
   %6 = Read borrow [$0] : F
@@ -70,7 +70,7 @@ app/main/forward
   %0 = Drop [$2] : ()
   %1 = Retain %20 Entry local $0 #0 : ()
   %2 = Box #0 #0 : ()
-  %3 = Retain %14 Entry captures #0 : ()
+  %3 = Retain %14 Entry local $0 #0 : ()
   %4 = Retain %14 Entry local $1 #0 : ()
   %5 = Retain %14 Entry local $2 #0 : ()
   %6 = Read borrow [$0] : F

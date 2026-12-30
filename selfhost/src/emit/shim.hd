@@ -8,7 +8,7 @@
 ## chain of types costs a link one question and not one a level.
 ##
 ## Cost: each shim once, and the types under it once per portion.
-use pkg.emit.count.{CELL_DROP, RETAIN}
+use pkg.emit.type_counts.{CELL_DROP, RETAIN}
 use pkg.emit.emitter.Em
 use pkg.emit.request.{Call, Inst, ORIGINS, Target}
 use pkg.emit.unit.{ShimRequest, Unit}
@@ -101,7 +101,7 @@ fn body(em: &mut Em, ask: &ShimRequest) -> Result[Body?, string]:
 
 tests:
     use std.testing.assert_equal
-    use pkg.emit.count.{ALL, RELEASE}
+    use pkg.emit.type_counts.{ALL, RELEASE}
     use pkg.emit.emitter.new_em
     use pkg.emit.layout.{new_cx, new_env}
     use pkg.emit.request.Link

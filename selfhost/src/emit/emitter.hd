@@ -15,7 +15,7 @@ use std.mem.replace
 use std.ops.FnMut
 use pkg.emit.adapter
 use pkg.emit.arith.{OPERATOR, operate}
-use pkg.emit.boundary.{Census, census, holds_blocks}
+use pkg.emit.census.{Census, census, holds_blocks}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.clean
@@ -23,7 +23,7 @@ use pkg.emit.pack
 use pkg.emit.code.{Code, I32, I64, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
-use pkg.emit.count.{Counts, new_counts}
+use pkg.emit.type_counts.{Counts, new_counts}
 use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
 use pkg.emit.dyn_value
@@ -44,13 +44,11 @@ use pkg.emit.susp_end.Made
 use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
-use pkg.emit.own.{Ended, Taken}
+use pkg.emit.own.Ended
 use pkg.emit.facts.{Facts, facts}
 use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
-use pkg.emit.payload.specialize
-use pkg.emit.settle.{Rooted, settle}
 use pkg.emit.share
 use pkg.emit.shim
 use pkg.emit.short
@@ -112,13 +110,13 @@ use pkg.tir.body.{
     is_const,
     no_frame_objects,
 }
+use pkg.tir.count.{boundary, drop_reason, starts}
 use pkg.tir.tag
 use pkg.tir.tag.{
     COERCIONS,
     INTRINSIC_OPS,
     I_CELL_FLAG,
     I_EMPTY,
-    I_PARAM_OWNED,
     I_STR_CONCAT,
     I_STR_EQ,
     I_STR_INDEX,
@@ -214,8 +212,8 @@ pub struct Em:
     ## release profile, and in `std.rt`'s runtime modules
     ## (`types.arith.release`, `module.rt.std-only`).
     pub wraps: bool
-    ## The references read as what they name: the arguments by value
-    ## (`settle.hd`), and a builtin's operands while it runs.
+    ## The references read as what they name: a builtin's operands while it
+    ## runs.
     pub retyped: Dense[u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
     pub vals: Dense[value.Held]
@@ -234,6 +232,8 @@ pub struct Em:
     pub cells: Map[u32, u32]
     pub slots: Map[u32, u32]
     pub static_cells: Map[u32, bool]
+    ## The drop flags after the value of each that has any (`FLAG_ROOT`).
+    pub kept: Map[u32, u8]
     pub param_vals: Map[u32, *List[u32]]
     pub frame: (u32, u32)?
     pub cell_slots: Map[u32, (*Slots)?]
@@ -243,19 +243,13 @@ pub struct Em:
     pub counting: bool
     pub ret: List[u32]
     pub entered: List[(usize, usize)]
-    ## What the boundaries of the body's instances rest on (`boundary.hd`).
+    ## What the body's functions read of it first (`census.hd`).
     census_of: Map[u32, *Census]
     pub census: *Census
-    ## Each argument of the function that a call takes by value, with the type
-    ## it is read as (`settle.hd`).
-    pub by_value: Map[u32, u32]
     ## The operands whose counts moved into the instruction that reads
     ## them, the values and locals that hold a loan and so no count, and
     ## the local references that own the object they name (`own.hd`).
     pub moved: Dense[bool]
-    ## The stores of an append whose access it checked for them, and whether
-    ## their place gave it the count to release (`text.appended`).
-    pub appended: Dense[bool]
     pub loans: Dense[bool]
     pub loan_locals: Dense[u32]
     ## Single-pass classification of frame-promoted values and single-store
@@ -272,24 +266,18 @@ pub struct Em:
     pub owned_locals: Dense[bool]
     ## The values that took their stated count before they were written.
     pub pre_retained: Dense[bool]
-    ## The parts taken from values, by block (`own.taken_in`).
-    pub taken: Map[u32, *Map[u32, List[Taken]]]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Dense[Lazy]
     ## `Read [ptr %p]` instructions whose value is immediately dropped in place.
     pub pointed_drops: Dense[u32]
     ## The function's pointer loans (`loan.hd`).
     pub borrows: Borrows
-    ## The counts the function's boundary states (`own.boundary_counts`).
-    pub stated: Map[(u8, u32, u32, u32), u32]
     ## The state machine of a suspending body (`susp.hd`).
     pub susp: Susp
     guards: Guards
     pub texts: Texts
     ## The matches being decided, the innermost last.
     pub deciding: List[u32]
-    ## The parameters this function borrows (`boundary.hd`).
-    pub borrowed: Dense[bool]
     ## Each inlined anchor's own anchor in the function with the one of the
     ## body it stands in, and each frame's position among the function's.
     frame_of: Dense[(u32, u32)]
@@ -321,9 +309,11 @@ pub struct Em:
     ## (`copied.hd`).
     pub copy_reasons: Map[u32, *Map[u32, Reason]]
     pub loans_of: Map[u32, *Shared]
-    pub rooted: Map[u32, *Rooted]
     ## What the function keeps in memory (`indirect.hd`).
     pub homes: Homes
+    ## Whether the counts being written are of the starts of allocations, as
+    ## their statement says.
+    pub starts: bool
     counted_bodies: Map[u32, bool]
     settled: Map[u32, bool]
     ctl: List[(Ctl, usize?)]
@@ -440,7 +430,7 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
     let mut link = link
     let mut insts = replace(&mut link.insts, [])
     let mut adapts = replace(&mut link.adapts, {})
-    own_bodies(&mut link, &mut insts, &mut adapts)
+    apart(&mut link, &mut insts, &mut adapts)
     # The instances that each body's code is asked for by, in order.
     let mut users: Map[u32, List[usize]] = {}
     for k in 0..insts.len():
@@ -474,41 +464,37 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
         take(unit, [])
     (em.link, em.steps)
 
-# How many functions of each sub-body a link has so far, and the copies of each
-# body: the first is for the second function of a sub-body.
-struct Copies:
-    seen: Map[(u32, u32), usize] = {}
-    copies: Map[u32, List[u32]] = {}
+# Gives each further function of one sub-body a body of its own to be made from:
+# two copies of an item for the closures that they take are one body, whose
+# calls reach other code in each, and a pass writes what the calls say into the
+# rows of the function.
+fn apart(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
+    let mut had = Had {}
+    for k in 0..insts.len():
+        had.add(link, &mut insts[k])
+        match adapts.get_mut(&k).and_then(fn(gives): gives.call.as_mut()):
+            .Some(call) => had.add(link, call)
+            .None => pass
 
-impl Copies:
-    # Gives `inst` a body where no function before it is the same sub-body.
-    fn own(&mut self, link: &mut Link, inst: &mut Inst) -> void:
+# How many functions each sub-body of a body has so far, and the bodies past
+# the first that each body has for them.
+struct Had:
+    made: Map[(u32, u32), usize] = {}
+    more: Map[u32, List[u32]] = {}
+
+impl Had:
+    fn add(&mut self, link: &mut Link, inst: &mut Inst) -> void:
         let .Some(at) = inst.body else:
             return
-        n := self.seen.get(&(at, inst.sub)).copied().unwrap_or(0)
-        self.seen[(at, inst.sub)] = n + 1
-        if n == 0:
+        count := self.made.get_or_insert((at, inst.sub), 0)
+        nth := *count
+        *count += 1
+        if nth == 0:
             return
-        of := self.copies.get_or_insert(at, [])
-        if of.len() < n:
-            of.push(link.body_again(at))
-        inst.body = .Some(of[n - 1])
-
-# Gives each function a body where no other is the same sub-body. The request
-# holds bodies of the same bytes once, though what a link knows of two such
-# functions differs: a further one gets a copy of its own.
-#
-# Cost: O(instances).
-fn own_bodies(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
-    let mut copies = Copies {}
-    for k in 0..insts.len():
-        copies.own(&mut *link, &mut insts[k])
-        match adapts.get_mut(&k):
-            .Some(gives) =>
-                match &mut gives.call:
-                    .Some(call) => copies.own(&mut *link, &mut *call)
-                    .None => pass
-            .None => pass
+        more := self.more.get_or_insert(at, [])
+        if more.len() < nth:
+            more.push(link.body_again(at))
+        inst.body = .Some(more[nth - 1])
 
 ## The functions that the code of `inst` is written from, each of a body.
 fn asked['a](inst: &'a Inst, gives: (&'a Adapts)?) -> List[Ask['a]]:
@@ -548,13 +534,14 @@ pub fn new_em(link: Link) -> Em:
         vals: new_dense(),
         locals: new_dense(),
         facts_of: {},
-        facts: box(facts(&Body { item: 0, kind: 0 }, &[])),
+        facts: box(facts(&Body { item: 0, kind: 0 })),
         counts: new_counts(paths),
         key: Hash128 { lo: 0, hi: 0 },
         sub: 0,
         cells: {},
         slots: {},
         static_cells: {},
+        kept: {},
         param_vals: {},
         frame: .None,
         cell_slots: {},
@@ -563,9 +550,7 @@ pub fn new_em(link: Link) -> Em:
         entered: [],
         census_of: {},
         census: box(Census::none()),
-        by_value: {},
         moved: new_dense(),
-        appended: new_dense(),
         loans: new_dense(),
         loan_locals: new_dense(),
         frame_objects: no_frame_objects(),
@@ -575,16 +560,13 @@ pub fn new_em(link: Link) -> Em:
         owned_refs: new_dense(),
         owned_locals: new_dense(),
         pre_retained: new_dense(),
-        taken: {},
         lazies: new_dense(),
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
-        stated: {},
         susp: Susp::none(),
         guards: Guards::none(),
         texts: Texts::none(),
         deciding: [],
-        borrowed: new_dense(),
         frame_of: new_dense(),
         last_frame: (NONE, NONE, NONE),
         frame_index: {},
@@ -596,11 +578,11 @@ pub fn new_em(link: Link) -> Em:
         pinned: false,
         closures: {},
         body_at: 0,
+        starts: false,
         uses_of: {},
         short_uses: {},
         copy_reasons: {},
         loans_of: {},
-        rooted: {},
         homes: Homes::new(),
         counted_bodies: {},
         settled: {},
@@ -713,12 +695,8 @@ impl Em:
         # last, which a function with row parameters takes too.
         made_by := self.facts.made_by[usize(self.sub)]
         let mut calls = inst.calls
-        # The one call of a function reference's body has no number in the
-        # request ([`Inst.calls`]).
         match calls.remove(&NONE):
-            .Some(target) =>
-                at := self.b.tags.iter().position(fn(t): *t == tag.CALL).unwrap_or(0)
-                calls[u32(at)] = target
+            .Some(target) => calls[linked.call_at(&*self.b, NONE)] = target
             .None => pass
         for (i, target) in &mut calls:
             match target:
@@ -755,13 +733,7 @@ impl Em:
             state.states = {}
             state.ranges = {}
         self.susp = state
-        # An item's own function that keeps no frame passes more by value.
-        plain := (
-            inst.flags & SUSPENDS == 0
-            || inst.flags & ROOT != 0 && inst.flags & HELD == 0 && !points
-        )
-        rows := settle(self, plain)
-        cell.plan(self, &rows, suspending && points)?
+        cell.plan(self, suspending && points)?
         self.locals.clear()
         self.homes = Homes::new()
         for l in &plocals:
@@ -809,7 +781,6 @@ impl Em:
             || inst.name.starts_with("std/rt.")
         )
         self.vals.clear()
-        self.stated = own.boundary_counts(self)
         self.frame_of.clear()
         self.last_frame = (NONE, NONE, NONE)
         self.frame_index = {}
@@ -821,9 +792,7 @@ impl Em:
         self.texts = Texts::none()
         self.deciding = []
         self.counts.start_unit()
-        self.borrowed.clear()
         self.moved.clear()
-        self.appended.clear()
         self.loans.clear()
         self.loan_locals.clear()
         self.frame_objects = no_frame_objects()
@@ -833,7 +802,6 @@ impl Em:
         self.owned_refs.clear()
         self.owned_locals.clear()
         self.pre_retained.clear()
-        self.taken = {}
         self.lazies.clear()
         self.pointed_drops.clear()
         self.entered = []
@@ -888,14 +856,7 @@ impl Em:
         if framed:
             indirect.take_params(self, &arrivals)?
         if self.counting:
-            own.enter(
-                self,
-                &plocals,
-                if self.sub == 0: inst.lends else: 0,
-                inst.flags & SUSPENDS != 0,
-                suspending,
-                calls_cold,
-            )?
+            own.enter(self)?
             cell.box_params(self, root)?
         if self.sub == 0 && self.b.kind == KIND_INIT:
             constant.aggregates(self, &inst.aggregates)?
@@ -968,7 +929,6 @@ impl Em:
         match self.frame:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
-        _ := specialize(&mut self.code)
         if worker:
             indirect.wrap(self, inst.key, ret)?
         .Ok(())
@@ -1043,13 +1003,19 @@ impl Em:
 
     fn add_body(&mut self, at: u32, b: Body, asks: &List[Ask]) -> Result[void, string]:
         let mut b = b
+        # Why the ownership passes copied, which they decided on this body.
+        if self.link.on(CHECKED) || self.link.on(ORIGINS):
+            counts := self.link.sites.counts(at, &b)
+            quiet := self.link.sites.quiet(at, &b)
+            found := copied.reasons(&mut self.link.cx, &b, &*counts, &*quiet)
+            self.copy_reasons[at] = box(found)
         linked.run(&mut self.link, at, &mut b, asks)?
         self.know(at, b)
         .Ok(())
 
     # Keeps `b` as body `at` with what it says of itself.
     fn know(&mut self, at: u32, b: Body) -> void:
-        f := facts(&b, &self.link.sites.counts(at, &b).owned)
+        f := facts(&b)
         let mut found = census(&mut self.link.cx, &b, &f)
         found.blocks = holds_blocks(&mut self.link.cx, &b)
         self.census_of[at] = box(found)
@@ -1081,7 +1047,6 @@ impl Em:
         _ := self.copy_reasons.remove(&at)
         self.link.sites.forget(at)
         _ := self.loans_of.remove(&at)
-        _ := self.rooted.remove(&at)
         _ := self.counted_bodies.remove(&at)
         _ := self.settled.remove(&at)
 
@@ -1141,12 +1106,6 @@ impl Em:
         if b.phase != ELABORATED && b.phase != LOWERED:
             return .Err("an unelaborated body")
         self.retyped.clear()
-        named := self.link.on(CHECKED) || self.link.on(ORIGINS)
-        if named && !self.copy_reasons.contains_key(&self.body_at):
-            counts := self.link.sites.counts(self.body_at, &*b)
-            quiet := self.link.sites.quiet(self.body_at, &*b)
-            found := copied.reasons(&mut self.link.cx, &*b, &*counts, &*quiet)
-            self.copy_reasons[self.body_at] = box(found)
         rows := self.facts.rows[usize(self.sub)].clone()
         self.steps += u64(rows.len())
         for i in &rows:
@@ -1243,15 +1202,11 @@ impl Em:
     pub fn constant(&self, r: u32) -> bool:
         self.no_thread_value(r).is_some()
 
-    ## The value of `r` known at link time: whether this function owns a
-    ## parameter, a drop flag that no slot keeps, or a build constant's guard.
+    ## The value of `r` known at link time: a drop flag that no slot
+    ## keeps, or a build constant's guard.
     fn known(&self, r: u32) -> bool?:
         if r == NONE || is_const(r):
             return .None
-        if self.b.tags[usize(r)] == tag.INTRINSIC && self.b.a[usize(r)] == I_PARAM_OWNED:
-            at := self.b.record_first(self.b.b[usize(r)])?
-            let (_, l) = self.b.const_of(at)?
-            return .Some(!self.borrowed.contains_key(&u32(l)))
         match self.b.cell_flag_place(usize(r)):
             .Some((_, word)) if cell.always_there(self, word) => return .Some(true)
             _ => pass
@@ -1497,16 +1452,12 @@ impl Em:
         for k in 0..n:
             i := self.b.record_at(list, k)
             t := self.b.tags[usize(i)]
-            if (
-                t != tag.BLOCK
-                && (lowered || t != tag.RELEASE)
-                && !own.is_boundary(&*(self.b), usize(i))
-            ):
+            if t != tag.BLOCK && (lowered || t != tag.RELEASE) && !boundary(&*(self.b), usize(i)):
                 out.push(i)
         out
 
-    ## The position of the first of `items` of type `never` that code which
-    ## reads values follows: the block ends there.
+    ## The position of the first of `items` of type `never` that something
+    ## follows: the block ends there.
     fn dead_from(&self, items: &List[u32], tail: u32) -> usize?:
         for k in 0..items.len():
             i := items[k]
@@ -1515,12 +1466,8 @@ impl Em:
                 continue
             if !self.diverges(i):
                 continue
-            let reads = tail != NONE && tail != i
-            for later in &items.slice(k + 1, items.len()):
-                u := self.b.tags[usize(*later)]
-                if u != tag.DROP && u != tag.LOAN_END && u != tag.RELEASE:
-                    reads = true
-            return if reads: .Some(k) else: .None
+            last := k + 1 == items.len() && (tail == NONE || tail == i)
+            return if last: .None else: .Some(k)
         .None
 
     ## The value block `blk` ends with.
@@ -1633,6 +1580,7 @@ impl Em:
         # and each has values of its own to move.
         _ := self.moved.remove(&i)
         self.anchor_at(i)
+        self.starts = (t == tag.DROP || t == tag.RETAIN || t == tag.RELEASE) && starts(self.b, at)
         if self.code.f.names_counts:
             self.code.f.reason = own.reason_at(self, i)
         loan.access(self, i)?
@@ -1767,7 +1715,7 @@ impl Em:
                             return .Ok(())
                         _ => pass
                 .None => pass
-            return own.drop(self, i, a, w)
+            return own.drop(self, a, drop_reason(self.b, at))
         if t == tag.LOAN_BEGIN:
             return loan.begin(self, i, a, w)
         if t == tag.LOAN_CLOSE:
@@ -1845,7 +1793,6 @@ impl Em:
                 _ => return .Err("a function reference of no adapter")
             return self.store(i)
         if t == tag.INTRINSIC:
-            # Whether a parameter is owned is a constant where it is used.
             if a == I_TAG_MAP:
                 return tagmap.write(self, i)
             if a == I_EMPTY:
@@ -1857,7 +1804,7 @@ impl Em:
                 return text.concat(self, i, &self.b.record(w))
             if a == I_STR_EQ:
                 return text.equal(self, i, &self.b.record(w))
-            if a != I_PARAM_OWNED && a & ~IN_RANGE != I_CELL_FLAG:
+            if a & ~IN_RANGE != I_CELL_FLAG:
                 return .Err("Intrinsic ${INTRINSIC_OPS[usize(a & ~IN_RANGE)]}")
             return .Ok(())
         if t == tag.COERCE:

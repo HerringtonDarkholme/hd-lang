@@ -34,6 +34,6 @@ pub fn main() -> void $ Console:
     log := box::[List[string]]([])
     println(join(log, "first"))
 > app/main/main
->   retain *mut List[string] (conservative: DefaultCall)
->   retain *mut List[string] (conservative: DefaultCall)
->   retain string (conservative: DefaultCall)
+>   retain *mut List[string] (stored)
+>   retain *mut List[string] (stored)
+>   retain string (stored)

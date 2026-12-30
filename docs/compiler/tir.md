@@ -542,6 +542,7 @@ pub struct Body {
     // the ownership passes' output, empty in the checker's TIR; the wire's owned section
     pub exit_drops: Vec<(SubId, LocalId)>, // the exit set
     pub storage: Vec<(SubId, LocalId, Storage)>, // where a local lives when not in Wasm locals
+                                        // and, in a link's copy, the drop flags after its value
     pub cancel: Vec<(u32, u32)>,        // each suspension point's cancel block: (point, block)
     pub forwarded_reads: Vec<(u32, u32)>, // unary RC forwarding identities
     pub tail_calls: Vec<u32>,           // calls a release build may lower as tail calls
@@ -1162,6 +1163,22 @@ The verifier checks each of these:
     only uses are lent arguments as `copy`, since the passes choose
     whether a parameter is lent. The copy verifier (`pkg.own.uncopied`)
     checks the copies that result.
+27. **A `Drop` that ends its value names its last part**
+    (`owned::counted`): a `Drop` with the reason `R_LAST_PART` stands in
+    an elaborated body and names the one counted part that the `move`
+    reads and `Drop`s of parts before it in its block leave of a value. A
+    backend relies on it to test no variant on the way.
+28. **A concatenation takes its place's count in the way it may**
+    (`owned::counted`): a `Release` whose part is `place` names a string
+    concatenation, once and right after it, in an elaborated body; its index
+    is the way that `pkg.own.appends` finds for that concatenation, its read
+    and its store; and the store releases what its place holds exactly when
+    the way is not `left`. A backend appends to the string where it lies.
+29. **A count of allocations' starts is one** (`owned::counted`): a `Drop`,
+    `Retain` or `Release` whose reason has the bit `STARTS` stands in an
+    elaborated body, and `pkg.own.starts` proves again that every source of
+    what it counts is a new allocation or the empty string. A backend finds
+    the count at the address, with no search for the block's start.
 
 `verify_checked` (`selfhost/src/tir/verify.hd`) checks invariants 1 to 6,
 8 to 16 and 20 to 22, several in part, and `pkg.tir.owned.verify` the

@@ -772,8 +772,6 @@
       i32.const 1
       local.set $t0
       local.set $t0
-      i32.const 579 ;; &"m"
-      call $retain
       i32.load $heap
       local.get $n
       i32.load $heap offset=4

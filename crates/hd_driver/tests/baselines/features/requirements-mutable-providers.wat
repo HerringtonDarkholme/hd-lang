@@ -3,7 +3,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
@@ -103,7 +102,7 @@
     i32.ge_u
     if
       local.get $alignment
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 32 |     tally.lines.len()
     local.get $t0

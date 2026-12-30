@@ -946,7 +946,7 @@ pub fn main!() -> void $ Console:
 >   %373 = Scope %372 [] : ()
 >   %374 = Call std/console/println[string] (%96) : ()
 >   %375 = Retain %374 Operation operand 0 #0 : ()
->   %376 = Drop [%96] : ()
+>   %376 = Drop [%96] start : ()
 >   %377 = Block - : ()
 >   %382 = Return - #2 : never
 >   summary none

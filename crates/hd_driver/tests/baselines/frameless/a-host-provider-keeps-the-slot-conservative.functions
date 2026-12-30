@@ -160,10 +160,10 @@ std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive
 rt:hd:Clock/sleep.drive
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:frame_ensure#0
+rt:release_ref
 rt:cancel_child
 rt:frame#0
 rt:panic#1

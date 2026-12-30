@@ -18,6 +18,7 @@
   (import "fixture" "println[std.path.Path]" (func $"println[std.path.Path]" (param i32 i32 i32 i32)))
   (import "fixture" "config_dir" (func $config_dir (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "cache_dir" (func $cache_dir (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl string.is_empty" (func $"impl string.is_empty" (param i32) (result i32)))
   (import "fixture" "std/path_windows_internal/is_absolute" (func $std/path_windows_internal/is_absolute (param i32 i32) (result i32)))
   (import "fixture" "std/path_posix_internal/is_absolute" (func $std/path_posix_internal/is_absolute (param i32 i32) (result i32)))
@@ -1395,13 +1396,13 @@
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
       end
       local.get $t6
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t6
       i32.const 0
       local.set $t5
       local.get $t4
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t4
       i32.const 0
@@ -1613,6 +1614,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.host.HostError]" (func $"release_value[std.host.HostError]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "println[std.path.Path]" (func $"println[std.path.Path]" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl Env for ScriptedEnv.get" (func $"impl Env for ScriptedEnv.get" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -2588,7 +2590,7 @@
     i32.ge_u
     if
       local.get $t6
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end
@@ -2597,7 +2599,7 @@
     i32.ge_u
     if
       local.get $t5
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end

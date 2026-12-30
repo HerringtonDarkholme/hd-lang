@@ -42,7 +42,7 @@ fn parse(raw: string) -> usize:
 >   %18 = Store [$2] %17 : ()
 >   %19 = Read move [%15 .1] : string
 >   %20 = Intrinsic Empty [] : ()
->   %21 = Drop [%15] : ()
+>   %21 = Drop [%15 .0] last : ()
 >   %22 = Store [$3] %19 : ()
 >   %24 = Block - : never
 >   %27 = SwitchTag %11 [#1 %24 %26] : never
@@ -113,7 +113,7 @@ fn parse(raw: string) -> usize:
 >   %22 = Block - : ()
 >   %23 = Read move [%19 .1] : string
 >   %24 = Intrinsic Empty [] : ()
->   %25 = Drop [%19] : ()
+>   %25 = Drop [%19 .0] last : ()
 >   %26 = Store [$3] %23 : ()
 >   %28 = Block - : never
 >   %31 = SwitchTag %14 [#1 %28 %30] : never
@@ -163,7 +163,7 @@ pub fn main() -> void $ Console:
 >   %22 = Block - : ()
 >   %23 = Read move [%19 .1] : string
 >   %24 = Intrinsic Empty [] : ()
->   %25 = Drop [%19] : ()
+>   %25 = Drop [%19 .0] last : ()
 >   %26 = Store [$3] %23 : ()
 >   %28 = Block - : never
 >   %31 = SwitchTag %14 [#1 %28 %30] : never

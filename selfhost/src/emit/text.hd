@@ -21,9 +21,8 @@ use pkg.emit.place.flat_of
 use pkg.emit.susp
 use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
-use pkg.own.places.{fixed_place, same_place}
-use pkg.tir.body.{Body, PlaceRoot, Proj, READ_BORROW, READ_COPY, is_const}
-use pkg.tir.slots.{Operand, slots}
+use pkg.tir.body.{Body, Proj, READ_BORROW, is_const}
+use pkg.tir.count.{PLACE_EMPTIED, PLACE_LEFT, STORE_CHECKS}
 use pkg.tir.tag
 use pkg.tir.text_tests.SHORT
 use pkg.types.intern.NONE
@@ -62,8 +61,11 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
         return em.store(i)
     if parts.len() == 2:
         let (left, right) = (parts[0], parts[1])
-        if appended(em, i, left, right)?:
-            return em.store(i)
+        match own.place_taken(em, i):
+            .Some(how) =>
+                append(em, i, left, right, how)?
+                return em.store(i)
+            .None => pass
         if take(em, left, i):
             for r in [left, right]:
                 em.comp(r, 0)?
@@ -145,92 +147,24 @@ fn literal(em: &mut Em, r: u32) -> bool:
         .Some(s) => !s.is_empty()
         .None => false
 
-## How many uses each value of `b` has, its `Drop` aside. Cost: the body's
-## operand words.
-fn count_uses(b: &Body) -> List[u32]:
-    let mut uses: List[u32] = List::filled(b.len(), 0)
-    let mut words: List[Operand] = []
-    for i in 0..b.len():
-        slots(b, i, &mut words)
-        for w in &words:
-            let dropped = false
-            match w.slot:
-                .Dropped => dropped = true
-                _ => pass
-            if !dropped && w.slot.uses_value() && !is_const(w.value):
-                uses[usize(w.value)] += 1
-    uses
-
-## How often value `v` is used other than to end it.
-fn uses(em: &mut Em, v: u32) -> u32:
-    match em.uses_of.get(&em.body_at):
-        .Some(uses) => return uses[usize(v)]
-        .None => pass
-    uses := count_uses(&*(em.b))
-    n := uses[usize(v)]
-    em.uses_of[em.body_at] = uses
-    em.steps += u64(em.b.len())
-    n
-
-## Pushes `left + right`, value `i`, when `i` replaces the string in the place
-## that `left` read: the append helper takes the count of the string there, so
-## it grows a buffer that the place alone holds. Whether it did.
+## Pushes `left + right`, value `i`, which takes the count that the place it is
+## stored to holds, `how` as `PART_PLACE` says (`pkg.own.appends`): the append
+## helper grows a buffer that the string alone holds.
 ##
-## The place is any that a store reaches. A read that borrowed the string
-## has nothing between it and `i` that changes the place, so the place's
-## count moves as it is and the store that follows has none to release. A
-## read that took a count of its own has: a call may have replaced the
-## string, or appended to it. Then the place gives its count up here, before
-## the store does, when it still holds the bytes that were read, which leaves
-## the read's own alone; else the store releases what is there now. The same
-## test decides when the store reads a reference on the way again, which
-## could name another place by then.
-##
-## Swift's `modify` accessor appends in the storage for the same window; an
-## hd store stands apart from its read, so the count moves instead.
-##
-## Cost: the place's steps, and the statements from `i` to its store.
-fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
-    if left == NONE || is_const(left):
-        return .Ok(false)
+## Cost: the place's steps.
+fn append(em: &mut Em, i: u32, left: u32, right: u32, how: u32) -> Result[void, string]:
     b := em.b
     store := em.consumer(i)
-    if store == NONE || b.tags[usize(store)] != tag.STORE || b.tags[usize(left)] != tag.READ:
-        return .Ok(false)
-    if b.b[usize(store)] != i || uses(em, left) != 1:
-        return .Ok(false)
-    if !same_place(&*b, left, store) || !own.store_releases(em, store):
-        return .Ok(false)
-    # In one word, through one value or through one parameter: another
-    # reference that is read twice may name two.
-    let .Some(p) = b.decode_place(b.a[usize(store)]) else:
-        return .Err("a malformed place")
-    let .Some(from) = b.decode_place(b.a[usize(left)]) else:
-        return .Err("a malformed place")
-    exact := (
-        from.words() == p.words() && from.root.words() == p.root.words()
-        || fixed_place(&*b, left) && fixed_place(&*b, store)
-    )
-    mode := b.b[usize(left)]
-    borrowed := mode == READ_BORROW
-    if !borrowed && (mode != READ_COPY || !own.result_retained(em, left)):
-        return .Ok(false)
-    found := between(em, i, store, &p.root)
-    if found == .Unknown:
-        return .Ok(false)
-    whole := borrowed && exact && found == .Leaves
-    # A guard's instructions may be written twice, each with its own check.
-    _ := em.appended.remove(&store)
     # A store that a loan forbids panics with the string still there.
-    if found != .Closes:
-        loan.access(em, store)?
-        em.appended[store] = whole
-    if whole:
+    if how & STORE_CHECKS == 0:
+        loan.check_access(em, store)?
+    way := how & ~STORE_CHECKS
+    if way == PLACE_LEFT:
         for r in [left, right]:
             em.comp(r, 0)?
             em.comp(r, 1)?
         em.code.helper(Helper.StrAppend)
-        return .Ok(true)
+        return .Ok(())
     # Both operands may lie in the place's own locals, so they are read
     # before it is emptied.
     let mut held: List[u32] = []
@@ -240,10 +174,13 @@ fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
             em.comp(r, k)?
             em.code.set(l)
             held.push(l)
+    let .Some(p) = b.decode_place(b.a[usize(store)]) else:
+        return .Err("a malformed place")
     at := place.spot(em, store, &p)?
-    if borrowed && exact:
+    if way == PLACE_EMPTIED:
         place.empty_spot(em, &at)
     else:
+        borrowed := b.b[usize(left)] == READ_BORROW
         place.push_first(em, &at)
         em.code.get(held[0])
         em.code.addr_op(op.I32_EQ, op.I64_EQ)
@@ -260,58 +197,14 @@ fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
             own.count_locals(em, &text, u32(STRING), true)?
             own.again(em, was)
         em.code.op(op.END)
-    if !borrowed:
-        # The read's count moves too: its `Drop` finds none.
-        for l in &*em.computed(left):
-            em.code.zero(*l)
+        if !borrowed:
+            # The read's count moves too: its `Drop` finds none.
+            for l in &*em.computed(left):
+                em.code.zero(*l)
     for l in &held:
         em.code.get(*l)
     em.code.helper(Helper.StrAppend)
-    .Ok(true)
-
-## What the statements between two of one block do to a place.
-@derive(Eq)
-enum Between:
-    ## Nothing, and no object that holds it is walked.
-    Leaves
-    ## They end other values, whose release may walk the objects of cycles.
-    Drops
-    ## They end a loan too, which may forbid the store until then.
-    Closes
-    ## They may read it or change it.
-    Unknown
-
-## What the statements between `i` and `store` do to the place at `root` that
-## `store` writes.
-fn between(em: &mut Em, i: u32, store: u32, root: &PlaceRoot) -> Between:
-    b := em.b
-    blk := em.facts.blk[usize(i)]
-    if blk == NONE || em.facts.blk[usize(store)] != blk:
-        return .Unknown
-    list := usize(b.a[usize(blk)]) + 1
-    let found = Between.Leaves
-    for k in em.facts.pos[usize(i)] + 1..em.facts.pos[usize(store)]:
-        s := usize(b.extra[list + usize(k)])
-        t := b.tags[s]
-        if own.is_boundary(&*b, s) || t == tag.LOAN_END:
-            continue
-        if t == tag.LOAN_CLOSE:
-            found = .Closes
-            continue
-        if t != tag.DROP:
-            return .Unknown
-        let .Some(p) = b.decode_place(b.a[s]) else:
-            return .Unknown
-        ty := match (p.root, root):
-            (.Local(l), .Local(own)) if l == own => return .Unknown
-            (.Value(v), .Value(own)) if v == own => return .Unknown
-            (.Local(l), _) => b.local_ty[usize(l)]
-            (.Value(v), _) => em.ty_of(v)
-            _ => return .Unknown
-        # The end of a string walks nothing.
-        if em.link.cx.strip(ty) != u32(STRING) && found != .Closes:
-            found = .Drops
-    found
+    .Ok(())
 
 # Bytes and slices.
 

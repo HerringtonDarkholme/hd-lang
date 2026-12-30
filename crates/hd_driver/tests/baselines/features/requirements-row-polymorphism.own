@@ -71,7 +71,7 @@ fn with_tag[$ R](s: string, callback: fn() -> usize $ R + Tag) -> usize $ R:
 >   %18 = LoanEnd [%15] : ()
 >   %24 = With [Tag %17] %23 : usize
 >   %25 = Release %24 Operation operand 0 #2 : ()
->   %26 = Drop [%17] : ()
+>   %26 = Drop [%17] start : ()
 >   %27 = Intrinsic ParamOwned [1:i32] : bool
 >   %28 = Drop [$1] : ()
 >   %29 = Block - : ()
@@ -136,7 +136,7 @@ fn run(s: string) -> usize:
 >   %38 = Scope %37 [] : usize
 >   %39 = Block %38 : usize
 >   %40 = With [Tag %19] %39 : usize
->   %41 = Drop [%19] : ()
+>   %41 = Drop [%19] start : ()
 >   %42 = Break L1 %40 : never
 >   %43 = Block - : usize
 >   %44 = Scope %43 [] : usize
@@ -190,7 +190,7 @@ fn closure(s: string) -> usize:
 >   %35 = Scope %34 [] : usize
 >   %36 = Block %35 : usize
 >   %37 = With [Tag %17] %36 : usize
->   %38 = Drop [%17] : ()
+>   %38 = Drop [%17] start : ()
 >   %39 = Break L3 %37 : never
 >   %40 = Block - : usize
 >   %41 = Scope %40 [] : usize

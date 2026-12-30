@@ -965,8 +965,8 @@ rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:str
-rt:panic#1
 rt:release_known
+rt:panic#1
 rt:retain_known
 rt:frame_ensure#1
 rt:frame#1

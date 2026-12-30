@@ -646,7 +646,7 @@ pub fn main() -> void $ Console:
 >   %227 = Scope %226 [] : ()
 >   %228 = Call std/console/println[string] (%107) : ()
 >   %229 = Retain %228 Operation operand 0 #0 : ()
->   %230 = Drop [%107] : ()
+>   %230 = Drop [%107] start : ()
 >   %372 = Block - : ()
     match checked(.Ok(Photo { width: 1, pixels: [] })):
 >   %231 = Block - : ()
@@ -789,7 +789,7 @@ pub fn main() -> void $ Console:
 >   %364 = Scope %363 [] : ()
 >   %365 = Call std/console/println[string] (%308) : ()
 >   %366 = Retain %365 Operation operand 0 #0 : ()
->   %367 = Drop [%308] : ()
+>   %367 = Drop [%308] start : ()
 >   %368 = Block - : ()
 >   summary kept [] writes
         .Err(e) => println(e)

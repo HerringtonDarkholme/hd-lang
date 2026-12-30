@@ -63,19 +63,16 @@
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $ctx
       local.get $env
-      local.tee $t0
       i32.const 0
-      local.set $env
-      i32.const 0
-      local.get $t0
+      local.get $env
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i32)
-      local.set $env
-      i32.const 0
       local.set $t0
+      i32.const 0
+      local.set $env
       local.get $ctx
       i64.extend_i32_s
-      local.get $env
+      local.get $t0
       i64.extend_i32_s
       i64.add
       local.tee $t1
@@ -213,19 +210,16 @@
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $ctx
       local.get $env
-      local.tee $t0
       i32.const 0
-      local.set $env
-      i32.const 0
-      local.get $t0
+      local.get $env
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i32)
-      local.set $env
-      i32.const 0
       local.set $t0
+      i32.const 0
+      local.set $env
       local.get $ctx
       i64.extend_i32_s
-      local.get $env
+      local.get $t0
       i64.extend_i32_s
       i64.add
       local.tee $t1

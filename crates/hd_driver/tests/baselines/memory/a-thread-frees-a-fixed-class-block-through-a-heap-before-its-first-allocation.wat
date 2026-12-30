@@ -34,17 +34,17 @@
     local.get $env
     i32.load $heap offset=4
     local.set $env
-    local.get $s
     i32.const 8
     i32.const 0
     call $rt:new/class-1
-    local.tee $s
+    local.tee $ctx
     i32.const 3
     i32.store $heap
-    local.get $s
+    local.get $ctx
     local.get $env
     i32.store $heap offset=4
     local.get $s
+    local.get $ctx
     call $"impl['s] Scope['s].spawn[bool]"
     return_call $"impl[T < Send] Handle[T].join[bool]"
   )

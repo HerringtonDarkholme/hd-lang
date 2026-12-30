@@ -29,6 +29,7 @@ pub use self.{
     signed,
     sym,
     tables,
+    type_counts,
     unit,
     value,
     vector,
