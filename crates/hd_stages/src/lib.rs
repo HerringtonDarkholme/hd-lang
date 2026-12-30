@@ -115,7 +115,7 @@ impl Program {
         key.hash(engine);
         key.hash(module_hash);
         let key = key.finish();
-        (key, format!("{}-{:032x}.cwasm", self.name(), key.0))
+        (key, format!("{}-{:032x}.native", self.name(), key.0))
     }
 
     /// Hash-named `.wasm` file name for an immutable copy on Node, so a stage

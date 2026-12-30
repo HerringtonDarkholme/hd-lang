@@ -176,7 +176,7 @@ mod tests {
         let wasm = b"\0asm\x01\0\0\0";
         let key = Hash128(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210);
         let bytes = encode(vec![1, 2, 3, 4], wasm, key).expect("encode");
-        let ok_path = dir.join("ok.cwasm");
+        let ok_path = dir.join("ok.native");
         std::fs::write(&ok_path, &bytes).expect("write");
         assert_eq!(Native::open_key(&ok_path), Ok(key));
 
@@ -184,7 +184,7 @@ mod tests {
             let mut old = bytes.clone();
             let len = old.len();
             old[len - 8..].copy_from_slice(magic);
-            let old_path = dir.join(format!("old-{i}.cwasm"));
+            let old_path = dir.join(format!("old-{i}.native"));
             std::fs::write(&old_path, &old).expect("write");
             assert!(
                 Native::open_key(&old_path)
@@ -193,7 +193,7 @@ mod tests {
             );
         }
 
-        let short_path = dir.join("short.cwasm");
+        let short_path = dir.join("short.native");
         std::fs::write(&short_path, b"tiny").expect("write");
         assert!(Native::open_key(&short_path).is_err());
 
@@ -220,7 +220,7 @@ mod tests {
         push_custom("name", &vec![0xEF; 4_096]);
         let key = Hash128(42);
         let bytes = encode(vec![1, 2, 3, 4], &wasm, key).expect("encode");
-        let path = dir.join("cold.cwasm");
+        let path = dir.join("cold.native");
         std::fs::write(&path, &bytes).expect("write");
 
         let native = Native::open(&path).expect("open");

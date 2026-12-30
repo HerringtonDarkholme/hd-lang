@@ -1,0 +1,23 @@
+# test: a comprehension evaluates the list that it reads once, so references to its elements stay usable
+# Spec 13 Reference Scopes: ref.dep.scope.temporary, ref.dep.scope.loop.
+# expect-stdout: user2
+# expect-stdout: user4
+# expect-stdout: user6
+struct User:
+    name: string
+
+fn make(n: i32) -> User:
+    User { name: "user${n}" }
+
+fn second(users: &List[&User]) -> string:
+    users[1].name
+
+fn omitted(users: &List[&User] = &[for user in &[make(5), make(6)] => user]) -> string:
+    junk := [for n in 20..60 => make(n)]
+    if junk.len() == 40: users[1].name else: ""
+
+pub fn main() -> void $ Console:
+    users := [for user in &[make(1), make(2)] => user]
+    println(second(&users))
+    println(second(&[for user in &[make(3), make(4)] => user]))
+    println(omitted())

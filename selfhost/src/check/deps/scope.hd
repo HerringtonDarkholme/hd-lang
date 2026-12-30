@@ -61,6 +61,12 @@ fn is_anchor(kind: u16) -> bool:
 pub fn within(nodes: (u32, u32), n: u32) -> bool:
     nodes._0 <= n && n < nodes._1
 
+## Whether each iteration of the loop with the nodes `nodes` makes what node `n`
+## declares. The value of a comprehension, which is declared at its first node,
+## holds what every iteration gave.
+pub fn made_anew(nodes: (u32, u32), n: u32) -> bool:
+    nodes._0 < n && n < nodes._1
+
 impl Nodes:
     ## The nodes `made_from._0..made_from._1`: a function's with all in it, or
     ## those that a body with no header uses and what is between them.
@@ -94,18 +100,23 @@ impl Nodes:
     # closure or a function; empty for none.
     fn loop_around(&self, n: u32) -> (u32, u32):
         let c = usize(n)
+        # The node under `c` on the way from `n`.
+        let under: usize? = .None
         while self.parent[c - self.base] != NONE:
             p := usize(self.parent[c - self.base])
             kind := self.src.kind(p)
             if kind == CLOSURE_EXPR || kind == FN_DECL:
                 break
-            # Besides its head, each iteration runs the loop's first block.
+            # Besides its head, each iteration runs the loop's first block. A
+            # comprehension evaluates what its first clause reads once, before them all.
             runs := if kind == FOR_EXPR || kind == WHILE_EXPR:
                 c == p + 1 || self.src.child(p, BLOCK) == .Some(c)
             else:
-                kind == COMPREHENSION_EXPR
+                once := c == p + 1 && self.src.kind(c) == COMPREHENSION_FOR
+                kind == COMPREHENSION_EXPR && (!once || under.is_none_or(fn(u): u == c + 1))
             if runs:
                 return (u32(p), u32(self.src.end(p)))
+            under = .Some(c)
             c = p
         NO_LOOP
 
@@ -158,9 +169,14 @@ impl Nodes:
                         start := if temp && at._1 != NONE: at._1 else: from
                         binder := name.map(fn(at): (u32(p), at))
                         return .Some(Scope { lo: start, hi: end, around, binder })
-            at = self.above(u32(p), lo.is_some())
-            if at._0 == NONE:
-                return .None
+            up := self.above(u32(p), lo.is_some())
+            if up._0 == NONE:
+                # A default is an expression with no suite around it.
+                if !temp:
+                    return .None
+                hi := u32(self.base + self.parent.len())
+                return .Some(Scope { lo: u32(self.base), hi, around, binder: .None })
+            at = up
         .None
 
     ## The scope of the provider that `$.use` at `n` lends: the block of the
@@ -193,6 +209,8 @@ impl Nodes:
             .None => false
 
 tests:
+    use pkg.syntax.kind.CALL_EXPR
+
     fn node(src: &Src, kind: u16, nth: usize) -> usize:
         let left = nth
         for n in 0..src.end(0):
@@ -232,3 +250,28 @@ tests:
             s := nodes.scope(u32(node(&*src, BINDING_EXPR, k)) + 1, false).unwrap()
             seen.push((within((s.lo, s.hi), u32(src.end(f) - 1)), within(s.around, u32(around))))
         assert_equal(seen, [(true, false), (false, true)])
+
+    it("a comprehension reads its first list once, and makes the rest anew"):
+        source := "fn f() -> void:\n    g(&[for a in &x(1) for b in &x(2) => &x(3)])\n"
+        src := box(Src::new(0, source.to_utf8()))
+        nodes := Nodes::new(src, whole(&*src, node(&*src, FN_DECL, 0)))
+        loop_ := node(&*src, COMPREHENSION_EXPR, 0)
+        let mut seen: List[(string, bool)] = []
+        for k in 0..src.end(0):
+            if src.kind(k) == CALL_EXPR && k > loop_:
+                s := nodes.scope(u32(k), true).unwrap()
+                seen.push((src.node_text(k).trim(), s.around == (u32(loop_), u32(src.end(loop_)))))
+        assert_equal(seen, [("x(1)", false), ("x(2)", true), ("x(3)", true)])
+        # Its value is declared at its first node, and is one for all iterations.
+        around := (u32(loop_), u32(src.end(loop_)))
+        assert(!made_anew(around, u32(loop_)))
+        assert(made_anew(around, u32(loop_) + 1))
+
+    it("a temporary of a default, which has no suite around it, is in scope in all of it"):
+        source := "fn f(p: &T = pick(&x(1))) -> void: pass\n"
+        src := box(Src::new(0, source.to_utf8()))
+        at := node(&*src, CALL_EXPR, 0)
+        nodes := Nodes::new(src, whole(&*src, at))
+        s := nodes.scope(u32(at) + 2, true).unwrap()
+        assert_equal((s.lo, s.hi), (u32(at), u32(src.end(at))))
+        assert(nodes.scope(u32(at) + 2, false).is_none())

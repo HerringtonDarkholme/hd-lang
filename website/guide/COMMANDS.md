@@ -185,14 +185,14 @@ The outputs land in `build/debug/` and `build/release/`:
 
 ```sh
 build/debug/orders.wasm
-build/release/orders.cwasm   # native; Node and --format wasm produce .wasm
+build/release/orders.native   # native; Node and --format wasm produce .wasm
 ```
 
-Release builds and installs for `native` produce `.cwasm` artifacts of machine code that start without translating Wasm.
+Release builds and installs for `native` produce `.native` artifacts of machine code that start without translating Wasm.
 Such an artifact runs only on `native`.
 Use `--format wasm` for portable output; dev and Node builds also use `.wasm`.
 Portable modules record their optimization level; older modules without that metadata use dev engine optimization.
-Run a native artifact with `hd FILE.cwasm`; `hd run --release` reuses it while its inputs are unchanged.
+Run a native artifact with `hd FILE.native`; `hd run --release` reuses it while its inputs are unchanged.
 
 Read next: [Building And Checking](../../spec/cli/command-line.md#building-and-checking).
 
@@ -400,7 +400,7 @@ Each message names its code, and the rule IDs it cites are in the specification.
 
 On `native`, `--profile[=FILE]` writes guest stack samples as Firefox
 profiler JSON, with hd function names. It defaults to `profile.json` in
-the working directory. Release programs keep names. A `.cwasm` from
+the working directory. Release programs keep names. A `.native` from
 `hd build --release` has no sampling checks: it refuses `--profile` and
 `--time-limit` with status 101, so profile it through `hd run --release`.
 

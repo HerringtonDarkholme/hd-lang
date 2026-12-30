@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd build --release --engine native` and `hd install --engine native` now
+  write `NAME.native` in place of `NAME.cwasm` (`cli.build.artifact.native`,
+  #3384); `hd run --release` reads `NAME.native`, and `hd FILE.native` runs it.
+  For one release, `hd FILE.cwasm` still runs a `.cwasm` artifact made by this
+  engine with a note on standard error that `.cwasm` was renamed to `.native`.
+  Update scripts and invocations from `NAME.cwasm` to `NAME.native` and rebuild
+  with `hd build --release`.
 - The `hd` binary no longer embeds its compiler stage Wasm modules; it loads
   them from `lib/stages` beside the executable (or from `$HD_HOME/stages/` for
   `cargo install`), verified against `hd-stages.manifest`, just as it already

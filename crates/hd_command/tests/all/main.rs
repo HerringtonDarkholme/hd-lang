@@ -42,7 +42,7 @@ fn take_images(images: &std::path::Path) {
     );
     for entry in std::fs::read_dir(tools).into_iter().flatten().flatten() {
         let from = entry.path();
-        if from.extension().is_some_and(|e| e == "cwasm") && modified(&from) > hd {
+        if from.extension().is_some_and(|e| e == "native") && modified(&from) > hd {
             // One that is gone by now is made again.
             let _ = std::fs::copy(&from, images.join(entry.file_name()));
         }
@@ -142,7 +142,7 @@ fn copy_images(to: &std::path::Path, wanted: impl Fn(&str) -> bool) {
         let name = from.file_name().unwrap_or_default().to_string_lossy();
         // A name is the program's, `-` and the image's key.
         let program = name.rsplit_once('-').map_or("", |(program, _)| program);
-        if name.ends_with(".cwasm") && wanted(program) {
+        if name.ends_with(".native") && wanted(program) {
             std::fs::copy(&from, to.join(&*name)).expect("a copy");
         }
     }
@@ -238,7 +238,7 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("from hd 0.0.1"));
     // Append a valid Wasm custom section `"hd.test"` to `front.wasm`, update the
     // manifest, and confirm `hd` runs the altered stage file (even when `hd_native`
-    // holds a different built-in `front`) under a fresh `.cwasm` cache key.
+    // holds a different built-in `front`) under a fresh `.native` cache key.
     let mut front = dev.read(Program::Front).expect("front");
     front.extend_from_slice(b"\0\x09\x07hd.test*");
     std::fs::write(stages.join("front.wasm"), &front).expect("write front");

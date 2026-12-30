@@ -107,7 +107,7 @@ fn rebuilds!(
     bumped := util.replace("x + 1", "x + 2")
     at := package!("steps", [])
     # The module that a build over the cache makes, and its counters. Named,
-    # since a `dist` build's release output is a `.cwasm` module.
+    # since a `dist` build's release output is a `.native` module.
     build := fn!(at: Place) -> (List[u8], string):
         work := report!(&at, ["build", "--engine=node", "--format=wasm", profile.clone()...])
         (at.bytes!("build/$output/steps.wasm"), work)
