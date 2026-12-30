@@ -18,17 +18,12 @@ impl Shape:
 > app/main/impl Shape.is_circle
 >   local $0 self: &Shape [param read]
 >   %0 = Read borrow [$0] : &Shape
->   %9 = Block - : never
->   %10 = Match %0 [%9 %1 %2] : bool
->   %11 = Block %10 : bool
+>   %2 = Intrinsic TagMap [%1 1:u64 0:u64 1:u64 1:u64 0:u64] : bool
+>   %3 = Block %2 : bool
             .Circle(_) => true
->   %1 = Block 1:bool : bool
->   %3 = Read copy [*%0] : Shape
->   %5 = Block - : never
->   %8 = SwitchTag %3 [#1 %5 %7] : never
-            .Dot => false
->   %2 = Block 0:bool : bool
+>   %1 = Read copy [*%0] : Shape
 >   summary kept []
+            .Dot => false
 
     fn radius(&self) -> i64:
         match self:
@@ -60,24 +55,19 @@ fn need_circle(s: &Shape) -> Result[void, i64]:
 >   %0 = Read borrow [$0] : &Shape
 >   %1 = Read borrow [%0] : &Shape
 >   %2 = Coerce %1 [Identity -] : &Shape
->   %3 = Block 1:bool : bool
->   %4 = Block 0:bool : bool
->   %5 = Read copy [*%2] : Shape
->   %7 = Block - : never
->   %10 = SwitchTag %5 [#1 %7 %9] : never
->   %11 = Block - : never
->   %12 = Match %2 [%11 %3 %4] : bool
->   %13 = Break L0 %12 : never
->   %14 = Block - : bool
->   %15 = Scope %14 [] : bool
->   %19 = If %15 [%18 -] : ()
->   %21 = Block %20 : Result[(), i64]
+>   %3 = Read copy [*%2] : Shape
+>   %4 = Intrinsic TagMap [%3 1:u64 0:u64 1:u64 1:u64 0:u64] : bool
+>   %5 = Break L0 %4 : never
+>   %6 = Block - : bool
+>   %7 = Scope %6 [] : bool
+>   %11 = If %7 [%10 -] : ()
+>   %13 = Block %12 : Result[(), i64]
         return .Ok(())
->   %16 = NewVariant #0 [-] : Result[(), i64]
->   %17 = Return %16 : never
->   %18 = Block - : never
+>   %8 = NewVariant #0 [-] : Result[(), i64]
+>   %9 = Return %8 : never
+>   %10 = Block - : never
     .Err(-2)
->   %20 = NewVariant #1 [18446744073709551614:i64] : Result[(), i64]
+>   %12 = NewVariant #1 [18446744073709551614:i64] : Result[(), i64]
 >   summary kept []
 
 pub fn checked(s: Shape) -> Result[i64, i64]:

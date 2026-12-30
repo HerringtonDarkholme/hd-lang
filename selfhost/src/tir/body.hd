@@ -404,6 +404,12 @@ pub struct Body:
     pub exits: List[(u32, u32)] = []
     pub exit_empty: List[(u32, u32)] = []
     pub pointers: Pointers = Pointers {}
+    ## Each value that is a comparison only decisions read, ascending, with
+    ## the relations asked of it (`pkg.tir.relations`).
+    pub relations: List[(u32, u32)] = []
+    ## Each comparison that may share what it reads of a string, ascending,
+    ## with the first that reads it (`pkg.tir.text_tests`).
+    pub text_tests: List[(u32, u32)] = []
 
 pub fn is_call(tag: u8) -> bool:
     tag == CALL || tag == AWAIT
@@ -422,7 +428,23 @@ pub fn calls_signature(tag: u8) -> bool:
 pub fn has_footer(tag: u8) -> bool:
     takes_call_loans(tag) || tag == DEFAULT_CALL
 
+# What `rows`, ascending, hold for `v`.
+fn row_of(rows: &List[(u32, u32)], v: u32) -> u32?:
+    k := rows.partition_point(fn(r: &(u32, u32)) -> bool: r._0 < v)
+    let (at, x) = rows.get(k)?
+    if at == v: .Some(x) else: .None
+
 impl Body:
+    ## The relations asked of value `v`, when it is a comparison that only
+    ## decisions read. Cost: a binary search of the rows, none in most bodies.
+    pub fn relations_of(&self, v: u32) -> u32?:
+        row_of(&self.relations, v)
+
+    ## The comparison whose words comparison `v` may compare again, itself
+    ## for the first of its group. Cost: a binary search.
+    pub fn shared_text(&self, v: u32) -> u32?:
+        row_of(&self.text_tests, v)
+
     pub fn len(&self) -> usize:
         self.tags.len()
 
@@ -626,6 +648,10 @@ impl Body:
     ## The type and bits of a constant value word.
     pub fn const_of(&self, v: u32) -> (u32, u64)?:
         if is_const(v): self.consts.get(usize(v & ~CONST_BIT)) else: .None
+
+    ## The value that case key `k` of a `SwitchInt`, a constant, names.
+    pub fn int_case(&self, k: u32) -> u64:
+        self.const_of(k).map(fn(c: (u32, u64)) -> u64: c._1).unwrap_or(0)
 
     ## Whether wrapper `Scope` `i` runs a cleanup suite's copy.
     pub fn is_suite(&self, i: usize) -> bool:

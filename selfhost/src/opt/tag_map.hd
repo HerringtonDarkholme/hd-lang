@@ -11,8 +11,7 @@ use pkg.opt.types.{Simple, Types}
 use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, Place, READ_COPY, is_const, word}
 use pkg.tir.builder.builder
 use pkg.tir.facts.stored_local
-use pkg.tir.nest.nest
-use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.cuts.{Cuts, cuts}
 use pkg.tir.tag.{
     BLOCK,
     INTRINSIC,
@@ -32,7 +31,7 @@ use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, CHAR, I64, NEVER, PRIMS, U64, USIZE, VOID, is_integer}
 
 pub struct Fold:
-    at: usize
+    pub at: usize
     head: u32
     ## The decision's reads, in order.
     pub pre: List[u32]
@@ -64,65 +63,41 @@ fn counted[T < Types](b: &mut Body, types: &T, work: &mut usize) -> Result[bool,
                 .None => pass
     if folds.is_empty():
         return .Ok(false)
-    tree := nest(b, &topo)
-    # A detached block can still have a parent in the topology. It has no
-    # preorder interval and is outside the region that runs.
-    folds.retain(fn(f: &Fold) -> bool: tree.entry[f.at] != NONE)
-    if folds.is_empty():
-        return .Ok(false)
-    n := b.len()
-    let mut gone: List[bool] = List::filled(n, false)
-    let mut touched: List[bool] = List::filled(n, false)
-    let mut insert: Map[u32, List[u32]] = {}
+    let mut out = cuts(b.len())
     for f in folds:
-        at := f.at
-        for k in usize(tree.entry[at]) + 1..=usize(tree.exit[at]):
-            gone[usize(tree.order[k])] = true
-        let mut pre = f.pre
-        let value = at
-        if f.store != NONE:
-            b.tags[at] = STORE
-            b.a[at] = f.store
-            b.b[at] = f.head
-            pre.push(f.head)
-            value = usize(f.head)
-        for r in &pre:
-            gone[usize(*r)] = false
-        insert[word(at)] = pre
-        touched[usize(topo.blk[at])] = true
-        b.tags[value] = INTRINSIC
-        b.ty[value] = f.output
-        b.a[value] = I_TAG_MAP
-        b.b[value] = f.map.encode(b, f.subject)
-    for i in 0..n:
-        if !touched[i]:
-            continue
-        let mut members: List[u32] = []
-        for r in b.record(b.a[i]):
-            match insert.get(&r):
-                .Some(pre) =>
-                    for x in pre:
-                        members.push(*x)
-                .None => pass
-            if !gone[usize(r)]:
-                members.push(r)
-        b.a[i] = push_record(b, &members)
-    let mut order: List[u32] = List::with_capacity(n)
-    for i in 0..n:
-        if !gone[i]:
-            order.push(word(i))
-    _ := reorder(b, &order)?
+        f.write(b, &topo, &mut out)
+    out.apply(b)?
     .Ok(true)
 
-# Block `blk`'s statements but its child blocks, when nothing breaks to it.
-fn items(b: &Body, topo: &Topology, blk: u32) -> List[u32]?:
+impl Fold:
+    ## Writes the map in the match's place, and cuts its blocks.
+    pub fn write(self, b: &mut Body, topo: &Topology, out: &mut Cuts) -> void:
+        at := self.at
+        out.below(b, word(at))
+        let mut pre = self.pre
+        let value = at
+        if self.store != NONE:
+            b.tags[at] = STORE
+            b.a[at] = self.store
+            b.b[at] = self.head
+            pre.push(self.head)
+            value = usize(self.head)
+        out.list(topo, word(at), &pre)
+        b.tags[value] = INTRINSIC
+        b.ty[value] = self.output
+        b.a[value] = I_TAG_MAP
+        b.b[value] = self.map.encode(b, self.subject)
+
+## Block `blk`'s statements but its child blocks, when nothing breaks to it.
+pub fn items(b: &Body, topo: &Topology, blk: u32) -> List[u32]?:
     if blk == NONE || b.tags[usize(blk)] != BLOCK || topo.label_of[usize(blk)] != NONE:
         return .None
     let mut out = b.record(b.a[usize(blk)])
     out.retain(fn(r: &u32) -> bool: b.tags[usize(*r)] != BLOCK)
     .Some(out)
 
-fn sole(b: &Body, topo: &Topology, blk: u32) -> usize?:
+## The one statement of block `blk`, when it does nothing else.
+pub fn sole(b: &Body, topo: &Topology, blk: u32) -> usize?:
     list := items(b, topo, blk)?
     tail := b.b[usize(blk)]
     if list.len() == 1 && (tail == NONE || tail == list[0]): .Some(usize(list[0])) else: .None
@@ -143,10 +118,10 @@ fn arm(b: &Body, topo: &Topology, blk: u32) -> (u32, u32, u64)?:
     let (ty, bits) = b.const_of(value)?
     .Some((dest, ty, bits))
 
-## A value match left in place for ownership: its fold, for the emitter to
-## reuse once the loan and drop order is fixed. A store needs a rewrite of
-## the body, so it stays as written.
-pub fn at_emission[T < Types](b: &Body, topo: &Topology, at: usize, types: &T) -> Fold?:
+## A value match left in place for ownership: its fold, once the loan and
+## drop order is fixed (`pkg.opt.decisions`). One whose arms store stays as
+## written, for its stores may release what they overwrite.
+pub fn when_owned[T < Types](b: &Body, topo: &Topology, at: usize, types: &T) -> Fold?:
     if b.tags.get(at) != .Some(MATCH) || b.ty[at] == VOID:
         return .None
     let mut work: usize = 0
@@ -457,7 +432,7 @@ tests:
             let mut b = decision(stores, false, 3, true)
             assert_equal(run(&mut b, &Simple { variants: 3 }), .Ok(false))
             at := b.tags.index_of(&MATCH).unwrap()
-            late := at_emission(&b, &topology(&b), at, &Simple { variants: 3 })
+            late := when_owned(&b, &topology(&b), at, &Simple { variants: 3 })
             assert_equal(late.is_some(), !stores)
             match late:
                 .Some(f) =>

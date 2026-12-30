@@ -22,6 +22,7 @@ use pkg.opt.lowering.{finding, lowering}
 use pkg.opt.simd_legalize.Refused
 use pkg.opt.stage.after_own
 use pkg.opt.steps.{Gates, VERIFY_OWNED}
+use pkg.opt.types.Types
 use pkg.own.cx.{OwnCx, Pass}
 use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
@@ -114,6 +115,19 @@ pub struct Passing:
     pub gates: *Gates
     # How often the passes that decide a summary ran.
     pub ran: *mut usize = box(0)
+
+# What a body's decisions ask of a type.
+struct Decided['a]:
+    build: &'a Build
+
+impl['a] Types for Decided['a]:
+    fn variants(&self, t: u32) -> usize?:
+        self.build.ty(t).variants
+
+    fn prim(&self, t: u32) -> u8?:
+        match self.build.pool.get(self.build.types().strip(t)):
+            .Prim(p) => .Some(p)
+            _ => .None
 
 # Whether a type `b` records names a type parameter.
 fn names_param(pool: &Pool, b: &Body) -> bool:
@@ -333,7 +347,14 @@ impl Passing:
         if checks && silent:
             if self.types.effects.writes_in(&out.body, fn(c: &Callee): OwnCx.call_writes(&*cx, c)):
                 return .Err("writes after the passes")
-        match lowering(&mut out.body, cx, pool, self.build.known.types.vectors, gates):
+        match lowering(
+            &mut out.body,
+            cx,
+            &Decided { build: &self.build },
+            pool,
+            self.build.known.types.vectors,
+            gates,
+        ):
             .Ok(_) => pass
             .Err(.Broken(why)) => return .Err(why)
             .Err(.Refused(why)) => out.stopped = why

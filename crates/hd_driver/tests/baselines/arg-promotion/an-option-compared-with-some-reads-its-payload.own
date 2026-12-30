@@ -157,15 +157,15 @@ impl[T < Eq] Eq for Maybe[T]:
 >   local $3 right: &T [read assigned]
 >   %0 = Read borrow [$0] : &Maybe[T]
 >   %18 = Drop [$2] : ()
->   %40 = Block - : never
->   %41 = Match %0 [%40 %19 %31] : bool
->   %42 = Block %41 : bool
+>   %32 = Block - : never
+>   %33 = Match %0 [%32 %19 %23] : bool
+>   %34 = Block %33 : bool
             .Just(left) =>
->   %32 = Read borrow [*$0] : Maybe[T]
->   %33 = Ref local [*%0 as #0 .0] : &T
->   %34 = Store [$2] %33 : ()
->   %36 = Block - : never
->   %39 = SwitchTag %32 [#0 %36 %38] : never
+>   %24 = Read borrow [*$0] : Maybe[T]
+>   %25 = Ref local [*%0 as #0 .0] : &T
+>   %26 = Store [$2] %25 : ()
+>   %28 = Block - : never
+>   %31 = SwitchTag %24 [#0 %28 %30] : never
                 match other:
 >   %1 = Read borrow [$1] : &Maybe[T]
 >   %5 = Drop [$3] : ()
@@ -187,17 +187,12 @@ impl[T < Eq] Eq for Maybe[T]:
             .Nothing =>
                 match other:
 >   %20 = Read borrow [$1] : &Maybe[T]
->   %29 = Block - : never
->   %30 = Match %20 [%29 %21 %22] : bool
->   %31 = Block %30 : bool
+>   %22 = Intrinsic TagMap [%21 1:u64 0:u64 0:u64 0:u64 1:u64] : bool
+>   %23 = Block %22 : bool
                     .Just(_) => false
->   %21 = Block 0:bool : bool
->   %23 = Read borrow [*$1] : Maybe[T]
->   %25 = Block - : never
->   %28 = SwitchTag %23 [#0 %25 %27] : never
-                    .Nothing => true
->   %22 = Block 1:bool : bool
+>   %21 = Read borrow [*$1] : Maybe[T]
 >   summary kept [] writes
+                    .Nothing => true
 
 @inline(.Never)
 fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:

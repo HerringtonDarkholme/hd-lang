@@ -12,7 +12,7 @@ use pkg.emit.layout.COUNTED
 use pkg.emit.op
 use pkg.emit.op.{Op, mem}
 use pkg.emit.ordering
-use pkg.emit.ordering.B_CMP
+use pkg.tir.relations.B_CMP
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.request.{OPTIMIZED, THREADS, WIDE_ARITHMETIC}

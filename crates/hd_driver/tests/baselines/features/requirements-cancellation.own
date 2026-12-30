@@ -37,20 +37,20 @@ fn stop!(key: string) -> bool:
 >   local $0 key: string [param read]
 >   local $1 job: Suspend[string] [read assigned]
 >   local $2 end: CleanupEnd [:= read assigned]
->   %0 = Retain %22 Cold local $0 #0 : ()
->   %1 = Retain %22 Entry local $0 #0 : ()
+>   %0 = Retain %14 Cold local $0 #0 : ()
+>   %1 = Retain %14 Entry local $0 #0 : ()
     let mut job = fetch(key)
->   %2 = Release %22 FrameDrop child #2 : ()
+>   %2 = Release %14 FrameDrop child #2 : ()
 >   %3 = Read move [$0] : string
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = Call app/main/fetch[] (%3) : Suspend[string]
 >   %6 = Store [$1] %5 : ()
->   %22 = Block %21 : bool
->   %25 = Intrinsic ParamOwned [0:i32] : bool
->   %26 = Drop [$0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Block - : ()
+>   %14 = Block %13 : bool
+>   %17 = Intrinsic ParamOwned [0:i32] : bool
+>   %18 = Drop [$0] : ()
+>   %19 = Block - : ()
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Block - : ()
     end := job.cancel!()
 >   %7 = Read move [$1] : Suspend[string]
 >   %8 = Intrinsic Empty [] : ()
@@ -59,18 +59,13 @@ fn stop!(key: string) -> bool:
 >   %11 = Store [$2] %9 : ()
     match end:
 >   %12 = Read copy [$2] : CleanupEnd
->   %20 = Block - : never
->   %21 = Match %12 [%20 %13 %14] : bool
-        .Finished => true
->   %13 = Block 1:bool : bool
->   %16 = Block - : never
->   %19 = SwitchTag %12 [#0 %16 %18] : never
-        .Abandoned => false
->   %14 = Block 0:bool : bool
+>   %13 = Intrinsic TagMap [%12 1:u64 0:u64 0:u64 1:u64 0:u64] : bool
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %9 releases [%4294967295]
->   cancel %22 releases [%4 %25]
+>   cancel %14 releases [%4 %17]
+        .Finished => true
+        .Abandoned => false
 
 fn drop_now(key: string) -> void:
 > app/main/drop_now

@@ -33,6 +33,7 @@ use pkg.tir.body.{
     PROJ_KIND,
     PROJ_VARIANT,
 }
+use pkg.tir.relations.B_CMP
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.program.effects.{Effects, effects}
@@ -553,6 +554,11 @@ impl OwnCx for Owning:
 
     fn wrapping_add(&self, callee: &Callee) -> bool:
         self.kept.calls.is_named(callee, "int_wrapping_add")
+
+    fn compares(&self, callee: &Callee) -> bool:
+        match self.build.operation(callee):
+            .Some(def) => self.build.item(def).builtin == .Some(B_CMP)
+            .None => false
 
     fn pointer_ref(&self, callee: &Callee) -> bool:
         self.kept.calls.is_named(callee, "ptr_ref")

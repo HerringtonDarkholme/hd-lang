@@ -320,10 +320,9 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
         info := self.b.record(&[0, 0, 0, reason])
         _ := self.b.emit(if self.release: RELEASE else: RETAIN, v, info, VOID, NONE)
 
-    # One test per variant with a counted payload, each the next one's
-    # `else`: as many tests as counted variants, nested once each.
+    # One switch, with a case for each variant that has a counted payload.
     fn switch(&mut self, v: u32, variants: &List[List[u32]]) -> void:
-        let mut open: List[(u32, u32, usize)] = []
+        let mut cases: List[u32] = []
         for k in 0..variants.len():
             fields := &variants[k]
             let mut counted = false
@@ -342,14 +341,13 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
                 variant := self.step(WHOLE, PROJ_VARIANT | word(k))
                 path := self.step(variant, PROJ_FIELD | word(j))
                 self.part(Part { ty: f, owner: .Val(p), field: .None, path })
-            arm := self.b.close_block(case, NONE, VOID, NONE)
-            open.push((word(k), arm, self.b.open_block()))
-        while true:
-            let .Some((k, arm, mark)) = open.pop() else:
-                break
-            rest := self.b.close_block(mark, NONE, VOID, NONE)
-            cases := self.b.record(&[k, arm, rest])
-            _ := self.b.emit(SWITCH_TAG, v, cases, VOID, NONE)
+            cases.push(word(k))
+            cases.push(self.b.close_block(case, NONE, VOID, NONE))
+        if cases.is_empty():
+            return
+        cases.push(self.b.close_block(self.b.open_block(), NONE, VOID, NONE))
+        rec := self.b.record(&cases)
+        _ := self.b.emit(SWITCH_TAG, v, rec, VOID, NONE)
 
     # Field `k` of `v`; of a place, nothing is read yet: the field's place is
     # one step longer.
@@ -416,7 +414,7 @@ tests:
             ],
         )
 
-    it("a sum switches on its counted variants, each the next one's else"):
+    it("a sum switches once, on its counted variants"):
         let mut c = cx(false)
         s := u32(STRING)
         t := enum_of(&mut c, 20, [[], [s], [u32(I32), s]])
@@ -431,10 +429,8 @@ tests:
                 "%5 count %4 for 0",
                 "%6 block 4, 5",
                 "%7 block ",
-                "%8 switch %0 2, 6, 7",
-                "%9 block 6, 7, 8",
-                "%10 switch %0 1, 3, 9",
-                "%11 block 0, 3, 9, 10",
+                "%8 switch %0 1, 3, 2, 6, 7",
+                "%9 block 0, 3, 6, 7, 8",
             ],
         )
 

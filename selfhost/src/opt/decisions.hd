@@ -1,0 +1,314 @@
+## The decisions of a body's matches in the form a backend translates, one
+## instruction at a time. It runs once the ownership passes have fixed the
+## order of loans and drops, as rustc lowers a match to one `SwitchInt`
+## before codegen and no backend looks at two of its branches at once:
+##
+## - A match whose arms are constants is a tag map ([`when_owned`]).
+## - Switches on one value, each the only thing in the last one's `else`,
+##   are one switch that names each variant once. An `else` that no variant
+##   reaches is none.
+## - A chain of `==` tests of one integer that a table serves is a
+##   `SwitchInt` ([`pkg.opt.equal_chains`]).
+## - A comparison that only decisions read says the relations they ask
+##   ([`relations`]).
+## - Tests of one string that follow each other say what they may share of it
+##   ([`text_tests`]).
+##
+## Cost: one pass over the instructions; where a match or a chain may change,
+## one topology and each case, once, and one renumbering.
+use std.testing.{assert, assert_equal}
+use pkg.opt.equal_chains
+use pkg.opt.tag_map.{Fold, items, sole, when_owned}
+use pkg.opt.types.{Simple, Types}
+use pkg.own.cx.OwnCx
+use pkg.own.test_cx.TestCx
+use pkg.tir.body.{Body, L_PARAM, READ_COPY, is_const, word}
+use pkg.tir.builder.builder
+use pkg.tir.cuts.{Cuts, cuts}
+use pkg.tir.relations.{relation, relations}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    BLOCK,
+    CALL,
+    INTRINSIC,
+    I_STR_EQ,
+    I_TAG_MAP,
+    MATCH,
+    PRIM,
+    P_EQ,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+}
+use pkg.tir.text_tests.{short, text_tests}
+use pkg.tir.topo.{Topology, topology}
+use pkg.tir.verify.verify_structure
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32 as I32_TY, NEVER, PRIMS, VOID}
+
+## Writes the decisions of `b`; whether its instructions changed. An error is
+## an instruction that stays and names one that went.
+pub fn run[T < Types](b: &mut Body, types: &T, cx: *dyn OwnCx) -> Result[bool, string]:
+    found := find(b)
+    if found.none:
+        return .Ok(false)
+    changed := shape(b, types, cx, &found)?
+    # Of the tests that stay.
+    if found.tested:
+        b.relations = relations(b, fn(c): cx.compares(c))
+    if found.texts:
+        b.text_tests = text_tests(b)
+    .Ok(changed)
+
+# What a body holds that a decision may be in.
+struct Found:
+    # The matches that may be maps and the switches that may head a chain.
+    folds: List[usize] = []
+    chains: List[usize] = []
+    # Whether it may test the variant of what a call gives, has compares
+    # enough for a table, and tests strings against two short literals of one
+    # length.
+    tested: bool = false
+    equal: bool = false
+    texts: bool = false
+    # Whether it holds none of these, as most bodies do.
+    none: bool = true
+
+# One pass over the tags of `b`.
+fn find(b: &Body) -> Found:
+    let mut out = Found {}
+    let equal: usize = 0
+    # Two tests share only what literals of one length read.
+    let lengths: u32 = 0
+    # The types that a call gives and that a test asks the variant of, a bit
+    # each, so that few bodies look for a comparison.
+    let given: u64 = 0
+    let asked: u64 = 0
+    for (i, tag) in b.tags.iter().enumerate():
+        if tag == CALL:
+            given |= bit_of(b.ty[i])
+        else if tag == SWITCH_TAG:
+            asked |= variant_of(b, b.a[i])
+            if may_chain(b, i):
+                out.chains.push(i)
+        else if tag == MATCH:
+            if may_fold(b, i):
+                out.folds.push(i)
+        else if tag == PRIM:
+            if b.a[i] == P_EQ:
+                equal += 1
+        else if tag == INTRINSIC:
+            if b.a[i] == I_TAG_MAP:
+                asked |= variant_of(b, b.record_first(b.b[i]).unwrap_or(NONE))
+            else if b.a[i] == I_STR_EQ:
+                bit := u32(1) << u32(short(b, i))
+                out.texts = out.texts || bit > 1 && lengths & bit != 0
+                lengths |= bit
+    out.tested = given & asked != 0
+    out.equal = equal >= equal_chains.TABLE_MIN
+    out.none = !(
+        out.tested
+        || out.equal
+        || out.texts
+        || !out.folds.is_empty()
+        || !out.chains.is_empty()
+    )
+    out
+
+fn bit_of(ty: u32) -> u64:
+    u64(1) << u64(ty % 64)
+
+# The bit of the type of `v`, none for a constant.
+fn variant_of(b: &Body, v: u32) -> u64:
+    if v == NONE || is_const(v): 0 else: bit_of(b.ty[usize(v)])
+
+# Folds the matches and chains of `b`; whether its instructions changed.
+fn shape[T < Types](b: &mut Body, types: &T, cx: *dyn OwnCx, found: &Found) -> Result[bool, string]:
+    let (folds, chains, equal) = (&found.folds, &found.chains, found.equal)
+    if folds.is_empty() && chains.is_empty() && !equal:
+        return .Ok(false)
+    topo := topology(b)
+    let mut maps: List[Fold] = []
+    for i in folds:
+        match when_owned(b, &topo, *i, types):
+            .Some(f) => maps.push(f)
+            .None => pass
+    if found.tested && !maps.is_empty():
+        asked := relations(b, fn(c): cx.compares(c))
+        maps = [for f in maps if serves(&f, &asked) => f]
+    if maps.is_empty() && chains.is_empty() && !equal:
+        return .Ok(false)
+    let mut out = cuts(b.len())
+    let changed = false
+    for f in maps:
+        f.write(b, &topo, &mut out)
+        changed = true
+    if equal && equal_chains.run(b, &topo, types, &mut out):
+        changed = true
+    # The outermost switch of a chain is its last.
+    let k = chains.len()
+    while k > 0:
+        k -= 1
+        i := word(chains[k])
+        if !out.gone[usize(i)] && merge(b, &topo, i, &mut out):
+            changed = true
+    if changed:
+        out.apply(b)?
+    .Ok(changed)
+
+# Whether match `i` may be a map: it gives a scalar, and its first arm's
+# value is a constant.
+fn may_fold(b: &Body, i: usize) -> bool:
+    if b.ty[i] == VOID || b.ty[i] >= u32(PRIMS) || b.record_len(b.b[i]) < 3:
+        return false
+    arm := b.record_at(b.b[i], 1)
+    arm != NONE && b.tags[usize(arm)] == BLOCK && is_const(b.b[usize(arm)])
+
+# Whether switch `i` may be the head of a chain, or have an `else` that no
+# variant reaches: whether its `else` ends with one or the other.
+fn may_chain(b: &Body, i: usize) -> bool:
+    n := b.record_len(b.b[i])
+    if n % 2 == 0:
+        return false
+    other := b.record_at(b.b[i], n - 1)
+    if other == NONE || b.tags[usize(other)] != BLOCK:
+        return false
+    len := b.record_len(b.a[usize(other)])
+    if len == 0:
+        return false
+    last := b.record_at(b.a[usize(other)], len - 1)
+    t := b.tags[usize(last)]
+    t == UNREACHABLE || t == SWITCH_TAG && b.a[usize(last)] == b.a[i]
+
+# Whether map `f` of a comparison leaves it one: a set of its outcomes that
+# is one relation. Any other plan would index by its tag.
+fn serves(f: &Fold, asked: &List[(u32, u32)]) -> bool:
+    if asked.binary_search_by_key(&f.subject, fn(r: &(u32, u32)) -> u32: r._0).is_err():
+        return true
+    match &f.map:
+        .One(_) => true
+        .Two(test, _, _) => relation(&test).is_some()
+        _ => false
+
+# Makes switch `i` name every case of the chain it heads; whether it changed.
+fn merge(b: &mut Body, topo: &Topology, i: u32, out: &mut Cuts) -> bool:
+    let mut cases: List[u32] = []
+    let mut seen: Map[u32, bool] = {}
+    let cur = usize(i)
+    let other = NONE
+    let changed = false
+    while true:
+        r := b.record(b.b[cur])
+        # One switch names each variant once.
+        if cur != usize(i) && seen.is_empty():
+            for k in 0..cases.len() / 2:
+                seen[cases[2 * k]] = true
+        for k in 0..r.len() / 2:
+            if cur != usize(i) && seen.contains_key(&r[2 * k]):
+                # An earlier case takes the variant.
+                drop_block(b, topo, r[2 * k + 1], out)
+                changed = true
+                continue
+            if cur != usize(i):
+                seen[r[2 * k]] = true
+            cases.push(r[2 * k])
+            cases.push(r[2 * k + 1])
+        other = r.last().unwrap_or(NONE)
+        if other == NONE || topo.shared.binary_search(&other).is_ok():
+            break
+        let .Some(next) = sole(b, topo, other) else:
+            break
+        if b.tags[next] == UNREACHABLE:
+            drop_block(b, topo, other, out)
+            other = NONE
+            changed = true
+            break
+        gives := b.b[usize(other)] != NONE
+        same := b.ty[next] == b.ty[cur] || b.ty[next] == NEVER || !gives
+        if b.tags[next] != SWITCH_TAG || b.a[next] != b.a[cur] || !same:
+            break
+        inner := [for x in b.record(b.a[usize(other)]) if b.tags[usize(x)] == BLOCK => x]
+        out.cut(topo, other)
+        out.gone[next] = true
+        out.list(topo, i, &inner)
+        cur = next
+        changed = true
+    if changed:
+        cases.push(other)
+        b.b[usize(i)] = push_record(b, &cases)
+    changed
+
+fn drop_block(b: &Body, topo: &Topology, blk: u32, out: &mut Cuts) -> void:
+    if blk != NONE && topo.shared.binary_search(&blk).is_err():
+        out.below(b, blk)
+        out.cut(topo, blk)
+
+# A body of `count` switches on one value, each in the `else` of the one
+# before it, with cases `k` and `k + 1` that name themselves. The last `else`
+# is a block of `last`.
+fn chained(count: u32, last: u8) -> Body:
+    let mut b = builder(0, 0)
+    root := b.open_block()
+    x := b.local(u32(I32_TY), 0, L_PARAM, 0)
+    value := b.get(x, READ_COPY, u32(I32_TY), 0)
+    end := b.open_block()
+    _ := b.emit(last, 77, NONE, if last == UNREACHABLE: NEVER else: VOID, 0)
+    let other = b.close_block(end, NONE, VOID, 0)
+    let k = count
+    while k > 0:
+        k -= 1
+        # The first switch stands in the root block.
+        around := if k > 0: b.open_block() else: root
+        let mut cases: List[u32] = []
+        for v in [k, k + 1]:
+            inner := b.open_block()
+            _ := b.emit(TO_ARM, 100 * k + v, NONE, VOID, 0)
+            cases.push(v)
+            cases.push(b.close_block(inner, NONE, VOID, 0))
+        cases.push(other)
+        rec := b.record(&cases)
+        _ := b.emit(SWITCH_TAG, value, rec, VOID, 0)
+        if k > 0:
+            other = b.close_block(around, NONE, VOID, 0)
+    block := b.close_block(root, NONE, VOID, 0)
+    b.close(block, &[])
+
+# What the first statement of block `blk` names, `NONE` for no block.
+fn named(b: &Body, blk: u32) -> u32:
+    if blk == NONE: NONE else: b.a[usize(b.record_at(b.a[usize(blk)], 0))]
+
+# The one switch of `b`: each variant with what its block names, then what
+# its `else` names.
+fn switched(b: &Body) -> List[(u32, u32)]:
+    assert_equal(b.tags.iter().filter(fn(t): *t == SWITCH_TAG).count(), 1)
+    r := b.record(b.b[b.tags.index_of(&SWITCH_TAG).unwrap()])
+    let mut out = [for k in 0..r.len() / 2 => (r[2 * k], named(b, r[2 * k + 1]))]
+    out.push((NONE, named(b, r[r.len() - 1])))
+    out
+
+tests:
+    it("makes a chain one switch, whose first case of a variant holds"):
+        let mut b = chained(3, TO_ARM)
+        assert_equal(run(&mut b, &Simple {}, box(TestCx {})), .Ok(true))
+        assert(verify_structure(&b).is_empty())
+        assert_equal(switched(&b), [(0, 0), (1, 1), (2, 102), (3, 203), (NONE, 77)])
+        assert_equal(run(&mut b, &Simple {}, box(TestCx {})), .Ok(false))
+
+    it("drops an else that no variant reaches"):
+        let mut b = chained(1, UNREACHABLE)
+        assert_equal(run(&mut b, &Simple {}, box(TestCx {})), .Ok(true))
+        assert_equal(switched(&b), [(0, 0), (1, 1), (NONE, NONE)])
+        assert(!b.tags.contains(&UNREACHABLE))
+
+    it("leaves a chain whose else does more"):
+        let mut b = chained(2, TO_ARM)
+        # The block around the inner switch, which comes after it, is a
+        # target of breaks.
+        b.label_inst = [word(b.tags.index_of(&SWITCH_TAG).unwrap()) + 1]
+        assert_equal(run(&mut b, &Simple {}, box(TestCx {})), .Ok(false))
+
+    it("walks a chain once, however long"):
+        for n in [100u32, 20_000]:
+            let mut b = chained(n, TO_ARM)
+            assert_equal(run(&mut b, &Simple {}, box(TestCx {})), .Ok(true))
+            assert_equal(switched(&b).len(), usize(n) + 2)
