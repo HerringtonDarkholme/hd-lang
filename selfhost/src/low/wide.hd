@@ -86,6 +86,7 @@ pub fn run(f: &Func, reference: Ty) -> Func:
     let next: usize = 0
     let mut results: List[u32] = []
     for i in 0..f.op.len():
+        out.follow(f, i)
         if next < f.blocks.len() && usize(f.blocks[next]) == i:
             _ := out.block()
             next += 1

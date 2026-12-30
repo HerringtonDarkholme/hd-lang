@@ -624,7 +624,7 @@ fn cancels(l: &mut Lower) -> Result[void, string]:
         l.place(at)
         if !l.open:
             continue
-        l.now = i
+        l.at_inst(i)
         if !after:
             cancel(l, i)?
         cancel_loans(l, i)?

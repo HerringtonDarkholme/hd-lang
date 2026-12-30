@@ -7,6 +7,7 @@ use pkg.emit.code.I64
 use pkg.emit.layout.COUNTED
 use pkg.emit.sym.{Import, Sym, with_parts}
 use pkg.low.func.{Op, Ty}
+use pkg.low.closure.GLUE
 use pkg.low.count.count
 use pkg.low.dynamic
 use pkg.low.host
@@ -104,6 +105,9 @@ pub fn intrinsic(
         return .Ok(.Some([]))
     if key == "mem_pages":
         n := l.f.add(.Pages, .Some(.I64), &[])
+        return .Ok(.Some([l.index(n)]))
+    if key == "descriptor_glue_mask":
+        n := l.f.number(.I64, u64(GLUE))
         return .Ok(.Some([l.index(n)]))
     if key == "mem_grow":
         # Too many pages read as `.None`.

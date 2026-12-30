@@ -11,7 +11,7 @@ use pkg.emit.code.EMPTY_STRING
 use pkg.emit.facts.{Facts, statements}
 use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
 use pkg.emit.literals.Literals
-use pkg.emit.request.{CHECKED, OPTIMIZED}
+use pkg.emit.request.{CHECKED, OPTIMIZED, ORIGINS}
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, Global, Sym, TypeIdParts, with_parts}
@@ -363,6 +363,8 @@ pub fn new_lower['a](
         targets: b.label_inst.clone().into_iter().collect(),
     }
     l.machine.plan = shape.plan
+    if l.program.on(ORIGINS):
+        l.f.here = .Some(b.sub_root[usize(shape.sub)])
     l
 
 ## The function of body `b` that `shape` says. A parameter in memory is a reference
@@ -1063,8 +1065,15 @@ impl['a] Lower['a]:
         id := self.program.global(g)
         self.set_variable(id, v)
 
-    fn inst(&mut self, i: u32) -> Result[void, string]:
+    ## The code that follows is instruction `i`'s.
+    pub fn at_inst(&mut self, i: u32) -> void:
         self.now = i
+        # One that the source has no place for is where the code before it is.
+        if self.f.here.is_some() && self.b.syn.get(usize(i)).unwrap_or(NONE) != NONE:
+            self.f.here = .Some(i)
+
+    fn inst(&mut self, i: u32) -> Result[void, string]:
+        self.at_inst(i)
         at := usize(i)
         t := self.b.tags[at]
         a := self.b.a[at]

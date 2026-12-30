@@ -135,7 +135,8 @@ that. Each count in them is one that the body states of its function's boundary
 (`tir/count.hd`), where the memory checker sees it. One that the body does not state is
 refused.
 
-## Not Covered
-
-The functions of a build that asks for each instruction's place in the source
-(`ORIGINS`).
+**Where an instruction is from** is beside the function, one row for each of its
+instructions, in a build that asks (`ORIGINS`): tools show it, and the count audit
+(`link/audit.hd`) puts its hooks around the counts, loads and stores that it finds
+there. The function itself is the one that programs run, as with LLVM's debug
+locations, which no pass may read to decide anything.

@@ -232,6 +232,10 @@ pub struct Func:
     ## Each block's first instruction, and the blocks it goes to.
     pub blocks: List[u32] = []
     pub next: List[(u32, u32)] = []
+    ## When a tool asks, the instruction of the body that each one is from, and the
+    ## one that those added next are.
+    pub from: List[u32] = []
+    pub here: u32? = .None
 
 fn ends(op: Op) -> bool:
     op == .Jump || op == .Branch || op == .Return || op == .Stop
@@ -294,7 +298,14 @@ impl Func:
         self.known.push(0)
         for a in args:
             self.args.push(*a)
+        match self.here:
+            .Some(at) => self.from.push(at)
+            .None => pass
         u32(self.op.len() - 1)
+
+    ## Has what is added next be from where instruction `i` of `f` is.
+    pub fn follow(&mut self, f: &Func, i: usize) -> void:
+        self.here = f.from.get(i)
 
     pub fn number(&mut self, ty: Ty, bits: u64) -> u32:
         self.add(.Const, .Some(ty), &[], imm=bits)
@@ -345,6 +356,10 @@ impl Func:
     ## or goes nowhere, an operand of another type, or one that some way to it
     ## does not set.
     pub fn verify(&self) -> string?:
+        if !self.from.is_empty() && self.from.len() != self.op.len():
+            return .Some(
+                "${self.from.len()} of ${self.op.len()} instructions say where they are from",
+            )
         if self.blocks.is_empty() || self.blocks[0] != 0:
             return .Some("no first block")
         let mut block: List[u32] = List::with_capacity(self.op.len())
@@ -820,6 +835,21 @@ tests:
             _ := f.add(op, .Some(ty), &args, size=size)
             _ := f.add(.Return, .None, &[])
             assert_equal(f.verify().is_none(), right)
+
+    it("says of each instruction or of none where it is from"):
+        let mut f = Func { here: .Some(3) }
+        _ := f.block()
+        _ := f.number(.I32, 1)
+        let mut to = Func {}
+        _ := to.block()
+        to.follow(&f, 0)
+        _ := to.add(.Return, .None, &[])
+        assert_equal(&to.from, &[3])
+        assert_equal(to.verify(), .None)
+        # One that the pass gave no place.
+        f.here = .None
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .Some("1 of 2 instructions say where they are from"))
 
     it("reads a bit as one byte into an i32"):
         for (ty, size) in [(Ty.I32, 1u8), (Ty.I32, 4), (Ty.I64, 1)]:

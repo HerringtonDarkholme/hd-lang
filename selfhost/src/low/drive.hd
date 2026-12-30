@@ -68,9 +68,9 @@ pub fn cold(l: &mut Lower, i: u32, c: &Cold) -> Result[void, string]:
 # The check that `block_on` `on` makes, by its place in the source.
 fn check(l: &mut Lower, on: u32) -> void:
     was := l.now
-    l.now = on
+    l.at_inst(on)
     l.call(.Helper(Helper.ForbidCheck), &[])
-    l.now = was
+    l.at_inst(was)
 
 ## Cold call `i` of the method that `to` names, likewise.
 pub fn cold_method(l: &mut Lower, i: u32, to: &DynCall) -> Result[void, string]:

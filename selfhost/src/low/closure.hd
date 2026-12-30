@@ -20,7 +20,7 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 
 # The bits of a descriptor that name what releases the object.
-let GLUE: u32 = 0xFFFF
+pub let GLUE: u32 = 0xFFFF
 
 fn states(l: &Lower, i: u32, part: u32) -> bool:
     l.facts.stated.reason(i, tag.RETAIN, AT_OPERATION, part, 0).is_some()

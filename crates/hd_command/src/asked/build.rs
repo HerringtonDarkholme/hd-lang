@@ -116,6 +116,7 @@ pub(crate) struct Artifact {
 /// (`call $rt:retain`), one instruction per line, so `scripts/ir-audit.py DIR`
 /// reads the bench programs as it reads the stage baselines (#1973). Such a
 /// build records its instruction origins, which bypasses the stored artifact.
+/// A native image has no Wasm, and so no text.
 pub(crate) fn writes_text() -> bool {
     std::env::var_os("HD_WAT").is_some()
 }
@@ -146,6 +147,10 @@ pub(crate) fn artifact(
             c_tables: None,
         };
         return Ok((Vec::new(), Some(artifact)));
+    }
+    let own = WasmFeatures::for_target(settings.1.target);
+    if writes_text() && settings.1.features.map_or(own, |of| of.default).native {
+        return Err("HD_WAT: a native image has no Wasm; build with `--format wasm`".to_owned());
     }
     let goal = Goal::Program {
         entry: program.entry.clone(),

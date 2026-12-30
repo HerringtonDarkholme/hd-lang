@@ -40,7 +40,7 @@ use pkg.emit.request.{
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Reason, Sym, TypeIdParts}
-use pkg.emit.unit.{Address, Count, CountAction, Func, Ins, LOW, Of, Packed, Site}
+use pkg.emit.unit.{Address, Count, CountAction, CountOrigin, Func, Ins, LOW, Of, Packed, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.{counts, lowered as passed}
 use pkg.low.beside
@@ -73,7 +73,7 @@ struct Names['a]:
 
 ## Whether the functions of the link are written for the machine.
 pub fn native(em: &Em) -> bool:
-    em.link.on(NATIVE) && !em.link.on(ORIGINS)
+    em.link.on(NATIVE)
 
 ## Writes the function that [`Em.function`] started, which never waits.
 pub fn write(em: &mut Em) -> Result[void, string]:
@@ -227,6 +227,7 @@ pub fn held_there(
         ready,
     }
     em.code.f = Func { memory64: em.link.cx.wasm64 }
+    em.trace()
     native := native(em)
     let mut names = Names { em, native }
     f := beside.held_body(&w, &mut names)?
@@ -317,6 +318,8 @@ impl['a] Names['a]:
         small(&mut bytes, u64(code.len()))
         bytes.append(&mut code)
         end := u32(bytes.len())
+        if self.em.link.on(ORIGINS):
+            self.trace(&f)
         names := replace(&mut self.names.ins, [])
         to := &mut self.em.code.f
         to.origins = .Some([for _ in &names => .Some(end)])
@@ -332,6 +335,53 @@ impl['a] Names['a]:
                         .Frame(of, _) if of == key => *e = .Frame(of, n)
                         _ => pass
             .None => pass
+
+    # Notes for tools where each instruction of `f` is from, and what those that
+    # count do, as [`Func.push`](pkg.emit.unit.Func) and `note_count` do for Wasm's.
+    #
+    # Cost: O(instructions), and the copies around each.
+    fn trace(&mut self, f: &low.Func) -> void:
+        let mut origins: List[u32?] = []
+        # Neighbours are often from one place.
+        let last = NONE
+        let own: u32? = .None
+        for i in 0..f.op.len():
+            at := f.from.get(i).unwrap_or(NONE)
+            if at != last:
+                last = at
+                own = if at == NONE: .None else: self.em.own_anchor(at)
+            origins.push(own)
+        to := &mut self.em.code
+        to.f.origins_before_opt = origins.clone()
+        base := to.f.count_origin_base.unwrap_or(0)
+        for i in 0..f.op.len():
+            if f.op[i] != .Call:
+                continue
+            note := match self.names.notes.get(&u32(f.imm[i])).map(fn(n): n.clone()):
+                .Some(note) => note
+                .None =>
+                    action := match self.names.of(f.imm[i]).first():
+                        .Some(.Call(id, _)) => to.count_action(id)
+                        _ => .None
+                    let .Some(action) = action else:
+                        continue
+                    reason := Reason.Conservative("drop")
+                    wasm.Note { action, subject: "counted reference", reason, source: true }
+            to.f.count_origin_base = .Some(base)
+            at := base + u32(to.f.count_origins.len())
+            to.f.count_origins.push(
+                CountOrigin {
+                    origin: origins[i],
+                    site: to.f.count_sites,
+                    action: note.action,
+                    subject: note.subject,
+                    reason: note.reason,
+                    inlined: false,
+                },
+            )
+            to.f.count_sites += 1
+            origins[i] = .Some(at)
+        to.f.low_origins = origins
 
     # The three names of the program's stack, which come last.
     fn stack(&mut self) -> void:
@@ -533,14 +583,14 @@ impl['a] Program for Names['a]:
 
     fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32:
         self.em.anchor_at(i)
-        if self.native:
+        if self.native && !self.em.link.on(ORIGINS):
             return self.call(s)
         at := match of:
-            .Some(of) =>
+            .Some(of) if !self.native =>
                 count := Count { to: self.em.code.symbol(s), width: u16(width), retain, of }
                 self.name(.CallCount(count, Site { at: self.em.code.f.at, tail: false }))
-            # A release that runs hooks.
-            .None => self.call(s)
+            # A release that runs hooks, and any of the machine's.
+            _ => self.call(s)
         subject := if t == NONE || !self.em.link.on(ORIGINS):
             "counted reference"
         else:
