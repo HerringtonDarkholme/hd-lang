@@ -2005,6 +2005,8 @@ lang/traits/method-resolution/unavailable-trait-method-not-found.hd	type	reject	
 lang/traits/method-resolution/available-trait-method-beside-promoted.hd	type	reject	lang/09-traits.md#method-resolution
 lang/names/member-resolution/available-trait-method-across-packages.hd	runtime	accept	lang/03-names-and-scopes.md#member-resolution
 lang/names/member-resolution/depth-two-promotion.hd	runtime	accept	lang/03-names-and-scopes.md#member-resolution
+lang/names/member-resolution/promoted-field-writes.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.promoted.path
+lang/names/member-resolution/promoted-field-write-readonly.hd	type	reject	lang/03-names-and-scopes.md#r-names.promoted.path
 lang/names/member-resolution/same-depth-promotion-conflict.hd	type	reject	lang/03-names-and-scopes.md#member-resolution
 lang/names/member-resolution/shorter-promotion-path-wins.hd	runtime	accept	lang/03-names-and-scopes.md#member-resolution
 lang/traits/embedding-and-trait-satisfaction/part-trait-method-not-promoted.hd	type	reject	lang/09-traits.md#embedding-and-trait-satisfaction
