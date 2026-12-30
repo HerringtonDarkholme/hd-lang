@@ -53,7 +53,7 @@
       local.get $value
       call $"assert_equal[i64]"
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
-      i32.const 1625 ;; &"kept"
+      i32.const 1665 ;; &"kept"
       i32.const 4
       local.set $value
       local.get $value
@@ -63,21 +63,21 @@
       call $retain
       local.get $t2
       local.get $value
-      i32.const 1625 ;; &"kept"
+      i32.const 1665 ;; &"kept"
       i32.const 4
       call $"assert_equal.reason[string]"
       local.set $t3
       local.set $t4
       local.get $t2
       local.get $value
-      i32.const 1625 ;; &"kept"
+      i32.const 1665 ;; &"kept"
       i32.const 4
       local.get $t4
       local.get $t3
       call $"assert_equal[string]"
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
       i32.const 0
-      i32.const 1629 ;; &"variant"
+      i32.const 1669 ;; &"variant"
       i32.const 7
       i32.const 7
       i64.extend_i32_u
@@ -93,7 +93,7 @@
       local.set $t2
       local.tee $t3
       i32.const 0
-      i32.const 1629 ;; &"variant"
+      i32.const 1669 ;; &"variant"
       i32.const 7
       i32.const 7
       i64.extend_i32_u
@@ -144,7 +144,7 @@
       call $"assert_equal[std.rt_tests.stage_case.Choice]"
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
       i64.const 9
-      i32.const 1636 ;; &"pair"
+      i32.const 1676 ;; &"pair"
       i32.const 4
       local.set $value
       local.set $t2
@@ -157,7 +157,7 @@
       local.set $t2
       local.tee $t1
       i64.const 9
-      i32.const 1636 ;; &"pair"
+      i32.const 1676 ;; &"pair"
       i32.const 4
       local.set $t3
       local.set $t4
@@ -184,7 +184,7 @@
       local.get $t6
       call $"assert_equal[(i64, string)]"
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
-      i32.const 380 ;; &vtable[main#1]
+      i32.const 420 ;; &vtable[main#1]
       call $callback
       local.tee $value
       i32.const 0
@@ -272,9 +272,9 @@
         return
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 1808 ;; &"integer-overflow"
+      i32.const 1848 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1824 ;; &"typed range failure"
+      i32.const 1864 ;; &"typed range failure"
       i32.const 19
       i32.const 15
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -309,9 +309,9 @@
         br 1
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 1808 ;; &"integer-overflow"
+      i32.const 1848 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1824 ;; &"typed range failure"
+      i32.const 1864 ;; &"typed range failure"
       i32.const 19
       i32.const 15
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -356,9 +356,9 @@
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 1808 ;; &"integer-overflow"
+        i32.const 1848 ;; &"integer-overflow"
         i32.const 16
-        i32.const 1824 ;; &"typed range failure"
+        i32.const 1864 ;; &"typed range failure"
         i32.const 19
         i32.const 15
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -412,9 +412,9 @@
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 1808 ;; &"integer-overflow"
+        i32.const 1848 ;; &"integer-overflow"
         i32.const 16
-        i32.const 1824 ;; &"typed range failure"
+        i32.const 1864 ;; &"typed range failure"
         i32.const 19
         i32.const 15
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -454,9 +454,9 @@
         br 1
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 1808 ;; &"integer-overflow"
+      i32.const 1848 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1824 ;; &"typed range failure"
+      i32.const 1864 ;; &"typed range failure"
       i32.const 19
       i32.const 15
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -508,9 +508,9 @@
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 1808 ;; &"integer-overflow"
+        i32.const 1848 ;; &"integer-overflow"
         i32.const 16
-        i32.const 1824 ;; &"typed range failure"
+        i32.const 1864 ;; &"typed range failure"
         i32.const 19
         i32.const 15
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -590,7 +590,7 @@
       local.get $value
       call $"assert_equal[i64]"
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
-      i32.const 1801 ;; &"kept"
+      i32.const 1841 ;; &"kept"
       i32.const 4
       local.set $value
       local.get $value
@@ -600,21 +600,21 @@
       call $retain
       local.get $t2
       local.get $value
-      i32.const 1801 ;; &"kept"
+      i32.const 1841 ;; &"kept"
       i32.const 4
       call $"assert_equal.reason[string]"
       local.set $t3
       local.set $t4
       local.get $t2
       local.get $value
-      i32.const 1801 ;; &"kept"
+      i32.const 1841 ;; &"kept"
       i32.const 4
       local.get $t4
       local.get $t3
       call $"assert_equal[string]"
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
       i32.const 0
-      i32.const 1805 ;; &"variant"
+      i32.const 1845 ;; &"variant"
       i32.const 7
       i32.const 7
       i64.extend_i32_u
@@ -630,7 +630,7 @@
       local.set $t2
       local.tee $t3
       i32.const 0
-      i32.const 1805 ;; &"variant"
+      i32.const 1845 ;; &"variant"
       i32.const 7
       i32.const 7
       i64.extend_i32_u
@@ -681,7 +681,7 @@
       call $"assert_equal[std.rt_tests.stage_case.Choice]"
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
       i64.const 9
-      i32.const 1812 ;; &"pair"
+      i32.const 1852 ;; &"pair"
       i32.const 4
       local.set $value
       local.set $t2
@@ -694,7 +694,7 @@
       local.set $t2
       local.tee $t1
       i64.const 9
-      i32.const 1812 ;; &"pair"
+      i32.const 1852 ;; &"pair"
       i32.const 4
       local.set $t3
       local.set $t4
@@ -721,7 +721,7 @@
       local.get $t6
       call $"assert_equal[(i64, string)]"
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
-      i32.const 556 ;; &vtable[main#1]
+      i32.const 592 ;; &vtable[main#1]
       call $callback
       local.tee $value
       i32.const 0
@@ -809,9 +809,9 @@
         return
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 2174 ;; &"integer-overflow"
+      i32.const 2214 ;; &"integer-overflow"
       i32.const 16
-      i32.const 2190 ;; &"typed range failure"
+      i32.const 2230 ;; &"typed range failure"
       i32.const 19
       i32.const 15
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -846,9 +846,9 @@
         br 1
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 2174 ;; &"integer-overflow"
+      i32.const 2214 ;; &"integer-overflow"
       i32.const 16
-      i32.const 2190 ;; &"typed range failure"
+      i32.const 2230 ;; &"typed range failure"
       i32.const 19
       i32.const 15
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -893,9 +893,9 @@
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 2174 ;; &"integer-overflow"
+        i32.const 2214 ;; &"integer-overflow"
         i32.const 16
-        i32.const 2190 ;; &"typed range failure"
+        i32.const 2230 ;; &"typed range failure"
         i32.const 19
         i32.const 15
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -949,9 +949,9 @@
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 2174 ;; &"integer-overflow"
+        i32.const 2214 ;; &"integer-overflow"
         i32.const 16
-        i32.const 2190 ;; &"typed range failure"
+        i32.const 2230 ;; &"typed range failure"
         i32.const 19
         i32.const 15
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -991,9 +991,9 @@
         br 1
       end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-      i32.const 2174 ;; &"integer-overflow"
+      i32.const 2214 ;; &"integer-overflow"
       i32.const 16
-      i32.const 2190 ;; &"typed range failure"
+      i32.const 2230 ;; &"typed range failure"
       i32.const 19
       i32.const 15
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1045,9 +1045,9 @@
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
-        i32.const 2174 ;; &"integer-overflow"
+        i32.const 2214 ;; &"integer-overflow"
         i32.const 16
-        i32.const 2190 ;; &"typed range failure"
+        i32.const 2230 ;; &"typed range failure"
         i32.const 19
         i32.const 15
         call_indirect $table0 (param i32 i32 i32 i32)

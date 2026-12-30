@@ -11,12 +11,14 @@ std/encoding.serde/member_name_nonempty#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
+std/encoding.json/write_json_unsigned#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [app.main.Row]
 std/rt.cycle/suspect#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/encoding.json/write_json_digits#0
 app/main/Row.structure handle 0#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].pop_frame#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/encoding.json/push_escaped_from#0
@@ -48,7 +50,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
-std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_list#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
@@ -58,6 +59,7 @@ app/main/Row.structure handle 0 1#2
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
+std/encoding.json/write_json_large#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
 std/text/searcher#0
@@ -74,10 +76,10 @@ std/rt.cycle/release#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/encoding.serde/uppercase_name#0
 std/encoding.json/json_member_name#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/rt.bytes/unsigned_width#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.cycle/hold_room#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
@@ -106,6 +108,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail_cal
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].close#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_list#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
+std/encoding.json/write_json_signed#0
 std/encoding.json/encode_pretty#0 [List[app.main.Row]]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/collections.list/growth_capacity#0
@@ -127,7 +130,6 @@ std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
-std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 rt:release_ref
@@ -141,18 +143,18 @@ rt:panic#5
 rt:panic#6
 rt:bytes_index_set
 rt:panic#7
+rt:panic#8
+rt:bytes_index
+rt:bytes_index_pair
+rt:release_spilled
 rt:new/class-3
-rt:fmt_i64
 rt:bytes_mismatch
 rt:type_info#0
 rt:str_append
-rt:panic#8
 rt:panic#9
 rt:panic#10
-rt:bytes_index
 rt:type_info#1
 rt:panic_str
-rt:bytes_index_pair
 rt:entry_init
 rt:collect_poll
 rt:to_buf

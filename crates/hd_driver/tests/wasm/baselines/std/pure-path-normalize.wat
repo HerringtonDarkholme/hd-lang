@@ -12,12 +12,10 @@
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl string.contains" (func $"impl string.contains" (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
@@ -128,9 +126,10 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $t8
       call $"impl[T] Drop for List[T].drop[string]"
-      local.get $t8
+      local.get $t0
+      i32.const 8
+      i32.add
       call $"impl[T] Drop for Buffer[T].drop[string]"
       local.set $t3
       local.set $t7
@@ -298,74 +297,8 @@
         if
           local.get $t2
           local.get $t1
-          i32.const 48 ;; &"\\"
-          i32.const 1
-          call $"impl string.find"
-          local.get $t1
-          local.set $t8
-          local.set $t9
-          local.set $t3
-          block (result i32)
-            block
-              local.get $t3
-              i32.eqz
-              br_if 0
-              local.get $t9
-              br 1
-            end
-            local.get $t8
-          end
-          local.set $t9
-          local.get $t2
-          local.get $t1
-          i32.const 0
-          local.get $t9
-          call $"impl string.slice"
-          local.set $t9
-          local.tee $t3
-          local.get $t9
-          i32.const 51 ;; &":"
-          i32.const 1
-          call $"impl string.contains"
-          local.get $t3
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t3
-            call $rt:release_ref
-          end
-          if (result i32)
-            local.get $t1
-            local.set $t9
-            i32.const 2
-            local.get $t9
-            i32.add
-            local.tee $t1
-            i32.const 0
-            call $rt:new
-            local.tee $t3
-            local.tee $t4
-            i32.const 23598
-            i32.store16 $heap align=1
-            local.get $t4
-            i32.const 2
-            i32.add
-            local.get $t2
-            local.get $t9
-            call $rt:memory_copy/0/0
-            local.get $t3
-          else
-            local.get $t2
-            i32.const 0
-            local.set $t2
-          end
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t2
-            call $rt:release_ref
-          end
+          call $relative_text
+          local.set $t1
           local.set $t2
           br 2
         end
@@ -387,7 +320,7 @@
           i32.const 1
           select
           i32.const 4
-          i32.const 54 ;; &"\\??\\"
+          i32.const 51 ;; &"\\??\\"
           i32.const 4
           call $rt:bytes_mismatch
           i32.const 4
@@ -1035,12 +968,10 @@
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl string.contains" (func $"impl string.contains" (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
@@ -1151,9 +1082,10 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $t8
       call $"impl[T] Drop for List[T].drop[string]"
-      local.get $t8
+      local.get $t0
+      i32.const 8
+      i32.add
       call $"impl[T] Drop for Buffer[T].drop[string]"
       local.set $t3
       local.set $t7
@@ -1321,74 +1253,8 @@
         if
           local.get $t2
           local.get $t1
-          i32.const 48 ;; &"\\"
-          i32.const 1
-          call $"impl string.find"
-          local.get $t1
-          local.set $t8
-          local.set $t9
-          local.set $t3
-          block (result i32)
-            block
-              local.get $t3
-              i32.eqz
-              br_if 0
-              local.get $t9
-              br 1
-            end
-            local.get $t8
-          end
-          local.set $t9
-          local.get $t2
-          local.get $t1
-          i32.const 0
-          local.get $t9
-          call $"impl string.slice"
-          local.set $t9
-          local.tee $t3
-          local.get $t9
-          i32.const 51 ;; &":"
-          i32.const 1
-          call $"impl string.contains"
-          local.get $t3
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t3
-            call $rt:release_ref
-          end
-          if (result i32)
-            local.get $t1
-            local.set $t9
-            i32.const 2
-            local.get $t9
-            i32.add
-            local.tee $t1
-            i32.const 0
-            call $rt:new
-            local.tee $t3
-            local.tee $t4
-            i32.const 23598
-            i32.store16 $heap align=1
-            local.get $t4
-            i32.const 2
-            i32.add
-            local.get $t2
-            local.get $t9
-            call $rt:memory_copy/0/0
-            local.get $t3
-          else
-            local.get $t2
-            i32.const 0
-            local.set $t2
-          end
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t2
-            call $rt:release_ref
-          end
+          call $relative_text
+          local.set $t1
           local.set $t2
           br 2
         end
@@ -1410,7 +1276,7 @@
           i32.const 1
           select
           i32.const 4
-          i32.const 54 ;; &"\\??\\"
+          i32.const 51 ;; &"\\??\\"
           i32.const 4
           call $rt:bytes_mismatch
           i32.const 4

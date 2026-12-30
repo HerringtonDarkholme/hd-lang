@@ -146,24 +146,43 @@ impl Base64:
             u16(if i % 2 == 0: 16 else: 256)
         )
         offsets := self.symbol_offsets()
+        mask_left := Simd::[u32, 4]::splat(0x003f03f0)
+        mask_mid := Simd::[u32, 4]::splat(0x0000fc00)
+        mask_high := Simd::[u32, 4]::splat(0x0fc00000)
+        cut26 := Simd::[u8, 16]::splat(26)
+        class13 := Simd::[u8, 16]::splat(13)
+        sub51 := Simd::[u8, 16]::splat(51)
         let index: usize = 0
         let at: usize = 0
+        # 2x unrolled (24 bytes -> 32 symbols) for multi-vector ILP; each step
+        # reads 16 bytes, so `index + 28 <= size` keeps both loads in bounds.
+        while size - index >= 28:
+            w0 := Simd::[u8, 16]::load(input, index).swizzle_dyn(spread).bitcast::[u32, 4]()
+            w1 := Simd::[u8, 16]::load(input, index + 12).swizzle_dyn(spread).bitcast::[u32, 4]()
+            l0 := (w0 & mask_left).bitcast::[u16, 8]() * times
+            l1 := (w1 & mask_left).bitcast::[u16, 8]() * times
+            r0 := ((w0 & mask_mid) >> 10) | ((w0 & mask_high) >> 6)
+            r1 := ((w1 & mask_mid) >> 10) | ((w1 & mask_high) >> 6)
+            f0 := (l0.bitcast::[u32, 4]() | r0).bitcast::[u8, 16]()
+            f1 := (l1.bitcast::[u32, 4]() | r1).bitcast::[u8, 16]()
+            c0 := f0.simd_lt(cut26).select(class13, f0.saturating_sub(sub51))
+            c1 := f1.simd_lt(cut26).select(class13, f1.saturating_sub(sub51))
+            (f0 + lookup16(offsets, c0)).store(codes, at)
+            (f1 + lookup16(offsets, c1)).store(codes, at + 16)
+            index += 24
+            at += 32
         while size - index >= 16:
             word := Simd::[u8, 16]::load(input, index).swizzle_dyn(spread).bitcast::[u32, 4]()
             # Fields 1 and 3 by a multiply per 16-bit half, 0 and 2 by
             # shifts: each lands in its own byte.
-            left := (word & Simd::[u32, 4]::splat(0x003f03f0)).bitcast::[u16, 8]() * times
-            right := (
-                ((word & Simd::[u32, 4]::splat(0x0000fc00)) >> 10)
-                | ((word & Simd::[u32, 4]::splat(0x0fc00000)) >> 6)
-            )
+            left := (word & mask_left).bitcast::[u16, 8]() * times
+            right := ((word & mask_mid) >> 10) | ((word & mask_high) >> 6)
             field := (left.bitcast::[u32, 4]() | right).bitcast::[u8, 16]()
             # 0..25 to class 13, 26..51 to 0, 52..63 to 1..12.
-            class := field.simd_lt(Simd::[u8, 16]::splat(26))
-                .select(Simd::[u8, 16]::splat(13), field.saturating_sub(Simd::[u8, 16]::splat(51)))
+            class := field.simd_lt(cut26).select(class13, field.saturating_sub(sub51))
             (field + lookup16(offsets, class)).store(codes, at)
-            index = index + 12
-            at = at + 16
+            index += 12
+            at += 16
         index / 12
 
     # Canonical text only: the length is checked first, then the characters
@@ -242,23 +261,79 @@ impl Base64:
             (if i == 0: 0x090a040506000102 else: 0xffffffff0c0d0e08)
         )
             .bitcast::[u8, 16]()
+        low_mask := Simd::[u8, 16]::splat(15)
+        zero := Simd::[u8, 16]::splat(0)
+        pack_mask := Simd::[u16, 8]::splat(0x0fc0)
         let from: usize = 0
         let to: usize = 0
+        # 4x unrolled (64 symbols -> 48 bytes, last 16-byte store covers to+36..to+52)
+        # with one combined error check per 64 symbols, as in Muła & Lemire (2018).
+        # On any bad symbol, break before advancing so the 1x loop + byte loop locate
+        # the exact first bad byte.
+        while end - from >= 64 && out_size - to >= 52:
+            c0 := Simd::[u8, 16]::load_str(text, from)
+            c1 := Simd::[u8, 16]::load_str(text, from + 16)
+            c2 := Simd::[u8, 16]::load_str(text, from + 32)
+            c3 := Simd::[u8, 16]::load_str(text, from + 48)
+            h0 := c0 >> 4
+            h1 := c1 >> 4
+            h2 := c2 >> 4
+            h3 := c3 >> 4
+            b0 := lookup16(low_bad, c0 & low_mask) & lookup16(high_bad, h0)
+            b1 := lookup16(low_bad, c1 & low_mask) & lookup16(high_bad, h1)
+            b2 := lookup16(low_bad, c2 & low_mask) & lookup16(high_bad, h2)
+            b3 := lookup16(low_bad, c3 & low_mask) & lookup16(high_bad, h3)
+            if (b0 | b1 | b2 | b3).simd_ne(zero).any():
+                break
+            m0 := h0 + c0.simd_eq(last).select(last_move, zero)
+            m1 := h1 + c1.simd_eq(last).select(last_move, zero)
+            m2 := h2 + c2.simd_eq(last).select(last_move, zero)
+            m3 := h3 + c3.simd_eq(last).select(last_move, zero)
+            p0 := (c0 + lookup16(offsets, m0)).bitcast::[u16, 8]()
+            p1 := (c1 + lookup16(offsets, m1)).bitcast::[u16, 8]()
+            p2 := (c2 + lookup16(offsets, m2)).bitcast::[u16, 8]()
+            p3 := (c3 + lookup16(offsets, m3)).bitcast::[u16, 8]()
+            f0 := ((p0 << 6) & pack_mask) | (p0 >> 8)
+            f1 := ((p1 << 6) & pack_mask) | (p1 >> 8)
+            f2 := ((p2 << 6) & pack_mask) | (p2 >> 8)
+            f3 := ((p3 << 6) & pack_mask) | (p3 >> 8)
+            f0.bitcast::[i16, 8]()
+                .dot_pairs(weights)
+                .bitcast::[u8, 16]()
+                .swizzle_dyn(order)
+                .store(&mut room, to)
+            f1.bitcast::[i16, 8]()
+                .dot_pairs(weights)
+                .bitcast::[u8, 16]()
+                .swizzle_dyn(order)
+                .store(&mut room, to + 12)
+            f2.bitcast::[i16, 8]()
+                .dot_pairs(weights)
+                .bitcast::[u8, 16]()
+                .swizzle_dyn(order)
+                .store(&mut room, to + 24)
+            f3.bitcast::[i16, 8]()
+                .dot_pairs(weights)
+                .bitcast::[u8, 16]()
+                .swizzle_dyn(order)
+                .store(&mut room, to + 36)
+            from += 64
+            to += 48
         while end - from >= 16 && out_size - to >= 16:
             code := Simd::[u8, 16]::load_str(text, from)
             high := code >> 4
-            bad := lookup16(low_bad, code & Simd::[u8, 16]::splat(15)) & lookup16(high_bad, high)
-            if bad.simd_ne(Simd::[u8, 16]::splat(0)).any():
+            bad := lookup16(low_bad, code & low_mask) & lookup16(high_bad, high)
+            if bad.simd_ne(zero).any():
                 break
-            moved := high + code.simd_eq(last).select(last_move, Simd::[u8, 16]::splat(0))
+            moved := high + code.simd_eq(last).select(last_move, zero)
             pair := (code + lookup16(offsets, moved)).bitcast::[u16, 8]()
             # Each 16-bit pair `a | b << 8` to `a << 6 | b`, then each pair
             # of those to `ab << 12 | cd`: three bytes, low byte last.
-            field := ((pair << 6) & Simd::[u16, 8]::splat(0x0fc0)) | (pair >> 8)
+            field := ((pair << 6) & pack_mask) | (pair >> 8)
             group := field.bitcast::[i16, 8]().dot_pairs(weights)
             group.bitcast::[u8, 16]().swizzle_dyn(order).store(&mut room, to)
-            from = from + 16
-            to = to + 12
+            from += 16
+            to += 12
         let mut bytes = room
         match self.decode_bytes(text, end, from, to, &mut bytes):
             .Some(error) => .Err(error)

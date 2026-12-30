@@ -13,10 +13,10 @@
     i32.const 44
     memory.fill $heap
     local.get $t0
-    i32.const 63
+    i32.const 64
     i32.store $heap
     local.get $t0
-    i32.const 64
+    i32.const 65
     i32.store $heap offset=4
     local.get $t0
     i32.const -1

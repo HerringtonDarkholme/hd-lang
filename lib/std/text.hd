@@ -50,7 +50,18 @@ use std.ops.{Template, str_prefix}
 use std.format.DebugWriter
 use std.num.{Integer, ParseNumberError}
 use std.rt.TextBuffer
-use std.rt.{new_string, new_string_after, string_bytes, copy, load_u64, store_u8, Ptr}
+use std.rt.{
+    new_string,
+    new_string_after,
+    string_bytes,
+    copy,
+    load_u8,
+    load_u16,
+    load_u32,
+    load_u64,
+    store_u8,
+    Ptr,
+}
 use std.meta.{cold, inline}
 use std.float_text_internal.parse_decimal
 use std.rt.{
@@ -911,7 +922,8 @@ impl string:
             return pieces
         size := bytes_len(self)
         let start: usize = 0
-        if bytes_len(separator) == 0:
+        sep_len := bytes_len(separator)
+        if sep_len == 0:
             while pieces.len() + 1 < n && start < size:
                 end := scalar_end(self, start)
                 pieces.push(bytes_slice(self, start, end))
@@ -919,13 +931,34 @@ impl string:
             if start < size:
                 pieces.push(bytes_slice(self, start, size))
             return pieces
+        if sep_len == 1:
+            sep := bytes_at(separator, 0)
+            while pieces.len() + 1 < n:
+                found := bytes_index(self, start, sep)
+                if found >= size:
+                    break
+                pieces.push(bytes_slice(self, start, found))
+                start = found + 1
+            pieces.push(bytes_slice(self, start, size))
+            return pieces
+        if sep_len == 2:
+            first := bytes_at(separator, 0)
+            second := bytes_at(separator, 1)
+            while pieces.len() + 1 < n:
+                found := bytes_index_pair(self, start, first, second, 1)
+                if found + 2 > size:
+                    break
+                pieces.push(bytes_slice(self, start, found))
+                start = found + 2
+            pieces.push(bytes_slice(self, start, size))
+            return pieces
         finder := searcher(separator)
         let searching = true
         while searching && pieces.len() + 1 < n:
             match search_from(finder, self, start):
                 .Some(found) =>
                     pieces.push(bytes_slice(self, start, found))
-                    start = found + bytes_len(separator)
+                    start = found + sep_len
                 .None => searching = false
         pieces.push(bytes_slice(self, start, size))
         pieces
@@ -1080,7 +1113,8 @@ impl string:
     pub fn replacen(self, old: string, replacement: string, count: usize) -> string:
         replace_text(self, old, replacement, .Some(count))
 
-    # Removes the Unicode White_Space property at both ends.
+    # Removes the Unicode White_Space property at both ends in one pass,
+    # avoiding an intermediate slice allocation and scanning ASCII bytes directly.
     ## Returns the string without whitespace at its start and end.
     ##
     ## Takes time proportional to the whitespace removed, not to the whole
@@ -1095,7 +1129,33 @@ impl string:
     ## assert_equal("  hi there \n".trim(), "hi there")
     ## ```
     pub fn trim(self) -> string:
-        self.trim_start().trim_end()
+        size := bytes_len(self)
+        let start: usize = 0
+        while start < size:
+            byte := bytes_at(self, start)
+            if byte < 128:
+                if byte != 32 && (byte < 9 || byte > 13):
+                    break
+                start += 1
+            else:
+                if !white_space(scalar_at(self, start)):
+                    break
+                start = scalar_end(self, start)
+        let end = size
+        while end > start:
+            byte := bytes_at(self, end - 1)
+            if byte < 128:
+                if byte != 32 && (byte < 9 || byte > 13):
+                    break
+                end -= 1
+            else:
+                prev := scalar_start(self, end)
+                if !white_space(scalar_at(self, prev)):
+                    break
+                end = prev
+        if start == 0 && end == size:
+            return self
+        bytes_slice(self, start, end)
 
     ## Returns the string without whitespace at its start.
     ##
@@ -1107,8 +1167,18 @@ impl string:
     pub fn trim_start(self) -> string:
         size := bytes_len(self)
         let start: usize = 0
-        while start < size && white_space(scalar_at(self, start)):
-            start = scalar_end(self, start)
+        while start < size:
+            byte := bytes_at(self, start)
+            if byte < 128:
+                if byte != 32 && (byte < 9 || byte > 13):
+                    break
+                start += 1
+            else:
+                if !white_space(scalar_at(self, start)):
+                    break
+                start = scalar_end(self, start)
+        if start == 0:
+            return self
         bytes_slice(self, start, size)
 
     ## Returns the string without whitespace at its end.
@@ -1121,15 +1191,21 @@ impl string:
     ## assert_equal("hi \n".trim_end(), "hi")
     ## ```
     pub fn trim_end(self) -> string:
-        let end = bytes_len(self)
-        let trimming = end > 0
-        while trimming:
-            start := scalar_start(self, end)
-            if white_space(scalar_at(self, start)):
-                end = start
-                trimming = end > 0
+        size := bytes_len(self)
+        let end = size
+        while end > 0:
+            byte := bytes_at(self, end - 1)
+            if byte < 128:
+                if byte != 32 && (byte < 9 || byte > 13):
+                    break
+                end -= 1
             else:
-                trimming = false
+                prev := scalar_start(self, end)
+                if !white_space(scalar_at(self, prev)):
+                    break
+                end = prev
+        if end == size:
+            return self
         bytes_slice(self, 0, end)
 
     ## Returns the string without any of the characters in `chars` at either
@@ -1380,8 +1456,33 @@ impl string:
     ## assert_equal("aaaa".count("aa"), 2)
     ## ```
     pub fn count(&self, needle: string) -> usize:
-        if bytes_len(needle) == 0:
+        needle_len := bytes_len(needle)
+        if needle_len == 0:
             return scalar_count(*self) + 1
+        size := bytes_len(*self)
+        if needle_len == 1:
+            byte := bytes_at(needle, 0)
+            let found: usize = 0
+            let start: usize = 0
+            while start < size:
+                at := bytes_index(*self, start, byte)
+                if at >= size:
+                    break
+                found += 1
+                start = at + 1
+            return found
+        if needle_len == 2:
+            first := bytes_at(needle, 0)
+            second := bytes_at(needle, 1)
+            let found: usize = 0
+            let start: usize = 0
+            while start + 2 <= size:
+                at := bytes_index_pair(*self, start, first, second, 1)
+                if at + 2 > size:
+                    break
+                found += 1
+                start = at + 2
+            return found
         finder := searcher(needle)
         let found: usize = 0
         let start: usize = 0
@@ -1390,7 +1491,7 @@ impl string:
             match search_from(finder, *self, start):
                 .Some(at) =>
                     found = found + 1
-                    start = at + bytes_len(needle)
+                    start = at + needle_len
                 .None => searching = false
         found
 
@@ -1409,6 +1510,7 @@ impl char:
     ## assert('7'.is_ascii_digit())
     ## assert(!'a'.is_ascii_digit())
     ## ```
+    @inline
     pub fn is_ascii_digit(self) -> bool:
         point := i32(char_scalar(self))
         point >= 48 && point <= 57
@@ -1458,6 +1560,7 @@ impl char:
     ## assert(' '.is_whitespace())
     ## assert(!'x'.is_whitespace())
     ## ```
+    @inline
     pub fn is_whitespace(self) -> bool:
         white_space(i32(char_scalar(self)))
 
@@ -1812,10 +1915,127 @@ impl TextSink for StringBuilder:
         TextSink::append_text(&mut self.bytes, text)
 
     fn append_signed(&mut self, value: i64) -> void:
-        TextSink::append_signed(&mut self.bytes, value)
+        mag := spec_magnitude(value)
+        neg := value < 0
+        width := fast_unsigned_width(mag) + (if neg: 1 else: 0)
+        start := self.bytes.spare(width).address
+        if neg:
+            store_u8(start, 45)
+            write_decimal_unsigned(mag, start + 1, width - 1)
+        else:
+            write_decimal_unsigned(mag, start, width)
+        self.bytes.advance(width)
 
     fn append_unsigned(&mut self, value: u64) -> void:
-        TextSink::append_unsigned(&mut self.bytes, value)
+        width := fast_unsigned_width(value)
+        start := self.bytes.spare(width).address
+        write_decimal_unsigned(value, start, width)
+        self.bytes.advance(width)
+
+# Fast decimal width for common integers (< 10^6) inline; delegates larger
+# values to `unsigned_width`. cost: O(1), <= 3 comparisons on common values.
+fn fast_unsigned_width(value: u64) -> usize:
+    if value < 10:
+        return 1
+    if value < 100:
+        return 2
+    if value < 10_000:
+        return if value < 1_000: 3 else: 4
+    if value < 1_000_000:
+        return if value < 100_000: 5 else: 6
+    unsigned_width(value)
+
+# Two-digit decimal lookup table ("00".."99") in static memory, modeled on
+# Rust `itoa`, fmtlib `format_decimal`, and Go `strconv`.
+@inline(.Always)
+fn decimal_pairs_addr() -> usize:
+    string_bytes(
+        "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899",
+    )
+        .address
+
+# Writes two ASCII digits packed in little-endian `u16` using `store_u8` so
+# stream-concatenation fusion recognizes every write as a plain byte store.
+@inline(.Always)
+fn store_decimal_pair(at: usize, pair: u16) -> void:
+    store_u8(at, u8(pair))
+    store_u8(at + 1, u8(pair >> 8))
+
+# Out-of-line 64-bit chunking for values > u32::MAX: peels 8-digit (10^8) chunks
+# with u64 division, then formats each 8-digit chunk with u32 arithmetic and the
+# 2-digit table. Returns `(remaining_u32, write_cursor)`.
+@inline(.Never)
+fn write_decimal_large(value: u64, end: usize, table: usize) -> (u32, usize):
+    let big = value
+    let at = end
+    while big > 4294967295:
+        q := big / 100000000
+        chunk := u32(big - q * 100000000)
+        big = q
+        hi := chunk / 10000
+        lo := chunk - hi * 10000
+        lo_q := lo / 100
+        lo_r := lo - lo_q * 100
+        hi_q := hi / 100
+        hi_r := hi - hi_q * 100
+        at -= 2
+        store_decimal_pair(at, load_u16(table + usize(lo_r) * 2))
+        at -= 2
+        store_decimal_pair(at, load_u16(table + usize(lo_q) * 2))
+        at -= 2
+        store_decimal_pair(at, load_u16(table + usize(hi_r) * 2))
+        at -= 2
+        store_decimal_pair(at, load_u16(table + usize(hi_q) * 2))
+    (u32(big), at)
+
+# Writes `value` into exactly `width` bytes starting at `start` using a
+# 2-digit lookup table (`00..99`) and a 32-bit fast path for `<= u32::MAX`.
+# cost: O(digits / 2) divisions, O(1) space.
+fn write_decimal_unsigned(value: u64, start: usize, width: usize) -> void:
+    if value < 10:
+        store_u8(start, u8(value) + 48)
+        return
+    table := decimal_pairs_addr()
+    if value < 100:
+        store_decimal_pair(start, load_u16(table + usize(value) * 2))
+        return
+    let at = start + width
+    let v: u32 = 0
+    if value <= 4294967295:
+        v = u32(value)
+    else:
+        let (rem, next_at) = write_decimal_large(value, at, table)
+        v = rem
+        at = next_at
+    while v >= 100:
+        q := v / 100
+        pair := usize(v - q * 100)
+        v = q
+        at -= 2
+        store_decimal_pair(at, load_u16(table + pair * 2))
+    if v >= 10:
+        store_decimal_pair(start, load_u16(table + usize(v) * 2))
+    else:
+        store_u8(start, u8(v) + 48)
+
+# Word-by-word byte equality for in-bounds addresses of equal length.
+fn raw_bytes_eq(a: usize, b: usize, size: usize) -> bool:
+    let i: usize = 0
+    while size - i >= 8:
+        if load_u64(a + i) != load_u64(b + i):
+            return false
+        i += 8
+    if size - i >= 4:
+        if load_u32(a + i) != load_u32(b + i):
+            return false
+        i += 4
+    if size - i >= 2:
+        if load_u16(a + i) != load_u16(b + i):
+            return false
+        i += 2
+    if i < size:
+        return load_u8(a + i) == load_u8(b + i)
+    true
 
 # Whether `needle`'s bytes appear in `text` at byte `start`. A valid UTF-8
 # needle can only match at a scalar boundary, so comparing bytes is exact.
@@ -1823,9 +2043,52 @@ fn bytes_match(text: string, needle: string, start: usize) -> bool:
     width := bytes_len(needle)
     bytes_mismatch(bytes_slice(text, start, start + width), needle) == width
 
-# The byte position of the first `needle` at or after byte `from`.
+# One-shot literal search, modeled on Rust's `memchr::memmem` and Go's
+# `internal/bytealg.IndexString`: checks empty, out-of-range, 1-byte
+# (`bytes_index`) and 2-byte (`bytes_index_pair`) needles without Two-Way
+# preprocessing. Longer needles probe candidate windows via `bytes_index_pair`
+# and word comparison, falling back to Two-Way if false-positive density
+# exceeds the amortized O(1)-per-byte budget (strict O(n + m) worst case,
+# O(1) space).
 fn byte_find(text: string, needle: string, from: usize) -> usize?:
-    search_from(searcher(needle), text, from)
+    size := bytes_len(needle)
+    end := bytes_len(text)
+    if from > end || size > end - from:
+        return .None
+    if size == 0:
+        return .Some(from)
+    first := bytes_at(needle, 0)
+    if size == 1:
+        at := bytes_index(text, from, first)
+        return if at < end: .Some(at) else: .None
+    last := bytes_at(needle, size - 1)
+    if size == 2:
+        at := bytes_index_pair(text, from, first, last, 1)
+        return if size <= end - at: .Some(at) else: .None
+    gap := size - 1
+    mid_len := size - 2
+    let pos = from
+    let probes: usize = 0
+    let skipped: usize = 0
+    while size <= end - pos:
+        candidate := bytes_index_pair(text, pos, first, last, gap)
+        if candidate >= end || size > end - candidate:
+            return .None
+        if raw_bytes_eq(
+            string_bytes(text).address + candidate + 1,
+            string_bytes(needle).address + 1,
+            mid_len,
+        ):
+            return .Some(candidate)
+        probes += 1
+        skipped += candidate - pos
+        pos = candidate + 1
+        if probes == 8:
+            if skipped < 512 || skipped < 8 * size:
+                return search_from(searcher(needle), text, pos)
+            probes = 0
+            skipped = 0
+    .None
 
 # Reverse KMP stores one failure table per separator, shared by rfind and
 # reverse split cursors. Across a traversal each text byte is scanned once
@@ -1929,35 +2192,35 @@ impl Iterator[string] for Split:
         if self.finished:
             return .None
         size := bytes_len(self.text)
-        width := match self.finder:
-            .Empty => 0
-            .Byte(_) => 1
-            .Text(finder) => bytes_len(finder.needle)
-        if width == 0:
-            if self.at >= size:
-                self.finished = true
-                return .None
-            end := scalar_end(self.text, self.at)
-            piece := bytes_slice(self.text, self.at, end)
-            self.at = end
-            return .Some(piece)
         # cost: construction preprocesses only the separator; next searches
         # the unconsumed suffix. Across a full traversal the existing Two-Way
         # search costs O(text bytes + separator bytes), with fixed cursor state.
-        let found: usize? = match self.finder:
-            .Empty => .None
+        match self.finder:
             .Byte(value) =>
                 at := bytes_index(self.text, self.at, value)
-                if at < size: .Some(at) else: .None
-            .Text(finder) => search_from(finder, self.text, self.at)
-        match found:
-            .Some(found) =>
-                piece := bytes_slice(self.text, self.at, found)
-                self.at = found + width
-                .Some(piece)
-            .None =>
+                if at < size:
+                    piece := bytes_slice(self.text, self.at, at)
+                    self.at = at + 1
+                    return .Some(piece)
                 self.finished = true
                 .Some(bytes_slice(self.text, self.at, size))
+            .Empty =>
+                if self.at >= size:
+                    self.finished = true
+                    return .None
+                end := scalar_end(self.text, self.at)
+                piece := bytes_slice(self.text, self.at, end)
+                self.at = end
+                .Some(piece)
+            .Text(finder) =>
+                match search_from(finder, self.text, self.at):
+                    .Some(found) =>
+                        piece := bytes_slice(self.text, self.at, found)
+                        self.at = found + bytes_len(finder.needle)
+                        .Some(piece)
+                    .None =>
+                        self.finished = true
+                        .Some(bytes_slice(self.text, self.at, size))
 
 enum ReverseSplitSearcher:
     Empty
@@ -2085,15 +2348,31 @@ pub struct SplitWhitespace:
 impl Iterator[string] for SplitWhitespace:
     fn next(&mut self) -> string?:
         size := bytes_len(self.text)
-        # cost: one monotonic scalar cursor. Each scalar is classified at most
-        # twice, including a word's terminating whitespace; no pieces list.
-        while self.at < size && white_space(scalar_at(self.text, self.at)):
-            self.at = scalar_end(self.text, self.at)
+        # cost: one monotonic scalar cursor. ASCII bytes classify directly;
+        # each scalar is classified at most twice; no pieces list.
+        while self.at < size:
+            byte := bytes_at(self.text, self.at)
+            if byte < 128:
+                if byte != 32 && (byte < 9 || byte > 13):
+                    break
+                self.at += 1
+            else:
+                if !white_space(scalar_at(self.text, self.at)):
+                    break
+                self.at = scalar_end(self.text, self.at)
         if self.at >= size:
             return .None
         start := self.at
-        while self.at < size && !white_space(scalar_at(self.text, self.at)):
-            self.at = scalar_end(self.text, self.at)
+        while self.at < size:
+            byte := bytes_at(self.text, self.at)
+            if byte < 128:
+                if byte == 32 || (byte >= 9 && byte <= 13):
+                    break
+                self.at += 1
+            else:
+                if white_space(scalar_at(self.text, self.at)):
+                    break
+                self.at = scalar_end(self.text, self.at)
         .Some(bytes_slice(self.text, start, self.at))
 
 fn searcher(needle: string) -> Searcher:
@@ -2332,7 +2611,8 @@ fn replace_text(text: string, old: string, replacement: string, limit: usize?) -
     size := bytes_len(text)
     let remaining = limit
     let mut pieces: List[string] = []
-    if bytes_len(old) == 0:
+    old_len := bytes_len(old)
+    if old_len == 0:
         let at: usize = 0
         while remaining != .Some(0):
             pieces.push(replacement)
@@ -2344,6 +2624,41 @@ fn replace_text(text: string, old: string, replacement: string, limit: usize?) -
             at = end
         pieces.push(bytes_slice(text, at, size))
         return concat_all(pieces)
+    if old_len == 1:
+        needle_byte := bytes_at(old, 0)
+        let start: usize = 0
+        while remaining != .Some(0):
+            found := bytes_index(text, start, needle_byte)
+            if found >= size:
+                break
+            pieces.push(bytes_slice(text, start, found))
+            pieces.push(replacement)
+            start = found + 1
+            match remaining:
+                .Some(count) => remaining = .Some(count - 1)
+                .None => pass
+        if start == 0:
+            return text
+        pieces.push(bytes_slice(text, start, size))
+        return concat_all(pieces)
+    if old_len == 2:
+        first := bytes_at(old, 0)
+        second := bytes_at(old, 1)
+        let start: usize = 0
+        while remaining != .Some(0):
+            found := bytes_index_pair(text, start, first, second, 1)
+            if found + 2 > size:
+                break
+            pieces.push(bytes_slice(text, start, found))
+            pieces.push(replacement)
+            start = found + 2
+            match remaining:
+                .Some(count) => remaining = .Some(count - 1)
+                .None => pass
+        if start == 0:
+            return text
+        pieces.push(bytes_slice(text, start, size))
+        return concat_all(pieces)
     finder := searcher(old)
     let start: usize = 0
     while remaining != .Some(0):
@@ -2351,7 +2666,7 @@ fn replace_text(text: string, old: string, replacement: string, limit: usize?) -
             .Some(found) =>
                 pieces.push(bytes_slice(text, start, found))
                 pieces.push(replacement)
-                start = found + bytes_len(old)
+                start = found + old_len
                 remaining = remaining.map(fn(count): count - 1)
             .None => break
     pieces.push(bytes_slice(text, start, size))
@@ -2364,12 +2679,16 @@ fn boundary(text: string, offset: usize) -> bool:
     offset == size || (offset < size && !continuation_byte(bytes_at(text, offset)))
 
 # The byte position just past the scalar that starts at byte `start`.
+# Valid UTF-8 lead bytes directly encode sequence length in O(1) without scanning.
 fn scalar_end(text: string, start: usize) -> usize:
-    let end = start + 1
-    size := bytes_len(text)
-    while end < size && continuation_byte(bytes_at(text, end)):
-        end = end + 1
-    end
+    lead := bytes_at(text, start)
+    if lead < 128:
+        return start + 1
+    if lead < 224:
+        return start + 2
+    if lead < 240:
+        return start + 3
+    start + 4
 
 # The byte position where the scalar that ends at byte `end` starts.
 # Kept with `scalar_at` and `white_space` after #1241's scanning-loop measurements;
@@ -2847,13 +3166,42 @@ pub struct Chars:
     at: usize
     end: usize
 
+@inline(.Never)
+fn next_non_ascii(text: string, start: usize, lead: u8) -> (usize, u32):
+    if lead < 224:
+        point := ((u32(lead) - 192) << 6) | (u32(bytes_at(text, start + 1)) - 128)
+        return (start + 2, point)
+    if lead < 240:
+        point := (
+            ((u32(lead) - 224) << 12)
+            | ((u32(bytes_at(text, start + 1)) - 128) << 6)
+            | (u32(bytes_at(text, start + 2)) - 128)
+        )
+        return (start + 3, point)
+    point := (
+        ((u32(lead) - 240) << 18)
+        | ((u32(bytes_at(text, start + 1)) - 128) << 12)
+        | ((u32(bytes_at(text, start + 2)) - 128) << 6)
+        | (u32(bytes_at(text, start + 3)) - 128)
+    )
+    (start + 4, point)
+
 impl Iterator[char] for Chars:
+    fn size_hint(&self) -> (usize, usize?):
+        len := self.end - self.at
+        ((len >> 2) + (if (len & 3) != 0: 1 else: 0), .Some(len))
+
+    @inline
     fn next(&mut self) -> char?:
         if self.at >= self.end:
             return .None
-        point := scalar_at(self.text, self.at)
-        self.at = scalar_end(self.text, self.at)
-        char_from_scalar(u32(point))
+        lead := bytes_at(self.text, self.at)
+        if lead < 128:
+            self.at += 1
+            return char_from_scalar(u32(lead))
+        let (next_at, point) = next_non_ascii(self.text, self.at, lead)
+        self.at = next_at
+        char_from_scalar(point)
 
 ## The cursor of a string's [`string.char_indices`]: `(byte offset, character)` pairs in order.
 pub struct CharIndices:
@@ -2862,12 +3210,24 @@ pub struct CharIndices:
     end: usize
 
 impl Iterator[(usize, char)] for CharIndices:
+    fn size_hint(&self) -> (usize, usize?):
+        len := self.end - self.at
+        ((len >> 2) + (if (len & 3) != 0: 1 else: 0), .Some(len))
+
+    @inline
     fn next(&mut self) -> (usize, char)?:
         if self.at >= self.end:
             return .None
         start := self.at
-        self.at = scalar_end(self.text, start)
-        match char_from_scalar(u32(scalar_at(self.text, start))):
+        lead := bytes_at(self.text, start)
+        if lead < 128:
+            self.at = start + 1
+            return match char_from_scalar(u32(lead)):
+                .Some(scalar) => .Some((start, scalar))
+                .None => .None
+        let (next_at, point) = next_non_ascii(self.text, start, lead)
+        self.at = next_at
+        match char_from_scalar(point):
             .Some(scalar) => .Some((start, scalar))
             .None => .None
 

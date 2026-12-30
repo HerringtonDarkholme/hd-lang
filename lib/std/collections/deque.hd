@@ -603,7 +603,12 @@ impl[T] Iterator[T] for DequeIter[T]:
 impl[T] FromIterator[T] for Deque[T]:
     fn from_iter[I < Iterator[T]](items: I) -> Deque[T]:
         let mut cursor = items
-        let mut queue: Deque[T] = Deque::new()
+        let (lower, _) = cursor.size_hint()
+        let mut queue: Deque[T] = Deque::[T] {
+            slots: if lower > 0: List::[T?].with_capacity(lower) else: [],
+            head: 0,
+            count: 0,
+        }
         while true:
             match cursor.next():
                 .Some(item) => queue.slots.push(.Some(item))

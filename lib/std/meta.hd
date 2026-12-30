@@ -37,7 +37,7 @@
 # of a `@track_caller` function.
 use std.format.{Debug, DebugWriter}
 use std.hash.Hasher
-use std.rt.{address_of, Ptr}
+use std.rt.{address_of, Ptr, inline, cold}
 
 # std.meta: the markers that say what may cross into another execution
 # domain (spec/lang/10-modules.md#markers). The compiler answers `Send`,
@@ -400,16 +400,19 @@ pub struct MembersRecord[HdS]:
 
 impl[HdS] MembersRecord[HdS]:
     ## The directory's id: one `usize` per member directory in the program, the same at every use of it, which a reader keys its per-type tables by.
+    @inline
     pub fn id(&self) -> usize:
         address_of(self)
 
     ## The key of the member at `position`, or `.None`.
+    @inline
     pub fn at(&self, position: usize) -> Key[HdS]?:
         if position < self.infos.len() && self.infos[position].position == position:
             return .Some(self.hd_keys[position])
         self.find_position(position)
 
     # Omitted members leave gaps in the declared positions.
+    @cold
     fn find_position(&self, position: usize) -> Key[HdS]?:
         let k: usize = 0
         while k < self.infos.len():

@@ -316,6 +316,7 @@ std/rt.cycle/set_item#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/format/impl Display for usize.to_string#0
+std/collections.list/impl[T] ExactSizeIterator[T] for ListIntoIter[T].len#0 [u8]
 std/rt.checked/notify#0
 std/rt.alloc/extend#0
 std/console/println#0 [usize]
@@ -352,6 +353,7 @@ std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 std/rt.scan/utf8_vector_start#6
+std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].size_hint#0 [u8]
 std/rt.checked/stale#0
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0

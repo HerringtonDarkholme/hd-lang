@@ -30,6 +30,7 @@ std/result/impl[T, E] Result[T, E].map_err#0 [u16, std.num.ParseNumberError, std
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/text/raw_bytes_eq#0
 std/url/decode_component#0
 std/url/impl Url.parse#2
 std/text/impl string.ends_with#0
@@ -39,6 +40,7 @@ std/rt.checked/retained#0
 std/rt.scan/utf8_vector_start#5
 std/url_internal/url_encode_component#0
 std/rt.checked/zero_count#0
+std/iter/Iterator.size_hint#0 [std.text.Split, string]
 std/url_internal/url_hex#0
 std/text/impl StringBuilder.value_at#0
 std/url/impl Url.parse#0
@@ -288,8 +290,8 @@ rt:release_spilled#1
 rt:retain_known
 rt:release_spilled#2
 rt:bytes_index
-rt:str_append
 rt:bytes_index_pair
+rt:str_append
 rt:entry_init
 rt:checked_poll
 rt:to_buf
@@ -324,6 +326,7 @@ std/url_internal/message_form_parse#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/text/raw_bytes_eq#0
 std/url/impl Url.push_segment#0
 std/rt.checked/retained#0
 std/url_internal/url_encode_component#0
@@ -357,7 +360,6 @@ std/rt.checked/skipped_test#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/url_internal/url_component_byte#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
-std/text/impl string.split_once#0
 std/format/impl Display for string.write#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
@@ -397,6 +399,7 @@ std/text/search_from#0
 std/url_internal/url_host_valid#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
+std/text/byte_find#0
 std/rt.checked/hold#0
 std/rt.checked/release_known_acyclic#0
 std/text/impl Iterator[string] for Split.next#0
@@ -462,8 +465,8 @@ rt:release_spilled#7
 rt:panic#14
 rt:str_append
 rt:bytes_index
-rt:panic_str
 rt:bytes_index_pair
+rt:panic_str
 rt:entry_init
 rt:checked_poll
 rt:to_buf

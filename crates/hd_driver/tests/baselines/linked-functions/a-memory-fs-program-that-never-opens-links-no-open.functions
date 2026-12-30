@@ -26,7 +26,6 @@ std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u64]
-std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.fs.StoredFile]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [u64, *mut std.fs.OpenRecord]
 std/collections.list/impl[T < Clone] List[T].last#0 [string]
@@ -38,6 +37,7 @@ std/core/impl[T < Hash] Hash for &T.hash#0 [u64, std.rt.hash.FoldHasher]
 std/rt.cycle/suspect#0
 std/rt.memory/free_room#0
 std/rt.alloc/block_bytes#0
+std/text/raw_bytes_eq#0
 std/fs/impl FsRead for MemoryFs.read_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(usize, usize)]
 std/rt.scan/utf8_vector_start#5
@@ -196,6 +196,7 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRec
 std/rt.hash/impl FoldHasher.write_long_str#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, std.time.Timestamp?]
 std/rt.cycle/drop_root#0
+std/text/byte_find#0
 std/text/scalar_end#0
 std/meta/Structure.structure tuple.structure handle 0 4#0 [std.fs.StoredFile, std.time.Timestamp?]
 std/text/impl Iterator[string] for Split.next#0
@@ -261,6 +262,8 @@ rt:panic#4
 rt:panic#5
 rt:release_spilled#0
 rt:frame#1
+rt:bytes_index
+rt:bytes_index_pair
 rt:release_spilled#1
 rt:release_spilled#2
 rt:bytes_mismatch
@@ -271,8 +274,6 @@ rt:release_spilled#4
 rt:release_spilled#5
 rt:prim/string_upper
 rt:prim/string_lower
-rt:bytes_index
-rt:bytes_index_pair
 rt:entry_init
 rt:collect_poll
 rt:to_buf
