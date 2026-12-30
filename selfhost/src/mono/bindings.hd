@@ -170,18 +170,14 @@ pub struct Started:
     ## Where those of several values are in the program's file.
     pub at: usize
 
-## A binding of several values that starts with a constant: its value's words
-## (`Body.const_words`), and whether some code writes it or a place in it.
+## A binding of several values that starts with a constant: whether some code writes
+## it or a place in it, and where the constant's words (`Body.const_words`) are in the
+## program's file.
+@derive(Clone)
 pub struct Several:
     pub key: Hash128
     pub ty: u32
     pub written: bool
-    pub words: List[u32]
-
-## Where the words of one that no code writes are in the program's file.
-pub struct Known:
-    pub key: Hash128
-    pub ty: u32
     pub at: usize
 
 ## The program's bindings of one link.

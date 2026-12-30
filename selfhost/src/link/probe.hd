@@ -17,6 +17,7 @@ use pkg.link.input.{Input, Inst}
 use pkg.link.link.link
 use pkg.link.linker.{Linker, new_linker}
 use pkg.link.session.Epoch
+use pkg.mono.bindings.Constant
 use pkg.mono.file.{ProgramFile, program_file}
 use pkg.mono.instances.FRESH
 use pkg.mono.keys.Sub
@@ -28,7 +29,7 @@ use pkg.mono.told.tell
 use pkg.mono.whole.Whole
 use pkg.own.pointer.decide.Decisions
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{I32 as I32_TYPE, Pool}
+use pkg.types.pool.{I32 as I32_TYPE, Pool, new_pool}
 use pkg.types.wire.{deep_alone, reader, table_writer, writer}
 use pkg.wasm_opt.case.{case, text}
 use pkg.wasm_opt.ends.{lower_counts, read_whole}
@@ -120,13 +121,15 @@ pub fn packed(input: Input) -> Input:
 ## holds the one of the function before, which calls the next one. The last is
 ## an adapter, and has no body.
 ## The link decided `found` for the program, which runs `entry`: that of a test
-## program has function 0 as an init.
+## program has function 0 as an init, as does one with a constant of `words` words,
+## which function 0 gives to a binding.
 pub fn chain(
     n: usize,
     pool: *mut Pool,
     paths: *mut Paths,
     found: Whole = Whole {},
     entry: Entry = .Fixture([key(0)]),
+    words: usize = 0,
 ) -> ProgramFile:
     let (mut pool, mut paths) = (pool, paths)
     items := [for k in 0..n => paths.item("app", "main", "f$k")]
@@ -140,6 +143,12 @@ pub fn chain(
     match &entry:
         .Tests(_) => all.inits = [key(0)]
         _ => pass
+    if words != 0:
+        all.inits = [key(0)]
+        binding := paths.item("app", "main", "b")
+        text := List::filled(words, 0u32)
+        ty := u32(I32_TYPE)
+        all.constants[0] = [Constant { binding, ty, several: true, words: text }]
     for k in 0..n:
         sub := if k + 1 == n: Sub.Adapter else: .Body(0)
         _ := all.table.push(items[k], sub, args[k], &[], &[], FRESH, NONE, key(u64(k)))
@@ -184,6 +193,16 @@ pub fn chain(
         )
     )
     program_file(reader(out.bytes).blob(), pool, paths).expect("a program reads back")
+
+## What `n` jobs find of the constants of a program that has one of `n` words, which
+## none of them needs; if not `on`, no job looks.
+pub fn jobs(n: usize, on: bool) -> usize:
+    let mut file = chain(1, box(new_pool()), box(Paths::new()), words=n)
+    init := file.bindings().expect("the bindings read back").inits.remove(0)
+    let found: usize = 1
+    for _ in 0..(if on: n else: 0):
+        found += file.several(&init).expect("the constants read back").len()
+    found
 
 # std's allocator and what else a session's first module keeps.
 fn std() -> List[Unit]:

@@ -22,7 +22,7 @@ use pkg.emit.sym.Helper
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
 use pkg.layout.shown.{Shown, shown}
-use pkg.mono.bindings.{Bindings, Held, Known, held}
+use pkg.mono.bindings.{Bindings, Held, Several, held}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.file.{Instance, Linking, ProgramFile, program_file}
 use pkg.mono.keys.{Canons, canons}
@@ -121,7 +121,7 @@ pub struct Aggregate:
 @derive(Clone)
 pub enum Constant:
     Bits(bits: u64)
-    Words(of: Known)
+    Words(of: Several)
 
 ## What a function value's adapter gives: a call of the instance its one
 ## call reaches, or of a function of its own that makes that call.
@@ -407,7 +407,7 @@ impl Link:
         init_values.without(b, fn(def): constants.contains_key(&paths.hash(def)))
 
     ## The words of the several values of `k`, as an init's that no code writes.
-    pub fn constant_of(&mut self, k: &Known) -> Aggregate?:
+    pub fn constant_of(&mut self, k: &Several) -> Aggregate?:
         match &mut self.program:
             .Some(program) =>
                 words := program.words_of(k)?
@@ -721,8 +721,8 @@ fn starting(program: &mut ProgramFile, session: Held?, entry: &Entry) -> Startin
         for (key, _, bits, written) in &init.values:
             if !written:
                 out.constants[key] = .Bits(bits)
-        for of in program.known(init)?:
-            if !out.addressed.contains_key(&of.key):
+        for of in program.several(init)?:
+            if !of.written && !out.addressed.contains_key(&of.key):
                 out.constants[of.key] = .Words(of)
     .Some(out)
 
@@ -749,12 +749,11 @@ impl Starting:
                         .Some(held) => held.stored.contains(&v.key)
                         .None => false
                 if !before:
-                    let (ty, words, written) = (v.ty, v.words, v.written)
                     aggregate := Aggregate {
                         binding: v.key,
-                        ty,
-                        words,
-                        written,
+                        ty: v.ty,
+                        words: program.words_of(&v)?,
+                        written: v.written,
                         reruns: self.reruns,
                     }
                     inst.aggregates.push(aggregate)

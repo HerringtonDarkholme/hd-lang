@@ -11,7 +11,7 @@ use std.collections.Set
 use pkg.emit.codec.{new_in, read}
 use pkg.emit.runtime.Runtime
 use pkg.hash.xxh3.Hash128
-use pkg.mono.bindings.{Bindings, Known, Placed, Several, Slot, Started}
+use pkg.mono.bindings.{Bindings, Placed, Several, Slot, Started}
 use pkg.mono.keys.Sub
 use pkg.mono.program.{
     BoundaryCodecs,
@@ -522,6 +522,8 @@ impl ProgramFile:
         if self.ok(): .Some(out) else: .None
 
     ## The bindings of several values that `init` gives constants.
+    ##
+    ## Cost: a step for each, however long its constant is.
     pub fn several(&mut self, init: &Started) -> List[Several]?:
         self.s.r.seek(init.at)
         let mut out: List[Several] = []
@@ -529,29 +531,16 @@ impl ProgramFile:
             key := self.s.r.hash()
             ty := self.ty()?
             written := self.flag()
-            words := [for _ in 0..self.s.r.count() => self.s.r.u32()]
-            out.push(Several { key, ty, written, words })
+            out.push(Several { key, ty, written, at: self.s.r.pos() })
+            words := self.s.r.count()
+            self.s.r.skip(4 * words)
         if self.ok(): .Some(out) else: .None
 
-    ## Where the words of those among them that no code writes are.
-    pub fn known(&mut self, init: &Started) -> List[Known]?:
-        self.s.r.seek(init.at)
-        let mut out: List[Known] = []
-        for _ in 0..self.s.r.count():
-            key := self.s.r.hash()
-            ty := self.ty()?
-            written := self.flag()
-            at := self.s.r.pos()
-            for _ in 0..self.s.r.count():
-                _ := self.s.r.u32()
-            if !written:
-                out.push(Known { key, ty, at })
-        if self.ok(): .Some(out) else: .None
-
-    ## The words of `k` ([`ProgramFile.known`]).
-    pub fn words_of(&mut self, k: &Known) -> List[u32]?:
-        self.s.r.seek(k.at)
-        words := [for _ in 0..self.s.r.count() => self.s.r.u32()]
+    ## The words of the constant of `of`.
+    pub fn words_of(&mut self, of: &Several) -> List[u32]?:
+        self.s.r.seek(of.at)
+        n := self.s.r.count()
+        words := self.s.r.words(n)
         if self.ok(): .Some(words) else: .None
 
     ## What the program's host runs, but what provides the values it gives, which only
@@ -806,7 +795,7 @@ tests:
         assert_equal(several.len(), 1)
         assert_equal((several[0].key, several[0].ty), (paths.hash(table), there))
         assert(several[0].written)
-        assert_equal(&several[0].words, &[3, 4, 5])
+        assert_equal(file.words_of(&several[0]), .Some([3, 4, 5]))
 
     it("refuses bytes that are no program"):
         assert(program_file([1, 2, 3], box(new_pool()), box(Paths::new())).is_none())
