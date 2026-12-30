@@ -156,22 +156,22 @@
             local.get $frame
             i32.const 32
             i32.add
-            i32.store $heap offset=12
+            i32.store $heap offset=16
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $repeated.0
             i32.store $heap
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $repeated.1
             i32.store $heap offset=4
     ;; 17 |     size!(&text)
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.set $provider0.vtable
             local.get $t1
             local.get $provider0.vtable
-            i32.store $heap offset=16
+            i32.store $heap offset=20
     ;; 16 |     let text = "x".repeat(n)
           end
     ;; 17 |     size!(&text)
@@ -199,7 +199,7 @@
               end
               local.get $provider0.vtable
               local.get $t1
-              i32.load $heap offset=16
+              i32.load $heap offset=20
               local.get $t1
               i32.load $heap offset=4
               local.get $t1
@@ -279,12 +279,12 @@
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             if
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=16
               i32.load $heap
               local.tee $provider0
               global.get $heap_floor
@@ -303,12 +303,12 @@
     ;; 16 |     let text = "x".repeat(n)
           local.get $t1
           i32.const 0
-          i32.store $heap offset=16
+          i32.store $heap offset=20
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap offset=16
           if
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             i32.load $heap
             local.tee $n
             global.get $heap_floor
@@ -320,7 +320,7 @@
           end
           local.get $t1
           i32.const 0
-          i32.store $heap offset=12
+          i32.store $heap offset=16
         end
         local.get $provider0
         local.get $frame

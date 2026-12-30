@@ -134,13 +134,13 @@
             i32.const 32
             i32.add
             local.tee $provider0.vtable
-            i32.store $heap offset=12
+            i32.store $heap offset=16
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $provider0
             i32.store $heap
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.get $n
             i32.store $heap offset=4
             i32.const 0
@@ -149,11 +149,11 @@
             local.set $n
     ;; 24 |     known!(&text)
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             local.set $provider0.vtable
             local.get $t1
             local.get $provider0.vtable
-            i32.store $heap offset=16
+            i32.store $heap offset=20
     ;; 23 |     let text = "k".repeat(n)
           end
     ;; 24 |     known!(&text)
@@ -181,7 +181,7 @@
               end
               local.get $provider0.vtable
               local.get $t1
-              i32.load $heap offset=16
+              i32.load $heap offset=20
               local.get $t1
               i32.load $heap offset=4
               local.get $t1
@@ -258,16 +258,16 @@
             local.set $provider0.vtable
             local.get $t1
             local.get $provider0.vtable
-            i32.store $heap offset=16
+            i32.store $heap offset=20
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             if
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=16
               i32.load $heap
               local.tee $provider0
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=16
               i32.load $heap offset=4
               local.set $t6
               call $rt:release_ref
@@ -283,16 +283,16 @@
           local.set $provider0.vtable
           local.get $t1
           local.get $provider0.vtable
-          i32.store $heap offset=16
+          i32.store $heap offset=20
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap offset=16
           if
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             i32.load $heap
             local.tee $provider0.vtable
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=16
             i32.load $heap offset=4
             local.set $t4
             call $rt:release_ref
@@ -301,7 +301,7 @@
           local.set $provider0.vtable
           local.get $t1
           local.get $provider0.vtable
-          i32.store $heap offset=12
+          i32.store $heap offset=16
         end
         local.get $provider0
         local.get $frame

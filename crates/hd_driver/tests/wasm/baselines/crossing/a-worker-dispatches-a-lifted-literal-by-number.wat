@@ -720,32 +720,32 @@
                   local.set $side
                   local.get $t1
                   i32.const 4208 ;; &vtable[_, _]
-                  i32.store $heap offset=12
+                  i32.store $heap offset=28
                   local.get $t1
                   local.get $side
-                  i32.store $heap offset=8
+                  i32.store $heap offset=24
     ;; 30 |     name := "thumb"
                   local.get $t1
                   i32.const 5
-                  i32.store $heap offset=20
+                  i32.store $heap offset=36
                   local.get $t1
                   i32.const 4600 ;; &"thumb"
-                  i32.store $heap offset=16
+                  i32.store $heap offset=32
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
                   local.get $t1
-                  i32.load $heap offset=8
-                  local.get $t1
-                  i32.load $heap offset=12
-                  local.set $provider0.vtable
-                  local.get $t1
-                  local.get $provider0.vtable
-                  i32.store $heap offset=28
-                  local.set $provider0.vtable
-                  local.get $t1
-                  local.get $provider0.vtable
-                  i32.store $heap offset=24
-                  local.get $t1
                   i32.load $heap offset=24
+                  local.get $t1
+                  i32.load $heap offset=28
+                  local.set $provider0.vtable
+                  local.get $t1
+                  local.get $provider0.vtable
+                  i32.store $heap offset=44
+                  local.set $provider0.vtable
+                  local.get $t1
+                  local.get $provider0.vtable
+                  i32.store $heap offset=40
+                  local.get $t1
+                  i32.load $heap offset=40
                   local.tee $t3
                   global.get $heap_floor
                   i32.ge_u
@@ -755,9 +755,9 @@
                   end
                   local.get $t1
                   i32.const 4320 ;; &vtable[main#1]
-                  i32.store $heap offset=32
+                  i32.store $heap offset=8
                   local.get $t1
-                  i32.load $heap offset=32
+                  i32.load $heap offset=8
                   local.set $t3
                   i64.const 0
                   local.get $t3
@@ -771,7 +771,7 @@
                   i32.store $heap
                   local.get $t3
                   local.get $t1
-                  i32.load $heap offset=32
+                  i32.load $heap offset=8
                   i32.store $heap offset=4
                   local.get $t3
                   i32.const 64
@@ -781,7 +781,7 @@
                   i64.store $heap offset=16
                   local.get $t1
                   i32.const 0
-                  i32.store $heap offset=32
+                  i32.store $heap offset=8
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
                 end
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
@@ -809,9 +809,9 @@
                     end
                     local.get $provider0.vtable
                     local.get $t1
-                    i32.load $heap offset=24
+                    i32.load $heap offset=40
                     local.get $t1
-                    i32.load $heap offset=28
+                    i32.load $heap offset=44
                     local.get $t3
                     call $"impl dyn Workers.run[u32]"
                     local.set $provider0
@@ -891,7 +891,7 @@
                     end
                   end
                   local.get $t1
-                  i32.load $heap offset=24
+                  i32.load $heap offset=40
                   local.tee $side
                   global.get $heap_floor
                   i32.ge_u
@@ -901,16 +901,16 @@
                   end
                   local.get $t1
                   i32.const 0
-                  i32.store $heap offset=24
+                  i32.store $heap offset=40
                   local.get $t1
                   i32.const 0
-                  i32.store $heap offset=28
+                  i32.store $heap offset=44
                   i32.const 1
                   local.set $t5
                   br 2
                 end
                 local.get $t1
-                i32.load $heap offset=24
+                i32.load $heap offset=40
                 local.tee $provider0.vtable
                 global.get $heap_floor
                 i32.ge_u
@@ -920,61 +920,61 @@
                 end
                 local.get $t1
                 i32.const 0
+                i32.store $heap offset=40
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=44
+                local.get $t1
+                local.get $side
+                i32.store $heap offset=56
+                local.get $t1
+                local.get $self.0
+                i32.store $heap offset=52
+                local.get $t1
+                local.get $fallback
+                i32.store $heap offset=48
+    ;; 32 |     b := workers.run!(fn() -> string: name)
+                local.get $t1
+                i32.load $heap offset=24
+                local.get $t1
+                i32.load $heap offset=28
+                local.set $provider0.vtable
+                local.get $t1
+                local.get $provider0.vtable
+                i32.store $heap offset=64
+                local.set $provider0.vtable
+                local.get $t1
+                local.get $provider0.vtable
+                i32.store $heap offset=60
+                local.get $t1
+                i32.const 0
                 i32.store $heap offset=24
                 local.get $t1
                 i32.const 0
                 i32.store $heap offset=28
                 local.get $t1
-                local.get $side
-                i32.store $heap offset=44
+                i32.load $heap offset=32
                 local.get $t1
-                local.get $self.0
-                i32.store $heap offset=40
+                i32.load $heap offset=36
                 local.get $t1
-                local.get $fallback
+                i32.const 0
+                i32.store $heap offset=32
+                local.get $t1
+                i32.const 0
                 i32.store $heap offset=36
-    ;; 32 |     b := workers.run!(fn() -> string: name)
-                local.get $t1
-                i32.load $heap offset=8
-                local.get $t1
-                i32.load $heap offset=12
                 local.set $provider0.vtable
                 local.get $t1
                 local.get $provider0.vtable
-                i32.store $heap offset=52
+                i32.store $heap offset=16
                 local.set $provider0.vtable
                 local.get $t1
                 local.get $provider0.vtable
-                i32.store $heap offset=48
-                local.get $t1
-                i32.const 0
-                i32.store $heap offset=8
-                local.get $t1
-                i32.const 0
                 i32.store $heap offset=12
                 local.get $t1
-                i32.load $heap offset=16
+                i32.const 4332 ;; &vtable[main#3]
+                i32.store $heap offset=20
                 local.get $t1
                 i32.load $heap offset=20
-                local.get $t1
-                i32.const 0
-                i32.store $heap offset=16
-                local.get $t1
-                i32.const 0
-                i32.store $heap offset=20
-                local.set $provider0.vtable
-                local.get $t1
-                local.get $provider0.vtable
-                i32.store $heap offset=60
-                local.set $provider0.vtable
-                local.get $t1
-                local.get $provider0.vtable
-                i32.store $heap offset=56
-                local.get $t1
-                i32.const 4332 ;; &vtable[main#3]
-                i32.store $heap offset=64
-                local.get $t1
-                i32.load $heap offset=64
                 local.set $side
                 i64.const 1
                 local.get $side
@@ -988,28 +988,28 @@
                 i32.store $heap
                 local.get $side
                 local.get $t1
-                i32.load $heap offset=64
+                i32.load $heap offset=20
                 i32.store $heap offset=4
                 local.get $side
                 local.get $t1
-                i32.load $heap offset=56
+                i32.load $heap offset=12
                 i32.store $heap offset=8
                 local.get $side
                 local.get $t1
-                i32.load $heap offset=60
+                i32.load $heap offset=16
                 i32.store $heap offset=12
                 local.get $side
                 local.get $t4
                 i64.store $heap offset=16
                 local.get $t1
                 i32.const 0
-                i32.store $heap offset=64
+                i32.store $heap offset=20
                 local.get $t1
                 i32.const 0
-                i32.store $heap offset=56
+                i32.store $heap offset=12
                 local.get $t1
                 i32.const 0
-                i32.store $heap offset=60
+                i32.store $heap offset=16
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
               end
     ;; 32 |     b := workers.run!(fn() -> string: name)
@@ -1037,9 +1037,9 @@
                   end
                   local.get $provider0.vtable
                   local.get $t1
-                  i32.load $heap offset=48
+                  i32.load $heap offset=60
                   local.get $t1
-                  i32.load $heap offset=52
+                  i32.load $heap offset=64
                   local.get $side
                   call $"impl dyn Workers.run[string]"
                   local.set $provider0
@@ -1117,7 +1117,7 @@
                   end
                 end
                 local.get $t1
-                i32.load $heap offset=48
+                i32.load $heap offset=60
                 local.tee $t5
                 global.get $heap_floor
                 i32.ge_u
@@ -1127,16 +1127,16 @@
                 end
                 local.get $t1
                 i32.const 0
-                i32.store $heap offset=48
+                i32.store $heap offset=60
                 local.get $t1
                 i32.const 0
-                i32.store $heap offset=52
+                i32.store $heap offset=64
                 i32.const 1
                 local.set $t5
                 br 2
               end
               local.get $t1
-              i32.load $heap offset=48
+              i32.load $heap offset=60
               local.tee $provider0
               global.get $heap_floor
               i32.ge_u
@@ -1146,10 +1146,10 @@
               end
               local.get $t1
               i32.const 0
-              i32.store $heap offset=48
+              i32.store $heap offset=60
               local.get $t1
               i32.const 0
-              i32.store $heap offset=52
+              i32.store $heap offset=64
               local.get $text.0
               local.get $self.0
               local.set $provider0
@@ -1158,9 +1158,9 @@
               local.set $text.0
     ;; 33 |     println("${a.unwrap_or(0)} ${b.unwrap_or("")}")
               local.get $t1
-              i32.load $heap offset=36
+              i32.load $heap offset=48
               local.get $t1
-              i32.load $heap offset=44
+              i32.load $heap offset=56
               local.set $provider0.vtable
               local.set $self.0
               block
@@ -1298,7 +1298,7 @@
                 call $rt:release_known
               end
               local.get $t1
-              i32.load $heap offset=32
+              i32.load $heap offset=8
               local.tee $provider0
               if
                 local.get $provider0
@@ -1313,7 +1313,7 @@
                 end
               end
               local.get $t1
-              i32.load $heap offset=56
+              i32.load $heap offset=12
               local.tee $provider0
               global.get $heap_floor
               i32.ge_u
@@ -1322,7 +1322,7 @@
                 call $rt:release_ref
               end
               local.get $t1
-              i32.load $heap offset=64
+              i32.load $heap offset=20
               local.tee $t1
               if
                 local.get $t1
@@ -1339,7 +1339,7 @@
               br 2
             end
             local.get $t1
-            i32.load $heap offset=16
+            i32.load $heap offset=32
             local.tee $provider0
             global.get $heap_floor
             i32.ge_u
@@ -1348,7 +1348,7 @@
               call $rt:release_ref
             end
             local.get $t1
-            i32.load $heap offset=8
+            i32.load $heap offset=24
             local.tee $provider0
             global.get $heap_floor
             i32.ge_u
@@ -1358,7 +1358,7 @@
             end
           end
           local.get $t1
-          i32.load $heap offset=64
+          i32.load $heap offset=20
           local.tee $provider0
           if
             local.get $provider0
@@ -1373,7 +1373,7 @@
             end
           end
           local.get $t1
-          i32.load $heap offset=56
+          i32.load $heap offset=12
           local.tee $provider0
           global.get $heap_floor
           i32.ge_u
@@ -1382,7 +1382,7 @@
             call $rt:release_ref
           end
           local.get $t1
-          i32.load $heap offset=32
+          i32.load $heap offset=8
           local.tee $t1
           if
             local.get $t1
@@ -1552,12 +1552,12 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=56
+      i32.load $heap offset=32
       local.get $t0
-      i32.load $heap offset=80
+      i32.load $heap offset=36
       local.set $t1
       local.get $t0
-      i32.load $heap offset=88
+      i32.load $heap offset=44
       local.set $t2
       local.tee $t3
       if
