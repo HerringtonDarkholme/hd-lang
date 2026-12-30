@@ -13,8 +13,10 @@ use std.mem.replace
 use pkg.qbe.ops
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, Site, V128, il}
 use pkg.qbe.layout.{
+    COPY,
     DEADLINE,
     EPOCH,
+    FILL,
     GO_ON,
     Layout,
     MEMORY_BOUNDS,
@@ -542,16 +544,19 @@ impl Func:
             self.trap_if(past, MEMORY_BOUNDS)
         self.two(I64, ops.ADD, base, index)
 
-    ## Calls a function of the engine, whose address is at `place`.
-    pub fn builtin(&mut self, place: i64, args: &List[(u8, Arg)], result: bool) -> Arg:
+    ## Copies `size` bytes from `from` to `to`, of which the two may share some. QBE
+    ## drops the load of the address where it writes the copy out.
+    pub fn copy(&mut self, to: Arg, from: Arg, size: Arg) -> void:
         self.mark()
-        callee := self.field(place)
-        if !result:
-            self.il.call(.None, callee, args)
-            return .Const(0)
-        to := self.temporary()
-        self.il.call(.Some((to, I64)), callee, args)
-        .Tmp(to)
+        at := self.place(COPY)
+        callee := self.load(I64, ops.LOAD, at)
+        self.il.move_call(callee, &[(I64, to), (I64, from), (I64, size)])
+
+    ## Writes `byte` into `size` bytes from `to` on.
+    pub fn fill(&mut self, to: Arg, byte: Arg, size: Arg) -> void:
+        self.mark()
+        callee := self.field(FILL)
+        self.il.call(.None, callee, &[(I64, to), (I32, byte), (I64, size)])
 
     ## Has the engine do `request` for the instance.
     pub fn request(&mut self, request: u32, args: List[Arg]) -> Arg:

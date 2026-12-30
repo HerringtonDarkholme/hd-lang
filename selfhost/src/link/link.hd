@@ -368,11 +368,11 @@ struct Named['a]:
     l: &'a mut Linker
 
 impl['a] Helpers for Named['a]:
-    fn copy(&mut self, from: u32, to: u32) -> u32?:
-        .Some(self.l.name(&.Helper(.MemoryCopy(from, to))))
+    fn copy(&mut self, from: u32, to: u32) -> u32:
+        self.l.name(&.Helper(.MemoryCopy(from, to)))
 
-    fn fill(&mut self, memory: u32) -> u32?:
-        .Some(self.l.name(&.Helper(.MemoryFill(memory))))
+    fn fill(&mut self, memory: u32) -> u32:
+        self.l.name(&.Helper(.MemoryFill(memory)))
 
 # Makes each bulk operation, each wide signature and each call of a trivial
 # function what the final code has; gives what stands for the calls in the

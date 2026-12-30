@@ -1,18 +1,12 @@
 # Native Code From TIR
 
-Proposal, 2026-12-29; domain: compiler internals; direction set by the owner
-("we have new backend and don't mix wasm decisions").
-
-## The Proposal
-
-Native code no longer goes through Wasm. A new step lowers TIR to a small
-low-level IR, `low`, and QBE's input is written from it. Wasm is a separate
-backend for Node and the browser.
+A native program's code never goes through Wasm. `pkg.low` lowers TIR to a small
+low-level IR, `low`, and QBE's input is written from that. Wasm is a separate
+backend, for Node and the browser.
 
 ```text
-today     TIR -> Wasm units -> Wasm link -> wasm_opt -> Wasm to QBE -> QBE
-proposed  TIR -> low -> QBE                       (native)
-          TIR -> Wasm units -> link -> wasm_opt   (Node, browser)
+TIR -> low -> link -> QBE                       (native)
+TIR -> Wasm units -> link -> wasm_opt -> Wasm   (Node, browser)
 ```
 
 `low` is a function of basic blocks over typed values, as Cranelift's CLIF
@@ -42,39 +36,22 @@ depths, Wasm traps, table numbers, memory indices, an address width.
 - **Facts travel with instructions**: no alias, never written again, seldom
   taken, in range. QBE's reader uses them; a backend may ignore them.
 - **Optimizations run on TIR**, never on a backend's own form.
+- **The runtime's functions, and those beside a body that waits, are written
+  once**, in hd or in `low`. `low/wasm.hd` writes the Wasm backend's of the same
+  function.
 
-## Open Points, With What I Will Do Unless Told Otherwise
+## Open Points
 
-1. **Pointer width in memory.** Objects hold 32-bit references today. Keep
-   them as offsets from the heap's base at first, so layouts, std and the
-   host boundary stay as they are; measure 64-bit pointers afterwards.
-2. **The runtime functions** (allocation, release, tasks) are written as Wasm
-   instructions today. Write them in hd or in `low` once, never per backend.
-3. **The Wasm backend moves onto `low` too**, after native has. Until then
-   two lowerings exist, so the time between is kept short.
+1. **References in memory are 32 bits wide**, offsets from the heap's base, so that
+   layouts, std and the host's boundary are the same on both backends. Whether 64-bit
+   pointers are faster on native has not been measured.
+2. **The Wasm backend lowers a body itself** (`emit/emitter.hd`), so there are two
+   lowerings of a body, and a change of TIR's meaning has to reach both. Its end is
+   that the Wasm backend, too, writes a body from `low`.
 
-## Steps
-
-Each step runs its programs on both engines and compares the output.
-
-1. `low`, its verifier and its text; QBE's input from it; functions of
-   integers, floats, branches and direct calls.
-2. Memory: structs, enums, lists, strings, bounds checks and panics.
-3. Counts, drops and the runtime functions.
-4. Closures, trait values, providers and host calls.
-5. Suspension and threads.
-6. Conformance in all modes on native; the old route (Wasm to QBE for hd's
-   own programs) is deleted.
-
-A package that ships as Wasm keeps `selfhost/src/qbe`'s reader only if
-something still loads one; the compiler's own stages move with step 6.
-
-## Measured Today
-
-A traced release build of `front_stage` to native on a loaded Mac, 87 s:
-writing Wasm 13 s, Wasm passes and the link 11 s, Wasm to machine code 2 s.
-After step 1 the same is measured for the functions it covers, and the four
-programs that are slower than on Wasmtime are the test of the code's speed.
+`qbe/wasm.hd`, `qbe/func.hd` and `qbe/instruction.hd` compile a Wasm file as well:
+`hd FILE.wasm`, a durable run, and the compiler's own stages, which stage0 writes in
+Wasm.
 
 ## What There Is
 
@@ -93,12 +70,15 @@ programs that are slower than on Wasmtime are the test of the code's speed.
   They have no body, so `direct.made` gives them a builder over their unit, and
   `low/wasm.hd` writes the Wasm backend's of the same function.
 
-**In a unit and in a module** the function is an object file's: its bytes,
-which start with a byte that is no Wasm instruction, and after them one
-instruction for each thing it names (a call, a static address, a variable of the
-instance's). The link patches those as it does a packed Wasm function's, and
-adds no code to it. `qbe/code.hd` reads both and puts a small body of either
-kind in place of its calls (`qbe/uses.hd`). A call's place in a trace is that of
+**In a unit** the function is an object file's: its bytes, which start with a byte
+that is no Wasm instruction, and one instruction for each thing it names (a call, a
+static address, a variable of the instance's). The link adds no code to it.
+
+**The linked program** (`low/program.hd`) is what the link writes for the native
+engine (`link/image.hd`): tables, the bytes of each function, and beside them a row
+with the number of each thing that it names. `qbe/wasm.hd` makes the same of a Wasm
+file, so `qbe/code.hd` reads functions of both kinds, and puts a small body of
+either in place of its calls (`qbe/uses.hd`). A call's place in a trace is that of
 its name.
 
 **A call's ABI** is the Wasm emitter's worker: one value a leaf, a reference for

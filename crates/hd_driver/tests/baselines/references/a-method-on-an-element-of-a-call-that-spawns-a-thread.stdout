@@ -18,6 +18,14 @@ index 2 method 3 nested 4
 trait index 6
 closure 5
 == @build: native dev
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+index 2 method 3 nested 4
+trait index 6
+closure 5
 == @build: native release
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+index 2 method 3 nested 4
+trait index 6
+closure 5

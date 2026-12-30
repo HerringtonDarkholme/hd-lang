@@ -1,29 +1,47 @@
 # test: a frame that never ran holds no local that its body makes and a closure captures
 # Rules: req.discard.cold.
-use std.fs.{FsRead, FsWrite, MemoryFs, TempDir, read_text, temp_dir, write_text}
 use std.meta.cold
-use std.path.Path
 use std.testing.assert_equal
 
+trait Files:
+    fn text!(&mut self, path: &string) -> string
+    fn write!(&mut self, path: string, text: string) -> void
+
+struct Kept:
+    of: List[(string, string)]
+
+impl Files for Kept:
+    fn text!(&mut self, path: &string) -> string:
+        for (at, text) in &self.of:
+            if at == *path:
+                return text.clone()
+        ""
+
+    fn write!(&mut self, path: string, text: string) -> void:
+        self.of.push((path, text))
+
+struct Dir:
+    path: string
+
 struct Batch:
-    dir: TempDir
+    dir: Dir
     names: List[string]
 
 @cold
-fn batch!(files: *mut MemoryFs) -> Batch:
-    $.with(FsWrite=files):
-        dir := temp_dir!("batch").unwrap()
-        write_text!(dir.path.join("a.txt"), "one").unwrap()
+fn batch!(files: *mut Kept) -> Batch:
+    $.with(Files=files):
+        dir := Dir { path: "batch".repeat(2) }
+        $.use(Files).write!("${dir.path}/a.txt", "one")
         Batch { dir, names: ["a.txt"] }
 
 @cold
 fn read_all!() -> string:
-    files := MemoryFs::new()
+    files := box(Kept { of: [] })
     made := batch!(files)
     assert_equal(made.names.clone(), ["a.txt"])
     text := fn!(k: usize) -> string:
-        $.with(FsRead=files):
-            read_text!(made.dir.path.join(made.names[k])).unwrap()
+        $.with(Files=files):
+            $.use(Files).text!(&"${made.dir.path}/${made.names[k]}")
     assert_equal(text!(0), "one")
     assert_equal(text!(0), "one")
     text!(0)
