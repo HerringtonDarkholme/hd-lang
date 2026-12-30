@@ -25,7 +25,7 @@ use pkg.front.protocol.{
     WORK_STAGE_BODIES,
 }
 use pkg.graph.project.{ANALYZE, PRINTED, Project}
-use pkg.graph.together.REPORTS
+use pkg.graph.together.{ERRORS, REPORTS}
 use pkg.hash.xxh3.Hash128
 use pkg.ide.context.context_at
 use pkg.resolve.anchor.encode_diags
@@ -270,8 +270,55 @@ impl UnitCache:
         found := encode_diags(&sources, &use_paths(&mut unit, self.store))
         if has_rows(&found): found else: []
 
-    ## Executes `check m key strict parses wants_pos [rec_blob rec_off row_len]`.
+    ## Executes `check m key strict parses wants_pos [rec_blob rec_off row_len] [prod pk ps]`.
     pub fn exec_check(
+        &mut self,
+        m: usize,
+        key: Hash128,
+        strict: Hash128,
+        parses: bool,
+        wants_pos: bool,
+        row: (u32, usize, usize)?,
+        prod: (Hash128, Hash128)?,
+        publish: bool,
+        has_errors: fn() -> bool,
+        begin_job: fn(&Job) -> (List[string], List[string]),
+        live: *mut dyn Questions,
+        rpc: &Rpc,
+    ) -> List[u8]:
+        let (mut out, primary_errors) = self.exec_check_primary(
+            m,
+            key,
+            strict,
+            parses,
+            wants_pos,
+            row,
+            publish,
+            has_errors,
+            begin_job,
+            live,
+            rpc,
+        )
+        let mut tail = writer()
+        match prod:
+            .Some((pk, ps)) =>
+                prod_has_err := fn() -> bool: primary_errors || has_errors()
+                self.exec_check_prod(
+                    m,
+                    pk,
+                    ps,
+                    parses,
+                    prod_has_err,
+                    begin_job,
+                    live,
+                    rpc,
+                    &mut tail,
+                )
+            .None => tail.u8(0)
+        out.extend(tail.bytes)
+        out
+
+    fn exec_check_primary(
         &mut self,
         m: usize,
         key: Hash128,
@@ -284,7 +331,7 @@ impl UnitCache:
         begin_job: fn(&Job) -> (List[string], List[string]),
         live: *mut dyn Questions,
         rpc: &Rpc,
-    ) -> List[u8]:
+    ) -> (List[u8], bool):
         project := live.project()
         is_analyze := project.has(ANALYZE)
         let mut asked = project.asks_of(m)
@@ -309,17 +356,20 @@ impl UnitCache:
                         sec_blobs := [for s in &secs => s.id]
                         if publish:
                             publish_check_slots(rpc, m, sec_blobs[3], sec_blobs[5], 0)
-                        return write_check_hit(
-                            false,
-                            found,
-                            flags,
-                            diags_count,
-                            content,
-                            &sec_blobs,
-                            0,
-                            0,
-                            &lint_rows,
-                            &uses_map,
+                        return (
+                            write_check_hit(
+                                false,
+                                found,
+                                flags,
+                                diags_count,
+                                content,
+                                &sec_blobs,
+                                0,
+                                0,
+                                &lint_rows,
+                                &uses_map,
+                            ),
+                            found & ERRORS != 0,
                         )
             for under in [key, strict]:
                 at = under
@@ -348,17 +398,20 @@ impl UnitCache:
                         sec_blobs.get(8).unwrap_or(0),
                         sec_blobs.get(10).unwrap_or(0),
                     )
-                return write_check_hit(
-                    true,
-                    found,
-                    flags,
-                    diags_count,
-                    content,
-                    &sec_blobs,
-                    row_blob,
-                    row_len,
-                    &lint_rows,
-                    &uses_map,
+                return (
+                    write_check_hit(
+                        true,
+                        found,
+                        flags,
+                        diags_count,
+                        content,
+                        &sec_blobs,
+                        row_blob,
+                        row_len,
+                        &lint_rows,
+                        &uses_map,
+                    ),
+                    found & ERRORS != 0,
                 )
         # Cache miss or extra output needed: check module bodies.
         module := &project.modules[m]
@@ -379,22 +432,28 @@ impl UnitCache:
         # Check for unsupported form or verifier bug.
         if !given.errors && !given.open.is_empty():
             open := &given.open[0]
-            return write_check_stopped(
-                &given.sections[0],
-                given.errors,
+            return (
+                write_check_stopped(
+                    &given.sections[0],
+                    given.errors,
+                    true,
+                    open.at.lo,
+                    open.at.hi,
+                    "${open.why}, in `${open.of}`",
+                ),
                 true,
-                open.at.lo,
-                open.at.hi,
-                "${open.why}, in `${open.of}`",
             )
         for broken in given.broken:
-            return write_check_stopped(
-                &given.sections[0],
-                given.errors,
-                false,
-                0,
-                0,
-                "the ported `check` stage failed on $broken",
+            return (
+                write_check_stopped(
+                    &given.sections[0],
+                    given.errors,
+                    false,
+                    0,
+                    0,
+                    "the ported `check` stage failed on $broken",
+                ),
+                true,
             )
         let keeps = parses
         let mut poison = ""
@@ -487,7 +546,99 @@ impl UnitCache:
                 w.u32(b)
                 w.u32(f)
             .None => w.u8(0)
-        w.bytes
+        (w.bytes, found & ERRORS != 0 || given.errors)
+
+    # Production-view verification for a dual-view module in `CheckTests`
+    # (`prod-check-v1` cache key, matching `selfhost/src/check/job.hd`).
+    fn exec_check_prod(
+        &mut self,
+        m: usize,
+        pk: Hash128,
+        ps: Hash128,
+        parses: bool,
+        has_errors: fn() -> bool,
+        begin_job: fn(&Job) -> (List[string], List[string]),
+        live: *mut dyn Questions,
+        rpc: &Rpc,
+        w: &mut Writer,
+    ) -> void:
+        if parses:
+            for ids in rpc.cache_get(KIND_CHECK, prod_key(pk), true):
+                if !ids.is_empty() && ids[0] != 0:
+                    w.u8(0)
+                    return
+                for s_ids in rpc.cache_get(KIND_CHECK, prod_key(ps), true):
+                    if !s_ids.is_empty() && s_ids[0] != 0:
+                        strict := rpc.blob_read(s_ids[0])
+                        if !strict.is_empty():
+                            w.u8(1)
+                            w.u8(if strict[0] != 0: 1 else: 0)
+                            diags := strict.slice(1, strict.len())
+                            w.blob(&diags)
+                            w.str("")
+                            return
+        project := live.project()
+        module := &project.modules[m]
+        path := module.path
+        modules := [for k in &project.units[module.unit].modules if project.modules[*k]
+            .path == path => *k]
+        idx := modules.iter().position(fn(k): *k == m).expect("the unit has its module")
+        job := Job { goal: .Bodies, unit: module.unit, tested: false, modules, prod_entry: true }
+        let (settled, files) = begin_job(&job)
+        for p in &settled:
+            self.drop_settled(*p)
+        self.let_go(&files)
+        given := self.bodies(&job, live).remove(idx)
+        rpc.work_add(WORK_STAGE_BODIES, u64(given.bodies))
+        if !given.errors && !given.open.is_empty():
+            open := &given.open[0]
+            w.u8(2)
+            w.blob(&given.sections[0])
+            w.u8(if given.errors: 1 else: 0)
+            w.u8(1)
+            w.u32(open.at.lo)
+            w.u32(open.at.hi)
+            w.str("${open.why}, in `${open.of}`")
+            return
+        for broken in given.broken:
+            w.u8(2)
+            w.blob(&given.sections[0])
+            w.u8(if given.errors: 1 else: 0)
+            w.u8(0)
+            w.u32(0)
+            w.u32(0)
+            w.str("the ported `check` stage failed on $broken")
+            return
+        let keeps = parses
+        let mut poison = ""
+        for p in given.poisoned:
+            if !has_errors():
+                poison = p
+                keeps = false
+        diags := &given.sections[0]
+        reports := (
+            given.sections.len() > 1
+            && given.sections[1].len() >= 17
+            && (given.sections[1][16] & REPORTS != 0)
+        )
+        if keeps:
+            if reports:
+                _ := rpc.cache_put_inline(KIND_CHECK, prod_key(pk), &[])
+                let mut payload: List[u8] = [if given.errors: 1 else: 0]
+                payload.extend(diags.clone())
+                _ := rpc.cache_put_inline(KIND_CHECK, prod_key(ps), &[&payload])
+            else:
+                _ := rpc.cache_put_inline(KIND_CHECK, prod_key(pk), &[&[0u8]])
+        if has_rows(diags) || !poison.is_empty():
+            w.u8(1)
+            w.u8(if given.errors: 1 else: 0)
+            if has_rows(diags):
+                w.blob(diags)
+            else:
+                w.len(0)
+            w.str(poison)
+        else:
+            w.u8(0)
 
     ## Executes a `together` job (`unit`, `reach`, `order`, `apart`).
     pub fn exec_together(&mut self, words: &List[string], live: *mut dyn Questions) -> List[u8]:
@@ -628,6 +779,11 @@ fn write_check_stopped(
 fn lint_key(check: Hash128) -> Hash128:
     let mut k = tagged("lint-v3")
     k.hash(check)
+    finish(&k)
+
+fn prod_key(key: Hash128) -> Hash128:
+    let mut k = tagged("prod-check-v1")
+    k.hash(key)
     finish(&k)
 
 fn alone(asked: &UnitIn) -> bool:

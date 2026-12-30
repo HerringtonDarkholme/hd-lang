@@ -90,7 +90,15 @@ impl Front:
                 strict := Hash128::from_hex(words[3]).expect("a strict key")
                 parses := words[4] == "1"
                 wants_pos := words[5] == "1"
-                row := if words.len() >= 9:
+                let mut end = words.len()
+                let prod: (Hash128, Hash128)? = if end >= 9 && words[end - 3] == "prod":
+                    pk := Hash128::from_hex(words[end - 2]).expect("a prod key")
+                    ps := Hash128::from_hex(words[end - 1]).expect("a prod strict key")
+                    end -= 3
+                    .Some((pk, ps))
+                else:
+                    .None
+                row := if end >= 9:
                     Option.Some(
                         (
                             words[6].parse::[u32]().expect("a rec blob"),
@@ -113,6 +121,7 @@ impl Front:
                         parses,
                         wants_pos,
                         row,
+                        prod,
                         true,
                         has_err,
                         begin_j,

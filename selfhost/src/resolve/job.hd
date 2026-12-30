@@ -35,6 +35,9 @@ pub struct Job:
     ## Whether its modules have their `tests:` blocks.
     pub tested: bool
     pub modules: List[usize]
+    ## Whether this is the production-view verification of a dual-view module
+    ## inside `CheckTests`: runs entry behavior when `ENTRY`, skips lints.
+    pub prod_entry: bool = false
 
 impl Job:
     ## Whether it reads what the check of a body does: the units that the
@@ -58,12 +61,12 @@ pub fn read_line(line: string) -> Job:
 pub fn unit_of_job(live: *mut dyn Questions, job: &Job) -> UnitIn:
     project := live.project()
     unit := &project.units[job.unit]
-    let mut given = unit_in(live, project, unit.path, &job.modules, job.tested)
+    let mut given = unit_in(live, project, unit.path, &job.modules, job.tested, job.prod_entry)
     if job.goal != .Bodies:
         return given
     given.whole = job.modules.len() == unit.modules.len()
     for (k, m) in job.modules.iter().enumerate():
-        asked(project, *m, job.tested, &mut given.mods[k])
+        asked(project, *m, job.tested, job.prod_entry, &mut given.mods[k])
         path := project.modules[*m].path
         for names in project.declared.get(&path):
             given.bounds.extend([for name in names => (path, *name)])
@@ -94,6 +97,7 @@ fn unit_in(
     path: string,
     modules: &List[usize],
     tested: bool,
+    prod_entry: bool = false,
 ) -> UnitIn:
     let mut mods: List[ModIn] = []
     for (k, m) in modules.iter().enumerate():
@@ -102,6 +106,7 @@ fn unit_in(
         outer := match project.session(*m):
             .Some(outer) => Option.Some(session(project, outer))
             .None => .None
+        runs := if prod_entry: module.has(ENTRY) && !module.has(TEST) else: module.has(ENTERED)
         mods.push(
             ModIn {
                 path: module.path,
@@ -109,7 +114,7 @@ fn unit_in(
                 src: box(Src::of(k, file.parse, file.text, module.has(QUERIED))),
                 roots: project.roots(*m),
                 session: outer,
-                runs: module.has(ENTERED),
+                runs,
                 entry: module.has(ENTRY) && !module.has(TEST),
                 prints: module.prints,
                 file: module.shown,
@@ -138,19 +143,20 @@ fn session(project: &Project, outer: List[(string, usize)]) -> *mut Session:
     )
 
 # What the job for the bodies of module `m` asks of it, onto `to`.
-fn asked(project: &Project, m: usize, tested: bool, to: &mut ModIn) -> void:
+fn asked(project: &Project, m: usize, tested: bool, prod_entry: bool, to: &mut ModIn) -> void:
     module := &project.modules[m]
     asks := project.asks_of(m)
-    if asks.complete:
-        to.facts = .Some(true)
-        to.complete = .Some(project.offset)
-    else if asks.names:
-        to.facts = .Some(true)
-        to.names = true
-    else if asks.lints:
-        to.facts = .Some(false)
-        to.lints = true
-        to.main = main_site(project, module)
+    if !prod_entry:
+        if asks.complete:
+            to.facts = .Some(true)
+            to.complete = .Some(project.offset)
+        else if asks.names:
+            to.facts = .Some(true)
+            to.names = true
+        else if asks.lints:
+            to.facts = .Some(false)
+            to.lints = true
+            to.main = main_site(project, module)
     # A test module registers its cases at its top level, checked with its
     # tests or without.
     if tested || module.has(TEST):

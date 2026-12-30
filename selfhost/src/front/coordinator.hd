@@ -94,6 +94,8 @@ use pkg.graph.project.{
     ASKS_COMPLETION,
     ASKS_NAMES,
     ASKS_USES,
+    BROKEN_USE,
+    ENTRY,
     LINTS,
     NONE,
     PUBLISHED,
@@ -101,8 +103,8 @@ use pkg.graph.project.{
     QUERIED,
     RELEASE,
     TEST,
-    TESTS,
     USABLE,
+    WASM64,
     write_project,
 }
 use pkg.graph.rows.{Bytes, CHECK, HEADER, INTERFACE}
@@ -892,10 +894,10 @@ pub fn run_coordinator(
     let mut stopped = false
 
     let mut follow = fn(todo: List[Do], cache: &mut UnitCache) -> void:
+        if state.stopped():
+            stopped = true
+            return
         for next in todo:
-            if state.stopped():
-                stopped = true
-                return
             match next:
                 .Parse(m, rank) =>
                     parses[m] = turns.add(rank, NONE)
@@ -913,7 +915,7 @@ pub fn run_coordinator(
                 .Paths(u, rank) =>
                     _ := turns.add(rank, builds.get(&u).copied().unwrap_or(NONE))
                     jobs.push(next)
-                .Check(m, _, _, _, rank) =>
+                .Check(m, _, _, _, _, rank) =>
                     u := project.modules[m].unit
                     _ := turns.add(rank, builds.get(&u).copied().unwrap_or(NONE))
                     jobs.push(next)
@@ -1093,9 +1095,9 @@ pub fn run_coordinator(
             has_editor = true
             editor_bytes = eb
 
-    # Doc scopes (`scopes`).
+    # Doc scopes (`scopes`): skipped after an error.
     let mut doc_scopes: List[(string, List[u8])] = []
-    if !stopped && state.has(RUN_DOC_SCOPES):
+    if !stopped && !diags_has_errors && state.has(RUN_DOC_SCOPES):
         doc_scopes = run_scopes(state, cache, coord_q)
 
     # Test plan (`plan`).
@@ -1319,7 +1321,7 @@ fn run_job_in_process(
             modules := state.project.units[u].modules.clone()
             cache.let_go(&coord_q.begin(&Job { goal: .Paths, unit: u, tested: false, modules }))
             cache.exec_paths(u, coord_q)
-        .Check(m, key, strict, row, _) =>
+        .Check(m, key, strict, row, prod, _) =>
             parses := graph_run.is_clean(m)
             let row_at: (u32, usize, usize)? = match row:
                 .Some((at, len)) =>
@@ -1337,6 +1339,7 @@ fn run_job_in_process(
                 parses,
                 state.has(RUN_WANTS_POSITIONS),
                 row_at,
+                prod,
                 state.has(RUN_PROGRAM_GOAL),
                 has_err,
                 begin_j,
@@ -1358,11 +1361,11 @@ fn job_wire(state: &State, graph_run: &Run, job: &Do) -> (string, string):
         .Build(u, _) => ("UnitIface ${g.units[u].path}", "iface $u")
         .Uses(u, _) => ("HeaderCheck ${g.units[u].path}", "uses $u")
         .Paths(u, _) => ("HeaderCheck ${g.units[u].path}", "paths $u")
-        .Check(m, key, strict, row, _) =>
+        .Check(m, key, strict, row, prod, _) =>
             parses := if graph_run.is_clean(m): 1 else: 0
             wants := if state.has(RUN_WANTS_POSITIONS): 1 else: 0
             base := "check $m ${key.hex()} ${strict.hex()} $parses $wants"
-            line := match row:
+            let mut line = match row:
                 .Some((at, len)) =>
                     set := g.modules[m].package * 2
                     match state.records[set].as_ref():
@@ -1370,6 +1373,8 @@ fn job_wire(state: &State, graph_run: &Run, job: &Do) -> (string, string):
                             "$base ${rec.blob} ${rec.data_start + at} $len"
                         _ => base
                 .None => base
+            for (pk, ps) in prod:
+                line = "$line prod ${pk.hex()} ${ps.hex()}"
             ("ModulePrep ${g.modules[m].path}", line)
         .Judge(_, line) => ("Together", line)
         _ => panic("not a job")
@@ -1410,7 +1415,7 @@ fn apply_job_answer(state: *mut State, job: &Do, answer: List[u8], publish: bool
             if !r.at_end():
                 state.add_unplaced_bytes(FOUND_UNIT, u, r.rest(), true)
             .Pathed(u)
-        .Check(m, key, _, _, _) =>
+        .Check(m, key, _, _, _, _) =>
             state.check_keys.push((state.project.modules[m].path, key))
             tag := r.u8()
             if tag == CHECK_STOPPED:
@@ -1425,6 +1430,7 @@ fn apply_job_answer(state: *mut State, job: &Do, answer: List[u8], publish: bool
                     state.unsupported[m] = UnsupportedStop { module: m, lo, hi, what: why }
                 else if state.bug.is_none():
                     state.bug = .Some(why)
+                apply_prod_tail(state, m, &mut r)
                 return .Checked(m, 0, .None, .None)
             whole := r.u8() != 0
             let mut found = r.u8()
@@ -1448,8 +1454,11 @@ fn apply_job_answer(state: *mut State, job: &Do, answer: List[u8], publish: bool
                 state.add_unplaced_bytes(FOUND_LINT, m, lint_rows, false)
             if !uses_map.is_empty():
                 state.told[m] = uses_map
+            # Test view's `FOUND_CHECK` entry must precede the production view's
+            # entry below so `reported`'s `one_view` merges them in order.
             if diags_count > 0:
                 state.add_unplaced_blob(FOUND_CHECK, m, blobs[0], found & ERRORS != 0)
+            apply_prod_tail(state, m, &mut r)
             if state.clean[m] == .Some(false):
                 found |= ERRORS
             if row_blob != 0:
@@ -1472,6 +1481,33 @@ fn apply_job_answer(state: *mut State, job: &Do, answer: List[u8], publish: bool
             runs := r.blob()
             .Judged(k, if errors == 0: .Some(runs) else: .None)
         _ => panic("not a job")
+
+fn apply_prod_tail(state: *mut State, m: usize, r: &mut Reader) -> void:
+    if r.at_end():
+        return
+    ptag := r.u8()
+    if ptag == 1:
+        is_err := r.u8() != 0
+        diags := r.blob()
+        poison := r.str()
+        if !diags.is_empty():
+            state.add_unplaced_bytes(FOUND_CHECK, m, diags, is_err)
+        if !poison.is_empty() && state.poison.is_none():
+            state.poison = .Some(poison)
+    else if ptag == 2:
+        diags := r.blob()
+        is_err := r.u8() != 0
+        is_form := r.u8() != 0
+        lo := r.u32()
+        hi := r.u32()
+        why := r.str()
+        if !diags.is_empty():
+            state.add_unplaced_bytes(FOUND_CHECK, m, diags, is_err)
+        if is_form:
+            if !state.unsupported.contains_key(&m):
+                state.unsupported[m] = UnsupportedStop { module: m, lo, hi, what: why }
+        else if state.bug.is_none():
+            state.bug = .Some(why)
 
 fn spread_kept_blobs(r: &mut Reader) -> List[u32]:
     let mut out = List::filled(10, u32(0))
@@ -1563,11 +1599,12 @@ fn run_report_all(
     std_pkg := project.packages.len() - 1
     released := project.has(RELEASE)
     lints := project.has(LINTS)
-    let mut entries: List[(u8, usize, List[u8])] = []
+    let mut entries: List[(u8, usize, usize, List[u8])] = []
     for e in replace(&mut state.unplaced, []):
         bytes := if e.blob != 0: state.rpc.blob_read(e.blob) else: e.inline
         if bytes.len() >= 4 && le_u32(&bytes, 0) > 0:
-            entries.push((e.what, e.at, bytes))
+            ord := entries.len()
+            entries.push((e.what, e.at, ord, bytes))
     for m in &state.debug_mods:
         pkg := project.modules[*m].package
         refs := state.rpc.blob_read(state.check_blob(*m, 6))
@@ -1575,15 +1612,19 @@ fn run_report_all(
             continue
         if project.packages[pkg].fetched:
             if lints:
-                entries.push((FOUND_FETCHED, *m, refs))
+                ord := entries.len()
+                entries.push((FOUND_FETCHED, *m, ord, refs))
         else if released && pkg != std_pkg:
-            entries.push((FOUND_RELEASED, *m, refs))
+            ord := entries.len()
+            entries.push((FOUND_RELEASED, *m, ord, refs))
     if entries.is_empty():
         return (0, false, 0)
-    entries.sort_by_key(fn(e): (e._0, e._1))
+    # Stable sort by `(kind, module)`: `ord` preserves test-view before
+    # production-view order for `reported`'s `one_view` deduplication.
+    entries.sort_by_key(fn(e): (e._0, e._1, e._2))
     let mut packed = writer()
     packed.len(entries.len())
-    for (what, at, bytes) in &entries:
+    for (what, at, _, bytes) in &entries:
         packed.u8(what)
         packed.len(at)
         packed.blob(bytes)
@@ -1591,7 +1632,7 @@ fn run_report_all(
     let mut d_cnt: usize = 0
     let mut d_err = false
     let mut l_cnt: usize = 0
-    for (what, _, _) in &entries:
+    for (what, _, _, _) in &entries:
         is_lint := what == FOUND_LINT || what == FOUND_FETCHED
         for _ in 0..placed.count():
             row := placed.blob()
@@ -1680,26 +1721,133 @@ fn run_editor(state: *mut State, cache: &mut UnitCache, coord_q: *mut CoordQuest
         return .None
     .Some(editor_answer(&lines, cache.store, coord_q))
 
+# Cached per-module doc scopes (`doc-scope-v1` under `EntryKind::Graph`),
+# resolved in each module's non-test view. Cost: O(modules + uses) on cache
+# hits; parses and resolves only changed modules.
 fn run_scopes(
     state: *mut State,
     cache: &mut UnitCache,
     coord_q: *mut CoordQuestions,
 ) -> List[(string, List[u8])]:
     project := state.project
-    tested := project.has(TESTS)
+    rpc := state.rpc
+    let mut deeps: Map[usize, string] = {}
+    lang := lang_scope_hash(state, &mut deeps)
+    # Collect targets before calling `coord_q.begin` / `unit_of_job`, which
+    # mutate `project` through `state.project`.
+    targets := [for (m, module) in project.modules.iter().enumerate() if (
+        module.package == 0
+        && state.clean[m] != .Some(false)
+        && state.ifaces[module.unit].is_some()
+    ) => (m, module.unit, module.path)]
     let mut out: List[(string, List[u8])] = []
-    for (m, module) in project.modules.iter().enumerate():
-        if (
-            module.package != 0
-            || state.clean[m] == .Some(false)
-            || state.ifaces[module.unit].is_none()
-        ):
-            continue
-        job := Job { goal: .Scope, unit: module.unit, tested, modules: [m] }
-        cache.let_go(&coord_q.begin(&job))
-        unit := unit_of_job(coord_q, &job)
-        out.push((module.path, cache.scope_names(unit, coord_q)))
+    for (m, unit_id, mod_path) in targets:
+        key := match lang:
+            .Some(lh) => doc_scope_key(state, m, lh, &mut deeps)
+            .None => .None
+        let cached: List[u8]? = match key:
+            .Some(k) =>
+                match rpc.cache_get(KIND_GRAPH, k, true):
+                    .Some(ids) =>
+                        .Some(if ids.is_empty(): [] else: rpc.blob_read(ids[0]))
+                    .None => .None
+            .None => .None
+        names := match cached:
+            .Some(hit) => hit
+            .None =>
+                # Documentation links resolve in each module's non-test scope.
+                job := Job { goal: .Scope, unit: unit_id, tested: false, modules: [m] }
+                cache.let_go(&coord_q.begin(&job))
+                unit := unit_of_job(coord_q, &job)
+                built := cache.scope_names(unit, coord_q)
+                for k in key:
+                    _ := rpc.cache_put_inline(KIND_GRAPH, k, &[&built])
+                built
+        out.push((mod_path, names))
     out
+
+fn scope_deep_of(state: &State, u: usize, deeps: &mut Map[usize, string]) -> string?:
+    match deeps.get(&u):
+        .Some(v) =>
+            return if v.is_empty(): .None else: .Some(*v)
+        .None => pass
+    match state.ifaces[u].as_ref():
+        .Some(iface) =>
+            hex := iface.deep.hex()
+            deeps[u] = hex
+            .Some(hex)
+        .None =>
+            deeps[u] = ""
+            .None
+
+fn lang_scope_hash(state: &State, deeps: &mut Map[usize, string]) -> Hash128?:
+    project := state.project
+    let mut h = tagged("doc-scope-lang-v1")
+    h.u8(if project.has(WASM64): 1 else: 0)
+    h.len(project.language.len())
+    for m in &project.language:
+        module := &project.modules[*m]
+        u := module.unit
+        deep := scope_deep_of(state, u, deeps)?
+        h.str(module.path)
+        h.str(project.units[u].path)
+        h.str(deep)
+    .Some(finish(&h))
+
+fn doc_scope_key(
+    state: &State,
+    m: usize,
+    lang: Hash128,
+    deeps: &mut Map[usize, string],
+) -> Hash128?:
+    project := state.project
+    module := &project.modules[m]
+    if module.has(BROKEN_USE) || project.session(m).is_some():
+        return .None
+    own_deep := scope_deep_of(state, module.unit, deeps)?
+    let mut h = tagged("doc-scope-v1")
+    h.hash(lang)
+    h.str(module.path)
+    h.str(module.base)
+    h.str(module.floor)
+    h.u8(module.access)
+    h.u32(module.flags)
+    h.str(module.prints.unwrap_or(""))
+    h.hash(module.source)
+    pkg := &project.packages[module.package]
+    h.str(pkg.root)
+    h.len(pkg.deps.len())
+    for (name, root) in &pkg.deps:
+        h.str(name)
+        h.str(root)
+    h.len(pkg.dev.len())
+    for d in &pkg.dev:
+        h.str(d.name)
+        h.str(d.root)
+        h.u8(if d.cyclic: 1 else: 0)
+    if module.has(ENTRY):
+        h.len(project.host.len())
+        for (hm, hn) in &project.host:
+            h.str(hm)
+            h.str(hn)
+    unit := &project.units[module.unit]
+    h.str(unit.path)
+    h.str(own_deep)
+    h.len(unit.modules.len())
+    for k in &unit.modules:
+        km := &project.modules[*k]
+        h.str(km.path)
+        h.u32(km.flags)
+        h.hash(km.source)
+    h.len(module.uses.len())
+    for um in &module.uses:
+        used := &project.modules[*um]
+        deep := scope_deep_of(state, used.unit, deeps)?
+        h.str(used.path)
+        h.u32(used.flags)
+        h.str(project.units[used.unit].path)
+        h.str(deep)
+    .Some(finish(&h))
 
 fn run_test_plan(
     state: *mut State,
@@ -1796,6 +1944,7 @@ fn write_front_done(
     w.u8(if go_on: 1 else: 0)
     w.u8(if need_pos: 1 else: 0)
     w.u8(depfiles_hit)
+    w.u8(if !state.tir_render.is_empty(): 1 else: 0)
     w.hash(opened.known.keys.package)
     w.hash(opened.known.keys.dependencies)
     w.u64(state.build_id)
@@ -1874,30 +2023,34 @@ fn write_front_done(
         w.str(s.root)
         w.str(s.ident)
         write_opt_str(&mut w, s.key)
-    # Interfaces (just `BlobId`s!).
+    full_back := go_on || !state.tir_render.is_empty()
+    # Interfaces (just `BlobId`s; front-only runs only need section 0).
     w.len(state.ifaces.len())
     for iface in &state.ifaces:
         match iface:
             .Some(h) =>
                 w.u8(1)
-                w.hash(h.deep)
-                w.u8(if h.loose: 1 else: 0)
-                for id in &h.blobs:
-                    w.u32(*id)
-                w.u32(h.broken_blob)
+                if full_back:
+                    w.hash(h.deep)
+                    w.u8(if h.loose: 1 else: 0)
+                    for id in &h.blobs:
+                        w.u32(*id)
+                    w.u32(h.broken_blob)
+                else:
+                    w.u32(h.blobs[0])
             .None => w.u8(0)
-    # Checks (just `BlobId`s!).
+    # Checks (just `BlobId`s; front-only runs only expose `whole` checks).
     w.len(state.checks.len())
     for check in &state.checks:
         match check:
-            .Some(c) =>
+            .Some(c) if full_back || c.whole =>
                 w.u8(1)
                 w.u8(if c.whole: 1 else: 0)
                 w.u8(c.found)
                 w.len(c.blobs.len())
                 for id in &c.blobs:
                     w.u32(*id)
-            .None => w.u8(0)
+            _ => w.u8(0)
     # Module-cycle init runs (only non-empty units).
     let mut non_empty_runs: List[usize] = [for (u, bytes) in state.init_runs.iter()
         .enumerate() if !bytes.is_empty() => u]

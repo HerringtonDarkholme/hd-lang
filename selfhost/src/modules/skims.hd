@@ -38,6 +38,8 @@ pub struct Skim:
     ## Whether it holds a fence, and whether its documentation includes a file.
     pub fences: bool
     pub includes: bool
+    ## Whether a `tests:` block declares an `impl` (`names.tests.module-items`).
+    pub test_impls: bool = false
     ## The header of its `main`, and whether that is `pub`.
     pub main: (u32, u32, bool)?
     ## What stands for each word that it may call a method by, in order.
@@ -162,6 +164,7 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
             derives: bits & 32 != 0,
             fences: bits & 1 != 0,
             includes: bits & 2 != 0,
+            test_impls: bits & 64 != 0,
             main,
             words: box(words),
         },

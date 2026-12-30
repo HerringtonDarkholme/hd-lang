@@ -429,6 +429,7 @@ impl FrontKeep {
                             w.blob(k);
                         } else {
                             add(Counter::StageParses, 1);
+                            add(Counter::LexedBytes, u64::from(u32_of(texts[m].len())));
                             w.u8(op::SKIM_TEXT);
                             w.blob(texts[m].as_bytes());
                         }
@@ -615,6 +616,8 @@ impl FrontKeep {
                 let (parsing, ans) = p.source(m, &t[m], want_cols);
                 if parsing.is_some() {
                     job.parsing = parsing;
+                } else if ans.last() == Some(&0) {
+                    add(Counter::LexedBytes, u64::from(u32_of(t[m].len())));
                 }
                 return Ok(ans);
             }
@@ -942,7 +945,10 @@ pub(crate) fn run<'a>(
         if threads > 1 { threads } else { 0 },
     );
     let started = host.clock.now_ns();
-    let answer = run_with_pool(&state, looping.as_ref(), sets, &listed, start, threads);
+    let answer = {
+        let _tasks = hd_base::trace::span("phase", || "tasks".to_owned());
+        run_with_pool(&state, looping.as_ref(), sets, &listed, start, threads)
+    };
     state.count_task("UnitGraph", started);
     if let Some(l) = &looping {
         l.end();
@@ -964,6 +970,9 @@ pub(crate) fn run<'a>(
     if diags.has_errors() {
         return Err(diags);
     }
+    let _records = hd_base::trace::span("phase", || "records".to_owned());
+    let _package_result =
+        (!metadata_only).then(|| hd_base::trace::span("task", || "PackageResult".to_owned()));
     let mut front = decode_front_done(
         &state,
         packages,

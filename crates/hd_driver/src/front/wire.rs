@@ -354,8 +354,9 @@ pub(super) fn decode_front_done<'a>(
 ) -> Option<FrontOut<'a>> {
     let keep = &state.keep;
     let mut r = Reader::new(bytes);
-    let (_stopped, mut go_on, need_pos, depfiles_hit) =
-        (r.u8() != 0, r.u8() != 0, r.u8() != 0, r.u8());
+    let (_stopped, mut go_on, need_pos, depfiles_hit, has_tir) =
+        (r.u8() != 0, r.u8() != 0, r.u8() != 0, r.u8(), r.u8() != 0);
+    let full_back = go_on || has_tir;
     let decided = Decided {
         package: r.hash(),
         settings: r.hash(),
@@ -464,19 +465,28 @@ pub(super) fn decode_front_done<'a>(
     let iface: Vec<Option<HeldIface>> = (0..r.count())
         .map(|_| {
             (r.u8() != 0).then(|| {
-                let (deep, loose) = (r.hash(), r.u8() != 0);
-                let sections = (0..8).map(|_| keep.blobs.get(r.u32())).collect();
-                let bid = r.u32();
-                let broken = if bid == 0 {
-                    NO_ROWS.to_vec()
+                if full_back {
+                    let (deep, loose) = (r.hash(), r.u8() != 0);
+                    let sections = (0..8).map(|_| keep.blobs.get(r.u32())).collect();
+                    let bid = r.u32();
+                    let broken = if bid == 0 {
+                        NO_ROWS.to_vec()
+                    } else {
+                        keep.blobs.get(bid).to_vec()
+                    };
+                    HeldIface {
+                        sections,
+                        broken,
+                        deep,
+                        loose,
+                    }
                 } else {
-                    keep.blobs.get(bid).to_vec()
-                };
-                HeldIface {
-                    sections,
-                    broken,
-                    deep,
-                    loose,
+                    HeldIface {
+                        sections: vec![keep.blobs.get(r.u32())],
+                        broken: Vec::new(),
+                        deep: Hash128(0),
+                        loose: false,
+                    }
                 }
             })
         })

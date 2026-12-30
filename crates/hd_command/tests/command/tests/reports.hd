@@ -247,3 +247,85 @@ it("reports a header again next to an item that does not parse, and not its own"
         )]
         assert_equal(found, said, did.reports)
         assert_equal(did.reports, given.apart!(name).check_again!().reports)
+
+# Two errors of one code at one place are two reports; a fault that the check
+# with the tests and the one without both find is one.
+it("reports each error at one place, and once what both views of a module find"):
+    text := (
+        "struct S:\n    x: i32\n    y: i32\n\n"
+        + "pub fn main() -> void:\n    s := S {}\n    _ := s.shown()\n\n"
+        + "tests:\n    trait Shown:\n        fn shown(&self) -> i32\n\n"
+        + "    impl Shown for S:\n        fn shown(&self) -> i32: self.x\n\n"
+        + "    it(\"runs\"):\n        assert_equal(1, 1)\n"
+    )
+    given := package!([("src/main.hd", text)])
+    fields := ["missing-required-field", "missing-required-field", "unknown-method"]
+    for args in [["check"], ["check", "--tests"], ["lint", "--tests"], ["check", "--tests"]]:
+        ran := given.at.hd!([args..., "--format", "json"])
+        exits(&ran, 101)
+        for code in &fields:
+            count := fields.iter().filter(fn(c): *c == *code).count()
+            assert_equal(ran.stdout.count("\"code\":\"$code\""), count, ran.stdout)
+
+# `hd check --tests` and `hd lint --tests` run in one driver session, report
+# production-only errors from `tests:` block impls without polluting `hd test`,
+# and emit no duplicate diagnostics across library and test views.
+it(
+    "checks and lints with tests in one driver session with no duplicate diagnostics",
+    timeout=5minutes,
+):
+    lib := (
+        "pub fn val() -> i32:\n"
+        + "    let mut v = 1\n"
+        + "    v\n\n"
+        + "tests:\n"
+        + "    it(\"lib test\"):\n"
+        + "        let mut t = val()\n"
+        + "        assert_equal(t, 1)\n"
+    )
+    integ := (
+        "use pkg.util.val\n\n"
+        + "it(\"integ\"):\n"
+        + "    let mut z = val()\n"
+        + "    assert_equal(z, 1)\n"
+    )
+    given := package!(
+        [
+            ("src/main.hd", program!("reports/block_impls.hd")),
+            ("src/util.hd", lib),
+            ("tests/integration.hd", integ),
+        ],
+        manifest="\n[capabilities]\nConsole = true\n",
+    )
+    trace := given.at.root.join("trace.json")
+    check := given.at.command!(["check", "--tests", "--format", "json"])
+        .env("HD_TRACE", trace.to_string())
+        .run!()
+        .expect("hd")
+    exits(&check, 101)
+    assert_equal(names!(trace).filter(fn(n): n == "PackageResult").len(), 1, "one driver session")
+    assert_equal(check.stdout.count("\"kind\":\"diagnostic\""), 1, check.stdout)
+    assert_equal(check.stdout.count("\"code\":\"unsatisfied-trait-bound\""), 1, check.stdout)
+    # The production-view check must not pollute the `tested = true` cache entry.
+    ran := given.at.hd!(["test"])
+    exits(&ran, 0)
+    assert(ran.stdout.contains("3 passed"), ran.stdout)
+    # Fix `src/main.hd` and verify `hd lint --tests` runs in one driver session
+    # with one lint warning per site across production, `tests:`, and `tests/`.
+    clean_main := (
+        "pub fn main() -> void:\n"
+        + "    let mut m = 1\n"
+        + "    _ := m\n\n"
+        + "tests:\n"
+        + "    it(\"main test\"):\n"
+        + "        let mut mt = 2\n"
+        + "        assert_equal(mt, 2)\n"
+    )
+    given.at.write!([("src/main.hd", clean_main)])
+    lint := given.at.command!(["lint", "--tests", "--format", "json"])
+        .env("HD_TRACE", trace.to_string())
+        .run!()
+        .expect("hd")
+    exits(&lint, 0)
+    assert_equal(names!(trace).filter(fn(n): n == "PackageResult").len(), 1, "one driver session")
+    assert_equal(lint.stdout.count("\"code\":\"redundant-let-mut\""), 5, lint.stdout)

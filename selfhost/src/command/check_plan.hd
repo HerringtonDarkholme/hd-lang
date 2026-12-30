@@ -77,6 +77,12 @@ struct Plan['a]:
     reads: List[Read]? = .None
     # What each role found, and whether that is from the cache.
     found: List[(List[Report], bool)?] = []
+    # `src/` files with a `tests:` block, from `flags!`.
+    tests_blocks: Set[string] = Set::new()
+    # Whether `scope 0` ran alone for a `--tests` check with no test code.
+    copied_library: bool = false
+    # Whether a single-session `scope 1` report holds for `scope 0` too.
+    library_only: bool = false
     modules: Set[string] = Set::new()
     # Whether there is nothing to check.
     over: bool = false
@@ -99,18 +105,25 @@ pub fn checked!(check: &Check) -> Result[(u64, List[Report]), string] $ FsRead +
     let mut roles: List[Role] = []
     let mut of: List[(usize, usize)] = []
     for at in 0..held.len():
-        plan := &plans[held[at]]
-        for scope in 0..plan.scopes.len():
-            if !plan.over && plan.found[scope].is_none():
-                roles.push(plan.role(at, scope))
-                of.push((held[at], scope))
+        plan := &mut plans[held[at]]
+        if plan.over:
+            continue
+        if !plan.test_code:
+            if plan.found[0].is_none():
+                roles.push(plan.role(at, 0))
+                of.push((held[at], 0))
+        else if !plan.has_test_code():
+            match plan.found[0].clone():
+                .Some((reports, _)) => plan.found[1] = .Some((reports, false))
+                .None =>
+                    roles.push(plan.role(at, 0))
+                    of.push((held[at], 0))
+                    plan.copied_library = true
+        else:
+            roles.push(plan.role(at, 1))
+            of.push((held[at], 1))
     packages := [for i in &held => plans[*i].target.unit.packages()]
-    let mut out = if roles.is_empty():
-        []
-    else:
-        ran!(&targets, &check.texts, &works(roles.clone(), &packages))?
-    if check.levels.is_some():
-        linted!(&plans, &of, roles, &targets, &packages, &mut out)?
+    out := if roles.is_empty(): [] else: ran!(&targets, &check.texts, &works(roles, &packages))?
     let std: Std? = .None
     for (ran, (at, scope)) in out.into_iter().zip(of):
         if ran.exported.is_some() && std.is_none():
@@ -277,6 +290,9 @@ impl['a] Plan['a]:
             self.reads = .Some([])
             return
         test_code := self.test_code
+        for of in &flags:
+            if of.tests_block && of.file.starts_with("src/"):
+                _ := self.tests_blocks.insert(of.file)
         # Without the doc tests only what is included matters.
         let mut flags = flags
         flags.retain(fn(of): test_code || of.includes)
@@ -294,14 +310,40 @@ impl['a] Plan['a]:
                 if test_code:
                     self.others.extend(errors)
 
+    ## Whether checking the test view covers any file, doc test, or `tests:`
+    ## block beyond the library view.
+    fn has_test_code(&self) -> bool:
+        (
+            self.test_code
+            && (
+                self.target.unit.alone
+                || self.scopes[0] != self.scopes[1]
+                || !self.docs.is_empty()
+                || !self.tests_blocks.is_empty()
+            )
+        )
+
     ## The check of the scope at `scope`, of the target that the compiler has at
-    ## `target`.
+    ## `target`. Lints and doc-link scopes run in the same single pass when
+    ## `self.policy` asks for them; the driver suppresses findings and scopes if
+    ## the run has any compiler error (`cli.lint.prerequisites`).
     fn role(&self, target: usize, scope: usize) -> Role:
         test_code := self.test_code && scope == self.scopes.len() - 1
         docs := if test_code: [for doc in &self.docs => (doc.path, doc.text)] else: []
         roots := self.target.unit.file.map(fn(only): [only, [for (path, _) in &docs => path]...])
-        texts := self.policy.as_ref().is_some_and(fn(policy): policy.all_allow())
-        Role { target, scope, test_code, docs, roots, texts }
+        lints := self.policy.as_ref().is_some_and(fn(policy): !policy.all_allow())
+        texts := self.policy.is_some()
+        test_or_task_file := self.target.unit.file.is_some_and(fn(file):
+            role := role_of(file)
+            role == Of.Test || role == Of.Task
+        )
+        links := (
+            !self.target.unit.alone
+            && !test_or_task_file
+            && self.policy.as_ref()
+                .is_some_and(fn(policy): !policy.all_allow() && !policy.allows("broken-doc-link"))
+        )
+        Role { target, scope, test_code, docs, roots, lints, texts, links }
 
     ## The files of `ran` that the check is of; none for all: FILE, the modules
     ## that it uses, deeply (`cli.package.file`), and its doc tests.
@@ -345,12 +387,27 @@ impl['a] Plan['a]:
         let mut docs: Map[string, usize] = {}
         for i in 0..self.docs.len():
             docs[self.docs[i].path] = i
+        if self.test_code && scope == 1:
+            let excluded: Set[string] = self.scopes[0].iter().copied().collect()
+            let pure = true
+            for report in &reports:
+                match report.place.file:
+                    .Some(file) if (
+                        !excluded.contains(&file)
+                        && !docs.contains_key(&file)
+                        && !self.tests_blocks.contains(&file)
+                    ) =>
+                        pass
+                    _ => pure = false
+            self.library_only = pure
         reports = [for report in &reports => report.placed(fn(file): unit.named(file))]
         for report in &mut reports:
             for file in report.place.file:
                 for i in docs.get(&file):
                     *report = at_source(report.clone(), &self.docs[*i])
-        self.found[scope] = .Some((reports, false))
+        self.found[scope] = .Some((reports.clone(), false))
+        if self.copied_library && scope == 0:
+            self.found[1] = .Some((reports, false))
         self.modules.extend(ran.modules.clone())
 
     ## What the lints report under the levels and the `# lint-allow:` comments,
@@ -430,16 +487,16 @@ impl['a] Plan['a]:
                 self.merged()
             else:
                 self.found[scope].as_ref().unwrap()._0.clone()
-            if reports.any(fn(report): report.code.is_none() && report.is_error()):
-                continue
             # The library's check without a lint reads no documentation.
             reads := if test_code || lint: self.reads.clone() else: .Some([])
-            for reads in reads:
-                let mut w = writer()
-                put_reads(&mut w, &reads)
-                w.blob(&reports_bytes(&reports))
-                of := Option.Some(self.target.unit.number)
-                out.push(Kept { place, of, bytes: w.bytes })
+            keep_one(self.target.unit.number, place, &reports, reads, out)
+            # A single-session `--tests` run whose reports are strictly from
+            # library files without `tests:` blocks also populates `places[0]`,
+            # so a subsequent plain `hd check` or `hd lint` is a cache hit.
+            if test_code && self.found[0].is_none() && self.library_only:
+                for lib_place in self.places[0].clone():
+                    lib_reads := if lint: self.reads.clone() else: .Some([])
+                    keep_one(self.target.unit.number, lib_place, &reports, lib_reads, out)
 
     ## The reports of both roles. What was kept of the last one is of both.
     fn merged(&self) -> List[Report]:
@@ -487,36 +544,20 @@ fn merged(shown: List[Report], more: &List[Report]) -> List[Report]:
                 shown.push(report.clone())
     shown
 
-## Checks again each role of `roles` without an error, to find what its lints
-## report, or with every lint allowed only what its comments allow, and puts it
-## in place of the first in `out`. The links of the documentation are the
-## library's.
-fn linted!(
-    plans: &List[Plan],
-    of: &List[(usize, usize)],
-    roles: List[Role],
-    targets: &List[Job],
-    packages: &List[List[string]],
-    out: &mut List[Ran],
-) -> Result[void, string] $ Launcher:
-    let mut again: List[Role] = []
-    let mut places: List[usize] = []
-    for i in 0..of.len():
-        plan := &plans[of[i]._0]
-        policy := plan.policy.as_ref().expect("the command lints")
-        clean := !plan.shown(&out[i]).any(fn(report): report.is_error())
-        if clean && !policy.all_allow():
-            links := of[i]._1 == 0 && !plan.target.unit.alone && !policy.allows("broken-doc-link")
-            again.push(Role { ...roles[i].clone(), lints: true, texts: true, links })
-            places.push(i)
-    if !again.is_empty():
-        for (ran, i) in (
-            ran!(targets, plans[0].texts, &works(again, packages))?
-                .into_iter()
-                .zip(places)
-        ):
-            out[i] = ran
-    .Ok(())
+fn keep_one(
+    unit: u64,
+    place: Where,
+    reports: &List[Report],
+    reads: List[Read]?,
+    out: &mut List[Kept],
+) -> void:
+    if reports.any(fn(report): report.code.is_none() && report.is_error()):
+        return
+    for reads in reads:
+        let mut w = writer()
+        put_reads(&mut w, &reads)
+        w.blob(&reports_bytes(reports))
+        out.push(Kept { place, of: .Some(unit), bytes: w.bytes })
 
 fn at(report: Report, file: string, line: u64?) -> Report:
     Report { ...report, place: Place { file: .Some(file), line } }

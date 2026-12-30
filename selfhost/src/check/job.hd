@@ -65,6 +65,8 @@ struct Line:
     parses: bool
     # Where the row that still holds is.
     row: string?
+    # Optional production-role `(key, strict)` for a dual-view `CheckTests` job.
+    prod: (Hash128, Hash128)? = .None
 
 pub struct Missing:
     line: Line
@@ -79,8 +81,17 @@ fn read_check(line: string) -> Line?:
     key := Hash128::from_hex(words.next()?)?
     strict := Hash128::from_hex(words.next()?)?
     parses := words.next()? == "1"
-    row := [for w in words => w].join(" ")
-    .Some(Line { m, key, strict, parses, row: if row.is_empty(): .None else: .Some(row) })
+    let mut rest: List[string] = [for w in words => w]
+    let prod: (Hash128, Hash128)? = .None
+    for at in rest.iter().position(fn(w): *w == "prod"):
+        if at + 3 != rest.len():
+            return .None
+        pk := Hash128::from_hex(rest[at + 1])?
+        ps := Hash128::from_hex(rest[at + 2])?
+        prod = .Some((pk, ps))
+        rest = rest.slice(0, at)
+    row := rest.join(" ")
+    .Some(Line { m, key, strict, parses, row: if row.is_empty(): .None else: .Some(row), prod })
 
 ## What the loop needs of a check: what it found, and the length of its new row.
 pub fn write_held(found: u8, row: usize?) -> List[u8]:
@@ -96,6 +107,65 @@ fn lint_key(check: Hash128) -> Hash128:
     let mut k = tagged("lint-v3")
     k.hash(check)
     finish(&k)
+
+## The production-view `(module, prod_key, prod_strict, parses)` of `line`,
+## when `line` requests a dual-view production check.
+pub fn prod_of(line: string) -> (usize, Hash128, Hash128, bool)?:
+    parsed := read_check(line)?
+    let (pk, ps) = parsed.prod?
+    .Some((parsed.m, pk, ps, parsed.parses))
+
+# Key for cached production-view diagnostics of a dual-view module, distinct
+# from full `Check` entries so it never collides with `hd check` or `hd build`.
+fn prod_key(key: Hash128) -> Hash128:
+    let mut k = tagged("prod-check-v1")
+    k.hash(key)
+    finish(&k)
+
+## Takes cached production-view diagnostics for a dual-view module `m`; returns
+## true on cache hit.
+pub fn prod_stored(m: usize, pk: Hash128, ps: Hash128, parses: bool, by: &Checking) -> bool:
+    if !parses:
+        return false
+    for found in entry(by, "check", prod_key(pk)):
+        if !found.is_empty():
+            return true
+        for strict in entry(by, "check", prod_key(ps)):
+            if !strict.is_empty():
+                what := if strict[0] != 0: "errors" else: "check"
+                diags := strict.slice(1, strict.len())
+                _ := (by.tell)("found $what $m", &diags)
+                return true
+    false
+
+## Reports and caches fresh production-view diagnostics of a dual-view module.
+pub fn prod_done(
+    m: usize,
+    pk: Hash128,
+    ps: Hash128,
+    parses: bool,
+    given: Given,
+    by: &Checking,
+) -> void:
+    if stopped(m, &given, by):
+        return
+    let keeps = parses
+    for path in given.poisoned:
+        if (by.ask)("errors").is_empty():
+            _ := (by.tell)("poison $m", &path.to_utf8())
+            keeps = false
+    diags := &given.sections[0]
+    if reader(diags.clone()).count() > 0:
+        what := if given.errors: "errors" else: "check"
+        _ := (by.tell)("found $what $m", diags)
+    if keeps:
+        if reports(&given):
+            _ := (by.tell)("put check ${prod_key(pk).hex()}", &[])
+            let mut payload: List[u8] = [if given.errors: 1 else: 0]
+            payload.extend(diags.clone())
+            _ := (by.tell)("put check ${prod_key(ps).hex()}", &payload)
+        else:
+            _ := (by.tell)("put check ${prod_key(pk).hex()}", &[0])
 
 ## The module that the job `line` checks.
 pub fn module_of(line: string) -> usize:

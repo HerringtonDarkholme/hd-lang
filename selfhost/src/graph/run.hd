@@ -24,7 +24,19 @@
 ## the number of calls ([`Keys`], [`Reaches`]).
 use std.cmp.max
 use std.mem.replace
-use pkg.graph.given.{ANALYZE, Given, INTERFACES, MORE, NONE}
+use pkg.graph.given.{
+    ANALYZE,
+    ENTRY,
+    Given,
+    HAS_TESTS,
+    INTERFACES,
+    MORE,
+    NONE,
+    TASK,
+    TEST,
+    TEST_IMPLS,
+    TESTS,
+}
 use pkg.graph.keys.{Keys, new_keys}
 use pkg.graph.program.program_key
 use pkg.graph.reach.{Scope, scope, units_read}
@@ -82,7 +94,16 @@ pub enum Do:
     ## Check module `m`: a job (`pkg.check.job`). `row` is where its row under
     ## the key is, when the check gives more than that. What it finds is known by
     ## `key` when it reports nothing, and else by `strict` ([`Keys.strict`]).
-    Check(m: usize, key: Hash128, strict: Hash128, row: (usize, usize)?, rank: usize)
+    ## `prod` holds the production-role `(key, strict)` when a single-session
+    ## `CheckTests` run must also verify `m`'s production view.
+    Check(
+        m: usize,
+        key: Hash128,
+        strict: Hash128,
+        row: (usize, usize)?,
+        prod: (Hash128, Hash128)?,
+        rank: usize,
+    )
     NoCheck(m: usize)
     ## Judge several modules together (`pkg.graph.together`): a job, by its
     ## number, whose text is `line`.
@@ -716,6 +737,24 @@ impl Run:
         key := self.keys.check(m, fn(at: usize) -> string: store.text(at))?
         .Some((key, self.keys.strict(m, key)?))
 
+    # Whether `m` needs its production view checked alongside its test view in
+    # a single-session `CheckTests` run: entry modules with `tests:` blocks
+    # (different `ENTERED` rules) and modules whose `tests:` block declares an
+    # `impl` (`names.tests.module-items`).
+    fn dual(&self, m: usize) -> bool:
+        g := self.given
+        module := &g.modules[m]
+        (
+            g.has(ANALYZE)
+            && g.has(TESTS)
+            && g.asks == 0
+            && module.package == 0
+            && !module.has(TEST)
+            && !module.has(TASK)
+            && module.has(HAS_TESTS)
+            && (module.has(ENTRY) || module.has(TEST_IMPLS))
+        )
+
     fn check(&mut self, m: usize) -> void:
         let .Some((key, strict)) = self.check_keys(m) else:
             # Else the run would leave the module out without a word.
@@ -727,6 +766,12 @@ impl Run:
         self.checking[m] = .Some((key, strict))
         g := self.given
         module := &g.modules[m]
+        let mut prod: (Hash128, Hash128)? = .None
+        if self.dual(m):
+            store := self.store
+            for pk in self.keys.prod_check(m, fn(at: usize) -> string: store.text(at)):
+                for ps in self.keys.prod_strict(m, pk):
+                    prod = .Some((pk, ps))
         let row: (usize, usize)? = .None
         # A row holds what a check of the package reports, and not the bodies
         # that a build reads.
@@ -736,14 +781,14 @@ impl Run:
                     stored := &self.record(module.package * 2).rows[k]
                     # The note of a row that reports something is its strict key.
                     if stored.note.is_empty() || reader(stored.note.clone()).hash() == strict:
-                        if !module.has(MORE):
+                        if !module.has(MORE) && prod.is_none():
                             for found in self.store.check(m, stored.at, stored.len, key):
                                 self.clean[m] = .Some(true)
                                 self.check_done(m, found, .None)
                                 return
                         row = .Some((stored.at, stored.len))
                 _ => pass
-        self.out.push(.Check(m, key, strict, row, work(10 * module.len)))
+        self.out.push(.Check(m, key, strict, row, prod, work(10 * module.len)))
 
     fn check_done(&mut self, m: usize, found: u8, len: usize?) -> void:
         self.did(self.given.modules[m].unit)
