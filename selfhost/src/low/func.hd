@@ -119,6 +119,8 @@ pub enum Op:
     ## Reads `size` bytes at an address plus `imm`, and writes them.
     LoadS
     LoadU
+    ## Reads a byte that is 0 or 1, as a bool's is.
+    LoadBit
     Store
     ## Writes at the first address the `imm` bytes at the second. The two are
     ## apart or the same.
@@ -396,6 +398,8 @@ impl Func:
                 count == 2 && ty == .Some(.Ptr) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I64))
             .LoadS => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
             .LoadU => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
+            .LoadBit =>
+                count == 1 && ty == .Some(.I32) && self.is_ty(a, .Some(.Ptr)) && self.size[i] == 1
             .Store => count == 2 && ty.is_none() && self.is_ty(a, .Some(.Ptr))
             .Call => true
             .CallValue => count > 0 && self.is_ty(a, .Some(.I32))
@@ -661,6 +665,19 @@ tests:
         f.clear_unset()
         assert_equal(f.verify(), .None)
         assert_equal((f.op[2], f.imm[2], f.op[3]), (.Const, 0, .Get))
+
+    it("reads a bit as one byte into an i32"):
+        for (ty, size) in [(Ty.I32, 1u8), (Ty.I32, 4), (Ty.I64, 1)]:
+            let mut f = Func {}
+            _ := f.block()
+            at := f.add(.Heap, .Some(.Ptr), &[])
+            _ := f.add(.LoadBit, .Some(ty), &[at], size=size)
+            _ := f.add(.Return, .None, &[])
+            wrong := if ty == .I32 && size == 1:
+                Option.None
+            else:
+                .Some("%1: Op.LoadBit of other types")
+            assert_equal(f.verify(), wrong)
 
     it("counts the heap's pages in 64 bits"):
         for ty in [Ty.I64, Ty.I32]:

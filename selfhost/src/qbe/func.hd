@@ -312,6 +312,12 @@ impl Func:
         self.il.one(to, ty, op, a)
         .Tmp(to)
 
+    ## A load that may go if nothing reads it, of what `more` says.
+    pub fn load(&mut self, ty: u8, op: u32, at: Arg, more: u32 = 0) -> Arg:
+        to := self.temporary()
+        self.il.load(to, ty, op, at, more)
+        .Tmp(to)
+
     pub fn two(&mut self, ty: u8, op: u32, a: Arg, b: Arg) -> Arg:
         to := self.temporary()
         self.il.two(to, ty, op, a, b)
@@ -883,13 +889,14 @@ impl Func:
     ## of these blocks where it can.
     pub fn choose(&mut self, condition: Arg, ty: u8, a: Arg, b: Arg) -> Arg:
         let (yes, no, end) = (self.new_label(), self.new_label(), self.new_label())
+        to := self.temporary()
         self.branch(condition, yes, no)
         self.il.label(yes)
+        self.il.one(to, ty, ops.COPY, a)
         self.il.jump(end)
         self.il.label(no)
+        self.il.one(to, ty, ops.COPY, b)
         self.il.label(end)
-        to := self.temporary()
-        self.il.phi(to, ty, (yes, a), (no, b))
         .Tmp(to)
 
     # Takes the arguments of a call of the type `of` off the stack.

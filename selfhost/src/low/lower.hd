@@ -1602,6 +1602,8 @@ impl['a] Lower['a]:
                 if m.leaves.is_empty():
                     return .Ok([])
                 from := self.address(a)
+                if t == u32(pool.BOOL):
+                    return .Ok([self.f.add(.LoadBit, .Some(.I32), &[from], imm=u64(off), size=1)])
                 if m.is_block():
                     # A later write may change what lies there.
                     to := self.slot(t)?
