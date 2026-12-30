@@ -19,7 +19,7 @@ fn word(i: i32) -> string:
 >   %1 = Prim Conv [%0] : i64
 >   %2 = Call std/rt.bytes/signed_width[] (%1) : usize
 >   %3 = Coerce 4:usize [Identity -] : usize
->   %4 = Prim Add [%3 %2] : usize
+>   %4 = Prim Add wraps [%3 %2] : usize
 >   %5 = Call std/rt.memory/new_string[] (%4) : string
 >   %6 = Read borrow [%5] : string
 >   %7 = Store [$4] %6 : ()
@@ -34,7 +34,7 @@ fn word(i: i32) -> string:
 >   %16 = Store [$3] "held" : ()
 >   %17 = Read copy [$1] : usize
 >   %18 = Block - : ()
->   %19 = Prim Add [%17 0:usize] : usize
+>   %19 = Prim Add wraps [%17 0:usize] : usize
 >   %20 = Read borrow [$3] : string
 >   %21 = Call std/rt.memory/string_bytes[] (%20) : Ptr[u8]
 >   %22 = Read copy [%21 .address] : usize
@@ -172,7 +172,7 @@ pub fn main() -> void $ Console:
 >   %50 = Coerce 1:u64 [Identity -] : u64
 >   %51 = Read copy [$20] : usize
 >   %52 = Prim Conv [%51] : u64
->   %53 = Prim Mul [%50 %52] : u64
+>   %53 = Prim Mul wraps [%50 %52] : u64
 >   %54 = Store [$22] %53 : ()
 >   %55 = Read copy [$22] : u64
 >   %56 = Prim Eq [%55 0:u64] : bool
@@ -190,16 +190,16 @@ pub fn main() -> void $ Console:
 >   %68 = If %65 [%67 -] : ()
 >   %69 = Read copy [$22] : u64
 >   %70 = Prim Conv [%69] : usize
->   %71 = Prim Add [%70 8:usize] : usize
+>   %71 = Prim Add wraps [%70 8:usize] : usize
 >   %72 = Call std/rt.alloc/alloc[] (%71) : usize
 >   %73 = Store [$23] %72 : ()
 >   %74 = Read copy [$23] : usize
 >   %75 = Call std/rt.memory/store_u32[] (%74, 1:u32) : ()
 >   %76 = Read copy [$23] : usize
->   %77 = Prim Add [%76 4:usize] : usize
+>   %77 = Prim Add wraps [%76 4:usize] : usize
 >   %78 = Call std/rt.memory/store_u32[] (%77, 0:u32) : ()
 >   %79 = Read copy [$23] : usize
->   %80 = Prim Add [%79 8:usize] : usize
+>   %80 = Prim Add wraps [%79 8:usize] : usize
 >   %81 = Break L7 %80 : never
 >   %82 = Block - : usize
 >   %83 = Scope %82 [] : usize

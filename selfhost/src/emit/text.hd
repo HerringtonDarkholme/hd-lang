@@ -28,9 +28,6 @@ use pkg.tir.text_tests.SHORT
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
 
-## The bit of an index's intrinsic word that a proof set: it is in range.
-pub let IN_RANGE: u32 = 0x8000_0000
-
 ## What is known of the strings of the function being emitted.
 pub struct Texts:
     ## The constant each value stands for.
@@ -454,7 +451,7 @@ tests:
     use pkg.emit.emitter.new_em
     use pkg.emit.layout.{new_cx, new_env}
     use pkg.emit.request.Link
-    use pkg.tir.body.ELABORATED
+    use pkg.tir.body.{CONST_BIT, ELABORATED}
     use pkg.types.intern.Paths
     use pkg.types.pool.{BOOL, VOID, new_pool}
 
@@ -486,7 +483,7 @@ tests:
             strings: ["ab"],
         }
         kind := record(&mut b, [tag.C_IDENTITY])
-        let from = IN_RANGE
+        let from = CONST_BIT
         for _ in 0..20_000:
             from = row(&mut b, tag.COERCE, from, kind, u32(STRING))
         let mut em = em_of(b)

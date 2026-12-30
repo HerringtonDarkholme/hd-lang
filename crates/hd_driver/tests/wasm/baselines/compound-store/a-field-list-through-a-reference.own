@@ -35,7 +35,7 @@ fn add(tape: &mut Tape, amount: i32) -> void:
 >   %3 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%2, %0) : &mut i32
 >   %4 = LoanEnd [%2] : ()
 >   %5 = Read copy [*%3] : i32
->   %6 = Prim Add [%5 %1] : i32
+>   %6 = Prim Add overflow [%5 %1] : i32
 >   %7 = Store [*%3] %6 : ()
 >   %8 = Drop [%3] : ()
 >   %9 = Block - : ()
@@ -100,7 +100,7 @@ struct Tape:
 >   %12 = Coerce 1:u64 [Identity -] : u64
 >   %13 = Read copy [$7] : usize
 >   %14 = Prim Conv [%13] : u64
->   %15 = Prim Mul [%12 %14] : u64
+>   %15 = Prim Mul wraps [%12 %14] : u64
 >   %16 = Store [$9] %15 : ()
 >   %17 = Read copy [$9] : u64
 >   %18 = Prim Eq [%17 0:u64] : bool
@@ -118,16 +118,16 @@ struct Tape:
 >   %30 = If %27 [%29 -] : ()
 >   %31 = Read copy [$9] : u64
 >   %32 = Prim Conv [%31] : usize
->   %33 = Prim Add [%32 8:usize] : usize
+>   %33 = Prim Add wraps [%32 8:usize] : usize
 >   %34 = Call std/rt.alloc/alloc[] (%33) : usize
 >   %35 = Store [$10] %34 : ()
 >   %36 = Read copy [$10] : usize
 >   %37 = Call std/rt.memory/store_u32[] (%36, 1:u32) : ()
 >   %38 = Read copy [$10] : usize
->   %39 = Prim Add [%38 4:usize] : usize
+>   %39 = Prim Add wraps [%38 4:usize] : usize
 >   %40 = Call std/rt.memory/store_u32[] (%39, 0:u32) : ()
 >   %41 = Read copy [$10] : usize
->   %42 = Prim Add [%41 8:usize] : usize
+>   %42 = Prim Add wraps [%41 8:usize] : usize
 >   %43 = Break L2 %42 : never
 >   %44 = Block - : usize
 >   %45 = Scope %44 [] : usize
@@ -207,7 +207,7 @@ fn add(tape: &mut Tape, amount: i32) -> void:
 >   %33 = Block - : &mut i32
 >   %34 = Scope %33 [] : &mut i32
 >   %35 = Read copy [*%34] : i32
->   %36 = Prim Add [%35 %1] : i32
+>   %36 = Prim Add wraps [%35 %1] : i32
 >   %37 = Store [*%34] %36 : ()
 >   %38 = LoanEnd [%34] : ()
 >   %39 = Block - : ()
@@ -267,7 +267,7 @@ pub fn main() -> void $ Console:
 >   %38 = Block - : &mut i32
 >   %39 = Scope %38 [] : &mut i32
 >   %40 = Read copy [*%39] : i32
->   %41 = Prim Add [%40 3:i32] : i32
+>   %41 = Prim Add wraps [%40 3:i32] : i32
 >   %42 = Store [*%39] %41 : ()
 >   %43 = LoanEnd [%39] : ()
 >   %44 = Break L8 - : never

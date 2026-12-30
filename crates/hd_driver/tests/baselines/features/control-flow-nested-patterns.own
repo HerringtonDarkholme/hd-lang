@@ -52,7 +52,7 @@ fn read_nested(s: Shape) -> usize:
 >   %9 = Break L2 %8 : never
 >   %10 = Block - : usize
 >   %11 = Scope %10 [] : usize
->   %12 = Prim Add [%11 1:usize] : usize
+>   %12 = Prim Add wraps [%11 1:usize] : usize
 >   %13 = Block %12 : usize
 >   %33 = Read borrow [%26 .name] : string
 >   %34 = Store [$2] %33 : ()
@@ -67,7 +67,7 @@ fn read_nested(s: Shape) -> usize:
 >   %21 = Break L0 %20 : never
 >   %22 = Block - : usize
 >   %23 = Scope %22 [] : usize
->   %24 = Prim Add [%18 %23] : usize
+>   %24 = Prim Add wraps [%18 %23] : usize
 >   %25 = Block %24 : usize
 >   %39 = Read borrow [%0 as #1 .0] : User
 >   %40 = Read borrow [%0 as #1 .1] : User

@@ -55,12 +55,12 @@ fn fill(xs: &mut List[i32], n: i32) -> i32:
 >   %31 = Read copy [$4] : i32
 >   %32 = Store [ptr %29] %31 : ()
 >   %33 = Read copy [$5] : usize
->   %34 = Prim Add [%33 1:usize] : usize
+>   %34 = Prim Add overflow [%33 1:usize] : usize
 >   %35 = Store [*$3 .len] %34 : ()
 >   %36 = Break L1 - : never
 >   %37 = Block - : ()
 >   %38 = Scope %37 [] : ()
         i += 1
 >   %39 = Read copy [$2] : i32
->   %40 = Prim Add [%39 1:i32] : i32
+>   %40 = Prim Add overflow [%39 1:i32] : i32
 >   %41 = Store [$2] %40 : ()

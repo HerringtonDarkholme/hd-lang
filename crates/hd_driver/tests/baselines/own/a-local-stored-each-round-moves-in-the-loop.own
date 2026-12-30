@@ -48,7 +48,7 @@ app/main/collect
   %44 = Store [ptr %40] %42 : ()
   %45 = Release %44 Operation #3 : ()
   %46 = Read copy [$11] : usize
-  %47 = Prim Add [%46 1:usize] : usize
+  %47 = Prim Add overflow [%46 1:usize] : usize
   %48 = Store [*$9 .len] %47 : ()
   %49 = Break L2 - : never
   %50 = Block - : ()
@@ -56,7 +56,7 @@ app/main/collect
   %52 = LoanEnd [$9] : ()
   %53 = Read move [$5] : i32
   %54 = Intrinsic Empty [] : ()
-  %55 = Prim Add [%53 1:i32] : i32
+  %55 = Prim Add overflow [%53 1:i32] : i32
   %56 = Store [$5] %55 : ()
   %57 = Release %56 Operation #3 : ()
   %58 = Block - : ()

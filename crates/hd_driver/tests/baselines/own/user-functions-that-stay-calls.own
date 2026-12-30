@@ -34,7 +34,7 @@ app/main/calls
   %45 = Break L6 %44 : never
   %46 = Block - : i64
   %47 = Scope %46 [] : i64
-  %48 = Prim Add [%26 %47] : i64
+  %48 = Prim Add wraps [%26 %47] : i64
   %49 = Block - : ()
   %50 = Block - : ()
   %51 = Block - : ()
@@ -72,7 +72,7 @@ app/main/calls
   %83 = Break L5 %81 : never
   %84 = Block - : i64
   %85 = Scope %84 [] : i64
-  %86 = Prim Add [%48 %85] : i64
+  %86 = Prim Add wraps [%48 %85] : i64
   %87 = Block - : ()
   %88 = Block - : ()
   %89 = Block - : ()
@@ -87,15 +87,15 @@ app/main/calls
   %98 = Break L0 %97 : never
   %99 = Block - : i64
   %100 = Scope %99 [] : i64
-  %101 = Prim Add [%86 %100] : i64
+  %101 = Prim Add wraps [%86 %100] : i64
   %102 = Call app/main/make[] (4:i64) : fn(i64) -> i64
   %103 = CallValue %102 [5:i64] : i64
   %104 = Drop [%102] : ()
-  %105 = Prim Add [%101 %103] : i64
+  %105 = Prim Add wraps [%101 %103] : i64
   %106 = Call app/main/down[] (7:i64) : i64
-  %107 = Prim Add [%105 %106] : i64
+  %107 = Prim Add wraps [%105 %106] : i64
   %108 = Call app/main/need[] (6:i64) : i64
-  %109 = Prim Add [%107 %108] : i64
+  %109 = Prim Add wraps [%107 %108] : i64
   %110 = Intrinsic ParamOwned [0:i32] : bool
   %111 = Drop [$0] : ()
   %112 = Block - : ()

@@ -90,7 +90,7 @@ fn all!(keys: List[string]) -> usize:
 >   %20 = Block - : ()
 >   %21 = Read copy [$2 .end] : usize
 >   %22 = Read copy [$2 .at] : usize
->   %23 = Prim Sub [%21 %22] : usize
+>   %23 = Prim Sub wraps [%21 %22] : usize
 >   %24 = Break L12 %23 : never
 >   %25 = Block - : usize
 >   %26 = Scope %25 [] : usize
@@ -118,7 +118,7 @@ fn all!(keys: List[string]) -> usize:
 >   %48 = Prim Conv [%47] : u64
 >   %49 = Read copy [$24] : usize
 >   %50 = Prim Conv [%49] : u64
->   %51 = Prim Mul [%48 %50] : u64
+>   %51 = Prim Mul wraps [%48 %50] : u64
 >   %52 = Store [$26] %51 : ()
 >   %53 = Read copy [$26] : u64
 >   %54 = Prim Eq [%53 0:u64] : bool
@@ -136,16 +136,16 @@ fn all!(keys: List[string]) -> usize:
 >   %66 = If %63 [%65 -] : ()
 >   %67 = Read copy [$26] : u64
 >   %68 = Prim Conv [%67] : usize
->   %69 = Prim Add [%68 8:usize] : usize
+>   %69 = Prim Add wraps [%68 8:usize] : usize
 >   %70 = Call std/rt.alloc/alloc[] (%69) : usize
 >   %71 = Store [$27] %70 : ()
 >   %72 = Read copy [$27] : usize
 >   %73 = Call std/rt.memory/store_u32[] (%72, 1:u32) : ()
 >   %74 = Read copy [$27] : usize
->   %75 = Prim Add [%74 4:usize] : usize
+>   %75 = Prim Add wraps [%74 4:usize] : usize
 >   %76 = Call std/rt.memory/store_u32[] (%75, 0:u32) : ()
 >   %77 = Read copy [$27] : usize
->   %78 = Prim Add [%77 8:usize] : usize
+>   %78 = Prim Add wraps [%77 8:usize] : usize
 >   %79 = Break L8 %78 : never
 >   %80 = Block - : usize
 >   %81 = Scope %80 [] : usize
@@ -192,14 +192,14 @@ fn all!(keys: List[string]) -> usize:
 >   %122 = Block - : ()
 >   %123 = Prim Not [0:usize] : usize
 >   %124 = Read copy [$38] : usize
->   %125 = Prim Sub [%123 %124] : usize
+>   %125 = Prim Sub wraps [%123 %124] : usize
 >   %126 = Prim Gt [1:usize %125] : bool
 >   %127 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %128 = Block - : never
 >   %129 = If %126 [%128 -] : ()
 >   %130 = Read copy [$38] : usize
 >   %131 = Block - : ()
->   %132 = Prim Add [%130 1:usize] : usize
+>   %132 = Prim Add wraps [%130 1:usize] : usize
 >   %133 = Break L16 %132 : never
 >   %134 = Block - : usize
 >   %135 = Scope %134 [] : usize
@@ -229,7 +229,7 @@ fn all!(keys: List[string]) -> usize:
 >   %159 = Store [ptr %156] %157 : ()
 >   %160 = Release %159 Operation #3 : ()
 >   %161 = Read copy [$35] : usize
->   %162 = Prim Add [%161 1:usize] : usize
+>   %162 = Prim Add wraps [%161 1:usize] : usize
 >   %163 = Store [$1 .len] %162 : ()
 >   %164 = Break L19 - : never
 >   %165 = Block - : ()
@@ -306,7 +306,7 @@ fn all!(keys: List[string]) -> usize:
 >   %229 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%228, 1:usize) : Ptr[string]
 >   %230 = Store [$8 .front] %229 : ()
 >   %231 = Read copy [$8 .remaining] : usize
->   %232 = Prim Sub [%231 1:usize] : usize
+>   %232 = Prim Sub wraps [%231 1:usize] : usize
 >   %233 = Store [$8 .remaining] %232 : ()
 >   %234 = Read copy [$13] : Ptr[string]
 >   %235 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%234) : &string
@@ -339,7 +339,7 @@ fn all!(keys: List[string]) -> usize:
 >   %246 = Break L2 %245 : never
 >   %247 = Block - : usize
 >   %248 = Scope %247 [] : usize
->   %249 = Prim Add [%242 %248] : usize
+>   %249 = Prim Add wraps [%242 %248] : usize
 >   %250 = Store [$7] %249 : ()
     n
 >   %266 = Read copy [$7] : usize

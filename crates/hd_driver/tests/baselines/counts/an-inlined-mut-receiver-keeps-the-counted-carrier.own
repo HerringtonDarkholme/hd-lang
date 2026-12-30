@@ -7,7 +7,7 @@ app/main/reject_once
   %2 = Store [$1] %0 : ()
   %3 = Block - : ()
   %4 = Read copy [*$1 .errors] : usize
-  %5 = Prim Add [%4 1:usize] : usize
+  %5 = Prim Add wraps [%4 1:usize] : usize
   %6 = Store [*$1 .errors] %5 : ()
   %7 = Break L0 - : never
   %8 = Block - : ()

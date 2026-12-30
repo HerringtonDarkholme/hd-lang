@@ -75,7 +75,7 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   %32 = Block - : ()
 >   %33 = If %30 [%32 -] : ()
 >   %34 = FlagClear [$3] #8 : ()
->   %35 = Prim Add [%24 %29] : usize
+>   %35 = Prim Add wraps [%24 %29] : usize
 >   %36 = Block %35 : usize
 >   %37 = Closure #1 : closure fn!(string, List[string]) -> usize
 >   %38 = Store [$4] %37 : ()
@@ -155,7 +155,7 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   %27 = Block - : ()
 >   %28 = If %25 [%27 -] : ()
 >   %29 = FlagClear [$3] #8 : ()
->   %30 = Prim Add [%19 %24] : usize
+>   %30 = Prim Add wraps [%19 %24] : usize
 >   %31 = Block %30 : usize
 >   %32 = Closure #1 : closure fn!(string, List[string]) -> usize
 >   %33 = Store [$4] %32 : ()
@@ -240,7 +240,7 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   %32 = Block - : ()
 >   %33 = If %30 [%32 -] : ()
 >   %34 = FlagClear [$3] #12 : ()
->   %35 = Prim Add [%24 %29] : usize
+>   %35 = Prim Add wraps [%24 %29] : usize
 >   %36 = Block %35 : usize
 >   %37 = Closure #1 : closure fn!(string, List[string]) -> usize
 >   %38 = Store [$4] %37 : ()
@@ -285,9 +285,9 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   %61 = Block - : usize
 >   %62 = Scope %61 [] : usize
 >   %63 = Drop [$0] : ()
->   %64 = Prim Add [%57 %62] : usize
+>   %64 = Prim Add wraps [%57 %62] : usize
 >   %65 = Read copy [$6] : usize
->   %66 = Prim Add [%64 %65] : usize
+>   %66 = Prim Add wraps [%64 %65] : usize
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$2 $3]
 >   summary none

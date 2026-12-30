@@ -77,7 +77,7 @@ impl Record:
 >   %26 = Block - : never
             index = index + 1
 >   %28 = Read copy [$2] : usize
->   %29 = Prim Add [%28 1:usize] : usize
+>   %29 = Prim Add overflow [%28 1:usize] : usize
 >   %30 = Store [$2] %29 : ()
         self.at = index
 >   %37 = Read copy [$2] : usize
@@ -232,7 +232,7 @@ impl Record:
 >   %26 = Block - : never
             index = index + 1
 >   %28 = Read copy [$2] : usize
->   %29 = Prim Add [%28 1:usize] : usize
+>   %29 = Prim Add overflow [%28 1:usize] : usize
 >   %30 = Store [$2] %29 : ()
         self.at = index
 >   %37 = Read copy [$2] : usize
@@ -390,7 +390,7 @@ impl Record:
 >   %28 = Block - : never
             index = index + 1
 >   %30 = Read copy [$2] : usize
->   %31 = Prim Add [%30 1:usize] : usize
+>   %31 = Prim Add wraps [%30 1:usize] : usize
 >   %32 = Store [$2] %31 : ()
         self.at = index
 >   %39 = Read copy [$2] : usize
@@ -461,7 +461,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %30 = Block - : never
 >   %31 = If %28 [%30 -] : ()
 >   %32 = Read copy [$43] : usize
->   %33 = Prim Add [%32 1:usize] : usize
+>   %33 = Prim Add wraps [%32 1:usize] : usize
 >   %34 = Store [$43] %33 : ()
 >   %35 = Block - : ()
 >   %36 = Break L16 - : never

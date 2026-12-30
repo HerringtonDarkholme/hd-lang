@@ -37,5 +37,5 @@ pub fn main() -> void:
 >   %11 = Read copy [*%9] : usize
 >   %12 = LoanClose %8 : ()
 >   %13 = Drop [%9] : ()
->   %14 = Prim Add [%4 %11] : usize
+>   %14 = Prim Add overflow [%4 %11] : usize
 >   %15 = Block - : ()

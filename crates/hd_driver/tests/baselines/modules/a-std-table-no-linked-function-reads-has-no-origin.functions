@@ -113,7 +113,6 @@ std/rt.bytes/unsigned_width#0
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/float_text_internal/exact_decimal#0
 std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [string]
-std/float_text_internal/pow5_bits#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [string, usize]
 std/rt.bytes/concat_all#0
@@ -159,15 +158,15 @@ rt:dyn_slot
 rt:hd:Console/write_sync
 rt:panic#0
 rt:panic#1
-rt:panic#2
 rt:panic_with
 rt:release_ref
+rt:panic#2
 rt:panic#3
-rt:panic#4
 rt:panic_str
 rt:release_spilled#0
-rt:panic#5
+rt:panic#4
 rt:bytes_index_set
+rt:panic#5
 rt:str_eq
 rt:release_spilled#1
 rt:release_spilled#2

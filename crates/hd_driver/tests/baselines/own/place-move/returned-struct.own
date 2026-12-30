@@ -24,7 +24,7 @@ fn bump(b: Big) -> Big:
 >   %9 = Block %7 : Big
     r.a += 1
 >   %4 = Read copy [$1 .a] : i64
->   %5 = Prim Add [%4 1:i64] : i64
+>   %5 = Prim Add wraps [%4 1:i64] : i64
 >   %6 = Store [$1 .a] %5 : ()
     r
 >   %7 = Read move [$1] : Big
@@ -45,7 +45,7 @@ fn bump_out_of_line(b: Big) -> Big:
 >   %9 = Block %7 : Big
     r.a += 1
 >   %4 = Read copy [$1 .a] : i64
->   %5 = Prim Add [%4 1:i64] : i64
+>   %5 = Prim Add wraps [%4 1:i64] : i64
 >   %6 = Store [$1 .a] %5 : ()
     r
 >   %7 = Read move [$1] : Big
@@ -112,7 +112,7 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
 >   %38 = Read borrow [$13] : Big
 >   %39 = Store [$14] %38 : ()
 >   %40 = Read copy [$14 .a] : i64
->   %41 = Prim Add [%40 1:i64] : i64
+>   %41 = Prim Add wraps [%40 1:i64] : i64
 >   %42 = Store [$14 .a] %41 : ()
 >   %43 = Read copy [$14] : Big
 >   %44 = Retain %43 Value #0 : ()

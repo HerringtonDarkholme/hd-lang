@@ -199,7 +199,7 @@ fn direct(buf: &mut List[f64]) -> void:
 >   %102 = Block - : ()
         i += 1
 >   %99 = Read copy [$1] : usize
->   %100 = Prim Add [%99 1:usize] : usize
+>   %100 = Prim Add wraps [%99 1:usize] : usize
 >   %101 = Store [$1] %100 : ()
 >   summary kept [] writes
 
@@ -337,6 +337,6 @@ fn via_helper(buf: &mut List[f64]) -> void:
 >   %110 = Block - : ()
         i += 1
 >   %107 = Read copy [$1] : usize
->   %108 = Prim Add [%107 1:usize] : usize
+>   %108 = Prim Add wraps [%107 1:usize] : usize
 >   %109 = Store [$1] %108 : ()
 >   summary kept [] writes

@@ -560,7 +560,8 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   branches out to its arm.
 - **Integer code** follows §13.15 of
   docs/compiler/back-half.md: the same checks, the same wrapping in a
-  release build, the same panic messages.
+  release build, the same panic messages. Which of these an operation
+  does is in its TIR word (docs/compiler/tir.md, invariant 19).
 
 ### 23.12 Memory Intrinsics And Runtime Tests
 

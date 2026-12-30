@@ -17,7 +17,7 @@ fn twice(n: i64) -> i64:
 > app/main/twice
 >   local $0 n: i64 [param read]
 >   %0 = Read copy [$0] : i64
->   %1 = Prim Mul [%0 2:i64] : i64
+>   %1 = Prim Mul overflow [%0 2:i64] : i64
 >   %2 = Block %1 : i64
 
 fn add(i: usize, n: i64) -> void:
@@ -65,7 +65,7 @@ fn add(i: usize, n: i64) -> void:
 >   %25 = Read copy [$12] : i64
 >   %26 = Store [ptr %23] %25 : ()
 >   %27 = Read copy [$13] : usize
->   %28 = Prim Add [%27 1:usize] : usize
+>   %28 = Prim Add overflow [%27 1:usize] : usize
 >   %29 = Store [*$11 .len] %28 : ()
 >   %30 = Break L3 - : never
 >   %31 = Block - : ()
@@ -103,7 +103,7 @@ fn add(i: usize, n: i64) -> void:
 >   %61 = Read copy [$9] : i64
 >   %62 = Store [ptr %59] %61 : ()
 >   %63 = Read copy [$10] : usize
->   %64 = Prim Add [%63 1:usize] : usize
+>   %64 = Prim Add overflow [%63 1:usize] : usize
 >   %65 = Store [*$8 .len] %64 : ()
 >   %66 = Break L2 - : never
 >   %67 = Block - : ()
@@ -144,7 +144,7 @@ fn add(i: usize, n: i64) -> void:
 >   %101 = Read copy [$6] : i64
 >   %102 = Store [ptr %99] %101 : ()
 >   %103 = Read copy [$7] : usize
->   %104 = Prim Add [%103 1:usize] : usize
+>   %104 = Prim Add overflow [%103 1:usize] : usize
 >   %105 = Store [*$5 .len] %104 : ()
 >   %106 = Break L1 - : never
 >   %107 = Block - : ()
@@ -186,7 +186,7 @@ fn add(i: usize, n: i64) -> void:
 >   %142 = Read copy [$3] : i64
 >   %143 = Store [ptr %140] %142 : ()
 >   %144 = Read copy [$4] : usize
->   %145 = Prim Add [%144 1:usize] : usize
+>   %145 = Prim Add overflow [%144 1:usize] : usize
 >   %146 = Store [*$2 .len] %145 : ()
 >   %147 = Break L0 - : never
 >   %148 = Block - : ()

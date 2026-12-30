@@ -525,6 +525,24 @@ impl Body:
             return .None
         .Some(at + 1 + len - 3)
 
+    ## The callee of `Call` `i` when it is a trait method whose
+    ## implementation is chosen.
+    pub fn chosen_method(&self, i: usize) -> Callee?:
+        if self.tags[i] != CALL || self.a[i] == NONE:
+            return .None
+        at := usize(self.a[i])
+        w := &self.extra
+        if w[at] != 7 || w[at + 6] != CHOICE_IMPL && w[at + 6] != CHOICE_BUILTIN:
+            return .None
+        self.callee(i)
+
+    ## Whether a proof cleared call `i`'s check of its arguments: an index's
+    ## or a slice's range.
+    pub fn call_check_cleared(&self, i: usize) -> bool:
+        match self.call_footer(i):
+            .Some(at) => self.extra[at] == 0 && self.extra[at + 1] == 0 && self.extra[at + 2] == 1
+            .None => false
+
     ## Call `i`'s arguments, before its footer.
     pub fn call_args(&self, i: usize) -> List[u32]:
         match self.call_footer(i):

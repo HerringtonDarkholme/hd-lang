@@ -69,8 +69,8 @@ rt:panic_str
 rt:panic#0
 rt:panic#1
 rt:release_known
-rt:panic#2
 rt:panic_with
+rt:panic#2
 rt:release_spilled
 rt:thread_start
 rt:entry_init

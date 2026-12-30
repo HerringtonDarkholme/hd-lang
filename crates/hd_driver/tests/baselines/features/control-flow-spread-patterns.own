@@ -35,7 +35,7 @@ fn total(t: (string, List[string]...)) -> usize:
 >   %20 = Block - : usize
 >   %21 = Scope %20 [] : usize
 >   %22 = Drop [$2] : ()
->   %23 = Prim Add [%16 %21] : usize
+>   %23 = Prim Add wraps [%16 %21] : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 

@@ -1,0 +1,69 @@
+## Writes the mode of each integer operation: whether it wraps, needs no
+## test, or tests, and for which panics (`pkg.tir.tag.MODE`). As rustc's MIR
+## has `AddWithOverflow` and `Assert(Overflow)`, or plain `Add` in a release
+## build, before any backend, and LLVM's `add` has `nsw` where a proof put
+## it: the backends translate the operation that they read and hold no rule
+## of the language's.
+##
+## Last of the steps that make or prove arithmetic, as a vector's operations
+## have no mode, and those that legalizing splits one into are its lanes'.
+##
+## An operator's call at a primitive type, which generic code keeps, becomes
+## the operation, so no backend has two ways to one.
+##
+## Cost: O(1) an instruction ([`mode_of`]), and a copy of an operator call's
+## arguments.
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{Body, word}
+use pkg.tir.owned.modes.{mode_of, operator_call}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{CALL, PRIM}
+
+pub fn modes(b: &mut Body, cx: *dyn OwnCx) -> void:
+    for i in 0..b.len():
+        if b.tags[i] == CALL:
+            match operator_call(b, i, cx):
+                .Some(op) =>
+                    args := b.call_args(i)
+                    b.tags[i] = PRIM
+                    b.a[i] = op
+                    b.b[i] = push_record(b, &args)
+                .None => pass
+        if b.tags[i] == PRIM:
+            b.a[i] |= mode_of(b, i, cx)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.test_cx.TestCx
+    use pkg.tir.body.{CHOICE_BUILTIN, Callee, ELABORATED, KIND_FN, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.tir.owned.modes.modes as verify
+    use pkg.tir.tag.{EXACT, ON_OVERFLOW, PROVEN, P_LT, P_MUL, WRAPS}
+    use pkg.tir.verify.VerifyError
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{BOOL, I32, VOID}
+
+    it("writes each mode once, and makes an operator's call the operation"):
+        for (checks, called) in [(true, ON_OVERFLOW), (false, WRAPS)]:
+            let mut b = builder(4, KIND_FN)
+            mark := b.open_block()
+            l := b.local(u32(I32), NONE, 0, 1)
+            x := b.get(l, READ_COPY, u32(I32), 1)
+            operator := Callee.TraitMethod(6, 7, u32(I32), 0, CHOICE_BUILTIN, 0)
+            product := b.call(&operator, &[x, x], &.None, u32(I32), 1)
+            exact := b.prim(P_MUL | EXACT, &[x, x], u32(I32), 1)
+            test := b.prim(P_LT, &[product, exact], u32(BOOL), 1)
+            other := b.call(&.Item(8, 0), &[product], &.None, u32(I32), 1)
+            _ := b.close_block(mark, NONE, u32(VOID), 1)
+            let mut b = b.body
+            b.phase = ELABORATED
+            cx := box(TestCx { checks, operators: { 7: P_MUL } })
+            for _ in 0..2:
+                modes(&mut b, cx)
+                assert_equal(b.a[usize(product)], P_MUL | called)
+                assert_equal(b.record(b.b[usize(product)]), [x, x])
+                assert_equal(b.a[usize(exact)], P_MUL | EXACT | PROVEN)
+                assert_equal((b.a[usize(test)], b.tags[usize(other)]), (P_LT, CALL))
+                let mut errs: List[VerifyError] = []
+                verify(&b, cx, &mut errs)
+                assert_equal(errs.len(), 0)

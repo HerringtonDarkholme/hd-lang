@@ -49,7 +49,7 @@ fn through[F < Fn() -> void](text: &string, f: F) -> &string:
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Read copy [$3 .at] : usize
 >   %29 = Coerce 1:usize [Identity -] : usize
->   %30 = Prim Add [%28 %29] : usize
+>   %30 = Prim Add wraps [%28 %29] : usize
 >   %31 = Store [$3 .at] %30 : ()
 >   %32 = Block - : ()
 >   %33 = Break L2 - : never
@@ -138,7 +138,7 @@ fn kept(text: &string) -> &string:
 >   %34 = If %31 [%33 -] : ()
 >   %35 = Read copy [$4 .at] : usize
 >   %36 = Coerce 1:usize [Identity -] : usize
->   %37 = Prim Add [%35 %36] : usize
+>   %37 = Prim Add wraps [%35 %36] : usize
 >   %38 = Store [$4 .at] %37 : ()
 >   %39 = Block - : ()
 >   %40 = Break L3 - : never

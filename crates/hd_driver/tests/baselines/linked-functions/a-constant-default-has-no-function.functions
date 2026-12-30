@@ -22,8 +22,8 @@ std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
 rt:panic#0
-rt:panic#1
 rt:panic_with
+rt:panic#1
 rt:release_ref
 rt:panic#2
 rt:fmt_i64

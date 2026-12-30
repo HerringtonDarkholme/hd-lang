@@ -14,7 +14,7 @@
 use std.mem.replace
 use std.ops.FnMut
 use pkg.emit.adapter
-use pkg.emit.arith.{OPERATOR, operate}
+use pkg.emit.arith.operate
 use pkg.emit.census.{Census, census, holds_blocks}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
@@ -55,7 +55,7 @@ use pkg.emit.short
 use pkg.emit.signed.DynCall
 use pkg.emit.tagmap
 use pkg.emit.text
-use pkg.emit.text.{IN_RANGE, Texts}
+use pkg.emit.text.Texts
 use pkg.emit.value
 use pkg.emit.vector
 use pkg.emit.once as onces
@@ -77,7 +77,6 @@ use pkg.emit.request.{
     OPTIMIZED,
     ORIGINS,
     READY,
-    RELEASE,
     ROOT,
     ROW_PARAMS,
     SUSPENDS,
@@ -115,12 +114,14 @@ use pkg.tir.tag
 use pkg.tir.tag.{
     COERCIONS,
     INTRINSIC_OPS,
+    IN_RANGE,
     I_CELL_FLAG,
     I_EMPTY,
     I_STR_CONCAT,
     I_STR_EQ,
     I_STR_INDEX,
     I_TAG_MAP,
+    PRIM_OP,
     TAG_NAMES,
 }
 use pkg.types.intern.{NONE, Paths}
@@ -205,12 +206,8 @@ pub struct Em:
     pub b: *Body
     pub code: Code
     pub calls: *Map[u32, Target]
-    ## Whether integer arithmetic wraps and shift counts are masked: in the
-    ## release profile, and in `std.rt`'s runtime modules
-    ## (`types.arith.release`, `module.rt.std-only`).
-    pub wraps: bool
-    ## The references read as what they name: a builtin's operands while it
-    ## runs.
+    ## The references read as what they name: the arguments by value
+    ## (`settle.hd`), and a builtin's operands while it runs.
     pub retyped: Dense[u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
     pub vals: Dense[value.Held]
@@ -525,7 +522,6 @@ pub fn new_em(link: Link) -> Em:
         b: box(Body { item: 0, kind: 0 }),
         code: new_code("", [], [], false),
         calls: box({}),
-        wraps: false,
         retyped: new_dense(),
         vals: new_dense(),
         locals: new_dense(),
@@ -770,11 +766,6 @@ impl Em:
         self.trace()
         if self.link.on(ORIGINS):
             self.name_params(&inst.args, suspending, context)
-        self.wraps = (
-            self.link.on(RELEASE)
-            || inst.name.starts_with("std/rt/")
-            || inst.name.starts_with("std/rt.")
-        )
         self.vals.clear()
         self.frame_of.clear()
         self.last_frame = (NONE, NONE, NONE)
@@ -1586,7 +1577,7 @@ impl Em:
                 return .Ok(())
             ops := self.b.record(w)
             if !ops.is_empty() && vector.is_vector(self, ops[0]):
-                return vector.prim(self, i, a & OPERATOR, &ops)
+                return vector.prim(self, i, a & PRIM_OP, &ops)
             operate(self, i, a, &ops)?
             return self.store(i)
         if t == tag.VECTOR:

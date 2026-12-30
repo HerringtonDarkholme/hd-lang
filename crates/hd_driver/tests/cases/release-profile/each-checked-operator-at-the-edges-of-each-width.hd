@@ -1,0 +1,377 @@
+# @dump: tests
+# Each checked operator at each width: the last result that fits, and the
+# first operands that panic (`types.arith.checked`, `types.arith.always`,
+# `types.arith.shift-count.debug`, `types.arith.min-division`,
+# `types.arith.min-remainder`).
+use std.meta.inline
+
+@inline(.Never)
+fn same[T](value: T) -> T:
+    value
+
+tests:
+    use std.testing.assert_equal
+
+    it("i8 fits"):
+        let (low, high, one): (i8, i8, i8) = (same(-128), same(127), same(1))
+        let root: i8 = same(11)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 121)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 6, 64)
+        assert_equal(high >> 6, 1)
+        assert_equal((one + one) ** 6, 64)
+        assert_equal(-high, low + one)
+        assert_equal(low % -one, 0)
+        assert_equal(low / one, low)
+
+    it("i8 +"):
+        let _: i8 = same(127) + 1
+
+    it("i8 -"):
+        let _: i8 = same(-128) - 1
+
+    it("i8 *"):
+        let _: i8 = same(12) * same(12)
+
+    it("i8 **"):
+        let _: i8 = same(2) ** 7
+
+    it("i8 /"):
+        let _: i8 = same(-128) / same(-1)
+
+    it("i8 unary -"):
+        let _: i8 = -same(-128)
+
+    it("i8 / by zero"):
+        let _: i8 = same(1) / same(0)
+
+    it("i8 % by zero"):
+        let _: i8 = same(1) % same(0)
+
+    it("i8 <<"):
+        let _: i8 = same(1) << same(8u32)
+
+    it("i8 >>"):
+        let _: i8 = same(1) >> same(8u32)
+
+    it("i16 fits"):
+        let (low, high, one): (i16, i16, i16) = (same(-32768), same(32767), same(1))
+        let root: i16 = same(181)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 32761)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 14, 16384)
+        assert_equal(high >> 14, 1)
+        assert_equal((one + one) ** 14, 16384)
+        assert_equal(-high, low + one)
+        assert_equal(low % -one, 0)
+        assert_equal(low / one, low)
+
+    it("i16 +"):
+        let _: i16 = same(32767) + 1
+
+    it("i16 -"):
+        let _: i16 = same(-32768) - 1
+
+    it("i16 *"):
+        let _: i16 = same(182) * same(182)
+
+    it("i16 **"):
+        let _: i16 = same(2) ** 15
+
+    it("i16 /"):
+        let _: i16 = same(-32768) / same(-1)
+
+    it("i16 unary -"):
+        let _: i16 = -same(-32768)
+
+    it("i16 / by zero"):
+        let _: i16 = same(1) / same(0)
+
+    it("i16 % by zero"):
+        let _: i16 = same(1) % same(0)
+
+    it("i16 <<"):
+        let _: i16 = same(1) << same(16u32)
+
+    it("i16 >>"):
+        let _: i16 = same(1) >> same(16u32)
+
+    it("i32 fits"):
+        let (low, high, one): (i32, i32, i32) = (same(-2147483648), same(2147483647), same(1))
+        let root: i32 = same(46340)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 2147395600)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 30, 1073741824)
+        assert_equal(high >> 30, 1)
+        assert_equal((one + one) ** 30, 1073741824)
+        assert_equal(-high, low + one)
+        assert_equal(low % -one, 0)
+        assert_equal(low / one, low)
+
+    it("i32 +"):
+        let _: i32 = same(2147483647) + 1
+
+    it("i32 -"):
+        let _: i32 = same(-2147483648) - 1
+
+    it("i32 *"):
+        let _: i32 = same(46341) * same(46341)
+
+    it("i32 **"):
+        let _: i32 = same(2) ** 31
+
+    it("i32 /"):
+        let _: i32 = same(-2147483648) / same(-1)
+
+    it("i32 unary -"):
+        let _: i32 = -same(-2147483648)
+
+    it("i32 / by zero"):
+        let _: i32 = same(1) / same(0)
+
+    it("i32 % by zero"):
+        let _: i32 = same(1) % same(0)
+
+    it("i32 <<"):
+        let _: i32 = same(1) << same(32u32)
+
+    it("i32 >>"):
+        let _: i32 = same(1) >> same(32u32)
+
+    it("i64 fits"):
+        let (low, high, one): (i64, i64, i64) = (
+            same(-9223372036854775808),
+            same(9223372036854775807),
+            same(1),
+        )
+        let root: i64 = same(3037000499)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 9223372030926249001)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 62, 4611686018427387904)
+        assert_equal(high >> 62, 1)
+        assert_equal((one + one) ** 62, 4611686018427387904)
+        assert_equal(-high, low + one)
+        assert_equal(low % -one, 0)
+        assert_equal(low / one, low)
+
+    it("i64 +"):
+        let _: i64 = same(9223372036854775807) + 1
+
+    it("i64 -"):
+        let _: i64 = same(-9223372036854775808) - 1
+
+    it("i64 *"):
+        let _: i64 = same(3037000500) * same(3037000500)
+
+    it("i64 **"):
+        let _: i64 = same(2) ** 63
+
+    it("i64 /"):
+        let _: i64 = same(-9223372036854775808) / same(-1)
+
+    it("i64 unary -"):
+        let _: i64 = -same(-9223372036854775808)
+
+    it("i64 / by zero"):
+        let _: i64 = same(1) / same(0)
+
+    it("i64 % by zero"):
+        let _: i64 = same(1) % same(0)
+
+    it("i64 <<"):
+        let _: i64 = same(1) << same(64u32)
+
+    it("i64 >>"):
+        let _: i64 = same(1) >> same(64u32)
+
+    it("u8 fits"):
+        let (low, high, one): (u8, u8, u8) = (same(0), same(255), same(1))
+        let root: u8 = same(15)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 225)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 7, 128)
+        assert_equal(high >> 7, 1)
+        assert_equal((one + one) ** 7, 128)
+
+    it("u8 +"):
+        let _: u8 = same(255) + 1
+
+    it("u8 -"):
+        let _: u8 = same(0) - 1
+
+    it("u8 *"):
+        let _: u8 = same(16) * same(16)
+
+    it("u8 **"):
+        let _: u8 = same(2) ** 8
+
+    it("u8 / by zero"):
+        let _: u8 = same(1) / same(0)
+
+    it("u8 % by zero"):
+        let _: u8 = same(1) % same(0)
+
+    it("u8 <<"):
+        let _: u8 = same(1) << same(8u32)
+
+    it("u8 >>"):
+        let _: u8 = same(1) >> same(8u32)
+
+    it("u16 fits"):
+        let (low, high, one): (u16, u16, u16) = (same(0), same(65535), same(1))
+        let root: u16 = same(255)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 65025)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 15, 32768)
+        assert_equal(high >> 15, 1)
+        assert_equal((one + one) ** 15, 32768)
+
+    it("u16 +"):
+        let _: u16 = same(65535) + 1
+
+    it("u16 -"):
+        let _: u16 = same(0) - 1
+
+    it("u16 *"):
+        let _: u16 = same(256) * same(256)
+
+    it("u16 **"):
+        let _: u16 = same(2) ** 16
+
+    it("u16 / by zero"):
+        let _: u16 = same(1) / same(0)
+
+    it("u16 % by zero"):
+        let _: u16 = same(1) % same(0)
+
+    it("u16 <<"):
+        let _: u16 = same(1) << same(16u32)
+
+    it("u16 >>"):
+        let _: u16 = same(1) >> same(16u32)
+
+    it("u32 fits"):
+        let (low, high, one): (u32, u32, u32) = (same(0), same(4294967295), same(1))
+        let root: u32 = same(65535)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 4294836225)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 31, 2147483648)
+        assert_equal(high >> 31, 1)
+        assert_equal((one + one) ** 31, 2147483648)
+
+    it("u32 +"):
+        let _: u32 = same(4294967295) + 1
+
+    it("u32 -"):
+        let _: u32 = same(0) - 1
+
+    it("u32 *"):
+        let _: u32 = same(65536) * same(65536)
+
+    it("u32 **"):
+        let _: u32 = same(2) ** 32
+
+    it("u32 / by zero"):
+        let _: u32 = same(1) / same(0)
+
+    it("u32 % by zero"):
+        let _: u32 = same(1) % same(0)
+
+    it("u32 <<"):
+        let _: u32 = same(1) << same(32u32)
+
+    it("u32 >>"):
+        let _: u32 = same(1) >> same(32u32)
+
+    it("u64 fits"):
+        let (low, high, one): (u64, u64, u64) = (same(0), same(18446744073709551615), same(1))
+        let root: u64 = same(4294967295)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 18446744065119617025)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 63, 9223372036854775808)
+        assert_equal(high >> 63, 1)
+        assert_equal((one + one) ** 63, 9223372036854775808)
+
+    it("u64 +"):
+        let _: u64 = same(18446744073709551615) + 1
+
+    it("u64 -"):
+        let _: u64 = same(0) - 1
+
+    it("u64 *"):
+        let _: u64 = same(4294967296) * same(4294967296)
+
+    it("u64 **"):
+        let _: u64 = same(2) ** 64
+
+    it("u64 / by zero"):
+        let _: u64 = same(1) / same(0)
+
+    it("u64 % by zero"):
+        let _: u64 = same(1) % same(0)
+
+    it("u64 <<"):
+        let _: u64 = same(1) << same(64u32)
+
+    it("u64 >>"):
+        let _: u64 = same(1) >> same(64u32)
+
+    it("usize fits"):
+        let (low, high, one): (usize, usize, usize) = (same(0), same(4294967295), same(1))
+        let root: usize = same(65535)
+        assert_equal(high - one + one, high)
+        assert_equal(low + one - one, low)
+        assert_equal(root * root, 4294836225)
+        assert_equal(high / one, high)
+        assert_equal(high % high, 0)
+        assert_equal(one << 31, 2147483648)
+        assert_equal(high >> 31, 1)
+        assert_equal((one + one) ** 31, 2147483648)
+
+    it("usize +"):
+        let _: usize = same(4294967295) + 1
+
+    it("usize -"):
+        let _: usize = same(0) - 1
+
+    it("usize *"):
+        let _: usize = same(65536) * same(65536)
+
+    it("usize **"):
+        let _: usize = same(2) ** 32
+
+    it("usize / by zero"):
+        let _: usize = same(1) / same(0)
+
+    it("usize % by zero"):
+        let _: usize = same(1) % same(0)
+
+    it("usize <<"):
+        let _: usize = same(1) << same(32u32)
+
+    it("usize >>"):
+        let _: usize = same(1) >> same(32u32)

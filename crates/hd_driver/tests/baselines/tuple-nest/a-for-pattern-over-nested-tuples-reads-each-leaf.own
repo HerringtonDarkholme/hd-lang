@@ -51,7 +51,7 @@ app/main/each
   %41 = Store [ptr %37] %39 : ()
   %42 = Release %41 Operation #3 : ()
   %43 = Read copy [$11] : usize
-  %44 = Prim Add [%43 1:usize] : usize
+  %44 = Prim Add overflow [%43 1:usize] : usize
   %45 = Store [*$9 .len] %44 : ()
   %46 = Break L1 - : never
   %47 = Block - : ()

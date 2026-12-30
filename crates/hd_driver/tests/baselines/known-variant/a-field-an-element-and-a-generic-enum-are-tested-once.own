@@ -36,7 +36,7 @@ pub fn field(h: Holder) -> i64:
                 .Circle(r) => r + h.weight
 >   %2 = Read copy [$1] : i64
 >   %3 = Read copy [$0 .weight] : i64
->   %4 = Prim Add [%2 %3] : i64
+>   %4 = Prim Add wraps [%2 %3] : i64
 >   %5 = Block %4 : i64
 >   %7 = Read copy [%1 as #1 .0] : i64
 >   %8 = Store [$1] %7 : ()

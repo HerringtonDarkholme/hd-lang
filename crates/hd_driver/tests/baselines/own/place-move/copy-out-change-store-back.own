@@ -70,7 +70,7 @@ fn copy_out(xs: &mut List[Big], i: usize) -> void:
 >   %93 = Block - : ()
     c.a += 1
 >   %37 = Read copy [$2 .a] : i64
->   %38 = Prim Add [%37 1:i64] : i64
+>   %38 = Prim Add wraps [%37 1:i64] : i64
 >   %39 = Store [$2 .a] %38 : ()
     xs[i] = c
 >   %40 = Read copy [$1] : usize

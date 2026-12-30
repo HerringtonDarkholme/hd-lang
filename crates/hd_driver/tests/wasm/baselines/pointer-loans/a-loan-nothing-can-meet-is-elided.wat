@@ -7,7 +7,7 @@
   (func $rename (param $p i32)
     ;; 17 |     p.set("b")
     local.get $p
-    i32.const 265 ;; &"b"
+    i32.const 231 ;; &"b"
     i32.const 1
     call $"impl Named.set"
     local.get $p

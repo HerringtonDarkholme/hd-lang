@@ -134,14 +134,14 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 >   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$10] : usize
->   %29 = Prim Sub [%27 %28] : usize
+>   %29 = Prim Sub wraps [%27 %28] : usize
 >   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$10] : usize
 >   %35 = Block - : ()
->   %36 = Prim Add [%34 1:usize] : usize
+>   %36 = Prim Add wraps [%34 1:usize] : usize
 >   %37 = Break L2 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
@@ -162,7 +162,7 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 >   %54 = Store [ptr %51] %52 : ()
 >   %55 = Release %54 Operation #3 : ()
 >   %56 = Read copy [$7] : usize
->   %57 = Prim Add [%56 1:usize] : usize
+>   %57 = Prim Add wraps [%56 1:usize] : usize
 >   %58 = Store [*$5 .len] %57 : ()
 >   %59 = Break L5 - : never
 >   %60 = Block - : ()

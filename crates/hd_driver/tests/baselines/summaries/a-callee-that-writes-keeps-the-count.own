@@ -49,7 +49,7 @@ fn prune_global(k: i64) -> i64:
 >   %3 = Read copy [$0] : i64
 >   %4 = Prim Gt [%3 0:i64] : bool
 >   %5 = Read copy [$0] : i64
->   %6 = Prim Sub [%5 1:i64] : i64
+>   %6 = Prim Sub wraps [%5 1:i64] : i64
 >   %7 = Call app/main/prune_global[] (%6) tail : i64
 >   %8 = Block %7 : i64
 >   %9 = Block 0:i64 : i64
@@ -81,7 +81,7 @@ fn ping(node: *mut Node, k: i64) -> i64:
     pong(node, k - 1)
 >   %10 = Read borrow [$0] : *mut Node
 >   %11 = Read copy [$1] : i64
->   %12 = Prim Sub [%11 1:i64] : i64
+>   %12 = Prim Sub wraps [%11 1:i64] : i64
 >   %13 = Call app/main/pong[] (%10, %12) tail : i64
 >   %14 = Retain %13 Operation operand 0 #0 : ()
 >   summary kept [] borrows [$0] writes recursive
@@ -130,7 +130,7 @@ fn through_parent(node: *mut Node) -> i64:
 >   %3 = Call app/main/prune[] (%2) : i64
 >   %4 = Retain %3 Operation operand 0 #0 : ()
 >   %5 = Read copy [*$1 .value] : i64
->   %6 = Prim Add [%3 %5] : i64
+>   %6 = Prim Add wraps [%3 %5] : i64
 >   %8 = Block %6 : i64
 >   %11 = Read copy [%0 as #1 .0] : *Node
 >   %12 = Retain %11 Value #0 : ()
@@ -154,7 +154,7 @@ fn through_alias(node: &Node) -> i64:
         .Some(left) => prune_global(0) + left.value
 >   %2 = Call app/main/prune_global[] (0:i64) : i64
 >   %3 = Read copy [*$1 .value] : i64
->   %4 = Prim Add [%2 %3] : i64
+>   %4 = Prim Add wraps [%2 %3] : i64
 >   %6 = Block %4 : i64
 >   %9 = Read copy [%0 as #1 .0] : *Node
 >   %10 = Retain %9 Value #0 : ()
@@ -185,7 +185,7 @@ fn through_a_cycle(node: *mut Node) -> i64:
 >   %3 = Call app/main/ping[] (%2, 3:i64) : i64
 >   %4 = Retain %3 Operation operand 0 #0 : ()
 >   %5 = Read copy [*$1 .value] : i64
->   %6 = Prim Add [%3 %5] : i64
+>   %6 = Prim Add wraps [%3 %5] : i64
 >   %8 = Block %6 : i64
 >   %11 = Read copy [%0 as #1 .0] : *Node
 >   %12 = Retain %11 Value #0 : ()

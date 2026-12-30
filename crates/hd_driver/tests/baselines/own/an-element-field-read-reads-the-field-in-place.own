@@ -157,12 +157,12 @@ fn use_generic(m: Members[i32], xs: List[Wrap[string]], i: usize) -> i64:
 >   %12 = Intrinsic Empty [] : ()
 >   %13 = Read copy [$2] : usize
 >   %14 = Call app/main/n_at[string] (%11, %13) : usize
->   %15 = Prim Add [%9 %14] : usize
+>   %15 = Prim Add overflow [%9 %14] : usize
 >   %16 = Ref local frame [$3] : &string
 >   %17 = Call std/text/impl string.len[] (%16) : usize
 >   %18 = LoanEnd [%16] : ()
 >   %19 = Drop [$3] : ()
->   %20 = Prim Add [%15 %17] : usize
+>   %20 = Prim Add overflow [%15 %17] : usize
 >   %21 = Prim Gt [%20 0:usize] : bool
 >   %29 = If %21 [%28 -] : ()
 >   %30 = Drop [$0] : ()

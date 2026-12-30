@@ -32,7 +32,7 @@ fn keep(photo: Photo) -> u32:
 >   %4 = LoanEnd [%2] : ()
 >   %5 = Drop [$0] : ()
 >   %6 = Prim Conv [%3] : u32
->   %7 = Prim Add [%1 %6] : u32
+>   %7 = Prim Add overflow [%1 %6] : u32
 >   %8 = Block %7 : u32
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
@@ -76,7 +76,7 @@ fn again(photo: Photo?) -> u32:
 >   %2 = Read move [$0] : Photo?
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Call app/main/width[] (%2) : u32
->   %5 = Prim Add [%1 %4] : u32
+>   %5 = Prim Add overflow [%1 %4] : u32
 >   exit sub 0 drops [$0]
 
 fn width(photo: Photo?) -> u32:
@@ -129,5 +129,5 @@ fn part(pair: Pair) -> u32:
 >   %17 = Read move [$0 .right] : Photo?
 >   %18 = Intrinsic Empty [] : ()
 >   %19 = Call app/main/width[] (%17) : u32
->   %20 = Prim Add [%16 %19] : u32
+>   %20 = Prim Add overflow [%16 %19] : u32
 >   exit sub 0 drops [$0]

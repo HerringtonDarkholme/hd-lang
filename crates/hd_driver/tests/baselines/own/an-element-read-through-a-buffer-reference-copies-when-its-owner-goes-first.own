@@ -77,7 +77,7 @@ fn kept(xs: *mut List[*mut Item]) -> i32:
 >   %47 = Scope %46 [] : usize
 >   %48 = LoanClose %42 : ()
 >   %49 = Prim Conv [%47] : i32
->   %50 = Prim Add [%40 %49] : i32
+>   %50 = Prim Add wraps [%40 %49] : i32
 >   summary kept [] borrows [$0]
 
 pub fn main() -> void $ Console:

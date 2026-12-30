@@ -37,12 +37,12 @@ impl Iterator[string] for Words:
 >   %11 = Block - : never
         self.at += 1
 >   %13 = Read copy [$9] : usize
->   %14 = Prim Add [%13 1:usize] : usize
+>   %14 = Prim Add wraps [%13 1:usize] : usize
 >   %15 = Store [*$0 .at] %14 : ()
         .Some(self.items[self.at - 1])
 >   %16 = Block - : ()
 >   %17 = Read copy [*$0 .at] : usize
->   %18 = Prim Sub [%17 1:usize] : usize
+>   %18 = Prim Sub wraps [%17 1:usize] : usize
 >   %19 = Store [$2] %18 : ()
 >   %20 = Read copy [$2] : usize
 >   %21 = Store [$7] %20 : ()
@@ -118,7 +118,7 @@ fn user_cursor(words: Words) -> usize:
 >   %12 = Break L1 %11 : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
->   %15 = Prim Add [%9 %14] : usize
+>   %15 = Prim Add wraps [%9 %14] : usize
 >   %16 = Store [$1] %15 : ()
     n
 >   %34 = Read copy [$1] : usize
@@ -185,7 +185,7 @@ fn twice(xs: List[string]) -> usize:
 >   %34 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%33, 1:usize) : Ptr[string]
 >   %35 = Store [$2 .front] %34 : ()
 >   %36 = Read copy [$2 .remaining] : usize
->   %37 = Prim Sub [%36 1:usize] : usize
+>   %37 = Prim Sub wraps [%36 1:usize] : usize
 >   %38 = Store [$2 .remaining] %37 : ()
 >   %39 = Read copy [$17] : Ptr[string]
 >   %40 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%39) : &string
@@ -217,7 +217,7 @@ fn twice(xs: List[string]) -> usize:
 >   %51 = Break L6 %50 : never
 >   %52 = Block - : usize
 >   %53 = Scope %52 [] : usize
->   %54 = Prim Add [%47 %53] : usize
+>   %54 = Prim Add wraps [%47 %53] : usize
 >   %55 = Store [$1] %54 : ()
     for x in &xs:
 >   %70 = Ref local frame [$0] : &List[string]
@@ -255,7 +255,7 @@ fn twice(xs: List[string]) -> usize:
 >   %102 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%101, 1:usize) : Ptr[string]
 >   %103 = Store [$5 .front] %102 : ()
 >   %104 = Read copy [$5 .remaining] : usize
->   %105 = Prim Sub [%104 1:usize] : usize
+>   %105 = Prim Sub wraps [%104 1:usize] : usize
 >   %106 = Store [$5 .remaining] %105 : ()
 >   %107 = Read copy [$10] : Ptr[string]
 >   %108 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%107) : &string
@@ -287,7 +287,7 @@ fn twice(xs: List[string]) -> usize:
 >   %119 = Break L2 %118 : never
 >   %120 = Block - : usize
 >   %121 = Scope %120 [] : usize
->   %122 = Prim Add [%115 %121] : usize
+>   %122 = Prim Add wraps [%115 %121] : usize
 >   %123 = Store [$1] %122 : ()
     n
 >   %138 = Read copy [$1] : usize

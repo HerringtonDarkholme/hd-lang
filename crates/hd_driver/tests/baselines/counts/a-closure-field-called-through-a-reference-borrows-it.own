@@ -32,7 +32,7 @@ impl Mapper:
 >   local $0 self: &mut Mapper [param read]
 >   local $1 x: i32 [param read]
 >   %0 = Read copy [*$0 .calls] : i32
->   %1 = Prim Add [%0 1:i32] : i32
+>   %1 = Prim Add wraps [%0 1:i32] : i32
 >   %2 = Store [*$0 .calls] %1 : ()
 >   %6 = Block %5 : i32
         (self.transform)(x)

@@ -40,7 +40,7 @@ app/main/scoped
   %32 = Retain %30 Operation operand 1 #0 : ()
   %33 = Drop [%28] : ()
   %34 = Drop [%26] : ()
-  %35 = Prim Add [%25 %30] : usize
+  %35 = Prim Add wraps [%25 %30] : usize
   %36 = Read borrow [$2 .action] : closure fn() -> ()
   %37 = CallValue %36 [] : ()
   %38 = Retain %37 Operation row #0 : ()

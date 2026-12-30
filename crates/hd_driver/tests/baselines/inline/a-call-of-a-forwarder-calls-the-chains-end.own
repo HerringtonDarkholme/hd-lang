@@ -18,7 +18,7 @@ trait Scale:
 > app/main/Scale.scale
 >   local $0 x: i32 [param read]
 >   %0 = Read copy [$0] : i32
->   %1 = Prim Mul [%0 5:i32] : i32
+>   %1 = Prim Mul wraps [%0 5:i32] : i32
 >   %2 = Block %1 : i32
 >   summary kept []
 
@@ -32,7 +32,7 @@ fn target(x: i32) -> i32:
 > app/main/target
 >   local $0 x: i32 [param read]
 >   %0 = Read copy [$0] : i32
->   %1 = Prim Mul [%0 3:i32] : i32
+>   %1 = Prim Mul wraps [%0 3:i32] : i32
 >   %2 = Block %1 : i32
 >   summary kept []
 
@@ -108,7 +108,7 @@ fn scaled(x: i32) -> i32:
 >   %0 = Read copy [$0] : i32
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read copy [$1] : i32
->   %3 = Prim Mul [%2 5:i32] : i32
+>   %3 = Prim Mul wraps [%2 5:i32] : i32
 >   %4 = Break L0 %3 : never
 >   %5 = Block - : i32
 >   %6 = Scope %5 [] : i32
@@ -178,7 +178,7 @@ pub fn main!() -> void $ Console + Args:
 >   %44 = Read copy [$2] : i32
 >   %45 = Store [$3] %44 : ()
 >   %46 = Read copy [$3] : i32
->   %47 = Prim Mul [%46 5:i32] : i32
+>   %47 = Prim Mul wraps [%46 5:i32] : i32
 >   %48 = Break L0 %47 : never
 >   %49 = Block - : i32
 >   %50 = Scope %49 [] : i32

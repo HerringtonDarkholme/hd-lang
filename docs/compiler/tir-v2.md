@@ -69,8 +69,9 @@ from types and use sites. The ownership passes keep those marks
   sub-body.
 - **One job per component.** The driver sends the inlined bodies to the optimizer
   stage (`selfhost/src/program/job.hd`), which runs the passes, the proofs,
-  the selects, the verifier, elaboration, the SIMD legalization and the tail
-  marks on it and returns the owned body. The stage asks the driver for a
+  the selects, the verifier, elaboration, the SIMD legalization, the
+  arithmetic's modes and the tail marks on it and returns the owned body.
+  The stage asks the driver for a
   layout, signature or summary fact the first time a body needs it
   (`crates/hd_driver/src/opt_answers.rs`) and keeps the answer. `HD_WORK`'s
   `stage_fuel` counts the instructions a stage runs, the same on every

@@ -32,7 +32,7 @@ pub fn sides(x: &Shape) -> i64:
                 .Rect(a, b) => a + b
 >   %2 = Read copy [$1] : i64
 >   %3 = Read copy [$2] : i64
->   %4 = Prim Add [%2 %3] : i64
+>   %4 = Prim Add wraps [%2 %3] : i64
 >   %5 = Block %4 : i64
 >   %7 = Read copy [*%1] : Shape
 >   %8 = Read copy [*%1 as #2 .0] : i64

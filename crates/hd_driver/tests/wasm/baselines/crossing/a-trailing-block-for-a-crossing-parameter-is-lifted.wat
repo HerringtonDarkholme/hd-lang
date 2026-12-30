@@ -349,13 +349,13 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1124 ;; &"a"
+      i32.const 1088 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1125 ;; &"b"
+      i32.const 1089 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -399,7 +399,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t6
-      i32.const 1126 ;; &"c"
+      i32.const 1090 ;; &"c"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -465,7 +465,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t11
       local.get $t3
-      i32.const 1127 ;; &" "
+      i32.const 1091 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t11
@@ -675,7 +675,7 @@
       local.set $words.len
       i32.const 1
       local.set $words.buffer.ptr
-      i32.const 1072 ;; &vtable[wire#1]
+      i32.const 1036 ;; &vtable[wire#1]
       local.tee $words.buffer.ptr
       local.tee $words.buffer.capacity
       call $retain_known

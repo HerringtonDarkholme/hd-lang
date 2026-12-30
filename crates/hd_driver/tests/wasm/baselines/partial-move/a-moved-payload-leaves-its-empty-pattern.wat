@@ -13,9 +13,9 @@
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $second (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $b.0 i32) (local $b.1 i32)
     ;; 28 |     match two():
-    i32.const 384 ;; &"a"
+    i32.const 344 ;; &"a"
     i32.const 1
-    i32.const 385 ;; &"b"
+    i32.const 345 ;; &"b"
     i32.const 1
     local.set $t0
     local.set $t1
@@ -131,9 +131,9 @@
   )
   (func $two (result i32 i32 i32 i32)
     ;; 17 |     .Both("a", "b")
-    i32.const 384 ;; &"a"
+    i32.const 344 ;; &"a"
     i32.const 1
-    i32.const 385 ;; &"b"
+    i32.const 345 ;; &"b"
     i32.const 1
   )
   (func $from_speaker (result i32 i32) (local $g.1 i32) (local $g.0 i32)
@@ -184,20 +184,20 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $t0
-    i32.const 384 ;; &"a"
+    i32.const 344 ;; &"a"
     i32.store $heap
     local.get $t0
     i32.const 1
     i32.store $heap offset=4
     i32.const 1
     local.get $t0
-    i32.const 344 ;; &vtable[rt:dyn_slot]
+    i32.const 308 ;; &vtable[rt:dyn_slot]
   )
   (func $first (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $a.0 i32) (local $a.1 i32)
     ;; 23 |     match two():
-    i32.const 384 ;; &"a"
+    i32.const 344 ;; &"a"
     i32.const 1
-    i32.const 385 ;; &"b"
+    i32.const 345 ;; &"b"
     i32.const 1
     local.set $t0
     local.set $t1
@@ -216,7 +216,7 @@
           local.set $a.0
           i32.const 0
           local.set $t2
-          i32.const 360
+          i32.const 320
           local.set $t3
           br 0
     ;; 23 |     match two():

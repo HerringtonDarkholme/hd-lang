@@ -34,7 +34,7 @@ fn read_copy(r: &User) -> usize:
 >   %13 = Break L0 %12 : never
 >   %14 = Block - : usize
 >   %15 = Scope %14 [] : usize
->   %16 = Prim Add [%8 %15] : usize
+>   %16 = Prim Add wraps [%8 %15] : usize
 >   summary kept []
 
 fn reset(r: &mut User, s: string) -> void:
@@ -51,7 +51,7 @@ fn reset(r: &mut User, s: string) -> void:
 >   %9 = Block - : ()
     r.n += 1
 >   %6 = Read copy [*$0 .n] : i32
->   %7 = Prim Add [%6 1:i32] : i32
+>   %7 = Prim Add wraps [%6 1:i32] : i32
 >   %8 = Store [*$0 .n] %7 : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
