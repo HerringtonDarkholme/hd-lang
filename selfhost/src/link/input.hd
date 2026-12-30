@@ -31,6 +31,9 @@ pub struct Shim:
 
 pub struct Input:
     pub memory64: bool = false
+    ## The runtime's functions are for the native engine, as the instances' are
+    ## (`pkg.emit.direct`).
+    pub native: bool = false
     pub optimized: bool = false
     ## What an optimized build for this engine wants (`Settings` of
     ## `pkg.wasm_opt.module`): a count's fast path in place, and a sum for a

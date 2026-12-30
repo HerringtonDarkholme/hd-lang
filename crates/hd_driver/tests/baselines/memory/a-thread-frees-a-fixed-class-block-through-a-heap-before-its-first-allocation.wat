@@ -76,9 +76,9 @@
       local.get $t1
       local.get $t2
       i32.store $heap offset=640
-      return
+    else
+      local.get $t2
+      call $free_block
     end
-    local.get $t2
-    call $free_block
   )
 )

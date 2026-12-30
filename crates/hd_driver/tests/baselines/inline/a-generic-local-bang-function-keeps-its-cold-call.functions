@@ -230,10 +230,10 @@ rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:panic#2
 rt:frame_ensure
 rt:cancel_child
 rt:frame#1
+rt:panic#2
 rt:str
 rt:retain_known
 rt:frame#2

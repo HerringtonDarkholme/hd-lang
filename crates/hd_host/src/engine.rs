@@ -37,6 +37,10 @@ pub struct EngineConfig {
     /// (`Config::consume_fuel`), so that a stage's work can be reported
     /// (`HD_WORK`'s `stage_fuel`). It is in the same key.
     pub metered: bool,
+    /// Whether the modules are what hd's own link wrote for this engine
+    /// (`Config::linked`): then a function may be in hd's low-level IR. A Wasm
+    /// file has no such function, and one that has is refused.
+    pub linked: bool,
 }
 
 impl EngineConfig {
@@ -63,6 +67,7 @@ impl Default for EngineConfig {
             epochs: true,
             profiler: hd_run::NativeProfiler::from_env(),
             metered: false,
+            linked: false,
         }
     }
 }
@@ -323,6 +328,7 @@ pub fn engine_config(config: EngineConfig) -> hd_engine::Config {
     let mut c = hd_engine::Config::new();
     c.epoch_interruption(config.epochs)
         .consume_fuel(config.metered)
+        .linked(config.linked)
         // A panic report lists every frame (cli.test.report.frame). A frame
         // takes at least 16 bytes of the Wasm stack, so this bound drops none.
         // A backtrace is taken only on a trap, into a vector of this capacity.

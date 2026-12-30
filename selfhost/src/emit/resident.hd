@@ -3,9 +3,7 @@
 ## rustc's coroutine lowering maps a saved local to a field; the others stay
 ## Wasm locals. Before there is a frame the slots lie on the local stack.
 ##
-## Cost: one liveness query, a pass over the blocks past the resume and one
-## for each loop around it, then one rewrite of the body.
-use std.collections.Heap
+## Cost: one rewrite of the body.
 use std.mem.replace
 use pkg.emit.code.{HEAP, V128, vector_load, vector_store}
 use pkg.emit.op
@@ -13,8 +11,6 @@ use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.susp.{FRAME, LOAD_ALL, SPILL_BASE}
 use pkg.wasm_opt.ins.remap
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.cfg.cfg
-use pkg.wasm_opt.sets.{EMPTY, Sets, sets}
 
 ## A saved local: itself, its offset in the frame, and its class.
 pub type Saved = (u32, u32, u8)
@@ -49,65 +45,6 @@ pub fn save_area(vals: &List[u8], kept: &List[bool], start: u32) -> (List[Saved]
         out.push((u32(l), at, vals[l]))
         at += size
     (out, (at + 7) / 8 * 8)
-
-## The set a path's writes are, and what every path to a block wrote.
-fn meet(s: &mut Sets, slot: &mut List[u32?], at: usize, w: u32) -> void:
-    slot[at] = match slot[at]:
-        .Some(known) => .Some(s.intersection(known, w))
-        .None => .Some(w)
-
-## Which locals a run from just after instruction `at` may read before it
-## writes them; `.None` when the body's branches are not analysed.
-##
-## A local is live there exactly when some block reads it first while some
-## path to that block leaves it unwritten. One forward pass over the blocks
-## carries what every path to each wrote, met by intersection. A backedge
-## of a loop past `at` brings nothing new (Graham and Wegman 1976); a loop
-## around `at` is walked once more from its header, the innermost first.
-pub fn live_after(f: &Func, at: usize) -> List[bool]?:
-    let g = cfg(f)?
-    n := g.blocks()
-    let mut s = sets()
-    let mut live: List[bool] = List::filled(f.params.len() + f.locals.len(), false)
-    let mut seeds: List[u32?] = List::filled(n, .None)
-    let mut headers: Heap[u32] = Heap::new()
-    let mut source: (usize, usize, u32)? = .Some((usize(g.block_of(at)), at + 1, EMPTY))
-    while true:
-        let .Some((first, from, entry)) = source else:
-            break
-        let mut written: List[u32?] = List::filled(n, .None)
-        written[first] = .Some(entry)
-        for p in first..n:
-            let .Some(now) = written[p] else:
-                continue
-            let w = now
-            for k in (if p == first: from else: g.starts[p])..g.end(p):
-                match &f.body[k]:
-                    .Op(o) =>
-                        l := u32(o.a)
-                        if o.code == op.LOCAL_GET:
-                            if !live[usize(l)]:
-                                live[usize(l)] = !s.contains(w, l)
-                        else if o.code == op.LOCAL_SET || o.code == op.LOCAL_TEE:
-                            w = s.insert(w, l)
-                    _ => pass
-            for e in g.first[p]..g.first[p + 1]:
-                t := usize(g.succs[e])
-                if t > p:
-                    meet(&mut s, &mut written, t, w)
-                else if t < first || t == first && from != g.starts[first]:
-                    # A backedge of a loop around the source.
-                    if seeds[t].is_none():
-                        headers.push(u32(t))
-                    meet(&mut s, &mut seeds, t, w)
-        # The latest header first: it sees each of its seeds final.
-        source = match headers.pop():
-            .Some(t) =>
-                match seeds[usize(t)]:
-                    .Some(seed) => .Some((usize(t), g.starts[usize(t)], seed))
-                    .None => .None
-            .None => .None
-    .Some(live)
 
 fn put(out: &mut List[Ins], o: Op) -> void:
     out.push(.Op(o))
@@ -264,38 +201,6 @@ tests:
         let (none, empty) = save_area(&[I32], &[false], 28)
         assert_equal(none.len(), 0)
         assert_equal(empty, 32)
-
-    it("keeps what a resume may read before it writes it"):
-        let mut code = new_code("line", [I32, I32, I32, I32], [], false)
-        read(&mut code, 0)
-        at := code.f.body.len()
-        code.op(LOAD_ALL)
-        write(&mut code, 1)
-        read(&mut code, 1)
-        read(&mut code, 2)
-        # Only one arm writes local 3 before the read.
-        code.get(2)
-        code.block(op.IF)
-        write(&mut code, 3)
-        code.op(op.END)
-        read(&mut code, 3)
-        assert_equal(live_after(&code.f, at), .Some([false, false, true, true]))
-
-    it("carries a loop's reads back to the resume inside it"):
-        let mut code = new_code("loop", [I32, I32, I32, I32], [], false)
-        read(&mut code, 0)
-        code.block(op.LOOP)
-        # Read before the resume, on the next round.
-        read(&mut code, 1)
-        # Written before every read of the next round.
-        write(&mut code, 3)
-        at := code.f.body.len()
-        code.op(LOAD_ALL)
-        read(&mut code, 2)
-        code.get(2)
-        code.op1(op.BR_IF, 0)
-        code.op(op.END)
-        assert_equal(live_after(&code.f, at), .Some([false, true, true, false]))
 
     it("loads each saved local once in a body that never waits"):
         let mut code = new_code("initial", [I32, I32], [], false)

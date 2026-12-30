@@ -99,6 +99,13 @@ pub fn open(em: &mut Em) -> Result[void, string]:
 pub fn any(em: &Em) -> bool:
     !em.borrows.plan.loans.is_empty()
 
+## The Wasm locals that hold the function's loans, which a wait keeps.
+pub fn kept(em: &Em) -> List[u32]:
+    let mut out = em.borrows.held.clone()
+    out.extend(em.borrows.active.clone())
+    out.extend(em.borrows.own.clone())
+    out.filter(fn(l): *l != NONE)
+
 # Accesses.
 
 ## Before instruction `i`: the checks of the objects that it crosses.

@@ -1,0 +1,4 @@
+## What a function that suspends keeps while it waits, decided on TIR for every
+## backend: rustc's coroutine transform makes the same table on MIR, its
+## suspension points and the locals that are live over them.
+pub use self.{cases, check, live, points, uses}

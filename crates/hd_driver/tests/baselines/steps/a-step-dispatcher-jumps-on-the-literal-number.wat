@@ -24,7 +24,7 @@
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 97 funcref))
-  (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t0 i32)
+  (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $n i32) (local $t0 i32)
     ;; ...
     block
       block
@@ -35,7 +35,7 @@
               block
                 ;; ...
     ;; 21 |     println(got)
-                local.get $provider1.vtable
+                local.get $n
                 local.get $t0
                 i32.load $heap
                 local.get $t0

@@ -279,9 +279,9 @@ fn program(checked: bool) -> Program:
         const_inits: [ConstInit { key: key(51), val: I32, bits: 7, reset: true }],
     }
 
-pub fn main() -> ExitCode $ Console:
+fn programs() -> List[(string, Program)]:
     wide := StoredBinding { vals: [I64, I64], counted: .Address(0, false), slot: .None }
-    programs := [
+    [
         ("wasm32", program(false)),
         (
             "wasm64",
@@ -303,7 +303,56 @@ pub fn main() -> ExitCode $ Console:
         ("threads", Program { ...program(false), threads: true, wakers: true, cancellable: true }),
         ("checked", program(true)),
     ]
-    for (name, p) in &programs:
+
+pub fn main() -> ExitCode $ Console:
+    for (name, p) in &programs():
         if !show(&name, build(p)):
             return ExitCode(1)
     ExitCode(0)
+
+tests:
+    use pkg.emit.rt.helper
+    use pkg.emit.unit.{LOW, Unit}
+    use pkg.low.stored.restored
+    use std.testing.{assert, assert_equal}
+
+    # What is wrong with the unit's function in the low-level IR, or `.None` if it
+    # is still in Wasm.
+    fn wrong(unit: &Unit) -> string??:
+        packed := unit.main.packed.as_ref()?
+        if packed.bytes[1] != LOW:
+            return .None
+        # How many bytes follow, and the names of its stack.
+        let at: usize = 2
+        for _ in 0..2:
+            while packed.bytes[at] >= 0x80:
+                at += 1
+            at += 1
+        .Some(restored(&packed.bytes, at).verify())
+
+    it("the runtime's functions for the native backend are well formed"):
+        for (name, p) in programs():
+            if p.memory64:
+                continue
+            p = Program { ...p, native: true }
+            let mut all = roots(&p)
+            for h in [
+                Helper.ReleaseDrain,
+                .FreeClassLoaded,
+                .AllocClass(2, 32),
+                .CycleTrace,
+                .CycleRelease,
+                .CycleFree,
+            ]:
+                all.push(("", h))
+            let low: u32 = 0
+            for (_, h) in &all:
+                match wrong(&helper(&h, &p)):
+                    .Some(why) =>
+                        assert_equal(
+                            (name.clone(), h.clone(), why),
+                            (name.clone(), h.clone(), .None),
+                        )
+                        low += 1
+                    .None => pass
+            assert(low > 25)

@@ -1,0 +1,46 @@
+# fixture-runtime-profile: pending-tick
+# test: a reference in a suspending closure names its captured copy or a local, and ends neither
+# expect-stdout: local local j0 captured
+# expect-stdout: captured local j0 captured
+# expect-stdout: captured captured
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Item:
+    name: string
+
+fn read!(item: &Item) -> string $ Tick:
+    $.use(Tick).tick!(item.name)
+    item.name
+
+fn start(captured: bool) -> Suspend[string] $ Tick:
+    item := Item { name: "capt" + "ured" }
+    run := fn!() -> string $ Tick:
+        other := Item { name: "lo" + "cal" }
+        let mut chosen: &Item = &other
+        if captured:
+            chosen = &item
+        first := read!(chosen)
+        chosen = &other
+        junk := [for k in 0..9 => "j${k}"]
+        second := read!(chosen)
+        "$first $second ${junk[0]} ${read!(&item)}"
+    run()
+
+fn select(captured: bool) -> Suspend[string] $ Tick:
+    item := Item { name: "capt" + "ured" }
+    run := fn!() -> string $ Tick:
+        other := Item { name: "lo" + "cal" }
+        chosen := if captured: &item else: &other
+        "${read!(chosen)} ${read!(&item)}"
+    run()
+
+pub fn main!() -> void $ Console + Tick:
+    first := start(false)
+    println(first!())
+    second := start(true)
+    println(second!())
+    _ := start(true)
+    third := select(true)
+    println(third!())

@@ -8,9 +8,9 @@ use pkg.mono.program.{Collected, Target}
 use pkg.mono.scans.{Known, Scanned, scans, write_scans}
 use pkg.mono.table_env.{Sig, TableEnv, Tables, table_env}
 use pkg.mono.type_depth.{closed_types, depths}
-use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, L_PARAM, READ_COPY}
+use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, ELABORATED, KIND_INIT, L_PARAM, Place, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{CALL_VALUE, C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, ITEM_REF, NEW_TUPLE}
+use pkg.tir.tag.{CALL_VALUE, C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, ITEM_REF, NEW_TUPLE, READ, STORE}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, I32, Pool, STRING, VOID, new_pool}
 
@@ -25,7 +25,10 @@ pub fn program() -> Program:
 
 impl Program:
     pub fn def(&mut self, name: string) -> u32:
-        d := self.paths.item("app", "main", name)
+        self.def_in("main", name)
+
+    pub fn def_in(&mut self, module: string, name: string) -> u32:
+        d := self.paths.item("app", module, name)
         self.defs.push(d)
         d
 
@@ -102,12 +105,16 @@ impl Program:
 
     ## What collection gives from `entry`.
     pub fn run(self, entry: u32) -> (Result[Collected, Stop], *mut Pool, *mut Paths):
-        let (out, pool, paths, _) = self.gathered(entry)
+        let (out, pool, paths, _) = self.gathered(Roots { entry: .Some(entry) })
         (out, pool, paths)
+
+    ## What collection gives from `roots`.
+    pub fn from(self, roots: Roots) -> Collected:
+        self.gathered(roots)._0.unwrap()
 
     ## That, and the links of its instances.
     pub fn linked(self, entry: u32) -> (*mut Collected, Links):
-        let (out, pool, _, env) = self.gathered(entry)
+        let (out, pool, _, env) = self.gathered(Roots { entry: .Some(entry) })
         c := match out:
             .Ok(c) => box(c)
             .Err(e) => panic("${debug(&e)}")
@@ -116,14 +123,13 @@ impl Program:
 
     fn gathered(
         self,
-        entry: u32,
+        roots: Roots,
     ) -> (Result[Collected, Stop], *mut Pool, *mut Paths, *dyn ProgramEnv):
         pool := box(self.pool)
         paths := box(self.paths)
         made := table_env(paths, &self.defs, self.tables)
         let env: *dyn ProgramEnv = made
         let planner: *dyn Planner = made
-        roots := Roots { entry: .Some(entry) }
         out := collect(pool, paths, env, planner, &roots, 32)
         (out.map_err(fn(why): why.stop), pool, paths, env)
 
@@ -131,6 +137,25 @@ pub fn finished(b: TirBuilder, root: u32) -> Body:
     match b.finish(root, &[], &[]):
         .Ok(body) => body
         .Err(errs) => panic(errs[0].what)
+
+## An init that gives each binding of `own` what one of `read` holds, or 7, and
+## with `calls` calls that.
+pub fn stores(def: u32, own: &List[u32], read: &List[u32], calls: u32? = .None) -> Body:
+    i := u32(I32)
+    let mut b = builder(def, KIND_INIT)
+    root := b.open_block()
+    match calls:
+        .Some(f) => _ := b.call(&.Item(f, EMPTY_LIST), &[], &.None, VOID, 1)
+        .None => pass
+    for (k, binding) in own.iter().enumerate():
+        v := match read.get(k):
+            .Some(from) => b.read_global(from, READ_COPY, i, 1)
+            .None => b.const_value(i, 7)
+        to := b.place(&Place { root: .Global(*binding, i), proj: [] })
+        _ := b.emit(STORE, to, v, VOID, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    b.body.phase = ELABORATED
+    finished(b, end)
 
 ## `main` calls `id` at each of `args`, one constant of each type.
 pub fn calls_of(main: u32, id: u32, lists: &List[(u32, u32)]) -> Body:

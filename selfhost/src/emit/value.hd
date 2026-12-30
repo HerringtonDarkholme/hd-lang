@@ -281,8 +281,6 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
         return cell.set_part(em, i, l, &path, v)
     ls := em.local(l)?
     if proj.is_empty():
-        if v != NONE && em.owned_refs.contains_key(&v):
-            em.owned_locals[l] = true
         if v == NONE:
             return .Ok(())
     if em.diverges(v):

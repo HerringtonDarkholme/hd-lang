@@ -1,4 +1,6 @@
 pub use self.{
+    blocks,
+    build,
     call,
     func,
     host,
@@ -11,5 +13,6 @@ pub use self.{
     text,
     variant,
     vector,
+    wasm,
     wide,
 }

@@ -30,9 +30,16 @@ pub struct Options {
     pub counts: bool,
     /// Whether code records how often each part of it runs.
     pub records: bool,
+    /// Whether the module is what hd's own link wrote for this engine, whose
+    /// function may be in hd's low-level IR ([`LOW`]) and not in Wasm.
+    pub linked: bool,
     /// How many threads compile, at most.
     pub threads: usize,
 }
+
+/// What the body of a function in hd's low-level IR starts with
+/// (`pkg.emit.direct`): no locals, and an opcode that Wasm does not have.
+const LOW: [u8; 2] = [0, 0xFF];
 
 /// The code of a module, which runs at any address.
 #[derive(Default)]
@@ -194,7 +201,7 @@ fn translated(
             let Some(part) = lock(&left).next() else {
                 return;
             };
-            if let Err(why) = part.validate(wasm) {
+            if let Err(why) = part.validate(wasm, options.linked) {
                 lock(&error).get_or_insert(why);
             }
         }

@@ -102,13 +102,13 @@ use pkg.tir.body.{
     Proj,
     READ_BORROW,
     READ_MODE,
-    READ_MOVE,
     RETURN_BORROWED,
     RETURN_CANCELLED,
     is_const,
 }
 use pkg.tir.count.{boundary, drop_reason, starts}
 use pkg.tir.tag
+use pkg.tir.topo.is_await
 use pkg.tir.tag.{
     COERCIONS,
     INTRINSIC_OPS,
@@ -187,8 +187,6 @@ pub enum Task:
     Tested(cond: u32, to: u32)
     ## The end of a cleanup suite that holds a bang call.
     Unshield
-    ## The end of `RefDyn` `i`, whose block `blk` made the trait value.
-    Referred(i: u32, blk: u32)
 
 ## The emitter of one link, and the state of the function being emitted.
 pub struct Em:
@@ -244,8 +242,6 @@ pub struct Em:
     pub loans: Dense[bool]
     ## The arguments that a call through a value ends.
     pub ended: Dense[Ended]
-    pub owned_refs: Dense[bool]
-    pub owned_locals: Dense[bool]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Dense[Lazy]
     ## `Read [ptr %p]` instructions whose value is immediately dropped in place.
@@ -274,11 +270,12 @@ pub struct Em:
     ## How many statements of its root block ran at the function's entry
     ## (`closure.enter`, then `provider.enter`).
     pub prologue: u32
-    ## The captures whose storage is their field, each at its offset in the
-    ## environment; the frame's one area for the images calls pass as
-    ## environments; the area of the next call alone, its address and its size;
-    ## and whether the frame holds an object a call may read.
-    pub captured: Map[u32, u32]
+    ## The captures whose storage is their field, each at an offset past the
+    ## address in a local, of the environment or the function's frame; the frame's
+    ## one area for the images calls pass as environments; the area of the next call
+    ## alone, its address and its size; and whether the frame holds an object a call
+    ## may read.
+    pub captured: Map[u32, (u32, u32)]
     pub spill: u32?
     pub call_area: (u32, u32)?
     pub pinned: bool
@@ -536,8 +533,6 @@ pub fn new_em(link: Link) -> Em:
         moved: new_dense(),
         loans: new_dense(),
         ended: new_dense(),
-        owned_refs: new_dense(),
-        owned_locals: new_dense(),
         lazies: new_dense(),
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
@@ -625,7 +620,7 @@ fn lowers(t: u8) -> bool:
         || t == tag.OWN_LOANS
         || t == tag.IS
         || t == tag.GUARD
-        || susp.is_point(t)
+        || is_await(t)
     )
 
 impl Em:
@@ -696,8 +691,11 @@ impl Em:
         root := self.b.sub_root[usize(self.sub)]
         suspending := self.census.framed[usize(self.sub)]
         gives_there := self.sub == 0 && self.census.gives_there
-        let mut state = susp.plan(self, root)
-        points := !state.states.is_empty()
+        let mut state = Susp.none()
+        match self.b.suspends.get(usize(self.sub)):
+            .Some(plan) => state.plan = plan
+            .None => pass
+        points := suspending && state.plan.waits()
         let ret = inst.ret
         let mut plocals = self.facts.params.clone()
         address := if self.link.on(WASM64): I64 else: I32
@@ -711,9 +709,6 @@ impl Em:
         if suspending:
             params.push(address)
             state.on = true
-        else:
-            state.states = {}
-            state.ranges = {}
         self.susp = state
         cell.plan(self, suspending && points)?
         self.locals.clear()
@@ -765,8 +760,6 @@ impl Em:
         self.moved.clear()
         self.loans.clear()
         self.ended.clear()
-        self.owned_refs.clear()
-        self.owned_locals.clear()
         self.lazies.clear()
         self.pointed_drops.clear()
         self.entered = []
@@ -775,13 +768,16 @@ impl Em:
         let mut arrivals = plocals.clone()
         if self.sub != 0:
             arrivals.extend(closure.arrivals(self))
-        if suspending && points && indirect.holds_any(self, &arrivals):
+        self.captured = {}
+        names := suspending && self.sub != 0 && !closure.named(self).is_empty()
+        if suspending && points && (names || indirect.holds_any(self, &arrivals)):
             susp.keep_blocks(self)
         indirect.open(self)?
+        if names:
+            closure.keep_named(self)?
         if suspending:
             susp.keep_arrivals(self, &arrivals)?
         loan.open(self)?
-        self.captured = {}
         self.prologue = 0
         self.spill = .None
         self.call_area = .None
@@ -822,6 +818,8 @@ impl Em:
         framed := !suspending || points
         if framed:
             indirect.take_params(self, &arrivals)?
+            if names:
+                closure.lay_named(self)?
         if self.counting:
             own.enter(self)?
             cell.box_params(self, root)?
@@ -832,6 +830,8 @@ impl Em:
             self.code.op(op.END)
             if !framed:
                 indirect.take_params(self, &arrivals)?
+                if names:
+                    closure.lay_named(self)?
             if self.counting:
                 susp.hold_referents(self, &plocals)?
         provider.enter(self, root)?
@@ -1435,7 +1435,6 @@ impl Em:
                     self.push(cond)?
                     self.code.set(to)
                 .Guarded(i, to) => self.guarded(i, to)?
-                .Referred(i, blk) => dyn_value.own_made(self, i, self.b.b[usize(blk)], blk)
                 .Known(to, value) =>
                     self.code.i32(value)
                     self.code.set(to)
@@ -1598,7 +1597,7 @@ impl Em:
             # A cleanup suite is a forbidden context
             # (`req.drive.block-on.indirect`). One that holds a bang call is
             # shielded instead, and that call is refused where it is lowered.
-            if w == NONE && self.susp.bangs.contains_key(&i):
+            if w == NONE && self.susp.plan.bangs.contains_key(&i):
                 self.susp.shield += 1
                 self.work.push(.Unshield)
             else if w == NONE:
@@ -1683,7 +1682,7 @@ impl Em:
             self.work.push(.Tested(a, to))
             self.enter(a, a)
             return .Ok(())
-        if susp.is_point(t):
+        if is_await(t):
             return susp.await(self, i, a, w)
         if t == tag.IS:
             self.comp(a, 0)?
@@ -1694,8 +1693,6 @@ impl Em:
         if t == tag.OWN_LOANS:
             return .Ok(())
         if t == tag.REF_DYN:
-            if a != NONE:
-                self.work.push(.Referred(i, a))
             self.enter(a, i)
             return .Ok(())
         if t == tag.REF_IDENTITY:
@@ -1749,10 +1746,7 @@ impl Em:
             if kind == tag.C_ROW_ADAPT:
                 return closure.adapt_row(self, i, a)
             if self.b.same_value_coercion(at):
-                own.same_value(self, i, a)?
-                if kind == tag.C_PROVIDER_AS_REF:
-                    dyn_value.own_made(self, i, a, i)
-                return .Ok(())
+                return own.same_value(self, i, a)
             return .Err("Coerce ${COERCIONS[usize(kind)]}")
         # `Unreachable`, the last tag [`lowers`] takes.
         self.code.op(op.UNREACHABLE)
@@ -1857,8 +1851,6 @@ impl Em:
 
     ## `Read [$l]`: a borrow only parts are read of is the local's own locals.
     fn local_read(&mut self, i: u32, l: u32, mode: u32) -> Result[void, string]:
-        if mode == READ_MOVE:
-            own.moved_out(self, i, l)
         if self.link.cx.is_block(self.b.local_ty[usize(l)]):
             return place.read(self, i, &Place { root: .Local(l), proj: [] })
         ls := cell.local_value(self, l)?
@@ -1969,7 +1961,7 @@ impl Em:
                     .Some(v) => self.code.scalar(v, bits)
                     .None => pass
                 return self.store(i)
-            .Some(.Default(c, bracket, owned)) =>
+            .Some(.Default(c, bracket, _)) =>
                 let .Instance(at) = c.kind else:
                     return .Err("a default of no function")
                 ret := c.ret
@@ -1981,10 +1973,7 @@ impl Em:
                 if bracket:
                     self.forbid_by(0xFFFF_FFFF)
                 self.results(i, ret)?
-                provider.release(self, i)?
-                if owned:
-                    self.owned_refs[i] = true
-                .Ok(())
+                provider.release(self, i)
             _ => .Err("a default of no function")
 
     ## Pushes what call `i` gives callee `at` in the leaf ABI: its arguments
@@ -2021,7 +2010,6 @@ impl Em:
         kept := self.classes_of(self.ty_of(i))?
         if *given != *kept:
             return .Err("a call of another layout")
-        own.returned(self, i, ret)?
         indirect.returned(self, i)
 
     ## The callee and result type of call `i`, or why it is refused.

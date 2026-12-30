@@ -18,12 +18,12 @@ fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) 
 fn text(value: string) -> usize:
     store(value)
 > app/main/text
->   release counted reference (last use)
+>   release *mut List[string] (last use)
 
 fn collection(values: List[string]) -> usize:
     store(values)
 > app/main/collection
->   release counted reference (last use)
+>   release *mut List[List[string]] (last use)
 
 fn generic[T](value: T) -> usize:
     store(value)
@@ -31,12 +31,12 @@ fn generic[T](value: T) -> usize:
 fn pair(first: string, second: string) -> usize:
     store_pair(first, second)
 > app/main/pair
->   release counted reference (last use)
+>   release *mut List[string] (last use)
 
 fn scalar(value: i32) -> usize:
     store(value)
 > app/main/scalar
->   release counted reference (last use)
+>   release *mut List[i32] (last use)
 
 @cold
 fn length(value: string) -> usize:

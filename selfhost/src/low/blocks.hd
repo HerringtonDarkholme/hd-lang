@@ -1,0 +1,189 @@
+## Where each block of a function goes in code whose blocks nest, as Wasm's do:
+## in the arm of an `if`, or at the end of a `block` that branches to it leave.
+##
+## This is the walk of the dominator tree of Ramsey's "Beyond Relooper" (ICFP
+## 2022), as GHC's Wasm backend has it: code goes on in place in a block that one
+## way leads to, and one that several lead to comes after the code of the block
+## that dominates it. One step differs. What a loop leaves to is written after
+## the loop, as LLVM's `WebAssemblyCFGStackify` does, since an engine takes what
+## stands between a `loop` and its `end` for the loop's.
+##
+## Cost: O(edges), and the depth of the loops around a block for each loop that
+## it leaves.
+use pkg.low.func.{NO_VALUE, dominators}
+
+pub struct Layout:
+    ## The blocks that code reaches, each after all that lead to it but for the
+    ## ways back of loops.
+    pub order: List[u32] = []
+    ## The place of each block there, or `NO_VALUE`.
+    pub rank: List[u32]
+    ## Whether a way leads back to the block, from one that it dominates.
+    pub loops: List[bool]
+    ## Whether code comes to the block by a branch out of a `block`, and is not
+    ## written where the one way to it is.
+    pub placed: List[bool]
+    ## The blocks that come after the code of each, and those after its loop, in
+    ## order.
+    pub under: List[List[u32]]
+    pub after: List[List[u32]]
+
+## The layout of the blocks that go to `next` ([`Func.next`](pkg.low.func)).
+##
+## ruled out: a loop that code enters at two places. No lowering makes one, as
+## every loop is a loop of the source or of a helper.
+pub fn layout(next: &List[(u32, u32)]) -> Layout:
+    n := next.len()
+    let mut out = Layout {
+        rank: List::filled(n, NO_VALUE),
+        loops: List::filled(n, false),
+        placed: List::filled(n, false),
+        under: [for _ in 0..n => []],
+        after: [for _ in 0..n => []],
+    }
+    order(next, &mut out)
+    let (found, idom) = dominators(next)
+    let mut above: List[u32] = List::filled(n, NO_VALUE)
+    for k in 1..found.len():
+        above[usize(found[k])] = found[usize(idom[k])]
+    # The blocks that lead to each, and how many of them go forward.
+    let mut into: List[List[u32]] = [for _ in 0..n => []]
+    let mut ways: List[u32] = List::filled(n, 0)
+    for b in &out.order:
+        let (yes, no) = next[usize(*b)]
+        for to in [yes, no]:
+            if to == NO_VALUE:
+                continue
+            into[usize(to)].push(*b)
+            if out.rank[usize(to)] <= out.rank[usize(*b)]:
+                out.loops[usize(to)] = true
+            else:
+                ways[usize(to)] += 1
+    let (inside, around, depth) = nest(&out, &into)
+    for b in out.order.slice(1, out.order.len()):
+        at := usize(b)
+        over := above[at]
+        # The outermost loop that holds the block above and not this one.
+        let left = NO_VALUE
+        let (ours, theirs) = (inside[at], inside[usize(over)])
+        while theirs != ours:
+            if deep(&depth, ours) > deep(&depth, theirs):
+                ours = around[usize(ours)]
+            else:
+                left = theirs
+                theirs = around[usize(theirs)]
+        if left != NO_VALUE:
+            out.after[usize(left)].push(b)
+            out.placed[at] = true
+        else if ways[at] > 1:
+            out.under[usize(over)].push(b)
+            out.placed[at] = true
+    out
+
+# How many loops hold what `loop_` does.
+fn deep(depth: &List[u32], loop_: u32) -> u32:
+    if loop_ == NO_VALUE: 0 else: depth[usize(loop_)]
+
+# Puts the blocks that code reaches in order, by a search whose work is a list.
+fn order(next: &List[(u32, u32)], out: &mut Layout) -> void:
+    let mut seen: List[bool] = List::filled(next.len(), false)
+    # A block, and whether the ones it goes to are done.
+    let mut work: List[(u32, bool)] = [(0, false)]
+    while true:
+        let .Some((b, done)) = work.pop() else:
+            break
+        if done:
+            out.order.push(b)
+            continue
+        if seen[usize(b)]:
+            continue
+        seen[usize(b)] = true
+        work.push((b, true))
+        let (yes, no) = next[usize(b)]
+        for to in [yes, no]:
+            if to != NO_VALUE && !seen[usize(to)]:
+                work.push((to, false))
+    out.order.reverse()
+    for k in 0..out.order.len():
+        out.rank[usize(out.order[k])] = u32(k)
+
+# The loops: the innermost one that holds each block, by its first block, then
+# the one around each loop and how many hold it with itself.
+#
+# As LLVM's `LoopInfo` does: from the innermost loop out, a walk back from the
+# ways to its start, which steps over a loop that is known as one block.
+fn nest(l: &Layout, into: &List[List[u32]]) -> (List[u32], List[u32], List[u32]):
+    n := l.rank.len()
+    let mut inside: List[u32] = List::filled(n, NO_VALUE)
+    let mut around: List[u32] = List::filled(n, NO_VALUE)
+    # The outermost known loop, by a path that each search shortens.
+    let mut top: List[u32] = [for b in 0..n => u32(b)]
+    let mut work: List[u32] = []
+    for k in 0..l.order.len():
+        head := l.order[l.order.len() - 1 - k]
+        if !l.loops[usize(head)]:
+            continue
+        inside[usize(head)] = head
+        for from in &into[usize(head)]:
+            if l.rank[usize(*from)] >= l.rank[usize(head)]:
+                work.push(*from)
+        while true:
+            let .Some(b) = work.pop() else:
+                break
+            let at = inside[usize(b)]
+            if at == NO_VALUE:
+                inside[usize(b)] = head
+                work.extend(into[usize(b)].clone())
+                continue
+            while top[usize(at)] != at:
+                top[usize(at)] = top[usize(top[usize(at)])]
+                at = top[usize(at)]
+            if at != head:
+                top[usize(at)] = head
+                around[usize(at)] = head
+                work.extend(into[usize(at)].clone())
+    let mut depth: List[u32] = List::filled(n, 0)
+    for b in &l.order:
+        if l.loops[usize(*b)]:
+            out := around[usize(*b)]
+            depth[usize(*b)] = deep(&depth, out) + 1
+    (inside, around, depth)
+
+tests:
+    use std.testing.assert_equal
+
+    it("a block that two ways lead to comes after the one that splits them"):
+        # 0 -> 1, 2; 1 -> 3; 2 -> 3
+        l := layout(&[(1, 2), (3, NO_VALUE), (3, NO_VALUE), (NO_VALUE, NO_VALUE)])
+        assert_equal(&l.under[0], &[3])
+        assert_equal(l.placed, [false, false, false, true])
+
+    it("what a loop leaves to comes after the loop"):
+        # 0 -> 1; 1 -> 3, 2; 2 -> 1
+        l := layout(&[(1, NO_VALUE), (3, 2), (1, NO_VALUE), (NO_VALUE, NO_VALUE)])
+        assert_equal(l.loops, [false, true, false, false])
+        assert_equal(&l.after[1], &[3])
+        assert_equal(l.placed, [false, false, false, true])
+
+    it("a way out of two loops goes after the outer one"):
+        # 1 { 2 { 3 -> 2, 4 } 4 -> 1, 5; 3 leaves to 6 by 7 }
+        l := layout(
+            &[
+                (1, NO_VALUE),
+                (2, NO_VALUE),
+                (3, 4),
+                (2, 7),
+                (1, 5),
+                (6, NO_VALUE),
+                (NO_VALUE, NO_VALUE),
+                (6, NO_VALUE),
+            ],
+        )
+        assert_equal(&l.after[2], &[4])
+        assert_equal([for b in &l.after[1] => l.placed[usize(*b)]], [true, true, true])
+        assert_equal(l.after[1].last(), .Some(6))
+
+    it("a loop in what follows another is not in it"):
+        # 1 -> 1, 2; 2 -> 2, 3
+        l := layout(&[(1, NO_VALUE), (1, 2), (2, 3), (NO_VALUE, NO_VALUE)])
+        assert_equal((l.after[1].clone(), l.after[2].clone()), ([2], [3]))

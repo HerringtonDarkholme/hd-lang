@@ -97,7 +97,10 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
 /// The native host prints the checked report of `wasm` too.
 #[cfg(all(feature = "checked-report", feature = "native"))]
 fn reports_on_native(wasm_target: WasmTarget, wasm: &[u8]) {
-    let config = hd_host::EngineConfig::default();
+    let config = hd_host::EngineConfig {
+        linked: true,
+        ..hd_host::EngineConfig::default()
+    };
     let setup = hd_run::HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),

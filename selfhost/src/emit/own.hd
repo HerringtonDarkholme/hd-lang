@@ -168,17 +168,6 @@ pub fn count_portion(
     emit_at(&mut em.code, em.link.runtime.retain, &way, lies, retain, em.starts)
     .Ok(())
 
-## Whether a `t` value counts as one known address.
-pub fn known_address(em: &mut Em, t: u32) -> Result[bool, string]:
-    way := em.counts.way(&mut em.link.cx, t, ALL)?
-    match way:
-        .Address(_, known) => .Ok(known)
-        _ => .Ok(false)
-
-## Whether `t` is a local reference, thin or fat.
-fn local_ref(em: &Em, t: u32) -> bool:
-    em.link.cx.local_ref(t, false) || em.link.cx.local_ref(t, true)
-
 # Moves.
 
 ## Whether operand `r` moves its count into `user`, the instruction or block
@@ -750,19 +739,8 @@ fn end_ifs(em: &mut Em, open: i32) -> Result[void, string]:
         em.code.op(op.END)
     .Ok(())
 
-## Releases what local `l` holds in `ls`: an object a local reference owns,
-## a value's counts, a count of its cell, or nothing for a loan.
+## Releases what local `l` holds in `ls`: a value's counts, or a count of its cell.
 pub fn release_local(em: &mut Em, l: u32, ls: &List[u32], t: u32) -> Result[void, string]:
-    if em.owned_locals.contains_key(&l):
-        if em.link.cx.local_ref(t, true):
-            return release_owned(em, ls, t)
-        em.code.get(ls[0])
-        em.code.addr_nonzero()
-        em.code.block(op.IF)
-        em.code.get(ls[0])
-        count.count_address(&mut em.code, em.link.runtime.retain, true, false)
-        em.code.op(op.END)
-        return .Ok(())
     if em.is_cell(l): cell.release_cell(em, l, ls[0]) else: count_locals(em, ls, t, false)
 
 ## One count less on the cell whose address local `c` holds, or 0.
@@ -793,10 +771,7 @@ pub fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
                 count_portion(em, &lies, part.ty, part.portion, false)?
             em.code.op(op.ELSE)
         .None => pass
-    if em.owned_refs.contains_key(&v):
-        release_owned(em, ls, t)?
-    else:
-        count_locals(em, ls, t, false)?
+    count_locals(em, ls, t, false)?
     match &ended:
         .Some(e) =>
             em.code.op(op.END)
@@ -806,16 +781,6 @@ pub fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
     for x in &*ls:
         em.code.zero(*x)
     .Ok(())
-
-## Releases the object that local reference `t` in `ls` owns: a thin one's
-## new object, or the data of the trait value a `&dyn` is.
-fn release_owned(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
-    match em.link.cx.reference(t):
-        .Some((target, true)) => count_locals(em, ls, target, false)
-        _ =>
-            em.code.get(ls[0])
-            count.count_address(&mut em.code, em.link.runtime.retain, true, false)
-            .Ok(())
 
 ## `LoanEnd`: the holder counts nothing, so only its locals go.
 pub fn loan_end(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
@@ -834,57 +799,15 @@ pub fn loan_end(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
             em.code.zero(*x)
     .Ok(())
 
-## Notes that `i`, read out of local `l`, owns the object it names: a move
-## of a local that does, or of a counted value read as a local reference.
-pub fn moved_out(em: &mut Em, i: u32, l: u32) -> void:
-    if (
-        em.owned_locals.contains_key(&l)
-        || local_ref(em, em.ty_of(i)) && em.link.cx.holds(em.b.local_ty[usize(l)], COUNTED)
-    ):
-        em.owned_refs[i] = true
-
-## Notes that call `i`, which returned a `ret`, owns the object its local
-## reference names.
-pub fn returned(em: &mut Em, i: u32, ret: u32) -> Result[void, string]:
-    t := em.ty_of(i)
-    thin := known_address(em, ret)? && em.link.cx.local_ref(t, false)
-    if thin || em.link.cx.holds(ret, COUNTED) && em.link.cx.local_ref(t, true):
-        em.owned_refs[i] = true
-    .Ok(())
-
 ## Coercion `i` of `a` that keeps its values: the locals of an operand it
 ## consumes become its own, count and all.
 pub fn same_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
-    from := em.ty_of(a)
-    to := em.ty_of(i)
-    if known_address(em, from)? && em.link.cx.local_ref(to, false) && take(em, a, i):
-        em.push(a)?
-        em.store(i)?
-        # A copy's count goes at once, since its place keeps the object;
-        # any other value's is the object's own, which `i` then owns.
-        if em.b.tags[usize(a)] != tag.READ:
-            em.owned_refs[i] = true
-        else if !em.loans.contains_key(&a):
-            em.code.get(em.computed(i)[0])
-            count.count_address(&mut em.code, em.link.runtime.retain, true, false)
-        return .Ok(())
-    owns := (
-        !em.loans.contains_key(&a)
-        && (
-            em.link.cx.local_ref(to, true) && em.link.cx.holds(from, COUNTED)
-            || local_ref(em, to) && em.owned_refs.contains_key(&a)
-        )
-    )
     moved := take(em, a, i)
     if moved && !em.susp.on && !em.vals.contains_key(&i):
         match em.vals.remove(&a):
             .Some(ls) =>
                 em.vals[i] = ls
-                if owns:
-                    em.owned_refs[i] = true
                 return .Ok(())
             .None => pass
-    if owns && moved:
-        em.owned_refs[i] = true
     em.push(a)?
     em.store(i)
