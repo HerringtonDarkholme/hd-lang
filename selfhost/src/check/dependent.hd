@@ -2544,6 +2544,46 @@ tests:
             ],
         )
 
+    it("handles bodies just inside and just outside the ref-free and brief fast paths"):
+        judge(
+            [
+                # Just inside `!any_holds && !any_ref`: pure scalar/struct arithmetic.
+                (
+                    "dependent.fast.inside.plain",
+                    "fn f(u: User) -> i32:\n    u.name + u.age\n",
+                    "taken",
+                ),
+                # Just outside via `any_ref` alone: counted `*mut User` has `!ls.holds`
+                # but `has_ref == true`, so conflicting borrows through it are still caught.
+                (
+                    "dependent.fast.outside.counted_ref",
+                    "fn f(p: *mut User) -> i32:\n    a := &mut (*p).name\n    b := &mut (*p).name\n    *a + *b\n",
+                    "conflicting-access",
+                ),
+                # Just outside via `any_holds` alone: closure with no `&`/`*` parameter
+                # returning a captured local reference.
+                (
+                    "dependent.fast.outside.closure",
+                    "fn f() -> fn() -> i32:\n    n := 1\n    r := &n\n    fn() -> i32: *r\n",
+                    "local-reference-escapes",
+                ),
+                # Just outside via `'static` bound with no ref types in the body.
+                (
+                    "dependent.fast.outside.static_bound",
+                    "${BOUNDS}fn f[T](x: T) -> void:\n    keep(x)\n",
+                    "local-reference-escapes",
+                ),
+                # Just inside `brief && !lent && !REF`: borrows parameter with no `REF`.
+                ("dependent.brief.inside.no_ref", "fn f(u: &User) -> i32:\n    u.name\n", "taken"),
+                # Just outside `brief && !lent && !REF`: adds a `REF` into a counted object.
+                (
+                    "dependent.brief.outside.with_ref",
+                    "fn f(p: *mut User) -> i32:\n    a := &(*p).name\n    (*p).name = 2\n    *a\n",
+                    "conflicting-access",
+                ),
+            ],
+        )
+
     # The codes of `told`'s lines.
     fn codes(rows: string) -> string:
         [for r in rows.split(", ") => if r.starts_with("declined"): r else: code(r)].join(" ")

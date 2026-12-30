@@ -1459,3 +1459,197 @@ fn writes(ls: &mut Layouts, sig: &FnSig) -> bool:
                         return true
                 _ => pass
     false
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{judge, unit_bodies}
+    use pkg.check.bounds.bounds
+    use pkg.check.deps.layout.layouts
+    use pkg.tir.tag.CALL
+
+    it("classifies always_silent and bare_silent boundaries exactly"):
+        src := """trait Mark:
+    fn mark(&self) -> i32
+
+impl Mark for i32:
+    fn mark(&self) -> i32:
+        *self
+
+struct Boxed[T]:
+    v: T
+
+impl[T] Boxed[T]:
+    fn marked(&self) -> i32 where T < Mark:
+        self.v.mark()
+
+fn plain(x: i32) -> i32:
+    x + 1
+
+fn ret_t[T](x: T) -> T:
+    x
+
+fn keep_t[T < 'static](x: T) -> i32:
+    0
+
+fn need(x: &'static i32) -> i32:
+    *x
+
+fn id(x: &i32) -> &i32:
+    x
+
+fn caller_plain(n: i32) -> i32:
+    plain(n) + ret_t(n) + keep_t(n)
+
+fn caller_ret_ref['a](x: &'a i32) -> &'a i32:
+    ret_t(x)
+
+fn caller_keep_ref(x: &'static i32) -> i32:
+    keep_t(x)
+
+fn caller_where(b: &Boxed[i32]) -> i32:
+    b.marked()
+"""
+        let (u, mods) = unit_bodies([], src)
+        let (_, checked) = &mods[0]
+        let mut ls = layouts(u, u.names.known.suspend)
+        let mut known = known(layouts(u, u.names.known.suspend))
+        let mut bnds = bounds(u)
+        let mut calls = Calls::new(box(known), FnValues::empty(.None), bnds.prover())
+        let mut find_called = fn(name: string) -> *Called:
+            for c in &mods[0]._1:
+                if u.names.display_name(c.def) == name:
+                    item := u.item(c.def).expect("item")
+                    return calls.called(&mut ls, &*item, .None).expect("called")
+            panic("missing $name")
+        # Just inside `always_silent`: non-generic scalar function.
+        plain_c := find_called("plain")
+        assert(plain_c.always_silent)
+        assert(plain_c.bare_silent)
+        # Just inside `bare_silent`, outside `always_silent`: generic `ret_t[T]`
+        # and `keep_t[T < 'static]`.
+        ret_c := find_called("ret_t")
+        assert(!ret_c.always_silent)
+        assert(ret_c.bare_silent)
+        keep_c := find_called("keep_t")
+        assert(!keep_c.always_silent)
+        assert(keep_c.bare_silent)
+        # Just outside both: named `'static` lifetime or reference result.
+        assert(!find_called("need").always_silent)
+        assert(!find_called("need").bare_silent)
+        assert(!find_called("id").always_silent)
+        assert(!find_called("id").bare_silent)
+        let mut saw_plain = false
+        let mut saw_plain_ret = false
+        let mut saw_plain_keep = false
+        let mut saw_ret_ref = false
+        let mut saw_keep_ref = false
+        let mut saw_where_not_bare = false
+        for c in checked:
+            let .Ok(body) = &c.body else:
+                continue
+            nm := u.names.display_name(c.def)
+            for i in 0..body.len():
+                if body.tags[i] != CALL:
+                    continue
+                if nm == "caller_where":
+                    # Just outside `bare_silent`: method has `where T < Mark`.
+                    match body.callee(i):
+                        .Some(.Item(d, _)) =>
+                            item := u.item(d).expect("method item")
+                            kc := calls.called(&mut ls, &*item, .None).expect("method called")
+                            assert(!kc.bare_silent)
+                            saw_where_not_bare = true
+                        _ => pass
+                    continue
+                sig := calls.of(&mut ls, body, i, .None).expect("of")
+                if nm == "caller_plain":
+                    assert(sig.is_none())
+                    match body.callee(i):
+                        .Some(.Item(d, _)) =>
+                            cn := u.names.display_name(d)
+                            if cn == "plain":
+                                saw_plain = true
+                            else if cn == "ret_t":
+                                saw_plain_ret = true
+                            else if cn == "keep_t":
+                                saw_plain_keep = true
+                        _ => pass
+                else if nm == "caller_ret_ref":
+                    # Origin-holding result `T = &'a i32`: bypasses `bare_silent`.
+                    saw_ret_ref = true
+                    assert(sig.is_some())
+                else if nm == "caller_keep_ref":
+                    # Origin-holding `T = &'static i32` with non-ref `i32` result:
+                    # `ls.holds(targ)` alone bypasses `bare_silent`.
+                    saw_keep_ref = true
+                    assert(sig.is_some())
+        assert(
+            saw_plain
+            && saw_plain_ret
+            && saw_plain_keep
+            && saw_ret_ref
+            && saw_keep_ref
+            && saw_where_not_bare,
+        )
+
+    it("enforces lifetimes just outside always_silent and bare_silent"):
+        head := """trait Mark:
+    fn mark(&self) -> i32
+
+struct Boxed[T]:
+    v: T
+
+impl[T] Boxed[T]:
+    fn put(&mut self, x: T) -> void:
+        self.v = x
+
+    fn get(&self) -> T:
+        self.v
+
+fn take_dyn(d: *dyn Mark) -> i32:
+    0
+
+fn take_pair[T](x: T, d: *dyn Mark) -> i32:
+    0
+
+fn need(x: &'static i32) -> i32:
+    *x
+
+fn keep_static[T < 'static](x: T) -> void:
+    pass
+
+"""
+        judge(
+            [
+                # Just inside `always_silent` and `bare_silent`: both pass cleanly.
+                (
+                    "call.silent.inside",
+                    "${head}fn f(d: *dyn Mark) -> i32:\n    n := 1\n    take_dyn(d) + take_pair(n, d)\n",
+                    "taken",
+                ),
+                # Just outside `always_silent`: `&'static i32` parameter.
+                (
+                    "call.always_silent.outside.static",
+                    "${head}fn f() -> i32:\n    n := 1\n    need(&n)\n",
+                    "static-reference-source",
+                ),
+                # Just outside `bare_silent`: `T = &i32` holds an origin.
+                (
+                    "call.bare_silent.outside.ref_targ",
+                    "${head}fn f(b: &mut Boxed[&i32]) -> void:\n    n := 1\n    b.put(&n)\n",
+                    "local-reference-escapes",
+                ),
+                # Just outside `bare_silent`: result holds an origin (`get -> &i32`).
+                (
+                    "call.bare_silent.outside.ref_ret",
+                    "${head}fn f(u: &User) -> &i32:\n    n := 1\n    b := Boxed { v: &n }\n    b.get()\n",
+                    "local-reference-escapes",
+                ),
+                # Just outside `bare_silent`: `'static` bound on `T`.
+                (
+                    "call.bare_silent.outside.static_bound",
+                    "${head}fn f() -> void:\n    n := 1\n    keep_static(&n)\n",
+                    "local-reference-escapes",
+                ),
+            ],
+        )

@@ -901,3 +901,54 @@ pub fn unscoped(
     for i in &used:
         uses.errors(*i, &mut told, words, &mut out)
     out
+
+tests:
+    use pkg.check.alone.judge
+
+    it("checks unscoped and single-slot fitting boundaries inside and outside"):
+        judge(
+            [
+                # Just inside `unscoped` (`!has_scoped`): only parameter loans.
+                (
+                    "verdict.unscoped.inside.param_only",
+                    "fn f(u: &User) -> &i32:\n    r := &u.name\n    r\n",
+                    "taken",
+                ),
+                # Just outside `unscoped` (`has_scoped`): non-param local loan outlives block.
+                (
+                    "verdict.unscoped.outside.local",
+                    "fn f(u: &User, c: bool) -> i32:\n    let mut r = &u.name\n    if c:\n        n := 1\n        r = &n\n    *r\n",
+                    "local-reference-outlives-local",
+                ),
+                # Just outside `unscoped` (`has_scoped`): temporary (`.Hidden`) outlives block.
+                (
+                    "verdict.unscoped.outside.hidden",
+                    "fn f(u: &User, c: bool) -> i32:\n    let mut r = &u.name\n    if c:\n        r = &(u.name + 1)\n    *r\n",
+                    "local-reference-outlives-local",
+                ),
+                # Just inside `Uses.fitting` single-slot (`ve == vs + 1`, `le == ls + 1`):
+                # valid in-scope single-slot ref and out-of-scope loop-local ref.
+                (
+                    "verdict.fitting.single_slot.inside.ok",
+                    "fn f(u: &User) -> i32:\n    n := 1\n    r := &n\n    *r + u.name\n",
+                    "taken",
+                ),
+                (
+                    "verdict.fitting.single_slot.inside.loop_err",
+                    "fn f(u: &User, c: bool) -> i32:\n    let mut r = &u.name\n    while c:\n        n := 1\n        r = &n\n        break\n    *r\n",
+                    "local-reference-outlives-local",
+                ),
+                # Just outside `Uses.fitting` single-slot (`ve == vs + 2`, multi-slot tuple):
+                # both slots in scope passes; slot 0 valid + slot 1 out-of-scope must fail.
+                (
+                    "verdict.fitting.multi_slot.outside.ok",
+                    "fn f(u: &User) -> i32:\n    n := 1\n    pair := (&u.name, &n)\n    *pair._0 + *pair._1\n",
+                    "taken",
+                ),
+                (
+                    "verdict.fitting.multi_slot.outside.second_slot_err",
+                    "fn f(u: &User, c: bool) -> i32:\n    let mut pair = (&u.name, &u.age)\n    if c:\n        n := 1\n        pair = (&u.name, &n)\n    *pair._0 + *pair._1\n",
+                    "local-reference-outlives-local",
+                ),
+            ],
+        )

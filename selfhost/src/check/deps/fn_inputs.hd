@@ -2078,7 +2078,9 @@ fn go(g: fn(&User) -> i32) -> i32:
 """
 
 tests:
-    use pkg.check.alone.{judge, judge_with_fns, linear}
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{judge, judge_with_fns, linear, unit_bodies}
+    use pkg.check.deps.layout.layouts
 
     it("passes an argument at the lifetime that a function value writes"):
         judge(
@@ -2545,3 +2547,112 @@ tests:
                 s += "    r$k := &mut *h\n    r$k.f = loose\n"
             s
         , 5)
+
+    it("skips only bodies with no ref-taking function value flow (body_needs boundary)"):
+        src := """struct User:
+    name: i32
+
+struct Hold['a]:
+    f: fn(&'a User) -> i32
+
+enum Act['a]:
+    Run(f: fn(&'a User) -> i32)
+    Stop
+
+fn loose(u: &User) -> i32:
+    u.name
+
+fn take_plain(g: fn(i32) -> i32) -> i32:
+    0
+
+fn take_ref(g: fn(&User) -> i32) -> i32:
+    0
+
+fn inc(x: i32) -> i32:
+    x + 1
+
+fn inside_scalar(a: i32) -> i32:
+    a + 1
+
+fn inside_plain_fn() -> i32:
+    take_plain(inc)
+
+fn inside_plain_store() -> i32:
+    g := inc
+    0
+
+fn inside_discard_ref_fn() -> i32:
+    _ := loose
+    0
+
+fn outside_ret() -> fn(&User) -> i32:
+    loose
+
+fn outside_call_value['a](g: fn(&'a User) -> i32, u: &'a User) -> i32:
+    g(u)
+
+fn outside_callee() -> i32:
+    take_ref(loose)
+
+fn outside_struct['a](u: &'a User) -> Hold['a]:
+    Hold { f: loose }
+
+fn outside_variant['a](u: &'a User) -> Act['a]:
+    .Run(loose)
+
+fn outside_store['a](h: &mut Hold['a]) -> void:
+    h.f = loose
+"""
+        let (u, mods) = unit_bodies([], src)
+        let (_, checked) = &mods[0]
+        let mut ls = layouts(u, u.names.known.suspend)
+        let mut parts = fn_parts()
+        let mut seen: usize = 0
+        for c in checked:
+            let .Ok(body) = &c.body else:
+                continue
+            sig := u.item(c.def).and_then(fn(item): item.sig())
+            nm := u.names.display_name(c.def)
+            if nm.starts_with("inside_"):
+                seen += 1
+                assert(!parts.body_needs(&mut ls, body, sig), reason=nm)
+            else if nm.starts_with("outside_"):
+                seen += 1
+                assert(parts.body_needs(&mut ls, body, sig), reason=nm)
+        assert_equal(seen, 10)
+        judge(
+            [
+                # Just inside: binding `fixed` without flowing it out checks clean.
+                (
+                    "fn_inputs.body_needs.inside",
+                    "${WRITTEN}fn f() -> i32:\n    _ := fixed\n    0\n",
+                    "taken",
+                ),
+                # Just outside: returning, calling, passing, constructing, or storing `fixed`.
+                (
+                    "fn_inputs.body_needs.outside.ret",
+                    "${WRITTEN}fn f() -> fn(&User) -> i32:\n    fixed\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn_inputs.body_needs.outside.call",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32) -> i32:\n    v := User { name: 1, age: 2 }\n    g(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn_inputs.body_needs.outside.callee",
+                    "${WRITTEN}fn f() -> i32:\n    go(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn_inputs.body_needs.outside.struct",
+                    "${WRITTEN}fn f['a](u: &'a User) -> Hold['a]:\n    Hold { f: fixed }\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn_inputs.body_needs.outside.store",
+                    "${WRITTEN}fn f['a](h: &mut Hold['a]) -> void:\n    h.f = fixed\n",
+                    "type-mismatch",
+                ),
+            ],
+        )
