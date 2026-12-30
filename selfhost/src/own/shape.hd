@@ -260,7 +260,7 @@ pub fn lending_coercion(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
         return false
     if b.same_value_coercion(i) && cx.lends(b.ty[usize(b.a[i])], b.ty[i]):
         return true
-    closure_to_frame_fn(b, i) || dyn_view(b, cx, i).is_some()
+    closure_to_frame_fn(b, i) || b.dyn_in_frame(i) || dyn_view(b, cx, i).is_some()
 
 ## The `RefDyn` of a `&dyn` whose trait value coercion `i` makes: `i` is
 ## the tail of the `RefDyn`'s block, a few statements on at most.

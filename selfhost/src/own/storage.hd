@@ -96,11 +96,13 @@ fn slots(b: &Body, topo: &Topology, roots: &List[bool]) -> List[bool]:
         let .Some(local) = local_in_place(b, b.a[i]) else:
             continue
         l := usize(local)
-        if b.b[i] & REF_LOCAL == 0 || topo.sub[i] != 0:
+        if topo.sub[i] != 0 || b.b[i] & REF_LOCAL == 0 && b.b[i] & REF_FRAME == 0:
             out[l] = false
             cell[l] = false
         else if b.b[i] & REF_FRAME == 0:
             out[l] = false
+        else if b.b[i] & REF_LOCAL == 0:
+            cell[l] = false
     [for l in 0..roots.len() => out[l] || cell[l]]
 
 # What became of a `Ref` of a candidate, or of a coercion of one.

@@ -7,11 +7,11 @@
 ## passes rewrite the module that they merged and leave its bitcode files alone.
 ## A backend then only translates.
 ##
-## Each body is read with every function that the link makes from it at hand,
-## and no two of them are one sub-body: a body that the link makes two of from
-## one is read again for the second. So a pass may write what one function's
-## calls say into that function's rows. A pass keeps the number of each
-## instruction, by which the request names calls and loans.
+## Each body is read once, with every function that the link makes from it at
+## hand, and no two of them are one sub-body: where a request has two functions
+## of one, the second has a copy of the body (`pkg.emit.emitter`). So a pass may
+## write what one function's calls say into that function's rows. A pass keeps the
+## number of each instruction, by which the request names calls and loans.
 ##
 ## Cost: each pass is linear in the body and in the calls asked of it.
 use pkg.emit.facts.{Facts, facts}

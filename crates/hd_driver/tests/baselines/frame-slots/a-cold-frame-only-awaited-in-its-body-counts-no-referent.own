@@ -382,7 +382,7 @@ fn first!(n: usize) -> usize $ Clock:
 >   %50 = Store [$1] %48 : ()
 >   %96 = Box #2 #1 : ()
 >   %163 = Box #3 #0 : ()
->   %193 = Block %191 : usize
+>   %193 = Block %189 : usize
     let b = "b".repeat(n)
 >   %51 = Read copy [$0] : usize
 >   %52 = Store [$16] "b" : ()
@@ -508,24 +508,27 @@ fn first!(n: usize) -> usize $ Clock:
 >   %173 = Block - : ()
 >   %174 = Scope %173 [] : ()
 >   %175 = LoanEnd [%165] : ()
->   %176 = Drop [$1] : ()
->   %177 = Ref mut local [$3] : &mut List[Suspend[usize]]
->   %178 = Store [$5] %102 : ()
->   %179 = Read borrow [%177] : &mut List[Suspend[usize]]
->   %180 = Coerce %179 [Identity -] : &mut List[Suspend[usize]]
->   %181 = Read move [$5] : Suspend[usize]
->   %182 = Intrinsic Empty [] : ()
->   %183 = Call std/collections.list/impl[T] List[T].push[Suspend[usize]] (%180, %181) : ()
->   %184 = Break L0 - : never
->   %185 = Block - : ()
->   %186 = Scope %185 [] : ()
->   %187 = LoanEnd [%177] : ()
->   %188 = Drop [$2] : ()
->   %189 = Read move [$3] : List[Suspend[usize]]
->   %190 = Intrinsic Empty [] : ()
->   %191 = Await std/task/race[usize] (%189) : usize
->   %192 = Release %191 Operation child #2 : ()
->   %194 = Return - #2 : never
+>   %176 = Ref mut local [$3] : &mut List[Suspend[usize]]
+>   %177 = Store [$5] %102 : ()
+>   %178 = Read borrow [%176] : &mut List[Suspend[usize]]
+>   %179 = Coerce %178 [Identity -] : &mut List[Suspend[usize]]
+>   %180 = Read move [$5] : Suspend[usize]
+>   %181 = Intrinsic Empty [] : ()
+>   %182 = Call std/collections.list/impl[T] List[T].push[Suspend[usize]] (%179, %180) : ()
+>   %183 = Break L0 - : never
+>   %184 = Block - : ()
+>   %185 = Scope %184 [] : ()
+>   %186 = LoanEnd [%176] : ()
+>   %187 = Read move [$3] : List[Suspend[usize]]
+>   %188 = Intrinsic Empty [] : ()
+>   %189 = Await std/task/race[usize] (%187) : usize
+>   %190 = Release %189 Operation child #2 : ()
+>   %191 = Drop [$2] : ()
+>   %192 = Drop [$1] : ()
+>   %194 = Drop [$1] : ()
+>   %195 = Drop [$2] : ()
+>   %196 = Return - #2 : never
+>   exit sub 0 drops [$1 $2]
 >   storage sub 0: $1 cell, $2 cell, $3 slot
 >   summary none
->   cancel %191 releases [%4294967295]
+>   cancel %189 releases [%2147483649 %2147483650 %4294967295]

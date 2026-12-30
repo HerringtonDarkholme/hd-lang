@@ -22,39 +22,29 @@
       i32.store $heap offset=4
       local.get $value.0
       i32.const 0
-      local.set $value.0
-      i32.const 0
-      local.set $value.0
-      i32.const 560 ;; &vtable[rt:type_id]
-      local.set $value.0
-      i32.const 0
       local.set $value.1
-      local.tee $value.1
+      i32.const 560 ;; &vtable[rt:type_id]
+      local.set $value.1
       ;; ...
     end
     ;; ...
   )
-  (func $"recorded[*Item]" (param $value i32) (result i32) (local $erased.0 i32)
+  (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
     ;; ...
     block
     ;; 18 |     let erased: *dyn Inspectable = box(value)
       local.get $value
-      local.set $erased.0
+      local.set $t0
       i32.const 0
       local.set $value
       ;; ...
-      local.get $erased.0
+      local.get $t0
       i32.store $heap
       local.get $value
       i32.const 0
-      local.set $value
-      i32.const 0
-      local.set $value
+      local.set $t0
       i32.const 564 ;; &vtable[rt:type_id]
-      local.set $value
-      i32.const 0
-      local.set $erased.0
-      local.tee $erased.0
+      local.set $t0
       ;; ...
     end
     ;; ...
@@ -83,39 +73,29 @@
       i32.store $heap offset=4
       local.get $value.0
       i32.const 0
-      local.set $value.0
-      i32.const 0
-      local.set $value.0
-      i32.const 992 ;; &vtable[rt:type_id]
-      local.set $value.0
-      i32.const 0
       local.set $value.1
-      local.tee $value.1
+      i32.const 992 ;; &vtable[rt:type_id]
+      local.set $value.1
       ;; ...
     end
     ;; ...
   )
-  (func $"recorded[*Item]" (param $value i32) (result i32) (local $erased.0 i32)
+  (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
     ;; ...
     block
     ;; 18 |     let erased: *dyn Inspectable = box(value)
       local.get $value
-      local.set $erased.0
+      local.set $t0
       i32.const 0
       local.set $value
       ;; ...
-      local.get $erased.0
+      local.get $t0
       i32.store $heap
       local.get $value
       i32.const 0
-      local.set $value
-      i32.const 0
-      local.set $value
+      local.set $t0
       i32.const 996 ;; &vtable[rt:type_id]
-      local.set $value
-      i32.const 0
-      local.set $erased.0
-      local.tee $erased.0
+      local.set $t0
       ;; ...
     end
     ;; ...
@@ -123,53 +103,43 @@
 )
 == @build: release
 (module
-  (import "fixture" "heap" (memory $heap 1))
-  (func $"recorded[*Score]" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
+  (func $"recorded[*Score]" (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; ...
     ;; 18 |     let erased: *dyn Inspectable = box(value)
     local.get $value.0
-    i32.store $heap
-    local.get $t0
-    local.get $value.1
-    i32.store $heap offset=4
-    ;; ...
-    local.get $t0
     ;; ...
   )
-  (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
+  (func $"recorded[*Item]" (param $value i32) (result i32)
     ;; ...
     ;; 18 |     let erased: *dyn Inspectable = box(value)
     local.get $value
-    i32.store $heap
-    ;; ...
-    local.get $t0
     ;; ...
   )
 )
 == @build: release checked
 (module
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $"recorded[*Score]" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; ...
     ;; 18 |     let erased: *dyn Inspectable = box(value)
     local.get $value.0
-    i32.store $heap
-    local.get $t0
-    local.get $value.1
-    i32.store $heap offset=4
-    local.get $t0
     ;; ...
     local.get $t0
+    local.get $value.1
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 8
+    i32.add
     ;; ...
   )
   (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
     ;; ...
     ;; 18 |     let erased: *dyn Inspectable = box(value)
     local.get $value
-    i32.store $heap
-    local.get $t0
     ;; ...
     local.get $t0
+    i32.const 8
+    i32.add
     ;; ...
   )
 )

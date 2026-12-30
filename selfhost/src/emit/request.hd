@@ -387,6 +387,11 @@ impl Link:
         deep := self.asking?.build.deep
         read_shared(self.request.blob(), deep, &mut *pool, &mut *paths)
 
+    ## The number of another copy of body `at`, which nothing took yet.
+    pub fn body_again(&mut self, at: u32) -> u32:
+        self.bodies.push(self.bodies[usize(at)])
+        u32(self.bodies.len() - 1)
+
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())
 

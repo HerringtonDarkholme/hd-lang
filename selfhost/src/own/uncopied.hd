@@ -56,7 +56,7 @@ pub fn uncopied(b: &Body, cx: *dyn OwnCx, pool: *mut Pool) -> List[Uncopied]:
     # The reads whose copy a closure's object in the frame holds.
     let mut framed: List[bool] = []
     for i in 0..n:
-        if closure_to_frame_fn(b, i) && !is_const(b.a[i]):
+        if (closure_to_frame_fn(b, i) || b.dyn_in_frame(i)) && !is_const(b.a[i]):
             if framed.is_empty():
                 framed = List::filled(n, false)
             framed[usize(b.a[i])] = true

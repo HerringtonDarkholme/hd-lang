@@ -1,0 +1,111 @@
+# @dump: stdout
+# @build: std release | std release checked
+# Stack-promoted `box(T)` and `*dyn Trait` run payload `Drop` on every
+# exit path (normal, early return, `?` error return, loop re-entry), and
+# a `Drop` holder referencing a `box(Inner)` declared later stays safe.
+use std.meta.inline
+use std.rt.Drop
+
+struct Log:
+    entries: List[string]
+
+impl Log:
+    fn add(&mut self, s: string) -> void:
+        self.entries.push(s)
+
+struct Guard:
+    tag: string
+    log: *mut Log
+
+impl !Copy for Guard
+
+impl Drop for Guard:
+    fn drop(&mut self) -> void:
+        self.log.add("drop:${self.tag}")
+
+trait Speak:
+    fn label(&self) -> string
+
+impl Speak for Guard:
+    fn label(&self) -> string:
+        self.tag
+
+@inline(.Never)
+fn touch(g: *mut Guard) -> string:
+    g.tag
+
+@inline(.Never)
+fn hear(s: *dyn Speak) -> string:
+    s.label()
+
+@inline(.Never)
+fn normal_exit(log: *mut Log) -> string:
+    g := box(Guard { tag: "normal", log })
+    touch(g)
+
+@inline(.Never)
+fn early_exit(log: *mut Log, bail: bool) -> string:
+    g := box(Guard { tag: "early", log })
+    if bail:
+        return "bailed:${touch(g)}"
+    "kept"
+
+@inline(.Never)
+fn try_exit(log: *mut Log, fail: bool) -> Result[string, string]:
+    g := box(Guard { tag: "try", log })
+    let step: Result[string, string] = if fail: .Err("boom") else: .Ok(touch(g))
+    ok := step?
+    .Ok(ok)
+
+@inline(.Never)
+fn loop_exit(log: *mut Log) -> void:
+    for i in 0..3:
+        g := box(Guard { tag: "loop$i", log })
+        _ := touch(g)
+
+@inline(.Never)
+fn dyn_exit(log: *mut Log) -> string:
+    let s: *dyn Speak = box(Guard { tag: "dyn", log })
+    hear(s)
+
+struct Inner:
+    text: string
+
+struct DropHolder:
+    inner: *Inner?
+    log: *mut Log
+
+impl !Copy for DropHolder
+
+impl Drop for DropHolder:
+    fn drop(&mut self) -> void:
+        match self.inner:
+            .Some(p) => self.log.add("holder:${p.text}")
+            .None => pass
+
+fn churn(n: u32) -> u32:
+    let mut all: List[List[u32]] = []
+    for i in 0..n:
+        all.push([77 + i, 88, 99, 1000, 2000, 3000, 4000, 5000])
+    u32(all.len())
+
+@inline(.Never)
+fn drop_holder_order(log: *mut Log) -> void:
+    let mut h = DropHolder { inner: .None, log }
+    let a = box(Inner { text: "alive-" + "still" })
+    h.inner = .Some(a)
+    if churn(200) != 200:
+        return
+
+pub fn main() -> void $ Console:
+    log := box(Log { entries: [] })
+    _ := normal_exit(log)
+    _ := early_exit(log, true)
+    _ := try_exit(log, true)
+    loop_exit(log)
+    _ := dyn_exit(log)
+    drop_holder_order(log)
+    if churn(200) != 200:
+        return
+    for entry in &log.entries:
+        println(*entry)

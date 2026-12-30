@@ -87,6 +87,8 @@ pub struct Output:
     pub stopped: Refused
     ## The value parameters its callers pass with no count, a bit each.
     pub lends: u64 = 0
+    ## The value parameters the body only borrows without copying or escaping.
+    pub noescape: u64 = 0
     ## A copy that relies on some reference parameters being exclusive, a bit
     ## each, where it borrows through one (#1118).
     pub exclusive: (u64, Body)? = .None
@@ -203,7 +205,7 @@ impl Passing:
                     may_lend(&t.input.body, &*t.cx)
                 else:
                     0
-                members.lend(t.input.node, first)
+                members.lend(t.input.node, first, first)
             self.borrows(&tasks, &members)
         else:
             [for _ in &tasks => .None]
@@ -283,17 +285,21 @@ impl Passing:
                 waits[k] = false
                 t := &tasks[k]
                 lends := members.lends(t.input.node).unwrap_or(0)
-                if lends == 0:
+                noescape := members.noescape(t.input.node).unwrap_or(0)
+                if lends == 0 && noescape == 0:
                     continue
                 half := self.half(t.input.body.clone(), t.cx)
-                kept := match &half:
+                let (kept, kept_escape) = match &half:
                     .Ok(half) =>
-                        half.owned.kept.map(fn(k: (u64, u64)): k._0).unwrap_or(ALL)
-                    .Err(_) => ALL
+                        (
+                            half.owned.kept.map(fn(k: (u64, u64)): k._0).unwrap_or(ALL),
+                            half.owned.kept_escape.unwrap_or(ALL),
+                        )
+                    .Err(_) => (ALL, ALL)
                 halves[k] = .Some(half)
-                if lends & kept == 0:
+                if lends & kept == 0 && noescape & kept_escape == 0:
                     continue
-                members.lend(t.input.node, lends & ~kept)
+                members.lend(t.input.node, lends & ~kept, noescape & ~kept_escape)
                 for c in &callers[k]:
                     halves[*c] = .None
                     if !waits[*c]:
@@ -372,6 +378,15 @@ impl Passing:
                 all := if n >= MASKED: ALL else: bit(n) - 1
                 match &out.owned.kept:
                     .Some((kept, _)) => ~kept & all
+                    .None => 0
+        out.noescape = match cx.component.noescape(input.node):
+            .Some(noescape) => noescape
+            .None if self.build.glue.contains(&input.node._0) => 0
+            .None =>
+                n := params(&out.body).len()
+                all := if n >= MASKED: ALL else: bit(n) - 1
+                match out.owned.kept_escape:
+                    .Some(kept) => ~kept & all
                     .None => 0
         let .Some(plain) = plain else:
             return .Ok(out)

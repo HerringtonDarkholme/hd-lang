@@ -172,7 +172,7 @@ pub fn lends_operand(cx: &mut Cx, b: &Body, i: usize) -> bool:
         match cx.counted_ref(b.ty[usize(b.a[i])]):
             .Some((_, fat)) if cx.local_ref(b.ty[i], fat) => return true
             _ => pass
-    b.closure_in_frame(i) || views(cx, b, i)
+    b.closure_in_frame(i) || b.dyn_in_frame(i) || views(cx, b, i)
 
 # Whether coercion `i` makes the trait value of a `&dyn`, which counts
 # nothing: it is the tail of the block of a `RefDyn` right after it, with a

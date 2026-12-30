@@ -8,6 +8,7 @@
 ##
 ## Cost: O(1) lookups a value, plus the steps of each walk.
 use pkg.emit.cell
+use pkg.emit.closure
 use pkg.emit.code.{Code, HEAP, I32}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
@@ -214,6 +215,12 @@ pub fn trait_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
             em.loans[i] = true
         return em.store(i)
     m := memory(em, from)?
+    if em.b.dyn_in_frame(usize(i)):
+        object := closure.frame_area(em, m.size)?
+        store_src(em, object, 0, &m.leaves, &.Ref(a))?
+        em.code.get(object)
+        em.code.trait_table(i, from)
+        return em.store(i)
     held := cell.typed_parts(em, from)?
     cyclic := cell.cyclic_holding(em, from)
     object := cell.new_object(em, m.size, cell.drop_parts(m, &held), cyclic, false)

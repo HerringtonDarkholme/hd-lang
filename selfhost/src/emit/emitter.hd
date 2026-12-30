@@ -99,6 +99,7 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     ELABORATED,
+    FrameObjects,
     INLINED,
     KIND_INIT,
     LOWERED,
@@ -111,6 +112,7 @@ use pkg.tir.body.{
     RETURN_BORROWED,
     RETURN_CANCELLED,
     is_const,
+    no_frame_objects,
 }
 use pkg.tir.tag
 use pkg.tir.tag.{
@@ -256,6 +258,10 @@ pub struct Em:
     pub appended: Dense[bool]
     pub loans: Dense[bool]
     pub loan_locals: Dense[u32]
+    ## Single-pass classification of frame-promoted values and single-store
+    ## locals (`Body.frame_objects`), whose count is zero and needs no retain
+    ## or release.
+    pub frame_objects: FrameObjects
     ## The arguments that a call through a value ends.
     pub ended: Dense[Ended]
     ## The short loans' own instructions, and the values that hold one: a
@@ -441,7 +447,7 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
     let mut link = link
     let mut insts = replace(&mut link.insts, [])
     let mut adapts = replace(&mut link.adapts, {})
-    apart(&mut link, &mut insts, &mut adapts)
+    own_bodies(&mut link, &mut insts, &mut adapts)
     # The instances that each body's code is asked for by, in order.
     let mut users: Map[u32, List[usize]] = {}
     for k in 0..insts.len():
@@ -475,43 +481,41 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
         take(unit, [])
     (em.link, em.steps)
 
-# Gives each further function of one sub-body a body of its own to be made from:
-# two copies of an item for the closures that they take are one body, whose
-# calls reach other code in each, and a pass writes what the calls say into the
-# rows of the function.
-fn apart(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
-    let mut had = Had { first: List::filled(usize(link.body_count()), NONE) }
-    for k in 0..insts.len():
-        had.add(link, &mut insts[k])
-        match adapts.get_mut(&k).and_then(fn(gives): gives.call.as_mut()):
-            .Some(call) => had.add(link, call)
-            .None => pass
+# How many functions of each sub-body a link has so far, and the copies of each
+# body: the first is for the second function of a sub-body.
+struct Copies:
+    seen: Map[(u32, u32), usize] = {}
+    copies: Map[u32, List[u32]] = {}
 
-# The functions that each body has so far: the sub-body of its first one, as most
-# have no other; how many each sub-body has of a body with more; and the bodies
-# past the first that each body has for them.
-struct Had:
-    first: List[u32]
-    made: Map[(u32, u32), usize] = {}
-    more: Map[u32, List[u32]] = {}
-
-impl Had:
-    fn add(&mut self, link: &mut Link, inst: &mut Inst) -> void:
+impl Copies:
+    # Gives `inst` a body where no function before it is the same sub-body.
+    fn own(&mut self, link: &mut Link, inst: &mut Inst) -> void:
         let .Some(at) = inst.body else:
             return
-        first := self.first[usize(at)]
-        if first == NONE:
-            self.first[usize(at)] = inst.sub
+        n := self.seen.get(&(at, inst.sub)).copied().unwrap_or(0)
+        self.seen[(at, inst.sub)] = n + 1
+        if n == 0:
             return
-        count := self.made.get_or_insert((at, inst.sub), if first == inst.sub: 1 else: 0)
-        nth := *count
-        *count += 1
-        if nth == 0:
-            return
-        more := self.more.get_or_insert(at, [])
-        if more.len() < nth:
-            more.push(link.body_again(at))
-        inst.body = .Some(more[nth - 1])
+        of := self.copies.get_or_insert(at, [])
+        if of.len() < n:
+            of.push(link.body_again(at))
+        inst.body = .Some(of[n - 1])
+
+# Gives each function a body where no other is the same sub-body. The request
+# holds bodies of the same bytes once, though what a link knows of two such
+# functions differs: a further one gets a copy of its own.
+#
+# Cost: O(instances).
+fn own_bodies(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
+    let mut copies = Copies {}
+    for k in 0..insts.len():
+        copies.own(&mut *link, &mut insts[k])
+        match adapts.get_mut(&k):
+            .Some(gives) =>
+                match &mut gives.call:
+                    .Some(call) => copies.own(&mut *link, &mut *call)
+                    .None => pass
+            .None => pass
 
 ## The functions that the code of `inst` is written from, each of a body.
 fn asked['a](inst: &'a Inst, gives: (&'a Adapts)?) -> List[Ask['a]]:
@@ -571,6 +575,7 @@ pub fn new_em(link: Link) -> Em:
         appended: new_dense(),
         loans: new_dense(),
         loan_locals: new_dense(),
+        frame_objects: no_frame_objects(),
         ended: new_dense(),
         short_origins: new_dense(),
         short_holders: new_dense(),
@@ -823,6 +828,7 @@ impl Em:
         self.appended.clear()
         self.loans.clear()
         self.loan_locals.clear()
+        self.frame_objects = no_frame_objects()
         self.ended.clear()
         self.short_origins.clear()
         self.short_holders.clear()

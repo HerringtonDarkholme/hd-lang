@@ -10,12 +10,14 @@
 ## A value word is an instruction's number, or, with [`CONST_BIT`] set, a
 ## row of the body's constants. A definition, a type, a type list and a
 ## symbol are this run's numbers.
+use std.ops.Fn
 use std.testing.assert
 use pkg.tir.tag.{
     AWAIT,
     AWAIT_VALUE,
-    BREAK,
     BLOCK,
+    BOX,
+    BREAK,
     CALL,
     CALL_VALUE,
     CLOSURE,
@@ -23,8 +25,10 @@ use pkg.tir.tag.{
     C_CLOSURE_TO_FN,
     C_IDENTITY,
     C_PROVIDER_AS_REF,
+    C_REF_TO_TRAIT_VALUE,
     C_ROW_ADAPT,
     C_ROW_SUBSUME,
+    C_SUPERTRAIT,
     C_SUSPEND_FN_TO_CTOR,
     C_VARIANCE,
     C_WEAKEN,
@@ -32,7 +36,11 @@ use pkg.tir.tag.{
     DEFAULT_CALL,
     INTRINSIC,
     I_CELL_FLAG,
+    READ,
+    REF,
+    REF_DYN,
     SCOPE,
+    STORE,
 }
 use pkg.types.intern.NONE
 
@@ -329,6 +337,19 @@ impl Place:
         out.push("]")
         out.join("")
 
+## Which instructions and locals carry an uncounted frame-promoted object
+## (a frame closure environment, a `REF_FRAME` box cell, or a `dyn_in_frame`
+## trait-value coercion), computed in one forward pass by
+## [`Body.frame_objects`].
+pub struct FrameObjects:
+    pub values: List[bool]
+    pub locals: List[bool]
+    pub store_count: List[u32]
+    pub store_val: List[u32]
+
+pub fn no_frame_objects() -> FrameObjects:
+    FrameObjects { values: [], locals: [], store_count: [], store_val: [] }
+
 ## One reference-bearing fragment of a call's argument or result
 ## (`LoanSlot`): `arg` is the argument's position, or `NONE` for the
 ## result, and each path step a field (`false`) or a variant (`true`).
@@ -592,6 +613,165 @@ impl Body:
     ## (`Body::closure_to_frame_fn`).
     pub fn closure_in_frame(&self, i: usize) -> bool:
         self.closure_to_fn(i) && self.at(usize(self.b[i]) + 2) == .Some(1)
+
+    ## Whether the passes kept trait-value coercion `i` in a frame slot with
+    ## no runtime count (`pkg.own.frame`).
+    pub fn dyn_in_frame(&self, i: usize) -> bool:
+        k := self.coercion(i)
+        (
+            (k == C_REF_TO_TRAIT_VALUE || k == C_SUPERTRAIT)
+            && self.at(usize(self.b[i]) + 2) == .Some(1)
+        )
+
+    ## The root local of place word `w` and whether `w` names the whole local
+    ## (no projections), returning `.None` if `w` dereferences through a
+    ## pointer (`PROJ_DEREF`) or has another root. Allocates nothing.
+    pub fn place_local(&self, w: u32) -> (u32, bool)?:
+        if w & BARE_LOCAL != 0:
+            l := w & ~BARE_LOCAL
+            return if usize(l) < self.local_ty.len(): .Some((l, true)) else: .None
+        at := usize(w)
+        n := usize(self.at(at)?)
+        if n < 2 || n > self.extra.len() - at - 1:
+            return .None
+        if self.extra[at + 1] != ROOT_LOCAL:
+            return .None
+        l := self.extra[at + 2]
+        if usize(l) >= self.local_ty.len():
+            return .None
+        for k in at + 3..at + 1 + n:
+            if self.extra[k] & PROJ_KIND == PROJ_DEREF:
+                return .None
+        .Some((l, n == 2))
+
+    # For a single-dereference place `[*$l]` or `[*%v]`, returns
+    # `(is_local, id)`.
+    fn place_deref(&self, w: u32) -> (bool, u32)?:
+        if w & BARE_LOCAL != 0:
+            return .None
+        at := usize(w)
+        n := usize(self.at(at)?)
+        if n != 3 || at + 4 > self.extra.len():
+            return .None
+        if self.extra[at + 3] != PROJ_DEREF:
+            return .None
+        root := self.extra[at + 1]
+        id := self.extra[at + 2]
+        if root == ROOT_LOCAL && usize(id) < self.local_ty.len():
+            .Some((true, id))
+        else if root == ROOT_VALUE && !is_const(id) && usize(id) < self.len():
+            .Some((false, id))
+        else:
+            .None
+
+    ## One-pass forward classification of uncounted frame-promoted objects,
+    ## shared by `pkg.own.frame_cells` and `pkg.emit.own`.
+    ##
+    ## Cost: two linear passes over the body (per-local store counts, then
+    ## forward value/local propagation). No walk per query and no chain-length
+    ## cap.
+    pub fn frame_objects(
+        &self,
+        in_root: &List[bool],
+        is_root: impl Fn(usize) -> bool,
+        propagates_dyn: impl Fn(usize) -> bool,
+        is_trait_value: impl Fn(usize) -> bool,
+    ) -> FrameObjects:
+        n := self.len()
+        locals_n := self.local_ty.len()
+        let mut store_val: List[u32] = List::filled(locals_n, NONE)
+        let mut store_count: List[u32] = [for f in &self.local_flags => if (
+            *f & (L_PARAM | L_VIEW)
+            != 0
+        ):
+            2
+        else:
+            0]
+        for c in &self.cap_local:
+            if usize(*c) < locals_n:
+                store_count[usize(*c)] = 2
+        for (_, c) in &self.inlined.shared:
+            u := usize(self.cap_local[usize(c)])
+            if u < locals_n:
+                store_count[u] = 2
+        for i in 0..n:
+            tag := self.tags[i]
+            if tag == BOX:
+                if usize(self.a[i]) < locals_n:
+                    store_count[usize(self.a[i])] = 2
+            else if tag == REF:
+                match self.place_local(self.a[i]):
+                    .Some((l, _)) => store_count[usize(l)] = 2
+                    .None => pass
+            else if tag == STORE:
+                match self.place_local(self.a[i]):
+                    .Some((l, whole)) =>
+                        u := usize(l)
+                        if !in_root[i] || !whole:
+                            store_count[u] = 2
+                        else:
+                            store_count[u] += 1
+                            if store_count[u] == 1:
+                                store_val[u] = self.b[i]
+                    .None => pass
+        let mut values: List[bool] = List::filled(n, false)
+        let mut locals: List[bool] = List::filled(locals_n, false)
+        # Per block/scope target of `Break`: 0 = no break seen, 1 = all breaks
+        # are frame objects, 2 = at least one break is not.
+        let mut break_state: List[u8] = List::filled(n, 0)
+        for i in 0..n:
+            tag := self.tags[i]
+            if is_root(i):
+                values[i] = true
+            else if tag == COERCE && !is_const(self.a[i]):
+                a := usize(self.a[i])
+                if a < i && (self.same_value_coercion(i) || propagates_dyn(i)):
+                    values[i] = values[a]
+            else if tag == BREAK:
+                x := self.label_inst.get(usize(self.a[i])).unwrap_or(NONE)
+                if x != NONE && usize(x) < n:
+                    v := self.b[i]
+                    ok := v != NONE && !is_const(v) && usize(v) < i && values[usize(v)]
+                    t := usize(x)
+                    if !ok:
+                        break_state[t] = 2
+                    else if break_state[t] == 0:
+                        break_state[t] = 1
+            else if tag == BLOCK:
+                tail := self.b[i]
+                tail_ok := (
+                    tail == NONE
+                    || (!is_const(tail) && usize(tail) < i && values[usize(tail)])
+                )
+                has_value := tail != NONE || break_state[i] == 1
+                values[i] = has_value && tail_ok && break_state[i] != 2
+            else if tag == SCOPE && self.a[i] != NONE && !is_const(self.a[i]):
+                blk := usize(self.a[i])
+                if blk < i && self.tags[blk] == BLOCK:
+                    has_blk := self.b[blk] != NONE || break_state[blk] != 0
+                    blk_ok := !has_blk || values[blk]
+                    has_value := has_blk || break_state[i] == 1
+                    values[i] = has_value && blk_ok && break_state[i] != 2
+            else if tag == REF_DYN && self.a[i] != NONE && !is_const(self.a[i]):
+                blk := usize(self.a[i])
+                values[i] = blk < i && values[blk]
+            else if tag == READ:
+                match self.place_local(self.a[i]):
+                    .Some((l, true)) => values[i] = locals[usize(l)]
+                    _ =>
+                        if is_trait_value(i):
+                            match self.place_deref(self.a[i]):
+                                .Some((true, l)) => values[i] = locals[usize(l)]
+                                .Some((false, v)) => values[i] = usize(v) < i && values[usize(v)]
+                                .None => pass
+            else if tag == STORE && in_root[i]:
+                match self.place_local(self.a[i]):
+                    .Some((l, true)) if store_count[usize(l)] == 1 =>
+                        v := self.b[i]
+                        if v != NONE && !is_const(v) && usize(v) < i && values[usize(v)]:
+                            locals[usize(l)] = true
+                    _ => pass
+        FrameObjects { values, locals, store_count, store_val }
 
     ## A row adapter's `(required key, supplier)` type list.
     pub fn row_adaptation(&self, i: usize) -> u32?:

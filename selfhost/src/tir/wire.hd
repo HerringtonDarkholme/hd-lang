@@ -721,7 +721,12 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void:
 # row adapter's type list, which is remapped, the plain word of a closure's
 # object in the frame, or none.
 fn evidence_writes(b: &Body, i: usize) -> bool:
-    if b.tags[i] != COERCE || b.row_adaptation(i).is_some() || b.closure_in_frame(i):
+    if (
+        b.tags[i] != COERCE
+        || b.row_adaptation(i).is_some()
+        || b.closure_in_frame(i)
+        || b.dyn_in_frame(i)
+    ):
         return true
     b.record_len(b.b[i]) >= 2 && b.extra[usize(b.b[i]) + 2] == NONE
 
