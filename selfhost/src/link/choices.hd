@@ -344,7 +344,8 @@ pub fn settle_dyn(
         l.reach()
 
 # Makes helper `id` the function of `code`, which has its parameters and the
-# vtable's address on the stack.
+# vtable's address on the stack. Its last call is a tail call, as in a thunk of
+# LLVM's, so a chain of calls through it takes no more stack than without it.
 fn dispatcher(
     l: &mut Linker,
     id: u32,
@@ -355,7 +356,13 @@ fn dispatcher(
     let mut all = params.clone()
     all.push(if l.p.memory64: I64 else: I32)
     let mut body = [for k in 0..all.len() => Ins.Op(with(op.LOCAL_GET, u64(k)))]
-    body.extend(code.clone())
+    for x in code:
+        body.push(
+            match x:
+                .Call(to, _) => Ins.Call(to, Site { at: .None, tail: true })
+                .CallIndirect(sig, _) => .CallIndirect(sig, Site { at: .None, tail: true })
+                _ => x.clone()
+        )
     f := Func {
         memory64: l.p.memory64,
         name: "rt:dyn_dispatch",
@@ -466,6 +473,21 @@ tests:
         assert_equal(&l.m.vtables[0].slots, &[NONE])
         assert_equal(&l.m.vtables[1].slots, &[2])
         assert(l.func(d1).is_none() && l.func(d2).is_none())
+
+    it("a dispatch helper that a call still names is a function that ends in a tail call"):
+        let mut l = made(&[(0, 0, ""), (1, 0, "get 0; Drop")])
+        l.p.optimized = true
+        let (one, two) = (key(100), key(200))
+        d1 := l.name(&.Helper(with_parts(.DynDispatch(one, 0, [], [I32], []))))
+        d2 := l.name(&.Helper(with_parts(.DynDispatch(two, 0, [4], [I32], []))))
+        l.m.vtables = [VTable { slots: [1] }]
+        l.retained.extend([d1, d2])
+        settle_dyn(&mut l, &[(one, 0u32, Sym.Inst(key(1)))], &[[one]], false)
+        assert_equal(body(&l, d1), "get 0; get 1; Drop; call 1 tail")
+        assert_equal(
+            body(&l, d2),
+            "get 0; get 1; I32Load 4 2 0; I32Load 0 2 0; call_indirect 0 tail",
+        )
 
     it("open-world builds keep DynDispatch indirect even with one target"):
         let mut l = made(&[(0, 0, ""), (1, 0, "get 0; Drop")])
