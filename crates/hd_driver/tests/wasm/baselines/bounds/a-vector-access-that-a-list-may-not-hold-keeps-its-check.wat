@@ -3,18 +3,15 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[u32]" (func $"impl[T] List[T].reserve_for[u32]" (param i32 i32)))
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[u32]" (func $"impl[T] Drop for Buffer[T].drop[u32]" (param i32)))
-  (import "fixture" "impl[T] List[T].push[u32]" (func $"impl[T] List[T].push[u32]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].push[List[u32]]" (func $"impl[T] List[T].push[List[u32]]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[List[u32]]" (func $"impl[T] Drop for List[T].drop[List[u32]]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[List[u32]]" (func $"impl[T] Drop for Buffer[T].drop[List[u32]]" (param i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $leaps (param $items i32) (result i32) (local $total i32) (local $at i32) (local $t0 i32) (local $t1 i32)
     ;; 57 |     let (at, total) = (0usize, 0u32)
     block
@@ -81,24 +78,22 @@
     ;; 61 |     total
     local.get $total
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $capacity i32) (local $block i32) (local $t2 i32) (local $value i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $block i32) (local $t1 i32) (local $t3 i32) (local $value i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; 72 |     items := [for i in 0..22 => u32(i)]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 232
+    i32.const 152
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 232
+    i32.const 152
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 22
-    local.set $capacity
     i32.const 96
     call $alloc
     local.tee $block
@@ -110,67 +105,53 @@
     local.get $block
     i32.const 8
     i32.add
+    i32.const 22
     local.set $block
+    local.set $t1
     block
       loop
-        local.get $t1
+        local.get $t2
         i32.const 22
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t2
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
-        local.get $capacity
-        local.get $t2
+        local.set $t2
+        local.get $block
+        local.get $t3
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t2
-          i32.const 1
-          i32.add
-          local.set $t3
+          local.get $t0
+          local.get $t1
+          i32.store $heap offset=120
           local.get $t0
           local.get $block
-          i32.store $heap offset=168
+          i32.store $heap offset=124
           local.get $t0
-          local.get $capacity
-          i32.store $heap offset=172
-          local.get $t0
-          local.get $t2
-          i32.store $heap offset=176
-          local.get $t0
-          i32.const 168
+          i32.const 120
           i32.add
-          local.get $t3
-          call $"impl[T] List[T].reserve_for[u32]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $t0
-          i32.load $heap offset=168
+          i32.load $heap offset=120
           local.get $t0
-          i32.load $heap offset=172
-          local.set $capacity
+          i32.load $heap offset=124
           local.set $block
+          local.set $t1
         end
-        local.get $block
-        local.get $t2
+        local.get $t1
+        local.get $t3
         i32.const 4
         i32.mul
         i32.add
         local.get $value
         i32.store $heap
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
         br 0
       end
     end
@@ -178,13 +159,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $block
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $capacity
+    local.get $block
     i32.store $heap offset=12
     local.get $t0
-    local.get $t2
+    local.get $t3
     i32.store $heap offset=16
     ;; 73 |     println(from_any(&items, 2))
     local.get $t0
@@ -205,8 +186,6 @@
     local.get $provider0.vtable
     call $"println[u32]"
     ;; 75 |     println(shrinks(&mut [for i in 0..64 => u32(i)]))
-    i32.const 64
-    local.set $t1
     i32.const 264
     call $alloc
     local.tee $t2
@@ -218,7 +197,9 @@
     local.get $t2
     i32.const 8
     i32.add
+    i32.const 64
     local.set $t2
+    local.set $t3
     block
       loop
         local.get $t4
@@ -226,54 +207,38 @@
         i32.ge_u
         br_if 1
         local.get $t4
-        local.tee $capacity
+        local.tee $block
         i32.const 1
         i32.add
         local.set $t4
-        local.get $t1
+        local.get $t2
         local.get $t5
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t5
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t5
-          i32.const 1
-          i32.add
-          local.set $block
+          local.get $t0
+          local.get $t3
+          i32.store $heap offset=128
           local.get $t0
           local.get $t2
-          i32.store $heap offset=184
+          i32.store $heap offset=132
           local.get $t0
-          local.get $t1
-          i32.store $heap offset=188
-          local.get $t0
-          local.get $t5
-          i32.store $heap offset=192
-          local.get $t0
-          i32.const 184
+          i32.const 128
           i32.add
-          local.get $block
-          call $"impl[T] List[T].reserve_for[u32]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $t0
-          i32.load $heap offset=184
+          i32.load $heap offset=128
           local.get $t0
-          i32.load $heap offset=188
-          local.set $t1
+          i32.load $heap offset=132
           local.set $t2
+          local.set $t3
         end
-        local.get $t2
+        local.get $t3
         local.get $t5
         i32.const 4
         i32.mul
         i32.add
-        local.get $capacity
+        local.get $block
         i32.store $heap
         local.get $t5
         i32.const 1
@@ -288,12 +253,12 @@
     i64.store $heap offset=24
     local.get $t0
     ;; 75 |     println(shrinks(&mut [for i in 0..64 => u32(i)]))
-    local.get $t2
+    local.get $t3
     ;; 72 |     items := [for i in 0..22 => u32(i)]
     i32.store $heap offset=32
     ;; 75 |     println(shrinks(&mut [for i in 0..64 => u32(i)]))
     local.get $t0
-    local.get $t1
+    local.get $t2
     i32.store $heap offset=36
     local.get $t0
     local.get $t5
@@ -316,8 +281,6 @@
     local.get $provider0.vtable
     call $"println[u32]"
     ;; 77 |     println(leaps(&[for i in 0..24 => u32(i)]))
-    i32.const 24
-    local.set $t1
     i32.const 104
     call $alloc
     local.tee $t2
@@ -329,7 +292,9 @@
     local.get $t2
     i32.const 8
     i32.add
+    i32.const 24
     local.set $t2
+    local.set $t3
     block
       loop
         local.get $t6
@@ -341,45 +306,29 @@
         i32.const 1
         i32.add
         local.set $t6
-        local.get $t1
+        local.get $t2
         local.get $t7
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t7
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t7
-          i32.const 1
-          i32.add
-          local.set $t5
+          local.get $t0
+          local.get $t3
+          i32.store $heap offset=136
           local.get $t0
           local.get $t2
-          i32.store $heap offset=200
+          i32.store $heap offset=140
           local.get $t0
-          local.get $t1
-          i32.store $heap offset=204
-          local.get $t0
-          local.get $t7
-          i32.store $heap offset=208
-          local.get $t0
-          i32.const 200
+          i32.const 136
           i32.add
-          local.get $t5
-          call $"impl[T] List[T].reserve_for[u32]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $t0
-          i32.load $heap offset=200
+          i32.load $heap offset=136
           local.get $t0
-          i32.load $heap offset=204
-          local.set $t1
+          i32.load $heap offset=140
           local.set $t2
+          local.set $t3
         end
-        local.get $t2
+        local.get $t3
         local.get $t7
         i32.const 4
         i32.mul
@@ -399,12 +348,12 @@
     i64.store $heap offset=48
     local.get $t0
     ;; 77 |     println(leaps(&[for i in 0..24 => u32(i)]))
-    local.get $t2
+    local.get $t3
     ;; 72 |     items := [for i in 0..22 => u32(i)]
     i32.store $heap offset=56
     ;; 77 |     println(leaps(&[for i in 0..24 => u32(i)]))
     local.get $t0
-    local.get $t1
+    local.get $t2
     i32.store $heap offset=60
     local.get $t0
     local.get $t7
@@ -421,8 +370,6 @@
     local.get $provider0.vtable
     call $"println[u32]"
     ;; 78 |     println(wide(&[for i in 0..23 => u32(i)]))
-    i32.const 23
-    local.set $t1
     i32.const 100
     call $alloc
     local.tee $t2
@@ -434,7 +381,9 @@
     local.get $t2
     i32.const 8
     i32.add
+    i32.const 23
     local.set $t2
+    local.set $t3
     block
       loop
         local.get $t8
@@ -446,45 +395,29 @@
         i32.const 1
         i32.add
         local.set $t8
-        local.get $t1
+        local.get $t2
         local.get $t9
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t9
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t9
-          i32.const 1
-          i32.add
-          local.set $t5
+          local.get $t0
+          local.get $t3
+          i32.store $heap offset=144
           local.get $t0
           local.get $t2
-          i32.store $heap offset=216
+          i32.store $heap offset=148
           local.get $t0
-          local.get $t1
-          i32.store $heap offset=220
-          local.get $t0
-          local.get $t9
-          i32.store $heap offset=224
-          local.get $t0
-          i32.const 216
+          i32.const 144
           i32.add
-          local.get $t5
-          call $"impl[T] List[T].reserve_for[u32]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $t0
-          i32.load $heap offset=216
+          i32.load $heap offset=144
           local.get $t0
-          i32.load $heap offset=220
-          local.set $t1
+          i32.load $heap offset=148
           local.set $t2
+          local.set $t3
         end
-        local.get $t2
+        local.get $t3
         local.get $t9
         i32.const 4
         i32.mul
@@ -504,12 +437,12 @@
     i64.store $heap offset=72
     local.get $t0
     ;; 78 |     println(wide(&[for i in 0..23 => u32(i)]))
-    local.get $t2
+    local.get $t3
     ;; 72 |     items := [for i in 0..22 => u32(i)]
     i32.store $heap offset=80
     ;; 78 |     println(wide(&[for i in 0..23 => u32(i)]))
     local.get $t0
-    local.get $t1
+    local.get $t2
     i32.store $heap offset=84
     local.get $t0
     local.get $t9
@@ -528,30 +461,16 @@
     ;; 79 |     println(carried(&[items, [1, 2, 3, 4]]))
     i32.const 32
     call $alloc
-    local.tee $t1
+    local.tee $t2
     i32.const 1
     i32.store $heap
-    local.get $t1
+    local.get $t2
     i32.const 0
     i32.store $heap offset=4
-    ;; 72 |     items := [for i in 0..22 => u32(i)]
-    local.get $t0
-    ;; 79 |     println(carried(&[items, [1, 2, 3, 4]]))
-    local.get $t1
+    local.get $t2
     i32.const 8
     i32.add
-    ;; 72 |     items := [for i in 0..22 => u32(i)]
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=96
-    i32.store $heap offset=104
-    ;; 79 |     println(carried(&[items, [1, 2, 3, 4]]))
-    local.get $t0
-    i32.const 2
-    i32.store $heap offset=108
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=112
+    local.tee $t2
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
@@ -560,115 +479,83 @@
     i32.load $heap offset=16
     i32.const 24
     call $alloc
-    local.tee $t1
+    local.tee $t3
     i32.const 1
     i32.store $heap
-    local.get $t1
+    local.get $t3
     i32.const 0
     i32.store $heap offset=4
-    ;; 72 |     items := [for i in 0..22 => u32(i)]
-    local.get $t0
-    ;; 79 |     println(carried(&[items, [1, 2, 3, 4]]))
-    local.get $t1
+    local.get $t3
     i32.const 8
     i32.add
-    ;; 72 |     items := [for i in 0..22 => u32(i)]
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=120
-    i32.store $heap offset=128
-    ;; 79 |     println(carried(&[items, [1, 2, 3, 4]]))
-    local.get $t0
-    i32.const 4
-    i32.store $heap offset=132
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=136
-    local.get $t0
-    i32.const 128
-    i32.add
+    local.tee $t3
     i32.const 1
-    call $"impl[T] List[T].push[u32]"
-    local.get $t0
-    i32.const 128
-    i32.add
+    i32.store $heap
+    local.get $t3
     i32.const 2
-    call $"impl[T] List[T].push[u32]"
-    local.get $t0
-    i32.const 128
-    i32.add
+    i32.store $heap offset=4
+    local.get $t3
     i32.const 3
-    call $"impl[T] List[T].push[u32]"
-    local.get $t0
-    i32.const 128
-    i32.add
+    i32.store $heap offset=8
+    local.get $t3
     i32.const 4
-    call $"impl[T] List[T].push[u32]"
-    local.get $t0
-    i32.load $heap offset=128
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=132
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=136
+    i32.store $heap offset=12
     local.set $t4
     local.set $t5
     local.set $t6
-    local.set $t7
-    local.get $t0
-    i32.const 104
-    i32.add
-    local.get $t7
+    local.tee $t7
     local.get $t6
+    i32.store $heap
+    local.get $t7
     local.get $t5
-    call $"impl[T] List[T].push[List[u32]]"
-    local.get $t0
-    i32.const 104
-    i32.add
-    local.get $t1
-    local.get $t2
+    i32.store $heap offset=4
+    local.get $t7
     local.get $t4
-    call $"impl[T] List[T].push[List[u32]]"
-    ;; 72 |     items := [for i in 0..22 => u32(i)]
-    local.get $t0
-    ;; 79 |     println(carried(&[items, [1, 2, 3, 4]]))
-    local.get $t0
-    i32.load $heap offset=104
-    local.get $t0
-    i32.load $heap offset=108
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=112
-    local.set $t2
+    i32.store $heap offset=8
+    local.get $t2
+    i32.const 12
+    i32.add
+    local.tee $t4
+    local.get $t3
+    i32.store $heap
+    local.get $t4
+    i32.const 4
+    i32.store $heap offset=4
+    local.get $t4
+    i32.const 4
+    i32.store $heap offset=8
     ;; 72 |     items := [for i in 0..22 => u32(i)]
     local.get $t0
     i64.const 0
-    i64.store $heap offset=144
-    i32.store $heap offset=152
+    i64.store $heap offset=96
+    local.get $t0
+    ;; 79 |     println(carried(&[items, [1, 2, 3, 4]]))
+    local.get $t2
+    ;; 72 |     items := [for i in 0..22 => u32(i)]
+    i32.store $heap offset=104
     ;; 79 |     println(carried(&[items, [1, 2, 3, 4]]))
     local.get $t0
-    local.get $t1
-    i32.store $heap offset=156
+    i32.const 2
+    i32.store $heap offset=108
     local.get $t0
-    local.get $t2
-    i32.store $heap offset=160
+    i32.const 2
+    i32.store $heap offset=112
     local.get $t0
-    i32.const 152
+    i32.const 104
     i32.add
     call $carried
     local.get $t0
-    i32.const 152
+    i32.const 104
     i32.add
     call $"impl[T] Drop for List[T].drop[List[u32]]"
     local.get $t0
-    i32.const 152
+    i32.const 104
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[List[u32]]"
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 232
+    i32.const 152
     i32.add
     global.set $stack
     return_call $"println[u32]"
@@ -809,19 +696,19 @@
     ;; 69 |     total
     local.get $total
   )
-  (func $cleared (param $times i32) (result i32) (local $t2 i32) (local $t1 i32) (local $capacity i32) (local $jumps i64) (local $alignment i32) (local $t3 i64) (local $t4 i32) (local $value i32) (local $t5 i32) (local $t0 i32) (local $at i32) (local $total i32)
+  (func $cleared (param $times i32) (result i32) (local $t2 i32) (local $t1 i32) (local $capacity i32) (local $jumps i64) (local $alignment i32) (local $t3 i64) (local $t4 i32) (local $value i32) (local $t0 i32) (local $t5 i32) (local $at i32) (local $total i32)
     ;; 37 |     let mut items = [for i in 0..64 => u32(i)]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -893,7 +780,7 @@
             local.get $t3
             i64.gt_u
             if
-              call $rt:panic'4
+              call $rt:panic'3
               unreachable
             end
             local.get $jumps
@@ -943,22 +830,6 @@
                 local.get $t4
                 i32.le_u
                 if
-                  block
-                    i32.const 1
-                    i32.const -1
-                    local.get $t4
-                    i32.sub
-                    i32.gt_u
-                    if
-                      call $rt:panic'3
-                      unreachable
-                    end
-                    local.get $t4
-                    i32.const 1
-                    i32.add
-                    local.set $t5
-                    br 0
-                  end
                   local.get $t0
                   local.get $alignment
                   i32.store $heap offset=24
@@ -966,13 +837,10 @@
                   local.get $capacity
                   i32.store $heap offset=28
                   local.get $t0
-                  local.get $t4
-                  i32.store $heap offset=32
-                  local.get $t0
                   i32.const 24
                   i32.add
-                  local.get $t5
-                  call $"impl[T] List[T].reserve_for[u32]"
+                  i32.const 0
+                  call_indirect $table0 (param i32)
                   local.get $t0
                   i32.load $heap offset=24
                   local.get $t0
@@ -1124,7 +992,7 @@
     local.get $total
     ;; 37 |     let mut items = [for i in 0..64 => u32(i)]
     local.get $t0
-    i32.const 40
+    i32.const 32
     i32.add
     global.set $stack
   )
