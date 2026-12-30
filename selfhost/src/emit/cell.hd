@@ -170,7 +170,7 @@ pub fn slots_of(em: &mut Em, t: u32) -> Result[(*Slots)?, string]:
 
 # Which flags follow a local's value in its cell: none, whether there is one
 # at all, or one for each path that owns something. A local that needs no cell
-# after all (`settle`) has none: its value is whole or gone, as its flag local
+# after all (`pkg.memory.by_value`) has none: its value is whole or gone, as its flag local
 # says.
 @derive(Eq)
 enum Kept:
@@ -226,7 +226,7 @@ fn round(x: u32, align: u32) -> u32:
 ## and the frame's slots, each past its header. They lie in the task's frame
 ## when the function is `framed`, as a body that waits is, else on the local
 ## stack.
-pub fn plan(em: &mut Em, rows: &List[(u32, u8)], framed: bool) -> Result[void, string]:
+pub fn plan(em: &mut Em, framed: bool) -> Result[void, string]:
     em.cells = {}
     em.slots = {}
     em.static_cells = {}
@@ -234,7 +234,7 @@ pub fn plan(em: &mut Em, rows: &List[(u32, u8)], framed: bool) -> Result[void, s
     em.frame = .None
     b := em.b
     let mut slots: List[u32] = []
-    for (l, kind) in rows:
+    for (l, kind) in &em.facts.storage[usize(em.sub)]:
         em.cells[l] = em.facts.declared[usize(l)]
         if u32(kind) == SLOT:
             slots.push(l)
