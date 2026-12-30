@@ -35,6 +35,7 @@ pub use self.{
     spans,
     splice,
     stores,
+    suspend,
     tag,
     tag_map,
     text_tests,

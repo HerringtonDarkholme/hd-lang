@@ -12,19 +12,19 @@
   (import "fixture" "aband" (global $aband (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $close'1 (param $frame i32) (param $file.0 i32) (param $file.1 i32) (result i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $close'1 (param $frame i32) (param $file.0 i32) (param $file.1 i32) (result i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $held.0 i32) (local $held.1 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 7 |     using! held = file
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -53,9 +53,8 @@
       i32.const 0
       i32.add
       local.tee $t1
-      i32.const 0
-      i32.const 32
-      memory.fill $heap
+      i64.const 0
+      i64.store $heap align=1
       local.get $t1
       local.get $file.0
       i32.store $heap
@@ -81,46 +80,28 @@
               i32.load $heap
               local.get $t1
               i32.load $heap offset=4
-              local.set $file.0
-              local.tee $file.1
-              local.get $t1
-              local.get $file.0
-              i32.store $heap offset=12
-              local.set $file.0
-              local.get $t1
-              local.get $file.0
-              i32.store $heap offset=8
+              local.set $held.1
+              local.set $held.0
             end
             block
               local.get $t3
               i32.eqz
               if
-                local.get $t1
-                i32.load $heap offset=8
-                local.get $t1
-                i32.load $heap offset=12
-                local.set $file.0
-                local.get $t1
-                local.get $file.0
-                i32.store $heap offset=20
-                local.set $file.0
-                local.get $t1
-                local.get $file.0
-                i32.store $heap offset=16
+                local.get $held.0
+                local.get $held.1
+                local.set $t4
+                local.set $t5
               end
               block
                 block
                   local.get $t3
                   i32.const 1
                   i32.eq
-                  local.tee $file.1
+                  local.tee $file.0
                   if
                     local.get $frame
                     i32.load $heap offset=16
-                    local.set $file.0
-                    local.get $t1
-                    local.get $file.0
-                    i32.store $heap offset=24
+                    local.set $t6
                   end
                   block
                     local.get $t3
@@ -131,60 +112,46 @@
                     i32.eqz
                     i32.and
                     if
-                      local.get $t1
-                      i32.load $heap offset=24
+                      local.get $t6
                       if
-                        local.get $t1
-                        i32.load $heap offset=24
-                        local.get $t1
-                        i32.load $heap offset=24
+                        local.get $t6
+                        local.get $t6
                         i32.load $heap offset=4
                         call_indirect $table0 (param i32)
-                        local.get $t1
-                        i32.load $heap offset=24
+                        local.get $t6
                         i32.load $heap offset=12
                         i32.const 16
                         i32.and
                         if
                           i32.const 1
-                          local.set $file.0
+                          local.set $t4
                         end
                       end
                       i32.const 0
                       local.set $t3
                       br 1
                     end
-                    local.get $file.1
+                    local.get $file.0
                     if
-                      local.get $t1
-                      i32.load $heap offset=24
-                      local.get $t1
-                      i32.load $heap offset=24
+                      local.get $t6
+                      local.get $t6
                       i32.load $heap
                       call_indirect $table0 (param i32) (result i32)
-                      local.set $t3
+                      local.set $file.1
                     else
-                      local.get $t1
-                      i32.load $heap offset=16
+                      local.get $t5
                       i32.const 0
-                      local.get $t1
-                      i32.load $heap offset=20
+                      local.get $t4
                       i32.load $heap offset=16
                       i32.load $heap offset=4
                       call_indirect $table0 (param i32 i32) (result i32)
-                      local.set $file.0
-                      local.get $t1
-                      local.get $file.0
-                      i32.store $heap offset=24
-                      local.get $t1
-                      i32.load $heap offset=24
+                      local.tee $t6
                       i32.eqz
-                      local.set $t3
+                      local.set $file.1
                     end
                     i32.const 0
-                    local.get $t1
-                    i32.load $heap offset=24
-                    local.get $t3
+                    local.get $t6
+                    local.get $file.1
                     select
                     local.tee $t3
                     if
@@ -220,14 +187,14 @@
                           i32.and
                           if
                             i32.const 1
-                            local.set $file.0
+                            local.set $file.1
                           end
                         end
                         global.get $aband
                         i32.const -1
                         i32.add
                         global.set $aband
-                        local.get $file.1
+                        local.get $file.0
                         i32.eqz
                         if
                           local.get $t3
@@ -240,26 +207,21 @@
                   end
                   local.get $t3
                   i32.eqz
-                  local.tee $t3
+                  local.tee $file.1
                   i32.eqz
                   if
-                    local.get $t1
-                    i32.load $heap offset=24
-                    local.set $file.0
                     i32.const 1
-                    local.set $t3
+                    local.set $file.1
                     br 7
                   end
-                  local.get $file.1
+                  local.get $file.0
                   if
-                    local.get $t1
-                    i32.load $heap offset=24
+                    local.get $t6
                     if
                       local.get $frame
                       i32.const 0
                       i32.store $heap offset=16
-                      local.get $t1
-                      i32.load $heap offset=24
+                      local.get $t6
                       call $rt:release_ref
                     end
                   end
@@ -281,7 +243,7 @@
                 i32.load $heap
                 call $rt:release_ref
                 i32.const 1
-                local.set $t4
+                local.set $t7
                 br 3
               end
             end
@@ -290,14 +252,14 @@
           i32.load $heap
           call $rt:release_ref
           i32.const 0
-          local.set $file.0
+          local.set $file.1
           local.get $t1
-          local.get $file.0
+          local.get $file.1
           i32.store $heap
           i32.const 0
-          local.set $file.0
+          local.set $file.1
           local.get $t1
-          local.get $file.0
+          local.get $file.1
           i32.store $heap offset=4
         end
         local.get $frame
@@ -309,7 +271,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t4
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame
@@ -333,7 +295,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 32
+        i32.const 8
         i32.add
         global.set $stack
         return
@@ -363,7 +325,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 32
+      i32.const 8
       i32.add
       global.set $stack
       return
@@ -379,10 +341,10 @@
     i32.add
     local.set $t1
     local.get $frame
-    local.get $file.0
+    local.get $t6
     i32.store $heap offset=16
     local.get $frame
-    local.get $t3
+    local.get $file.1
     i32.store $heap offset=8
     local.get $frame
     local.get $frame
@@ -397,7 +359,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     global.set $stack
     return
@@ -413,7 +375,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -547,8 +509,8 @@
       i32.const 24
       i32.add
       local.get $t1
-      i32.const 32
-      memory.copy $heap $heap
+      i64.load $heap align=1
+      i64.store $heap align=1
       i32.const 1
       local.set $t2
     end

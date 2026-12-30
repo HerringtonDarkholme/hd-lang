@@ -1,0 +1,546 @@
+## What a function that suspends keeps over its points: each local and value
+## that some path writes before a point that may wait and reads after it.
+##
+## A clock ticks at each point, in structural order. `last` is the tick of the
+## last point on some path to here, joined where paths meet, and each local has
+## the tick of the last write that every path to here went through. So a read
+## needs what a point keeps exactly where `last` is past that tick. An arm's
+## writes are undone where it ends, and a loop that holds a point ticks at its
+## start, since a path comes back to there from the point. A value is written
+## once, before each of its uses, so its own tick is all it takes.
+##
+## The answer may name what no path needs, never miss what one does: writes of
+## both arms of a branch count for neither path past it.
+##
+## Cost: each statement once and each write undone once, on an explicit stack.
+use std.mem.replace
+use pkg.emit.facts.Facts
+use pkg.memory.suspend.uses.{addressed, captured, flag_of, given, reads, written}
+use pkg.tir.body.{Body, is_const}
+use pkg.tir.count.boundary
+use pkg.tir.exits.cancel_block
+use pkg.tir.slots.{Operand, Use, for_blocks, operands}
+use pkg.tir.suspend.Waiting
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+# The tick of the function's start.
+let START: u32 = 1
+
+# What is left to walk, last first.
+enum Step:
+    Inst(i: u32)
+    Block(blk: u32)
+    BlockEnd(blk: u32)
+    ## A block that a branch may run, from the state at the branch, or for a
+    ## match's arm from where its decision leaves for it.
+    Arm(blk: u32, decided: bool)
+    ArmEnd
+    ## The end of an instruction whose arms' states meet, and of one that runs
+    ## its blocks in turn.
+    Met(i: u32)
+    End(i: u32)
+    ## The end of a guard's condition, of a match's decision, and of a point's
+    ## cancel block.
+    Tested
+    Decided
+    Cancelled(i: u32)
+
+# An instruction or a labelled block being walked: the writes noted before it,
+# `last` there, and what its ended arms leave, one more than their `last`, 0 for
+# none.
+struct Open:
+    writes: usize
+    last: u32
+    runs: bool = true
+    out: u32 = 0
+
+## The walk, whose tables every function of one body shares.
+pub struct Live['a]:
+    b: &'a Body
+    f: &'a Facts
+    # The tick of each value, and of the last write of each local.
+    value_at: List[u32]
+    local_at: List[u32]
+    # One more than the tick of each local's first write, 0 for none yet.
+    first_at: List[u32]
+    # Of each block or loop that a `Break` names and each arm, one more than the
+    # last `last` that leaves for it, and how many noted writes hold past it.
+    left: List[u32]
+    holds: List[u32]
+    # The open frame of each such target.
+    open_at: List[u32]
+    # Of each node of the exit chains, one more than the last `last` there.
+    node: List[u32]
+    saved_values: List[bool]
+    saved_locals: List[bool]
+    uses: List[Use] = []
+    scratch: List[Operand] = []
+
+# The walk of one function.
+struct Walk:
+    clock: u32 = 0
+    last: u32 = 0
+    # Whether some path comes here.
+    runs: bool = true
+    # How many loops around here hold a point, and the first write's tick in
+    # the outermost one.
+    loops: u32 = 0
+    since: u32 = 0
+    # Whether an exit chain is walked, which any earlier way out may enter.
+    leaving: bool = false
+    # Each local written and the tick it had.
+    writes: List[(u32, u32)] = []
+    opens: List[Open] = []
+    # The matches being decided, the innermost last.
+    deciding: List[u32] = []
+    values: List[u32] = []
+    locals: List[u32] = []
+    first: List[u32] = []
+    # The locals that the function's environment gives.
+    captured: Map[u32, bool] = {}
+    # Which of the function's locals are in memory.
+    in_memory: Map[u32, bool] = {}
+    work: List[Step] = []
+    # The locals that the instruction in hand reads.
+    read: List[u32] = []
+
+## The tables of `b`, whose facts are `f`.
+pub fn live['a](b: &'a Body, f: &'a Facts) -> Live['a]:
+    n := b.len()
+    m := b.local_ty.len()
+    Live {
+        b,
+        f,
+        value_at: List::filled(n, 0),
+        local_at: List::filled(m, 0),
+        first_at: List::filled(m, 0),
+        left: List::filled(n, 0),
+        holds: List::filled(n, NONE),
+        open_at: List::filled(n, NONE),
+        node: List::filled(b.exit_tree.len(), 0),
+        saved_values: List::filled(n, false),
+        saved_locals: List::filled(m, false),
+    }
+
+impl['a] Live['a]:
+    ## Writes into `s`, the points of function `sub`, what they keep.
+    pub fn find(&mut self, sub: u32, s: &mut Waiting) -> void:
+        b := self.b
+        # A frame that has not run yet is entered from its start, so the function
+        # begins as if it waited there: what it was given is in the frame.
+        let mut w = Walk {
+            clock: START,
+            last: START,
+            captured: captured(b, sub),
+            in_memory: addressed(self.f, sub),
+        }
+        w.work.push(.Block(b.sub_root[usize(sub)]))
+        self.run(&*s, &mut w)
+        self.exits(sub, &*s, &mut w)
+        for l in &w.locals:
+            self.saved_locals[usize(*l)] = false
+        for l in &w.first:
+            self.first_at[usize(*l)] = 0
+        for (l, _) in &w.writes:
+            self.local_at[usize(l)] = 0
+        w.values.sort()
+        w.locals.sort()
+        s.values = w.values
+        s.locals = w.locals
+
+    # The exit chains, the youngest node first: each runs older ones alone.
+    fn exits(&mut self, sub: u32, s: &Waiting, w: &mut Walk) -> void:
+        b := self.b
+        tree := &b.exit_tree
+        from := tree.partition_point(fn(n): n._0 < sub)
+        let k = tree.partition_point(fn(n): n._0 <= sub)
+        w.leaving = true
+        while k > from:
+            k -= 1
+            if self.node[k] == 0:
+                continue
+            let (_, blk, next) = tree[k]
+            if next != NONE:
+                self.node[usize(next)] = later(self.node[usize(next)], self.node[k])
+            w.last = self.node[k] - 1
+            w.runs = true
+            w.work.push(.Block(blk))
+            self.run(s, w)
+
+    fn run(&mut self, s: &Waiting, w: &mut Walk) -> void:
+        while true:
+            let .Some(step) = w.work.pop() else:
+                return
+            match step:
+                .Inst(i) if w.runs => self.inst(s, w, i)
+                .Inst(_) => pass
+                .Block(blk) => self.block(w, blk)
+                .BlockEnd(blk) =>
+                    tail := self.b.b[usize(blk)]
+                    if w.runs && tail != NONE:
+                        self.read_value(w, tail)
+                    self.close(w, blk)
+                .Arm(blk, decided) =>
+                    open := w.opens.last().unwrap()
+                    w.last = open.last
+                    w.runs = open.runs
+                    if decided:
+                        w.runs = self.left[usize(blk)] != 0
+                        w.last = self.left[usize(blk)].saturating_sub(1)
+                    w.work.push(.ArmEnd)
+                    w.work.push(.Block(blk))
+                .ArmEnd =>
+                    out := if w.runs: w.last + 1 else: 0
+                    at := w.opens.len() - 1
+                    w.opens[at].out = later(w.opens[at].out, out)
+                    self.undo(w, w.opens[at].writes)
+                .Met(i) =>
+                    let .Some(open) = w.opens.pop() else:
+                        panic("an arm of no branch")
+                    self.meet(w, later(open.out, self.left[usize(i)]))
+                    self.wrote_value(w, i)
+                .End(i) =>
+                    if self.b.tags[usize(i)] == tag.LOOP:
+                        w.runs = false
+                        if s.range(i).is_some():
+                            w.loops -= 1
+                    self.close(w, i)
+                .Tested =>
+                    at := w.opens.len() - 1
+                    w.opens[at].last = w.last
+                    w.opens[at].runs = w.runs
+                .Decided =>
+                    _ := w.deciding.pop()
+                    self.undo(w, w.opens.last().unwrap().writes)
+                .Cancelled(i) =>
+                    let .Some(open) = w.opens.pop() else:
+                        panic("a cancellation of no point")
+                    self.undo(w, open.writes)
+                    w.last = open.last
+                    w.runs = true
+                    self.wrote_value(w, i)
+
+    # The state where paths meet: one more than the last tick, 0 for no path.
+    fn meet(&self, w: &mut Walk, out: u32) -> void:
+        w.runs = out != 0
+        w.last = out.saturating_sub(1)
+
+    # The end of block or instruction `x`, where what left for it goes on.
+    fn close(&mut self, w: &mut Walk, x: u32) -> void:
+        if self.open_at[usize(x)] != NONE:
+            _ := w.opens.pop()
+            if self.holds[usize(x)] != NONE:
+                self.undo(w, usize(self.holds[usize(x)]))
+            self.meet(w, later(if w.runs: w.last + 1 else: 0, self.left[usize(x)]))
+        self.wrote_value(w, x)
+
+    fn open(&mut self, w: &mut Walk, x: u32) -> void:
+        self.open_at[usize(x)] = u32(w.opens.len())
+        w.opens.push(Open { writes: w.writes.len(), last: w.last })
+
+    fn undo(&mut self, w: &mut Walk, to: usize) -> void:
+        while w.writes.len() > to:
+            match w.writes.pop():
+                .Some((l, was)) => self.local_at[usize(l)] = was
+                .None => return
+
+    fn block(&mut self, w: &mut Walk, blk: u32) -> void:
+        b := self.b
+        if self.f.labelled.contains_key(&blk):
+            self.open(w, blk)
+        w.work.push(.BlockEnd(blk))
+        list := b.a[usize(blk)]
+        n := b.record_len(list)
+        for k in 0..n:
+            i := b.record_at(list, n - 1 - k)
+            if b.tags[usize(i)] != tag.BLOCK && !boundary(b, usize(i)):
+                w.work.push(.Inst(i))
+
+    fn inst(&mut self, s: &Waiting, w: &mut Walk, i: u32) -> void:
+        b := self.b
+        at := usize(i)
+        t := b.tags[at]
+        self.reads(w, i)
+        if s.states.contains_key(&i):
+            return self.point(w, i)
+        let mut blocks: List[u32] = []
+        for_blocks(b, at, &mut blocks)
+        if t == tag.BREAK:
+            to := usize(b.label_inst[usize(b.a[at])])
+            self.left[to] = later(self.left[to], w.last + 1)
+            # What the statement of the target that holds this one wrote may not
+            # have run.
+            inner := usize(self.open_at[to]) + 1
+            held := if inner < w.opens.len(): w.opens[inner].writes else: w.writes.len()
+            if u32(held) < self.holds[to]:
+                self.holds[to] = u32(held)
+            w.runs = false
+        else if t == tag.TO_ARM:
+            m := w.deciding.last().unwrap()
+            arm := usize(b.record_at(b.b[usize(m)], usize(b.a[at]) + 1))
+            self.left[arm] = later(self.left[arm], w.last + 1)
+            w.runs = false
+        else if t == tag.RETURN:
+            match b.exits.binary_search_by_key(&i, fn(x): x._0):
+                .Ok(k) =>
+                    node := usize(b.exits[k]._1)
+                    self.node[node] = later(self.node[node], w.last + 1)
+                .Err(_) => pass
+            w.runs = false
+        else if t == tag.CONTINUE || t == tag.UNREACHABLE:
+            w.runs = false
+        else if blocks.is_empty():
+            l := written(b, &w.in_memory, i)
+            if l != NONE:
+                self.wrote(w, l)
+            self.wrote_value(w, i)
+        else if t == tag.LOOP || t == tag.SCOPE || t == tag.REF_DYN:
+            if t == tag.LOOP && s.range(i).is_some():
+                w.clock += 1
+                w.last = w.clock
+                if w.loops == 0:
+                    w.since = w.clock - 1
+                w.loops += 1
+            if t == tag.LOOP || self.f.labelled.contains_key(&i):
+                self.open(w, i)
+            w.work.push(.End(i))
+            for k in 0..blocks.len():
+                w.work.push(.Block(blocks[blocks.len() - 1 - k]))
+        else:
+            self.branch(w, i, t, &blocks)
+
+    # Branch `i` of tag `t`, which runs one of `blocks`.
+    fn branch(&mut self, w: &mut Walk, i: u32, t: u8, blocks: &List[u32]) -> void:
+        n := blocks.len()
+        self.open(w, i)
+        w.work.push(.Met(i))
+        if t == tag.MATCH:
+            for k in 1..n:
+                w.work.push(.Arm(blocks[n - k], true))
+            w.work.push(.Decided)
+            w.work.push(.Block(blocks[0]))
+            w.deciding.push(i)
+            return
+        # A guard's condition runs first, and its arms leave from there.
+        first := if t == tag.GUARD: 1usize else: 0
+        # A switch with no default is one of all its cases.
+        some := t == tag.AND || t == tag.OR || t == tag.IF && n < 2 || t == tag.GUARD && n < 3
+        if some:
+            at := w.opens.len() - 1
+            w.opens[at].out = w.last + 1
+        for k in first..n:
+            w.work.push(.Arm(blocks[n - 1 - (k - first)], false))
+        if first == 1:
+            w.work.push(.Tested)
+            w.work.push(.Block(blocks[0]))
+
+    # Point `i`, past what it reads before it waits.
+    fn point(&mut self, w: &mut Walk, i: u32) -> void:
+        w.clock += 1
+        w.last = w.clock
+        # Each poll reads the children of a `join!`.
+        if self.b.tags[usize(i)] == tag.AWAIT_ALL:
+            self.reads(w, i)
+        match cancel_block(self.b, i):
+            .Some(blk) =>
+                w.opens.push(Open { writes: w.writes.len(), last: w.last })
+                w.work.push(.Cancelled(i))
+                w.work.push(.Block(blk))
+            .None => self.wrote_value(w, i)
+
+    # What instruction `i` reads.
+    fn reads(&mut self, w: &mut Walk, i: u32) -> void:
+        b := self.b
+        at := usize(i)
+        t := b.tags[at]
+        let mut uses = replace(&mut self.uses, [])
+        operands(b, at, &mut self.scratch, &mut uses)
+        for u in &uses:
+            self.read_value(w, u.value)
+        self.uses = uses
+        if t == tag.RETAIN || t == tag.RELEASE:
+            self.read_value(w, b.a[at])
+        reads(b, self.f, &w.in_memory, i, &mut w.read)
+        for k in 0..w.read.len():
+            self.read_local(w, w.read[k])
+
+    fn read_value(&mut self, w: &mut Walk, v: u32) -> void:
+        if v == NONE || is_const(v):
+            return
+        w.read.clear()
+        if flag_of(self.b, v, &mut w.read):
+            for k in 0..w.read.len():
+                self.read_local(w, w.read[k])
+            return
+        if w.last > self.value_at[usize(v)] && !self.saved_values[usize(v)]:
+            self.saved_values[usize(v)] = true
+            w.values.push(v)
+
+    fn read_local(&mut self, w: &mut Walk, l: u32) -> void:
+        # An exit chain runs from a way out of long ago, so only the first write
+        # is sure to be before each.
+        at := if w.leaving: self.first_at[usize(l)].saturating_sub(1) else: self.local_at[usize(l)]
+        # Where only the start is behind, a local that it does not give has no
+        # value to keep.
+        if w.last == START && !given(self.b, &w.captured, l):
+            return
+        if w.last > at && !self.saved_locals[usize(l)]:
+            self.saved_locals[usize(l)] = true
+            w.locals.push(l)
+
+    fn wrote_value(&mut self, w: &mut Walk, i: u32) -> void:
+        self.value_at[usize(i)] = w.clock
+
+    fn wrote(&mut self, w: &mut Walk, l: u32) -> void:
+        w.writes.push((l, self.local_at[usize(l)]))
+        self.local_at[usize(l)] = w.clock
+        if self.first_at[usize(l)] == 0:
+            self.first_at[usize(l)] = 1 + (if w.loops != 0: w.since else: w.clock)
+            w.first.push(l)
+
+fn later(a: u32, c: u32) -> u32:
+    if a > c: a else: c
+
+tests:
+    use std.testing.assert_equal
+    use pkg.memory.suspend.cases.{BARRED, framed, kept, point}
+    use pkg.own.draft.{Draft, TEXT}
+    use pkg.types.pool.{BOOL, NEVER, VOID}
+
+    # What the function that `make` writes keeps, which the verifier takes. Local
+    # 0 is its first.
+    fn locals(make: fn(&mut Draft) -> void) -> List[u32]:
+        framed(make).locals
+
+    it("keeps what is written before a point and read after it"):
+        line := fn(d: &mut Draft) -> void:
+            before := d.local(TEXT)
+            d.look(d.copy(before, TEXT))
+            over := d.local(TEXT)
+            d.wait()
+            after := d.local(TEXT)
+            d.look(d.copy(over, TEXT))
+            d.look(d.copy(after, TEXT))
+        assert_equal(locals(line), [1])
+
+    it("keeps a value that a later use takes, and none that the point takes"):
+        value := fn(d: &mut Draft) -> void:
+            v := d.make(TEXT)
+            d.wait()
+            d.look(v)
+            d.wait()
+        found := framed(value)
+        assert_equal(found.locals, [])
+        assert_equal(found.values, [0])
+
+    it("keeps what one arm alone writes again"):
+        arms := fn(d: &mut Draft) -> void:
+            c := d.local(u32(BOOL))
+            one := d.local(TEXT)
+            both := d.local(TEXT)
+            d.wait()
+            d.choose(
+                c,
+                fn(d):
+                    d.b.set(one, d.make(TEXT), 1)
+                    d.b.set(both, d.make(TEXT), 1)
+                , fn(d): d.b.set(both, d.make(TEXT), 1)
+            )
+            d.look(d.copy(one, TEXT))
+        assert_equal(locals(arms), [0, 1])
+
+    it("a point in one arm keeps nothing for the other"):
+        arm := fn(d: &mut Draft) -> void:
+            c := d.local(u32(BOOL))
+            a := d.local(TEXT)
+            d.choose(c, fn(d): d.wait(), fn(d): d.look(d.copy(a, TEXT)))
+        assert_equal(locals(arm), [])
+        past := fn(d: &mut Draft) -> void:
+            c := d.local(u32(BOOL))
+            a := d.local(TEXT)
+            d.choose(c, fn(d): d.wait(), fn(_d): pass)
+            d.look(d.copy(a, TEXT))
+        assert_equal(locals(past), [1])
+
+    it("carries a loop's reads back to the point inside it"):
+        loops := fn(d: &mut Draft) -> void:
+            c := d.local(u32(BOOL))
+            first := d.local(TEXT)
+            again := d.local(TEXT)
+            d.repeat(c, fn(d):
+                # Read before the point, on the next round.
+                d.look(d.copy(first, TEXT))
+                # Written before each read of the next round.
+                d.b.set(again, d.make(TEXT), 1)
+                d.look(d.copy(again, TEXT))
+                d.wait()
+            )
+        assert_equal(locals(loops), [0, 1])
+
+    it("a loop past the last point keeps nothing"):
+        plain := fn(d: &mut Draft) -> void:
+            d.wait()
+            c := d.local(u32(BOOL))
+            d.repeat(c, fn(d): d.look(d.copy(c, u32(BOOL))))
+        assert_equal(locals(plain), [])
+
+    it("a jump out carries what waited before it"):
+        # Only a path that waited leaves the loop.
+        jump := fn(d: &mut Draft) -> void:
+            c := d.local(u32(BOOL))
+            a := d.local(TEXT)
+            label := d.b.open_loop()
+            mark := d.b.open_block()
+            d.wait()
+            _ := d.b.emit(tag.BREAK, label, NONE, u32(NEVER), 1)
+            blk := d.b.close_block(mark, NONE, u32(VOID), 1)
+            _ := d.b.close_loop(label, blk, u32(VOID), 1)
+            d.look(d.copy(a, TEXT))
+            _ := c
+        assert_equal(locals(jump), [1])
+
+    it("keeps what a cancel block reads"):
+        make := fn(d: &mut Draft) -> List[(u32, u32)]:
+            a := d.local(TEXT)
+            row := point(d, fn(d): d.look(d.copy(a, TEXT)))
+            [row]
+        found := kept(make, &[])
+        assert_equal((found.locals, found.why), ([0], .None))
+
+    it("a point that never waits keeps nothing, nor does a wait of its cancel block"):
+        make := fn(d: &mut Draft) -> List[(u32, u32)]:
+            a := d.local(TEXT)
+            let inner: List[(u32, u32)] = []
+            outer := point(d, fn(d):
+                inner = [point(d, fn(d): d.look(d.copy(a, TEXT)))]
+            )
+            d.look(d.copy(a, TEXT))
+            [outer, inner[0]]
+        found := kept(make, &[BARRED])
+        assert_equal((found.locals, found.states, found.why), ([], 0, .None))
+
+    it("a parameter is kept from the start, and what is not yet written is not"):
+        given := fn(d: &mut Draft) -> void:
+            p := d.param(TEXT)
+            l := d.empty(TEXT)
+            d.b.set(l, d.make(TEXT), 1)
+            d.look(d.copy(p, TEXT))
+            d.look(d.copy(l, TEXT))
+        assert_equal(locals(given), [0])
+
+    it("walks deep nesting on its own stack"):
+        deep := fn(d: &mut Draft) -> void:
+            c := d.local(u32(BOOL))
+            a := d.local(TEXT)
+            let mut marks: List[(u32, usize)] = []
+            for _ in 0..20_000:
+                label := d.b.open_loop()
+                marks.push((label, d.b.open_block()))
+            d.wait()
+            for _ in 0..marks.len():
+                let (label, mark) = marks.pop().unwrap()
+                blk := d.b.close_block(mark, NONE, u32(VOID), 1)
+                _ := d.b.close_loop(label, blk, u32(VOID), 1)
+            _ := (a, c)
+        assert_equal(locals(deep), [])
