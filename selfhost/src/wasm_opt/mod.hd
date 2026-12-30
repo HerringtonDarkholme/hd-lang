@@ -148,7 +148,6 @@ pub use self.{
     encode,
     ends,
     entered,
-    fill,
     fold,
     forward,
     frame,
