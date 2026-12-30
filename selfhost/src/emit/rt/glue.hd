@@ -9,13 +9,14 @@
 ## number of steps per element or part.
 use pkg.emit.code.{I32, I64}
 use pkg.emit.layout.{HEADER, Leaf}
-use pkg.emit.rt.count.{address, count, count_here, counts}
+use pkg.emit.rt.count.{count_here, counts}
 use pkg.emit.rt.object.{count_known, descriptor, free_loaded, new_helper}
 use pkg.emit.rt.program.{LIST_ELEMS, LIST_LEN, Program}
 use pkg.emit.sym.{Counted, Elem, Sym, with_parts}
 use pkg.emit.unit.Unit
 use pkg.hash.xxh3.Hash128
-use pkg.low.build.Build
+use pkg.low.runtime.Rt
+use pkg.low.counted.address
 use pkg.low.func.NO_VALUE
 
 ## A list buffer's kind in the checked build's report.
@@ -36,7 +37,7 @@ pub fn parts_glue(
     for (first, way) in parts:
         let first: u32 = first
         own := leaves.slice(usize(first), usize(first + width(&way)))
-        count_here(&mut b, p, &way, &.Mem(at, 0, own), retain)
+        count_here(&mut b, &way, &.Mem(at, 0, &own), retain)
     b.finish()
 
 ## The values of a part that its count may read.
@@ -54,7 +55,7 @@ pub fn release_spilled(p: &Program, size: u32, leaves: &List[Leaf], shim: Hash12
     base := b.room(HEADER + size)
     b.store(base, 0, b.long(0))
     at := b.past(base, HEADER)
-    b.store_leaves(at, leaves, &b.params())
+    b.write_leaves(at, leaves, &b.params())
     _ := b.call(.Shim(shim, false, 1, true), &[at], &[])
     b.finish()
 
@@ -71,7 +72,7 @@ pub fn list_buf(p: &Program, elem: &Elem) -> Unit:
     let taken: u32 = LIST_ELEMS + HEADER + slot_bytes(p, elem)
     if elem.size != 0:
         most := b.number((0xFFFF_FFFF - taken) / elem.size)
-        b.stop_if(b.two(.LessU, most, wanted), "heap-exhausted: a list does not fit the heap")
+        b.stop_if(b.pair(.LessU, most, wanted), "heap-exhausted: a list does not fit the heap")
     size := b.widen(b.with(.Add, b.with(.Mul, wanted, u64(elem.size)), u64(LIST_ELEMS)))
     counted := counts(&elem.counted)
     let glue: Sym? = if counted: .Some(.Helper(with_parts(.DropElems(elem.clone())))) else: .None
@@ -107,7 +108,7 @@ pub fn copy_elems(p: &Program, elem: &Elem) -> Unit:
     b.finish()
 
 # Counts each of the `n` elements from `first` on.
-fn each(b: &mut Build, p: &Program, elem: &Elem, first: u32, n: u32, retain: bool) -> void:
+fn each(b: &mut Rt, p: &Program, elem: &Elem, first: u32, n: u32, retain: bool) -> void:
     next := b.starts(first)
     left := b.starts(n)
     let (again, done) = (b.label(), b.label())
@@ -121,7 +122,7 @@ fn each(b: &mut Build, p: &Program, elem: &Elem, first: u32, n: u32, retain: boo
         .Optional(index, known) if elem.leaf && !retain =>
             held := b.leaf(at, 0, &elem.leaves[usize(index)])
             release_leaf(b, p, held, known, true)
-        way => count_here(b, p, way, &.Mem(at, 0, elem.leaves.clone()), retain)
+        way => count_here(b, way, &.Mem(at, 0, &elem.leaves), retain)
     b.set(next, b.past(at, elem.size))
     b.set(left, b.with(.Sub, b.get(left), 1))
     b.jump(again)
@@ -132,13 +133,13 @@ fn each(b: &mut Build, p: &Program, elem: &Elem, first: u32, n: u32, retain: boo
 ## is Perceus' drop specialization (Reinking et al., PLDI 2021), decided by
 ## the element's type. A string's address may lie inside its block, so std's
 ## `release` finds the block.
-fn release_leaf(b: &mut Build, p: &Program, held: u32, known: bool, optional: bool) -> void:
+fn release_leaf(b: &mut Rt, p: &Program, held: u32, known: bool, optional: bool) -> void:
     done := b.label()
     if optional:
         b.leave(b.is_zero(held), done)
     if !p.acyclic:
         plain := b.then(b.global(.Tracing, .I32))
-        address(b, p, held, known, false)
+        address(b, held, known, false)
         b.jump(done)
         b.place(plain)
     let last: u32? = if known:

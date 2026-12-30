@@ -232,7 +232,7 @@ what the spec names as intrinsic or what only it can build.
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44) |
 | `selfhost/src/link/{program,units,keys,batch}.hd` | one call links a program: which units the store has, which are emitted again, and in what parts (§23.41) |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
-| `selfhost/src/low/{build,blocks,wasm}.hd` | the runtime's functions in the low-level IR: the builder that `emit/rt` writes them with, and Wasm of them for a target that is not native: blocks nested by dominance (Ramsey, ICFP 2022) and values left on the stack where one read takes them (LLVM's `WebAssemblyRegStackify`) |
+| `selfhost/src/low/{runtime,blocks,wasm}.hd` | the runtime's functions in the low-level IR: the builder that `emit/rt` writes them with, which is that of ordinary functions (`low/build.hd`) and a unit's names, and Wasm of them for a target that is not native: blocks nested by dominance (Ramsey, ICFP 2022) and values left on the stack where one read takes them (LLVM's `WebAssemblyRegStackify`) |
 | `selfhost/src/emit/rt/{frame,task,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
 | `hd_driver/src/link.rs` | the host of that call: the store's entries, the bodies, and the other instances of the stage |
 | `crates/hd_driver/src/wasm` | the module as the compiler sees it: its features, what a REPL session keeps of it, its origins and its count audit |

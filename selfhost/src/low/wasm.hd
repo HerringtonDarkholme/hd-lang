@@ -859,6 +859,8 @@ impl['a] Writer['a]:
             .CallValue => self.all(usize(imm))
             .Poll => pass
             .Fence => self.plain(op.ATOMIC_FENCE)
+            # The number, and the lane it names, if any.
+            .Vector => self.ins(Wasm { code: op.SIMD, a: imm & 0xFFFF, b: imm >> 16, simd: 0 })
             .Select => self.plain(op.SELECT)
             .Equal if self.tests_zero(i) =>
                 self.plain(if of == I64: op.I64_EQZ else: op.I32_EQZ)
@@ -1156,22 +1158,24 @@ fn arithmetic(o: Op, class: u8, of: u8, size: u32) -> u8:
 
 tests:
     use pkg.emit.code.I32 as WORD
+    use pkg.emit.layout.{Leaf, VAL_V128}
     use pkg.emit.sym.Helper
-    use pkg.low.build.{Build, new_build}
+    use pkg.hash.xxh3.Hash128
+    use pkg.low.runtime.{Rt, new_rt}
     use pkg.wasm_opt.case.text
     use std.testing.assert_equal
 
     # A function of `params` words that gives one.
-    fn building(params: usize) -> Build:
-        new_build("f", &List::filled(params, WORD), &[WORD], false, false)
+    fn building(params: usize) -> Rt:
+        new_rt("f", &List::filled(params, WORD), &[WORD], false, false, Hash128 { lo: 0, hi: 0 })
 
-    fn code_of(b: Build) -> string:
+    fn code_of(b: Rt) -> string:
         text(&b.finish().main)
 
     it("a value that is read once is left on the stack, and one read again has a local"):
         let mut b = building(1)
         a := b.load(.I32, b.param(0), 4)
-        c := b.two(.Mul, a, a)
+        c := b.pair(.Mul, a, a)
         b.give(&[b.with(.Add, c, 1)])
         assert_equal(code_of(b), "get 0; I32Load 4 2 0; tee 1; get 1; I32Mul; i32 1; I32Add")
 
@@ -1182,12 +1186,22 @@ tests:
         b.give(&[a])
         assert_equal(code_of(b), "get 0; I32Load 0 2 0; set 2; get 0; get 1; I32Store 0 2 0; get 2")
 
+    it("eight bytes of a vector are read into both of its halves, and only they are written"):
+        let mut b = building(2)
+        half := Leaf { offset: 4, val: VAL_V128, bytes: 8, signed: false }
+        b.write_leaves(b.param(1), &[half], &b.leaves(b.param(0), 0, &[half]))
+        b.give(&[b.param(0)])
+        assert_equal(
+            code_of(b),
+            "get 1; get 0; I64Load 4 3 0; Simd 18 0; Simd 29 0; I64Store 4 3 0; get 0",
+        )
+
     it("a variable is read before it changes"):
         let mut b = building(1)
         x := b.starts(b.param(0))
         old := b.get(x)
         b.set(x, b.with(.Add, old, 1))
-        b.give(&[b.two(.Mul, old, b.get(x))])
+        b.give(&[b.pair(.Mul, old, b.get(x))])
         # The variable has the parameter's local.
         assert_equal(code_of(b), "get 0; tee 1; i32 1; I32Add; set 0; get 1; get 0; I32Mul")
 
@@ -1223,7 +1237,7 @@ tests:
     it("a constant that is compared comes last, and a test turns the comparison"):
         let mut b = building(1)
         let (most, no) = (b.number(9), b.label())
-        b.leave(b.two(.LessU, most, b.param(0)), no)
+        b.leave(b.pair(.LessU, most, b.param(0)), no)
         b.leave(b.with(.Equal, b.param(0), 3), no)
         b.give(&[b.number(1)])
         b.place(no)
@@ -1241,7 +1255,7 @@ tests:
 
     it("a number of another width is what a value is shifted by"):
         let mut b = building(1)
-        moved := b.two(.ShrU, b.long(8), b.param(0))
+        moved := b.pair(.ShrU, b.long(8), b.param(0))
         b.give(&[b.size_of(moved)])
         assert_equal(code_of(b), "i64 8; get 0; I64ExtendI32U; I64ShrU; I32WrapI64")
 

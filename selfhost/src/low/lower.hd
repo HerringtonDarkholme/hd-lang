@@ -15,13 +15,16 @@ use pkg.emit.literals.Literals
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, Global, Sym, TypeIdParts, with_parts}
+use pkg.emit.unit.Of
 use pkg.hash.xxh3.Hash128
+use pkg.low.build.{Build, new_build}
 use pkg.low.call
 use pkg.low.call.{Ended, Target}
 use pkg.low.cell
 use pkg.low.cell.Cell
 use pkg.low.closure
 use pkg.low.count.count
+use pkg.low.counted.Counts
 use pkg.low.dynamic
 use pkg.low.empty.empty
 use pkg.low.func.{Func, NO_VALUE, OWN, Op, SELDOM, TAIL, Ty}
@@ -221,6 +224,7 @@ pub enum At:
 
 ## The function being made of a body.
 pub struct Lower['a]:
+    Build
     pub b: *Body
     pub facts: *Facts
     pub program: &'a mut dyn Program
@@ -238,9 +242,6 @@ pub struct Lower['a]:
     # Of the first of a group of tests of one string (`Body.text_tests`): whether
     # the length fits and the words that it loaded.
     pub words: Map[u32, List[u32]] = {}
-    # Whether a reference in memory has 64 bits.
-    wasm64: bool
-    pub f: Func = Func {}
     work: List[Task] = []
     # The values of each instruction that has run, one a leaf of its type, or
     # the first of the variables that its paths set.
@@ -282,16 +283,11 @@ pub struct Lower['a]:
     end: u32 = NONE
     # The labels of the arms of each match whose decision is being written.
     deciding: List[List[u32]] = []
-    # The block of each label, once it has one, and whether code goes there.
-    labels: List[u32] = []
-    reached: List[bool] = []
     # The labels where the program stops, each with its reason and the
     # instruction that stops it.
     stops: List[(u32, string, u32)] = []
     # The instruction whose code is written.
     pub now: u32 = NONE
-    # Whether code may run here: not after what ends a block.
-    pub open: bool = true
     pub result: u32
 
 ## The function of a sub-body, besides its code.
@@ -324,12 +320,11 @@ pub fn lower(
         counting,
         sub: shape.sub,
         loans: b.lent_values.clone().into_iter().collect(),
-        wasm64: program.cx().wasm64,
+        Build: new_build(program.cx().wasm64),
         program,
         result: shape.result,
         targets: b.label_inst.clone().into_iter().collect(),
     }
-    _ := l.f.block()
     env := if shape.sub != 0: l.param(l.reference()) else: NONE
     let mut given: List[(u32, List[u32])] = []
     for p in &shape.params:
@@ -385,6 +380,16 @@ fn gives_from_blocks(t: u8) -> bool:
         || t == tag.SCOPE
         || t == tag.LOOP
     )
+
+impl['a] Counts for Lower['a]:
+    fn build(&mut self) -> &mut Build:
+        &mut self.Build
+
+    fn retains(&self) -> Hash128:
+        self.program.runtime().retain
+
+    fn count(&mut self, to: Sym, args: &List[u32], retain: bool, of: Of?) -> void:
+        self.call(to, args)
 
 impl['a] Lower['a]:
     # The types of the values that a value of type `t` is.
@@ -498,12 +503,12 @@ impl['a] Lower['a]:
     # Bytes of the frame for a value of type `t`.
     pub fn slot(&mut self, t: u32) -> Result[u32, string]:
         m := self.mem(t)?
-        .Ok(self.f.add(.Slot, .Some(.Ptr), &[], imm=u64(m.size), size=u8(max(m.align, 1))))
+        .Ok(self.bytes(m.size, max(m.align, 1)))
 
     # The address of a new object of `size` bytes in the frame, which has no count:
     # its header says that no loan holds it.
     pub fn frame_object(&mut self, size: u32) -> u32:
-        all := self.f.add(.Slot, .Some(.Ptr), &[], imm=u64(HEADER + size), size=8)
+        all := self.bytes(HEADER + size, 8)
         zero := self.f.number(.I64, 0)
         _ := self.f.add(.Store, .None, &[all, zero], size=8)
         self.past(all, HEADER)
@@ -526,13 +531,6 @@ impl['a] Lower['a]:
         if parts.is_empty():
             return .None
         .Some(.Helper(with_parts(.DropParts(m.leaves.clone(), parts.clone()))))
-
-    # The address `off` bytes past `at`.
-    pub fn past(&mut self, at: u32, off: u32) -> u32:
-        if off == 0:
-            return at
-        by := self.f.number(.I64, u64(off))
-        self.f.add(.Offset, .Some(.Ptr), &[at, by])
 
     # Writes the `t` value `vs` at `off` bytes past reference or address `at`. One
     # that lies in memory may be a reference too.
@@ -611,28 +609,10 @@ impl['a] Lower['a]:
             vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
         vs
 
-    # Whether the `I32` `v` is 0.
-    pub fn is_zero(&mut self, v: u32) -> u32:
-        zero := self.f.number(.I32, 0)
-        self.two(.Equal, .I32, v, zero)
-
-    # Whether `v` is not 0, an `I32`.
-    pub fn nonzero(&mut self, v: u32) -> u32:
-        ty := self.f.ty[usize(v)].unwrap_or(.I32)
-        if ty == .I32:
-            return v
-        zero := self.f.number(ty, 0)
-        self.two(.Unequal, .I32, v, zero)
-
     # The address of the header before a value at `at`.
     pub fn header(&mut self, at: u32) -> u32:
         back := self.f.number(.I64, 0u64.wrapping_sub(u64(HEADER)))
         self.f.add(.Offset, .Some(.Ptr), &[at, back])
-
-    pub fn write_leaf(&mut self, to: u32, l: &Leaf, v: u32) -> void:
-        if self.f.ty[usize(v)] == .Some(.V128):
-            return vector.store(self, to, l, v)
-        _ := self.f.add(.Store, .None, &[to, v], imm=u64(l.offset), size=u8(l.bytes))
 
     pub fn mem(&mut self, t: u32) -> Result[*Mem, string]:
         self.program.cx().mem(t).ok_or("a type with no layout")
@@ -663,32 +643,6 @@ impl['a] Lower['a]:
                 Num { ty: .I32, bits: 32, signed: p == pool.I32 }
         )
 
-    # Labels and blocks.
-
-    pub fn label(&mut self) -> u32:
-        self.labels.push(NONE)
-        self.reached.push(false)
-        u32(self.labels.len() - 1)
-
-    # Code goes on at `label`, if any goes there.
-    pub fn place(&mut self, label: u32) -> void:
-        self.jump(label)
-        if self.reached[usize(label)]:
-            self.labels[usize(label)] = self.f.block()
-            self.open = true
-
-    pub fn jump(&mut self, label: u32) -> void:
-        if self.open:
-            self.f.jump(label)
-            self.reached[usize(label)] = true
-            self.open = false
-
-    pub fn branch(&mut self, on: u32, yes: u32, no: u32) -> void:
-        self.f.branch(on, yes, no)
-        self.reached[usize(yes)] = true
-        self.reached[usize(no)] = true
-        self.open = false
-
     # Stops the program for `reason` if `on` is not 0. The checks of one
     # instruction for one reason stop at one place, which a trace names.
     pub fn stop_if(&mut self, on: u32, reason: string) -> void:
@@ -701,7 +655,7 @@ impl['a] Lower['a]:
                 at
         on_ := self.label()
         self.branch(on, at, on_)
-        self.f.known[self.f.op.len() - 1] = SELDOM
+        self.note(self.f.op.len() - 1, SELDOM)
         self.place(on_)
 
     fn finish(&mut self) -> Result[Func, string]:
@@ -709,32 +663,14 @@ impl['a] Lower['a]:
             self.place(at)
             symbol := self.program.stops(i, reason)
             _ := self.f.add(.Call, .None, &[], imm=u64(symbol))
-            _ := self.f.add(.Stop, .None, &[])
-            self.open = false
+            self.stop()
         if self.open:
             return .Err("a body that does not end")
-        # The blocks after a block were named by their labels.
-        for b in 0..self.f.next.len():
-            let (yes, no) = self.f.next[b]
-            self.f.next[b] = (self.block_of(yes), self.block_of(no))
-        self.f.clear_unset()
+        self.settle()
         tail.run(&mut self.f)
         .Ok(replace(&mut self.f, Func {}))
 
-    fn block_of(&self, label: u32) -> u32:
-        if label == NO_VALUE: label else: self.labels[usize(label)]
-
     # Values.
-
-    pub fn two(&mut self, op: Op, ty: Ty, a: u32, b: u32) -> u32:
-        self.f.add(op, .Some(ty), &[a, b])
-
-    pub fn set(&mut self, var_: u32, v: u32) -> void:
-        _ := self.f.add(.Set, .None, &[v], imm=u64(var_))
-
-    pub fn get(&mut self, var_: u32) -> u32:
-        ty := self.f.vars[usize(var_)]
-        self.f.add(.Get, .Some(ty), &[], imm=u64(var_))
 
     fn set_all(&mut self, vars: &List[u32], vs: &List[u32]) -> void:
         for k in 0..vars.len():
@@ -1281,11 +1217,6 @@ impl['a] Lower['a]:
             return .Ok(())
         .Err("no lowering yet of ${tag.TAG_NAMES[usize(t)]}")
 
-    # The program never comes past here.
-    pub fn stop(&mut self) -> void:
-        _ := self.f.add(.Stop, .None, &[])
-        self.open = false
-
     # Struct or tuple `i` of `parts`.
     fn new_struct(&mut self, i: u32, parts: &List[u32]) -> Result[void, string]:
         t := self.b.ty[usize(i)]
@@ -1553,10 +1484,6 @@ impl['a] Lower['a]:
             .Vars(vs) => .Ok(self.get(vs[usize(d.value)]))
             .Globals(of) => .Ok(self.variable(of[usize(d.value)], variant.class_ty(d.leaf.val)))
 
-    # The type of what a reference holds in memory.
-    pub fn reference(&self) -> Ty:
-        if self.wasm64: .I64 else: .I32
-
     # The `I64` `n` as a `usize`.
     pub fn index(&mut self, n: u32) -> u32:
         if self.wasm64: n else: self.f.add(.Narrow, .Some(.I32), &[n])
@@ -1589,23 +1516,6 @@ impl['a] Lower['a]:
         ty := m.tys.get(usize(f)).ok_or("a field of a type with no layout")?
         .Ok((ty, m.parts[usize(f)]))
 
-    # What a function is given for value `v`: for an address, a reference.
-    pub fn referred(&mut self, v: u32) -> u32:
-        if self.f.ty[usize(v)] == .Some(.Ptr):
-            return self.f.add(.RefOf, .Some(self.reference()), &[v])
-        v
-
-    # The machine's address of reference `at`, or `at` if it is one.
-    pub fn address(&mut self, at: u32) -> u32:
-        if self.f.ty[usize(at)] == .Some(.Ptr):
-            return at
-        heap := self.f.add(.Heap, .Some(.Ptr), &[])
-        wide := if self.f.ty[usize(at)] == .Some(.I32):
-            self.f.add(.WidenU, .Some(.I64), &[at])
-        else:
-            at
-        self.f.add(.Offset, .Some(.Ptr), &[heap, wide])
-
     # The values of the `t` that lies at `at`.
     pub fn load(&mut self, at: &At, t: u32) -> Result[List[u32], string]:
         match at:
@@ -1626,13 +1536,6 @@ impl['a] Lower['a]:
                     _ := self.f.add(.Copy, .None, &[to, there], imm=u64(m.size))
                     return .Ok([to])
                 .Ok([for l in &m.leaves => self.load_leaf(from, &l.after(off))])
-
-    pub fn load_leaf(&mut self, from: u32, l: &Leaf) -> u32:
-        ty := variant.class_ty(l.val)
-        if ty == .V128:
-            return vector.load(self, from, l)
-        op := if l.signed: Op.LoadS else: Op.LoadU
-        self.f.add(op, .Some(ty), &[from], imm=u64(l.offset), size=u8(l.bytes))
 
     fn read(&mut self, i: u32, w: u32) -> Result[void, string]:
         t := self.b.ty[usize(i)]

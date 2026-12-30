@@ -87,19 +87,6 @@ fn shuffle(l: &mut Lower, x: u32, y: u32, pick: (u64, u64)) -> u32:
     let (low, high) = (l.f.number(.I64, pick._0), l.f.number(.I64, pick._1))
     lanes(l, SHUFFLE, &[x, y, low, high])
 
-## Reads the piece `leaf` of a vector at address `from`. What a piece below 16
-## bytes has past its own is a copy of them.
-pub fn load(l: &mut Lower, from: u32, leaf: &Leaf) -> u32:
-    if leaf.bytes == 16:
-        return l.f.add(.LoadU, .Some(.V128), &[from], imm=u64(leaf.offset), size=16)
-    word := l.f.add(.LoadU, .Some(.I64), &[from], imm=u64(leaf.offset), size=u8(leaf.bytes))
-    lanes(l, SPLAT + 3, &[word])
-
-## Writes the bytes of `leaf` of the piece `v`, and no others.
-pub fn store(l: &mut Lower, to: u32, leaf: &Leaf, v: u32) -> void:
-    word := if leaf.bytes == 16: v else: lane_op(l, EXTRACT[3], 0, .I64, &[v])
-    _ := l.f.add(.Store, .None, &[to, word], imm=u64(leaf.offset), size=u8(leaf.bytes))
-
 ## The constant index `r`, if it is one of the `n` lanes'.
 fn index_const(l: &Lower, r: u32, n: u32) -> u32?:
     let (_, bits) = l.b.const_of(r)?
@@ -390,10 +377,10 @@ fn memory(
     place := l.f.add(.Offset, .Some(.Ptr), &[start, bytes])
     leaves := vector_mem(&s).leaves
     if from == NONE:
-        return .Ok([for leaf in &leaves => load(l, place, leaf)])
+        return .Ok([for leaf in &leaves => l.load_leaf(place, leaf)])
     vs := l.values(from)?
     for k in 0..leaves.len():
-        store(l, place, &leaves[k], vs[k])
+        l.write_leaf(place, &leaves[k], vs[k])
     .Ok([])
 
 ## The `usize` at `off` bytes past address `at`.

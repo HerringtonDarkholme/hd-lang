@@ -1,133 +1,32 @@
-## The builder of a runtime's function: blocks and values of the low-level IR,
-## and the unit that has what they name. One definition serves both backends:
-## [`Build.finish`] stores the function as it is for the native one, and writes
-## Wasm of it (`pkg.low.wasm`) for the other.
+## The builder of a function of the low-level IR: its blocks, and the values and
+## the memory that need no name of the program's.
 ##
 ## Code goes on in one place at a time, as with LLVM's `IRBuilder`, and a label is
-## placed where the code after it goes.
+## placed where the code after it goes. [`Lower`](pkg.low.lower) builds the code
+## of a body with it, and [`Rt`](pkg.low.runtime) a function of the runtime.
 ##
-## Cost: O(1) an instruction, and what [`Build.finish`] says.
-use pkg.emit.code.{ABSOLUTE, Code, F32, F64, I32, I64, V128, new_code}
-use pkg.emit.frame.EXHAUSTED
+## Cost: O(1) an instruction, and what [`Build.settle`] says.
 use pkg.emit.layout.{Leaf, outermost}
-use pkg.emit.op
-use pkg.emit.op.with
-use pkg.emit.passing.{counts, lowered}
-use pkg.emit.sym.{DataAddr, Global, Helper, Sym}
-use pkg.emit.unit.{Count, Ins, LOCAL, LOW, Of, Packed, Site, Unit}
-use pkg.hash.xxh3.Hash128
-use pkg.low.func.{COLD, Func, NO_VALUE, Op, SELDOM, TAIL, Ty}
-use pkg.low.stored.{small, stored}
-use pkg.low.wide
-use pkg.low.wasm.{Names, write}
+use pkg.low.func.{Func, NO_VALUE, Op, Ty}
+use pkg.low.lanes.{EXTRACT, SPLAT}
+use pkg.low.variant.class_ty
 
 pub struct Build:
-    ## The unit, whose function has no code until the end.
-    pub code: Code
-    pub f: Func
-    names: Names = Names {}
-    ## Whether the function is for the native backend.
-    native: bool
+    pub f: Func = Func {}
+    ## Whether a reference in memory has 64 bits.
+    pub wasm64: bool
+    ## Whether code may run here: not after what ends a block.
+    pub open: bool = true
     # The block of each label, once it has one, and whether code goes there.
     labels: List[u32] = []
     reached: List[bool] = []
-    # Whether code may run here: not after what ends a block.
-    open: bool = true
-    # The value of each parameter.
-    given: List[u32] = []
 
-## A function named `name` that takes and gives values of the layouts' classes
-## `params` and `results`.
-pub fn new_build(
-    name: string,
-    params: &List[u8],
-    results: &List[u8],
-    memory64: bool,
-    native: bool,
-) -> Build:
-    let mut code = new_code(name, params.clone(), results.clone(), memory64)
-    code.f.reason = .None
-    let mut b = Build {
-        code,
-        f: Func { params: [for v in params => ty(*v)], results: [for v in results => ty(*v)] },
-        native,
-    }
+pub fn new_build(wasm64: bool) -> Build:
+    let mut b = Build { wasm64 }
     _ := b.f.block()
-    for k in 0..params.len():
-        b.given.push(b.f.add(.Param, .Some(ty(params[k])), &[], imm=u64(k)))
     b
 
-## The type of a value of class `val`.
-pub fn ty(val: u8) -> Ty:
-    if val == I32:
-        return .I32
-    if val == I64:
-        return .I64
-    if val == F32:
-        return .F32
-    if val == F64: .F64 else: .V128
-
-fn class(ty: Ty) -> u8:
-    match ty:
-        .I32 => I32
-        .I64 => I64
-        .F32 => F32
-        .F64 => F64
-        .V128 => V128
-        .Ptr => panic("a reference is passed, and not its address")
-
-fn bytes(ty: Ty) -> u8:
-    match ty:
-        .I32 => 4
-        .F32 => 4
-        .V128 => 16
-        _ => 8
-
 impl Build:
-    ## The unit, whose function is what was built. One that gives nothing returns
-    ## where its code ends.
-    ##
-    ## Cost: O(instructions).
-    pub fn finish(self) -> Unit:
-        let mut b = self
-        if b.open:
-            b.give(&[])
-        for k in 0..b.f.next.len():
-            let (yes, no) = b.f.next[k]
-            b.f.next[k] = (b.block_of(yes), b.block_of(no))
-        b.f.clear_unset()
-        if b.native && wide.needed(&b.f):
-            b.f = wide.run(&b.f, b.reference())
-        slots := b.f.op.contains(&Op.Slot)
-        first := b.names.from.len()
-        if slots:
-            top := b.code.global(.Stack)
-            limit := b.code.global(.StackLimit)
-            _ := b.names.add([.GlobalGet(top)])
-            _ := b.names.add([.GlobalGet(limit)])
-            _ := b.symbol(.Helper(.Panic(EXHAUSTED)))
-        if !b.native:
-            write(&b.f, &b.names, &mut b.code)
-            return b.code.finish()
-        # As `pkg.emit.direct` stores an instance's.
-        let mut own: List[u8] = []
-        small(&mut own, if slots: u64(first) + 1 else: 0)
-        own.append(&mut stored(&b.f))
-        let mut all: List[u8] = [0, LOW]
-        small(&mut all, u64(own.len()))
-        all.append(&mut own)
-        end := u32(all.len())
-        let mut unit = b.code.finish()
-        unit.main.origins = .Some([for _ in &b.names.ins => .Some(end)])
-        unit.main.body = b.names.ins
-        unit.main.packed = .Some(Packed { bytes: all, head: 1, locals: 0 })
-        unit.main.coalesced = true
-        unit.main.cleaned = true
-        unit
-
-    fn block_of(&self, label: u32) -> u32:
-        if label == NO_VALUE: label else: self.labels[usize(label)]
-
     # Control.
 
     ## A place that code may go to.
@@ -156,11 +55,27 @@ impl Build:
         self.reached[usize(no)] = true
         self.open = false
 
-    ## Goes to `label` if `on` is not 0.
-    pub fn leave(&mut self, on: u32, label: u32) -> void:
-        on_ := self.label()
-        self.branch(on, label, on_)
-        self.place(on_)
+    ## Code does not come here.
+    pub fn stop(&mut self) -> void:
+        _ := self.f.add(.Stop, .None, &[])
+        self.open = false
+
+    ## Notes `facts` of instruction `i` ([`Func.known`](pkg.low.func.Func)).
+    pub fn note(&mut self, i: usize, facts: u8) -> void:
+        self.f.known[i] |= facts
+
+    ## Ends the function: the blocks after each are named by their labels up to
+    ## here.
+    ##
+    ## Cost: O(instructions).
+    pub fn settle(&mut self) -> void:
+        for k in 0..self.f.next.len():
+            let (yes, no) = self.f.next[k]
+            self.f.next[k] = (self.block_of(yes), self.block_of(no))
+        self.f.clear_unset()
+
+    fn block_of(&self, label: u32) -> u32:
+        if label == NO_VALUE: label else: self.labels[usize(label)]
 
     ## What follows runs if `on` is not 0, up to where the label it gives is
     ## placed.
@@ -170,321 +85,118 @@ impl Build:
         self.place(go)
         after
 
-    ## What follows runs where what [`Build.then`] gave `other` for did not, up to
-    ## where the label it gives is placed.
-    pub fn otherwise(&mut self, other: u32) -> u32:
-        after := self.label()
-        self.jump(after)
-        self.place(other)
-        after
-
-    ## Returns `vs`.
-    pub fn give(&mut self, vs: &List[u32]) -> void:
-        _ := self.f.add(.Return, .None, vs)
-        self.open = false
-
-    ## Code does not come here.
-    pub fn stop(&mut self) -> void:
-        _ := self.f.add(.Stop, .None, &[])
-        self.open = false
-
-    ## Stops the program for `why`.
-    pub fn panic(&mut self, why: string) -> void:
-        self.run(.Panic(why), &[])
-        self.stop()
-
-    ## Stops the program for `why` if `on` is not 0.
-    pub fn stop_if(&mut self, on: u32, why: string) -> void:
-        let (at, after) = (self.label(), self.label())
-        self.branch(on, at, after)
-        self.f.known[self.f.op.len() - 1] = SELDOM
-        self.place(at)
-        self.panic(why)
-        self.place(after)
-
     # Values.
 
-    ## The type of a reference in memory, and of a number of bytes.
+    pub fn var_(&mut self, ty: Ty) -> u32:
+        self.f.var_(ty)
+
+    ## The type of what a reference holds in memory, and of a number of bytes.
     pub fn reference(&self) -> Ty:
-        if self.code.f.memory64: .I64 else: .I32
-
-    pub fn param(&self, k: usize) -> u32:
-        self.given[k]
-
-    pub fn params(&self) -> List[u32]:
-        self.given.clone()
-
-    pub fn number(&mut self, k: u32) -> u32:
-        self.f.number(.I32, u64(k))
-
-    pub fn long(&mut self, k: u64) -> u32:
-        self.f.number(.I64, k)
-
-    ## The number of bytes `k`, or that address.
-    pub fn size(&mut self, k: u64) -> u32:
-        ty := self.reference()
-        self.f.number(ty, if ty == .I32: k & 0xFFFF_FFFF else: k)
+        if self.wasm64: .I64 else: .I32
 
     pub fn ty(&self, v: u32) -> Ty:
         self.f.ty[usize(v)].unwrap_or(.I32)
 
-    pub fn two(&mut self, op: Op, a: u32, b: u32) -> u32:
-        ty := if compares(op): Ty.I32 else: self.ty(a)
+    pub fn two(&mut self, op: Op, ty: Ty, a: u32, b: u32) -> u32:
         self.f.add(op, .Some(ty), &[a, b])
+
+    ## `op` of `a` and `b`, of the type of `a`, or an `I32` when it compares them.
+    pub fn pair(&mut self, op: Op, a: u32, b: u32) -> u32:
+        ty := if compares(op): Ty.I32 else: self.ty(a)
+        self.two(op, ty, a, b)
 
     ## `op` of `a` and the number `k`, whose bits are cut to the type of `a`.
     pub fn with(&mut self, op: Op, a: u32, k: u64) -> u32:
         turns := op == .Shl || op == .ShrU || op == .ShrS
         ty := if turns: Ty.I32 else: self.ty(a)
         b := self.f.number(ty, if ty == .I32: k & 0xFFFF_FFFF else: k)
-        self.two(op, a, b)
+        self.pair(op, a, b)
 
-    pub fn one(&mut self, op: Op, a: u32) -> u32:
-        self.f.add(op, .Some(self.ty(a)), &[a])
-
+    ## Whether `v` is 0, an `I32`.
     pub fn is_zero(&mut self, v: u32) -> u32:
         self.with(.Equal, v, 0)
 
-    ## Whether `v` is not 0: a number that is not 0 if so.
+    ## Whether `v` is not 0: an `I32` that is not 0 if so.
     pub fn nonzero(&mut self, v: u32) -> u32:
         if self.ty(v) == .I32: v else: self.with(.Unequal, v, 0)
 
-    ## The `I32` `v` as a number of bytes, and the other way, for one below 4 GiB.
-    pub fn widen(&mut self, v: u32) -> u32:
-        if self.reference() == .I32: v else: self.f.add(.WidenU, .Some(.I64), &[v])
+    pub fn set(&mut self, var_: u32, v: u32) -> void:
+        _ := self.f.add(.Set, .None, &[v], imm=u64(var_))
 
-    pub fn narrow(&mut self, v: u32) -> u32:
-        if self.reference() == .I32: v else: self.f.add(.Narrow, .Some(.I32), &[v])
-
-    ## The number of bytes `v` as an `I64`, and the other way.
-    pub fn long_of(&mut self, v: u32) -> u32:
-        if self.ty(v) == .I64: v else: self.f.add(.WidenU, .Some(.I64), &[v])
-
-    pub fn size_of(&mut self, v: u32) -> u32:
-        if self.reference() == .I64: v else: self.f.add(.Narrow, .Some(.I32), &[v])
-
-    ## The reference `k` bytes past `at`.
-    pub fn past(&mut self, at: u32, k: u32) -> u32:
-        if k == 0: at else: self.with(.Add, at, u64(k))
-
-    pub fn var_(&mut self, ty: Ty) -> u32:
-        self.f.var_(ty)
-
-    pub fn set(&mut self, x: u32, v: u32) -> void:
-        _ := self.f.add(.Set, .None, &[v], imm=u64(x))
-
-    ## A new variable that is `v`.
-    pub fn starts(&mut self, v: u32) -> u32:
-        x := self.f.var_(self.ty(v))
-        self.set(x, v)
-        x
-
-    pub fn get(&mut self, x: u32) -> u32:
-        self.f.add(.Get, .Some(self.f.vars[usize(x)]), &[], imm=u64(x))
+    pub fn get(&mut self, var_: u32) -> u32:
+        ty := self.f.vars[usize(var_)]
+        self.f.add(.Get, .Some(ty), &[], imm=u64(var_))
 
     # Memory.
 
-    ## The machine's address of reference `at`.
-    fn address(&mut self, at: u32) -> u32:
+    ## The machine's address of reference `at`, or `at` if it is one.
+    pub fn address(&mut self, at: u32) -> u32:
         if self.ty(at) == .Ptr:
             return at
         heap := self.f.add(.Heap, .Some(.Ptr), &[])
         wide := if self.ty(at) == .I32: self.f.add(.WidenU, .Some(.I64), &[at]) else: at
         self.f.add(.Offset, .Some(.Ptr), &[heap, wide])
 
-    ## The value of type `ty` that lies `off` bytes past `at`.
-    pub fn load(&mut self, ty: Ty, at: u32, off: u32) -> u32:
-        self.load_small(ty, at, off, bytes(ty))
+    ## What a function is given for value `v`: for an address, a reference.
+    pub fn referred(&mut self, v: u32) -> u32:
+        if self.ty(v) == .Ptr:
+            return self.f.add(.RefOf, .Some(self.reference()), &[v])
+        v
 
-    ## The same, of a number that lies there in `size` bytes and is not below 0.
-    pub fn load_small(&mut self, ty: Ty, at: u32, off: u32, size: u8) -> u32:
-        from := self.address(at)
-        self.f.add(.LoadU, .Some(ty), &[from], imm=u64(off), size=size)
+    ## The address or reference `off` bytes past the one `at`.
+    pub fn past(&mut self, at: u32, off: u32) -> u32:
+        if off == 0:
+            return at
+        if self.ty(at) != .Ptr:
+            return self.with(.Add, at, u64(off))
+        by := self.f.number(.I64, u64(off))
+        self.f.add(.Offset, .Some(.Ptr), &[at, by])
 
-    pub fn store(&mut self, at: u32, off: u32, v: u32) -> void:
-        self.store_small(at, off, v, bytes(self.ty(v)))
+    ## `size` bytes of the function's own: their address.
+    pub fn bytes(&mut self, size: u32, align: u32) -> u32:
+        self.f.add(.Slot, .Some(.Ptr), &[], imm=u64(size), size=u8(align))
 
-    pub fn store_small(&mut self, at: u32, off: u32, v: u32, size: u8) -> void:
-        to := self.address(at)
-        _ := self.f.add(.Store, .None, &[to, v], imm=u64(off), size=size)
+    ## Reads leaf `l` of what lies at address `from`. What a piece of a vector below
+    ## 16 bytes has past its own is a copy of them.
+    pub fn load_leaf(&mut self, from: u32, l: &Leaf) -> u32:
+        ty := class_ty(l.val)
+        if ty == .V128 && l.bytes < 16:
+            word := self.f.add(.LoadU, .Some(.I64), &[from], imm=u64(l.offset), size=u8(l.bytes))
+            return self.f.add(.Vector, .Some(.V128), &[word], imm=u64(SPLAT + 3))
+        op := if l.signed: Op.LoadS else: Op.LoadU
+        self.f.add(op, .Some(ty), &[from], imm=u64(l.offset), size=u8(l.bytes))
 
-    ## Leaf `l` of the value `base` bytes past `at`. A block's is its address.
+    ## Writes `v` as leaf `l` of what lies at address `to`, and no bytes but the
+    ## leaf's own.
+    pub fn write_leaf(&mut self, to: u32, l: &Leaf, v: u32) -> void:
+        word := if self.ty(v) == .V128 && l.bytes < 16:
+            self.f.add(.Vector, .Some(.I64), &[v], imm=u64(EXTRACT[3]))
+        else:
+            v
+        _ := self.f.add(.Store, .None, &[to, word], imm=u64(l.offset), size=u8(l.bytes))
+
+    ## Leaf `l` of the value `base` bytes past `at`. A block's is where it lies.
     pub fn leaf(&mut self, at: u32, base: u32, l: &Leaf) -> u32:
         if l.is_block():
             return self.past(at, base + l.offset)
         from := self.address(at)
-        op := if l.signed: Op.LoadS else: Op.LoadU
-        self.f.add(op, .Some(ty(l.val)), &[from], imm=u64(base + l.offset), size=u8(l.bytes))
+        self.load_leaf(from, &l.after(base))
 
-    pub fn leaves(&mut self, at: u32, base: u32, all: &List[Leaf]) -> List[u32]:
-        [for l in all => self.leaf(at, base, l)]
-
-    ## Stores the values `vs` of `all` at `at`, a block's by its bytes.
-    pub fn store_leaves(&mut self, at: u32, all: &List[Leaf], vs: &List[u32]) -> void:
+    ## Writes the values `vs` of `all` at `at`, a block's by its bytes.
+    pub fn write_leaves(&mut self, at: u32, all: &List[Leaf], vs: &List[u32]) -> void:
+        to := self.address(at)
         for k in outermost(all):
             l := &all[k]
             if l.is_block():
-                to := self.past(at, l.offset)
-                self.copy(to, vs[k], l.bytes)
+                there := self.past(to, l.offset)
+                self.copy(there, vs[k], l.bytes)
             else:
-                self.store_small(at, l.offset, vs[k], u8(l.bytes))
+                self.write_leaf(to, l, vs[k])
 
     ## Copies `size` bytes from `from` to `to`, apart or the same.
     pub fn copy(&mut self, to: u32, from: u32, size: u32) -> void:
         let (to, from) = (self.address(to), self.address(from))
         _ := self.f.add(.Copy, .None, &[to, from], imm=u64(size))
-
-    ## `size` bytes of the function's own: their reference.
-    pub fn room(&mut self, size: u32) -> u32:
-        at := self.f.add(.Slot, .Some(.Ptr), &[], imm=u64(size), size=8)
-        ty := self.reference()
-        self.f.add(.RefOf, .Some(ty), &[at])
-
-    # What the unit names.
-
-    fn symbol(&mut self, s: Sym) -> u32:
-        id := self.code.symbol(s)
-        self.names.add([.Call(id, Site { at: .None, tail: false })])
-
-    fn named(&mut self, ty: Ty, of: List[Ins]) -> u32:
-        name := self.names.add(of)
-        self.f.add(.Named, .Some(ty), &[], imm=u64(name))
-
-    ## Variable `g` of the instance's, of type `ty`.
-    pub fn global(&mut self, g: Global, ty: Ty) -> u32:
-        id := self.code.global(g)
-        self.named(ty, [.GlobalGet(id)])
-
-    pub fn set_global(&mut self, g: Global, v: u32) -> void:
-        id := self.code.global(g)
-        name := self.names.add([.GlobalSet(id)])
-        _ := self.f.add(.SetNamed, .None, &[v], imm=u64(name))
-
-    ## The reference to static data `at`.
-    pub fn static_(&mut self, at: DataAddr) -> u32:
-        if at.data == ABSOLUTE:
-            return self.size(u64(at.offset))
-        self.code.f.mark_static(at)
-        ty := self.reference()
-        self.named(ty, [.Static(at)])
-
-    ## Zeroed static memory of `size` bytes, which `label` names.
-    pub fn static_slot(&mut self, size: u32, align: u32, label: string) -> DataAddr:
-        at := DataAddr { data: LOCAL | u32(self.code.unit.statics.len()), offset: 0 }
-        self.code.unit.statics.push(.Slot(size, align))
-        self.code.unit.labels.push((at, label))
-        at
-
-    ## The static bytes of `text`, and their reference.
-    pub fn text(&mut self, text: &string) -> u32:
-        at := self.code.string_data(text.bytes().collect())
-        self.static_(at)
-
-    ## The reference to vtable or function object `k`.
-    pub fn table(&mut self, k: u64) -> u32:
-        ty := self.reference()
-        self.named(ty, [.VTable(k)])
-
-    ## The value of the function `s`, which captures nothing.
-    pub fn function(&mut self, s: Sym) -> u32:
-        at := self.code.object_of(s)
-        self.table(at)
-
-    ## The slot of the function `s` in the table.
-    pub fn slot(&mut self, s: Sym) -> u32:
-        id := self.code.symbol(s)
-        self.named(.I32, [.TableSlot(id)])
-
-    ## The word of an object that says that `glue` releases what it holds: its
-    ## slot and one more, with `flags`. The drain calls it itself if it `drains`.
-    pub fn descriptor(&mut self, glue: Sym, kind: u8?, flags: u32, drains: bool) -> u32:
-        id := self.code.symbol(glue)
-        what := match kind:
-            .Some(kind) => Ins.Descriptor(id, kind)
-            .None => .Glue(id)
-        let mut all = [what, .Op(with(op.I32_CONST, u64(flags + 1))), .Op(op.plain(op.I32_ADD))]
-        if drains:
-            all.push(.DrainGlue(id))
-        self.named(.I32, all)
-
-    # Calls.
-
-    ## Calls `s` with `args`, which gives values of the types `tys`.
-    pub fn call(&mut self, s: Sym, args: &List[u32], tys: &List[Ty]) -> List[u32]:
-        name := self.symbol(s)
-        self.called(.Call, name, args, tys)
-
-    fn called(&mut self, op: Op, name: u32, args: &List[u32], tys: &List[Ty]) -> List[u32]:
-        first := self.f.add(op, tys.first(), args, imm=u64(name))
-        if tys.is_empty():
-            return []
-        let mut vs = [first]
-        for k in 1..tys.len():
-            vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
-        vs
-
-    ## Has the call just made be one that the function returns the values of.
-    pub fn last(&mut self, vs: &List[u32]) -> void:
-        let at = self.f.op.len() - 1
-        while self.f.op[at] == .Result:
-            at -= 1
-        self.f.known[at] |= TAIL
-        self.give(vs)
-
-    ## Calls the runtime's function `h`, which gives nothing. A panic with words
-    ## goes on nowhere, and a count is noted as one.
-    pub fn run(&mut self, h: Helper, args: &List[u32]) -> void:
-        match &h:
-            .PanicStr =>
-                self.cold(h.clone(), args)
-                self.stop()
-            .PanicWith =>
-                self.cold(h.clone(), args)
-                self.stop()
-            .RetainKnown => self.count(.Helper(h.clone()), args, true, .Known)
-            .ReleaseKnown => self.count(.Helper(h.clone()), args, false, .Known)
-            .ReleaseRef => self.count(.Helper(h.clone()), args, false, .Address)
-            _ => _ := self.call(.Helper(h.clone()), args, &[])
-
-    ## The one value that `h` gives.
-    pub fn ask(&mut self, h: Helper, args: &List[u32], ty: Ty) -> u32:
-        self.call(.Helper(h), args, &[ty])[0]
-
-    ## Calls std's function `key`.
-    pub fn inst(&mut self, key: Hash128, args: &List[u32]) -> void:
-        _ := self.call(.Inst(key), args, &[])
-
-    pub fn ask_inst(&mut self, key: Hash128, args: &List[u32], ty: Ty) -> u32:
-        self.call(.Inst(key), args, &[ty])[0]
-
-    ## Calls `h` on a way that the function seldom goes.
-    pub fn cold(&mut self, h: Helper, args: &List[u32]) -> void:
-        at := self.f.op.len()
-        _ := self.call(.Helper(h), args, &[])
-        self.f.known[at] |= COLD
-
-    ## One count more, or less, by `to`, of what `args` are.
-    pub fn count(&mut self, to: Sym, args: &List[u32], retain: bool, of: Of) -> void:
-        # Only the passes over Wasm code ask which calls count.
-        if self.native:
-            _ := self.call(to, args, &[])
-            return
-        id := self.code.symbol(to)
-        count := Count { to: id, width: u16(args.len()), retain, of }
-        name := self.names.add([.CallCount(count, Site { at: .None, tail: false })])
-        _ := self.called(.Call, name, args, &[])
-
-    ## Calls the function at `slot` of the table.
-    pub fn call_at(&mut self, slot: u32, args: &List[u32], tys: &List[Ty]) -> List[u32]:
-        let mut params = [for v in args => class(self.ty(*v))]
-        let mut results = [for t in tys => class(*t)]
-        if self.native && counts(u32(params.len()), u32(results.len())):
-            (params, results) = lowered(&params, &results, class(self.reference()))
-        of := self.code.signature(params, results)
-        name := self.names.add([.CallIndirect(of, Site { at: .None, tail: false })])
-        let mut all = [slot]
-        all.extend(args.clone())
-        self.called(.CallValue, name, &all, tys)
 
 fn compares(op: Op) -> bool:
     match op:

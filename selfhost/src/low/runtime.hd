@@ -1,0 +1,357 @@
+## The builder of a runtime's function: [`Build`], and the unit that has what the
+## function names. One definition serves both backends: [`Rt.finish`] stores the
+## function as it is for the native one, and writes Wasm of it (`pkg.low.wasm`)
+## for the other.
+##
+## Cost: O(1) an instruction, and what [`Rt.finish`] says.
+use pkg.emit.code.{ABSOLUTE, Code, new_code}
+use pkg.emit.frame.EXHAUSTED
+use pkg.emit.layout.Leaf
+use pkg.emit.op
+use pkg.emit.op.with
+use pkg.emit.passing.{counts, lowered}
+use pkg.emit.sym.{DataAddr, Global, Helper, Sym}
+use pkg.emit.unit.{Count, Ins, LOCAL, LOW, Of, Packed, Site, Unit}
+use pkg.hash.xxh3.Hash128
+use pkg.low.build.{Build, new_build}
+use pkg.low.counted.Counts
+use pkg.low.func.{COLD, Op, SELDOM, TAIL, Ty}
+use pkg.low.stored.{small, stored}
+use pkg.low.variant.{class_of, class_ty}
+use pkg.low.wide
+use pkg.low.wasm.{Names, write}
+
+pub struct Rt:
+    Build
+    ## The unit, whose function has no code until the end.
+    pub code: Code
+    names: Names = Names {}
+    ## Whether the function is for the native backend.
+    native: bool
+    # Std's function that retains a reference.
+    retains: Hash128
+    # The value of each parameter.
+    given: List[u32] = []
+
+## A function named `name` that takes and gives values of the layouts' classes
+## `params` and `results`, of a program in which `retains` retains a reference.
+pub fn new_rt(
+    name: string,
+    params: &List[u8],
+    results: &List[u8],
+    memory64: bool,
+    native: bool,
+    retains: Hash128,
+) -> Rt:
+    let mut code = new_code(name, params.clone(), results.clone(), memory64)
+    code.f.reason = .None
+    let mut b = Rt { Build: new_build(memory64), code, native, retains }
+    b.f.params = [for v in params => class_ty(*v)]
+    b.f.results = [for v in results => class_ty(*v)]
+    for k in 0..params.len():
+        b.given.push(b.f.add(.Param, .Some(class_ty(params[k])), &[], imm=u64(k)))
+    b
+
+fn bytes_of(ty: Ty) -> u8:
+    match ty:
+        .I32 => 4
+        .F32 => 4
+        .V128 => 16
+        _ => 8
+
+impl Rt:
+    ## The unit, whose function is what was built. One that gives nothing returns
+    ## where its code ends.
+    ##
+    ## Cost: O(instructions).
+    pub fn finish(self) -> Unit:
+        let mut b = self
+        if b.open:
+            b.give(&[])
+        b.settle()
+        if b.native && wide.needed(&b.f):
+            b.f = wide.run(&b.f, b.reference())
+        slots := b.f.op.contains(&Op.Slot)
+        first := b.names.from.len()
+        if slots:
+            top := b.code.global(.Stack)
+            limit := b.code.global(.StackLimit)
+            _ := b.names.add([.GlobalGet(top)])
+            _ := b.names.add([.GlobalGet(limit)])
+            _ := b.symbol(.Helper(.Panic(EXHAUSTED)))
+        if !b.native:
+            write(&b.f, &b.names, &mut b.code)
+            return b.code.finish()
+        # As `pkg.emit.direct` stores an instance's.
+        let mut own: List[u8] = []
+        small(&mut own, if slots: u64(first) + 1 else: 0)
+        own.append(&mut stored(&b.f))
+        let mut all: List[u8] = [0, LOW]
+        small(&mut all, u64(own.len()))
+        all.append(&mut own)
+        end := u32(all.len())
+        let mut unit = b.code.finish()
+        unit.main.origins = .Some([for _ in &b.names.ins => .Some(end)])
+        unit.main.body = b.names.ins
+        unit.main.packed = .Some(Packed { bytes: all, head: 1, locals: 0 })
+        unit.main.coalesced = true
+        unit.main.cleaned = true
+        unit
+
+    # Control.
+
+    ## Goes to `label` if `on` is not 0.
+    pub fn leave(&mut self, on: u32, label: u32) -> void:
+        on_ := self.label()
+        self.branch(on, label, on_)
+        self.place(on_)
+
+    ## What follows runs where what [`Build.then`] gave `other` for did not, up to
+    ## where the label it gives is placed.
+    pub fn otherwise(&mut self, other: u32) -> u32:
+        after := self.label()
+        self.jump(after)
+        self.place(other)
+        after
+
+    ## Returns `vs`.
+    pub fn give(&mut self, vs: &List[u32]) -> void:
+        _ := self.f.add(.Return, .None, vs)
+        self.open = false
+
+    ## Stops the program for `why`.
+    pub fn panic(&mut self, why: string) -> void:
+        self.run(.Panic(why), &[])
+        self.stop()
+
+    ## Stops the program for `why` if `on` is not 0.
+    pub fn stop_if(&mut self, on: u32, why: string) -> void:
+        let (at, after) = (self.label(), self.label())
+        self.branch(on, at, after)
+        self.note(self.f.op.len() - 1, SELDOM)
+        self.place(at)
+        self.panic(why)
+        self.place(after)
+
+    # Values.
+
+    pub fn param(&self, k: usize) -> u32:
+        self.given[k]
+
+    pub fn params(&self) -> List[u32]:
+        self.given.clone()
+
+    pub fn number(&mut self, k: u32) -> u32:
+        self.f.number(.I32, u64(k))
+
+    pub fn long(&mut self, k: u64) -> u32:
+        self.f.number(.I64, k)
+
+    ## The number of bytes `k`, or that address.
+    pub fn size(&mut self, k: u64) -> u32:
+        ty := self.reference()
+        self.f.number(ty, if ty == .I32: k & 0xFFFF_FFFF else: k)
+
+    pub fn one(&mut self, op: Op, a: u32) -> u32:
+        self.f.add(op, .Some(self.ty(a)), &[a])
+
+    ## The `I32` `v` as a number of bytes, and the other way, for one below 4 GiB.
+    pub fn widen(&mut self, v: u32) -> u32:
+        if self.reference() == .I32: v else: self.f.add(.WidenU, .Some(.I64), &[v])
+
+    pub fn narrow(&mut self, v: u32) -> u32:
+        if self.reference() == .I32: v else: self.f.add(.Narrow, .Some(.I32), &[v])
+
+    ## The number of bytes `v` as an `I64`, and the other way.
+    pub fn long_of(&mut self, v: u32) -> u32:
+        if self.ty(v) == .I64: v else: self.f.add(.WidenU, .Some(.I64), &[v])
+
+    pub fn size_of(&mut self, v: u32) -> u32:
+        if self.reference() == .I64: v else: self.f.add(.Narrow, .Some(.I32), &[v])
+
+    ## A new variable that is `v`.
+    pub fn starts(&mut self, v: u32) -> u32:
+        x := self.f.var_(self.ty(v))
+        self.set(x, v)
+        x
+
+    # Memory.
+
+    ## The value of type `ty` that lies `off` bytes past `at`.
+    pub fn load(&mut self, ty: Ty, at: u32, off: u32) -> u32:
+        self.load_small(ty, at, off, bytes_of(ty))
+
+    ## The same, of a number that lies there in `size` bytes and is not below 0.
+    pub fn load_small(&mut self, ty: Ty, at: u32, off: u32, size: u8) -> u32:
+        from := self.address(at)
+        self.f.add(.LoadU, .Some(ty), &[from], imm=u64(off), size=size)
+
+    pub fn store(&mut self, at: u32, off: u32, v: u32) -> void:
+        self.store_small(at, off, v, bytes_of(self.ty(v)))
+
+    pub fn store_small(&mut self, at: u32, off: u32, v: u32, size: u8) -> void:
+        to := self.address(at)
+        _ := self.f.add(.Store, .None, &[to, v], imm=u64(off), size=size)
+
+    ## The leaves `all` of the value `base` bytes past `at`.
+    pub fn leaves(&mut self, at: u32, base: u32, all: &List[Leaf]) -> List[u32]:
+        [for l in all => self.leaf(at, base, l)]
+
+    ## `size` bytes of the function's own: their reference.
+    pub fn room(&mut self, size: u32) -> u32:
+        at := self.bytes(size, 8)
+        self.referred(at)
+
+    # What the unit names.
+
+    fn symbol(&mut self, s: Sym) -> u32:
+        id := self.code.symbol(s)
+        self.names.add([.Call(id, Site { at: .None, tail: false })])
+
+    fn named(&mut self, ty: Ty, of: List[Ins]) -> u32:
+        name := self.names.add(of)
+        self.f.add(.Named, .Some(ty), &[], imm=u64(name))
+
+    ## Variable `g` of the instance's, of type `ty`.
+    pub fn global(&mut self, g: Global, ty: Ty) -> u32:
+        id := self.code.global(g)
+        self.named(ty, [.GlobalGet(id)])
+
+    pub fn set_global(&mut self, g: Global, v: u32) -> void:
+        id := self.code.global(g)
+        name := self.names.add([.GlobalSet(id)])
+        _ := self.f.add(.SetNamed, .None, &[v], imm=u64(name))
+
+    ## The reference to static data `at`.
+    pub fn static_(&mut self, at: DataAddr) -> u32:
+        if at.data == ABSOLUTE:
+            return self.size(u64(at.offset))
+        self.code.f.mark_static(at)
+        ty := self.reference()
+        self.named(ty, [.Static(at)])
+
+    ## Zeroed static memory of `size` bytes, which `label` names.
+    pub fn static_slot(&mut self, size: u32, align: u32, label: string) -> DataAddr:
+        at := DataAddr { data: LOCAL | u32(self.code.unit.statics.len()), offset: 0 }
+        self.code.unit.statics.push(.Slot(size, align))
+        self.code.unit.labels.push((at, label))
+        at
+
+    ## The static bytes of `text`, and their reference.
+    pub fn text(&mut self, text: &string) -> u32:
+        at := self.code.string_data(text.bytes().collect())
+        self.static_(at)
+
+    ## The reference to vtable or function object `k`.
+    pub fn table(&mut self, k: u64) -> u32:
+        ty := self.reference()
+        self.named(ty, [.VTable(k)])
+
+    ## The value of the function `s`, which captures nothing.
+    pub fn function(&mut self, s: Sym) -> u32:
+        at := self.code.object_of(s)
+        self.table(at)
+
+    ## The slot of the function `s` in the table.
+    pub fn slot(&mut self, s: Sym) -> u32:
+        id := self.code.symbol(s)
+        self.named(.I32, [.TableSlot(id)])
+
+    ## The word of an object that says that `glue` releases what it holds: its
+    ## slot and one more, with `flags`. The drain calls it itself if it `drains`.
+    pub fn descriptor(&mut self, glue: Sym, kind: u8?, flags: u32, drains: bool) -> u32:
+        id := self.code.symbol(glue)
+        what := match kind:
+            .Some(kind) => Ins.Descriptor(id, kind)
+            .None => .Glue(id)
+        let mut all = [what, .Op(with(op.I32_CONST, u64(flags + 1))), .Op(op.plain(op.I32_ADD))]
+        if drains:
+            all.push(.DrainGlue(id))
+        self.named(.I32, all)
+
+    # Calls.
+
+    ## Calls `s` with `args`, which gives values of the types `tys`.
+    pub fn call(&mut self, s: Sym, args: &List[u32], tys: &List[Ty]) -> List[u32]:
+        name := self.symbol(s)
+        self.called(.Call, name, args, tys)
+
+    fn called(&mut self, op: Op, name: u32, args: &List[u32], tys: &List[Ty]) -> List[u32]:
+        first := self.f.add(op, tys.first(), args, imm=u64(name))
+        if tys.is_empty():
+            return []
+        let mut vs = [first]
+        for k in 1..tys.len():
+            vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
+        vs
+
+    ## Has the call just made be one that the function returns the values of.
+    pub fn last(&mut self, vs: &List[u32]) -> void:
+        let at = self.f.op.len() - 1
+        while self.f.op[at] == .Result:
+            at -= 1
+        self.note(at, TAIL)
+        self.give(vs)
+
+    ## Calls the runtime's function `h`, which gives nothing. A panic with words
+    ## goes on nowhere, and a count is noted as one.
+    pub fn run(&mut self, h: Helper, args: &List[u32]) -> void:
+        match &h:
+            .PanicStr =>
+                self.cold(h.clone(), args)
+                self.stop()
+            .PanicWith =>
+                self.cold(h.clone(), args)
+                self.stop()
+            .RetainKnown => self.count(.Helper(h.clone()), args, true, .Some(.Known))
+            .ReleaseKnown => self.count(.Helper(h.clone()), args, false, .Some(.Known))
+            .ReleaseRef => self.count(.Helper(h.clone()), args, false, .Some(.Address))
+            _ => _ := self.call(.Helper(h.clone()), args, &[])
+
+    ## The one value that `h` gives.
+    pub fn ask(&mut self, h: Helper, args: &List[u32], ty: Ty) -> u32:
+        self.call(.Helper(h), args, &[ty])[0]
+
+    ## Calls std's function `key`.
+    pub fn inst(&mut self, key: Hash128, args: &List[u32]) -> void:
+        _ := self.call(.Inst(key), args, &[])
+
+    pub fn ask_inst(&mut self, key: Hash128, args: &List[u32], ty: Ty) -> u32:
+        self.call(.Inst(key), args, &[ty])[0]
+
+    ## Calls `h` on a way that the function seldom goes.
+    pub fn cold(&mut self, h: Helper, args: &List[u32]) -> void:
+        at := self.f.op.len()
+        _ := self.call(.Helper(h), args, &[])
+        self.note(at, COLD)
+
+    ## Calls the function at `slot` of the table.
+    pub fn call_at(&mut self, slot: u32, args: &List[u32], tys: &List[Ty]) -> List[u32]:
+        let mut params = [for v in args => class_of(self.ty(*v))]
+        let mut results = [for t in tys => class_of(*t)]
+        if self.native && counts(u32(params.len()), u32(results.len())):
+            (params, results) = lowered(&params, &results, class_of(self.reference()))
+        of := self.code.signature(params, results)
+        name := self.names.add([.CallIndirect(of, Site { at: .None, tail: false })])
+        let mut all = [slot]
+        all.extend(args.clone())
+        self.called(.CallValue, name, &all, tys)
+
+impl Counts for Rt:
+    fn build(&mut self) -> &mut Build:
+        &mut self.Build
+
+    fn retains(&self) -> Hash128:
+        self.retains
+
+    fn count(&mut self, to: Sym, args: &List[u32], retain: bool, of: Of?) -> void:
+        given := [for v in args => self.referred(*v)]
+        # Only the passes over Wasm code ask which calls count.
+        let of: Of? = if self.native: .None else: of
+        name := match of:
+            .Some(of) =>
+                id := self.code.symbol(to)
+                count := Count { to: id, width: u16(given.len()), retain, of }
+                self.names.add([.CallCount(count, Site { at: .None, tail: false })])
+            .None => self.symbol(to)
+        _ := self.called(.Call, name, &given, &[])
