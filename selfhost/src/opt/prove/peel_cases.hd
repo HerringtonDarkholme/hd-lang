@@ -1,6 +1,8 @@
 ## Tests of `pkg.opt.prove.peel`.
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Cx
+use pkg.opt.prove.facts.facts
+use pkg.opt.prove.peel.plan
 use pkg.opt.prove.run.counted
 use pkg.tir.body.{Body, Callee, L_PARAM, Place, PlaceRoot, READ_COPY, is_const, word}
 use pkg.tir.builder.{TirBuilder, builder}
@@ -68,8 +70,9 @@ enum Between:
     Moves
 
 # `for i in 0..n: if row >= *xs .0: panic; ..; sum += *ptr_ref(*xs .1 + row) .0`,
-# `loops` times.
-fn row_loops(loops: usize, between: Between) -> Body:
+# `loops` times: one after the other, or each `nested` in the one before, behind
+# its load.
+fn row_loops(loops: usize, between: Between, nested: bool = false) -> Body:
     let mut b = builder(1, 0)
     root := b.open_block()
     xs := b.local(ROWS, 0, L_PARAM, 0)
@@ -80,7 +83,8 @@ fn row_loops(loops: usize, between: Between) -> Body:
     zero := b.const_value(US, 0)
     one := b.const_value(US, 1)
     b.set(sum, zero, 0)
-    for _ in 0..loops:
+    let mut open: List[(u32, usize)] = []
+    for k in 1..loops + 1:
         i := b.local(US, 0, 0, 0)
         row := b.local(US, 0, 0, 0)
         given := b.get(from, READ_COPY, US, 0)
@@ -115,8 +119,11 @@ fn row_loops(loops: usize, between: Between) -> Body:
         so_far := b.get(sum, READ_COPY, US, 0)
         total := b.prim(P_ADD, &[so_far, value], US, 0)
         b.set(sum, total, 0)
-        closed := b.close_block(block, NONE, VOID, 0)
-        _ := b.close_loop(label, closed, VOID, 0)
+        open.push((label, block))
+        while (!nested || k == loops) && !open.is_empty():
+            let (label, block) = open.pop().unwrap()
+            closed := b.close_block(block, NONE, VOID, 0)
+            _ := b.close_loop(label, closed, VOID, 0)
     block := b.close_block(root, NONE, VOID, 0)
     b.finish(block, &[], &[]).unwrap()
 
@@ -186,3 +193,23 @@ tests:
             assert(b.len() <= 2 * before + 4 * k)
             assert(previous == 0 || work <= 2 * previous)
             previous = work
+
+    it("a nest of loops costs no more than its instructions"):
+        let previous: usize = 0
+        for k in [16usize, 32]:
+            let mut b = row_loops(k, .Nothing, nested=true)
+            let work: *mut usize = box(0)
+            let mut p = facts(&mut b, box(Rows {}), work)
+            p.count()
+            before := *work
+            let peeled: usize = 0
+            for i in 0..p.b.len():
+                if (
+                    p.b.tags[i] == LOOP
+                    && plan(&p, word(i), &[for _ in 0..p.b.len() => false]).is_some()
+                ):
+                    peeled += 1
+            assert_equal(peeled, 1)
+            asked := *work - before
+            assert(previous == 0 || asked <= 2 * previous, reason="${previous} ${asked}")
+            previous = asked

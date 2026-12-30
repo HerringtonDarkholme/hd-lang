@@ -2,8 +2,9 @@
 ## every trip runs, and what gives the same value on each. The passes that
 ## rewrite a whole loop ask it (`pkg.opt.prove.peel`, `pkg.opt.prove.fill`).
 ##
-## Cost: two walks of the loop's own instructions; a value's sources are looked
-## up, not followed.
+## Cost: three walks of the loop's own instructions, and lists as long as an
+## innermost loop, which are disjoint; a value's sources are looked up, not
+## followed.
 use pkg.opt.prove.facts.Facts
 use pkg.opt.prove.memory.is_pure
 use pkg.opt.prove.places.single
@@ -72,8 +73,14 @@ pub fn trip(p: &Facts, l: u32, rows: &List[u32]) -> Trip?:
     if b.b[usize(l)] != NONE || b.ty[usize(l)] != VOID || b.b[usize(body)] != NONE:
         return .None
     p.scan(rows.len())
+    # An outer loop spans all that it holds, so it stops before the lists.
+    for x in rows:
+        tag := b.tags[usize(*x)]
+        if tag == LOOP || tag == CLOSURE || tag == DEFER:
+            return .None
     first := p.topo.first[usize(l)]
     size := usize(l - first)
+    p.scan(size)
     let mut t = Trip {
         l,
         body,
@@ -102,8 +109,7 @@ impl Trip:
         usize(x - self.first)
 
     # Fills `after`, `ways` and `next`, from the end of the loop to its start.
-    # Whether the loop has one way out, a next trip, and nothing that a copy
-    # cannot hold twice.
+    # Whether the loop has one way out and a next trip.
     fn leads(&mut self, p: &Facts, rows: &List[u32]) -> bool:
         b := &p.b
         let exits: u32 = 0
@@ -116,8 +122,6 @@ impl Trip:
             i := usize(x)
             k := self.slot(x)
             tag := b.tags[i]
-            if tag == LOOP || tag == CLOSURE || tag == DEFER:
-                return false
             if tag == BLOCK:
                 owner := p.topo.owner[i]
                 self.after[k] = if owner == self.l:

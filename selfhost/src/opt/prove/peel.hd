@@ -19,9 +19,9 @@
 ## The copy has locals of its own for those that live inside one trip, as an
 ## inlined callee has, so a local stored once still is.
 ##
-## Cost: each innermost loop's own instructions are walked three times, and
-## copied once at most: the loops are disjoint, so a body at most doubles.
-## One pass over the body finds the locals that live inside one loop.
+## Cost: each innermost loop's own instructions are walked a fixed number of
+## times, and copied once at most: the loops are disjoint, so a body at most
+## doubles. One pass over the body finds the locals that live inside one loop.
 use pkg.opt.prove.facts.{Facts, new_local}
 use pkg.opt.prove.trip.{trip, private, lead, put_before}
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_BORROW, READ_COPY, is_const, word}
@@ -53,6 +53,9 @@ impl Peel:
 pub fn plan(p: &Facts, l: u32, claimed: &List[bool]) -> Peel?:
     b := &p.b
     rows := p.nest.own(l)
+    p.scan(rows.len())
+    if !rows.any(fn(x): !claimed[usize(*x)] && loads(p, *x)):
+        return .None
     let mut t = trip(p, l, &rows)?
     let mut out = Peel { at: l, loads: [], decided: [] }
     for x in &rows:
