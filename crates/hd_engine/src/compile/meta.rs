@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use hd_base::HashMap;
 use wasmparser::{
     CompositeInnerType, ConstExpr, DataKind, ElementItems, ElementKind, ExternalKind, Operator,
     Parser, Payload, RefType, TypeRef,
@@ -62,6 +63,8 @@ pub struct Data {
 #[derive(Default)]
 pub struct Meta {
     pub types: Vec<FuncType>,
+    /// Precomputed canonical index for each entry in `types`.
+    canonical: Vec<u32>,
     pub imports: Vec<Import>,
     /// The type of each function, the imports first; so are the others.
     pub funcs: Vec<u32>,
@@ -230,6 +233,14 @@ impl Meta {
                 _ => {}
             }
         }
+        let mut seen: HashMap<&FuncType, u32> = HashMap::default();
+        seen.reserve(m.types.len());
+        let mut canonical = Vec::with_capacity(m.types.len());
+        for (i, ty) in m.types.iter().enumerate() {
+            let idx = u32::try_from(i).unwrap_or(u32::MAX);
+            canonical.push(*seen.entry(ty).or_insert(idx));
+        }
+        m.canonical = canonical;
         Ok(m)
     }
 
@@ -280,9 +291,7 @@ impl Meta {
 
     /// The first type equal to `ty`.
     pub fn canonical(&self, ty: u32) -> u32 {
-        let own = &self.types[ty as usize];
-        let first = self.types.iter().position(|other| other == own);
-        first.and_then(|k| u32::try_from(k).ok()).unwrap_or(ty)
+        self.canonical.get(ty as usize).copied().unwrap_or(ty)
     }
 }
 

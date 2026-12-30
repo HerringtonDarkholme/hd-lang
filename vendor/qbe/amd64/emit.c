@@ -1253,7 +1253,8 @@ emitblks(E *e, int *rclob, int nclr)
 		default:
 			c = b->jmp.type - Jjf;
 			if (0 <= c && c < NCmp) {
-				if (next && next == b->s2) {
+				if ((next && next == b->s2)
+				|| (next != b->s1 && prefer_cond(b, b->s1, b->s2))) {
 					s = b->s1;
 					b->s1 = b->s2;
 					b->s2 = s;

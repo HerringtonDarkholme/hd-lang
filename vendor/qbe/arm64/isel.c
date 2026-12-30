@@ -231,6 +231,24 @@ signedidx(Ref r, Blk *b, Ins *cur, Fn *fn)
 	return b && fn->tmp[r.val].bid == b->id && cur && d >= cur ? 0 : d;
 }
 
+static Ins *
+extidx(Ref r, Blk *b, Ins *cur, Fn *fn)
+{
+	Ins *d = ssadef(r, fn);
+
+	if (!d)
+		return 0;
+	if (d->op == Oextsw) {
+		if (!iskwtmp(d->arg[0], fn))
+			return 0;
+	} else if (d->op == Oextuw) {
+		if (!iskwtmp(d->arg[0], fn) && !iskltmp(d->arg[0], fn))
+			return 0;
+	} else
+		return 0;
+	return b && fn->tmp[r.val].bid == b->id && cur && d >= cur ? 0 : d;
+}
+
 /* A different block may already have been selected and copied by idup. */
 static void
 dropdef(Ins *d, Blk *b, Fn *fn, int *dead_xblk)
@@ -521,7 +539,7 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 		s = c->bits.i;
 		if (s < 0 || s > 3 || (1 << s) != sz)
 			continue;
-		ext = signedidx(idx, b, cur, fn);
+		ext = extidx(idx, b, cur, fn);
 		break;
 	}
 	if (side == 2) {
@@ -530,8 +548,8 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 		shl = 0;
 		base = a0;
 		idx = a1;
-		ext = signedidx(a1, b, def, fn);
-		if (!ext && (ext = signedidx(a0, b, def, fn))) {
+		ext = extidx(a1, b, def, fn);
+		if (!ext && (ext = extidx(a0, b, def, fn))) {
 			base = a1;
 			idx = a0;
 		}
@@ -539,10 +557,11 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 	}
 	vgrow(&fn->mem, ++fn->nmem);
 	m = &fn->mem[fn->nmem - 1];
+	int scale = ext ? (ext->op == Oextsw ? -sz : (16 + sz)) : sz;
 	*m = (Mem){.offset.type = CBits, .base = base,
-		.index = ext ? ext->arg[0] : idx, .scale = ext ? -sz : sz};
+		.index = ext ? ext->arg[0] : idx, .scale = scale};
 	fixarg(&m->base, Kl, 0, fn);
-	fixarg(&m->index, ext ? Kw : Kl, 0, fn);
+	fixarg(&m->index, ext ? fn->tmp[ext->arg[0].val].cls : Kl, 0, fn);
 	chuse(addr, -1, fn);
 	chuse(m->base, +1, fn);
 	chuse(m->index, +1, fn);
@@ -609,8 +628,228 @@ selatom(Ins *nw, Ins i, Fn *fn)
 	}
 }
 
+static int
+shift_info(Fn *fn, Ins *d, int alu_op, int *stype_out, int *sh_out)
+{
+	Con *sc;
+	uint maxsh, sh;
+	int stype;
+
+	if (!d || KBASE(d->cls)
+	|| rtype(d->arg[0]) != RTmp || isreg(d->arg[0]) || fn->tmp[d->arg[0].val].slot != -1
+	|| rtype(d->arg[1]) != RCon)
+		return 0;
+	switch (d->op) {
+	case Oshl: stype = 0; break;
+	case Oshr: stype = 1; break;
+	case Osar: stype = 2; break;
+	case Orotr:
+		if (alu_op == Oadd || alu_op == Osub)
+			return 0;
+		stype = 3;
+		break;
+	default:
+		return 0;
+	}
+	sc = &fn->con[d->arg[1].val];
+	maxsh = d->cls == Kl ? 63u : 31u;
+	if (sc->type != CBits)
+		return 0;
+	if (d->op == Orotr) {
+		sh = (uint)sc->bits.i & maxsh;
+		if (sh == 0)
+			return 0;
+	} else {
+		if (sc->bits.i < 1 || sc->bits.i > (int64_t)maxsh)
+			return 0;
+		sh = (uint)sc->bits.i;
+	}
+	*stype_out = stype;
+	*sh_out = (int)sh;
+	return 1;
+}
+
+static int
+alu_shift_other(Fn *fn, Ins *u, Ref sh_ref, int sh_cls, Ref *rn_out)
+{
+	Ref other;
+
+	if (KBASE(u->cls) || u->cls != sh_cls)
+		return 0;
+	switch (u->op) {
+	case Oxandn:
+		if (!req(u->arg[0], sh_ref))
+			return 0;
+		other = u->arg[1];
+		break;
+	case Osub:
+		if (!req(u->arg[1], sh_ref))
+			return 0;
+		other = u->arg[0];
+		break;
+	case Oadd:
+	case Oand:
+	case Oor:
+	case Oxor:
+		if (req(u->arg[1], sh_ref))
+			other = u->arg[0];
+		else if (req(u->arg[0], sh_ref))
+			other = u->arg[1];
+		else
+			return 0;
+		break;
+	default:
+		return 0;
+	}
+	if (req(other, sh_ref) || rtype(other) != RTmp || isreg(other)
+	|| fn->tmp[other.val].slot != -1)
+		return 0;
+	if (rn_out)
+		*rn_out = other;
+	return 1;
+}
+
+/* Convert constant power-of-2 integer multiplies into shifts in place before
+ * shift-folding analysis so mul-by-4/8 array-index scaling folds into shifted
+ * ALU ops across extended basic blocks (e.g. matmul, spectral-norm, fannkuch). */
 static void
-sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
+lower_pow2_muls(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	Con *c;
+	Ref x;
+	uint64_t u;
+	int maxsh, sh;
+
+	for (b = fn->start; b; b = b->link)
+	for (i = b->ins; i < &b->ins[b->nins]; i++) {
+		if (i->op != Omul || KBASE(i->cls))
+			continue;
+		if (rtype(i->arg[1]) == RCon && rtype(i->arg[0]) != RCon) {
+			x = i->arg[0];
+			c = &fn->con[i->arg[1].val];
+		} else if (rtype(i->arg[0]) == RCon && rtype(i->arg[1]) != RCon) {
+			x = i->arg[1];
+			c = &fn->con[i->arg[0].val];
+		} else
+			continue;
+		if (c->type != CBits)
+			continue;
+		u = KWIDE(i->cls) ? (uint64_t)c->bits.i : (uint64_t)(uint32_t)c->bits.i;
+		maxsh = KWIDE(i->cls) ? 64 : 32;
+		if (u < 2 || (u & (u - 1)) != 0)
+			continue;
+		sh = 0;
+		while ((1ULL << sh) != u)
+			sh++;
+		if (sh >= maxsh)
+			continue;
+		i->op = Oshl;
+		i->arg[0] = x;
+		i->arg[1] = getcon(sh, fn);
+	}
+}
+
+static uchar *
+mark_foldable_shifts(Fn *fn, const uint *ebb)
+{
+	uchar *fold = alloc(fn->ntmp);
+	int t, stype, sh;
+
+	for (t = Tmp0; t < fn->ntmp; t++) {
+		Tmp *tp = &fn->tmp[t];
+		if (tp->slot != -1 || tp->ndef != 1 || tp->nuse == 0 || !tp->def)
+			continue;
+		Ins *d = tp->def;
+		if (!shift_info(fn, d, Oand, &stype, &sh))
+			continue;
+		Ref r = TMP(t);
+		uint def_ebb = ebb[tp->bid];
+		int ok = 1;
+		for (uint n = 0; n < tp->nuse; n++) {
+			Use *u = &tp->use[n];
+			if (u->type != UIns || ebb[u->bid] != def_ebb) {
+				ok = 0;
+				break;
+			}
+			Ins *ui = u->u.ins;
+			if (!shift_info(fn, d, ui->op, &stype, &sh)
+			|| !alu_shift_other(fn, ui, r, d->cls, 0)) {
+				ok = 0;
+				break;
+			}
+		}
+		if (ok)
+			fold[t] = 1;
+	}
+	return fold;
+}
+
+static int
+selshiftalu(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
+	const uint *ebb, int ntmp0, int *dead_xblk)
+{
+	int aop, stype, sh, side, best_side = -1;
+	Ins *best_d = 0;
+	Ref best_rn = R, best_sh = R;
+
+	switch (i.op) {
+	case Oadd: aop = Oaadd; break;
+	case Osub: aop = Oasub; break;
+	case Oand: aop = Oaand; break;
+	case Oor:  aop = Oaor;  break;
+	case Oxor: aop = Oaxor; break;
+	case Oxandn: aop = Oabic; break;
+	default: return 0;
+	}
+	for (side = 1; side >= 0; side--) {
+		Ref sr = i.arg[side];
+		Ins *d = blkdef(b, cur, sr, fn);
+		if (!d && rtype(sr) == RTmp && !isreg(sr)
+		&& (int)sr.val < ntmp0 && fold_shift[sr.val]
+		&& ebb[fn->tmp[sr.val].bid] == ebb[b->id])
+			d = ssadef(sr, fn);
+		Ref rn;
+		if (!d || !shift_info(fn, d, i.op, &stype, &sh))
+			continue;
+		if (!alu_shift_other(fn, &i, sr, d->cls, &rn))
+			continue;
+		int can = (fn->tmp[sr.val].nuse == 1)
+			|| ((int)sr.val < ntmp0 && fold_shift[sr.val]);
+		if (!can)
+			continue;
+		best_side = side;
+		best_d = d;
+		best_rn = rn;
+		best_sh = sr;
+		if (fn->tmp[sr.val].nuse == 1)
+			break;
+	}
+	if (best_side >= 0) {
+		shift_info(fn, best_d, i.op, &stype, &sh);
+		Ins si = {
+			.op = aop,
+			.cls = i.cls,
+			.to = i.to,
+			.arg = {best_rn, best_d->arg[0]},
+			.imm = (stype << 6) | sh,
+		};
+		emiti(si);
+		Ref *iarg = curi->arg;
+		fixarg(&iarg[0], i.cls, 0, fn);
+		fixarg(&iarg[1], i.cls, 0, fn);
+		chuse(best_sh, -1, fn);
+		chuse(best_d->arg[0], +1, fn);
+		dropdef(best_d, b, fn, dead_xblk);
+		return 1;
+	}
+	return 0;
+}
+
+static void
+sel(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
+	const uint *ebb, int ntmp0, int *dead_xblk)
 {
 	Ref *iarg, r;
 	Ins *i0;
@@ -680,6 +919,13 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 			}
 			/* fall through */
 		case Osub:
+			if (i.op == Osub && arm64_is_zcon(fn, i.arg[0])) {
+				i.op = Oneg;
+				i.arg[0] = i.arg[1];
+				i.arg[1] = R;
+				fix1 = 0;
+				break;
+			}
 			if (rtype(i.arg[1]) == RCon) {
 				c = &fn->con[i.arg[1].val];
 				switch (imm(c, i.cls, &n)) {
@@ -770,12 +1016,12 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 							int sh = 0;
 							while ((1ULL << sh) != ad)
 								sh++;
-							Ref q, t1, t2;
+							Ref q, t2;
 							if (i.op == Orem) {
-								Ref prod = newtmp("div", k, fn);
 								q = newtmp("div", k, fn);
-								emit(Osub, k, i.to, rx, prod);
-								emit(Oshl, k, prod, q, getcon(sh, fn));
+								Ins si = {.op = Oasub, .cls = k, .to = i.to,
+									.arg = {rx, q}, .imm = sh};
+								emiti(si);
 							} else if (d < 0) {
 								q = newtmp("div", k, fn);
 								emit(Oneg, k, i.to, q, R);
@@ -783,19 +1029,21 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 								q = i.to;
 							}
 							t2 = newtmp("div", k, fn);
-							t1 = newtmp("div", k, fn);
 							emit(Osar, k, q, t2, getcon(sh, fn));
-							emit(Oadd, k, t2, rx, t1);
 							if (sh == 1) {
-								emit(Oshr, k, t1, rx, getcon(W - 1, fn));
+								Ins si = {.op = Oaadd, .cls = k, .to = t2,
+									.arg = {rx, rx}, .imm = (1 << 6) | (W - 1)};
+								emiti(si);
 							} else {
 								Ref t0 = newtmp("div", k, fn);
-								emit(Oshr, k, t1, t0, getcon(W - sh, fn));
+								Ins si = {.op = Oaadd, .cls = k, .to = t2,
+									.arg = {rx, t0}, .imm = (1 << 6) | (W - sh)};
+								emiti(si);
 								emit(Osar, k, t0, rx, getcon(W - 1, fn));
 							}
 						} else {
 							MagicS mg = KWIDE(k) ? magic_s64(d) : magic_s32((int32_t)d);
-							Ref q, q2, q1, q0, sgn;
+							Ref q, q2, q1, q0;
 							if (i.op == Orem) {
 								Ref prod = newtmp("div", k, fn);
 								Ref dreg = newtmp("div", k, fn);
@@ -807,9 +1055,11 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 								q = i.to;
 							}
 							q2 = newtmp("div", k, fn);
-							sgn = newtmp("div", k, fn);
-							emit(Oadd, k, q, q2, sgn);
-							emit(Oshr, k, sgn, q2, getcon(W - 1, fn));
+							{
+								Ins si = {.op = Oaadd, .cls = k, .to = q,
+									.arg = {q2, q2}, .imm = (1 << 6) | (W - 1)};
+								emiti(si);
+							}
 							if (mg.s > 0) {
 								q1 = newtmp("div", k, fn);
 								emit(Osar, k, q2, q1, getcon(mg.s, fn));
@@ -875,12 +1125,12 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 						while ((1ULL << sh) != p2)
 							sh++;
 						if (sh < maxsh) {
-							Ref r1 = newtmp("mul", i.cls, fn);
-							Ref x = i.arg[0];
-							emit(Oadd, i.cls, i.to, r1, x);
+							Ins si = {.op = Oaadd, .cls = i.cls, .to = i.to,
+								.arg = {i.arg[0], i.arg[0]}, .imm = sh};
+							emiti(si);
 							iarg = curi->arg;
-							fixarg(&iarg[1], i.cls, 0, fn);
-							emit(Oshl, i.cls, r1, iarg[1], getcon(sh, fn));
+							fixarg(&iarg[0], i.cls, 0, fn);
+							iarg[1] = iarg[0];
 							return;
 						}
 					} else if (u >= 3 && ((u + 1) & u) == 0) {
@@ -902,6 +1152,10 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 			}
 			break;
 		}
+		if (fix1 && (i.op == Oadd || i.op == Osub || i.op == Oand
+		|| i.op == Oor || i.op == Oxor || i.op == Oxandn)
+		&& selshiftalu(i, b, cur, fn, fold_shift, ebb, ntmp0, dead_xblk))
+			return;
 	}
 	emiti(i);
 	iarg = curi->arg; /* fixarg() can change curi */
@@ -958,8 +1212,11 @@ selsel(Fn *fn, Blk *b, Ins *i, int *dead_xblk)
 			first_sel[k].op = Oxsel + swcc;
 	}
 	for (k = 0; k < nsels; k++) {
-		fixarg(&first_sel[k].arg[0], first_sel[k].cls, 0, fn);
-		fixarg(&first_sel[k].arg[1], first_sel[k].cls, 0, fn);
+		int ksel = first_sel[k].cls;
+		if (!(KBASE(ksel) == 0 && arm64_is_zcon(fn, first_sel[k].arg[0])))
+			fixarg(&first_sel[k].arg[0], ksel, 0, fn);
+		if (!(KBASE(ksel) == 0 && arm64_is_zcon(fn, first_sel[k].arg[1])))
+			fixarg(&first_sel[k].arg[1], ksel, 0, fn);
 	}
 	*isel0 = (Ins){.op = Onop};
 	return isel0;
@@ -1029,7 +1286,9 @@ is_shift_alu_pair(Fn *fn, Ins *d, Ins *u)
 		return d->op == Oshr && req(u->arg[0], d->to);
 	if (d->cls != u->cls)
 		return 0;
-	if (req(u->arg[1], d->to))
+	if (u->op == Oxandn)
+		other = req(u->arg[0], d->to) ? u->arg[1] : R;
+	else if (req(u->arg[1], d->to))
 		other = u->arg[0];
 	else if (u->op != Osub && req(u->arg[0], d->to))
 		other = u->arg[1];
@@ -1058,7 +1317,7 @@ sink_shifted_alu(Fn *fn)
 	for (k=(int)b->nins-1; k>=2; k--) {
 		u = &b->ins[k];
 		if (KBASE(u->cls) || (u->op != Oadd && u->op != Osub
-		&& u->op != Oand && u->op != Oor && u->op != Oxor
+		&& u->op != Oand && u->op != Oor && u->op != Oxor && u->op != Oxandn
 		&& u->op != Oextub && u->op != Oextuh))
 			continue;
 		/* Only the two local definitions can match. Pick the nearest
@@ -1293,8 +1552,21 @@ arm64_isel(Fn *fn)
 		}
 	}
 
+	lower_pow2_muls(fn);
 	sink_shifted_alu(fn);
 	sink_cold_extsw(fn, &dead_xblk);
+	/* Extended basic block roots in RPO order: blocks in the same EBB
+	 * execute at most once per entry and never cross a loop header. */
+	uint *ebb = alloc(fn->nblk * sizeof ebb[0]);
+	for (n = 0; n < fn->nblk; n++) {
+		Blk *rb = fn->rpo[n];
+		if (rb != fn->start && rb->npred == 1 && rb->pred[0]->id < n)
+			ebb[n] = ebb[rb->pred[0]->id];
+		else
+			ebb[n] = n;
+	}
+	int ntmp0 = fn->ntmp;
+	uchar *fold_shift = mark_foldable_shifts(fn, ebb);
 	for (b=fn->start; b; b=b->link) {
 		curi = &insb[NIns];
 		for (sb=(Blk*[3]){b->s1, b->s2, 0}; *sb; sb++)
@@ -1334,7 +1606,7 @@ arm64_isel(Fn *fn)
 			} else if (isatom(i->op))
 				selatom(0, *i, fn);
 			else
-				sel(*i, b, i, fn, &dead_xblk);
+				sel(*i, b, i, fn, fold_shift, ebb, ntmp0, &dead_xblk);
 		}
 		idup(b, curi, &insb[NIns]-curi);
 		refreshdefs(fn, b->ins, &b->ins[b->nins]);
@@ -1346,7 +1618,8 @@ arm64_isel(Fn *fn)
 		b = fn->rpo[bi];
 		for (n=b->nins; n>0; n--) {
 			i = &b->ins[n-1];
-			if ((i->op == Oshl || i->op == Oextsw)
+			if ((i->op == Oshl || i->op == Oshr || i->op == Osar || i->op == Orotr
+			|| i->op == Oextsw || i->op == Oextuw)
 			&& rtype(i->to) == RTmp && !isreg(i->to)
 			&& fn->tmp[i->to.val].slot == -1)
 				dropdef(i, b, fn, &dead_xblk);
