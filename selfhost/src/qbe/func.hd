@@ -485,8 +485,8 @@ impl Func:
         r := self.one(ty, ops.LOAD, from)
         self.push(ty, r)
 
-    # The first byte of a memory.
-    fn base(&mut self, memory: usize) -> Arg:
+    ## The first byte of a memory.
+    pub fn base(&mut self, memory: usize) -> Arg:
         if memory == 0: self.heap else: self.field(self.env.layout.memories[memory] + 8)
 
     ## The length of a memory in bytes.

@@ -2,7 +2,8 @@
 ## Which cell says the variant, and how, is the layout's ([`Enc`]).
 ##
 ## Cost: O(1) a test or a read.
-use pkg.emit.layout.{Discr, Is, Leaf, VAL_F32, VAL_F64, VAL_I32, VAL_I64, VAL_V128}
+use pkg.emit.discr.making
+use pkg.emit.layout.{Discr, Flat, Is, Leaf, VAL_F32, VAL_F64, VAL_I32, VAL_I64, VAL_V128}
 use pkg.low.func.{Func, Op, Ty}
 
 ## The type of a value of a layout's class.
@@ -114,6 +115,34 @@ pub fn from_bits(f: &mut Func, s: &Leaf, v: u32) -> u32:
         return f.add(.SignOf, .Some(.I32), &[r], size=u8(s.bytes))
     ones := f.number(.I32, 0xFFFF_FFFF >> (32 - 8 * u64(s.bytes)))
     f.add(.And, .Some(.I32), &[r, ones])
+
+## The values of variant `v` of an enum laid out as `flat`, with the values `given`
+## of its payload's fields: 0 where the variant puts nothing. `.None` for a vector
+## that lies over other values.
+pub fn values(f: &mut Func, flat: &Flat, v: usize, given: &List[List[u32]]) -> List[u32]?:
+    m := making(flat, v)
+    let mut out: List[u32] = []
+    for c in 0..flat.mem.leaves.len():
+        s := &flat.mem.leaves[c]
+        ty := class_ty(s.val)
+        out.push(
+            match m.value(flat, c):
+                .Zero => f.number(ty, 0)
+                .Raw(raw) => f.number(ty, u64(raw))
+                .Leaf(p) => given[m.own[p].f][m.own[p].k]
+                .Bits(pieces) =>
+                    let all: u32? = .None
+                    for p in pieces:
+                        piece := &m.own[p]
+                        bits := to_bits(&mut *f, s, &piece.leaf, given[piece.f][piece.k])?
+                        all = match all:
+                            .Some(old) => .Some(f.add(.Or, .Some(.I64), &[old, bits]))
+                            .None => .Some(bits)
+                    if ty == .V128:
+                        return .None
+                    from_bits(&mut *f, s, all?)
+        )
+    .Some(out)
 
 tests:
     use std.testing.{assert, assert_equal}

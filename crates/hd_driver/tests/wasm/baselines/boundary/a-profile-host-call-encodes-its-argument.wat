@@ -12,12 +12,12 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "buf" (memory $buf 1))
-  (func $rt:hd:Vault/keep (param $t4 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32)
+  (func $rt:hd:Vault/keep (param $t3 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32)
     ;; (no span)
+    i32.const 0
     local.get $t0
     local.get $t1
     local.get $t2
-    local.get $t3
     call $rt:enc
     call $hd:Vault/keep
     drop
@@ -26,7 +26,7 @@
     call $rt:dec'2
     drop
   )
-  (func $rt:enc (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t3 i32) (result i32) (local $t4 i64)
+  (func $rt:enc (param $t0 i32) (param $t3 i32) (param $t1 i32) (param $t4 i32) (result i32) (local $t2 i32) (local $t5 i64)
     ;; (no span)
     local.get $t0
     local.get $t1
@@ -35,32 +35,31 @@
     local.tee $t0
     local.get $t1
     i32.add
+    local.tee $t2
     call $rt:fit
     local.get $t0
-    local.get $t2
+    local.get $t3
     local.get $t1
     call $rt:memory_copy/0/1
-    local.get $t0
-    local.get $t1
-    i32.add
-    local.get $t3
+    local.get $t4
     i64.extend_i32_s
-    local.tee $t4
+    local.set $t5
+    local.get $t2
+    local.get $t5
     i64.const 1
     i64.shl
-    local.get $t4
+    local.get $t5
     i64.const 63
     i64.shr_s
     i64.xor
     call $rt:leb_put
   )
-  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t1 i64) (local $t2 i32) (local $t4 i32) (local $t5 i32)
+  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t6 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
     local.set $t0
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 4294967295
     i64.gt_u
     if
@@ -70,13 +69,13 @@
     local.get $t1
     i32.wrap_i64
     local.set $t2
-    local.get $t2
     memory.size $buf
     i32.const 16
     i32.shl
     local.get $t0
     i32.sub
-    i32.gt_u
+    local.get $t2
+    i32.lt_u
     if
       call $rt:panic'1
       unreachable
@@ -108,8 +107,9 @@
       local.get $t4
       i32.const 8
       i32.add
+      local.tee $t6
       local.set $t3
-      local.get $t3
+      local.get $t6
       local.get $t0
       local.get $t2
       call $rt:memory_copy/1/0
@@ -127,8 +127,7 @@
     local.get $t0
     call $rt:leb_get
     local.set $t0
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 1
     i64.shr_u
     i64.const 0
@@ -137,8 +136,7 @@
     i64.and
     i64.sub
     i64.xor
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 32
     i64.shl
     i64.const 32
