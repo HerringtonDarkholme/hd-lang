@@ -206,15 +206,10 @@ fn called(em: &mut Em, at: u32, part: Part?) -> Result[(u32, u32)?, string]:
 pub fn runtime(em: &Em, key: Hash128) -> (u32, List[u8])?:
     r := &em.link.runtime
     address := if em.link.on(WASM64): I64 else: I32
-    if [
-        r.retain,
-        r.release,
-        r.retain_known,
-        r.release_known,
-        r.loan_share,
-        r.loan_unshare,
-    ].contains(&key):
+    if [r.retain, r.retain_known, r.loan_share, r.loan_unshare].contains(&key):
         .Some((1, []))
+    else if key == r.release || key == r.release_known:
+        .Some((1, [address]))
     else if key == r.loan_shared:
         .Some((1, [I32]))
     else if key == r.marking:

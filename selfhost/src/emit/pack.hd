@@ -255,9 +255,10 @@ fn results_of(em: &mut Em, at: u32) -> Result[List[u8], string]:
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.emit.code.{F32, F64}
+    use pkg.hash.xxh3.Hash128
     use pkg.link.wide.WIDTH
     use pkg.emit.emitter.em_of_body
-    use pkg.emit.rt.probe.{key, runtime as numbered}
+    use pkg.emit.rt.probe.{key, runtime as numbered, std_given}
     use pkg.tir.body.{Body, KIND_FN}
     use pkg.wasm_opt.case.{case, text}
 
@@ -292,16 +293,18 @@ tests:
         let mut em = em_of_body(Body { item: 0, kind: KIND_FN })
         em.link.runtime = numbered(false)
         em.link.float_ops = [.Some(key(90)), .Some(key(91)), .Some(key(92))]
-        r := &em.link.runtime
-        known := [
-            (r.str_eq, 4u32, [I32]),
-            (r.str_append, 4, [I32, I32]),
-            (r.text_after, 4, [I32]),
-            (r.fmt_i64, 2, [I32, I32]),
+        let mut known: List[(Hash128, u32, List[u8])] = [
             (key(90), 2, [F64]),
             (key(91), 2, [F64]),
             (key(92), 2, [F32]),
         ]
+        for of in std_given(I32):
+            let .Inst(at) = of.sym else:
+                continue
+            if runtime(&em, at).is_some():
+                known.push((at, u32(of.params.len()), of.results))
+        # All that `clean.runtime` names, and the operators.
+        assert_equal(known.len(), 16)
         of := Unit { names: [for (at, _, _) in &known => .Inst(at)] }
         env := environment(&mut em, &of).unwrap()
         for k in 0..known.len():
