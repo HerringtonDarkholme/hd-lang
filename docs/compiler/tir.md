@@ -876,6 +876,12 @@ target's address width.
 short loan, and a trait value made of a local reference. No `Retain` counts one,
 and it ends with a `LoanEnd`, as a local that holds one does.
 
+A local reference owns nothing, and what one names has an address: a slot, a cell,
+a home, or, by the storage row `IN_ENVIRONMENT`, the bytes of a captured copy in the
+closure's environment. A function over a task's frame has those bytes in the frame,
+which its environment may not outlive. A default argument that gives a new object
+has the counted type in a link's copy, whatever its parameter's type says.
+
 An object that lies in the function's frame has no count at all, nor does a copy
 of its address. The same pass takes out each count of one that the ownership
 passes stated, and a local that holds only those ends with a `LoanEnd`.
