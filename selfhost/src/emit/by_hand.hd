@@ -4,11 +4,23 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.emit.emitter.em_of_body
     use pkg.emit.request.{Inst, OPEN_WORLD}
-    use pkg.tir.body.{Body, KIND_FN, L_PARAM, LOWERED, READ_BORROW, READ_COPY, READ_MOVE}
+    use pkg.emit.sym.Sym
+    use pkg.tir.body.{
+        Body,
+        ELABORATED,
+        KIND_FN,
+        L_PARAM,
+        LOWERED,
+        READ_BORROW,
+        READ_COPY,
+        READ_MOVE,
+    }
     use pkg.tir.builder.{TirBuilder, builder}
-    use pkg.tir.tag.{BREAK, C_CLOSURE_TO_FN, IF, P_EQ, SCOPE}
+    use pkg.tir.body.Place
+    use pkg.tir.count.{AT_ENTRY, Info, PART_LOCAL, R_LAST_USE, STARTS}
+    use pkg.tir.tag.{BREAK, C_CLOSURE_TO_FN, DROP, IF, P_EQ, RETAIN, SCOPE}
     use pkg.types.intern.NONE
-    use pkg.types.pool.{BOOL, EMPTY_LIST, EMPTY_ROW, I32, NEVER, Pool, USIZE, VOID}
+    use pkg.types.pool.{BOOL, EMPTY_LIST, EMPTY_ROW, I32, NEVER, Pool, STRING, USIZE, VOID}
 
     ## The instructions of a function whose body `make` gives over a pool, and
     ## whose result is of type `ret`.
@@ -125,3 +137,53 @@ tests:
             done(b, root)
         )
         assert_equal(code, ["LocalGet 0"])
+
+    # A function that is lent a string, which may lie inside another's room, and
+    # gives a copy away: it takes a count of its own on entry.
+    fn counting() -> Body:
+        let mut b = builder(0, KIND_FN)
+        text := b.local(u32(STRING), 0, L_PARAM, NONE)
+        let (mut entry, mut given) = (0u32, (0u32, 0u32))
+        root := block(&mut b, u32(VOID), fn(b: &mut TirBuilder) -> u32:
+            info := Info { at: AT_ENTRY, part: PART_LOCAL, index: text, reason: 1 }
+            entry = b.emit(RETAIN, NONE, info.write(&mut b.body), u32(VOID), NONE)
+            read := b.get(text, READ_COPY, u32(STRING), NONE)
+            at := b.place(&Place { root: .Value(read), proj: [] })
+            given = (read, b.emit(DROP, at, R_LAST_USE, u32(VOID), NONE))
+            NONE
+        )
+        let mut body = b.close(root, &[])
+        body.a[usize(entry)] = root
+        body.phase = ELABORATED
+        body.exit_drops = [(0, text)]
+        body.takes = [given]
+        body
+
+    # A function that ends with a drop of a string at its allocation's start.
+    fn dropping() -> Body:
+        let mut b = builder(0, KIND_FN)
+        text := b.local(u32(STRING), 0, L_PARAM, NONE)
+        root := block(&mut b, u32(VOID), fn(b: &mut TirBuilder) -> u32:
+            at := b.place(&Place { root: .Local(text), proj: [] })
+            _ := b.emit(DROP, at, R_LAST_USE | STARTS, u32(VOID), NONE)
+            NONE
+        )
+        let mut body = b.close(root, &[])
+        body.phase = ELABORATED
+        body
+
+    it("a count on entry is written alike after any other function"):
+        let mut units: List[List[u8]] = []
+        for after in [false, true]:
+            let mut em = em_of_body(Body { item: 0, kind: KIND_FN })
+            em.link.options = OPEN_WORLD
+            if after:
+                first := em.made(Inst::of_body("first", 1, u32(VOID)), dropping()).unwrap()
+                assert(first.names.contains(&.Helper(.ReleaseKnown)), debug(&first.names))
+            let mut inst = Inst::of_body("second", 2, u32(VOID))
+            inst.lends = 1
+            made := em.made(inst, counting()).unwrap()
+            retain := Sym.Inst(em.link.runtime.retain)
+            assert(made.names.contains(&retain), debug(&made.names))
+            units.push(made.encode()._0)
+        assert_equal(&units[1], &units[0])
