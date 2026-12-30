@@ -163,6 +163,7 @@ fn collection_due() -> bool:
     sweep_only
 
 ## Makes the object at `block`, which takes part and whose count a release just left above zero, a candidate; one already in the buffer is purple already.
+@inline(.Never)
 pub fn suspect(block: usize) -> void:
     desc := usize(load_u32(block + 4))
     if (desc & BUFFERED) != 0:
@@ -177,6 +178,7 @@ pub fn suspect(block: usize) -> void:
     store_u32(block + 4, u32(desc | BUFFERED))
 
 ## Whether the counted object at `block`, which is being freed, is a candidate. A candidate stays in the buffer with a count of 0, and the next collection frees it; any other block is the caller's to free.
+@inline(.Always)
 pub fn keep(block: usize) -> bool:
     if (usize(load_u32(block + 4)) & BUFFERED) == 0:
         return false
@@ -244,9 +246,14 @@ pub fn marking() -> bool:
 
 ## Whether the collector keeps the room block at `block`, whose buffer is being dropped: while a trace marks or scans, the room stays; while it frees white objects, it is freed after their references to objects that do not take part are released; else the caller frees it.
 @allocator(.Free)
+@inline(.Always)
 pub fn hold_room(block: usize) -> bool:
     if mode == IDLE:
         return false
+    hold_room_slow(block)
+
+@inline(.Never)
+fn hold_room_slow(block: usize) -> bool:
     if mode == COLLECT:
         rooms = push(rooms, block)
     true

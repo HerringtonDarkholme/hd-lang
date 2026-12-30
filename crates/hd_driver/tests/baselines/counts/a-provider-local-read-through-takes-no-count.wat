@@ -3,9 +3,8 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $go (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $sink.0 i32) (local $t3 i32)
@@ -97,7 +96,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 33 |     first.n + second.n
     local.get $t0

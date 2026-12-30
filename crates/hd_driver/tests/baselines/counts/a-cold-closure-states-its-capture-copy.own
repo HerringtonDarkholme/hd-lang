@@ -5,13 +5,13 @@
 fn text(value: string) -> fn!() -> string:
 > app/main/text
 >   local $0 value: string [param read captured]
+>   %4 = Retain %8 Entry local $0 #0 : ()
 >   %5 = Retain %12 Entry local $0 #0 : ()
     fn!() -> string: value
 >   %0 = Retain %8 Cold row #0 : ()
 >   %1 = Retain %8 Materialize row #0 : ()
 >   %2 = Release %8 FrameDrop row #2 : ()
 >   %3 = Retain %8 Cold captures #0 : ()
->   %4 = Retain %8 Entry captures #0 : ()
 >   %6 = Read move [$0] : string
 >   %7 = Intrinsic Empty [] : ()
 >   %8 = Block %6 : string

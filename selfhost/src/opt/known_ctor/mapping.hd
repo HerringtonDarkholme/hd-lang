@@ -165,7 +165,7 @@ fn joined(width: usize, depth: usize, extra_use: bool, between: bool) -> Body:
     for k in 0..width:
         leaf := b.open_block()
         _ := b.emit(TO_ARM, word(k), NONE, NEVER, 0)
-        choices.push(word(k))
+        choices.push(b.const_value(u32(USIZE), u64(k)))
         choices.push(b.close_block(leaf, NONE, NEVER, 0))
     fb := b.open_block()
     _ := b.emit(UNREACHABLE, NONE, NONE, NEVER, 0)

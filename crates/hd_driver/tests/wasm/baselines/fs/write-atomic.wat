@@ -17,6 +17,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "at_path" (func $at_path (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "release_value[std.fs.FsError]" (func $"release_value[std.fs.FsError]" (param i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -850,11 +851,15 @@
                     local.get $t1
                     i32.load $heap offset=52
                     local.tee $t3
-                    global.get $heap_floor
-                    i32.ge_u
                     if
                       local.get $t3
-                      call $retain
+                      i32.const 8
+                      i32.sub
+                      i32.load $heap
+                      if
+                        local.get $t3
+                        call $retain_known
+                      end
                     end
                     local.get $t1
                     i32.load $heap
@@ -1165,11 +1170,15 @@
                   local.get $t1
                   i32.load $heap offset=80
                   local.tee $t3
-                  global.get $heap_floor
-                  i32.ge_u
                   if
                     local.get $t3
-                    call $retain
+                    i32.const 8
+                    i32.sub
+                    i32.load $heap
+                    if
+                      local.get $t3
+                      call $retain_known
+                    end
                   end
                   local.get $t1
                   i32.load $heap offset=20
@@ -1470,11 +1479,15 @@
                   local.get $t1
                   i32.load $heap offset=128
                   local.tee $t7
-                  global.get $heap_floor
-                  i32.ge_u
                   if
                     local.get $t7
-                    call $retain
+                    i32.const 8
+                    i32.sub
+                    i32.load $heap
+                    if
+                      local.get $t7
+                      call $retain_known
+                    end
                   end
                 end
                 block
@@ -1710,7 +1723,7 @@
               i32.ge_u
               if
                 local.get $t9
-                call $rt:release_ref
+                call $rt:release_known
               end
               local.get $t1
               i32.const 0
@@ -1759,7 +1772,7 @@
           i32.ge_u
           if
             local.get $t7
-            call $rt:release_ref
+            call $rt:release_known
           end
           local.get $t1
           i32.load $heap offset=20

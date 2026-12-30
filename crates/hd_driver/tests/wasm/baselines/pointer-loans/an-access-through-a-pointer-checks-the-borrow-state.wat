@@ -3,13 +3,13 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $lend_lead (param $t i32) (param $other i32) (local $t1 i32) (local $held i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32)
     ;; 30 |     held := &mut t.lead
@@ -152,8 +152,6 @@
   (func $plain (param $p i32)
     ;; 47 |     p.name = "b"
     local.get $p
-    i32.const 629 ;; &"b"
-    call $retain
     i32.load $heap
     local.get $p
     i32.const 629 ;; &"b"
@@ -333,8 +331,7 @@
       i32.const 629 ;; &"b"
       i32.const 1
       local.set $t1
-      local.tee $t2
-      call $retain
+      local.set $t2
       i32.load $heap
       local.get $other
       i32.load $heap offset=4

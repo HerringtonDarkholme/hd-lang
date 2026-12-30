@@ -84,8 +84,10 @@ enum Layout:
     PairsProvider
     # A call's arguments, then its three provider words.
     CallArgs
-    # A switch's `(key, Block)` cases, then a default or `NONE`.
+    # A switch's `(key, Block)` cases, then a default or `NONE`: a `SwitchTag`'s
+    # key is a variant's number, a `SwitchInt`'s a constant.
     Cases
+    IntCases
     # One value, which a `Return` consumes unless it returns a borrow, and which
     # a `Coerce` consumes when it keeps the value's count.
     Returned
@@ -138,8 +140,10 @@ fn layout_b(tag: u8) -> Layout:
         return .EachConsume
     if tag == COPY_STRUCT:
         return .PairsConsume
-    if tag == SWITCH_TAG || tag == SWITCH_INT:
+    if tag == SWITCH_TAG:
         return .Cases
+    if tag == SWITCH_INT:
+        return .IntCases
     # An intrinsic lends its operands.
     if tag == INTRINSIC:
         return .EachLend
@@ -159,6 +163,7 @@ fn names_blocks(layout: &Layout) -> bool:
         .OneBlock => true
         .EachBlock => true
         .Cases => true
+        .IntCases => true
         _ => false
 
 # Whether a tag's data words may name a block it runs.
@@ -241,6 +246,12 @@ fn pairs(b: &Body, w: u32, slot: Slot, out: &mut List[Operand]) -> void:
     rec := usize(w) + 1
     words(b, rec + 1, rec + usize(b.at(usize(w)).unwrap_or(0)), 2, slot, out)
 
+fn cases(b: &Body, w: u32, out: &mut List[Operand]) -> void:
+    pairs(b, w, .Block, out)
+    n := usize(b.at(usize(w)).unwrap_or(0))
+    if n % 2 == 1:
+        words(b, usize(w) + n, usize(w) + n + 1, 1, .Block, out)
+
 fn place(b: &Body, w: u32, slot: Slot, out: &mut List[Operand]) -> void:
     if w & BARE_LOCAL == 0:
         rec := usize(w) + 1
@@ -281,12 +292,11 @@ fn walk(b: &Body, i: usize, k: u8, w: u32, layout: Layout, out: &mut List[Operan
         .PairsConsume => return pairs(b, w, .Consume, out)
         .PairsProvider => return pairs(b, w, .Provider, out)
         .CallArgs => return call(b, i, w, out)
-        .Cases =>
-            pairs(b, w, .Block, out)
+        .Cases => return cases(b, w, out)
+        .IntCases =>
             n := usize(b.at(usize(w)).unwrap_or(0))
-            if n % 2 == 1:
-                words(b, usize(w) + n, usize(w) + n + 1, 1, .Block, out)
-            return
+            words(b, usize(w) + 1, usize(w) + 1 + n / 2 * 2, 2, .Lend, out)
+            return cases(b, w, out)
     out.push(Operand { at: .Data(k), value: w, slot: one })
 
 ## What a data word holds that a renumbering maps: nothing, one operand by
@@ -367,13 +377,16 @@ fn blocks_of(b: &Body, w: u32, layout: Layout, out: &mut List[u32]) -> void:
             for k in from..min(from + usize(b.at(usize(w)).unwrap_or(0)), b.extra.len()):
                 ran(b, b.extra[k], out)
         # A key before each case's block; a default comes last, with none.
-        .Cases =>
-            from := usize(w) + 1
-            n := usize(b.at(usize(w)).unwrap_or(0))
-            for k in 0..n:
-                if (k % 2 == 1 || k + 1 == n) && from + k < b.extra.len():
-                    ran(b, b.extra[from + k], out)
+        .Cases => cases_of(b, w, out)
+        .IntCases => cases_of(b, w, out)
         _ => pass
+
+fn cases_of(b: &Body, w: u32, out: &mut List[u32]) -> void:
+    from := usize(w) + 1
+    n := usize(b.at(usize(w)).unwrap_or(0))
+    for k in 0..n:
+        if (k % 2 == 1 || k + 1 == n) && from + k < b.extra.len():
+            ran(b, b.extra[from + k], out)
 
 fn ran(b: &Body, blk: u32, out: &mut List[u32]) -> void:
     if usize(blk) < b.len() && b.tags[usize(blk)] == BLOCK:
@@ -575,6 +588,7 @@ fn words_of(
             out.push((from + 1, from + n, 2))
             if n % 2 == 1:
                 out.push((from + n - 1, from + n, 1))
+        .IntCases => out.push((from, from + n, 1))
         .CallArgs =>
             match b.call_footer(i):
                 .Some(footer) =>

@@ -4,7 +4,8 @@ Domain: compiler internals (#3384). Being built: what follows is the target.
 
 ## The Proposal
 
-Every pass of the back half is hd. Rust still holds the program between
+Every pass of the back half is hd, and hd's coordinator drives them
+(`selfhost/src/program/coordinator.hd`). Rust still holds the program between
 them: a path table and the bodies. A message that names a declaration is
 read into the driver's IDs and written out of them again.
 
@@ -50,9 +51,9 @@ None for the owner: no language, command line or output changes.
 
 | Rust | Lines | Why it can go |
 | --- | --- | --- |
-| `tir/body.rs` | about 400 | a body is its stored bytes |
-| `own/`, `own.rs` | about 2,600 | the walk keys its entries by hash, in hd |
-| `collect_stage.rs`, `opt_answers.rs`, `collected.rs`, `copies.rs`, `unit_decls.rs` | about 1,500 | an answer is a lookup of bytes |
+| `tir/body.rs` | about 370 | a body is its stored bytes |
+| `own/`, `own.rs` | about 690 | the walk keys its entries by hash, in hd |
+| `collect_stage.rs`, `opt_answers.rs`, `collected.rs`, `unit_decls.rs` | about 1,650 | an answer is a lookup of bytes |
 
 What stays is the store, the threads, and the instances of the stages.
 

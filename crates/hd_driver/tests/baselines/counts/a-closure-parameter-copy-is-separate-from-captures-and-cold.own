@@ -7,9 +7,9 @@ fn plain(captured: string) -> (fn(string) -> (string, string)):
 > app/main/plain
 >   local $0 captured: string [param read captured]
 >   local $1 value: string [param read]
+>   %0 = Retain %8 Entry local $0 #0 : ()
 >   %1 = Retain %12 Entry local $0 #0 : ()
     fn(value: string) -> (string, string): (captured, value)
->   %0 = Retain %8 Entry captures #0 : ()
 >   %2 = Retain %8 Entry local $1 #0 : ()
 >   %3 = Read move [$0] : string
 >   %4 = Intrinsic Empty [] : ()
@@ -28,6 +28,7 @@ fn cold_capture(captured: string) -> (fn!(string) -> (string, string)):
 > app/main/cold_capture
 >   local $0 captured: string [param read captured]
 >   local $1 value: string [param read]
+>   %6 = Retain %13 Entry local $0 #0 : ()
 >   %7 = Retain %17 Entry local $0 #0 : ()
     fn!(value: string) -> (string, string): (captured, value)
 >   %0 = Retain %13 Cold local $1 #0 : ()
@@ -36,7 +37,6 @@ fn cold_capture(captured: string) -> (fn!(string) -> (string, string)):
 >   %3 = Retain %13 Materialize row #0 : ()
 >   %4 = Release %13 FrameDrop row #2 : ()
 >   %5 = Retain %13 Cold captures #0 : ()
->   %6 = Retain %13 Entry captures #0 : ()
 >   %8 = Read move [$0] : string
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = Read move [$1] : string

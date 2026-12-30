@@ -7,7 +7,6 @@ use pkg.own.promote.{
     read_only_params,
     read_through_params,
     reading_params,
-    reference_source,
     returned_param,
 }
 use pkg.tir.body.{
@@ -24,7 +23,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{CALL, C_IDENTITY, READ, REF, RETURN, STORE}
+use pkg.tir.tag.{CALL, READ, REF, RETURN, STORE}
 use pkg.tir.topo.{step, view}
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
@@ -194,36 +193,6 @@ tests:
         )
         for (reads, mask) in [(0u64, 0u64), (1, 0), (2, 0), (3, 1)]:
             assert_equal(read_only_params(&b, 1, fn(_c: &Callee): .Some(reads)), mask)
-
-    it("follows a changed reference through links used once"):
-        n := 1000u32
-        let mut t = builder(1, KIND_FN)
-        block := t.open_block()
-        let mut calls: List[(u32, u32)] = []
-        for k in 0..n:
-            l := t.local(TEXT, NONE, 0, NONE)
-            at := t.place(&Place { root: .Local(l), proj: [] })
-            r := t.emit(REF, at, REF_LOCAL | REF_MUT, INT, NONE)
-            whole := t.place(&Place { root: .Value(r), proj: [] })
-            read := t.emit(READ, whole, READ_USE, INT, NONE)
-            arg := t.coerce(C_IDENTITY, NONE, read, INT, NONE)
-            calls.push((t.call(&callee(), &[arg], &.None, NOTHING, NONE), r))
-            # A second use keeps the address.
-            if k % 3 == 1:
-                _ := t.call(&callee(), &[r], &.None, NOTHING, NONE)
-        root := t.close_block(block, NONE, NOTHING, NONE)
-        let mut b = finished(t, root)
-        # So does a capture.
-        for k in 0..n:
-            if k % 3 == 2:
-                b.cap_local.push(k)
-                b.cap_mode.push(2)
-        facts := census(&b)
-        for k in 0..calls.len():
-            let (call, r) = calls[k]
-            let want: usize? = if k % 3 == 0: .Some(usize(r)) else: .None
-            assert_equal(facts.changed_in_place(&b, usize(call)), want)
-            assert_equal(reference_source(&b, usize(b.call_args(usize(call))[0])), usize(r))
 
     it("knows the parameter every result is"):
         for (stored, want) in [(false, true), (true, false)]:

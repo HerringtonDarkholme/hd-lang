@@ -5,7 +5,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "invoke" (func $invoke (param i32 i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $callback i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
@@ -62,7 +62,7 @@
     ;; 30 |     $.with(Named=box(S { n: 4 })):
       end
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t2
       i32.const 0
@@ -109,7 +109,7 @@
       end
     ;; 29 |     let callback: fn() -> i32 $ Named = original
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t2
       i32.const 0
@@ -123,7 +123,7 @@
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "invoke" (func $invoke (param i32 i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $callback i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
@@ -180,7 +180,7 @@
     ;; 30 |     $.with(Named=box(S { n: 4 })):
       end
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t2
       i32.const 0
@@ -227,7 +227,7 @@
       end
     ;; 29 |     let callback: fn() -> i32 $ Named = original
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t2
       i32.const 0
@@ -309,7 +309,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 4
@@ -361,7 +361,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $callback
     if
@@ -397,7 +397,7 @@
     i32.const -2147450878
     call $rt:new
     local.tee $callback
-    i32.const 5
+    i32.const 6
     i32.store $heap
     local.get $callback
     i32.const 872 ;; &vtable[original#adapter]
@@ -457,7 +457,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end
@@ -515,7 +515,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end

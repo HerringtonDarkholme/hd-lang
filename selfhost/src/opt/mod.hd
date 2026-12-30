@@ -4,6 +4,8 @@ pub use self.{
     cleanup,
     clone_copy,
     control,
+    decisions,
+    equal_chains,
     fact_find,
     fact_specialize,
     known_ctor,

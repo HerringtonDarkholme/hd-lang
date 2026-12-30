@@ -55,7 +55,6 @@ fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 >   release *mut app.main.Names (last use)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
     churn := alias.first + "!"
     println(churn)
@@ -125,7 +124,6 @@ fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 >   release *mut app.main.Names (last use)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
     churn := alias.first + "!"
     println(churn)

@@ -17,12 +17,12 @@ std/rt.alloc/alloc_class#0
 app/main/Plain.structure handle 0 0#1
 std/rt.alloc/release#0
 app/main/marked#0 [app.main.Marked, i64]
-std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.cycle/sweep#0
 app/main/Marked.structure handle 0 0#0
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.Inspectable]
 app/main/derive Count for Plain.count#0
@@ -32,17 +32,20 @@ app/main/Plain.structure handle 0 1#1
 app/main/Plain.structure handle 0 0#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/rt.cycle/release#0
+std/rt.cycle/hold_room_slow#0
 app/main/Plain.structure handle 0 0#2
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.cycle/hold_room#0
 std/rt.cycle/trace_resolved#0
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.Inspectable]
 app/main/Marked.structure member facts 0 0#0
 std/rt.cycle/mark#0
+std/rt.alloc/alloc_large#0
 app/main/Plain.structure handle 0 1#0
+std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
@@ -51,19 +54,19 @@ app/main/derive Count for Marked.count#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 app/main/main#0
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:panic#1
+rt:release_ref
 rt:panic#2
 rt:panic#3
 rt:panic#4
 rt:panic#5
-rt:panic#6
 rt:to_buf
-rt:panic#7
+rt:panic#6
 rt:new/class-1
 rt:new/class-3
+rt:panic#7
 rt:panic#8
 rt:entry_init
 rt:collect_poll

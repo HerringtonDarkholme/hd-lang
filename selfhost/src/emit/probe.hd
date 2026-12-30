@@ -54,7 +54,10 @@ fn texts(n: usize) -> Body:
 fn cases(n: usize) -> Body:
     body(fn(t):
         arm := t.close_block(t.open_block(), NONE, VOID, NONE)
-        let mut words = [for k in 0..2 * n => if k % 2 == 0: u32(3 * k + 1) else: arm]
+        let mut words = [for k in 0..2 * n => if k % 2 == 0:
+            t.const_value(u32(I32), u64(3 * k + 1))
+        else:
+            arm]
         words.push(arm)
         value := t.const_value(u32(I32), 5)
         _ := t.emit(tag.SWITCH_INT, value, t.record(&words), VOID, NONE)

@@ -71,8 +71,8 @@ pub fn address_read(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
 pub fn holds(cx: *dyn OwnCx, ty: u32) -> bool:
     cx.holds(ty)
 
-# A scalar other than `usize` is a count or a value, never an address.
-fn numeric(ty: u32) -> bool:
+## A scalar other than `usize` is a count or a value, never an address.
+pub fn numeric(ty: u32) -> bool:
     ty < u32(PRIMS) && ty != u32(USIZE) && ty != u32(STRING)
 
 # Each raw address instruction `i` accesses memory through.

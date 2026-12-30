@@ -21,17 +21,12 @@ impl Shape:
 > app/main/impl Shape.is_circle
 >   local $0 self: &Shape [param read]
 >   %0 = Read borrow [$0] : &Shape
->   %9 = Block - : never
->   %10 = Match %0 [%9 %1 %2] : bool
->   %11 = Block %10 : bool
+>   %2 = Intrinsic TagMap [%1 1:u64 0:u64 1:u64 1:u64 0:u64] : bool
+>   %3 = Block %2 : bool
             .Circle(_) => true
->   %1 = Block 1:bool : bool
->   %3 = Read copy [*%0] : Shape
->   %5 = Block - : never
->   %8 = SwitchTag %3 [#1 %5 %7] : never
-            _ => false
->   %2 = Block 0:bool : bool
+>   %1 = Read copy [*%0] : Shape
 >   summary kept []
+            _ => false
 
     @inline
     pub fn radius(&self) -> i64:

@@ -148,7 +148,7 @@ ticks: 5
   checks the provider's methods against the trait before the program
   starts.
 
-## 5. A C Provider (Wasmtime)
+## 5. A C Provider (`native`)
 
 A C provider is a shared library the package ships, for the engine `native`. `c = "hd_ticks"`
 names it.

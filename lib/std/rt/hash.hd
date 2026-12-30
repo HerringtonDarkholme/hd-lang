@@ -127,24 +127,28 @@ fn short_word(address: usize, size: usize) -> u64:
     0
 
 # Whole-string helpers pass the value through without taking a local
-# reference snapshot. HashBytes receivers still borrow each read in place.
+# reference snapshot. Direct raw loads avoid bounds checks on proven spans
+# and inline into `hash_string` so <= 16-byte keys stay a frameless leaf.
+@inline(.Always)
 fn hash_bytes_short(bytes: string, accumulator: u64) -> u64:
-    size := bytes.size()
+    size := bytes_len(bytes)
+    addr := string_bytes(bytes).address
     let s0 = accumulator
     let s1 = fold_seed1()
     if size >= 8:
-        s0 = s0 ^ bytes.word8(0)
-        s1 = s1 ^ bytes.word8(size - 8)
+        s0 = s0 ^ load_u64(addr)
+        s1 = s1 ^ load_u64(addr + (size - 8))
     else if size >= 4:
-        s0 = s0 ^ bytes.word4(0)
-        s1 = s1 ^ bytes.word4(size - 4)
+        s0 = s0 ^ u64(load_u32(addr))
+        s1 = s1 ^ u64(load_u32(addr + (size - 4)))
     else if size > 0:
-        s0 = s0 ^ bytes.byte(0)
-        s1 = s1 ^ ((bytes.byte(size - 1) << 8) | bytes.byte(size / 2))
+        s0 = s0 ^ u64(load_u8(addr))
+        s1 = s1 ^ ((u64(load_u8(addr + (size - 1))) << 8) | u64(load_u8(addr + (size >> 1))))
     folded_multiply(s0, s1)
 
 # Each loop consumes at least 64 bytes; the overlapping final reads stay
 # within the remaining span. This is O(n) time and O(1) auxiliary space.
+@inline(.Never)
 fn hash_bytes_long(bytes: string, accumulator: u64) -> u64:
     let start: usize = 0
     let size = bytes.size()
@@ -238,8 +242,9 @@ fn hash_bytes_long(bytes: string, accumulator: u64) -> u64:
                 )
     s0 ^ s1
 
+@inline(.Always)
 fn hash_bytes(bytes: string, accumulator: u64) -> u64:
-    size := bytes.size()
+    size := bytes_len(bytes)
     rotated := accumulator.rotate_right(u32(size))
     if size <= 16: hash_bytes_short(bytes, rotated) else: hash_bytes_long(bytes, rotated)
 

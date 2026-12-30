@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -47,7 +48,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 23 |         ask()
     local.get $s.0

@@ -158,7 +158,7 @@ fn match_chains(width: usize, depth: usize) -> (Body, List[u32]):
         for level in 0..depth:
             fallback := marker(&mut b, 1)
             if level % 2 == 0:
-                cases := b.record(&[7, decision, fallback])
+                cases := b.record(&[selector, decision, fallback])
                 _ := b.emit(SWITCH_INT, selector, cases, NEVER, NONE)
             else:
                 same := b.prim(P_EQ, &[selector, selector], u32(BOOL), NONE)

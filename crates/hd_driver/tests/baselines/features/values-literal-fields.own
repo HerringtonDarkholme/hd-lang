@@ -1118,5 +1118,5 @@ pub fn main() -> void $ Console:
 >   %708 = Scope %707 [] : ()
 >   %709 = Call std/console/println[string] (%431) : ()
 >   %710 = Retain %709 Operation operand 0 #0 : ()
->   %711 = Drop [%431] : ()
+>   %711 = Drop [%431] start : ()
 >   summary kept [] writes

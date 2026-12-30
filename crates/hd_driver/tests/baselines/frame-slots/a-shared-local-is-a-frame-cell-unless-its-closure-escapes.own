@@ -119,10 +119,10 @@ fn returned() -> fn() -> void:
 >   local $0 n: usize [read assigned captured captured-assigned]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
+>   %2 = Retain %9 Entry local $0 #0 : ()
 >   %13 = Drop [$0] : ()
 >   %14 = Block %10 : fn() -> ()
     fn() -> void: n += 1
->   %2 = Retain %9 Entry captures #0 : ()
 >   %3 = Read copy [$0] : usize
 >   %4 = Prim Add [%3 1:usize] : usize
 >   %5 = Store [$0] %4 : ()
@@ -158,6 +158,7 @@ fn listed() -> usize:
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %61 = Box #1 #0 : ()
+>   %63 = Retain %70 Entry local $0 #0 : ()
 >   %124 = Drop [$0] : ()
 >   %125 = Block %122 : usize
     let fs: List[fn() -> void] = [fn() -> void: n += 1]
@@ -221,7 +222,6 @@ fn listed() -> usize:
 >   %59 = Block - : List[fn() -> ()]
 >   %60 = Scope %59 [] : List[fn() -> ()]
 >   %62 = Store [$1] %60 : ()
->   %63 = Retain %70 Entry captures #0 : ()
 >   %64 = Read copy [$0] : usize
 >   %65 = Prim Add [%64 1:usize] : usize
 >   %66 = Store [$0] %65 : ()
@@ -303,11 +303,11 @@ fn pushed(fs: &mut List[fn() -> void]) -> void:
 >   local $7 left: usize [read]
 >   %0 = Box #1 #1 : ()
 >   %1 = Store [$1] 0:usize : ()
+>   %3 = Retain %10 Entry local $1 #0 : ()
 >   %70 = Drop [$1] : ()
 >   %71 = Block - : ()
     fs.push(fn() -> void: n += 1)
 >   %2 = Read borrow [$0] : &mut List[fn() -> ()]
->   %3 = Retain %10 Entry captures #0 : ()
 >   %4 = Read copy [$1] : usize
 >   %5 = Prim Add [%4 1:usize] : usize
 >   %6 = Store [$1] %5 : ()
@@ -390,10 +390,10 @@ fn captured() -> usize:
 >   local $8 n: *mut usize [read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
+>   %2 = Retain %9 Entry local $0 #0 : ()
 >   %44 = Drop [$0] : ()
 >   %45 = Block %42 : usize
     let mut inc = fn() -> void: n += 1
->   %2 = Retain %9 Entry captures #0 : ()
 >   %3 = Read copy [$0] : usize
 >   %4 = Prim Add [%3 1:usize] : usize
 >   %5 = Store [$0] %4 : ()

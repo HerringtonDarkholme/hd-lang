@@ -16,7 +16,7 @@ use pkg.emit.count.Lies
 use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.susp
-use pkg.emit.own.{consume, count_locals, take}
+use pkg.emit.own.{count_locals, take}
 use pkg.own.shape.borrowed_alias
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
@@ -297,9 +297,9 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
         return .Err("a store through a reference")
     to := [for s in &part.slots => ls[usize(*s)]]
     if em.needs_drop(part.ty):
-        consume(em, v, i)?
+        _ := take(em, v, i)
         if own.store_releases(em, i):
-            own.release_old(em, &Lies.Locals(to.clone()), part.ty)?
+            own.release_old(em, i, &Lies.Locals(to.clone()), part.ty)?
     em.push(v)?
     em.set_all(&to)
     .Ok(())
@@ -480,8 +480,6 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
     let any = false
     for r in parts:
         moved := !borrowed && take(em, *r, i)
-        if !borrowed && !moved:
-            own.retain_copy(em, *r)?
         kept.push(moved && fresh)
         any = any || moved && fresh
     if !any:
@@ -513,7 +511,7 @@ pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[vo
         return indirect.write_variant(em, i, v, fields)
     if !em.short_origins.contains_key(&i) && borrowed_alias(&*(em.b), i).is_none():
         for r in fields:
-            consume(em, *r, i)?
+            _ := take(em, *r, i)
     variant_from(em, i, v, &From.Fields(fields.clone()))
 
 ## Value `i`, variant `v` of its enum, of a payload that counts nothing.

@@ -1,0 +1,338 @@
+## Arguments that a call takes by value, and the locals that need no memory
+## after it (`docs/compiler/ownership.md#ownership-per-instance`).
+##
+## The ownership passes give each local that a reference reaches a frame slot
+## or a cell. Which references a call takes is known in the link: the callee may
+## be a promoted copy, which has its argument's value for a parameter, or an
+## operation that only reads what the reference names. Such a `Ref` becomes a
+## `Read` of its place, a borrowed one, or one that moves where the reference
+## took its local's count: LLVM's `ArgumentPromotion` puts a load at the call in
+## the same way.
+##
+## A local that no reference reaches after that loses its storage row, as
+## rustc's `non_ssa_locals` picks each local's backing before codegen. One
+## whose parts come and go keeps its slot: the ownership passes wrote its
+## releases for what a slot does. And an await of no known body counts its
+## arguments, so a local it takes is a cell.
+##
+## Cost: linear in the calls, with one census of the body where an operation
+## reads through an argument, and two more passes over the body where some
+## local's row may go.
+use std.cmp.min
+use pkg.emit.layout.Cx
+use pkg.layout.facts.promotable_referent
+use pkg.own.promote.{Census, census}
+use pkg.own.storage.{BOX_ZERO, IN_CELL, IN_STATIC}
+use pkg.tir.body.{
+    Body,
+    KIND_HANDLE,
+    KIND_INIT,
+    READ_BORROW,
+    READ_MOVE,
+    REF_LOCAL,
+    REF_TAKES,
+    is_const,
+}
+use pkg.tir.facts.{local_in_place, shares}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag
+use pkg.tir.topo.{subs, view}
+use pkg.types.intern.NONE
+
+## A call that may take arguments by value: those of `args`, by bit.
+pub struct Takes:
+    pub call: u32
+    pub args: u64
+    ## Its callee has their values for parameters. Any other is an operation
+    ## that takes a reference as well, so only an argument proven to be a lent
+    ## reference to a small value goes by value.
+    pub promoted: bool
+
+## Has each call of `calls` take its arguments by value, and says of each local
+## whose references that ends that it needs no memory. The awaits `counting`
+## count what their arguments refer to.
+pub fn run(
+    cx: &mut Cx,
+    b: &mut Body,
+    calls: &List[Takes],
+    counting: &List[u32],
+) -> Result[void, string]:
+    cells := counted(b, counting)
+    let mut found: Census? = .None
+    let mut ended: Map[u32, bool] = {}
+    for c in calls:
+        let mask = c.args
+        if !c.promoted:
+            uses := found.get_or_insert_with(fn(): census(b))
+            mask &= uses.promotable_args(b, usize(c.call))
+        args := b.call_args(usize(c.call))
+        for k in 0..min(args.len(), 64):
+            if mask >> u64(k) & 1 == 0 || is_const(args[k]):
+                continue
+            r := usize(args[k])
+            if !c.promoted && promotable_referent(cx, b.ty[r]).is_none():
+                continue
+            # A trait value has no value of its own to pass, and an argument
+            # that two calls name is read already.
+            let .Some((target, false)) = cx.reference(b.ty[r]) else:
+                continue
+            if b.tags[r] != tag.REF:
+                return .Err("an argument by value that names no place")
+            match local_in_place(b, b.a[r]):
+                .Some(l) => ended[l] = true
+                .None => pass
+            b.tags[r] = tag.READ
+            b.b[r] = if b.b[r] & REF_TAKES != 0: READ_MOVE else: READ_BORROW
+            b.ty[r] = target
+    if b.storage.is_empty() || ended.is_empty() && cells.is_empty():
+        return .Ok(())
+    needed := if ended.is_empty(): ended.clone() else: reached(cx, b, &ended)
+    let mut rows: List[(u32, u32, u8)] = List::with_capacity(b.storage.len())
+    for (sub, l, kind) in &b.storage:
+        if ended.contains_key(&l) && !needed.contains_key(&l):
+            continue
+        rows.push((sub, l, if sub == 0: cells.get(&l).copied().unwrap_or(kind) else: kind))
+    b.storage = rows
+    .Ok(())
+
+# The locals that the awaits `counting` take a reference to, each with the kind
+# of its cell: static data for each of a handle body, which runs once per
+# instance (`annot.handle.constants`), and in a top-level initializer for one
+# that an `&e` takes (`ref.expr.allocate`), which the binding may keep.
+fn counted(b: &Body, counting: &List[u32]) -> Map[u32, u8]:
+    let mut out: Map[u32, u8] = {}
+    if b.storage.is_empty():
+        return out
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in counting:
+        operands(b, usize(*i), &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            if b.tags[v] == tag.REF:
+                match local_in_place(b, b.a[v]):
+                    .Some(l) =>
+                        out[l] = if b.kind == KIND_HANDLE: IN_STATIC else: IN_CELL
+                    .None => pass
+    if out.is_empty() || b.kind != KIND_INIT:
+        return out
+    for i in 0..b.len():
+        if b.tags[i] == tag.REF && b.b[i] & REF_LOCAL != 0:
+            match local_in_place(b, b.a[i]):
+                .Some(l) if out.contains_key(&l) => out[l] = IN_STATIC
+                _ => pass
+    out
+
+# What a local's releases may ask of its slot: whether it holds a value.
+let UNFILLED: u8 = 1
+let ASKED: u8 = 2
+
+fn mark(asks: &mut Map[u32, u8], l: u32, bit: u8) -> void:
+    asks[l] = asks.get(&l).copied().unwrap_or(0) | bit
+
+# The locals among `of` that need memory still: a reference takes the storage,
+# a closure shares it, or a release of the local rests on what its slot does.
+# The flags after the value say which parts are there: some part may be gone
+# while the rest is not, or a part is asked for where the local may hold
+# nothing. A type with no flags has zeros where a part moved out, which a value
+# kept by address has only in a slot.
+fn reached(cx: &mut Cx, b: &Body, of: &Map[u32, bool]) -> Map[u32, bool]:
+    let mut out: Map[u32, bool] = {}
+    # What each closure's sub-body holds by value: a reference there takes the
+    # copy in the closure's environment.
+    let mut copies: Map[(u32, u32), bool] = {}
+    let mut asks: Map[u32, u8] = {}
+    for (_, c) in &b.inlined.shared:
+        out[b.cap_local[usize(c)]] = true
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t == tag.CLOSURE:
+            row := b.record(b.b[i])
+            for c in usize(row[0])..usize(row[0] + row[1]):
+                l := b.cap_local[c]
+                if shares(b.cap_mode[c]):
+                    out[l] = true
+                else if of.contains_key(&l):
+                    copies[(b.a[i], l)] = true
+            continue
+        if t == tag.BOX:
+            if b.b[i] & BOX_ZERO != 0:
+                mark(&mut asks, b.a[i], UNFILLED)
+            continue
+        word := if t == tag.INTRINSIC:
+            match b.cell_flag_place(i):
+                .Some((_, w)) => w
+                .None => continue
+        else if (
+            t == tag.FLAG_SET
+            || t == tag.FLAG_CLEAR
+            || t == tag.READ && b.b[i] == READ_MOVE
+            || t == tag.STORE && b.b[i] == NONE
+        ):
+            b.a[i]
+        else:
+            continue
+        p := view(b, word)
+        let .Some(l) = p.local() else:
+            continue
+        if !of.contains_key(&l) || p.has_deref(b):
+            continue
+        if t == tag.INTRINSIC:
+            mark(&mut asks, l, ASKED)
+        else if t == tag.STORE:
+            if p.whole():
+                mark(&mut asks, l, UNFILLED)
+        else if !p.whole() && (t != tag.READ || cx.is_block(b.local_ty[usize(l)])):
+            out[l] = true
+    for (l, bits) in &asks:
+        if *bits == UNFILLED | ASKED:
+            out[*l] = true
+    let sub: List[u32] = if copies.is_empty(): [] else: subs(b)
+    for i in 0..b.len():
+        if b.tags[i] != tag.REF:
+            continue
+        match (local_in_place(b, b.a[i]), cx.reference(b.ty[i])):
+            (.Some(_), .Some((_, true))) => pass
+            (.Some(l), _) =>
+                if copies.is_empty() || !copies.contains_key(&(sub[i], l)):
+                    out[l] = true
+            _ => pass
+    out
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.memory.verify.check
+    use pkg.own.draft.{Draft, draft}
+    use pkg.own.storage.IN_SLOT
+    use pkg.tir.body.{BARE_LOCAL, Place, REF_FRAME}
+    use pkg.types.pool.{I32, STRING, VOID, new_pool}
+
+    # A function with one local of type `ty` in a slot, and what `make` adds,
+    # given that local and the type of a reference to it: the calls. Gives the
+    # body after the pass.
+    fn after(
+        ty: u32,
+        promoted: bool,
+        counting: bool,
+        make: fn(&mut Draft, u32, u32) -> List[u32],
+    ) -> Body:
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        reference := cx.pool.reference(ty, false, false)
+        let mut d = draft()
+        l := d.local(ty)
+        calls := make(&mut d, l, reference)
+        let mut b = d.body()
+        b.storage = [(0, l, IN_SLOT)]
+        assert_equal(check(&mut cx, &b), .None)
+        takes := [for call in &calls if !counting => Takes { call: *call, args: 1, promoted }]
+        waits := if counting: calls else: []
+        run(&mut cx, &mut b, &takes, &waits).unwrap()
+        assert_equal(check(&mut cx, &b), .None)
+        b
+
+    fn refer(d: &mut Draft, l: u32, ty: u32, flags: u32) -> u32:
+        d.b.emit(tag.REF, BARE_LOCAL | l, REF_LOCAL | flags, ty, 1)
+
+    fn reads(d: &mut Draft, l: u32, ty: u32) -> List[u32]:
+        [d.call(7, [refer(d, l, ty, 0)], u32(VOID))]
+
+    # What the pass made of the argument of the body's last call of `7`.
+    fn argument(b: &Body) -> (u8, u32, u32):
+        for back in 0..b.len():
+            i := b.len() - 1 - back
+            if b.tags[i] == tag.CALL && !b.call_args(i).is_empty():
+                r := usize(b.call_args(i)[0])
+                return (b.tags[r], b.b[r], b.ty[r])
+        panic("no call")
+
+    it("a local that a call only reads needs no memory"):
+        for promoted in [false, true]:
+            b := after(u32(I32), promoted, false, reads)
+            assert_equal(&b.storage, &[])
+            assert_equal(argument(&b), (tag.READ, READ_BORROW, u32(I32)))
+
+    it("an operation takes a value with counts by its address, and a promoted copy lent"):
+        assert_equal(after(u32(STRING), false, false, reads).storage.len(), 1)
+        b := after(u32(STRING), true, false, reads)
+        assert_equal(argument(&b), (tag.READ, READ_BORROW, u32(STRING)))
+
+    it("a reference that takes its local's count moves the value out"):
+        b := after(
+            u32(STRING),
+            true,
+            false,
+            fn(d: &mut Draft, l: u32, ty: u32) -> List[u32]:
+                [d.call(7, [refer(d, l, ty, REF_TAKES)], u32(VOID))]
+        )
+        assert_equal(&b.storage, &[])
+        assert_equal(argument(&b), (tag.READ, READ_MOVE, u32(STRING)))
+
+    it("a second reference keeps the local's memory"):
+        b := after(u32(I32), false, false, fn(d: &mut Draft, l: u32, ty: u32) -> List[u32]:
+            calls := reads(d, l, ty)
+            d.look(refer(d, l, ty, REF_FRAME))
+            calls
+        )
+        assert_equal(&b.storage, &[(0, 0, IN_SLOT)])
+
+    it("a closure that shares the local keeps its memory"):
+        b := after(u32(I32), true, false, fn(d: &mut Draft, l: u32, ty: u32) -> List[u32]:
+            d.modes = [2]
+            d.closure([l])
+            reads(d, l, ty)
+        )
+        assert_equal(&b.storage, &[(0, 0, IN_SLOT)])
+
+    it("a local whose parts have flags keeps its memory"):
+        b := after(u32(I32), false, false, fn(d: &mut Draft, l: u32, ty: u32) -> List[u32]:
+            part := d.b.place(&Place { root: .Local(l), proj: [.Field(0)] })
+            _ := d.b.emit(tag.FLAG_CLEAR, part, 0, u32(VOID), NONE)
+            reads(d, l, ty)
+        )
+        assert_equal(&b.storage, &[(0, 0, IN_SLOT)])
+
+    it("a value of a promoted copy that is no reference to a place is refused"):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        reference := cx.pool.reference(u32(I32), false, false)
+        let mut d = draft()
+        call := d.call(7, [d.make(reference)], u32(VOID))
+        let mut b = d.body()
+        assert(run(&mut cx, &mut b, &[Takes { call, args: 1, promoted: true }], &[]).is_err())
+
+    it("an await of no known body counts its arguments, so they are cells"):
+        awaits := fn(d: &mut Draft, l: u32, ty: u32) -> List[u32]:
+            r := refer(d, l, ty, 0)
+            c := d.b.record(&[0, 7, 0])
+            a := d.b.call_args_record(&[r], &.None)
+            [d.b.emit(tag.AWAIT, c, a, u32(VOID), 1)]
+        assert_equal(&after(u32(I32), false, true, awaits).storage, &[(0, 0, IN_CELL)])
+        for (kind, flags, want) in [
+            (KIND_INIT, REF_LOCAL, IN_STATIC),
+            (KIND_INIT, 0, IN_CELL),
+            (KIND_HANDLE, 0, IN_STATIC),
+        ]:
+            let mut cx = new_cx(new_pool(), new_env(), false)
+            reference := cx.pool.reference(u32(I32), false, false)
+            let mut d = draft()
+            l := d.local(u32(I32))
+            waits := awaits(&mut d, l, reference)
+            let mut b = d.body()
+            b.kind = kind
+            b.b[usize(waits[0]) - 1] = flags
+            b.storage = [(0, l, IN_SLOT)]
+            run(&mut cx, &mut b, &[], &waits).unwrap()
+            assert_equal(&b.storage, &[(0, l, want)])
+
+    it("the verifier finds a reference to a local that lost its memory"):
+        let mut b = after(u32(I32), false, false, fn(d: &mut Draft, l: u32, ty: u32) -> List[u32]:
+            d.look(refer(d, l, ty, REF_FRAME))
+            []
+        )
+        b.storage = []
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        _ := cx.pool.reference(u32(I32), false, false)
+        assert_equal(
+            check(&mut cx, &b).map(fn(why): why.contains("which has no memory")),
+            .Some(true),
+        )

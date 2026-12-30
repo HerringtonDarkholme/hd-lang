@@ -1,0 +1,802 @@
+## What a function takes the count of on entry, and what it only borrows: its
+## convention, which a stored body leaves open. The body says of each
+## parameter and capture that it owns "a count if it arrives with none"
+## (`Retain root Entry local $l`) and asks whether it has one to release
+## (`Intrinsic ParamOwned`). A link knows how each function is called, so this
+## pass, as Swift's `OwnershipModelEliminator` does with a function's final
+## convention, writes the answer into the link's copy of the body:
+##
+## - An entry `Retain` that stays runs.
+## - What arrives with no count, and that the body only reads, takes none: each
+##   read of it that nothing takes is a `borrow`, whose value ends with a
+##   `LoanEnd`, and its own `Drop`s, `LoanEnd`s and exit rows go. A closure
+##   that moves it in copies it.
+## - A frame that no point waits in hands what its body borrows to the frame's
+##   drop (`Release root FrameDrop local $l`).
+## - `ParamOwned` is answered: an `If` that asks it is the block that runs,
+##   and a flag that starts as it starts as a constant.
+##
+## Each instruction keeps its number: one that goes leaves its block's list.
+##
+## Cost: a few passes over the body, one over its block lists, and for each
+## function its parameters, its captures and their reads.
+use std.ops.Range
+use pkg.emit.layout.{Cx, INPUT_OWNED, INPUT_THIN, INPUT_TRANSFER}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_COPY,
+    CAP_MOVE,
+    CONST_BIT,
+    LOWERED,
+    L_PARAM,
+    READ_BORROW,
+    READ_MOVE,
+    S_ONCE,
+    is_const,
+    word,
+}
+use pkg.tir.count.{
+    AT_ENTRY,
+    AT_FRAME_DROP,
+    AT_VALUE,
+    Info,
+    PART_LOCAL,
+    R_BY_DESIGN,
+    R_OVERWRITTEN,
+    drop_reason,
+    read_info,
+}
+use pkg.tir.exits.param_owned
+use pkg.tir.facts.{RecursiveBindings, params, recursive_bindings, shares}
+use pkg.tir.slots.for_blocks
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    BLOCK,
+    CLOSURE,
+    DROP,
+    IF,
+    INTRINSIC,
+    I_EMPTY,
+    I_PARAM_OWNED,
+    LOAN_END,
+    READ,
+    REF,
+    RELEASE,
+    RETAIN,
+    STORE,
+}
+use pkg.tir.topo.{is_await, subs, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, VOID}
+
+## How one function of a body is called.
+pub struct Convention:
+    pub sub: u32
+    ## The parameters that its callers lend, by bit.
+    pub lends: u64
+    ## Whether it takes a frame, and whether what a parameter's type says
+    ## decides how it arrives: not where a frame keeps it, nor in the plain
+    ## function of an item that suspends.
+    pub framed: bool
+    pub by_type: bool
+
+# How a body uses one of its parameters.
+struct Used:
+    # Whether a store or a reference changes it, and whether some read takes
+    # a part of it.
+    changed: bool = false
+    parted: bool = false
+    # The reads of it, and of its parts in place.
+    reads: List[u32] = []
+
+# What the functions of a body share.
+struct Shared:
+    sub: List[u32]
+    # The use that takes each value's count, `NONE` for one the body ends.
+    takers: List[u32]
+    params: Map[u32, Used] = {}
+    # The values some part of which a read moves out.
+    moved: Map[u32, bool] = {}
+    # The locals a closure shares through a cell, and the cells of each
+    # sub-body.
+    shared: Map[u32, bool] = {}
+    cells: Map[(u32, u32), bool] = {}
+    # What each sub-body releases where it ends.
+    exits: Map[(u32, u32), bool] = {}
+    # The locals that an entry says take a count, by sub-body.
+    stated: Map[(u32, u32), bool] = {}
+    # The closure that makes each sub-body, and the instructions of each, in a
+    # body with captures.
+    made_by: List[u32]
+    rows: List[List[u32]] = []
+    recursive: RecursiveBindings
+    waits: bool = false
+
+# What a function does with one of its locals.
+enum Holds:
+    ## It holds a count that it takes on entry, or that arrives.
+    Taken
+    Given
+    ## It borrows it, or its frame's drop releases it.
+    Lent
+    Framed
+
+# What the pass writes: what each function does with each of its parameters
+# and captures, by (sub-body, local), and the reads that borrow.
+struct Plan:
+    holds: Map[(u32, u32), Holds] = {}
+    borrows: List[bool]
+
+fn arrives_owned(cx: &mut Cx, sub: u32, t: u32) -> bool:
+    if sub != 0:
+        return cx.flag(t, INPUT_OWNED)
+    # A local reference has no count to give.
+    cx.reference(t).is_none() || cx.counted_ref(t).is_some()
+
+# Whether parameter `k`, of type `t`, arrives with no count of its own.
+fn arrives_lent(cx: &mut Cx, f: &Convention, t: u32, k: usize) -> bool:
+    if !arrives_owned(cx, f.sub, t): true else: k < 64 && f.lends >> u64(k) & 1 != 0
+
+# Whether a parameter of type `t` arrives at a frame with its count.
+fn frame_takes(cx: &mut Cx, sub: u32, t: u32) -> bool:
+    if sub != 0:
+        return cx.flag(t, INPUT_TRANSFER)
+    arrives_owned(cx, sub, t) && !cx.holds_drop(t)
+
+impl Shared:
+    fn of(cx: &mut Cx, b: &Body) -> Shared:
+        let mut out = Shared {
+            sub: subs(b),
+            takers: List::filled(b.len(), NONE),
+            made_by: List::filled(b.sub_root.len(), NONE),
+            recursive: recursive_bindings(b),
+        }
+        for (v, user) in &b.takes:
+            if cx.needs_drop(b.ty[usize(v)]):
+                out.takers[usize(v)] = user
+        for l in 0..b.local_flags.len():
+            if b.local_flags[l] & L_PARAM != 0:
+                out.params[word(l)] = Used {}
+        for c in 0..b.cap_local.len():
+            if shares(b.cap_mode[c]):
+                out.shared[b.cap_local[c]] = true
+        for (sub, l, _) in &b.storage:
+            out.cells[(sub, l)] = true
+        for row in &b.exit_drops:
+            out.exits[*row] = true
+        if !b.cap_local.is_empty():
+            out.rows = [for _ in &b.sub_root => []]
+            for i in 0..b.len():
+                out.rows[usize(out.sub[i])].push(word(i))
+        for i in 0..b.len():
+            out.see(b, i)
+        out
+
+    fn see(&mut self, b: &Body, i: usize) -> void:
+        t := b.tags[i]
+        self.waits = self.waits || is_await(t)
+        if t == CLOSURE && self.made_by[usize(b.a[i])] == NONE:
+            self.made_by[usize(b.a[i])] = word(i)
+        if t == RETAIN:
+            match read_info(b, i):
+                .Some(c) if c.at == AT_ENTRY && c.part == PART_LOCAL =>
+                    self.stated[(self.sub[i], c.index)] = true
+                _ => pass
+        if t != READ && t != STORE && t != REF:
+            return
+        p := view(b, b.a[i])
+        match p.root:
+            .Local(l) =>
+                if p.has_deref(b):
+                    return
+                let .Some(used) = self.params.get_mut(&l) else:
+                    return
+                if t != READ:
+                    used.changed = true
+                    return
+                used.reads.push(word(i))
+                if !p.whole():
+                    used.parted = true
+            .Value(v) =>
+                if t == READ && b.b[i] == READ_MOVE:
+                    self.moved[v] = true
+            _ => pass
+
+    # Whether read `i` hands its value's count to no one.
+    fn only_lends(&self, i: u32) -> bool:
+        self.takers[usize(i)] == NONE && !self.moved.contains_key(&i)
+
+    # What function `f` does with its parameter `l`, the one at `k`.
+    fn parameter(
+        &self,
+        cx: &mut Cx,
+        b: &Body,
+        f: &Convention,
+        k: usize,
+        l: u32,
+        plan: &mut Plan,
+    ) -> Result[Holds, string]:
+        t := b.local_ty[usize(l)]
+        at := (f.sub, l)
+        transfers := f.framed && frame_takes(cx, f.sub, t)
+        # A frame that no point waits in ends with its first poll, whose glue
+        # only releases counts: the body owns what ends with more work.
+        ends := f.framed && f.sub == 0 && !self.waits
+        lent := if ends: !cx.holds_drop(t) && !transfers else: arrives_lent(cx, f, t, k)
+        let borrowed = false
+        if (f.by_type || ends) && lent && !self.cells.contains_key(&at):
+            if !self.shared.contains_key(&l):
+                borrowed = self.borrow(f.sub, l, ends, plan)
+        if f.by_type:
+            if f.sub != 0 && cx.flag(t, INPUT_TRANSFER):
+                # Only the counts that its caller keeps are taken.
+                return .Ok(if cx.flag(t, INPUT_THIN): Holds.Taken else: Holds.Given)
+            if !lent:
+                return .Ok(.Given)
+            if borrowed || !self.exits.contains_key(&at):
+                return .Ok(.Lent)
+        else if borrowed:
+            return .Ok(.Framed)
+        if transfers || cx.holds_drop(t):
+            return .Ok(.Given)
+        # ruled out: `pkg.own.counts` states the count of each parameter that
+        # the exit of its body owns.
+        if !self.stated.contains_key(&at):
+            return .Err("a parameter that arrives with no count and takes none")
+        .Ok(.Taken)
+
+    # Has the reads of parameter `l` of sub-body `sub` that nothing takes
+    # borrow it. Whether the body only borrows it though it owns it: every
+    # read lends, and nothing changes it.
+    fn borrow(&self, sub: u32, l: u32, ends: bool, plan: &mut Plan) -> bool:
+        used := &self.params[&l]
+        owned := self.exits.contains_key(&(sub, l))
+        let fits = !used.changed && !(ends && used.parted)
+        for i in &used.reads:
+            fits = fits && self.only_lends(*i)
+        if owned && !fits:
+            return false
+        for i in &used.reads:
+            if self.sub[usize(*i)] == sub && self.only_lends(*i):
+                plan.borrows[usize(*i)] = true
+        owned
+
+    # What the function of closure sub-body `sub`, which takes no frame, does
+    # with its captures. The closure's value keeps the counts of its own name,
+    # of the cells it shares and, where the body may run again, of what it only
+    # reads. Cost: the closure's own instructions, where it has such captures.
+    fn captures(&self, cx: &mut Cx, b: &Body, sub: u32, plan: &mut Plan) -> void:
+        ci := self.made_by[usize(sub)]
+        if ci == NONE:
+            return
+        itself := self.recursive.self_local(usize(ci))
+        let mut reads: Map[u32, List[u32]] = {}
+        for c in captures_of(b, usize(ci)):
+            l := b.cap_local[c]
+            if itself == .Some(l) || shares(self.recursive.capture_mode(l, b.cap_mode[c])):
+                plan.holds[(sub, l)] = .Lent
+            else if !self.cells.contains_key(&(sub, l)) && cx.needs_drop(b.local_ty[usize(l)]):
+                reads[l] = []
+        if b.sub_flags[usize(sub)] & S_ONCE != 0 || reads.is_empty():
+            return
+        for row in &self.rows[usize(sub)]:
+            i := usize(*row)
+            t := b.tags[i]
+            if t == CLOSURE:
+                for c in captures_of(b, i):
+                    _ := reads.remove(&b.cap_local[c])
+                continue
+            if t != READ && t != STORE && t != REF:
+                continue
+            p := view(b, b.a[i])
+            let .Some(l) = p.local() else:
+                continue
+            if p.has_deref(b):
+                continue
+            if t == READ && p.whole() && self.only_lends(word(i)):
+                match reads.get_mut(&l):
+                    .Some(found) => found.push(word(i))
+                    .None => pass
+            else:
+                _ := reads.remove(&l)
+        for (l, found) in &reads:
+            plan.holds[(sub, *l)] = .Lent
+            for i in found:
+                plan.borrows[usize(*i)] = true
+
+# The capture rows of closure `ci`.
+fn captures_of(b: &Body, ci: usize) -> Range[usize]:
+    from := usize(b.record_at(b.b[ci], 0))
+    from..from + usize(b.record_at(b.b[ci], 1))
+
+impl Plan:
+    # Whether function `sub` holds no count of its local `l`.
+    fn lends(&self, sub: u32, l: u32) -> bool:
+        match self.holds.get(&(sub, l)):
+            .Some(.Lent) => true
+            .Some(.Framed) => true
+            _ => false
+
+    # Whether `Drop` `i` of function `sub` ends nothing that it holds: of a
+    # local it borrows, but not of what lies behind the local's reference or
+    # in a cell that others share.
+    fn needless(&self, b: &Body, shared: &Shared, i: usize, sub: u32) -> bool:
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            return false
+        if !self.lends(sub, l) || p.has_deref(b):
+            return false
+        !shared.cells.contains_key(&(sub, l)) || p.whole() && drop_reason(b, i) != R_OVERWRITTEN
+
+    # What becomes of count `i` of function `sub`: whether it goes.
+    fn count(&self, b: &mut Body, i: usize, sub: u32) -> bool:
+        let .Some(c) = read_info(b, i) else:
+            return false
+        if c.at == AT_VALUE:
+            return self.borrows.get(usize(b.a[i])).unwrap_or(false)
+        if c.part != PART_LOCAL || c.at != AT_ENTRY:
+            return false
+        match self.holds.get(&(sub, c.index)):
+            .Some(.Taken) => false
+            .None => false
+            .Some(.Framed) =>
+                # The frame's drop releases what the body borrows from it.
+                b.tags[i] = RELEASE
+                b.b[i] = Info {
+                    at: AT_FRAME_DROP,
+                    part: PART_LOCAL,
+                    index: c.index,
+                    reason: R_BY_DESIGN,
+                }.write(b)
+                false
+            _ => true
+
+# What of a body goes, while its blocks list it still.
+struct Going:
+    gone: List[bool]
+    # The block of each `If` that asked what the function owns that runs in its
+    # place, `NONE` for none.
+    opened: Map[u32, u32] = {}
+
+# Writes `plan` into `b`. Cost: a pass over the body, and one over the block
+# lists where some instruction goes.
+fn write(b: &mut Body, shared: &Shared, plan: &Plan) -> void:
+    n := b.len()
+    let mut out = Going { gone: List::filled(n, false) }
+    for i in 0..n:
+        sub := shared.sub[i]
+        t := b.tags[i]
+        if t == READ:
+            if plan.borrows[i]:
+                b.b[i] = READ_BORROW
+        else if t == RETAIN || t == RELEASE:
+            if plan.count(b, i, sub):
+                out.gone[i] = true
+        else if t == DROP:
+            match view(b, b.a[i]).value():
+                .Some(v) =>
+                    # What a borrow names is its lender's to release.
+                    if plan.borrows.get(usize(v)).unwrap_or(false):
+                        b.tags[i] = LOAN_END
+                .None =>
+                    if plan.needless(b, shared, i, sub):
+                        out.gone[i] = true
+        else if t == LOAN_END:
+            if view(b, b.a[i]).local().is_some_and(fn(l): plan.lends(sub, l)):
+                out.gone[i] = true
+        else if t == CLOSURE:
+            for c in captures_of(b, i):
+                if b.cap_mode[c] == CAP_MOVE && plan.lends(sub, b.cap_local[c]):
+                    b.cap_mode[c] = CAP_COPY
+        else if t == IF:
+            let .Some(l) = param_owned(b, b.a[i]) else:
+                continue
+            arms := b.record(b.b[i])
+            let (runs, not) = if plan.lends(sub, l): (arms[1], arms[0]) else: (arms[0], arms[1])
+            out.gone[usize(b.a[i])] = true
+            out.opened[word(i)] = runs
+            out.dead(b, not)
+        else if t == STORE:
+            let .Some(l) = param_owned(b, b.b[i]) else:
+                continue
+            out.gone[usize(b.b[i])] = true
+            b.b[i] = word(b.consts.len()) | CONST_BIT
+            b.consts.push((u32(BOOL), if plan.lends(sub, l): 0 else: 1))
+    b.exit_drops.retain(fn(row): !plan.lends(row._0, row._1))
+    if !out.opened.is_empty() || out.gone.contains(&true) || plan.borrows.contains(&true):
+        out.unlist(b, plan)
+
+impl Going:
+    # Marks block `blk`, which never runs, and what it holds. Cost: that.
+    fn dead(&mut self, b: &Body, blk: u32) -> void:
+        let mut blocks = if blk == NONE: [] else: [blk]
+        while true:
+            let .Some(at) = blocks.pop() else:
+                return
+            self.gone[usize(at)] = true
+            for m in &b.record(b.a[usize(at)]):
+                self.gone[usize(*m)] = true
+                for_blocks(b, usize(*m), &mut blocks)
+
+    # Takes what goes out of its blocks' lists, with each `Empty` of the place
+    # that a borrow moved out of, and puts the statements of an opened `If`'s
+    # block in its place. What no list has is an empty block after it, which
+    # names no value. Cost: the block lists.
+    fn unlist(&mut self, b: &mut Body, plan: &Plan) -> void:
+        n := self.gone.len()
+        let mut work: List[u32] = []
+        let mut list: List[u32] = []
+        for blk in 0..n:
+            if b.tags[blk] != BLOCK || self.gone[blk]:
+                continue
+            work.clear()
+            list.clear()
+            members(b, word(blk), &mut work)
+            # The last member that is no count.
+            let last = NONE
+            let changed = false
+            while true:
+                let .Some(m) = work.pop() else:
+                    break
+                i := usize(m)
+                match self.opened.get(&m).copied():
+                    .Some(runs) =>
+                        changed = true
+                        self.gone[i] = true
+                        if runs != NONE:
+                            members(b, runs, &mut work)
+                            self.gone[usize(runs)] = true
+                        continue
+                    .None => pass
+                t := b.tags[i]
+                if t == INTRINSIC && b.a[i] == I_EMPTY && last != NONE && plan.borrows[usize(last)]:
+                    self.gone[i] = true
+                if t != RETAIN && t != RELEASE:
+                    last = m
+                if self.gone[i]:
+                    changed = true
+                else:
+                    list.push(m)
+            if changed:
+                b.a[blk] = push_record(b, &list)
+        none := push_record(b, &[])
+        for i in 0..n:
+            if self.gone[i]:
+                b.tags[i] = BLOCK
+                b.a[i] = none
+                b.b[i] = NONE
+                b.ty[i] = u32(VOID)
+
+# The members of block `blk`, onto `work`, the first one last.
+fn members(b: &Body, blk: u32, work: &mut List[u32]) -> void:
+    list := usize(b.a[usize(blk)])
+    n := b.record_len(b.a[usize(blk)])
+    for k in 0..n:
+        work.push(b.extra[list + n - k])
+
+## Writes into `b` what each of `functions` does with the counts of its
+## parameters and captures.
+pub fn run(cx: &mut Cx, b: &mut Body, functions: &List[Convention]) -> Result[void, string]:
+    if b.phase == LOWERED || !concerns(cx, b):
+        return .Ok(())
+    shared := Shared::of(cx, b)
+    let mut plan = Plan { borrows: List::filled(b.len(), false) }
+    for f in functions:
+        ps := if f.sub == 0: params(b) else: b.sub_param_locals(usize(f.sub))
+        for k in 0..ps.len():
+            if cx.needs_drop(b.local_ty[usize(ps[k])]):
+                plan.holds[(f.sub, ps[k])] = shared.parameter(cx, b, f, k, ps[k], &mut plan)?
+        if f.sub != 0 && !f.framed:
+            shared.captures(cx, b, f.sub, &mut plan)
+    write(b, &shared, &plan)
+    .Ok(())
+
+# Whether a function of `b` may have a count to take: some parameter counts,
+# some closure captures, or the body asks what it owns.
+fn concerns(cx: &mut Cx, b: &Body) -> bool:
+    if !b.cap_local.is_empty():
+        return true
+    for l in 0..b.local_ty.len():
+        if b.local_flags[l] & L_PARAM != 0 && cx.needs_drop(b.local_ty[l]):
+            return true
+    for i in 0..b.len():
+        if b.tags[i] == INTRINSIC && b.a[i] == I_PARAM_OWNED:
+            return true
+    false
+
+## What is wrong with the counts that `functions` of `b` take on entry, after
+## [`run`], `.None` for nothing: a function gives up no count that it does not
+## hold, ends each one that it takes, and asks no more what it owns. Cost:
+## linear in the body and in its functions' parameters and captures.
+pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
+    if b.phase == LOWERED:
+        return .None
+    shared := Shared::of(cx, b)
+    # Whether each function holds a count of each of its counted parameters and
+    # captures.
+    let mut holds: Map[(u32, u32), bool] = {}
+    let mut asked: Map[u32, bool] = {}
+    for f in functions:
+        asked[f.sub] = true
+        ps := if f.sub == 0: params(b) else: b.sub_param_locals(usize(f.sub))
+        for k in 0..ps.len():
+            t := b.local_ty[usize(ps[k])]
+            if cx.needs_drop(t):
+                arrives := if f.by_type: !arrives_lent(cx, f, t, k) else: frame_takes(cx, f.sub, t)
+                taken := shared.stated.contains_key(&(f.sub, ps[k]))
+                if taken && !shared.exits.contains_key(&(f.sub, ps[k])):
+                    return .Some("function ${f.sub} takes a count of \$${ps[k]} and never ends it")
+                holds[(f.sub, ps[k])] = arrives || taken || cx.holds_drop(t)
+        made := shared.made_by[usize(f.sub)]
+        if f.sub == 0 || made == NONE:
+            continue
+        for c in captures_of(b, usize(made)):
+            l := b.cap_local[c]
+            if shares(b.cap_mode[c]) || cx.needs_drop(b.local_ty[usize(l)]):
+                once := b.sub_flags[usize(f.sub)] & S_ONCE != 0 && !shares(b.cap_mode[c])
+                holds[(f.sub, l)] = once || shared.stated.contains_key(&(f.sub, l))
+    for (sub, l) in &b.exit_drops:
+        if holds.get(&(sub, l)) == .Some(&false):
+            return .Some("function $sub drops \$$l at its end and holds no count of it")
+    for i in 0..b.len():
+        sub := shared.sub[i]
+        t := b.tags[i]
+        if t == INTRINSIC && b.a[i] == I_PARAM_OWNED && asked.contains_key(&sub):
+            return .Some("%$i asks what function $sub owns")
+        if t == CLOSURE:
+            for c in captures_of(b, i):
+                if b.cap_mode[c] == CAP_MOVE && holds.get(&(sub, b.cap_local[c])) == .Some(&false):
+                    return .Some("%$i moves \$${b.cap_local[c]}, of which it holds no count")
+        if t != DROP && (t != READ || b.b[i] != READ_MOVE):
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        if holds.get(&(sub, l)) == .Some(&false) && !p.has_deref(b):
+            # The value in a cell that others share is no one's own.
+            if (
+                !shared.cells.contains_key(&(sub, l))
+                || p.whole() && drop_reason(b, i) != R_OVERWRITTEN
+            ):
+                return .Some("%$i ends \$$l, of which function $sub holds no count")
+    .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.own.draft.{Draft, TEXT, draft}
+    use pkg.tir.body.{BARE_LOCAL, L_PARAM, READ_COPY}
+    use pkg.tir.count.PART_RESULT
+    use pkg.types.pool.new_pool
+
+    # The types of a body, and among them a local reference to a text, whose
+    # caller keeps its count.
+    fn types() -> (Cx, u32):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        lent := cx.pool.reference(TEXT, false, false)
+        (cx, lent)
+
+    # The count that the body's function, whose root closes last, states of
+    # local `l` on entry.
+    fn enters(d: &mut Draft, l: u32) -> void:
+        info := Info { at: AT_ENTRY, part: PART_LOCAL, index: l, reason: 0 }
+        _ := d.b.emit(RETAIN, 0, info.write(&mut d.b.body), u32(VOID), 1)
+
+    # The first statement of a function's entry.
+    fn entry(b: &Body) -> u32:
+        for i in 0..b.len():
+            if read_info(b, i).is_some_and(fn(c): c.at == AT_ENTRY):
+                return word(i)
+        NONE
+
+    # A copy of `l` that a call looks at, with its count and its end.
+    fn looked(d: &mut Draft, l: u32, ty: u32) -> u32:
+        read := d.copy(l, ty)
+        info := Info { at: AT_VALUE, part: PART_RESULT, reason: 0 }
+        _ := d.b.emit(RETAIN, read, info.write(&mut d.b.body), u32(VOID), 1)
+        d.look(read)
+        d.drop_value(read)
+
+    # A function that looks at its parameter, a text that it owns, with what
+    # `more` adds, and ends it where it has a count. `flag` holds whether.
+    struct Reads:
+        b: Body
+        param: u32
+        read: u32
+        drop: u32
+        flag: u32
+
+    fn reads(more: fn(&mut Draft, u32) -> void) -> Reads:
+        reads_of(TEXT, more)
+
+    fn reads_of(ty: u32, more: fn(&mut Draft, u32) -> void) -> Reads:
+        let mut d = draft()
+        param := d.param(ty)
+        flag := d.binding(u32(BOOL))
+        enters(&mut d, param)
+        k := d.b.body.consts.len()
+        d.b.body.consts.push((u32(VOID), u64(param)))
+        row := d.b.record(&[word(k) | CONST_BIT])
+        d.put(flag, [], d.b.emit(INTRINSIC, I_PARAM_OWNED, row, u32(BOOL), 1))
+        read := d.b.body.len()
+        _ := looked(&mut d, param, ty)
+        more(&mut d, param)
+        drop := d.drop_local(param)
+        let mut b = d.body()
+        b.exit_drops = [(0, param)]
+        b.a[usize(entry(&b))] = b.sub_root[0]
+        Reads { b, param, read: word(read), drop, flag }
+
+    fn nothing(_d: &mut Draft, _l: u32) -> void:
+        pass
+
+    fn plain(lends: u64) -> Convention:
+        Convention { sub: 0, lends, framed: false, by_type: true }
+
+    fn framed() -> Convention:
+        Convention { sub: 0, lends: 0, framed: true, by_type: false }
+
+    # `r` after the pass for one function `f`, which the verifier passes, and
+    # what the function's flag starts as.
+    fn after(r: Reads, f: Convention) -> (Reads, u64):
+        let mut r = r
+        let mut cx = types()._0
+        functions := [f]
+        run(&mut cx, &mut r.b, &functions).unwrap()
+        assert_equal(check(&mut cx, &r.b, &functions), .None)
+        store := r.b.tags.position(fn(t): *t == STORE).unwrap()
+        assert_equal(r.b.a[store], BARE_LOCAL | r.flag)
+        owns := r.b.const_of(r.b.b[store]).unwrap()._1
+        (r, owns)
+
+    # The counts and ends that the root block of `b` lists.
+    fn listed(b: &Body) -> List[u8]:
+        [for i in b.record(b.a[usize(b.sub_root[0])]) if [RETAIN, RELEASE, DROP, LOAN_END].contains(
+            &b.tags[usize(i)],
+        ) => b.tags[usize(i)]]
+
+    it("a function counts nothing for a parameter that its caller lends"):
+        let (r, owns) = after(reads(nothing), plain(1))
+        assert_equal(owns, 0)
+        assert_equal(listed(&r.b), [LOAN_END])
+        assert_equal(r.b.b[usize(r.read)], READ_BORROW)
+        assert(r.b.exit_drops.is_empty())
+
+    it("a parameter that arrives with its count needs none more, and is dropped"):
+        let (r, owns) = after(reads(nothing), plain(0))
+        assert_equal(owns, 1)
+        assert_equal(listed(&r.b), [RETAIN, DROP, DROP])
+        assert_equal(r.b.b[usize(r.read)], READ_COPY)
+        assert_equal(&r.b.exit_drops, &[(0, r.param)])
+
+    it("a lent parameter that the body changes or gives on takes a count"):
+        changes := fn(d: &mut Draft, l: u32) -> void: d.put(l, [], d.make(TEXT))
+        gives := fn(d: &mut Draft, l: u32) -> void:
+            v := d.b.get(l, READ_MOVE, TEXT, 1)
+            d.eat(v)
+        let ways: List[fn(&mut Draft, u32) -> void] = [changes, gives]
+        for more in ways:
+            let mut before = reads(more)
+            if before.b.b.contains(&READ_MOVE):
+                moved := before.b.b.position(fn(w): *w == READ_MOVE).unwrap()
+                before.b.takes = [(word(moved), word(moved) + 1)]
+            let (r, owns) = after(before, plain(1))
+            assert_equal(owns, 1)
+            assert_equal(listed(&r.b), [RETAIN, RETAIN, DROP, DROP])
+
+    it("the place that a borrow moved out of is not emptied"):
+        moves := fn(d: &mut Draft, l: u32) -> void:
+            v := d.b.get(l, READ_MOVE, TEXT, 1)
+            _ := d.b.emit(INTRINSIC, I_EMPTY, d.b.record(&[]), u32(VOID), 1)
+            d.look(v)
+        let (r, _) = after(reads(moves), plain(1))
+        assert(!r.b.tags.contains(&INTRINSIC))
+        assert(
+            !r.b.b.contains(&READ_MOVE)
+            || r.b.tags[r.b.b.position(fn(w): *w == READ_MOVE).unwrap()] != READ
+        )
+
+    it("a frame that no point waits in ends what its body borrows, and another its body"):
+        let (r, owns) = after(reads_of(types()._1, nothing), framed())
+        assert_equal(owns, 0)
+        assert_equal(listed(&r.b), [RELEASE, LOAN_END])
+        frame := r.b.tags.position(fn(t): *t == RELEASE).unwrap()
+        assert(
+            read_info(&r.b, frame)
+            == .Some(
+                Info { at: AT_FRAME_DROP, part: PART_LOCAL, index: r.param, reason: R_BY_DESIGN },
+            ),
+        )
+        let (r, owns) = after(reads(fn(d: &mut Draft, _l: u32) -> void: d.wait()), framed())
+        assert_equal(owns, 1)
+        assert_equal(listed(&r.b), [RETAIN, DROP, DROP])
+
+    # A function whose local a closure of flags `flags` copies and looks at.
+    fn closed(flags: u8) -> (Body, u32):
+        let mut d = draft()
+        l := d.local(TEXT)
+        m := d.b.open_sub(&[])
+        d.b.capture(&m, l)
+        inner := d.b.open_block()
+        enters(&mut d, l)
+        _ := looked(&mut d, l, TEXT)
+        _ := d.drop_local(l)
+        root := d.b.close_block(inner, NONE, u32(VOID), 1)
+        _ := d.b.close_sub(&m, root, TEXT, 1)
+        let mut b = d.body()
+        b.sub_flags[1] = flags
+        b.exit_drops.push((1, l))
+        at := usize(entry(&b))
+        b.a[at] = root
+        if flags & S_ONCE != 0:
+            # `pkg.own.counts` states no copy for a body that runs once.
+            b.tags[at] = RELEASE
+            b.b[at] = Info { at: AT_FRAME_DROP, part: PART_LOCAL, index: l, reason: 0 }.write(
+                &mut b,
+            )
+        (b, l)
+
+    it("a closure that may run again borrows a capture that it only reads"):
+        code := Convention { sub: 1, lends: 0, framed: false, by_type: true }
+        framed := Convention { sub: 1, lends: 0, framed: true, by_type: false }
+        for (flags, f, ends) in [(0u8, &code, LOAN_END), (S_ONCE, &code, DROP), (0, &framed, DROP)]:
+            let mut cx = types()._0
+            let (mut b, l) = closed(flags)
+            functions := [Convention { sub: f.sub, lends: 0, framed: f.framed, by_type: f.by_type }]
+            run(&mut cx, &mut b, &functions).unwrap()
+            assert_equal(check(&mut cx, &b, &functions), .None)
+            last := b.record(b.a[usize(b.sub_root[1])]).last().unwrap()
+            assert_equal(b.tags[usize(last)], ends)
+            assert_equal(b.exit_drops.contains(&(1, l)), ends == DROP)
+
+    it("the verifier finds each count that a function lacks or keeps"):
+        broken := fn(lends: u64, spoil: fn(&mut Reads) -> void) -> string:
+            let mut cx = types()._0
+            let (mut r, _) = after(reads(nothing), plain(lends))
+            spoil(&mut r)
+            check(&mut cx, &r.b, &[plain(lends)]).unwrap_or("nothing")
+        assert_equal(
+            broken(1, fn(r: &mut Reads) -> void: r.b.exit_drops.push((0, r.param))),
+            "function 0 drops \$0 at its end and holds no count of it",
+        )
+        assert_equal(
+            broken(1, fn(r: &mut Reads) -> void:
+                r.b.tags[usize(r.drop)] = DROP
+                r.b.a[usize(r.drop)] = BARE_LOCAL | r.param
+            )
+                .contains("ends \$0, of which function 0 holds no count"),
+            true,
+        )
+        assert_equal(
+            broken(1, fn(r: &mut Reads) -> void: r.b.b[usize(r.read)] = READ_MOVE)
+                .contains("ends \$0"),
+            true,
+        )
+        assert_equal(
+            broken(0, fn(r: &mut Reads) -> void:
+                info := Info { at: AT_ENTRY, part: PART_LOCAL, index: r.param, reason: 0 }
+                r.b.tags[usize(r.drop)] = RETAIN
+                r.b.a[usize(r.drop)] = r.b.sub_root[0]
+                r.b.b[usize(r.drop)] = info.write(&mut r.b)
+                r.b.exit_drops.clear()
+            ),
+            "function 0 takes a count of \$0 and never ends it",
+        )
+        assert(
+            broken(0, fn(r: &mut Reads) -> void:
+                r.b.tags[usize(r.drop)] = INTRINSIC
+                r.b.a[usize(r.drop)] = I_PARAM_OWNED
+            )
+                .contains("asks what function 0 owns")
+        )
+
+    it("a closure that moves in a parameter that the function borrows is refused, and copies it"):
+        captures := fn(d: &mut Draft, l: u32) -> void:
+            d.modes = [CAP_MOVE]
+            d.closure([l])
+        let mut cx = types()._0
+        let (mut r, _) = after(reads(captures), plain(1))
+        assert_equal(&r.b.cap_mode, &[CAP_COPY])
+        r.b.cap_mode[0] = CAP_MOVE
+        assert(check(&mut cx, &r.b, &[plain(1)]).unwrap().contains("moves \$0"))

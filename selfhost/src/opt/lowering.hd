@@ -1,9 +1,20 @@
 ## An elaborated body as a backend emits it and the store keeps it: its
-## vectors legalized and its tail calls marked.
+## decisions as switches and maps, its vectors legalized and its tail calls
+## marked.
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.opt.census.{added, census}
+use pkg.opt.decisions
 use pkg.opt.simd_legalize.{Refused, Vectors, simd_legalize, vector_at}
-use pkg.opt.steps.{CENSUS, Gates, H_VECTORS, SIMD_LEGALIZE, TAIL_CALLS, VERIFY_ELABORATED}
+use pkg.opt.steps.{
+    CENSUS,
+    DECISIONS,
+    Gates,
+    H_VECTORS,
+    SIMD_LEGALIZE,
+    TAIL_CALLS,
+    VERIFY_ELABORATED,
+}
+use pkg.opt.types.Types
 use pkg.own.cx.OwnCx
 use pkg.own.tail.mark
 use pkg.tir.body.Body
@@ -24,9 +35,10 @@ pub fn finding(what: string, errs: &List[VerifyError]) -> string?:
     at := if e.inst == NONE: "" else: " at %${e.inst}"
     .Some("$what breaks invariant ${e.invariant}$at: ${e.what} (${errs.len()} findings)")
 
-pub fn lowering(
+pub fn lowering[T < Types](
     b: &mut Body,
     cx: *dyn OwnCx,
+    types: &T,
     pool: *mut Pool,
     vectors: Vectors,
     gates: &Gates,
@@ -34,6 +46,10 @@ pub fn lowering(
     let mut pool = pool
     checks := verifies() && gates.runs(CENSUS)
     decided := if checks: census(b) else: Map::new()
+    if gates.runs(DECISIONS):
+        match decisions.run(b, types, cx):
+            .Ok(_) => pass
+            .Err(why) => return .Err(.Broken(why))
     # A body with no vector pays one scan, a type test per `Prim`.
     has := vectors_in(b, &*pool, vectors)
     if gates.runs_on(SIMD_LEGALIZE, if has: H_VECTORS else: 0):

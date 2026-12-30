@@ -550,12 +550,17 @@ impl Values:
             return .None
         let block = b.extra[at + n - 1]
         if n > 1:
-            let key = self.tag_of(b.a[i])
+            key := self.tag_of(b.a[i])
             if b.tags[i] == SWITCH_INT:
                 let .Some(.Scalar(bits)) = self.word(b, b.a[i]) else:
                     return .None
-                key = u32(bits & 0xFFFFFFFF)
-            else if key == NONE:
+                for k in 0..(n - 1) / 2:
+                    self.work += 1
+                    if b.int_case(b.extra[at + 2 * k]) == bits:
+                        block = b.extra[at + 2 * k + 1]
+                        break
+                return if block == NONE: .None else: .Some(block)
+            if key == NONE:
                 return .None
             for k in 0..(n - 1) / 2:
                 self.work += 1

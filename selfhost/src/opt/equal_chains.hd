@@ -1,0 +1,409 @@
+## Equality chains on one integer (#2912): a `match` on literals, an
+## `if`/`else if` chain and a run of `if x == C: return`, made one
+## `SwitchInt` where a table serves it. LLVM's `SimplifyCFG` makes its
+## `switch` of such compares, by its test for a jump table: enough cases,
+## filling enough of their span.
+##
+## A chain with no table keeps its compares. LLVM makes a balanced search of
+## a sparse one; each level of that search is a branch an unpredictable value
+## mispredicts half the time, where the chain mispredicts once, so it was
+## slower on random input at every width measured (16 to 128 cases).
+##
+## Cost: each test is walked once, as one chain's, and each block's list once
+## for the runs. A body with too few tests for one chain pays one pass over
+## its instructions.
+use std.testing.{assert, assert_equal}
+use pkg.opt.tag_map.items
+use pkg.opt.types.{Simple, Types}
+use pkg.tir.body.{Body, L_PARAM, READ_COPY, is_const, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.cuts.{Cuts, cuts}
+use pkg.tir.facts.{read_words, use_counts}
+use pkg.tir.int_switch.{dense, ordinal}
+use pkg.tir.nest.{Nest, nest}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{BLOCK, IF, PRIM, P_EQ, SWITCH_INT, TO_ARM}
+use pkg.tir.topo.{Topology, is_await, topology}
+use pkg.tir.verify.verify_structure
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, I32 as I32_TY, NEVER, U64, VOID, is_integer}
+
+## The fewest cases a chain branches once on. Measured on chains of 4 to 128
+## dense cases, on random, cyclic and skewed (7 in 8 the first case) input,
+## against the compares. In Cranelift's machine code the table is slower
+## through 32 cases (+1.5% at 32 on random input, +21% at 16 on a cycle) and
+## faster from 40 (-2% random, -26% cyclic, -4% skewed) to 128 (-40% random,
+## -72% cyclic).
+## V8 crosses at about 32; at 40 it is -3% random, -16% cyclic and +3% skewed.
+pub let TABLE_MIN: usize = 40
+
+# `x == key` of an integer `x` of primitive `prim`: the compare, and the
+# words of the place `x` reads, when it reads one.
+struct Test:
+    prim: u8
+    x: u32
+    cmp: u32
+    key: u32
+    place: List[u32]?
+
+# The tests of one chain, by the `If` it starts with.
+struct Chain:
+    head: Test
+    # Each value's constant and block, the first that names it.
+    cases: List[u32] = []
+    seen: Map[u64, bool] = {}
+    least: u64 = 0xFFFF_FFFF_FFFF_FFFF
+    most: u64 = 0
+    # The `If`s, what each but the first computes for itself, and the last
+    # one's compare.
+    ifs: List[u32]
+    own: List[u32] = []
+    last: u32 = NONE
+    # The blocks of repeated values, which no value reaches.
+    lost: List[u32] = []
+
+impl Chain:
+    # Adds the test `cmp` against constant `key`, which runs block `then`.
+    fn add(&mut self, b: &Body, cmp: u32, key: u32, then: u32) -> void:
+        self.last = cmp
+        bits := b.int_case(key)
+        if self.seen.contains_key(&bits):
+            self.lost.push(then)
+            return
+        self.seen[bits] = true
+        at := ordinal(self.head.prim, bits)
+        self.least = if at < self.least: at else: self.least
+        self.most = if at > self.most: at else: self.most
+        self.cases.push(key)
+        self.cases.push(then)
+
+    fn serves(&self) -> bool:
+        n := self.cases.len() / 2
+        n >= TABLE_MIN && dense(n, self.least, self.most)
+
+# The body that chains are looked for in.
+struct Chains[T < Types, 'a]:
+    topo: &'a Topology
+    tree: &'a Nest
+    types: &'a T
+    uses: List[u32]
+    # The preorder numbers of the suspensions, ascending: a resume enters
+    # the block that holds one by a test of its own.
+    awaits: List[u32]
+    # The `If`s that some chain holds.
+    walked: List[bool]
+
+## Makes each chain of `b` that a table serves one switch; whether it did.
+pub fn run[T < Types](b: &mut Body, topo: &Topology, types: &T, out: &mut Cuts) -> bool:
+    tree := nest(b, topo)
+    let mut awaits = [for i in 0..b.len() if is_await(b.tags[i]) => tree.entry[i]]
+    awaits.sort()
+    let mut c = Chains {
+        topo,
+        tree: &tree,
+        types,
+        uses: use_counts(b, true),
+        awaits,
+        walked: List::filled(b.len(), false),
+    }
+    let changed = false
+    for blk in 0..b.len():
+        if b.tags[blk] == BLOCK && tree.entry[blk] != NONE:
+            changed = c.runs(b, word(blk), out) || changed
+    # The outermost test of a chain is its last.
+    let i = b.len()
+    while i > 0:
+        i -= 1
+        if b.tags[i] == IF && tree.entry[i] != NONE && !c.walked[i]:
+            changed = c.chain(b, word(i), out) || changed
+    changed
+
+impl[T < Types, 'a] Chains[T, 'a]:
+    # `If` `i` as a test, when its condition is one.
+    fn test_of(&self, b: &Body, i: u32) -> Test?:
+        if b.tags[usize(i)] != IF:
+            return .None
+        cmp := b.a[usize(i)]
+        if cmp == NONE || is_const(cmp):
+            return .None
+        if b.tags[usize(cmp)] != PRIM || b.a[usize(cmp)] != P_EQ:
+            return .None
+        ops := b.record(b.b[usize(cmp)])
+        if ops.len() != 2 || is_const(ops[0]) == is_const(ops[1]):
+            return .None
+        let (x, key) = if is_const(ops[0]): (ops[1], ops[0]) else: (ops[0], ops[1])
+        if x == NONE:
+            return .None
+        prim := self.types.prim(b.ty[usize(x)])?
+        if !is_integer(prim) && prim != CHAR:
+            return .None
+        .Some(Test { prim, x, cmp, key, place: read_words(b, x) })
+
+    # Test `t`'s own instructions when it tests `head`'s value, each used
+    # only by the next: its compare, after its read unless it compares the
+    # same value.
+    fn own_test(&self, head: &Test, t: &Test) -> List[u32]?:
+        if self.uses[usize(t.cmp)] != 1:
+            return .None
+        if t.x == head.x:
+            return .Some([t.cmp])
+        if head.place.is_some() && head.place == t.place && self.uses[usize(t.x)] == 1:
+            return .Some([t.x, t.cmp])
+        .None
+
+    # Whether block `blk` may be entered as a case: no label names it, and
+    # nothing in it suspends.
+    fn plain(&self, b: &Body, blk: u32) -> bool:
+        if blk == NONE || b.tags[usize(blk)] != BLOCK || self.topo.label_of[usize(blk)] != NONE:
+            return false
+        k := match self.awaits.binary_search(&self.tree.entry[usize(blk)]):
+            .Ok(k) => k
+            .Err(k) => k
+        k == self.awaits.len() || self.awaits[k] > self.tree.exit[usize(blk)]
+
+    # The chain from `If` `i`: each `else` that holds only the next test.
+    fn chain(&mut self, b: &mut Body, i: u32, out: &mut Cuts) -> bool:
+        let .Some(head) = self.test_of(b, i) else:
+            return false
+        let (then, other) = arms(b, i)
+        let (cmp, key) = (head.cmp, head.key)
+        let mut c = Chain { head, ifs: [i] }
+        c.add(b, cmp, key, then)
+        let mut elses: List[u32] = []
+        let other = other
+        while true:
+            let .Some((j, t, own)) = self.link(b, &c.head, other, i) else:
+                break
+            self.walked[usize(j)] = true
+            elses.push(other)
+            c.ifs.push(j)
+            c.own.extend(own)
+            let (then, next) = arms(b, j)
+            c.add(b, t.cmp, t.key, then)
+            other = next
+        if out.gone[usize(i)] || !c.serves():
+            return false
+        for e in &elses:
+            out.list(
+                self.topo,
+                i,
+                &[for x in b.record(b.a[usize(*e)]) if b.tags[usize(x)] == BLOCK => x],
+            )
+            out.cut(self.topo, *e)
+        self.take(b, &c, i, other, out)
+        if other == NONE:
+            out.list(self.topo, i, &[empty(b, c.last)])
+        true
+
+    # The next test of the chain that `If` `i` heads, the one test block `e`
+    # holds, with its own instructions.
+    fn link(&self, b: &Body, head: &Test, e: u32, i: u32) -> (u32, Test, List[u32])?:
+        if !self.plain(b, e) || b.ty[usize(e)] != b.ty[usize(i)] || self.is_shared(e):
+            return .None
+        let mut own = items(b, self.topo, e)?
+        j := own.pop()?
+        tail := b.b[usize(e)]
+        if tail != NONE && (tail != j || b.ty[usize(j)] != b.ty[usize(i)]):
+            return .None
+        t := self.test_of(b, j)?
+        if self.own_test(head, &t)? != own: .None else: .Some((j, t, own))
+
+    # Whether several instructions run block `blk`.
+    fn is_shared(&self, blk: u32) -> bool:
+        self.topo.shared.binary_search(&blk).is_ok()
+
+    # `If` `i` as a test whose `then` leaves and that has no `else`.
+    fn leaves(&self, b: &Body, i: u32) -> Test?:
+        if b.tags[usize(i)] != IF:
+            return .None
+        let (then, other) = arms(b, i)
+        if other != NONE || !self.plain(b, then) || b.ty[usize(then)] != NEVER:
+            return .None
+        self.test_of(b, i)
+
+    # The runs of tests among the statements of block `blk`, each of whose
+    # blocks leaves.
+    fn runs(&mut self, b: &mut Body, blk: u32, out: &mut Cuts) -> bool:
+        if b.record_len(b.a[usize(blk)]) < TABLE_MIN:
+            return false
+        rows := [for r in b.record(b.a[usize(blk)]) if b.tags[usize(r)] != BLOCK => r]
+        let changed = false
+        let p: usize = 0
+        while p < rows.len():
+            i := rows[p]
+            p += 1
+            let .Some(head) = self.leaves(b, i) else:
+                continue
+            let (cmp, key) = (head.cmp, head.key)
+            let mut c = Chain { head, ifs: [i] }
+            c.add(b, cmp, key, arms(b, i)._0)
+            while true:
+                # The next test, after its read when it reads anew and its
+                # compare.
+                let n: usize = 0
+                while n < 3 && p + n < rows.len() && b.tags[usize(rows[p + n])] != IF:
+                    n += 1
+                if n == 3 || p + n >= rows.len():
+                    break
+                j := rows[p + n]
+                let .Some(t) = self.leaves(b, j) else:
+                    break
+                let .Some(own) = self.own_test(&c.head, &t) else:
+                    break
+                if rows.slice(p, p + n) != own:
+                    break
+                c.ifs.push(j)
+                c.own.extend(own)
+                c.add(b, t.cmp, t.key, arms(b, j)._0)
+                p += n + 1
+            if out.gone[usize(blk)] || !c.serves():
+                continue
+            # The switch stands where the last test does, past every block it
+            # runs.
+            at := c.ifs[c.ifs.len() - 1]
+            for k in &c.ifs:
+                self.walked[usize(*k)] = true
+            self.take(b, &c, at, NONE, out)
+            out.gone[usize(empty(b, c.last))] = false
+            changed = true
+        changed
+
+    # Makes `If` `at` the switch of chain `c`, and cuts the tests. The other
+    # values run block `other`, and `NONE` is the block that the last test's
+    # compare becomes ([`empty`]).
+    fn take(&self, b: &mut Body, c: &Chain, at: u32, other: u32, out: &mut Cuts) -> void:
+        for k in &c.ifs:
+            if *k != at:
+                out.cut(self.topo, *k)
+        for k in &c.own:
+            out.cut(self.topo, *k)
+        if self.uses[usize(c.head.cmp)] == 1:
+            out.cut(self.topo, c.head.cmp)
+        for blk in &c.lost:
+            if !self.is_shared(*blk):
+                out.below(b, *blk)
+                out.cut(self.topo, *blk)
+        let mut cases = c.cases.clone()
+        cases.push(if other == NONE: c.last else: other)
+        b.tags[usize(at)] = SWITCH_INT
+        # It stands at the first test's place in the source.
+        first := usize(c.ifs[0])
+        b.syn[usize(at)] = b.syn[first]
+        if !b.anchors.is_empty():
+            b.anchors[usize(at)] = b.anchors[first]
+        b.a[usize(at)] = c.head.x
+        b.b[usize(at)] = push_record(b, &cases)
+
+# Makes row `row`, which nothing that stays names, a block that does nothing.
+fn empty(b: &mut Body, row: u32) -> u32:
+    b.a[usize(row)] = push_record(b, &[])
+    b.b[usize(row)] = NONE
+    b.ty[usize(row)] = VOID
+    b.tags[usize(row)] = BLOCK
+    row
+
+# The arms of `If` `i`: its `then` block and its `else`, `NONE` for none.
+fn arms(b: &Body, i: u32) -> (u32, u32):
+    r := b.b[usize(i)]
+    (b.record_at(r, 0), if b.record_len(r) > 1: b.record_at(r, 1) else: NONE)
+
+# A body that reads `ty` parameter `x` and tests it against each constant of
+# `keys`, whose block goes to the arm of the same number: a chain through
+# `else`, whose last one goes to arm 777, or with `run` a list of tests that
+# each leave. With `fresh` each test reads `x` anew.
+fn tested(ty: u32, keys: &List[u64], run: bool, fresh: bool) -> Body:
+    let mut b = builder(0, 0)
+    root := b.open_block()
+    x := b.local(ty, 0, L_PARAM, 0)
+    value := b.get(x, READ_COPY, ty, 0)
+    let mut marks: List[(usize, u32, u32)] = []
+    for (k, key) in keys.iter().enumerate():
+        # The first test stands in the root block.
+        mark := if run || k == 0: root else: b.open_block()
+        read := if fresh && k > 0: b.get(x, READ_COPY, ty, 0) else: value
+        same := b.prim(P_EQ, &[read, b.const_value(ty, *key)], u32(BOOL), 0)
+        then := leaving(&mut b, word(k), if run: NEVER else: VOID)
+        if run:
+            rec := b.record(&[then])
+            _ := b.emit(IF, same, rec, VOID, 0)
+        else:
+            marks.push((mark, same, then))
+    let other = if run: NONE else: leaving(&mut b, 777, VOID)
+    while true:
+        let .Some((mark, same, then)) = marks.pop() else:
+            break
+        rec := b.record(&[then, other])
+        _ := b.emit(IF, same, rec, VOID, 0)
+        if !marks.is_empty():
+            other = b.close_block(mark, NONE, VOID, 0)
+    block := b.close_block(root, NONE, VOID, 0)
+    b.close(block, &[])
+
+fn leaving(b: &mut TirBuilder, arm: u32, ty: u32) -> u32:
+    mark := b.open_block()
+    _ := b.emit(TO_ARM, arm, NONE, ty, 0)
+    b.close_block(mark, NONE, ty, 0)
+
+# What [`run`] makes of `b`: each case of its one switch with the arm it goes
+# to, the last what every other value does, `NONE` for nothing. Empty where
+# no switch is made.
+fn switched(b: Body) -> List[(u64, u32)]:
+    let mut b = b
+    topo := topology(&b)
+    let mut out = cuts(b.len())
+    if !run(&mut b, &topo, &Simple {}, &mut out):
+        return []
+    out.apply(&mut b).expect("cut")
+    found := verify_structure(&b)
+    assert(found.is_empty(), debug(&found))
+    assert(!b.tags.contains(&IF) && !b.tags.contains(&PRIM))
+    r := b.record(b.b[b.tags.index_of(&SWITCH_INT).unwrap()])
+    arm := fn(blk: u32) -> u32:
+        list := b.a[usize(blk)]
+        if b.record_len(list) == 0: NONE else: b.a[usize(b.record_at(list, 0))]
+    let mut rows = [for k in 0..r.len() / 2 => (b.int_case(r[2 * k]), arm(r[2 * k + 1]))]
+    rows.push((0, arm(r[r.len() - 1])))
+    rows
+
+tests:
+    it("makes a chain of enough dense tests one switch"):
+        for fresh in [false, true]:
+            keys := [for k in 0u64..40 => 100 + k]
+            let mut want = [for k in 0u64..40 => (100 + k, u32(k))]
+            want.push((0, 777))
+            assert_equal(switched(tested(u32(I32_TY), &keys, false, fresh)), want)
+
+    it("makes a run of tests that leave one switch, past which others go on"):
+        for fresh in [false, true]:
+            keys := [for k in 0u64..64 => k]
+            let mut want = [for k in 0u64..64 => (k, u32(k))]
+            want.push((0, NONE))
+            assert_equal(switched(tested(u32(I32_TY), &keys, true, fresh)), want)
+
+    it("takes the first test of a value, and cuts the later one's block"):
+        for run in [false, true]:
+            let mut keys = [for k in 0u64..40 => k]
+            keys.insert(20, 3)
+            rows := switched(tested(u32(I32_TY), &keys, run, false))
+            assert_equal(rows.len(), 41)
+            assert_equal(rows[3], (3, 3))
+            assert_equal(rows[20], (20, 21))
+
+    it("spans zero, and keeps 64 bits"):
+        near := [for k in 0i64..50 => u64(k - 25)]
+        assert_equal(switched(tested(u32(I32_TY), &near, false, false)).len(), 51)
+        high := [for k in 0u64..50 => 0xFFFF_FFFF_0000_0000 + 2 * k]
+        assert_equal(switched(tested(u32(U64), &high, true, false)).len(), 51)
+
+    it("keeps the compares of too few tests or too sparse ones"):
+        for run in [false, true]:
+            few := [for k in 0u64..39 => k]
+            assert_equal(switched(tested(u32(I32_TY), &few, run, false)), [])
+            sparse := [for k in 0u64..50 => 3 * k]
+            assert_equal(switched(tested(u32(I32_TY), &sparse, run, false)), [])
+
+    it("walks a chain once, however long"):
+        for n in [100u64, 10_000]:
+            for run in [false, true]:
+                rows := switched(tested(u32(I32_TY), &[for k in 0..n => k], run, true))
+                assert_equal(rows.len(), usize(n) + 1)

@@ -134,7 +134,7 @@ pub fn go() -> usize:
 >   %19 = Coerce %18 [RefAsProvider -] : Sink
 >   %20 = LoanEnd [%18] : ()
 >   %55 = With [Sink %19] %54 : ()
->   %56 = Drop [%19] : ()
+>   %56 = Drop [%19] start : ()
         line("ab")
 >   %21 = Store [$6] "ab" : ()
 >   %22 = ProviderGet Sink : Sink

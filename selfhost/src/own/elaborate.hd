@@ -5,7 +5,11 @@
 ## ([`pkg.own.drop_flags`]) its drops read: the place's own flag guards it
 ## all; with flags under it, it drops whole when they all hold, else each
 ## part the same way (rustc's open drop), so the hook of a partly moved
-## value never runs. A parameter with no flag releases under whether the
+## value never runs. A value with no flag, all of whose other counted parts
+## moves took before its `Drop` in the same block, drops the part they left
+## alone ([`last_parts`], rustc's open drop with every other field moved
+## out); one with more left drops whole, its moved parts being empty.
+## A parameter with no flag releases under whether the
 ## instance owns it. The releases: a `Drop`, a cancel block's `Release` of
 ## a value, what a `Store` overwrites, and the exit set at a root's end,
 ## inline, and for each `return` and cancel exit in the sub-body's exit
@@ -30,6 +34,7 @@ use std.cmp.Ordering
 use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
+use pkg.own.appends
 use pkg.own.cold
 use pkg.own.cx.OwnCx
 use pkg.own.drop_flags.{
@@ -44,8 +49,10 @@ use pkg.own.drop_flags.{
     step_words,
     word_of,
 }
+use pkg.own.parts.last_parts
 use pkg.own.scopes.{Span, place}
 use pkg.own.shape.{consumers, tracked}
+use pkg.own.starts
 use pkg.own.storage.declarations
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -74,6 +81,7 @@ use pkg.tir.count.{
     PART_RESULT,
     R_CANCELLED,
     R_EXIT_DROP,
+    R_LAST_PART,
     R_LAST_USE,
     R_OVERWRITTEN,
     after,
@@ -813,6 +821,7 @@ pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
                     out.blocks.push(topo.blk[i])
             .None => pass
     flags := flag_paths(b, cx, &in_cell, &in_slot)
+    open_last(b, cx, &flags)
     # A cancel block stands in no list: its point's sub-body is its own.
     let mut sub = topo.sub.clone()
     let mut cancel: Set[u32] = Set::new()
@@ -868,13 +877,29 @@ pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     chains.finish(b)
     unread_flags(b, &topo, &mut out.gone, &mut out.blocks)
     b.exit_empty.clear()
+    b.takes = [for v in 0..n if taken[v] != NONE => (word(v), taken[v])]
     b.cancel.extend(cold_roots)
     relist(b, &mut out)
     place(b, n, &out.spans, &out.gone)?
     b.cancel.sort()
+    appends.run(b)?
+    starts.run(b, cx)
     # The last lowering: what is left is the backend's.
     b.phase = ELABORATED
     .Ok(())
+
+# Makes each `Drop` of a value with no flag that its earlier takes leave one
+# counted part the drop of that part.
+fn open_last(b: &mut Body, cx: *dyn OwnCx, flags: &Map[u32, List[Path]]) -> void:
+    for (x, steps) in last_parts(
+        b,
+        cx,
+        fn(i, v): view(b, b.a[i]).whole() && !flags.contains_key(&v)
+    ):
+        i := usize(x)
+        v := view(b, b.a[i]).value().unwrap_or(NONE)
+        b.a[i] = word_of(b, v, &steps)
+        b.b[i] = R_LAST_PART
 
 # The caller's count of `Return` `x`'s value, when the return consumes none.
 fn return_count(e: &mut Elab, b: &mut Body, cx: *dyn OwnCx, taken: &List[u32], x: usize) -> void:

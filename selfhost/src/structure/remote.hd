@@ -276,7 +276,7 @@ fn dispatch(cx: &Cx, item: u32, arms: &List[u32?], steps: bool) -> Body:
                 other := g.b.close_block(none, failed, out, SYN)
                 g.switch(SWITCH_TAG, decoded, 1, then, other, out)
             .None => std_call(&mut g, unknown, &[], &[], out)
-        cases.push(u32(k))
+        cases.push(g.b.const_value(g.b.ty_of(n), u64(k)))
         cases.push(g.b.close_block(arm, value, out, SYN))
     other := g.b.open_block()
     rest := std_call(&mut g, unknown, &[], &[], out)
