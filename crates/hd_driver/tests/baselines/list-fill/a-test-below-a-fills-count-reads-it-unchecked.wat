@@ -5,8 +5,6 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -16,19 +14,20 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $marks (param $n i32) (param $step i32) (result i32) (local $t2 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $t0 i32) (local $j i32) (local $count i32) (local $k i32)
+  (import "fixture" "table0" (table $table0 3 funcref))
+  (func $marks (param $n i32) (param $step i32) (result i32) (local $t2 i32) (local $capacity i32) (local $jumps i64) (local $alignment i32) (local $t1 i32) (local $t0 i32) (local $j i32) (local $count i32) (local $k i32)
     ;; 9 |     let mut flags = [for _ in 0..n => false]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -52,21 +51,19 @@
       i64.ge_u
       if
         i32.const -1
-        local.set $capacity'1
+        local.set $capacity
         br 1
       end
       local.get $jumps
       i32.wrap_i64
       i32.const 1
       i32.add
-      local.set $capacity'1
+      local.set $capacity
     end
-    local.get $capacity'1
-    local.set $capacity'2
     i32.const 1
     local.set $alignment
     block
-      local.get $capacity'2
+      local.get $capacity
       i64.extend_i32_u
       local.tee $jumps
       i64.eqz
@@ -104,10 +101,10 @@
       i64.sub
       local.set $jumps
       i32.const 0
-      local.get $capacity'1
+      local.get $capacity
       i32.lt_u
       local.get $jumps
-      local.get $capacity'1
+      local.get $capacity
       i64.extend_i32_u
       i64.const 0
       i64.sub
@@ -135,40 +132,24 @@
         i32.const 1
         i32.add
         local.set $t2
-        local.get $capacity'1
+        local.get $capacity
         local.get $t1
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t1
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t1
-          i32.const 1
-          i32.add
-          local.set $capacity'2
           local.get $t0
           local.get $alignment
           i32.store $heap
           local.get $t0
-          local.get $capacity'1
+          local.get $capacity
           i32.store $heap offset=4
           local.get $t0
-          local.get $t1
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $capacity'2
-          call $"impl[T] List[T].reserve_for[bool]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
           i32.load $heap offset=4
-          local.set $capacity'1
+          local.set $capacity
           local.set $alignment
         end
         local.get $alignment
@@ -223,7 +204,7 @@
           local.get $t1
           i32.ge_u
           if
-            call $rt:panic'4
+            call $rt:panic'3
             unreachable
           end
           local.get $alignment
@@ -285,7 +266,7 @@
           local.get $t1
           i32.ge_u
           if
-            call $rt:panic'4
+            call $rt:panic'3
             unreachable
           end
     ;; 18 |             count += 1
@@ -308,17 +289,17 @@
         end
       end
     end
-    local.get $capacity'1
+    local.get $capacity
     if
       local.get $alignment
-      local.get $capacity'1
+      local.get $capacity
       call $free_room
     end
     ;; 20 |     count
     local.get $count
     ;; 9 |     let mut flags = [for _ in 0..n => false]
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )

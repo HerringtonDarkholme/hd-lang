@@ -19,8 +19,6 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[(usize, usize)]" (func $"impl[T] List[T].reserve_for[(usize, usize)]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
@@ -28,7 +26,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
     ;; 13 |     posix.normalize(path)
     local.get $path.0
@@ -535,20 +533,9 @@
         local.get $t3
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t3
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
           local.get $t4
-          local.get $t3
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[(usize, usize)]"
+          i32.const 2
+          call_indirect $table0 (param i32)
         end
         local.get $t4
         i32.load $heap
@@ -822,22 +809,11 @@
         local.get $t4
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t4
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t4
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[(usize, usize)]"
+          i32.const 2
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -975,8 +951,6 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[(usize, usize)]" (func $"impl[T] List[T].reserve_for[(usize, usize)]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
@@ -984,7 +958,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
     ;; 13 |     posix.normalize(path)
     local.get $path.0
@@ -1491,20 +1465,9 @@
         local.get $t3
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t3
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
           local.get $t4
-          local.get $t3
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[(usize, usize)]"
+          i32.const 2
+          call_indirect $table0 (param i32)
         end
         local.get $t4
         i32.load $heap
@@ -1778,22 +1741,11 @@
         local.get $t4
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t4
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t4
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[(usize, usize)]"
+          i32.const 2
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8

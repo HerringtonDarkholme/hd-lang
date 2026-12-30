@@ -2,10 +2,10 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Forest]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Forest]" (param i32 i32 i32 i32)))
+  (import "fixture" "push_in_room[Forest]" (func $"push_in_room[Forest]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Wrap[Wrap[i32]]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Wrap[Wrap[i32]]]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Wrap[Wrap[i32]]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Wrap[Wrap[i32]]]" (param i32 i32)))
+  (import "fixture" "push_in_room[Wrap[Wrap[i32]]]" (func $"push_in_room[Wrap[Wrap[i32]]]" (param i32 i32)))
   (import "fixture" "impl[T] T?.is_none[Link]" (func $"impl[T] T?.is_none[Link]" (param i32) (result i32)))
   (import "fixture" "impl Display for bool.to_string" (func $"impl Display for bool.to_string" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -25,7 +25,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $seven (result i32)
     ;; 12 |     Thunk(seven)
-    i32.const 520 ;; &vtable[seven#adapter]
+    i32.const 468 ;; &vtable[seven#adapter]
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $forest.len i32) (local $maybe i32) (local $t0 i32) (local $forest.buffer.ptr i32) (local $forest.buffer.capacity i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64) (local $t9 i64) (local $t10 i64) (local $t11 i32)
     ;; 18 |     let maybe: Link? = .None
@@ -114,7 +114,7 @@
       local.get $t4
       local.get $t3
       local.get $t2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Forest]"
+      call $"push_in_room[Forest]"
       i32.const 0
       local.set $t2
       local.get $t5
@@ -130,14 +130,14 @@
       local.get $forest.buffer.ptr
       local.get $forest.buffer.capacity
       local.get $forest.len
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Forest]"
+      call $"push_in_room[Forest]"
       i32.const 0
       local.set $forest.len
       local.get $t1
       local.get $t4
       local.get $t3
       local.get $t2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Forest]"
+      call $"push_in_room[Forest]"
       i32.const 0
       local.set $forest.len
       local.get $t1
@@ -181,7 +181,7 @@
       local.set $t1
       local.get $t4
       local.get $t1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Wrap[Wrap[i32]]]"
+      call $"push_in_room[Wrap[Wrap[i32]]]"
       i32.const 0
       local.set $t1
       local.get $t4
@@ -357,7 +357,7 @@
       call $"impl StringBuilder.room_text"
       local.get $t11
       local.get $maybe
-      i32.const 524 ;; &" "
+      i32.const 472 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t11
@@ -367,7 +367,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t11
       local.get $t3
-      i32.const 524 ;; &" "
+      i32.const 472 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t11

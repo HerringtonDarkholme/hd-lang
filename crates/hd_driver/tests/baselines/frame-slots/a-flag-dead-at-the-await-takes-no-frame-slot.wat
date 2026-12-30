@@ -3,8 +3,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] List[T].len[std.rt_tests.stage_case.Item]" (func $"impl[T] List[T].len[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[std.rt_tests.stage_case.Item]" (func $"impl[T] Buffer[T].capacity[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[std.rt_tests.stage_case.Item]" (func $"impl[T] List[T].reserve_for[std.rt_tests.stage_case.Item]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[std.rt_tests.stage_case.Item]" (func $"impl[T] Buffer[T].at[std.rt_tests.stage_case.Item]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
@@ -22,6 +20,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $wait'1 (param $frame i32) (param $kept.name.0 i32) (param $kept.name.1 i32) (param $bag i32) (param $ready i32) (param $early i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $value.name.0 i32) (local $t4 i32) (local $t5 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 24 |     if ready:
     global.get $stack
@@ -166,13 +165,12 @@
                     i32.le_u
                     local.tee $provider0
                     if
-                      local.get $early
-                      i32.const 1
-                      call $collection_capacity_sum
-                      local.set $provider0
                       local.get $kept.name.1
-                      local.get $provider0
-                      call $"impl[T] List[T].reserve_for[std.rt_tests.stage_case.Item]"
+                      local.tee $provider0
+                      i32.const 8
+                      call_indirect $table0 (param i32)
+                      i32.const 0
+                      local.set $provider0
                     end
                     local.get $kept.name.1
                     local.tee $provider0
@@ -402,13 +400,12 @@
                 i32.le_u
                 local.tee $ready
                 if
-                  local.get $bag
-                  i32.const 1
-                  call $collection_capacity_sum
-                  local.set $ready
                   local.get $kept.name.1
-                  local.get $ready
-                  call $"impl[T] List[T].reserve_for[std.rt_tests.stage_case.Item]"
+                  local.tee $ready
+                  i32.const 8
+                  call_indirect $table0 (param i32)
+                  i32.const 0
+                  local.set $ready
                 end
                 local.get $kept.name.1
                 local.tee $ready

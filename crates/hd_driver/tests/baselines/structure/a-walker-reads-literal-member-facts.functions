@@ -31,8 +31,8 @@ std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/collections.list/grow_one#0 [*std.meta.Inspectable]
 std/rt.cycle/trace_resolved#0
-std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.Inspectable]
 app/main/impl Weigh for Row by Structure.structure member facts 0 4#0
 std/console/println#0 [i64]
 std/console/println#0 [i32]

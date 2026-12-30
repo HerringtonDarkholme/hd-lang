@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Token]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Token]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "push_in_room[Token]" (func $"push_in_room[Token]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[Token]" (func $"impl[T] Drop for List[T].drop[Token]" (param i32)))
@@ -82,7 +82,7 @@
       local.get $t5
       local.get $t4
       local.get $provider0.vtable
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Token]"
+      call $"push_in_room[Token]"
       i32.const 0
       local.set $provider0.vtable
       local.get $t6

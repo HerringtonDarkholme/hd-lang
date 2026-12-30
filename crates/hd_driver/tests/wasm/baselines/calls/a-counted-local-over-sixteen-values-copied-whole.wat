@@ -13,7 +13,7 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "retain_value[Big]" (func $"retain_value[Big]" (param i32)))
@@ -317,7 +317,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t23
       local.get $t11
-      i32.const 501 ;; &" "
+      i32.const 451 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t23
@@ -327,7 +327,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t23
       local.get $t14
-      i32.const 501 ;; &" "
+      i32.const 451 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t23
@@ -337,7 +337,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t23
       local.get $t16
-      i32.const 501 ;; &" "
+      i32.const 451 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t23
@@ -347,7 +347,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t23
       local.get $t18
-      i32.const 501 ;; &" "
+      i32.const 451 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t23
@@ -649,7 +649,7 @@
       call $"impl StringBuilder.value_at"
       local.tee $t25
       i32.const 0
-      i32.const 502 ;; &"n"
+      i32.const 452 ;; &"n"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t25
@@ -760,7 +760,7 @@
       call $"impl StringBuilder.value_at"
       local.tee $t5
       i32.const 0
-      i32.const 503 ;; &"t"
+      i32.const 453 ;; &"t"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t5
@@ -793,7 +793,7 @@
       local.set $t1
       local.get $t6
       local.get $t1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $t1
       local.get $t6

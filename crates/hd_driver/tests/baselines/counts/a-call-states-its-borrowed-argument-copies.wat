@@ -7,7 +7,7 @@
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $"store.into[List[string]]" (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (result i32)
     ;; 7 | fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
     i32.const 4
@@ -116,7 +116,7 @@
     local.set $t0
     local.get $value
     local.get $t0
-    i32.const 4
+    i32.const 5
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t0
     if
@@ -147,7 +147,7 @@
     local.get $value.0
     local.get $value.1
     local.get $t0
-    i32.const 5
+    i32.const 6
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.get $t0
     if
@@ -241,7 +241,7 @@
     ;; 37 |     length(value) + value.len()
     local.get $value.0
     local.get $value.1
-    i32.const 6
+    i32.const 8
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $value.1
     i32.add
@@ -328,7 +328,7 @@
     local.get $values.buffer.capacity
     local.get $values.len
     local.get $t0
-    i32.const 7
+    i32.const 10
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
     local.get $t0
     if

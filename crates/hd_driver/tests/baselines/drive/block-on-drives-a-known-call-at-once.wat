@@ -4,9 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "hd:rt/block" (func $hd:rt/block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -15,7 +13,7 @@
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $fetch'1 (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 11 |     key + "?"
     local.get $key.0
@@ -147,7 +145,7 @@
     ;; 14 |     match block_on(fetch(key)):
     global.get $forbid
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     i32.const 0
@@ -190,20 +188,9 @@
     local.get $key.1
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $key.1
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
       local.get $log
-      local.get $key.1
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      i32.const 4
+      call_indirect $table0 (param i32)
     end
     local.get $log
     i32.load $heap
@@ -225,7 +212,7 @@
     ;; 27 |     match block_on(pending):
     global.get $forbid
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     block
@@ -287,7 +274,7 @@
     ;; 20 |     match block_on(pending):
     global.get $forbid
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     ;; 19 |     let pending: Suspend[string] = fetch(key)

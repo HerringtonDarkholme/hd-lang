@@ -53,6 +53,7 @@ std/rt.alloc/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
 std/rt.scan/utf8_vector_start#2
+std/collections.list/grow_one#0 [u8]
 std/io/read_to_string#1 [std.fs.File]
 std/rt.memory/room_of_run#0 [u8]
 std/rt.alloc/free#0
@@ -78,7 +79,6 @@ std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0.drop
 std/rt.scan/utf8_valid_len#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
-std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.cycle/trace_resolved#0
 std/rt.cycle/collection_due#0
 std/rt.scan/utf8_vector_start#6
@@ -287,6 +287,7 @@ std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/text/impl StringBuilder.room_first#0
 std/rt.scan/utf8_vector_start#2
+std/collections.list/grow_one#0 [u8]
 std/text/impl StringBuilder.unsigned_width#0
 std/path/impl Display for Path.to_string#0
 std/io/read_to_string#1 [std.fs.File]
@@ -347,7 +348,6 @@ std/rt.checked/counted#0
 std/rt.checked/intact#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.checked/release#0
-std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [u8, usize]
 std/rt.memory/impl[T] Run[T].remaining#0 [u8]
 std/collections.list/impl[T] List[T].is_empty#0 [u8]
@@ -555,6 +555,7 @@ std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
+std/collections.list/grow_one#0 [u8]
 std/rt.memory/room_of_run#0 [u8]
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
@@ -581,7 +582,6 @@ std/io/Read.read_exact#0.drop
 std/io/Read.read_exact#0
 std/rt.scan/utf8_valid_len#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
-std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.cycle/trace_resolved#0
 std/format/Display.write#0 [std.path.Path]
 std/collections.list/impl[T] List[T].reserve#0 [u8]

@@ -16,7 +16,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $"derive Hash for Pair.hash[Sink]" (param $self i32) (param $state i32) (local $t0 i64)
     block
       block

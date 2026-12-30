@@ -5,8 +5,6 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[i32]" (func $"impl[T] Buffer[T].capacity[i32]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -30,6 +28,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t4 i32) (local $t5 i32) (local $value i32) (local $self i32) (local $size i32) (local $t6 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 11 |     let mut u = List::[i32].new()
     global.get $stack
@@ -163,13 +162,12 @@
                 i32.le_u
                 local.tee $provider0.vtable
                 if
-                  local.get $size
-                  i32.const 1
-                  call $collection_capacity_sum
-                  local.set $provider0.vtable
                   local.get $self
-                  local.get $provider0.vtable
-                  call $"impl[T] List[T].reserve_for[i32]"
+                  local.tee $provider0.vtable
+                  i32.const 9
+                  call_indirect $table0 (param i32)
+                  i32.const 0
+                  local.set $provider0.vtable
                 end
                 local.get $self
                 local.tee $provider0.vtable

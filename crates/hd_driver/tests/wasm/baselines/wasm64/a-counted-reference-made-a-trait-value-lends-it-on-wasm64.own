@@ -44,7 +44,7 @@ pub fn main() -> void:
 >   %13 = Block %11 : Channel
 >   %14 = RefDyn %13 : *dyn Channel
 >   %15 = Ref mut local frame [$0] : &mut List[*dyn Channel]
->   %16 = Call std/iter/FromListLiteral.literal_push for List[*dyn Channel] [*dyn Channel] via Impl (%15, %14) : ()
+>   %16 = Call std/collections.list/push_in_room[*dyn Channel] (%15, %14) : ()
 >   %17 = LoanEnd [%15] : ()
 >   %18 = Read move [$0] : List[*dyn Channel]
 >   %19 = Intrinsic Empty [] : ()

@@ -11,6 +11,7 @@ use pkg.mono.lanes.Shape
 use pkg.mono.origins.{Builder, Shape as Shapes}
 use pkg.mono.subst.{Scope}
 use pkg.opt.simd_legalize.Vectors
+use pkg.opt.list_literal.Builders
 use pkg.opt.simd_reference.Constructors
 use pkg.opt.structures.env.{Traversal}
 use pkg.program.cost.{ONE, Size}
@@ -422,6 +423,8 @@ pub struct Known:
         push: NONE,
         with_capacity: NONE,
     }
+    ## What a list literal is made by.
+    pub literals: Builders = Builders {}
     ## The fact types a body's proof reads, and a metadata factory's.
     pub shape: Shapes = Shapes {}
     pub factory_shape: Shapes = Shapes { factory: true }
@@ -539,6 +542,12 @@ pub fn known_names(pool: &mut Pool, paths: &mut Paths, usize_bits: u32) -> Known
             from_list: paths.intern(lanes, MEMBER, "from_list"),
             push,
             with_capacity,
+        },
+        literals: Builders {
+            list: std.list,
+            start: with_capacity,
+            push,
+            in_room: paths.item("std", "collections.list", "push_in_room"),
         },
         shape,
         factory_shape,

@@ -36,7 +36,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 57 funcref))
+  (import "fixture" "table0" (table $table0 58 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t4 i32) (local $t3 i32)
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
     local.get $env
@@ -767,7 +767,7 @@
                   i32.const -2147450878
                   call $rt:new/class-2
                   local.tee $t3
-                  i32.const 40
+                  i32.const 41
                   i32.store $heap
                   local.get $t3
                   local.get $t1
@@ -984,7 +984,7 @@
                 i32.const -2147483646
                 call $rt:new/class-2
                 local.tee $side
-                i32.const 41
+                i32.const 42
                 i32.store $heap
                 local.get $side
                 local.get $t1
@@ -1835,7 +1835,7 @@
           if
     ;; 25 |     step!()
             local.get $t1
-            i32.const 43
+            i32.const 44
             i32.store $heap
             global.get $stack
             global.get $stack_limit

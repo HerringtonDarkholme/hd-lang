@@ -220,20 +220,6 @@
   )
   (func $list_of (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 9 |     [a, b]
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
     i32.const 24
     call $alloc
     local.tee $block
@@ -242,41 +228,27 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 2
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.tee $block
+    local.tee $t0
     local.get $a.0
-    local.get $a.1
-    call $"impl[T] List[T].push[string]"
+    i32.store $heap
     local.get $t0
+    local.get $a.1
+    i32.store $heap offset=4
+    local.get $block
     i32.const 8
     i32.add
+    local.tee $a.0
     local.get $b.0
+    i32.store $heap
+    local.get $a.0
     local.get $b.1
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 2
+    i32.const 2
   )
 )

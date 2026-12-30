@@ -6,23 +6,19 @@
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
-  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rt:panic'6" (func $rt:panic'6))
-  (import "fixture" "rt:panic'7" (func $rt:panic'7))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (func $"impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (param i32 i32 i32)))
+  (import "fixture" "rt:panic'7" (func $rt:panic'7))
   (import "fixture" "rt:panic'8" (func $rt:panic'8))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "rt:panic'9" (func $rt:panic'9))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 20 funcref))
+  (import "fixture" "table0" (table $table0 27 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -130,22 +126,11 @@
           local.get $t7
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $t7
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'4
-              unreachable
-            end
             local.get $t0
             i32.const 8
             i32.add
-            local.get $t7
-            i32.const 1
-            i32.add
-            call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
+            i32.const 7
+            call_indirect $table0 (param i32)
           end
           local.get $t0
           i32.load $heap offset=8
@@ -192,19 +177,19 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T] #2.map[i32, i32, main#closure6]" (param $t1 i32) (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t7 i32) (local $t8 i32)
+  (func $"impl[T] List[T] #2.map[i32, i32, main#closure6]" (param $t1 i32) (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -229,7 +214,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t6
@@ -272,19 +257,6 @@
         local.get $t7
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t7
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t7
-          i32.const 1
-          i32.add
-          local.set $t8
           local.get $t0
           local.get $t5
           i32.store $heap
@@ -292,11 +264,8 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          local.get $t7
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t8
-          call $"impl[T] List[T].reserve_for[i32]"
+          i32.const 8
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -322,23 +291,23 @@
     local.get $t3
     local.get $t7
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T] #2.map[i32, i32, fn(&i32) -> i32]" (param $t1 i32) (param $t7 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t9 i32) (local $t0 i32)
+  (func $"impl[T] List[T] #2.map[i32, i32, fn(&i32) -> i32]" (param $t1 i32) (param $t7 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -363,7 +332,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t6
@@ -410,19 +379,6 @@
         local.get $t8
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t8
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t8
-          i32.const 1
-          i32.add
-          local.set $t9
           local.get $t0
           local.get $t5
           i32.store $heap
@@ -430,11 +386,8 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          local.get $t8
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t9
-          call $"impl[T] List[T].reserve_for[i32]"
+          i32.const 8
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -460,7 +413,7 @@
     local.get $t3
     local.get $t8
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -483,7 +436,7 @@
     local.get $t1
     i32.eqz
     if
-      call $rt:panic'6
+      call $rt:panic'5
       unreachable
     end
     i32.const 4
@@ -518,7 +471,7 @@
       local.get $t1
       i32.eqz
       if
-        call $rt:panic'7
+        call $rt:panic'6
         unreachable
       end
       local.get $t1
@@ -584,22 +537,11 @@
         local.get $t7
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t7
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t7
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
+          i32.const 7
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -710,19 +652,19 @@
     local.get $t0
     return_call $"impl[T < Clone] List[T] #2.slice[i32]"
   )
-  (func $"impl[T < Clone] List[T] #2.reversed[i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t0 i32)
+  (func $"impl[T < Clone] List[T] #2.reversed[i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -747,7 +689,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t6
@@ -784,7 +726,7 @@
         local.get $t4
         i32.ge_u
         if
-          call $rt:panic'8
+          call $rt:panic'7
           unreachable
         end
         local.get $t1
@@ -798,19 +740,6 @@
         local.get $t8
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t8
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t8
-          i32.const 1
-          i32.add
-          local.set $t9
           local.get $t0
           local.get $t5
           i32.store $heap
@@ -818,11 +747,8 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          local.get $t8
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t9
-          call $"impl[T] List[T].reserve_for[i32]"
+          i32.const 8
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -848,23 +774,23 @@
     local.get $t3
     local.get $t8
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Clone] List[T] #2.zip[i32, i32]" (param $t1 i32) (param $t3 i32) (result i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t12 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t0 i32)
+  (func $"impl[T < Clone] List[T] #2.zip[i32, i32]" (param $t1 i32) (param $t3 i32) (result i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t12 i32) (local $t10 i32) (local $t11 i32) (local $t0 i32) (local $t13 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -897,7 +823,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t9
@@ -955,19 +881,6 @@
           local.get $t12
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $t12
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'4
-              unreachable
-            end
-            local.get $t12
-            i32.const 1
-            i32.add
-            local.set $t13
             local.get $t0
             local.get $t8
             i32.store $heap
@@ -975,11 +888,8 @@
             local.get $t6
             i32.store $heap offset=4
             local.get $t0
-            local.get $t12
-            i32.store $heap offset=8
-            local.get $t0
-            local.get $t13
-            call $"impl[T] List[T].reserve_for[string]"
+            i32.const 21
+            call_indirect $table0 (param i32)
             local.get $t0
             i32.load $heap
             local.get $t0
@@ -1021,7 +931,7 @@
           local.get $t2
           i32.ge_u
           if
-            call $rt:panic'8
+            call $rt:panic'7
             unreachable
           end
           local.get $t1
@@ -1034,7 +944,7 @@
           local.get $t4
           i32.ge_u
           if
-            call $rt:panic'8
+            call $rt:panic'7
             unreachable
           end
           local.get $t3
@@ -1049,19 +959,6 @@
           local.get $t12
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $t12
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'4
-              unreachable
-            end
-            local.get $t12
-            i32.const 1
-            i32.add
-            local.set $t13
             local.get $t0
             local.get $t8
             i32.store $heap
@@ -1069,11 +966,8 @@
             local.get $t6
             i32.store $heap offset=4
             local.get $t0
-            local.get $t12
-            i32.store $heap offset=8
-            local.get $t0
-            local.get $t13
-            call $"impl[T] List[T].reserve_for[string]"
+            i32.const 21
+            call_indirect $table0 (param i32)
             local.get $t0
             i32.load $heap
             local.get $t0
@@ -1108,7 +1002,7 @@
     local.get $t6
     local.get $t12
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -1133,7 +1027,7 @@
         i32.eqz
         br_if 1
       end
-      call $rt:panic'9
+      call $rt:panic'8
       unreachable
     end
     local.get $t1
@@ -1145,19 +1039,19 @@
     local.get $t1
     return_call $"impl[T < Clone] List[T] #2.cloned[i32]"
   )
-  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t10 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t11 i32) (local $t0 i32)
+  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t10 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t0 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1182,7 +1076,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t6
@@ -1273,19 +1167,6 @@
         local.get $t10
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t10
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t10
-          i32.const 1
-          i32.add
-          local.set $t11
           local.get $t0
           local.get $t5
           i32.store $heap
@@ -1293,11 +1174,8 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          local.get $t10
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t11
-          call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
+          i32.const 22
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -1330,7 +1208,7 @@
     local.get $t3
     local.get $t10
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -1342,24 +1220,20 @@
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
-  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "allocate" (func $allocate (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rt:panic'6" (func $rt:panic'6))
-  (import "fixture" "rt:panic'7" (func $rt:panic'7))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (func $"impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (param i32 i32 i32)))
+  (import "fixture" "rt:panic'7" (func $rt:panic'7))
   (import "fixture" "rt:panic'8" (func $rt:panic'8))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "rt:panic'9" (func $rt:panic'9))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 26 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -1467,22 +1341,11 @@
           local.get $t7
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $t7
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'4
-              unreachable
-            end
             local.get $t0
             i32.const 8
             i32.add
-            local.get $t7
-            i32.const 1
-            i32.add
-            call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
+            i32.const 8
+            call_indirect $table0 (param i32)
           end
           local.get $t0
           i32.load $heap offset=8
@@ -1529,19 +1392,19 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T] #2.map[i32, i32, main#closure6]" (param $t1 i32) (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t7 i32) (local $t8 i32)
+  (func $"impl[T] List[T] #2.map[i32, i32, main#closure6]" (param $t1 i32) (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1566,7 +1429,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t6
@@ -1609,19 +1472,6 @@
         local.get $t7
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t7
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t7
-          i32.const 1
-          i32.add
-          local.set $t8
           local.get $t0
           local.get $t5
           i32.store $heap
@@ -1629,11 +1479,8 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          local.get $t7
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t8
-          call $"impl[T] List[T].reserve_for[i32]"
+          i32.const 9
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -1659,23 +1506,23 @@
     local.get $t3
     local.get $t7
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T] #2.map[i32, i32, fn(&i32) -> i32]" (param $t1 i32) (param $t7 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t9 i32) (local $t0 i32)
+  (func $"impl[T] List[T] #2.map[i32, i32, fn(&i32) -> i32]" (param $t1 i32) (param $t7 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1700,7 +1547,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t6
@@ -1747,19 +1594,6 @@
         local.get $t8
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t8
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t8
-          i32.const 1
-          i32.add
-          local.set $t9
           local.get $t0
           local.get $t5
           i32.store $heap
@@ -1767,11 +1601,8 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          local.get $t8
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t9
-          call $"impl[T] List[T].reserve_for[i32]"
+          i32.const 9
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -1797,7 +1628,7 @@
     local.get $t3
     local.get $t8
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -1820,7 +1651,7 @@
     local.get $t1
     i32.eqz
     if
-      call $rt:panic'6
+      call $rt:panic'5
       unreachable
     end
     i32.const 4
@@ -1855,7 +1686,7 @@
       local.get $t1
       i32.eqz
       if
-        call $rt:panic'7
+        call $rt:panic'6
         unreachable
       end
       local.get $t1
@@ -1921,22 +1752,11 @@
         local.get $t7
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t7
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t7
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
+          i32.const 8
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -2047,19 +1867,19 @@
     local.get $t0
     return_call $"impl[T < Clone] List[T] #2.slice[i32]"
   )
-  (func $"impl[T < Clone] List[T] #2.reversed[i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t0 i32)
+  (func $"impl[T < Clone] List[T] #2.reversed[i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2084,7 +1904,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t6
@@ -2121,7 +1941,7 @@
         local.get $t4
         i32.ge_u
         if
-          call $rt:panic'8
+          call $rt:panic'7
           unreachable
         end
         local.get $t1
@@ -2135,19 +1955,6 @@
         local.get $t8
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t8
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t8
-          i32.const 1
-          i32.add
-          local.set $t9
           local.get $t0
           local.get $t5
           i32.store $heap
@@ -2155,11 +1962,8 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          local.get $t8
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t9
-          call $"impl[T] List[T].reserve_for[i32]"
+          i32.const 9
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -2185,23 +1989,23 @@
     local.get $t3
     local.get $t8
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Clone] List[T] #2.zip[i32, i32]" (param $t1 i32) (param $t3 i32) (result i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t12 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t0 i32)
+  (func $"impl[T < Clone] List[T] #2.zip[i32, i32]" (param $t1 i32) (param $t3 i32) (result i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t12 i32) (local $t10 i32) (local $t11 i32) (local $t0 i32) (local $t13 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2234,7 +2038,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t9
@@ -2292,19 +2096,6 @@
           local.get $t12
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $t12
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'4
-              unreachable
-            end
-            local.get $t12
-            i32.const 1
-            i32.add
-            local.set $t13
             local.get $t0
             local.get $t8
             i32.store $heap
@@ -2312,11 +2103,8 @@
             local.get $t6
             i32.store $heap offset=4
             local.get $t0
-            local.get $t12
-            i32.store $heap offset=8
-            local.get $t0
-            local.get $t13
-            call $"impl[T] List[T].reserve_for[string]"
+            i32.const 21
+            call_indirect $table0 (param i32)
             local.get $t0
             i32.load $heap
             local.get $t0
@@ -2358,7 +2146,7 @@
           local.get $t2
           i32.ge_u
           if
-            call $rt:panic'8
+            call $rt:panic'7
             unreachable
           end
           local.get $t1
@@ -2371,7 +2159,7 @@
           local.get $t4
           i32.ge_u
           if
-            call $rt:panic'8
+            call $rt:panic'7
             unreachable
           end
           local.get $t3
@@ -2386,19 +2174,6 @@
           local.get $t12
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $t12
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'4
-              unreachable
-            end
-            local.get $t12
-            i32.const 1
-            i32.add
-            local.set $t13
             local.get $t0
             local.get $t8
             i32.store $heap
@@ -2406,11 +2181,8 @@
             local.get $t6
             i32.store $heap offset=4
             local.get $t0
-            local.get $t12
-            i32.store $heap offset=8
-            local.get $t0
-            local.get $t13
-            call $"impl[T] List[T].reserve_for[string]"
+            i32.const 21
+            call_indirect $table0 (param i32)
             local.get $t0
             i32.load $heap
             local.get $t0
@@ -2445,7 +2217,7 @@
     local.get $t6
     local.get $t12
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -2470,7 +2242,7 @@
         i32.eqz
         br_if 1
       end
-      call $rt:panic'9
+      call $rt:panic'8
       unreachable
     end
     local.get $t1
@@ -2482,19 +2254,19 @@
     local.get $t1
     return_call $"impl[T < Clone] List[T] #2.cloned[i32]"
   )
-  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t10 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t11 i32) (local $t0 i32)
+  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t10 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t0 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2519,7 +2291,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'5
+        call $rt:panic'4
         unreachable
       end
       local.get $t6
@@ -2612,19 +2384,6 @@
         local.get $t10
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t10
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'4
-            unreachable
-          end
-          local.get $t10
-          i32.const 1
-          i32.add
-          local.set $t11
           local.get $t0
           local.get $t5
           i32.store $heap
@@ -2632,11 +2391,8 @@
           local.get $t3
           i32.store $heap offset=4
           local.get $t0
-          local.get $t10
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t11
-          call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
+          i32.const 22
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -2669,7 +2425,7 @@
     local.get $t3
     local.get $t10
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )

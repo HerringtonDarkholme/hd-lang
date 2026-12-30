@@ -12,7 +12,6 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "hd:rt/block" (func $hd:rt/block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
@@ -577,14 +576,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -603,39 +602,16 @@
     local.get $block'1
     i32.const 0
     i32.store $heap offset=4
-    ;; 25 |     reader := Reader { padding: 0 }
-    local.get $t0
-    ;; 26 |     _ := block_on(known(&reader, ["known"]))
     local.get $block'1
     i32.const 8
     i32.add
-    ;; 25 |     reader := Reader { padding: 0 }
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    i32.store $heap offset=24
-    ;; 26 |     _ := block_on(known(&reader, ["known"]))
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 24
-    i32.add
-    i32.const 740 ;; &"known"
+    local.tee $block'1
+    local.tee $t1
+    i32.const 672 ;; &"known"
+    i32.store $heap
+    local.get $t1
     i32.const 5
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.load $heap offset=24
-    local.set $block'1
-    local.get $t0
-    i32.load $heap offset=28
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=32
-    local.set $t2
+    i32.store $heap offset=4
     global.get $forbid
     if
       call $rt:panic'2
@@ -646,8 +622,8 @@
     i32.const 8
     i32.add
     local.get $block'1
-    local.get $t1
-    local.get $t2
+    i32.const 1
+    i32.const 1
     local.get $provider0
     local.get $provider0.vtable
     call $known'1
@@ -717,39 +693,16 @@
     local.get $block'2
     i32.const 0
     i32.store $heap offset=4
-    ;; 25 |     reader := Reader { padding: 0 }
-    local.get $t0
-    ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
     local.get $block'2
     i32.const 8
     i32.add
-    ;; 25 |     reader := Reader { padding: 0 }
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    i32.store $heap offset=48
-    ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 48
-    i32.add
-    i32.const 745 ;; &"dynamic"
+    local.tee $block'2
+    local.tee $t1
+    i32.const 677 ;; &"dynamic"
+    i32.store $heap
+    local.get $t1
     i32.const 7
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.load $heap offset=48
-    local.set $block'2
-    local.get $t0
-    i32.load $heap offset=52
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=56
-    local.set $t2
+    i32.store $heap offset=4
     global.get $forbid
     if
       call $rt:panic'2
@@ -757,10 +710,10 @@
     end
     i32.const 0
     local.get $block'1
-    i32.const 696 ;; &vtable[rt:dyn_trap, _]
+    i32.const 628 ;; &vtable[rt:dyn_trap, _]
     local.get $block'2
-    local.get $t1
-    local.get $t2
+    i32.const 1
+    i32.const 1
     local.get $provider0
     local.get $provider0.vtable
     call $dynamic'1
@@ -812,7 +765,7 @@
       end
     end
     local.get $t0
-    i32.const 64
+    i32.const 16
     i32.add
     global.set $stack
   )

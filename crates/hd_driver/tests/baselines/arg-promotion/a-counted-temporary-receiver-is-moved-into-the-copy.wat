@@ -3,7 +3,6 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -30,19 +29,19 @@
       call $rt:release_ref
     end
   )
-  (func $nums (param $n i64) (result i32) (local $block i32) (local $t0 i32) (local $t1 i32)
+  (func $nums (param $n i64) (result i32) (local $block i32) (local $t0 i32)
     ;; 42 |     Nums { xs: [n, n] }.count()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -54,59 +53,37 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
+    local.tee $block
+    local.get $n
+    i64.store $heap
+    local.get $block
+    local.get $n
+    i64.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    i32.const 2
     i32.store $heap offset=16
     local.get $t0
     i32.const 8
     i32.add
-    local.get $n
-    call $"impl[T] List[T].push[i64]"
+    call $"impl Nums.count"
     local.get $t0
     i32.const 8
     i32.add
-    local.get $n
-    call $"impl[T] List[T].push[i64]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 32
-    i32.add
-    call $"impl Nums.count"
-    local.get $t0
-    i32.const 32
-    i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )

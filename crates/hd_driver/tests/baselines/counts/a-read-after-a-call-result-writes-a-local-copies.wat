@@ -3,7 +3,7 @@
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[std.rt_tests.stage_case.Item, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[std.rt_tests.stage_case.Item, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[std.rt_tests.stage_case.Item]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[std.rt_tests.stage_case.Item]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[std.rt_tests.stage_case.Item]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[std.rt_tests.stage_case.Item]" (param i32 i32)))
+  (import "fixture" "push_in_room[std.rt_tests.stage_case.Item]" (func $"push_in_room[std.rt_tests.stage_case.Item]" (param i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[std.rt_tests.stage_case.Item]" (func $"impl[T] List[T].len[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
   (import "fixture" "release_value[std.rt_tests.stage_case.Bag]" (func $"release_value[std.rt_tests.stage_case.Bag]" (param i32)))
@@ -68,7 +68,7 @@
       local.set $name.0
       local.get $t3
       local.get $name.0
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[std.rt_tests.stage_case.Item]"
+      call $"push_in_room[std.rt_tests.stage_case.Item]"
       i32.const 0
       local.set $name.0
       local.get $t3

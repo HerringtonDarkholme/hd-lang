@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -34,7 +34,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 596 ;; &"a"
+      i32.const 544 ;; &"a"
       i32.const 1
       local.set $union.1
       local.set $union.0
@@ -69,15 +69,15 @@
       local.get $t3
       i32.store $heap offset=8
       local.get $t6
-      i32.const 596 ;; &"a"
+      i32.const 544 ;; &"a"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t3
       local.get $t6
-      i32.const 597 ;; &"b"
+      i32.const 545 ;; &"b"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t3
       local.get $t6
@@ -295,7 +295,7 @@
       call $write_unsigned_sized
       local.get $rest
       local.get $t3
-      i32.const 598 ;; &" "
+      i32.const 546 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2

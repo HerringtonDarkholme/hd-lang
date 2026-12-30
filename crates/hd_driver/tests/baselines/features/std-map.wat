@@ -10,13 +10,12 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $put (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $index i32) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t2 i32) (local $t1 i32)
     ;; 15 |     m[k] = v
     global.get $stack
@@ -598,7 +597,7 @@
     i32.add
     global.set $stack
   )
-  (func $group (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $alignment i32) (local $t4 i32) (local $t5 i32) (local $t1 i32) (local $t0 i32) (local $entry i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t2 i32) (local $found i32) (local $found_hash i32) (local $other.0 i32) (local $t3 i32)
+  (func $group (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $alignment i32) (local $t4 i32) (local $t5 i32) (local $t1 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t2 i32) (local $entry i32) (local $found i32) (local $found_hash i32) (local $other.0 i32) (local $t3 i32)
     ;; 18 |     m.get_or_insert(k, []).push(v)
     global.get $stack
     global.get $stack_limit
@@ -1211,20 +1210,9 @@
     local.get $k.0
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $k.0
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
       local.get $m
-      local.get $k.0
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $m
     i32.load $heap
@@ -1741,7 +1729,7 @@
             local.set $t6
             br 1
           end
-          call $rt:panic'4
+          call $rt:panic'3
           unreachable
         end
         br 1

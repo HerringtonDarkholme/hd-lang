@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -10,25 +9,24 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $escaping (param $count i32) (result i32 i32 i32) (local $block i32) (local $t0 i32) (local $t1 i32)
+  (import "fixture" "table0" (table $table0 3 funcref))
+  (func $escaping (param $count i32) (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 17 |     let mut xs: List[usize] = [count]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -40,68 +38,48 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
+    local.tee $block
+    local.get $count
+    i32.store $heap
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    i32.const 1
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $count
-    call $"impl[T] List[T].push[usize]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=40
     ;; 18 |     let r = &mut xs
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     ;; 19 |     r.reserve(count)
     local.get $count
     call $"impl[T] List[T].reserve[usize]"
     ;; 18 |     let r = &mut xs
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     ;; 20 |     fill(r, count)
     local.get $count
     call $fill
     ;; 21 |     xs
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=8
     local.get $t0
-    i32.load $heap offset=36
+    i32.load $heap offset=12
     local.get $t0
-    i32.load $heap offset=40
+    i32.load $heap offset=16
     ;; 17 |     let mut xs: List[usize] = [count]
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -307,20 +285,9 @@
           local.get $size
           i32.le_u
           if
-            i32.const 1
-            i32.const -1
-            local.get $size
-            i32.sub
-            i32.gt_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
             local.get $items
-            local.get $size
-            i32.const 1
-            i32.add
-            call $"impl[T] List[T].reserve_for[usize]"
+            i32.const 0
+            call_indirect $table0 (param i32)
           end
           local.get $items
           i32.load $heap

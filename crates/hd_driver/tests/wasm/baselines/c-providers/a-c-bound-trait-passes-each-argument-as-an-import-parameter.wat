@@ -3,9 +3,9 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:alloc_class/1" (func $rt:alloc_class/1 (result i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
+  (import "fixture" "push_in_room[u8]" (func $"push_in_room[u8]" (param i32 i32)))
   (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -201,13 +201,13 @@
             local.get $provider1.vtable
             local.tee $provider1
             i32.const 1
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+            call $"push_in_room[u8]"
             i32.const 0
             local.set $provider1
             local.get $provider1.vtable
             local.tee $provider1
             i32.const 2
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+            call $"push_in_room[u8]"
             i32.const 0
             local.set $provider1
             local.get $provider1.vtable
@@ -316,7 +316,7 @@
             local.get $t7
             local.tee $provider1
             i32.const 3
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+            call $"push_in_room[i32]"
             i32.const 0
             local.set $provider1
             local.get $t7

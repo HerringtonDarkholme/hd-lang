@@ -141,7 +141,7 @@
     ;; 16 |     items.sort_by(
     local.get $items
     ;; (no span)
-    i32.const 0
+    i32.const 2
     return_call $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]"
   )
   (func $shared (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32 i32 i32) (local $t0 i32)

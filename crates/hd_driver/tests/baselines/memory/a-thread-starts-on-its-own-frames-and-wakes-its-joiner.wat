@@ -4,8 +4,6 @@
   (import "fixture" "new_block[bool]" (func $"new_block[bool]" (result i32)))
   (import "fixture" "hd:rt/thread_spawn" (func $hd:rt/thread_spawn (param i32) (result i32)))
   (import "fixture" "run_here[bool]" (func $"run_here[bool]" (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "detach" (func $detach (result i32)))
   (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
@@ -18,7 +16,7 @@
   (import "fixture" "wake_tab" (global $wake_tab (mut i32)))
   (import "fixture" "wake_cap" (global $wake_cap (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $"impl['s] Scope['s].spawn[bool]" (param $t3 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)
     call $"new_block[bool]"
@@ -50,20 +48,9 @@
     local.get $t2
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $t2
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
       local.get $t3
-      local.get $t2
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[usize]"
+      i32.const 3
+      call_indirect $table0 (param i32)
     end
     local.get $t3
     i32.load $heap
@@ -151,7 +138,7 @@
   )
   (func $run (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
-    i32.const 3
+    i32.const 4
     call $"scope[bool, std.rt_tests.stage_case.run#closure1]"
   )
   (func $run#2 (param $env i32) (param $ctx i32) (result i32)
