@@ -85,6 +85,7 @@ pub use test_engine::{
     TestModule,
 };
 
+pub use hd_engine::{StageFiles, keep_stage, stage_image};
 pub use precompiled::{
     kept_stage, load as load_native, precompile, precompile_key, precompile_reusing,
     precompile_stage, stage_key,

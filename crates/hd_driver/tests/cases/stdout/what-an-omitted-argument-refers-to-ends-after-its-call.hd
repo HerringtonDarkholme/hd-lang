@@ -1,0 +1,85 @@
+# @dump: stdout
+# @build: dev std | checked std | release std | release checked std
+# `fn.default.eval` and `ref.dep.scope.temporary`: the caller owns what the
+# value of a default refers to.
+# expected: each token ends once: after the call, in the reverse order of
+# their making, and before what the call's own arguments made; after the last
+# use of a result that refers to it; and where a waiting call is cancelled, or
+# never starts.
+use std.rt.Drop
+use std.task.race
+use std.time.{Clock, ms, s, sleep}
+
+struct Token:
+    name: string
+    log: *mut List[string]
+
+impl !Copy for Token
+
+impl Drop for Token:
+    fn drop(&mut self) -> void:
+        self.log.push("-${self.name}")
+
+impl Token:
+    fn whole(&self) -> &Token:
+        self
+
+type Log = *mut List[string]
+
+fn token(name: string, log: Log) -> *Token:
+    log.push("+$name")
+    box(Token { name, log })
+
+fn both(
+    log: Log,
+    x: &Token,
+    a: &Token = &*token("a", log),
+    b: &Token = token("b", log).whole(),
+) -> void:
+    log.push("${x.name}${a.name}${b.name}")
+
+fn given(log: Log, name: string, t: &Token = token(name, log).whole()) -> &Token:
+    t
+
+fn wait!(log: Log, name: string, t: &Token = &*token(name, log)) -> void $ Clock:
+    sleep!(s(60))
+    log.push("not reached ${t.name}")
+
+fn ready!(log: Log, t: &Token = &*token("r", log)) -> void $ Clock:
+    sleep!(ms(1))
+    log.push("${t.name}")
+
+fn show(what: string, log: Log) -> void $ Console:
+    println("$what: ${log.join(" ")}")
+    log.clear()
+
+fn early(log: Log, stop: bool) -> usize:
+    for k in 0..3:
+        t := given(log, "l$k")
+        if stop && k == 1:
+            return t.name.len()
+    0
+
+pub fn main!() -> void $ Console + Clock:
+    let log: Log = box([])
+    both(log, &*token("x", log))
+    show("a call", log)
+    t := given(log, "g")
+    log.push(t.name)
+    log.push("after")
+    show("a result", log)
+    _ := early(log, false)
+    show("a loop", log)
+    _ := early(log, true)
+    show("a loop with a return", log)
+    fn local(t: &Token = &*token("i", log), u: &Token = token("j", log).whole()) -> void:
+        log.push("${t.name}${u.name}")
+    local()
+    show("a local function", log)
+    ready!(log)
+    show("a call that waits", log)
+    race!(ready(log), wait(log, "w"))
+    show("a cancelled call", log)
+    let mut later: Suspend[void]? = .Some(wait(log, "n"))
+    later = .None
+    show("a call that never starts", log)

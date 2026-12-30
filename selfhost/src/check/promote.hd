@@ -37,6 +37,8 @@ pub fn promoted_field(ck: &mut Ck, t: u32, sym: u32) -> List[Step]?:
                 let mut longer = path.clone()
                 longer.push(part)
                 next.push((part._1, longer))
+        if next.is_empty():
+            return .None
         for (ty, path) in &next:
             match public_field(ck, ty, sym):
                 .Some(step) =>

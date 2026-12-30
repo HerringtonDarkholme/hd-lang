@@ -164,7 +164,6 @@ rt:panic#7
 rt:panic#8
 rt:new
 rt:panic#9
-rt:alloc_class/5
 rt:alloc_class/4
 rt:race_drop
 rt:race_poll
@@ -174,6 +173,7 @@ rt:alloc_class/1
 rt:drop_child
 rt:wait_poll
 rt:wake_link
+rt:alloc_class/5
 rt:alloc_class/6
 rt:drop#0
 rt:waker_drop
@@ -645,8 +645,6 @@ rt:panic#14
 rt:new/class-4
 rt:new
 rt:panic#15
-rt:new/class-5
-rt:alloc_class/5
 rt:alloc_class/4
 rt:race_drop
 rt:race_poll
@@ -656,6 +654,8 @@ rt:alloc_class/1
 rt:drop_child
 rt:wait_poll
 rt:wake_link
+rt:new/class-5
+rt:alloc_class/5
 rt:alloc_class/6
 rt:drop#0
 rt:waker_drop
@@ -728,6 +728,7 @@ app/main/consumer#0
 std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0

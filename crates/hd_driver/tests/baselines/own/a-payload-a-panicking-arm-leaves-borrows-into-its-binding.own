@@ -24,7 +24,6 @@ struct Tree:
 >   local $0 $ref: List[*mut Node?] [assigned]
 >   local $2 capacity: usize [read]
 >   local $3 capacity: usize [read]
->   local $5 size: usize [read]
 >   local $6 alignment: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
@@ -32,31 +31,30 @@ struct Tree:
 >   %3 = Read copy [$2] : usize
 >   %4 = Store [$3] %3 : ()
 >   %5 = Block - : ()
->   %6 = Call std/rt.memory/size_of[*mut Node?] () : usize
->   %7 = Call std/rt.memory/align_of[*mut Node?] () : usize
+>   %7 = Block - : ()
 >   %8 = Block - : ()
->   %9 = Store [$5] %6 : ()
->   %10 = Store [$6] %7 : ()
->   %11 = Block - : ()
+>   %9 = Break L1 4:usize : never
+>   %10 = Block - : usize
+>   %11 = Scope %10 [] : usize
 >   %12 = Block - : ()
->   %13 = Read copy [$5] : usize
->   %14 = Prim Conv [%13] : u64
+>   %13 = Block - : ()
+>   %14 = Store [$6] %11 : ()
 >   %15 = Block - : ()
 >   %16 = Block - : ()
 >   %17 = Block - : ()
 >   %18 = Block - : ()
->   %19 = Read copy [$6] : usize
->   %20 = Break L0 %19 : never
->   %21 = Block - : never
->   %22 = Scope %21 [] : never
->   %23 = Block - : ()
->   %25 = Block - : ()
->   %26 = Block - : ()
+>   %19 = Block - : ()
+>   %20 = Block - : ()
+>   %21 = Block - : ()
+>   %22 = Block - : ()
+>   %23 = Read copy [$6] : usize
+>   %24 = Break L0 %23 : never
+>   %25 = Block - : never
+>   %26 = Scope %25 [] : never
 >   %27 = Block - : ()
 >   %29 = Block - : ()
 >   %30 = Block - : ()
 >   %31 = Block - : ()
->   %32 = Block - : ()
 >   %33 = Block - : ()
 >   %34 = Block - : ()
 >   %35 = Block - : ()
@@ -68,25 +66,29 @@ struct Tree:
 >   %41 = Block - : ()
 >   %42 = Block - : ()
 >   %43 = Block - : ()
->   %44 = Block - : usize
->   %45 = Scope %44 [] : usize
->   %46 = NewStruct [%45] : Ptr[*mut Node?]
->   %47 = Read copy [$3] : usize
->   %48 = NewStruct [%46 %47] : Buffer[*mut Node?]
->   %49 = Break L1 %48 : never
->   %50 = Block - : Buffer[*mut Node?]
->   %51 = Scope %50 [] : Buffer[*mut Node?]
->   %52 = NewStruct [%51 0:usize] : List[*mut Node?]
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %47 = Block - : ()
+>   %48 = Block - : usize
+>   %49 = Scope %48 [] : usize
+>   %50 = NewStruct [%49] : Ptr[*mut Node?]
+>   %51 = Read copy [$3] : usize
+>   %52 = NewStruct [%50 %51] : Buffer[*mut Node?]
 >   %53 = Break L2 %52 : never
->   %54 = Block - : List[*mut Node?]
->   %55 = Scope %54 [] : List[*mut Node?]
->   %56 = Break L3 %55 : never
->   %57 = Block - : List[*mut Node?]
->   %58 = Scope %57 [] : List[*mut Node?]
->   %59 = Store [$0] %58 : ()
->   %60 = Read move [$0] : List[*mut Node?]
->   %61 = Intrinsic Empty [] : ()
->   %62 = Block %60 : List[*mut Node?]
+>   %54 = Block - : Buffer[*mut Node?]
+>   %55 = Scope %54 [] : Buffer[*mut Node?]
+>   %56 = NewStruct [%55 0:usize] : List[*mut Node?]
+>   %57 = Break L3 %56 : never
+>   %58 = Block - : List[*mut Node?]
+>   %59 = Scope %58 [] : List[*mut Node?]
+>   %60 = Break L4 %59 : never
+>   %61 = Block - : List[*mut Node?]
+>   %62 = Scope %61 [] : List[*mut Node?]
+>   %63 = Store [$0] %62 : ()
+>   %64 = Read move [$0] : List[*mut Node?]
+>   %65 = Intrinsic Empty [] : ()
+>   %66 = Block %64 : List[*mut Node?]
 >   summary kept []
     spare: *mut Node = box(Node { key: 0 })
 > app/main/Tree.spare
