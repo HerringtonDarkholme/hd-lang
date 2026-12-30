@@ -6399,19 +6399,17 @@ impl Ck:
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
         no_args := block.is_none() && !list.is_some_and(fn(c): self.src.first_child(c).is_some())
-        local := callee == NAME_EXPR && self.find_local(self.sym(self.first(path))).is_some()
+        local := if callee == NAME_EXPR: self.find_local(self.sym(self.first(path))) else: .None
         # `s!()` of a stored suspension; a name a member may have is looked
-        # up first.
-        if (
-            bang
-            && no_args
-            && written.is_empty()
-            && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member))
-        ):
-            if local:
-                match self.find_local(self.sym(self.first(path))):
-                    .Some(l) => note_call(self, l, path, n)
-                    .None => pass
+        # up first. A local function is called as one is without `!`, since a
+        # call may omit arguments.
+        stored := match local:
+            .Some(l) => !self.forms.contains_key(&l)
+            .None => callee != NAME_EXPR && callee != VARIANT_EXPR && !member
+        if bang && no_args && written.is_empty() && stored:
+            match local:
+                .Some(l) => note_call(self, l, path, n)
+                .None => pass
             return await_value(self, path, n)
         if callee == TYPE_ARGS_EXPR:
             # A list of type arguments after one, or after a value.

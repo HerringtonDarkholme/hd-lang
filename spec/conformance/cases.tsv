@@ -1852,6 +1852,7 @@ lang/functions/parameters/a-default-may-gather-references-to-what-it-makes.hd	ru
 lang/functions/parameters/a-default-may-not-refer-to-each-iterations-temporary.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.scope.loop
 lang/functions/parameters/a-waiting-call-keeps-what-a-default-refers-to.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
 lang/functions/parameters/a-local-function-default-may-refer-to-what-it-makes-or-captures.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/a-bang-call-of-a-local-function-may-omit-arguments.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
 lang/functions/parameters/default-later-parameter-earlier-twin.hd	type	reject	lang/07-functions.md#default-values
 lang/expressions/primary-expressions/copy-update-source-order-observed.hd	runtime	accept	lang/05-expressions.md#data-expressions
 lang/expressions/primary-expressions/copy-update-reads-source-at-spread.hd	runtime	accept	lang/05-expressions.md#r-expr.update.copy-time
