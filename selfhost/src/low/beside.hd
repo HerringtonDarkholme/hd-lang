@@ -1,0 +1,548 @@
+## The functions of a waiting function beside its body, over the frame that
+## `pkg.low.held` lays out. Its own symbol makes a cold frame, which holds the
+## arguments and has run nothing. The frame's slots of the table name its poll and
+## its cancel, which call the body over it, and its descriptor names what releases it.
+## A function that always completes at once has no state machine: its body is a plain
+## one, which its poll calls with what the frame holds. So rustc makes the `poll` and
+## the drop glue of a coroutine from one layout, and LLVM's coroutine split the resume,
+## the destroy and the cleanup function.
+##
+## Each count here is one that the body states of its function's boundary
+## (`pkg.tir.count`), where the memory checker sees it; one that it does not state is
+## refused.
+##
+## Cost: O(parameters, captures and flags), plus the statements of the block that a
+## cancellation of the whole body runs.
+use pkg.emit.facts.Facts
+use pkg.emit.layout.{INPUT_THIN, INPUT_TRANSFER}
+use pkg.emit.request.CHECKED
+use pkg.emit.rt.frame.{ACTIVE, DONE, EXITED, F_CHILD, F_FLAGS, F_STATE, RUNNING, UNWINDING}
+use pkg.emit.sym.Helper
+use pkg.emit.type_counts.{REFERENT, THIN}
+use pkg.low.cell
+use pkg.low.closure
+use pkg.low.count.{address, count, portion}
+use pkg.low.frame.bytes_of
+use pkg.low.func.{Func, Ty}
+use pkg.low.held.{Frame, Referents, captures}
+use pkg.low.lower.{Lower, Program, Shape, new_lower}
+use pkg.low.suspend.{field, has, mark, null, number, only_if, set_field}
+use pkg.low.variant
+use pkg.tir.body.Body
+use pkg.tir.count.{
+    AT_COLD,
+    AT_EXIT,
+    AT_FRAME_DROP,
+    PART_CAPTURES,
+    PART_CHILD,
+    PART_LOCAL,
+    PART_REFERENT,
+    PART_ROW,
+    R_BY_DESIGN,
+    R_CANCELLED,
+}
+use pkg.tir.exits.cancel_block
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## What the functions are made for.
+pub struct Beside:
+    pub b: *Body
+    pub facts: *Facts
+    pub shape: Shape
+    pub frame: Frame
+    ## Whether each parameter arrives with its count.
+    pub transfers: List[bool]
+    ## Whether the function always completes at once.
+    pub ready: bool
+
+impl Beside:
+    fn lower['a](&self, program: &'a mut dyn Program) -> Lower['a]:
+        let mut l = new_lower(self.b, self.facts, program, true, &self.shape)
+        l.now = self.root()
+        l
+
+    fn root(&self) -> u32:
+        self.b.sub_root[usize(self.shape.sub)]
+
+    # Why the body says that its function counts that, if it does.
+    fn stated(&self, t: u8, at: u32, part: u32, index: u32) -> u32?:
+        self.facts.stated.reason(self.root(), t, at, part, index)
+
+    # Whether parameter `k` arrives with its count. The caller of a function value
+    # keeps those of an argument that it lends.
+    fn transferred(&self, l: &mut Lower, k: usize) -> bool:
+        if self.shape.sub == 0:
+            return self.transfers.get(k).unwrap_or(false)
+        t := self.param_ty(k)
+        l.cx().flag(t, INPUT_TRANSFER)
+
+    fn param_ty(&self, k: usize) -> u32:
+        self.b.local_ty[usize(self.shape.params[k])]
+
+# Has the counts from here on be for the reason `why`, one that the body states.
+fn states(l: &mut Lower, why: u32?) -> Result[void, string]:
+    l.program.because(why.ok_or("a frame that states no count")?)
+    .Ok(())
+
+# The types of the values that the body gives, but the frame: one in memory is the
+# reference to it.
+fn results(l: &mut Lower) -> Result[List[Ty], string]:
+    if l.is_block(l.result)?: .Ok([l.reference()]) else: l.tys(l.result)
+
+# The types that parameter `p` arrives in.
+fn arrives(l: &mut Lower, p: u32) -> Result[List[Ty], string]:
+    ref_ := l.reference()
+    tys := l.tys(l.b.local_ty[usize(p)])?
+    .Ok([for t in &tys => if *t == .Ptr: ref_ else: *t])
+
+fn load(l: &mut Lower, at: u32, ty: Ty, off: u32) -> u32:
+    from := l.address(at)
+    l.f.add(.LoadU, .Some(ty), &[from], imm=u64(off), size=u8(bytes_of(ty)))
+
+fn store(l: &mut Lower, at: u32, off: u32, v: u32) -> void:
+    to := l.address(at)
+    size := u8(bytes_of(l.ty(v)))
+    _ := l.f.add(.Store, .None, &[to, v], imm=u64(off), size=size)
+
+fn give(l: &mut Lower, vs: &List[u32]) -> void:
+    _ := l.f.add(.Return, .None, vs)
+    l.open = false
+
+# Finds the parameters and captures kept by address in the frame that `at` names, and
+# opens the cells of those that others may share.
+fn over(l: &mut Lower, fr: &Frame, at: u32) -> Result[void, string]:
+    start := l.address(at)
+    for (p, off) in &fr.bytes:
+        l.homes[p] = l.past(start, off)
+    cell.of(l, .Some(&fr.index))
+
+# The cold frame.
+
+## The function that makes a cold frame of the arguments: it counts each one that it
+## borrows, the providers, and what a closure captures. With `lent`, a caller whose own
+## locals outlive the frame calls it, and no object that a reference names is counted.
+pub fn cold(w: &Beside, program: &mut dyn Program, lent: bool) -> Result[Func, string]:
+    let mut made = w.lower(program)
+    l := &mut made
+    fr := &w.frame
+    ref_ := l.reference()
+    env := if l.sub != 0: l.param(ref_) else: NONE
+    let mut given: List[(u32, List[u32])] = []
+    for p in &w.shape.params:
+        given.push((*p, [for t in &arrives(l, *p)? => l.param(*t)]))
+    row := [for _ in &fr.row => l.param(ref_)]
+    l.f.results = [ref_]
+    at := l.given(.Helper(.Frame(fr.key)), &[ref_], &[])[0]
+    over(l, fr, at)?
+    for k in 0..given.len():
+        let (p, vs) = &given[k]
+        t := w.param_ty(k)
+        why := w.stated(tag.RETAIN, AT_COLD, PART_LOCAL, p)
+        if w.transferred(l, k):
+            # The part that the caller of a function value keeps counting.
+            if l.sub != 0 && l.cx().flag(t, INPUT_THIN):
+                states(l, why)?
+                portion(l, t, THIN, &.Values(vs.clone()), true, false)?
+        else if why.is_some() && !l.cx().holds_drop(t):
+            states(l, why)?
+            count(l, t, &.Values(vs.clone()), true, false)?
+    if !lent:
+        for r in &fr.referents:
+            why := w.stated(tag.RETAIN, AT_COLD, PART_REFERENT, r.of)
+            states(l, why)?
+            hold(l, r, at, &given[r.of_param]._1)?
+    if !fr.row.is_empty():
+        states(l, w.stated(tag.RETAIN, AT_COLD, PART_ROW, 0))?
+        for k in &fr.counted:
+            address(l, row[*k], false, true)
+        for k in 0..row.len():
+            store(l, at, fr.row[k], row[k])
+    if l.sub != 0:
+        enclosed(w, l, env, &mut given)?
+        match fr.env:
+            .Some(off) => store(l, at, off, env)
+            .None => pass
+    # All that the frame owns is there.
+    one := number(l, 1)
+    for p in &fr.flags:
+        given.push((*p, [one]))
+    for (p, vs) in &given:
+        match l.homes.get(&p).copied():
+            .Some(to) =>
+                l.write(to, 0, l.b.local_ty[usize(p)], vs)?
+                continue
+            .None => pass
+        if l.cells.contains_key(&p):
+            cell.param(l, p, vs)?
+            continue
+        offs := fr.of(p).ok_or("a local of no place")?
+        for k in 0..offs.len():
+            store(l, at, offs[k], vs[k])
+    for (p, offs) in &fr.locals:
+        if l.cells.contains_key(&p):
+            there := cell.place(l, p)
+            store(l, at, offs[0], there)
+    give(l, &[at])
+    made.finish()
+
+# Reads what the closure's code captures from `env` to `given`, with a count of each if
+# the body states one: a body that runs once takes them over.
+fn enclosed(
+    w: &Beside,
+    l: &mut Lower,
+    env: u32,
+    given: &mut List[(u32, List[u32])],
+) -> Result[void, string]:
+    first := given.len()
+    closure.enter(l, env, given)?
+    match w.stated(tag.RETAIN, AT_COLD, PART_CAPTURES, 0):
+        .Some(why) => l.program.because(why)
+        .None => return .Ok(())
+    # Those that are no cells of others were given in their order.
+    let at = first
+    for (p, k) in &captures(&*l.b, l.sub)._0:
+        if k == NONE:
+            at += 1
+            address(l, env, false, true)
+        else if l.b.environments[usize(l.sub)][usize(k)]._1:
+            shared := cell.place(l, p)
+            address(l, shared, true, true)
+        else:
+            vs := given[at]._1.clone()
+            at += 1
+            count(l, l.b.local_ty[usize(p)], &.Values(vs), true, false)?
+    .Ok(())
+
+# Counts the objects that the references in `vs` name and keeps those: each variant
+# test once, those inside another after it.
+fn hold(l: &mut Lower, r: &Referents, at: u32, vs: &List[u32]) -> Result[void, string]:
+    match r.block:
+        .Some((t, off)) =>
+            portion(l, t, REFERENT, &.Values(vs.clone()), true, false)?
+            start := l.address(at)
+            to := l.past(start, off)
+            l.write(to, 0, t, vs)?
+            copy := l.referred(to)
+            store(l, at, r.places[0], copy)
+            return .Ok(())
+        .None => pass
+    let mut on: List[u32] = []
+    for g in &r.guards:
+        v := l.tag_of(&.Values(vs.clone()), &g.discr)?
+        is_ := variant.holds(&mut l.f, v, &g.discr.enc.is_of(g.variant))
+        on.push(
+            match g.parent:
+                .Some(p) => l.two(.And, .I32, on[p], is_)
+                .None => is_
+        )
+    for (guard, value, k) in &r.refs:
+        let after: u32? = match guard:
+            .Some(g) => .Some(only_if(l, on[g]))
+            .None => .None
+        address(l, vs[usize(value)], false, true)
+        store(l, at, r.places[k], vs[usize(value)])
+        match after:
+            .Some(after) => l.place(after)
+            .None => pass
+    .Ok(())
+
+# One count less on the objects that the frame counts for a reference parameter.
+fn let_go(l: &mut Lower, r: &Referents, at: u32) -> Result[void, string]:
+    for off in &r.places:
+        v := load(l, at, l.reference(), *off)
+        after := only_if(l, l.nonzero(v))
+        match r.block:
+            .Some((t, _)) => portion(l, t, REFERENT, &.Mem(v, 0), false, false)?
+            .None => address(l, v, false, false)
+        l.place(after)
+    .Ok(())
+
+# The release.
+
+## What releases a frame: what a body that never ran owns, and then the objects,
+## providers and child that the frame counts. The collector calls it too, to find
+## what a frame that waits refers to.
+pub fn drop(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
+    let mut made = w.lower(program)
+    l := &mut made
+    fr := &w.frame
+    ref_ := l.reference()
+    at := l.param(ref_)
+    # The body released what it owned when it left.
+    left := has(l, at, EXITED)
+    exited := only_if(l, l.is_zero(left))
+    # One that started is only ever traced, never freed.
+    if l.program.on(CHECKED):
+        started := only_if(l, field(l, at, F_STATE))
+        marks := l.given(.Inst(l.program.runtime().marking), &[.I32], &[])[0]
+        freed := only_if(l, l.is_zero(marks))
+        l.stop()
+        l.place(freed)
+        l.place(started)
+    over(l, fr, at)?
+    for p in &fr.owned:
+        # One kept by address is where it lies.
+        let .Some(offs) = fr.of(*p) else:
+            continue
+        vars := match l.cells.get(p).map(fn(c): c.held):
+            .Some(held) => [held]
+            .None => l.local(*p)?
+        for k in 0..offs.len():
+            ty := l.f.vars[usize(vars[k])]
+            l.set(vars[k], load(l, at, ty, offs[k]))
+    match cancel_block(&*w.b, w.root()):
+        .Some(blk) =>
+            l.program.because(R_CANCELLED)
+            l.effects(blk)?
+            l.now = w.root()
+        .None => pass
+    for r in &fr.referents:
+        states(l, w.stated(tag.RELEASE, AT_FRAME_DROP, PART_REFERENT, r.of))?
+        let_go(l, r, at)?
+    l.place(exited)
+    # What a body that waits borrows from its frame outlives it; the poll of one that
+    # completes at once has released it.
+    let mut borrowed: List[(u32, u32)] = []
+    for p in &w.shape.params:
+        match w.stated(tag.RELEASE, AT_FRAME_DROP, PART_LOCAL, *p):
+            .Some(why) =>
+                t := l.b.local_ty[usize(*p)]
+                if l.cx().needs_drop(t):
+                    borrowed.push((*p, why))
+            .None => pass
+    if !borrowed.is_empty():
+        after := if w.ready:
+            left := has(l, at, EXITED)
+            only_if(l, l.is_zero(left))
+        else:
+            NONE
+        for (p, why) in &borrowed:
+            t := l.b.local_ty[usize(p)]
+            l.program.because(why)
+            match fr.of(p):
+                .None =>
+                    from := l.homes[&p]
+                    count(l, t, &.Mem(from, 0), false, false)?
+                .Some(offs) =>
+                    tys := arrives(l, p)?
+                    vs := [for k in 0..offs.len() => load(l, at, tys[k], offs[k])]
+                    count(l, t, &.Values(vs), false, false)?
+        if after != NONE:
+            l.place(after)
+    if !fr.row.is_empty():
+        states(l, w.stated(tag.RELEASE, AT_FRAME_DROP, PART_ROW, 0))?
+        for k in &fr.counted:
+            v := load(l, at, ref_, fr.row[*k])
+            address(l, v, false, false)
+    match w.stated(tag.RELEASE, AT_FRAME_DROP, PART_CHILD, 0):
+        .Some(why) =>
+            l.program.because(why)
+            child := load(l, at, ref_, F_CHILD)
+            after := only_if(l, l.nonzero(child))
+            address(l, child, false, false)
+            l.place(after)
+        .None => pass
+    give(l, &[])
+    made.finish()
+
+# The poll and the cancel.
+
+# Zeros for values of types `tys`.
+fn zeros(l: &mut Lower, tys: &List[Ty]) -> List[u32]:
+    [for t in tys => l.f.number(*t, 0)]
+
+# Has a poll of the frame `at` begin: it answers Pending at once where the runtime says
+# so. The types of the results.
+fn begin(l: &mut Lower, at: u32) -> Result[List[Ty], string]:
+    tys := results(l)?
+    l.f.results = [.I32]
+    l.f.results.extend(tys.clone())
+    waits := l.given(.Helper(Helper.PollCheck), &[.I32], &[at])[0]
+    goes := only_if(l, waits)
+    pending(l, &tys)
+    l.place(goes)
+    mark(l, at, ACTIVE, true)
+    .Ok(tys)
+
+# Answers Pending.
+fn pending(l: &mut Lower, tys: &List[Ty]) -> void:
+    let mut vs = [number(l, 0)]
+    vs.extend(zeros(l, tys))
+    give(l, &vs)
+
+fn answer(l: &mut Lower, vs: &List[u32]) -> void:
+    let mut all = [number(l, 1)]
+    all.extend(vs.clone())
+    give(l, &all)
+
+# Runs the body over the frame `at`, whose arguments that holds: its results, and
+# last the frame that it left in, or 0.
+fn run(w: &Beside, l: &mut Lower, at: u32, tys: &List[Ty]) -> Result[List[u32], string]:
+    let mut args = [at]
+    if l.sub != 0:
+        args.push(null(l))
+    for p in &w.shape.params:
+        tys := arrives(l, *p)?
+        args.extend(zeros(l, &tys))
+    for _ in &w.frame.row:
+        args.push(null(l))
+    let mut all = tys.clone()
+    all.push(l.reference())
+    .Ok(l.given(.Part(w.frame.key, .Body), &all, &args))
+
+## The poll of a frame: the runtime's checks, then the body.
+pub fn poll(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
+    let mut made = w.lower(program)
+    l := &mut made
+    at := l.param(l.reference())
+    tys := begin(l, at)?
+    if w.ready:
+        complete(w, l, at, &tys)?
+        return made.finish()
+    let mut vs = run(w, l, at, &tys)?
+    left := vs.pop().ok_or("a body that gives no frame")?
+    mark(l, at, ACTIVE, false)
+    done := only_if(l, l.nonzero(left))
+    pending(l, &tys)
+    l.place(done)
+    mark(l, at, DONE, true)
+    answer(l, &vs)
+    made.finish()
+
+# Runs a body that completes at once, a plain function of what the frame holds. What
+# it borrows ends here.
+fn complete(w: &Beside, l: &mut Lower, at: u32, tys: &List[Ty]) -> Result[void, string]:
+    fr := &w.frame
+    ref_ := l.reference()
+    # The collector does not enter a frame whose body runs: something that runs inside
+    # may already have marked it.
+    old := field(l, at, F_FLAGS)
+    running := l.two(.And, .I32, old, number(l, RUNNING))
+    mark(l, at, RUNNING, true)
+    over(l, fr, at)?
+    let mut args: List[u32] = []
+    match fr.env:
+        .Some(off) => args.push(load(l, at, ref_, off))
+        .None => pass
+    let mut given: List[List[u32]] = []
+    for p in &w.shape.params:
+        t := l.b.local_ty[usize(*p)]
+        let mut vs: List[u32] = []
+        match fr.of(*p):
+            .None => vs.push(l.homes[p])
+            .Some(offs) =>
+                match l.cells.get(p).map(fn(c): c.held):
+                    # The body takes the value in the cell.
+                    .Some(held) =>
+                        l.set(held, load(l, at, ref_, offs[0]))
+                        there := cell.place(l, *p)
+                        vs = l.load(&.Mem(there, 0), t)?
+                    .None =>
+                        tys := arrives(l, *p)?
+                        vs = [for k in 0..offs.len() => load(l, at, tys[k], offs[k])]
+        args.extend(vs.clone())
+        given.push(vs)
+    for off in &fr.row:
+        args.push(load(l, at, ref_, *off))
+    let vs = l.given(.Part(fr.key, .Body), tys, &args)
+    if l.is_block(l.result)?:
+        # The bytes are the body's, which what runs below writes over.
+        to := l.slot(l.result)?
+        l.write(to, 0, l.result, &vs)?
+        vs = [l.referred(to)]
+    mark(l, at, ACTIVE, false)
+    mark(l, at, DONE | EXITED, true)
+    l.program.because(R_BY_DESIGN)
+    for k in 0..given.len():
+        p := w.shape.params[k]
+        t := w.param_ty(k)
+        moved := w.transferred(l, k) || l.cx().holds_drop(t)
+        if l.cells.contains_key(&p):
+            if moved:
+                # The body took the value: the cell keeps no count.
+                cell.empty(l, p)?
+                cell.start_flags(l, p, false)
+            cell.release(l, p, false)?
+        else if !moved && w.stated(tag.RETAIN, AT_COLD, PART_LOCAL, p).is_some():
+            count(l, t, &.Values(given[k].clone()), false, false)?
+    for r in &fr.referents:
+        states(l, w.stated(tag.RELEASE, AT_EXIT, PART_REFERENT, r.of))?
+        let_go(l, r, at)?
+    rest := has(l, at, ~RUNNING)
+    set_field(l, at, F_FLAGS, l.two(.Or, .I32, rest, running))
+    answer(l, &vs)
+    .Ok(())
+
+## The cancel of a frame: one that never started is only marked, and a started one
+## unwinds until its body leaves by its cancellation. A body that completed after all
+## gives its result up.
+pub fn cancel(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
+    let mut made = w.lower(program)
+    l := &mut made
+    at := l.param(l.reference())
+    tys := results(l)?
+    seen := l.given(.Helper(Helper.CancelEnter), &[.I32], &[])[0]
+    goes := l.given(.Helper(Helper.CancelCheck), &[.I32], &[at])[0]
+    ended := only_if(l, goes)
+    cold := only_if(l, field(l, at, F_STATE))
+    mark(l, at, UNWINDING, true)
+    let mut vs = run(w, l, at, &tys)?
+    left := vs.pop().ok_or("a body that gives no frame")?
+    waits := only_if(l, l.is_zero(left))
+    mark(l, at, UNWINDING, false)
+    t := l.result
+    if l.cx().needs_drop(t):
+        l.program.because(R_CANCELLED)
+        if l.is_block(l.result)?:
+            to := l.slot(l.result)?
+            l.write(to, 0, l.result, &vs)?
+            count(l, l.result, &.Mem(to, 0), false, false)?
+        else:
+            count(l, l.result, &.Values(vs), false, false)?
+    l.place(waits)
+    l.place(cold)
+    l.place(ended)
+    l.call(.Helper(Helper.CancelLeave), &[at, seen])
+    give(l, &[])
+    made.finish()
+
+# A call that a scenario of the runtime's tests holds.
+
+## Its poll answers Pending, and marks the frame when it is `active`.
+pub fn held_poll(w: &Beside, program: &mut dyn Program, active: bool) -> Result[Func, string]:
+    let mut made = w.lower(program)
+    l := &mut made
+    at := l.param(l.reference())
+    tys := results(l)?
+    l.f.results = [.I32]
+    l.f.results.extend(tys.clone())
+    if active:
+        mark(l, at, ACTIVE, true)
+    pending(l, &tys)
+    made.finish()
+
+## Its body gives back its cold frame as a child that waits.
+pub fn held_body(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
+    let mut made = w.lower(program)
+    l := &mut made
+    ref_ := l.reference()
+    from := l.param(ref_)
+    let mut args: List[u32] = if l.sub != 0: [l.param(ref_)] else: []
+    for p in &w.shape.params:
+        args.extend([for t in &arrives(l, *p)? => l.param(*t)])
+    for _ in &w.frame.row:
+        args.push(l.param(ref_))
+    tys := results(l)?
+    l.f.results = tys.clone()
+    l.f.results.push(ref_)
+    at := l.f.var_(ref_)
+    l.set(at, from)
+    has_ := only_if(l, l.is_zero(from))
+    new := l.given(.Inst(w.frame.key), &[ref_], &args)[0]
+    l.set(at, new)
+    l.place(has_)
+    let mut vs = zeros(l, &tys)
+    vs.push(l.get(at))
+    give(l, &vs)
+    made.finish()

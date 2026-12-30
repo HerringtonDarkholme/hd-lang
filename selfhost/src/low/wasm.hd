@@ -30,6 +30,8 @@ pub struct Names:
     pub from: List[u32] = []
     ## What a tool is told of the count that a call is, by its name.
     pub notes: Map[u32, Note] = {}
+    ## Of a call that counts, what it counts and why, for the tools that list counts.
+    pub counts: Map[u32, (string, Reason)] = {}
 
 ## What a count does, to what and why, as
 ## [`Func.note_runtime_count`](pkg.emit.unit.Func) has it.
@@ -92,6 +94,8 @@ enum Step:
     Cold(i: u32)
     # The call just before has a note by this name.
     Noted(name: u32)
+    # A call that counts, by its name.
+    Count(name: u32)
 
 # What is left to write of an operand.
 enum Part:
@@ -959,6 +963,9 @@ impl['a] Writer['a]:
         if f.known[i] & COLD != 0:
             self.out.push(.Cold(u32(i)))
             return
+        if self.names.counts.contains_key(&u32(f.imm[i])):
+            self.out.push(.Count(u32(f.imm[i])))
+            return
         for ins in self.names.of(f.imm[i]):
             self.out.push(
                 .Ins(
@@ -1022,6 +1029,21 @@ impl['a] Writer['a]:
                         note.subject.clone(),
                         note.reason.clone(),
                     )
+                .Count(name) => self.counts(name, code)
+
+    # Writes the call `name`, a count.
+    fn counts(&self, name: u32, code: &mut Code) -> void:
+        let (subject, why) = self.names.counts[&name].clone()
+        from := code.f.body.len()
+        code.f.reason = .Some(why.clone())
+        let action = CountAction.Release
+        for i in self.names.of(u64(name)):
+            match &i:
+                .CallCount(c, _) if c.retain => action = .Retain
+                _ => pass
+            code.push(i)
+        if code.f.origins.is_some():
+            code.f.note_count(from, action, subject, why)
 
     # Calls the function that call `i` names by its slot of the table.
     fn through(&self, i: usize, code: &mut Code) -> void:

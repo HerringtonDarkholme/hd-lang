@@ -29,6 +29,7 @@ use pkg.low.drive.Driven
 use pkg.low.dynamic
 use pkg.low.empty.empty
 use pkg.low.func.{Func, NO_VALUE, OWN, Op, SELDOM, TAIL, Ty}
+use pkg.low.held.Frame
 use pkg.low.loan
 use pkg.low.loan.Loans
 use pkg.low.once
@@ -37,7 +38,7 @@ use pkg.low.own
 use pkg.low.provider
 use pkg.low.refer.refer
 use pkg.low.suspend
-use pkg.low.suspend.{Frame, Machine}
+use pkg.low.suspend.Machine
 use pkg.low.tag_map
 use pkg.low.tail
 use pkg.low.text
@@ -147,6 +148,13 @@ pub trait Program:
     fn on(&self, bit: u32) -> bool
     ## The function `s`, as instruction `i` calls it.
     fn symbol(&mut self, i: u32, s: Sym) -> u32
+    ## The same of a call that counts a value of type `t`, or a reference where that is
+    ## `NONE`, of which it takes `width` values.
+    fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32
+    ## Has the counts from here on be for the reason `why` (`pkg.tir.count`).
+    fn because(&mut self, why: u32) -> void
+    ## Whether the function is written for the machine, and not as Wasm.
+    fn native(&self) -> bool
     ## The function of `std.num` that is the power of two `f64`, the remainder of
     ## them, or the power of two `f32`: 0, 1 or 2.
     fn float_op(&self, which: usize) -> Result[Sym, string]
@@ -310,8 +318,9 @@ pub struct Lower['a]:
     # The labels where the program stops, each with its reason and the
     # instruction that stops it.
     stops: List[(u32, string, u32)] = []
-    # The instruction whose code is written.
+    # The instruction whose code is written, and the type of the value that it counts.
     pub now: u32 = NONE
+    pub counted: u32 = NONE
     pub result: u32
 
 ## The function of a sub-body, besides its code.
@@ -333,15 +342,14 @@ pub struct Shape:
     ## What its frame holds from the start, if it runs over one.
     pub frame: Frame? = .None
 
-## The function of body `b` that `shape` says. A parameter in memory is a reference
-## to it, which its caller keeps as it is while the call runs.
-pub fn lower(
+## The start of a function of body `b`.
+pub fn new_lower['a](
     b: *Body,
     facts: *Facts,
-    program: &mut dyn Program,
+    program: &'a mut dyn Program,
     counting: bool,
     shape: &Shape,
-) -> Result[Func, string]:
+) -> Lower['a]:
     let mut l = Lower {
         b,
         facts,
@@ -354,6 +362,18 @@ pub fn lower(
         targets: b.label_inst.clone().into_iter().collect(),
     }
     l.machine.plan = shape.plan
+    l
+
+## The function of body `b` that `shape` says. A parameter in memory is a reference
+## to it, which its caller keeps as it is while the call runs.
+pub fn lower(
+    b: *Body,
+    facts: *Facts,
+    program: &mut dyn Program,
+    counting: bool,
+    shape: &Shape,
+) -> Result[Func, string]:
+    let mut l = new_lower(b, facts, program, counting, shape)
     match &shape.frame:
         .Some(fr) => return suspend.body(&mut l, shape, fr)
         .None => pass
@@ -417,7 +437,7 @@ impl['a] Counts for Lower['a]:
         &mut self.Build
 
     fn in_place(&self) -> bool:
-        self.program.on(OPTIMIZED) && !self.program.on(CHECKED)
+        self.program.native() && self.program.on(OPTIMIZED) && !self.program.on(CHECKED)
 
     fn holds(&mut self, g: Global, ty: Ty) -> u32:
         self.global(g, ty)
@@ -426,7 +446,9 @@ impl['a] Counts for Lower['a]:
         self.program.runtime().retain
 
     fn count(&mut self, to: Sym, args: &List[u32], retain: bool, of: Of?) -> void:
-        self.call(to, args)
+        symbol := self.program.count(self.now, to, self.counted, args.len(), retain, of)
+        given := [for v in args => self.referred(*v)]
+        _ := self.f.add(.Call, .None, &given, imm=u64(symbol))
 
 impl['a] Lower['a]:
     # The types of the values that a value of type `t` is.
@@ -2043,6 +2065,15 @@ tests:
 
         fn symbol(&mut self, i: u32, s: Sym) -> u32:
             panic("no body here asks for it")
+
+        fn count(&mut self, i: u32, s: Sym, t: u32, width: usize, retain: bool, of: Of?) -> u32:
+            0
+
+        fn because(&mut self, why: u32) -> void:
+            pass
+
+        fn native(&self) -> bool:
+            true
 
         fn runtime(&self) -> Runtime:
             panic("no body here asks for it")
