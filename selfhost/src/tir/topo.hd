@@ -313,6 +313,8 @@ impl Topology:
                 self.is_root[r] = true
         if !again.is_empty():
             self.meet(b, again)
+        # One sub-body and no loop: every instruction (unreachable ones included)
+        # gets sub-body 0, matching `inherit` below; keep both in sync.
         if b.sub_root.len() <= 1 && !has_loop:
             refill(&mut self.sub, n, 0)
             self.work = n
