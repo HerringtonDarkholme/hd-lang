@@ -248,6 +248,15 @@ normins(Fn *fn, Ins *i)
 			i->arg[1] = R;
 			return;
 		}
+	/* twice a float is a sum, which loads no constant */
+	if (i->op == Omul && KBASE(i->cls) == 1)
+	for (n=0; n<2; n++)
+		if (isconbits(fn, i->arg[n], &v)
+		&& v == (i->cls == Kd ? 0x4000000000000000 : 0x40000000)) {
+			i->op = Oadd;
+			i->arg[n] = i->arg[1-n];
+			break;
+		}
 	/* order arg[0] <= arg[1] for
 	 * commutative ops, preferring
 	 * RTmp in arg[0] */
@@ -371,6 +380,47 @@ narrowcmpl(Fn *fn, Blk *b, Ins *i)
 	return R;
 }
 
+/* A truth value's opposite is a comparison with 0, and that of a
+ * comparison is the opposite comparison, but for one that tells which of
+ * two floats is less: with no number, it and its opposite are both 0. */
+static void
+opposite(Fn *fn, Blk *b, Ins *i)
+{
+	static const struct { ushort op, neg; } fp[] = {
+		{Oceqs, Ocnes}, {Ocnes, Oceqs}, {Ocos, Ocuos}, {Ocuos, Ocos},
+		{Oceqd, Ocned}, {Ocned, Oceqd}, {Ocod, Ocuod}, {Ocuod, Ocod},
+	};
+	Ins *d;
+	int op;
+	uint n;
+
+	if (i->op == Oxor && i->cls == Kw && req(i->arg[1], con01[1])
+	&& isw1(fn, i->arg[0])) {
+		i->op = Oceqw;
+		i->arg[1] = CON_Z;
+	}
+	if (i->op != Oceqw || !req(i->arg[1], CON_Z)
+	|| rtype(i->arg[0]) != RTmp)
+		return;
+	d = fn->tmp[i->arg[0].val].def;
+	if (!d)
+		return;
+	op = 0;
+	if (INRANGE(d->op, Ocmpw, Ocmpw1) || INRANGE(d->op, Ocmpl, Ocmpl1))
+		op = cmpwlneg(d->op);
+	for (n=0; n<sizeof fp/sizeof fp[0]; n++)
+		if (d->op == fp[n].op)
+			op = fp[n].neg;
+	if (!op)
+		return;
+	i->op = op;
+	for (n=0; n<2; n++) {
+		i->arg[n] = d->arg[n];
+		if (rtype(i->arg[n]) == RTmp)
+			adduse(&fn->tmp[i->arg[n].val], UIns, b, i);
+	}
+}
+
 static void
 dedupins(Fn *fn, Blk *b, Ins *i)
 {
@@ -380,6 +430,7 @@ dedupins(Fn *fn, Blk *b, Ins *i)
 	normins(fn, i);
 	if (i->op == Onop || pinned_fn(fn, i))
 		return;
+	opposite(fn, b, i);
 
 	/* when sel instructions are inserted
 	 * before gvn, we may want to optimize
@@ -627,6 +678,18 @@ dedupjmp(Fn *fn, Blk *b)
 		b->jmp.arg = jd->arg[0];
 		if (rtype(b->jmp.arg) == RTmp)
 			adduse(&fn->tmp[b->jmp.arg.val], UJmp, b, 0);
+	}
+
+	/* a comparison with 0 is the jump's own */
+	while (cmpeqz(fn, b->jmp.arg, &arg, &cls, &eqval) && cls == Kw
+	&& rtype(arg) == RTmp) {
+		if (eqval) {
+			ps = (Blk*[]){b->s1, b->s2};
+			b->s1 = ps[1];
+			b->s2 = ps[0];
+		}
+		b->jmp.arg = arg;
+		adduse(&fn->tmp[arg.val], UJmp, b, 0);
 	}
 
 	/* collapse trivial/constant jnz to jmp */

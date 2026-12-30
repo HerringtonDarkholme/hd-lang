@@ -1,0 +1,1272 @@
+## The low-level IR to Wasm: the code of a function of [`Func`], which has
+## blocks and values, for a machine that has nested blocks and a stack.
+##
+## The blocks nest as `pkg.low.blocks` lays them out. A value that is read once,
+## in its own block, is left on the stack where it is read, unless what comes
+## between could change what it reads; one that is read more often has a local,
+## which the next value takes after the last read. That is the choice of LLVM's
+## `WebAssemblyRegStackify`, made here in one pass forward: a value waits, as
+## code that is not written yet, until something reads it or would change it.
+##
+## An address is what a reference holds, as the heap starts at 0, and what is
+## added to it is the offset of the access.
+##
+## Cost: O(instructions), with their operands. Each value waits once, and is
+## written once.
+use std.mem.replace
+use pkg.emit.code.{Code, F32, F64, HEAP, I32, I64, V128, vector_load, vector_store}
+use pkg.emit.op
+use pkg.emit.op.{Op as Wasm, mem, plain, with}
+use pkg.emit.unit.{Ins, Site}
+use pkg.low.blocks.{Layout, layout}
+use pkg.low.func.{COLD, Func, NO_VALUE, Op, TAIL, Ty}
+
+## What a function's names stand for: each some instructions of its unit.
+pub struct Names:
+    pub ins: List[Ins] = []
+    ## Where the instructions of each start.
+    pub from: List[u32] = []
+
+impl Names:
+    pub fn add(&mut self, of: List[Ins]) -> u32:
+        self.from.push(u32(self.ins.len()))
+        self.ins.extend(of)
+        u32(self.from.len() - 1)
+
+    pub fn of(&self, name: u64) -> List[Ins]:
+        k := usize(name)
+        end := if k + 1 < self.from.len(): usize(self.from[k + 1]) else: self.ins.len()
+        self.ins.slice(usize(self.from[k]), end)
+
+# What code reads and writes, a bit each: the memory, the instance's variables
+# and the function's own.
+let READS_MEMORY: u8 = 1
+let READS_GLOBALS: u8 = 2
+let READS_VARS: u8 = 4
+let WRITES: u8 = 3
+let CALLS: u8 = 0x1B
+
+fn conflict(a: u8, b: u8) -> bool:
+    let (wa, wb) = (a >> WRITES, b >> WRITES)
+    wa & (b | wb) & 7 != 0 || wb & a & 7 != 0
+
+# What has become of a value: nothing yet; its code waits, by itself or for the
+# value that reads it; or that is written.
+@derive(Eq)
+enum State:
+    Not
+    Waits
+    Taken
+    Held
+
+# An operand: a value and what is added to it, as an address; whether an `I64` is
+# cut to one; and whether an `I32` is made an `I64`, as what one is shifted by.
+@derive(Eq)
+struct Operand:
+    of: u32
+    more: u64 = 0
+    cut: bool = false
+    long: bool = false
+
+# An instruction whose blocks have no depth yet.
+enum Step:
+    Ins(i: Ins)
+    Get(local: u32)
+    Set(local: u32)
+    Tee(local: u32)
+    # A `block`, `loop` or `if`, with the label that a branch to it names.
+    Open(code: u8, label: u32)
+    Br(code: u8, label: u32)
+    # A call `i` that seldom runs.
+    Cold(i: u32)
+
+# What is left to write of an operand.
+enum Part:
+    Value(o: Operand)
+    # What is added to one on the stack.
+    More(o: Operand)
+    # Instruction `i` with its operands, and without.
+    Whole(i: u32)
+    Last(i: u32)
+
+# What is left to write of the blocks: `block`, after which code goes on at
+# `follow`; or an instruction between them.
+enum Task:
+    Block(block: u32, follow: u32)
+    Code(code: u8)
+
+# Where code goes on after what is being written: the function's end, or no
+# place, where it may not come.
+let END: u32 = NO_VALUE
+let NOWHERE: u32 = NO_VALUE - 1
+# The user of a value that several blocks read.
+let MANY: u32 = NO_VALUE - 1
+
+struct Writer['a]:
+    f: &'a Func
+    names: &'a Names
+    l: Layout
+    wide: bool
+    # The value that each is but for what is added to it.
+    root: List[u32]
+    more: List[u64]
+    # Whether something reads or runs it, how often it is still read, and the
+    # block that does, or `MANY`.
+    live: List[bool]
+    left: List[u32]
+    user: List[u32]
+    # The block of each value.
+    home: List[u32]
+    # Whether each read of it is written as one of its variable.
+    again: List[bool]
+    state: List[State]
+    does: List[u8]
+    # The local of each value and variable, and the class of each local.
+    local: List[u32]
+    vars: List[u32]
+    classes: List[u8]
+    free: List[List[u32]]
+    # The values that wait and read memory, the instance's variables or the
+    # function's own; and the one that waits and writes.
+    readers: List[List[u32]]
+    effect: u32 = NO_VALUE
+    # Variables that are a parameter's local from the start on.
+    skips: List[bool]
+    # The local that has the address of the function's bytes, how many they are,
+    # and where each slot is in them.
+    frame: u32 = 0
+    size: u32 = 0
+    slots: List[u32]
+    out: List[Step] = []
+    parts: List[Part] = []
+    tasks: List[Task] = []
+
+## Writes `f`, whose names are `names`, as the code of the function of `code`.
+## The last three of the names are those of the program's stack, its limit and
+## the function that says that it ran out, if `f` has bytes there.
+pub fn write(f: &Func, names: &Names, code: &mut Code) -> void:
+    n := f.op.len()
+    let mut w = Writer {
+        f,
+        names,
+        l: layout(&f.next),
+        wide: code.f.memory64,
+        root: [for i in 0..n => u32(i)],
+        more: List::filled(n, 0),
+        live: List::filled(n, false),
+        left: List::filled(n, 0),
+        user: List::filled(n, NO_VALUE),
+        home: List::filled(n, NO_VALUE),
+        again: List::filled(n, false),
+        state: List::filled(n, State.Not),
+        does: List::filled(n, 0),
+        local: List::filled(n, NO_VALUE),
+        vars: [],
+        classes: code.f.params.clone(),
+        free: [[], [], [], [], []],
+        readers: [[], [], []],
+        skips: List::filled(n, false),
+        slots: List::filled(n, 0),
+    }
+    w.resolve()
+    w.count()
+    w.variables()
+    if w.size > 0:
+        w.enter()
+    w.tasks.push(.Block(0, END))
+    while true:
+        let .Some(task) = w.tasks.pop() else:
+            break
+        match task:
+            .Block(b, follow) => w.block(b, follow)
+            .Code(c) => w.plain(c)
+    w.finish(code)
+
+impl['a] Writer['a]:
+    fn class(&self, ty: Ty) -> u8:
+        match ty:
+            .I32 => I32
+            .I64 => I64
+            .F32 => F32
+            .F64 => F64
+            .V128 => V128
+            .Ptr =>
+                if self.wide: I64 else: I32
+
+    fn class_of(&self, v: u32) -> u8:
+        self.class(self.f.ty[usize(v)].unwrap_or(.I32))
+
+    # Finds what each value is but for what is added to it, which its uses add.
+    fn resolve(&mut self) -> void:
+        f := self.f
+        for b in &self.l.order.clone():
+            for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+                self.home[i] = *b
+                let (from, to) = f.operands(i)
+                if f.op[i] == .RefOf:
+                    self.alias(i, f.args[from], 0)
+                if f.op[i] != .Offset || to - from != 2:
+                    continue
+                let (at, by) = (f.args[from], usize(f.args[from + 1]))
+                if f.op[usize(at)] == .Heap:
+                    if self.wide:
+                        self.alias(i, u32(by), 0)
+                    else if f.op[by] == .WidenU:
+                        self.alias(i, f.args[f.operands(by)._0], 0)
+                else if f.op[by] == .Const && self.more[usize(at)] + f.imm[by] <= 0x7FFF_FFFF:
+                    self.alias(i, at, f.imm[by])
+
+    fn alias(&mut self, i: usize, of: u32, more: u64) -> void:
+        self.root[i] = self.root[usize(of)]
+        self.more[i] = self.more[usize(of)] + more
+
+    fn operand(&self, v: u32) -> Operand:
+        Operand { of: self.root[usize(v)], more: self.more[usize(v)] }
+
+    # The number of bytes or distance `v`, an `I64`, as an address.
+    fn length(&self, v: u32) -> Operand:
+        f := self.f
+        if !self.wide && f.op[usize(v)] == .WidenU:
+            return self.operand(f.args[f.operands(usize(v))._0])
+        Operand { ...self.operand(v), cut: !self.wide }
+
+    # Whether instruction `i` is a test for 0, which takes one operand.
+    fn tests_zero(&self, i: usize) -> bool:
+        f := self.f
+        let (from, to) = f.operands(i)
+        if (f.op[i] != .Equal && f.op[i] != .Unequal) || to - from != 2:
+            return false
+        k := usize(f.args[from + 1])
+        f.op[k] == .Const && f.imm[k] == 0 && self.class_of(u32(k)) <= I64
+
+    # Whether instruction `i` compares a constant with a value, which engines take
+    # the other way around.
+    fn turns(&self, i: usize) -> bool:
+        f := self.f
+        let (from, to) = f.operands(i)
+        (
+            orders(f.op[i])
+            && (f.op[usize(f.args[from])] == .Const && f.op[usize(f.args[to - 1])] != .Const)
+        )
+
+    # The operands of instruction `i`, in the order that Wasm takes them.
+    fn operands(&self, i: usize) -> List[Operand]:
+        f := self.f
+        let (from, to) = f.operands(i)
+        match f.op[i]:
+            .Equal if self.tests_zero(i) => [self.operand(f.args[from])]
+            .Select => [for k in [1usize, 2, 0] => self.operand(f.args[from + k])]
+            .CallValue =>
+                let mut all = [for k in from + 1..to => self.operand(f.args[k])]
+                all.push(self.operand(f.args[from]))
+                all
+            .Offset => [self.operand(f.args[from]), self.length(f.args[from + 1])]
+            .Move =>
+                [
+                    self.operand(f.args[from]),
+                    self.operand(f.args[from + 1]),
+                    self.length(f.args[from + 2]),
+                ]
+            .Fill =>
+                [
+                    self.operand(f.args[from]),
+                    self.operand(f.args[from + 1]),
+                    self.length(f.args[from + 2]),
+                ]
+            .Grow => [self.length(f.args[from])]
+            _ if self.turns(i) => [self.operand(f.args[from + 1]), self.operand(f.args[from])]
+            _ if shifts(f.op[i]) =>
+                by := self.operand(f.args[from + 1])
+                long := self.class_of(u32(i)) == I64 && self.class_of(by.of) == I32
+                [self.operand(f.args[from]), Operand { ...by, long }]
+            _ => [for k in from..to => self.operand(f.args[k])]
+
+    # Whether the value of instruction `v` is written again at each read.
+    fn is_leaf(&self, v: u32) -> bool:
+        match self.f.op[usize(v)]:
+            .Const => self.f.ty[usize(v)] != .Some(.V128)
+            .Param => true
+            .Heap => true
+            .Slot => true
+            .Named =>
+                match self.names.of(self.f.imm[usize(v)]).first_ref():
+                    .Some(.GlobalGet(_)) => false
+                    _ => true
+            _ => self.again[usize(v)]
+
+    # What instruction `i` itself reads and writes.
+    fn effects(&self, i: usize) -> u8:
+        match self.f.op[i]:
+            .LoadS => READS_MEMORY
+            .LoadU => READS_MEMORY
+            .LoadBit => READS_MEMORY
+            .Pages => READS_MEMORY
+            .Named => READS_GLOBALS
+            .Get => READS_VARS
+            .Store => READS_MEMORY << WRITES
+            .Copy => READS_MEMORY << WRITES | READS_MEMORY
+            .Move => READS_MEMORY << WRITES | READS_MEMORY
+            .Fill => READS_MEMORY << WRITES
+            .SetNamed => READS_GLOBALS << WRITES
+            .Set => READS_VARS << WRITES
+            .Poll => 0
+            .Call => CALLS
+            .CallValue => CALLS
+            .Grow => CALLS
+            .Fence => CALLS
+            _ if self.is_atomic(i) => CALLS
+            _ => 0
+
+    fn is_atomic(&self, i: usize) -> bool:
+        match self.f.op[i]:
+            .AtomicLoad => true
+            .AtomicStore => true
+            .AtomicAdd => true
+            .AtomicSub => true
+            .AtomicAnd => true
+            .AtomicOr => true
+            .AtomicXor => true
+            .AtomicSwap => true
+            .AtomicCompare => true
+            _ => false
+
+    fn ends(&self, i: usize) -> bool:
+        match self.f.op[i]:
+            .Jump => true
+            .Branch => true
+            .Return => true
+            .Stop => true
+            _ => false
+
+    # Finds what is read, how often and where, and which reads of a variable may
+    # be written where their value is read.
+    fn count(&mut self) -> void:
+        f := self.f
+        let mut work: List[u32] = []
+        for b in &self.l.order.clone():
+            for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+                if self.effects(i) >> WRITES != 0 || self.ends(i):
+                    self.live[i] = true
+                    work.push(u32(i))
+        while true:
+            let .Some(i) = work.pop() else:
+                break
+            here := self.home[usize(i)]
+            for o in self.operands(usize(i)):
+                v := usize(o.of)
+                self.left[v] += 1
+                self.user[v] = if self.left[v] == 1 || self.user[v] == here: here else: MANY
+                if !self.live[v]:
+                    self.live[v] = true
+                    work.push(o.of)
+        # The last read of each value in its block, and the next change of each
+        # variable from there back.
+        let mut last: List[u32] = List::filled(f.op.len(), 0)
+        let mut set: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+        for b in &self.l.order.clone():
+            let (start, end) = (usize(f.blocks[usize(*b)]), f.block_end(usize(*b)))
+            for i in start..end:
+                if self.live[i]:
+                    for o in self.operands(i):
+                        last[usize(o.of)] = u32(i)
+            for k in start..end:
+                i := end - 1 - (k - start)
+                if f.op[i] == .Set:
+                    set[usize(f.imm[i])] = u32(i)
+                else if f.op[i] == .Get && self.user[i] == *b:
+                    change := set[usize(f.imm[i])]
+                    self.again[i] = change == NO_VALUE || last[i] <= change
+            for i in start..end:
+                if f.op[i] == .Set:
+                    set[usize(f.imm[i])] = NO_VALUE
+
+    # Gives each variable a local. One whose first value is a parameter that
+    # nothing else reads takes its local, and one that starts as 0 has that.
+    fn variables(&mut self) -> void:
+        f := self.f
+        let mut reads: List[u32] = List::filled(f.params.len(), 0)
+        for i in 0..f.op.len():
+            if f.op[i] == .Param:
+                reads[usize(f.imm[i])] += self.left[i]
+            else if f.op[i] == .Slot && self.live[i]:
+                self.slots[i] = self.size
+                self.size += (u32(f.imm[i]) + 7) & ~7
+        self.vars = List::filled(f.vars.len(), NO_VALUE)
+        if !self.l.loops[0]:
+            let mut seen: List[bool] = List::filled(f.vars.len(), false)
+            for i in 0..f.block_end(0):
+                if f.op[i] != .Set && f.op[i] != .Get:
+                    continue
+                x := usize(f.imm[i])
+                if seen[x]:
+                    continue
+                seen[x] = true
+                if f.op[i] == .Get:
+                    continue
+                o := self.operand(f.args[f.operands(i)._0])
+                v := usize(o.of)
+                if o.more != 0:
+                    continue
+                if f.op[v] == .Param && reads[usize(f.imm[v])] == 1:
+                    self.vars[x] = u32(f.imm[v])
+                    self.skips[i] = true
+                else if f.op[v] == .Const && f.imm[v] == 0:
+                    self.skips[i] = true
+        for x in 0..f.vars.len():
+            if self.vars[x] == NO_VALUE:
+                self.vars[x] = self.new_local(self.class(f.vars[x]))
+
+    fn new_local(&mut self, class: u8) -> u32:
+        self.classes.push(class)
+        u32(self.classes.len() - 1)
+
+    fn ins(&mut self, o: Wasm) -> void:
+        self.out.push(.Ins(.Op(o)))
+
+    fn plain(&mut self, code: u8) -> void:
+        self.ins(plain(code))
+
+    # An operation on addresses.
+    fn on_address(&mut self, narrow: u8, wide: u8) -> void:
+        self.plain(if self.wide: wide else: narrow)
+
+    fn address(&mut self, k: u64) -> void:
+        self.ins(if self.wide: with(op.I64_CONST, k) else: with(op.I32_CONST, k & 0xFFFF_FFFF))
+
+    fn all(&mut self, name: usize) -> void:
+        for i in self.names.of(u64(name)):
+            self.out.push(.Ins(i))
+
+    # Takes the bytes of the function on the program's stack, or stops the
+    # program where there are not so many.
+    fn enter(&mut self) -> void:
+        first := self.names.from.len() - 3
+        self.frame = self.new_local(self.class(.Ptr))
+        self.all(first)
+        self.all(first + 1)
+        self.on_address(op.I32_SUB, op.I64_SUB)
+        self.address(u64(self.size))
+        self.on_address(op.I32_LT_U, op.I64_LT_U)
+        self.out.push(.Open(op.IF, NO_VALUE))
+        self.all(first + 2)
+        self.plain(op.UNREACHABLE)
+        self.plain(op.END)
+        self.all(first)
+        self.address(u64(self.size))
+        self.on_address(op.I32_SUB, op.I64_SUB)
+        self.out.push(.Tee(self.frame))
+        self.set_stack()
+
+    fn set_stack(&mut self) -> void:
+        match self.names.of(u64(self.names.from.len() - 3)).first():
+            .Some(.GlobalGet(id)) => self.out.push(.Ins(.GlobalSet(id)))
+            _ => panic("the program's stack is a variable")
+
+    # Gives them back.
+    fn leave(&mut self) -> void:
+        self.out.push(.Get(self.frame))
+        self.address(u64(self.size))
+        self.on_address(op.I32_ADD, op.I64_ADD)
+        self.set_stack()
+
+    # Blocks.
+
+    # Writes the code of `b` and of what comes after it, up to where `follow` is.
+    fn block(&mut self, b: u32, follow: u32) -> void:
+        let next = follow
+        if self.l.loops[usize(b)]:
+            next = self.open(&self.l.after[usize(b)].clone(), next)
+            self.out.push(.Open(op.LOOP, self.back(b)))
+            self.tasks.push(.Code(op.END))
+        next = self.open(&self.l.under[usize(b)].clone(), next)
+        self.code(b, next)
+
+    # Opens a `block` for each of `all`, which come after the code that is
+    # written next and before `follow`; gives the first of them.
+    fn open(&mut self, all: &List[u32], follow: u32) -> u32:
+        let next = follow
+        for k in 0..all.len():
+            b := all[all.len() - 1 - k]
+            self.out.push(.Open(op.BLOCK, b))
+            self.tasks.push(.Block(b, next))
+            self.tasks.push(.Code(op.END))
+            next = b
+        next
+
+    # The label of the start of the loop at `b`.
+    fn back(&self, b: u32) -> u32:
+        u32(self.f.blocks.len()) + b
+
+    # The label that a branch from `b` to `to` names, or `NO_VALUE` where the code
+    # of `to` is written.
+    fn label(&self, b: u32, to: u32) -> u32:
+        if self.l.rank[usize(to)] <= self.l.rank[usize(b)]:
+            self.back(to)
+        else if self.l.placed[usize(to)]:
+            to
+        else:
+            NO_VALUE
+
+    # Goes on from `b` to `to`.
+    fn go(&mut self, b: u32, to: u32, follow: u32) -> void:
+        at := self.label(b, to)
+        if at == NO_VALUE:
+            self.tasks.push(.Block(to, follow))
+        else if at != follow:
+            self.out.push(.Br(op.BR, at))
+
+    # Whether the code of block `b` ends the function.
+    fn is_last(&self, b: u32) -> bool:
+        op := self.f.op[self.f.block_end(usize(b)) - 1]
+        op == .Return || op == .Stop
+
+    fn code(&mut self, b: u32, follow: u32) -> void:
+        f := self.f
+        last := f.block_end(usize(b)) - 1
+        for i in usize(f.blocks[usize(b)])..last:
+            if self.live[i]:
+                self.one(i)
+        let (yes, no) = f.next[usize(b)]
+        match f.op[last]:
+            .Jump => self.go(b, yes, follow)
+            .Stop => self.plain(op.UNREACHABLE)
+            .Return =>
+                self.run(last)
+                if self.size > 0:
+                    self.leave()
+                if !f.results.is_empty() || follow != END:
+                    self.plain(op.RETURN)
+            _ => self.fork(b, last, yes, no, follow)
+
+    # Ends block `b` by its branch `i`.
+    fn fork(&mut self, b: u32, i: usize, yes: u32, no: u32, follow: u32) -> void:
+        let (at_yes, at_no) = (self.label(b, yes), self.label(b, no))
+        on := self.operands(i)[0]
+        _ := self.take(&[on], 0, true)
+        if at_yes != NO_VALUE && at_yes != follow:
+            self.condition(on, false)
+            self.out.push(.Br(op.BR_IF, at_yes))
+            self.go(b, no, follow)
+        else if at_no != NO_VALUE && at_no != follow:
+            self.condition(on, true)
+            self.out.push(.Br(op.BR_IF, at_no))
+            self.go(b, yes, follow)
+        else if at_yes != NO_VALUE && at_no != NO_VALUE:
+            # Both go on after it.
+            self.condition(on, false)
+            self.plain(op.DROP)
+        else:
+            turned := (
+                at_yes != NO_VALUE
+                || (at_no == NO_VALUE && !self.is_last(yes) && self.is_last(no))
+            )
+            self.condition(on, turned)
+            self.out.push(.Open(op.IF, NO_VALUE))
+            let (first, second) = if turned: (no, yes) else: (yes, no)
+            if self.label(b, second) != NO_VALUE:
+                self.tasks.push(.Code(op.END))
+                self.go(b, first, follow)
+            else if self.is_last(first):
+                self.go(b, second, follow)
+                self.tasks.push(.Code(op.END))
+                self.go(b, first, NOWHERE)
+            else:
+                self.tasks.push(.Code(op.END))
+                self.go(b, second, follow)
+                self.tasks.push(.Code(op.ELSE))
+                self.go(b, first, follow)
+
+    # Writes the condition `on`, or its contrary: any number that is not 0 holds.
+    fn condition(&mut self, on: Operand, turned: bool) -> void:
+        f := self.f
+        let (on, turned) = (on, turned)
+        while self.is_code(on.of) && self.tests_zero(usize(on.of)):
+            i := usize(on.of)
+            of := self.operand(f.args[f.operands(i)._0])
+            zero := (f.op[i] == .Equal) != turned
+            if self.class_of(of.of) != I32 || of.more != 0:
+                self.value(of)
+                class := self.class(f.ty[usize(f.args[f.operands(i)._0])].unwrap_or(.I32))
+                if zero:
+                    self.plain(if class == I64: op.I64_EQZ else: op.I32_EQZ)
+                else if class == I64:
+                    self.constant(I64, 0, false)
+                    self.plain(op.I64_NE)
+                return
+            # The branch tests the number itself.
+            turned = zero
+            on = of
+        v := usize(on.of)
+        if turned && self.is_code(on.of):
+            match contrary(f.op[v], self.class_of(f.args[f.operands(v)._0]), self.turns(v)):
+                .Some(code) =>
+                    for x in self.operands(v):
+                        self.value(x)
+                    self.plain(code)
+                    return
+                .None => pass
+        self.value(on)
+        if turned:
+            self.plain(op.I32_EQZ)
+
+    # Values.
+
+    # Instruction `i`: it waits, or it is written now.
+    fn one(&mut self, i: usize) -> void:
+        f := self.f
+        if self.root[i] != u32(i) || self.is_leaf(u32(i)) || self.skips[i] || f.op[i] == .Result:
+            return
+        own := self.effects(i)
+        gives := f.ty[i].is_some()
+        waits := (
+            gives
+            && self.left[i] == 1
+            && self.user[i] == self.home[i]
+            && f.op.get(i + 1) != .Some(.Result)
+        )
+        does := self.take(&self.operands(i), own, !waits || own >> WRITES != 0)
+        self.does[i] = does
+        if waits:
+            self.state[i] = .Waits
+            if does >> WRITES != 0:
+                self.effect = u32(i)
+            else:
+                for k in 0u8..3:
+                    if (does >> k) & 1 != 0:
+                        self.readers[usize(k)].push(u32(i))
+            return
+        self.parts.push(.Whole(u32(i)))
+        self.work()
+        if !gives:
+            return
+        let end = i + 1
+        while f.op.get(end) == .Some(.Result):
+            end += 1
+        for k in 0..end - i:
+            self.hold(u32(end - 1 - k))
+
+    # Has the operands `all` be read by code that itself does `own`: what waits
+    # and must come before that code is written first, if the code is written
+    # `now`. Gives what the whole does.
+    fn take(&mut self, all: &List[Operand], own: u8, now: bool) -> u8:
+        let whole: u8 = 0
+        for o in all:
+            v := usize(o.of)
+            if self.state[v] == .Waits:
+                if o.of == self.effect:
+                    # What is read before it here would come before it.
+                    if conflict(whole, self.does[v]):
+                        self.now(o.of)
+                        continue
+                    self.effect = NO_VALUE
+                self.state[v] = .Taken
+                whole |= self.does[v]
+            else if self.again[v]:
+                whole |= READS_VARS
+        whole |= own
+        if !now:
+            return whole
+        if self.effect != NO_VALUE && conflict(self.does[usize(self.effect)], whole):
+            self.now(self.effect)
+        for k in 0..3:
+            if (own >> (WRITES + k)) & 1 != 0:
+                for v in replace(&mut self.readers[usize(k)], []):
+                    if self.state[usize(v)] == .Waits:
+                        self.now(v)
+        whole
+
+    # Writes the code of `v`, which waits, and holds what it gives.
+    fn now(&mut self, v: u32) -> void:
+        if v == self.effect:
+            self.effect = NO_VALUE
+        else if (
+            self.effect != NO_VALUE
+            && conflict(self.does[usize(self.effect)], self.does[usize(v)])
+        ):
+            self.now(self.effect)
+        self.parts.push(.Whole(v))
+        self.work()
+        self.hold(v)
+
+    # Puts what is on the stack in the local of value `v`, if anything reads it.
+    fn hold(&mut self, v: u32) -> void:
+        at := usize(v)
+        self.state[at] = .Held
+        if self.left[at] == 0:
+            self.plain(op.DROP)
+            return
+        class := self.class_of(v)
+        self.local[at] = match self.free[usize(class)].pop():
+            .Some(l) => l
+            .None => self.new_local(class)
+        self.out.push(.Set(self.local[at]))
+
+    fn is_code(&self, v: u32) -> bool:
+        self.state[usize(v)] == .Waits || self.state[usize(v)] == .Taken
+
+    fn value(&mut self, o: Operand) -> void:
+        self.parts.push(.Value(o))
+        self.work()
+
+    # Writes the operands of `i`, all that come before it.
+    fn run(&mut self, i: usize) -> void:
+        all := self.operands(i)
+        _ := self.take(&all, 0, true)
+        for k in 0..all.len():
+            self.parts.push(.Value(all[all.len() - 1 - k]))
+        self.work()
+
+    fn work(&mut self) -> void:
+        while true:
+            let .Some(part) = self.parts.pop() else:
+                break
+            match part:
+                .Whole(i) =>
+                    all := self.operands(usize(i))
+                    self.parts.push(.Last(i))
+                    # The access adds what its address has more.
+                    adds := !self.is_access(usize(i))
+                    for k in 0..all.len():
+                        o := all[all.len() - 1 - k]
+                        first := k + 1 == all.len()
+                        self.parts.push(
+                            .Value(if first && !adds: Operand { ...o, more: 0 } else: o)
+                        )
+                    if self.f.op[usize(i)] == .Neg && self.class_of(i) <= I64:
+                        self.constant(self.class_of(i), 0, false)
+                .Last(i) => self.operation(usize(i))
+                .Value(o) =>
+                    if o.more != 0 || o.cut || o.long:
+                        self.parts.push(.More(o))
+                    self.read(o)
+                .More(o) =>
+                    if o.cut && self.f.op[usize(o.of)] != .Const:
+                        self.cut()
+                    if o.long && self.f.op[usize(o.of)] != .Const:
+                        self.plain(op.I64_EXTEND_I32_U)
+                    if o.more != 0:
+                        self.address(o.more)
+                        self.on_address(op.I32_ADD, op.I64_ADD)
+
+    # An `I64` on the stack as an `I32`.
+    fn cut(&mut self) -> void:
+        match self.out.last_ref():
+            .Some(.Ins(.Op(o))) if o.code == op.I64_EXTEND_I32_U || o.code == op.I64_EXTEND_I32_S =>
+                _ := self.out.pop()
+            _ => self.plain(op.I32_WRAP_I64)
+
+    # Pushes value `o`, without what is added to it.
+    fn read(&mut self, o: Operand) -> void:
+        f := self.f
+        v := usize(o.of)
+        self.left[v] -= 1
+        if self.state[v] == .Held:
+            self.get(self.local[v], self.left[v] == 0)
+            if self.left[v] == 0 && self.user[v] == self.home[v]:
+                self.free[usize(self.class_of(o.of))].push(self.local[v])
+            return
+        if self.is_code(o.of):
+            self.state[v] = .Held
+            self.parts.push(.Whole(o.of))
+            return
+        match f.op[v]:
+            .Const =>
+                self.constant(if o.long: I64 else: self.class_of(o.of), f.imm[v], o.cut)
+            .Param => self.get(u32(f.imm[v]), false)
+            .Get => self.get(self.vars[usize(f.imm[v])], false)
+            .Heap => self.address(0)
+            .Named => self.all(usize(f.imm[v]))
+            .Slot =>
+                self.out.push(.Get(self.frame))
+                if self.slots[v] != 0:
+                    self.address(u64(self.slots[v]))
+                    self.on_address(op.I32_ADD, op.I64_ADD)
+            _ => panic("ruled out: a value is written before it is read")
+
+    # Pushes local `l`, for the `last` time if nothing reads it again.
+    fn get(&mut self, l: u32, last: bool) -> void:
+        match self.out.last_ref():
+            .Some(.Set(k)) if k == l =>
+                _ := self.out.pop()
+                if !last:
+                    self.out.push(.Tee(l))
+            _ => self.out.push(.Get(l))
+
+    fn constant(&mut self, class: u8, bits: u64, cut: bool) -> void:
+        self.ins(
+            if class == I32 || cut:
+                with(op.I32_CONST, bits & 0xFFFF_FFFF)
+            else if class == I64:
+                with(op.I64_CONST, bits)
+            else if class == F32:
+                with(op.F32_CONST, bits)
+            else if class == F64:
+                with(op.F64_CONST, bits)
+            else:
+                Wasm { code: op.V128_CONST, a: bits, b: bits, simd: 0 }
+        )
+
+    fn is_access(&self, i: usize) -> bool:
+        match self.f.op[i]:
+            .LoadS => true
+            .LoadU => true
+            .LoadBit => true
+            .Store => true
+            _ => false
+
+    # Writes instruction `i`, whose operands are on the stack.
+    fn operation(&mut self, i: usize) -> void:
+        f := self.f
+        let (from, to) = f.operands(i)
+        imm := f.imm[i]
+        class := self.class(f.ty[i].unwrap_or(.I32))
+        # The class of the first operand.
+        of := if to > from: self.class_of(f.args[from]) else: I32
+        size := u32(f.size[i])
+        o := f.op[i]
+        match o:
+            .Const => self.constant(class, imm, false)
+            .Named => self.all(usize(imm))
+            .Get => self.out.push(.Get(self.vars[usize(imm)]))
+            .Set => self.out.push(.Set(self.vars[usize(imm)]))
+            .SetNamed => self.all(usize(imm))
+            .Neg if class <= I64 =>
+                self.plain(if class == I64: op.I64_SUB else: op.I32_SUB)
+            .Narrow => self.cut()
+            .WidenS => self.plain(op.I64_EXTEND_I32_S)
+            .WidenU => self.plain(op.I64_EXTEND_I32_U)
+            .Offset => self.on_address(op.I32_ADD, op.I64_ADD)
+            .LoadS => self.load(class, size, imm + self.more[usize(f.args[from])], true)
+            .LoadU => self.load(class, size, imm + self.more[usize(f.args[from])], false)
+            .LoadBit => self.load(class, size, imm + self.more[usize(f.args[from])], false)
+            .Store =>
+                self.store(
+                    self.class_of(f.args[from + 1]),
+                    size,
+                    imm + self.more[usize(f.args[from])],
+                )
+            .Copy =>
+                self.address(imm)
+                self.ins(with(op.MEMORY_COPY, u64(HEAP)))
+            .Move => self.ins(with(op.MEMORY_COPY, u64(HEAP)))
+            .Fill => self.ins(with(op.MEMORY_FILL, u64(HEAP)))
+            .Pages =>
+                self.ins(with(op.MEMORY_SIZE, u64(HEAP)))
+                if !self.wide:
+                    self.plain(op.I64_EXTEND_I32_U)
+            .Grow =>
+                self.ins(with(op.MEMORY_GROW, u64(HEAP)))
+                if !self.wide:
+                    self.plain(op.I64_EXTEND_I32_S)
+            .Call => self.call(i)
+            .CallValue => self.all(usize(imm))
+            .Poll => pass
+            .Fence => self.plain(op.ATOMIC_FENCE)
+            # The number, and the lane it names, if any.
+            .Vector => self.ins(Wasm { code: op.SIMD, a: imm & 0xFFFF, b: imm >> 16, simd: 0 })
+            .Select => self.plain(op.SELECT)
+            .Equal if self.tests_zero(i) =>
+                self.plain(if of == I64: op.I64_EQZ else: op.I32_EQZ)
+            _ if self.is_atomic(i) =>
+                self.ins(mem(atomic(o, size), imm, size.trailing_zeros(), HEAP))
+            _ if orders(o) => self.plain(order(o, of, self.turns(i), false))
+            _ => self.plain(arithmetic(o, class, of, size))
+
+    fn load(&mut self, class: u8, size: u32, offset: u64, signed: bool) -> void:
+        if class == V128:
+            self.ins(vector_load(size, u32(offset), size.trailing_zeros()))
+            return
+        code := match (class, size, signed):
+            (2, _, _) => op.F32_LOAD
+            (3, _, _) => op.F64_LOAD
+            (_, 1, true) => op.I32_LOAD8_S
+            (_, 1, false) => op.I32_LOAD8_U
+            (_, 2, true) => op.I32_LOAD16_S
+            (_, 2, false) => op.I32_LOAD16_U
+            (_, 8, _) => op.I64_LOAD
+            _ => op.I32_LOAD
+        self.ins(mem(code, offset, size.trailing_zeros(), HEAP))
+        if class == I64 && size < 8:
+            self.plain(if signed: op.I64_EXTEND_I32_S else: op.I64_EXTEND_I32_U)
+
+    fn store(&mut self, class: u8, size: u32, offset: u64) -> void:
+        if class == V128:
+            self.ins(vector_store(size, u32(offset), size.trailing_zeros()))
+            return
+        if class == I64 && size < 8:
+            self.cut()
+        code := match (class, size):
+            (2, _) => op.F32_STORE
+            (3, _) => op.F64_STORE
+            (_, 1) => op.I32_STORE8
+            (_, 2) => op.I32_STORE16
+            (_, 8) => op.I64_STORE
+            _ => op.I32_STORE
+        self.ins(mem(code, offset, size.trailing_zeros(), HEAP))
+
+    # A call. One that seldom runs goes through the table, so that an engine
+    # writes none of its body in place of it.
+    fn call(&mut self, i: usize) -> void:
+        f := self.f
+        if f.known[i] & COLD != 0:
+            self.out.push(.Cold(u32(i)))
+            return
+        for ins in self.names.of(f.imm[i]):
+            self.out.push(
+                .Ins(
+                    match ins:
+                        .Call(to, site) if f.known[i] & TAIL != 0 =>
+                            .Call(to, Site { at: site.at, tail: true })
+                        other => other
+                )
+            )
+
+    # Ends the function: gives each `block` that something leaves its depth, and
+    # each local that something reads its number, those of a class together.
+    fn finish(&mut self, code: &mut Code) -> void:
+        self.unreached()
+        let mut left: List[bool] = List::filled(2 * self.f.blocks.len(), false)
+        let mut used: List[bool] = List::filled(self.classes.len(), false)
+        for s in &self.out:
+            match s:
+                .Br(_, label) => left[usize(label)] = true
+                .Get(l) => used[usize(l)] = true
+                .Set(l) => used[usize(l)] = true
+                .Tee(l) => used[usize(l)] = true
+                _ => pass
+        params := code.f.params.len()
+        let mut number: List[u32] = [for l in 0..self.classes.len() => u32(l)]
+        for class in [I32, I64, F32, F64, V128]:
+            for l in params..self.classes.len():
+                if used[l] && self.classes[l] == class:
+                    number[l] = code.local(class)
+        # The depth of each label's block, and whether each open one is written.
+        let mut depth: List[u32] = List::filled(left.len(), 0)
+        let mut open: List[bool] = []
+        let deep: u32 = 0
+        for s in replace(&mut self.out, []):
+            match s:
+                .Get(l) => code.get(number[usize(l)])
+                .Set(l) => code.set(number[usize(l)])
+                .Tee(l) => code.op1(op.LOCAL_TEE, number[usize(l)])
+                .Open(what, label) =>
+                    written := what == op.IF || left[usize(label)]
+                    open.push(written)
+                    if written:
+                        code.block(what)
+                        if label != NO_VALUE:
+                            depth[usize(label)] = deep
+                        deep += 1
+                .Br(what, label) => code.op1(what, deep - 1 - depth[usize(label)])
+                .Ins(.Op(o)) if o.code == op.END =>
+                    if open.pop() == .Some(true):
+                        deep -= 1
+                        code.op(op.END)
+                .Ins(i) => code.push(i)
+                .Cold(i) => self.through(usize(i), code)
+
+    # Calls the function that call `i` names by its slot of the table.
+    fn through(&self, i: usize, code: &mut Code) -> void:
+        let .Some(.Call(to, _)) = self.names.of(self.f.imm[i]).first() else:
+            panic("a call names a function")
+        let (from, end) = self.f.operands(i)
+        params := [for k in from..end => self.class_of(self.f.args[k])]
+        code.push(.TableSlot(to))
+        code.call_indirect(params, [])
+
+    # The function's end returns what is there, and code that does not come to it
+    # has nothing there.
+    fn unreached(&mut self) -> void:
+        if self.f.results.is_empty():
+            return
+        match self.out.last_ref():
+            .Some(.Ins(.Op(o))) if o.code == op.RETURN => _ := self.out.pop()
+            .Some(.Ins(.Op(o))) if o.code == op.END => self.plain(op.UNREACHABLE)
+            _ => pass
+
+fn orders(o: Op) -> bool:
+    match o:
+        .LessS => true
+        .LessU => true
+        .LessEqualS => true
+        .LessEqualU => true
+        _ => false
+
+# Less, less or equal, greater, and greater or equal, of each class.
+let ORDERS: List[u8] = [
+    op.I32_LT_S,
+    op.I32_LE_S,
+    op.I32_GT_S,
+    op.I32_GE_S,
+    op.I64_LT_S,
+    op.I64_LE_S,
+    op.I64_GT_S,
+    op.I64_GE_S,
+    op.F32_LT,
+    op.F32_LE,
+    op.F32_GT,
+    op.F32_GE,
+    op.F64_LT,
+    op.F64_LE,
+    op.F64_GT,
+    op.F64_GE,
+    op.I32_LT_U,
+    op.I32_LE_U,
+    op.I32_GT_U,
+    op.I32_GE_U,
+    op.I64_LT_U,
+    op.I64_LE_U,
+    op.I64_GT_U,
+    op.I64_GE_U,
+]
+
+# The code of comparison `o` of values of class `of`, or of its `contrary`, with
+# the operands `turned` around.
+fn order(o: Op, of: u8, turned: bool, contrary: bool) -> u8:
+    strict := o == .LessS || o == .LessU
+    unsigned := of <= I64 && (o == .LessU || o == .LessEqualU)
+    let at = usize(of) + (if unsigned: 4 else: 0)
+    greater := turned != contrary
+    equal := strict == contrary
+    ORDERS[at * 4 + (if greater: 2 else: 0) + (if equal: 1 else: 0)]
+
+# The code of the comparison that holds where `o`, of integers of class `of`,
+# does not.
+fn contrary(o: Op, of: u8, turned: bool) -> u8?:
+    if of > I64:
+        return .None
+    match o:
+        .Equal =>
+            .Some(if of == I64: op.I64_NE else: op.I32_NE)
+        .Unequal =>
+            .Some(if of == I64: op.I64_EQ else: op.I32_EQ)
+        _ if orders(o) => .Some(order(o, of, turned, true))
+        _ => .None
+
+fn shifts(o: Op) -> bool:
+    match o:
+        .Shl => true
+        .ShrS => true
+        .ShrU => true
+        .TurnLeft => true
+        .TurnRight => true
+        _ => false
+
+fn atomic(o: Op, size: u32) -> u8:
+    pick := fn(w: u8, l: u8) -> u8:
+        if size == 8: l else: w
+    match o:
+        .AtomicLoad => pick(op.I32_ATOMIC_LOAD, op.I64_ATOMIC_LOAD)
+        .AtomicStore => pick(op.I32_ATOMIC_STORE, op.I64_ATOMIC_STORE)
+        .AtomicAdd => pick(op.I32_ATOMIC_RMW_ADD, op.I64_ATOMIC_RMW_ADD)
+        .AtomicSub => pick(op.I32_ATOMIC_RMW_SUB, op.I64_ATOMIC_RMW_SUB)
+        .AtomicAnd => pick(op.I32_ATOMIC_RMW_AND, op.I64_ATOMIC_RMW_AND)
+        .AtomicOr => pick(op.I32_ATOMIC_RMW_OR, op.I64_ATOMIC_RMW_OR)
+        .AtomicXor => pick(op.I32_ATOMIC_RMW_XOR, op.I64_ATOMIC_RMW_XOR)
+        .AtomicSwap => pick(op.I32_ATOMIC_RMW_XCHG, op.I64_ATOMIC_RMW_XCHG)
+        _ => pick(op.I32_ATOMIC_RMW_CMPXCHG, op.I64_ATOMIC_RMW_CMPXCHG)
+
+# The code of `o`, which gives a value of `class` from ones of class `of`.
+fn arithmetic(o: Op, class: u8, of: u8, size: u32) -> u8:
+    pick := fn(w: u8, l: u8, s: u8, d: u8) -> u8:
+        if of == I32: w else if of == I64: l else if of == F32: s else: d
+    match o:
+        .Add => pick(op.I32_ADD, op.I64_ADD, op.F32_ADD, op.F64_ADD)
+        .Sub => pick(op.I32_SUB, op.I64_SUB, op.F32_SUB, op.F64_SUB)
+        .Mul => pick(op.I32_MUL, op.I64_MUL, op.F32_MUL, op.F64_MUL)
+        .DivS => pick(op.I32_DIV_S, op.I64_DIV_S, op.F32_DIV, op.F64_DIV)
+        .DivU => pick(op.I32_DIV_U, op.I64_DIV_U, op.F32_DIV, op.F64_DIV)
+        .RemS =>
+            if of == I64: op.I64_REM_S else: op.I32_REM_S
+        .RemU =>
+            if of == I64: op.I64_REM_U else: op.I32_REM_U
+        .And =>
+            if of == I64: op.I64_AND else: op.I32_AND
+        .Or =>
+            if of == I64: op.I64_OR else: op.I32_OR
+        .Xor =>
+            if of == I64: op.I64_XOR else: op.I32_XOR
+        .Shl =>
+            if of == I64: op.I64_SHL else: op.I32_SHL
+        .ShrS =>
+            if of == I64: op.I64_SHR_S else: op.I32_SHR_S
+        .ShrU =>
+            if of == I64: op.I64_SHR_U else: op.I32_SHR_U
+        .TurnLeft =>
+            if of == I64: op.I64_ROTL else: op.I32_ROTL
+        .TurnRight =>
+            if of == I64: op.I64_ROTR else: op.I32_ROTR
+        .LeadingZeros =>
+            if of == I64: op.I64_CLZ else: op.I32_CLZ
+        .TrailingZeros =>
+            if of == I64: op.I64_CTZ else: op.I32_CTZ
+        .Ones =>
+            if of == I64: op.I64_POPCNT else: op.I32_POPCNT
+        .Neg =>
+            if of == F32: op.F32_NEG else: op.F64_NEG
+        .Sqrt =>
+            if of == F32: op.F32_SQRT else: op.F64_SQRT
+        .Floor =>
+            if of == F32: op.F32_FLOOR else: op.F64_FLOOR
+        .Ceil =>
+            if of == F32: op.F32_CEIL else: op.F64_CEIL
+        .Truncate =>
+            if of == F32: op.F32_TRUNC else: op.F64_TRUNC
+        .Nearest =>
+            if of == F32: op.F32_NEAREST else: op.F64_NEAREST
+        .Abs =>
+            if of == F32: op.F32_ABS else: op.F64_ABS
+        .CopySign =>
+            if of == F32: op.F32_COPYSIGN else: op.F64_COPYSIGN
+        .Equal => pick(op.I32_EQ, op.I64_EQ, op.F32_EQ, op.F64_EQ)
+        .Unequal => pick(op.I32_NE, op.I64_NE, op.F32_NE, op.F64_NE)
+        .SignOf if class == I32 =>
+            if size == 1: op.I32_EXTEND8_S else: op.I32_EXTEND16_S
+        .FloatOf =>
+            if of == F32: op.F64_PROMOTE_F32 else: op.F32_DEMOTE_F64
+        .BitsOf =>
+            pick(
+                op.F32_REINTERPRET_I32,
+                op.F64_REINTERPRET_I64,
+                op.I32_REINTERPRET_F32,
+                op.I64_REINTERPRET_F64,
+            )
+        .FloatOfS =>
+            match (class == F32, of == I64):
+                (true, true) => op.F32_CONVERT_I64_S
+                (true, false) => op.F32_CONVERT_I32_S
+                (false, true) => op.F64_CONVERT_I64_S
+                (false, false) => op.F64_CONVERT_I32_S
+        .FloatOfU =>
+            match (class == F32, of == I64):
+                (true, true) => op.F32_CONVERT_I64_U
+                (true, false) => op.F32_CONVERT_I32_U
+                (false, true) => op.F64_CONVERT_I64_U
+                (false, false) => op.F64_CONVERT_I32_U
+        .IntOfS =>
+            match (class == I32, of == F64):
+                (true, true) => op.I32_TRUNC_SAT_F64_S
+                (true, false) => op.I32_TRUNC_SAT_F32_S
+                (false, true) => op.I64_TRUNC_SAT_F64_S
+                (false, false) => op.I64_TRUNC_SAT_F32_S
+        .IntOfU =>
+            match (class == I32, of == F64):
+                (true, true) => op.I32_TRUNC_SAT_F64_U
+                (true, false) => op.I32_TRUNC_SAT_F32_U
+                (false, true) => op.I64_TRUNC_SAT_F64_U
+                (false, false) => op.I64_TRUNC_SAT_F32_U
+        # ruled out: no helper asks for these, which take more than one of
+        # Wasm's instructions.
+        _ => panic("no instruction of Wasm's is ${debug(&o)}")
+
+tests:
+    use pkg.emit.code.I32 as WORD
+    use pkg.emit.layout.{Leaf, VAL_V128}
+    use pkg.emit.sym.Helper
+    use pkg.low.runtime.{For, Rt, new_rt}
+    use pkg.wasm_opt.case.text
+    use std.testing.assert_equal
+
+    # A function of `params` words that gives one.
+    fn building(params: usize) -> Rt:
+        new_rt("f", &List::filled(params, WORD), &[WORD], For {})
+
+    fn code_of(b: Rt) -> string:
+        text(&b.finish().main)
+
+    it("a value that is read once is left on the stack, and one read again has a local"):
+        let mut b = building(1)
+        a := b.load(.I32, b.param(0), 4)
+        c := b.pair(.Mul, a, a)
+        b.give(&[b.with(.Add, c, 1)])
+        assert_equal(code_of(b), "get 0; I32Load 4 2 0; tee 1; get 1; I32Mul; i32 1; I32Add")
+
+    it("a value that a store may change is read before it"):
+        let mut b = building(2)
+        a := b.load(.I32, b.param(0), 0)
+        b.store(b.param(0), 0, b.param(1))
+        b.give(&[a])
+        assert_equal(code_of(b), "get 0; I32Load 0 2 0; set 2; get 0; get 1; I32Store 0 2 0; get 2")
+
+    it("eight bytes of a vector are read into both of its halves, and only they are written"):
+        let mut b = building(2)
+        half := Leaf { offset: 4, val: VAL_V128, bytes: 8, signed: false }
+        b.write_leaves(b.param(1), &[half], &b.leaves(b.param(0), 0, &[half]))
+        b.give(&[b.param(0)])
+        assert_equal(
+            code_of(b),
+            "get 1; get 0; I64Load 4 3 0; Simd 18 0; Simd 29 0; I64Store 4 3 0; get 0",
+        )
+
+    it("a variable is read before it changes"):
+        let mut b = building(1)
+        x := b.starts(b.param(0))
+        old := b.get(x)
+        b.set(x, b.with(.Add, old, 1))
+        b.give(&[b.pair(.Mul, old, b.get(x))])
+        # The variable has the parameter's local.
+        assert_equal(code_of(b), "get 0; tee 1; i32 1; I32Add; set 0; get 1; get 0; I32Mul")
+
+    it("both ways of a test are an `if` with an `else`"):
+        let mut b = building(1)
+        x := b.var_(.I32)
+        other := b.then(b.with(.LessU, b.param(0), 9))
+        b.set(x, b.number(1))
+        after := b.otherwise(other)
+        b.set(x, b.number(2))
+        b.place(after)
+        b.give(&[b.get(x)])
+        assert_equal(
+            code_of(b),
+            "get 0; i32 9; I32LtU; If; i32 1; set 1; Else; i32 2; set 1; End; get 1",
+        )
+
+    it("a loop leaves by a branch to its end"):
+        let mut b = building(1)
+        x := b.starts(b.param(0))
+        let (again, done) = (b.label(), b.label())
+        b.place(again)
+        b.leave(b.is_zero(b.get(x)), done)
+        b.set(x, b.with(.Sub, b.get(x), 1))
+        b.jump(again)
+        b.place(done)
+        b.give(&[b.get(x)])
+        assert_equal(
+            code_of(b),
+            "Loop; get 0; If; get 0; i32 1; I32Sub; set 0; Br 1; End; End; get 0",
+        )
+
+    it("a constant that is compared comes last, and a test turns the comparison"):
+        let mut b = building(1)
+        let (most, no) = (b.number(9), b.label())
+        b.leave(b.pair(.LessU, most, b.param(0)), no)
+        b.leave(b.with(.Equal, b.param(0), 3), no)
+        b.give(&[b.number(1)])
+        b.place(no)
+        b.give(&[b.number(2)])
+        assert_equal(
+            code_of(b),
+            "get 0; i32 9; I32LeU; If; get 0; i32 3; I32Ne; If; i32 1; Return; End; End; i32 2",
+        )
+
+    it("a call that seldom runs goes through the table"):
+        let mut b = building(1)
+        b.cold(.ReleaseDrain, &[b.param(0)])
+        b.give(&[b.param(0)])
+        assert_equal(code_of(b), "get 0; slot 0; call_indirect 0; get 0")
+
+    it("a number of another width is what a value is shifted by"):
+        let mut b = building(1)
+        moved := b.pair(.ShrU, b.long(8), b.param(0))
+        b.give(&[b.size_of(moved)])
+        assert_equal(code_of(b), "i64 8; get 0; I64ExtendI32U; I64ShrU; I32WrapI64")
+
+    it("bytes of the function's own are taken from the program's stack and given back"):
+        let mut b = building(1)
+        at := b.room(12)
+        b.store(at, 4, b.param(0))
+        b.give(&[b.load(.I32, at, 4)])
+        let taken = "global.get 0; global.get 1; I32Sub; i32 16; I32LtU; If; call 0; Unreachable; End; "
+        taken = taken + "global.get 0; i32 16; I32Sub; tee 1; global.set 0; "
+        used := "get 1; get 0; I32Store 4 2 0; get 1; I32Load 4 2 0; "
+        assert_equal(code_of(b), taken + used + "get 1; i32 16; I32Add; global.set 0")

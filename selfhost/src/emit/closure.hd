@@ -431,6 +431,29 @@ pub fn leaves(em: &mut Em) -> Result[List[(u32, List[Leaf])], string]:
     let (m, parts) = own_layout(em, em.sub)?
     .Ok([for p in &parts => (p.offset, m.leaves.slice(p.first, p.first + p.count))])
 
+## The captures that the function's code names in place, whose storage row is their
+## field ([`IN_ENVIRONMENT`]).
+pub fn named(em: &Em) -> List[u32]:
+    [for (l, kind) in &em.facts.storage[usize(em.sub)] if kind & STORED_IN == IN_ENVIRONMENT => l]
+
+## Finds the bytes that hold each capture named in place while the function's
+## frame, which outlives its environment, holds its captures.
+pub fn keep_named(em: &mut Em) -> Result[void, string]:
+    for l in named(em):
+        size := memory(em, em.b.local_ty[usize(l)])?.size
+        em.captured[l] = indirect.room(em, size)
+    .Ok(())
+
+## Writes the captures that [`keep_named`] found bytes for, which nothing changes
+## and which count nothing there: the locals have the count.
+pub fn lay_named(em: &mut Em) -> Result[void, string]:
+    for l in named(em):
+        let (base, off) = em.captured[&l]
+        leaves := memory(em, em.b.local_ty[usize(l)])?.leaves.clone()
+        ls := em.local(l)?
+        store_src(em, base, off, &leaves, &.Locals((*ls).clone()))?
+    .Ok(())
+
 ## The `Capture`s and the `EnvTaken` that a closure's code starts with, from the
 ## environment that parameter `env` holds. A suspending body's frame, `env` past
 ## it, holds a count of each.
@@ -439,8 +462,8 @@ pub fn enter(em: &mut Em, env: u32) -> Result[void, string]:
     em.prologue = u32(captures.len()) + (if takes: 1 else: 0)
     fields := leaves(em)?
     let mut in_place: Map[u32, bool] = {}
-    for (l, kind) in &em.facts.storage[usize(em.sub)]:
-        if kind & STORED_IN == IN_ENVIRONMENT:
+    if !em.susp.on:
+        for l in named(em):
             in_place[l] = true
     for (l, k) in &captures:
         if k == NONE:
@@ -451,7 +474,7 @@ pub fn enter(em: &mut Em, env: u32) -> Result[void, string]:
         shared := em.b.environments[usize(em.sub)][usize(k)]._1
         boxed := !shared && em.is_cell(l)
         if in_place.contains_key(&l):
-            em.captured[l] = fields[usize(k)]._0
+            em.captured[l] = (env, fields[usize(k)]._0)
         kept := !shared && em.link.cx.is_block(em.b.local_ty[usize(l)])
         let ls: *List[u32] = if boxed:
             box([for v in &*em.classes_of(em.b.local_ty[usize(l)])? => em.code.local(*v)])

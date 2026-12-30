@@ -69,7 +69,7 @@ pub let BYTE_SEARCHES: u8 = 8
 pub let SHRINK_FRAME: u8 = 9
 ## Locals shared.
 pub let COALESCE: u8 = 10
-## Loop bounds versioned and loops peeled.
+## Loop bounds versioned.
 pub let VERSION_BOUNDS: u8 = 11
 ## Rule 15 across sets: twice, since the local rules after the first
 ## turn a leaf's sets whose last read went into drops, which the
@@ -89,11 +89,10 @@ pub let WIDE_LOWER: u8 = 17
 pub let BULK_LOWER_FILL: u8 = 18
 pub let LOOP_BASES: u8 = 19
 pub let FINAL_BLOCKS: u8 = 20
-pub let FILL: u8 = 21
-pub let ROTATE: u8 = 22
-pub let MIN_MAX: u8 = 23
+pub let ROTATE: u8 = 21
+pub let MIN_MAX: u8 = 22
 ## Marked calls in tail position as `return_call`.
-pub let TAIL_CALLS: u8 = 24
+pub let TAIL_CALLS: u8 = 23
 
 pub struct PhaseInfo:
     pub name: string
@@ -189,7 +188,6 @@ pub let PHASES: List[PhaseInfo] = [
         requires: H_WIDE_LOWERED | H_BULK_LOWERED,
     },
     PhaseInfo { name: "FinalBlocks", segment: G_FINAL, gate: [OPT], requires: H_WIDE_LOWERED },
-    PhaseInfo { name: "Fill", segment: G_FINAL, gate: [OPT], requires: H_WIDE_LOWERED },
     PhaseInfo { name: "Rotate", segment: G_FINAL, gate: [OPT], requires: H_WIDE_LOWERED },
     PhaseInfo { name: "MinMax", segment: G_FINAL, gate: [OPT], requires: H_WIDE_LOWERED },
     PhaseInfo {

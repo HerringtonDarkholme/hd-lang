@@ -1028,72 +1028,16 @@
       end
     end
     ;; 48 |     for i in 0..n:
-    block
-      local.get $t0
-      i32.const 16
-      i32.shr_u
-      i32.const 1
-      i32.add
-      memory.size $heap
-      i32.lt_u
-      if
-        local.get $n
-        local.get $t0
-        i32.load $heap offset=16
-        i32.le_u
-        if
-          block
-            local.get $t3
-            local.get $n
-            i32.ge_u
-            br_if 0
-            local.get $t3
-            local.tee $t2
-            i32.const 1
-            i32.add
-            local.set $t3
-    ;; 49 |         s = s + xs[i]
-            local.get $s
-            local.get $t0
-            i32.load $heap offset=8
-            local.tee $value'1
-            local.get $t2
-            i32.const 8
-            i32.mul
-            i32.add
-            i64.load $heap
-            i64.add
-            local.set $s
-    ;; 48 |     for i in 0..n:
-            loop
-              local.get $t3
-              local.get $n
-              i32.ge_u
-              br_if 1
-              local.get $t3
-              local.tee $t2
-              i32.const 1
-              i32.add
-              local.set $t3
-    ;; 49 |         s = s + xs[i]
-              local.get $s
-              local.get $value'1
-              local.get $t2
-              i32.const 8
-              i32.mul
-              i32.add
-              i64.load $heap
-              i64.add
-              local.set $s
-    ;; 48 |     for i in 0..n:
-              br 0
-            end
-          end
-    ;; (no span)
-          br 2
-    ;; 48 |     for i in 0..n:
-        end
-      end
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $value'1
+    local.get $n
+    local.get $t2
+    i32.le_u
+    if
       block
         loop
           local.get $t3
@@ -1101,23 +1045,47 @@
           i32.ge_u
           br_if 1
           local.get $t3
-          local.tee $t2
+          local.tee $front
           i32.const 1
           i32.add
           local.set $t3
     ;; 49 |         s = s + xs[i]
+          local.get $s
+          local.get $value'1
+          local.get $front
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
+    ;; 48 |     for i in 0..n:
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          local.get $t3
+          local.get $n
+          i32.ge_u
+          br_if 1
+          local.get $t3
+          local.tee $front
+          i32.const 1
+          i32.add
+          local.set $t3
+    ;; 49 |         s = s + xs[i]
+          local.get $front
           local.get $t2
-          local.get $t0
-          i32.load $heap offset=16
           i32.ge_u
           if
             call $rt:panic'3
             unreachable
           end
           local.get $s
-          local.get $t0
-          i32.load $heap offset=8
-          local.get $t2
+          local.get $value'1
+          local.get $front
           i32.const 8
           i32.mul
           i32.add

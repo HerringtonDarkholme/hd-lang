@@ -1,5 +1,8 @@
 pub use self.{
+    blocks,
+    build,
     call,
+    counted,
     func,
     host,
     intrinsic,
@@ -7,10 +10,12 @@ pub use self.{
     lower,
     once,
     program,
+    runtime,
     stored,
     tail,
     text,
     variant,
     vector,
+    wasm,
     wide,
 }

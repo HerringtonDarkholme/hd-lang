@@ -1,0 +1,201 @@
+## An innermost loop's first trip taken out in front of it, so that each load
+## which every trip runs at one address runs once. As LLVM's `LoopPeel`
+## (`peelToTurnInvariantLoadsDereferenceable`): the row `a[i]` of `a[i][k]`
+## is in bounds only once the loop's test and its own check have passed, so
+## no read of it can go before the loop, but the first trip runs both. The
+## copy keeps every check, their order and the exit of a loop that runs no
+## trip, and each load's value stays in a local that the later trips read.
+##
+## The loop writes no memory a reference reaches (`pkg.opt.prove.memory`),
+## so a load gives one value on every trip when its address does: a value from
+## before the loop, a place the loop does not store into, or an operation on
+## such values. A check of one that only the going on arm survives has come out
+## on the first trip, and is a constant in the rest.
+##
+## A loop with a second way out stays, as in LLVM's `canPeel`: a copy of an
+## early successful exit grows the common path and saves no load. A panic is
+## no way out.
+##
+## The copy has locals of its own for those that live inside one trip, as an
+## inlined callee has, so a local stored once still is.
+##
+## Cost: each innermost loop's own instructions are walked three times, and
+## copied once at most: the loops are disjoint, so a body at most doubles.
+## One pass over the body finds the locals that live inside one loop.
+use pkg.opt.prove.facts.{Facts, new_local}
+use pkg.opt.prove.trip.{trip, private, lead, put_before}
+use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_BORROW, READ_COPY, is_const, word}
+use pkg.tir.nest.nest
+use pkg.tir.repeat.regions
+use pkg.tir.splice.{add_inst, push_record}
+use pkg.tir.tag.{BLOCK, BREAK, CALL, CONTINUE, IF, INTRINSIC, I_STR_INDEX, READ, SCOPE, STORE}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, VOID}
+
+## A loop whose first trip is worth a copy: its loads that every trip runs
+## alike, and its tests that come out as they did on the first, each with that
+## outcome.
+pub struct Peel:
+    pub at: u32
+    pub loads: List[u32]
+    pub decided: List[(u32, bool)]
+
+impl Peel:
+    ## Names the instructions as a renumbering of the body does.
+    pub fn renumber(&mut self, new_of: &List[u32]) -> void:
+        self.at = new_of[usize(self.at)]
+        self.loads = [for x in &self.loads => new_of[usize(*x)]]
+        self.decided = [for (x, taken) in &self.decided => (new_of[usize(x)], taken)]
+
+## The loop `l` as one to peel. It holds no other, writes no memory, and
+## `claimed` marks the loads that leave it without a test.
+pub fn plan(p: &Facts, l: u32, claimed: &List[bool]) -> Peel?:
+    b := &p.b
+    rows := p.nest.own(l)
+    let mut t = trip(p, l, &rows)?
+    let mut out = Peel { at: l, loads: [], decided: [] }
+    for x in &rows:
+        k := t.slot(*x)
+        t.fixed[k] = t.gives_one(p, *x)
+        if t.skips(*x):
+            continue
+        if t.fixed[k] && !claimed[usize(*x)] && loads(p, *x):
+            out.loads.push(*x)
+        else if b.tags[usize(*x)] == IF && !is_const(b.a[usize(*x)]) && t.same(p, b.a[usize(*x)]):
+            match t.outcome(p, *x):
+                .Some(taken) => out.decided.push((*x, taken))
+                .None => pass
+    if out.loads.is_empty(): .None else: .Some(out)
+
+# Whether `x` reads memory for a value that a local can hold.
+fn loads(p: &Facts, x: u32) -> bool:
+    b := &p.b
+    i := usize(x)
+    tag := b.tags[i]
+    if tag == READ:
+        if b.b[i] != READ_BORROW && (b.b[i] != READ_COPY || p.cx.tracked(b.ty[i])):
+            return false
+        v := view(b, b.a[i])
+        return match v.root:
+            .Global(_, _) => true
+            .Ptr(_) => true
+            _ => v.has_deref(b)
+    if tag == INTRINSIC:
+        return b.a[i] & 0x7FFF_FFFF == I_STR_INDEX
+    tag == CALL && p.intrinsic(x).starts_with("mem_load_")
+
+## Peels the loops of `plans`, which name instructions of `b`. An error is a
+## region that could not be copied, a malformed body.
+pub fn apply(b: &mut Body, plans: &List[Peel], name: u32) -> Result[void, string]:
+    n := b.len()
+    let mut topo = topology(b)
+    nst := nest(b, &topo)
+    let mut loop_of: List[u32] = List::filled(n, 0)
+    for k in 0..plans.len():
+        for x in nst.own(plans[k].at):
+            loop_of[usize(x)] = word(k) + 1
+    owner := private(b, &loop_of)
+    # The fills are listed in the copies alone.
+    let mut fills: List[List[u32]] = []
+    for plan in plans:
+        let mut mine: List[u32] = []
+        for x in &plan.loads:
+            local := new_local(b, b.ty[usize(*x)], name, b.syn[usize(*x)]) | BARE_LOCAL
+            mine.push(add_inst(b, *x, STORE, (local, *x), VOID))
+            topo.label_of.push(NONE)
+        fills.push(mine)
+    let mut inside: List[Map[u32, u32]] = [for _ in plans => {}]
+    for l in 0..owner.len():
+        k := owner[l]
+        if k != 0 && k != NONE:
+            made := new_local(b, b.local_ty[l], b.local_name[l], b.local_syn[l])
+            b.local_flags[usize(made)] = b.local_flags[l]
+            inside[usize(k) - 1][word(l)] = made
+    copies := regions(b)
+    let mut source = b.clone()
+    # What goes before an instruction of the old body.
+    let mut before: Map[u32, List[u32]] = {}
+    for k in 0..plans.len():
+        plan := &plans[k]
+        rows := with_fills(&mut source, &topo, &nst.own(plan.at), plan, &fills[k])
+        first := word(b.len())
+        copies.append(&source, &topo, &rows, &inside[k], b)?
+        body := b.a[usize(plan.at)]
+        let (trip, rest) = enclose(b, topo.label_of[usize(plan.at)], plan.at, first)
+        before[topo.first[usize(plan.at)]] = trip
+        before[body] = rest
+        for m in 0..plan.loads.len():
+            i := usize(plan.loads[m])
+            b.b[i] = if b.tags[i] == READ: b.b[i] else: READ_COPY
+            b.tags[i] = READ
+            b.a[i] = b.a[usize(fills[k][m])]
+        for (x, taken) in &plan.decided:
+            b.a[usize(x)] = word(b.consts.len()) | CONST_BIT
+            b.consts.push((u32(BOOL), if taken: 1u64 else: 0u64))
+    put_before(b, n, &mut before)?
+    b.forwarded_reads.sort()
+    .Ok(())
+
+# The instructions `rows` of a loop with each load's fill after it, which the
+# block of the load lists in `b` from here on.
+fn with_fills(
+    b: &mut Body,
+    topo: &Topology,
+    rows: &List[u32],
+    plan: &Peel,
+    fills: &List[u32],
+) -> List[u32]:
+    let mut out: List[u32] = List::with_capacity(rows.len() + fills.len())
+    let mut listed: Map[u32, List[u32]] = {}
+    let next: usize = 0
+    for x in rows:
+        if b.tags[usize(*x)] == BLOCK && listed.contains_key(x):
+            # The fills follow their loads, both in the order of the block.
+            mine := &listed[x]
+            let mut members: List[u32] = []
+            let k: usize = 0
+            for m in b.record(b.a[usize(*x)]):
+                members.push(m)
+                if k < mine.len() && b.b[usize(mine[k])] == m:
+                    members.push(mine[k])
+                    k += 1
+            b.a[usize(*x)] = push_record(b, &members)
+        out.push(*x)
+        if next < fills.len() && plan.loads[next] == *x:
+            listed.get_or_insert(topo.blk[usize(*x)], []).push(fills[next])
+            out.push(fills[next])
+            next += 1
+    out
+
+# Makes loop `at` the scope of its first trip, whose copy starts at `first` and
+# ends `b`, and of the loop itself, whose block becomes the scope's. A way out of
+# the copy leaves the scope, and its next trip is the loop. The new instructions
+# that go before the loop's own, and those that go after them.
+fn enclose(b: &mut Body, label: u32, at: u32, first: u32) -> (List[u32], List[u32]):
+    copied := word(b.len() - 1)
+    let mut out = NONE
+    let mut on = NONE
+    for i in usize(first)..b.len():
+        if (b.tags[i] != BREAK && b.tags[i] != CONTINUE) || b.a[i] != label:
+            continue
+        if b.tags[i] == BREAK:
+            if out == NONE:
+                out = word(b.label_inst.len())
+                b.label_inst.push(b.a[usize(at)])
+            b.a[i] = out
+        else:
+            if on == NONE:
+                on = word(b.label_inst.len())
+                b.label_inst.push(copied)
+            b.tags[i] = BREAK
+            b.a[i] = on
+            b.b[i] = NONE
+    let mut copy: List[u32] = [for x in first..copied => x]
+    let mut members = b.record(b.a[usize(copied)])
+    if on != NONE:
+        none := push_record(b, &[])
+        once := add_inst(b, at, SCOPE, (copied, none), VOID)
+        copy.extend([copied, once])
+        members = [copied, once]
+    (copy, lead(b, label, at, &members))

@@ -700,10 +700,9 @@ fn copy(e: &mut Edit, f: &mut Func, s: &Structure, p: &Plan, fast: bool, shift: 
         e.one(if shift == 0: i else: relabel(f, i, fn(d): moved(d, inner, shift)), at)
         at += 1
 
-## Versions each loop of `f` with checks to take out. Appends the position of
-## each checked copy's loop to `fallbacks`, in order, and gives whether
-## anything changed.
-pub fn run(f: &mut Func, fallbacks: &mut List[usize]) -> bool:
+## Versions each loop of `f` with checks to take out. Gives whether anything
+## changed.
+pub fn run(f: &mut Func) -> bool:
     let mut heads: List[usize] = []
     for at in 0..f.body.len():
         if code(&f.body[at]) == op.LOOP:
@@ -734,8 +733,6 @@ pub fn run(f: &mut Func, fallbacks: &mut List[usize]) -> bool:
             e.put(&[ins(op.IF)], p.start, p.start + 2)
             copy(&mut e, f, &s, p, true, 1)
             e.put(&[ins(op.ELSE)], p.start, p.start + 2)
-            # Each copy starts with the exit block, then its loop.
-            fallbacks.push(e.len() + 1)
             copy(&mut e, f, &s, p, false, 1)
             e.put(&[ins(op.END)], p.start, p.start + 2)
         e.skip(p.end)
@@ -757,7 +754,7 @@ tests:
     # A loop of local 2 up to local 0 whose body is `body`.
     fn ran(body: string) -> string:
         let mut f = case(2, 3, "${head()}$body${step()}")
-        if run(&mut f, &mut []): text(&f) else: "stays"
+        if run(&mut f): text(&f) else: "stays"
 
     it("a check of the counter against another length selects a copy without it"):
         one := "${check("get 2")}; get 2; call 1"
@@ -809,7 +806,7 @@ tests:
             f.params = [1, 1]
             f.locals = [1, 1]
             f.memory64 = true
-            if run(&mut f, &mut []): text(&f) else: "stays"
+            if run(&mut f): text(&f) else: "stays"
         assert(ran_wide("${check("get 2")}; get 2; call 1").starts_with("get 0; get 1; I64LeU; If"))
         assert(
             ran_wide("get 2; i32 2; I32Mul; ${check("tee 3")}; get 3; call 1")

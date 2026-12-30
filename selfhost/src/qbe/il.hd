@@ -41,7 +41,6 @@ pub enum Arg:
 let WORDS: u32 = 0x57454251
 let FUNCTION: u32 = 1
 let LABEL: u32 = 1000
-let PHI: u32 = 1001
 let CALL: u32 = 1002
 let BLIT: u32 = 1003
 let LOC: u32 = 1004
@@ -59,6 +58,9 @@ let VECTOR: u32 = 5
 # Whether an instruction has a result, and where its lane is.
 let RESULT: u32 = 1 << 19
 let LANE: u32 = 20
+# What a load has there, `QBE_BIT` and `QBE_FREE` of `vendor/qbe/qbe.h`.
+pub let BIT: u32 = 1
+let FREE: u32 = 2
 # A function of no result.
 let VOID: u32 = 15
 
@@ -224,6 +226,12 @@ impl Il:
     pub fn two(&mut self, to: u32, ty: u8, op: u32, a: Arg, b: Arg) -> void:
         self.lane(to, ty, op, a, b, 0)
 
+    ## A load from `a` that may go if nothing reads what it gives. `more` is
+    ## [`BIT`] for a byte that is 0 or 1, or else 0.
+    pub fn load(&mut self, to: u32, ty: u8, op: u32, a: Arg, more: u32) -> void:
+        self.sets(to, ty, op, (kind(a) << 13) | ((FREE | more) << LANE))
+        self.arg(a)
+
     ## The same for one lane of a vector `a`.
     pub fn lane(&mut self, to: u32, ty: u8, op: u32, a: Arg, b: Arg, lane: u32) -> void:
         self.sets(to, ty, op, (kind(a) << 13) | (kind(b) << 16) | (lane << LANE))
@@ -304,15 +312,6 @@ impl Il:
     ## `to` is the next further result of the call just above.
     pub fn result(&mut self, to: u32, ty: u8) -> void:
         self.sets(to, ty, ops.RESULT, 0)
-
-    ## `to` is the argument beside the block that control comes from.
-    pub fn phi(&mut self, to: u32, ty: u8, a: (u32, Arg), b: (u32, Arg)) -> void:
-        self.sets(to, ty, PHI, 0)
-        self.out.u32(2)
-        for (from, arg) in [a, b]:
-            self.out.u32(from)
-            self.out.u32(kind(arg))
-            self.arg(arg)
 
     pub fn label(&mut self, label: u32) -> void:
         self.out.u32(LABEL | (replace(&mut self.weight, 0) << 10))

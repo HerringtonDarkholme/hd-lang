@@ -148,8 +148,10 @@ void qbe_done(void);
  *
  * An instruction is QBE_INS(op, class, kind, kind, result, lane), then
  * the temporary of its result if result is 1, then the words of its two
- * operands.  A shuffle has the 16 bytes of its mask after them, and
- * atcas the kind and the words of its third operand.  A kind says what an operand is, and thereby its words:
+ * operands.  A load has QBE_BIT for its lane if its byte is 0 or 1, and
+ * QBE_FREE if it may go when unused, though it could trap.  A shuffle has the
+ * 16 bytes of its mask after them, and atcas the kind and the words of its
+ * third operand.  A kind says what an operand is, and thereby its words:
  */
 enum {
 	QBE_NONE, /* there is none */
@@ -159,6 +161,9 @@ enum {
 	QBE_ADDR, /* symbol, offset */
 	QBE_VEC,  /* 128 bits */
 };
+
+#define QBE_BIT 1
+#define QBE_FREE 2
 
 #define QBE_INS(op, cls, a, b, res, lane) \
 	((uint32_t)(op) | (uint32_t)(cls)<<10 | (uint32_t)(a)<<13 \

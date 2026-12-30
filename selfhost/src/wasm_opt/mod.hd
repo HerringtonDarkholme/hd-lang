@@ -123,10 +123,7 @@
 ##     region that some path skips is reserved at that region's start and
 ##     given back at its end, out of every loop, when no frame address
 ##     outlives it (`pkg.wasm_opt.shrink_wrap`);
-## 27. an invariant load that dominates the only backedge of an
-##     innermost read-only loop runs on the first trip. Later trips
-##     reuse its value without speculating past exits (`pkg.wasm_opt.peel`);
-## 28. a local-stack frame whose base never escapes scalar loads and stores
+## 27. a local-stack frame whose base never escapes scalar loads and stores
 ##     of non-overlapping slots becomes Wasm locals, with its prologue and
 ##     restores removed (`pkg.wasm_opt.frame_sroa`).
 ##
@@ -151,7 +148,6 @@ pub use self.{
     encode,
     ends,
     entered,
-    fill,
     fold,
     forward,
     frame,
@@ -169,7 +165,6 @@ pub use self.{
     object,
     operands,
     parts,
-    peel,
     reenter,
     rotate,
     schedule,

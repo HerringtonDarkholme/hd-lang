@@ -123,18 +123,6 @@ pub fn widen(l: &mut Lower, i: u32, a: u32) -> Result[void, string]:
     l.vals[i] = [found.values[0], table]
     .Ok(())
 
-## Notes that `i`, a `&dyn` made from value `made` that it or `user` takes, owns
-## the trait value that it is.
-pub fn own_made(l: &mut Lower, i: u32, made: u32, user: u32) -> void:
-    b := l.b
-    if !l.cx().local_ref(b.ty[usize(i)], true) || made == NONE || is_const(made):
-        return
-    by := l.b.taker(made)
-    if by != user && by != i || l.loans.contains(&made):
-        return
-    if l.cx().holds(b.ty[usize(made)], COUNTED):
-        _ := l.owned_refs.insert(i)
-
 # Types at run time.
 
 ## The address that stands for type `t` when the program runs.

@@ -1,0 +1,214 @@
+## The builder of a function of the low-level IR: its blocks, and the values and
+## the memory that need no name of the program's.
+##
+## Code goes on in one place at a time, as with LLVM's `IRBuilder`, and a label is
+## placed where the code after it goes. [`Lower`](pkg.low.lower) builds the code
+## of a body with it, and [`Rt`](pkg.low.runtime) a function of the runtime.
+##
+## Cost: O(1) an instruction, and what [`Build.settle`] says.
+use pkg.emit.layout.{HEADER, Leaf, outermost}
+use pkg.low.func.{Func, NO_VALUE, Op, Ty}
+use pkg.low.lanes.{EXTRACT, SPLAT}
+use pkg.low.variant.class_ty
+
+pub struct Build:
+    pub f: Func = Func {}
+    ## Whether a reference in memory has 64 bits.
+    pub wasm64: bool
+    ## Whether code may run here: not after what ends a block.
+    pub open: bool = true
+    # The block of each label, once it has one, and whether code goes there.
+    labels: List[u32] = []
+    reached: List[bool] = []
+
+pub fn new_build(wasm64: bool) -> Build:
+    let mut b = Build { wasm64 }
+    _ := b.f.block()
+    b
+
+impl Build:
+    # Control.
+
+    ## A place that code may go to.
+    pub fn label(&mut self) -> u32:
+        self.labels.push(NO_VALUE)
+        self.reached.push(false)
+        u32(self.labels.len() - 1)
+
+    ## Code goes on at `label`, if any goes there.
+    pub fn place(&mut self, label: u32) -> void:
+        self.jump(label)
+        if self.reached[usize(label)]:
+            self.labels[usize(label)] = self.f.block()
+            self.open = true
+
+    pub fn jump(&mut self, label: u32) -> void:
+        if self.open:
+            self.f.jump(label)
+            self.reached[usize(label)] = true
+            self.open = false
+
+    ## Goes to `yes` if `on` is not 0, else to `no`.
+    pub fn branch(&mut self, on: u32, yes: u32, no: u32) -> void:
+        self.f.branch(on, yes, no)
+        self.reached[usize(yes)] = true
+        self.reached[usize(no)] = true
+        self.open = false
+
+    ## Code does not come here.
+    pub fn stop(&mut self) -> void:
+        _ := self.f.add(.Stop, .None, &[])
+        self.open = false
+
+    ## Notes `facts` of instruction `i` ([`Func.known`](pkg.low.func.Func)).
+    pub fn note(&mut self, i: usize, facts: u8) -> void:
+        self.f.known[i] |= facts
+
+    ## Ends the function: the blocks after each are named by their labels up to
+    ## here.
+    ##
+    ## Cost: O(instructions).
+    pub fn settle(&mut self) -> void:
+        for k in 0..self.f.next.len():
+            let (yes, no) = self.f.next[k]
+            self.f.next[k] = (self.block_of(yes), self.block_of(no))
+        self.f.clear_unset()
+
+    fn block_of(&self, label: u32) -> u32:
+        if label == NO_VALUE: label else: self.labels[usize(label)]
+
+    ## What follows runs if `on` is not 0, up to where the label it gives is
+    ## placed.
+    pub fn then(&mut self, on: u32) -> u32:
+        let (go, after) = (self.label(), self.label())
+        self.branch(on, go, after)
+        self.place(go)
+        after
+
+    # Values.
+
+    pub fn var_(&mut self, ty: Ty) -> u32:
+        self.f.var_(ty)
+
+    ## The type of what a reference holds in memory, and of a number of bytes.
+    pub fn reference(&self) -> Ty:
+        if self.wasm64: .I64 else: .I32
+
+    pub fn ty(&self, v: u32) -> Ty:
+        self.f.ty[usize(v)].unwrap_or(.I32)
+
+    pub fn two(&mut self, op: Op, ty: Ty, a: u32, b: u32) -> u32:
+        self.f.add(op, .Some(ty), &[a, b])
+
+    ## `op` of `a` and `b`, of the type of `a`, or an `I32` when it compares them.
+    pub fn pair(&mut self, op: Op, a: u32, b: u32) -> u32:
+        ty := if compares(op): Ty.I32 else: self.ty(a)
+        self.two(op, ty, a, b)
+
+    ## `op` of `a` and the number `k`, whose bits are cut to the type of `a`.
+    pub fn with(&mut self, op: Op, a: u32, k: u64) -> u32:
+        turns := op == .Shl || op == .ShrU || op == .ShrS
+        ty := if turns: Ty.I32 else: self.ty(a)
+        b := self.f.number(ty, if ty == .I32: k & 0xFFFF_FFFF else: k)
+        self.pair(op, a, b)
+
+    ## Whether `v` is 0, an `I32`.
+    pub fn is_zero(&mut self, v: u32) -> u32:
+        self.with(.Equal, v, 0)
+
+    ## Whether `v` is not 0: an `I32` that is not 0 if so.
+    pub fn nonzero(&mut self, v: u32) -> u32:
+        if self.ty(v) == .I32: v else: self.with(.Unequal, v, 0)
+
+    pub fn set(&mut self, var_: u32, v: u32) -> void:
+        _ := self.f.add(.Set, .None, &[v], imm=u64(var_))
+
+    pub fn get(&mut self, var_: u32) -> u32:
+        ty := self.f.vars[usize(var_)]
+        self.f.add(.Get, .Some(ty), &[], imm=u64(var_))
+
+    # Memory.
+
+    ## The machine's address of reference `at`, or `at` if it is one.
+    pub fn address(&mut self, at: u32) -> u32:
+        if self.ty(at) == .Ptr:
+            return at
+        heap := self.f.add(.Heap, .Some(.Ptr), &[])
+        wide := if self.ty(at) == .I32: self.f.add(.WidenU, .Some(.I64), &[at]) else: at
+        self.f.add(.Offset, .Some(.Ptr), &[heap, wide])
+
+    ## What a function is given for value `v`: for an address, a reference.
+    pub fn referred(&mut self, v: u32) -> u32:
+        if self.ty(v) == .Ptr:
+            return self.f.add(.RefOf, .Some(self.reference()), &[v])
+        v
+
+    ## The address or reference `off` bytes past the one `at`.
+    pub fn past(&mut self, at: u32, off: u32) -> u32:
+        if off == 0:
+            return at
+        if self.ty(at) != .Ptr:
+            return self.with(.Add, at, u64(off))
+        by := self.f.number(.I64, u64(off))
+        self.f.add(.Offset, .Some(.Ptr), &[at, by])
+
+    ## The address of the header before the object at address `at`.
+    pub fn header(&mut self, at: u32) -> u32:
+        back := self.f.number(.I64, 0u64.wrapping_sub(u64(HEADER)))
+        self.f.add(.Offset, .Some(.Ptr), &[at, back])
+
+    ## `size` bytes of the function's own: their address.
+    pub fn bytes(&mut self, size: u32, align: u32) -> u32:
+        self.f.add(.Slot, .Some(.Ptr), &[], imm=u64(size), size=u8(align))
+
+    ## Reads leaf `l` of what lies at address `from`. What a piece of a vector below
+    ## 16 bytes has past its own is a copy of them.
+    pub fn load_leaf(&mut self, from: u32, l: &Leaf) -> u32:
+        ty := class_ty(l.val)
+        if ty == .V128 && l.bytes < 16:
+            word := self.f.add(.LoadU, .Some(.I64), &[from], imm=u64(l.offset), size=u8(l.bytes))
+            return self.f.add(.Vector, .Some(.V128), &[word], imm=u64(SPLAT + 3))
+        op := if l.signed: Op.LoadS else: Op.LoadU
+        self.f.add(op, .Some(ty), &[from], imm=u64(l.offset), size=u8(l.bytes))
+
+    ## Writes `v` as leaf `l` of what lies at address `to`, and no bytes but the
+    ## leaf's own.
+    pub fn write_leaf(&mut self, to: u32, l: &Leaf, v: u32) -> void:
+        word := if self.ty(v) == .V128 && l.bytes < 16:
+            self.f.add(.Vector, .Some(.I64), &[v], imm=u64(EXTRACT[3]))
+        else:
+            v
+        _ := self.f.add(.Store, .None, &[to, word], imm=u64(l.offset), size=u8(l.bytes))
+
+    ## Leaf `l` of the value `base` bytes past `at`. A block's is where it lies.
+    pub fn leaf(&mut self, at: u32, base: u32, l: &Leaf) -> u32:
+        if l.is_block():
+            return self.past(at, base + l.offset)
+        from := self.address(at)
+        self.load_leaf(from, &l.after(base))
+
+    ## Writes the values `vs` of `all` at `at`, a block's by its bytes.
+    pub fn write_leaves(&mut self, at: u32, all: &List[Leaf], vs: &List[u32]) -> void:
+        to := self.address(at)
+        for k in outermost(all):
+            l := &all[k]
+            if l.is_block():
+                there := self.past(to, l.offset)
+                self.copy(there, vs[k], l.bytes)
+            else:
+                self.write_leaf(to, l, vs[k])
+
+    ## Copies `size` bytes from `from` to `to`, apart or the same.
+    pub fn copy(&mut self, to: u32, from: u32, size: u32) -> void:
+        let (to, from) = (self.address(to), self.address(from))
+        _ := self.f.add(.Copy, .None, &[to, from], imm=u64(size))
+
+fn compares(op: Op) -> bool:
+    match op:
+        .Equal => true
+        .Unequal => true
+        .LessS => true
+        .LessU => true
+        .LessEqualS => true
+        .LessEqualU => true
+        _ => false

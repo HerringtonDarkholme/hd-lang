@@ -654,6 +654,12 @@ parseimm(int op, Ref *arg, int narg)
 	int64_t v[2];
 	int i, n, nimm, lanes;
 
+	if (op == Oloadub && narg == 2) {
+		if (!isconbits(curf, arg[1], &v[0]) || v[0] != LoadBit)
+			err("loadub takes the constant 1");
+		arg[1] = R;
+		return LoadBit;
+	}
 	lanes = immlanes(op);
 	if (!lanes && op != Ovshuf)
 		return 0;

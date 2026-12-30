@@ -3,6 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
+  (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
@@ -17,7 +18,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $sieve (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $count i32) (local $t3 i32)
+  (func $sieve (param $n i32) (result i32) (local $t2 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $t0 i32) (local $count i32) (local $t3 i32)
     ;; 14 |     let mut flags = [for _ in 0..n => true]
     global.get $stack
     global.get $stack_limit
@@ -95,77 +96,61 @@
       i32.add
       local.set $alignment
     end
-    block
-      local.get $t1
+    i32.const 0
+    local.get $n
+    i32.lt_u
+    if
       local.get $n
+      i64.extend_i32_u
+      i64.const 0
+      i64.sub
+      local.set $jumps
+      i32.const 0
+      local.get $capacity'1
       i32.lt_u
-      local.get $t2
-      i64.extend_i32_u
-      local.get $n
-      local.get $t1
-      i32.sub
-      i64.extend_i32_u
-      i64.add
+      local.get $jumps
       local.get $capacity'1
       i64.extend_i32_u
+      i64.const 0
+      i64.sub
       i64.le_u
       i32.and
-      local.get $t2
-      i64.extend_i32_u
-      local.get $n
-      local.get $t1
-      i32.sub
-      i64.extend_i32_u
-      i64.add
-      local.get $alignment
-      i64.extend_i32_u
-      i64.add
-      memory.size $heap
-      i64.extend_i32_u
-      i64.const 16
-      i64.shl
-      i64.lt_u
-      i32.and
       if
+        local.get $jumps
+        i32.wrap_i64
+        local.set $t1
         local.get $alignment
-        local.get $t2
-        i32.add
         i32.const 1
-        local.get $n
         local.get $t1
-        i32.sub
-        memory.fill $heap
-        local.get $t2
+        call $rt:memory_fill/0/0
         local.get $n
-        local.get $t1
-        i32.sub
-        i32.add
         local.set $t2
-        br 1
       end
+    end
+    block
       loop
-        local.get $t1
+        local.get $t2
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
         local.get $capacity'1
-        local.get $t2
+        local.get $t1
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t2
+          local.get $t1
           i32.sub
           i32.gt_u
           if
             call $rt:panic'3
             unreachable
           end
-          local.get $t2
+          local.get $t1
           i32.const 1
           i32.add
           local.set $capacity'2
@@ -176,7 +161,7 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
+          local.get $t1
           i32.store $heap offset=8
           local.get $t0
           local.get $capacity'2
@@ -189,51 +174,51 @@
           local.set $alignment
         end
         local.get $alignment
-        local.get $t2
+        local.get $t1
         i32.add
         i32.const 1
         i32.store8 $heap
-        local.get $t2
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
         br 0
       end
     end
     ;; 15 |     let i: usize = 2
     i32.const 2
-    local.set $t1
+    local.set $t2
     ;; 16 |     while i * i < n:
     block
       loop
-        local.get $t1
-        local.get $t1
+        local.get $t2
+        local.get $t2
         i32.mul
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
     ;; 17 |         if flags[i]:
-        local.get $t1
         local.get $t2
+        local.get $t1
         i32.ge_u
         if
           call $rt:panic'4
           unreachable
         end
         local.get $alignment
-        local.get $t1
+        local.get $t2
         i32.add
         i32.load8_u $heap
         if
     ;; 18 |             let j = i * i
-          local.get $t1
-          local.get $t1
+          local.get $t2
+          local.get $t2
           i32.mul
           local.set $capacity'2
     ;; 19 |             while j < n:
           local.get $n
-          local.get $t2
+          local.get $t1
           i32.le_u
           if
             block
@@ -251,7 +236,7 @@
                 i32.store8 $heap
     ;; 21 |                 j += i
                 local.get $capacity'2
-                local.get $t1
+                local.get $t2
                 i32.add
                 local.set $capacity'2
     ;; 19 |             while j < n:
@@ -268,7 +253,7 @@
                 br_if 1
     ;; 20 |                 flags[j] = false
                 local.get $capacity'2
-                local.get $t2
+                local.get $t1
                 i32.ge_u
                 if
                   call $rt:panic'4
@@ -281,7 +266,7 @@
                 i32.store8 $heap
     ;; 21 |                 j += i
                 local.get $capacity'2
-                local.get $t1
+                local.get $t2
                 i32.add
                 local.set $capacity'2
     ;; 19 |             while j < n:
@@ -292,10 +277,10 @@
     ;; 17 |         if flags[i]:
         end
     ;; 22 |         i += 1
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 16 |     while i * i < n:
         br 0
       end
@@ -304,7 +289,7 @@
     block
       loop
         local.get $t3
-        local.get $t2
+        local.get $t1
         i32.ge_u
         br_if 1
         local.get $alignment

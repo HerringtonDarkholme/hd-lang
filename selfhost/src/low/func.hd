@@ -120,6 +120,8 @@ pub enum Op:
     ## Reads `size` bytes at an address plus `imm`, and writes them.
     LoadS
     LoadU
+    ## Reads a byte that is 0 or 1, as a bool's is.
+    LoadBit
     Store
     ## Writes at the first address the `imm` bytes at the second. The two are
     ## apart or the same.
@@ -183,6 +185,9 @@ pub let SELDOM: u8 = 2
 pub let TAIL: u8 = 4
 ## The call is of the function itself.
 pub let OWN: u8 = 8
+## The call seldom runs, and the body of what it calls is not written in its
+## place.
+pub let COLD: u8 = 16
 
 pub let NO_VALUE: u32 = 0xFFFF_FFFF
 
@@ -424,6 +429,8 @@ impl Func:
                 count == 2 && ty == .Some(.Ptr) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I64))
             .LoadS => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
             .LoadU => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
+            .LoadBit =>
+                count == 1 && ty == .Some(.I32) && self.is_ty(a, .Some(.Ptr)) && self.size[i] == 1
             .Store => count == 2 && ty.is_none() && self.is_ty(a, .Some(.Ptr))
             .Vector => self.vector(i, at, count)
             .AtomicWait =>
@@ -513,13 +520,34 @@ impl Func:
 # For each block of a graph from block 0, the first and the last number of the
 # blocks it dominates, in an order from 1 where each block's own come together;
 # 0 for a block that nothing reaches.
-#
-# The dominators are those of the Semi-NCA algorithm, which LLVM uses
-# (`GenericDomTreeConstruction.h`): a pass over the graph in the order of a
-# search, with its paths compressed. Here a block of a function that stops the
-# program has an edge from every check, where the iterative algorithm walks to
-# the top for each.
 fn within(next: &List[(u32, u32)]) -> List[(u32, u32)]:
+    let (order, idom) = dominators(next)
+    count := order.len()
+    # How many blocks each dominates, then where its own start.
+    let mut size: List[u32] = List::filled(count, 1)
+    for k in 1..count:
+        w := count - k
+        size[usize(idom[w])] += size[w]
+    let mut out: List[(u32, u32)] = List::filled(next.len(), (0, 0))
+    let mut free: List[u32] = List::filled(count, 0)
+    for w in 0..count:
+        first := if w == 0: 1u32 else: free[usize(idom[w])]
+        if w > 0:
+            free[usize(idom[w])] = first + size[w]
+        free[w] = first + 1
+        out[usize(order[w])] = (first, first + size[w] - 1)
+    out
+
+## The blocks of a graph that a way from block 0 reaches, in the order of a
+## search, and for each the place in that order of the block that dominates it
+## most nearly, which is before its own; 0 for the first.
+##
+## The dominators are those of the Semi-NCA algorithm, which LLVM uses
+## (`GenericDomTreeConstruction.h`): a pass over the graph in the order of a
+## search, with its paths compressed. Here a block of a function that stops the
+## program has an edge from every check, where the iterative algorithm walks to
+## the top for each.
+pub fn dominators(next: &List[(u32, u32)]) -> (List[u32], List[u32]):
     n := next.len()
     let mut into: List[List[u32]] = [for _ in 0..n => []]
     # The search: each block's number, and by number its block and parent.
@@ -562,20 +590,7 @@ fn within(next: &List[(u32, u32)]) -> List[(u32, u32)]:
     for w in 1..count:
         while idom[w] > semi[w]:
             idom[w] = idom[usize(idom[w])]
-    # How many blocks each dominates, then where its own start.
-    let mut size: List[u32] = List::filled(count, 1)
-    for k in 1..count:
-        w := count - k
-        size[usize(idom[w])] += size[w]
-    let mut out: List[(u32, u32)] = List::filled(n, (0, 0))
-    let mut free: List[u32] = List::filled(count, 0)
-    for w in 0..count:
-        first := if w == 0: 1u32 else: free[usize(idom[w])]
-        if w > 0:
-            free[usize(idom[w])] = first + size[w]
-        free[w] = first + 1
-        out[usize(order[w])] = (first, first + size[w] - 1)
-    out
+    (order, idom)
 
 # Has `best[v]` be the block of the least semidominator on the path from `v`
 # up to the blocks numbered below `last`, and the path one step long.
@@ -773,6 +788,19 @@ tests:
             _ := f.add(op, .Some(ty), &args, size=size)
             _ := f.add(.Return, .None, &[])
             assert_equal(f.verify().is_none(), right)
+
+    it("reads a bit as one byte into an i32"):
+        for (ty, size) in [(Ty.I32, 1u8), (Ty.I32, 4), (Ty.I64, 1)]:
+            let mut f = Func {}
+            _ := f.block()
+            at := f.add(.Heap, .Some(.Ptr), &[])
+            _ := f.add(.LoadBit, .Some(ty), &[at], size=size)
+            _ := f.add(.Return, .None, &[])
+            wrong := if ty == .I32 && size == 1:
+                Option.None
+            else:
+                .Some("%1: Op.LoadBit of other types")
+            assert_equal(f.verify(), wrong)
 
     it("counts the heap's pages in 64 bits"):
         for ty in [Ty.I64, Ty.I32]:

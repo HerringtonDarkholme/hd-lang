@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (func $total (param $k i64) (result i64) (local $sum i64) (local $t2 i64) (local $t0 i32) (local $t1 i64)
+  (func $total (param $k i64) (result i64) (local $sum i64) (local $t2 i64) (local $t1 i64) (local $t0 i32)
     ;; 21 |     user := User { name: "ada", age: 36 }
     i32.const 295 ;; &"ada"
     local.set $t0
@@ -10,22 +10,34 @@
     local.set $t1
     ;; 23 |     for _ in 0..k:
     block
-      loop
-        local.get $t2
-        local.get $k
-        i64.ge_s
-        br_if 1
-        local.get $t2
-        i64.const 1
-        i64.add
-        local.set $t2
+      i64.const 0
+      local.get $k
+      i64.ge_s
+      br_if 0
+      i64.const 1
+      local.set $t2
     ;; 24 |         sum = sum + *user.age()
-        local.get $sum
-        local.get $t1
-        i64.add
-        local.set $sum
+      local.get $t1
+      local.set $sum
     ;; 23 |     for _ in 0..k:
-        br 0
+      block
+        loop
+          local.get $t2
+          local.get $k
+          i64.ge_s
+          br_if 1
+          local.get $t2
+          i64.const 1
+          i64.add
+          local.set $t2
+    ;; 24 |         sum = sum + *user.age()
+          local.get $sum
+          local.get $t1
+          i64.add
+          local.set $sum
+    ;; 23 |     for _ in 0..k:
+          br 0
+        end
       end
     end
     local.get $t0
