@@ -206,8 +206,9 @@ fn shaped(h: &Shaped, p: &Program) -> Unit:
             }
             slot.dyn_read(p, target, read, &call)
         .DynTrap(params, results) => slot.dyn_trap(p, params, results)
-        .DynDispatch(_, word, steps, params, results) =>
-            slot.dyn_dispatch(p, word, steps, params, results)
+        .DynDispatch(family, word, steps, params, results) =>
+            only := p.single.get(&(family, word)).map(fn(s): s.clone())
+            slot.dyn_dispatch(p, only, word, steps, params, results)
         .TypeIdOf(parts) => slot.type_id(p, &parts, [])
         .RuntimeType(parts) => slot.type_id(p, &parts, [ptr])
         .TypeInfo(parts) => slot.type_info(p, &parts)

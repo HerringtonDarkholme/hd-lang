@@ -8,27 +8,12 @@
 ##
 ## Cost: the bytes scanned over 16, and at most 15 steps for a string under
 ## 16 bytes.
-use pkg.emit.code.{HEAP, I32, I64, V128}
-use pkg.emit.op
-use pkg.emit.op.Op
+use pkg.emit.code.{I32, I64}
 use pkg.emit.rt.program.Program
-use pkg.emit.rt.write.Asm
 use pkg.emit.unit.Unit
-
-## The Wasm opcodes of the lane instructions.
-let V_LOAD: u32 = 0
-let V_SWIZZLE: u32 = 14
-let V_SPLAT8: u32 = 15
-let V_SPLAT64: u32 = 18
-let V_SET64: u32 = 30
-let V_EQ8: u32 = 35
-let V_LT8: u32 = 38
-let V_AND: u32 = 78
-let V_OR: u32 = 80
-let V_XOR: u32 = 81
-let V_BITS8: u32 = 100
-let V_SHR8: u32 = 109
-let V_SUB8: u32 = 113
+use pkg.low.func.Ty
+use pkg.low.lanes.{AND, BITMASK, CONST, EQ, LT_U8, OR, REPLACE, SHR_U8, SPLAT, SUB, SWIZZLE, XOR}
+use pkg.low.runtime.Rt
 
 ## A 256-bit byte set: byte `b` is bit `b % 64` of word `b / 64`.
 pub type ByteSet = (u64, u64, u64, u64)
@@ -36,24 +21,20 @@ pub type ByteSet = (u64, u64, u64, u64)
 fn word_of(set: &ByteSet, k: usize) -> u64:
     if k == 0: set._0 else if k == 1: set._1 else if k == 2: set._2 else: set._3
 
-fn lanes(f: &mut Asm, code: u32) -> void:
-    f.put(Op { code: op.SIMD, a: u64(code), b: 0, simd: 0 })
+## The result of the lane operation `code`, a `v128`.
+fn lanes(b: &mut Rt, code: u32, args: &List[u32]) -> u32:
+    b.f.add(.Vector, .Some(.V128), args, imm=u64(code))
 
-fn constant(f: &mut Asm, low: u64, high: u64) -> void:
-    f.put(Op { code: op.V128_CONST, a: low, b: high, simd: 0 })
+## The top bit of each lane of `v`, as an `I32`.
+fn bits(b: &mut Rt, v: u32) -> u32:
+    b.f.add(.Vector, .Some(.I32), &[v], imm=u64(BITMASK[0]))
 
-fn every(f: &mut Asm, byte: u32) -> void:
-    word := u64(byte) * 0x0101_0101_0101_0101
-    constant(f, word, word)
+fn constant(b: &mut Rt, low: u64, high: u64) -> u32:
+    halves := [b.long(low), b.long(high)]
+    lanes(b, CONST, &halves)
 
-fn load16(f: &mut Asm) -> void:
-    f.put(Op { code: op.SIMD_MEM, a: 0, b: u64(HEAP) << 32, simd: V_LOAD })
-
-## Pushes the sum of address locals `x` and `y`.
-fn sum(f: &mut Asm, x: u32, y: u32) -> void:
-    f.get(x)
-    f.get(y)
-    f.on_addr(op.I32_ADD)
+fn every(b: &mut Rt, byte: u32) -> u32:
+    b.f.number(.V128, u64(byte) * 0x0101_0101_0101_0101)
 
 ## A test of one byte, in a lane and in a scalar alike: equal to a value;
 ## below a bound with some bits flipped, an aligned block; or in a span.
@@ -128,269 +109,221 @@ fn cover(set: &ByteSet) -> List[Atom]?:
         atoms.push(candidates[best].clone())
     .Some(atoms)
 
-## What a scan looks for, and the locals its tests read.
+## What a scan looks for.
 enum Seek:
-    ## One of the set's bytes, by tests, or by the bit table in its words:
-    ## constants, or parameters 3 to 6 with the table in two `v128` locals.
+    ## One of the set's bytes, by tests, or by the bit table in its words: the
+    ## numbers, and pairs of them as two `v128`s.
     Tests(atoms: List[Atom])
-    Table(set: ByteSet?, low: u32, high: u32)
+    Table(words: List[u32], low: u32, high: u32)
     ## `byte`, whose copies fill `all`.
     Byte(byte: u32, all: u32)
     ## `first` with `last` a `gap` further.
     Pair(first: u32, all_first: u32, last: u32, all_last: u32, gap: u32)
+    ## A byte that is not the one at the same place from address `other`.
+    Unlike(other: u32)
 
-## A forward scan of the string at local `at` from offset local `i`: the
-## candidates end before `limit`, and `len` is a miss's answer.
+## A forward scan of the string at `at` from the offset that variable `i` has:
+## the candidates end before `limit`, and where there is none code goes to `miss`.
 struct Scan:
     at: u32
     i: u32
     limit: u32
-    len: u32
+    miss: u32
     seek: Seek
-    ## Scratch: a lane mask, a byte, and 16 bytes.
-    mask: u32
-    byte: u32
-    v: u32
 
-## Pushes the lanes of the 16 candidates from offset local `from` that
-## match, as a bit mask.
-fn match_lanes(f: &mut Asm, s: &Scan, from: u32) -> void:
-    sum(f, s.at, from)
-    load16(f)
-    match &s.seek:
-        .Byte(_, all) =>
-            f.get(all)
-            lanes(f, V_EQ8)
+fn load16(b: &mut Rt, at: u32, by: u32) -> u32:
+    from := b.pair(.Add, at, by)
+    b.load(.V128, from, 0)
+
+fn load8(b: &mut Rt, at: u32, by: u32) -> u32:
+    from := b.pair(.Add, at, by)
+    b.load_small(.I32, from, 0, 1)
+
+## The lanes of the 16 candidates from offset `from` that match, as a bit
+## mask.
+fn match_lanes(b: &mut Rt, s: &Scan, from: u32) -> u32:
+    v := load16(b, s.at, from)
+    let on = match &s.seek:
+        .Byte(_, all) => lanes(b, EQ[0], &[v, all])
         .Pair(_, all_first, _, all_last, gap) =>
-            f.get(all_first)
-            lanes(f, V_EQ8)
-            sum(f, s.at, from)
-            f.get(gap)
-            f.on_addr(op.I32_ADD)
-            load16(f)
-            f.get(all_last)
-            lanes(f, V_EQ8)
-            lanes(f, V_AND)
+            first := lanes(b, EQ[0], &[v, all_first])
+            to := b.pair(.Add, from, gap)
+            next := load16(b, s.at, to)
+            last := lanes(b, EQ[0], &[next, all_last])
+            lanes(b, AND, &[first, last])
+        .Unlike(other) =>
+            next := load16(b, other, from)
+            same := lanes(b, EQ[0], &[v, next])
+            alike := bits(b, same)
+            return b.with(.Xor, alike, 0xFFFF)
         .Tests(atoms) =>
-            f.set(s.v)
-            for k in 0..atoms.len():
-                f.get(s.v)
-                match atoms[k]:
+            let mut any: u32? = .None
+            for atom in atoms:
+                one := match atom:
                     .Eq(value) =>
-                        every(f, value)
-                        lanes(f, V_EQ8)
+                        k := every(b, value)
+                        lanes(b, EQ[0], &[v, k])
                     .Below(flip, bound) =>
+                        let turned = v
                         if flip != 0:
-                            every(f, flip)
-                            lanes(f, V_XOR)
-                        every(f, bound)
-                        lanes(f, V_LT8)
+                            k := every(b, flip)
+                            turned = lanes(b, XOR, &[v, k])
+                        k := every(b, bound)
+                        lanes(b, LT_U8, &[turned, k])
                     .Span(low, len) =>
-                        every(f, low)
-                        lanes(f, V_SUB8)
-                        every(f, len)
-                        lanes(f, V_LT8)
-                if k > 0:
-                    lanes(f, V_OR)
-            if atoms.is_empty():
-                constant(f, 0, 0)
-        .Table(set, low, high) =>
+                        k := every(b, low)
+                        past := lanes(b, SUB[0], &[v, k])
+                        end := every(b, len)
+                        lanes(b, LT_U8, &[past, end])
+                any = match any:
+                    .Some(before) => .Some(lanes(b, OR, &[before, one]))
+                    .None => .Some(one)
+            match any:
+                .Some(any) => any
+                .None => return b.number(0)
+        .Table(_, low, high) =>
             # The table's byte `b >> 3`, below 16 from the low half: a
             # swizzle past 15 gives 0. Then its bit `1 << (b & 7)`.
-            f.set(s.v)
-            half(f, &set, low, 0)
-            f.get(s.v)
-            f.i32(3)
-            lanes(f, V_SHR8)
-            lanes(f, V_SWIZZLE)
-            half(f, &set, high, 2)
-            f.get(s.v)
-            f.i32(3)
-            lanes(f, V_SHR8)
-            every(f, 16)
-            lanes(f, V_XOR)
-            lanes(f, V_SWIZZLE)
-            lanes(f, V_OR)
-            constant(f, 0x8040_2010_0804_0201, 0x8040_2010_0804_0201)
-            f.get(s.v)
-            every(f, 7)
-            lanes(f, V_AND)
-            lanes(f, V_SWIZZLE)
-            f.tee(s.v)
-            lanes(f, V_AND)
-            f.get(s.v)
-            lanes(f, V_EQ8)
-    lanes(f, V_BITS8)
+            three := b.number(3)
+            place := lanes(b, SHR_U8, &[v, three])
+            below := lanes(b, SWIZZLE, &[low, place])
+            half := every(b, 16)
+            up := lanes(b, XOR, &[place, half])
+            above := lanes(b, SWIZZLE, &[high, up])
+            row := lanes(b, OR, &[below, above])
+            powers := constant(b, 0x8040_2010_0804_0201, 0x8040_2010_0804_0201)
+            seven := every(b, 7)
+            low_bits := lanes(b, AND, &[v, seven])
+            bit := lanes(b, SWIZZLE, &[powers, low_bits])
+            held := lanes(b, AND, &[row, bit])
+            lanes(b, EQ[0], &[held, bit])
+    bits(b, on)
 
-fn half(f: &mut Asm, set: &(ByteSet?), local: u32, k: usize) -> void:
-    match set:
-        .Some(set) => constant(f, word_of(&set, k), word_of(&set, k + 1))
-        .None => f.get(local)
-
-## Pushes whether the one candidate at `i` matches.
-fn match_byte(f: &mut Asm, s: &Scan) -> void:
-    sum(f, s.at, s.i)
-    f.load8(0)
+## Whether the one candidate at offset `i` matches.
+fn match_byte(b: &mut Rt, s: &Scan, i: u32) -> u32:
+    v := load8(b, s.at, i)
     match &s.seek:
-        .Byte(byte, _) =>
-            f.get(byte)
-            f.with_i32(op.I32_AND, 255)
-            f.op(op.I32_EQ)
+        .Byte(byte, _) => b.pair(.Equal, v, byte)
         .Pair(first, _, last, _, gap) =>
-            f.get(first)
-            f.with_i32(op.I32_AND, 255)
-            f.op(op.I32_EQ)
-            sum(f, s.at, s.i)
-            f.get(gap)
-            f.on_addr(op.I32_ADD)
-            f.load8(0)
-            f.get(last)
-            f.with_i32(op.I32_AND, 255)
-            f.op(op.I32_EQ)
-            f.op(op.I32_AND)
+            one := b.pair(.Equal, v, first)
+            to := b.pair(.Add, i, gap)
+            next := load8(b, s.at, to)
+            two := b.pair(.Equal, next, last)
+            b.pair(.And, one, two)
+        .Unlike(other) =>
+            next := load8(b, other, i)
+            b.pair(.Unequal, v, next)
         .Tests(atoms) =>
-            f.set(s.byte)
-            for k in 0..atoms.len():
-                f.get(s.byte)
-                match atoms[k]:
-                    .Eq(value) => f.with_i32(op.I32_EQ, value)
+            let mut any: u32? = .None
+            for atom in atoms:
+                one := match atom:
+                    .Eq(value) => b.with(.Equal, v, u64(value))
                     .Below(flip, bound) =>
-                        if flip != 0:
-                            f.with_i32(op.I32_XOR, flip)
-                        f.with_i32(op.I32_LT_U, bound)
+                        turned := if flip == 0: v else: b.with(.Xor, v, u64(flip))
+                        b.with(.LessU, turned, u64(bound))
                     .Span(low, len) =>
-                        f.with_i32(op.I32_SUB, low)
-                        f.with_i32(op.I32_LT_U, len)
-                if k > 0:
-                    f.op(op.I32_OR)
-            if atoms.is_empty():
-                f.i32(0)
-        .Table(set, _, _) =>
-            # Word `b >> 6`, its high pair first, shifted right by `b`.
-            f.set(s.byte)
-            for k in &[3u32, 2, 1, 0]:
-                match set:
-                    .Some(set) => f.i64(word_of(&set, usize(*k)))
-                    .None => f.get(3 + *k)
-                if *k % 2 == 0:
-                    f.get(s.byte)
-                    f.with_i32(op.I32_AND, 64)
-                    f.op(op.SELECT)
-            f.get(s.byte)
-            f.with_i32(op.I32_AND, 128)
-            f.op(op.SELECT)
-            f.get(s.byte)
-            f.op(op.I64_EXTEND_I32_U)
-            f.op(op.I64_SHR_U)
-            f.op(op.I32_WRAP_I64)
-            f.with_i32(op.I32_AND, 1)
+                        past := b.with(.Sub, v, u64(low))
+                        b.with(.LessU, past, u64(len))
+                any = match any:
+                    .Some(before) => .Some(b.pair(.Or, before, one))
+                    .None => .Some(one)
+            match any:
+                .Some(any) => any
+                .None => b.number(0)
+        .Table(words, _, _) =>
+            # Word `v >> 6`, shifted right by the rest of `v`.
+            odd := b.with(.And, v, 64)
+            high := b.f.add(.Select, .Some(.I64), &[odd, words[3], words[2]])
+            low := b.f.add(.Select, .Some(.I64), &[odd, words[1], words[0]])
+            upper := b.with(.And, v, 128)
+            word := b.f.add(.Select, .Some(.I64), &[upper, high, low])
+            by := b.with(.And, v, 63)
+            down := b.pair(.ShrU, word, by)
+            cut := b.f.add(.Narrow, .Some(.I32), &[down])
+            b.with(.And, cut, 1)
 
-## Returns `i` plus the lowest lane of the mask on the stack, if any.
-fn found(f: &mut Asm, i: u32, mask: u32) -> void:
-    f.tee(mask)
-    f.then()
-    f.get(i)
-    f.get(mask)
-    f.op(op.I32_CTZ)
-    f.widen()
-    f.on_addr(op.I32_ADD)
-    f.give()
-    f.end()
+## Returns `i` plus the lowest lane of `mask`, if it has any.
+fn found(b: &mut Rt, i: u32, mask: u32) -> void:
+    none := b.then(mask)
+    first := b.one(.TrailingZeros, mask)
+    by := b.widen(first)
+    at := b.pair(.Add, i, by)
+    b.give(&[at])
+    b.place(none)
 
-## Opens a loop while 16 of the bytes from `i` to `limit` remain;
-## [`next16`] ends it.
-fn while16(f: &mut Asm, i: u32, limit: u32) -> void:
-    f.open()
-    f.again()
-    f.get(limit)
-    f.get(i)
-    f.on_addr(op.I32_SUB)
-    f.with_addr(op.I32_LT_U, 16)
-    f.br_if(1)
+## Returns `v` if `on` is not 0.
+fn answer_if(b: &mut Rt, on: u32, v: u32) -> void:
+    after := b.then(on)
+    b.give(&[v])
+    b.place(after)
 
-fn next16(f: &mut Asm, i: u32) -> void:
-    f.get(i)
-    f.addr_add(16)
-    f.set(i)
-    f.repeat()
+## Answers by 16 candidates at a time, where so many end before the limit.
+## Code goes on where they do not: `i` is as it was, and below the limit.
+fn by_sixteen(b: &mut Rt, s: &Scan) -> void:
+    let (again, go, rest) = (b.label(), b.label(), b.label())
+    b.place(again)
+    i := b.get(s.i)
+    left := b.pair(.Sub, s.limit, i)
+    few := b.with(.LessU, left, 16)
+    b.branch(few, rest, go)
+    b.place(go)
+    mask := match_lanes(b, s, i)
+    found(b, i, mask)
+    next := b.with(.Add, i, 16)
+    b.set(s.i, next)
+    b.jump(again)
+    b.place(rest)
+    at := b.get(s.i)
+    over := b.pair(.LessEqualU, s.limit, at)
+    b.leave(over, s.miss)
+    # The last 16, but for the lanes before `at`.
+    short := b.label()
+    small := b.with(.LessU, s.limit, 16)
+    b.leave(small, short)
+    from := b.with(.Sub, s.limit, 16)
+    all := match_lanes(b, s, from)
+    end := b.with(.Add, at, 16)
+    seen := b.pair(.Sub, end, s.limit)
+    by := b.narrow(seen)
+    late := b.pair(.ShrU, all, by)
+    found(b, at, late)
+    b.jump(s.miss)
+    b.place(short)
 
-## Shifts the lanes before `i` out of the mask of the last 16 before `limit`.
-fn late_lanes(f: &mut Asm, i: u32, limit: u32) -> void:
-    f.get(i)
-    f.addr_add(16)
-    f.get(limit)
-    f.on_addr(op.I32_SUB)
-    f.narrow()
-    f.op(op.I32_SHR_U)
+## The body of a scan whose `i` is below `limit`, and which gives parameter 1 when
+## nothing matches.
+fn scan(b: &mut Rt, s: &Scan) -> void:
+    by_sixteen(b, s)
+    again := b.label()
+    b.place(again)
+    i := b.get(s.i)
+    on := match_byte(b, s, i)
+    answer_if(b, on, i)
+    next := b.with(.Add, i, 1)
+    b.set(s.i, next)
+    at := b.get(s.i)
+    more := b.pair(.LessU, at, s.limit)
+    b.branch(more, again, s.miss)
+    b.place(s.miss)
+    b.give(&[b.param(1)])
 
-## Returns local `value` when the condition on the stack holds.
-fn answer_if(f: &mut Asm, value: u32) -> void:
-    f.then()
-    f.get(value)
-    f.give()
-    f.end()
+## The low byte of `v`, and 16 of it.
+fn sixteen(b: &mut Rt, v: u32) -> (u32, u32):
+    byte := b.with(.And, v, 255)
+    (byte, lanes(b, SPLAT, &[byte]))
 
-## The body of a scan whose `i` is below `limit`.
-fn scan(f: &mut Asm, s: &Scan) -> void:
-    from := f.local(f.ptr())
-    while16(f, s.i, s.limit)
-    match_lanes(f, s, s.i)
-    found(f, s.i, s.mask)
-    next16(f, s.i)
-    f.get(s.i)
-    f.get(s.limit)
-    f.on_addr(op.I32_GE_U)
-    answer_if(f, s.len)
-    f.get(s.limit)
-    f.with_addr(op.I32_GE_U, 16)
-    f.then()
-    f.get(s.limit)
-    f.with_addr(op.I32_SUB, 16)
-    f.set(from)
-    match_lanes(f, s, from)
-    late_lanes(f, s.i, s.limit)
-    found(f, s.i, s.mask)
-    f.get(s.len)
-    f.give()
-    f.end()
-    f.again()
-    match_byte(f, s)
-    answer_if(f, s.i)
-    f.get(s.i)
-    f.addr_add(1)
-    f.tee(s.i)
-    f.get(s.limit)
-    f.on_addr(op.I32_LT_U)
-    f.br_if(0)
-    f.end()
-    f.get(s.len)
+## Has a scan that starts at or past its end miss, by the label that it gives.
+fn from_end(b: &mut Rt) -> u32:
+    miss := b.label()
+    let (len, from) = (b.param(1), b.param(2))
+    past := b.pair(.LessEqualU, len, from)
+    b.leave(past, miss)
+    miss
 
-fn new_scan(f: &mut Asm, limit: u32, seek: Seek) -> Scan:
-    Scan {
-        at: 0,
-        i: 2,
-        limit,
-        len: 1,
-        seek,
-        mask: f.local(I32),
-        byte: f.local(I32),
-        v: f.local(V128),
-    }
-
-## Fills the lanes of a new local with the byte in local `byte`.
-fn splat(f: &mut Asm, byte: u32) -> u32:
-    all := f.local(V128)
-    f.get(byte)
-    lanes(f, V_SPLAT8)
-    f.set(all)
-    all
-
-## Returns `len` when the scan starts at or past its end.
-fn from_end(f: &mut Asm) -> void:
-    f.get(2)
-    f.get(1)
-    f.on_addr(op.I32_GE_U)
-    answer_if(f, 1)
+## The scan that parameters 0 to 2 state, whose candidates end before `limit`.
+fn new_scan(b: &mut Rt, limit: u32, miss: u32, seek: Seek) -> Scan:
+    from := b.param(2)
+    Scan { at: b.param(0), i: b.starts(from), limit, miss, seek }
 
 ## `rt:bytes_index_set(at, len, from[, words]) -> index`: the first byte at
 ## or after `from` that is in the set, else `len`.
@@ -399,62 +332,62 @@ pub fn index_set(p: &Program, set: ByteSet?) -> Unit:
     let mut params: List[u8] = [ptr, ptr, ptr]
     if set.is_none():
         params.extend([I64, I64, I64, I64])
-    let mut f = p.func("rt:bytes_index_set", params, [ptr])
-    from_end(&mut f)
+    let mut b = p.build("rt:bytes_index_set", params, [ptr])
+    miss := from_end(&mut b)
     atoms := match &set:
         .Some(words) => cover(&words)
         .None => .None
-    let seek: Seek = match atoms:
-        .Some(atoms) => .Tests(atoms)
-        .None =>
-            if set.is_some():
-                .Table(set, 0, 0)
-            else:
-                halves := f.new_locals(&[V128, V128])
-                for k in 0u32..2:
-                    f.get(3 + 2 * k)
-                    lanes(&mut f, V_SPLAT64)
-                    f.get(4 + 2 * k)
-                    f.put(Op { code: op.SIMD, a: u64(V_SET64), b: 1, simd: 0 })
-                    f.set(halves[usize(k)])
-                .Table(.None, halves[0], halves[1])
-    s := new_scan(&mut f, 1, seek)
-    scan(&mut f, &s)
-    f.finish()
+    let seek: Seek = match (atoms, &set):
+        (.Some(atoms), _) => .Tests(atoms)
+        (.None, .Some(set)) =>
+            words := [for k in 0usize..4 => b.long(word_of(&set, k))]
+            low := constant(&mut b, set._0, set._1)
+            .Table(words, low, constant(&mut b, set._2, set._3))
+        (.None, .None) =>
+            words := [for k in 0usize..4 => b.param(3 + k)]
+            low := joined(&mut b, words[0], words[1])
+            high := joined(&mut b, words[2], words[3])
+            .Table(words, low, high)
+    limit := b.param(1)
+    s := new_scan(&mut b, limit, miss, seek)
+    scan(&mut b, &s)
+    b.finish()
+
+## The `v128` of two words.
+fn joined(b: &mut Rt, low: u32, high: u32) -> u32:
+    both := lanes(b, SPLAT + 3, &[low])
+    b.f.add(.Vector, .Some(.V128), &[both, high], imm=u64(REPLACE[3]) | 1 << 16)
 
 ## `rt:bytes_index(at, len, from, byte) -> index`.
 pub fn index(p: &Program) -> Unit:
     ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:bytes_index", [ptr, ptr, ptr, I32], [ptr])
-    from_end(&mut f)
-    all := splat(&mut f, 3)
-    s := new_scan(&mut f, 1, .Byte(3, all))
-    scan(&mut f, &s)
-    f.finish()
+    let mut b = p.build("rt:bytes_index", [ptr, ptr, ptr, I32], [ptr])
+    miss := from_end(&mut b)
+    given := b.param(3)
+    let (byte, all) = sixteen(&mut b, given)
+    limit := b.param(1)
+    s := new_scan(&mut b, limit, miss, .Byte(byte, all))
+    scan(&mut b, &s)
+    b.finish()
 
 ## `rt:bytes_index_pair(at, len, from, first, last, gap) -> index`: the first
 ## `i` at or after `from`, with `i + gap` below `len`, whose byte is `first`
 ## and the one `gap` further `last`; else `len`.
 pub fn index_pair(p: &Program) -> Unit:
     ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:bytes_index_pair", [ptr, ptr, ptr, I32, I32, ptr], [ptr])
-    limit := f.local(ptr)
-    from_end(&mut f)
-    f.get(5)
-    f.get(1)
-    f.get(2)
-    f.on_addr(op.I32_SUB)
-    f.on_addr(op.I32_GE_U)
-    answer_if(&mut f, 1)
-    f.get(1)
-    f.get(5)
-    f.on_addr(op.I32_SUB)
-    f.set(limit)
-    first := splat(&mut f, 3)
-    last := splat(&mut f, 4)
-    s := new_scan(&mut f, limit, .Pair(3, first, 4, last, 5))
-    scan(&mut f, &s)
-    f.finish()
+    let mut b = p.build("rt:bytes_index_pair", [ptr, ptr, ptr, I32, I32, ptr], [ptr])
+    miss := from_end(&mut b)
+    let (len, from, gap) = (b.param(1), b.param(2), b.param(5))
+    left := b.pair(.Sub, len, from)
+    past := b.pair(.LessEqualU, left, gap)
+    b.leave(past, miss)
+    limit := b.pair(.Sub, len, gap)
+    let (one, two) = (b.param(3), b.param(4))
+    let (first, all_first) = sixteen(&mut b, one)
+    let (last, all_last) = sixteen(&mut b, two)
+    s := new_scan(&mut b, limit, miss, .Pair(first, all_first, last, all_last, gap))
+    scan(&mut b, &s)
+    b.finish()
 
 ## `rt:bytes_mismatch(left, left_len, right, right_len) -> index`: the first
 ## offset where the two differ, else the shorter length. 8 to 15 bytes are
@@ -462,100 +395,48 @@ pub fn index_pair(p: &Program) -> Unit:
 ## by the first. 4 to 7 are two words of 4, and fewer go byte by byte.
 pub fn mismatch(p: &Program) -> Unit:
     ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:bytes_mismatch", [ptr, ptr, ptr, ptr], [ptr])
-    n := f.local(ptr)
-    i := f.local(ptr)
-    from := f.local(ptr)
-    mask := f.local(I32)
-    long := f.local(I64)
-    f.get(1)
-    f.get(3)
-    f.get(1)
-    f.get(3)
-    f.on_addr(op.I32_LT_U)
-    f.op(op.SELECT)
-    f.set(n)
-    while16(&mut f, i, n)
-    unlike16(&mut f, i)
-    found(&mut f, i, mask)
-    next16(&mut f, i)
-    f.get(i)
-    f.get(n)
-    f.on_addr(op.I32_GE_U)
-    answer_if(&mut f, n)
-    f.get(n)
-    f.with_addr(op.I32_GE_U, 16)
-    f.then()
-    f.get(n)
-    f.with_addr(op.I32_SUB, 16)
-    f.set(from)
-    unlike16(&mut f, from)
-    late_lanes(&mut f, i, n)
-    found(&mut f, i, mask)
-    f.get(n)
-    f.give()
-    f.end()
-    # `i` is 0 here: the string has fewer than 16 bytes.
-    for size in &[8u32, 4]:
-        wide := *size == 8
-        held := if wide: long else: mask
-        f.get(n)
-        f.with_addr(op.I32_GE_U, *size)
-        f.then()
-        let parts: List[u32] = [i, from]
-        for k in 0..2:
-            if k == 1:
-                f.get(n)
-                f.with_addr(op.I32_SUB, *size)
-                f.set(from)
-            for side in &[0u32, 2]:
-                sum(&mut f, *side, parts[k])
-                f.at(if wide: op.I64_LOAD else: op.I32_LOAD, 0, 0)
-            f.op(if wide: op.I64_XOR else: op.I32_XOR)
-            f.tee(held)
-            if wide:
-                f.i64(0)
-                f.op(op.I64_NE)
-            f.then()
-            f.get(parts[k])
-            f.get(held)
-            f.op(if wide: op.I64_CTZ else: op.I32_CTZ)
-            if wide:
-                f.op(op.I32_WRAP_I64)
-            f.with_i32(op.I32_SHR_U, 3)
-            f.widen()
-            f.on_addr(op.I32_ADD)
-            f.give()
-            f.end()
-        f.get(n)
-        f.give()
-        f.end()
+    let mut b = p.build("rt:bytes_mismatch", [ptr, ptr, ptr, ptr], [ptr])
+    let (at, other) = (b.param(0), b.param(2))
+    let (one, two) = (b.param(1), b.param(3))
+    less := b.pair(.LessU, one, two)
+    n := b.f.add(.Select, .Some(b.reference()), &[less, one, two])
+    zero := b.size(0)
+    miss := b.label()
+    s := Scan { at, i: b.starts(zero), limit: n, miss, seek: .Unlike(other) }
+    by_sixteen(&mut b, &s)
+    # Fewer than 16 bytes, of which none is read yet.
+    for (size, ty) in [(8u32, Ty.I64), (4, Ty.I32)]:
+        less := b.label()
+        few := b.with(.LessU, n, u64(size))
+        b.leave(few, less)
+        starts := [zero, b.with(.Sub, n, u64(size))]
+        for from in starts:
+            left_at := b.pair(.Add, at, from)
+            left := b.load(ty, left_at, 0)
+            right_at := b.pair(.Add, other, from)
+            right := b.load(ty, right_at, 0)
+            unlike := b.pair(.Xor, left, right)
+            some := b.nonzero(unlike)
+            same := b.then(some)
+            low := b.one(.TrailingZeros, unlike)
+            bits := if size == 8: b.f.add(.Narrow, .Some(.I32), &[low]) else: low
+            bytes := b.with(.ShrU, bits, 3)
+            by := b.widen(bytes)
+            b.give(&[b.pair(.Add, from, by)])
+            b.place(same)
+        b.jump(miss)
+        b.place(less)
     for k in 0u32..3:
-        f.get(n)
-        f.with_addr(op.I32_EQ, k)
-        answer_if(&mut f, n)
-        f.get(0)
-        f.load8(k)
-        f.get(2)
-        f.load8(k)
-        f.op(op.I32_NE)
-        f.then()
-        f.addr(k)
-        f.give()
-        f.end()
-    f.get(n)
-    f.finish()
-
-## Pushes the lanes of the 16 bytes at offset local `at` of parameters 0 and
-## 2 that differ, as a bit mask.
-fn unlike16(f: &mut Asm, at: u32) -> void:
-    sum(f, 0, at)
-    load16(f)
-    sum(f, 2, at)
-    load16(f)
-    lanes(f, V_EQ8)
-    lanes(f, V_BITS8)
-    f.with_i32(op.I32_XOR, 0xFFFF)
+        over := b.with(.Equal, n, u64(k))
+        b.leave(over, miss)
+        left := b.load_small(.I32, at, k, 1)
+        right := b.load_small(.I32, other, k, 1)
+        unlike := b.pair(.Unequal, left, right)
+        place := b.size(u64(k))
+        answer_if(&mut b, unlike, place)
+    b.place(miss)
+    b.give(&[n])
+    b.finish()
 
 tests:
     use std.testing.{assert, assert_equal}
