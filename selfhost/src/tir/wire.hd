@@ -17,7 +17,6 @@
 ## lookup per id word.
 use std.cmp.{max, min}
 use std.mem.replace
-use std.meta.inline
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.tir.body_ids.{BodyIds, Outline, constants, outline, unmade_in}
@@ -60,7 +59,7 @@ use pkg.tir.tag.{
     TAG_NAMES,
     WITH,
 }
-use pkg.types.bytes_out.{BytesOut, bytes_out}
+use pkg.types.bytes_out.{BytesOut, PackedWords, bytes_out, empty_packed, packed_reader}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
 use pkg.types.wire.{
@@ -517,9 +516,6 @@ fn compact(b: &Body, refs: &mut Refs) -> Laid?:
             .Const(c) => out.consts[c] = (out.consts[c]._0, u64(to))
     .Some(out)
 
-# The largest word of one byte.
-let ONE_BYTE: u32 = 223
-
 # A column: its byte length, then its word count and its packed words; an
 # empty one is a zero length.
 fn put_col(w: &mut BytesOut, words: &List[u32]) -> void:
@@ -576,156 +572,57 @@ fn put_triples(w: &mut BytesOut, rows: &List[(u32, u32, u32)]) -> void:
     w.packed_triples(rows)
     w.set_u32(start, word(w.written() - start - 4))
 
-# Decodes one packed word from `bytes[at..end]`, advancing `at`; `.None` if malformed.
-@inline
-fn decode_word(bytes: &List[u8], at: &mut usize, end: usize) -> u32?:
-    p := *at
-    if p >= end:
-        return .None
-    lead := u32(bytes[p])
-    if lead <= ONE_BYTE:
-        *at = p + 1
-        return .Some(lead)
-    if lead < 253:
-        if p + 1 >= end:
+# Opens a packed column of `width`-word rows from `r` (`count == 0` when empty).
+fn open_col['a](r: &'a mut Reader, width: usize) -> PackedWords['a]?:
+    n := usize(r.u32())
+    if n == 0:
+        if !r.ok():
             return .None
-        *at = p + 2
-        return .Some(ONE_BYTE + 1 + ((lead - ONE_BYTE - 1) << 8 | u32(bytes[p + 1])))
-    if lead == 253:
-        *at = p + 1
-        return .Some(NONE)
-    let size: usize = if lead == 254: 2 else: 4
-    if end - (p + 1) < size:
-        return .None
-    let v = u32(bytes[p + 1]) | u32(bytes[p + 2]) << 8
-    if size == 4:
-        v |= u32(bytes[p + 3]) << 16 | u32(bytes[p + 4]) << 24
-    *at = p + 1 + size
-    .Some(v)
+        let (bytes, start) = r.lend(0)?
+        return .Some(empty_packed(bytes, start))
+    let (bytes, start) = r.lend(n)?
+    packed_reader(bytes, start, n, width)
 
 # Decodes a packed column of `u8` values below `limit` directly into `List[u8]`.
 fn get_byte_col(r: &mut Reader, limit: u32) -> List[u8]?:
-    n := usize(r.u32())
-    if n == 0:
-        return if r.ok(): .Some([]) else: .None
-    let (bytes, start) = r.lend(n)?
-    if n < 4:
-        return .None
-    end := start + n
-    count := usize(
-        u32(bytes[start])
-        | u32(bytes[start + 1]) << 8
-        | u32(bytes[start + 2]) << 16
-        | u32(bytes[start + 3]) << 24,
-    )
-    if count > n - 4:
-        return .None
-    let mut at = start + 4
-    let mut out: List[u8] = List::with_capacity(count)
-    for _ in 0..count:
-        v := decode_word(bytes, &mut at, end)?
+    let mut col = open_col(r, 1)?
+    let mut out: List[u8] = List::with_capacity(col.count)
+    for _ in 0..col.count:
+        v := col.next()?
         if v >= limit:
             return .None
         out.push(u8(v))
-    if at == end: .Some(out) else: .None
+    if col.at_end(): .Some(out) else: .None
 
 # Decodes a packed column of `u16` values directly into `List[u16]`.
 fn get_half_col(r: &mut Reader) -> List[u16]?:
-    n := usize(r.u32())
-    if n == 0:
-        return if r.ok(): .Some([]) else: .None
-    let (bytes, start) = r.lend(n)?
-    if n < 4:
-        return .None
-    end := start + n
-    count := usize(
-        u32(bytes[start])
-        | u32(bytes[start + 1]) << 8
-        | u32(bytes[start + 2]) << 16
-        | u32(bytes[start + 3]) << 24,
-    )
-    if count > n - 4:
-        return .None
-    let mut at = start + 4
-    let mut out: List[u16] = List::with_capacity(count)
-    for _ in 0..count:
-        v := decode_word(bytes, &mut at, end)?
+    let mut col = open_col(r, 1)?
+    let mut out: List[u16] = List::with_capacity(col.count)
+    for _ in 0..col.count:
+        v := col.next()?
         if v > 0xFFFF:
             return .None
         out.push(u16(v))
-    if at == end: .Some(out) else: .None
+    if col.at_end(): .Some(out) else: .None
 
 # Decodes interleaved `(a, b)` packed words directly into two `List[u32]` columns.
 fn get_pair_cols(r: &mut Reader) -> (List[u32], List[u32])?:
-    n := usize(r.u32())
-    if n == 0:
-        return if r.ok(): .Some(([], [])) else: .None
-    let (bytes, start) = r.lend(n)?
-    if n < 4:
-        return .None
-    end := start + n
-    count := usize(
-        u32(bytes[start])
-        | u32(bytes[start + 1]) << 8
-        | u32(bytes[start + 2]) << 16
-        | u32(bytes[start + 3]) << 24,
-    )
-    if count > n - 4 || count % 2 != 0:
-        return .None
-    half := count / 2
-    let mut at = start + 4
+    let mut col = open_col(r, 2)?
+    half := col.count / 2
     let mut a: List[u32] = List::with_capacity(half)
     let mut b: List[u32] = List::with_capacity(half)
     for _ in 0..half:
-        a.push(decode_word(bytes, &mut at, end)?)
-        b.push(decode_word(bytes, &mut at, end)?)
-    if at == end: .Some((a, b)) else: .None
+        a.push(col.next()?)
+        b.push(col.next()?)
+    if col.at_end(): .Some((a, b)) else: .None
 
 # The words of a column of `width`-word rows; `.None` when malformed.
 fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
-    n := usize(r.u32())
-    if n == 0:
-        return if r.ok(): .Some([]) else: .None
-    let (bytes, start) = r.lend(n)?
-    if n < 4:
-        return .None
-    end := start + n
-    count := usize(
-        u32(bytes[start])
-        | u32(bytes[start + 1]) << 8
-        | u32(bytes[start + 2]) << 16
-        | u32(bytes[start + 3]) << 24,
-    )
-    if count > n - 4 || count % width != 0:
-        return .None
-    let at = start + 4
-    let mut out: List[u32] = List::with_capacity(count)
-    for _ in 0..count:
-        if at >= end:
-            return .None
-        lead := u32(bytes[at])
-        at += 1
-        if lead <= ONE_BYTE:
-            out.push(lead)
-            continue
-        if lead < 253:
-            if at == end:
-                return .None
-            out.push(ONE_BYTE + 1 + ((lead - ONE_BYTE - 1) << 8 | u32(bytes[at])))
-            at += 1
-            continue
-        if lead == 253:
-            out.push(NONE)
-            continue
-        let size: usize = if lead == 254: 2 else: 4
-        if end - at < size:
-            return .None
-        let v = u32(bytes[at]) | u32(bytes[at + 1]) << 8
-        if size == 4:
-            v |= u32(bytes[at + 2]) << 16 | u32(bytes[at + 3]) << 24
-        out.push(v)
-        at += size
-    if at == end: .Some(out) else: .None
+    let mut col = open_col(r, width)?
+    let mut out: List[u32] = List::with_capacity(col.count)
+    for _ in 0..col.count:
+        out.push(col.next()?)
+    if col.at_end(): .Some(out) else: .None
 
 # How a body's columns lie in the bytes.
 @derive(Clone, Eq)

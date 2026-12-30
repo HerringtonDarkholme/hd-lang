@@ -11,6 +11,15 @@ use std.simd.Simd
 # How far past the end of its value a store may write.
 let SLACK: usize = 16
 
+# Packed-word codec thresholds: 0..=223 in 1 byte, 224..=7647 in 2 bytes
+# (SQLite varint range), 253 for `NONE` (0xFFFFFFFF), 254 + u16, 255 + u32.
+let PACKED_ONE_BYTE: u32 = 223
+let PACKED_TWO_BYTES: u32 = 7647
+let PACKED_NONE: u8 = 253
+let PACKED_U16: u8 = 254
+let PACKED_U32: u8 = 255
+let PACKED_NONE_WORD: u32 = 0xFFFFFFFF
+
 pub struct BytesOut:
     bytes: List[u8]
     at: usize
@@ -152,30 +161,29 @@ impl BytesOut:
                     long(self, v)
             k += 4
 
-    # Writes one TIR-packed word (`0..=223` -> 1B, `224..=7647` -> 2B,
-    # `0xFFFFFFFF` -> `253`, `<= 0xFFFF` -> `254` + 2B, else `255` + 4B)
-    # directly into `self.bytes` assuming room was reserved via `self.need`.
+    # Writes one packed word directly into `self.bytes` assuming room was
+    # reserved via `self.need`.
     @inline
     fn put_packed_unchecked(&mut self, v: u32) -> void:
         at := self.at
-        if v <= 223:
+        if v <= PACKED_ONE_BYTE:
             self.bytes[at] = u8(v)
             self.at = at + 1
-        else if v <= 7647:
-            past := v - 224
-            self.bytes[at] = u8(224 + (past >> 8))
+        else if v <= PACKED_TWO_BYTES:
+            past := v - PACKED_ONE_BYTE - 1
+            self.bytes[at] = u8(PACKED_ONE_BYTE + 1 + (past >> 8))
             self.bytes[at + 1] = u8(past & 0xFF)
             self.at = at + 2
-        else if v == 0xFFFFFFFF:
-            self.bytes[at] = 253
+        else if v == PACKED_NONE_WORD:
+            self.bytes[at] = PACKED_NONE
             self.at = at + 1
         else if v <= 0xFFFF:
-            self.bytes[at] = 254
+            self.bytes[at] = PACKED_U16
             self.bytes[at + 1] = u8(v & 0xFF)
             self.bytes[at + 2] = u8(v >> 8)
             self.at = at + 3
         else:
-            self.bytes[at] = 255
+            self.bytes[at] = PACKED_U32
             Simd::[u32, 4]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, at + 1)
             self.at = at + 5
 
@@ -184,7 +192,7 @@ impl BytesOut:
     pub fn packed_words(&mut self, words: &List[u32]) -> void:
         n := words.len()
         self.need(5 * n)
-        limit := Simd::[u32, 4]::splat(223)
+        limit := Simd::[u32, 4]::splat(PACKED_ONE_BYTE)
         low := Simd::[u8, 16]::from_list([0, 4, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         let k: usize = 0
         while k + 4 <= n:
@@ -229,7 +237,8 @@ impl BytesOut:
     pub fn packed_bytes(&mut self, small: &List[u8]) -> void:
         n := small.len()
         let all_small = true
-        limit := Simd::[u8, 16]::splat(223)
+        one := u8(PACKED_ONE_BYTE)
+        limit := Simd::[u8, 16]::splat(one)
         let k: usize = 0
         while k + 16 <= n:
             if !Simd::[u8, 16]::load(small, k).simd_le(limit).all():
@@ -238,7 +247,7 @@ impl BytesOut:
             k += 16
         if all_small:
             while k < n:
-                if small[k] > 223:
+                if small[k] > one:
                     all_small = false
                     break
                 k += 1
@@ -247,12 +256,12 @@ impl BytesOut:
             return
         self.need(2 * n)
         for v in small:
-            if *v <= 223:
+            if *v <= one:
                 self.bytes[self.at] = *v
                 self.at += 1
             else:
-                self.bytes[self.at] = 224
-                self.bytes[self.at + 1] = *v - 224
+                self.bytes[self.at] = one + 1
+                self.bytes[self.at + 1] = *v - (one + 1)
                 self.at += 2
 
     ## Packs `u16` values in TIR's packed encoding with no temporary `List[u32]`.
@@ -330,6 +339,73 @@ impl BytesOut:
         # Not `truncate`, which takes them off one by one.
         _ := out.split_off(self.at)
         out
+
+## Sequential decoder for a packed word column (`BytesOut.packed_*`).
+pub struct PackedWords['a]:
+    bytes: &'a List[u8]
+    at: usize
+    end: usize
+    pub count: usize
+
+## An empty packed column reader (0 words, already at end).
+pub fn empty_packed['a](bytes: &'a List[u8], start: usize) -> PackedWords['a]:
+    PackedWords { bytes, at: start, end: start, count: 0 }
+
+## Opens a packed column in `bytes[start..start + n]`, validating the 4-byte
+## word count and row `width` once.
+pub fn packed_reader['a](
+    bytes: &'a List[u8],
+    start: usize,
+    n: usize,
+    width: usize,
+) -> PackedWords['a]?:
+    if n < 4:
+        return .None
+    end := start + n
+    count := usize(
+        u32(bytes[start])
+        | u32(bytes[start + 1]) << 8
+        | u32(bytes[start + 2]) << 16
+        | u32(bytes[start + 3]) << 24,
+    )
+    if count > n - 4 || count % width != 0:
+        return .None
+    .Some(PackedWords { bytes, at: start + 4, end, count })
+
+impl['a] PackedWords['a]:
+    ## Decodes the next packed word, advancing the cursor; `.None` if truncated.
+    @inline
+    pub fn next(&mut self) -> u32?:
+        p := self.at
+        if p >= self.end:
+            return .None
+        lead := u32(self.bytes[p])
+        if lead <= PACKED_ONE_BYTE:
+            self.at = p + 1
+            return .Some(lead)
+        if lead < u32(PACKED_NONE):
+            if p + 1 >= self.end:
+                return .None
+            self.at = p + 2
+            return .Some(
+                PACKED_ONE_BYTE + 1 + ((lead - PACKED_ONE_BYTE - 1) << 8 | u32(self.bytes[p + 1])),
+            )
+        if lead == u32(PACKED_NONE):
+            self.at = p + 1
+            return .Some(PACKED_NONE_WORD)
+        let size: usize = if lead == u32(PACKED_U16): 2 else: 4
+        if self.end - (p + 1) < size:
+            return .None
+        let v = u32(self.bytes[p + 1]) | u32(self.bytes[p + 2]) << 8
+        if size == 4:
+            v |= u32(self.bytes[p + 3]) << 16 | u32(self.bytes[p + 4]) << 24
+        self.at = p + 1 + size
+        .Some(v)
+
+    ## Whether every byte of the column has been read.
+    @inline
+    pub fn at_end(&self) -> bool:
+        self.at == self.end
 
 tests:
     use std.testing.assert_equal
@@ -428,3 +504,17 @@ tests:
             want.extend([for k in 0..size => u8(k & 0x7F)])
             want.push(8)
             assert_equal(made, want)
+
+    it("round-trips packed words across every threshold through PackedWords"):
+        words := [0u32, 1, 223, 224, 255, 7647, 7648, 0xFFFF, 0x10000, 0xFFFFFFFE, 0xFFFFFFFF]
+        let mut out = bytes_out(0)
+        out.len(words.len())
+        out.packed_words(&words)
+        bytes := out.done()
+        let mut col = packed_reader(&bytes, 0, bytes.len(), 1).unwrap()
+        assert_equal(col.count, words.len())
+        let mut got: List[u32] = []
+        for _ in 0..col.count:
+            got.push(col.next().unwrap())
+        assert(col.at_end())
+        assert_equal(got, words)

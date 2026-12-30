@@ -459,7 +459,12 @@ fn count_up(m: &mut Map[u32, u32], key: u32) -> void:
 
 ## Writes the drop flags of `b`'s locals and values as edits, building `cache`
 ## lazily only if a hooked root, slot, moved capture or cancel release needs it.
-pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache, ed: &mut Edits) -> void:
+pub fn run(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    cache: &mut TopoCache,
+    ed: &mut Edits,
+) -> Result[void, string]:
     let (cells, in_slot) = cells(b)
     let mut dropped: Map[u32, u32] = {}
     for (_, l) in &b.exit_drops:
@@ -489,8 +494,8 @@ pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache, ed: &mut Ed
         && !b.cap_mode.contains(&CAP_MOVE)
         && releases.is_empty()
     ):
-        return
-    cache.ensure(b)
+        return .Ok(())
+    cache.ensure(b)?
     finish_flags(
         b,
         cx,
@@ -503,44 +508,7 @@ pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache, ed: &mut Ed
         paths,
         ed,
     )
-
-## Writes the drop flags of `b`'s locals and values as edits.
-pub fn run(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> void:
-    let (cells, in_slot) = cells(b)
-    let mut dropped: Map[u32, u32] = {}
-    for (_, l) in &b.exit_drops:
-        count_up(&mut dropped, BARE_LOCAL | l)
-    releases := cancel_releases(b)
-    for (_, v) in &releases:
-        count_up(&mut dropped, v)
-    let mut hooked = Hooked::new(b, cx)
-    let mut paths = table(b, &cells, &dropped, &mut hooked)
-    # A store that may find its local holding a value releases the old one,
-    # but the local may be empty there, and a hook must not run on an empty
-    # value: a hooked local's whole flag says whether it holds one.
-    for i in 0..b.len():
-        if b.tags[i] != RELEASE || !has_info(b, i, &OLD_VALUE):
-            continue
-        p := view(b, b.a[usize(b.a[i])])
-        match p.local():
-            .Some(l) =>
-                if p.whole() && !cells[usize(l)]:
-                    match paths.whole(BARE_LOCAL | l):
-                        .Some(at) => paths.moved[usize(at)] = true
-                        .None => pass
-            .None => pass
-    finish_flags(
-        b,
-        cx,
-        topo,
-        &cells,
-        &in_slot,
-        &dropped,
-        !releases.is_empty(),
-        &mut hooked,
-        paths,
-        ed,
-    )
+    .Ok(())
 
 fn finish_flags(
     b: &mut Body,

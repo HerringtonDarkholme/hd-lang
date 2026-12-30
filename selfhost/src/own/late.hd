@@ -56,11 +56,7 @@ fn takes(tag: u8) -> bool:
         || tag == NEW_TUPLE
     )
 
-pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    let mut cache = topo_cache()
-    run_with(b, cx, &mut cache)
-
-pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
+pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
     let mut t = Tables {}
     let mut uses: List[u32] = []
     # Per instruction, the `LoanBegin` that takes its loan, and the one that
@@ -100,7 +96,7 @@ pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[v
                 found.push((word(v), word(i), op.at))
     if found.is_empty():
         return .Ok(())
-    cache.ensure(b)
+    cache.ensure(b)?
     let mut ed = edits()
     # A moved read's loan moves with it, and the begin's closes follow.
     let mut closes: Map[u32, List[u32]] = {}
@@ -258,7 +254,7 @@ tests:
         all := d.part(l, [], mode, PAIR)
         _ := d.call(9, [name, all], TEXT)
         let mut b = d.body()
-        match run(&mut b, facts()):
+        match run(&mut b, facts(), &mut topo_cache()):
             .Ok(_) => pass
             .Err(why) => panic(why)
         reads := [for i in 0..b.len() if b.tags[i] == READ => i]
@@ -281,7 +277,7 @@ tests:
         _ := d.call(9, [p, again], TEXT)
         _ := d.b.emit(LOAN_CLOSE, begin, NONE, VOID, 1)
         let mut b = d.body()
-        run(&mut b, facts()).unwrap()
+        run(&mut b, facts(), &mut topo_cache()).unwrap()
         first := b.tags.index_of(&LOAN_BEGIN).unwrap()
         site := b.a[first]
         assert_equal(

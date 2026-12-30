@@ -51,7 +51,7 @@ use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, run as frame_run, runs_framed, viewed_values}
 use pkg.own.lent
 use pkg.own.shape.{is_loan_value, takes_counts, tracked}
-use pkg.own.shared.{Named, Shared, TopoCache, topo_cache, unfound}
+use pkg.own.shared.{Named, Shared, TopoCache, unfound}
 use pkg.own.storage
 use pkg.own.uses.{UseRows, use_rows_of}
 use pkg.tir.body.{
@@ -229,14 +229,10 @@ fn well_formed(b: &Body) -> Result[void, string]:
     .Ok(())
 
 ## Runs insertion over every sub-body of `b`.
-pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    let mut cache = topo_cache()
-    run_with(b, cx, &mut cache)
-
-pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
+pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
     well_formed(b)?
     n := b.len()
-    cache.ensure(b)
+    cache.ensure(b)?
     let mut ed = edits()
     # Rule 3's accesses, as (sub-body, local, instruction). Those of a
     # frame local or a cell include each use of what may point into it,

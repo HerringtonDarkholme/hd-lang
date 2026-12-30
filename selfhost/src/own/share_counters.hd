@@ -6,7 +6,7 @@
 ## Cost: one pass over the body, its captures and its `LoanBegin`s.
 use std.collections.Set
 use pkg.own.cx.OwnCx
-use pkg.own.shared.{TopoCache, topo_cache}
+use pkg.own.shared.TopoCache
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -48,15 +48,7 @@ pub fn site_pointer(b: &Body, site: u32, lent: bool) -> u32?:
             if b.tags[usize(v)] == READ: through(b, &view(b, b.a[usize(v)])) else: .None
         _ => .None
 
-pub fn share_counters(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    let mut cache = topo_cache()
-    share_counters_with(b, cx, &mut cache)
-
-pub fn share_counters_with(
-    b: &mut Body,
-    cx: *dyn OwnCx,
-    cache: &mut TopoCache,
-) -> Result[void, string]:
+pub fn share_counters(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
     if !b.tags.contains(&CLOSURE) || !b.tags.contains(&LOAN_BEGIN):
         return .Ok(())
     let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
@@ -81,7 +73,7 @@ pub fn share_counters_with(
         creator[usize(snapshot)] = creator[usize(made)]
     # A pointer's loans that its closures must see: one taken in a sub-body
     # that does not capture the pointer, its creator's.
-    cache.ensure(b)
+    cache.ensure(b)?
     let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
     let mut begins: List[(usize, usize)] = []
     for i in 0..b.len():

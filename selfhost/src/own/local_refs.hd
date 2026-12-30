@@ -22,7 +22,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.own.shape.provider_ref
-use pkg.own.shared.{TopoCache, topo_cache}
+use pkg.own.shared.TopoCache
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.splice.{edits, push_record}
 use pkg.tir.tag.{CLOSURE, COERCE, LOAN_END, OPS_A, OP_PLACE, READ, REF, STORE}
@@ -62,11 +62,7 @@ fn through(b: &Body, w: u32, values: &List[Origin?], locals: &List[Origin?]) -> 
         origin.fields.push(s)
     .Some(origin)
 
-pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    let mut cache = topo_cache()
-    run_with(b, cx, &mut cache)
-
-pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
+pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
     if !cx.summarizes() || cx.suspending(b.item) || !b.tags.contains(&REF):
         return .Ok(())
     n := b.len()

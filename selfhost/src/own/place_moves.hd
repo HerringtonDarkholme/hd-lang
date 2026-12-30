@@ -50,7 +50,7 @@
 ## `pkg.tir.flow` over the bits.
 use pkg.own.cx.OwnCx
 use pkg.own.shape.{arg_of, takes_counts}
-use pkg.own.shared.{TopoCache, topo_cache}
+use pkg.own.shared.TopoCache
 use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     Body,
@@ -688,9 +688,15 @@ fn in_place(b: &mut Body, t: &Moves, ed: &mut Edits) -> List[bool]:
     gone
 
 # The places numbered, or `.None` when no read may move.
-fn census(b: &Body, cache: &mut TopoCache, cx: *dyn OwnCx, out: &mut PlaceMoves) -> Census?:
-    let mut t = parameters(b, cx)?
-    cache.ensure(b)
+fn census(
+    b: &Body,
+    cache: &mut TopoCache,
+    cx: *dyn OwnCx,
+    out: &mut PlaceMoves,
+) -> Result[Census?, string]:
+    let .Some(mut t) = parameters(b, cx) else:
+        return .Ok(.None)
+    cache.ensure(b)?
     reaches(b, &mut t)
     candidates(b, &cache.topo, cx, &mut t)
     touches(b, cx, &mut t)
@@ -704,14 +710,10 @@ fn census(b: &Body, cache: &mut TopoCache, cx: *dyn OwnCx, out: &mut PlaceMoves)
             t.exact[i] = NONE
         else if b.tags[i] == READ:
             any = true
-    if any: .Some(t) else: .None
+    .Ok(if any: .Some(t) else: .None)
 
 ## Moves values out of the places `b` overwrites.
-pub fn move_places(b: &mut Body, cx: *dyn OwnCx) -> Result[PlaceMoves, string]:
-    let mut cache = topo_cache()
-    move_places_with(b, cx, &mut cache)
-
-pub fn move_places_with(
+pub fn move_places(
     b: &mut Body,
     cx: *dyn OwnCx,
     cache: &mut TopoCache,
@@ -719,7 +721,7 @@ pub fn move_places_with(
     let mut out = PlaceMoves {}
     if b.sub_root.is_empty():
         return .Ok(out)
-    let .Some(t) = census(b, cache, cx, &mut out) else:
+    let .Some(t) = census(b, cache, cx, &mut out)? else:
         return .Ok(out)
     count := t.bit_root.len()
     let mut last = LastReads {

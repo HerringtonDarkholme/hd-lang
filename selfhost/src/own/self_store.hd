@@ -341,11 +341,7 @@ fn plan(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> usize:
 
 ## Narrows the stores of `b`, and renumbers `empty`, the stores known to
 ## find their places empty. An error is a compiler bug.
-pub fn run(b: &mut Body, cx: *dyn OwnCx, empty: &mut List[u32]) -> Result[void, string]:
-    let mut cache = topo_cache()
-    run_with(b, cx, empty, &mut cache)
-
-pub fn run_with(
+pub fn run(
     b: &mut Body,
     cx: *dyn OwnCx,
     empty: &mut List[u32],
@@ -353,7 +349,7 @@ pub fn run_with(
 ) -> Result[void, string]:
     if !applies(b):
         return .Ok(())
-    cache.ensure(b)
+    cache.ensure(b)?
     let mut ed = edits()
     _ := plan(b, cx, &cache.topo, &mut ed)
     if ed.is_empty():
@@ -385,7 +381,7 @@ fn assign(d: &mut Draft, l: u32, field: u32, v: u32) -> void:
 fn narrowed(d: Draft) -> (Body, List[string]):
     let mut b = d.body()
     let mut empty: List[u32] = []
-    match run(&mut b, facts(), &mut empty):
+    match run(&mut b, facts(), &mut empty, &mut topo_cache()):
         .Ok(_) => pass
         .Err(why) => panic(why)
     let mut out: List[string] = []

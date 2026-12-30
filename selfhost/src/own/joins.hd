@@ -26,11 +26,7 @@ use pkg.types.intern.NONE
 fn is_concat(b: &Body, v: u32) -> bool:
     v != NONE && !is_const(v) && b.tags[usize(v)] == INTRINSIC && b.a[usize(v)] == I_STR_CONCAT
 
-pub fn run(b: &mut Body) -> Result[void, string]:
-    let mut cache = topo_cache()
-    run_with(b, &mut cache)
-
-pub fn run_with(b: &mut Body, cache: &mut TopoCache) -> Result[void, string]:
+pub fn run(b: &mut Body, cache: &mut TopoCache) -> Result[void, string]:
     n := b.len()
     let nested = false
     for i in 0..n:
@@ -39,7 +35,7 @@ pub fn run_with(b: &mut Body, cache: &mut TopoCache) -> Result[void, string]:
                 nested = nested || is_concat(b, *v)
     if !nested:
         return .Ok(())
-    cache.ensure(b)
+    cache.ensure(b)?
     # The one instruction that names each value, `NONE` for several or none.
     let mut user: List[u32] = List::filled(n, NONE)
     let mut named: List[bool] = List::filled(n, false)
@@ -142,7 +138,7 @@ tests:
         whole := join(&mut d, [left, right])
         d.put(l, [], whole)
         let mut b = d.body()
-        run(&mut b).unwrap()
+        run(&mut b, &mut topo_cache()).unwrap()
         assert_equal(joins(&b), [["call", "call", "call", "call"]])
 
     it("a value named twice stays whole"):
@@ -153,7 +149,7 @@ tests:
         whole := join(&mut d, [once, once])
         d.put(l, [], whole)
         let mut b = d.body()
-        run(&mut b).unwrap()
+        run(&mut b, &mut topo_cache()).unwrap()
         assert_equal(joins(&b), [["call", "call"], ["#0", "#0"]])
 
     it("a chain stored where its first operand was read appends one suffix"):
@@ -168,7 +164,7 @@ tests:
         whole := join(&mut d, [twice, z])
         d.put(l, [], whole)
         let mut b = d.body()
-        run(&mut b).unwrap()
+        run(&mut b, &mut topo_cache()).unwrap()
         assert_equal(joins(&b), [["call", "call", "call"], ["read", "#0"]])
 
     it("the instructions looked at grow with the chain, not with its square"):
@@ -182,7 +178,7 @@ tests:
             d.put(l, [], whole)
             let mut b = d.body()
             words := b.extra.len()
-            run(&mut b).unwrap()
+            run(&mut b, &mut topo_cache()).unwrap()
             assert_equal(joins(&b).map(fn(r): r.len()), [usize(n), 2])
             # One record of the chain's parts, and the block's own.
             assert(b.extra.len() - words <= 3 * usize(n) + 16)

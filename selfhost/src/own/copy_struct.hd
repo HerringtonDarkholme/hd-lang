@@ -8,21 +8,17 @@
 ## and at most one body's worth of copied path prefixes.
 use pkg.own.cx.OwnCx
 use pkg.own.places.{field_place, value_field}
-use pkg.own.shared.{TopoCache, topo_cache}
+use pkg.own.shared.TopoCache
 use pkg.tir.body.{BARE_LOCAL, Body, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, READ_COPY, is_const, word}
 use pkg.tir.splice.{Insert, edits, push_record}
 use pkg.tir.tag.{COPY_STRUCT, NEW_STRUCT, READ}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 
-pub fn expand(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    let mut cache = topo_cache()
-    expand_with(b, cx, &mut cache)
-
-pub fn expand_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
+pub fn expand(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
     if !b.tags.contains(&COPY_STRUCT):
         return .Ok(())
-    cache.ensure(b)
+    cache.ensure(b)?
     let mut ed = edits()
     n := b.len()
     # A wide update of a deep place must not copy width times depth words.

@@ -11,8 +11,8 @@ use pkg.own.cx.OwnCx
 use pkg.own.shape.lent_values
 use pkg.tir.body.{Body, word}
 use pkg.tir.slots.{OperandTable, no_operands, operand_table}
-use pkg.tir.splice.Edits
-use pkg.tir.topo.Topology
+use pkg.tir.splice.{Edits, push_record}
+use pkg.tir.topo.{Topology, topology}
 
 ## A call-loan row: call, argument, origin.
 pub type LoanRow = (u32, u32, u32)
@@ -136,19 +136,57 @@ impl Shared:
 
 ## Cached block topology reused across ownership passes over one body:
 ## rebuilding reuses the column buffers (`Topology.build`) and passes that
-## make no structural edits keep the cached columns valid.
+## make no structural edits keep the cached columns valid. In a verifying
+## build (`verify == true`), `ensure` on a valid cache rebuilds and compares
+## every column, refusing any mismatch with the name of the last pass.
 pub struct TopoCache:
     pub topo: Topology = Topology {}
     pub valid: bool = false
+    pub verify: bool = false
+    pub last_pass: string = ""
 
 pub fn topo_cache() -> TopoCache:
     TopoCache {}
 
+pub fn verified_topo_cache() -> TopoCache:
+    TopoCache { verify: true }
+
+fn same_topology(a: &Topology, b: &Topology) -> bool:
+    (
+        a.blk == b.blk
+        && a.pos == b.pos
+        && a.owner == b.owner
+        && a.shared == b.shared
+        && a.first == b.first
+        && a.sub == b.sub
+        && a.is_root == b.is_root
+        && a.label_of == b.label_of
+        && a.loop_of == b.loop_of
+        && a.has_labels == b.has_labels
+        && a.has_loops == b.has_loops
+    )
+
 impl TopoCache:
-    pub fn ensure(&mut self, b: &Body) -> void:
+    ## Records the pass that just finished and, in verifying mode, checks that
+    ## a still-valid cached topology matches a fresh rebuild of `b`.
+    pub fn after(&mut self, b: &Body, name: string) -> Result[void, string]:
+        self.last_pass = name
+        if self.verify && self.valid:
+            fresh := topology(b)
+            if !same_topology(&self.topo, &fresh):
+                return .Err("stale topology cache after `$name`")
+        .Ok(())
+
+    pub fn ensure(&mut self, b: &Body) -> Result[void, string]:
         if !self.valid:
             self.topo.build(b)
             self.valid = true
+            return .Ok(())
+        if self.verify:
+            fresh := topology(b)
+            if !same_topology(&self.topo, &fresh):
+                return .Err("stale topology cache after `${self.last_pass}`")
+        .Ok(())
 
     pub fn invalidate(&mut self) -> void:
         self.valid = false
@@ -158,7 +196,7 @@ impl TopoCache:
     pub fn apply_void(&mut self, b: &mut Body, ed: Edits) -> Result[void, string]:
         if ed.is_empty():
             return .Ok(())
-        self.ensure(b)
+        self.ensure(b)?
         _ := ed.apply(b, &self.topo)?
         self.valid = false
         .Ok(())
@@ -168,13 +206,13 @@ impl TopoCache:
     pub fn apply(&mut self, b: &mut Body, ed: Edits) -> Result[List[u32], string]:
         if ed.is_empty():
             return .Ok([for i in 0..b.len() => word(i)])
-        self.ensure(b)
+        self.ensure(b)?
         numbers := ed.apply(b, &self.topo)?
         self.valid = false
         .Ok(numbers)
 
 tests:
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
     use pkg.own.draft.{TEXT, draft, facts}
 
     it("finds the names of a body once, until its instructions change"):
@@ -203,3 +241,24 @@ tests:
         users := at.of(&b, facts()).users()
         assert_equal([for k in users.at(usize(v)) => users.by[k]], [w + 3, w + 1])
         assert_equal([for k in users.at(usize(w)) => users.by[k]], [w + 2])
+
+    it("refuses a stale topology cache in verifying mode and names the pass"):
+        let mut d = draft()
+        v := d.make(TEXT)
+        d.look(v)
+        let mut b = d.body()
+        let mut cache = verified_topo_cache()
+        assert(cache.ensure(&b).is_ok())
+        assert(cache.after(&b, "init").is_ok())
+        # Edit the root block without invalidating the cache.
+        root := usize(b.sub_root[0])
+        b.a[root] = push_record(&mut b, &[])
+        cache.last_pass = "rogue_pass"
+        match cache.ensure(&b):
+            .Ok(_) => assert(false, reason="expected stale topology cache refusal from ensure")
+            .Err(msg) => assert(msg.contains("rogue_pass"), reason="got: $msg")
+        match cache.after(&b, "rogue_pass"):
+            .Ok(_) => assert(false, reason="expected stale topology cache refusal from after")
+            .Err(msg) => assert(msg.contains("rogue_pass"), reason="got: $msg")
+        cache.invalidate()
+        assert(cache.ensure(&b).is_ok())

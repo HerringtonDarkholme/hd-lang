@@ -8,7 +8,7 @@
 use pkg.own.cx.OwnCx
 use pkg.own.places.rooted_at
 use pkg.own.shape.owned_value
-use pkg.own.shared.{TopoCache, topo_cache}
+use pkg.own.shared.TopoCache
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, L_READ, word}
 use pkg.tir.splice.{Insert, edits}
 use pkg.tir.tag.{DROP, READ, REF, STORE}
@@ -26,11 +26,7 @@ fn borrowed(b: &Body, cx: *dyn OwnCx, i: usize) -> u32?:
         return .None
     view(b, b.a[i]).value()
 
-pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    let mut cache = topo_cache()
-    run_with(b, cx, &mut cache)
-
-pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
+pub fn run(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[void, string]:
     if !b.tags.contains(&REF):
         return .Ok(())
     n := b.len()
@@ -62,7 +58,7 @@ pub fn run_with(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[v
             pending.push(parent)
     if !planned:
         return .Ok(())
-    cache.ensure(b)
+    cache.ensure(b)?
     let mut owners: List[u32] = List::filled(n, NONE)
     let mut places: Map[u32, u32] = {}
     # The first borrower in the source's own block; one in a nested block

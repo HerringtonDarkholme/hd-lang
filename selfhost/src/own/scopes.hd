@@ -353,14 +353,10 @@ struct Frame:
 fn cleanup(b: &Body, i: usize) -> bool:
     b.tags[i] == SCOPE && b.record_len(b.b[i]) != 0
 
-## Lowers every cleanup scope of `b`. An error is a suite's copy that names
-## a word outside the suite, or a malformed scope.
-pub fn lower(b: &mut Body) -> Result[void, string]:
-    _ := lower_changed(b)?
-    .Ok(())
-
-## [`lower`], returning whether any scope or suspension lowered.
-pub fn lower_changed(b: &mut Body) -> Result[bool, string]:
+## Lowers every cleanup scope of `b`, returning whether any scope or suspension
+## lowered. An error is a suite's copy that names a word outside the suite, or
+## a malformed scope.
+pub fn lower(b: &mut Body) -> Result[bool, string]:
     let any = false
     for i in 0..b.len():
         if is_await(b.tags[i]) || cleanup(b, i):

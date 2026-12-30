@@ -196,20 +196,11 @@ pub fn run(
     cx: *dyn OwnCx,
     fixed: &List[bool],
     empty: &mut List[u32],
-) -> Result[List[u32], string]:
-    let mut cache = topo_cache()
-    run_with(b, cx, fixed, empty, &mut cache)
-
-pub fn run_with(
-    b: &mut Body,
-    cx: *dyn OwnCx,
-    fixed: &List[bool],
-    empty: &mut List[u32],
     cache: &mut TopoCache,
 ) -> Result[List[u32], string]:
     let .Some(may) = candidates(b, cx, fixed) else:
         return .Ok([])
-    cache.ensure(b)
+    cache.ensure(b)?
     let mut ed = edits()
     lent := plan(b, cx, &cache.topo, may, &mut ed)
     if !ed.is_empty():
@@ -234,7 +225,7 @@ fn copied(ty: u32, drop_last: bool) -> (Body, u32):
 
 fn lends(b: &mut Body, fixed: bool) -> List[u32]:
     let mut empty: List[u32] = []
-    match run(b, taking(), &List::filled(b.local_ty.len(), fixed), &mut empty):
+    match run(b, taking(), &List::filled(b.local_ty.len(), fixed), &mut empty, &mut topo_cache()):
         .Ok(lent) => lent
         .Err(why) => panic(why)
 

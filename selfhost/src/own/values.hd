@@ -12,7 +12,7 @@ use std.collections.Set
 use std.testing.assert_equal
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{POINTER, TEXT, draft}
-use pkg.own.shared.{TopoCache, topo_cache}
+use pkg.own.shared.TopoCache
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -167,19 +167,9 @@ fn renames(b: &Body, i: usize) -> (u32, u32, u32)?:
 ## it follows that store in the store's block. A local that holds a
 ## reference, but a function value's, keeps its name, and a body that
 ## suspends keeps its locals. Cost: a fixed number of passes, and for each
-## renaming its local's own uses times the depth of their blocks.
-pub fn aliases(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    let mut cache = topo_cache()
-    _ := aliases_with(b, cx, &mut cache)?
-    .Ok(())
-
-## [`aliases`], reusing `cache` and returning the local classes when computed
-## without modifying `b` so [`forward_with`] can reuse them.
-pub fn aliases_with(
-    b: &mut Body,
-    cx: *dyn OwnCx,
-    cache: &mut TopoCache,
-) -> Result[List[u32]?, string]:
+## renaming its local's own uses times the depth of their blocks. Returns the
+## local classes when computed without modifying `b` so [`forward`] can reuse them.
+pub fn aliases(b: &mut Body, cx: *dyn OwnCx, cache: &mut TopoCache) -> Result[List[u32]?, string]:
     if suspends(b) || cx.suspending(b.item):
         return .Ok(.None)
     let mut found: List[(usize, (u32, u32, u32))] = []
@@ -212,7 +202,7 @@ pub fn aliases_with(
     )
     if found.is_empty():
         return .Ok(.Some(classes))
-    cache.ensure(b)
+    cache.ensure(b)?
     let mut named: List[u32] = List::filled(b.len(), 0)
     let mut ops: List[Operand] = []
     for i in 0..b.len():
@@ -462,11 +452,7 @@ fn order_key(topo: &Topology, name: &(u32, u32)) -> (u32, u32, u32):
 ## local stored with a value made from its own read (`s += "x"`) stays: the
 ## backend appends to its buffer in place. A body that suspends keeps its
 ## locals. Cost: a fixed number of passes and one sort of the namings.
-pub fn forward(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
-    let mut cache = topo_cache()
-    forward_with(b, cx, &mut cache, .None)
-
-pub fn forward_with(
+pub fn forward(
     b: &mut Body,
     cx: *dyn OwnCx,
     cache: &mut TopoCache,
@@ -530,7 +516,7 @@ pub fn forward_with(
             break
     if !found:
         return .Ok(())
-    cache.ensure(b)
+    cache.ensure(b)?
     names.sort_by_key(fn(name: &(u32, u32)) -> (u32, u32, u32): order_key(&cache.topo, name))
     # The namings of one local are `names[groups[g]..groups[g + 1]]`.
     let mut groups: List[usize] = [0]
