@@ -133,6 +133,7 @@ pub fn drop(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
     if (
         is_const(v)
         || !l.made(v)
+        || l.spent.contains(&v)
         || l.program.in_frame(v) && !l.owned_refs.contains(&v)
         || by_tag(l, v)
     ):

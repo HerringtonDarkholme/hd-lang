@@ -10,6 +10,7 @@
 use pkg.emit.discr.{making}
 use pkg.emit.facts.{Facts, statements}
 use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
+use pkg.emit.literals.Literals
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, Sym}
@@ -18,10 +19,12 @@ use pkg.low.cell
 use pkg.low.cell.Cell
 use pkg.low.count.count
 use pkg.low.empty.empty
-use pkg.low.func.{Func, NO_VALUE, Op, SELDOM, Ty}
+use pkg.low.func.{Func, NO_VALUE, OWN, Op, SELDOM, TAIL, Ty}
 use pkg.low.intrinsic.{builtin, intrinsic}
 use pkg.low.own
 use pkg.low.refer.refer
+use pkg.low.tail
+use pkg.low.text
 use pkg.low.variant
 use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
@@ -53,14 +56,14 @@ let RESULT: u32 = NONE - 1
 let ANSWER: u32 = NONE - 2
 
 ## What a call reaches: a function that gives a `ret`, which owns the arguments
-## that it says and may count; an intrinsic at its type arguments; an
-## operation of a primitive type, which takes the operands of `reads` by
-## reference; a number that the build knows; or nothing, where the program never
-## comes.
+## that it says and may be the function that calls `itself`; an intrinsic at its
+## type arguments; an operation of a primitive type, which takes the operands of
+## `reads` by reference; a number that the build knows; or nothing, where the
+## program never comes.
 pub enum Target:
     Dead
     Number(bits: u64)
-    Function(symbol: u32, ret: u32, owned: List[bool])
+    Function(symbol: u32, ret: u32, owned: List[bool], itself: bool)
     Intrinsic(key: string, targs: List[u32])
     Builtin(self_ty: u32, op: u8, reads: u64)
 
@@ -174,6 +177,12 @@ pub struct Lower['a]:
     pub counting: bool
     # The values that hold no count (`Body.lent_values`).
     pub loans: Set[u32]
+    # The reads whose count moved with that of the place they read.
+    pub spent: Set[u32] = Set::new()
+    pub literals: Literals = Literals.new()
+    # Of the first of a group of tests of one string (`Body.text_tests`): whether
+    # the length fits and the words that it loaded.
+    pub words: Map[u32, List[u32]] = {}
     # Whether a reference in memory has 64 bits.
     wasm64: bool
     pub f: Func = Func {}
@@ -445,6 +454,20 @@ impl['a] Lower['a]:
         given := [for v in args => self.referred(*v)]
         _ := self.f.add(.Call, .None, &given, imm=u64(symbol))
 
+    # Calls `to`, which gives values of the types `tys`.
+    pub fn given(&mut self, to: Sym, tys: &List[Ty], args: &List[u32]) -> List[u32]:
+        symbol := self.program.symbol(self.now, to)
+        given := [for v in args => self.referred(*v)]
+        let mut vs = [self.f.add(.Call, tys.first(), &given, imm=u64(symbol))]
+        for k in 1..tys.len():
+            vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
+        vs
+
+    # Whether the `I32` `v` is 0.
+    pub fn is_zero(&mut self, v: u32) -> u32:
+        zero := self.f.number(.I32, 0)
+        self.two(.Equal, .I32, v, zero)
+
     # Whether `v` is not 0, an `I32`.
     pub fn nonzero(&mut self, v: u32) -> u32:
         ty := self.f.ty[usize(v)].unwrap_or(.I32)
@@ -518,7 +541,7 @@ impl['a] Lower['a]:
 
     # Stops the program for `reason` if `on` is not 0. The checks of one
     # instruction for one reason stop at one place, which a trace names.
-    fn stop_if(&mut self, on: u32, reason: string) -> void:
+    pub fn stop_if(&mut self, on: u32, reason: string) -> void:
         last := self.stops.last()
         at := match last:
             .Some((at, why, i)) if why == reason && i == self.now => at
@@ -544,6 +567,7 @@ impl['a] Lower['a]:
         for b in 0..self.f.next.len():
             let (yes, no) = self.f.next[b]
             self.f.next[b] = (self.block_of(yes), self.block_of(no))
+        tail.run(&mut self.f)
         .Ok(replace(&mut self.f, Func {}))
 
     fn block_of(&self, label: u32) -> u32:
@@ -976,6 +1000,16 @@ impl['a] Lower['a]:
                 return empty(self, self.facts.emptied(&*self.b, i))
             if a == tag.I_PARAM_OWNED || a & ~IN_RANGE == tag.I_CELL_FLAG:
                 return .Ok(())
+            args := self.b.record(w)
+            if a & ~IN_RANGE == tag.I_STR_INDEX:
+                self.vals[i] = [text.at(self, args[0], args[1], a & IN_RANGE == 0)?]
+                return .Ok(())
+            if a == tag.I_STR_CONCAT:
+                self.vals[i] = text.concat(self, i, &args)?
+                return .Ok(())
+            if a == tag.I_STR_EQ:
+                self.vals[i] = [text.equal(self, i, &args)?]
+                return .Ok(())
             return .Err("no lowering yet of ${tag.INTRINSIC_OPS[usize(a & ~IN_RANGE)]}")
         if t == tag.IS:
             let (x, y) = (self.one(a)?, self.one(w)?)
@@ -987,6 +1021,7 @@ impl['a] Lower['a]:
         if t == tag.CALL:
             given := self.b.call_args(at)
             let mut args: List[u32] = []
+            let again = false
             symbol := match self.program.callee(&*self.b, i)?:
                 .Dead =>
                     self.stop()
@@ -995,7 +1030,7 @@ impl['a] Lower['a]:
                     n := self.num(self.b.ty[at])?
                     self.vals[i] = [self.constant(&n, bits)]
                     return .Ok(())
-                .Function(symbol, ret, owned) =>
+                .Function(symbol, ret, owned, itself) =>
                     for k in 0..given.len():
                         if owned[k]:
                             own.argument(self, i, k, given[k])?
@@ -1004,6 +1039,7 @@ impl['a] Lower['a]:
                             args.push(self.referred(v))
                     if self.counting && !self.is_block(ret)?:
                         own.returned(self, i, ret)?
+                    again = itself
                     symbol
                 .Intrinsic(key, targs) =>
                     match intrinsic(&mut *self, i, &key, &targs, &given)?:
@@ -1028,6 +1064,8 @@ impl['a] Lower['a]:
                 self.vals[i] = [to]
                 return .Ok(())
             v := self.f.add(.Call, tys.first(), &args, imm=u64(symbol))
+            if self.b.tail_calls.binary_search(&i).is_ok():
+                self.f.known[usize(v)] = if again: TAIL | OWN else: TAIL
             let mut vs = if tys.is_empty(): [] else: [v]
             for k in 1..tys.len():
                 vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
@@ -1312,6 +1350,10 @@ impl['a] Lower['a]:
     # The type of what a reference holds in memory.
     pub fn reference(&self) -> Ty:
         if self.wasm64: .I64 else: .I32
+
+    # The `I64` `n` as a `usize`.
+    pub fn index(&mut self, n: u32) -> u32:
+        if self.wasm64: n else: self.f.add(.Narrow, .Some(.I32), &[n])
 
     # Number of bytes `n`, whose type is `usize`, as an `I64`.
     pub fn wide(&mut self, n: u32) -> u32:
@@ -1858,6 +1900,28 @@ tests:
             assert_equal(f.imm[at], 100)
             n := u64(text.len())
             assert(has_number(&f, n))
+
+    # What `op`s a comparison of a string that a local holds with `text` has.
+    fn compared(text: string, op: Op) -> usize:
+        let (f, _) = lowered(u32(pool.BOOL), fn(b):
+            x := b.const_str("another string that is not short")
+            y := b.const_str(text)
+            args := b.record(&[x, y])
+            b.emit(tag.INTRINSIC, u32(tag.I_STR_EQ), args, u32(pool.BOOL), 0)
+        )
+        f.op.iter().filter(fn(o): *o == op).count()
+
+    it("an equality with a short literal is at most two loads"):
+        for (text, loads) in [
+            ("", 0usize),
+            ("a", 1),
+            ("abc", 2),
+            ("abcdefgh", 1),
+            ("abcdefghi", 2),
+        ]:
+            assert_equal((text, compared(text, .LoadU)), (text, loads))
+            # Each load goes with a comparison, and so does the length.
+            assert_equal((text, compared(text, .Equal)), (text, loads + 1))
 
     fn has_number(f: &Func, n: u64) -> bool:
         for i in 0..f.op.len():

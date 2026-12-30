@@ -1,1 +1,1 @@
-pub use self.{func, intrinsic, lower, stored, variant}
+pub use self.{func, intrinsic, lower, stored, tail, text, variant}

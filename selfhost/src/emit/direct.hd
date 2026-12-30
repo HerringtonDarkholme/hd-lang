@@ -23,10 +23,12 @@ use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, DataAddr, Helper, Part, Sym, with_parts}
 use pkg.emit.unit.{Func, Ins, LOW, Packed, Site, Unit}
 use pkg.hash.xxh3.Hash128
+use pkg.link.wide.counts
 use pkg.low.func as low
 use pkg.low.lower.{Binding, Program, Target, lower as to_low}
 use pkg.low.stored.{small, stored}
 use pkg.tir.body.{Body, KIND_INIT}
+use std.cmp.max
 use std.mem.replace
 
 ## What is asked of an instance's function.
@@ -93,6 +95,8 @@ fn function(em: &mut Em, ret: u32, worker: bool) -> Result[Direct, string]:
     let (facts, counting) = (em.facts, em.counting)
     let mut names = Names { em, names: [], count: 0 }
     f := to_low(b, facts, &mut names, counting, ret)?
+    if passes_many(&f):
+        return .Err("a signature of many values")
     let mut bytes: List[u8] = []
     if f.op.contains(&low.Op.Slot):
         # The three names of the program's stack come last.
@@ -105,6 +109,19 @@ fn function(em: &mut Em, ret: u32, worker: bool) -> Result[Direct, string]:
         bytes.push(0)
     bytes.append(&mut stored(&f))
     .Ok(Direct { bytes, names: names.names, worker })
+
+# Whether `f` is or calls a function of so many values that a link has them pass
+# over the program's stack (`pkg.link.wide`).
+fn passes_many(f: &low.Func) -> bool:
+    let results: u32 = 1
+    for i in 0..f.op.len():
+        if f.op[i] == .Result:
+            results = max(results, u32(f.imm[i]) + 1)
+        else if f.op[i] == .Call:
+            let (from, to) = f.operands(i)
+            if counts(u32(to - from), 0):
+                return true
+    counts(u32(f.params.len()), max(results, u32(f.results.len())))
 
 impl Direct:
     ## Puts the function in `unit` for the one that is there.
@@ -175,7 +192,7 @@ impl['a] Program for Names['a]:
             && self.em.link.cx.holds(to.params[k], COUNTED)
         )]
         symbol := self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))
-        .Ok(.Function(symbol, c.ret, owned))
+        .Ok(.Function(symbol, c.ret, owned, key == self.em.key))
 
     fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
         h := self.em.link.paths.hash(def)

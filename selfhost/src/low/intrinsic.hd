@@ -3,10 +3,16 @@
 ## runtime is a call of one of its functions.
 ##
 ## Cost: O(1) a call.
+use pkg.emit.code.I64
 use pkg.emit.layout.COUNTED
+use pkg.emit.sym.{Import, Sym, with_parts}
 use pkg.low.func.{Op, Ty}
+use pkg.low.count.count
 use pkg.low.lower.{Lower, Num}
+use pkg.low.text
+use pkg.tir.body.is_const
 use pkg.tir.tag
+use pkg.types.intern.NONE
 
 ## The reads and writes of memory: the operation, the type of the value and
 ## its bytes.
@@ -78,6 +84,20 @@ pub fn intrinsic(
             v := l.f.add(op, if writes: .None else: .Some(ty), &vs, size=bytes)
             return .Ok(.Some(if writes: [] else: [v]))
         .None => pass
+    if key == "mem_atomic_fence":
+        _ := l.f.add(.Fence, .None, &[])
+        return .Ok(.Some([]))
+    if key == "mem_pages":
+        n := l.f.add(.Pages, .Some(.I64), &[])
+        return .Ok(.Some([l.index(n)]))
+    if key == "mem_grow":
+        # Too many pages read as `.None`.
+        more := l.one(args[0])?
+        by := l.wide(more)
+        old := l.f.add(.Grow, .Some(.I64), &[by])
+        least := l.f.number(.I64, 0)
+        some := l.two(.LessEqualS, .I32, least, old)
+        return .Ok(.Some([some, l.index(old)]))
     if key == "mem_copy" || key == "mem_fill":
         copies := key == "mem_copy"
         let (a, b, n) = (l.one(args[0])?, l.one(args[1])?, l.one(args[2])?)
@@ -92,6 +112,9 @@ pub fn intrinsic(
             let (x, y) = (l.one(args[0])?, l.one(args[1])?)
             r := l.two(op, n.ty, x, y)
             return .Ok(.Some([l.cut(r, &n)]))
+        .None => pass
+    match text_call(l, i, key, args)?:
+        .Some(vs) => return .Ok(.Some(vs))
         .None => pass
     if key.starts_with("ptr_"):
         return .Ok(.Some([pointer(l, key, targs, args)?]))
@@ -108,6 +131,65 @@ pub fn intrinsic(
         x := l.one(args[0])?
         return .Ok(.Some([l.f.add(.BitsOf, .Some(to), &[x])]))
     .Ok(.None)
+
+# The values of call `i` of `key` if it is one on strings, their bytes or
+# characters, or one of the few that the host or the counts answer.
+fn text_call(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List[u32]?, string]:
+    checked := !l.b.call_check_cleared(usize(i))
+    vs := match key:
+        "bytes_at" => [text.at(l, args[0], args[1], checked)?]
+        "bytes_slice" => text.slice(l, args, checked)?
+        "string_from_bytes" => text.of_bytes(l, args)?
+        "mem_new_string" => text.new_text(l, args)?
+        "char_from_scalar" => text.char_from_scalar(l, l.b.ty[usize(i)], args[0])?
+        "bytes_index_set" => index_set(l, args)?
+        "format_int" => format_int(l, args)?
+        "map_hash_seed" =>
+            seed := Import { module: "hd:rt", name: "hash_seed", params: [], results: [I64] }
+            l.given(.Import(seed), &[Ty.I64], &[])
+        "count_retain" => counted(l, args[0], true)?
+        "count_release" => counted(l, args[0], false)?
+        _ => return .Ok(.None)
+    .Ok(.Some(vs))
+
+# The text of the integer `args[0]` as `args[1]` says.
+fn format_int(l: &mut Lower, args: &List[u32]) -> Result[List[u32], string]:
+    n := l.num(l.b.value_ty(args[0]).unwrap_or(0))?
+    x := l.one(args[0])?
+    let mut given = [x]
+    if n.ty == .I32:
+        given[0] = l.f.add(if n.signed: .WidenS else: .WidenU, .Some(.I64), &[x])
+    given.extend(l.values(args[1])?)
+    runtime := l.program.runtime()
+    ty := l.reference()
+    .Ok(l.given(.Inst(if n.signed: runtime.fmt_i64 else: runtime.fmt_u64), &[ty, ty], &given))
+
+# One count more or less of `r`, which is lent and stays its holder's.
+fn counted(l: &mut Lower, r: u32, retain: bool) -> Result[List[u32], string]:
+    if r != NONE && !is_const(r):
+        vs := l.values(r)?
+        count(l, l.b.ty[usize(r)], &.Values(vs), retain, false)?
+    .Ok([])
+
+# The place of the first byte of `args[0]`, from `args[1]` on, that is in the set
+# of the four words after them. A constant set gets a scan of its own.
+fn index_set(l: &mut Lower, args: &List[u32]) -> Result[List[u32], string]:
+    text := l.values(args[0])?
+    let mut given = [text[0], text[1], l.one(args[1])?]
+    let mut words: List[u32] = []
+    let fixed = true
+    for a in args.slice(2, 6):
+        w := l.one(a)?
+        fixed = fixed && l.f.op[usize(w)] == .Const
+        words.push(w)
+    let set: (u64, u64, u64, u64)? = .None
+    if fixed:
+        of := [for w in &words => l.f.imm[usize(*w)]]
+        set = .Some((of[0], of[1], of[2], of[3]))
+    else:
+        given.extend(words)
+    ty := l.reference()
+    .Ok(l.given(.Helper(with_parts(.BytesIndexSet(set))), &[ty], &given))
 
 # `Ptr[T]`'s sizes and offsets: a `T` there has the layout of a list's element
 # (`module.rt.ptr.*`).
@@ -148,7 +230,7 @@ fn integer(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List
         _ => .None
     x := l.one(args[0])?
     match counts:
-        .Some(op) => return .Ok(.Some([count(l, op, &n, x)]))
+        .Some(op) => return .Ok(.Some([count_bits(l, op, &n, x)]))
         .None => pass
     if key != "int_rotate_left" && key != "int_rotate_right":
         return .Ok(.None)
@@ -170,7 +252,7 @@ fn integer(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List
     .Ok(.Some([l.cut(r, &n)]))
 
 # The bits of `x` that `op` counts, as a `u32`.
-fn count(l: &mut Lower, op: Op, n: &Num, x: u32) -> u32:
+fn count_bits(l: &mut Lower, op: Op, n: &Num, x: u32) -> u32:
     let from = x
     if n.bits < 32 && op == .TrailingZeros:
         # Zero has as many zeros as the type has bits.

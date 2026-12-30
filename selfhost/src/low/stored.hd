@@ -89,6 +89,9 @@ fn number(op: Op) -> u8:
         .Return => 76
         .Stop => 77
         .SetNamed => 78
+        .Fence => 79
+        .Pages => 80
+        .Grow => 81
 
 let OPS: List[Op] = [
     Op.Param,
@@ -170,6 +173,9 @@ let OPS: List[Op] = [
     Op.Return,
     Op.Stop,
     Op.SetNamed,
+    Op.Fence,
+    Op.Pages,
+    Op.Grow,
 ]
 
 let TYS: List[Ty] = [.I32, .I64, .F32, .F64, .V128, .Ptr]
@@ -317,6 +323,7 @@ fn cost(op: Op) -> u32:
         .Copy => 2
         .Move => 3
         .Fill => 3
+        .Grow => 3
         # The program's stack may move.
         .Slot => 2
         _ => 1

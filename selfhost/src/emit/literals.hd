@@ -1,0 +1,112 @@
+## Which values of a function stand for a constant string that is short enough to
+## compare where it is, for both backends.
+##
+## Cost: each value on the way to a constant is walked once a function.
+use pkg.emit.layout.Cx
+use pkg.tir.body.{Body, Proj, is_const}
+use pkg.tir.tag
+use pkg.tir.text_tests.SHORT
+use pkg.types.intern.NONE
+use pkg.types.pool.STRING
+
+## What is known of a function's strings.
+pub struct Literals:
+    # The constant each value stands for.
+    origins: Map[u32, u32?] = {}
+    ## How many values it has walked.
+    pub walked: usize = 0
+
+impl Literals:
+    pub fn new() -> Literals:
+        Literals {}
+
+    # The constant that `r` stands for through identity coercions, newtype wraps
+    # and newtype field reads. Every value on the way is remembered.
+    fn constant(&mut self, b: &Body, cx: &mut Cx, r: u32) -> u32?:
+        let mut way: List[u32] = []
+        let at = r
+        let mut found: u32? = .None
+        while at != NONE:
+            if is_const(at):
+                found = .Some(at)
+                break
+            match self.origins.get(&at).copied():
+                .Some(known) =>
+                    found = known
+                    break
+                .None => pass
+            way.push(at)
+            self.walked += 1
+            k := usize(at)
+            t := b.tags[k]
+            if t == tag.COERCE && b.coercion(k) == tag.C_IDENTITY:
+                at = b.a[k]
+            else if t == tag.NEW_STRUCT && cx.newtype(b.ty[k]).is_some():
+                at = b.record_first(b.b[k]).unwrap_or(NONE)
+            else if t == tag.READ:
+                at = newtype_read(b, cx, k)
+            else:
+                break
+        for v in &way:
+            self.origins[*v] = found
+        found
+
+    ## The bytes of `r` when it stands for a literal of up to [`SHORT`] of them.
+    pub fn short(&mut self, b: &Body, cx: &mut Cx, r: u32) -> List[u8]?:
+        c := self.constant(b, cx, r)?
+        let (t, bits) = b.const_of(c)?
+        if t != u32(STRING):
+            return .None
+        text := b.strings.get(usize(bits))?
+        if text.len() > SHORT: .None else: .Some(text.to_utf8())
+
+# The newtype value whose one field `Read` `k` reads, `NONE` for another read.
+fn newtype_read(b: &Body, cx: &mut Cx, k: usize) -> u32:
+    let .Some(p) = b.decode_place(b.a[k]) else:
+        return NONE
+    match p.root:
+        .Value(v) =>
+            whole := b.value_ty(v).unwrap_or(NONE)
+            if p.proj == [Proj.Field(0)] && cx.newtype(whole).is_some(): v else: NONE
+        _ => NONE
+
+## Whether part `r` of a concatenation is a literal of some bytes.
+pub fn some_bytes(b: &Body, cx: &mut Cx, r: u32) -> bool:
+    if r == NONE || !is_const(r):
+        return false
+    let .Some((t, bits)) = b.const_of(r) else:
+        return false
+    if cx.strip(t) != u32(STRING):
+        return false
+    match b.strings.get(usize(bits)):
+        .Some(s) => !s.is_empty()
+        .None => false
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.tir.body.{CONST_BIT, ELABORATED}
+    use pkg.types.pool.new_pool
+
+    it("walks a constant's 20,000 coercions once, whoever asks"):
+        let mut b = Body {
+            item: 0,
+            kind: 0,
+            phase: ELABORATED,
+            consts: [(u32(STRING), 0)],
+            strings: ["ab"],
+            extra: [1, tag.C_IDENTITY],
+        }
+        let from = CONST_BIT
+        for k in 0u32..20_000:
+            b.tags.push(tag.COERCE)
+            b.a.push(from)
+            b.b.push(0)
+            b.ty.push(u32(STRING))
+            b.syn.push(NONE)
+            from = k
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        let mut known = Literals {}
+        for v in 0u32..20_000:
+            assert_equal(known.short(&b, &mut cx, v), .Some([97, 98]))
+        assert_equal(known.walked, 20_000)

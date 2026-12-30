@@ -21,7 +21,7 @@ use pkg.qbe.func.Func
 use pkg.qbe.il as q
 use pkg.qbe.il.Arg
 use pkg.qbe.instruction.{Instruction, next}
-use pkg.qbe.layout.{COPY, FILL}
+use pkg.qbe.layout.{COPY, FILL, MEMORY_GROW}
 use pkg.qbe.ops
 use pkg.qbe.wasm.signature
 
@@ -468,6 +468,13 @@ impl['a] Body['a]:
                 if f.env.epochs:
                     f.check_epoch()
                 none
+            .Fence =>
+                f.fence()
+                none
+            .Pages =>
+                bytes := f.length(0)
+                f.two(given, ops.SHR, bytes, .Const(16))
+            .Grow => f.request(MEMORY_GROW, [.Const(0), args[0]])
             .Jump =>
                 yes := self.label(f, code.next[k]._0)
                 f.il.jump(yes)

@@ -561,6 +561,12 @@ impl Func:
         self.il.call(.Some((to, I64)), .Request(request), &given)
         .Tmp(to)
 
+    ## Orders the accesses of memory before it and after it. Any locked operation
+    ## does, and nothing reads this one's place.
+    pub fn fence(&mut self) -> void:
+        at := self.place(RESULTS)
+        _ := self.two(I64, ops.ATADD64, .Const(0), at)
+
     ## Asks the engine whether to go on, if its epoch passed the deadline.
     pub fn check_epoch(&mut self) -> void:
         place := self.field(EPOCH)

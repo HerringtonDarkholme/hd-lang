@@ -78,9 +78,10 @@ programs that are slower than on Wasmtime are the test of the code's speed.
 
 ## What There Is
 
-- `low/func.hd` is the IR with its builder and its verifier; `low/lower.hd`,
-  `low/intrinsic.hd` and `low/variant.hd` make it from TIR; `low/stored.hd` is a
-  function's bytes. None of them knows a backend.
+- `low/func.hd` is the IR with its builder and its verifier. `low/lower.hd` makes
+  it from TIR, with a file each for intrinsics, strings, variants, counts and
+  drops, cells and references. `low/tail.hd` makes loops of calls of the function
+  itself. `low/stored.hd` is a function's bytes. None of them knows a backend.
 - `qbe/low.hd` writes QBE's input from it.
 - `emit/direct.hd` lowers an instance beside the Wasm emitter and puts the
   bytes in its unit. A function that the lowering refuses stays Wasm's, until
@@ -103,6 +104,6 @@ the program's stack, with its check, where a reference does.
 
 ## Not Covered
 
-Counts and drops, closures and trait values, providers, inits, suspension,
-`Box`, `DefaultCall`, float remainder and power, and some of the runtime's
-intrinsics (`mem_grow`).
+Closures and trait values, providers, inits, suspension, `DefaultCall`, maps by
+tag, loans that a build checks, float remainder, vectors, and some of the
+runtime's intrinsics (`held_locks_add`).

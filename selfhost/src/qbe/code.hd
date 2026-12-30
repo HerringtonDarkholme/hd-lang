@@ -19,7 +19,6 @@ use pkg.qbe.layout.{
     MEMORY_INIT,
     MISALIGNED,
     NOTIFY,
-    RESULTS,
     TABLE_BOUNDS,
     WAIT,
 }
@@ -283,10 +282,7 @@ fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
             expected := f.pop()
             at := f.pop()
             wait_or_wake(f, WAIT, i, at, [expected, timeout])
-        0x403 =>
-            # Any locked operation is a fence. Nothing reads this one's place.
-            at := f.place(RESULTS)
-            _ := f.two(I64, ops.ATADD64, .Const(0), at)
+        0x403 => f.fence()
         0x410..=0x44E => atomic(f, i)
         0xFF => direct(f, i)?
         0x200..=0x2FF => vector(f, i)?

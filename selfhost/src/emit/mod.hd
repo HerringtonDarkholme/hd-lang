@@ -18,6 +18,7 @@ pub use self.{
     facts,
     indirect,
     layout,
+    literals,
     loan,
     once,
     op,

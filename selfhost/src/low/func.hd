@@ -141,6 +141,12 @@ pub enum Op:
     AtomicXor
     AtomicSwap
     AtomicCompare
+    ## Orders what comes before it against what comes after, for every thread.
+    Fence
+    ## The pages of 64 KiB that the heap has, and the ones that it had when it
+    ## got the first operand's more, or -1 when it can't.
+    Pages
+    Grow
     ## Calls function `imm`, or the function that the first operand is.
     Call
     CallValue
@@ -162,6 +168,8 @@ pub let FROZEN: u8 = 1
 pub let SELDOM: u8 = 2
 ## The function returns at once what the call gives.
 pub let TAIL: u8 = 4
+## The call is of the function itself.
+pub let OWN: u8 = 8
 
 pub let NO_VALUE: u32 = 0xFFFF_FFFF
 
@@ -266,7 +274,7 @@ impl Func:
         end := if i + 1 < self.first.len(): usize(self.first[i + 1]) else: self.args.len()
         (usize(self.first[i]), end)
 
-    fn block_end(&self, b: usize) -> usize:
+    pub fn block_end(&self, b: usize) -> usize:
         if b + 1 < self.blocks.len(): usize(self.blocks[b + 1]) else: self.op.len()
 
     fn is_ty(&self, v: u32, ty: Ty?) -> bool:
@@ -327,6 +335,9 @@ impl Func:
             .Named => count == 0 && ty.is_some() && ty != .Some(.Ptr)
             .SetNamed => count == 1 && ty.is_none() && self.ty[usize(a)] != .Some(.Ptr)
             .Poll => count == 0 && ty.is_none()
+            .Fence => count == 0 && ty.is_none()
+            .Pages => count == 0 && ty == .Some(.I64)
+            .Grow => count == 1 && ty == .Some(.I64) && self.is_ty(a, ty)
             .Get => count == 0 && ty.is_some() && self.vars.get(usize(self.imm[i])) == ty
             .Set => count == 1 && ty.is_none() && self.is_ty(a, self.vars.get(usize(self.imm[i])))
             .Neg => count == 1 && self.is_ty(a, ty)
@@ -613,6 +624,18 @@ tests:
         _ := g.add(.SetNamed, .None, &[at], imm=3)
         _ := g.add(.Return, .None, &[])
         assert_equal(g.verify(), .Some("%1: Op.SetNamed of other types"))
+
+    it("counts the heap's pages in 64 bits"):
+        for ty in [Ty.I64, Ty.I32]:
+            let mut f = Func {}
+            _ := f.block()
+            by := f.number(ty, 1)
+            _ := f.add(.Grow, .Some(ty), &[by])
+            _ := f.add(.Pages, .Some(.I64), &[])
+            _ := f.add(.Fence, .None, &[])
+            _ := f.add(.Return, .None, &[])
+            wrong := if ty == .I64: Option.None else: .Some("%1: Op.Grow of other types")
+            assert_equal(f.verify(), wrong)
 
     # Block 0 goes to 1 or 2, both go to 3, which returns a value of block
     # `from`.

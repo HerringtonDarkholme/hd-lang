@@ -91,6 +91,16 @@ pub fn empty(l: &mut Lower, w: u32) -> Result[void, string]:
         _ => return .Err("a move out of a value that does not change")
     .Ok(())
 
+## Zeros over the `t` value at `at`, all of a local or a part of what lies in
+## memory.
+pub fn vacate(l: &mut Lower, at: &At, t: u32) -> Result[void, string]:
+    match at:
+        .Vars(vars) =>
+            l.clear_vars(vars)
+            .Ok(())
+        .Mem(a, off) => l.zero(a, off, t)
+        _ => .Err("a move out of a value that does not change")
+
 # Whether value `c` of `all`, laid out as `leaves`, shares bytes with one of
 # `part`.
 fn shares(leaves: &List[Leaf], all: &List[u32], c: usize, part: &List[u32]) -> bool:
