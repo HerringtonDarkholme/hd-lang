@@ -29,7 +29,7 @@
 use std.collections.Set
 use pkg.emit.emitter.Em
 use pkg.emit.request.{CallKind, Target}
-use pkg.own.shape.{is_borrow, is_loan_value}
+use pkg.own.shape.{is_borrow, is_lent}
 use pkg.own.uses.{UseRows, use_rows}
 use pkg.tir.body.{Body, L_PARAM, READ_MOVE, REF_MUT, REF_TAKES, is_const, word}
 use pkg.tir.tag
@@ -266,7 +266,7 @@ fn taker(b: &Body, topo: &Topology, blk: u32) -> u32?:
 # what its reference names, or a part of the holder, which may be one too.
 fn through_holder(em: &mut Em, p: &PlaceView, j: u32, loan: &mut Loan) -> void?:
     if p.has_deref(&*em.b):
-        if em.b.b[usize(j)] == READ_MOVE:
+        if em.b.read_mode(usize(j)) == READ_MOVE:
             return .None
     else if em.tracked(em.ty_of(j)):
         loan.work.push(j)
@@ -446,7 +446,7 @@ fn decided_in_match(em: &mut Em, u: &Uses, o: u32, loan: &Loan, path: &Path) -> 
                 return false
         if b.tags[usize(j)] == tag.STORE:
             w := b.b[usize(j)]
-            if is_loan_value(&*b, w) || !is_const(w) && em.loans.contains_key(&w):
+            if is_lent(&*b, w) || !is_const(w) && em.loans.contains_key(&w):
                 return false
     for (first, s) in &before:
         if !quiet(em, u, first, s, path, &loan.own, first, m):
@@ -465,7 +465,7 @@ fn leaves_alone(em: &mut Em, u: &Uses, j: u32, path: &Path, first: u32, end: u32
     if t == tag.CALL:
         return u.quiet.contains_key(&j)
     if t == tag.READ:
-        return b.b[k] != READ_MOVE || !path.holds(&view(&*b, b.a[k]).root)
+        return b.read_mode(k) != READ_MOVE || !path.holds(&view(&*b, b.a[k]).root)
     if t == tag.REF:
         # A reference that takes its local's count empties the local.
         if b.b[k] & REF_MUT != 0:

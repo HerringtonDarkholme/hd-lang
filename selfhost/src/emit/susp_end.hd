@@ -68,8 +68,6 @@ pub struct Made:
     ## The parameters that are locals of the source.
     pub plocals: List[u32]
     pub ret: u32
-    ## The `Closure` whose code it is.
-    pub closure: u32?
     ## Whether each declared parameter arrives with its count.
     pub transfers: List[bool]
     pub ready: bool
@@ -539,9 +537,8 @@ fn constructor(em: &mut Em, made: &Made, f: &Frame, lent: bool) -> Result[Func, 
         for l in &em.susp.provs.clone():
             susp.retain_ref(em, *l - 1)
         again(em, was)
-    match made.closure:
-        .Some(ci) => keep_captures(em, f, fr, ci)?
-        .None => pass
+    if em.sub != 0:
+        keep_captures(em, f, fr)?
     em.code.get(fr)
     .Ok(taken(em))
 
@@ -640,29 +637,28 @@ fn keep_referents(em: &mut Em, f: &Frame, fr: u32, k: usize) -> Result[void, str
     again(em, was)
     .Ok(())
 
-## Reads closure `ci`'s captures from its environment, the constructor's
+## Reads what the closure's code captures from its environment, the constructor's
 ## first parameter, into the frame, with a count of each.
-fn keep_captures(em: &mut Em, f: &Frame, fr: u32, ci: u32) -> Result[void, string]:
+fn keep_captures(em: &mut Em, f: &Frame, fr: u32) -> Result[void, string]:
     copies := own.stated_reason(em, tag.RETAIN, AT_COLD, PART_CAPTURES, 0)
     was := em.code.f.reason.clone()
     match &copies:
         .Some(why) => em.code.f.reason = .Some(why.clone())
         .None => pass
-    match em.facts.self_local.get(&ci).copied():
-        .Some(l) =>
+    let (captures, takes) = closure.prologue(em)
+    fields := closure.leaves(em)?
+    for (l, k) in &captures:
+        if k == NONE:
             # The closure's own value is no field of its environment.
             for x in &*em.computed_local(l):
                 save(em, f, fr, *x, 0)
             if copies.is_none():
                 return .Err("a closure's own value that states no count")
             susp.retain_ref(em, 0)
-        .None => pass
-    held := closure.captured_leaves(em, ci)?
-    has_any := !held.is_empty()
-    for (l, leaves) in held:
+            continue
         let .Some(ls) = em.locals.get(&l).map(fn(x): x.clone()) else:
             continue
-        loaded := em.code.load_locals(0, &leaves)
+        loaded := em.code.load_locals(0, &fields[usize(k)]._1)
         if copies.is_some():
             count_capture(em, l, &loaded)?
         match em.susp.kept.get(&l).copied():
@@ -673,7 +669,7 @@ fn keep_captures(em: &mut Em, f: &Frame, fr: u32, ci: u32) -> Result[void, strin
         for k in 0..ls.len():
             save(em, f, fr, ls[k], loaded[k])
     again(em, was)
-    if closure.runs_once(em) && has_any:
+    if takes:
         closure.give_up(em, 0)
     .Ok(())
 

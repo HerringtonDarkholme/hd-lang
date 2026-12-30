@@ -8,6 +8,7 @@
 ## span, which is at most twice and a half the cases or, for a niche, no larger
 ## than the compares.
 use std.cmp.{max, min}
+use pkg.emit.facts.statements
 use pkg.emit.code.{I32, I64}
 use pkg.emit.discr
 use pkg.emit.emitter.{Ctl, Em, Task}
@@ -16,6 +17,7 @@ use pkg.emit.op
 use pkg.emit.ordering
 use pkg.emit.place
 use pkg.emit.susp
+use pkg.memory.ways
 use pkg.tir.body.{Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.int_switch.{dense, ordinal}
 use pkg.tir.tag
@@ -70,7 +72,7 @@ pub fn plain(em: &Em, blk: u32) -> bool:
 pub fn sole(em: &Em, blk: u32) -> u32:
     if !plain(em, blk):
         return NONE
-    items := em.items(em.b.a[usize(blk)])
+    items := statements(&*em.b, blk)
     tail := em.b.b[usize(blk)]
     if items.len() != 1 || tail != NONE && tail != items[0]: NONE else: items[0]
 
@@ -360,7 +362,7 @@ fn int_switch(em: &mut Em, i: u32, a: u32) -> Result[bool, string]:
 
 ## Whether block `blk` does nothing, and no label names it.
 fn is_empty(em: &Em, blk: u32) -> bool:
-    plain(em, blk) && em.b.b[usize(blk)] == NONE && em.items(em.b.a[usize(blk)]).is_empty()
+    plain(em, blk) && em.b.b[usize(blk)] == NONE && statements(&*em.b, blk).is_empty()
 
 ## `SwitchTag` `i` on `a`, branched on once. False, emitting nothing, for two
 ## targets with other work, or cases too sparse for a table.
@@ -477,7 +479,7 @@ struct Nested:
 fn same_of(em: &Em, blk: u32) -> Same:
     if plain(em, blk):
         tail := em.b.b[usize(blk)]
-        if tail != NONE && is_const(tail) && em.items(em.b.a[usize(blk)]).is_empty():
+        if tail != NONE && is_const(tail) && statements(&*em.b, blk).is_empty():
             match em.b.const_of(tail):
                 .Some((t, bits)) => return .Const(t, bits)
                 .None => pass
@@ -564,7 +566,7 @@ fn nested(
 ) -> Result[Nested?, string]:
     if !plain(em, blk):
         return .Ok(.None)
-    let mut reads = em.items(em.b.a[usize(blk)])
+    let mut reads = statements(&*em.b, blk)
     tail := em.b.b[usize(blk)]
     let .Some(s) = reads.pop() else:
         return .Ok(.None)
@@ -596,21 +598,18 @@ fn nested(
             (.Field(f), .None) =>
                 if lazy.is_some():
                     return .Ok(.None)
-                place.step(em, bt, f)?._1.offset
+                ways.step(&mut em.link.cx, bt, f)?._1.offset
             _ => return .Ok(.None)
         rt := em.ty_of(*r)
-        mode := em.b.b[usize(*r)]
+        mode := em.b.read_mode(usize(*r))
         if (
             !em.link.cx.is_value(rt)
             || mode == READ_MOVE
             || mode != READ_BORROW && em.needs_drop(rt)
         ):
             return .Ok(.None)
-        match &lazy:
-            .Some(z) =>
-                if !place.in_place(em, *r, rt, z.ref_ty):
-                    return .Ok(.None)
-            .None => pass
+        if lazy.is_some() && !place.by_tag(em, *r):
+            return .Ok(.None)
         known[*r] = at + inner
     value := em.b.a[usize(s)]
     if value == val:
@@ -773,7 +772,7 @@ tests:
         ]:
             let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
             # The cell is value 0's, kept in local 0.
-            em.lazies[0] = place.Lazy { at: 0, off: 0, word: 0, ref_ty: NONE }
+            em.lazies[0] = place.Lazy { at: 0, off: 0, word: 0 }
             cell := Discr {
                 leaf: Leaf { offset: 0, val: I32, bytes: 4, signed: false },
                 value: 0,

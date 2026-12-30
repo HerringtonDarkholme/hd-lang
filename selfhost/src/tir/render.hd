@@ -16,6 +16,8 @@ use pkg.tir.body.{
     CAP_NAMES,
     CHOICE_NAMES,
     Callee,
+    ENV_NAMES,
+    FILL_NAMES,
     KIND_NAMES,
     LOAN_RESULT,
     LOAN_TRANSFER,
@@ -46,14 +48,18 @@ use pkg.tir.tag.{
     AWAIT_VALUE,
     BLOCK,
     CALL_VALUE,
+    CAPTURE,
     CLOSURE,
     COERCE,
     COERCIONS,
+    CONTEXT_MAKE,
     CONTEXT_NEW,
     COPY_STRUCT,
     C_ROW_ADAPT,
     DEFAULT_CALL,
     DROP,
+    ENV_NEW,
+    ENV_OF,
     EXACT,
     INTRINSIC,
     INTRINSIC_OPS,
@@ -396,6 +402,12 @@ impl['a, 'b] Printer['a, 'b]:
             out.push("result")
         else if tag == RETURN && w == RETURN_BORROWED:
             out.push("borrowed")
+        else if side == 1 && tag == ENV_OF:
+            out.push(ENV_NAMES.get_ref(usize(w)).map(fn(name): name.clone()).unwrap_or("?"))
+        else if side == 0 && tag == CAPTURE:
+            out.push("\$$w")
+        else if side == 1 && tag == CAPTURE && w == NONE:
+            out.push("env")
         else:
             out.push("#$w")
 
@@ -432,6 +444,17 @@ impl['a, 'b] Printer['a, 'b]:
             for k in 0..r.len() / 2:
                 pairs.push("${self.ty(r[2 * k])} ${self.value(r[2 * k + 1])}")
             out.push("[${pairs.join(" ")}]")
+        else if tag == CONTEXT_MAKE:
+            let mut entries: List[string] = []
+            for k in 0..r.len() / 3:
+                given := if r[3 * k + 2] != 0: "given " else: ""
+                entries.push("${self.ty(r[3 * k + 1])} $given${self.value(r[3 * k])}")
+            out.push("[${entries.join(" ")}]")
+        else if tag == ENV_NEW:
+            let mut fields: List[string] = []
+            for k in 1..r.len():
+                fields.push(FILL_NAMES[usize(r[k])])
+            out.push("${ENV_NAMES[usize(r[0])]} [${fields.join(" ")}]")
         else if tag == SWITCH_TAG:
             # Variant numbers stay numbers.
             let mut parts: List[string] = []

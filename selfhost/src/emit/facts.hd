@@ -6,14 +6,14 @@
 ## Cost: one pass over the body and its operands. Each instruction finds
 ## its sub-body and loop from its parent, which an explicit stack resolves
 ## first, so the nesting of the source takes no native depth.
-use pkg.own.call_row.transfers
 use pkg.own.shape.lends_arg
-use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
-use pkg.tir.count.{Stated, stated}
+use pkg.tir.body.{BARE_LOCAL, Body, Built, CONST_BIT, LOWERED, L_PARAM, Proj, READ_MOVE, is_const}
+use pkg.tir.count.{Stated, boundary, stated}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
-use pkg.tir.topo.{step, topology, view}
+use pkg.tir.topo.{step, view}
 use pkg.types.intern.NONE
+use pkg.types.pool.NEVER
 
 ## The bit of a `Box`'s word for a payload that starts empty.
 pub let BOX_EMPTY: u32 = 0x100
@@ -50,11 +50,13 @@ pub struct Facts:
     ## Whether every use of a value decides on its tag, reaches a part of a
     ## variant, or ends it.
     pub part_only: List[bool]
-    ## Each sub-body's instructions in order, the `Closure` that makes it,
+    ## Each sub-body's instructions in order, the `EnvNew` that makes it,
     ## and where its cells live, a local and its `Storage` word.
     pub rows: List[List[u32]]
     pub made_by: List[u32]
     pub storage: List[List[(u32, u8)]]
+    ## Each sub-body's rows of [`Body.built`]: the first one, and how many.
+    pub built: List[(u32, u32)]
     ## The locals that each sub-body's exits release, ascending.
     pub exits: List[List[u32]]
     ## The body's own parameters, and the blocks and loops a label names.
@@ -64,13 +66,8 @@ pub struct Facts:
     ## some closure captures.
     pub breaks: Map[u32, u32]
     pub captured: Map[u32, bool]
-    ## The locals that name a closure inside itself, and each such closure's
-    ## (`own::storage::RecursiveBindings`).
-    pub recursive: Map[u32, bool]
-    pub self_local: Map[u32, u32]
-    ## The call that may take over each provider a `With` holds, by the
-    ## scope and the pair (`own::call_row::transfers`).
-    pub transfers: Map[(u32, u32), u32]
+    ## Whether some instruction gives, finds or makes a provider or a context.
+    pub provides: bool
     ## A number past every anchor the body names.
     pub anchor_len: u32
 
@@ -79,8 +76,70 @@ impl Facts:
     pub fn uses(&self, b: &Body, v: u32) -> u32:
         self.operands[operand_at(b, v)]
 
+    ## Takes `rows` for where the locals live.
+    pub fn place(&mut self, rows: &List[(u32, u32, u8)]) -> void:
+        for ls in &mut self.storage:
+            ls.clear()
+        for (s, l, kind) in rows:
+            self.storage[usize(s)].push((l, kind))
+
+    ## Takes `rows`, a sub-body's together, for where values are built.
+    pub fn build(&mut self, rows: &List[Built]) -> void:
+        for k in 0..rows.len():
+            of := &mut self.built[usize(self.sub[usize(rows[k].value)])]
+            if of._1 == 0:
+                of._0 = u32(k)
+            of._1 += 1
+
+## The instructions of block `blk` that run where they stand: a nested block runs
+## at its owner, and a count that its target's operation or the function's
+## boundary makes is lowered there.
+pub fn statements(b: &Body, blk: u32) -> List[u32]:
+    # The releases of a lowered body, a count shim, are statements where they
+    # stand.
+    lowered := b.phase == LOWERED
+    list := b.a[usize(blk)]
+    n := b.record_len(list)
+    let mut out: List[u32] = List::with_capacity(n)
+    for k in 0..n:
+        i := b.record_at(list, k)
+        t := b.tags[usize(i)]
+        if t != tag.BLOCK && (lowered || t != tag.RELEASE) && !boundary(b, usize(i)):
+            out.push(i)
+    out
+
+## The position of the first of `items` of type `never` that something follows:
+## the block ends there.
+pub fn dead_from(b: &Body, items: &List[u32], tail: u32) -> usize?:
+    for k in 0..items.len():
+        i := items[k]
+        t := b.tags[usize(i)]
+        if t == tag.BREAK || t == tag.CONTINUE || t == tag.RETURN || t == tag.UNREACHABLE:
+            continue
+        if b.ty[usize(i)] != NEVER:
+            continue
+        last := k + 1 == items.len() && (tail == NONE || tail == i)
+        return if last: .None else: .Some(k)
+    .None
+
+## The value that block `blk` ends with.
+pub fn live_tail(b: &Body, blk: u32) -> u32:
+    items := statements(b, blk)
+    tail := b.b[usize(blk)]
+    match dead_from(b, &items, tail):
+        .Some(k) => items[k]
+        .None => tail
+
 fn operand_at(b: &Body, v: u32) -> usize:
     if is_const(v): b.len() + usize(v & ~CONST_BIT) else: usize(v)
+
+## A number past every anchor that `b` names.
+pub fn past_anchors(b: &Body) -> u32:
+    let past = u32(b.len())
+    for a in &b.anchors:
+        if *a != NONE && *a >= past:
+            past = *a + 1
+    past
 
 ## The facts of `b`.
 pub fn facts(b: &Body) -> Facts:
@@ -102,27 +161,19 @@ pub fn facts(b: &Body) -> Facts:
         made_by: List::filled(b.sub_root.len(), NONE),
         exits: [for s in &b.sub_root => []],
         storage: [for s in &b.sub_root => []],
+        built: [for s in &b.sub_root => (0, 0)],
         params: own_params(b),
         labelled: {},
         breaks: {},
         captured: {},
-        recursive: {},
-        self_local: {},
-        transfers: {},
-        anchor_len: u32(b.len()),
+        provides: false,
+        anchor_len: past_anchors(b),
     }
-    for a in &b.anchors:
-        if *a != NONE && *a >= f.anchor_len:
-            f.anchor_len = *a + 1
-    if b.tags.contains(&tag.WITH):
-        for (scope, pair, call) in &transfers(b, &topology(b)).rows:
-            f.transfers[(scope, pair)] = call
     for l in &b.label_inst:
         f.labelled[*l] = true
     for l in &b.cap_local:
         f.captured[*l] = true
-    for (s, l, kind) in &b.storage:
-        f.storage[usize(s)].push((l, kind))
+    f.place(&b.storage)
     for (s, l) in &b.exit_drops:
         f.exits[usize(s)].push(l)
     for ls in &mut f.exits:
@@ -131,8 +182,8 @@ pub fn facts(b: &Body) -> Facts:
     # The instruction that runs each block.
     let mut owner: List[u32] = List::filled(b.len(), NONE)
     let mut words: List[Operand] = []
-    # The locals each closure's sub-body captures.
-    let mut captured: Map[(u32, u32), bool] = {}
+    # What gives each closure's sub-body its captures.
+    let mut captures: List[usize] = []
     for i in 0..b.len():
         t := b.tags[i]
         if t == tag.BLOCK:
@@ -140,21 +191,26 @@ pub fn facts(b: &Body) -> Facts:
                 m := usize(b.record_at(b.a[i], k))
                 f.blk[m] = u32(i)
                 f.pos[m] = u32(k)
-        else if t == tag.STORE:
+            # Its statements are no operands, so only its tail is asked for.
+            words.clear()
+            if b.b[i] != NONE:
+                words.push(Operand { at: .Data(1), value: b.b[i], slot: .Tail })
+        else:
+            slots(b, i, &mut words)
+        if t == tag.STORE:
             match view(b, b.a[i]).root:
                 .Local(l) => f.stored[usize(l)] = true
                 _ => pass
         else if t == tag.BREAK:
             to := b.label_inst[usize(b.a[i])]
             f.breaks[to] = f.breaks.get(&to).copied().unwrap_or(0) + 1
-        else if t == tag.CLOSURE:
-            row := b.record(b.b[i])
-            for c in row[0]..row[0] + row[1]:
-                captured[(b.a[i], b.cap_local[usize(c)])] = true
-        part := part_root(b, i)
-        slots(b, i, &mut words)
+        else if t >= tag.GIVEN:
+            if t == tag.CAPTURE:
+                captures.push(i)
+            else if t <= tag.CONTEXT_MAKE:
+                f.provides = true
         # A value's end is a use here.
-        used := part_use(b, i)
+        let (part, used) = parts(b, i)
         for w in &words:
             if w.slot.is_block():
                 if b.tags.get(usize(w.value)) != .Some(tag.BLOCK):
@@ -180,11 +236,17 @@ pub fn facts(b: &Body) -> Facts:
                 _ => pass
             f.last_user[usize(w.value)] = u32(i)
     place(b, &mut f, owner)
-    names(b, &mut f)
+    let mut captured: Map[(u32, u32), bool] = {}
+    for i in &captures:
+        captured[(f.sub[*i], b.a[*i])] = true
+    if b.sub_root.len() == 1:
+        f.rows[0] = [for i in 0..b.len() => u32(i)]
+    else:
+        for i in 0..b.len():
+            f.rows[usize(f.sub[i])].push(u32(i))
     for i in 0..b.len():
         t := b.tags[i]
-        f.rows[usize(f.sub[i])].push(u32(i))
-        if t == tag.CLOSURE && f.made_by[usize(b.a[i])] == NONE:
+        if t == tag.ENV_NEW && f.made_by[usize(b.a[i])] == NONE:
             f.made_by[usize(b.a[i])] = u32(i)
         if t == tag.FLAG_SET || t == tag.FLAG_CLEAR:
             p := view(b, b.a[i])
@@ -211,34 +273,6 @@ fn own_params(b: &Body) -> List[u32]:
         if b.local_flags[usize(l)] & L_PARAM != 0 && !inner.contains_key(&l):
             out.push(l)
     out
-
-## Finds the immutable names closures have inside themselves: a short
-## binding declared with its closure, which nothing refers to in place
-## (`RecursiveBindings::new`). Cost: the body and its capture rows.
-fn names(b: &Body, f: &mut Facts) -> void:
-    let mut addressed: List[bool] = List::filled(b.local_ty.len(), false)
-    for (_, capture) in &b.inlined.shared:
-        addressed[usize(b.cap_local[usize(capture)])] = true
-    for i in 0..b.len():
-        if b.tags[i] != tag.REF:
-            continue
-        p := view(b, b.a[i])
-        match p.root:
-            .Local(l) =>
-                if !p.has_deref(b):
-                    addressed[usize(l)] = true
-            _ => pass
-    for i in 0..b.len():
-        if b.tags[i] != tag.CLOSURE || b.syn[i] == NONE:
-            continue
-        row := b.record(b.b[i])
-        for c in row[0]..row[0] + row[1]:
-            l := b.cap_local[usize(c)]
-            at := usize(l)
-            if b.local_flags[at] & L_SHORT != 0 && b.local_syn[at] == b.syn[i] && !addressed[at]:
-                f.self_local[u32(i)] = l
-                f.recursive[l] = true
-                break
 
 ## Finds each instruction's sub-body and loop from what runs or lists it
 ## (`Topology::inherit`): each is pushed and popped once.
@@ -279,46 +313,36 @@ pub fn whole_local(b: &Body, i: usize) -> u32:
             if p.whole(): l else: NONE
         _ => NONE
 
-## The one value instruction `i` uses only to decide on its tag, to reach a
-## part of a variant or to end it, `NONE` for none.
-fn part_use(b: &Body, i: usize) -> u32:
+## The value that instruction `i` reads only a part of, and the one that it uses
+## only to decide on its tag, to reach a part of a variant or to end it: each `NONE`
+## for none.
+pub fn parts(b: &Body, i: usize) -> (u32, u32):
     t := b.tags[i]
-    if t == tag.SWITCH_TAG:
-        return b.a[i]
-    if t == tag.INTRINSIC && b.a[i] == tag.I_TAG_MAP:
-        return b.extra[usize(b.b[i]) + 1]
-    ends := t == tag.LOAN_END || t == tag.DROP
-    if !ends && t != tag.READ && t != tag.REF || b.a[i] & BARE_LOCAL != 0:
-        return NONE
+    if t != tag.READ && t != tag.REF && t != tag.DROP && t != tag.LOAN_END:
+        if t == tag.SWITCH_TAG:
+            return (b.a[i], b.a[i])
+        if t == tag.INTRINSIC && b.a[i] == tag.I_TAG_MAP:
+            return (NONE, b.extra[usize(b.b[i]) + 1])
+        return (NONE, NONE)
+    if b.a[i] & BARE_LOCAL != 0:
+        return (NONE, NONE)
     p := view(b, b.a[i])
     let .Value(v) = p.root else:
-        return NONE
-    if ends:
-        return v
+        return (NONE, NONE)
+    if t == tag.DROP || t == tag.LOAN_END:
+        return (NONE, v)
     if p.whole():
-        return NONE
-    match step(b.extra[p.from]):
+        return (NONE, NONE)
+    used := match step(b.extra[p.from]):
         .Variant(_) => v
         _ => NONE
-
-## The value instruction `i` reads only a part of, `NONE` for none.
-fn part_root(b: &Body, i: usize) -> u32:
-    if b.tags[i] == tag.SWITCH_TAG:
-        return b.a[i]
-    if b.tags[i] != tag.READ || b.a[i] & BARE_LOCAL != 0:
-        return NONE
-    p := view(b, b.a[i])
-    if p.whole() || p.has_deref(b):
-        return NONE
-    match p.root:
-        .Value(v) => v
-        _ => NONE
+    (if t == tag.READ && !p.has_deref(b): v else: NONE, used)
 
 tests:
-    use std.testing.{assert, assert_equal}
-    use pkg.tir.body.{ELABORATED, KIND_FN, Place, Proj}
+    use std.testing.assert_equal
+    use pkg.tir.body.{ELABORATED, Proj}
     use pkg.tir.builder.builder
-    use pkg.types.pool.{STRING, VOID}
+    use pkg.types.pool.VOID
 
     ## A body that makes `n` closures, each of one empty block.
     fn closures(n: u32) -> Body:
@@ -331,7 +355,7 @@ tests:
             b.tags.push(tag.BLOCK)
             b.a.push(0)
             b.b.push(NONE)
-            b.tags.push(tag.CLOSURE)
+            b.tags.push(tag.ENV_NEW)
             b.a.push(k + 1)
             b.b.push(1)
         b.tags.push(tag.BLOCK)

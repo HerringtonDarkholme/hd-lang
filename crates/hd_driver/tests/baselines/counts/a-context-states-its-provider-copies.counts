@@ -29,10 +29,10 @@ fn empty() -> $.Context[$()]:
 fn before_spread(ctx: $.Context[$ Tag], label: string) -> $.Context[$ Tag]:
     $.context(Tag=Named { label: label }, ctx...)
 > app/main/before_spread
+>   release app.main.Tag (conservative: drop)
 >   retain counted reference (stored)
->   release counted reference (last use)
 
 fn replace(first: string, last: string) -> $.Context[$ Tag]:
     $.context(Tag=Named { label: first }, Tag=Named { label: last })
 > app/main/replace
->   release counted reference (last use)
+>   release app.main.Tag (conservative: drop)

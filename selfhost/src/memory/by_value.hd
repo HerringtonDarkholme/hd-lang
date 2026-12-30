@@ -72,11 +72,14 @@ pub fn run(
             r := usize(args[k])
             if !c.promoted && promotable_referent(cx, b.ty[r]).is_none():
                 continue
-            # A trait value has no value of its own to pass, and an argument
-            # that two calls name is read already.
-            let .Some((target, false)) = cx.reference(b.ty[r]) else:
+            let (target, fat) = cx.reference(b.ty[r]).unwrap_or((NONE, false))
+            # A trait value has no value of its own to pass.
+            if fat:
                 continue
-            if b.tags[r] != tag.REF:
+            # ruled out: an argument that something else uses too, as another
+            # call that takes it by value. `pkg.own.promote` (`lent_ref`) gives
+            # a call only a `Ref` whose one use is that call.
+            if target == NONE || b.tags[r] != tag.REF:
                 return .Err("an argument by value that names no place")
             match local_in_place(b, b.a[r]):
                 .Some(l) => ended[l] = true
@@ -223,6 +226,10 @@ tests:
         l := d.local(ty)
         calls := make(&mut d, l, reference)
         let mut b = d.body()
+        # The draft's own types are none of the pool's.
+        for k in 0..b.len():
+            if b.tags[k] == tag.CLOSURE:
+                b.ty[k] = u32(VOID)
         b.storage = [(0, l, IN_SLOT)]
         assert_equal(check(&mut cx, &b), .None)
         takes := [for call in &calls if !counting => Takes { call: *call, args: 1, promoted }]
@@ -336,3 +343,19 @@ tests:
             check(&mut cx, &b).map(fn(why): why.contains("which has no memory")),
             .Some(true),
         )
+
+    it("a reference that two calls take by value is refused, whatever it refers to"):
+        for deep in [false, true]:
+            let mut cx = new_cx(new_pool(), new_env(), false)
+            ty := if deep: cx.pool.reference(u32(I32), false, false) else: u32(I32)
+            reference := cx.pool.reference(ty, false, false)
+            let mut d = draft()
+            l := d.local(ty)
+            r := refer(&mut d, l, reference, 0)
+            takes := [for _ in 0..2 => Takes {
+                call: d.call(7, [r], u32(VOID)),
+                args: 1,
+                promoted: true,
+            }]
+            let mut b = d.body()
+            assert(run(&mut cx, &mut b, &takes, &[]).is_err())

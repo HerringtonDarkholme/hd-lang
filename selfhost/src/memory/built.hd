@@ -1,0 +1,465 @@
+## Where each value that a function builds in memory is built. A literal, a
+## branch or a call whose value heads for a place writes it there, as GHC's and
+## MLIR's destination-passing style does, and rustc's return value optimization
+## for a local, so a nest of literals writes each byte once.
+##
+## The pass walks back from each place to what fills it, and writes a row of
+## [`Body.built`] into the link's copy of the body for each value it reaches:
+## the function's result, a local's memory, bytes of its own, or a part of
+## another such value. A row names a part by its number, and a backend finds
+## its bytes from the layout.
+##
+## Cost: each sub-body's instructions a constant number of times, and each value
+## it places once, from a work list.
+use pkg.emit.facts.{Facts, live_tail}
+use pkg.emit.layout.Cx
+use pkg.memory.homes.{IN_HOME, NAMES_ANOTHER}
+use pkg.memory.borrows.Convention
+use pkg.memory.ways
+use pkg.own.shape.is_lent
+use pkg.own.storage.IN_SLOT
+use pkg.tir.body.{Body, Built, Into, READ_IN_PLACE, STORED_IN, is_const}
+use pkg.tir.count.{AT_OPERATION, PART_RESULT}
+use pkg.tir.tag
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+struct Pass['a]:
+    cx: &'a mut Cx
+    b: &'a mut Body
+    f: &'a Facts
+    # The locals of the body with memory of their own that a value may fill, by
+    # sub-body.
+    fills: Map[(u32, u32), bool]
+    placed: Map[u32, bool]
+
+## Adds the rows of `b`, whose facts are `f`, for each of its `functions`. A read
+## that fills a place copies its bytes there.
+pub fn run(
+    cx: &mut Cx,
+    b: &mut Body,
+    f: &Facts,
+    functions: &List[Convention],
+) -> Result[void, string]:
+    let mut fills: Map[(u32, u32), bool] = {}
+    for (sub, l, kind) in &b.storage:
+        lies := kind & STORED_IN
+        if lies == IN_SLOT || lies >= IN_HOME && lies < NAMES_ANOTHER:
+            if cx.is_block(b.local_ty[usize(l)]):
+                fills[(sub, l)] = true
+    let mut p = Pass { cx, b, f, fills, placed: {} }
+    for how in functions:
+        p.function(how.sub, how.gives_there)?
+    .Ok(())
+
+fn is_inst(v: u32) -> bool:
+    v != NONE && !is_const(v)
+
+## Whether an instruction of tag `t` makes a value that it can write in place.
+pub fn makes(t: u8) -> bool:
+    (
+        t == tag.NEW_STRUCT
+        || t == tag.NEW_TUPLE
+        || t == tag.NEW_VARIANT
+        || t == tag.CALL
+        || t == tag.CALL_VALUE
+        || t == tag.DEFAULT_CALL
+    )
+
+impl['a] Pass['a]:
+    # Each value that fills the result's memory or a local's, then each other
+    # literal and call result, from the last, in bytes of its own.
+    fn function(&mut self, sub: u32, gives_there: bool) -> Result[void, string]:
+        f := self.f
+        rows := &f.rows[usize(sub)]
+        if gives_there:
+            let mut roots = [live_tail(self.b, self.b.sub_root[usize(sub)])]
+            for i in rows:
+                if self.b.tags[usize(*i)] == tag.RETURN && self.b.b[usize(*i)] == NONE:
+                    roots.push(self.b.a[usize(*i)])
+            for r in roots:
+                if is_inst(r) && f.uses(self.b, r) <= 1:
+                    self.fill(r, .Result)?
+        for i in rows:
+            match self.filled(sub, *i):
+                .Some(l) => self.fill(self.b.b[usize(*i)], .Local(l))?
+                .None => pass
+        for i in rows.reversed():
+            t := self.b.tags[usize(i)]
+            ty := self.b.ty[usize(i)]
+            if !makes(t) || self.placed.contains_key(&i) || !self.cx.is_block(ty):
+                continue
+            if t != tag.NEW_STRUCT || self.cx.newtype(ty).is_none():
+                self.fill(i, .Room)?
+        .Ok(())
+
+    # The local that `Store` `i` declares with a value of one use, which may be
+    # built in the local's memory: that holds nothing before it.
+    fn filled(&self, sub: u32, i: u32) -> u32?:
+        b := &*self.b
+        at := usize(i)
+        if b.tags[at] != tag.STORE || !is_inst(b.b[at]) || self.f.uses(b, b.b[at]) != 1:
+            return .None
+        p := view(b, b.a[at])
+        l := p.local()?
+        fills := (
+            p.whole()
+            && self.fills.contains_key(&(sub, l))
+            && self.f.declared[usize(l)] == i
+            && !is_lent(b, b.b[at])
+            && self.f.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_RESULT, 0).is_none()
+        )
+        if fills: .Some(l) else: .None
+
+    # Notes that `v` is built `into` a place.
+    fn put(&mut self, v: u32, into: Into, constant: bool) -> void:
+        self.placed[v] = true
+        self.b.built.push(Built { value: v, into, constant })
+
+    # Builds `root` in a place, and in parts of it what fills them: a literal's
+    # fields, a wrapper's value, each arm of a branch.
+    fn fill(&mut self, root: u32, into: Into) -> Result[void, string]:
+        let mut work = [(root, into)]
+        while true:
+            let .Some((r, into)) = work.pop() else:
+                return .Ok(())
+            at := usize(r)
+            t := self.b.tags[at]
+            if t == tag.SCOPE:
+                self.wrapper(r, into, &mut work)
+            else if t == tag.IF || t == tag.MATCH:
+                self.branch(r, into, &mut work)
+            else if t == tag.READ:
+                if self.cx.is_block(self.b.ty[at]):
+                    self.put(r, into, false)
+                    self.b.b[at] &= ~READ_IN_PLACE
+            else if t == tag.CALL || t == tag.CALL_VALUE || t == tag.DEFAULT_CALL:
+                if self.cx.is_block(self.b.ty[at]):
+                    self.put(r, into, false)
+            else if t == tag.NEW_STRUCT || t == tag.NEW_TUPLE || t == tag.NEW_VARIANT:
+                self.literal(r, into, &mut work)?
+
+    # An inlined call's wrapper, which one `Break` leaves.
+    fn wrapper(&mut self, r: u32, into: Into, work: &mut List[(u32, Into)]) -> void:
+        let .Some(v) = self.b.wrapper_value(usize(r)) else:
+            return
+        blk := self.b.a[usize(r)]
+        if v == NONE || self.f.breaks.get(&blk) != .Some(&1) || self.f.uses(self.b, v) != 1:
+            return
+        self.put(r, into, false)
+        self.put(blk, .Part(r, 0), false)
+        if is_inst(v):
+            work.push((v, .Part(blk, 0)))
+
+    fn branch(&mut self, r: u32, into: Into, work: &mut List[(u32, Into)]) -> void:
+        let mut arms = self.b.record(self.b.b[usize(r)])
+        if self.b.tags[usize(r)] == tag.MATCH:
+            arms = arms.slice(1, arms.len())
+        for a in &arms:
+            if *a == NONE || self.b.tags[usize(*a)] != tag.BLOCK:
+                return
+        self.put(r, into, false)
+        for a in &arms:
+            self.put(*a, .Part(r, 0), false)
+            v := live_tail(self.b, *a)
+            if is_inst(v) && self.f.uses(self.b, v) == 1:
+                work.push((v, .Part(*a, 0)))
+
+    fn literal(&mut self, r: u32, into: Into, work: &mut List[(u32, Into)]) -> Result[void, string]:
+        at := usize(r)
+        ty := self.b.ty[at]
+        block := self.cx.is_block(ty)
+        wraps := self.b.tags[at] == tag.NEW_STRUCT && self.cx.newtype(ty).is_some()
+        # An enum in registers has values that its payload's bits make.
+        if !block && (wraps || self.b.tags[at] == tag.NEW_VARIANT):
+            return .Ok(())
+        known := block && !wraps && constant(self.cx, self.b, r)?
+        self.put(r, into, known)
+        if known:
+            return .Ok(())
+        members := parts(self.b, r)
+        for k in 0..members.len():
+            v := members[k]
+            if is_inst(v) && self.f.uses(self.b, v) == 1:
+                work.push((v, .Part(r, u32(k))))
+        .Ok(())
+
+# The values of literal `r`'s parts, by number.
+fn parts(b: &Body, r: u32) -> List[u32]:
+    let mut members = b.record(b.b[usize(r)])
+    if b.tags[usize(r)] == tag.NEW_TUPLE && b.a[usize(r)] != NONE:
+        members.push(b.a[usize(r)])
+    members
+
+# Whether all the bytes of block literal `root` are known: it is a literal of
+# constants, no part of which is itself one that no register holds. A variant
+# whose payload fills little of its enum is written in place instead. Cost: the
+# literal's own nodes.
+fn constant(cx: &mut Cx, b: &Body, root: u32) -> Result[bool, string]:
+    let mut work = [root]
+    let known: usize = 0
+    while true:
+        let .Some(r) = work.pop() else:
+            break
+        if r == NONE:
+            return .Ok(false)
+        if is_const(r):
+            known += 1
+            continue
+        at := usize(r)
+        t := b.ty[at]
+        if r != root && cx.is_block(t):
+            return .Ok(false)
+        g := b.tags[at]
+        if g == tag.SCOPE:
+            let .Some(v) = b.wrapper_value(at) else:
+                return .Ok(false)
+            work.push(v)
+        else if g == tag.BLOCK && b.b[at] != NONE:
+            work.push(b.b[at])
+        else if g == tag.NEW_STRUCT || g == tag.NEW_TUPLE && b.a[at] == NONE:
+            work.extend(b.record(b.b[at]))
+        else if g == tag.NEW_VARIANT && cx.is_value(t):
+            match &ways.flat_of(cx, t)?.disc:
+                .Cell(d) if d.enc.raw(b.a[at]).is_some() => known += 1
+                _ => pass
+            work.extend(b.record(b.b[at]))
+        else:
+            return .Ok(false)
+    .Ok(usize(ways.memory(cx, b.ty[usize(root)])?.size) <= 32 * known)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.facts.facts
+    use pkg.emit.layout.{ENUM, NEWTYPE, new_cx, new_env}
+    use pkg.memory.homes
+    use pkg.memory.verify.{check, filled}
+    use pkg.own.draft.{Draft, draft}
+    use pkg.tir.body.READ_COPY
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, VOID, new_pool}
+
+    # Seventeen `i32`s, which no register holds; that with an `i32` after it; a
+    # newtype of the first; an enum of nothing or the second; and an `i32` pair.
+    struct Types:
+        wide: u32
+        outer: u32
+        wrapped: u32
+        maybe: u32
+        pair: u32
+
+    fn types() -> (Cx, Types):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        let mut tys = [for k in 5..10 => cx.pool.intern_ty(&.Adt(.Declared(k), EMPTY_LIST))]
+        cx.env.add(tys[0], tys[0], 0, [], [for _ in 0..17 => u32(I32)])
+        cx.env.add(tys[1], tys[1], 0, [], [tys[0], u32(I32)])
+        cx.env.add(tys[2], tys[2], NEWTYPE, [], [tys[0]])
+        cx.env.add(tys[3], tys[3], ENUM, [[], [tys[1]]], [])
+        cx.env.add(tys[4], tys[4], 0, [], [u32(I32), u32(I32)])
+        (cx, Types { wide: tys[0], outer: tys[1], wrapped: tys[2], maybe: tys[3], pair: tys[4] })
+
+    fn literal(d: &mut Draft, t: u8, ty: u32, members: List[u32]) -> u32:
+        list := d.b.record(&members)
+        d.b.emit(t, if t == tag.NEW_VARIANT: 1 else: NONE, list, ty, 1)
+
+    # The rows of the body that `make` writes, in a function whose caller has
+    # memory for its result when `there`, and what the verifier says of them
+    # after `harm`.
+    fn rows(
+        there: bool,
+        make: fn(&mut Draft, &Types) -> void,
+        harm: fn(&mut Body) -> void,
+    ) -> (List[Built], string?):
+        let (mut cx, t) = types()
+        let mut d = draft()
+        make(&mut d, &t)
+        let mut b = d.body()
+        f := facts(&b)
+        _ := homes.run(&mut cx, &mut b, &f, &{})
+        how := [function(there)]
+        run(&mut cx, &mut b, &f, &how).unwrap()
+        assert_equal(check(&mut cx, &b), .None)
+        assert_equal(filled(&mut cx, &b, &how), .None)
+        found := b.built.clone()
+        harm(&mut b)
+        (found, filled(&mut cx, &b, &how))
+
+    fn function(gives_there: bool) -> Convention:
+        Convention { sub: 0, lends: 0, framed: false, by_type: true, gives_there }
+
+    fn plain(make: fn(&mut Draft, &Types) -> void) -> List[(u32, Into)]:
+        [for row in rows(false, make, fn(_b): pass)._0 =>
+        (row.value, row.into)]
+
+    fn put_row(b: &mut Body, k: usize, into: Into) -> void:
+        b.built[k].into = into
+
+    # A nest of literals and a call that a local holds: the values, from the
+    # outermost.
+    fn nest(d: &mut Draft, t: &Types) -> (u32, u32, u32):
+        wide := d.make(t.wide)
+        outer := literal(d, tag.NEW_STRUCT, t.outer, [wide, d.make(u32(I32))])
+        maybe := literal(d, tag.NEW_VARIANT, t.maybe, [outer])
+        l := d.empty(t.maybe)
+        d.b.set(l, maybe, 1)
+        (maybe, outer, wide)
+
+    it("a nest of literals and a call are built in the local that they declare"):
+        built := plain(fn(d: &mut Draft, t: &Types) -> void: _ := nest(d, t))
+        assert_equal(&built, &[(3, .Local(0)), (2, .Part(3, 0)), (0, .Part(2, 0))])
+
+    it("a part is built in the part that holds it, after its whole, once"):
+        make := fn(d: &mut Draft, t: &Types) -> void: _ := nest(d, t)
+        let harms: List[(fn(&mut Body) -> void, string)] = [
+            (
+                fn(b): put_row(b, 2, .Part(2, 1)),
+                "%0 is built in part 1 of %2, which is another value",
+            ),
+            (
+                fn(b): put_row(b, 2, .Part(3, 0)),
+                "%0 is built in part 0 of %3, which is another value",
+            ),
+            (fn(b): put_row(b, 0, .Result), "%3 is built in the result, which it is not"),
+            (fn(b): put_row(b, 1, .Local(0)), "%2 is built in \$0, which it does not declare"),
+            (fn(b): b.built.swap(1, 2), "%0 is built in a part of %2, which has no place yet"),
+            (fn(b): b.built.push(b.built[2].clone()), "%0 is built in two places"),
+            (fn(b): _ := b.built.pop(), "%0 is built in no place"),
+            (fn(b): b.built[2].constant = true, "%0 has known bytes and is no literal")
+        ]
+        for (harm, why) in harms:
+            assert_equal(rows(false, make, harm)._1, .Some(why))
+
+    it("a value that something else uses, or that replaces another, has its own bytes"):
+        twice := plain(fn(d: &mut Draft, t: &Types) -> void:
+            v := d.make(t.wide)
+            l := d.empty(t.wide)
+            d.b.set(l, v, 1)
+            d.look(v)
+        )
+        again := plain(fn(d: &mut Draft, t: &Types) -> void:
+            l := d.local(t.wide)
+            d.b.set(l, d.make(t.wide), 1)
+        )
+        assert_equal(&twice, &[(0, .Room)])
+        assert_equal(&again, &[(0, .Local(0)), (2, .Room)])
+
+    it("nothing names a local before the value built in it is whole"):
+        make := fn(d: &mut Draft, t: &Types) -> void:
+            l := d.local(t.wide)
+            d.look(d.copy(l, t.wide))
+        # The read of the local comes before its store.
+        let (found, why) = rows(false, make, fn(b):
+            list := usize(b.a[usize(b.sub_root[0])])
+            b.extra.swap(list + 2, list + 3)
+        )
+        assert_equal(found.len(), 1)
+        assert_equal(why, .Some("%2 names \$0 before %1 fills it"))
+
+    # A scope that gives a value by a `Break`, which a local holds: the values of
+    # the scope, its block and what it gives. `twice` leaves it another way too.
+    fn scoped(d: &mut Draft, t: &Types, twice: bool) -> (u32, u32, u32):
+        label := d.b.open_loop()
+        mark := d.b.open_block()
+        v := d.make(t.wide)
+        if twice:
+            _ := d.b.emit(tag.BREAK, label, d.make(t.wide), u32(NEVER), 1)
+        else:
+            _ := d.b.emit(tag.UNREACHABLE, 0, 0, u32(NEVER), 1)
+        _ := d.b.emit(tag.BREAK, label, v, u32(NEVER), 1)
+        blk := d.b.close_block(mark, NONE, t.wide, 1)
+        d.b.body.label_inst[usize(label)] = blk
+        scope := d.b.emit(tag.SCOPE, blk, d.b.record(&[]), t.wide, 1)
+        l := d.empty(t.wide)
+        d.b.set(l, scope, 1)
+        (scope, blk, v)
+
+    it("what one `Break` gives is built where the scope is"):
+        once := fn(d: &mut Draft, t: &Types) -> void: _ := scoped(d, t, false)
+        let (found, why) = rows(false, once, fn(b):
+            b.tags[1] = tag.BREAK
+            b.a[1] = b.a[2]
+            b.b[1] = NONE
+        )
+        assert_equal(
+            [for row in &found => (row.value, row.into.clone())],
+            [(4, .Local(0)), (3, .Part(4, 0)), (0, .Part(3, 0))],
+        )
+        assert_equal(why, .Some("more than one way leaves %4"))
+        both := plain(fn(d: &mut Draft, t: &Types) -> void: _ := scoped(d, t, true))
+        assert_equal(&both, &[(1, .Room), (0, .Room)])
+
+    # A branch whose arms make a value, which a local holds.
+    fn chosen(d: &mut Draft, t: &Types) -> void:
+        c := d.empty(u32(BOOL))
+        then := d.b.open_block()
+        one := d.make(t.wide)
+        first := d.b.close_block(then, one, t.wide, 1)
+        other := d.b.open_block()
+        two := d.make(t.wide)
+        second := d.b.close_block(other, two, t.wide, 1)
+        on := d.b.get(c, READ_COPY, u32(BOOL), 1)
+        v := d.b.emit(tag.IF, on, d.b.record(&[first, second]), t.wide, 1)
+        l := d.empty(t.wide)
+        d.b.set(l, v, 1)
+
+    it("each arm of a branch builds its value where the branch's goes"):
+        built := plain(chosen)
+        assert_equal(
+            &built,
+            &[
+                (5, .Local(1)),
+                (1, .Part(5, 0)),
+                (3, .Part(5, 0)),
+                (2, .Part(3, 0)),
+                (0, .Part(1, 0)),
+            ],
+        )
+
+    it("a way that writes nothing is refused"):
+        # The second arm fills no place: the value it gives lies in its own.
+        lost := rows(false, chosen, fn(b):
+            b.built[3].into = .Room
+            _ := b.built.remove(2)
+        )
+        assert_equal(lost._1, .Some("a way through %5 fills no place"))
+
+    it("a result is built where the caller says, by the tail and by a return"):
+        make := fn(d: &mut Draft, t: &Types) -> void:
+            v := d.make(t.wide)
+            _ := d.b.emit(tag.RETURN, v, NONE, u32(VOID), 1)
+        assert_equal(rows(true, make, fn(_b): pass)._0[0].into, .Result)
+        assert_equal(rows(false, make, fn(_b): pass)._0[0].into, .Room)
+        let (_, why) = rows(false, make, fn(b): put_row(b, 0, .Result))
+        assert_equal(why, .Some("%0 is built in the result, which it is not"))
+
+    it("a read that fills a place copies its bytes there"):
+        copies := fn(d: &mut Draft, t: &Types) -> void:
+            from := d.local(t.wide)
+            l := d.empty(t.wide)
+            d.b.set(l, d.copy(from, t.wide), 1)
+        let (found, why) = rows(false, copies, fn(b): b.b[2] |= READ_IN_PLACE)
+        assert_equal([for row in &found => row.into.clone()], [.Local(0), .Local(1)])
+        assert_equal(why, .Some("%2 is to copy what it reads in place"))
+
+    it("a literal of constants has known bytes, and no part of it a place"):
+        for (n, known) in [(17, true), (1, false)]:
+            let (mut cx, t) = types()
+            let mut d = draft()
+            one := d.b.const_value(u32(I32), 1)
+            parts := if n == 17: [for _ in 0..n => one] else: [d.make(t.wide), one]
+            v := literal(&mut d, tag.NEW_STRUCT, if n == 17: t.wide else: t.outer, parts)
+            d.look(v)
+            let mut b = d.body()
+            f := facts(&b)
+            run(&mut cx, &mut b, &f, &[function(false)]).unwrap()
+            row := b.built.iter().find(fn(r): r.value == v).unwrap()
+            assert_equal(row.constant, known)
+
+    it("a newtype of a literal is built where the literal is"):
+        built := plain(fn(d: &mut Draft, t: &Types) -> void:
+            one := d.b.const_value(u32(I32), 1)
+            inner := literal(d, tag.NEW_STRUCT, t.wide, [for _ in 0..17 => one])
+            v := literal(d, tag.NEW_STRUCT, t.wrapped, [inner])
+            l := d.empty(t.wrapped)
+            d.b.set(l, v, 1)
+        )
+        assert_equal(&built, &[(1, .Local(0)), (0, .Part(1, 0))])

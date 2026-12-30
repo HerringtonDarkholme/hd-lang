@@ -365,40 +365,37 @@
               i32.const 5
               local.get $t1
               i32.load $heap offset=12
-              local.get $t1
-              i32.load $heap offset=16
-              local.set $provider0
-              local.get $t1
-              i32.load $heap offset=20
-              local.set $t4
               i32.const 1
               i32.const 0
               call $rt:ctx_new
-              local.tee $t8
+              local.tee $t4
               i64.const -4690949040037987696
               i64.store $heap offset=16
-              local.get $t8
-              local.get $provider0
-              i32.store $heap offset=24
-              local.get $t8
               local.get $t4
+              local.get $t1
+              i32.load $heap offset=16
+              i32.store $heap offset=24
+              local.get $t4
+              local.get $t1
+              i32.load $heap offset=20
               i32.store $heap offset=28
-              local.get $provider0
+              local.get $t1
+              i32.load $heap offset=16
               call $retain
-              local.get $t8
+              local.get $t4
               call $"step_do[i32, {open row}]"
+              local.set $t8
               local.set $t9
-              local.set $t10
               i32.const 0
               local.set $provider0
               local.get $t1
               local.get $provider0
               i32.store $heap offset=12
-              local.get $t8
+              local.get $t4
               call $rt:release_ref
-              local.get $t9
+              local.get $t8
               if
-                local.get $t9
+                local.get $t8
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
@@ -414,7 +411,7 @@
                   i32.add
                   local.set $t1
                   local.get $frame
-                  local.get $t9
+                  local.get $t8
                   i32.store $heap offset=16
                   local.get $frame
                   local.get $frame
@@ -425,7 +422,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $t8
+                local.set $t10
                 br 5
               end
               local.get $provider0.vtable
@@ -442,21 +439,21 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.tee $t8
+            local.tee $t10
             local.get $frame
             i32.load $heap offset=16
-            local.set $t9
+            local.set $t8
             if
               i32.const 1
-              local.set $t8
+              local.set $t10
               br 4
             end
-            local.get $t9
+            local.get $t8
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $t9
+              local.get $t8
               call $rt:release_ref
             end
             i32.const 0
@@ -577,10 +574,10 @@
     i32.add
     local.set $t1
     local.get $frame
-    local.get $t9
+    local.get $t8
     i32.store $heap offset=16
     local.get $frame
-    local.get $t8
+    local.get $t10
     i32.store $heap offset=8
     local.get $frame
     local.get $frame
