@@ -21,7 +21,9 @@
 ## - A call's callee is always a function value, which is the environment that its
 ##   code takes first.
 ## - A captured local that a reference names in place has a storage row
-##   ([`IN_ENVIRONMENT`]): the environment outlives the call.
+##   ([`IN_ENVIRONMENT`]): the environment outlives the call. A function over a
+##   task's frame has its captures there, as its environment may go before it ends,
+##   and the row's bytes with them.
 ##
 ## Offsets are the layout's (`Cx.env_mem`), so a backend finds each field for its
 ## own address width.
@@ -119,7 +121,7 @@ pub fn run(
     )
     if !makers.is_empty():
         convert(cx, b, &makers, &names)?
-        rows(cx, b, &over, &sub)
+        rows(cx, b, &sub)
     if !calls.is_empty():
         images(cx, b, &calls, &over, &sub)
     .Ok(())
@@ -175,14 +177,11 @@ fn enter(b: &mut Body, sub: usize, name: u32?, fields: &List[(u32, bool)]) -> vo
     list.extend(b.record(b.a[usize(root)]))
     b.a[usize(root)] = push_record(b, &list)
 
-# Adds the storage row of each field in registers that a thin reference of the
-# closure's code names in place. A function over a task's frame has its captures
-# there, and its reference refers to a copy.
-fn rows(cx: &mut Cx, b: &mut Body, over: &List[bool], sub: &List[u32]) -> void:
+# Adds the storage row of each field in registers that a local reference of the
+# closure's code names in place. A counted one refers to a new object.
+fn rows(cx: &mut Cx, b: &mut Body, sub: &List[u32]) -> void:
     let mut values: Map[(u32, u32), bool] = {}
     for s in 1..b.environments.len():
-        if over[s]:
-            continue
         for (l, cell) in &b.environments[s]:
             if !cell && !cx.is_block(b.local_ty[usize(l)]):
                 values[(word(s), l)] = true
@@ -192,17 +191,12 @@ fn rows(cx: &mut Cx, b: &mut Body, over: &List[bool], sub: &List[u32]) -> void:
         _ := values.remove(&(s, l))
     # The instructions of the stored body: no new one refers to a place.
     for i in 0..sub.len():
-        if b.tags[i] != tag.REF || !thin(cx, b.ty[i]):
+        if b.tags[i] != tag.REF || !cx.local_ref(b.ty[i], false):
             continue
         let .Some(l) = local_in_place(b, b.a[i]) else:
             continue
         if values.remove(&(sub[i], l)).is_some():
             b.storage.push((sub[i], l, IN_ENVIRONMENT))
-
-fn thin(cx: &Cx, t: u32) -> bool:
-    match cx.reference(t):
-        .Some((_, fat)) => !fat
-        .None => false
 
 # Has each call of `calls`, whose callee is a closure of its own type, pass that
 # closure's image. A function over a task's frame, which may move while the call
@@ -380,13 +374,11 @@ impl Read:
         .None
 
     # What is wrong with the rows of captured locals that lie in their fields: each
-    # is such a field, and each that a thin reference names has one. A function
-    # over a task's frame has none, and its reference refers to a copy.
+    # is such a field. And each local that a local reference names has a row, as only
+    # one with an address may be named.
     fn places(&self, cx: &mut Cx, b: &Body) -> string?:
         let mut held: Map[(u32, u32), bool] = {}
         for s in 0..b.environments.len():
-            if self.over[s]:
-                continue
             for (l, cell) in &b.environments[s]:
                 if !cell:
                     held[(word(s), l)] = true
@@ -398,11 +390,11 @@ impl Read:
             if !held.contains_key(&(s, l)) || cx.is_block(b.local_ty[usize(l)]):
                 return .Some("\$$l of sub-body $s lies in no field of its environment")
         for i in 0..b.len():
-            if b.tags[i] != tag.REF || !thin(cx, b.ty[i]):
+            if b.tags[i] != tag.REF || !cx.local_ref(b.ty[i], false):
                 continue
             match local_in_place(b, b.a[i]).map(fn(l): (self.f.sub[i], l)):
-                .Some(at) if held.contains_key(&at) && !rows.contains_key(&at) =>
-                    return .Some("%$i refers to \$${at._1}, whose field no row names")
+                .Some(at) if !rows.contains_key(&at) =>
+                    return .Some("%$i refers to \$${at._1}, which no row gives an address")
                 _ => pass
         .None
 
@@ -562,8 +554,9 @@ tests:
             list := m.b.record(m.b.a[usize(m.b.sub_root[0])])
             k := list.position(fn(i): *i == word(call)).unwrap()
             assert_equal(list[k - 1], m.b.a[call])
-            # A function over a task's frame has its captures there.
-            assert_equal(m.b.storage.is_empty(), over)
+            # Its number has an address there too, in the task's frame if it runs
+            # over one.
+            assert_equal(&m.b.storage, &[(1, 1, IN_ENVIRONMENT)])
 
     it("a body without closures stays as it is"):
         let mut cx = types()._0
@@ -721,6 +714,7 @@ tests:
             m.b.storage = [(s, l, IN_ENVIRONMENT)]
             assert(m.wrong().contains("lies in no field"))
         lost := fn(m: &mut Made) -> void: m.b.storage.clear()
-        assert(broken(Shape {}, lost).contains("refers to \$1, whose field no row names"))
+        for over in [false, true]:
+            assert(broken(Shape { over }, lost).contains("refers to \$1, which no row gives"))
         shared := fn(m: &mut Made) -> void: m.b.environments[1][1]._1 = true
         assert(broken(Shape {}, shared).contains("lies in no field"))
