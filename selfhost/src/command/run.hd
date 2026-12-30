@@ -150,8 +150,8 @@ fn ended(result: Result[u8, u8]) -> u8:
 
 ## The build of a program that runs at once. One with a package host trait may
 ## run on another engine than the command's, unless that is named. A durable run
-## keeps its module for a later hd (`cli.resume.*`), so that has only what every
-## engine takes.
+## keeps the module, which another version of hd may go on with, so that is one for
+## every engine.
 fn how(options: &Options) -> How:
     How {
         release: options.release,
