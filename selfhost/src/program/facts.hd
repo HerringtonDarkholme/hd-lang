@@ -27,6 +27,7 @@ let COPIES: u32 = 4
 let OPEN: u32 = 8
 let TRACKED: u32 = 16
 let DROP_HOOK: u32 = 32
+let COUNTS: u32 = 64
 
 let REFERENCE: u32 = 1
 let BY_ADDRESS: u32 = 2
@@ -42,6 +43,10 @@ pub struct TypeFacts:
     layout: u32 = COUNTED_REFERENT
     ## What a value takes to move (`pkg.program.cost`).
     pub size: Size = ONE
+    # Heap byte size and alignment when closed and matching the link layout;
+    # `mem_align == 0` when open, broken, or holding a non-generic closure.
+    mem_size: u32 = 0
+    mem_align: u32 = 0
     ## The referent a copy may take by value, and the one that holds a
     ## `std.rt.Drop`, or `NONE`.
     pub lent: u32 = NONE
@@ -83,6 +88,17 @@ impl TypeFacts:
     pub fn fact_handle(&self) -> bool:
         self.layout & FACT_HANDLE != 0
 
+    ## Whether dropping a value of this type does work at run time
+    ## (`ptr_needs_drop`: holds a counted reference or a `Drop` hook); `.None`
+    ## when the type is open, has no layout, or holds a non-generic closure.
+    pub fn needs_drop(&self) -> bool?:
+        if self.mem_align == 0: .None else: .Some(self.flags & COUNTS != 0)
+
+    ## Heap byte size and alignment (`ptr_size_of`, `ptr_align_of`); `.None`
+    ## when the type is open, has no layout, or holds a non-generic closure.
+    pub fn mem_layout(&self) -> (u32, u32)?:
+        if self.mem_align == 0: .None else: .Some((self.mem_size, self.mem_align))
+
 ## The facts of `POISON`, which stands for the type of a word that names no
 ## value, as the store that opens a binding its own initializer captures
 ## has: there is nothing to count, drop or move. The driver has no layout
@@ -100,7 +116,21 @@ fn bits(all: &List[(bool, u32)]) -> u32:
 ## What the inliner, the cleanup and the prices ask of `t`.
 pub fn type_facts(types: &mut Types, known: &Known, t: u32) -> TypeFacts:
     open := types.open(t)
-    let (size, holds_memory) = types.size(t)
+    let (size, holds_memory, mem_size, mem_align) = if open:
+        (ONE, false, 0u32, 0u32)
+    else:
+        match types.layout(t):
+            .Some(l) =>
+                s := Size { scalars: usize(l.scalars), in_memory: l.by_address() }
+                let (bytes, align) = if types.holds_closure(t):
+                    (0u32, 0u32)
+                else:
+                    (l.mem.size, l.mem.align)
+                (s, l.contains_memory, bytes, align)
+            .None => (ONE, false, 0u32, 0u32)
+    tracked := types.tracked(t)
+    # `holds(COUNTED)` implies `holds(TRACKED)`, so POD types skip the walk.
+    counts := mem_align != 0 && tracked && types.counts(t)
     let (lent, counted, rooted) = types.referents(t)
     TypeFacts {
         flags: bits(
@@ -109,8 +139,9 @@ pub fn type_facts(types: &mut Types, known: &Known, t: u32) -> TypeFacts:
                 (types.counted(t), COUNTED),
                 (types.copies(t) == .Yes, COPIES),
                 (open, OPEN),
-                (types.tracked(t), TRACKED),
+                (tracked, TRACKED),
                 (!open && types.own_drop(t) != .No, DROP_HOOK),
+                (counts, COUNTS),
             ],
         ),
         variants: types.variants(t),
@@ -125,6 +156,8 @@ pub fn type_facts(types: &mut Types, known: &Known, t: u32) -> TypeFacts:
             ],
         ),
         size,
+        mem_size,
+        mem_align,
         lent: lent.unwrap_or(NONE),
         rooted: rooted.unwrap_or(NONE),
     }
@@ -382,6 +415,7 @@ pub struct Known:
     ## The traits the compiler answers for, and std's private templates.
     pub sealed: SealedTraits = SealedTraits {}
     pub templates: List[Template] = []
+    pub option: u32 = NONE
     pub copy_trait: u32 = NONE
     pub clone_trait: u32 = NONE
     pub structure: u32 = NONE
@@ -503,6 +537,7 @@ pub fn known_names(pool: &mut Pool, paths: &mut Paths, usize_bits: u32) -> Known
     Known {
         sealed: SealedTraits::of(&std),
         templates,
+        option: std.option,
         copy_trait: std.copy,
         clone_trait: std.clone,
         structure: std.structure,
@@ -552,3 +587,114 @@ pub fn known_names(pool: &mut Pool, paths: &mut Paths, usize_bits: u32) -> Known
         shape,
         factory_shape,
     }
+
+tests:
+    use std.testing.assert_equal
+    use pkg.mono.declarations.{Declarations, StdKind}
+    use pkg.own.cx.Tri
+    use pkg.program.reads.reads
+    use pkg.program.types.{Nominal, types_over}
+    use pkg.types.pool.{EMPTY_ROW, FIXED, I32, I64, NO_DEPS, STRING, U8, USIZE, VOID, new_pool}
+
+    struct Mini:
+        fields: Map[u32, List[u32]] = {}
+        dropped: Set[u32] = Set::new()
+
+    impl Declarations for Mini:
+        fn data_fields(&self, def: u32) -> List[u32]?:
+            match self.fields.get(&def):
+                .Some(fs) => .Some(fs.clone())
+                .None => .None
+
+        fn enum_declared(&self, _def: u32) -> List[List[u32]]?:
+            .None
+
+        fn std_kind(&self, _def: u32) -> StdKind:
+            .Other
+
+        fn raw_buffer(&self, _def: u32) -> bool:
+            false
+
+        fn is_vector(&self, _def: u32) -> bool:
+            false
+
+        fn has_drop(&self, def: u32) -> bool:
+            self.dropped.contains(&def)
+
+        fn newtype_base(&self, _def: u32) -> u32?:
+            .None
+
+        fn closure_repr(&self, _pool: *mut Pool, _t: u32) -> u32?:
+            .None
+
+        fn generics_owner(&self, def: u32) -> u32:
+            def
+
+        fn parent(&self, _def: u32) -> (u32, usize)?:
+            .None
+
+        fn impl_head(&self, _impl: u32) -> (u32, u32, usize)?:
+            .None
+
+        fn trait_arity(&self, _trait: u32) -> usize:
+            0
+
+        fn close(&self, _pool: *mut Pool, t: u32) -> u32:
+            t
+
+    impl Nominal for Mini:
+        fn copy_decl(&self, _def: u32) -> CopyDecl:
+            .Copies
+
+        fn open_copies(&self, _t: u32) -> Tri:
+            .Maybe
+
+        fn is_struct(&self, def: u32) -> bool:
+            self.fields.contains_key(&def)
+
+    it("computes needs_drop and mem_layout for 32-bit and 64-bit targets"):
+        for usize_bits in [32u32, 64]:
+            word := if usize_bits == 64: 8u32 else: 4
+            let mut pool: *mut Pool = box(new_pool())
+            let mut mini = Mini {}
+            mini.fields[1] = [u32(U8), u32(I64)]
+            mini.fields[2] = [u32(I32)]
+            _ := mini.dropped.insert(2)
+            pod := pool.intern_ty(&.Adt(.Declared(1), EMPTY_LIST))
+            drop_struct := pool.intern_ty(&.Adt(.Declared(2), EMPTY_LIST))
+            local_str_ref := pool.reference(u32(STRING), false, false)
+            counted_i32_ref := pool.reference(u32(I32), false, true)
+            open := pool.generic_param(10, 0, false)
+            sig := pool.intern_ty(&.Fn(EMPTY_LIST, VOID, EMPTY_ROW, false, FIXED, NO_DEPS))
+            closure := pool.intern_ty(
+                &.Closure(3, 0, EMPTY_LIST, sig, pool.list(&[u32(I32)]), false),
+            )
+            let env: *dyn Nominal = box(mini)
+            let mut types = types_over(pool, env, Names {}, box(reads()), usize_bits)
+            known := Known {}
+            # `ptr_needs_drop` matches `holds(COUNTED)`: local `&string` is false!
+            assert_equal(type_facts(&mut types, &known, u32(STRING)).needs_drop(), .Some(true))
+            assert_equal(type_facts(&mut types, &known, drop_struct).needs_drop(), .Some(true))
+            assert_equal(type_facts(&mut types, &known, counted_i32_ref).needs_drop(), .Some(true))
+            assert_equal(type_facts(&mut types, &known, u32(I32)).needs_drop(), .Some(false))
+            assert_equal(type_facts(&mut types, &known, local_str_ref).needs_drop(), .Some(false))
+            assert_equal(type_facts(&mut types, &known, pod).needs_drop(), .Some(false))
+            assert_equal(type_facts(&mut types, &known, VOID).needs_drop(), .Some(false))
+            # Sizes and alignments follow `usize_bits`.
+            assert_equal(
+                type_facts(&mut types, &known, u32(USIZE)).mem_layout(),
+                .Some((word, word)),
+            )
+            assert_equal(
+                type_facts(&mut types, &known, u32(STRING)).mem_layout(),
+                .Some((2 * word, word)),
+            )
+            assert_equal(type_facts(&mut types, &known, VOID).mem_layout(), .Some((0, 1)))
+            assert_equal(type_facts(&mut types, &known, pod).mem_layout(), .Some((16, 8)))
+            # Open types and non-generic closures stay unfolded.
+            assert_equal(type_facts(&mut types, &known, open).needs_drop(), .None)
+            assert_equal(type_facts(&mut types, &known, open).mem_layout(), .None)
+            assert_equal(type_facts(&mut types, &known, closure).needs_drop(), .None)
+            assert_equal(type_facts(&mut types, &known, closure).mem_layout(), .None)
+            assert_equal(type_facts(&mut types, &known, sig).needs_drop(), .Some(true))
+            assert_equal(type_facts(&mut types, &known, sig).mem_layout(), .Some((word, word)))

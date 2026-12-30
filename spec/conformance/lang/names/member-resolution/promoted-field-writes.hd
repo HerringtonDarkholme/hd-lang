@@ -1,0 +1,142 @@
+# test: writes, compound updates, nested field writes and &mut borrows through promoted fields at depths one and two
+# Spec 03 Promotion: names.promoted.path.
+struct Leaf:
+    pub v: i32
+
+struct Cell:
+    Leaf
+    pub n: i32
+
+struct Holder:
+    pub xs: List[i32]
+    pub m: Map[string, i32]
+    pub cell: Cell
+    pub cells: List[Cell]
+    pub count: i32
+
+struct Core:
+    pub f: Holder
+
+struct Mid:
+    Core
+
+struct Outer:
+    Mid
+
+impl Mid:
+    fn update_depth_one(&mut self) -> void:
+        # Item store (List and Map)
+        self.f.xs[0] = 8
+        self.f.m["a"] = 10
+        self.f.m["b"] = 20
+        # Compound update (List, Map and field)
+        self.f.xs[0] |= 1
+        self.f.xs[1] += 4
+        self.f.m[&"a"] += 5
+        self.f.count += 3
+        # Nested field write (direct and through indexed element)
+        self.f.cell.n = 11
+        self.f.cell.v = 12
+        self.f.cells[0].n = 13
+        self.f.cells[0].v += 6
+        # &mut borrow (field, nested field, List element, Map element)
+        r_count := &mut self.f.count
+        *r_count += 2
+        r_cell := &mut self.f.cell.v
+        *r_cell += 1
+        r_xs := &mut self.f.xs[0]
+        *r_xs += 1
+        r_map := &mut self.f.m[&"b"]
+        *r_map += 7
+
+impl Outer:
+    fn update_depth_two(&mut self) -> void:
+        # Item store (List and Map)
+        self.f.xs[0] = 16
+        self.f.m["a"] = 30
+        self.f.m["c"] = 40
+        # Compound update (List, Map and field)
+        self.f.xs[0] |= 3
+        self.f.xs[1] += 8
+        self.f.m[&"a"] += 6
+        self.f.count += 5
+        # Nested field write (direct and through indexed element)
+        self.f.cell.n = 21
+        self.f.cell.v = 22
+        self.f.cells[0].n = 23
+        self.f.cells[0].v += 9
+        # &mut borrow (field, nested field, List element, Map element)
+        r_count := &mut self.f.count
+        *r_count += 4
+        r_cell := &mut self.f.cell.v
+        *r_cell += 2
+        r_xs := &mut self.f.xs[0]
+        *r_xs += 1
+        r_map := &mut self.f.m[&"c"]
+        *r_map += 3
+
+fn fresh_holder() -> Holder:
+    Holder {
+        xs: [1, 2],
+        m: { "a": 1 },
+        cell: Cell { Leaf: Leaf { v: 1 }, n: 1 },
+        cells: [Cell { Leaf: Leaf { v: 2 }, n: 2 }],
+        count: 10,
+    }
+
+tests:
+    use std.testing.assert_equal
+
+    it("writes through a depth-one promoted field via &mut self and local"):
+        let mut mid = Mid { Core: Core { f: fresh_holder() } }
+        mid.update_depth_one()
+        assert_equal(mid.f.xs[0], 10, reason="depth-1 list item store + compound + &mut")
+        assert_equal(mid.f.xs[1], 6, reason="depth-1 list compound update")
+        assert_equal(mid.f.m[&"a"], 15, reason="depth-1 map store + compound update")
+        assert_equal(mid.f.m[&"b"], 27, reason="depth-1 map insert + &mut")
+        assert_equal(mid.f.count, 15, reason="depth-1 field compound + &mut")
+        assert_equal(mid.f.cell.n, 11, reason="depth-1 nested field write")
+        assert_equal(mid.f.cell.v, 13, reason="depth-1 nested promoted field write + &mut")
+        assert_equal(mid.f.cells[0].n, 13, reason="depth-1 indexed element field write")
+        assert_equal(mid.f.cells[0].v, 8, reason="depth-1 indexed element promoted field compound")
+
+        # Direct local writes at depth 1
+        mid.f.xs[0] = 100
+        mid.f.xs[0] |= 2
+        mid.f.m["a"] = 50
+        mid.f.m[&"a"] += 5
+        mid.f.cell.n = 60
+        r := &mut mid.f.xs[0]
+        *r += 1
+        assert_equal(mid.f.xs[0], 103, reason="depth-1 local list write")
+        assert_equal(mid.f.m[&"a"], 55, reason="depth-1 local map write")
+        assert_equal(mid.f.cell.n, 60, reason="depth-1 local nested field write")
+
+    it("writes through a depth-two promoted field via &mut self and local"):
+        let mut outer = Outer { Mid: Mid { Core: Core { f: fresh_holder() } } }
+        outer.update_depth_two()
+        assert_equal(outer.f.xs[0], 20, reason="depth-2 list item store + compound + &mut")
+        assert_equal(outer.f.xs[1], 10, reason="depth-2 list compound update")
+        assert_equal(outer.f.m[&"a"], 36, reason="depth-2 map store + compound update")
+        assert_equal(outer.f.m[&"c"], 43, reason="depth-2 map insert + &mut")
+        assert_equal(outer.f.count, 19, reason="depth-2 field compound + &mut")
+        assert_equal(outer.f.cell.n, 21, reason="depth-2 nested field write")
+        assert_equal(outer.f.cell.v, 24, reason="depth-2 nested promoted field write + &mut")
+        assert_equal(outer.f.cells[0].n, 23, reason="depth-2 indexed element field write")
+        assert_equal(
+            outer.f.cells[0].v,
+            11,
+            reason="depth-2 indexed element promoted field compound",
+        )
+
+        # Direct local writes at depth 2
+        outer.f.xs[0] = 200
+        outer.f.xs[0] |= 4
+        outer.f.m["a"] = 70
+        outer.f.m[&"a"] += 7
+        outer.f.cell.n = 80
+        r := &mut outer.f.xs[0]
+        *r += 1
+        assert_equal(outer.f.xs[0], 205, reason="depth-2 local list write")
+        assert_equal(outer.f.m[&"a"], 77, reason="depth-2 local map write")
+        assert_equal(outer.f.cell.n, 80, reason="depth-2 local nested field write")

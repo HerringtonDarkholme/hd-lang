@@ -138,7 +138,7 @@
     i32.const 8
     i32.add
     local.tee $at'2
-    i32.const 339 ;; &"b"
+    i32.const 293 ;; &"b"
     i32.store $heap
     local.get $at'2
     i32.const 1

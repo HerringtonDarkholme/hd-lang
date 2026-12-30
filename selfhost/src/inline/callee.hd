@@ -2,6 +2,7 @@
 ## `inline_callee`, `lifted_call`, `closure_call`, `closure_code` and
 ## `constant_intrinsic` of `hd_driver::opt::inline`.
 use pkg.opt.builds.optimizes
+use pkg.hash.stable.stable
 use pkg.hash.xxh3.Hash128
 use pkg.inline.args.{in_frame, known_value}
 use pkg.inline.calls.{copyable, known_call}
@@ -185,8 +186,8 @@ fn closure_code[C < RowCost](p: &Policy[C], pool: *mut Pool, args: u32) -> Hashe
     .Some(found.code)
 
 # An intrinsic that is a constant at concrete types, lowered before branch
-# folding: an integer type's bounds, and whether a type is `Copy`, as
-# collection selects the marker. Its placeholder body never runs.
+# folding: an integer type's bounds, whether a type is `Copy`, and a type's
+# drop flag, byte size and alignment. Its placeholder body never runs.
 fn constant_intrinsic[C < RowCost](
     p: &Policy[C],
     pool: *mut Pool,
@@ -205,6 +206,27 @@ fn constant_intrinsic[C < RowCost](
                 return .None
             copies := p.env.select_choice(p.env.copy_trait(), ty, EMPTY_LIST).is_some()
             if copies: 1u64 else: 0
+        "ptr_needs_drop" =>
+            if pool.list_len(key.args) != 1:
+                return .None
+            ty := pool.list_at(key.args, 0)
+            if p.is_open(pool, ty):
+                return .None
+            if p.env.needs_drop(ty)?: 1u64 else: 0
+        "ptr_size_of" =>
+            if pool.list_len(key.args) != 1:
+                return .None
+            ty := pool.list_at(key.args, 0)
+            if p.is_open(pool, ty):
+                return .None
+            u64(p.env.mem_layout(ty)?._0)
+        "ptr_align_of" =>
+            if pool.list_len(key.args) != 1:
+                return .None
+            ty := pool.list_at(key.args, 0)
+            if p.is_open(pool, ty):
+                return .None
+            u64(p.env.mem_layout(ty)?._1)
         _ => return .None
     source := p.env.checked_body(key.def)?
     root := source.body.sub_root.get(0)?
@@ -213,8 +235,13 @@ fn constant_intrinsic[C < RowCost](
     block := b.open_block()
     value := b.const_value(result, bits)
     done := b.close_block(block, value, result, syn)
+    # Mix the folded value into the copy's hash so callers' downstream cache
+    # keys (`component_key`) distinguish instances whose type layout changed.
+    let mut h = stable("const-intrinsic")
+    h.hash(source.hash)
+    h.u64(bits)
     match b.finish(done, &[], &[]):
-        .Ok(body) => .Some(Hashed { body, hash: source.hash })
+        .Ok(body) => .Some(Hashed { body, hash: h.finish() })
         .Err(_) => .None
 
 fn calls_itself[C < RowCost](p: &Policy[C], b: &Body, def: u32) -> bool:
@@ -333,3 +360,252 @@ pub fn prepared[C < RowCost](
         return .None
     hash := p.passes.prepare_copy(pool, &mut body, checked.hash)
     .Some((checked.hash, Hashed { body, hash }))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.inline.dead.{Effects, remove_dead}
+    use pkg.inline.driver.inliner
+    use pkg.inline.fake.{Fake, NO_HASH}
+    use pkg.inline.policy.{Key, Policy, Priced}
+    use pkg.inline.price.EachRow
+    use pkg.inline.program.{Passes, Signature}
+    use pkg.mono.folds.{fold, known_values}
+    use pkg.opt.control.forward as control
+    use pkg.own.writes.{Writes, writes_of}
+    use pkg.tir.body.{Callee, READ_COPY}
+    use pkg.tir.tag.{IF, P_ADD, RETURN}
+    use pkg.types.pool.{BOOL, I64, NEVER, USIZE, VOID, new_pool}
+
+    fn placeholder(def: u32, ret: u32) -> *Hashed:
+        let mut b = builder(def, KIND_FN)
+        block := b.open_block()
+        zero := b.const_value(ret, 0)
+        done := b.close_block(block, zero, ret, 1)
+        body := match b.finish(done, &[], &[]):
+            .Ok(body) => body
+            .Err(_) => panic("a malformed body")
+        box(Hashed { body, hash: NO_HASH })
+
+    fn const_bits(h: &Hashed) -> u64?:
+        root := usize(h.body.sub_root.get(0)?)
+        w := h.body.b[root]
+        if is_const(w): .Some(h.body.const_of(w)?._1) else: .None
+
+    struct NoEffects:
+        pass
+
+    impl Effects for NoEffects:
+        fn quiet(&self, _b: &Body, _i: usize) -> bool:
+            false
+
+        fn drops(&self, _t: u32) -> bool:
+            false
+
+        fn access(&self, _b: &Body, _i: usize) -> bool:
+            false
+
+    struct LiveRow:
+        pass
+
+    impl RowCost for LiveRow:
+        fn row(&self, b: &Body, i: usize, _labelled: bool) -> usize:
+            if b.tags[i] == BLOCK: 0 else: 1
+
+    # Passes that run `fold` + `remove_dead` + `control.run` on simplified
+    # copies so folded branches collapse before inline pricing.
+    struct Folding:
+        inner: Fake
+
+    impl Passes for Folding:
+        fn instantiate(&self, _pool: *mut Pool, _def: u32, _args: u32, _b: &mut Body) -> void:
+            pass
+
+        fn subst(&self, _pool: *mut Pool, _def: u32, _args: u32, t: u32) -> u32:
+            t
+
+        fn reveal(&self, _pool: *mut Pool, t: u32) -> u32?:
+            .Some(t)
+
+        fn prepare_copy(&self, _pool: *mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
+            hash
+
+        fn promote_inputs(&self, _pool: *mut Pool, _b: &mut Body) -> bool:
+            true
+
+        fn map_tags(&self, _pool: *mut Pool, _b: &mut Body) -> bool:
+            true
+
+        fn clean_copy(&self, _pool: *mut Pool, _b: &mut Body) -> void:
+            pass
+
+        fn thread_copy(&self, _pool: *mut Pool, b: &mut Body) -> bool:
+            bits := self.inner.usize_bits
+            control.run(b, fn(x: &Body): known_values(x, bits)).is_ok()
+
+        fn simplify(
+            &self,
+            _pool: *mut Pool,
+            b: &mut Body,
+            _inlined: bool,
+            hash: Hash128,
+        ) -> Hash128?:
+            bits := self.inner.usize_bits
+            match fold(b, fn(_t: u32): .None, false, bits):
+                .Some(folded) => *b = folded
+                .None => pass
+            _ := remove_dead(b, &NoEffects {})
+            if control.run(b, fn(x: &Body): known_values(x, bits)).is_ok(): .Some(hash) else: .None
+
+        fn is_flag(&self, _pool: *mut Pool, _def: u32, _args: u32) -> bool:
+            false
+
+        fn fold_lookups(&self, _pool: *mut Pool, _b: &mut Body) -> void:
+            pass
+
+        fn fact_handle(&self, _t: u32) -> bool:
+            false
+
+        fn fold_lengths(&self, _pool: *mut Pool, _b: &mut Body) -> void:
+            pass
+
+        fn fold_fields(&self, _pool: *mut Pool, _b: &mut Body, _facts: bool) -> void:
+            pass
+
+        fn quiet_address(&self, _b: &Body, _i: usize) -> bool:
+            false
+
+        fn writes(&self, b: &Body) -> Writes:
+            writes_of(b)
+
+        fn read_only_params(&self, _b: &Body, _mask: u64) -> u64:
+            0
+
+        fn read_through_params(&self, _b: &Body, _mask: u64) -> u64:
+            0
+
+        fn promote(&self, _pool: *mut Pool, b: &Body, _mask: u64) -> Body:
+            b.clone()
+
+        fn returned_param(&self, _b: &Body) -> usize?:
+            .None
+
+    it("folds ptr_needs_drop, ptr_size_of and ptr_align_of on concrete types"):
+        let mut pool: *mut Pool = box(new_pool())
+        i := u32(I32)
+        s := u32(STRING)
+        u := u32(USIZE)
+        open := pool.generic_param(9, 0, false)
+        pod := pool.intern_ty(&.Adt(.Declared(20), EMPTY_LIST))
+        drop_ty := pool.intern_ty(&.Adt(.Declared(21), EMPTY_LIST))
+        local_ref := pool.reference(s, false, false)
+        closure_ty := pool.intern_ty(&.Adt(.Declared(22), EMPTY_LIST))
+        for usize_bits in [32u32, 64]:
+            word := if usize_bits == 64: 8u32 else: 4
+            let mut world = Fake { const_fold: true, usize_bits }
+            world.intrinsics[1] = "ptr_needs_drop"
+            world.intrinsics[2] = "ptr_size_of"
+            world.intrinsics[3] = "ptr_align_of"
+            world.results[1] = u32(BOOL)
+            world.results[2] = u
+            world.results[3] = u
+            world.bodies[1] = placeholder(1, u32(BOOL))
+            world.bodies[2] = placeholder(2, u)
+            world.bodies[3] = placeholder(3, u)
+            world.drops[s] = true
+            world.drops[drop_ty] = true
+            world.drops[i] = false
+            world.drops[local_ref] = false
+            world.drops[pod] = false
+            world.layouts[u] = (word, word)
+            world.layouts[VOID] = (0, 1)
+            world.layouts[pod] = (16, 8)
+            world.layouts[i] = (4, 4)
+            shared := box(world)
+            p := Policy { env: shared, passes: shared, rows: Priced { cost: EachRow {} } }
+            ask := fn(def: u32, t: u32) -> Hashed?:
+                args := pool.list(&[t])
+                instance(&p, pool, &Key { def, args, form: .Item }).map(fn(m): m.copy)
+            # `ptr_needs_drop`
+            assert_equal(const_bits(&ask(1, s).unwrap()), .Some(1))
+            assert_equal(const_bits(&ask(1, drop_ty).unwrap()), .Some(1))
+            assert_equal(const_bits(&ask(1, i).unwrap()), .Some(0))
+            assert_equal(const_bits(&ask(1, local_ref).unwrap()), .Some(0))
+            assert_equal(const_bits(&ask(1, pod).unwrap()), .Some(0))
+            assert(ask(1, open).is_none())
+            assert(ask(1, closure_ty).is_none())
+            # `ptr_size_of` and `ptr_align_of`
+            usize_size := ask(2, u).unwrap()
+            void_size := ask(2, VOID).unwrap()
+            pod_size := ask(2, pod).unwrap()
+            assert_equal(const_bits(&usize_size), .Some(u64(word)))
+            assert_equal(const_bits(&void_size), .Some(0))
+            assert_equal(const_bits(&pod_size), .Some(16))
+            assert_equal(const_bits(&ask(3, u).unwrap()), .Some(u64(word)))
+            assert_equal(const_bits(&ask(3, VOID).unwrap()), .Some(1))
+            assert_equal(const_bits(&ask(3, pod).unwrap()), .Some(8))
+            assert(ask(2, open).is_none())
+            assert(ask(3, open).is_none())
+            assert(ask(2, closure_ty).is_none())
+            assert(ask(3, closure_ty).is_none())
+            # Distinct folded values hash distinctly for downstream caches.
+            assert(usize_size.hash != pod_size.hash)
+            assert(void_size.hash != pod_size.hash)
+
+    it("collapses a needs_drop branch in a generic callee before inline pricing"):
+        let mut pool: *mut Pool = box(new_pool())
+        i := u32(I32)
+        s := u32(STRING)
+        # Callee `def`: `if ptr_needs_drop::[t](): <120 adds> else: 42`.
+        # Its total size (~125 rows) sits between INLINE_THRESHOLD (90) and
+        # LOCALLY_HOT_THRESHOLD (210): it inlines only when the dead branch
+        # collapses before inline pricing.
+        make_callee := fn(def: u32, t: u32) -> Body:
+            let mut b = builder(def, KIND_FN)
+            root := b.open_block()
+            p := b.local(i, NONE, L_PARAM, NONE)
+            cond := b.call(&.Item(1, pool.list(&[t])), &[], &.None, u32(BOOL), NONE)
+            yes_b := b.open_block()
+            one := b.const_value(i, 1)
+            let v = b.get(p, READ_COPY, i, NONE)
+            for _ in 0..120:
+                v = b.prim(P_ADD, &[v, one], i, NONE)
+            yes := b.close_block(yes_b, v, i, NONE)
+            no_b := b.open_block()
+            forty_two := b.const_value(i, 42)
+            no := b.close_block(no_b, forty_two, i, NONE)
+            arms := b.record(&[yes, no])
+            res := b.emit(IF, cond, arms, i, NONE)
+            done := b.close_block(root, res, i, NONE)
+            match b.finish(done, &[], &[]):
+                .Ok(body) => body
+                .Err(_) => panic("a malformed callee")
+        make_caller := fn(callee_def: u32) -> Body:
+            let mut b = builder(10, KIND_FN)
+            root := b.open_block()
+            p := b.local(i, NONE, L_PARAM, NONE)
+            x := b.get(p, READ_COPY, i, NONE)
+            r := b.call(&.Item(callee_def, EMPTY_LIST), &[x], &.None, i, NONE)
+            done := b.close_block(root, r, i, NONE)
+            match b.finish(done, &[], &[]):
+                .Ok(body) => body
+                .Err(_) => panic("a malformed caller")
+        for (t, drops, want_inlined) in [(i, false, true), (s, true, false)]:
+            let mut world = Fake { const_fold: true }
+            world.intrinsics[1] = "ptr_needs_drop"
+            world.results[1] = u32(BOOL)
+            world.bodies[1] = placeholder(1, u32(BOOL))
+            world.drops[t] = drops
+            world.bodies[2] = box(Hashed { body: make_callee(2, t), hash: NO_HASH })
+            world.results[2] = i
+            world.signatures[2] = Signature { params: [i], suspends: false, row: false }
+            let mut work = inliner(
+                Policy {
+                    env: box(world.clone()),
+                    passes: box(Folding { inner: world }),
+                    rows: Priced { cost: LiveRow {} },
+                },
+            )
+            let mut caller = make_caller(2)
+            _ := work.inline_calls(pool, &mut caller, EMPTY_LIST, NO_HASH)
+            kept := caller.tags.contains(&CALL)
+            assert_equal(!kept, want_inlined)

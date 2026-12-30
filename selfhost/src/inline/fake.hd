@@ -32,6 +32,7 @@ pub struct Fake:
     pub release: bool = true
     pub local_readers: bool = false
     pub const_fold: bool = false
+    pub usize_bits: u32 = 32
     pub hints: Map[u32, Hint] = {}
     pub bodies: Map[u32, *Hashed] = {}
     pub signatures: Map[u32, Signature] = {}
@@ -54,6 +55,9 @@ pub struct Fake:
     pub referents: Map[u32, u32] = {}
     ## The references whose referent holds a counted part.
     pub counted_referents: List[u32] = []
+    ## Concrete drop flags and heap `(size, align)` layouts for `constant_intrinsic`.
+    pub drops: Map[u32, bool] = {}
+    pub layouts: Map[u32, (u32, u32)] = {}
     ## What the ownership facts say of a copy, whatever it is.
     pub written: List[usize] = []
     pub read_only: u64 = 0
@@ -73,7 +77,7 @@ impl Program for Fake:
         self.local_readers
 
     fn usize_bits(&self) -> u32:
-        32
+        self.usize_bits
 
     fn inline_hint(&self, def: u32) -> Hint:
         match self.hints.get(&def):
@@ -135,6 +139,12 @@ impl Program for Fake:
 
     fn counted_referent(&self, t: u32) -> bool:
         self.counted_referents.contains(&t)
+
+    fn needs_drop(&self, t: u32) -> bool?:
+        self.drops.get(&t).copied()
+
+    fn mem_layout(&self, t: u32) -> (u32, u32)?:
+        self.layouts.get(&t).copied()
 
     fn impl_target(&self, _callee: &Callee) -> (u32, u32)?:
         .None

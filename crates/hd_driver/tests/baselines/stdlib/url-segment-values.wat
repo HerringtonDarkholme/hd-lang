@@ -2124,7 +2124,7 @@
     i32.const 1
     i32.eq
     local.set $t3
-    i32.const 174 ;; &"/"
+    i32.const 136 ;; &"/"
     local.get $t3
     select
     local.set $t4
@@ -2170,7 +2170,7 @@
           br 2
         end
       end
-      i32.const 174 ;; &"/"
+      i32.const 136 ;; &"/"
       local.set $t1
       i32.const 1
       local.set $t5
@@ -2206,7 +2206,7 @@
             i32.eq
             local.tee $t2
             local.get $t7
-            i32.const 175 ;; &".."
+            i32.const 137 ;; &".."
             local.get $t2
             select
             i32.load16_u $heap align=1
@@ -2217,13 +2217,13 @@
             br_if 2
             br 1
           end
-          i32.const 177 ;; &"%2E"
+          i32.const 139 ;; &"%2E"
           i32.const 3
           local.set $t2
           local.set $t3
           br 2
         end
-        i32.const 180 ;; &"%2E%2E"
+        i32.const 142 ;; &"%2E%2E"
         i32.const 6
         local.set $t2
         local.set $t3
@@ -3413,7 +3413,7 @@
           i32.const 1
           select
           i32.const 1
-          i32.const 174 ;; &"/"
+          i32.const 136 ;; &"/"
           i32.const 1
           call $bytes_mismatch
           i32.const 1
@@ -3513,7 +3513,7 @@
           br 1
         end
       end
-      i32.const 174 ;; &"/"
+      i32.const 136 ;; &"/"
       i32.load8_u $heap
       local.tee $t4
       local.get $t4

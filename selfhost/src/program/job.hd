@@ -80,6 +80,7 @@ use pkg.mono.scanning.{Scanning, scanning}
 use pkg.mono.scans.Scanned
 use pkg.program.sound.{fault, open_type}
 use pkg.program.instances.{Instances, instances}
+use pkg.program.omitted.{give_rooms, keep_outside}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
@@ -1053,6 +1054,7 @@ impl Stage:
         let .Some(from) = start(&self.build, def, args) else:
             return .Ok(.None)
         let (mut body, hash, subs, written) = (from.body, from.hash, from.subs, from.written)
+        keep_outside(&self.build, def, &mut body)?
         if generic:
             chosen(&self.build, def, args, &mut body, from.walks)
         if from.rootless && root_places(&mut body).is_err():
@@ -1121,6 +1123,7 @@ impl Stage:
         hash := match &mut *inliner:
             .Some(inliner) => inliner.inline_calls(pool, b, args, before.hash)
             .None => before.hash
+        let hash = give_rooms(&self.build, b, hash)?
         folds.after_inline(pool, b, &before, hash)
 
     # The ownership passes over the bodies of one component

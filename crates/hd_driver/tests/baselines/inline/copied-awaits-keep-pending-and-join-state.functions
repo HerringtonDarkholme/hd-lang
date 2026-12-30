@@ -723,6 +723,7 @@ std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.list/grow_one#0 [i32?]
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0

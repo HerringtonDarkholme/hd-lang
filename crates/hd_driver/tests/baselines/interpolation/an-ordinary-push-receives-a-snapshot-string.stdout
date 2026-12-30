@@ -27,11 +27,4 @@ true
 true
 <side>start 4 9 end
 == @build: native release
-exit: 0
--- stdout
-1 11 11
-next 12
-true
-<side>
-true
-<side>start 4 9 end
+host failed: a native build runs on hd's own engine: test with `--features native`

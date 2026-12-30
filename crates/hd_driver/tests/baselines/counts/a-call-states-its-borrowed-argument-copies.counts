@@ -6,11 +6,19 @@ use std.meta.cold
 
 @cold
 fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
+> app/main/store.into
+>   release counted reference (overwritten)
+> app/main/store.into
+>   release counted reference (overwritten)
+> app/main/store.into
+>   release counted reference (overwritten)
     into.push(value)
     into.len()
 
 @cold
 fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) -> usize:
+> app/main/store_pair.into
+>   release counted reference (overwritten)
     into.push(first)
     into.push(second)
     into.len()
@@ -18,12 +26,12 @@ fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) 
 fn text(value: string) -> usize:
     store(value)
 > app/main/text
->   release *mut List[string] (last use)
+>   (no span) release List[string]? (last use)
 
 fn collection(values: List[string]) -> usize:
     store(values)
 > app/main/collection
->   release *mut List[List[string]] (last use)
+>   (no span) release List[List[string]]? (last use)
 
 fn generic[T](value: T) -> usize:
     store(value)
@@ -31,12 +39,12 @@ fn generic[T](value: T) -> usize:
 fn pair(first: string, second: string) -> usize:
     store_pair(first, second)
 > app/main/pair
->   release *mut List[string] (last use)
+>   (no span) release List[string]? (last use)
 
 fn scalar(value: i32) -> usize:
     store(value)
 > app/main/scalar
->   release *mut List[i32] (last use)
+>   (no span) release List[i32]? (last use)
 
 @cold
 fn length(value: string) -> usize:

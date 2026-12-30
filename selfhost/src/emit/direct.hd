@@ -415,7 +415,7 @@ impl['a] Program for Names['a]:
             .Some(.CrossingNumber(c, number)) =>
                 first = .Some(number)
                 c
-            .Some(.Default(c, bracket, _)) =>
+            .Some(.Default(c, bracket)) =>
                 forbids = bracket
                 c
             .Some(.ConstDefault(bits)) => return .Ok(.Number(bits))

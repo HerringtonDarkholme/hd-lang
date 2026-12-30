@@ -12,6 +12,4 @@ exit: 0
 -- stdout
 set keys preserved
 == @build: native release
-exit: 0
--- stdout
-set keys preserved
+host failed: a native build runs on hd's own engine: test with `--features native`
