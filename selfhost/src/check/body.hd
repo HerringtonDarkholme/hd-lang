@@ -3899,8 +3899,12 @@ impl Ck:
             of := match &b:
                 .Place(p) => p.ty
                 .Value(_, t) => t
-            lent := self.ref_inner(of).unwrap_or(of)
-            whole := self.shallow(lent)
+            let mut whole = of
+            while true:
+                let .Some(inner) = self.ref_inner(whole) else:
+                    break
+                whole = inner
+            whole = self.shallow(whole)
             if self.is_open(whole) && !is_unknown(self, whole):
                 # A number literal, whose type no store waits for.
                 no_field(self, whole, self.src.span_tokens(lhs)._1, lhs)
@@ -5692,9 +5696,26 @@ impl Ck:
             _ => pass
         .Ok([self.field_named(t, name, n)?])
 
+    # The type of the field `name` of a value or reference of type `of`,
+    # following any references and embedded parts (`names.promoted.path`), and
+    # shared fields of an enum (`expr.place.enum-shared-field`).
+    pub fn field_ty(&mut self, of: u32, name: u32, n: usize) -> Result[u32, Declined]:
+        let t = of
+        while true:
+            let .Some(inner) = self.ref_inner(t) else:
+                break
+            t = inner
+        whole := self.infer.resolve(&mut self.names.pool, t)
+        for f in shared_param(self, whole, name):
+            return .Ok(f.ty)
+        path := self.field_path(whole, name, n)?
+        found := path[path.len() - 1]._1
+        # A projection whose base is known is read as what it is.
+        .Ok(if self.names.pool.has_assoc(found): self.normal(found) else: found)
+
     # The index and type of the field `name` of the struct or tuple type
     # `t`.
-    pub fn field_named(&mut self, t0: u32, name: u32, n: usize) -> Result[(u32, u32), Declined]:
+    fn field_named(&mut self, t0: u32, name: u32, n: usize) -> Result[(u32, u32), Declined]:
         _ := still_unknown(self, t0)
         t := self.infer.resolve(&mut self.names.pool, t0)
         text := self.src.text(name)
