@@ -30,7 +30,7 @@
 use std.collections.Set
 use pkg.emit.layout.{COUNTED, Cx}
 use pkg.memory.short
-use pkg.own.shape.is_borrowed_coercion
+use pkg.own.shape.{is_borrowed_coercion, is_lent, provider_ref}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -286,6 +286,10 @@ fn owns(cx: &mut Cx, b: &Body, links: &Links) -> string?:
         if b.tags[by] != tag.COERCE && b.tags[by] != tag.REF_DYN:
             continue
         if !cx.local_ref(b.ty[by], false) && !cx.local_ref(b.ty[by], true):
+            continue
+        # A provider is its row's, in the code of a function that this link's copy is
+        # not for too.
+        if is_lent(b, v) || b.tags[by] == tag.COERCE && provider_ref(b, by):
             continue
         if cx.holds(b.ty[usize(v)], COUNTED) && b.lent_values.binary_search(&v).is_err():
             return .Some("%$by takes the count of %$v, and its type counts nothing")
@@ -633,6 +637,18 @@ tests:
                 b.takes = [(v, if by == tag.REF_DYN: b.a[usize(user)] else: user)]
                 says := "%$user takes the count of %$v, and its type counts nothing"
                 assert_equal(check(&mut cx, &b, &Links {}), if ty == local: .Some(says) else: .None)
+
+    it("a reference to a provider takes no count, whichever function reads it"):
+        let mut cx = types()
+        local := cx.pool.reference(u32(I32), false, false)
+        whole := cx.pool.reference(u32(I32), false, true)
+        for from in [tag.PROVIDER_GET, tag.GIVEN]:
+            let mut d = draft()
+            v := d.b.emit(from, 0, NONE, whole, 1)
+            i := d.coerce(tag.C_PROVIDER_AS_REF, v, local)
+            let mut b = d.body()
+            b.takes = [(v, i)]
+            assert_equal(check(&mut cx, &b, &Links {}), .None)
 
     it("and each wrong list of the values"):
         let mut cx = types()
