@@ -1,0 +1,277 @@
+## Worker-side driver (`WorkerDriver`) implementing `Questions` over binary
+## host RPC (`pkg.front.protocol`), reusing the two-generation file cache
+## (`pkg.driver.Files`).
+##
+## Used by parallel worker instances (`workers > 0`) and by post-front lazy
+## requests (`template_plans`, `declaration`, `node`, `syntax`).
+use pkg.driver.{Files, Gone, new_files}
+use pkg.front.protocol.{
+    OP_INDEX_GET,
+    OP_INDEX_PUT,
+    OP_PARSED,
+    OP_SESSION,
+    OP_SOURCE,
+    OP_WORKER_GET,
+    PART_BINDINGS,
+    PART_FLOW,
+    PART_JOINT,
+    Rpc,
+    SESS_LINES,
+    W_ANCHORS,
+    W_CHECK_PART,
+    W_DEEP,
+    W_HAS_ERRORS,
+    W_INTERFACE,
+    W_LOOSE,
+    W_PROJECT,
+    W_SETTLED,
+}
+use pkg.graph.project.{NONE, PUBLISHED, Project, TEST, USABLE, read_project}
+use pkg.hash.xxh3.Hash128
+use pkg.resolve.hints.{ImportIndex, read_index}
+use pkg.resolve.job.Job
+use pkg.resolve.world.{Place, Questions}
+use pkg.syntax.file.File
+use pkg.syntax.parser.MAX_CHAIN_LINKS
+use pkg.types.wire.{reader, writer}
+
+let TEXT: u8 = 0
+let WANTED: u8 = 1
+
+## Driver used by worker instances and post-front single-job queries.
+pub struct WorkerDriver:
+    pub rpc: *mut Rpc
+    ## The longest chain a file's parser takes (`PAGE_CHAIN_LINKS` in `hd_web`).
+    pub chain_limit: u32 = MAX_CHAIN_LINKS
+    pub files: Files
+    index: (*ImportIndex)? = .None
+    places: Map[string, *Place] = {}
+    project: (*mut Project)? = .None
+    unit: usize = NONE
+    starts: List[usize] = []
+    reach: List[usize]? = .None
+    loose: List[usize] = []
+    settled: usize = 0
+
+pub fn new_worker_driver(rpc: *mut Rpc) -> *mut WorkerDriver:
+    box(WorkerDriver { rpc, files: new_files() })
+
+impl WorkerDriver:
+    ## Takes the next job from the stage harness; empty when done.
+    pub fn next(&mut self) -> List[u8]:
+        self.reset()
+        self.rpc.call(&"next".to_utf8())
+
+    pub fn reset(&mut self) -> void:
+        self.reach = .None
+        self.starts = []
+        self.unit = NONE
+
+    ## Starts `job`, dropping files of settled units and aged-out files.
+    pub fn begin(&mut self, job: &Job) -> Gone:
+        project := self.project()
+        let mut settled: List[string] = []
+        let mut w = writer()
+        w.u8(OP_WORKER_GET)
+        w.u8(W_SETTLED)
+        w.len(self.settled)
+        let mut more = reader(self.rpc.call(&w.bytes))
+        while !more.at_end():
+            unit := &project.units[usize(more.u32())]
+            self.settled += 1
+            settled.push(unit.path)
+            for m in &unit.modules:
+                self.files.drop(project.modules[*m].key())
+        let mut starts = [job.unit]
+        if job.tested:
+            for m in &job.modules:
+                starts.extend([for t in &project.modules[*m].test_uses => project.modules[*t].unit])
+        self.unit = job.unit
+        self.reach = .Some(project.reach_of(&starts, job.checks()))
+        self.starts = starts
+        Gone { settled, files: self.files.turn() }
+
+    pub fn key_of(&mut self, path: string) -> string:
+        project := self.project()
+        project.modules[project.module(path).expect("the run has the module")].key()
+
+    pub fn turn(&mut self) -> List[string]:
+        self.files.turn()
+
+    ## Parses a standalone file for `syntax KEY` (`hd_driver::selfhost::file`).
+    pub fn standalone_file(&mut self, key: string) -> *File:
+        for file in self.files.get(key):
+            return file
+        let mut answer = self.rpc.call(&"source -".to_utf8())
+        form := answer.pop().unwrap_or(TEXT)
+        file := if form == TEXT || form == WANTED:
+            box(File::new(answer, self.chain_limit))
+        else:
+            box(File::read(answer))
+        self.files.add(key, file, false)
+        file
+
+    ## Whether the run has recorded an error so far.
+    pub fn has_errors(&self) -> bool:
+        !self.rpc.call_sub(OP_WORKER_GET, W_HAS_ERRORS).is_empty()
+
+    fn opens(&mut self, path: string) -> bool:
+        project := self.project()
+        let .Some(u) = project.unit(path) else:
+            return false
+        if u == self.unit:
+            return true
+        unit := &project.units[u]
+        if unit.modules.get(0).is_some_and(fn(m: usize): project.modules[m].has(TEST)):
+            return false
+        match &self.reach:
+            .Some(set) => project.leads(set, u)
+            .None => true
+
+    fn closure(&mut self, path: string, loose: bool) -> string:
+        project := self.project()
+        let .Some(u) = project.unit(path) else:
+            return ""
+        starts := if u == self.unit: self.starts.clone() else: [u]
+        set := project.reach_of(&starts, true)
+        let mut found: List[usize] = []
+        if loose:
+            let mut w = writer()
+            w.u8(OP_WORKER_GET)
+            w.u8(W_LOOSE)
+            w.len(self.loose.len())
+            let mut more = reader(self.rpc.call(&w.bytes))
+            while !more.at_end():
+                self.loose.push(usize(more.u32()))
+            found = [for v in &self.loose if project.leads(&set, *v) => *v]
+            found.sort()
+        else:
+            found = project.members(&set)
+        [for v in &found => project.units[*v].path].join(",")
+
+    fn unit_req(&mut self, sub: u8, path: string) -> List[u8]:
+        let .Some(u) = self.project().unit(path) else:
+            return []
+        let mut w = writer()
+        w.u8(OP_WORKER_GET)
+        w.u8(sub)
+        w.len(u)
+        self.rpc.call(&w.bytes)
+
+    fn check_part(&self, m: usize, slot: u8) -> List[u8]:
+        let mut w = writer()
+        w.u8(OP_WORKER_GET)
+        w.u8(W_CHECK_PART)
+        w.len(m)
+        w.u8(slot)
+        self.rpc.call(&w.bytes)
+
+impl Questions for WorkerDriver:
+    fn file(&mut self, key: string, module: string) -> *File:
+        for file in self.files.get(key):
+            return file
+        let .Some(m) = self.project().module(module) else:
+            return box(File::new([], self.chain_limit))
+        let mut answer = self.rpc.call_u32(OP_SOURCE, u32(m))
+        form := answer.pop().unwrap_or(TEXT)
+        file := if form == TEXT || form == WANTED:
+            box(File::new(answer, self.chain_limit))
+        else:
+            box(File::read(answer))
+        if form == WANTED:
+            let mut w = writer()
+            w.u8(OP_PARSED)
+            w.len(m)
+            w.take_blob(file.columns())
+            self.rpc.send(&w.bytes)
+        self.files.add(key, file, form != TEXT)
+        file
+
+    fn ask(&mut self, question: string, key: string) -> string:
+        match question:
+            "iface" if !self.opens(key) => "0"
+            "iface" if self.reach.is_some() => "1"
+            "iface" =>
+                if self.unit_req(W_DEEP, key).get(0) == .Some(1): "1" else: "0"
+            "deep" =>
+                let mut r = reader(self.unit_req(W_DEEP, key))
+                if r.at_end() || r.u8() == 0: "-" else: r.hash().hex()
+            "outside" => self.project().outside.get(&key).copied().unwrap_or("")
+            "universe" => self.closure(key, true)
+            "closure" => self.closure(key, false)
+            _ => ""
+
+    fn project(&mut self) -> *mut Project:
+        match self.project:
+            .Some(known) => return known
+            .None => pass
+        found := box(
+            read_project(self.rpc.call_sub(OP_WORKER_GET, W_PROJECT)).expect("the project reads"),
+        )
+        self.project = .Some(found)
+        found
+
+    fn give(&mut self, question: string, key: string) -> List[u8]:
+        match question:
+            "flow" =>
+                let .Some(m) = key.parse::[usize]().ok() else:
+                    return []
+                self.check_part(m, PART_FLOW)
+            "joint" =>
+                let .Some(m) = key.parse::[usize]().ok() else:
+                    return []
+                self.check_part(m, PART_JOINT)
+            "anchors" => self.unit_req(W_ANCHORS, key)
+            "session" =>
+                let .Some(m) = self.project().module(key) else:
+                    return []
+                let .Some(n) = self.project().input_of(m) else:
+                    return []
+                let mut w = writer()
+                w.u8(OP_SESSION)
+                w.u8(SESS_LINES)
+                w.u32(n)
+                self.rpc.call(&w.bytes)
+            _ => []
+
+    fn place(&mut self, module: string) -> *Place:
+        match self.places.get(&module):
+            .Some(p) => return *p
+            .None => pass
+        project := self.project()
+        place := match project.module(module):
+            .Some(m) =>
+                found := &project.modules[m]
+                box(
+                    Place {
+                        unit: .Some(project.units[found.unit].path),
+                        usable: found.has(USABLE),
+                        test: found.has(TEST),
+                        published: .Some(found.has(PUBLISHED)),
+                    },
+                )
+            .None => box(Place { unit: .None, usable: false, test: false, published: .None })
+        self.places[module] = place
+        place
+
+    fn interface(&mut self, key: string) -> List[u8]:
+        self.unit_req(W_INTERFACE, key)
+
+    fn bindings(&mut self, module: string) -> List[u8]:
+        let .Some(m) = self.project().module(module) else:
+            return []
+        self.check_part(m, PART_BINDINGS)
+
+    fn held_index(&mut self) -> (*ImportIndex)?:
+        if self.index.is_none():
+            rows := self.rpc.call_op(OP_INDEX_GET)
+            if !rows.is_empty():
+                self.index = .Some(box(read_index(string::from_utf8_lossy(rows))))
+        self.index
+
+    fn keep_index(&mut self, index: *ImportIndex) -> void:
+        self.index = .Some(index)
+        let mut w = writer()
+        w.u8(OP_INDEX_PUT)
+        w.take_blob(index.rows().to_utf8())
+        self.rpc.send(&w.bytes)

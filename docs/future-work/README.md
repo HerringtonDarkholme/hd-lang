@@ -19,10 +19,10 @@ Parked work is labelled `parked` on its own GitHub issue.
 - [The Back Half Holds Its Program In hd](BACK_HALF_IN_HD.md): stages name types and declarations by hash, so the driver keeps only bytes (#3384).
 - [Decimal](DECIMAL.md): the proposed `std.decimal` money type, with its checked package.
 
-Better native performance is a goal. A QBE backend is the next route to
-try, after the self-host port (#3384). Lowered TIR
+Better native performance is a goal. Native code comes from QBE, which reads
+the program's Wasm; the next step gives QBE lowered TIR
 ([docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads))
-is what a backend reads. Not planned: a general-purpose IR optimizer in
+directly, with no Wasm between (#3384). Not planned: a general-purpose IR optimizer in
 hd; direct TLS streams; compile-time evaluation (`const fn` or `comptime`),
 which measured no gain that folding constant facts and inlining derived
 walks can't reach (#3186).

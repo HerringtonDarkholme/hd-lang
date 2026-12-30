@@ -1208,7 +1208,7 @@ impl[T] Same for T by Structure:
 >   %2 = NewStruct [%1 1:bool] : SameWalker[Shape]
 >   %3 = Box #2 #0 : ()
 >   %4 = Store [$2] %2 : ()
->   %170 = Block %168 : bool
+>   %166 = Block %164 : bool
 >   %2 = Box #0 #0 : ()
 >   %3 = Read move [$1] : T
 >   %4 = Intrinsic Empty [] : ()
@@ -1219,10 +1219,10 @@ impl[T] Same for T by Structure:
         _ := Structure::walk(&self, &mut walker)
 >   %5 = Ref local frame [$0] : &Shape
 >   %6 = Store [$3] %5 : ()
->   %163 = Break L2 - : never
->   %165 = Scope %164 [] : ()
->   %166 = LoanEnd [$3] : ()
->   %167 = Drop [$0] : ()
+>   %159 = Break L2 - : never
+>   %161 = Scope %160 [] : ()
+>   %162 = LoanEnd [$3] : ()
+>   %163 = Drop [$0] : ()
 >   %8 = Ref local frame [$0] : &T
 >   %9 = Ref mut local frame [$2] : &mut SameWalker[T]
 >   %10 = Call std/meta/Structure.walk for T [SameWalker[T]] via Bound (%8, %9) : Result[(), never]
@@ -1230,8 +1230,8 @@ impl[T] Same for T by Structure:
 >   %12 = Drop [%8] : ()
 >   %13 = Drop [$0] : ()
         walker.equal
->   %168 = Read copy [$2 .equal] : bool
->   %169 = Drop [$2] : ()
+>   %164 = Read copy [$2 .equal] : bool
+>   %165 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot, $2 slot
 >   summary kept []

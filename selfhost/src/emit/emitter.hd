@@ -18,7 +18,6 @@ use pkg.emit.arith.{OPERATOR, operate}
 use pkg.emit.census.{Census, census}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
-use pkg.emit.chain.{Chains, chain, find_runs}
 use pkg.emit.clean
 use pkg.emit.pack
 use pkg.emit.code.{Code, I32, I64, new_code}
@@ -27,7 +26,6 @@ use pkg.emit.kernel
 use pkg.emit.type_counts.{Counts, new_counts}
 use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
-use pkg.emit.decide.Ladders
 use pkg.emit.dyn_value
 use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
 use pkg.emit.linked
@@ -274,13 +272,9 @@ pub struct Em:
     ## The state machine of a suspending body (`susp.hd`).
     pub susp: Susp
     guards: Guards
-    pub chains: Chains
-    pub ladders: Ladders
     pub texts: Texts
     ## The matches being decided, the innermost last.
     pub deciding: List[u32]
-    ## The comparisons that only decisions read (`ordering.queries`).
-    pub orderings: Map[u32, u32]
     ## Each inlined anchor's own anchor in the function with the one of the
     ## body it stands in, and each frame's position among the function's.
     frame_of: Dense[(u32, u32)]
@@ -439,7 +433,7 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
     let mut link = link
     let mut insts = replace(&mut link.insts, [])
     let mut adapts = replace(&mut link.adapts, {})
-    own_bodies(&mut link, &mut insts, &mut adapts)
+    apart(&mut link, &mut insts, &mut adapts)
     # The instances that each body's code is asked for by, in order.
     let mut users: Map[u32, List[usize]] = {}
     for k in 0..insts.len():
@@ -473,41 +467,37 @@ fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
         take(unit, [])
     (em.link, em.steps)
 
-# How many functions of each sub-body a link has so far, and the copies of each
-# body: the first is for the second function of a sub-body.
-struct Copies:
-    seen: Map[(u32, u32), usize] = {}
-    copies: Map[u32, List[u32]] = {}
+# Gives each further function of one sub-body a body of its own to be made from:
+# two copies of an item for the closures that they take are one body, whose
+# calls reach other code in each, and a pass writes what the calls say into the
+# rows of the function.
+fn apart(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
+    let mut had = Had {}
+    for k in 0..insts.len():
+        had.add(link, &mut insts[k])
+        match adapts.get_mut(&k).and_then(fn(gives): gives.call.as_mut()):
+            .Some(call) => had.add(link, call)
+            .None => pass
 
-impl Copies:
-    # Gives `inst` a body where no function before it is the same sub-body.
-    fn own(&mut self, link: &mut Link, inst: &mut Inst) -> void:
+# How many functions each sub-body of a body has so far, and the bodies past
+# the first that each body has for them.
+struct Had:
+    made: Map[(u32, u32), usize] = {}
+    more: Map[u32, List[u32]] = {}
+
+impl Had:
+    fn add(&mut self, link: &mut Link, inst: &mut Inst) -> void:
         let .Some(at) = inst.body else:
             return
-        n := self.seen.get(&(at, inst.sub)).copied().unwrap_or(0)
-        self.seen[(at, inst.sub)] = n + 1
-        if n == 0:
+        count := self.made.get_or_insert((at, inst.sub), 0)
+        nth := *count
+        *count += 1
+        if nth == 0:
             return
-        of := self.copies.get_or_insert(at, [])
-        if of.len() < n:
-            of.push(link.body_again(at))
-        inst.body = .Some(of[n - 1])
-
-# Gives each function a body where no other is the same sub-body. The request
-# holds bodies of the same bytes once, though what a link knows of two such
-# functions differs: a further one gets a copy of its own.
-#
-# Cost: O(instances).
-fn own_bodies(link: &mut Link, insts: &mut List[Inst], adapts: &mut Map[usize, Adapts]) -> void:
-    let mut copies = Copies {}
-    for k in 0..insts.len():
-        copies.own(&mut *link, &mut insts[k])
-        match adapts.get_mut(&k):
-            .Some(gives) =>
-                match &mut gives.call:
-                    .Some(call) => copies.own(&mut *link, &mut *call)
-                    .None => pass
-            .None => pass
+        more := self.more.get_or_insert(at, [])
+        if more.len() < nth:
+            more.push(link.body_again(at))
+        inst.body = .Some(more[nth - 1])
 
 ## The functions that the code of `inst` is written from, each of a body.
 fn asked['a](inst: &'a Inst, gives: (&'a Adapts)?) -> List[Ask['a]]:
@@ -578,11 +568,8 @@ pub fn new_em(link: Link) -> Em:
         borrows: Borrows::none(),
         susp: Susp::none(),
         guards: Guards::none(),
-        chains: Chains::none(),
-        ladders: Ladders::none(),
         texts: Texts::none(),
         deciding: [],
-        orderings: {},
         frame_of: new_dense(),
         last_frame: (NONE, NONE, NONE),
         frame_index: {},
@@ -796,11 +783,8 @@ impl Em:
         self.ctl_at = {}
         self.work = []
         self.guards = Guards::new(&*(self.b), &self.facts.rows[usize(self.sub)], &*self.calls)
-        self.chains = Chains::none()
-        self.ladders = Ladders::none()
         self.texts = Texts::none()
         self.deciding = []
-        self.orderings = ordering.queries(self)
         self.counts.start_unit()
         self.moved.clear()
         self.loans.clear()
@@ -1465,9 +1449,7 @@ impl Em:
             match task:
                 .Block(blk, dest) => self.block(blk, dest)
                 .EndBlock(blk, dest, tail, labelled) => self.end_block(blk, dest, tail, labelled)?
-                .Inst(i) =>
-                    if !self.chains.skip.contains_key(&i):
-                        self.inst(i)?
+                .Inst(i) => self.inst(i)?
                 .Br(depth) => self.code.op1(op.BR, depth)
                 .EndInst(i, was) => self.end_inst(i, was)
                 .Case(i, k) => decide.case(self, i, k)?
@@ -1521,7 +1503,6 @@ impl Em:
         self.work.push(.EndBlock(blk, dest, tail, labelled))
         if susp.range(self, blk).is_some():
             return susp.resume_list(self, &items)
-        find_runs(self, &items)
         for k in 0..items.len():
             self.work.push(.Inst(items[items.len() - 1 - k]))
 
@@ -1606,12 +1587,6 @@ impl Em:
         if t == tag.IF:
             arms := self.b.record(w)
             self.branch_value(i)?
-            match self.chains.runs.remove(&i):
-                .Some(run) => return decide.chain_switch(self, &run, NONE)
-                .None => pass
-            match chain(self, i):
-                .Some(c) => return decide.chain_switch(self, &c, i)
-                .None => pass
             match self.known(a):
                 .Some(on) =>
                     self.enter(arms.get(if on: 0 else: 1).unwrap_or(NONE), i)
@@ -1630,8 +1605,6 @@ impl Em:
                 self.enter(arms[0], i)
             return .Ok(())
         if t == tag.MATCH:
-            if tagmap.match_value(self, i)?:
-                return .Ok(())
             return self.decision(i, &self.b.record(w))
         if t == tag.TO_ARM:
             let .Some(m) = self.deciding.last() else:
@@ -1775,7 +1748,7 @@ impl Em:
             return self.store(i)
         if t == tag.INTRINSIC:
             if a == I_TAG_MAP:
-                return tagmap.chosen(self, i)
+                return tagmap.write(self, i)
             if a == I_EMPTY:
                 return value.empty(self, self.emptied(i))
             if a & ~IN_RANGE == I_STR_INDEX:

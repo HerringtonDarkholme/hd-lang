@@ -2088,7 +2088,7 @@
 == @build: release checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "allocate" (func $allocate (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
@@ -2104,7 +2104,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $at'2 i32) (local $at'1 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $at'3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $block'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $at i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
     global.get $stack_limit
@@ -2120,11 +2120,18 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    i32.const 16
+    call $allocate
+    local.tee $block'1
+    i32.const 1
+    i32.store $heap
+    local.get $block'1
+    i32.const 0
+    i32.store $heap offset=4
     local.get $t0
-    i32.const 2
-    i32.const 4
-    i32.const 4
-    call $room
+    local.get $block'1
+    i32.const 8
+    i32.add
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -2152,30 +2159,37 @@
     local.get $t0
     i32.load $heap offset=16
     call $indexed
-    local.set $at'1
-    local.set $at'2
+    local.set $block'1
+    local.set $block'2
     i32.const 9
     local.set $fallback
     block
       block
-        local.get $at'2
+        local.get $block'2
         i32.eqz
         br_if 0
         br 1
       end
       local.get $fallback
-      local.set $at'1
+      local.set $block'1
     end
-    local.get $at'1
+    local.get $block'1
     i64.extend_i32_u
     local.tee $remaining'1
     call $unsigned_width
-    local.set $at'1
+    local.set $block'1
+    i32.const 24
+    call $allocate
+    local.tee $block'2
+    i32.const 1
+    i32.store $heap
+    local.get $block'2
+    i32.const 0
+    i32.store $heap offset=4
     local.get $t0
-    i32.const 2
+    local.get $block'2
     i32.const 8
-    i32.const 4
-    call $room
+    i32.add
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
@@ -2208,12 +2222,19 @@
     i64.extend_i32_u
     local.tee $remaining'2
     call $unsigned_width
-    local.set $at'2
-    local.get $t0
+    local.set $block'2
+    i32.const 12
+    call $allocate
+    local.tee $fallback
     i32.const 1
-    i32.const 4
-    i32.const 4
-    call $room
+    i32.store $heap
+    local.get $fallback
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $fallback
+    i32.const 8
+    i32.add
     local.get $t0
     i64.const 0
     i64.store $heap offset=48
@@ -2260,11 +2281,11 @@
     i64.lt_s
     i32.add
     local.set $fallback
-    local.get $at'1
+    local.get $block'1
     i32.const 1
     i32.add
     local.tee $t1
-    local.get $at'2
+    local.get $block'2
     i32.add
     local.tee $t2
     i32.const 1
@@ -2282,15 +2303,15 @@
     end
     local.get $t5
     local.tee $t6
-    local.get $at'1
+    local.get $block'1
     i32.add
-    local.set $at'3
+    local.set $at
     block
       loop
-        local.get $at'3
+        local.get $at
         i32.const 1
         i32.sub
-        local.tee $at'3
+        local.tee $at
         local.get $remaining'1
         i64.const 10
         i64.rem_u
@@ -2310,22 +2331,22 @@
       end
     end
     local.get $t6
-    local.get $at'1
+    local.get $block'1
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t6
     local.get $t1
     i32.add
-    local.get $at'2
+    local.get $block'2
     i32.add
-    local.set $at'1
+    local.set $block'1
     block
       loop
-        local.get $at'1
+        local.get $block'1
         i32.const 1
         i32.sub
-        local.tee $at'1
+        local.tee $block'1
         local.get $remaining'2
         i64.const 10
         i64.rem_u
@@ -2352,7 +2373,7 @@
     local.get $t6
     local.get $t3
     i32.add
-    local.set $at'1
+    local.set $block'1
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -2368,16 +2389,16 @@
       local.get $value'1
     end
     local.set $remaining'1
-    local.get $at'1
+    local.get $block'1
     local.get $fallback
     i32.add
-    local.set $at'2
+    local.set $block'2
     block
       loop
-        local.get $at'2
+        local.get $block'2
         i32.const 1
         i32.sub
-        local.tee $at'2
+        local.tee $block'2
         local.get $remaining'1
         i64.const 10
         i64.rem_u
@@ -2400,7 +2421,7 @@
     i64.const 0
     i64.lt_s
     if
-      local.get $at'1
+      local.get $block'1
       i32.const 45
       i32.store8 $heap
     end

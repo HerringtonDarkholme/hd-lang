@@ -421,7 +421,7 @@ page rounding, and geometric growth slack.
 | `00` | 0 | free: in the page pool, or never allocated |
 | `01` | the size class, 1 to 32; 0 for a static page | the first page of a class span, or static data |
 | `10` | the run's page count | the first page of a large run |
-| `11` | the span or run's first page | a later page of a class span or large run |
+| `11` | the span or run's first page; bit 29 is set for a large run | a later page of a class span or large run |
 
 ### 23.6 The Allocator's Geometry
 
@@ -714,8 +714,17 @@ lowers their instructions.
   on the tag, and a store writes only those whose bytes no wider one holds
   (`outermost`), as LLVM copies an enum by its widest scalars. Every counted
   address is a whole value.
-- **Matches on enums.** A decision's chain of
-  `SwitchTag`s on one value branches once on the tag: two targets that
+- **Decisions come made.** The last pass over a body, `lowering`, writes
+  each decision as the backend translates it, one instruction at a time
+  (`selfhost/src/opt/decisions.hd`), as rustc lowers a match to one
+  `SwitchInt` before codegen. A chain of `SwitchTag`s on one value is one
+  switch that names each variant once, a match that only picks a constant
+  is a tag map, and a chain or run of `==` tests of one integer that a
+  table serves is a `SwitchInt` (`selfhost/src/opt/equal_chains.hd`). Two
+  side columns say what one instruction cannot: the relations asked of a
+  comparison that only decisions read (`Body.relations`), and the string
+  tests that share what they read (`Body.text_tests`).
+- **Matches on enums.** A `SwitchTag` branches once on the tag: two targets that
   only go to arms are one `br_if`. A single window of fewer than four
   entries uses direct comparisons for its non-default entries, following
   LLVM's default minimum jump-table size. The index is evaluated once.
@@ -726,9 +735,9 @@ lowers their instructions.
   fact (`Facts::part_only`), one pass over the operands. Such a read whose
   enum stays as it is meanwhile is marked in the link's copy of the body
   (`READ_BY_TAG`, `memory/reads.hd`).
-- **Matches that only pick a constant** (`selfhost/src/emit/tagmap.hd`).
+- **Matches that only pick a constant** (`selfhost/src/opt/tag_map.hd`).
   A value match whose arms are each a constant integer, decided by one
-  such chain, computes its value from the tag with no branch, as LLVM's
+  such switch, computes its value from the tag with no branch, as LLVM's
   `SimplifyCFG` folds a switch feeding a phi of constants: one value is
   the constant; two are a `select` on one variant's test or a bit of a
   mask of the tags; more are `c + tag * d` or a shift of a 64-bit bitmap
@@ -2991,7 +3000,7 @@ object files.
   release summaries through the environment (the
   return-loan layouts, `call_writes`, `param_fields`) and some checked
   bodies. The store records each such query with its answer, as
-  `hd_driver/src/own/entries.rs` records an owned component's
+  `selfhost/src/program/red_green.hd` checks an owned component's
   (`hd_driver/src/link.rs`, `selfhost/src/program/reads.hd`), and reuses a
   unit only while each answer is the same. What the emitter asks about a body's calls
   (`selfhost/src/emit/sites.hd`) it names in the answer, with each unit

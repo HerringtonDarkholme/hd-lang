@@ -5,7 +5,7 @@
 ##
 ## Cost: one pass to number the candidates, then the worklist of
 ## `pkg.own.reach`: O(candidates a fact holds * (instructions + reads)).
-use pkg.own.addresses.raw_address
+use pkg.own.addresses.{numeric, raw_address}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Mark}
 use pkg.own.origins.{NOWHERE, Origins, origins_below}
@@ -645,6 +645,10 @@ fn pure_intrinsic(kind: u32) -> bool:
         || kind == I_TAG_MAP
     )
 
+# Whether a value of `ty` may show where a parameter lies.
+fn shows(cx: *dyn OwnCx, ty: u32) -> bool:
+    cx.counted(ty) || cx.holds(ty) || raw_address(cx, ty) && !numeric(ty)
+
 # Runs one instruction `i` of `parameter_escapes`, updating `val`, `loc`,
 # `break_bits`, and `escaped`. Returns `(grew_val, grew_loc_or_NONE, grew_break_or_NONE)`.
 fn escape_step(
@@ -672,11 +676,12 @@ fn escape_step(
         if (
             b.b[i] != READ_BORROW
             && !cx.plain_reference(ty)
+            && !cx.function_value(ty)
             && (cx.counted(ty) || cx.holds_drop(ty) != .No)
         ):
             *escaped |= m
             return (false, NONE, NONE)
-        if !cx.counted(ty) && !cx.holds(ty) && !raw_address(cx, ty):
+        if !shows(cx, ty):
             return (false, NONE, NONE)
         grew := m & ~val[i] != 0
         if grew:
@@ -811,8 +816,9 @@ fn escape_step(
         else:
             # `CALL_VALUE`: callee is unknown, so every argument escapes; calling
             # a parameter closure itself only carries its bits to a counted/ref
-            # result.
-            res_carries := cx.counted(b.ty[i]) || cx.holds(b.ty[i]) || raw_address(cx, b.ty[i])
+            # result. A raw address is none, as `Addresses` has it: only an
+            # intrinsic makes one.
+            res_carries := cx.counted(b.ty[i]) || cx.holds(b.ty[i])
             for op in &*ops:
                 m := val_bits(op.value, val) & live
                 if m == 0:
@@ -859,6 +865,11 @@ fn escape_step(
 ## Extends `derived.kept` (`base_kept`) with a `u64` bitmask dataflow pass so
 ## `out.noescape` / `cx.keeps` is sound for stack promotion.
 ##
+## A closure's object in the frame has the count of a static one, which no
+## retain or release changes. So a parameter that is a function value escapes
+## only where a copy of it goes, whatever `base_kept` says, which counts the
+## copies: `f(x)` of a parameter lent later is one here.
+##
 ## Cost: one flat `O(instructions + locals)` forward pass in the common case
 ## (no loop-carried local growth); when a `LOOP` causes a local to grow after
 ## an earlier read, a lazy `u64` worklist converges in `O(min(params, 64) * N)`.
@@ -868,6 +879,7 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
     list := params(b)
     n := b.len()
     locals_n := b.local_ty.len()
+    let base = base_kept
     let mut target_mask: u64 = 0
     let mut dyn_param_mask: u64 = 0
     let mut loc: List[u64] = List::filled(locals_n, 0)
@@ -875,24 +887,26 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
         if k >= 64:
             break
         bit := 1u64 << u64(k)
-        if base_kept & bit != 0:
-            continue
         l := usize(list[k])
         ty := b.local_ty[l]
-        if !cx.counted(ty) && !cx.holds(ty) && !raw_address(cx, ty):
+        if cx.function_value(ty):
+            base &= ~bit
+        if base & bit != 0:
+            continue
+        if !shows(cx, ty):
             continue
         target_mask |= bit
         if is_counted_dyn(cx, ty):
             dyn_param_mask |= bit
         loc[l] = bit
     if target_mask == 0:
-        return base_kept
+        return base
     let mut val: List[u64] = List::filled(n, 0)
     let mut break_bits: List[u64] = List::filled(n, 0)
     let mut read_loc: List[bool] = List::filled(locals_n, false)
     let mut grown_back: List[u32] = []
     let mut has_loop = false
-    let mut escaped = base_kept
+    let mut escaped = base
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
     let mut blocks: List[u32] = []
@@ -1021,3 +1035,53 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
         if usize(*r) < n:
             escaped |= val[usize(*r)]
     escaped
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{TEXT, draft, table}
+    use pkg.tir.body.READ_COPY
+    use pkg.types.pool.{I32, USIZE}
+
+    # What escapes of `fn(f, x)` whose body `then` writes after `g := f`, where
+    # the count of the copy is what `derived.kept` takes for a kept `f`.
+    fn escapes(then: string) -> u64:
+        callable := 1_000_020u32
+        let mut cx = table()
+        cx.summarizing = true
+        cx.functions = [callable]
+        cx.counted.push(callable)
+        cx.keeps_args = then == "pass-on"
+        let mut d = draft()
+        f := d.param(callable)
+        x := d.param(u32(I32))
+        g := d.empty(callable)
+        first := d.b.get(f, READ_COPY, callable, 1)
+        d.b.set(g, first, 1)
+        again := d.b.get(g, READ_COPY, callable, 1)
+        given := d.b.get(x, READ_COPY, u32(I32), 1)
+        if then == "return":
+            _ := d.b.emit(RETURN, again, NONE, u32(I32), 1)
+        else if then == "pass-on" || then == "lend-on":
+            _ := d.call(50, [again], u32(I32))
+        else:
+            args := d.b.call_args_record(&[given], &.None)
+            made := if then == "calls-for-text":
+                TEXT
+            else if then == "calls-for-size":
+                u32(USIZE)
+            else:
+                u32(I32)
+            got := d.b.emit(CALL_VALUE, again, args, made, 1)
+            _ := d.b.emit(RETURN, got, NONE, made, 1)
+        parameter_escapes(&d.body(), box(cx), 1)
+
+    it("lets a function value escape only where a copy of it goes"):
+        for (then, escaped) in [
+            ("calls", 0u64),
+            ("calls-for-size", 0),
+            ("calls-for-text", 1),
+            ("lend-on", 0),
+            ("pass-on", 1),
+            ("return", 1),
+        ]:
+            assert_equal((then, escapes(then)), (then, escaped))

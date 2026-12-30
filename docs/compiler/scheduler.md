@@ -102,7 +102,7 @@ at most 8 (`cli.jobs.default`).
   ([testing the compiler](testing-the-compiler.md)).
 - **Several threads.** Each worker is a thread with an instance of its own,
   and the loop has one more, which does no long job. A worker's mailbox holds
-  the one job that it does next (`crates/hd_driver/src/front/board.rs`). The
+  the one job that it does next (`crates/hd_driver/src/front/pool.rs`). The
   loop fills the boxes of idle workers, waits until a job ended, and takes the
   answers of all that did. The jobs and answers are bytes, so nothing
   but the driver's tables is shared. Precedent: rustc's codegen coordinator.

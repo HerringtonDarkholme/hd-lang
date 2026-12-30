@@ -12,6 +12,11 @@ pub trait Types:
     fn is_prim(&self, t: u32) -> bool:
         t < u32(PRIMS)
 
+    ## The primitive whose bits a value of type `t` holds, `t`'s newtypes
+    ## aside.
+    fn prim(&self, t: u32) -> u8?:
+        if t < u32(PRIMS): .Some(u8(t)) else: .None
+
     ## Whether a type's values copy.
     fn copies(&self, t: u32) -> bool:
         false

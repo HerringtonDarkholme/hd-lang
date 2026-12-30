@@ -52,6 +52,8 @@ pub struct TestCx:
     pub keeps_args: bool = true
     ## Callees that add two integers and wrap.
     pub wrapping_adds: List[u32] = []
+    ## Callees that are a primitive's `cmp`.
+    pub comparisons: List[u32] = []
     ## Trait values, conversions that load an erased owner, and function
     ## types that suspend.
     pub traits: List[u32] = []
@@ -61,6 +63,8 @@ pub struct TestCx:
     pub lent_params: List[usize] = []
     pub ref_params: bool = false
     pub suspends: bool = false
+    ## Whether the job summarizes the body for its callers.
+    pub summarizing: bool = false
     ## How many parameters the body's own item declares, if it has one.
     pub arity: usize? = .None
 
@@ -166,6 +170,9 @@ impl OwnCx for TestCx:
     fn wrapping_add(&self, callee: &Callee) -> bool:
         self.wrapping_adds.contains(&def_of(callee))
 
+    fn compares(&self, callee: &Callee) -> bool:
+        self.comparisons.contains(&def_of(callee))
+
     fn pointer_ref(&self, callee: &Callee) -> bool:
         false
 
@@ -259,7 +266,7 @@ impl OwnCx for TestCx:
         if self.unique.contains(&ty): .No else if self.open.contains(&ty): .Maybe else: .Yes
 
     fn summarizes(&self) -> bool:
-        false
+        self.summarizing
 
     fn param_fields(&self, callee: &Callee, k: usize) -> List[u32]?:
         .None

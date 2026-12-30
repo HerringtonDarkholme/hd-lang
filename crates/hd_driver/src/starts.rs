@@ -37,9 +37,9 @@ impl Run<'_> {
     /// whether it has one, so its bodies stay unread.
     fn initializes(&self, p: &ProgramTables, m: usize) -> Option<DefId> {
         let def = self.init_def(&self.table.modules[m].path);
-        let has = match self.check[m].get() {
-            Some(Some(checked)) => checked.initializes(),
-            _ => self.lazy_body(p, def).is_some(),
+        let has = match self.check[m].as_ref() {
+            Some(checked) => checked.initializes(),
+            None => self.lazy_body(p, def).is_some(),
         };
         (has && !self.is_kept(m)).then_some(def)
     }
@@ -86,7 +86,7 @@ impl Run<'_> {
         rows.words.u8(self.runs());
         // `module.entry.private-main`: only a `pub` main is the entry point.
         let main = !matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. });
-        let public = |m: usize| self.skim_of(m).public_main;
+        let public = |m: usize| self.public_main(m);
         let entry = starts.cases.first().and_then(|&(_, m)| m);
         rows.words.u8(u8::from(main || entry.is_some_and(public)));
         rows.count(order.len());
@@ -100,9 +100,7 @@ impl Run<'_> {
                 rows.column(&[]);
             }
         }
-        let runs: Vec<_> = (self.init_runs.iter().filter_map(|unit| unit.get()))
-            .flatten()
-            .collect();
+        let runs: Vec<_> = self.init_runs.iter().flatten().collect();
         rows.count(runs.len());
         for cycle in runs {
             rows.count(cycle.len());

@@ -118,8 +118,10 @@ struct Shared:
     exits: Map[(u32, u32), bool] = {}
     # The locals that an entry says take a count, by sub-body.
     stated: Map[(u32, u32), bool] = {}
-    # The closure that makes each sub-body.
+    # The closure that makes each sub-body, and the instructions of each, in a
+    # body with captures.
     made_by: List[u32]
+    rows: List[List[u32]] = []
     recursive: RecursiveBindings
     waits: bool = false
 
@@ -175,6 +177,10 @@ impl Shared:
             out.cells[(sub, l)] = true
         for row in &b.exit_drops:
             out.exits[*row] = true
+        if !b.cap_local.is_empty():
+            out.rows = [for _ in &b.sub_root => []]
+            for i in 0..b.len():
+                out.rows[usize(out.sub[i])].push(word(i))
         for i in 0..b.len():
             out.see(b, i)
         out
@@ -271,8 +277,7 @@ impl Shared:
     # What the function of closure sub-body `sub`, which takes no frame, does
     # with its captures. The closure's value keeps the counts of its own name,
     # of the cells it shares and, where the body may run again, of what it only
-    # reads. Cost: the body's instructions, for a closure that has such
-    # captures.
+    # reads. Cost: the closure's own instructions, where it has such captures.
     fn captures(&self, cx: &mut Cx, b: &Body, sub: u32, plan: &mut Plan) -> void:
         ci := self.made_by[usize(sub)]
         if ci == NONE:
@@ -287,9 +292,8 @@ impl Shared:
                 reads[l] = []
         if b.sub_flags[usize(sub)] & S_ONCE != 0 || reads.is_empty():
             return
-        for i in 0..b.len():
-            if self.sub[i] != sub:
-                continue
+        for row in &self.rows[usize(sub)]:
+            i := usize(*row)
             t := b.tags[i]
             if t == CLOSURE:
                 for c in captures_of(b, i):

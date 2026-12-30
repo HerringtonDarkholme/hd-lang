@@ -8,7 +8,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "allocate" (func $allocate (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -40,7 +40,7 @@
     else
       call $skipped_test
     end
-    i32.const 0
+    i32.const 1
     local.get $count
     call $"keep[escaping#closure1]"
     local.tee $held.run.1
@@ -382,12 +382,21 @@
     else
       call $skipped_test
     end
+    ;; 82 |     let (total, seen) = sum_counted([3, 4, 5])
+    i32.const 32
+    call $allocate
+    local.tee $width'1
+    i32.const 1
+    i32.store $heap
+    local.get $width'1
+    i32.const 0
+    i32.store $heap offset=4
+    ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
     local.get $t0
     ;; 82 |     let (total, seen) = sum_counted([3, 4, 5])
-    i32.const 3
+    local.get $width'1
     i32.const 8
-    i32.const 8
-    call $room
+    i32.add
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
     local.get $t0
     i64.const 0
@@ -423,13 +432,21 @@
     i32.load $heap offset=16
     call $sum_counted
     local.set $width'1
+    ;; 83 |     let (bumped, calls) = sum_bumped([3, 4, 5])
+    i32.const 32
+    call $allocate
+    local.tee $width'2
+    i32.const 1
+    i32.store $heap
+    local.get $width'2
+    i32.const 0
+    i32.store $heap offset=4
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
     local.get $t0
     ;; 83 |     let (bumped, calls) = sum_bumped([3, 4, 5])
-    i32.const 3
+    local.get $width'2
     i32.const 8
-    i32.const 8
-    call $room
+    i32.add
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
     local.get $t0
     i64.const 0
