@@ -1900,7 +1900,7 @@ arm64_encfn(Fn *fn)
 				&& (b->weight < 0 || 4 * b->pred[p]->weight >= b->weight))
 					break;
 			if (p != b->npred)
-				codealign();
+				codealign(b->id);
 			codelbl(b->id);
 		}
 

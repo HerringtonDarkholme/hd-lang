@@ -942,10 +942,10 @@ emitlbl(Blk *b, E *e)
 }
 
 static void
-emitalign(E *e)
+emitalign(Blk *b, E *e)
 {
 	if (objmode)
-		codealign();
+		codealign(b->id);
 	else
 		fprintf(e->f, ".p2align 4\n");
 }
@@ -1175,6 +1175,8 @@ emitblks(E *e, int *rclob, int nclr)
 				emits(".section .text.unlikely,\"ax\",@progbits", e);
 			apart = 1;
 		}
+		if (objmode)
+			codeloop(b->loop > 1 && !apart);
 		/* where the code goes on without a jump */
 		next = b->link;
 		if (next && next->cold && !b->cold && fn->apart)
@@ -1188,7 +1190,7 @@ emitblks(E *e, int *rclob, int nclr)
 				 || 4 * b->pred[p]->weight >= b->weight))
 					break;
 			if (p != b->npred)
-				emitalign(e);
+				emitalign(b, e);
 			emitlbl(b, e);
 		}
 		if (fn->late) {

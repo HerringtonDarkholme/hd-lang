@@ -1211,6 +1211,7 @@ uint32_t objconst(int);
 uchar *codeneed(int);
 void codeput(uchar *);
 void coderel(int, int, uint32_t, int64_t);
+void codeloop(int);
 void codejmp(uint);
 void codejcc(int, uint);
 void codecbz(int, int, int, uint);
@@ -1220,7 +1221,7 @@ void codeloc(uint);
 void codeframed(int);
 void codeframe(uint);
 void codecold(int);
-void codealign(void);
+void codealign(uint);
 void codejtbl(uint);
 
 /* words.c */

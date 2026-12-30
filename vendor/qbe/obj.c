@@ -15,14 +15,17 @@ struct Buf {
 /* a place in a function where the length depends on the layout; the
  * bytes between two of them do not */
 struct Frag {
-	enum { FJmp, FJcc, FCbz, FTbz, FAlign, FLbl, FCold } type;
+	enum { FJmp, FJcc, FCbz, FTbz, FAlign, FJpad, FLbl, FCold } type;
 	uchar cc;
 	uchar far; /* the jump takes a longer form */
 	uchar reg; /* for FCbz / FTbz: arm64 reg 0..30 */
+	uchar fuse; /* for FJcc: the bytes of what it tests */
 	uchar aux; /* FCbz: bit0=wide, bit1=nz; FTbz: bit0..5=bit, bit7=nz */
 	uint blk;
 	uint pos;  /* in code */
 	uint adr;  /* in the function, or Apart | in its cold part */
+	uint loop; /* for FAlign: how far its loop's last jump is, or 0 */
+	uint pad;  /* for FAlign and FJpad: its bytes */
 };
 
 /* four bytes that become the distance from here to a jump table */
@@ -38,6 +41,8 @@ struct Slot {
 
 enum {
 	FnAlign = 16,
+	Window = 32, /* see looppad() */
+	MaxLoop = 4 * Window,
 	SCst = 1 << 8, /* the symbol of a constant in the pool */
 	MaxPass = 16,
 };
@@ -59,6 +64,8 @@ static THREAD size_t captbl;
 
 /* of the function */
 static THREAD Buf code;
+static THREAD int inloop; /* see codeloop() */
+static THREAD size_t lastins; /* where its last instruction starts */
 static THREAD Frag *frag;
 static THREAD size_t nfrag, capfrag;
 static THREAD Fix *fix;
@@ -185,6 +192,7 @@ addrel(int s, uint64_t off, int kind, uint32_t n, int64_t add)
 uchar *
 codeneed(int n)
 {
+	lastins = code.n;
 	return need(&code, n);
 }
 
@@ -229,9 +237,27 @@ addfrag(Frag f)
 	frag[nfrag++] = f;
 }
 
+/* the code that follows is in a loop */
+void
+codeloop(int yes)
+{
+	inloop = yes;
+}
+
+/* a jump in a loop is not in two windows, nor is what it tests in another */
+static void
+padjump(uint fuse)
+{
+	if (inloop) {
+		addfrag((Frag){.type = FJpad});
+		frag[nfrag-1].pos -= fuse;
+	}
+}
+
 void
 codejmp(uint blk)
 {
+	padjump(0);
 	addfrag((Frag){.type = FJmp, .blk = blk});
 }
 
@@ -256,7 +282,13 @@ codecold(int yes)
 void
 codejcc(int cc, uint blk)
 {
-	addfrag((Frag){.type = FJcc, .cc = cc, .blk = blk});
+	uint n;
+
+	n = code.n - lastins;
+	if (nfrag && frag[nfrag-1].pos > lastins)
+		n = 0;
+	padjump(n);
+	addfrag((Frag){.type = FJcc, .cc = cc, .fuse = n, .blk = blk});
 }
 
 void
@@ -277,11 +309,11 @@ codelbl(uint blk)
 	addfrag((Frag){.type = FLbl, .blk = blk});
 }
 
-/* align to 16 bytes */
+/* align the loop at block blk */
 void
-codealign()
+codealign(uint blk)
 {
-	addfrag((Frag){.type = FAlign});
+	addfrag((Frag){.type = FAlign, .blk = blk});
 }
 
 /* the last 4 bytes (amd64) or 8 bytes (arm64: adrp+add) are those of the
@@ -332,7 +364,7 @@ nops(uchar *p, uint n)
 }
 
 static uint
-fraglen(Frag *f, uint a)
+fraglen(Frag *f)
 {
 	if (T.arm64) {
 		switch (f->type) {
@@ -342,8 +374,6 @@ fraglen(Frag *f, uint a)
 		case FCbz:
 		case FTbz:
 			return f->far ? 8 : 4;
-		case FAlign:
-			return -a & 15;
 		default:
 			return 0;
 		}
@@ -353,11 +383,86 @@ fraglen(Frag *f, uint a)
 		return f->far ? 5 : 2;
 	case FJcc:
 		return f->far ? 6 : 2;
-	case FAlign:
-		return -a & 15;
 	default:
 		return 0;
 	}
+}
+
+/* The bytes in front of the jump behind f, or of what it tests, at address a:
+ * up to the next window if the jump is in two of them or up against the second.
+ * That stops the decoded instructions of x86-64, which come from windows of 32
+ * bytes; the processor joins a jump and its test. As LLVM's
+ * -mbranches-within-32B-boundaries does, but in loops alone. */
+static uint
+jumppad(Frag *f, uint a)
+{
+	uint n;
+
+	n = f[1].pos - f->pos + fraglen(f+1);
+	return a / Window != (a + n) / Window ? -a % Window : 0;
+}
+
+/* The windows that a trip of loop f, whose last jump is end, takes its
+ * instructions from, and the pads on its way, for a loop that starts at a.
+ * Returns -1 if it is long. O(MaxLoop) */
+static int
+loopcost(Frag *f, Frag *end, uint a)
+{
+	Frag *g;
+	uint n, pos, a0;
+	int pads;
+
+	a %= Window;
+	a0 = a;
+	pads = 0;
+	pos = f->pos;
+	for (g=f+1; g<=end; g++) {
+		a += g->pos - pos;
+		pos = g->pos;
+		n = 0;
+		if (g->type == FJpad) {
+			n = jumppad(g, a);
+			pads += n != 0;
+		} else if (g->type != FAlign)
+			n = fraglen(g);
+		a += n;
+		if (a - a0 > MaxLoop)
+			return -1;
+	}
+	return (a + Window-1) / Window + pads;
+}
+
+/* The bytes in front of loop f at address a. A loop starts at a multiple of 16,
+ * and a short one at the next one if it runs better there. GCC and LLVM do so
+ * for -falign-loops=32, but for all loops, which makes more code. */
+static uint
+looppad(Frag *f, uint a)
+{
+	uint pad;
+	int here;
+
+	pad = -a & 15;
+	if (T.arm64 || !f->loop)
+		return pad;
+	here = loopcost(f, f + f->loop, a + pad);
+	if (here > 1 && (uint)loopcost(f, f + f->loop, a + pad + 16) < (uint)here)
+		pad += 16;
+	return pad;
+}
+
+/* finds the last jump of each loop of the hot part, by the blocks' places in
+ * adr; O(frags) */
+static void
+loops()
+{
+	Frag *f;
+
+	for (f=frag; f<frag+nfrag && f->type!=FCold; f++)
+		if (f->type == FAlign)
+			adr[f->blk] = f - frag + 1;
+		else if (f->type == FJmp || f->type == FJcc)
+		if (adr[f->blk])
+			frag[adr[f->blk]-1].loop = f - frag - (adr[f->blk]-1);
 }
 
 static int
@@ -386,6 +491,7 @@ relax(uint len[2])
 	int pass, chg;
 
 	fe = frag + nfrag;
+	loops();
 	for (pass=0;; pass++) {
 		a = 0;
 		pos = 0;
@@ -399,7 +505,12 @@ relax(uint len[2])
 			f->adr = a;
 			if (f->type == FLbl)
 				adr[f->blk] = a;
-			a += fraglen(f, a);
+			if (f->type == FAlign)
+				a += f->pad = looppad(f, a);
+			else if (f->type == FJpad)
+				a += f->pad = jumppad(f, a);
+			else
+				a += fraglen(f);
 		}
 		chg = 0;
 		for (f=frag; f<fe; f++) {
@@ -449,7 +560,9 @@ objfnstart(Fn *fn)
 	rel0 = nrel;
 	loc0 = nloc;
 	locframed = 0;
+	inloop = 0;
 	adr = grow(adr, &capadr, fn->nblk, sizeof *adr);
+	memset(adr, 0, fn->nblk * sizeof *adr);
 	nstub = 0;
 	if (T.arm64) {
 		stub = grow(stub, &capstub, fn->nblk, sizeof *stub);
@@ -489,7 +602,7 @@ objfnend(Fn *fn)
 {
 	Buf *t;
 	Frag *f;
-	uint pos, len[2], n, end, *at, a;
+	uint pos, len[2], n, end, *at, a, algn;
 	uint64_t off;
 	Fix *x;
 	Blk *b;
@@ -504,7 +617,12 @@ objfnend(Fn *fn)
 	at = alloc(fn->njt * sizeof at[0]);
 	len[0] = tableplaces(fn, end + 4 * nstub, at);
 	t = &sec[QBE_TEXT];
-	n = -t->n & (FnAlign-1);
+	/* a loop knows its place in a window only if the function does */
+	algn = FnAlign;
+	for (f=frag; f<frag+nfrag; f++)
+		if ((f->type == FAlign || f->type == FJpad) && !T.arm64)
+			algn = Window;
+	n = -t->n & (algn-1);
 	need(t, n + len[0]);
 	nops(t->p + t->n, n);
 	t->n += n;
@@ -564,7 +682,8 @@ objfnend(Fn *fn)
 			break;
 		switch (f->type) {
 		case FAlign:
-			p = nops(p, fraglen(f, f->adr));
+		case FJpad:
+			p = nops(p, f->pad);
 			break;
 		case FLbl:
 			break;
@@ -637,7 +756,7 @@ objfnend(Fn *fn)
 				}
 				break;
 			}
-			d = adr[f->blk] - (f->adr + fraglen(f, 0));
+			d = adr[f->blk] - (f->adr + fraglen(f));
 			if (!f->far) {
 				*p++ = f->type == FJmp ? 0xeb : 0x70 | f->cc;
 				*p++ = d;
@@ -692,8 +811,8 @@ objfnend(Fn *fn)
 		}
 	assert(p == p0 + len[0]);
 	t->n += len[0];
-	if (secalign[QBE_TEXT] < FnAlign)
-		secalign[QBE_TEXT] = FnAlign;
+	if (secalign[QBE_TEXT] < algn)
+		secalign[QBE_TEXT] = algn;
 }
 
 /* data */

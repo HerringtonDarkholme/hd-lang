@@ -135,6 +135,8 @@ pub struct Relocation {
 #[derive(Default)]
 pub struct Object {
     pub text: Vec<u8>,
+    /// What the address of `text` is a multiple of.
+    pub align: u32,
     pub cold: Vec<u8>,
     pub rodata: Vec<u8>,
     pub symbols: Vec<Symbol>,
@@ -215,6 +217,7 @@ fn compile_for(target: &CStr, il: &[u32]) -> Result<Object> {
         });
         Ok(Object {
             text: section(TEXT).to_vec(),
+            align: obj.align[TEXT as usize],
             cold: section(COLD).to_vec(),
             rodata: section(RODATA).to_vec(),
             symbols: symbols.collect::<Result<_>>()?,
