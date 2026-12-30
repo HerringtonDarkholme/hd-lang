@@ -27,6 +27,17 @@ use pkg.program.instances.{Instances, instances}
 use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
+use pkg.program.red_green.{
+    R_BODY,
+    R_CALLER,
+    R_CONSTANTS,
+    R_LOAN_GUARD,
+    R_RETURN_LOAN,
+    guard_answer,
+    loan_answer,
+    row,
+}
+use pkg.hash.stable.ZERO
 use pkg.program.written.{Family, factory_result, family, generator_names}
 use pkg.resolve.item.{Catalog, Docs, Item, catalog, get_item, read_docs}
 use pkg.resolve.names.Names as Generated
@@ -79,6 +90,7 @@ use pkg.types.wire.{
     read_tables,
     reader,
     table_writer,
+    tell_rows,
     writer,
 }
 
@@ -187,6 +199,8 @@ pub struct Build:
     pub program: Hash128
     ## Whether the build audits cache hits by recomputing and comparing.
     pub verify_hits: bool
+    ## Full settings for coordinator/worker flags.
+    pub settings: *Settings
     pub usize_bits: u32
     ## Whether the build proves facts from the metadata factories' bodies.
     pub proves: bool
@@ -196,8 +210,8 @@ pub struct Build:
     pub glue: *Set[u32]
 
 # The rows of deep types, which the driver keeps for every instance and build.
-struct AskedRows:
-    asker: *mut dyn Asker
+pub struct AskedRows:
+    pub asker: *mut dyn Asker
 
 impl DeepRows for AskedRows:
     fn take(&mut self, hash: Hash128) -> List[u8]:
@@ -248,6 +262,7 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
         shares: given.shares,
         program: given.program,
         verify_hits: given.verify_hits,
+        settings: box(given.clone()),
         usize_bits: given.usize_bits(),
         proves,
         wraps: given.release,
@@ -357,6 +372,9 @@ impl Build:
     pub fn write_reads(&self, notes: &List[u32], out: &mut Writer) -> void:
         self.reads.write(notes, out)
 
+    pub fn raw_reads(&self, notes: &List[u32]) -> List[u8]:
+        self.reads.raw(notes)
+
     pub fn used(&self, note: u32) -> void:
         if note == NONE:
             return
@@ -401,23 +419,37 @@ impl Build:
         let mut paths = self.paths
         read_told_body(r, self.deep, &mut *pool, &mut *paths)
 
-    ## The wire form of `body`, for the driver to keep after the rows that it
-    ## needs (`pkg.types.wire.tell_rows`); `.None` when it has none.
-    pub fn write_body(&self, body: &Body) -> List[u8]?:
-        write_sharing(body, self.deep, &*self.pool, &*self.paths)
+    ## Records query rows directly in hd and notes them in the current frame.
+    pub fn record_read(&self, rows: List[u8]) -> u32:
+        let mut reads = self.reads
+        note := reads.record(rows)
+        reads.note(note)
+        note
 
-    ## The answer to a `kind` question about what `tables` names, by `words`,
-    ## and its note.
-    pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
+    ## Flushes any newly created deep type rows to the host store.
+    pub fn flush_deep(&self) -> void:
+        let mut w = writer()
+        tell_rows(self.deep, &mut w)
+        if w.bytes.len() <= 4:
+            return
+        let mut asker = self.asker
+        _ := asker.ask("deep_put", &w.bytes)
+
+    ## The wire form of `body`, for the driver to keep after flushing any new
+    ## deep type rows to the store; `.None` when it has none.
+    pub fn write_body(&self, body: &Body) -> List[u8]?:
+        bytes := write_sharing(body, self.deep, &*self.pool, &*self.paths)?
+        self.flush_deep()
+        .Some(bytes)
+
+    ## The answer to a `kind` question about what `tables` names, by `words`.
+    pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> Reader:
         let mut out = writer()
         tables.write(&*self.paths, &mut out)
         for w in words:
             out.u32(*w)
         let mut asker = self.asker
-        let mut r = reader(asker.ask(kind, &out.bytes))
-        note := self.note_of(&mut r)
-        self.used(note)
-        (r, note)
+        reader(asker.ask(kind, &out.bytes))
 
     ## The answer to a `kind` question about the instances `nodes`, by `words`;
     ## `.None` where the arguments of one have no wire form.
@@ -444,7 +476,7 @@ impl Build:
         let mut owned = self.owned
         for known in *owned:
             return known
-        let (mut r, _) = self.ask("c_hosts", &table_writer(), &[])
+        let mut r = self.ask("c_hosts", &table_writer(), &[])
         kept := box(
             match read_owners(r.blob()):
                 .Some(found) if r.ok() => found
@@ -458,9 +490,7 @@ impl Build:
     ## The answer to a `kind` question that is a body in its wire form.
     pub fn ask_body(&self, kind: string, told: &List[u8]) -> Reader:
         let mut asker = self.asker
-        let mut r = reader(asker.ask(kind, told))
-        self.used(self.note_of(&mut r))
-        r
+        reader(asker.ask(kind, told))
     ## What `make` works out of `t`, once: kept with the frame of what that
     ## read, which every use of it reads again.
     pub fn of_type[T < Clone, F < FnMut(&mut Types) -> T](
@@ -695,7 +725,7 @@ impl Build:
         for d in defs:
             words.push(tables.def(&*self.paths, *d))
         # Each item says what it read, so the answer does not.
-        let (mut r, _) = self.ask(kind, &tables, &words)
+        let mut r = self.ask(kind, &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
         let mut reads = self.reads
@@ -707,7 +737,7 @@ impl Build:
         match sections.get(&number):
             .Some(known) => return .Some(*known)
             .None => pass
-        let (mut r, _) = self.ask("section", &table_writer(), &[number])
+        let mut r = self.ask("section", &table_writer(), &[number])
         let section: *mut Catalog = box(catalog(self.pool, self.paths, r.blob())?)
         sections[number] = section
         .Some(section)
@@ -767,7 +797,7 @@ impl Build:
     fn docs_of(&self, def: u32, number: u32) -> Docs?:
         let mut docs = self.docs
         if !docs.contains_key(&number):
-            let (mut r, _) = self.ask("docs", &table_writer(), &[number])
+            let mut r = self.ask("docs", &table_writer(), &[number])
             match read_docs(r.blob()):
                 .Some(read) => docs[number] = read
                 .None =>
@@ -961,16 +991,17 @@ impl Build:
             .Some(tables) => tables.def_or_none(r.u32()).unwrap_or(NONE)
             .None => NONE
 
-    # A byte, then when it is 1 the checked body of `def`: the hash of its bytes, what
-    # to change in it (`pkg.tir.edits`), and the bytes as the store has them. Its constant
-    # vectors are folded (`std-simd.from-fn.constant`) before any pass reads or
-    # copies it.
-    # Cost: the body's bytes once, and a scan of its calls for one of a fetched
-    # package and where the program has `std.simd`.
-    fn hashed(&self, def: u32, r: &mut Reader) -> Hashed?:
-        if r.u8() == 0:
-            return .None
+    # Flags byte (bit 0 = has code, bit 1 = record R_BODY), then when bit 0 is
+    # set the checked body of `def`: its TIR hash, edits flags, and wire bytes.
+    fn hashed(&self, def: u32, r: &mut Reader) -> (Hashed?, u32):
+        flags := r.u8()
+        has_code := flags & 1 != 0
+        record := flags & 2 != 0
+        if !has_code:
+            note := if record: self.record_read(row(R_BODY, self.paths.hash(def), ZERO)) else: NONE
+            return (.None, note)
         hash := r.hash()
+        note := if record: self.record_read(row(R_BODY, self.paths.hash(def), hash)) else: NONE
         bits := r.u8()
         let mut edits = Edits { foreign: bits & FOREIGN != 0, checked: bits & CHECKED != 0 }
         if edits.checked:
@@ -985,12 +1016,12 @@ impl Build:
         let mut paths = self.paths
         let .Some(mut body) = read_shared(r.blob(), self.deep, &mut *pool, &mut *paths) else:
             self.decline("a body that does not read")
-            return .None
+            return (.None, note)
         edits.apply(&mut body, fn(d): self.item(d).takes_site())
         vectors := &self.known.vectors
         if vectors.from_fn != NONE:
             _ := simd_reference.fold(&*self.pool, &mut body, vectors, self.usize_bits)
-        .Some(Hashed { body, hash: edits.key(hash) })
+        (.Some(Hashed { body, hash: edits.key(hash) }), note)
 
     ## The checked body of `def`, one object however often it is asked for.
     pub fn body(&self, def: u32) -> (*Hashed)?:
@@ -999,8 +1030,9 @@ impl Build:
             .None => pass
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
-        let (mut r, note) = self.ask("body", &tables, &[row])
-        let found: (*Hashed)? = match self.hashed(def, &mut r):
+        let mut r = self.ask("body", &tables, &[row])
+        let (code, note) = self.hashed(def, &mut r)
+        let found: (*Hashed)? = match code:
             .Some(b) => .Some(box(b))
             .None => .None
         self.keep(self.bodies, def, found, &r, note, "a body the driver does not know")
@@ -1015,8 +1047,8 @@ impl Build:
             .None => pass
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
-        let (mut r, _) = self.ask("body", &tables, &[row])
-        found := self.hashed(def, &mut r)
+        let mut r = self.ask("body", &tables, &[row])
+        let (found, _) = self.hashed(def, &mut r)
         if !r.ok():
             self.decline("a body the driver does not know")
         found
@@ -1078,9 +1110,14 @@ impl Build:
             .Some(known) => return known
             .None => pass
         let mut tables = table_writer()
-        row := tables.def(&*self.paths, def)
-        let (mut r, note) = self.ask("loan", &tables, &[row])
+        r_row := tables.def(&*self.paths, def)
+        let mut r = self.ask("loan", &tables, &[r_row])
+        record := r.u8() != 0
         found := r.u32()
+        note := if record:
+            self.record_read(row(R_RETURN_LOAN, self.paths.hash(def), loan_answer(found)))
+        else:
+            NONE
         self.keep(self.loans, def, found, &r, note, "an item the driver does not know")
 
     ## What a copy that keeps the call of `c` pays for its boundary: a call
@@ -1156,17 +1193,21 @@ impl Build:
         made := family(self, def, self.pool.list_items(args).first()?)?
         .Some(made.codes[made.at(def)?])
 
-    ## Whether `def` gives back a guard of its caller's: one byte. It reads
-    ## `def`'s body, which no declaration of it does, so an edit there builds
-    ## again only the bodies that ask.
+    ## Whether `def` gives back a guard of its caller's: bit 0 = passes,
+    ## bit 1 = record R_LOAN_GUARD.
     pub fn guards(&self, def: u32) -> bool:
         match self.kept(self.guards, &def):
             .Some(known) => return known
             .None => pass
         let mut tables = table_writer()
-        row := tables.def(&*self.paths, def)
-        let (mut r, note) = self.ask("guards", &tables, &[row])
-        found := r.u8() != 0
+        r_row := tables.def(&*self.paths, def)
+        let mut r = self.ask("guards", &tables, &[r_row])
+        bits := r.u8()
+        found := bits & 1 != 0
+        note := if bits & 2 != 0:
+            self.record_read(row(R_LOAN_GUARD, self.paths.hash(def), guard_answer(found)))
+        else:
+            NONE
         self.keep(self.guards, def, found, &r, note, "an item the driver does not know")
 
     ## The one caller of `def`, or `NONE`.
@@ -1175,9 +1216,11 @@ impl Build:
             .Some(known) => return known
             .None => pass
         let mut tables = table_writer()
-        row := tables.def(&*self.paths, def)
-        let (mut r, note) = self.ask("sole_caller", &tables, &[row])
+        r_row := tables.def(&*self.paths, def)
+        let mut r = self.ask("sole_caller", &tables, &[r_row])
         found := self.named_item(&mut r)
+        ans := if found == NONE: ZERO else: self.paths.hash(found)
+        note := self.record_read(row(R_CALLER, self.paths.hash(def), ans))
         self.keep(self.callers, def, found, &r, note, "callers the driver does not know")
 
     ## What `trait_`'s call at `self_ty` runs, as collection chooses it: a
@@ -1366,9 +1409,19 @@ impl Build:
             .Some(known) => known
             .None =>
                 let mut tables = table_writer()
-                row := tables.def(&*self.paths, def)
-                let (mut r, note) = self.ask("constant", &tables, &[row])
-                init := self.named_item(&mut r)
+                r_row := tables.def(&*self.paths, def)
+                let mut r = self.ask("constant", &tables, &[r_row])
+                flags := r.u8()
+                init_mod := self.named_item(&mut r)
+                let mut rows: List[u8] = []
+                if flags & 1 != 0 && init_mod != NONE:
+                    digest := r.hash()
+                    rows.extend(row(R_CONSTANTS, self.paths.hash(init_mod), digest))
+                if flags & 4 != 0 && init_mod != NONE:
+                    init_hash := r.hash()
+                    rows.extend(row(R_BODY, self.paths.hash(init_mod), init_hash))
+                note := self.record_read(rows)
+                init := if flags & 2 != 0: init_mod else: NONE
                 self.keep(
                     self.constants,
                     def,
@@ -1551,10 +1604,8 @@ tests:
             let mut r = reader(request.clone())
             t := read_tables(&mut r, &mut *pool, &mut *paths, &[]).unwrap()
             let mut w = writer()
-            w.len(0)
             for _ in 0..r.count():
                 def := t.def(r.u32()).unwrap()
-                w.len(0)
                 if paths.kind(def) != HIDDEN:
                     w.u8(0)
                     continue

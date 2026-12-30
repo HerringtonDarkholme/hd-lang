@@ -6,27 +6,24 @@
 //! bodies that the driver has, and what a REPL session keeps of it.
 //!
 //! An entry's key is `unit`; its sections are the instances that the unit's
-//! emission read, the types it names, the unit, and what the emission read of
-//! other bodies (`own::reads`). The stage reads the first three.
+//! emission read, the types it names, the unit, and the finalized red-green
+//! reads checked and built inside `selfhost/src/link/units.hd`.
 
-use std::cell::RefCell;
+use std::sync::Arc;
 
-use crate::tables::Told;
 use crate::tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashMap, NotImplemented, PathId, Stage, StageResult};
 use hd_cache::EntryKind;
 
 use super::collected::Providers;
 use super::opt_answers::Question;
-use super::opt_stage::Message;
 use super::own::kept::KeptBody;
 use super::selfhost::{self, Asked, Crew, StageRunner};
-use super::table_stage::OfLink;
 use super::unit_bytes::UnitBytes;
 use super::unit_decls::Decls;
-use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own};
+use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock};
 
 impl Run<'_> {
     /// `link`: one linear-memory module from collection's output and every
@@ -122,14 +119,17 @@ impl Run<'_> {
             {
                 use super::collected::Instance;
                 let names = &self.paths;
+                let kept_bodies = c.collected.bodies(p).unwrap_or_default();
                 let bodies = || {
-                    let bodies = c.collected.bodies(self, p).unwrap_or_default();
-                    let body = |of: &Instance| self.kept_body(p, bodies.get(of.body as usize)?);
+                    let body = |of: &Instance| {
+                        let kept = kept_bodies.get(of.body as usize)?;
+                        self.kept_body(p, kept)
+                    };
                     let of =
                         |of: &Instance| Some((format!("{}#0", names.path(of.item)), body(of)?));
                     c.collected.instances.iter().filter_map(of).collect()
                 };
-                own::test_hooks::observe_prices(env, bodies);
+                super::own::test_hooks::observe_prices(env, bodies);
             }
             let link = Link::new(self, (p, env), (c, chunk), features);
             let made = self.stage(Stage::Link, link.and_then(|link| link.make()))?;
@@ -213,7 +213,7 @@ struct Link<'r, 'a> {
     chunk: usize,
     flags: u32,
     /// The distinct bodies that the instances run.
-    bodies: Vec<&'r KeptBody>,
+    bodies: Vec<Arc<KeptBody>>,
 }
 
 impl<'r, 'a> Link<'r, 'a> {
@@ -248,7 +248,7 @@ impl<'r, 'a> Link<'r, 'a> {
             (stores && run.verifies_cache_hits(), flags::COMPARES),
         ];
         let bodies =
-            (c.collected.bodies(run, p)).ok_or_else(|| failed("an instance's item has no body"))?;
+            (c.collected.bodies(p)).ok_or_else(|| failed("an instance's item has no body"))?;
         Ok(Link {
             run,
             p,
@@ -276,12 +276,12 @@ impl<'r, 'a> Link<'r, 'a> {
         // long. Alone, the instance that links does all the work itself.
         let workers = if threads == 1 { 1 } else { 2 * threads };
         let runner = selfhost::code().map_err(|why| failed(&why))?;
-        let (job, told) = self.job(workers);
+        let job = self.job(workers);
         let callee = |row| self.callee(row);
         let mut serves = Serves {
             link: self,
             runner,
-            asks: Talk::new(self, &callee, told),
+            asks: Talk::new(self, &callee),
             inner: None,
             callee: &callee,
             kept: UnitBytes::default(),
@@ -301,16 +301,14 @@ impl<'r, 'a> Link<'r, 'a> {
         self.read(answer.map_err(|why| failed(&why))?)
     }
 
-    /// The job for `workers` instances (`read_job` of `pkg.link.program`), and
-    /// the types that it tells.
+    /// The job for `workers` instances (`read_job` of `pkg.link.program`).
     ///
     /// Cost: one hash of each distinct body, a row for each declaration, and
     /// one copy of the program's file.
-    fn job(&self, workers: usize) -> (Vec<u8>, Told) {
+    fn job(&self, workers: usize) -> Vec<u8> {
         let (run, c) = (self.run, &self.c.collected);
         let settings = self.env.link_settings();
-        let mut told = Told::default();
-        let mut w = Message::new(&mut told);
+        let mut w = Writer::default();
         w.u32(JOB);
         w.blob(&settings);
         w.u32(self.flags);
@@ -321,7 +319,7 @@ impl<'r, 'a> Link<'r, 'a> {
         w.blob(session.map_or(&[], crate::wasm::Session::form));
         self.write_bodies(&mut w);
         w.blob(&c.file);
-        (w.finish(), told)
+        w.bytes
     }
 
     /// What every unit's key holds of the build: the toolchain, the pipeline,
@@ -355,31 +353,40 @@ impl<'r, 'a> Link<'r, 'a> {
     /// declaration of the program.
     fn write_bodies(&self, w: &mut Writer) {
         let stores = self.on(flags::STORES);
-        let hashes = if stores {
-            crate::sched::par_map(&self.bodies, |body| body.as_named())
-        } else {
-            self.bodies.iter().map(|_| None).collect()
-        };
+        if stores {
+            crate::sched::par_map(&self.bodies, |body| {
+                let _ = body.as_named(&self.run.blobs);
+            });
+        }
         let mut paths: Vec<Hash128> = Vec::new();
         let mut at = HashMap::default();
         w.len_of(&self.bodies);
-        for (body, hash) in self.bodies.iter().zip(hashes) {
+        for (idx, body) in self.bodies.iter().enumerate() {
+            let hash = stores.then(|| body.as_named(&self.run.blobs)).flatten();
             w.u32(u32_of(body.len));
             w.u8(u8::from(body.kind == BodyKind::Fn));
             if !stores {
                 continue;
             }
             w.u8(u8::from(hash.is_some()));
-            let Some(named) = hash else {
-                continue;
-            };
-            w.hash(named.hash);
-            w.len_of(&named.paths);
-            for &path in &named.paths {
-                w.u32(*at.entry(path).or_insert_with(|| {
-                    paths.push(path);
-                    u32_of(paths.len() - 1)
-                }));
+            if let Some(named) = hash {
+                w.hash(named.hash);
+                w.len_of(&named.paths);
+                for &path in &named.paths {
+                    w.u32(*at.entry(path).or_insert_with(|| {
+                        paths.push(path);
+                        u32_of(paths.len() - 1)
+                    }));
+                }
+            }
+            let own_item = self
+                .c
+                .collected
+                .own_body_item(idx)
+                .filter(|&def| !self.run.is_std_def(def));
+            w.u8(u8::from(own_item.is_some()));
+            if let Some(def) = own_item {
+                w.hash(self.run.paths.hash(PathId::from_raw(def.raw())));
             }
         }
         w.len_of(&paths);
@@ -418,14 +425,8 @@ impl<'r, 'a> Link<'r, 'a> {
         };
         let bodies: Option<Vec<&Body>> = bodies.iter().map(of).collect();
         let bodies = bodies.ok_or_else(another_form)?;
-        run.tell_deep(
-            bodies
-                .iter()
-                .copied()
-                .filter_map(super::own::deep::tables_of),
-            &mut HashSet::default(),
-            &mut held,
-        );
+        // Deep type rows are pulled on demand via `deep_take`.
+        held.u32(0);
         held.len_of(&bodies);
         for body in &bodies {
             held.blob(body.bytes());
@@ -440,27 +441,25 @@ impl<'r, 'a> Link<'r, 'a> {
         Ok(w.bytes)
     }
 
-    /// The entries of the units keyed `keys` ([`GET`]), but one whose reads of
-    /// other bodies have another answer now.
+    /// The entries of the units keyed `keys` ([`GET`]): all 4 sections
+    /// `[insts, types, unit, reads]` verbatim so `pkg.link.units` verifies
+    /// red-green reads in-process via `pkg.program.red_green.Verifier`.
     fn entries(&self, keys: &[u8], kept: &mut UnitBytes) -> Vec<u8> {
         let entries = crate::sched::par_map(keys.as_chunks::<16>().0, |key| {
             let key = Hash128(u128::from_le_bytes(*key));
             let sections = self.run.lookup(EntryKind::Unit, key)?;
-            let [_, _, _, reads] = &sections[..] else {
-                return None;
-            };
-            self.env.unchanged_reads(reads).then_some(sections)
+            (sections.len() == 4).then_some(sections)
         });
-        let sections = entries.iter().flatten().flat_map(|sections| &sections[..3]);
+        let sections = entries
+            .iter()
+            .flatten()
+            .flat_map(|sections| sections.iter());
         let len = sections.map(|section| 4 + section.len()).sum::<usize>();
         let mut w = Writer::default();
         w.bytes.reserve_exact(entries.len() + len);
         for entry in entries {
             w.u8(u8::from(entry.is_some()));
-            let sections = entry
-                .into_iter()
-                .flat_map(|sections| sections.into_iter().take(3));
-            for section in sections {
+            for section in entry.into_iter().flatten() {
                 w.blob(&section);
                 kept.stored(w.bytes.len(), section);
             }
@@ -506,40 +505,26 @@ impl<'r, 'a> Link<'r, 'a> {
     }
 
     /// Stores the units that `question` lists ([`PUT`]), whose bytes are among
-    /// `kept`; `None` when it does not read.
+    /// `kept` and whose red-green `reads` are already finalized by hd; `None`
+    /// when it does not read.
     fn store(&self, question: &[u8], kept: &UnitBytes) -> Option<()> {
         let mut r = Reader::new(question);
         let units: Vec<_> = (0..r.count())
             .map(|_| {
                 let (key, insts, types) = (r.hash(), r.blob(), r.blob());
                 let (from, len) = (r.u32() as usize, r.u32() as usize);
-                let rows: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
                 let unit = kept.get(from, len)?;
-                Some((key, [insts, types, unit], rows, r.blob()))
+                let reads = r.blob();
+                Some((key, [insts, types, unit, reads]))
             })
             .collect::<Option<_>>()?;
         if !r.ok() || !r.at_end() {
             return None;
         }
-        crate::sched::par_map(&units, |(key, [insts, types, unit], rows, stated)| {
-            let mut reads = self.env.p.copies.reads(stated);
-            for &row in rows {
-                self.read_body(row, &mut reads);
-            }
-            // One that was answered two ways is not stored.
-            if let Some(reads) = self.run.kept_reads(&reads) {
-                (self.run).put(EntryKind::Unit, *key, &[insts, types, unit, &reads]);
-            }
+        crate::sched::par_map(&units, |(key, sections)| {
+            self.run.put(EntryKind::Unit, *key, sections);
         });
         Some(())
-    }
-
-    /// Adds the body of instance `row` to `reads`, when it is its item's. An
-    /// instance's own says in its key what it was made from.
-    fn read_body(&self, row: u32, reads: &mut own::reads::Reads) {
-        if let Some(item) = self.c.collected.own_body(row) {
-            self.env.read_body(item, reads);
-        }
     }
 
     /// The module of the job's `answer`, or why there is none.
@@ -638,33 +623,43 @@ fn another_form() -> NotImplemented {
     failed("a message of another form")
 }
 
-/// What an instance of the stage was told by its questions about types and the
-/// link, which name them by place from then on.
+/// Answers questions from the `code` stage (linker and emitter).
 struct Talk<'l> {
     env: &'l Env<'l>,
-    told: Told,
-    of: OfLink<'l>,
+    callee: Callee<'l>,
 }
 
 /// A callee's body, by its row ([`Link::callee`]).
 type Callee<'l> = &'l dyn Fn(u32) -> Option<&'l Body>;
 
 impl<'l> Talk<'l> {
-    fn new(link: &'l Link<'_, '_>, callee: Callee<'l>, told: Told) -> Self {
-        let of = OfLink {
-            callee: Some(callee),
-            given: RefCell::default(),
-        };
+    fn new(link: &'l Link<'_, '_>, callee: Callee<'l>) -> Self {
         Talk {
             env: link.env,
-            told,
-            of,
+            callee,
         }
     }
 
     fn answer(&mut self, question: &[u8]) -> Vec<u8> {
-        Question::read(question)
-            .map_or_default(|asked| self.env.link_answer(asked, &mut self.told, &self.of))
+        let Some(asked) = Question::read(question) else {
+            return Vec::new();
+        };
+        if asked.kind == "e_callees" {
+            return self.e_callees(asked.bytes).unwrap_or_default();
+        }
+        self.env.worker_answer(asked)
+    }
+
+    fn e_callees(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let r = &mut Reader::new(bytes);
+        self.env.run.tables(r)?;
+        let mut w = Writer::default();
+        while !r.at_end() {
+            let body = (self.callee)(r.u32());
+            w.u32(0);
+            w.blob(body.map_or_default(Body::outline));
+        }
+        r.ok().then_some(w.bytes)
     }
 }
 
@@ -747,7 +742,7 @@ impl Serves<'_, '_, '_> {
             });
             let request = link.request(bodies, rest)?;
             let callee = |row| link.callee(row);
-            let mut talk = Talk::new(link, &callee, Told::default());
+            let mut talk = Talk::new(link, &callee);
             let mut stage = runner.code().map_err(|why| failed(&why))?;
             let units = selfhost::answer(&mut *stage, Asked::Units, request, &mut |question| {
                 talk.answer(question)
@@ -774,7 +769,7 @@ impl Serves<'_, '_, '_> {
             return Err(another_form());
         }
         let request = self.link.request(bodies, rest)?;
-        self.inner = Some(Talk::new(self.link, self.callee, Told::default()));
+        self.inner = Some(Talk::new(self.link, self.callee));
         Ok(request)
     }
 }

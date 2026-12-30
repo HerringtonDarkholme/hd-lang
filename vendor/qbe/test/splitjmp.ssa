@@ -1,0 +1,108 @@
+# a jump that seldom goes to one side, for one of several reasons
+
+export
+function w $load(l %p, w %len, w %at) {
+@start
+	%far =w cugtw %at, %len
+	%room =w sub %len, %at
+	%few =w cultw %room, 4
+	%bad =w or %far, %few
+	jnz %bad, @trap, @ok
+@trap
+	%m =w phi @start 7
+	call $stop(w %m)
+	hlt
+@ok
+	%b =w phi @start %room
+	%o =l extuw %at
+	%q =l add %p, %o
+	%v =w loadub %q
+	%r =w add %v, %b
+	ret %r
+}
+
+# the good side of several, and a value among the reasons that is no flag
+export
+function w $all(w %a, w %b, w %c, w %d) {
+@start
+	%x =w csgtw %a, 0
+	%y =w csgtw %b, 0
+	%z =w csgtw %c, 0
+	%xy =w and %x, %y
+	%xyz =w and %xy, %z
+	jnz %xyz, @ok, @trap
+@ok
+	%u =w csgtw %a, 100
+	%v =w and %d, 6
+	%w =w or %u, %v
+	jnz %w, @trap, @fine
+@trap
+	%m =w phi @start %a, @ok %d
+	call $stop(w %m)
+	hlt
+@fine
+	%r =w phi @ok %c
+	ret %r
+}
+
+# a mixed tree in a loop
+export
+function w $loop(w %n, w %k) {
+@start
+@head
+	%i =w phi @start 0, @next %i1
+	%a =w ceqw %i, %k
+	%b =w csgtw %n, 50
+	%c =w csltw %k, 0
+	%d =w ceqw %i, 30
+	%cd =w and %c, %d
+	%ab =w or %a, %b
+	%t =w or %ab, %cd
+	jnz %t, @trap, @next
+@next
+	%i1 =w add %i, 1
+	%e =w csltw %i1, %n
+	jnz %e, @head, @end
+@trap
+	call $stop(w %i)
+	hlt
+@end
+	ret %i1
+}
+
+# >>> driver
+# #include <setjmp.h>
+# #include <stdio.h>
+# static jmp_buf j;
+# static int why;
+# void stop(int n) { why = n; longjmp(j, 1); }
+# extern int load(char *, unsigned, unsigned), all(int, int, int, int), loop(int, int);
+# #define T(e) if (setjmp(j)) printf("stop %d\n", why); else printf("%d\n", e)
+# int main() {
+# 	char s[] = {1, 2, 3, 4, 5, 6, 7, 8};
+# 	T(load(s, 8, 0)); T(load(s, 8, 4)); T(load(s, 8, 5)); T(load(s, 8, 9)); T(load(s, 3, 0));
+# 	T(all(1, 2, 3, 1)); T(all(0, 2, 3, 1)); T(all(-5, 0, 3, 1)); T(all(1, 2, 0, 8));
+# 	T(all(101, 2, 3, 1)); T(all(9, 2, 3, 4));
+# 	T(loop(10, 10)); T(loop(10, 9)); T(loop(51, 60)); T(loop(40, -1)); T(loop(30, -1));
+# 	return 0;
+# }
+# <<<
+
+# >>> output
+# 9
+# 9
+# stop 7
+# stop 7
+# stop 7
+# 3
+# stop 0
+# stop -5
+# stop 1
+# stop 1
+# stop 4
+# 10
+# stop 9
+# stop 0
+# stop 30
+# 30
+# <<<

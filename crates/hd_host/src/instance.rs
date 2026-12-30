@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use std::task::Poll;
 use std::time::Instant;
 
+use hd_run::durable::{op, tag};
 use hd_run::journal::End;
 use hd_run::{Instance, RunEnd, StartError};
 const CANCELLED_END: i32 = -2;
@@ -287,7 +288,7 @@ impl NativeInstance {
         let Some(engine) = self.store.data().durable.clone() else {
             return Ok(());
         };
-        let (repairs, replaying) = {
+        let ((handle_end, plans, lost), replaying) = {
             let mut guard = engine
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -297,63 +298,53 @@ impl NativeInstance {
             (repairs, guard.replaying())
         };
         let host = self.store.data_mut();
-        host.reactor.reserve(repairs.handle_end);
+        host.reactor.reserve(handle_end);
         // Before any resend, so a call in flight on a lost handle is
         // answered `Closed` too.
-        host.lose(&repairs.lost)?;
+        host.lose(&lost)?;
         // Repair planning can finish a replay before the guest resumes.
         if replaying {
             host.begin_replay();
         } else {
             host.end_replay();
         }
-        for repair in repairs.repairs {
-            match repair {
-                hd_run::durable::Repair::Resend {
-                    module,
-                    name,
-                    handle,
-                    woken,
-                } => {
-                    let h = handle.cast_signed();
-                    let func = self
-                        .linker
-                        .as_ref()
-                        .and_then(|l| l.get(&mut self.store, &module, &name).ok())
-                        .and_then(hd_engine::Extern::into_func)
-                        .ok_or_else(|| format!("the module does not import `{module}` `{name}`"))?;
-                    let ty = func.ty(&self.store);
-                    let zero = |t: hd_engine::ValType| match t {
-                        hd_engine::ValType::I64 => hd_engine::Val::I64(0),
-                        hd_engine::ValType::F32 => hd_engine::Val::F32(0),
-                        hd_engine::ValType::F64 => hd_engine::Val::F64(0),
-                        _ => hd_engine::Val::I32(0),
-                    };
-                    let params: Vec<hd_engine::Val> = ty.params().map(zero).collect();
-                    let mut results: Vec<hd_engine::Val> = ty.results().map(zero).collect();
-                    // The engine answers this call with the resend, whose
-                    // arguments the boundary makes from its request.
-                    self.store.data_mut().reactor.adopt(Some(h));
-                    let sent = func.call(&mut self.store, &params, &mut results);
-                    let host = self.store.data_mut();
-                    host.reactor.adopt(None);
-                    sent.map_err(|e| {
-                        format!("the durable resume sent `{module}` `{name}` again: {e}")
-                    })?;
-                    // A resend that finished at once holds its reply in the
-                    // engine, for the `.finish`.
-                    if !host.reactor.has(h) {
-                        host.reactor.settle(h, woken);
-                    } else if woken {
-                        host.reactor.prewake(h);
-                    }
-                }
-                hd_run::durable::Repair::Settled { handle, woken } => {
-                    self.store
-                        .data_mut()
-                        .reactor
-                        .settle(handle.cast_signed(), woken);
-                }
+        for (resend, handle, woken) in plans {
+            let Some((module, name)) = resend else {
+                self.store
+                    .data_mut()
+                    .reactor
+                    .settle(handle.cast_signed(), woken);
+                continue;
+            };
+            let h = handle.cast_signed();
+            let func = self
+                .linker
+                .as_ref()
+                .and_then(|l| l.get(&mut self.store, &module, &name).ok())
+                .and_then(hd_engine::Extern::into_func)
+                .ok_or_else(|| format!("the module does not import `{module}` `{name}`"))?;
+            let ty = func.ty(&self.store);
+            let zero = |t: hd_engine::ValType| match t {
+                hd_engine::ValType::I64 => hd_engine::Val::I64(0),
+                hd_engine::ValType::F32 => hd_engine::Val::F32(0),
+                hd_engine::ValType::F64 => hd_engine::Val::F64(0),
+                _ => hd_engine::Val::I32(0),
+            };
+            let params: Vec<hd_engine::Val> = ty.params().map(zero).collect();
+            let mut results: Vec<hd_engine::Val> = ty.results().map(zero).collect();
+            // The engine answers this call with the resend, whose
+            // arguments the boundary makes from its request.
+            self.store.data_mut().reactor.adopt(Some(h));
+            let sent = func.call(&mut self.store, &params, &mut results);
+            let host = self.store.data_mut();
+            host.reactor.adopt(None);
+            sent.map_err(|e| format!("the durable resume sent `{module}` `{name}` again: {e}"))?;
+            // A resend that finished at once holds its reply in the
+            // engine, for the `.finish`.
+            if !host.reactor.has(h) {
+                host.reactor.settle(h, woken);
+            } else if woken {
+                host.reactor.prewake(h);
             }
         }
         Ok(())
@@ -368,22 +359,37 @@ impl NativeInstance {
     /// The engine could not write it.
     pub fn end_durable(&mut self, outcome: &RunEnd) -> Result<(), String> {
         let host = self.store.data();
-        let end = match outcome {
+        let panic = match outcome {
             RunEnd::Internal(_) | RunEnd::Diverged => return Ok(()),
             RunEnd::Panic { category, .. } if category == messages::TIME_LIMIT_CATEGORY => {
                 return Ok(());
             }
             RunEnd::Panic {
                 category, message, ..
-            } => hd_run::durable::End::Panic(hd_run::durable::Panic {
-                category: category.clone(),
-                message: message.clone(),
-            }),
-            other => hd_run::durable::End::Exit(other.status()),
+            } => Some((category.as_str(), message.as_str())),
+            _ => None,
         };
-        with_engine(host, |engine| engine.end(&end))
-            .map(drop)
-            .map_err(|e| e.to_string())
+        with_engine(host, |pipe| {
+            if !pipe.is_main() {
+                return Ok(());
+            }
+            let early = pipe.check_end(op::END, |w| {
+                if let Some((cat, msg)) = panic {
+                    w.u8(tag::END_PANIC);
+                    w.str(cat);
+                    w.str(msg);
+                } else {
+                    w.u8(tag::END_EXIT);
+                    w.u8(outcome.status());
+                }
+            })?;
+            match early {
+                Some(why) => Err(std::io::Error::other(why)),
+                None => Ok(()),
+            }
+        })
+        .map(drop)
+        .map_err(|e| e.to_string())
     }
 
     pub(crate) fn poll_with(&mut self, ctx: i32) -> Result<i32, hd_engine::Error> {
@@ -438,11 +444,18 @@ impl NativeInstance {
     /// replayed: the divergence's end of the run.
     fn ended_early(&mut self, how: &str) -> Option<RunEnd> {
         let engine = self.store.data().durable.clone()?;
-        engine
+        let mut guard = engine
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .ended_early(how)?;
-        Some(self.diverged())
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !guard.replaying() {
+            return None;
+        }
+        let early = match guard.check_end(op::ENDED_EARLY, |w| w.str(how)) {
+            Ok(why) => why,
+            Err(e) => Some(guard.stop(e.to_string())),
+        };
+        drop(guard);
+        early.map(|_| self.diverged())
     }
 
     /// Ends the run with status `status`, writing the held output; a
@@ -559,7 +572,9 @@ impl NativeInstance {
         if let Some(journal) = self.store.data_mut().journal.as_mut() {
             journal.cancel();
         }
-        if let Err(error) = with_engine(self.store.data(), |engine| engine.cancel()) {
+        if let Err(error) = with_engine(self.store.data(), |pipe| {
+            pipe.tell_scope(op::CANCELLED, |_| {})
+        }) {
             return self.trapped(&error);
         }
         self.halt = Some(End::Cancelled);
@@ -627,7 +642,9 @@ impl NativeInstance {
         };
         let func = match step {
             Some(CancelStep::Cancel) => {
-                with_engine(self.store.data(), |engine| engine.cancel())?;
+                with_engine(self.store.data(), |pipe| {
+                    pipe.tell_scope(op::CANCELLED, |_| {})
+                })?;
                 self.cancel
             }
             Some(CancelStep::Abandon) => self.abandon,
@@ -681,7 +698,7 @@ impl NativeInstance {
             engine
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .poll();
+                .polls += 1;
         }
         match self
             .poll
@@ -779,7 +796,13 @@ impl Instance for NativeInstance {
         if let Some(journal) = self.store.data_mut().journal.as_mut() {
             journal.wake(handles);
         }
-        if let Err(error) = with_engine(self.store.data(), |engine| engine.wake(handles)) {
+        if let Err(error) = with_engine(self.store.data(), |pipe| {
+            pipe.tell_scope(op::WAKE, |w| {
+                for handle in handles {
+                    w.u32(*handle);
+                }
+            })
+        }) {
             self.trapped(&error);
             return;
         }
@@ -812,14 +835,14 @@ impl Instance for NativeInstance {
                     self.store.data_mut().end_replay();
                 }
                 return match waited {
-                    Ok(hd_run::durable::Waited::Wake(handles)) => handles,
+                    Ok(Some(handles)) => handles,
                     // The host cancelled here: the next poll cancels the
                     // root, and the run goes on through its cleanup.
-                    Ok(hd_run::durable::Waited::Cancel) => {
+                    Ok(None) => {
                         self.replayed_cancel = true;
                         self.repoll_now()
                     }
-                    Err(hd_run::durable::Diverged(message)) => {
+                    Err(message) => {
                         self.trapped(&Stop::Resume(message).into());
                         vec![0]
                     }

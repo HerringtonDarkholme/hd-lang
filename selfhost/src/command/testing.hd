@@ -17,7 +17,18 @@ use pkg.host_abi.sections.Section
 use pkg.host_abi.table.TABLE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.console.{ConsoleInput, MemoryConsole, ScriptedInput}
-use std.fs.{Entry, FsError, FsRead, FsWrite, MemoryFs, create_dir_all, read_text, walk, write_text}
+use std.fs.{
+    Entry,
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    create_dir_all,
+    read_text,
+    walk,
+    write_bytes,
+    write_text,
+}
 use std.host.{Env, ScriptedEnv, ScriptedSys, Sys}
 use std.path.Path
 use std.process.{Process, ScriptedProcess}
@@ -45,6 +56,8 @@ pub struct World:
     ran: *mut List[i64] = box([])
     ## The lines of standard input.
     pub input: List[string] = []
+    ## Lock file paths currently held by another process.
+    pub locked: *mut List[string] = box([])
     pub compiler: *mut Compiler = box(Compiler {})
 
 impl World:
@@ -75,10 +88,13 @@ impl World:
         self.ran.push(1)
         compiler := self.compiler
         files := self.files
+        locked := self.locked
         launcher := box(
             FakeLauncher {
                 compiled: fn(job): compiler.answer(job),
-                done: fn!(job): wrote!(files, job)
+                done: fn!(job): wrote!(files, job),
+                exists: fn!(path): files.stat!(Path(path)).ok().flatten().is_some(),
+                busy: fn(path): locked.contains(&path)
             }
         )
         $.with(
@@ -112,6 +128,11 @@ impl World:
         $.with(FsWrite=self.files):
             create_dir_all!(Path(path).parent().unwrap()).unwrap()
             write_text!(Path(path), text).unwrap()
+
+    pub fn write_bytes!(&self, path: string, bytes: List[u8]) -> void:
+        $.with(FsWrite=self.files):
+            create_dir_all!(Path(path).parent().unwrap()).unwrap()
+            write_bytes!(Path(path), bytes).unwrap()
 
     ## The path of each file below `directory`.
     pub fn files!(&self, directory: string) -> string:
@@ -193,15 +214,13 @@ pub struct Compiler:
     ## Whether an image that a job names is there, of the same inputs.
     pub there: bool = false
     pub prebuilt: Written = Written.Module
-    ## The status of each durable run, with what is written of it.
-    pub runs: List[(u8, KeptAs)] = []
     ## Why a durable run is refused: 0 for one that is not, 1 for one that is
     ## missing, 2 for the text.
     pub refusal: (u8, string) = (0, "")
+    ## Error returned by `sync-dir`, when set.
+    pub sync_dir_error: string? = .None
     ## What the cache has.
     pub kept: Map[Hash128, List[u8]] = {}
-    ## The program that has a run's host providers.
-    pub providers: (string?, string)? = .None
 
 ## `exported` is its bytes, for a role that asks for it.
 pub fn write_ran(w: &mut Writer, ran: &Ran, exported: List[u8]?) -> void:
@@ -290,12 +309,6 @@ pub fn sections(needs: &List[string], contract: &Contract, tables: &List[Table])
         custom("hd.c", encode(tables)),
         custom("hd.build", [1, 1]),
     ]
-
-## What is said of a durable run's status.
-pub enum KeptAs:
-    Nothing
-    Count(number: u64)
-    Why(text: string)
 
 fn text(r: &mut Reader) -> string?:
     if r.u8() == 0: .None else: .Some(r.str())
@@ -521,6 +534,11 @@ impl Compiler:
                 return .Ok([])
             "paths" => return .Ok(taken(kind, &mut r).unwrap_or([]))
             "node" => return .Ok(taken(kind, &mut r).unwrap_or([]))
+            "sync-dir" =>
+                _ := r.str()
+                return match self.sync_dir_error:
+                    .Some(why) => .Err(why)
+                    .None => .Ok([])
             _ => ()
         said := match kind:
             "programs" =>
@@ -594,52 +612,32 @@ impl Compiler:
                         self.exported.clone().filter(fn(_m): role.ends_with(" links"))
                     )
                 "${targets.join("")}${texts.join("")}:${roles.join("")}"
-            "runs" =>
-                w.len(self.runs.len())
-                for (id, (status, detail)) in self.runs.iter().enumerate():
-                    w.str("$id".repeat(32))
-                    w.str("p$id")
-                    w.u64(951786123000000009)
-                    w.u64(3)
-                    w.u8(status)
-                    match detail:
-                        .Nothing => ()
-                        .Count(number) => w.u64(number)
-                        .Why(text) => w.str(text)
-                " ${r.str()}"
-            "cancel" =>
-                w.u8(self.refusal._0)
-                if self.refusal._0 == 2:
-                    w.str(self.refusal._1)
-                " ${r.str()} ${r.str()}"
-            "pinned" =>
-                match self.providers:
-                    .None => w.u8(0)
-                    .Some((package, file)) =>
-                        w.u8(1)
-                        w.u8(if package.is_some(): 1 else: 0)
-                        for package in package:
-                            w.str(package)
-                        w.str(file)
-                        put_sections(&mut w, &self.sections())
-                        w.len(1)
-                        w.str("pkg.disk.Disk")
-                        w.u8(0)
-                " ${r.str()} ${r.str()}"
             "resume" =>
                 run := " ${r.str()} ${r.str()}"
-                let limit = ""
-                if r.u8() == 1:
-                    limit = " limit=${r.u64()}"
-                json := flag(&mut r, "json")
                 provided := match r.u8():
-                    0 => ""
-                    1 => libraries(&mut r)
+                    0 =>
+                        _ := [for _ in 0..r.count() => r.str()]
+                        ""
                     _ => " unprovided=${r.str()}"
+                _ := r.str()
+                setup_bytes := r.blob()
+                let mut extra = ""
+                if !setup_bytes.is_empty():
+                    let mut sr = reader(setup_bytes)
+                    _ := sr.str()
+                    _ := [for _ in 0..sr.count() => sr.str()]
+                    _ := engine(&mut sr)
+                    _ := limits(&mut sr)
+                    if sr.u8() == 1:
+                        extra += " limit=${sr.u64()}"
+                    _ := text(&mut sr)
+                    _ := text(&mut sr)
+                    extra += flag(&mut sr, "json")
+                libs := libraries(&mut r)
                 w.u8(self.refusal._0)
                 if self.refusal._0 == 2:
                     w.str(self.refusal._1)
-                "$run$limit$json$provided"
+                "$run$extra$provided$libs"
             _ =>
                 let mut setup = reader(r.blob())
                 let (said, durable) = exec(&mut setup, &mut r)
@@ -677,7 +675,7 @@ impl Compiler:
             self.put_module(w, taken, c_tables && !taken)
         "$program$features${(if c_tables: " c-tables" else: "")}$image$epochs${shown(there, "there")}"
 
-    fn sections(&self) -> List[Section]:
+    pub fn sections(&self) -> List[Section]:
         sections(&self.needs, &self.contract, &self.tables)
 
     fn put_module(*mut self, w: &mut Writer, image: bool, c_tables: bool) -> void:
@@ -713,7 +711,7 @@ fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
     name := setup.str()
     args := [for _ in 0..setup.count() => setup.str()]
     how := engine(setup)
-    limits := limits(setup)
+    let lim = limits(setup)
     let limit = ""
     if setup.u8() == 1:
         limit = " limit=${setup.u64()}"
@@ -723,6 +721,19 @@ fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
     here := shown(text(r), "here")
     let durable = ""
     if r.u8() == 1:
-        durable = " durable=${r.str()}${shown(text(r), "of")}:${r.str()}"
-    said := " $module $name(${args.join(",")})$how$provided$here$durable$limits$limit$ends"
+        root := r.str()
+        let mut cr = reader(r.blob())
+        _ := [for _ in 0..cr.count() => cr.str()]
+        _ := cr.str()
+        _ := cr.str()
+        _ := cr.str()
+        _ := limits(&mut cr)
+        if cr.u8() == 1:
+            _ := cr.u64()
+        _ := [for _ in 0..cr.count() => cr.str()]
+        _ := cr.str()
+        package := text(&mut cr)
+        entry := text(&mut cr).unwrap_or("")
+        durable = " durable=$root${shown(package, "of")}:$entry"
+    said := " $module $name(${args.join(",")})$how$provided$here$durable$lim$limit$ends"
     (said, durable != "")

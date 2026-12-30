@@ -23,13 +23,14 @@
 // the error in its standard error. A run that never returns, or a crash of
 // this process, leaves the request unanswered; the driver restarts the
 // process and fails that run alone.
+import { whenReady, writeWhole } from "./pipe.ts";
 import { runHere } from "./run-here.ts";
 import { configOf, prestart, supervise } from "./test-run.ts";
 import { Ok } from "./wire.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
 
-const { readSync, writeSync } = process.getBuiltinModule("node:fs");
+const { readSync } = process.getBuiltinModule("node:fs");
 
 const IN = 0;
 const OUT = 1;
@@ -40,7 +41,8 @@ function readExact(count: number): Buffer<ArrayBuffer> | null {
   const out = Buffer.alloc(count);
   let at = 0;
   while (at < count) {
-    const got = readSync(IN, out, at, count - at, null);
+    const start = at;
+    const got = whenReady(() => readSync(IN, out, start, count - start, null));
     if (got === 0) {
       if (at === 0) {
         return null;
@@ -50,12 +52,6 @@ function readExact(count: number): Buffer<ArrayBuffer> | null {
     at += got;
   }
   return out;
-}
-
-function writeAll(bytes: Uint8Array): void {
-  for (let at = 0; at < bytes.length;) {
-    at += writeSync(OUT, bytes, at, bytes.length - at, null);
-  }
 }
 
 async function runOne(
@@ -138,7 +134,7 @@ for (;;) {
   );
   const prefix = Buffer.alloc(4);
   prefix.writeUInt32BE(answer.length, 0);
-  writeAll(Buffer.concat([prefix, answer, out, err]));
+  writeWhole(OUT, Buffer.concat([prefix, answer, out, err]));
 }
 // Node exits on its own once nothing is pending: `process.exit` can
 // deadlock Node v26 in its platform shutdown, a main thread joining a

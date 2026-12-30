@@ -126,7 +126,10 @@ fn finish(lo: u64, hi: u64, len: u64) -> Hash128:
 
 ## The XXH3 128-bit hash of `input`, seed 0 and the default secret.
 pub fn xxh3_128(input: &List[u8]) -> Hash128:
-    n := input.len()
+    xxh3_128_prefix(input, input.len())
+
+## The XXH3 128-bit hash of the first `n` bytes of `input`.
+pub fn xxh3_128_prefix(input: &List[u8], n: usize) -> Hash128:
     len := u64(n)
     if n == 0:
         flip_lo := u64_at(&SECRET, 64) ^ u64_at(&SECRET, 72)
@@ -183,7 +186,7 @@ pub fn xxh3_128(input: &List[u8]) -> Hash128:
             pair = mix32(pair, input, 32 * k, 32 * k + 16, 3 + 32 * (k - 4), 0)
         pair = mix32(pair, input, n - 16, n - 32, SECRET_SIZE_MIN - 17 - 16, 0)
         return finish(pair._0, pair._1, len)
-    long(input)
+    long(input, n)
 
 # The accumulators: the reference's 8, two in each.
 struct Lanes:
@@ -226,8 +229,7 @@ fn merge(acc: Lanes, secret: usize, start: u64) -> u64:
 
 # Inputs over 240 bytes: blocks of stripes, the accumulators scrambled
 # after each block, then the last partial block and the last stripe.
-fn long(input: &List[u8]) -> Hash128:
-    n := input.len()
+fn long(input: &List[u8], n: usize) -> Hash128:
     let acc = Lanes {
         a: Simd::from_list([PRIME32_3, PRIME64_1]),
         b: Simd::from_list([PRIME64_2, PRIME64_3]),
