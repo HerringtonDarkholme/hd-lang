@@ -1,0 +1,648 @@
+## Back-half build orchestration helpers (#3384): starts encoding, collected
+## result decoding, declaration-fingerprint chunking, fixture root discovery,
+## link job packaging, and source-span resolution.
+##
+## Cost: O(modules log modules) for module ordering, O(instances + bodies) for
+## collected decoding and link packaging, O(sections) for declaration chunking.
+use std.collections.Set
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.program.asker.Asker
+use pkg.program.coordinator.BlobRef
+use pkg.program.protocol.{
+    GOAL_ENGINE,
+    GOAL_FIXTURE,
+    GOAL_PROGRAM,
+    GOAL_REPL_JOINED,
+    GOAL_REPL_SINGLE,
+    GOAL_SCENARIO,
+    GOAL_TESTS,
+    LINK_AUDITS,
+    LINK_COMPARES,
+    LINK_INPUT,
+    LINK_JOB_VERSION,
+    LINK_OPEN,
+    LINK_STORES,
+    LINK_TOOLS,
+    LINK_NATIVE,
+    SPAN_DECL,
+    SPAN_NODE,
+    SPAN_NONE,
+    init_def,
+    intern_item_in,
+    intern_module,
+}
+use pkg.program.red_green.is_std_path
+use pkg.resolve.item.{Item, lazy_items}
+use pkg.tir.body.KIND_FN
+use pkg.tir.wire.read_unmade
+use pkg.types.intern.{HIDDEN, NONE, Paths}
+use pkg.types.pool.Pool
+use pkg.types.wire.{Reader, TableWriter, Writer, reader, table_writer, writer}
+
+## Per-module metadata sent once by Rust for `JOB_COORDINATOR_BUILD`.
+@derive(Clone)
+pub struct ModInfo:
+    pub path: string
+    pub initializes: bool
+    pub is_root_pkg: bool
+    pub public_main: bool
+    pub deps: List[u32]
+    pub test_uses: List[u32]
+
+## Full input for `JOB_COORDINATOR_BUILD`.
+pub struct BuildRequest:
+    pub goal_kind: u8
+    pub package: string
+    pub goal_debug: string
+    pub prog_key: Hash128
+    pub stored_link: bool
+    pub is_split_tests: bool
+    pub has_session: bool
+    pub open_world: bool
+    pub joined_repl: bool
+    pub map_instructions: bool
+    pub audits: bool
+    pub allow_stores_units: bool
+    pub features_native: List[bool]
+    pub link_settings: List[u8]
+    pub toolchain: Hash128
+    pub gates_steps: Hash128
+    pub decided_package: Hash128
+    pub decided_settings: Hash128
+    pub gates_key: Hash128
+    pub session_ran: List[Hash128]
+    pub session_form: List[u8]
+    pub price: (u64, u64)?
+    pub hold: (string, string, bool)?
+    pub modules: List[ModInfo]
+    pub init_runs: List[List[(string, u32, u32)]]
+    ## The functions it starts from: none for the property engine's own program.
+    pub cases: List[(string, string, u32)]
+    pub inputs: List[(u32, u32)]
+    pub decls_sections: List[(bool, u32, Hash128, usize)]
+    pub fixture_sections: List[(string, u32)]
+    pub all_sections: List[u32]
+    pub section_by_mod: Map[Hash128, u32]
+    pub arm_prices: bool
+
+pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
+    goal_kind := r.u8()
+    package := r.str()
+    goal_debug := r.str()
+    prog_key := r.hash()
+    bits := r.u8()
+    stored_link := bits & 1 != 0
+    is_split_tests := bits & 2 != 0
+    has_session := bits & 4 != 0
+    open_world := bits & 8 != 0
+    joined_repl := bits & 16 != 0
+    map_instructions := bits & 32 != 0
+    audits := bits & 64 != 0
+    allow_stores_units := bits & 128 != 0
+    arm_prices := r.u8() != 0
+    features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
+    link_settings := r.blob()
+    toolchain := r.hash()
+    gates_steps := r.hash()
+    decided_package := r.hash()
+    decided_settings := r.hash()
+    gates_key := r.hash()
+    session_ran := [for _ in 0..r.count() => r.hash()]
+    session_form := r.blob()
+    let price: (u64, u64)? = if r.u8() != 0: .Some((r.u64(), r.u64())) else: .None
+    let hold: (string, string, bool)? = if r.u8() != 0:
+        .Some((r.str(), r.str(), r.u8() != 0))
+    else:
+        .None
+    let mut modules: List[ModInfo] = []
+    for _ in 0..r.count():
+        path := r.str()
+        m_bits := r.u8()
+        deps := [for _ in 0..r.count() => r.u32()]
+        test_uses := [for _ in 0..r.count() => r.u32()]
+        modules.push(
+            ModInfo {
+                path,
+                initializes: m_bits & 1 != 0,
+                is_root_pkg: m_bits & 2 != 0,
+                public_main: m_bits & 4 != 0,
+                deps,
+                test_uses,
+            },
+        )
+    let mut init_runs: List[List[(string, u32, u32)]] = []
+    for _ in 0..r.count():
+        let mut cycle: List[(string, u32, u32)] = []
+        for _ in 0..r.count():
+            cycle.push((r.str(), r.u32(), r.u32()))
+        init_runs.push(cycle)
+    let mut cases: List[(string, string, u32)] = []
+    for _ in 0..r.count():
+        cases.push((r.str(), r.str(), r.u32()))
+    let mut inputs: List[(u32, u32)] = []
+    for _ in 0..r.count():
+        inputs.push((r.u32(), r.u32()))
+    let mut decls_sections: List[(bool, u32, Hash128, usize)] = []
+    for _ in 0..r.count():
+        replaces := r.u8() != 0
+        sec := r.u32()
+        h := r.hash()
+        blen := usize(r.u32())
+        decls_sections.push((replaces, sec, h, blen))
+    let mut fixture_sections: List[(string, u32)] = []
+    for _ in 0..r.count():
+        fixture_sections.push((r.str(), r.u32()))
+    all_sections := [for _ in 0..r.count() => r.u32()]
+    let mut section_by_mod: Map[Hash128, u32] = {}
+    for _ in 0..r.count():
+        mh := r.hash()
+        section_by_mod[mh] = r.u32()
+    if !r.ok() || !r.at_end():
+        return .None
+    .Some(
+        BuildRequest {
+            goal_kind,
+            package,
+            goal_debug,
+            prog_key,
+            stored_link,
+            is_split_tests,
+            has_session,
+            open_world,
+            joined_repl,
+            map_instructions,
+            audits,
+            allow_stores_units,
+            features_native,
+            link_settings,
+            toolchain,
+            gates_steps,
+            decided_package,
+            decided_settings,
+            gates_key,
+            session_ran,
+            session_form,
+            price,
+            hold,
+            modules,
+            init_runs,
+            cases,
+            inputs,
+            decls_sections,
+            fixture_sections,
+            all_sections,
+            section_by_mod,
+            arm_prices,
+        },
+    )
+
+fn write_def_or_none(paths: &Paths, tables: &mut TableWriter, w: &mut Writer, def: u32) -> void:
+    row := if def == NONE: NONE else: tables.def(paths, def)
+    w.u32(row)
+
+## What `pkg.mono.starts.read_plan` reads, and the `closed` byte after it, from
+## `req` and `cases`, each a definition and its module's index.
+pub fn encode_collect_job(
+    paths: &mut Paths,
+    req: &BuildRequest,
+    cases: &List[(u32, u32)],
+    price: (u64, u64)?,
+    held: (u32, bool)?,
+    closed: bool,
+) -> List[u8]:
+    n := req.modules.len()
+    let mut order: List[usize] = [for k in 0..n => k]
+    order.sort_by(
+        fn(a: &usize, b: &usize) -> Ordering: req.modules[*a].path.cmp(&req.modules[*b].path)
+    )
+    let mut at: List[u32] = List::filled(n, NONE)
+    for (rank, m) in order.iter().enumerate():
+        at[*m] = u32(rank)
+
+    let runs_tag: u8 = if req.goal_kind == GOAL_FIXTURE:
+        0
+    else if req.goal_kind == GOAL_PROGRAM:
+        1
+    else if req.goal_kind == GOAL_REPL_SINGLE:
+        2
+    else if req.goal_kind == GOAL_SCENARIO:
+        3
+    else if req.goal_kind == GOAL_REPL_JOINED:
+        5
+    else:
+        4
+
+    main_ok := req.goal_kind != GOAL_PROGRAM && req.goal_kind != GOAL_SCENARIO
+    entry_pub := match cases.first():
+        .Some((_, m)) if m != NONE && usize(m) < n => req.modules[usize(m)].public_main
+        _ => false
+
+    let mut tables = table_writer()
+    let mut words = writer()
+    words.u8(runs_tag)
+    words.u8(if main_ok || entry_pub: 1 else: 0)
+    words.len(order.len())
+    for m in &order:
+        info := &req.modules[*m]
+        mod_node := intern_module(paths, info.path)
+        write_def_or_none(paths, &mut tables, &mut words, mod_node)
+        init_node := if info.initializes: init_def(paths, info.path) else: NONE
+        write_def_or_none(paths, &mut tables, &mut words, init_node)
+        words.len(info.deps.len())
+        for d in &info.deps:
+            words.u32(at[usize(*d)])
+        if req.goal_kind == GOAL_TESTS && info.is_root_pkg:
+            words.len(info.test_uses.len())
+            for d in &info.test_uses:
+                words.u32(at[usize(*d)])
+        else:
+            words.len(0)
+
+    words.len(req.init_runs.len())
+    for cycle in &req.init_runs:
+        let mut per_mod: Map[string, usize] = {}
+        for (mod_path, _, _) in cycle:
+            per_mod[mod_path] = per_mod.get(&mod_path).copied().unwrap_or(0) + 1
+        words.len(cycle.len())
+        for (mod_path, start, mod_idx) in cycle:
+            init := init_def(paths, mod_path)
+            def := if per_mod[&mod_path] == 1: init else: paths.intern(init, HIDDEN, "run$start")
+            m_rank := if mod_idx == NONE: NONE else: at[usize(mod_idx)]
+            words.u32(m_rank)
+            write_def_or_none(paths, &mut tables, &mut words, def)
+
+    words.len(cases.len())
+    for (def, mod_idx) in cases:
+        m_rank := if mod_idx == NONE: NONE else: at[usize(mod_idx)]
+        words.u32(m_rank)
+        write_def_or_none(paths, &mut tables, &mut words, def)
+
+    words.len(req.inputs.len())
+    for (num, mod_idx) in &req.inputs:
+        words.u32(num)
+        words.u32(at[usize(mod_idx)])
+
+    words.len(req.session_ran.len())
+    for key in &req.session_ran:
+        words.hash(*key)
+
+    status := (
+        req.goal_kind != GOAL_REPL_SINGLE
+        && req.goal_kind != GOAL_REPL_JOINED
+        && req.goal_kind != GOAL_FIXTURE
+    )
+    words.u8(if status: 1 else: 0)
+    words.u8(if req.open_world: 1 else: 0)
+    words.u8(if req.has_session: 1 else: 0)
+    match price:
+        .Some((page, relink)) =>
+            words.u8(1)
+            words.u64(page)
+            words.u64(relink)
+        .None => words.u8(0)
+    match held:
+        .Some((item, active)) =>
+            words.u8(1)
+            write_def_or_none(paths, &mut tables, &mut words, item)
+            words.u8(if active: 1 else: 0)
+        .None => words.u8(0)
+
+    let mut out = writer()
+    tables.write(paths, &mut out)
+    out.append(words.bytes)
+    out.u8(if closed: 1 else: 0)
+    out.bytes
+
+# The module that runs the property engine, whose own program starts at `step`.
+let ENGINE_MODULE: string = "std.testing.engine"
+
+## What the program of `req` starts from: each a definition and its module's index.
+pub fn resolve_cases(paths: &mut Paths, req: &BuildRequest) -> List[(u32, u32)]:
+    if req.goal_kind == GOAL_ENGINE:
+        at := req.modules.position(fn(m: &ModInfo): m.path == ENGINE_MODULE)
+        return [
+            (intern_item_in(paths, ENGINE_MODULE, "step"), at.map(fn(k): u32(k)).unwrap_or(NONE))
+        ]
+    let mut out: List[(u32, u32)] = List::with_capacity(req.cases.len())
+    for (mod_path, item_name, mod_idx) in &req.cases:
+        def := if item_name.is_empty():
+            init_def(paths, mod_path)
+        else:
+            intern_item_in(paths, mod_path, item_name)
+        out.push((def, mod_idx))
+    out
+
+## Divides `sections` into at most `parts` runs of about equal byte length.
+pub fn divide_sections(
+    sections: &List[(bool, u32, Hash128, usize)],
+    parts: usize,
+) -> List[List[(bool, u32)]]:
+    let mut total: usize = 0
+    for (_, _, _, blen) in sections:
+        total += blen
+    p := if parts == 0: 1usize else: parts
+    share := (total + p - 1) / p
+    let mut out: List[List[(bool, u32)]] = []
+    let mut i: usize = 0
+    while i < sections.len():
+        let mut held: usize = 0
+        let mut chunk: List[(bool, u32)] = []
+        while i < sections.len() && (chunk.is_empty() || held < share):
+            let (replaces, sec, _, blen) = sections[i]
+            chunk.push((replaces, sec))
+            held += blen
+            i += 1
+        out.push(chunk)
+    out
+
+## One instance row decoded from a `Collected` result stream.
+@derive(Clone)
+pub struct InstRow:
+    pub item: u32
+    pub origin_item: u32
+    pub origin_derived: bool
+    pub origin_node: u32
+    pub body: u32
+
+## One distinct body slot of a `Collected` result stream.
+@derive(Clone)
+pub struct BodySlot:
+    pub first: usize
+    pub blob: BlobRef
+    ## `item` if this body is its item's own body (not a held/generated instance
+    ## body), else `NONE`.
+    pub own_item: u32
+
+## Decoded `Collected` result ready for link packaging or chunk splitting.
+pub struct DecodedCollected:
+    pub file: List[u8]
+    pub instances: List[InstRow]
+    pub bodies: List[BodySlot]
+    pub inits: List[Hash128]
+    pub providers: u8
+    pub cuts: List[u32]
+    pub moved: bool
+    pub made_count: usize
+
+## Computes the link flags word (`pkg.link.program`) for one collected program.
+pub fn link_flags(req: &BuildRequest, providers: u8, verify_hits: bool) -> u32:
+    native := req.features_native.get(usize(providers)).unwrap_or(false)
+    let mut flags: u32 = 0
+    if req.has_session || req.joined_repl:
+        flags = flags | LINK_OPEN
+    if req.map_instructions:
+        flags = flags | LINK_TOOLS
+    if req.audits:
+        flags = flags | LINK_AUDITS
+    if req.has_session:
+        flags = flags | LINK_INPUT
+    if native:
+        flags = flags | LINK_NATIVE
+    if req.allow_stores_units:
+        flags = flags | LINK_STORES
+    if req.allow_stores_units && verify_hits:
+        flags = flags | LINK_COMPARES
+    flags
+
+## The job of `code_stage` (`pkg.link.program`) for `collected`. It ends with
+## `collected.file`.
+pub fn build_link_job(
+    paths: &Paths,
+    req: &BuildRequest,
+    collected: &DecodedCollected,
+    chunk: usize,
+    workers: usize,
+    flags: u32,
+    checked: bool,
+    report: bool,
+    body_paths: &List[List[Hash128]],
+    decls_bytes: &List[u8],
+) -> List[u8]:
+    let mut fp = stable("emit-unit-run-v5")
+    fp.hash(req.toolchain)
+    fp.hash(req.gates_steps)
+    fp.hash(req.decided_package)
+    fp.hash(req.decided_settings)
+    fp.u32(flags & ~(LINK_COMPARES | LINK_NATIVE))
+    fp.u8(if checked: 1 else: 0)
+    fp.u8(if report: 1 else: 0)
+    fingerprint := fp.finish()
+
+    let mut prog = stable("link-program-v2")
+    prog.hash(req.gates_key)
+    prog.u32(flags & LINK_NATIVE)
+    prog.str(req.package)
+    prog.str(req.goal_debug)
+    prog.u32(u32(chunk))
+    program_hash := prog.finish()
+
+    stores := flags & LINK_STORES != 0
+    let mut w = writer()
+    w.u32(LINK_JOB_VERSION)
+    w.blob(&req.link_settings)
+    w.u32(flags)
+    w.u32(u32(workers))
+    w.hash(fingerprint)
+    w.hash(program_hash)
+    w.blob(&req.session_form)
+
+    let mut named: List[Hash128] = []
+    let mut at: Map[Hash128, u32] = {}
+    w.len(collected.bodies.len())
+    for (idx, slot) in collected.bodies.iter().enumerate():
+        w.u32(slot.blob.inst_len)
+        w.u8(if slot.blob.kind == KIND_FN: 1 else: 0)
+        if !stores:
+            continue
+        let has_paths = idx < body_paths.len() && !body_paths[idx].is_empty()
+        w.u8(if has_paths: 1 else: 0)
+        if has_paths:
+            w.hash(slot.blob.tir_hash)
+            w.len(body_paths[idx].len())
+            for p in &body_paths[idx]:
+                let row = match at.get(p):
+                    .Some(r) => *r
+                    .None =>
+                        r := u32(named.len())
+                        named.push(*p)
+                        at[*p] = r
+                        r
+                w.u32(row)
+        let own_is_ours = (
+            slot.own_item != NONE
+            && (req.package == "std" || !is_std_path(paths, slot.own_item))
+        )
+        w.u8(if own_is_ours: 1 else: 0)
+        if own_is_ours:
+            w.hash(paths.hash(slot.own_item))
+
+    w.len(named.len())
+    for p in &named:
+        w.hash(*p)
+
+    if stores && !decls_bytes.is_empty():
+        w.raw(decls_bytes)
+    else:
+        w.len(0)
+
+    w.blob(&collected.file)
+    w.bytes
+
+## Encodes a declaration span request payload (`[0u32, tables_blob, row]`) for
+## Rust's `Run::place(FOUND_DECLARATION, 0, &slot)`.
+pub fn encode_decl_slot(paths: &Paths, def: u32) -> List[u8]:
+    let mut tables = table_writer()
+    row := tables.def(paths, def)
+    let mut head = writer()
+    tables.write(paths, &mut head)
+    let mut slot = writer()
+    slot.u32(0)
+    slot.blob(&head.bytes)
+    slot.u32(row)
+    slot.bytes
+
+## Whether `item` declares or inherits a generic parameter (`Env::is_generic`).
+pub fn item_is_generic(item: &Item, owner: (&Item)?) -> bool:
+    if !item.own_generics().is_empty():
+        return true
+    if item.sig().is_none():
+        return false
+    match owner:
+        .Some(up) => up.is_trait() || !up.own_generics().is_empty()
+        .None => false
+
+## Finds the owner def of a member item (`Row::of`), or `NONE`.
+pub fn item_owner(item: &Item) -> u32:
+    match &item.data:
+        .Method(of, _, _, _) => of
+        .Impl(head) => head.trait_def
+        _ => NONE
+
+## Fetches section `sec` from `host` (`"section"`).
+fn fetch_section(host: &mut dyn Asker, sec: u32) -> List[u8]:
+    let mut req = writer()
+    req.u32(sec)
+    let mut r = reader(host.ask("section", &req.bytes))
+    r.blob()
+
+## Resolves a `SourceAt` (`item, derived, node`) to `(SPAN_NONE/SPAN_DECL/SPAN_NODE,
+## mod_idx, node, decl_slot_bytes)` for Rust error reporting.
+pub fn resolve_span(
+    pool: &mut Pool,
+    paths: &mut Paths,
+    host: &mut dyn Asker,
+    req: &BuildRequest,
+    mod_idx_by_hash: &Map[Hash128, u32],
+    item: u32,
+    derived: bool,
+    node: u32,
+) -> (u8, u32, u32, List[u8]):
+    if item == NONE:
+        return (SPAN_NONE, 0, 0, [])
+    mod_node := paths.def_module(item)
+    if mod_node == NONE:
+        return (SPAN_NONE, 0, 0, [])
+    let .Some(mut mod_idx) = mod_idx_by_hash.get(&paths.hash(mod_node)).copied() else:
+        return (SPAN_NONE, 0, 0, [])
+    if node == NONE:
+        return (SPAN_DECL, 0, 0, encode_decl_slot(paths, item))
+    if derived:
+        let .Some(tmpl_method) = find_template_method(pool, paths, host, req, item) else:
+            return (SPAN_NONE, 0, 0, [])
+        t_mod := paths.def_module(tmpl_method)
+        let .Some(tm) = mod_idx_by_hash.get(&paths.hash(t_mod)).copied() else:
+            return (SPAN_NONE, 0, 0, [])
+        mod_idx = tm
+    (SPAN_NODE, mod_idx, node, [])
+
+fn find_template_method(
+    pool: &mut Pool,
+    paths: &mut Paths,
+    host: &mut dyn Asker,
+    req: &BuildRequest,
+    instance: u32,
+) -> u32?:
+    mod_h := paths.hash(paths.def_module(instance))
+    sec := req.section_by_mod.get(&mod_h).copied()?
+    let mut lazy = lazy_items(fetch_section(host, sec))?
+    inst_item := lazy.item(pool, paths, instance)??
+    impl_def := item_owner(&*inst_item)
+    if impl_def == NONE:
+        return .None
+    impl_mod_h := paths.hash(paths.def_module(impl_def))
+    impl_sec := req.section_by_mod.get(&impl_mod_h).copied()?
+    let mut impl_lazy = lazy_items(fetch_section(host, impl_sec))?
+    impl_item := impl_lazy.item(pool, paths, impl_def)??
+    trait_def := item_owner(&*impl_item)
+    if trait_def == NONE:
+        return .None
+    let mut template_def = NONE
+    for s in &req.all_sections:
+        let .Some(mut sl) = lazy_items(fetch_section(host, *s)) else:
+            continue
+        match sl.template_of(pool, paths, trait_def):
+            .Some(.Some(tdef)) =>
+                template_def = tdef
+                break
+            _ => pass
+    if template_def == NONE:
+        return .None
+    method := paths.find(template_def, paths.kind(instance), paths.segment(instance))?
+    m_mod_h := paths.hash(paths.def_module(method))
+    m_sec := req.section_by_mod.get(&m_mod_h).copied()?
+    let mut m_lazy = lazy_items(fetch_section(host, m_sec))?
+    if m_lazy.item(pool, paths, method)?.is_some(): .Some(method) else: .None
+
+## Lists concrete parameterless structs, signatured function definitions, and
+## generic flags for `Goal::Fixture` directly from the fixture modules' sections.
+pub fn discover_fixture_items(
+    pool: &mut Pool,
+    paths: &mut Paths,
+    host: &mut dyn Asker,
+    req: &BuildRequest,
+) -> (List[u32], List[u32], Set[u32], Map[u32, List[u32]]):
+    let mut mod_nodes: Set[u32] = Set::new()
+    let mut sec_seen: Set[u32] = Set::new()
+    let mut all_items: List[*Item] = []
+    let mut by_def: Map[u32, *Item] = {}
+    for (mod_path, sec) in &req.fixture_sections:
+        _ := mod_nodes.insert(intern_module(paths, mod_path))
+        if sec_seen.insert(sec):
+            let .Some(mut lazy) = lazy_items(fetch_section(host, sec)) else:
+                continue
+            let .Some(items) = lazy.all_items(pool, paths) else:
+                continue
+            for it in items:
+                by_def[it.def] = it
+                all_items.push(it)
+    let mut structs: List[u32] = []
+    let mut defs: List[u32] = []
+    let mut generic_defs: Set[u32] = Set::new()
+    let mut unmade_map: Map[u32, List[u32]] = {}
+    for it_ptr in &all_items:
+        it := *it_ptr
+        if !mod_nodes.contains(&paths.def_module(it.def)):
+            continue
+        match &it.data:
+            .Struct(_, _) if it.own_generics().is_empty() => structs.push(it.def)
+            _ => pass
+        if it.sig().is_some():
+            let mut breq = writer()
+            breq.hash(paths.hash(it.def))
+            breq.hash(paths.hash(paths.def_module(it.def)))
+            let mut br = reader(host.ask("body_raw", &breq.bytes))
+            match read_unmade(br.blob()):
+                .Some((kind, unmade)) if kind == KIND_FN =>
+                    if !unmade.is_empty():
+                        unmade_map[it.def] = unmade
+                    defs.push(it.def)
+                    owner_def := item_owner(&*it)
+                    let owner_ref: (&Item)? = match by_def.get(&owner_def):
+                        .Some(up) => .Some(&*(*up))
+                        .None => .None
+                    if item_is_generic(&*it, owner_ref):
+                        _ := generic_defs.insert(it.def)
+                _ => pass
+    defs.sort_by(fn(a: &u32, b: &u32) -> Ordering: paths.display(*a).cmp(&paths.display(*b)))
+    (structs, defs, generic_defs, unmade_map)

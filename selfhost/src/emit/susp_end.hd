@@ -373,8 +373,6 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
     let mut owned = f.owned.clone()
     owned.extend(f.flags.clone())
     for l in &owned:
-        if em.loan_locals.contains_key(l):
-            continue
         match em.locals.get(l):
             .Some(ls) => places.push((*l, *ls))
             .None => pass

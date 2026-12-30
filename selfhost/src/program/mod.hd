@@ -1,6 +1,7 @@
 pub use self.{
     asker,
     build,
+    build_run,
     calls,
     cleaning,
     component,
@@ -22,6 +23,7 @@ pub use self.{
     owning,
     passes,
     promoted,
+    protocol,
     reads,
     red_green,
     settings,

@@ -47,7 +47,7 @@ pub fn moves(l: &mut Lower, r: u32, user: u32) -> bool:
 
 ## `Retain` right after value `v`: one that holds no count takes none.
 pub fn retain(l: &mut Lower, i: u32, v: u32) -> Result[void, string]:
-    if l.program.lent(v):
+    if l.program.in_frame(v):
         return .Ok(())
     vs := l.values(v)?
     count(l, l.b.ty[usize(v)], &.Values(vs), true, starts(&*l.b, usize(i)))
@@ -74,7 +74,7 @@ pub fn argument(l: &mut Lower, i: u32, k: usize, r: u32) -> Result[void, string]
     if l.facts.stated.reason(i, tag.RETAIN, AT_OPERATION, PART_OPERAND, u32(k)).is_none():
         return .Ok(())
     # A constant is static data, which has no count.
-    if r == NONE || is_const(r) || l.program.shares(r):
+    if r == NONE || is_const(r) || l.program.in_frame(r):
         return .Ok(())
     vs := l.values(r)?
     count(l, l.b.ty[usize(r)], &.Values(vs), true, false)
@@ -106,14 +106,14 @@ pub fn same_value(l: &mut Lower, i: u32, a: u32) -> Result[List[u32], string]:
         # other value's is the object's own, which `i` then owns.
         if l.b.tags[usize(a)] != tag.READ:
             _ := l.owned_refs.insert(i)
-        else if !l.program.loan(a):
+        else if !l.loans.contains(&a):
             address(l, vs[0], true, false)
         return .Ok(vs)
     owns := (
         l.cx().local_ref(to, true) && l.cx().holds(from, COUNTED)
         || local_ref(l, to) && l.owned_refs.contains(&a)
     )
-    if moved && owns && !l.program.loan(a):
+    if moved && owns && !l.loans.contains(&a):
         _ := l.owned_refs.insert(i)
     .Ok(vs)
 
@@ -130,7 +130,12 @@ pub fn drop(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
         return drop_part(l, &p, reason == R_LAST_PART, at_start)
     let .Value(v) = p.root else:
         return .Err("a drop of no local or value")
-    if is_const(v) || !l.made(v) || l.program.lent(v) && !l.owned_refs.contains(&v) || by_tag(l, v):
+    if (
+        is_const(v)
+        || !l.made(v)
+        || l.program.in_frame(v) && !l.owned_refs.contains(&v)
+        || by_tag(l, v)
+    ):
         return .Ok(())
     t := l.b.ty[usize(v)]
     if !l.cx().needs_drop(t):
@@ -148,9 +153,14 @@ fn by_tag(l: &Lower, v: u32) -> bool:
 pub fn end_local(l: &mut Lower, p: u32) -> Result[void, string]:
     drop_local(l, p, NONE, false)
 
+# Whether a local that ends for `reason` keeps what it held: nothing reads it after
+# an exit, and a store writes it after an overwrite.
+fn keeps_bits(reason: u32) -> bool:
+    reason == R_EXIT_DROP || reason == R_OVERWRITTEN
+
 fn drop_local(l: &mut Lower, p: u32, reason: u32, at_start: bool) -> Result[void, string]:
     t := l.b.local_ty[usize(p)]
-    stays := reason == R_EXIT_DROP || reason == R_OVERWRITTEN
+    stays := keeps_bits(reason)
     if l.cells.contains_key(&p):
         # What a store overwrites in a cell is the value there.
         if reason == R_OVERWRITTEN:
@@ -163,8 +173,6 @@ fn drop_local(l: &mut Lower, p: u32, reason: u32, at_start: bool) -> Result[void
         return .Ok(())
     # A home's flags guard its end, so its bytes may stay.
     if l.homes.contains_key(&p):
-        if l.program.loan_local(p):
-            return .Ok(())
         at := l.at_local(p)?
         return count(l, t, &at, false, at_start)
     if !stays && !l.cx().needs_drop(t):
@@ -178,10 +186,8 @@ fn drop_local(l: &mut Lower, p: u32, reason: u32, at_start: bool) -> Result[void
             release_owned(l, t, &vs)?
         else:
             unless_null(l, vs[0], fn(l): address(l, vs[0], true, false))
-    else if !l.program.lent_local(p):
+    else if !l.program.frame_local(p):
         count(l, t, &.Vars(vars.clone()), false, at_start)?
-    # Nothing reads the local after an exit's drop, and a store writes it after
-    # an overwrite's.
     if !stays:
         l.clear_vars(&vars)
     .Ok(())
@@ -200,9 +206,7 @@ fn release_owned(l: &mut Lower, t: u32, vs: &List[u32]) -> Result[void, string]:
 # nothing tests for the variants on the way.
 fn drop_part(l: &mut Lower, p: &Place, last: bool, at_start: bool) -> Result[void, string]:
     match p.root:
-        .Local(x) =>
-            if p.proj[0] != .Deref && !l.cells.contains_key(&x) && l.program.loan_local(x):
-                return .Ok(())
+        .Local(_) => pass
         .Value(v) =>
             if is_const(v) || by_tag(l, v):
                 return .Ok(())
@@ -238,11 +242,12 @@ fn drop_part(l: &mut Lower, p: &Place, last: bool, at_start: bool) -> Result[voi
 
 ## `LoanEnd` of place word `w`: the holder counts nothing, so only its variables
 ## go.
-pub fn loan_end(l: &mut Lower, w: u32) -> Result[void, string]:
+pub fn loan_end(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
     p := l.b.decode_place(w).ok_or("a malformed place")?
     let .Local(x) = p.root else:
         return .Ok(())
-    if l.homes.contains_key(&x) || l.cells.contains_key(&x):
+    stays := keeps_bits(drop_reason(&*l.b, usize(i)))
+    if stays || l.homes.contains_key(&x) || l.cells.contains_key(&x):
         return .Ok(())
     t := l.b.local_ty[usize(x)]
     if l.cx().needs_drop(t):

@@ -53,7 +53,7 @@ None for the owner: no language, command line or output changes.
 | --- | --- | --- |
 | `tir/body.rs` | about 370 | a body is its stored bytes |
 | `own/`, `own.rs` | about 690 | the walk keys its entries by hash, in hd |
-| `collect_stage.rs`, `opt_answers.rs`, `collected.rs`, `unit_decls.rs` | about 1,650 | an answer is a lookup of bytes |
+| `opt_answers.rs` | about 1,100 | an answer is a lookup of bytes |
 
 What stays is the store, the threads, and the instances of the stages.
 

@@ -93,8 +93,8 @@ from types and use sites. The ownership passes keep those marks
   conventions, and the link sends the emitter what each call takes,
   keeps and leaves quiet. From those and the body, `pkg.memory.borrows`
   plans once per instance which parameters and captures it borrows,
-  keeps or takes, and `pkg.emit.short` which counted copies are read as
-  loans.
+  keeps or takes, and `pkg.memory.lent` which values and locals hold no
+  count, short loans among them, and takes their counts out.
 - **Counts lower through per-type shims.** A count of a value that is
   not one address calls its type's retain or release shim, a lowered TIR
   body per type (`pkg.layout.shims`); a `Drop` hook runs in place, where

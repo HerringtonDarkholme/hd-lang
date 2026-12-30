@@ -468,7 +468,7 @@ pub fn set(em: &mut Em, i: u32, l: u32, v: u32) -> Result[void, string]:
         c := cell_of(em, l)?
         flagged := em.facts.flagged.contains_key(&(em.sub, l))
         return init_slots(em, l, c, if flagged: .None else: .Some(true))
-    if v != NONE && !em.loan_locals.contains_key(&l):
+    if v != NONE:
         _ := own.take(em, v, i)
     if em.cells[&l] == i:
         c := cell_of(em, l)?

@@ -1,0 +1,124 @@
+## Shared wire constants and small path helpers for the back half (`opt` +
+## `code` stages), mirrored verbatim in `crates/hd_driver/src/opt_answers.rs`
+## (`pub mod back_op`) and checked by `crates/hd_driver/tests/unit/back.rs`.
+use pkg.hash.le.u32_at
+use pkg.types.intern.{HIDDEN, ITEM, MODULE, NONE, PACKAGE, Paths}
+
+## Optimizer / coordinator job opcodes (`pkg.program.job`).
+pub let JOB_OWN: u8 = 1
+pub let JOB_PRICE: u8 = 4
+pub let JOB_COLLECT: u8 = 5
+pub let JOB_SITES: u8 = 9
+pub let JOB_LAYOUTS: u8 = 12
+pub let JOB_FINGERPRINTS: u8 = 15
+pub let JOB_DEEP: u8 = 16
+pub let JOB_REACH: u8 = 18
+pub let JOB_COORDINATOR_BUILD: u8 = 22
+
+## `hd_cache::EntryKind` tags for back-half `cache_get` / `cache_put` / `cache_count`.
+pub let KIND_OWNED: u8 = 0
+pub let KIND_EFFECTS: u8 = 1
+pub let KIND_COLLECTED: u8 = 2
+pub let KIND_DECLS: u8 = 3
+pub let KIND_LINK: u8 = 4
+
+## `cache_get` flags bits.
+pub let CG_COUNTED_PAR: u8 = 1
+pub let CG_DEV_SUMMARY_BLOB: u8 = 2
+pub let CG_OMIT_FACTS: u8 = 4
+pub let CG_REL_SCANS_BLOB: u8 = 8
+
+## Back-half build goal tags (`JOB_COORDINATOR_BUILD`).
+pub let GOAL_FIXTURE: u8 = 0
+pub let GOAL_PROGRAM: u8 = 1
+pub let GOAL_REPL_SINGLE: u8 = 2
+pub let GOAL_SCENARIO: u8 = 3
+pub let GOAL_TESTS: u8 = 4
+pub let GOAL_REPL_JOINED: u8 = 5
+pub let GOAL_ENGINE: u8 = 6
+
+## Top-level status tags of a `JOB_COORDINATOR_BUILD` reply.
+pub let BUILD_OK: u8 = 0
+pub let BUILD_REFUSED: u8 = 1
+pub let BUILD_STOP: u8 = 2
+
+## Stop reason tags in `BUILD_STOP` and `Stage.stopped`.
+pub let STOP_BUG: u8 = 1
+pub let STOP_REFUSED: u8 = 2
+pub let STOP_LIMIT: u8 = 3
+pub let STOP_UNWRITTEN: u8 = 5
+pub let STOP_EMIT_BUG: u8 = 6
+pub let STOP_LINK_BUG: u8 = 7
+pub let STOP_EMIT_LIMIT: u8 = 8
+pub let STOP_EMIT_VECTOR: u8 = 9
+
+## Source-span resolution tags in `BUILD_REFUSED` / `BUILD_STOP`.
+pub let SPAN_NONE: u8 = 0
+pub let SPAN_DECL: u8 = 1
+pub let SPAN_NODE: u8 = 2
+
+## Link host question tags (`pkg.link.host`, trailing byte of request).
+pub let LH_PARTS: u8 = 1
+pub let LH_GET: u8 = 2
+pub let LH_PUT: u8 = 3
+pub let LH_EMIT: u8 = 4
+pub let LH_REQUEST: u8 = 5
+pub let LH_KEEP: u8 = 6
+pub let LH_INNER: u8 = 7
+pub let LH_ASKED: u8 = 8
+pub let LH_MADE: u8 = 9
+pub let LH_KEEP_MADE: u8 = 10
+
+## Link refusal reason tags (`pkg.link.program` / `pkg.link.units`).
+pub let WHY_EMITTER: u8 = 0
+pub let WHY_LINKER: u8 = 1
+pub let WHY_LIMIT: u8 = 2
+pub let WHY_VECTOR: u8 = 3
+
+## Link job and emitter request versions and flags (`pkg.link.program`).
+pub let LINK_JOB_VERSION: u32 = 4
+pub let LINK_REQUEST_VERSION: u32 = 25
+pub let LINK_OPEN: u32 = 1
+pub let LINK_TOOLS: u32 = 2
+pub let LINK_AUDITS: u32 = 4
+pub let LINK_INPUT: u32 = 8
+pub let LINK_NATIVE: u32 = 16
+pub let LINK_STORES: u32 = 32
+pub let LINK_COMPARES: u32 = 64
+
+## Interns a dotted module path (`pkg.mod.sub`) into `paths`.
+pub fn intern_module(paths: &mut Paths, dotted: string) -> u32:
+    let mut parts = dotted.split(".")
+    let mut p = paths.intern(NONE, PACKAGE, parts.next().unwrap_or(""))
+    for seg in parts:
+        p = paths.intern(p, MODULE, seg)
+    p
+
+## Interns an item `name` inside dotted module `dotted`.
+pub fn intern_item_in(paths: &mut Paths, dotted: string, name: string) -> u32:
+    m := intern_module(paths, dotted)
+    paths.intern(m, ITEM, name)
+
+## Interns module `dotted`'s top-level initializer body (`init` / hidden `init`).
+pub fn init_def(paths: &mut Paths, dotted: string) -> u32:
+    owner := intern_item_in(paths, dotted, "init")
+    paths.intern(owner, HIDDEN, "init")
+
+## Interns an item path encoded as a sequence of `(kind: u8, seg: len+utf8)`
+## records (the same encoding as `NodeRow.item` and `sole_caller`).
+pub fn intern_path_bytes(paths: &mut Paths, item: &List[u8]) -> u32?:
+    let mut pos: usize = 0
+    end := item.len()
+    let mut def = NONE
+    while pos < end:
+        if pos + 5 > end:
+            return .None
+        kind := item[pos]
+        seg_len := usize(u32_at(item, pos + 1))
+        pos += 5
+        if pos + seg_len > end:
+            return .None
+        sym := paths.symbols.intern_bytes(item, pos, pos + seg_len)?
+        def = paths.under(def, kind, sym)
+        pos += seg_len
+    if def == NONE: .None else: .Some(def)

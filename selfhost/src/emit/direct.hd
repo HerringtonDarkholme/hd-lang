@@ -245,20 +245,11 @@ impl['a] Program for Names['a]:
     fn known_address(&mut self, t: u32) -> Result[bool, string]:
         own.known_address(self.em, t)
 
-    fn lent(&self, v: u32) -> bool:
-        self.loan(v) || own.frame_value(self.em, v)
+    fn in_frame(&self, v: u32) -> bool:
+        own.frame_value(self.em, v)
 
-    fn loan(&self, v: u32) -> bool:
-        self.em.loans.contains_key(&v)
-
-    fn shares(&self, v: u32) -> bool:
-        self.em.short_holders.contains_key(&v) || own.frame_value(self.em, v)
-
-    fn loan_local(&self, l: u32) -> bool:
-        self.em.loan_locals.contains_key(&l)
-
-    fn lent_local(&self, l: u32) -> bool:
-        self.loan_local(l) || own.frame_local(self.em, l)
+    fn frame_local(&self, l: u32) -> bool:
+        own.frame_local(self.em, l)
 
     fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:
         cell.slots_of(self.em, t)

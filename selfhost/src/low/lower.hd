@@ -110,14 +110,10 @@ pub trait Program:
     fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]
     ## Whether a `t` value counts as one address, the start of its allocation.
     fn known_address(&mut self, t: u32) -> Result[bool, string]
-    ## Whether value `v` holds no count: a loan's, or an object of the frame's.
-    fn lent(&self, v: u32) -> bool
-    fn loan(&self, v: u32) -> bool
-    ## Whether value `v` only shares a count that another one holds.
-    fn shares(&self, v: u32) -> bool
-    ## The same of a local.
-    fn loan_local(&self, l: u32) -> bool
-    fn lent_local(&self, l: u32) -> bool
+    ## Whether value `v` is an object of the frame's, which has no count, and the
+    ## same of a local.
+    fn in_frame(&self, v: u32) -> bool
+    fn frame_local(&self, l: u32) -> bool
     ## The drop flags after a `t` value, if it has any.
     fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]
     ## What releases the value in a cell of type `t`, which reads those flags.
@@ -176,6 +172,8 @@ pub struct Lower['a]:
     pub program: &'a mut dyn Program
     # Whether some value of the function ends with work.
     pub counting: bool
+    # The values that hold no count (`Body.lent_values`).
+    pub loans: Set[u32]
     # Whether a reference in memory has 64 bits.
     wasm64: bool
     pub f: Func = Func {}
@@ -240,6 +238,7 @@ pub fn lower(
         b,
         facts,
         counting,
+        loans: b.lent_values.clone().into_iter().collect(),
         wasm64: program.cx().wasm64,
         program,
         result,
@@ -954,7 +953,7 @@ impl['a] Lower['a]:
         if t == tag.DROP:
             return own.drop(self, i, a)
         if t == tag.LOAN_END:
-            return own.loan_end(self, a)
+            return own.loan_end(self, i, a)
         if t == tag.BOX:
             return cell.make_box(self, a, w)
         if t == tag.FLAG_SET || t == tag.FLAG_CLEAR:
@@ -1445,7 +1444,7 @@ impl['a] Lower['a]:
         if p.proj.is_empty() && self.owned_refs.contains(&r):
             _ := self.owned_locals.insert(l)
         # The value moves in once the old one is gone.
-        if self.releases(i) && (in_cell || !self.program.loan_local(l)):
+        if self.releases(i):
             count(self, t, &at, false, self.facts.stated.starts(i))?
         self.assign(&at, t, &vs)
 
@@ -1806,19 +1805,10 @@ tests:
         fn known_address(&mut self, t: u32) -> Result[bool, string]:
             panic("no body here asks for it")
 
-        fn lent(&self, v: u32) -> bool:
+        fn in_frame(&self, v: u32) -> bool:
             false
 
-        fn loan(&self, v: u32) -> bool:
-            false
-
-        fn shares(&self, v: u32) -> bool:
-            false
-
-        fn loan_local(&self, l: u32) -> bool:
-            false
-
-        fn lent_local(&self, l: u32) -> bool:
+        fn frame_local(&self, l: u32) -> bool:
             false
 
         fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:

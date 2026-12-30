@@ -318,6 +318,17 @@ pub fn push_record(b: &mut Body, words: &List[u32]) -> u32:
         b.extra.push(*w)
     at
 
+## Makes each instruction that `gone` marks, which no list has any more, an empty
+## block, which names no value, so that every other one keeps its number.
+pub fn vacate(b: &mut Body, gone: &List[bool]) -> void:
+    none := push_record(b, &[])
+    for i in 0..gone.len():
+        if gone[i]:
+            b.tags[i] = BLOCK
+            b.a[i] = none
+            b.b[i] = NONE
+            b.ty[i] = u32(VOID)
+
 ## Appends an instruction with the source of `of`, which no block lists yet: its
 ## number, past all others, so that each other one keeps its own. Its anchor is that
 ## of `of`: its own number says how many came before it, which is not the source.

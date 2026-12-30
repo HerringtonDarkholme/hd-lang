@@ -27,6 +27,55 @@ use pkg.hash.stable.{Stable, ZERO, stable}
 use pkg.hash.xxh3.{Hash128, xxh3_128, xxh3_128_prefix}
 use pkg.program.asker.Asker
 use pkg.program.build.AskedRows
+use pkg.program.build_run.{
+    BodySlot,
+    BuildRequest,
+    DecodedCollected,
+    InstRow,
+    build_link_job,
+    discover_fixture_items,
+    divide_sections,
+    encode_collect_job,
+    link_flags,
+    read_build_request,
+    resolve_cases,
+    resolve_span,
+}
+use pkg.program.declared.deep_hashes
+use pkg.program.protocol.{
+    BUILD_OK,
+    BUILD_REFUSED,
+    BUILD_STOP,
+    CG_COUNTED_PAR,
+    GOAL_FIXTURE,
+    GOAL_PROGRAM,
+    GOAL_SCENARIO,
+    GOAL_TESTS,
+    JOB_FINGERPRINTS,
+    JOB_OWN,
+    JOB_REACH,
+    KIND_COLLECTED,
+    KIND_DECLS,
+    KIND_OWNED,
+    LINK_STORES,
+    SPAN_DECL,
+    SPAN_NODE,
+    SPAN_NONE,
+    STOP_BUG,
+    STOP_EMIT_BUG,
+    STOP_EMIT_LIMIT,
+    STOP_EMIT_VECTOR,
+    STOP_LIMIT,
+    STOP_LINK_BUG,
+    STOP_REFUSED,
+    STOP_UNWRITTEN,
+    WHY_EMITTER,
+    WHY_LIMIT,
+    WHY_LINKER,
+    WHY_VECTOR,
+    intern_item_in,
+    intern_module,
+}
 use pkg.program.red_green.{
     R_EXCLUSIVE,
     R_FIELDS,
@@ -44,12 +93,8 @@ use pkg.program.settings.Settings
 use pkg.program.walk.walk
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{Pool, new_pool}
 use pkg.types.wire.{Reader, WholeNames, Writer, reader, table_writer, whole_names, writer}
-
-# EntryKind wire tags shared with Rust host `cache_get` / `cache_put`.
-pub let KIND_OWNED: u8 = 0
-pub let KIND_EFFECTS: u8 = 1
-pub let KIND_COLLECTED: u8 = 2
 
 # Modes of a `REACH` worker job.
 pub let REACH_DEV: u8 = 0
@@ -81,10 +126,6 @@ let S_REFUSED: u8 = 2
 let S_LIMIT: u8 = 3
 let S_DRIVER: u8 = 4
 let S_UNWRITTEN: u8 = 5
-
-# Worker job opcodes (`pkg.program.job`).
-let JOB_OWN: u8 = 1
-let JOB_REACH: u8 = 18
 
 # Chunking bounds matching `own/rounds.rs`.
 let AT_ONCE: usize = 256
@@ -487,12 +528,13 @@ enum Reached:
     Owned(facts_names: List[Hash128], facts_lists: List[u8])
     ProbeMiss(unkeyed: bool)
 
-## Long-lived coordinator state for one `Run::collect` session.
+## Long-lived coordinator state for one back-half build session.
 pub struct Coordinator:
     pub host: *mut dyn Asker
     pub settings: Settings
     pub settings_bytes: List[u8]
     pub paths: *mut Paths
+    pub pool: *mut Pool
     # Opaque wire rows of known instances, keyed by instance `Hash128`.
     nodes: Map[Hash128, NodeRow] = {}
     # Owned instances by `node_id`.
@@ -505,6 +547,11 @@ pub struct Coordinator:
     summaries: Map[Hash128, SummaryEntry] = {}
     lifted: Map[Hash128, List[u32]] = {}
     rendered: Set[Hash128] = Set::new()
+    # Non-std declaration sections for lazy deep-hash fingerprinting (`EntryKind::Decls`).
+    decls_sections: List[(bool, u32, Hash128, usize)] = []
+    decls_ready: bool = false
+    decls_bytes: List[u8] = []
+    decl_rows: usize = 0
     # Which stored names can still be read.
     whole: WholeNames
     verifier: Verifier
@@ -517,9 +564,10 @@ pub fn new_coordinator(
     settings_bytes: List[u8],
 ) -> Coordinator:
     paths := box(Paths::new())
+    pool := box(new_pool())
     v := verifier(settings.forget_reads)
     whole := whole_names(box(AskedRows { asker: host }))
-    Coordinator { host, settings, settings_bytes, paths, whole, verifier: v }
+    Coordinator { host, settings, settings_bytes, paths, pool, whole, verifier: v }
 
 impl Coordinator:
     fn note_error(&mut self, msg: string) -> void:
@@ -659,17 +707,15 @@ impl Coordinator:
             out.hash(*id)
         out.raw(lists)
 
-    # Fetches `Source` entries for `defs` in one batched host call.
+    # Fetches `Source` entries for `defs` in one batched hash-keyed host call.
     fn fetch_sources(&mut self, defs: &List[u32]) -> List[List[u8]]:
         if defs.is_empty():
             return []
-        let mut tables = table_writer()
-        let mut words = [u32(defs.len())]
-        for def in defs:
-            words.push(tables.def(&*self.paths, *def))
         let mut req = writer()
-        tables.write(&*self.paths, &mut req)
-        req.words(&words)
+        req.len(defs.len())
+        for def in defs:
+            req.hash(self.paths.hash(*def))
+            req.hash(self.paths.hash(self.paths.def_module(*def)))
         let mut host = self.host
         let mut r = reader(host.ask("sources", &req.bytes))
         let mut out: List[List[u8]] = List::with_capacity(defs.len())
@@ -684,6 +730,81 @@ impl Coordinator:
             r.seek(start)
             out.push(r.raw(end - start))
         out
+
+    # Computes declaration deep hashes (`EntryKind::Decls`) lazily once per run
+    # via parallel `JOB_FINGERPRINTS` workers and publishes them to Rust via
+    # `"set_decls"` for concurrent `raw_facts(R_DECL | R_BODY_DECLS)` queries.
+    fn ensure_decls(&mut self) -> void:
+        if self.decls_ready || self.decls_sections.is_empty():
+            return
+        self.decls_ready = true
+        let mut key = stable("program-declarations-v1")
+        key.len(self.decls_sections.len())
+        for (replaces, _, h, _) in &self.decls_sections:
+            key.u8(if replaces: 1 else: 0)
+            key.hash(h)
+        k := key.finish()
+        let mut creq = writer()
+        creq.u8(KIND_DECLS)
+        creq.u8(CG_COUNTED_PAR)
+        creq.len(1)
+        creq.hash(k)
+        let mut host = self.host
+        let mut cr = reader(host.ask("cache_get", &creq.bytes))
+        if cr.u8() != 0:
+            made := cr.blob()
+            if made.len() >= 4 && made.len() == 4 + usize(u32_at(&made, 0)) * 32:
+                _ := host.ask("set_decls", &made)
+                self.decls_bytes = made
+                return
+        width := usize(if self.settings.threads == 0: 1 else: self.settings.threads)
+        parts := divide_sections(&self.decls_sections, width)
+        let mut sec_ids: List[u32] = []
+        for part in &parts:
+            for (_, sec) in part:
+                sec_ids.push(sec)
+        let mut sreq = writer()
+        sreq.len(sec_ids.len())
+        for sec in &sec_ids:
+            sreq.u32(*sec)
+        let mut sr = reader(host.ask("sections", &sreq.bytes))
+        let mut jobs: List[List[u8]] = List::with_capacity(parts.len())
+        for part in &parts:
+            let mut job = writer()
+            job.u8(JOB_FINGERPRINTS)
+            job.len(part.len())
+            for (replaces, _) in part:
+                job.u8(if replaces: 1 else: 0)
+                job.take_blob(sr.blob())
+            jobs.push(job.bytes)
+        answers := self.par_opt_batch(jobs)
+        let mut joined = writer()
+        for ans in answers:
+            let mut ar = reader(ans)
+            _ := ar.blob()
+            if ar.u8() != 1:
+                self.note_error("the `opt` stage failed on a program's items: ${ar.str()}")
+                return
+            joined.append(ar.blob())
+        let mut jr = reader(joined.bytes)
+        let .Some((hashes, rows)) = deep_hashes(&mut jr, parts.len()) else:
+            self.note_error("the program's fingerprints do not read")
+            return
+        let mut kept = writer()
+        kept.len(hashes.len())
+        for (path, hash) in &hashes:
+            kept.hash(path)
+            kept.hash(hash)
+        self.decl_rows = rows
+        let mut put = writer()
+        put.u8(KIND_DECLS)
+        put.len(1)
+        put.hash(k)
+        put.len(1)
+        put.blob(&kept.bytes)
+        _ := host.ask("cache_put", &put.bytes)
+        _ := host.ask("set_decls", &kept.bytes)
+        self.decls_bytes = kept.bytes
 
     # Dispatches `jobs` in parallel across `opt` worker instances on the host.
     fn par_opt_batch(&mut self, jobs: List[List[u8]]) -> List[List[u8]]:
@@ -840,11 +961,8 @@ impl Coordinator:
             self.send_render(def, k, blob, view)
 
     fn send_render(&mut self, def: u32, sub: u32, blob: u32, summary_view: string) -> void:
-        let mut tables = table_writer()
-        row := tables.def(&*self.paths, def)
         let mut req = writer()
-        tables.write(&*self.paths, &mut req)
-        req.u32(row)
+        req.str(self.paths.display(def))
         req.u32(sub)
         req.u32(blob)
         req.str(summary_view)
@@ -858,28 +976,15 @@ impl Coordinator:
             self.nodes[id] = NodeRow { def, item: encode_item_path(&*self.paths, def), args: [] }
         id
 
-    ## Owns plain roots read from a `COORDINATOR_OWN_ROOTS` job for fixture
-    ## builds and renders their `own` views.
-    pub fn own_roots_from(this: *mut Coordinator, r: &mut Reader) -> bool:
-        let mut paths = this.paths
-        let .Some(table) = read_path_table(r, &mut *paths) else:
-            return false
-        let mut defs: List[u32] = []
-        for _ in 0..r.count():
-            let .Some(def) = table.get(usize(r.u32())) else:
-                return false
-            defs.push(def)
-        if !r.ok():
-            return false
+    fn own_roots_defs(this: *mut Coordinator, defs: &List[u32]) -> void:
         let mut c = this
         let mut ids: List[Hash128] = List::with_capacity(defs.len())
-        for def in &defs:
+        for def in defs:
             ids.push(c.plain_node(*def))
         Coordinator::walk_nodes(this, &ids)
         if this.settings.render_tir:
             for (def, id) in defs.iter().zip(&ids):
                 c.maybe_render(*id, *def, false)
-        true
 
     ## Bottom-up walk over `roots` (in-process `pkg.program.walk`), fanning out
     ## `REACH`/`PROBE`/`OWN` via `par_opt_batch`.
@@ -907,6 +1012,7 @@ impl Coordinator:
                     .None => out[i] = .Some(.Elsewhere)
         if todo.is_empty():
             return [for r in out => r.unwrap_or(.Elsewhere)]
+        self.ensure_decls()
         width := usize(if self.settings.threads == 0: 1 else: self.settings.threads)
         each := if mode == REACH_PROBE || mode == REACH_PREWARM || width == 1: 1usize else: 8usize
         let cap = (todo.len() + each * width - 1) / (each * width)
@@ -1135,6 +1241,7 @@ impl Coordinator:
             self.publish_summaries(&memory_ids)
         if components.is_empty():
             return
+        self.ensure_decls()
         # 1. Batch-fetch all keyed components from EntryKind::Owned.
         let mut keyed_idx: List[usize] = []
         let mut keys: List[Hash128] = []
@@ -1388,14 +1495,12 @@ impl Coordinator:
         h.bytes(job, 0, job.len())
         h.finish()
 
-    ## Runs collection with `recollect` replay & `verify_hits` comparison,
-    ## returning the complete response wire for Rust `collect_stage.rs`.
-    pub fn collect(
+    fn collect_raw(
         this: *mut Coordinator,
         job_bytes: List[u8],
         allow_recollect: bool,
         run_collect: fn(*mut dyn Asker, List[u8]) -> List[u8],
-    ) -> List[u8]:
+    ) -> (List[u8], List[(u32, BlobRef)], List[List[u8]], bool):
         let key: Hash128? = if allow_recollect && this.settings.keeps_collections:
             .Some(this.collection_key(&job_bytes))
         else:
@@ -1405,9 +1510,10 @@ impl Coordinator:
             _ => .None
         match kept:
             .Some((result_blob, held, errors)) if !this.settings.verify_hits =>
-                return Coordinator::finish_collect(this, [], result_blob, held, errors, true)
+                let mut c = this
+                return (c.fetch_blob(result_blob), held, errors, true)
             .Some((kept_blob, _, _)) =>
-                let (made_result, made_blob, held, errors) = Coordinator::collect_anew(
+                let (made_result, _, held, errors) = Coordinator::collect_anew(
                     this,
                     job_bytes,
                     key,
@@ -1419,29 +1525,657 @@ impl Coordinator:
                     c.note_error(
                         "the stored program differs from collecting it again: an answer it had is not in its record",
                     )
-                return Coordinator::finish_collect(
-                    this,
-                    made_result,
-                    made_blob,
-                    held,
-                    errors,
-                    false,
-                )
+                return (made_result, held, errors, false)
             .None =>
-                let (made_result, made_blob, held, errors) = Coordinator::collect_anew(
+                let (made_result, _, held, errors) = Coordinator::collect_anew(
                     this,
                     job_bytes,
                     key,
                     run_collect,
                 )
-                return Coordinator::finish_collect(
-                    this,
-                    made_result,
-                    made_blob,
-                    held,
-                    errors,
-                    false,
+                return (made_result, held, errors, false)
+
+    ## Unified back-half build entry point (`JOB_COORDINATOR_BUILD`): runs
+    ## fixture discovery & layouts, collection (with recollection & test chunk
+    ## splitting), declaration deep hashing, link job packaging, and
+    ## `link_programs` dispatch to `code_stage`, resolving any error spans in hd.
+    pub fn build_program(
+        this: *mut Coordinator,
+        r: &mut Reader,
+        run_collect: fn(*mut dyn Asker, List[u8]) -> List[u8],
+        run_layouts: fn(List[u8]) -> List[u8],
+        run_price: fn(List[u8]) -> List[u8],
+    ) -> List[u8]:
+        let .Some(req) = read_build_request(r) else:
+            return Coordinator::finish_stop(
+                this,
+                STOP_BUG,
+                "",
+                "the build request does not read",
+                (SPAN_NONE, 0, 0, []),
+                (SPAN_NONE, 0, 0, []),
+            )
+        let mut c = this
+        c.decls_sections = req.decls_sections.clone()
+        let mut mod_idx_by_hash: Map[Hash128, u32] = {}
+        for (i, m) in req.modules.iter().enumerate():
+            let mut paths = this.paths
+            node := intern_module(&mut *paths, m.path)
+            mod_idx_by_hash[paths.hash(node)] = u32(i)
+
+        # Scenario hold target (only when its checked body is present).
+        let mut held_target: (u32, bool)? = .None
+        match &req.hold:
+            .Some((mod_path, func, active)) =>
+                let mut paths = this.paths
+                def := intern_item_in(&mut *paths, mod_path, func)
+                let mut breq = writer()
+                breq.hash(paths.hash(def))
+                breq.hash(paths.hash(paths.def_module(def)))
+                let mut host = this.host
+                let mut br = reader(host.ask("body_raw", &breq.bytes))
+                if !br.blob().is_empty():
+                    held_target = .Some((def, active))
+            .None => pass
+
+        let mut cases: List[(u32, u32)] = []
+        let mut fixture_defs: List[u32] = []
+        let mut fixture_generic: Set[u32] = Set::new()
+        let mut fixture_unmade: Map[u32, List[u32]] = {}
+        let mut fixture_layouts: List[(string, List[u8])] = []
+        let mut fixture_notes: List[string] = []
+
+        if req.goal_kind == GOAL_FIXTURE:
+            let (mut pool, mut paths, mut host) = (this.pool, this.paths, this.host)
+            let (structs, defs, gen_set, unmade_map) = discover_fixture_items(
+                &mut *pool,
+                &mut *paths,
+                &mut *host,
+                &req,
+            )
+            fixture_defs = defs
+            fixture_generic = gen_set
+            fixture_unmade = unmade_map
+            if !structs.is_empty():
+                let mut tables = table_writer()
+                let mut words = writer()
+                words.len(structs.len())
+                for s in &structs:
+                    words.u32(tables.def(&*paths, *s))
+                let mut ljob = writer()
+                tables.write(&*paths, &mut ljob)
+                ljob.append(words.bytes)
+                raw_l := run_layouts(ljob.bytes)
+                let mut lr = reader(raw_l)
+                _ := lr.blob()
+                if lr.u8() != 1:
+                    return Coordinator::finish_stop(
+                        this,
+                        STOP_EMIT_BUG,
+                        "",
+                        "the `opt` stage did not lay types out: ${lr.str()}",
+                        (SPAN_NONE, 0, 0, []),
+                        (SPAN_NONE, 0, 0, []),
+                    )
+                for s in &structs:
+                    if lr.u8() == 0:
+                        return Coordinator::finish_stop(
+                            this,
+                            STOP_EMIT_LIMIT,
+                            "type-too-large",
+                            lr.str(),
+                            (SPAN_NONE, 0, 0, []),
+                            (SPAN_NONE, 0, 0, []),
+                        )
+                    start := lr.pos()
+                    _ := lr.u8()
+                    lr.skip_blob()
+                    skip_place(&mut lr)
+                    for _ in 0..lr.count():
+                        lr.skip_blob()
+                        lr.skip_blob()
+                        _ := lr.u32()
+                        skip_place(&mut lr)
+                    end := lr.pos()
+                    lr.seek(start)
+                    fixture_layouts.push((paths.display(*s), lr.raw(end - start)))
+                fixture_layouts.sort_by(
+                    fn(a: &(string, List[u8]), b: &(string, List[u8])) -> Ordering: a._0.cmp(&b._0)
                 )
+            if this.settings.render_tir && !fixture_defs.is_empty():
+                Coordinator::own_roots_defs(this, &fixture_defs)
+                if !this.own_error.is_empty():
+                    err := replace(&mut c.own_error, "")
+                    return Coordinator::finish_stop(
+                        this,
+                        STOP_BUG,
+                        "",
+                        err,
+                        (SPAN_NONE, 0, 0, []),
+                        (SPAN_NONE, 0, 0, []),
+                    )
+            for d in &fixture_defs:
+                if !fixture_generic.contains(d):
+                    cases.push((*d, 0))
+        else:
+            let mut paths = this.paths
+            cases = resolve_cases(&mut *paths, &req)
+            if (
+                req.goal_kind == GOAL_PROGRAM
+                || req.goal_kind == GOAL_SCENARIO
+                || req.goal_kind == GOAL_TESTS
+            ):
+                let mut er = writer()
+                er.len(cases.len())
+                for (d, _) in &cases:
+                    er.hash(paths.hash(d))
+                let mut host = this.host
+                _ := host.ask("set_entry_roots", &er.bytes)
+
+        closed := !req.open_world && this.settings.release && this.settings.whole
+        let first = match Coordinator::collect_and_decode(
+            this,
+            &req,
+            &mod_idx_by_hash,
+            &cases,
+            req.price,
+            held_target,
+            closed,
+            true,
+            run_collect,
+        ):
+            .Ok(col) => col
+            .Err(reply) => return reply
+
+        if req.goal_kind == GOAL_FIXTURE:
+            let mut present: Set[u32] = Set::new()
+            for inst in &first.instances:
+                _ := present.insert(inst.item)
+            paths := this.paths
+            for d in &fixture_defs:
+                if fixture_generic.contains(d) && !present.contains(d):
+                    fixture_notes.push(
+                        "skipped ${paths.display(*d)}: no concrete instantiation named by the case",
+                    )
+                for sub in fixture_unmade.get(d).unwrap_or(&[]):
+                    fixture_notes.push(
+                        "skipped ${paths.display(*d)}#$sub: no concrete instantiation named by the case",
+                    )
+            fixture_notes.sort()
+
+        let mut chunks: List[DecodedCollected] = []
+        let mut chunk_bounds: List[(usize, usize)] = []
+        let mut chunk_cases: List[u32] = []
+        if !first.cuts.is_empty():
+            let mut lo: usize = 0
+            for cut in &first.cuts:
+                hi := usize(*cut)
+                chunk_bounds.push((lo, hi))
+                lo = hi
+            chunk_bounds.push((lo, cases.len()))
+            for (lo, hi) in &chunk_bounds:
+                sub := cases.slice(lo, hi)
+                match Coordinator::collect_and_decode(
+                    this,
+                    &req,
+                    &mod_idx_by_hash,
+                    &sub,
+                    .None,
+                    held_target,
+                    closed,
+                    true,
+                    run_collect,
+                ):
+                    .Ok(col) => chunks.push(col)
+                    .Err(reply) => return reply
+                chunk_cases.push(u32(hi - lo))
+        else:
+            chunks.push(first)
+
+        # Testing hook: price every instance body before linking when armed.
+        if req.arm_prices:
+            let mut p_out = writer()
+            let mut p_count: usize = 0
+            let mut p_rows = writer()
+            for chunk in &chunks:
+                let mut blob_ids: List[u32] = []
+                let mut names: List[string] = []
+                for inst in &chunk.instances:
+                    if inst.body != NONE && usize(inst.body) < chunk.bodies.len():
+                        blob_ids.push(chunk.bodies[usize(inst.body)].blob.blob)
+                        names.push("${this.paths.display(inst.item)}#0")
+                if !blob_ids.is_empty():
+                    let mut breq = writer()
+                    breq.len(blob_ids.len())
+                    breq.words(&blob_ids)
+                    let mut host = this.host
+                    let mut br = reader(host.ask("blob_get", &breq.bytes))
+                    for name in &names:
+                        wire := br.blob()
+                        let mut pjob = writer()
+                        pjob.u32(0)
+                        pjob.take_blob(wire)
+                        let mut pr = reader(run_price(pjob.bytes))
+                        _ := pr.blob()
+                        if pr.u8() == 1:
+                            p_rows.str(*name)
+                            p_rows.u64(pr.u64())
+                            p_count += 1
+            p_out.len(p_count)
+            p_out.append(p_rows.bytes)
+            let mut host = this.host
+            _ := host.ask("note_prices", &p_out.bytes)
+
+        # Build `code_stage` Link jobs for all chunks and dispatch in one call.
+        threads := usize(if this.settings.threads == 0: 1 else: this.settings.threads)
+        workers := if threads == 1: 1usize else: 2 * threads
+        let mut lreq = writer()
+        lreq.u8(if req.stored_link: 1 else: 0)
+        lreq.hash(req.prog_key)
+        lreq.u8(if req.is_split_tests: 1 else: 0)
+        lreq.len(chunk_cases.len())
+        lreq.words(&chunk_cases)
+        lreq.len(this.item_blobs.len())
+        for (def, bref) in &this.item_blobs:
+            lreq.hash(this.paths.hash(*def))
+            lreq.u32(bref.blob)
+        lreq.len(chunks.len())
+        let mut any_stores = false
+        for (k, chunk) in chunks.iter().enumerate():
+            flags := link_flags(&req, chunk.providers, this.settings.verify_hits)
+            stores := flags & LINK_STORES != 0
+            let mut body_paths: List[List[Hash128]] = []
+            if stores:
+                any_stores = true
+                c.ensure_decls()
+                if !this.own_error.is_empty():
+                    err := replace(&mut c.own_error, "")
+                    return Coordinator::finish_stop(
+                        this,
+                        STOP_BUG,
+                        "",
+                        err,
+                        (SPAN_NONE, 0, 0, []),
+                        (SPAN_NONE, 0, 0, []),
+                    )
+                let mut bpreq = writer()
+                bpreq.len(chunk.bodies.len())
+                for slot in &chunk.bodies:
+                    bpreq.u32(slot.blob.blob)
+                let mut host = this.host
+                let mut bpr = reader(host.ask("blobs_paths", &bpreq.bytes))
+                for _ in 0..chunk.bodies.len():
+                    body_paths.push([for _ in 0..bpr.count() => bpr.hash()])
+            job_bytes := build_link_job(
+                &*this.paths,
+                &req,
+                chunk,
+                k,
+                workers,
+                flags,
+                this.settings.checked,
+                this.settings.report,
+                &body_paths,
+                &this.decls_bytes,
+            )
+            lreq.u8(if stores: 1 else: 0)
+            # Where the job's file starts, which each request of the emitter ends with.
+            lreq.len(job_bytes.len() - chunk.file.len())
+            lreq.take_blob(job_bytes)
+            lreq.len(chunk.bodies.len())
+            for slot in &chunk.bodies:
+                lreq.u32(slot.blob.blob)
+            lreq.len(chunk.instances.len())
+            for inst in &chunk.instances:
+                lreq.u32(inst.body)
+
+        let mut host = this.host
+        let mut lr = reader(host.ask("link_programs", &lreq.bytes))
+        if lr.u8() == 0:
+            c_idx := usize(lr.u32())
+            why := lr.u8()
+            code := lr.str()
+            row := lr.u32()
+            words := lr.str()
+            let stop_tag: u8 = if why == WHY_EMITTER:
+                STOP_EMIT_BUG
+            else if why == WHY_LINKER:
+                STOP_LINK_BUG
+            else if why == WHY_LIMIT:
+                STOP_EMIT_LIMIT
+            else if why == WHY_VECTOR:
+                STOP_EMIT_VECTOR
+            else:
+                return Coordinator::finish_stop(
+                    this,
+                    STOP_LINK_BUG,
+                    "",
+                    "the `code` stage failed: a message of another form",
+                    (SPAN_NONE, 0, 0, []),
+                    (SPAN_NONE, 0, 0, []),
+                )
+            let mut primary = (SPAN_NONE, 0u32, 0u32, [])
+            let mut layout_span = (SPAN_NONE, 0u32, 0u32, [])
+            if why == WHY_LIMIT && c_idx < chunks.len():
+                let mut target_insts = &chunks[c_idx].instances
+                let mut fresh_col: DecodedCollected? = .None
+                if chunks[c_idx].moved:
+                    sub_cases := if !chunk_bounds.is_empty():
+                        cases.slice(chunk_bounds[c_idx]._0, chunk_bounds[c_idx]._1)
+                    else:
+                        cases.clone()
+                    match Coordinator::collect_and_decode(
+                        this,
+                        &req,
+                        &mod_idx_by_hash,
+                        &sub_cases,
+                        .None,
+                        held_target,
+                        closed,
+                        false,
+                        run_collect,
+                    ):
+                        .Ok(fresh) => fresh_col = .Some(fresh)
+                        .Err(_) => pass
+                let insts_ref = match &fresh_col:
+                    .Some(fresh) => &fresh.instances
+                    .None => target_insts
+                if usize(row) < insts_ref.len():
+                    at := &insts_ref[usize(row)]
+                    let (mut pool, mut paths, mut host) = (this.pool, this.paths, this.host)
+                    item_s := resolve_span(
+                        &mut *pool,
+                        &mut *paths,
+                        &mut *host,
+                        &req,
+                        &mod_idx_by_hash,
+                        at.item,
+                        false,
+                        NONE,
+                    )
+                    orig_s := resolve_span(
+                        &mut *pool,
+                        &mut *paths,
+                        &mut *host,
+                        &req,
+                        &mod_idx_by_hash,
+                        at.origin_item,
+                        at.origin_derived,
+                        at.origin_node,
+                    )
+                    if orig_s._0 != SPAN_NONE:
+                        primary = orig_s
+                        layout_span = item_s
+                    else:
+                        primary = item_s
+            return Coordinator::finish_stop(this, stop_tag, code, words, primary, layout_span)
+
+        form := lr.blob()
+        let mut units_emitted: List[string] = []
+        let mut owned_decoded: List[string] = []
+        for k in 0..lr.count():
+            for _ in 0..lr.count():
+                row := usize(lr.u32())
+                if k < chunks.len() && row < chunks[k].instances.len():
+                    units_emitted.push(this.paths.display(chunks[k].instances[row].item))
+            for _ in 0..lr.count():
+                bidx := usize(lr.u32())
+                if k < chunks.len() && bidx < chunks[k].bodies.len():
+                    first := chunks[k].bodies[bidx].first
+                    owned_decoded.push(this.paths.display(chunks[k].instances[first].item))
+        let mut out = writer()
+        out.u8(BUILD_OK)
+        out.take_blob(form)
+        if req.has_session && !chunks.is_empty():
+            out.len(chunks[0].inits.len())
+            for h in &chunks[0].inits:
+                out.hash(*h)
+        else:
+            out.len(0)
+        out.len(fixture_notes.len())
+        for note in &fixture_notes:
+            out.str(*note)
+        out.len(fixture_layouts.len())
+        for (item_name, lbytes) in &fixture_layouts:
+            out.str(item_name)
+            out.blob(lbytes)
+        out.len(if any_stores: this.decl_rows else: 0)
+        out.len(units_emitted.len())
+        for s in &units_emitted:
+            out.str(*s)
+        out.len(owned_decoded.len())
+        for s in &owned_decoded:
+            out.str(*s)
+        let counters = replace(&mut c.counters, Counters {})
+        counters.write(&mut out)
+        out.bytes
+
+    fn collect_and_decode(
+        this: *mut Coordinator,
+        req: &BuildRequest,
+        mod_idx_by_hash: &Map[Hash128, u32],
+        cases: &List[(u32, u32)],
+        price: (u64, u64)?,
+        held_target: (u32, bool)?,
+        closed: bool,
+        allow_recollect: bool,
+        run_collect: fn(*mut dyn Asker, List[u8]) -> List[u8],
+    ) -> Result[DecodedCollected, List[u8]]:
+        let mut paths = this.paths
+        job_bytes := encode_collect_job(&mut *paths, req, cases, price, held_target, closed)
+        let (result_bytes, held, errors, moved) = Coordinator::collect_raw(
+            this,
+            job_bytes,
+            allow_recollect,
+            run_collect,
+        )
+        let mut c = this
+        if !this.own_error.is_empty():
+            err := replace(&mut c.own_error, "")
+            return .Err(
+                Coordinator::finish_stop(
+                    this,
+                    STOP_BUG,
+                    "",
+                    err,
+                    (SPAN_NONE, 0, 0, []),
+                    (SPAN_NONE, 0, 0, []),
+                ),
+            )
+        let mut r = reader(result_bytes)
+        status := r.u8()
+        if status == S_DONE:
+            let .Some(decoded) = c.decode_collected_result(
+                &mut r,
+                &held,
+                price.is_some(),
+                moved,
+            ) else:
+                return .Err(
+                    Coordinator::finish_stop(
+                        this,
+                        STOP_BUG,
+                        "",
+                        "the coordinator collect result does not read",
+                        (SPAN_NONE, 0, 0, []),
+                        (SPAN_NONE, 0, 0, []),
+                    ),
+                )
+            c.counters.uncached_owned += decoded.made_count
+            if this.settings.verify:
+                c.counters.elaborated_verified += decoded.made_count
+            return .Ok(decoded)
+        if status == S_REFUSED:
+            code := r.str()
+            msg := r.str()
+            span := Coordinator::read_fault_span(this, req, mod_idx_by_hash, &mut r)
+            let mut out = writer()
+            out.u8(BUILD_REFUSED)
+            out.str(code)
+            out.str(msg)
+            write_span(&span, &mut out)
+            let counters = replace(&mut c.counters, Counters {})
+            counters.write(&mut out)
+            return .Err(out.bytes)
+        .Err(Coordinator::decode_stop(this, req, mod_idx_by_hash, status, &mut r, &errors))
+
+    fn decode_stop(
+        this: *mut Coordinator,
+        req: &BuildRequest,
+        mod_idx_by_hash: &Map[Hash128, u32],
+        status: u8,
+        r: &mut Reader,
+        errors: &List[List[u8]],
+    ) -> List[u8]:
+        let mut tag = status
+        let mut code = ""
+        let mut msg = ""
+        let mut inner_span = (SPAN_NONE, 0u32, 0u32, [])
+        if status == S_BUG:
+            tag = STOP_BUG
+            msg = r.str()
+        else if status == S_UNWRITTEN:
+            tag = STOP_UNWRITTEN
+            msg = r.str()
+        else if status == S_LIMIT:
+            tag = STOP_EMIT_LIMIT
+            code = r.str()
+            msg = r.str()
+        else:
+            idx := usize(r.u32())
+            if idx >= errors.len():
+                return Coordinator::finish_stop(
+                    this,
+                    STOP_BUG,
+                    "",
+                    "the coordinator collect result does not read",
+                    (SPAN_NONE, 0, 0, []),
+                    (SPAN_NONE, 0, 0, []),
+                )
+            let mut sr = reader(errors[idx].clone())
+            inner_st := sr.u8()
+            if inner_st == S_BUG:
+                tag = STOP_BUG
+                msg = sr.str()
+            else if inner_st == S_UNWRITTEN:
+                tag = STOP_UNWRITTEN
+                msg = sr.str()
+            else if inner_st == S_LIMIT:
+                tag = STOP_EMIT_LIMIT
+                code = sr.str()
+                msg = sr.str()
+            else:
+                tag = STOP_BUG
+                msg = "an owned body failed"
+            inner_span = Coordinator::read_fault_span(this, req, mod_idx_by_hash, &mut sr)
+        outer_span := Coordinator::read_fault_span(this, req, mod_idx_by_hash, r)
+        chosen := if inner_span._0 != SPAN_NONE: inner_span else: outer_span
+        Coordinator::finish_stop(this, tag, code, msg, chosen, (SPAN_NONE, 0, 0, []))
+
+    fn read_fault_span(
+        this: *mut Coordinator,
+        req: &BuildRequest,
+        mod_idx_by_hash: &Map[Hash128, u32],
+        r: &mut Reader,
+    ) -> (u8, u32, u32, List[u8]):
+        let mut paths = this.paths
+        let .Some(table) = read_path_table(r, &mut *paths) else:
+            return (SPAN_NONE, 0, 0, [])
+        row := r.u32()
+        if row == NONE:
+            return (SPAN_NONE, 0, 0, [])
+        let .Some(item) = table.get(usize(row)) else:
+            return (SPAN_NONE, 0, 0, [])
+        derived := r.u8() != 0
+        node := r.u32()
+        let (mut pool, mut host) = (this.pool, this.host)
+        resolve_span(&mut *pool, &mut *paths, &mut *host, req, mod_idx_by_hash, item, derived, node)
+
+    fn finish_stop(
+        this: *mut Coordinator,
+        tag: u8,
+        code: string,
+        msg: string,
+        primary: (u8, u32, u32, List[u8]),
+        layout_span: (u8, u32, u32, List[u8]),
+    ) -> List[u8]:
+        let mut c = this
+        let mut out = writer()
+        out.u8(BUILD_STOP)
+        out.u8(tag)
+        out.str(code)
+        out.str(msg)
+        write_span(&primary, &mut out)
+        write_span(&layout_span, &mut out)
+        let counters = replace(&mut c.counters, Counters {})
+        counters.write(&mut out)
+        out.bytes
+
+    fn decode_collected_result(
+        &mut self,
+        r: &mut Reader,
+        held: &List[(u32, BlobRef)],
+        has_price: bool,
+        moved: bool,
+    ) -> DecodedCollected?:
+        file := r.blob()
+        let mut paths = self.paths
+        t := read_path_table(r, &mut *paths)?
+        let mut instances: List[InstRow] = []
+        for _ in 0..r.count():
+            item := t.get(usize(r.u32()))?
+            o_row := r.u32()
+            origin_item := if o_row == NONE: NONE else: t.get(usize(o_row))?
+            origin_derived := r.u8() != 0
+            origin_node := r.u32()
+            body := r.u32()
+            instances.push(InstRow { item, origin_item, origin_derived, origin_node, body })
+        inits := [for _ in 0..r.count() => r.hash()]
+        providers := r.u8()
+        let mut made_idx: List[usize] = []
+        let mut bodies: List[BodySlot] = []
+        placeholder := BlobRef { blob: NONE, tir_hash: ZERO, kind: 0, inst_len: 0 }
+        for k in 0..r.count():
+            first := usize(r.u32())
+            if first >= instances.len():
+                return .None
+            tag := r.u8()
+            if tag == 0:
+                item := instances[first].item
+                let .Some(bref) = self.item_blobs.get(&item) else:
+                    return .None
+                bodies.push(BodySlot { first, blob: bref.clone(), own_item: item })
+            else if tag == 1:
+                made_idx.push(k)
+                bodies.push(BodySlot { first, blob: placeholder.clone(), own_item: NONE })
+            else if tag == 2:
+                h_idx := usize(r.u32())
+                let .Some((_, bref)) = held.get(h_idx) else:
+                    return .None
+                bodies.push(BodySlot { first, blob: bref.clone(), own_item: NONE })
+            else:
+                return .None
+        for k in &made_idx:
+            if !forward_deep_rows(self.host, r):
+                return .None
+            wire := r.blob()
+            bref := self.put_blob(&wire)?
+            bodies[*k].blob = bref
+        let cuts = if has_price: [for _ in 0..r.count() => r.u32()] else: []
+        if !r.ok():
+            return .None
+        .Some(
+            DecodedCollected {
+                file,
+                instances,
+                bodies,
+                inits,
+                providers,
+                cuts,
+                moved,
+                made_count: made_idx.len(),
+            },
+        )
 
     fn recollect(
         this: *mut Coordinator,
@@ -1579,48 +2313,6 @@ impl Coordinator:
         let held = replace(&mut given.held, [])
         let errors = replace(&mut given.errors, [])
         (result_bytes, result_blob, held, errors)
-
-    # Packages the final response for Rust `collect_stage.rs`.
-    fn finish_collect(
-        this: *mut Coordinator,
-        result: List[u8],
-        result_blob: u32,
-        held: List[(u32, BlobRef)],
-        errors: List[List[u8]],
-        moved: bool,
-    ) -> List[u8]:
-        let mut c = this
-        let mut out = writer()
-        out.u8(if moved: 1 else: 0)
-        out.str(replace(&mut c.own_error, ""))
-        if result_blob != NONE:
-            out.u8(1)
-            out.u32(result_blob)
-        else:
-            out.u8(0)
-            out.take_blob(result)
-        let mut tables = table_writer()
-        let mut body_w = writer()
-        body_w.len(held.len())
-        for (def, b) in &held:
-            body_w.u32(tables.def(&*this.paths, def))
-            body_w.u32(b.blob)
-            body_w.u8(b.kind)
-            body_w.u32(b.inst_len)
-        body_w.len(this.item_blobs.len())
-        for (def, b) in &this.item_blobs:
-            body_w.u32(tables.def(&*this.paths, *def))
-            body_w.u32(b.blob)
-            body_w.u8(b.kind)
-            body_w.u32(b.inst_len)
-        tables.write(&*this.paths, &mut out)
-        out.append(body_w.bytes)
-        out.len(errors.len())
-        for err in errors:
-            out.take_blob(err)
-        let counters = replace(&mut c.counters, Counters {})
-        counters.write(&mut out)
-        out.bytes
 
     # Answers a collection-internal `c_*` question in-process directly over
     # `q_bytes[q_from..q_end)` with zero request copy.
@@ -2015,6 +2707,7 @@ impl Coordinator:
         found := cr.u8() != 0
         let mut hit: (BlobRef, List[u8])? = .None
         if found:
+            self.ensure_decls()
             scans := cr.blob()
             reads := cr.blob()
             n_bodies := cr.count()
@@ -2040,7 +2733,7 @@ impl Coordinator:
             given.noted = .Later
             w.u8(0)
             return .Some(())
-        let verify = if !given.again: self.needs_stored_verify(def, body.blob) else: false
+        let verify = if !given.again: self.needs_stored_verify(def) else: false
         if !given.again && self.settings.verify_hits:
             given.last_written = byte_slice(asked, asked_from, asked_end)
             given.noted = .Later
@@ -2095,6 +2788,7 @@ impl Coordinator:
             [self.paths.hash(def)]
         else:
             []
+        self.ensure_decls()
         let mut host = self.host
         match self.verifier.reads_with_decls(&mut *host, &own_paths, &named, raw_reads):
             .Some(kept) =>
@@ -2110,19 +2804,10 @@ impl Coordinator:
             .None => pass
         .Some(body_ref)
 
-    fn needs_stored_verify(&mut self, def: u32, blob: u32) -> bool:
+    fn needs_stored_verify(&mut self, def: u32) -> bool:
         armed := self.settings.verify_stored
         if !armed && !self.settings.verify_hits && !self.settings.verify:
             return false
-        if armed:
-            let mut tables = table_writer()
-            row := tables.def(&*self.paths, def)
-            let mut req = writer()
-            tables.write(&*self.paths, &mut req)
-            req.u32(row)
-            req.u32(blob)
-            let mut host = self.host
-            _ := host.ask("check_stored", &req.bytes)
         verifies := (
             self.settings.verify_hits
             || (self.settings.verify && !is_std_path(&*self.paths, def))
@@ -2159,6 +2844,28 @@ impl Coordinator:
         kind := r.u8()
         inst_len := r.u32()
         if r.ok(): .Some(BlobRef { blob, tir_hash: th, kind, inst_len }) else: .None
+
+# Skips one `Place` record written by `pkg.layout.shown.write_layout`.
+fn skip_place(r: &mut Reader) -> void:
+    _ := r.u32()
+    _ := r.u32()
+    for _ in 0..r.count():
+        _ := r.u32()
+        _ := r.u8()
+    if r.u8() != 0:
+        _ := r.u32()
+        _ := r.u8()
+        _ := r.u64()
+        _ := r.u64()
+
+fn write_span(span: &(u8, u32, u32, List[u8]), out: &mut Writer) -> void:
+    let (kind, mod_idx, node, slot) = span
+    out.u8(kind)
+    if kind == SPAN_DECL:
+        out.blob(slot)
+    else if kind == SPAN_NODE:
+        out.u32(mod_idx)
+        out.u32(node)
 
 # Validates that `bytes[from..from+len]` holds `member_count` summary blobs
 # whose exclusive-copy flags match `bodies_len`, with zero copying.

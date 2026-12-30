@@ -8,7 +8,7 @@ use hd_driver::{Executor, Goal, Host, Packages, build, build_packages};
 use hd_project::MemorySources;
 
 /// The tags of the types that `blob` names, whose tables start it
-/// (`crates/hd_driver/src/tables.rs`).
+/// (`selfhost/src/types/wire.hd`).
 fn type_tags(blob: &[u8]) -> Vec<u8> {
     let mut r = Reader::new(blob);
     for _ in 0..r.count() {

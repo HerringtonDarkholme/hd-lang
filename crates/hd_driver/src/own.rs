@@ -1,21 +1,21 @@
 //! Thin Rust host support for the back half (`selfhost/src/program/`):
 //! - opaque cross-worker byte tables (effects, settled summaries, shared
-//!   inliner copies, and deep type rows),
-//! - owned body arena (`kept::Blobs` / `kept::KeptBody`),
+//!   inliner copies, declaration deep hashes, and deep type rows),
+//! - zero-copy wire path-hash / type-hash readers (no Rust `PathTable`),
+//! - owned body arena (`kept::Blobs`),
 //! - settings fingerprint, body-declaration digest, and test hooks.
 //!
-//! All bottom-up walks, red-green cache verification, recollection, and
-//! component ownership orchestration live in `selfhost/src/program/coordinator.hd`,
-//! `red_green.hd`, and `job.hd`.
+//! All bottom-up walks, red-green cache verification, recollection,
+//! declaration fingerprinting, fixture discovery, link packaging, and
+//! component ownership orchestration live in `selfhost/src/program/`.
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
-use crate::tables::Tables;
 use crate::tir::{NONE, u32_of};
 use hd_base::append::AppendVec;
 use hd_base::wire::Reader;
-use hd_base::{DefId, Hash128, HashMap, HashSet, StableHasher};
+use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher};
 use hd_cache::EntryKind;
 
 use super::{Env, LazyBody, ProgramTables, Run, lock};
@@ -23,6 +23,131 @@ use super::{Env, LazyBody, ProgramTables, Run, lock};
 pub(super) mod kept;
 #[cfg(feature = "testing")]
 pub(crate) mod test_hooks;
+
+/// The tag of a type that a stage names by the hash of its row (`TAG_HASHED`).
+const HASHED_TYPE_TAG: u8 = 29;
+
+/// The stable hash of segment `seg` of `kind` under `parent` (`Hash128(0)` for
+/// a package root), matching `Paths.under` in `selfhost/src/types/intern.hd`.
+#[must_use]
+pub(crate) fn child_path_hash(parent: Hash128, kind: u8, seg: &str) -> Hash128 {
+    let mut h = StableHasher::new("path");
+    h.hash(parent);
+    h.u8(kind);
+    h.str(seg);
+    h.finish()
+}
+
+/// The stable path hash of dotted module path `pkg.mod.sub`.
+#[must_use]
+pub(crate) fn module_path_hash(module: &str) -> Hash128 {
+    let mut segs = module.split('.');
+    let mut h = child_path_hash(Hash128(0), 0, segs.next().unwrap_or(""));
+    for seg in segs {
+        h = child_path_hash(h, 1, seg);
+    }
+    h
+}
+
+/// The stable path hash of item `name` inside module `module_hash`.
+#[must_use]
+pub(crate) fn item_path_hash(module_hash: Hash128, name: &str) -> Hash128 {
+    child_path_hash(module_hash, 2, name)
+}
+
+/// The stable path hash of module `module_hash`'s top-level initializer.
+#[must_use]
+pub(crate) fn init_path_hash(module_hash: Hash128) -> Hash128 {
+    child_path_hash(item_path_hash(module_hash, "init"), 6, "init")
+}
+
+/// The stable hashes of the paths of the wire tables `r` starts at, reading
+/// nothing past them and interning nothing. `None` when a row is malformed.
+pub(crate) fn read_path_hashes(r: &mut Reader<'_>) -> Option<Vec<Hash128>> {
+    let count = r.count();
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let parent = r.u32();
+        let kind = r.u8();
+        if kind >= 8 {
+            return None;
+        }
+        let seg = r.str();
+        let parent = if parent == NONE {
+            Hash128(0)
+        } else {
+            *out.get(parent as usize)?
+        };
+        out.push(child_path_hash(parent, kind, seg));
+    }
+    r.ok().then_some(out)
+}
+
+/// For each path row in the wire tables `r` starts at, the stable path hash of
+/// its declaring module (itself for a package or module node, else its parent's
+/// declaring module). `None` when malformed.
+#[cfg(all(feature = "fixtures", feature = "testing"))]
+pub(crate) fn read_path_module_hashes(r: &mut Reader<'_>) -> Option<Vec<Hash128>> {
+    let count = r.count();
+    let mut hashes = Vec::with_capacity(count);
+    let mut mods = Vec::with_capacity(count);
+    for _ in 0..count {
+        let parent = r.u32();
+        let kind = r.u8();
+        if kind >= 8 {
+            return None;
+        }
+        let seg = r.str();
+        let (parent_hash, parent_mod) = if parent == NONE {
+            (Hash128(0), Hash128(0))
+        } else {
+            let idx = parent as usize;
+            (*hashes.get(idx)?, *mods.get(idx)?)
+        };
+        let h = child_path_hash(parent_hash, kind, seg);
+        let m = if kind <= 1 { h } else { parent_mod };
+        hashes.push(h);
+        mods.push(m);
+    }
+    r.ok().then_some(mods)
+}
+
+/// Skips the symbols and types sections of a wire `Tables` header.
+pub(crate) fn skip_syms_and_tys(r: &mut Reader<'_>) -> Option<()> {
+    for _ in 0..r.count() {
+        r.blob();
+    }
+    for _ in 0..r.count() {
+        r.u8();
+        let words = r.count();
+        r.skip(words.checked_mul(4)?);
+    }
+    r.ok().then_some(())
+}
+
+/// The hashes that the wire tables `r` starts at name deep types by, interning
+/// nothing; `None` when malformed or cut short.
+pub(crate) fn type_hashes(r: &mut Reader<'_>) -> Option<Vec<Hash128>> {
+    for _ in 0..r.count() {
+        r.u32();
+        r.u8();
+        r.blob();
+    }
+    for _ in 0..r.count() {
+        r.blob();
+    }
+    let mut out = Vec::new();
+    for _ in 0..r.count() {
+        let tag = r.u8();
+        let n = r.count();
+        if tag == HASHED_TYPE_TAG && n == 4 {
+            out.push(r.hash());
+        } else {
+            r.skip(n.checked_mul(4)?);
+        }
+    }
+    r.ok().then_some(out)
+}
 
 thread_local! {
     /// What a checked count report names the program being built by: a
@@ -160,9 +285,8 @@ pub(super) struct SharedBackHalf {
     pub(super) effects: Mutex<HashMap<Hash128, Arc<[u8]>>>,
     pub(super) summaries: Mutex<HashMap<Hash128, SummarySlots>>,
     pub(super) copies: OpaqueCopies,
-    /// Settled non-generic item bodies (`DefId -> KeptBody`) populated by the
-    /// coordinator after each `collect` or `own_roots`.
-    pub(super) owned_items: Mutex<HashMap<DefId, Arc<kept::KeptBody>>>,
+    /// Non-generic owned item `BlobId`s keyed by item path hash, for `c_owned`.
+    pub(super) owned_items: Mutex<HashMap<Hash128, u32>>,
 }
 
 impl SharedBackHalf {
@@ -177,22 +301,17 @@ impl SharedBackHalf {
 }
 
 impl Env<'_> {
-    /// Whether `item` is a root of the entry that only the entry calls:
+    /// Whether `item_hash` is a root of the entry that only the entry calls:
     /// `main`, or a test case.
-    pub(super) fn entry_root(&self, item: DefId) -> bool {
+    pub(super) fn entry_root(&self, item_hash: Hash128) -> bool {
         self.run
             .entry_roots
             .get()
-            .is_some_and(|roots| roots.contains(&item))
+            .is_some_and(|roots| roots.contains(&item_hash))
     }
 }
 
 impl Run<'_> {
-    /// The body table's entry for `def`.
-    pub(super) fn lazy_body<'p>(&self, p: &'p ProgramTables, def: DefId) -> Option<&'p LazyBody> {
-        p.body_entry(self.paths.hash(hd_base::PathId::from_raw(def.raw())), def)
-    }
-
     /// Runs `f` with the passes' view of the program.
     pub(super) fn with_env<T>(&self, p: &ProgramTables, f: impl FnOnce(&Env<'_>) -> T) -> T {
         f(&Env { run: self, p })
@@ -209,12 +328,18 @@ impl Run<'_> {
     }
 
     /// The digest of the declarations checked body `lazy`'s stored tables
-    /// name, each by its deep hash (`unit_decls::Decls::rows`), once per run.
-    pub(super) fn body_decls(&self, p: &ProgramTables, lazy: &LazyBody) -> Option<Hash128> {
+    /// name, each by its deep hash (`p.decls`), once per run.
+    pub(super) fn body_decls(p: &ProgramTables, lazy: &LazyBody) -> Option<Hash128> {
         *lazy.decls.get_or_init(|| {
             let (_, entry, at) = lazy.wire.as_ref()?;
-            let paths = crate::tir::body::path_hashes(entry.get(at.clone())?)?;
-            let rows = self.decls(p).rows(paths);
+            let mut paths = crate::tir::body::path_hashes(entry.get(at.clone())?)?;
+            paths.sort_stable_by_key(|h| h.0);
+            paths.dedup();
+            let decls = p.decls.get();
+            let rows: Vec<(Hash128, Hash128)> = paths
+                .into_iter()
+                .filter_map(|path| Some((path, *decls?.get(&path)?)))
+                .collect();
             let mut k = StableHasher::new("body-declarations-v1");
             k.len(rows.len());
             for (path, deep) in rows {
@@ -269,7 +394,7 @@ impl Run<'_> {
         let Some(tables) = wire.get(8..) else {
             return false;
         };
-        let Some(mut stack) = Tables::hashes(&mut Reader::new(tables)) else {
+        let Some(mut stack) = type_hashes(&mut Reader::new(tables)) else {
             return false;
         };
         let mut seen = HashSet::default();
@@ -280,7 +405,7 @@ impl Run<'_> {
             let Some(row) = self.deep_take(hash) else {
                 return false;
             };
-            let Some(nested) = Tables::hashes(&mut Reader::new(&row)) else {
+            let Some(nested) = type_hashes(&mut Reader::new(&row)) else {
                 return false;
             };
             stack.extend(nested);
@@ -290,7 +415,7 @@ impl Run<'_> {
 }
 
 impl ProgramTables {
-    /// Notes an ownership/cache verification error for `Collect` to fail with.
+    /// Notes an ownership/cache/host-protocol error for the back half to fail with.
     pub(super) fn note_own_error(&self, text: String) {
         lock(&self.bodies.own_error).get_or_insert(text);
     }

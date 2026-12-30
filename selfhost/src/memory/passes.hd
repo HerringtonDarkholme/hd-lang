@@ -1,6 +1,6 @@
 ## What a function's convention settles, in the order that the passes need: what it
 ## owns decides which reads borrow, what ends and which captures move, so what each
-## closure's environment is; those decide which locals' bytes stay as they are, and
+## closure's environment is; what is left counts, unless it lives on another's count; those decide which locals' bytes stay as they are, and
 ## those which reads copy nothing and where a value is
 ## built. Cost: each pass once, linear in the body.
 use pkg.emit.facts.{Facts, facts}
@@ -11,6 +11,8 @@ use pkg.memory.built
 use pkg.memory.environments
 use pkg.memory.homes
 use pkg.memory.homes.{IN_HOME, holds_blocks}
+use pkg.memory.lent
+use pkg.memory.lent.Links
 use pkg.memory.reads
 use pkg.memory.verify
 use pkg.tir.body.{Body, STORED_IN}
@@ -21,9 +23,11 @@ pub fn run(
     cx: &mut Cx,
     b: &mut Body,
     functions: &List[Convention],
+    links: &Links,
 ) -> Result[(Facts, bool), string]:
     closures := borrows.run(cx, b, functions)?
     environments.run(cx, b, functions, closures)?
+    lent.run(cx, b, links)
     let mut f = facts(b)
     blocks := holds_blocks(cx, b)
     let mut kept: Map[(u32, u32), bool] = {}
@@ -41,12 +45,14 @@ pub fn run(
     .Ok((f, blocks))
 
 ## What is wrong with `b` after [`run`], `.None` for nothing.
-pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
+pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention], links: &Links) -> string?:
     let mut wrong = verify.check(cx, b)
     if wrong.is_none():
         wrong = environments.check(cx, b, functions)
     if wrong.is_none():
         wrong = borrows.check(cx, b, functions)
+    if wrong.is_none():
+        wrong = lent.check(cx, b, links)
     if wrong.is_none():
         wrong = verify.filled(cx, b, functions)
     wrong
@@ -89,16 +95,16 @@ tests:
         b.a[usize(enters)] = b.sub_root[0]
         (b, l, read, end)
 
-    fn lent(lends: u64, framed: bool) -> List[Convention]:
+    fn lending(lends: u64, framed: bool) -> List[Convention]:
         [Convention { sub: 0, lends, framed, by_type: !framed }]
 
     it("a parameter in memory that its caller lends is read where it lies, and copied nowhere"):
         let (mut cx, wide) = types()
         let (mut b, l, read, end) = looks(wide, fn(d, _l): d.eat(d.make(u32(STRING))))
-        functions := lent(1, false)
-        let (f, blocks) = run(&mut cx, &mut b, &functions).unwrap()
+        functions := lending(1, false)
+        let (f, blocks) = run(&mut cx, &mut b, &functions, &Links {}).unwrap()
         assert(blocks)
-        assert_equal(check(&mut cx, &b, &functions), .None)
+        assert_equal(check(&mut cx, &b, &functions, &Links {}), .None)
         assert_equal(b.b[usize(read)], READ_BORROW | READ_IN_PLACE)
         assert_equal(b.tags[usize(end)], LOAN_END)
         assert_equal(&b.storage, &[(0, l, GIVEN)])
@@ -110,9 +116,9 @@ tests:
     it("one that it owns is read there too, with a count that ends"):
         let (mut cx, wide) = types()
         let (mut b, l, read, end) = looks(wide, fn(d, _l): d.eat(d.make(u32(STRING))))
-        functions := lent(0, false)
-        _ := run(&mut cx, &mut b, &functions).unwrap()
-        assert_equal(check(&mut cx, &b, &functions), .None)
+        functions := lending(0, false)
+        _ := run(&mut cx, &mut b, &functions, &Links {}).unwrap()
+        assert_equal(check(&mut cx, &b, &functions, &Links {}), .None)
         assert_equal(b.b[usize(read)], READ_COPY | READ_IN_PLACE)
         assert_equal(b.tags[usize(end)], DROP)
         assert_equal(&b.exit_drops, &[(0, l)])
@@ -122,18 +128,18 @@ tests:
         writes := fn(d: &mut Draft, l: u32) -> void:
             d.put(l, [], d.make(d.b.body.local_ty[usize(l)]))
         let (mut b, _, read, end) = looks(wide, writes)
-        functions := lent(1, false)
-        _ := run(&mut cx, &mut b, &functions).unwrap()
-        assert_equal(check(&mut cx, &b, &functions), .None)
+        functions := lending(1, false)
+        _ := run(&mut cx, &mut b, &functions, &Links {}).unwrap()
+        assert_equal(check(&mut cx, &b, &functions, &Links {}), .None)
         assert_equal(b.b[usize(read)], READ_COPY)
         assert_equal(b.tags[usize(end)], DROP)
         b.b[usize(read)] |= READ_IN_PLACE
-        assert(check(&mut cx, &b, &functions).is_some())
+        assert(check(&mut cx, &b, &functions, &Links {}).is_some())
         # And a lent one that the function ends after all.
         let (mut b, l, _, _) = looks(wide, fn(_d, _l): pass)
-        _ := run(&mut cx, &mut b, &functions).unwrap()
+        _ := run(&mut cx, &mut b, &functions, &Links {}).unwrap()
         b.exit_drops.push((0, l))
         assert_equal(
-            check(&mut cx, &b, &functions),
+            check(&mut cx, &b, &functions, &Links {}),
             .Some("function 0 drops \$$l at its end and holds no count of it"),
         )

@@ -1,27 +1,100 @@
 //! Thin host answer dispatcher for the `opt` and `code` stages
-//! (`selfhost/src/program/`): immutable program/body lookups, opaque cache and
-//! blob primitives, shared cross-worker byte tables, and coordinator
-//! `par_opt_batch` dispatch.
+//! (`selfhost/src/program/`): hash-keyed immutable program/body lookups,
+//! opaque cache and blob primitives, shared cross-worker byte tables, and
+//! coordinator dispatch (`par_opt_batch`, `link_programs`, `set_decls`,
+//! `set_entry_roots`, `blobs_paths`, `render_own`, `note_prices`).
+//!
+//! Every wire opcode, flag, and tag in [`back_op`] mirrors
+//! `selfhost/src/program/protocol.hd` verbatim and is verified by
+//! `tests/unit/back.rs` so both sides cannot drift. Any unknown request,
+//! coordinator-only request from a worker, or malformed payload records a
+//! stage bug and stops the run rather than silently answering empty.
 //!
 //! No red-green verification, recollection, summary semantics, or read-set
 //! tracking lives here: hd records and verifies all read rows itself
 //! (`selfhost/src/program/red_green.hd`).
+//!
+//! Cost: O(1) dispatch per request, zero `PathTable` interning, and batched
+//! parallel `par_map` for cache fetches, cache puts, and body path-hash
+//! extraction.
 
 use std::sync::Arc;
 
-use crate::tables::Tables;
+use crate::own::{SummarySlots, init_path_hash, read_path_hashes, skip_syms_and_tys};
 use crate::tir::{NONE, u32_of};
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, PathId, SliceSort as _};
+use hd_base::{Hash128, HashMap, HashSet, ModuleId, SliceSort as _, StableHasher, UnitId};
 use hd_cache::EntryKind;
 
-use super::own::SummarySlots;
 use super::{Env, LazyBody, lock};
 
-/// `EntryKind` wire tags shared with `selfhost/src/program/coordinator.hd`.
-const KIND_OWNED: u8 = 0;
-const KIND_EFFECTS: u8 = 1;
-const KIND_COLLECTED: u8 = 2;
+macro_rules! back_protocol_ops {
+    (
+        u8 { $( $(#[$m8:meta])* $n8:ident = $v8:expr, )* }
+        u32 { $( $(#[$m32:meta])* $n32:ident = $v32:expr, )* }
+    ) => {
+        /// Shared wire constants for the back half (`opt` + `code` stages),
+        /// mirrored verbatim in `selfhost/src/program/protocol.hd`,
+        /// `selfhost/src/link/host.hd`, and `selfhost/src/link/program.hd`.
+        #[allow(dead_code)]
+        pub mod back_op {
+            $( $(#[$m8])* pub const $n8: u8 = $v8; )*
+            $( $(#[$m32])* pub const $n32: u32 = $v32; )*
+
+            /// Complete list of shared `u8` back-half protocol constants for
+            /// drift tests (`tests/unit/back.rs`).
+            #[cfg(feature = "testing")]
+            pub const ALL_U8: &[(&str, u8)] = &[ $( (stringify!($n8), $n8), )* ];
+
+            /// Complete list of shared `u32` back-half protocol constants for
+            /// drift tests (`tests/unit/back.rs`).
+            #[cfg(feature = "testing")]
+            pub const ALL_U32: &[(&str, u32)] = &[ $( (stringify!($n32), $n32), )* ];
+        }
+    };
+}
+
+back_protocol_ops! {
+    u8 {
+        // Optimizer / coordinator job opcodes (`pkg.program.job`).
+        JOB_OWN = 1, JOB_PRICE = 4, JOB_COLLECT = 5, JOB_SITES = 9,
+        JOB_LAYOUTS = 12, JOB_FINGERPRINTS = 15, JOB_DEEP = 16, JOB_REACH = 18,
+        JOB_COORDINATOR_BUILD = 22,
+
+        // `hd_cache::EntryKind` wire tags for back-half `cache_*` calls.
+        KIND_OWNED = 0, KIND_EFFECTS = 1, KIND_COLLECTED = 2, KIND_DECLS = 3, KIND_LINK = 4,
+
+        // `cache_get` flags bits.
+        CG_COUNTED_PAR = 1, CG_DEV_SUMMARY_BLOB = 2, CG_OMIT_FACTS = 4, CG_REL_SCANS_BLOB = 8,
+
+        // Back-half build goal tags (`JOB_COORDINATOR_BUILD`).
+        GOAL_FIXTURE = 0, GOAL_PROGRAM = 1, GOAL_REPL_SINGLE = 2, GOAL_SCENARIO = 3,
+        GOAL_TESTS = 4, GOAL_REPL_JOINED = 5, GOAL_ENGINE = 6,
+
+        // Top-level status tags of a `JOB_COORDINATOR_BUILD` reply.
+        BUILD_OK = 0, BUILD_REFUSED = 1, BUILD_STOP = 2,
+
+        // Stop reason tags in `BUILD_STOP` and `Stage.stopped`.
+        STOP_BUG = 1, STOP_REFUSED = 2, STOP_LIMIT = 3, STOP_UNWRITTEN = 5,
+        STOP_EMIT_BUG = 6, STOP_LINK_BUG = 7, STOP_EMIT_LIMIT = 8, STOP_EMIT_VECTOR = 9,
+
+        // Source-span resolution tags in `BUILD_REFUSED` / `BUILD_STOP`.
+        SPAN_NONE = 0, SPAN_DECL = 1, SPAN_NODE = 2,
+
+        // Link host question tags (`pkg.link.host`, trailing byte of request).
+        LH_PARTS = 1, LH_GET = 2, LH_PUT = 3, LH_EMIT = 4, LH_REQUEST = 5,
+        LH_KEEP = 6, LH_INNER = 7, LH_ASKED = 8, LH_MADE = 9, LH_KEEP_MADE = 10,
+
+        // Link refusal reason tags (`pkg.link.program` / `pkg.link.units`).
+        WHY_EMITTER = 0, WHY_LINKER = 1, WHY_LIMIT = 2, WHY_VECTOR = 3,
+    }
+    u32 {
+        // Link job and emitter request versions and flags (`pkg.link.program`).
+        LINK_JOB_VERSION = 4, LINK_REQUEST_VERSION = 25,
+        LINK_OPEN = 1, LINK_TOOLS = 2, LINK_AUDITS = 4, LINK_INPUT = 8,
+        LINK_NATIVE = 16, LINK_STORES = 32, LINK_COMPARES = 64,
+    }
+}
 
 /// One word, a bit for each of `bits` in order.
 pub(super) fn flags(bits: &[bool]) -> u32 {
@@ -54,9 +127,11 @@ impl<'a> Question<'a> {
 
 fn entry_kind(tag: u8) -> Option<EntryKind> {
     match tag {
-        KIND_OWNED => Some(EntryKind::Owned),
-        KIND_EFFECTS => Some(EntryKind::Effects),
-        KIND_COLLECTED => Some(EntryKind::Collected),
+        back_op::KIND_OWNED => Some(EntryKind::Owned),
+        back_op::KIND_EFFECTS => Some(EntryKind::Effects),
+        back_op::KIND_COLLECTED => Some(EntryKind::Collected),
+        back_op::KIND_DECLS => Some(EntryKind::Decls),
+        back_op::KIND_LINK => Some(EntryKind::Link),
         _ => None,
     }
 }
@@ -65,120 +140,380 @@ fn optional_hash(v: Option<u64>) -> Hash128 {
     Hash128(v.map_or(0, |v| 1 << 64 | u128::from(v)))
 }
 
+const WORKER_KINDS: &[&str] = &[
+    "deep_take",
+    "deep_put",
+    "blob_put",
+    "blob_get",
+    "blob_outline",
+    "cache_get",
+    "cache_put",
+    "cache_count",
+    "raw_facts",
+    "summary_hashes",
+    "effects_get",
+    "effects_put",
+    "copies_get",
+    "copies_put",
+    "copies_cycle",
+    "copies_reads",
+    "own_summaries",
+    "note_error",
+    "section",
+    "docs",
+    "sections",
+    "body",
+    "body_raw",
+    "guards",
+    "loan",
+    "sole_caller",
+    "constant",
+    "sources",
+    "item",
+    "untyped",
+    "impls",
+    "plans",
+    "c_owned",
+    "start",
+    "c_hosts",
+    "c_build",
+    "c_sections",
+];
+
+const COORD_KINDS: &[&str] = &[
+    "par_opt_batch",
+    "set_summaries",
+    "set_decls",
+    "set_entry_roots",
+    "blobs_paths",
+    "link_programs",
+    "render_own",
+    "note_prices",
+];
+
+fn validate_kind(kind: &str, is_coordinator: bool) -> Result<(), String> {
+    if WORKER_KINDS.contains(&kind) {
+        return Ok(());
+    }
+    if COORD_KINDS.contains(&kind) {
+        return if is_coordinator {
+            Ok(())
+        } else {
+            Err(format!(
+                "a back-half worker sent coordinator-only host request `{kind}`"
+            ))
+        };
+    }
+    Err(format!(
+        "the back-half stage sent an unknown host request `{kind}`"
+    ))
+}
+
+/// Validates a raw back-half host request framing and opcode permission without
+/// requiring a live build (`tests/unit/back.rs`).
+#[cfg(feature = "testing")]
+pub fn probe_back_request(request: &[u8], is_coordinator: bool) -> Result<(), String> {
+    let asked = Question::read(request)
+        .ok_or_else(|| "the back-half stage sent an unreadable host request".to_owned())?;
+    validate_kind(asked.kind, is_coordinator)
+}
+
 impl Env<'_> {
-    /// Answers a worker or linker question.
+    /// Answers a worker or linker question, recording a stage bug on any
+    /// unknown, unauthorized, or malformed request.
     pub(super) fn worker_answer(&self, asked: Question<'_>) -> Vec<u8> {
-        self.dispatch_answer(asked, false).unwrap_or_default()
+        self.dispatch_or_note(asked, false)
     }
 
     /// Answers a coordinator question (includes `par_opt_batch`,
-    /// `set_summaries`, `render_own`).
+    /// `set_summaries`, `set_decls`, `set_entry_roots`, `blobs_paths`,
+    /// `link_programs`, `render_own`, `note_prices`).
     pub(super) fn coordinator_answer(&self, asked: Question<'_>) -> Vec<u8> {
-        self.dispatch_answer(asked, true).unwrap_or_default()
+        self.dispatch_or_note(asked, true)
     }
 
-    fn dispatch_answer(&self, asked: Question<'_>, is_coordinator: bool) -> Option<Vec<u8>> {
+    fn dispatch_or_note(&self, asked: Question<'_>, is_coordinator: bool) -> Vec<u8> {
+        if let Err(msg) = validate_kind(asked.kind, is_coordinator) {
+            self.p.note_own_error(msg);
+            return Vec::new();
+        }
+        if let Some(reply) = self.dispatch_answer(asked) {
+            reply
+        } else {
+            self.p.note_own_error(format!(
+                "the back-half stage sent a malformed `{}` host request",
+                asked.kind
+            ));
+            Vec::new()
+        }
+    }
+
+    fn dispatch_answer(&self, asked: Question<'_>) -> Option<Vec<u8>> {
         let bytes = asked.bytes;
         match asked.kind {
-            // Raw-binary (no leading tables header) primitives.
-            "deep_take" => {
-                let mut r = Reader::new(bytes);
-                let hash = r.hash();
-                return r
-                    .ok()
-                    .then(|| self.run.deep_take(hash).map_or_default(|b| b.to_vec()));
-            }
-            "deep_put" => {
-                self.run.deep_put(&mut Reader::new(bytes))?;
+            "note_error" => {
+                self.p
+                    .note_own_error(str::from_utf8(bytes).ok()?.to_owned());
                 return Some(Vec::new());
             }
-            "blob_put" => return self.blob_put(bytes),
-            "blob_get" => return self.blob_get(bytes),
-            "blob_outline" => return self.blob_outline(bytes),
+            "link_programs" => return self.link_programs(bytes),
             "cache_get" => return self.cache_get(bytes),
             "cache_put" => return self.cache_put(bytes),
-            "cache_count" => return self.cache_count(bytes),
-            "raw_facts" => return self.raw_facts_answer(bytes),
-            "summary_hashes" => return self.summary_hashes_answer(bytes),
-            "effects_get" => return self.effects_get(bytes),
-            "effects_put" => return self.effects_put(bytes),
-            "copies_get" => return self.copies_get(bytes),
-            "copies_put" => return self.copies_put(bytes),
-            "copies_cycle" => return self.copies_cycle(bytes),
-            "copies_reads" => return self.copies_reads(bytes),
-            "own_summaries" => return self.own_summaries_answer(bytes),
-            "set_summaries" if is_coordinator => return self.set_summaries(bytes),
-            "par_opt_batch" if is_coordinator => return self.par_batch_answer(bytes),
-            "note_error" => {
-                if let Ok(msg) = str::from_utf8(bytes) {
-                    self.p.note_own_error(msg.to_owned());
-                }
-                return Some(Vec::new());
-            }
-            "check_stored" => return self.check_stored_answer(bytes),
-            "render_own" if is_coordinator => return self.render_own_answer(bytes),
             _ => {}
         }
 
-        // Table-prefixed queries.
-        let r = &mut Reader::new(bytes);
-        let t = self.run.tables(r)?;
+        let mut r = Reader::new(bytes);
         let mut w = Writer::default();
         match asked.kind {
-            "start" => self.rows(&mut w, |rows| self.start(rows)),
+            "deep_take" => {
+                let hash = r.hash();
+                return (r.ok() && r.at_end())
+                    .then(|| self.run.deep_take(hash).map_or_default(|b| b.to_vec()));
+            }
+            "deep_put" => self.run.deep_put(&mut r)?,
+            "blob_put" => self.blob_put(&mut r, &mut w),
+            "blob_get" => {
+                for _ in 0..r.count() {
+                    match self.run.blobs.get(r.u32()) {
+                        Some(blob) => w.blob(&blob),
+                        None => w.u32(0),
+                    }
+                }
+            }
+            "blob_outline" => {
+                let blob = self.run.blobs.get(r.u32())?;
+                return (r.ok() && r.at_end()).then(|| {
+                    crate::tir::body::outline_bytes(&blob)
+                        .unwrap_or_default()
+                        .to_vec()
+                });
+            }
+            "blobs_paths" => self.blobs_paths(&mut r, &mut w)?,
+            "cache_count" => {
+                let (kind, hits, misses) = (entry_kind(r.u8())?, r.u32(), r.u32());
+                if !r.ok() || !r.at_end() {
+                    return None;
+                }
+                for _ in 0..hits {
+                    self.run.count_lookup(kind, true);
+                }
+                for _ in 0..misses {
+                    self.run.count_lookup(kind, false);
+                }
+            }
+            "raw_facts" => self.raw_facts_answer(&mut r, &mut w),
+            "summary_hashes" => {
+                let sums = lock(&self.p.back.summaries);
+                let has = self.run.gates.optimized;
+                for _ in 0..r.count() {
+                    let (kind, id) = (r.u8(), r.hash());
+                    w.u8(u8::from(has));
+                    if has {
+                        w.hash(sums.get(&id).map_or(Hash128(0), |s| s.hash(kind)));
+                    }
+                }
+            }
+            "effects_get" => {
+                let map = lock(&self.p.back.effects);
+                for _ in 0..r.count() {
+                    if let Some(b) = opt(map.get(&r.hash()), &mut w) {
+                        w.blob(b);
+                    }
+                }
+            }
+            "effects_put" => {
+                let pairs: Vec<_> = (0..r.count())
+                    .map(|_| (r.hash(), Arc::<[u8]>::from(r.blob())))
+                    .collect();
+                if !r.ok() || !r.at_end() {
+                    return None;
+                }
+                let mut map = lock(&self.p.back.effects);
+                for (id, b) in pairs {
+                    map.entry(id).or_insert(b);
+                }
+            }
+            "copies_get" => {
+                if let Some((place, cycle, has_reads, payload)) =
+                    opt(self.p.back.copies.get(r.hash()), &mut w)
+                {
+                    w.u8(u8::from(has_reads));
+                    w.u32(place);
+                    w.u32(cycle);
+                    w.blob(payload);
+                }
+            }
+            "copies_put" => {
+                let (id, reads) = (r.hash(), r.blob());
+                let cycle =
+                    (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect::<Vec<_>>());
+                let payload = r.blob();
+                if !r.ok() || !r.at_end() {
+                    return None;
+                }
+                w.u32(self.p.back.copies.put(id, reads, cycle.as_deref(), payload));
+            }
+            "copies_cycle" => {
+                let cycle = r.u32();
+                let ids: Vec<Hash128> = (0..r.count()).map(|_| r.hash()).collect();
+                w.u32(self.p.back.copies.on_cycle(cycle, &ids));
+            }
+            "copies_reads" => {
+                for _ in 0..r.count() {
+                    w.blob(self.p.back.copies.reads_of(r.u32()).unwrap_or_default());
+                }
+            }
+            "own_summaries" => self.own_summaries_answer(&mut r, &mut w),
+            "set_summaries" => self.set_summaries(&mut r)?,
+            "par_opt_batch" => {
+                let jobs: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
+                if !r.ok() || !r.at_end() {
+                    return None;
+                }
+                let answers = self.par_opt_batch(&jobs);
+                w.len_of(&answers);
+                for ans in answers {
+                    w.blob(&ans);
+                }
+            }
+            "set_decls" => {
+                let count = r.count();
+                let mut map = HashMap::default();
+                map.reserve(count);
+                for _ in 0..count {
+                    let path = r.hash();
+                    map.insert(path, r.hash());
+                }
+                if !r.ok() || !r.at_end() {
+                    return None;
+                }
+                let _ = self.p.decls.set(map);
+            }
+            "set_entry_roots" => {
+                let count = r.count();
+                let mut roots = HashSet::default();
+                roots.reserve(count);
+                for _ in 0..count {
+                    roots.insert(r.hash());
+                }
+                if !r.ok() || !r.at_end() {
+                    return None;
+                }
+                let _ = self.run.entry_roots.set(roots);
+            }
+            "render_own" => {
+                let (item, sub, blob_id, view) = (
+                    r.str(),
+                    u16::try_from(r.u32()).unwrap_or(u16::MAX),
+                    r.u32(),
+                    r.str(),
+                );
+                if !r.ok() || !r.at_end() {
+                    return None;
+                }
+                if let Some(blob) = self.run.blobs.get(blob_id) {
+                    self.run.render_own(self.p, item, sub, &blob, view);
+                }
+            }
+            "note_prices" => self.note_prices(&mut r)?,
+
+            // Hash-keyed program queries (no `Tables` header, no `PathTable`).
             "section" => w.blob(self.p.items.section(r.u32())?),
             "docs" => w.blob(self.p.items.docs(r.u32())?),
-            "impls" => self.impls_of(r, &t, &mut w)?,
-            "plans" => self.plans_of(r, &t, &mut w)?,
-            "item" => self.items_answer(false, r, &t, &mut w)?,
-            "untyped" => self.items_answer(true, r, &t, &mut w)?,
-            "body" => self.body_answer(t.def(r.u32())?, &mut w),
-            "guards" => self.guards_answer(t.def(r.u32())?, &mut w),
-            "loan" => self.loan_answer(t.def(r.u32())?, &mut w),
-            "sole_caller" => {
-                let def = t.def(r.u32())?;
-                let id = self.path_of(def);
-                let caller = self.unique_caller(id);
-                self.write_def(caller.unwrap_or(DefId::NONE), &mut w);
+            "sections" => {
+                for _ in 0..r.count() {
+                    w.blob(self.p.items.section(r.u32())?);
+                }
             }
-            "constant" => self.constant_answer(t.def(r.u32())?, &mut w),
+            "body" => self.body_answer(r.hash(), r.hash(), &mut w),
+            "body_raw" => {
+                let wire = self
+                    .p
+                    .body_entry(r.hash(), r.hash())
+                    .and_then(|b| Some(b.code()?.1));
+                w.blob(wire.unwrap_or_default());
+            }
+            "guards" => self.guards_answer(r.hash(), r.hash(), &mut w),
+            "loan" => self.loan_answer(r.hash(), r.hash(), &mut w),
+            "sole_caller" => {
+                if let Some((_, caller_bytes)) = opt(self.unique_caller(r.hash()), &mut w) {
+                    w.blob(caller_bytes);
+                }
+            }
+            "constant" => self.constant_answer(r.hash(), r.hash(), &mut w),
             "sources" => {
                 for _ in 0..r.count() {
-                    self.write_source(t.def(r.u32())?, &mut w);
+                    self.write_source(r.hash(), r.hash(), &mut w);
                 }
             }
-            "c_hosts" => w.blob(self.run.host_owners()),
-            "c_build" => w.u64(self.build_id()),
-            "c_sections" => {
-                let numbers: Vec<u32> = self.p.items.listed().map(|(n, _)| n).collect();
-                w.len_of(&numbers);
-                for n in numbers {
-                    w.u32(n);
+            "item" => self.items_answer(false, &mut r, &mut w)?,
+            "untyped" => self.items_answer(true, &mut r, &mut w)?,
+            "impls" => self.impls_of(&mut r, &mut w),
+            "plans" => {
+                for _ in 0..r.count() {
+                    if let Some(plan) = opt(self.run.tuple_plan(r.hash(), r.hash()), &mut w) {
+                        w.blob(&plan);
+                    }
                 }
             }
-            "c_owned" => {
-                let def = t.def(r.u32())?;
-                let kept = lock(&self.p.back.owned_items).get(&def).cloned();
-                let body = kept
-                    .as_ref()
-                    .and_then(|k| self.run.kept_body(self.p, k).map(|b| b.outline().to_vec()));
-                w.u32(0);
-                w.blob(body.as_deref().unwrap_or_default());
+            "c_owned" => self.c_owned_answer(&mut r, &mut w)?,
+
+            // Empty-tables-prefixed queries from `selfhost/src/{mono,emit}/`.
+            "start" | "c_hosts" | "c_build" | "c_sections" => {
+                if r.u32() != 0 || r.u32() != 0 || r.u32() != 0 {
+                    return None;
+                }
+                match asked.kind {
+                    "start" => self.write_start(&mut w),
+                    "c_hosts" => w.blob(self.run.host_owners()),
+                    "c_build" => w.u64(self.build_id()),
+                    "c_sections" => {
+                        let numbers: Vec<u32> = self.p.items.listed().map(|(n, _)| n).collect();
+                        w.len_of(&numbers);
+                        for n in numbers {
+                            w.u32(n);
+                        }
+                    }
+                    _ => return None,
+                }
             }
             _ => return None,
         }
-        r.ok().then_some(w.bytes)
+        (r.ok() && r.at_end()).then_some(w.bytes)
     }
 
-    pub(super) fn write_def(&self, def: DefId, w: &mut Writer) {
-        let mut tables = self.run.blank();
-        let row = tables.def(def);
-        tables.write(w);
-        w.u32(row);
+    fn c_owned_answer(&self, r: &mut Reader<'_>, w: &mut Writer) -> Option<()> {
+        let hashes = read_path_hashes(r)?;
+        skip_syms_and_tys(r)?;
+        let def_hash = *hashes.get(r.u32() as usize)?;
+        let blob_id = lock(&self.p.back.owned_items).get(&def_hash).copied();
+        w.u32(0);
+        if let Some(id) = blob_id
+            && let Some(blob) = self.run.blobs.get(id)
+            && let Some(outline) = crate::tir::body::outline_bytes(&blob)
+        {
+            w.blob(outline);
+        } else {
+            w.u32(0);
+        }
+        Some(())
     }
 
-    fn path_of(&self, def: DefId) -> Hash128 {
-        self.run.paths.hash(PathId::from_raw(def.raw()))
+    /// What the build says once (`pkg.mono.asked.read_start`).
+    fn write_start(&self, w: &mut Writer) {
+        let run = self.run;
+        // Leading empty tables header expected by `pkg.mono.asked.read_start`.
+        w.u32(0);
+        w.u32(0);
+        w.u32(0);
+        w.u8(u8::from(run.checked()));
+        w.u8(u8::from(run.report()));
+        w.len_of(&run.table.roots);
+        for (root, package) in run.table.roots.iter().zip(&run.table.packages) {
+            w.str(root);
+            w.str(&hd_project::package_ident(package));
+        }
+        w.u8(u8::from(run.single_file));
     }
 
     fn passes_loan(&self, b: &LazyBody, id: Hash128) -> bool {
@@ -188,28 +523,29 @@ impl Env<'_> {
     }
 
     fn forwards(&self, body: &LazyBody, id: Hash128) -> Option<u32> {
-        let (m, ..) = body.wire.as_ref()?;
-        self.run.body_facts(*m)?.returned.get(&id).copied()
+        self.run
+            .body_facts(body.wire.as_ref()?.0)?
+            .returned
+            .get(&id)
+            .copied()
     }
 
-    fn unique_caller(&self, id: Hash128) -> Option<DefId> {
+    fn unique_caller(&self, id: Hash128) -> Option<(Hash128, &[u8])> {
         let m = self.p.bodies.all.get(&id)?.wire.as_ref()?.0;
         if usize::from(self.run.table.modules[m].package) + 1 == self.run.table.packages.len() {
             return None;
         }
-        self.run.body_facts(m)?.callers.get(&id).copied()
+        let (hash, bytes) = self.run.body_facts(m)?.callers.get(&id)?;
+        Some((*hash, bytes))
     }
 
-    fn body_answer(&self, def: DefId, w: &mut Writer) {
+    fn body_answer(&self, def_hash: Hash128, mod_hash: Hash128, w: &mut Writer) {
         let run = self.run;
-        let lazy = run.lazy_body(self.p, def);
-        let record = !run.is_std_def(def) && lazy.is_some();
-        let code = lazy.and_then(|b| {
-            let (m, bytes) = b.code()?;
-            Some((b, m, bytes))
-        });
+        let lazy = self.p.body_entry(def_hash, mod_hash);
+        let record = !run.is_std_mod_hash(mod_hash) && lazy.is_some();
+        let code = lazy.and_then(|b| Some((b, b.code()?)));
         w.u8(u8::from(code.is_some()) | (u8::from(record) << 1));
-        let Some((b, m, bytes)) = code else {
+        let Some((b, (m, bytes))) = code else {
             return;
         };
         run.count_read(b);
@@ -221,63 +557,56 @@ impl Env<'_> {
             | u8::from(run.checked()) << 1
             | u8::from(b.step.is_some()) << 2);
         if let Some(step) = &b.step {
-            self.write_def(step.item, w);
+            w.str(&step.module);
+            w.u32(step.start);
             w.u32(step.insts.start);
             w.u32(step.insts.end);
         }
         w.blob(bytes);
     }
 
-    fn guards_answer(&self, def: DefId, w: &mut Writer) {
-        let Some(body) = self.run.lazy_body(self.p, def) else {
+    fn guards_answer(&self, def_hash: Hash128, mod_hash: Hash128, w: &mut Writer) {
+        let Some(body) = self.p.body_entry(def_hash, mod_hash) else {
             w.u8(1);
             return;
         };
-        let id = self.path_of(def);
-        let passes = self.passes_loan(body, id);
-        let record = !self.run.is_std_def(def);
-        w.u8(u8::from(passes) | (u8::from(record) << 1));
+        let passes = self.passes_loan(body, def_hash);
+        w.u8(u8::from(passes) | (u8::from(!self.run.is_std_mod_hash(mod_hash)) << 1));
     }
 
-    fn loan_answer(&self, def: DefId, w: &mut Writer) {
-        let Some(body) = self.run.lazy_body(self.p, def) else {
+    fn loan_answer(&self, def_hash: Hash128, mod_hash: Hash128, w: &mut Writer) {
+        let Some(body) = self.p.body_entry(def_hash, mod_hash) else {
             w.u8(0);
             w.u32(NONE);
             return;
         };
-        let id = self.path_of(def);
-        let param = self.forwards(body, id);
-        w.u8(u8::from(!self.run.is_std_def(def)));
-        w.u32(param.unwrap_or(NONE));
+        w.u8(u8::from(!self.run.is_std_mod_hash(mod_hash)));
+        w.u32(self.forwards(body, def_hash).unwrap_or(NONE));
     }
 
-    fn constant_answer(&self, def: DefId, w: &mut Writer) {
+    fn constant_answer(&self, def_hash: Hash128, mod_hash: Hash128, w: &mut Writer) {
         let run = self.run;
-        let Some(m) = run.item_module(def).map(hd_base::ModuleId::idx) else {
+        let Some(m) = run
+            .module_by_hash
+            .get(&mod_hash)
+            .copied()
+            .map(ModuleId::idx)
+        else {
             w.u8(0);
-            self.write_def(DefId::NONE, w);
             return;
         };
-        let names = &run.paths;
-        let path = &run.table.modules[m].path;
-        let init = crate::check::init::default_body_def(names, names.item(path, "init"), "init");
         let Some((constants, digest)) = run.body_facts(m).map(|f| &f.constants) else {
             w.u8(0);
-            self.write_def(DefId::NONE, w);
             return;
         };
         let non_std_mod = usize::from(run.table.modules[m].package) + 1 != run.table.packages.len();
-        let is_const = constants.contains(&def);
-        let init_body = if is_const && !run.is_std_def(init) {
-            self.p.body_entry(self.path_of(init), init)
-        } else {
-            None
-        };
-        let bits = u8::from(non_std_mod)
+        let is_const = constants.contains(&def_hash);
+        let init_body = (is_const && non_std_mod)
+            .then(|| self.p.body_entry(init_path_hash(mod_hash), mod_hash))
+            .flatten();
+        w.u8(u8::from(non_std_mod)
             | (u8::from(is_const) << 1)
-            | (u8::from(init_body.is_some()) << 2);
-        w.u8(bits);
-        self.write_def(init, w);
+            | (u8::from(init_body.is_some()) << 2));
         if non_std_mod {
             w.hash(*digest);
         }
@@ -286,25 +615,17 @@ impl Env<'_> {
         }
     }
 
-    fn items_answer(
-        &self,
-        untyped: bool,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Writer,
-    ) -> Option<()> {
-        let defs: Vec<DefId> = (0..r.count())
-            .map(|_| t.def(r.u32()))
-            .collect::<Option<_>>()?;
-        for def in defs {
+    fn items_answer(&self, untyped: bool, r: &mut Reader<'_>, w: &mut Writer) -> Option<()> {
+        for _ in 0..r.count() {
+            let (def_hash, mod_hash) = (r.hash(), r.hash());
+            let body = self.p.body_entry(def_hash, mod_hash);
             if untyped {
-                let body = self.run.lazy_body(self.p, def);
-                let code = body.and_then(|body| Some((body, body.code()?.1)));
-                let record = code.is_some() && !self.run.is_std_def(def);
+                let code = body.and_then(|b| Some((b, b.code()?.1)));
+                let record = code.is_some() && !self.run.is_std_mod_hash(mod_hash);
                 let bits = [
                     false,
                     false,
-                    self.init_suspends(def),
+                    self.init_suspends(def_hash, mod_hash),
                     code.is_some(),
                     false,
                     false,
@@ -317,23 +638,17 @@ impl Env<'_> {
                     w.blob(bytes);
                 }
             } else {
-                let section = self.p.items.module_section(def);
-                let held = self
-                    .run
-                    .scenario_hold_target()
-                    .is_some_and(|(h, _)| h == def);
-                let fetched = (self.run.lazy_body(self.p, def))
-                    .and_then(|b| b.wire.as_ref())
-                    .is_some_and(|(m, ..)| {
-                        self.run.fetched[usize::from(self.run.table.modules[*m].package)]
-                    });
+                let section = self.p.items.module_section(mod_hash);
+                let fetched = body.and_then(|b| b.wire.as_ref()).is_some_and(|(m, ..)| {
+                    self.run.fetched[usize::from(self.run.table.modules[*m].package)]
+                });
                 let bits = [
                     section.is_some(),
-                    self.has_body(def),
+                    body.is_some_and(LazyBody::present),
                     false,
                     false,
-                    held,
-                    self.entry_root(def),
+                    self.run.scenario_hold_hash == Some(def_hash),
+                    self.entry_root(def_hash),
                     fetched,
                 ];
                 w.u8(u8::try_from(flags(&bits)).ok()?);
@@ -345,58 +660,50 @@ impl Env<'_> {
         Some(())
     }
 
-    fn impls_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Writer) -> Option<()> {
-        let mut units = Vec::new();
-        let start = r.at_end();
-        while !r.at_end() {
-            let module = self.run.item_module(t.def(r.u32())?);
-            units.extend(module.map(|m| self.run.table.modules[m.idx()].unit));
-        }
+    fn impls_of(&self, r: &mut Reader<'_>, w: &mut Writer) {
+        let count = r.count();
+        let mut units: Vec<UnitId> = (0..count)
+            .filter_map(|_| {
+                let m = self.run.module_by_hash.get(&r.hash())?;
+                Some(self.run.table.modules[m.idx()].unit)
+            })
+            .collect();
         let table = &self.run.table;
-        let sections =
-            |id: hd_base::UnitId| self.p.items.sections_of(id, &table.units[id.idx()].modules);
-        if start {
-            let reaches = |id| {
+        let sections = |id: UnitId| self.p.items.sections_of(id, &table.units[id.idx()].modules);
+        if count == 0 {
+            units.extend((table.units.iter()).map(|u| u.id).filter(|&id| {
                 sections(id)
                     .into_iter()
-                    .any(|number| self.p.items.reaches_out(number))
-            };
-            units.extend((table.units.iter()).map(|u| u.id).filter(|&id| reaches(id)));
+                    .any(|n| self.p.items.reaches_out(n))
+            }));
         }
         units.sort_stable_by_key(|u| u.idx());
         units.dedup();
-        let names = &self.run.paths;
-        self.rows(w, |rows| {
-            rows.count(units.len());
-            for id in units {
-                rows.count(id.idx());
-                let modules = &table.units[id.idx()].modules;
-                rows.count(modules.len());
-                for module in modules {
-                    let path = names.module(&table.modules[module.idx()].path);
-                    rows.def(DefId::from_raw(path.raw()));
-                }
-                rows.column(&sections(id));
+        w.len_of(&units);
+        for id in units {
+            w.u32(u32_of(id.idx()));
+            let modules = &table.units[id.idx()].modules;
+            w.len_of(modules);
+            for module in modules {
+                w.str(&table.modules[module.idx()].path);
             }
-            Some(())
-        })
-    }
-
-    fn plans_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Writer) -> Option<()> {
-        while !r.at_end() {
-            if let Some(plan) = opt(self.run.tuple_plan(t.def(r.u32())?), w) {
-                w.blob(&plan);
+            let secs = sections(id);
+            w.len_of(&secs);
+            for s in secs {
+                w.u32(s);
             }
         }
-        Some(())
     }
 
-    /// Where item `def`'s checked body is from (`pkg.program.stored.read_source_entry`).
-    pub(crate) fn write_source(&self, def: DefId, w: &mut Writer) {
+    /// Where item `(def_hash, mod_hash)`'s checked body is from
+    /// (`pkg.program.stored.read_source_entry`).
+    fn write_source(&self, def_hash: Hash128, mod_hash: Hash128, w: &mut Writer) {
         let run = self.run;
-        let entry = self.entry_root(def);
-        let body = run.lazy_body(self.p, def);
-        let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
+        let entry = self.entry_root(def_hash);
+        let source = self
+            .p
+            .body_entry(def_hash, mod_hash)
+            .and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
         let Some(((module, entry_bytes, at), hash)) = source else {
             w.u8(u8::from(entry) << 2);
             return;
@@ -408,70 +715,55 @@ impl Env<'_> {
         w.u8(u8::try_from(flags(&bits)).unwrap_or_default());
         w.hash(hash);
         if views {
-            let mut shown = hd_base::StableHasher::new("shown-body");
+            let mut shown = StableHasher::new("shown-body");
             shown.bytes(entry_bytes.get(at.clone()).unwrap_or_default());
             w.hash(shown.finish());
         }
     }
 
-    fn blob_put(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let mut w = Writer::default();
+    fn blob_put(&self, r: &mut Reader<'_>, w: &mut Writer) {
         for _ in 0..r.count() {
             let wire = r.blob();
-            if let Some((kind, len)) = crate::tir::body::outline(wire) {
-                let hash = crate::tir::body::tir_hash(wire);
-                let id = self.run.blobs.put_made(wire.into());
-                w.u8(1);
-                w.u32(id);
-                w.hash(hash);
+            if let Some((kind, len)) = opt(crate::tir::body::outline(wire), w) {
+                w.u32(self.run.blobs.put_made(wire.into()));
+                w.hash(crate::tir::body::tir_hash(wire));
                 w.u8(kind as u8);
                 w.u32(u32_of(len));
-            } else {
-                w.u8(0);
             }
         }
-        r.ok().then_some(w.bytes)
     }
 
-    fn blob_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let mut w = Writer::default();
-        for _ in 0..r.count() {
-            let id = r.u32();
-            match self.run.blobs.get(id) {
-                Some(blob) => w.blob(&blob),
-                None => w.u32(0),
-            }
-        }
-        r.ok().then_some(w.bytes)
-    }
-
-    fn blob_outline(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let id = r.u32();
-        if !r.ok() {
+    fn blobs_paths(&self, r: &mut Reader<'_>, w: &mut Writer) -> Option<()> {
+        let ids: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+        if !r.ok() || !r.at_end() {
             return None;
         }
-        let blob = self.run.blobs.get(id)?;
-        Some(
-            crate::tir::body::outline_bytes(&blob)
+        let found: Vec<Vec<Hash128>> = crate::sched::par_map(&ids, |&id| {
+            self.run
+                .blobs
+                .get(id)
+                .and_then(|b| crate::tir::body::path_hashes(&b))
                 .unwrap_or_default()
-                .to_vec(),
-        )
+        });
+        for paths in found {
+            w.len_of(&paths);
+            for p in paths {
+                w.hash(p);
+            }
+        }
+        Some(())
     }
 
     fn cache_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         let mut r = Reader::new(bytes);
-        let kind_tag = r.u8();
-        let flags = r.u8();
-        let counted_par = flags & 1 != 0;
-        let dev_summary_blob = flags & 2 != 0;
-        let omit_facts = flags & 4 != 0;
-        let rel_scans_blob = flags & 8 != 0;
+        let (kind_tag, cg_flags) = (r.u8(), r.u8());
+        let counted_par = cg_flags & back_op::CG_COUNTED_PAR != 0;
+        let dev_summary_blob = cg_flags & back_op::CG_DEV_SUMMARY_BLOB != 0;
+        let omit_facts = cg_flags & back_op::CG_OMIT_FACTS != 0;
+        let rel_scans_blob = cg_flags & back_op::CG_REL_SCANS_BLOB != 0;
         let kind = entry_kind(kind_tag)?;
         let keys: Vec<Hash128> = (0..r.count()).map(|_| r.hash()).collect();
-        if !r.ok() {
+        if !r.ok() || !r.at_end() {
             return None;
         }
         let fetch_one = |&key: &Hash128| {
@@ -489,34 +781,34 @@ impl Env<'_> {
         let mut w = Writer::default();
         for sections in found {
             match kind_tag {
-                KIND_OWNED => {
+                back_op::KIND_OWNED => {
                     let Some(sections) = sections.filter(|s| s.len() >= 2) else {
                         w.u8(0);
                         continue;
                     };
-                    let mut bodies = Vec::with_capacity(sections.len() - 2);
-                    let mut valid = true;
-                    for sec in &sections[2..] {
-                        let Some((bkind, inst_len)) = crate::tir::body::outline(sec) else {
-                            valid = false;
-                            break;
-                        };
-                        let th = crate::tir::body::tir_hash(sec);
-                        let deep_ok = self.run.has_deep_wire(sec);
-                        let blob_id = self.run.blobs.put_stored(sec.clone());
-                        bodies.push((blob_id, th, bkind as u8, u32_of(inst_len), deep_ok));
-                    }
-                    if !valid {
+                    let Some(bodies) = sections[2..]
+                        .iter()
+                        .map(|sec| {
+                            let (bkind, inst_len) = crate::tir::body::outline(sec)?;
+                            Some((
+                                self.run.blobs.put_stored(sec.clone()),
+                                crate::tir::body::tir_hash(sec),
+                                bkind as u8,
+                                u32_of(inst_len),
+                                self.run.has_deep_wire(sec),
+                            ))
+                        })
+                        .collect::<Option<Vec<_>>>()
+                    else {
                         w.u8(0);
                         continue;
-                    }
+                    };
                     if dev_summary_blob {
                         // Dev entry `told` is `[facts_blob][summary_blob]`; keep
                         // `summary_blob` in Rust's `Blobs` arena so scans bytes
                         // never cross Worker Wasm or `par_opt_batch`.
                         let mut tr = Reader::new(&sections[0]);
-                        let facts = tr.blob();
-                        let summary = tr.blob();
+                        let (facts, summary) = (tr.blob(), tr.blob());
                         if !tr.ok() || !tr.at_end() {
                             w.u8(0);
                             continue;
@@ -524,10 +816,9 @@ impl Env<'_> {
                         let has_copy = summary
                             .get(..4)
                             .is_some_and(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) != 0);
-                        let summary_id = self.run.blobs.put_made(summary.into());
                         w.u8(1);
                         w.blob(if omit_facts { &[] } else { facts });
-                        w.u32(summary_id);
+                        w.u32(self.run.blobs.put_made(summary.into()));
                         w.u8(u8::from(has_copy));
                         w.blob(&sections[1]);
                     } else if rel_scans_blob {
@@ -535,44 +826,12 @@ impl Env<'_> {
                         // `Summary` blobs (`[excl, fields, lent, view, takes,
                         // scans]`). Keep `scans` in Rust's `Blobs` arena so
                         // `own_round` never copies scans bytes into Coordinator.
-                        let mut tr = Reader::new(&sections[0]);
-                        let mut compact = Writer::default();
-                        let mut ok = true;
-                        while tr.ok() && !tr.at_end() {
-                            let sum = tr.blob();
-                            let mut sr = Reader::new(sum);
-                            let excl = sr.blob();
-                            let fields = sr.blob();
-                            let lent = sr.blob();
-                            let view = sr.blob();
-                            let takes = sr.blob();
-                            let scans = sr.blob();
-                            if !sr.ok() || !sr.at_end() {
-                                ok = false;
-                                break;
-                            }
-                            let scans_id = if scans.is_empty() {
-                                NONE
-                            } else {
-                                self.run.blobs.put_made(scans.into())
-                            };
-                            let start = compact.bytes.len();
-                            compact.u32(0);
-                            compact.blob(excl);
-                            compact.blob(fields);
-                            compact.blob(lent);
-                            compact.blob(view);
-                            compact.blob(takes);
-                            compact.u32(scans_id);
-                            let len = u32_of(compact.bytes.len() - start - 4);
-                            compact.bytes[start..start + 4].copy_from_slice(&len.to_le_bytes());
-                        }
-                        if !ok || !tr.ok() {
+                        let Some(compact) = self.compact_rel_told(&sections[0]) else {
                             w.u8(0);
                             continue;
-                        }
+                        };
                         w.u8(1);
-                        w.blob(&compact.bytes);
+                        w.blob(&compact);
                         w.blob(&sections[1]);
                     } else {
                         w.u8(1);
@@ -588,19 +847,20 @@ impl Env<'_> {
                         w.u8(u8::from(deep_ok));
                     }
                 }
-                KIND_EFFECTS => {
-                    let Some(sections) = sections.filter(|s| s.len() == 3) else {
-                        w.u8(0);
-                        continue;
+                back_op::KIND_EFFECTS | back_op::KIND_DECLS => {
+                    let want = if kind_tag == back_op::KIND_DECLS {
+                        1
+                    } else {
+                        3
                     };
-                    w.u8(1);
-                    for sec in sections {
-                        w.blob(&sec);
+                    if let Some(sections) = opt(sections.filter(|s| s.len() == want), &mut w) {
+                        for sec in sections {
+                            w.blob(&sec);
+                        }
                     }
                 }
-                KIND_COLLECTED => {
-                    let Some(sections) = sections.filter(|s| s.len() == 3) else {
-                        w.u8(0);
+                back_op::KIND_COLLECTED => {
+                    let Some(sections) = opt(sections.filter(|s| s.len() == 3), &mut w) else {
                         continue;
                     };
                     // Keep `result` and full `steps` in Rust's `Blobs` arena:
@@ -613,18 +873,43 @@ impl Env<'_> {
                     } else {
                         NONE
                     };
-                    let result_blob = self.run.blobs.put_stored(sections[2].clone());
-                    w.u8(1);
                     w.blob(if dev_summary_blob { &[] } else { &sections[0] });
                     w.blob(&steps[..head_len]);
                     w.u32(u32_of(steps.len()));
                     w.u32(steps_blob);
-                    w.u32(result_blob);
+                    w.u32(self.run.blobs.put_stored(sections[2].clone()));
                 }
                 _ => w.u8(0),
             }
         }
         Some(w.bytes)
+    }
+
+    fn compact_rel_told(&self, told: &[u8]) -> Option<Vec<u8>> {
+        let mut tr = Reader::new(told);
+        let mut compact = Writer::default();
+        while tr.ok() && !tr.at_end() {
+            let mut sr = Reader::new(tr.blob());
+            let parts = [sr.blob(), sr.blob(), sr.blob(), sr.blob(), sr.blob()];
+            let scans = sr.blob();
+            if !sr.ok() || !sr.at_end() {
+                return None;
+            }
+            let scans_id = if scans.is_empty() {
+                NONE
+            } else {
+                self.run.blobs.put_made(scans.into())
+            };
+            let start = compact.bytes.len();
+            compact.u32(0);
+            for p in parts {
+                compact.blob(p);
+            }
+            compact.u32(scans_id);
+            let len = u32_of(compact.bytes.len() - start - 4);
+            compact.bytes[start..start + 4].copy_from_slice(&len.to_le_bytes());
+        }
+        tr.ok().then_some(compact.bytes)
     }
 
     fn cache_put(&self, bytes: &[u8]) -> Option<Vec<u8>> {
@@ -633,30 +918,29 @@ impl Env<'_> {
         let kind = entry_kind(kind_tag)?;
         let count = r.count();
         match kind_tag {
-            KIND_OWNED => {
-                let mut entries = Vec::with_capacity(count);
-                for _ in 0..count {
-                    let key = r.hash();
-                    let told = r.blob();
-                    let reads = r.blob();
-                    let blobs: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-                    entries.push((key, told, reads, blobs));
-                }
-                if !r.ok() {
+            back_op::KIND_OWNED => {
+                let entries: Vec<_> = (0..count)
+                    .map(|_| {
+                        (
+                            r.hash(),
+                            r.blob(),
+                            r.blob(),
+                            (0..r.count()).map(|_| r.u32()).collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect();
+                if !r.ok() || !r.at_end() {
                     return None;
                 }
                 let put_one = |(key, told, reads, blob_ids): &(Hash128, &[u8], &[u8], Vec<u32>)| {
-                    let held: Option<Vec<_>> =
-                        blob_ids.iter().map(|&id| self.run.blobs.get(id)).collect();
-                    let Some(held) = held else {
+                    let Some(held): Option<Vec<_>> =
+                        blob_ids.iter().map(|&id| self.run.blobs.get(id)).collect()
+                    else {
                         return;
                     };
                     let mut secs: Vec<&[u8]> = Vec::with_capacity(2 + held.len());
-                    secs.push(told);
-                    secs.push(reads);
-                    for b in &held {
-                        secs.push(b);
-                    }
+                    secs.extend([*told, *reads]);
+                    secs.extend(held.iter().map(|b| &**b));
                     self.run.put(EntryKind::Owned, *key, &secs);
                 };
                 if entries.len() > 1 {
@@ -666,374 +950,162 @@ impl Env<'_> {
                         put_one(e);
                     }
                 }
+                Some(Vec::new())
             }
-            KIND_EFFECTS | KIND_COLLECTED => {
-                let mut entries = Vec::with_capacity(count);
-                for _ in 0..count {
-                    let key = r.hash();
-                    let secs: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
-                    entries.push((key, secs));
-                }
-                if !r.ok() {
+            back_op::KIND_EFFECTS | back_op::KIND_COLLECTED | back_op::KIND_DECLS => {
+                let entries: Vec<_> = (0..count)
+                    .map(|_| {
+                        (
+                            r.hash(),
+                            (0..r.count()).map(|_| r.blob()).collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect();
+                if !r.ok() || !r.at_end() {
                     return None;
                 }
                 let mut out = Writer::default();
                 for (key, secs) in &entries {
                     self.run.put(kind, *key, secs);
-                    if kind_tag == KIND_COLLECTED && secs.len() == 3 {
+                    if kind_tag == back_op::KIND_COLLECTED && secs.len() == 3 {
                         out.u32(self.run.blobs.put_made(secs[2].into()));
                     }
                 }
-                return Some(out.bytes);
+                Some(out.bytes)
             }
-            _ => return None,
+            _ => None,
         }
-        Some(Vec::new())
     }
 
-    fn cache_count(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let kind = entry_kind(r.u8())?;
-        let hits = r.u32();
-        let misses = r.u32();
-        if !r.ok() {
-            return None;
-        }
-        for _ in 0..hits {
-            self.run.count_lookup(kind, true);
-        }
-        for _ in 0..misses {
-            self.run.count_lookup(kind, false);
-        }
-        Some(Vec::new())
-    }
-
-    fn raw_facts_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let mut w = Writer::default();
-        let mut decls_map = None;
+    fn raw_facts_answer(&self, r: &mut Reader<'_>, w: &mut Writer) {
         for _ in 0..r.count() {
-            let kind = r.u8();
-            let id = r.hash();
-            match kind {
+            let (kind, id) = (r.u8(), r.hash());
+            let found = match kind {
                 // R_RETURN_LOAN
-                4 => match self.p.bodies.all.get(&id) {
-                    Some(b) => {
-                        w.u8(1);
-                        w.hash(optional_hash(self.forwards(b, id).map(u64::from)));
-                    }
-                    None => w.u8(0),
-                },
+                4 => self
+                    .p
+                    .bodies
+                    .all
+                    .get(&id)
+                    .map(|b| optional_hash(self.forwards(b, id).map(u64::from))),
                 // R_BODY
-                5 => match self.p.bodies.all.get(&id).and_then(LazyBody::tir_hash) {
-                    Some(h) => {
-                        w.u8(1);
-                        w.hash(h);
-                    }
-                    None => w.u8(0),
-                },
+                5 => self.p.bodies.all.get(&id).and_then(LazyBody::tir_hash),
                 // R_CONSTANTS
-                6 => {
-                    let digest = self
-                        .p
-                        .bodies
-                        .all
-                        .get(&id)
-                        .and_then(|b| b.wire.as_ref())
-                        .and_then(|(m, ..)| self.run.body_facts(*m))
-                        .map(|f| f.constants.1);
-                    match digest {
-                        Some(h) => {
-                            w.u8(1);
-                            w.hash(h);
-                        }
-                        None => w.u8(0),
-                    }
-                }
+                6 => self
+                    .p
+                    .bodies
+                    .all
+                    .get(&id)
+                    .and_then(|b| b.wire.as_ref())
+                    .and_then(|(m, ..)| self.run.body_facts(*m))
+                    .map(|f| f.constants.1),
                 // R_CALLER
-                7 => {
-                    let ans = self.unique_caller(id).map_or_default(|c| self.path_of(c));
-                    w.u8(1);
-                    w.hash(ans);
-                }
+                7 => Some(self.unique_caller(id).map_or_default(|(h, _)| h)),
                 // R_DECL
-                8 => {
-                    let decls = *decls_map.get_or_insert_with(|| self.run.decls(self.p).deep());
-                    match decls.get(&id) {
-                        Some(&h) => {
-                            w.u8(1);
-                            w.hash(h);
-                        }
-                        None => w.u8(0),
-                    }
-                }
+                8 => self.p.decls.get().and_then(|d| d.get(&id).copied()),
                 // R_BODY_DECLS
-                9 => match self.p.bodies.all.get(&id).filter(|b| b.wire.is_some()) {
-                    None => w.u8(0),
-                    Some(lazy) => match self.run.body_decls(self.p, lazy) {
-                        Some(h) => {
-                            w.u8(1);
-                            w.hash(h);
-                        }
-                        None => w.u8(2),
-                    },
-                },
-                // R_LOAN_GUARD
-                10 => match self.p.bodies.all.get(&id) {
-                    Some(b) => {
-                        w.u8(1);
-                        w.hash(optional_hash(Some(u64::from(self.passes_loan(b, id)))));
+                9 => {
+                    match self.p.bodies.all.get(&id).filter(|b| b.wire.is_some()) {
+                        None => w.u8(0),
+                        Some(lazy) => match crate::Run::body_decls(self.p, lazy) {
+                            Some(h) => {
+                                w.u8(1);
+                                w.hash(h);
+                            }
+                            None => w.u8(2),
+                        },
                     }
-                    None => w.u8(0),
-                },
-                _ => w.u8(0),
-            }
-        }
-        r.ok().then_some(w.bytes)
-    }
-
-    fn summary_hashes_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let sums = lock(&self.p.back.summaries);
-        let has_summaries = self.run.gates.optimized;
-        let mut w = Writer::default();
-        for _ in 0..r.count() {
-            let kind = r.u8();
-            let id = r.hash();
-            if has_summaries {
-                let digest = sums.get(&id).map_or(Hash128(0), |s| s.hash(kind));
-                w.u8(1);
-                w.hash(digest);
-            } else {
-                w.u8(0);
-            }
-        }
-        r.ok().then_some(w.bytes)
-    }
-
-    fn effects_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let map = lock(&self.p.back.effects);
-        let mut w = Writer::default();
-        for _ in 0..r.count() {
-            let id = r.hash();
-            match map.get(&id) {
-                Some(b) => {
-                    w.u8(1);
-                    w.blob(b);
+                    continue;
                 }
-                None => w.u8(0),
+                // R_LOAN_GUARD
+                10 => self
+                    .p
+                    .bodies
+                    .all
+                    .get(&id)
+                    .map(|b| optional_hash(Some(u64::from(self.passes_loan(b, id))))),
+                _ => None,
+            };
+            if let Some(h) = opt(found, w) {
+                w.hash(h);
             }
         }
-        r.ok().then_some(w.bytes)
     }
 
-    fn effects_put(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let mut pairs = Vec::new();
-        for _ in 0..r.count() {
-            pairs.push((r.hash(), Arc::<[u8]>::from(r.blob())));
-        }
-        if !r.ok() {
-            return None;
-        }
-        let mut map = lock(&self.p.back.effects);
-        for (id, b) in pairs {
-            map.entry(id).or_insert(b);
-        }
-        Some(Vec::new())
-    }
-
-    fn copies_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let id = r.hash();
-        if !r.ok() {
-            return None;
-        }
-        let mut w = Writer::default();
-        match self.p.back.copies.get(id) {
-            Some((place, cycle, has_reads, payload)) => {
-                w.u8(1);
-                w.u8(u8::from(has_reads));
-                w.u32(place);
-                w.u32(cycle);
-                w.blob(payload);
-            }
-            None => w.u8(0),
-        }
-        Some(w.bytes)
-    }
-
-    fn copies_put(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let id = r.hash();
-        let reads = r.blob();
-        let cycle = if r.u8() != 0 {
-            Some((0..r.count()).map(|_| r.u32()).collect::<Vec<_>>())
-        } else {
-            None
-        };
-        let payload = r.blob();
-        if !r.ok() {
-            return None;
-        }
-        let place = self.p.back.copies.put(id, reads, cycle.as_deref(), payload);
-        let mut w = Writer::default();
-        w.u32(place);
-        Some(w.bytes)
-    }
-
-    fn copies_cycle(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let cycle = r.u32();
-        let ids: Vec<Hash128> = (0..r.count()).map(|_| r.hash()).collect();
-        if !r.ok() {
-            return None;
-        }
-        let mut w = Writer::default();
-        w.u32(self.p.back.copies.on_cycle(cycle, &ids));
-        Some(w.bytes)
-    }
-
-    fn copies_reads(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let mut w = Writer::default();
-        for _ in 0..r.count() {
-            let place = r.u32();
-            match self.p.back.copies.reads_of(place) {
-                Some(b) => w.blob(b),
-                None => w.u32(0),
-            }
-        }
-        r.ok().then_some(w.bytes)
-    }
-
-    fn own_summaries_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
+    fn own_summaries_answer(&self, r: &mut Reader<'_>, w: &mut Writer) {
         let sums = lock(&self.p.back.summaries);
-        let mut w = Writer::default();
         for _ in 0..r.count() {
-            let id = r.hash();
-            let has_body = r.u8() != 0;
-            let suspends = r.u8() != 0;
+            let (id, has_body, suspends) = (r.hash(), r.u8() != 0, r.u8() != 0);
             let slot = sums.get(&id);
             let settled = !has_body || slot.is_some_and(|s| s.settled);
             w.u8(u8::from(settled));
-            match slot.and_then(|s| (!suspends).then_some(s.memory.as_deref())?) {
-                Some(mem) => {
-                    w.u8(1);
-                    w.blob(mem);
-                }
-                None => w.u8(0),
+            if let Some(mem) = opt(
+                slot.and_then(|s| (!suspends).then_some(s.memory.as_deref())?),
+                w,
+            ) {
+                w.blob(mem);
             }
             if settled {
-                if let Some([excl, fields, lent]) = slot.and_then(|s| s.rest.as_ref()) {
-                    w.u8(1);
-                    w.blob(excl);
-                    w.u8(1);
-                    w.blob(fields);
-                    w.u8(1);
-                    w.blob(lent);
+                if let Some(rest) = slot.and_then(|s| s.rest.as_ref()) {
+                    for part in rest {
+                        w.u8(1);
+                        w.blob(part);
+                    }
                 } else {
-                    w.u8(0);
-                    w.u8(0);
-                    w.u8(0);
+                    w.bytes.extend([0, 0, 0]);
                 }
             }
         }
-        r.ok().then_some(w.bytes)
     }
 
-    fn set_summaries(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let mut updates = Vec::new();
-        for _ in 0..r.count() {
-            let id = r.hash();
-            let settled = r.u8() != 0;
-            let memory = if r.u8() != 0 {
-                Some(Arc::<[u8]>::from(r.blob()))
-            } else {
-                None
-            };
-            let rest = if r.u8() != 0 {
-                Some([
-                    Arc::<[u8]>::from(r.blob()),
-                    Arc::<[u8]>::from(r.blob()),
-                    Arc::<[u8]>::from(r.blob()),
-                ])
-            } else {
-                None
-            };
-            updates.push((
-                id,
-                SummarySlots {
-                    settled,
-                    memory,
-                    rest,
-                },
-            ));
-        }
-        if !r.ok() {
+    fn set_summaries(&self, r: &mut Reader<'_>) -> Option<()> {
+        let updates: Vec<_> = (0..r.count())
+            .map(|_| {
+                let (id, settled) = (r.hash(), r.u8() != 0);
+                let memory = (r.u8() != 0).then(|| Arc::<[u8]>::from(r.blob()));
+                let rest = (r.u8() != 0).then(|| {
+                    [
+                        Arc::<[u8]>::from(r.blob()),
+                        Arc::<[u8]>::from(r.blob()),
+                        Arc::<[u8]>::from(r.blob()),
+                    ]
+                });
+                (
+                    id,
+                    SummarySlots {
+                        settled,
+                        memory,
+                        rest,
+                    },
+                )
+            })
+            .collect();
+        if !r.ok() || !r.at_end() {
             return None;
         }
-        let mut sums = lock(&self.p.back.summaries);
-        for (id, slots) in updates {
-            sums.insert(id, slots);
-        }
-        Some(Vec::new())
+        lock(&self.p.back.summaries).extend(updates);
+        Some(())
     }
 
-    fn par_batch_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let jobs: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
-        if !r.ok() {
-            return None;
-        }
-        let answers = self.par_opt_batch(&jobs);
-        let mut w = Writer::default();
-        w.len_of(&answers);
-        for ans in answers {
-            w.blob(&ans);
-        }
-        Some(w.bytes)
-    }
-
-    fn check_stored_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+    fn note_prices(&self, r: &mut Reader<'_>) -> Option<()> {
+        let count = r.count();
         #[cfg(feature = "testing")]
-        {
-            let mut r = Reader::new(bytes);
-            let t = self.run.tables(&mut r)?;
-            let def = t.def(r.u32())?;
-            let blob_id = r.u32();
-            if !r.ok() {
-                return None;
-            }
-            if let Some(blob) = self.run.blobs.get(blob_id)
-                && let Some(body) = crate::tir::Body::of(def, &blob)
-            {
-                super::own::test_hooks::check_stored(self.run, self.p, &body);
-            }
+        let mut prices = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (name, cost) = (r.str(), r.u64());
+            #[cfg(feature = "testing")]
+            prices.push(super::own::test_hooks::Price {
+                name: name.to_owned(),
+                price: usize::try_from(cost).unwrap_or(usize::MAX),
+            });
+            #[cfg(not(feature = "testing"))]
+            let _ = (name, cost);
         }
-        #[cfg(not(feature = "testing"))]
-        let _ = bytes;
-        Some(Vec::new())
-    }
-
-    fn render_own_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut r = Reader::new(bytes);
-        let t = self.run.tables(&mut r)?;
-        let def = t.def(r.u32())?;
-        let sub = u16::try_from(r.u32()).unwrap_or(u16::MAX);
-        let blob_id = r.u32();
-        let summary_view = r.str();
-        if !r.ok() {
+        if !r.ok() || !r.at_end() {
             return None;
         }
-        if let Some(blob) = self.run.blobs.get(blob_id)
-            && let Some(body) = crate::tir::Body::of(def, &blob)
-        {
-            self.run.render_own(self.p, def, sub, &body, summary_view);
-        }
-        Some(Vec::new())
+        #[cfg(feature = "testing")]
+        super::own::test_hooks::record_prices(self.run, prices);
+        Some(())
     }
 }

@@ -8,6 +8,7 @@ use pkg.emit.emitter.{Em, em_of_body}
 use pkg.emit.request.{Call, CallKind, Inst, Target}
 use pkg.inline.price.RowCost
 use pkg.memory.borrows.Convention
+use pkg.memory.lent.Links
 use pkg.memory.passes
 use pkg.program.cost.{Lowered, ONE, Size, Sizes}
 use pkg.tir.body.{Body, CAP_COPY, Callee, ELABORATED, KIND_FN, Place, READ_MOVE}
@@ -116,8 +117,8 @@ fn closures_of(closures: usize, fields: usize) -> Result[usize, string]:
         framed: false,
         by_type: false,
     }]
-    _ := passes.run(cx, &mut b, &functions)?
-    match passes.check(cx, &b, &functions):
+    _ := passes.run(cx, &mut b, &functions, &Links {})?
+    match passes.check(cx, &b, &functions, &Links {}):
         .Some(why) => .Err(why)
         .None => .Ok(b.len())
 

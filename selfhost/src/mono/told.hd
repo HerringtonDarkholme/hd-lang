@@ -1,6 +1,6 @@
 ## What collection gives: the program as one file, which the driver keeps and
 ## each later job reads what it needs of (`pkg.mono.file`), then what the
-## driver itself reads of the program (`crates/hd_driver/src/collected.rs`) and the
+## coordinator reads of the program (`pkg.program.build_run`) and the
 ## bodies made here. A body the driver gave is named by its number there.
 ##
 ## Cost: the output's size, each distinct target once.
