@@ -251,12 +251,11 @@ fn translated(
     // locks that it holds.
     let compile = |asks: Asks| {
         let made;
-        let bytes = match linked {
-            Some(program) => program,
-            None => {
-                made = checked(pool, wasm, checks, options)?;
-                &made
-            }
+        let bytes = if let Some(program) = linked {
+            program
+        } else {
+            made = checked(pool, wasm, checks, options)?;
+            &made
         };
         let program = Program::of(bytes)?;
         let rest = program.without_code(section(wasm, "name").unwrap_or_default())?;
