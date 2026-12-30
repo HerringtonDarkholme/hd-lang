@@ -20,10 +20,14 @@ pub struct Census:
     ## body of small values alone, as most are, has nothing for
     ## `pkg.emit.indirect` to plan.
     pub blocks: bool
+    ## Whether the function of each sub-body keeps a frame over a wait, and whether
+    ## the body's own writes its result in memory where its caller says.
+    pub framed: List[bool]
+    pub gives_there: bool
 
 impl Census:
     pub fn none() -> Census:
-        Census { consumers: [], lends: [], blocks: false }
+        Census { consumers: [], lends: [], blocks: false, framed: [], gives_there: false }
 
 # Whether a value of `tag` can hold a loan and no count: a coercion, a
 # wrapper, a selection, or a scope that a borrow breaks out of.

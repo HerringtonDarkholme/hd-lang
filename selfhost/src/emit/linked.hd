@@ -51,15 +51,16 @@ pub struct Ask['a]:
     ## of another: a plain function.
     pub cold: bool
 
+## What the passes leave beside the body: its facts, whether some type of it is one
+## that no register holds, and how each function that the link makes of it is called.
+pub struct Linked:
+    pub facts: Facts
+    pub blocks: bool
+    pub functions: List[Convention]
+
 ## Runs the passes on `b`, the link's copy of its body `at`, whose functions
-## are `asks`. Gives the body's facts, and whether some type of it is one that no
-## register holds.
-pub fn run(
-    link: &mut Link,
-    at: u32,
-    b: &mut Body,
-    asks: &List[Ask],
-) -> Result[(Facts, bool), string]:
+## are `asks`.
+pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[Linked, string]:
     if link.verifies() && twice(asks):
         return .Err("two functions of one sub-body")
     made_by := if asks.any(fn(a): a.inst.sub != 0): makers(b) else: []
@@ -76,12 +77,12 @@ pub fn run(
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
     functions := conventions(link, b, asks, &made_by)?
-    found := passes.run(&mut link.cx, b, &functions)?
+    let (facts, blocks) = passes.run(&mut link.cx, b, &functions)?
     if link.verifies():
         match passes.check(&mut link.cx, b, &functions):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
-    .Ok(found)
+    .Ok(Linked { facts, blocks, functions })
 
 # What each function of `asks` takes for its row, and what its calls pass.
 fn rows(link: &mut Link, b: &Body, asks: &List[Ask], made_by: &List[u32]) -> Result[Rows, string]:
@@ -213,7 +214,7 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> List[Takes]:
                 _ => pass
     out
 
-# How each of `asks` is called, as `pkg.emit.emitter` makes it. `made_by` is the
+# How each of `asks` is called. `made_by` is the
 # closure that makes each sub-body.
 fn conventions(
     link: &mut Link,

@@ -31,7 +31,7 @@ use pkg.emit.decide.Ladders
 use pkg.emit.dyn_value
 use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
 use pkg.emit.linked
-use pkg.emit.linked.Ask
+use pkg.emit.linked.{Ask, Linked}
 use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
@@ -68,7 +68,6 @@ use pkg.emit.request.{
     CHECKED,
     COINDUCTIVE,
     DOUBLE_ADD,
-    GIVES,
     HELD,
     HELD_ACTIVE,
     INIT,
@@ -79,13 +78,11 @@ use pkg.emit.request.{
     ORIGINS,
     READY,
     RELEASE,
-    ROOT,
     ROW_PARAMS,
     SUSPENDS,
     THREADS,
     Target,
     WASM64,
-    WORKER,
     read_link,
 }
 use pkg.emit.sym.{Global, Reason, Sym}
@@ -723,24 +720,16 @@ impl Em:
                 _ => pass
         self.calls = box(calls)
         root := self.b.sub_root[usize(self.sub)]
+        suspending := self.census.framed[usize(self.sub)]
+        gives_there := self.sub == 0 && self.census.gives_there
         let mut state = susp.plan(self, root)
         points := !state.states.is_empty()
-        # A root that only the entry calls and that never waits ends on its
-        # first poll, so it is a plain function.
-        let suspending = (
-            self.sub == 0
-            && inst.flags & SUSPENDS != 0
-            && !calls_cold
-            && (inst.flags & ROOT == 0 || inst.flags & HELD != 0 || points)
-        )
         let ret = inst.ret
         let mut plocals = self.facts.params.clone()
         address := if self.link.on(WASM64): I64 else: I32
         let mut params: List[u8] = []
         if self.sub != 0:
-            let (result, suspends) = provider.signature(&self.link.cx, self.ty_of(made_by))?
-            suspending = suspends
-            ret = result
+            ret = provider.signature(&self.link.cx, self.ty_of(made_by))?._0
             plocals = self.b.sub_param_locals(usize(self.sub))
             params.push(address)
         # A suspending body takes its frame first.
@@ -774,12 +763,7 @@ impl Em:
             params.push(address)
         let mut results = (*self.classes_of(ret)?).clone()
         # A worker writes a result kept in memory where its caller says.
-        worker := (
-            self.sub == 0
-            && inst.flags & (WORKER | GIVES) == WORKER | GIVES
-            && self.link.cx.is_block(ret)
-        )
-        if worker:
+        if gives_there:
             self.homes.result = .Some((u32(params.len()), ret))
             params.push(address)
             results = []
@@ -947,7 +931,7 @@ impl Em:
         match self.frame:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
-        if worker:
+        if gives_there:
             indirect.wrap(self, inst.key, ret)?
         .Ok(())
 
@@ -1026,17 +1010,20 @@ impl Em:
             quiet := self.link.sites.quiet(at, &b)
             found := copied.reasons(&mut self.link.cx, &b, &*counts, &*quiet)
             self.copy_reasons[at] = box(found)
-        let (f, blocks) = linked.run(&mut self.link, at, &mut b, asks)?
-        self.know(at, b, f, blocks)
+        found := linked.run(&mut self.link, at, &mut b, asks)?
+        self.know(at, b, found)
         .Ok(())
 
-    # Keeps `b` as body `at` with its facts `f`. `blocks`: some type of it is
-    # one that no register holds.
-    fn know(&mut self, at: u32, b: Body, f: Facts, blocks: bool) -> void:
-        let mut found = census(&mut self.link.cx, &b, &f)
-        found.blocks = blocks
+    # Keeps `b` as body `at`, with what the link's passes left beside it.
+    fn know(&mut self, at: u32, b: Body, of: Linked) -> void:
+        let mut found = census(&mut self.link.cx, &b, &of.facts)
+        found.blocks = of.blocks
+        found.framed = List::filled(b.sub_root.len(), false)
+        for f in &of.functions:
+            found.framed[usize(f.sub)] = f.framed
+            found.gives_there = found.gives_there || f.gives_there
         self.census_of[at] = box(found)
-        self.facts_of[at] = box(f)
+        self.facts_of[at] = box(of.facts)
         self.steps += u64(b.len())
         self.bodies[at] = box(b)
 
