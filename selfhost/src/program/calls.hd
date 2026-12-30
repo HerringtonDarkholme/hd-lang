@@ -498,6 +498,8 @@ fn shape_of(pool: &Pool, def: u32, item: &ItemFacts) -> Shape:
     Shape { let_go, slots }
 
 tests:
+    use pkg.program.settings.Settings
+    use pkg.program.test_items.built
     use pkg.tir.body.CONST_BIT
     use pkg.tir.slots.{Operand, Use, operands}
     use pkg.tir.tag.CONTEXT_NEW
@@ -704,13 +706,13 @@ tests:
             let mut program = items()
             program.noted = true
             build := build_over(program)
-            defs := [for k in 0..n => program.declare("f$k", Decl {})]
+            defs := [for k in 0..n => program.declare("f$k", Decl { untyped: true })]
             build.declare(&defs)
-            assert_equal((program.asked, build.take_notes().len()), (1, 0))
+            assert_equal((program.asked, build.take_notes().len()), (3, 0))
             _ := build.item(defs[3])
             one := build.take_notes()
             _ := build.item(defs[7])
-            assert_equal((one.len(), build.take_notes().len(), program.asked), (1, 1, 1))
+            assert_equal((one.len(), build.take_notes().len(), program.asked), (1, 1, 3))
             _ := build.item(defs[3])
             assert_equal(build.take_notes(), one)
 
@@ -718,17 +720,16 @@ tests:
         let mut program = items()
         program.noted = true
         build := build_over(program)
-        near := u32(STRING)
         cx := calls(&build, &effects(build.clone()))
         # Answers of no concern here move the notes away from the frames.
         for k in 0..5:
-            _ := build.item(program.declare("other$k", Decl {}))
+            _ := build.guards(program.declare("other$k", Decl {}))
         _ := build.take_notes()
-        c := program.call(program.declare("f", Decl { params: [near] }), [])
-        assert(cx.passes(&c, 0, 1) == .Owned)
+        c := program.call(program.declare("f", Decl { untyped: true }), [])
+        assert(cx.passes(&c, 0, 1) == .Lent)
         first := build.take_notes()
         assert(!first.is_empty() && first.all(fn(n: &u32): *n >= 5))
-        assert(cx.passes(&c, 0, 1) == .Owned)
+        assert(cx.passes(&c, 0, 1) == .Lent)
         assert_equal(build.take_notes(), first)
         _ := cx.of(&c)
         assert(!build.take_notes().is_empty())

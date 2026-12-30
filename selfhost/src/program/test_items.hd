@@ -4,8 +4,11 @@ use std.mem.swap
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.instances.{Instances, instances}
-use pkg.program.items.{BODY, HAS_ITEM}
+use pkg.program.items.{BODY, CODE, HAS_ITEM, RECORD_BODY}
 use pkg.program.memory.write_mask
+use pkg.tir.body.{KIND_DEFAULT, L_PARAM}
+use pkg.tir.builder.builder
+use pkg.tir.wire.write_body
 use pkg.program.settings.Settings
 use pkg.resolve.item.{
     CallAttrs,
@@ -23,7 +26,7 @@ use pkg.resolve.item.{
 use pkg.resolve.names.{Known, Names}
 use pkg.tir.body.Callee
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, I32, Pool, VOID, new_pool}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, I32, Pool, STRING, VOID, new_pool}
 use pkg.types.wire.{
     Reader,
     TableWriter,
@@ -39,6 +42,8 @@ use pkg.types.wire.{
 ## One declaration: an ordinary function of no parameters but what it says.
 pub struct Decl:
     pub has_body: bool = true
+    ## Whether it is an untyped body (like a default body) with no item record.
+    pub untyped: bool = false
     pub suspends: bool = false
     ## The intrinsic it is.
     pub intrinsic: string? = .None
@@ -83,22 +88,21 @@ impl Declaring:
         swap(&mut names.paths, &mut *paths)
         swap(&mut names.pool, &mut *pool)
         let mut sections = self.sections
-        for (read, flags, item) in items:
-            out.blob(read)
+        for (_read, flags, item) in items:
             out.u8(flags)
-            out.u32(item.def)
-            sections[item.def] = encode_items(names, &[box(item.clone())], &[], &[])
+            if flags & HAS_ITEM != 0:
+                out.u32(item.def)
+                sections[item.def] = encode_items(names, &[box(item.clone())], &[], &[])
         swap(&mut names.paths, &mut *paths)
         swap(&mut names.pool, &mut *pool)
 
     ## Has `item` as the section of its number.
     pub fn keep(&self, pool: *mut Pool, paths: *mut Paths, item: Item) -> void:
-        self.write(pool, paths, &[([], 0, item)], &mut writer())
+        self.write(pool, paths, &[([], HAS_ITEM, item)], &mut writer())
 
 ## The answer to a "section" question that `r` holds.
 pub fn section(sections: *mut Map[u32, List[u8]], r: &mut Reader) -> List[u8]:
     let mut w = writer()
-    w.len(0)
     w.blob(sections.get(&r.u32()).unwrap())
     w.bytes
 
@@ -159,7 +163,7 @@ pub fn built(program: *mut Items, given: &Settings) -> Build:
     let mut program = program
     program.pool = build.pool
     program.paths = build.paths
-    program.instances = box(instances(build.pool, build.paths, deep_alone()))
+    program.instances = build.instances
     program.declaring = declaring(build.pool, build.paths, box({}))
     build
 
@@ -226,7 +230,18 @@ impl Items:
     fn records(&mut self, r: &mut Reader, t: &Tables, out: &mut Writer) -> void:
         # ruled out: a test asks about what it declared.
         defs := [for _ in 0..r.u32() => t.def(r.u32()).unwrap()]
-        items := [for d in defs => (self.read(), self.byte(d), self.item(d))]
+        let mut items: List[(List[u8], u8, Item)] = []
+        for d in defs:
+            if !self.decls.contains_key(&d):
+                items.push(
+                    (
+                        [],
+                        0,
+                        Item { def: d, name: 0, public: true, data: .Struct([], TypeAttrs {}) },
+                    ),
+                )
+            else:
+                items.push((self.read(), self.byte(d), self.item(d)))
         self.declaring.write(self.pool, self.paths, &items, out)
 
     # What an answer read, one query of a byte, where the test counts notes.
@@ -235,6 +250,8 @@ impl Items:
 
     fn byte(&self, def: u32) -> u8:
         decl := self.decls.get(&def).unwrap()
+        if decl.untyped:
+            return BODY
         HAS_ITEM | (if decl.has_body: BODY else: 0)
 
     fn item(&self, def: u32) -> Item:
@@ -320,46 +337,61 @@ impl Asker for Items:
             return section(self.declaring.sections, &mut r)
         self.asked += 1
         self.kinds[kind] = self.kinds.get(&kind).copied().unwrap_or(0) + 1
+        if kind == "own_summaries":
+            let mut rr = reader(request.clone())
+            let mut w = writer()
+            plain := Left {}
+            for _ in 0..rr.count():
+                id := rr.hash()
+                _ := rr.u8()
+                _ := rr.u8()
+                left := match self.instances.lookup(id):
+                    .Some((def, _)) => self.left.get(&def).unwrap_or(&plain)
+                    .None => &plain
+                w.u8(if left.settled: 1 else: 0)
+                w.u8(0)
+                if left.settled:
+                    w.u8(1)
+                    write_mask(left.relies, &mut w)
+                    w.u8(1)
+                    w.len(0)
+                    w.u8(1)
+                    write_mask(left.lends, &mut w)
+            return w.bytes
         let mut pool = self.pool
         let mut paths = self.paths
         let mut r = reader(request.clone())
         t := read_tables(&mut r, &mut *pool, &mut *paths, &[]).unwrap()
         let mut w = writer()
-        # Each of several items or summaries says what it read.
-        read := self.read()
-        if ["own_summaries", "item", "untyped"].contains(&kind):
-            w.len(0)
-        else:
-            w.blob(&read)
         if kind == "item":
             self.records(&mut r, &t, &mut w)
             return w.bytes
         if kind == "untyped":
-            # No body of a test's says what it takes.
             for _ in 0..r.u32():
-                w.blob(&read)
-                w.u8(0)
+                def := t.def(r.u32()).unwrap()
+                if self.noted:
+                    let mut b = builder(def, KIND_DEFAULT)
+                    root := b.open_block()
+                    let mut paths = self.paths
+                    _ := b.local(u32(STRING), paths.symbols.intern("x"), L_PARAM, 0)
+                    end := b.close_block(root, NONE, u32(VOID), 0)
+                    body := b.close(end, &[])
+                    bytes := write_body(&body, &*self.pool, &*self.paths).unwrap()
+                    w.u8(CODE | RECORD_BODY)
+                    w.blob(&bytes)
+                else:
+                    w.u8(0)
+            return w.bytes
+        if kind == "guards":
+            _ := t.def(r.u32()).unwrap()
+            w.u8(if self.noted: 2 else: 0)
             return w.bytes
         if kind == "loan":
             def := t.def(r.u32()).unwrap()
+            w.u8(1)
             w.u32(self.left.get(&def).and_then(fn(l): l.loan).unwrap_or(NONE))
             return w.bytes
         if kind == "impls":
             self.units(&mut r, &t, &mut w)
             return w.bytes
-        if kind != "own_summaries":
-            return []
-        let mut instances = self.instances
-        plain := Left {}
-        for (def, _) in instances.learn(&mut r).unwrap():
-            left := self.left.get(&def).unwrap_or(&plain)
-            w.blob(&read)
-            w.u8(if left.settled: 1 else: 0)
-            # No walk recorded what it writes.
-            w.u8(0)
-            if left.settled:
-                write_mask(left.relies, &mut w)
-                # No pass recorded the fields it reaches.
-                w.len(0)
-                write_mask(left.lends, &mut w)
-        w.bytes
+        []

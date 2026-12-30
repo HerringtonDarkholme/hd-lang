@@ -14,6 +14,7 @@
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.mono.keys.{Canons, canons}
+use pkg.program.red_green.path_hashes_at
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool}
 use pkg.types.wire.{
@@ -87,6 +88,54 @@ impl Instances:
         for id in &names:
             out.hash(*id)
         true
+
+    ## Looks up a previously learned/interned instance by its id.
+    pub fn lookup(&self, id: Hash128) -> (u32, u32)?:
+        self.at.get(&id).copied()
+
+    ## Writes `nodes` for a cache entry, with all their rows (no `told`
+    ## filtering and no deep rows, since deep rows live in `EntryKind::Deep`).
+    pub fn store(&mut self, nodes: &List[(u32, u32)], out: &mut Writer) -> bool:
+        let mut names: List[Hash128] = List::with_capacity(nodes.len())
+        let mut rows: List[Row] = []
+        let mut seen: Set[Hash128] = Set::new()
+        for (def, args) in nodes:
+            id := self.id(def, args)
+            names.push(id)
+            if seen.insert(id):
+                match self.row(id, def, args):
+                    .Some(row) => rows.push(row)
+                    .None => return false
+        out.len(0)
+        out.len(rows.len())
+        for row in rows:
+            out.hash(row.id)
+            out.take_blob(row.item)
+            out.take_blob(row.args)
+        out.len(names.len())
+        for id in &names:
+            out.hash(*id)
+        true
+
+    ## Writes `nodes` for a cache entry as a byte vector (matching `store_nodes`).
+    pub fn stored_bytes(&mut self, nodes: &List[(u32, u32)]) -> List[u8]?:
+        let mut w = writer()
+        if self.store(nodes, &mut w): .Some(w.bytes) else: .None
+
+    ## The path of each declaration that the type arguments of `nodes` name at
+    ## any depth, with its ancestors, by hash.
+    pub fn argument_paths(&mut self, nodes: &List[(u32, u32)]) -> List[Hash128]?:
+        let mut out: List[Hash128] = []
+        let mut seen: Set[Hash128] = Set::new()
+        for (def, args) in nodes:
+            if args == EMPTY_LIST:
+                continue
+            id := self.id(def, args)
+            if !seen.insert(id):
+                continue
+            row := self.row(id, def, args)?
+            out.extend(path_hashes_at(&row.args, 0)?)
+        .Some(out)
 
     ## Whether the arguments of `node` have a wire form, so that it can be named.
     pub fn has_row(&mut self, node: (u32, u32)) -> bool:

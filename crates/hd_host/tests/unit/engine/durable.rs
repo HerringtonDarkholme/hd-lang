@@ -6,17 +6,17 @@
 
 use std::sync::{Arc, Mutex};
 
+use hd_base::wire::{Reader, Writer};
 use hd_host::internals::Shared;
 use hd_host::{EngineConfig, HostIo, RunOptions, RuntimeProfile, Wrapped};
-use hd_run::durable::{Before, Call, End, Engine, Part, Ticket};
+use hd_run::durable::{Pipe, Probe, Stage, op, tag};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
-use hd_stages::durable::Kind;
 use wasm_encoder::{
     CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
     Instruction as I, MemorySection, MemoryType, Module as Wasm, TypeSection, ValType,
 };
 
-use super::journaled::Run;
+use super::journaled::{Kind, Run};
 
 /// Parameters every import of the walk takes: more than any import reads.
 const PARAMS: usize = 8;
@@ -75,35 +75,52 @@ fn module(imports: &[(&str, String)], results: &[ValType]) -> Vec<u8> {
     wasm.finish()
 }
 
-/// Each call the engine saw, served with no result and no bytes, so no
+type SeenCall = (String, String, u8, Option<u32>);
+
+/// Each call the stage saw, served with no result and no bytes, so no
 /// provider runs.
 #[derive(Default)]
 struct Walk {
-    seen: Vec<(String, String, Part)>,
+    sites: Vec<(String, String)>,
+    seen: Arc<Mutex<Vec<SeenCall>>>,
 }
 
-impl Engine for Walk {
-    fn before(
-        &mut self,
-        call: &Call<'_>,
-        _: &mut dyn hd_run::durable::Probe,
-    ) -> std::io::Result<Before> {
-        self.seen
-            .push((call.module.to_owned(), call.name.to_owned(), call.part));
-        Ok(Before::Serve(Vec::new()))
-    }
-    fn after(&mut self, _: &Call<'_>, _: Ticket, _: &[u8]) -> std::io::Result<()> {
-        unreachable!("every call is served")
-    }
-    fn wake(&mut self, _: &[u32]) -> std::io::Result<()> {
-        Ok(())
-    }
-    fn cancel(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-    fn poll(&mut self) {}
-    fn end(&mut self, _: &End) -> std::io::Result<()> {
-        Ok(())
+impl Stage for Walk {
+    fn ask(&mut self, job: Vec<u8>, _: &mut dyn Probe) -> std::io::Result<Vec<u8>> {
+        let mut r = Reader::new(&job);
+        match r.u8() {
+            op::SITE => {
+                let _in_step = r.u8();
+                let (module, name) = (r.str().to_owned(), r.str().to_owned());
+                let number = u32::try_from(self.sites.len()).unwrap();
+                self.sites.push((module, name));
+                let mut w = Writer::default();
+                w.u32(number);
+                w.u8(0);
+                Ok(w.bytes)
+            }
+            op::BEFORE => {
+                let (_wall, _mono, _step, _attempt, _polls) =
+                    (r.u64(), r.u64(), r.u64(), r.u32(), r.u64());
+                let site = usize::try_from(r.u32()).unwrap();
+                let part = r.u8();
+                let handle = matches!(part, tag::PART_FINISH | tag::PART_ABORT).then(|| r.u32());
+                let (module, name) = self.sites[site].clone();
+                self.seen.lock().unwrap().push((module, name, part, handle));
+                Ok(vec![0, tag::BEFORE_SERVE])
+            }
+            op::REPAIRS => {
+                let mut w = Writer::default();
+                w.u8(0);
+                w.u32(0);
+                w.u32(0);
+                w.u32(0);
+                Ok(w.bytes)
+            }
+            op::END => Ok(vec![0]),
+            op::WAKE | op::CANCELLED => Ok(Vec::new()),
+            other => Err(std::io::Error::other(format!("unexpected op {other}"))),
+        }
     }
 }
 
@@ -151,22 +168,26 @@ fn every_import_a_run_defines_reaches_the_engine_before_its_provider() {
             "{profile:?}: {} imports",
             imports.len()
         );
-        let walk = Arc::new(Mutex::new(Walk::default()));
-        let engine: Wrapped = walk.clone();
+        let seen_buf = Arc::new(Mutex::new(Vec::new()));
+        let walk = Walk {
+            sites: Vec::new(),
+            seen: Arc::clone(&seen_buf),
+        };
+        let engine: Wrapped = Pipe::new(Box::new(walk)).into_shared();
         let (outcome, error) = run(&module(&imports, &[]), profile, &engine);
         assert_eq!(outcome, Outcome::Exit(0), "{profile:?}: {error}");
-        let seen = std::mem::take(&mut walk.lock().unwrap().seen);
+        let seen = std::mem::take(&mut *seen_buf.lock().unwrap());
         assert_eq!(seen.len(), imports.len(), "{profile:?}");
-        for ((module, name, part), (m, n)) in seen.iter().zip(&imports) {
+        for ((module, name, part, handle), (m, n)) in seen.iter().zip(&imports) {
             assert_eq!((module.as_str(), name.as_str()), (*m, n.as_str()));
             let expected = match (module.as_str(), name.rsplit_once('.')) {
-                ("hd:rt", None) if name == "block" => Part::Wait,
-                ("hd:rt", None) if name == "abort" => Part::Abort { handle: 0 },
-                (_, Some((_, "finish"))) => Part::Finish { handle: 0 },
-                (_, Some((_, "start"))) => Part::Start,
-                _ => Part::Call,
+                ("hd:rt", None) if name == "block" => (tag::PART_WAIT, None),
+                ("hd:rt", None) if name == "abort" => (tag::PART_ABORT, Some(0)),
+                (_, Some((_, "finish"))) => (tag::PART_FINISH, Some(0)),
+                (_, Some((_, "start"))) => (tag::PART_START, None),
+                _ => (tag::PART_CALL, None),
             };
-            assert_eq!(*part, expected, "{module} {name}");
+            assert_eq!((*part, *handle), expected, "{module} {name}");
         }
     }
 }

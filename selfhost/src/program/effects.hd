@@ -33,6 +33,7 @@ use pkg.program.facts.ItemFacts
 use pkg.program.freshness.Addresses
 use pkg.program.intrinsics.{action_of, lends_all, measures, reads_only}
 use pkg.program.memory.{write_transfer, write_writes}
+use pkg.program.red_green.{Verifier, is_std_path, prefetch, verifier}
 use pkg.program.removal.{Calls, Removal, early_return}
 use pkg.program.stored.{Naming, Settings, effects_key, read_source}
 use pkg.program.summaries.{Instances, Kept, Summary, View, summaries}
@@ -72,7 +73,7 @@ use pkg.tir.tag.{
 use pkg.tir.topo.{subs, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, U8}
-use pkg.types.wire.{Reader, Writer, read_tables, table_writer, writer}
+use pkg.types.wire.{Reader, Writer, read_tables, reader, table_writer, writer}
 
 type Key = ((u32, u32, u32), (u32, u32, u32, u32))
 
@@ -94,6 +95,7 @@ struct Found:
     keys: Map[usize, Hash128] = {}
     kept: Map[usize, *Kept] = {}
     keeping: List[Keeping] = []
+    verifier: *mut Verifier
 
 # What to keep of an instance, and the numbers of what that read.
 struct Keeping:
@@ -117,9 +119,16 @@ pub struct Effects:
     found: *mut Found
 
 pub fn effects(build: Build) -> Effects:
-    Effects { build, found: box(Found { known: box({}), depths: depths() }) }
+    v := box(verifier(build.settings.forget_reads))
+    Effects { build, found: box(Found { known: box({}), depths: depths(), verifier: v }) }
 
 impl Effects:
+    ## Shares a `Verifier` with the owning `Stage` so `"decls"` and raw facts
+    ## are fetched at most once per worker.
+    pub fn share_verifier(&self, v: *mut Verifier) -> void:
+        let mut found = self.found
+        found.verifier = v
+
     # Whether `c` may write by the names of the operations that only read.
     fn may_write_by_name(&self, c: &Callee) -> bool:
         match c:
@@ -364,9 +373,10 @@ impl Effects:
                 counts.push(made.calls.len())
             .None => counts.push(0)
         let mut instances = self.build.instances
-        if !instances.tell(&all, out):
+        if !instances.store(&all, out):
             self.unnamed()
             return
+        self.build.flush_deep()
         lists := out.bytes.len()
         out.len(0)
         for n in &counts:
@@ -452,66 +462,104 @@ impl Effects:
         self.keep_all()
         reads.forget()
 
-    # Takes from the driver what is found already of the instances `round`.
+    # Takes from the host what is found already of the instances `round`
+    # (in-memory across workers via `effects_get`, and on disk via `cache_get`
+    # verified in hd by `pkg.program.red_green`).
     fn share(&self, round: &List[usize]) -> void:
         let mut known = self.found.known
         wanted := [for k in round if !known.contains_key(k) => *k]
         if wanted.is_empty():
             return
         let mut found = self.found
-        of := wanted.map(fn(k): found.nodes[*k])
-        let .Some(mut r) = self.build.ask_of("summaries", &of, &[]) else:
-            self.unnamed()
-            return
-        let mut keyed: List[usize] = []
-        let mut keys: List[u32] = []
+        let mut instances = self.build.instances
+        let mut req = writer()
+        req.len(wanted.len())
+        for k in &wanted:
+            let (def, args) = found.nodes[*k]
+            req.hash(instances.id(def, args))
+        let mut r = self.build.ask_body("effects_get", &req.bytes)
+        let mut missing: List[usize] = []
         for k in &wanted:
             if r.u8() != 0:
                 _ := r.count()
                 known[*k] = box(read_summary(&mut r))
-                continue
-            source := read_source(&mut r)
-            let .Some((settings, naming)) = &found.naming else:
-                continue
+            else:
+                missing.push(*k)
+        if !r.ok():
+            self.build.decline("summaries the driver does not know")
+            return
+        let .Some((settings, naming)) = &found.naming else:
+            return
+        if missing.is_empty():
+            return
+        let mut tables = table_writer()
+        let mut defs: List[u32] = [u32(missing.len())]
+        for k in &missing:
+            defs.push(tables.def(&*self.build.paths, found.nodes[*k]._0))
+        let mut sr = self.build.ask("sources", &tables, &defs)
+        let mut keyed: List[usize] = []
+        let mut keys: List[Hash128] = []
+        let mut naming = naming
+        for k in &missing:
+            source := read_source(&mut sr)
             let (def, args) = found.nodes[*k]
-            let mut naming = naming
             let .Some(own) = naming.key(&self.build, &settings, def, args, &source) else:
                 continue
             key := effects_key(own)
             keyed.push(*k)
-            for half in [key.lo, key.hi]:
-                keys.push(u32(half & 0xFFFF_FFFF))
-                keys.push(u32(half >> 32))
+            keys.push(key)
             found.keys[*k] = key
-        if !r.ok():
-            self.build.decline("summaries the driver does not know")
+        if !sr.ok():
+            self.build.decline("sources the driver does not know")
             return
         if keyed.is_empty():
             return
-        let mut words = [u32(keyed.len())]
-        words.extend(keys)
-        let (mut r, _) = self.build.ask("kept_effects", &table_writer(), &words)
-        let mut read: List[(usize, KeptRows)] = []
-        for k in keyed:
-            if r.u8() == 0:
+        # EntryKind::Effects = 1, count_mode = 1 (lookup).
+        let mut creq = writer()
+        creq.u8(1)
+        creq.u8(1)
+        creq.len(keys.len())
+        for key in &keys:
+            creq.hash(*key)
+        let mut cr = self.build.ask_body("cache_get", &creq.bytes)
+        let mut hits: List[(usize, (usize, usize), (usize, usize), (usize, usize))] = []
+        for k in &keyed:
+            if cr.u8() == 0:
                 continue
-            match self.read_kept(&mut r):
+            calls := cr.blob_span()
+            reads := cr.blob_span()
+            does := cr.blob_span()
+            hits.push((*k, calls, reads, does))
+        if !cr.ok():
+            self.build.decline("kept summaries that do not read")
+            return
+        if hits.is_empty() || self.build.verify_hits:
+            return
+        let mut batch = prefetch()
+        let mut v = found.verifier
+        for (_, _, reads, _) in &hits:
+            v.scan_span(cr.bytes_ref(), reads._0, reads._1, false, false, &mut batch)
+        let mut asker = self.build.asker
+        v.flush(&mut *asker, batch)
+        let mut read: List[(usize, KeptRows)] = []
+        for (k, calls, reads, does) in hits:
+            if !v.unchanged_span(cr.bytes_ref(), reads._0, reads._1, false, false):
+                continue
+            match self.read_kept(&mut cr, calls._0, does._0):
                 .Some(kept) => read.push((k, kept))
                 .None =>
                     self.build.decline("a kept summary that does not read")
                     return
-        if !r.ok():
-            self.build.decline("kept summaries that do not read")
-            return
         # One question for the declarations of all that they call.
         self.build.declare(&[for (_, kept) in &read for call in &kept.calls => call._0])
         for (k, kept) in read:
             calls := [for (def, args, digest) in kept.calls => (self.node(def, args), digest)]
             found.kept[k] = box(Kept { summary: kept.summary, calls })
 
-    # One entry: tables, each callee's rows and the digest of what it did, and
-    # the instance's own summary.
-    fn read_kept(&self, r: &mut Reader) -> KeptRows?:
+    # One entry: tables, each callee's rows and the digest of what it did at
+    # `calls_at`, and the instance's own summary at `does_at` (zero copy).
+    fn read_kept(&self, r: &mut Reader, calls_at: usize, does_at: usize) -> KeptRows?:
+        r.seek(calls_at)
         let mut pool = self.build.pool
         let mut paths = self.build.paths
         let .Some(t) = read_tables(r, &mut *pool, &mut *paths, &[]) else:
@@ -521,28 +569,35 @@ impl Effects:
             let (.Some(def), .Some(args)) = (t.def(r.u32()), t.list(r.u32())) else:
                 return .None
             calls.push((def, args, r.hash()))
+        if !r.ok():
+            return .None
+        r.seek(does_at)
         summary := box(read_summary(r))
         if r.ok(): .Some(KeptRows { summary, calls }) else: .None
 
-    # Gives the driver what this build found, for the next one.
+    # Gives the cache what this build found, for the next one.
     fn keep_all(&self) -> void:
         let mut found = self.found
         keeping := replace(&mut found.keeping, [])
         if keeping.is_empty():
             return
-        let .Some(mut out) = self.build.about(&keeping.map(fn(made): found.nodes[made.node])) else:
-            self.unnamed()
-            return
         let mut reads = self.build.reads
+        let mut asker = self.build.asker
+        let mut v = found.verifier
+        let mut instances = self.build.instances
+        let mut put = writer()
+        put.u8(1)
+        let mut entries: List[(u32, Hash128, List[u8], List[u8], List[u8])] = []
         for made in keeping:
-            out.hash(found.keys[&made.node])
+            let (def, args) = found.nodes[made.node]
+            key := found.keys[&made.node]
             let mut own = table_writer()
             let mut calls = writer()
             calls.len(made.found.calls.len())
             for (callee, digest) in &made.found.calls:
-                let (def, args) = found.nodes[callee]
-                calls.u32(own.def(&*self.build.paths, def))
-                let .Some(row) = own.list(&*self.build.pool, &*self.build.paths, args) else:
+                let (cdef, cargs) = found.nodes[callee]
+                calls.u32(own.def(&*self.build.paths, cdef))
+                let .Some(row) = own.list(&*self.build.pool, &*self.build.paths, cargs) else:
                     self.unnamed()
                     return
                 calls.u32(row)
@@ -550,26 +605,85 @@ impl Effects:
             let mut entry = writer()
             own.write(&*self.build.paths, &mut entry)
             entry.append(calls.bytes)
-            out.take_blob(entry.bytes)
             let mut summary: List[u32] = []
             write_summary(&*made.found.summary, &mut summary)
-            out.len(4 * summary.len())
-            out.words(&summary)
-            read := reads.join(NONE, made.reads)
-            self.build.write_reads(&reads.notes_of(read), &mut out)
-        _ := self.build.ask_body("keep_effects", &out.bytes)
+            let mut does = writer()
+            does.words(&summary)
+            read_frame := reads.join(NONE, made.reads)
+            raw_reads := self.build.raw_reads(&reads.notes_of(read_frame))
+            let own_paths = if (
+                self.build.settings.package_is_std
+                || !is_std_path(&*self.build.paths, def)
+            ):
+                [self.build.paths.hash(def)]
+            else:
+                []
+            let .Some(arg_paths) = instances.argument_paths(&[(def, args)]) else:
+                continue
+            let .Some(kept) = v.reads_with_decls(
+                &mut *asker,
+                &own_paths,
+                &arg_paths,
+                &raw_reads,
+            ) else:
+                continue
+            entries.push((def, key, entry.bytes, kept, does.bytes))
+        if entries.is_empty():
+            return
+        if self.build.verify_hits:
+            let mut f_req = writer()
+            f_req.u8(1)
+            f_req.u8(0)
+            f_req.len(entries.len())
+            for (_, key, _, _, _) in &entries:
+                f_req.hash(key)
+            let mut fr = reader(asker.ask("cache_get", &f_req.bytes))
+            let mut prevs: List[(usize, (usize, usize), (usize, usize), (usize, usize))] = []
+            let mut batch = prefetch()
+            for (idx, _) in entries.iter().enumerate():
+                if fr.u8() == 0:
+                    continue
+                prev_calls := fr.blob_span()
+                prev_reads := fr.blob_span()
+                prev_does := fr.blob_span()
+                v.scan_span(fr.bytes_ref(), prev_reads._0, prev_reads._1, false, false, &mut batch)
+                prevs.push((idx, prev_calls, prev_reads, prev_does))
+            v.flush(&mut *asker, batch)
+            for (idx, prev_calls, prev_reads, prev_does) in prevs:
+                let (def, _, calls, _, does) = &entries[idx]
+                if v.unchanged_span(fr.bytes_ref(), prev_reads._0, prev_reads._1, false, false):
+                    fr.seek(prev_calls._0)
+                    p_calls := fr.raw(prev_calls._1)
+                    fr.seek(prev_does._0)
+                    p_does := fr.raw(prev_does._1)
+                    if p_calls == *calls && p_does != *does:
+                        name := self.build.paths.display(def)
+                        msg := "the stored effects of `$name` differs from making it again: a read it made is not in its record"
+                        _ := asker.ask("note_error", &msg.to_utf8())
+        put.len(entries.len())
+        for (_, key, calls, r_bytes, does) in entries:
+            put.hash(key)
+            put.len(3)
+            put.take_blob(calls)
+            put.take_blob(r_bytes)
+            put.take_blob(does)
+        _ := asker.ask("cache_put", &put.bytes)
 
-    # Gives the driver the summaries `made`, for the other stages.
+    # Gives the host the summaries `made`, for the other workers.
     fn tell(&self, made: &List[usize]) -> void:
-        let mut words: List[u32] = []
+        if made.is_empty():
+            return
+        let mut instances = self.build.instances
+        let mut req = writer()
+        req.len(made.len())
         for k in made:
-            at := words.len()
-            words.push(0)
+            let (def, args) = self.found.nodes[*k]
+            req.hash(instances.id(def, args))
+            let mut words: List[u32] = []
             write_summary(&*self.found.known[k], &mut words)
-            words[at] = u32(4 * (words.len() - at - 1))
-        nodes := made.map(fn(k): self.found.nodes[*k])
-        if self.build.ask_of("summarized", &nodes, &words).is_none():
-            self.unnamed()
+            req.len(4 * words.len())
+            req.words(&words)
+        _ := self.build.ask_body("effects_put", &req.bytes)
 
     fn unnamed(&self) -> void:
         self.build.decline("type arguments with no wire form")

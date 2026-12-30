@@ -1,21 +1,51 @@
 //! Checks `tests/unit` arms inside a build (feature `testing`). A test
 //! arms them on its thread; a build it starts takes them into its `Run`
 //! ([`armed`]), so every thread the build's passes run on reads the same
-//! state: a walk or an ownership pass may run on a pool thread
-//! (`crate::sched::par_map`), which the arming thread's locals never reach.
-//! What a check counts is the build's (`Counters`); an unarmed build pays
-//! one flag read per hook.
-//!
-//! - `verify_stored`: a body taken from the store passes the owned
-//!   verifier in any build ([`verify_stored_bodies`],
-//!   `Counters::stored_verified`), as it does in a verifying one.
+//! state. What a check counts is the build's (`Counters`); an unarmed build
+//! pays one flag read per hook.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::tir::Body;
 
 use super::{ProgramTables, Run, lock};
+
+/// What a red-green query asks (`selfhost/src/program/red_green.hd`).
+/// Public for the test that leaves each kind out of the records
+/// (`testing::forget_reads`); the crate does not export it otherwise.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ReadKind {
+    Memory = 0,
+    Fields = 1,
+    Exclusive = 2,
+    Lent = 3,
+    ReturnLoan = 4,
+    Body = 5,
+    Constants = 6,
+    Caller = 7,
+    Decl = 8,
+    BodyDecls = 9,
+    LoanGuard = 10,
+}
+
+impl ReadKind {
+    /// Every kind, in its wire order.
+    pub const ALL: [ReadKind; 11] = [
+        ReadKind::Memory,
+        ReadKind::Fields,
+        ReadKind::Exclusive,
+        ReadKind::Lent,
+        ReadKind::ReturnLoan,
+        ReadKind::Body,
+        ReadKind::Constants,
+        ReadKind::Caller,
+        ReadKind::Decl,
+        ReadKind::BodyDecls,
+        ReadKind::LoanGuard,
+    ];
+}
 
 /// The checks armed on one test thread, shared with each build it starts.
 #[derive(Default)]
@@ -25,7 +55,7 @@ pub(crate) struct Armed {
     priced: Mutex<Vec<Price>>,
     /// The read kinds left out of every record, one bit each by wire
     /// order ([`forget_reads`]).
-    forget: std::sync::atomic::AtomicU16,
+    forget: AtomicU16,
 }
 
 thread_local! {
@@ -38,21 +68,20 @@ pub(crate) fn armed() -> Arc<Armed> {
 }
 
 /// Whether a build verifies each body it takes from the store
-/// (`Run::verify_taken`) though it verifies no other, as
-/// [`verify_stored_bodies`] armed it.
+/// though it verifies no other, as [`verify_stored_bodies`] armed it.
 pub(crate) fn verifies_stored(run: &Run<'_>) -> bool {
     run.armed.verify_stored.load(Ordering::Relaxed)
 }
 
+/// Bitmask of forgotten [`ReadKind`]s passed into stage `Settings`.
+pub(crate) fn forget_bits(run: &Run<'_>) -> u16 {
+    run.armed.forget.load(Ordering::Relaxed)
+}
+
 /// Checks that `body` is in the form the store keeps, and its metadata.
 pub(crate) fn check_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
-    // Both concrete instances and generic templates have an elaborated
-    // cache form. Only a generic owner may keep an unmarked template;
-    // verify_owned still checks invariant 24 for each marked instance.
     let template = !body.instance()
         && run.with_env(p, |env| {
-            // A default's body or a function's facts use the parameters of
-            // the declaration they are members of.
             let owner = if p.items.get(body.item).is_some() {
                 body.item
             } else {
@@ -70,21 +99,11 @@ pub(crate) fn check_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
     );
 }
 
-pub use super::reads::Kind as ReadKind;
-
 /// Leaves the read kinds `kinds` out of every record the next builds on
-/// this thread store: as if each read of them went
-/// unrecorded. A build that rechecks its cache hits then finds the
-/// stale reuse an edit to such a read's answer leaves (#3303).
+/// this thread store: as if each read of them went unrecorded (#3303).
 pub fn forget_reads(kinds: &[ReadKind]) {
     let bits = kinds.iter().fold(0, |bits, &k| bits | 1u16 << (k as u8));
     ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
-}
-
-/// Whether a run's records leave out the read kind that wire byte `kind` is
-/// ([`forget_reads`]).
-pub(super) fn forgets(run: &Run<'_>, kind: u8) -> bool {
-    run.armed.forget.load(Ordering::Relaxed) >> kind & 1 != 0
 }
 
 /// Verifies each body that the next builds on this thread take from the
@@ -128,9 +147,10 @@ fn price(env: &super::Env<'_>, body: &Body) -> usize {
         .run_job(
             |w| {
                 w.u8(crate::opt_stage::PRICE);
-                w.body(env.run, body);
+                w.u32(0);
+                w.blob(body.bytes());
             },
-            |r, _, _| Some(r.u64()),
+            |r| Some(r.u64()),
         )
         .ok();
     let Some(crate::opt_stage::Made::Done(price)) = made else {

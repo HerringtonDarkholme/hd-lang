@@ -1,0 +1,963 @@
+# vector shifts by a constant, against those by a variable: the count wraps
+
+export
+function $c0(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl8 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c1(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl8 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c2(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl8 %v, 4
+	storev %r, %p
+	ret
+}
+export
+function $c3(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl8 %v, 7
+	storev %r, %p
+	ret
+}
+export
+function $c4(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl8 %v, 8
+	storev %r, %p
+	ret
+}
+export
+function $c5(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl8 %v, 11
+	storev %r, %p
+	ret
+}
+export
+function $c6(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl8 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vshl8v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vshl8 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c7(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl16 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c8(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl16 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c9(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl16 %v, 8
+	storev %r, %p
+	ret
+}
+export
+function $c10(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl16 %v, 15
+	storev %r, %p
+	ret
+}
+export
+function $c11(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl16 %v, 16
+	storev %r, %p
+	ret
+}
+export
+function $c12(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl16 %v, 19
+	storev %r, %p
+	ret
+}
+export
+function $c13(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl16 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vshl16v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vshl16 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c14(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl32 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c15(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl32 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c16(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl32 %v, 16
+	storev %r, %p
+	ret
+}
+export
+function $c17(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl32 %v, 31
+	storev %r, %p
+	ret
+}
+export
+function $c18(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl32 %v, 32
+	storev %r, %p
+	ret
+}
+export
+function $c19(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl32 %v, 35
+	storev %r, %p
+	ret
+}
+export
+function $c20(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl32 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vshl32v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vshl32 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c21(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl64 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c22(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl64 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c23(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl64 %v, 32
+	storev %r, %p
+	ret
+}
+export
+function $c24(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl64 %v, 63
+	storev %r, %p
+	ret
+}
+export
+function $c25(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl64 %v, 64
+	storev %r, %p
+	ret
+}
+export
+function $c26(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl64 %v, 67
+	storev %r, %p
+	ret
+}
+export
+function $c27(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshl64 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vshl64v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vshl64 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c28(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar8 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c29(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar8 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c30(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar8 %v, 4
+	storev %r, %p
+	ret
+}
+export
+function $c31(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar8 %v, 7
+	storev %r, %p
+	ret
+}
+export
+function $c32(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar8 %v, 8
+	storev %r, %p
+	ret
+}
+export
+function $c33(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar8 %v, 11
+	storev %r, %p
+	ret
+}
+export
+function $c34(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar8 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vsar8v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vsar8 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c35(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar16 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c36(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar16 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c37(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar16 %v, 8
+	storev %r, %p
+	ret
+}
+export
+function $c38(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar16 %v, 15
+	storev %r, %p
+	ret
+}
+export
+function $c39(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar16 %v, 16
+	storev %r, %p
+	ret
+}
+export
+function $c40(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar16 %v, 19
+	storev %r, %p
+	ret
+}
+export
+function $c41(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar16 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vsar16v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vsar16 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c42(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar32 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c43(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar32 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c44(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar32 %v, 16
+	storev %r, %p
+	ret
+}
+export
+function $c45(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar32 %v, 31
+	storev %r, %p
+	ret
+}
+export
+function $c46(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar32 %v, 32
+	storev %r, %p
+	ret
+}
+export
+function $c47(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar32 %v, 35
+	storev %r, %p
+	ret
+}
+export
+function $c48(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar32 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vsar32v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vsar32 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c49(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar64 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c50(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar64 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c51(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar64 %v, 32
+	storev %r, %p
+	ret
+}
+export
+function $c52(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar64 %v, 63
+	storev %r, %p
+	ret
+}
+export
+function $c53(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar64 %v, 64
+	storev %r, %p
+	ret
+}
+export
+function $c54(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar64 %v, 67
+	storev %r, %p
+	ret
+}
+export
+function $c55(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vsar64 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vsar64v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vsar64 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c56(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr8 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c57(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr8 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c58(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr8 %v, 4
+	storev %r, %p
+	ret
+}
+export
+function $c59(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr8 %v, 7
+	storev %r, %p
+	ret
+}
+export
+function $c60(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr8 %v, 8
+	storev %r, %p
+	ret
+}
+export
+function $c61(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr8 %v, 11
+	storev %r, %p
+	ret
+}
+export
+function $c62(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr8 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vshr8v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vshr8 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c63(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr16 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c64(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr16 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c65(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr16 %v, 8
+	storev %r, %p
+	ret
+}
+export
+function $c66(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr16 %v, 15
+	storev %r, %p
+	ret
+}
+export
+function $c67(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr16 %v, 16
+	storev %r, %p
+	ret
+}
+export
+function $c68(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr16 %v, 19
+	storev %r, %p
+	ret
+}
+export
+function $c69(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr16 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vshr16v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vshr16 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c70(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr32 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c71(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr32 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c72(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr32 %v, 16
+	storev %r, %p
+	ret
+}
+export
+function $c73(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr32 %v, 31
+	storev %r, %p
+	ret
+}
+export
+function $c74(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr32 %v, 32
+	storev %r, %p
+	ret
+}
+export
+function $c75(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr32 %v, 35
+	storev %r, %p
+	ret
+}
+export
+function $c76(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr32 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vshr32v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vshr32 %v, %n
+	storev %r, %p
+	ret
+}
+export
+function $c77(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr64 %v, 0
+	storev %r, %p
+	ret
+}
+export
+function $c78(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr64 %v, 1
+	storev %r, %p
+	ret
+}
+export
+function $c79(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr64 %v, 32
+	storev %r, %p
+	ret
+}
+export
+function $c80(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr64 %v, 63
+	storev %r, %p
+	ret
+}
+export
+function $c81(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr64 %v, 64
+	storev %r, %p
+	ret
+}
+export
+function $c82(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr64 %v, 67
+	storev %r, %p
+	ret
+}
+export
+function $c83(l %p) {
+@start
+	%v =v loadv %p
+	%r =v vshr64 %v, -1
+	storev %r, %p
+	ret
+}
+export
+function $vshr64v(l %p, w %n) {
+@start
+	%v =v loadv %p
+	%r =v vshr64 %v, %n
+	storev %r, %p
+	ret
+}
+
+# >>> driver
+# #include <stdio.h>
+# #include <string.h>
+# typedef unsigned char V[16];
+# extern void vshl8v(void *, int);
+# extern void vshl16v(void *, int);
+# extern void vshl32v(void *, int);
+# extern void vshl64v(void *, int);
+# extern void vsar8v(void *, int);
+# extern void vsar16v(void *, int);
+# extern void vsar32v(void *, int);
+# extern void vsar64v(void *, int);
+# extern void vshr8v(void *, int);
+# extern void vshr16v(void *, int);
+# extern void vshr32v(void *, int);
+# extern void vshr64v(void *, int);
+# extern void c0(void *);
+# extern void c1(void *);
+# extern void c2(void *);
+# extern void c3(void *);
+# extern void c4(void *);
+# extern void c5(void *);
+# extern void c6(void *);
+# extern void c7(void *);
+# extern void c8(void *);
+# extern void c9(void *);
+# extern void c10(void *);
+# extern void c11(void *);
+# extern void c12(void *);
+# extern void c13(void *);
+# extern void c14(void *);
+# extern void c15(void *);
+# extern void c16(void *);
+# extern void c17(void *);
+# extern void c18(void *);
+# extern void c19(void *);
+# extern void c20(void *);
+# extern void c21(void *);
+# extern void c22(void *);
+# extern void c23(void *);
+# extern void c24(void *);
+# extern void c25(void *);
+# extern void c26(void *);
+# extern void c27(void *);
+# extern void c28(void *);
+# extern void c29(void *);
+# extern void c30(void *);
+# extern void c31(void *);
+# extern void c32(void *);
+# extern void c33(void *);
+# extern void c34(void *);
+# extern void c35(void *);
+# extern void c36(void *);
+# extern void c37(void *);
+# extern void c38(void *);
+# extern void c39(void *);
+# extern void c40(void *);
+# extern void c41(void *);
+# extern void c42(void *);
+# extern void c43(void *);
+# extern void c44(void *);
+# extern void c45(void *);
+# extern void c46(void *);
+# extern void c47(void *);
+# extern void c48(void *);
+# extern void c49(void *);
+# extern void c50(void *);
+# extern void c51(void *);
+# extern void c52(void *);
+# extern void c53(void *);
+# extern void c54(void *);
+# extern void c55(void *);
+# extern void c56(void *);
+# extern void c57(void *);
+# extern void c58(void *);
+# extern void c59(void *);
+# extern void c60(void *);
+# extern void c61(void *);
+# extern void c62(void *);
+# extern void c63(void *);
+# extern void c64(void *);
+# extern void c65(void *);
+# extern void c66(void *);
+# extern void c67(void *);
+# extern void c68(void *);
+# extern void c69(void *);
+# extern void c70(void *);
+# extern void c71(void *);
+# extern void c72(void *);
+# extern void c73(void *);
+# extern void c74(void *);
+# extern void c75(void *);
+# extern void c76(void *);
+# extern void c77(void *);
+# extern void c78(void *);
+# extern void c79(void *);
+# extern void c80(void *);
+# extern void c81(void *);
+# extern void c82(void *);
+# extern void c83(void *);
+# #define T(k, f, n) memcpy(a, x, 16); memcpy(b, x, 16); c##k(a); f(b, n); \
+# 	if (memcmp(a, b, 16)) printf("%s %d\n", #f, n), bad = 1;
+# int main() {
+# 	_Alignas(16) V x = {0x80, 1, 0x7f, 0xff, 3, 0x81, 0x55, 0xaa, 0, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde}, a, b;
+# 	int bad = 0;
+# 	T(0, vshl8v, 0)
+# 	T(1, vshl8v, 1)
+# 	T(2, vshl8v, 4)
+# 	T(3, vshl8v, 7)
+# 	T(4, vshl8v, 8)
+# 	T(5, vshl8v, 11)
+# 	T(6, vshl8v, -1)
+# 	T(7, vshl16v, 0)
+# 	T(8, vshl16v, 1)
+# 	T(9, vshl16v, 8)
+# 	T(10, vshl16v, 15)
+# 	T(11, vshl16v, 16)
+# 	T(12, vshl16v, 19)
+# 	T(13, vshl16v, -1)
+# 	T(14, vshl32v, 0)
+# 	T(15, vshl32v, 1)
+# 	T(16, vshl32v, 16)
+# 	T(17, vshl32v, 31)
+# 	T(18, vshl32v, 32)
+# 	T(19, vshl32v, 35)
+# 	T(20, vshl32v, -1)
+# 	T(21, vshl64v, 0)
+# 	T(22, vshl64v, 1)
+# 	T(23, vshl64v, 32)
+# 	T(24, vshl64v, 63)
+# 	T(25, vshl64v, 64)
+# 	T(26, vshl64v, 67)
+# 	T(27, vshl64v, -1)
+# 	T(28, vsar8v, 0)
+# 	T(29, vsar8v, 1)
+# 	T(30, vsar8v, 4)
+# 	T(31, vsar8v, 7)
+# 	T(32, vsar8v, 8)
+# 	T(33, vsar8v, 11)
+# 	T(34, vsar8v, -1)
+# 	T(35, vsar16v, 0)
+# 	T(36, vsar16v, 1)
+# 	T(37, vsar16v, 8)
+# 	T(38, vsar16v, 15)
+# 	T(39, vsar16v, 16)
+# 	T(40, vsar16v, 19)
+# 	T(41, vsar16v, -1)
+# 	T(42, vsar32v, 0)
+# 	T(43, vsar32v, 1)
+# 	T(44, vsar32v, 16)
+# 	T(45, vsar32v, 31)
+# 	T(46, vsar32v, 32)
+# 	T(47, vsar32v, 35)
+# 	T(48, vsar32v, -1)
+# 	T(49, vsar64v, 0)
+# 	T(50, vsar64v, 1)
+# 	T(51, vsar64v, 32)
+# 	T(52, vsar64v, 63)
+# 	T(53, vsar64v, 64)
+# 	T(54, vsar64v, 67)
+# 	T(55, vsar64v, -1)
+# 	T(56, vshr8v, 0)
+# 	T(57, vshr8v, 1)
+# 	T(58, vshr8v, 4)
+# 	T(59, vshr8v, 7)
+# 	T(60, vshr8v, 8)
+# 	T(61, vshr8v, 11)
+# 	T(62, vshr8v, -1)
+# 	T(63, vshr16v, 0)
+# 	T(64, vshr16v, 1)
+# 	T(65, vshr16v, 8)
+# 	T(66, vshr16v, 15)
+# 	T(67, vshr16v, 16)
+# 	T(68, vshr16v, 19)
+# 	T(69, vshr16v, -1)
+# 	T(70, vshr32v, 0)
+# 	T(71, vshr32v, 1)
+# 	T(72, vshr32v, 16)
+# 	T(73, vshr32v, 31)
+# 	T(74, vshr32v, 32)
+# 	T(75, vshr32v, 35)
+# 	T(76, vshr32v, -1)
+# 	T(77, vshr64v, 0)
+# 	T(78, vshr64v, 1)
+# 	T(79, vshr64v, 32)
+# 	T(80, vshr64v, 63)
+# 	T(81, vshr64v, 64)
+# 	T(82, vshr64v, 67)
+# 	T(83, vshr64v, -1)
+# 	return bad;
+# }
+# <<<

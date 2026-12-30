@@ -454,7 +454,7 @@ impl Reached:
         let mut r = reader([])
         let (mut pool, mut paths) = (self.build.pool, self.build.paths)
         if !asked.is_empty():
-            r = self.build.ask("e_callees", &table_writer(), &asked)._0
+            r = self.build.ask("e_callees", &table_writer(), &asked)
         let mut out: List[Callee] = List::with_capacity(held.len())
         for k in 0..held.len():
             c := &self.targets[k]

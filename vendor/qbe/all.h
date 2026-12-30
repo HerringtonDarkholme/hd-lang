@@ -1011,6 +1011,7 @@ int pinned_fn(Fn *, Ins *);
 void gcm(Fn *);
 
 /* hd.c */
+int anylane(Fn *);
 int hdopt(Fn *);
 void splitpaths(Fn *);
 void hdlayout(Fn *);

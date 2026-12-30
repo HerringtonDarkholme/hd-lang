@@ -278,7 +278,7 @@ impl Choosing:
         let mut out: List[u32] = []
         if words.is_empty() && !defs.is_empty():
             return out
-        let (mut r, _) = build.ask("impls", &tables, &words)
+        let mut r = build.ask("impls", &tables, &words)
         let .Some(t) = build.read(&mut r) else:
             build.decline("implementations the driver does not know")
             return out
@@ -348,7 +348,7 @@ impl Choosing:
         build := &self.build
         let mut tables = table_writer()
         words := [for d in &wanted => tables.def(&*build.paths, *d)]
-        let (mut r, _) = build.ask("plans", &tables, &words)
+        let mut r = build.ask("plans", &tables, &words)
         let (mut pool, mut paths) = (build.pool, build.paths)
         for d in &wanted:
             match read_plan(&mut r, &mut *pool, &mut *paths):
