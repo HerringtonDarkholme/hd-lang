@@ -274,9 +274,9 @@ impl Module {
         engine: &Engine,
         program: &[u8],
         places: Box<[i32]>,
-        parts: &[&[u8]],
+        parts: &[Vec<u32>],
     ) -> Result<Module> {
-        let rest = Program::of(program)?.without_code()?;
+        let rest = program.to_vec();
         let meta = Meta::read(Program::of(&rest)?)?;
         let layout =
             Layout::new(&meta, places, 0).ok_or_else(|| Error::msg("the places are cut"))?;

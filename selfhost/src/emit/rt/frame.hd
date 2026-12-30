@@ -11,9 +11,11 @@ use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.state
-use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.emit.sym.{Global, Helper, Reason, Sym}
 use pkg.emit.unit.{Ins, Unit}
 use pkg.hash.xxh3.Hash128
+use pkg.low.counted.Counts
+use pkg.low.wasm.Note
 
 ## The poll's and the cancel's table slots.
 pub let F_POLL: u32 = 0
@@ -159,50 +161,47 @@ pub fn frame(p: &Program, key: Hash128) -> Unit:
 ## it from `base`. A frame made for the slots alone takes their counts only
 ## when it leaves the run (`parked`).
 pub fn ensure(p: &Program, key: Hash128) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:frame_ensure", [ptr, ptr, I32, I32], [ptr, I32])
-    match p.frame_spills.get_ref(&key):
-        .Some(spill) =>
-            f.Code.f.names_counts = spill.names_counts
-            f.Code.f.reason = spill.reason.clone()
-            match &spill.origin:
-                .Some((item, root, sources)) =>
-                    f.Code.f.count_origin_base = .Some(u32(sources))
-                    f.Code.f.origin_item = .Some(item.clone())
-                    f.Code.f.origin_root = .Some(root)
-                    f.Code.f.origin_at = .Some(root)
-                    f.Code.f.origins = .Some([])
-                .None => pass
-            f.get(0)
-            f.on_addr(op.I32_EQZ)
-            f.then()
-            f.helper(.Frame(key))
-            f.set(0)
-            mark(&mut f.Code, 0, RUNNING, true)
-            f.get(0)
-            f.addr_add(spill.start)
-            f.get(1)
-            f.addr(spill.size - spill.start)
-            f.copy(HEAP, HEAP)
-            f.i32(1)
-            f.set(2)
-            f.end()
-            f.get(3)
-            f.get(2)
-            f.op(op.I32_AND)
-            f.then()
-            for at in &spill.row:
-                f.get(0)
-                f.load_word(*at)
-                f.retain(p.runtime.retain)
-                f.Code.note_raw(.Retain)
-            f.i32(0)
-            f.set(2)
-            f.end()
+    ptr := p.pointer()
+    let mut b = p.build("rt:frame_ensure", [ptr, ptr, I32, I32], [ptr, I32])
+    let (given, base, parked) = (b.param(0), b.param(1), b.param(3))
+    let .Some(spill) = p.frame_spills.get_ref(&key) else:
+        b.give(&[given, b.param(2)])
+        return b.finish()
+    f := &mut b.code.f
+    f.names_counts = spill.names_counts
+    f.reason = spill.reason.clone()
+    match &spill.origin:
+        .Some((item, root, sources)) =>
+            f.count_origin_base = .Some(u32(sources))
+            f.origin_item = .Some(item.clone())
+            f.origin_root = .Some(root)
+            f.origin_at = .Some(root)
+            f.origins = .Some([])
         .None => pass
-    f.get(0)
-    f.get(2)
-    f.finish()
+    let (at, counted) = (b.var_(b.ty(given)), b.var_(.I32))
+    b.set(at, given)
+    b.set(counted, b.param(2))
+    made := b.then(b.is_zero(given))
+    b.set(at, b.ask(.Frame(key), &[], b.reference()))
+    new := b.get(at)
+    state.mark(&mut b, new, RUNNING, true)
+    b.move_(b.past(new, spill.start), base, b.size(u64(spill.size - spill.start)))
+    b.set(counted, b.number(1))
+    b.place(made)
+    leaves := b.then(b.pair(.And, parked, b.get(counted)))
+    first := b.f.op.len()
+    for field in &spill.row:
+        value := b.load(b.reference(), b.get(at), *field)
+        b.count(.Inst(p.runtime.retain), &[value], true, .Some(.Address))
+    reason := spill.reason.clone().unwrap_or(Reason.Conservative("drop"))
+    b.note_counts(
+        first,
+        Note { action: .Retain, subject: "counted reference", reason, source: true },
+    )
+    b.set(counted, b.number(0))
+    b.place(leaves)
+    b.give(&[b.get(at), b.get(counted)])
+    b.finish()
 
 ## `rt:poll_check(frame) -> pending`: whether the poll answers Pending at
 ## once. A poll of an active frame or of a completed one panics; of a

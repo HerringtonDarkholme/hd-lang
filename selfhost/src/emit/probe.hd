@@ -1,12 +1,15 @@
 ## Bodies of one shape and any size, and what the emitter does with them, for
 ## `bin/emit_steps.hd`. Each shape is one block of `n` instructions, or one
 ## record of `n` words, that the emitter asks about once for each of them; or `n`
-## closures, or captures of one, that the link's passes make environments of.
+## closures, or captures of one, that the link's passes make environments of; or an
+## init of `n` constants, whose stores all go.
 use pkg.emit.decide
 use pkg.emit.drive.{block_on_of, closed_before}
 use pkg.emit.emitter.{Em, em_of_body}
 use pkg.emit.request.{Call, CallKind, Inst, Target}
+use pkg.emit.unit.{Func, Packed}
 use pkg.inline.price.RowCost
+use pkg.low.func.Func as Code
 use pkg.memory.borrows.Convention
 use pkg.memory.lent.Links
 use pkg.memory.passes
@@ -16,6 +19,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, I32, NEVER, NO_DEPS, STRING, TyData, VOID}
+use pkg.wasm_opt.low_inits.{closed, without}
 
 # The body that `rows` fills the one block of.
 fn body(rows: fn(&mut TirBuilder) -> void) -> Body:
@@ -171,6 +175,23 @@ fn priced(b: &Body) -> usize:
         sum += costs.row(b, i, true)
     sum
 
+# An init in the low-level IR that stores `n` constants, and the names left in it when
+# all but the last go, if `on`.
+fn constants(n: usize, on: bool) -> usize:
+    let mut c = Code {}
+    _ := c.block()
+    for k in 0..n:
+        v := c.number(.I32, u64(k))
+        _ := c.add(.SetNamed, .None, &[v], imm=u64(k))
+    _ := c.add(.Return, .None, &[])
+    let mut f = Func {
+        body: [for k in 0..n => .GlobalSet(u32(k))],
+        packed: .Some(Packed { bytes: closed(&c, 0), head: 1, locals: 0 }),
+    }
+    if on:
+        without(&mut f, &[for k in 0..n - 1 => k])
+    f.body.len()
+
 ## What the emitter wrote or found in the body of `shape` and size `n`; with
 ## `on` off, the size of the body alone.
 pub fn run(shape: string, n: usize, on: bool) -> Result[usize, string]:
@@ -179,6 +200,7 @@ pub fn run(shape: string, n: usize, on: bool) -> Result[usize, string]:
             return closures_of(if on: n else: 1, 2)
         "captures" =>
             return closures_of(2, if on: n else: 1)
+        "constants" => return .Ok(constants(n, on))
         "moves" => moves(n)
         "drives" => drives(n)
         "texts" => texts(n)

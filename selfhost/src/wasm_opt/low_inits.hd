@@ -96,6 +96,9 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
         return
     let (c, stack) = opened(packed)
     at := names(&f.body)
+    let mut goes: List[bool] = List::filled(f.body.len(), false)
+    for g in gone:
+        goes[*g] = true
     n := c.op.len()
     let mut stays: List[bool] = List::filled(n, true)
     let mut read: List[bool] = List::filled(n, false)
@@ -104,7 +107,7 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
         i := n - 1 - k
         op_ := c.op[i]
         stays[i] = match op_:
-            .SetNamed => !gone.contains(&at[usize(c.imm[i])])
+            .SetNamed => !goes[at[usize(c.imm[i])]]
             .Const => read[i]
             .Named => read[i]
             .Heap => read[i]

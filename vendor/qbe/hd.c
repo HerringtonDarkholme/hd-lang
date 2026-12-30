@@ -5,6 +5,8 @@
 #include <ctype.h>
 #include <float.h>
 
+enum { MoveWords = 8 }; /* see movebytes() */
+
 static THREAD Ref *sub;
 static THREAD uint nsub;
 
@@ -405,6 +407,82 @@ allbits(Fn *fn, Ref r, int b)
 		return 0;
 	c = &fn->con[r.val];
 	return c->type == CVec && c->bits.i == -b && c->hi == -b;
+}
+
+/* Loads and stores in place of a memmove of n bytes. The two ranges may share
+ * bytes, so every load comes before the first store. The last word ends where
+ * the bytes do, over some that the one before it has too. */
+static void
+movewords(Ref to, Ref from, int n, Fn *fn)
+{
+	int at[MoveWords], w, k, op;
+	Ref r[MoveWords], a;
+
+	for (w=8; w>n; w/=2)
+		;
+	op = w == 8 ? 0 : w == 4 ? 1 : w == 2 ? 2 : 3;
+	for (k=0; k*w<n; k++)
+		at[k] = k*w+w > n ? n-w : k*w;
+	n = k;
+	for (k=n; k-->0;) {
+		static const int st[] = {Ostorel, Ostorew, Ostoreh, Ostoreb};
+		r[k] = newtmp("mov", w == 8 ? Kl : Kw, fn);
+		a = at[k] ? newtmp("mov", Kl, fn) : to;
+		emit(st[op], 0, R, r[k], a);
+		if (at[k])
+			emit(Oadd, Kl, a, to, getcon(at[k], fn));
+	}
+	for (k=n; k-->0;) {
+		static const int ld[] = {Oload, Oload, Oloaduh, Oloadub};
+		a = at[k] ? newtmp("mov", Kl, fn) : from;
+		emit(ld[op], w == 8 ? Kl : Kw, r[k], a, R);
+		if (at[k])
+			emit(Oadd, Kl, a, from, getcon(at[k], fn));
+	}
+}
+
+/* A call of memmove for a few bytes, whose number is constant once gvn is
+ * done, is their loads and stores: up to eight, as LLVM has for x86. Returns 0
+ * if there is none. O(I) */
+int
+movebytes(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	Con *c;
+	int new, any, call;
+
+	any = call = 0;
+	for (b=fn->start; b; b=b->link) {
+		new = 0;
+		for (i=&b->ins[b->nins]; i!=b->ins;) {
+			--i;
+			if (i->op != Ocall || !(i->imm & MoveCall)
+			|| rtype(i[-1].arg[0]) != RCon
+			|| (c = &fn->con[i[-1].arg[0].val])->type != CBits
+			|| (uint64_t)c->bits.i > MoveWords*8) {
+				call |= i->op == Ocall;
+				if (new)
+					emiti(*i);
+				continue;
+			}
+			assert(i - b->ins >= 3 && i[-1].op == Oarg
+				&& i[-2].op == Oarg && i[-3].op == Oarg);
+			if (!new) {
+				curi = &insb[NIns];
+				curi -= &b->ins[b->nins] - (i+1);
+				icpy(curi, i+1, &b->ins[b->nins] - (i+1));
+				new = any = 1;
+			}
+			i -= 3;
+			movewords(i[0].arg[0], i[1].arg[0], c->bits.i, fn);
+		}
+		if (new)
+			idup(b, curi, &insb[NIns]-curi);
+	}
+	if (any && !call)
+		fn->leaf = 1;
+	return any;
 }
 
 /* "is a bit set in the lanes that are not 0?" asks for a bit of the vector:

@@ -48,6 +48,7 @@ const PROGRAMS = {
       breaks: 1000,
       closures: 1000,
       captures: 1000,
+      constants: 1000,
     },
   },
   // Each byte is read and written a fixed number of times, so nothing is

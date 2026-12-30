@@ -362,22 +362,12 @@ impl Rt:
     pub fn ask_inst(&mut self, key: Hash128, args: &List[u32], ty: Ty) -> u32:
         self.call(.Inst(key), args, &[ty])[0]
 
-    ## Tells a tool that the counts called for since there were `first` names release
-    ## `subject` after its last use.
-    pub fn note_releases(&mut self, first: usize, subject: string) -> void:
-        for name in first..self.names.from.len():
-            match self.names.of(u64(name)).first_ref():
-                .Some(.CallCount(_, _)) =>
-                    self.names.notes[u32(name)] = Note {
-                        action: .Release,
-                        subject: subject.clone(),
-                        reason: .LastUse,
-                    }
-                _ => pass
-
-    ## How many names the function has so far.
-    pub fn named_so_far(&self) -> usize:
-        self.names.from.len()
+    ## Tells a tool what the calls from instruction `first` on are, all of which
+    ## count: one of a type's own `Drop` is a plain call.
+    pub fn note_counts(&mut self, first: usize, note: Note) -> void:
+        for i in first..self.f.op.len():
+            if self.f.op[i] == Op.Call:
+                self.names.notes[u32(self.f.imm[i])] = note.clone()
 
     ## Calls function `name` of host module `module`.
     pub fn import(

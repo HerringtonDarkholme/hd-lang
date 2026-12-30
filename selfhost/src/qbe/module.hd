@@ -33,6 +33,7 @@ use pkg.low.program.{
     SIGNATURE_ROW,
     TABLE,
     TABLES,
+    Program,
     TEXT,
     WIDE,
     program_at,
@@ -116,13 +117,11 @@ fn counts(r: &mut Bytes, size: usize) -> List[f64]:
             out.push(f64((packed & 31) << (u32(packed >> 5) & 63)))
     out
 
-# The bits of a value if one step gives them.
-fn constant(op: u32, low: u32, high: u32) -> i64?:
+# The value that the one step `op` gives, if it is a number.
+fn constant(op: u32, bits: u64) -> i64?:
     match op:
-        0x41 => .Some(i64(i32(low)))
-        0x43 => .Some(i64(low))
-        0x42 => .Some(i64(u64(low) | (u64(high) << 32)))
-        0x44 => .Some(i64(u64(low) | (u64(high) << 32)))
+        0x41 => .Some(i64(i32(bits & 0xFFFF_FFFF)))
+        0x42..=0x44 => .Some(i64(bits))
         _ => .None
 
 impl Module:
@@ -130,60 +129,78 @@ impl Module:
     pub fn count_of(&self, site: usize) -> f64:
         if site < self.counts.len(): self.counts[site] else: 0.0
 
+# Goes to the first row of the table `part`, whose rows have so many words, and
+# says how many it has.
+fn table(r: &mut Bytes, of: &Program, part: usize, row: usize) -> usize:
+    let (at, size) = of.part(part)
+    r.at = at
+    size / (4 * row)
+
+fn word(r: &mut Bytes) -> u32:
+    u32(r.fixed(4))
+
 ## Reads the program that starts at `r`'s place.
 pub fn read_module(r: &mut Bytes) -> Module:
-    of := program_at(&r.bytes, r.at)
+    of := &program_at(&r.bytes, r.at)
     let (text, _) = of.part(TEXT)
+    let (code, _) = of.part(CODE)
     let mut types: List[*Signature] = []
-    for row in of.words(&r.bytes, SIGNATURES).chunks_exact(SIGNATURE_ROW):
-        results := text + usize(row[0] + row[1])
-        types.push(
-            box(
-                Signature {
-                    params: r.bytes.slice(text + usize(row[0]), results),
-                    results: r.bytes.slice(results, results + usize(row[2])),
-                    number: row[3],
-                },
-            ),
-        )
+    for _ in 0..table(r, of, SIGNATURES, SIGNATURE_ROW):
+        params := text + usize(word(r))
+        results := params + usize(word(r))
+        end := results + usize(word(r))
+        number := word(r)
+        let (params, results) = (r.bytes.slice(params, results), r.bytes.slice(results, end))
+        types.push(box(Signature { params, results, number }))
     # How many of each kind are imports, which come first.
     let mut imported: List[usize] = List::filled(4, 0)
-    for row in of.words(&r.bytes, IMPORTS).chunks_exact(IMPORT_ROW):
-        imported[usize(row[4])] += 1
-    let (code, _) = of.part(CODE)
-    functions := [for signature in of.words(&r.bytes, FUNCTIONS) => usize(signature)]
-    bodies := [for row in of.words(&r.bytes, CODES).chunks_exact(CODE_ROW) => Code {
-        from: code + usize(row[0]),
-        to: code + usize(row[0] + row[1]),
-        place: row[2],
-    }]
+    for _ in 0..table(r, of, IMPORTS, IMPORT_ROW):
+        # After the names.
+        r.at += 16
+        imported[usize(word(r))] += 1
+    functions := [for _ in 0..table(r, of, FUNCTIONS, 1) => usize(word(r))]
+    let mut bodies: List[Code] = []
+    for _ in 0..table(r, of, CODES, CODE_ROW):
+        from := code + usize(word(r))
+        to := from + usize(word(r))
+        bodies.push(Code { from, to, place: word(r) })
     let mut tables: List[Table] = []
-    for row in of.words(&r.bytes, TABLES).chunks_exact(LIMITS_ROW):
+    for k in 0..table(r, of, TABLES, LIMITS_ROW):
+        bounded := word(r) & BOUNDED != 0
+        let (least, most) = (r.fixed(8), r.fixed(8))
         # Nobody makes one longer that is as long as it may be.
-        whole := row[0] & BOUNDED != 0 && row[3] == row[1] && row[4] == row[2]
-        kept := whole || tables.len() >= imported[usize(TABLE)]
-        short := row[2] == 0 && row[1] < 1 << 31
-        tables.push(Table { fixed: if kept && short: .Some(row[1]) else: .None })
-    memories := [for row in of.words(&r.bytes, MEMORIES).chunks_exact(LIMITS_ROW) => (
-        row[0] & WIDE
-        != 0
-    )]
-    let mut named: List[usize] = []
+        kept := (bounded && least == most) || k >= imported[usize(TABLE)]
+        let fixed: u32? = if kept && least < 1 << 31: .Some(u32(least)) else: .None
+        tables.push(Table { fixed })
+    let mut memories: List[bool] = []
+    for _ in 0..table(r, of, MEMORIES, LIMITS_ROW):
+        memories.push(word(r) & WIDE != 0)
+        r.at += 16
     let mut globals: List[Global] = []
-    for row in of.words(&r.bytes, GLOBALS).chunks_exact(GLOBAL_ROW):
-        value := if row[0] & CHANGES == 0: constant(row[0] >> 16, row[1], row[2]) else: .None
-        globals.push(Global { ty: u8(row[0] & 0xFF), value })
-    for row in of.words(&r.bytes, ITEMS).chunks_exact(ITEM_ROW):
-        if row[0] != NONE:
-            named.push(usize(row[0]))
-    known := [for row in of.words(&r.bytes, KNOWN).chunks_exact(KNOWN_ROW) => usize(row[0])]
-    for function in &known:
-        if *function >= imported[usize(FUNCTION)]:
-            named.push(*function)
-    for row in of.words(&r.bytes, EXPORTS).chunks_exact(EXPORT_ROW):
+    for _ in 0..table(r, of, GLOBALS, GLOBAL_ROW):
+        head := word(r)
+        bits := r.fixed(8)
+        value := if head & CHANGES == 0: constant(head >> 16, bits) else: .None
+        globals.push(Global { ty: u8(head & 0xFF), value })
+    let mut named: List[usize] = []
+    for _ in 0..table(r, of, ITEMS, ITEM_ROW):
+        function := word(r)
+        if function != NONE:
+            named.push(usize(function))
+        r.at += 4
+    let mut known: List[usize] = []
+    for _ in 0..table(r, of, KNOWN, KNOWN_ROW):
+        function := usize(word(r))
+        known.push(function)
+        if function >= imported[usize(FUNCTION)]:
+            named.push(function)
+        r.at += 12
+    for _ in 0..table(r, of, EXPORTS, EXPORT_ROW):
+        r.at += 8
+        let (kind, index) = (word(r), usize(word(r)))
         # Whoever imports a table can make it longer.
-        if row[2] == TABLE:
-            tables[usize(row[3])].fixed = .None
+        if kind == TABLE:
+            tables[index].fixed = .None
     let (at, size) = of.part(COUNTS)
     r.at = at
     Module {

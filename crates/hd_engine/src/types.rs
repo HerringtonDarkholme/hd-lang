@@ -142,7 +142,8 @@ impl FuncType {
 
     /// The number that a call through a table compares. It is the same in
     /// each process, as a module's code holds it, and never 0, an empty
-    /// place's. `module.rs` refuses a module with two types of one number.
+    /// place's. The translation (`selfhost/src/qbe/wasm.hd`) refuses a module
+    /// with two types of one number.
     pub(crate) fn number(&self) -> u32 {
         // FNV-1a.
         let mut hash = 0x811C_9DC5_u32;

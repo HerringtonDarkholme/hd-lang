@@ -307,6 +307,7 @@ struct Phi {
 enum {
 	ApartCopy = 1, /* imm of a copy whose ends should not share a register */
 	TailCall = 2,  /* in the imm of a call: see tailcall() */
+	MoveCall = 4,  /* the same: see movebytes() */
 };
 
 enum {
@@ -1129,6 +1130,7 @@ void gcm(Fn *);
 
 /* hd.c */
 int anylane(Fn *);
+int movebytes(Fn *);
 int hdopt(Fn *);
 void splitpaths(Fn *);
 void hdlayout(Fn *);

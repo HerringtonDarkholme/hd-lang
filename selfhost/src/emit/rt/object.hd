@@ -20,7 +20,6 @@ use pkg.emit.rt.program.{
     MASK_WORDS,
     Program,
 }
-use pkg.emit.rt.write.ONES
 use pkg.emit.sym.{Counted, Helper, Sym}
 use pkg.emit.unit.Unit
 use pkg.low.runtime.Rt
@@ -43,6 +42,9 @@ fn small_class(size: u32) -> (u32, u32)?:
 ## The offset of the freed lists in std's allocator metadata, a word per
 ## class. Only Wasm32 reads it inline ([`new_helper`]).
 let FREED: u32 = 640
+
+## The largest 64-bit address; an address of 32 bits takes its low half.
+let ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 ## `rt:alloc(size) -> address`: a bump allocation up to `HeapEnd`, the end
 ## of the pages it owns. One that does not fit starts on pages it grows for

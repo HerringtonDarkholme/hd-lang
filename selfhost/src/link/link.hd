@@ -7,7 +7,9 @@
 ##    collected, what each descriptor holds, which inits do nothing.
 ## 3. Optimize (`pkg.wasm_opt.module`), in an optimized build.
 ## 4. Lower counts, bulk operations and wide signatures to plain Wasm; then the
-##    optimizer's last passes, which expect the final code.
+##    optimizer's last passes, which expect the final code. For the native engine
+##    steps 3 and 4 do nothing but give each function its final type: its code is
+##    in the low-level IR (`pkg.low`), which that engine optimizes itself.
 ## 5. Encode each function once, make identical ones one, and number and write
 ##    the sections.
 ##
@@ -17,7 +19,7 @@ use std.mem.replace
 
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.start.start
-use pkg.emit.sym.{DataAddr, Global, Helper, Sym, with_parts}
+use pkg.emit.sym.{DataAddr, Global, Sym, with_parts}
 use pkg.emit.unit.{CountAction, Ins, LOCAL}
 use pkg.hash.xxh3.Hash128
 use pkg.emit.runtime.{Hooks, Runtime}
@@ -96,19 +98,23 @@ pub fn link(input: Input) -> Result[Linked, string]:
         acyclic: l.p.acyclic,
         skipped,
         double: input.double,
-        reenters: input.reenters && input.session.is_none() && !l.p.checked(),
+        reenters: input.reenters && !input.native && input.session.is_none() && !l.p.checked(),
         limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
         # These read every body after the passes.
-        stays: !l.p.tools && hooks.is_none() && input.session.is_none(),
+        stays: !input.native && !l.p.tools && hooks.is_none() && input.session.is_none(),
         compares: input.compares,
     }
     optimize(&mut l, &settings)
-    # A fixture of a debug build shows each function's own code.
-    shown := match &input.entry:
-        .Fixture(_) => !l.p.optimized
-        _ => false
-    copied := optimizes() && !l.p.checked() && !shown
-    calls := lower(&mut l, copied)?
+    calls := if input.native:
+        wide.types(&mut l)?
+        Calls {}
+    else:
+        # A fixture of a debug build shows each function's own code.
+        shown := match &input.entry:
+            .Fixture(_) => !l.p.optimized
+            _ => false
+        copied := optimizes() && !l.p.checked() && !shown
+        lower(&mut l, copied)?
     l.m.check.width = .Some(wide.WIDTH)
     instead := if input.keeps.is_some(): calls.clone() else: Calls {}
     module.verify(&mut l.m, &"the last calls in place")
@@ -129,7 +135,9 @@ pub fn link(input: Input) -> Result[Linked, string]:
                     module.verify(&mut l.m, &"the session's imports")
                 .None => pass
         .None => pass
-    if optimizes() && l.p.optimized:
+    if input.native:
+        pass
+    else if optimizes() && l.p.optimized:
         module.finish(&mut l.m)
     else:
         module.jumps(&mut l.m)
@@ -308,12 +316,16 @@ fn settled(s: &Sym, placed: &List[u32]) -> Sym:
         _ => s.clone()
 
 # The optimizer's step. A build that is not optimized folds its inits'
-# constants too, for the bindings that then need no store and no teardown.
+# constants too, for the bindings that then need no store and no teardown, and so
+# does a native one, for which that is all.
 fn optimize(l: &mut Linker, settings: &Settings) -> void:
     l.m.roots = [for (_, id) in &l.exports => id]
     l.m.kept = l.retained.clone()
     l.m.roots.extend(l.retained.clone())
     inits.settle(l, settings)
+    if l.p.native:
+        l.reach()
+        return
     if optimizes() && l.p.optimized:
         next := l.data.len()
         l.m.records = records(next)
@@ -356,15 +368,11 @@ struct Named['a]:
     l: &'a mut Linker
 
 impl['a] Helpers for Named['a]:
-    fn copy(&mut self, from: u32, to: u32) -> u32?:
-        self.helper(.MemoryCopy(from, to))
+    fn copy(&mut self, from: u32, to: u32) -> u32:
+        self.l.name(&.Helper(.MemoryCopy(from, to)))
 
-    fn fill(&mut self, memory: u32) -> u32?:
-        self.helper(.MemoryFill(memory))
-
-impl['a] Named['a]:
-    fn helper(&mut self, h: Helper) -> u32?:
-        if self.l.p.native: .None else: .Some(self.l.name(&.Helper(h)))
+    fn fill(&mut self, memory: u32) -> u32:
+        self.l.name(&.Helper(.MemoryFill(memory)))
 
 # Makes each bulk operation, each wide signature and each call of a trivial
 # function what the final code has; gives what stands for the calls in the
