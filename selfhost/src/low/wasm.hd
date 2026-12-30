@@ -354,6 +354,8 @@ impl['a] Writer['a]:
             .AtomicXor => true
             .AtomicSwap => true
             .AtomicCompare => true
+            .AtomicWait => true
+            .AtomicWake => true
             _ => false
 
     fn ends(&self, i: usize) -> bool:
@@ -1122,6 +1124,8 @@ fn atomic(o: Op, size: u32) -> u8:
         .AtomicOr => pick(op.I32_ATOMIC_RMW_OR, op.I64_ATOMIC_RMW_OR)
         .AtomicXor => pick(op.I32_ATOMIC_RMW_XOR, op.I64_ATOMIC_RMW_XOR)
         .AtomicSwap => pick(op.I32_ATOMIC_RMW_XCHG, op.I64_ATOMIC_RMW_XCHG)
+        .AtomicWait => op.MEMORY_ATOMIC_WAIT32
+        .AtomicWake => op.MEMORY_ATOMIC_NOTIFY
         _ => pick(op.I32_ATOMIC_RMW_CMPXCHG, op.I64_ATOMIC_RMW_CMPXCHG)
 
 # The code of `o`, which gives a value of `class` from ones of class `of`.
@@ -1341,3 +1345,14 @@ tests:
         taken = taken + "global.get 0; i32 16; I32Sub; tee 1; global.set 0; "
         used := "get 1; get 0; I32Store 4 2 0; get 1; I32Load 4 2 0; "
         assert_equal(code_of(b), taken + used + "get 1; i32 16; I32Add; global.set 0")
+
+    it("a wake and a wait run whether or not what they give is read"):
+        let mut b = building(1)
+        at := b.address(b.param(0))
+        _ := b.f.add(.AtomicWake, .Some(.I32), &[at, b.number(1)], size=4)
+        ever := b.long(0xFFFF_FFFF_FFFF_FFFF)
+        b.give(&[b.f.add(.AtomicWait, .Some(.I32), &[at, b.number(0), ever], size=4)])
+        assert_equal(
+            code_of(b),
+            "get 0; i32 1; MemoryAtomicNotify 0 2 0; Drop; get 0; i32 0; i64 18446744073709551615; MemoryAtomicWait32 0 2 0",
+        )

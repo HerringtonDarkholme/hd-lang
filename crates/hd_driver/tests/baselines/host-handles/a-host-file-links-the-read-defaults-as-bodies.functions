@@ -193,6 +193,7 @@ rt:dec#7
 rt:dec#8
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:alloc_class/2
 rt:host_cancel
@@ -503,6 +504,7 @@ rt:dec#9
 rt:dec#10
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:host_cancel
 rt:memory_copy/0/0

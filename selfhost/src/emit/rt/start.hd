@@ -77,11 +77,19 @@ impl['a] Making['a]:
         for p in &mut entries:
             p.supers.retain(fn(s): supplied.insert(s._0))
         root := &self.made.roots[r]
-        results := &root.results
-        let bang: List[u8]? = if self.suspends(&main): .Some(results.clone()) else: .None
+        waits := self.suspends(&main)
         let context: List[RootProvider]? = if context.is_some(): .Some(entries) else: .None
         with_parts(
-            .EntryPoll(main, providers, u32(results.len()), report, then, bang, context, root.room),
+            .EntryPoll(
+                main,
+                providers,
+                root.results.clone(),
+                report,
+                then,
+                waits,
+                context,
+                root.room,
+            ),
         )
 
     fn suspends(&self, key: &Hash128) -> bool:
@@ -311,10 +319,10 @@ tests:
             .CheckedPoll(poll, audit) =>
                 assert_equal(audit, key(18))
                 match &parts(&.Helper(*poll)):
-                    .EntryPoll(main, _, results, _, _, bang, context, _) =>
+                    .EntryPoll(main, _, results, _, _, waits, context, _) =>
                         assert_equal(main, key(50))
-                        assert_equal(results, 2)
-                        assert_equal(bang.clone(), .Some([I32, I64]))
+                        assert_equal(results.clone(), [I32, I64])
+                        assert(waits)
                         assert(context.is_none())
                     _ => assert(false)
             _ => assert(false)

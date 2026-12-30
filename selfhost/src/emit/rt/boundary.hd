@@ -45,7 +45,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.low.func.{EXCHANGE, Ty}
 use pkg.low.runtime.Rt
 use pkg.low.variant
-use pkg.low.variant.class_ty
+use pkg.low.variant.{class_ty, types}
 
 let MALFORMED: string = "host-contract: a host result does not decode"
 
@@ -130,9 +130,6 @@ pub fn arg_classes(args: &List[HostArg], ptr: u8) -> List[u8]:
             .Buf(t) => out.extend(classes(t))
             .Span(_) => out.push(ptr)
     out
-
-fn types(vals: &List[u8]) -> List[Ty]:
-    [for v in vals => class_ty(*v)]
 
 ## Writes the structured ones of `args`, whose values are `given`, to the
 ## exchange buffer, and gives the import's arguments: the scalars in order, and
@@ -428,7 +425,7 @@ impl['a] Codec['a]:
 
     ## Puts the value `vs` in a frame, under a header that no count of its address
     ## changes, for std to borrow: its reference.
-    fn hold(&mut self, held_size: u32, leaves: &List[Leaf], vs: &List[u32]) -> u32:
+    fn lend(&mut self, held_size: u32, leaves: &List[Leaf], vs: &List[u32]) -> u32:
         base := self.room(HEADER + held_size)
         self.store(base, 0, self.long(0))
         at := self.past(base, HEADER)
@@ -517,7 +514,7 @@ impl['a] Codec['a]:
     ## its bytes in one copy.
     fn enc_seq(&mut self, q: &LSeq, given: &List[u32]) -> void:
         let (base_of, length_of) = *recorded(&q.span)
-        at := self.hold(q.held.size, &q.held.leaves, given)
+        at := self.lend(q.held.size, &q.held.leaves, given)
         word := self.reference()
         start := self.ask_inst(base_of, &[at], word)
         n := self.narrow_length(self.ask_inst(length_of, &[at], word))
@@ -543,9 +540,9 @@ impl['a] Codec['a]:
     fn enc_table(&mut self, m: &LTable, given: &List[u32]) -> void:
         w := recorded(&m.walk)
         let (iter, length_of, next) = w.calls
-        at := self.hold(m.held.size, &m.held.leaves, given)
+        at := self.lend(m.held.size, &m.held.leaves, given)
         made := self.call(.Inst(iter), &[at], &types(&w.cursor.vals))
-        cursor := self.hold(w.cursor.size, &w.cursor.leaves, &made)
+        cursor := self.lend(w.cursor.size, &w.cursor.leaves, &made)
         n := self.narrow_length(self.ask_inst(length_of, &[cursor], self.reference()))
         self.write_count(n)
         let (again, done) = (self.label(), self.label())
@@ -751,7 +748,7 @@ impl['a] Codec['a]:
     ## reference.
     fn made_empty(&mut self, n: u32, with_capacity: Hash128, held: &LHeld) -> u32:
         made := self.call(.Inst(with_capacity), &[self.widen(n)], &types(&held.vals))
-        self.hold(held.size, &held.leaves, &made)
+        self.lend(held.size, &held.leaves, &made)
 
     ## A map: one insert an entry, so a later value of a repeated key wins.
     fn dec_table(&mut self, m: &LTable, to: u32?) -> List[u32]:
@@ -847,7 +844,7 @@ pub fn enc(p: &Program, t: &LTy) -> Unit:
                 at += n
         .Enum(e) => c.enc_enum(&*e, &given)
         .Codec(of) =>
-            at := c.hold(of.size, &of.leaves, &given)
+            at := c.lend(of.size, &of.leaves, &given)
             word := c.reference()
             text := c.call(.Inst(of.codec), &[at], &[word, word])
             c.enc_values(&.Str(ptr), &text)

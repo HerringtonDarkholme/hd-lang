@@ -102,6 +102,7 @@ rt:dec#0
 rt:dec#1
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:alloc_class/3
 rt:alloc_class/4

@@ -665,9 +665,7 @@ rt:dec#15
 rt:dec#16
 rt:entry_poll
 rt:teardown
-rt:release_spilled#7
-rt:release_spilled#8
-rt:release_spilled#9
+rt:root_start
 rt:panic#16
 rt:opaque
 rt:host_cancel
@@ -1098,7 +1096,7 @@ rt:dec#15
 rt:dec#16
 rt:entry_poll
 rt:teardown
-rt:release_spilled#8
+rt:root_start
 rt:panic#36
 rt:opaque
 rt:host_cancel
