@@ -1,0 +1,157 @@
+## Scratch: bodies of TIR as QBE's input, a line of bytes each.
+use pkg.emit.layout.{Cx, new_cx, new_env}
+use pkg.low.lower.{Binding, Program, Target, lower}
+use pkg.qbe.il.il
+use pkg.low.qbe
+use pkg.tir.body.{BARE_LOCAL, Body, Callee, Providers}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool
+use pkg.types.pool.new_pool
+
+struct Own:
+    symbol: u32
+
+impl Program for Own:
+    fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]:
+        .Ok(.Function(self.symbol))
+
+    fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
+        .Err("no bindings")
+
+    fn text(&mut self, text: &string) -> Result[u32, string]:
+        .Err("no strings")
+
+    fn runtime(&mut self, name: &string) -> Result[u32, string]:
+        .Err("no runtime")
+
+# fn(x: T, y: U) -> R: x op y; with `one`, of `x` alone.
+fn op_of(op: u32, t: u32, u: u32, r: u32, one: bool) -> Body:
+    let mut b = builder(1, 0)
+    x := b.local(t, 0, 0, 0)
+    y := b.local(u, 0, 0, 0)
+    let mut params = [x]
+    if !one:
+        params.push(y)
+    p := b.record(&params)
+    b.body.sub_params[0] = (p, if one: 1 else: 2)
+    m := b.open_block()
+    vx := b.get(x, 0, t, 0)
+    let mut args = [vx]
+    if !one:
+        args.push(b.get(y, 0, u, 0))
+    v := b.prim(op, &args, r, 0)
+    root := b.close_block(m, v, r, 0)
+    b.close(root, &[])
+
+# How many steps of the Collatz walk from `n`, at most 1000, and 7 more if `n`
+# is above 10 and below 20:
+#     let n = n; let c = 0; loop: if n == 1 || c >= 1000: break
+#     if n % 2 == 0: n = n / 2 else: n = 3 * n + 1; c = c + 1
+fn walk() -> Body:
+    t := u32(pool.I64)
+    yes := u32(pool.BOOL)
+    let mut b = builder(1, 0)
+    n := b.local(t, 0, 0, 0)
+    c := b.local(t, 0, 0, 0)
+    start := b.local(t, 0, 0, 0)
+    p := b.record(&[n])
+    b.body.sub_params[0] = (p, 1)
+    zero := b.const_value(t, 0)
+    one := b.const_value(t, 1)
+    two := b.const_value(t, 2)
+    root := b.open_block()
+    first := b.get(n, 0, t, 0)
+    b.set(start, first, 0)
+    b.set(c, zero, 0)
+    l := b.open_loop()
+    body := b.open_block()
+    n1 := b.get(n, 0, t, 0)
+    is_one := b.prim(tag.P_EQ, &[n1, one], yes, 0)
+    late := b.open_block()
+    c1 := b.get(c, 0, t, 0)
+    most := b.const_value(t, 1000)
+    over := b.prim(tag.P_GE, &[c1, most], yes, 0)
+    late_ := b.close_block(late, over, yes, 0)
+    stop := b.emit(tag.OR, is_one, late_, yes, 0)
+    out := b.open_block()
+    _ := b.emit(tag.BREAK, l, NONE, pool.NEVER, 0)
+    out_ := b.close_block(out, NONE, pool.NEVER, 0)
+    arms := b.record(&[out_])
+    _ := b.emit(tag.IF, stop, arms, pool.VOID, 0)
+    rem := b.prim(tag.P_REM, &[n1, two], t, 0)
+    even := b.prim(tag.P_EQ, &[rem, zero], yes, 0)
+    a := b.open_block()
+    half := b.prim(tag.P_DIV, &[n1, two], t, 0)
+    a_ := b.close_block(a, half, t, 0)
+    d := b.open_block()
+    three := b.const_value(t, 3)
+    more := b.prim(tag.P_MUL, &[three, n1], t, 0)
+    odd := b.prim(tag.P_ADD, &[more, one], t, 0)
+    d_ := b.close_block(d, odd, t, 0)
+    both := b.record(&[a_, d_])
+    new := b.emit(tag.IF, even, both, t, 0)
+    b.set(n, new, 0)
+    up := b.prim(tag.P_ADD, &[c1_of(&mut b, c), one], t, 0)
+    b.set(c, up, 0)
+    body_ := b.close_block(body, NONE, pool.VOID, 0)
+    _ := b.close_loop(l, body_, pool.VOID, 0)
+    s := b.get(start, 0, t, 0)
+    ten := b.const_value(t, 10)
+    above := b.prim(tag.P_GT, &[s, ten], yes, 0)
+    right := b.open_block()
+    twenty := b.const_value(t, 20)
+    below := b.prim(tag.P_LT, &[s, twenty], yes, 0)
+    right_ := b.close_block(right, below, yes, 0)
+    between := b.emit(tag.AND, above, right_, yes, 0)
+    e := b.open_block()
+    c2 := b.get(c, 0, t, 0)
+    seven := b.const_value(t, 7)
+    c3 := b.prim(tag.P_ADD, &[c2, seven], t, 0)
+    _ := b.emit(tag.RETURN, c3, NONE, pool.NEVER, 0)
+    e_ := b.close_block(e, NONE, pool.NEVER, 0)
+    then := b.record(&[e_])
+    _ := b.emit(tag.IF, between, then, pool.VOID, 0)
+    end := b.get(c, 0, t, 0)
+    root_ := b.close_block(root, end, t, 0)
+    b.close(root_, &[])
+
+fn c1_of(b: &mut TirBuilder, c: u32) -> u32:
+    b.get(c, 0, u32(pool.I64), 0)
+
+pub fn main() -> void $ Console:
+    let mut bodies: List[(Body, u32, bool)] = []
+    u := u32(pool.U32)
+    for wraps in [false, true]:
+        for t in 0u32..8:
+            for op in 0u32..5:
+                bodies.push((op_of(op, t, t, t, false), t, wraps))
+        for t in 0u32..8:
+            for op in [tag.P_SHL, tag.P_SHR, tag.P_POW]:
+                bodies.push((op_of(op, t, u, t, false), t, wraps))
+        for t in 0u32..8:
+            for op in [tag.P_NEG, tag.P_NOT]:
+                bodies.push((op_of(op, t, t, t, true), t, wraps))
+    numbers := [0u32, 1, 2, 3, 4, 5, 6, 7, u32(pool.F32), u32(pool.F64)]
+    for t in &numbers:
+        for r in &numbers:
+            bodies.push((op_of(tag.P_CONV, *t, *t, *r, true), *r, false))
+    bodies.push((walk(), u32(pool.I64), false))
+    for (k, (b, t, wraps)) in bodies.into_iter().enumerate():
+        match lower(
+            box(b),
+            box(new_cx(new_pool(), new_env(), true)),
+            box(Own { symbol: u32(k) }),
+            t,
+            wraps,
+        ):
+            .Err(why) => panic("body $k: $why")
+            .Ok(f) =>
+                match f.verify():
+                    .Some(wrong) => panic("body $k: $wrong")
+                    .None => pass
+                let mut out = il(512, 0)
+                qbe.write(&f, u32(k), &mut out)
+                out.place(0, 0, &[])
+                println([for x in &out.take() => "$x"].join(" "))

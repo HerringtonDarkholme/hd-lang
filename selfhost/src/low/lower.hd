@@ -1,0 +1,1344 @@
+## TIR to the low-level IR: one walk over a body, whose tree of blocks becomes
+## a graph of them. The work that is left is a list, so a body may nest to any
+## depth.
+##
+## What a program does is decided here and once: the order of evaluation, the
+## checks of arithmetic and what stops the program. What a machine does best
+## is left to the backend: a division by a constant, a comparison and its jump.
+##
+## Cost: O(1) an instruction of the body, but for its operands.
+use pkg.emit.discr.{making}
+use pkg.emit.layout.{Cx, Flat, Leaf, Mem, Part, outermost}
+use pkg.low.func.{Func, NO_VALUE, Op, SELDOM, Ty}
+use pkg.low.intrinsic.{builtin, intrinsic}
+use pkg.low.variant
+use pkg.tir.body.{Body, Place, PlaceRoot, Proj, REF_MUT}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool
+use std.cmp.max
+use std.collections.Set
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+
+## Why the program stops, the `imm` of a `Stop`.
+pub let OVERFLOW: u64 = 0
+pub let ZERO_DIVISOR: u64 = 1
+pub let NEVER_RUN: u64 = 2
+pub let WRONG_SHIFT: u64 = 3
+let REASONS: usize = 4
+
+# The proof bits of an operator word (`PrimOp`).
+let NONNEG: u32 = 0x8000_0000
+let EXACT: u32 = 0x4000_0000
+let OPERATOR: u32 = 0x3FFF_FFFF
+
+# The bit of an index's intrinsic word that a proof set: it is in range.
+let IN_RANGE: u32 = 0x8000_0000
+
+# The most values a function returns: a further one lies in memory.
+let RESULTS: usize = 15
+
+# Where the value of the root block goes: it is the function's.
+let RESULT: u32 = NONE - 1
+
+## What a call reaches: a function, an intrinsic at its type arguments, or an
+## operation of a primitive type, which takes the operands of `reads` by
+## reference; or nothing, where the program never comes.
+pub enum Target:
+    Dead
+    Function(symbol: u32)
+    Intrinsic(key: string, targs: List[u32])
+    Builtin(self_ty: u32, op: u8, reads: u64)
+
+## Where the value of a top-level binding is: here, a number's bits, or at a
+## symbol.
+pub enum Binding:
+    Number(bits: u64)
+    At(symbol: u32)
+
+## What the walk asks of the program around the body.
+pub trait Program:
+    ## What call `i` of `b` reaches.
+    fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]
+    ## Where top-level binding `def` of type `t` is.
+    fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]
+    ## The symbol of the bytes of `text`, which never change and count nothing.
+    fn text(&mut self, text: &string) -> Result[u32, string]
+    ## The symbol of the runtime's function `name`.
+    fn runtime(&mut self, name: &string) -> Result[u32, string]
+
+enum Task:
+    Inst(i: u32)
+    # Block `blk`, whose value goes to `dest`.
+    Block(blk: u32, dest: u32)
+    EndBlock(blk: u32, dest: u32)
+    Jump(label: u32)
+    Place(label: u32)
+    # Sets the value of `and` or `or` that its left operand decided.
+    Known(i: u32, value: u64)
+
+# A number's type: its bits in a value of type `ty`, which an integer below 32
+# bits is extended to.
+pub struct Num:
+    pub ty: Ty
+    pub bits: u32
+    pub signed: bool
+
+# Where a step of a place lies: values, variables of which it takes some, or
+# memory `off` bytes past the reference `at`.
+pub enum At:
+    Values(of: List[u32])
+    Vars(of: List[u32])
+    Mem(at: u32, off: u32)
+
+## The function being made of a body.
+pub struct Lower:
+    pub b: *Body
+    pub cx: *mut Cx
+    program: *mut dyn Program
+    pub f: Func = Func {}
+    work: List[Task] = []
+    # The values of each instruction that has run, one a leaf of its type, or
+    # the first of the variables that its paths set.
+    vals: Map[u32, List[u32]] = {}
+    slots: Map[u32, u32] = {}
+    # The address of each local that lies in memory: what it is, and the
+    # frame's bytes that hold it unless they are its caller's.
+    homes: Map[u32, u32] = {}
+    # Where a result in memory goes.
+    result_at: u32? = .None
+    # The first of the variables of each local of the body.
+    locals: Map[u32, u32] = {}
+    # The blocks and loops that a `Break` leaves, and the labels after them;
+    # and each loop's start.
+    targets: Set[u32]
+    exits: Map[u32, u32] = {}
+    heads: Map[u32, u32] = {}
+    # The block of each label, once it has one, and whether code goes there.
+    labels: List[u32] = []
+    reached: List[bool] = []
+    # The label where each reason stops the program.
+    stops: List[u32?] = List::filled(REASONS, .None)
+    # Whether code may run here: not after what ends a block.
+    open: bool = true
+    result: u32
+    wraps: bool
+
+## Body `b`'s own function, whose result has type `result`. With `wraps`, its
+## integers wrap where a number has no place in its type.
+pub fn lower(
+    b: *Body,
+    cx: *mut Cx,
+    program: *mut dyn Program,
+    result: u32,
+    wraps: bool,
+) -> Result[Func, string]:
+    let mut l = Lower {
+        b,
+        cx,
+        program,
+        wraps,
+        result,
+        targets: b.label_inst.clone().into_iter().collect(),
+    }
+    _ := l.f.block()
+    if l.returns_in_memory(result)?:
+        l.result_at = .Some(l.param(.Ptr))
+    else:
+        l.f.results = l.tys(result)?
+    let (homed, written) = l.memory_locals()?
+    let mut given: List[(u32, List[u32])] = []
+    for p in &b.sub_param_locals(0):
+        tys := l.tys(b.local_ty[usize(*p)])?
+        given.push((*p, [for t in &tys => l.param(*t)]))
+    for p in &homed:
+        t := b.local_ty[usize(*p)]
+        # Its caller keeps an argument in memory as it is while the call runs.
+        let lent: u32? = .None
+        if !written.contains(p) && l.mem(t)?.is_block():
+            for (param, vs) in &given:
+                if param == *p:
+                    lent = vs.first()
+        l.homes[*p] = match lent:
+            .Some(at) => at
+            .None => l.slot(t)?
+    for (p, vs) in &given:
+        t := b.local_ty[usize(p)]
+        match l.homes.get(&p).copied():
+            .Some(at) =>
+                if vs.first() != .Some(at):
+                    l.write(at, 0, t, vs)?
+            .None =>
+                to := l.local(p)?
+                l.set_all(&to, vs)
+    l.work.push(.Block(b.sub_root[0], RESULT))
+    l.run()?
+    l.finish()
+
+impl Lower:
+    # The types of the values that a value of type `t` is.
+    fn tys(&mut self, t: u32) -> Result[List[Ty], string]:
+        if t == pool.VOID || t == pool.NEVER || t == NONE:
+            return .Ok([])
+        m := self.mem(t)?
+        # One in memory is its address, whose bytes never change.
+        if m.is_block():
+            return .Ok([.Ptr])
+        .Ok([for l in &m.leaves => variant.class_ty(l.val)])
+
+    # Whether a result of type `t` goes where the caller says: one in memory,
+    # or of more values than registers take.
+    fn returns_in_memory(&mut self, t: u32) -> Result[bool, string]:
+        tys := self.tys(t)?
+        .Ok(tys.len() > RESULTS || tys.first() == .Some(.Ptr))
+
+    fn param(&mut self, ty: Ty) -> u32:
+        self.f.params.push(ty)
+        self.f.add(.Param, .Some(ty), &[], imm=u64(self.f.params.len() - 1))
+
+    # The locals that lie in memory: those of such a type, and those that a
+    # reference names; and the locals that something writes to.
+    #
+    # Cost: O(instructions + locals).
+    fn memory_locals(&mut self) -> Result[(List[u32], Set[u32]), string]:
+        let mut homed: List[u32] = []
+        let mut seen: Set[u32] = Set::new()
+        let mut written: Set[u32] = Set::new()
+        for i in 0..self.b.tags.len():
+            t := self.b.tags[i]
+            if t != tag.REF && t != tag.STORE:
+                continue
+            let .Some(p) = self.b.decode_place(self.b.a[i]) else:
+                continue
+            match p.root:
+                .Local(l) if !p.proj.contains(&Proj.Deref) =>
+                    if t == tag.STORE || self.b.b[i] & REF_MUT != 0:
+                        _ := written.insert(l)
+                    if t == tag.REF && seen.insert(l):
+                        homed.push(l)
+                _ => pass
+        for l in 0..u32(self.b.local_ty.len()):
+            let mut cx = self.cx
+            in_memory := match cx.mem(self.b.local_ty[usize(l)]):
+                .Some(m) => m.is_block()
+                .None => false
+            if in_memory && seen.insert(l):
+                homed.push(l)
+        .Ok((homed, written))
+
+    # Bytes of the frame for a value of type `t`.
+    fn slot(&mut self, t: u32) -> Result[u32, string]:
+        m := self.mem(t)?
+        .Ok(self.f.add(.Slot, .Some(.Ptr), &[], imm=u64(m.size), size=u8(max(m.align, 1))))
+
+    # The address `off` bytes past `at`.
+    fn past(&mut self, at: u32, off: u32) -> u32:
+        if off == 0:
+            return at
+        by := self.f.number(.I64, u64(off))
+        self.f.add(.Offset, .Some(.Ptr), &[at, by])
+
+    # Writes the `t` value `vs` at `off` bytes past reference or address `at`.
+    fn write(&mut self, at: u32, off: u32, t: u32, vs: &List[u32]) -> Result[void, string]:
+        if vs.is_empty():
+            return .Ok(())
+        m := self.mem(t)?
+        to := self.address(at)
+        if m.is_block():
+            there := self.past(to, off)
+            _ := self.f.add(.Copy, .None, &[there, vs[0]], imm=u64(m.size))
+            return .Ok(())
+        for k in outermost(&m.leaves):
+            self.write_leaf(to, &m.leaves[k].after(off), vs[k])
+        .Ok(())
+
+    fn write_leaf(&mut self, to: u32, l: &Leaf, v: u32) -> void:
+        _ := self.f.add(.Store, .None, &[to, v], imm=u64(l.offset), size=u8(l.bytes))
+
+    pub fn mem(&mut self, t: u32) -> Result[*Mem, string]:
+        let mut cx = self.cx
+        cx.mem(t).ok_or("a type with no layout")
+
+    fn flat(&mut self, t: u32) -> Result[*Flat, string]:
+        let mut cx = self.cx
+        match cx.flat(t):
+            .Some(.Some(flat)) => .Ok(flat)
+            _ => .Err("a payload of no enum")
+
+    pub fn num(&mut self, t: u32) -> Result[Num, string]:
+        p := match self.cx.stripped(t):
+            .Prim(p) => p
+            _ => return .Err("a value that is no number")
+        if p == pool.STRING:
+            return .Err("a string")
+        .Ok(
+            if p == pool.F32:
+                Num { ty: .F32, bits: 32, signed: true }
+            else if p == pool.F64:
+                Num { ty: .F64, bits: 64, signed: true }
+            else if p == pool.I8 || p == pool.U8 || p == pool.BOOL:
+                Num { ty: .I32, bits: 8, signed: p == pool.I8 }
+            else if p == pool.I16 || p == pool.U16:
+                Num { ty: .I32, bits: 16, signed: p == pool.I16 }
+            else if p == pool.I64 || p == pool.U64 || (p == pool.USIZE && self.cx.wasm64):
+                Num { ty: .I64, bits: 64, signed: p == pool.I64 }
+            else:
+                Num { ty: .I32, bits: 32, signed: p == pool.I32 }
+        )
+
+    # Labels and blocks.
+
+    fn label(&mut self) -> u32:
+        self.labels.push(NONE)
+        self.reached.push(false)
+        u32(self.labels.len() - 1)
+
+    # Code goes on at `label`, if any goes there.
+    fn place(&mut self, label: u32) -> void:
+        self.jump(label)
+        if self.reached[usize(label)]:
+            self.labels[usize(label)] = self.f.block()
+            self.open = true
+
+    fn jump(&mut self, label: u32) -> void:
+        if self.open:
+            self.f.jump(label)
+            self.reached[usize(label)] = true
+            self.open = false
+
+    fn branch(&mut self, on: u32, yes: u32, no: u32) -> void:
+        self.f.branch(on, yes, no)
+        self.reached[usize(yes)] = true
+        self.reached[usize(no)] = true
+        self.open = false
+
+    # Stops the program for `reason` if `on` is not 0.
+    fn stop_if(&mut self, on: u32, reason: u64) -> void:
+        at := match self.stops[usize(reason)]:
+            .Some(at) => at
+            .None =>
+                at := self.label()
+                self.stops[usize(reason)] = .Some(at)
+                at
+        on_ := self.label()
+        self.branch(on, at, on_)
+        self.f.known[self.f.op.len() - 1] = SELDOM
+        self.place(on_)
+
+    fn finish(&mut self) -> Result[Func, string]:
+        for reason in 0..REASONS:
+            match self.stops[reason]:
+                .Some(at) =>
+                    self.place(at)
+                    _ := self.f.add(.Stop, .None, &[], imm=u64(reason))
+                    self.open = false
+                .None => pass
+        if self.open:
+            return .Err("a body that does not end")
+        # The blocks after a block were named by their labels.
+        for b in 0..self.f.next.len():
+            let (yes, no) = self.f.next[b]
+            self.f.next[b] = (self.block_of(yes), self.block_of(no))
+        .Ok(replace(&mut self.f, Func {}))
+
+    fn block_of(&self, label: u32) -> u32:
+        if label == NO_VALUE: label else: self.labels[usize(label)]
+
+    # Values.
+
+    pub fn two(&mut self, op: Op, ty: Ty, a: u32, b: u32) -> u32:
+        self.f.add(op, .Some(ty), &[a, b])
+
+    fn set(&mut self, var_: u32, v: u32) -> void:
+        _ := self.f.add(.Set, .None, &[v], imm=u64(var_))
+
+    fn get(&mut self, var_: u32) -> u32:
+        ty := self.f.vars[usize(var_)]
+        self.f.add(.Get, .Some(ty), &[], imm=u64(var_))
+
+    fn set_all(&mut self, vars: &List[u32], vs: &List[u32]) -> void:
+        for k in 0..vars.len():
+            self.set(vars[k], vs[k])
+
+    # Variables of types `tys`, one after the other: the first.
+    fn some_vars(&mut self, tys: &List[Ty]) -> u32:
+        first := u32(self.f.vars.len())
+        for t in tys:
+            _ := self.f.var_(*t)
+        first
+
+    # The variables of local `l`.
+    fn local(&mut self, l: u32) -> Result[List[u32], string]:
+        tys := self.tys(self.b.local_ty[usize(l)])?
+        first := match self.locals.get(&l).copied():
+            .Some(at) => at
+            .None =>
+                at := self.some_vars(&tys)
+                self.locals[l] = at
+                at
+        .Ok([for k in 0..u32(tys.len()) => first + k])
+
+    # The value of operand `r`, a number.
+    pub fn one(&mut self, r: u32) -> Result[u32, string]:
+        self.values(r)?.first().ok_or("%$r is no number")
+
+    # The values that operand `r` is.
+    pub fn values(&mut self, r: u32) -> Result[List[u32], string]:
+        match self.b.const_of(r):
+            .Some((t, bits)) =>
+                if self.cx.strip(t) == u32(pool.STRING):
+                    return self.text(usize(bits))
+                n := self.num(t)?
+                # As the integer's own value extends: a constant holds its
+                # low bits alone.
+                kept := if n.bits == 64: bits else: bits & 0xFFFF_FFFF
+                return .Ok([self.f.number(n.ty, kept)])
+            .None => pass
+        match self.vals.get(&r):
+            .Some(vs) => return .Ok(vs.clone())
+            .None => pass
+        tys := self.tys(self.b.value_ty(r).unwrap_or(NONE))?
+        if tys.is_empty():
+            return .Ok([])
+        first := self.slots.get(&r).copied().ok_or("%$r has no value")?
+        .Ok([for k in 0..u32(tys.len()) => self.get(first + k)])
+
+    # String `k` of the body: a reference to its bytes and how many they are.
+    fn text(&mut self, k: usize) -> Result[List[u32], string]:
+        text := self.b.strings.get_ref(k).ok_or("a string of no body")?
+        let mut program = self.program
+        symbol := program.text(text)?
+        ty := self.reference()
+        at := self.f.add(.Symbol, .Some(.Ptr), &[], imm=u64(symbol))
+        .Ok([self.f.add(.RefOf, .Some(ty), &[at]), self.f.number(ty, u64(text.len()))])
+
+    # Sets the value of `dest`, which more than one path gives.
+    fn give(&mut self, dest: u32, r: u32) -> Result[void, string]:
+        if r == NONE || self.b.value_ty(r) == .Some(pool.NEVER):
+            return .Ok(())
+        if dest == NONE:
+            return .Ok(())
+        tys := self.tys(if dest == RESULT: self.result else: self.b.ty[usize(dest)])?
+        # A block for its effects may end with a value all the same.
+        if tys.is_empty():
+            return .Ok(())
+        vs := self.values(r)?
+        self.put(dest, &tys, &vs)
+        .Ok(())
+
+    fn put(&mut self, dest: u32, tys: &List[Ty], vs: &List[u32]) -> void:
+        first := match self.slots.get(&dest).copied():
+            .Some(at) => at
+            .None =>
+                at := self.some_vars(tys)
+                self.slots[dest] = at
+                at
+        for k in 0..vs.len():
+            self.set(first + u32(k), vs[k])
+
+    # The walk.
+
+    fn run(&mut self) -> Result[void, string]:
+        while true:
+            let .Some(task) = self.work.pop() else:
+                break
+            match task:
+                .Place(label) => self.place(label)
+                .Jump(label) => self.jump(label)
+                .Block(blk, dest) =>
+                    if self.open:
+                        self.block(blk, dest)
+                .EndBlock(blk, dest) => self.end_block(blk, dest)?
+                .Known(i, value) =>
+                    if self.open:
+                        v := self.f.number(.I32, value)
+                        self.put(i, &[.I32], &[v])
+                .Inst(i) =>
+                    # What follows a jump never runs.
+                    if self.open:
+                        self.inst(i)?
+        .Ok(())
+
+    fn block(&mut self, blk: u32, dest: u32) -> void:
+        if self.targets.contains(&blk):
+            self.exits[blk] = self.label()
+        self.work.push(.EndBlock(blk, dest))
+        list := self.b.a[usize(blk)]
+        n := self.b.record_len(list)
+        for k in 0..n:
+            i := self.b.record_at(list, n - 1 - k)
+            # A nested block runs where what owns it says.
+            if self.b.tags[usize(i)] != tag.BLOCK:
+                self.work.push(.Inst(i))
+
+    fn end_block(&mut self, blk: u32, dest: u32) -> Result[void, string]:
+        tail := self.b.b[usize(blk)]
+        exit := self.exits.get(&blk).copied()
+        if self.open:
+            self.give(if exit.is_some(): blk else: dest, tail)?
+        match exit:
+            .Some(at) =>
+                self.place(at)
+                if self.open && self.slots.contains_key(&blk):
+                    self.give(dest, blk)?
+            .None => pass
+        if dest == RESULT && self.open:
+            first := self.slots.get(&RESULT).copied()
+            count := self.tys(self.result)?.len()
+            if first.is_none() && count > 0:
+                return .Err("a body with no result")
+            vs := [for k in 0..u32(count) => self.get(first.unwrap_or(0) + k)]
+            self.leave(&vs)?
+        .Ok(())
+
+    # Returns the function's result, `vs`.
+    fn leave(&mut self, vs: &List[u32]) -> Result[void, string]:
+        match self.result_at:
+            .Some(at) =>
+                self.write(at, 0, self.result, vs)?
+                _ := self.f.add(.Return, .None, &[])
+            .None => _ := self.f.add(.Return, .None, vs)
+        self.open = false
+        .Ok(())
+
+    fn inst(&mut self, i: u32) -> Result[void, string]:
+        at := usize(i)
+        t := self.b.tags[at]
+        a := self.b.a[at]
+        w := self.b.b[at]
+        if t == tag.READ:
+            return self.read(i, a)
+        if t == tag.STORE:
+            return self.store(a, w)
+        if t == tag.NEW_STRUCT || t == tag.NEW_TUPLE:
+            let mut parts = self.b.record(w)
+            if t == tag.NEW_TUPLE && a != NONE:
+                parts.push(a)
+            return self.new_struct(i, &parts)
+        if t == tag.NEW_VARIANT:
+            return self.new_variant(i, a, &self.b.record(w))
+        if t == tag.COERCE && self.b.wraps_some(at):
+            return self.new_variant(i, 1, &[a])
+        if t == tag.SWITCH_TAG || t == tag.SWITCH_INT:
+            return self.switch(i, a, &self.b.record(w), t == tag.SWITCH_TAG)
+        if t == tag.PRIM:
+            v := self.prim(i, a, &self.b.record(w))?
+            self.vals[i] = [v]
+            return .Ok(())
+        if t == tag.AND || t == tag.OR:
+            on := self.one(a)?
+            let (go, decided, after) = (self.label(), self.label(), self.label())
+            if t == tag.AND:
+                self.branch(on, go, decided)
+            else:
+                self.branch(on, decided, go)
+            self.work.push(.Place(after))
+            self.work.push(.Jump(after))
+            self.work.push(.Known(i, if t == tag.OR: 1 else: 0))
+            self.work.push(.Place(decided))
+            self.work.push(.Jump(after))
+            self.work.push(.Block(w, i))
+            self.work.push(.Place(go))
+            return .Ok(())
+        if t == tag.IF:
+            on := self.one(a)?
+            other := if self.b.record_len(w) > 1: self.b.record_at(w, 1) else: NONE
+            let (yes, no, after) = (self.label(), self.label(), self.label())
+            self.branch(on, yes, no)
+            self.work.push(.Place(after))
+            self.work.push(.Jump(after))
+            if other != NONE:
+                self.work.push(.Block(other, i))
+            self.work.push(.Place(no))
+            self.work.push(.Jump(after))
+            self.work.push(.Block(self.b.record_at(w, 0), i))
+            self.work.push(.Place(yes))
+            return .Ok(())
+        if t == tag.LOOP:
+            let (head, after) = (self.label(), self.label())
+            self.heads[i] = head
+            self.exits[i] = after
+            self.place(head)
+            self.work.push(.Place(after))
+            self.work.push(.Jump(head))
+            self.work.push(.Block(a, NONE))
+            return .Ok(())
+        if t == tag.BREAK:
+            target := self.b.label_inst[usize(a)]
+            self.give(target, w)?
+            if self.open:
+                self.jump(self.exits.get(&target).copied().ok_or("a break to no open block")?)
+            return .Ok(())
+        if t == tag.CONTINUE:
+            self.jump(self.heads.get(&self.b.label_inst[usize(a)]).copied().ok_or("no open loop")?)
+            return .Ok(())
+        if t == tag.RETURN:
+            vs := if self.tys(self.result)?.is_empty(): [] else: self.values(a)?
+            return self.leave(&vs)
+        if t == tag.REF:
+            return self.refer(i, a)
+        if t == tag.SCOPE:
+            self.work.push(.Block(a, i))
+            return .Ok(())
+        if t == tag.COERCE:
+            if self.b.same_value_coercion(at) || self.b.coercion(at) == tag.C_REF_AS_PROVIDER:
+                self.vals[i] = self.values(a)?
+                return .Ok(())
+            return .Err("no lowering yet of Coerce ${tag.COERCIONS[usize(self.b.coercion(at))]}")
+        if t == tag.INTRINSIC:
+            # Whether a parameter is owned is a constant where it is used.
+            if a == tag.I_PARAM_OWNED || a & ~IN_RANGE == tag.I_CELL_FLAG:
+                return .Ok(())
+            return .Err("no lowering yet of ${tag.INTRINSIC_OPS[usize(a & ~IN_RANGE)]}")
+        if t == tag.IS:
+            let (x, y) = (self.one(a)?, self.one(w)?)
+            self.vals[i] = [self.two(.Equal, .I32, x, y)]
+            return .Ok(())
+        if t == tag.UNREACHABLE:
+            _ := self.f.add(.Stop, .None, &[], imm=NEVER_RUN)
+            self.open = false
+            return .Ok(())
+        if t == tag.CALL:
+            let mut program = self.program
+            given := self.b.call_args(at)
+            symbol := match program.callee(&*self.b, i)?:
+                .Dead =>
+                    _ := self.f.add(.Stop, .None, &[], imm=NEVER_RUN)
+                    self.open = false
+                    return .Ok(())
+                .Function(symbol) => symbol
+                .Intrinsic(key, targs) =>
+                    match intrinsic(&mut *self, i, &key, &targs, &given)?:
+                        .Some(vs) =>
+                            self.vals[i] = vs
+                            return .Ok(())
+                        .None => program.runtime(&key)?
+                .Builtin(self_ty, op, reads) =>
+                    self.vals[i] = builtin(&mut *self, i, self_ty, op, reads, &given)?
+                    return .Ok(())
+            let mut args: List[u32] = []
+            for r in given:
+                args.append(&mut self.values(r)?)
+            result := self.b.ty[at]
+            tys := self.tys(result)?
+            if self.returns_in_memory(result)?:
+                to := self.slot(result)?
+                _ := self.f.add(.Call, .None, &[to, args...], imm=u64(symbol))
+                self.vals[i] = if tys == [.Ptr]: [to] else: self.load(&.Mem(to, 0), result)?
+                return .Ok(())
+            v := self.f.add(.Call, tys.first(), &args, imm=u64(symbol))
+            let mut vs = if tys.is_empty(): [] else: [v]
+            for k in 1..tys.len():
+                vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
+            self.vals[i] = vs
+            if self.b.ty[at] == pool.NEVER:
+                _ := self.f.add(.Stop, .None, &[], imm=NEVER_RUN)
+                self.open = false
+            return .Ok(())
+        .Err("no lowering yet of ${tag.TAG_NAMES[usize(t)]}")
+
+    # Struct or tuple `i` of `parts`.
+    fn new_struct(&mut self, i: u32, parts: &List[u32]) -> Result[void, string]:
+        t := self.b.ty[usize(i)]
+        let mut given: List[List[u32]] = []
+        for r in parts:
+            given.push(self.values(*r)?)
+        if !self.mem(t)?.is_block():
+            let mut all: List[u32] = []
+            for vs in &mut given:
+                all.append(&mut *vs)
+            self.vals[i] = all
+            return .Ok(())
+        to := self.slot(t)?
+        for k in 0..parts.len():
+            let (ft, part) = self.field(t, u32(k))?
+            self.write(to, part.offset, ft, &given[k])?
+        self.vals[i] = [to]
+        .Ok(())
+
+    # Enums.
+
+    fn new_variant(&mut self, i: u32, v: u32, fields: &List[u32]) -> Result[void, string]:
+        let mut given: List[List[u32]] = []
+        for r in fields:
+            given.push(self.values(*r)?)
+        self.vals[i] = self.variant_of(self.b.ty[usize(i)], v, &given)?
+        .Ok(())
+
+    # Variant `v` of enum `t`, with the values `given` of its payload's fields:
+    # each of the enum's values, 0 where the variant puts nothing.
+    pub fn variant_of(
+        &mut self,
+        t: u32,
+        v: u32,
+        given: &List[List[u32]],
+    ) -> Result[List[u32], string]:
+        flat := self.flat(t)?
+        if flat.mem.is_block():
+            to := self.slot(t)?
+            fields := self.cx.variants(t).ok_or("a payload of no enum")?
+            for f in 0..given.len():
+                ft := fields[usize(v)][f]
+                self.write(to, flat.offsets[usize(v)][f], ft, &given[f])?
+            match &flat.disc:
+                .Cell(d) =>
+                    match d.enc.raw(v):
+                        .Some(raw) =>
+                            n := self.f.number(variant.class_ty(d.leaf.val), u64(raw))
+                            self.write_leaf(to, &d.leaf, n)
+                        .None => pass
+                .One(_) => pass
+            return .Ok([to])
+        m := making(&*flat, usize(v))
+        let mut out: List[u32] = []
+        for c in 0..flat.mem.leaves.len():
+            s := &flat.mem.leaves[c]
+            ty := variant.class_ty(s.val)
+            made := match m.value(&*flat, c):
+                .Zero => self.f.number(ty, 0)
+                .Raw(raw) => self.f.number(ty, u64(raw))
+                .Leaf(p) => given[m.own[p].f][m.own[p].k]
+                .Bits(pieces) =>
+                    let all: u32? = .None
+                    for p in pieces:
+                        piece := &m.own[p]
+                        bits := variant.to_bits(
+                            &mut self.f,
+                            s,
+                            &piece.leaf,
+                            given[piece.f][piece.k],
+                        )
+                            .ok_or("a vector over other values")?
+                        all = match all:
+                            .Some(old) => .Some(self.two(.Or, .I64, old, bits))
+                            .None => .Some(bits)
+                    if ty == .V128:
+                        return .Err("a vector over other values")
+                    variant.from_bits(&mut self.f, s, all.ok_or("bits of nothing")?)
+            out.push(made)
+        .Ok(out)
+
+    # Switch `i` on `a`, whose cases are values and blocks in turn, then the
+    # block of any other value or none.
+    #
+    # Cost: O(n log n) for n cases, O(log n) when it runs.
+    fn switch(&mut self, i: u32, a: u32, cases: &List[u32], tags: bool) -> Result[void, string]:
+        n := cases.len() / 2
+        after := self.label()
+        let mut to: List[(u32, u32)] = [for k in 0..n => (cases[2 * k], self.label())]
+        let other: u32? = if cases.len() % 2 == 1 && cases[2 * n] != NONE:
+            .Some(self.label())
+        else:
+            .None
+        self.work.push(.Place(after))
+        match other:
+            .Some(label) =>
+                self.work.push(.Jump(after))
+                self.work.push(.Block(cases[2 * n], i))
+                self.work.push(.Place(label))
+            .None => pass
+        for k in 0..n:
+            self.work.push(.Jump(after))
+            self.work.push(.Block(cases[2 * k + 1], i))
+            self.work.push(.Place(to[k]._1))
+        to.sort_by_key(fn(c): c._0)
+        if !tags:
+            v := self.one(a)?
+            self.pick(v, &to, 0, n, other)
+            return .Ok(())
+        flat := self.flat(self.b.value_ty(a).unwrap_or(NONE))?
+        match &flat.disc:
+            .One(k) =>
+                for (v, label) in &to:
+                    if v == k:
+                        self.jump(label)
+                match other:
+                    .Some(label) => self.jump(label)
+                    .None => pass
+            .Cell(d) =>
+                vs := self.values(a)?
+                cell := if flat.mem.is_block():
+                    self.load_leaf(vs[0], &d.leaf)
+                else:
+                    vs[usize(d.value)]
+                # One test tells two targets apart, whatever the niche.
+                if n + (if other.is_some(): 1 else: 0) == 2:
+                    on := variant.holds(&mut self.f, cell, &d.enc.is_of(to[0]._0))
+                    self.branch(on, to[0]._1, if n == 2: to[1]._1 else: other.unwrap_or(NONE))
+                    return .Ok(())
+                v := variant.index(&mut self.f, &d, cell)
+                self.pick(v, &to, 0, n, other)
+        .Ok(())
+
+    # Goes to the label of `v` among `to[from..end]`, found by halves, or to
+    # `other`; with none, `v` is one of them.
+    fn pick(&mut self, v: u32, to: &List[(u32, u32)], from: usize, end: usize, other: u32?) -> void:
+        if from == end:
+            match other:
+                .Some(label) => self.jump(label)
+                .None =>
+                    _ := self.f.add(.Stop, .None, &[], imm=NEVER_RUN)
+                    self.open = false
+            return
+        ty := self.f.ty[usize(v)].unwrap_or(.I32)
+        if end - from == 1:
+            match other:
+                .Some(label) =>
+                    at := self.f.number(ty, u64(to[from]._0))
+                    on := self.two(.Equal, .I32, v, at)
+                    self.branch(on, to[from]._1, label)
+                .None => self.jump(to[from]._1)
+            return
+        half := (from + end) / 2
+        at := self.f.number(ty, u64(to[half]._0))
+        below := self.two(.LessU, .I32, v, at)
+        let (yes, no) = (self.label(), self.label())
+        self.branch(below, yes, no)
+        self.place(yes)
+        self.pick(v, to, from, half, other)
+        self.place(no)
+        self.pick(v, to, half, end, other)
+
+    # Places.
+
+    # What place `p` names and its type, by the first steps of its projection.
+    #
+    # Cost: O(steps), and the values of each type on the way.
+    fn walk(&mut self, p: &Place) -> Result[(At, u32), string]:
+        let mut at = At.Values([])
+        let ty = 0u32
+        match p.root:
+            .Local(l) =>
+                at = match self.homes.get(&l).copied():
+                    .Some(home) => At.Mem(home, 0)
+                    .None => At.Vars(self.local(l)?)
+                ty = self.b.local_ty[usize(l)]
+            .Value(v) =>
+                ty = self.b.value_ty(v).unwrap_or(NONE)
+                vs := self.values(v)?
+                in_memory := !vs.is_empty() && self.mem(ty)?.is_block()
+                at = if in_memory: At.Mem(vs[0], 0) else: At.Values(vs)
+            .Global(def, t) =>
+                ty = t
+                let mut program = self.program
+                at = match program.binding(def, t)?:
+                    .Number(bits) =>
+                        n := self.num(t)?
+                        At.Values([self.f.number(n.ty, bits)])
+                    .At(symbol) => At.Mem(self.f.add(.Symbol, .Some(.Ptr), &[], imm=u64(symbol)), 0)
+            .Ptr(v) =>
+                if !p.proj.is_empty():
+                    return .Err("a part behind a raw pointer")
+                return .Ok((.Mem(self.one(v)?, 0), NONE))
+        let k: usize = 0
+        while k < p.proj.len():
+            match p.proj[k]:
+                .Field(f) =>
+                    let (t, part) = self.field(ty, f)?
+                    ty = t
+                    at = match &at:
+                        .Values(vs) => At.Values(vs.slice(part.first, part.first + part.count))
+                        .Vars(vs) => At.Vars(vs.slice(part.first, part.first + part.count))
+                        .Mem(a, off) => At.Mem(a, off + part.offset)
+                .Variant(v) =>
+                    k += 1
+                    let .Some(.Field(f)) = p.proj.get(k) else:
+                        return .Err("a payload of no field")
+                    flat := self.flat(ty)?
+                    vs := self.cx.variants(ty).ok_or("a payload of no enum")?
+                    ty = vs[usize(v)][usize(f)]
+                    picks := &flat.positions[usize(v)][usize(f)]
+                    at = match &at:
+                        .Values(of) => At.Values([for s in picks => of[usize(*s)]])
+                        .Vars(of) => At.Vars([for s in picks => of[usize(*s)]])
+                        .Mem(a, off) => At.Mem(a, off + flat.offsets[usize(v)][usize(f)])
+                .Deref =>
+                    let (_, fat) = self.cx.reference(ty).ok_or("a dereference of no reference")?
+                    if fat:
+                        return .Err("a trait value")
+                    from := self.load(&at, ty)?
+                    at = .Mem(from[0], 0)
+                    ty = self.cx.referent(ty)
+            k += 1
+        .Ok((at, ty))
+
+    # The type of what a reference holds in memory.
+    pub fn reference(&self) -> Ty:
+        if self.cx.wasm64: .I64 else: .I32
+
+    # Number of bytes `n`, whose type is `usize`, as an `I64`.
+    pub fn wide(&mut self, n: u32) -> u32:
+        if self.f.ty[usize(n)] == .Some(.I32):
+            return self.f.add(.WidenU, .Some(.I64), &[n])
+        n
+
+    # `x` with nothing above the bits of its type.
+    pub fn low_bits(&mut self, x: u32, n: &Num) -> u32:
+        if !n.signed || n.bits >= 32:
+            return x
+        ones := self.f.number(n.ty, (u64(1) << n.bits) - 1)
+        self.two(.And, n.ty, x, ones)
+
+    # Field `f` of struct, tuple or newtype `t`: its type and its part.
+    fn field(&mut self, t: u32, f: u32) -> Result[(u32, Part), string]:
+        match self.cx.newtype(t):
+            .Some(base) =>
+                count := self.mem(base)?.leaves.len()
+                return .Ok((base, Part { first: 0, count, offset: 0 }))
+            .None => pass
+        let mut cx = self.cx
+        m := cx.members(t)
+        ty := m.tys.get(usize(f)).ok_or("a field of a type with no layout")?
+        .Ok((ty, m.parts[usize(f)]))
+
+    # The machine's address of reference `at`, or `at` if it is one.
+    pub fn address(&mut self, at: u32) -> u32:
+        if self.f.ty[usize(at)] == .Some(.Ptr):
+            return at
+        heap := self.f.add(.Heap, .Some(.Ptr), &[])
+        wide := if self.f.ty[usize(at)] == .Some(.I32):
+            self.f.add(.WidenU, .Some(.I64), &[at])
+        else:
+            at
+        self.f.add(.Offset, .Some(.Ptr), &[heap, wide])
+
+    # The values of the `t` that lies at `at`.
+    pub fn load(&mut self, at: &At, t: u32) -> Result[List[u32], string]:
+        match at:
+            .Values(vs) => .Ok(vs.clone())
+            .Vars(vs) => .Ok([for v in vs => self.get(*v)])
+            .Mem(a, off) =>
+                m := self.mem(t)?
+                if m.leaves.is_empty():
+                    return .Ok([])
+                from := self.address(a)
+                if m.is_block():
+                    # A later write may change what lies there.
+                    to := self.slot(t)?
+                    there := self.past(from, off)
+                    _ := self.f.add(.Copy, .None, &[to, there], imm=u64(m.size))
+                    return .Ok([to])
+                .Ok([for l in &m.leaves => self.load_leaf(from, &l.after(off))])
+
+    fn load_leaf(&mut self, from: u32, l: &Leaf) -> u32:
+        ty := variant.class_ty(l.val)
+        op := if l.signed: Op.LoadS else: Op.LoadU
+        self.f.add(op, .Some(ty), &[from], imm=u64(l.offset), size=u8(l.bytes))
+
+    fn read(&mut self, i: u32, w: u32) -> Result[void, string]:
+        t := self.b.ty[usize(i)]
+        p := self.b.decode_place(w).ok_or("a malformed place")?
+        let (at, _) = self.walk(&p)?
+        # A part of a value is where the value is, which nothing changes.
+        steady := match p.root:
+            .Value(_) => !p.proj.contains(&Proj.Deref) && self.tys(t)? == [.Ptr]
+            _ => false
+        self.vals[i] = match &at:
+            .Mem(a, off) if steady => [self.past(a, off)]
+            _ => self.load(&at, t)?
+        .Ok(())
+
+    # Reference `i` to place `w`.
+    fn refer(&mut self, i: u32, w: u32) -> Result[void, string]:
+        let (_, fat) = self.cx.reference(self.b.ty[usize(i)]).ok_or("a reference of another type")?
+        if fat:
+            return .Err("a trait value")
+        p := self.b.decode_place(w).ok_or("a malformed place")?
+        let (at, t) = self.walk(&p)?
+        let (a, off) = match &at:
+            .Mem(a, off) => (a, off)
+            .Values(vs) =>
+                to := self.slot(t)?
+                self.write(to, 0, t, vs)?
+                (to, 0)
+            .Vars(_) => return .Err("a reference to a variable")
+        ty := if self.cx.wasm64: Ty.I64 else: Ty.I32
+        self.vals[i] = if self.f.ty[usize(a)] == .Some(.Ptr):
+            there := self.past(a, off)
+            [self.f.add(.RefOf, .Some(ty), &[there])]
+        else if off == 0:
+            [a]
+        else:
+            by := self.f.number(ty, u64(off))
+            [self.two(.Add, ty, a, by)]
+        .Ok(())
+
+    # Stores `r` in place `w`.
+    fn store(&mut self, w: u32, r: u32) -> Result[void, string]:
+        t := self.b.value_ty(r).unwrap_or(NONE)
+        if t == pool.NEVER:
+            return .Ok(())
+        p := self.b.decode_place(w).ok_or("a malformed place")?
+        vs := self.values(r)?
+        let (at, _) = self.walk(&p)?
+        match &at:
+            .Values(_) => return .Err("a store to a value")
+            .Vars(to) => self.set_all(to, &vs)
+            .Mem(a, off) => self.write(a, off, t, &vs)?
+        .Ok(())
+
+    # Arithmetic.
+
+    fn prim(&mut self, i: u32, word: u32, ops: &List[u32]) -> Result[u32, string]:
+        p := word & OPERATOR
+        n := self.num(self.b.value_ty(ops[0]).ok_or("an operand of no type")?)?
+        if p == tag.P_NEG || p == tag.P_NOT:
+            x := self.one(ops[0])?
+            return .Ok(self.unary(word, self.b.value_ty(ops[0]).unwrap_or(NONE), &n, x))
+        if p == tag.P_CONV:
+            m := self.num(self.b.ty[usize(i)])?
+            x := self.one(ops[0])?
+            return .Ok(self.convert(x, &n, &m))
+        if p == tag.P_SELECT && ops.len() == 3:
+            let (on, x, y) = (self.one(ops[0])?, self.one(ops[1])?, self.one(ops[2])?)
+            ty := self.f.ty[usize(x)]
+            return .Ok(self.f.add(.Select, ty, &[on, x, y]))
+        if ops.len() != 2:
+            return .Err("no lowering yet of ${tag.PRIM_OPS[usize(p)]}")
+        x := self.one(ops[0])?
+        y := self.one(ops[1])?
+        self.binary(word, &n, x, y, self.known(ops[1], &n))
+
+    # Operator `word` of numbers `vs` of type `t`.
+    pub fn operate(&mut self, word: u32, t: u32, n: &Num, vs: &List[u32]) -> Result[u32, string]:
+        if vs.len() == 1:
+            return .Ok(self.unary(word, t, n, vs[0]))
+        self.binary(word, n, vs[0], vs[1], .None)
+
+    # The negative of `x`, or its bits the other way.
+    fn unary(&mut self, word: u32, t: u32, n: &Num, x: u32) -> u32:
+        p := word & OPERATOR
+        float := n.ty == .F32 || n.ty == .F64
+        if p == tag.P_NEG:
+            if float:
+                return self.f.add(.Neg, .Some(n.ty), &[x])
+            zero := self.f.number(n.ty, 0)
+            return self.exact(.Sub, n, zero, x, word & EXACT != 0)
+        # A bool's one bit, or every bit of the type.
+        bool_ := match self.cx.stripped(t):
+            .Prim(q) => q == pool.BOOL
+            _ => false
+        bits := if bool_:
+            1u64
+        else if n.bits == 64:
+            0xFFFF_FFFF_FFFF_FFFF
+        else if n.signed || n.bits == 32:
+            0xFFFF_FFFF
+        else:
+            (u64(1) << n.bits) - 1
+        ones := self.f.number(n.ty, bits)
+        self.two(.Xor, n.ty, x, ones)
+
+    # The bits of operand `r` of type `n`, if it is a constant.
+    fn known(&self, r: u32, n: &Num) -> u64?:
+        let (_, bits) = self.b.const_of(r)?
+        .Some(if n.bits == 64: bits else: bits & ((u64(1) << n.bits) - 1))
+
+    fn binary(&mut self, word: u32, n: &Num, x: u32, y: u32, divisor: u64?) -> Result[u32, string]:
+        p := word & OPERATOR
+        float := n.ty == .F32 || n.ty == .F64
+        let arithmetic: Op? = if p == tag.P_ADD:
+            .Some(.Add)
+        else if p == tag.P_SUB:
+            .Some(.Sub)
+        else if p == tag.P_MUL:
+            .Some(.Mul)
+        else:
+            .None
+        match arithmetic:
+            .Some(op) if float => return .Ok(self.two(op, n.ty, x, y))
+            .Some(op) => return .Ok(self.exact(op, n, x, y, word & EXACT != 0))
+            .None => pass
+        if p == tag.P_DIV && float:
+            return .Ok(self.two(.DivS, n.ty, x, y))
+        if (p == tag.P_DIV || p == tag.P_REM) && !float:
+            return self.divide(p == tag.P_REM, n, x, y, word & NONNEG != 0, divisor)
+        if p == tag.P_SHL || p == tag.P_SHR:
+            return .Ok(self.shift(p == tag.P_SHL, n, x, y))
+        if p == tag.P_POW && !float:
+            return .Ok(self.power(n, x, y))
+        less := if n.signed: Op.LessS else: Op.LessU
+        most := if n.signed: Op.LessEqualS else: Op.LessEqualU
+        let test: (Op, u32, u32)? = if p == tag.P_EQ:
+            .Some((.Equal, x, y))
+        else if p == tag.P_NE:
+            .Some((.Unequal, x, y))
+        else if p == tag.P_LT:
+            .Some((less, x, y))
+        else if p == tag.P_LE:
+            .Some((most, x, y))
+        else if p == tag.P_GT:
+            .Some((less, y, x))
+        else if p == tag.P_GE:
+            .Some((most, y, x))
+        else:
+            .None
+        match test:
+            .Some((op, a, b)) => return .Ok(self.two(op, .I32, a, b))
+            .None => pass
+        let bits: Op? = if float:
+            .None
+        else if p == tag.P_BIT_AND || p == tag.P_AND:
+            .Some(.And)
+        else if p == tag.P_BIT_OR || p == tag.P_OR:
+            .Some(.Or)
+        else if p == tag.P_BIT_XOR:
+            .Some(.Xor)
+        else:
+            .None
+        match bits:
+            .Some(op) => .Ok(self.two(op, n.ty, x, y))
+            .None => .Err("no lowering yet of ${tag.PRIM_OPS[usize(p)]}")
+
+    # The low bits of `v` that type `n` has, extended as its numbers are.
+    pub fn cut(&mut self, v: u32, n: &Num) -> u32:
+        if n.bits >= 32:
+            return v
+        if n.signed:
+            return self.f.add(.SignOf, .Some(n.ty), &[v], size=u8(n.bits / 8))
+        ones := self.f.number(n.ty, (u64(1) << n.bits) - 1)
+        self.two(.And, n.ty, v, ones)
+
+    # The count is below the bits of the number shifted, or the program stops;
+    # its low bits count where numbers wrap.
+    fn shift(&mut self, left: bool, n: &Num, x: u32, y: u32) -> u32:
+        # The count's type may be another integer.
+        of := self.f.ty[usize(y)].unwrap_or(.I32)
+        let count = y
+        if self.wraps:
+            ones := self.f.number(of, u64(n.bits) - 1)
+            count = self.two(.And, of, y, ones)
+        else:
+            most := self.f.number(of, u64(n.bits))
+            over := self.two(.LessEqualU, .I32, most, y)
+            self.stop_if(over, WRONG_SHIFT)
+        # Its high half is 0, and no shift reads it.
+        if of == .I64:
+            count = self.f.add(.Narrow, .Some(.I32), &[count])
+        op := if left: Op.Shl else if n.signed: .ShrS else: .ShrU
+        r := self.f.add(op, .Some(n.ty), &[x, count])
+        if left: self.cut(r, n) else: r
+
+    # `base` to the power `times`, by squares: a step for each bit of it.
+    fn power(&mut self, n: &Num, base: u32, times: u32) -> u32:
+        of := self.f.ty[usize(times)].unwrap_or(.I32)
+        let (square, left, acc) = (self.f.var_(n.ty), self.f.var_(of), self.f.var_(n.ty))
+        one := self.f.number(n.ty, 1)
+        self.set(square, base)
+        self.set(left, times)
+        self.set(acc, one)
+        let (head, odd, next, more, end) = (
+            self.label(),
+            self.label(),
+            self.label(),
+            self.label(),
+            self.label(),
+        )
+        self.place(head)
+        k := self.get(left)
+        bit := self.f.number(of, 1)
+        low := self.two(.And, of, k, bit)
+        none := self.f.number(of, 0)
+        is_odd := self.two(.Unequal, .I32, low, none)
+        self.branch(is_odd, odd, next)
+        self.place(odd)
+        let (a, b) = (self.get(acc), self.get(square))
+        made := self.exact(.Mul, n, a, b, false)
+        self.set(acc, made)
+        self.place(next)
+        k1 := self.get(left)
+        by := self.f.number(.I32, 1)
+        rest := self.f.add(.ShrU, .Some(of), &[k1, by])
+        self.set(left, rest)
+        none1 := self.f.number(of, 0)
+        goes := self.two(.Unequal, .I32, rest, none1)
+        self.branch(goes, more, end)
+        self.place(more)
+        s := self.get(square)
+        up := self.exact(.Mul, n, s, s, false)
+        self.set(square, up)
+        self.jump(head)
+        self.place(end)
+        self.get(acc)
+
+    # The number `x` of type `n` as one of type `m`; no cast stops the program.
+    fn convert(&mut self, x: u32, n: &Num, m: &Num) -> u32:
+        let (from, to) = (n.ty, m.ty)
+        n_float := from == .F32 || from == .F64
+        m_float := to == .F32 || to == .F64
+        if n_float && m_float:
+            return if from == to: x else: self.f.add(.FloatOf, .Some(to), &[x])
+        if m_float:
+            return self.f.add(if n.signed: .FloatOfS else: .FloatOfU, .Some(to), &[x])
+        if n_float:
+            # A narrower type is cut from the signed word.
+            signed := m.signed || m.bits < 32
+            let v = self.f.add(if signed: .IntOfS else: .IntOfU, .Some(to), &[x])
+            if m.bits < 32:
+                top := (u64(1) << (if m.signed: m.bits - 1 else: m.bits)) - 1
+                low := if m.signed: 0xFFFF_FFFF - top else: 0
+                for (bound, up) in [(low, true), (top, false)]:
+                    end := self.f.number(.I32, bound)
+                    past := if up:
+                        self.two(.LessS, .I32, v, end)
+                    else:
+                        self.two(.LessS, .I32, end, v)
+                    v = self.f.add(.Select, .Some(.I32), &[past, end, v])
+            return v
+        if from == .I64 && to == .I32:
+            v := self.f.add(.Narrow, .Some(to), &[x])
+            return self.cut(v, m)
+        if from == .I32 && to == .I64:
+            return self.f.add(if n.signed: .WidenS else: .WidenU, .Some(to), &[x])
+        # A type that holds all of the other's numbers has them as they are.
+        if m.bits > n.bits && (m.signed || !n.signed) || (m.bits == n.bits && m.signed == n.signed):
+            return x
+        self.cut(x, m)
+
+    # `x op y` of integers, which stops the program where the type has no
+    # such number, unless it is `proved` to have it. Below 64 bits the sum is
+    # made in more bits, where it is exact, and must be what its low bits say.
+    fn exact(&mut self, op: Op, n: &Num, x: u32, y: u32, proved: bool) -> u32:
+        if proved:
+            return self.two(op, n.ty, x, y)
+        if self.wraps:
+            r := self.two(op, n.ty, x, y)
+            return self.cut(r, n)
+        if n.bits < 32:
+            r := self.two(op, .I32, x, y)
+            most := self.f.number(.I32, u64(1) << n.bits)
+            # A signed number is moved up to start at 0, so that one unsigned
+            # comparison sees both ends.
+            let from = r
+            if n.signed:
+                half := self.f.number(.I32, u64(1) << (n.bits - 1))
+                from = self.two(.Add, .I32, r, half)
+            over := self.two(.LessEqualU, .I32, most, from)
+            self.stop_if(over, OVERFLOW)
+            return r
+        if n.bits == 32:
+            wider := if n.signed: Op.WidenS else: Op.WidenU
+            a := self.f.add(wider, .Some(.I64), &[x])
+            b := self.f.add(wider, .Some(.I64), &[y])
+            wide := self.two(op, .I64, a, b)
+            r := self.f.add(.Narrow, .Some(.I32), &[wide])
+            again := self.f.add(wider, .Some(.I64), &[r])
+            over := self.two(.Unequal, .I32, again, wide)
+            self.stop_if(over, OVERFLOW)
+            return r
+        r := self.two(op, .I64, x, y)
+        zero := self.f.number(.I64, 0)
+        over := if op == .Mul:
+            high := self.two(if n.signed: .MulHighS else: .MulHighU, .I64, x, y)
+            if n.signed:
+                last := self.f.number(.I32, 63)
+                sign := self.f.add(.ShrS, .Some(.I64), &[r, last])
+                self.two(.Unequal, .I32, high, sign)
+            else:
+                self.two(.Unequal, .I32, high, zero)
+        else if !n.signed:
+            if op == .Add: self.two(.LessU, .I32, r, x) else: self.two(.LessU, .I32, x, y)
+        else:
+            # The operands' signs allow an overflow, and the result's shows it.
+            a := self.two(.Xor, .I64, x, if op == .Add: r else: y)
+            b := self.two(.Xor, .I64, if op == .Add: y else: x, r)
+            both := self.two(.And, .I64, a, b)
+            self.two(.LessS, .I32, both, zero)
+        self.stop_if(over, OVERFLOW)
+        r
+
+    fn divide(
+        &mut self,
+        rest: bool,
+        n: &Num,
+        x: u32,
+        y: u32,
+        nonneg: bool,
+        known: u64?,
+    ) -> Result[u32, string]:
+        signed := n.signed && !nonneg
+        if known.unwrap_or(0) == 0:
+            zero := self.f.number(n.ty, 0)
+            none := self.two(.Equal, .I32, y, zero)
+            self.stop_if(none, ZERO_DIVISOR)
+        # Only -1 takes the least number out of its type.
+        minus := if n.bits == 64: u64(0xFFFF_FFFF_FFFF_FFFF) else: (u64(1) << n.bits) - 1
+        if signed && !rest && known.unwrap_or(minus) == minus:
+            of_type := if n.bits == 64: u64(0xFFFF_FFFF_FFFF_FFFF) else: 0xFFFF_FFFF
+            one := self.f.number(n.ty, of_type)
+            # The least number, its sign extended in the value.
+            low := self.f.number(n.ty, (of_type << (n.bits - 1)) & of_type)
+            a := self.two(.Equal, .I32, x, low)
+            b := self.two(.Equal, .I32, y, one)
+            both := self.two(.And, .I32, a, b)
+            self.stop_if(both, OVERFLOW)
+        let op: Op = if rest:
+            if signed: .RemS else: .RemU
+        else:
+            if signed: .DivS else: .DivU
+        .Ok(self.two(op, n.ty, x, y))
+
+tests:
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.tir.body.Callee
+    use pkg.tir.builder.{TirBuilder, builder}
+    use pkg.types.pool.new_pool
+
+    # The strings asked for, each a symbol from 100 on; every call reaches
+    # nothing.
+    struct Texts:
+        asked: *mut List[string]
+
+    impl Program for Texts:
+        fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]:
+            .Ok(.Dead)
+
+        fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
+            .Err("no bindings")
+
+        fn text(&mut self, text: &string) -> Result[u32, string]:
+            self.asked.push(text.clone())
+            .Ok(99 + u32(self.asked.len()))
+
+        fn runtime(&mut self, name: &string) -> Result[u32, string]:
+            .Err("no runtime")
+
+    # The function that `make` writes the root block of, with the value it
+    # gives, and the strings it asks for.
+    fn lowered(result: u32, make: fn(&mut TirBuilder) -> u32) -> (Func, List[string]):
+        let mut b = builder(1, 0)
+        block := b.open_block()
+        v := make(&mut b)
+        root := b.close_block(block, v, result, 0)
+        body := box(b.close(root, &[]))
+        asked := box([])
+        cx := box(new_cx(new_pool(), new_env(), false))
+        f := lower(body, cx, box(Texts { asked }), result, false).unwrap()
+        assert_equal(f.verify(), .None)
+        (f, (*asked).clone())
+
+    it("a string constant is a reference to its bytes and their number"):
+        for text in ["", "h\u{e9}llo"]:
+            let (f, asked) = lowered(u32(pool.STRING), fn(b): b.const_str(text))
+            assert_equal(&asked, &[text])
+            assert_equal(&f.results, &[Ty.I32, Ty.I32])
+            at := f.op.position(fn(o): *o == .Symbol).unwrap()
+            assert_equal(f.imm[at], 100)
+            assert(f.op.contains(&Op.RefOf))
+            n := u64(text.len())
+            assert(has_number(&f, n))
+
+    fn has_number(f: &Func, n: u64) -> bool:
+        for i in 0..f.op.len():
+            if f.op[i] == .Const && f.imm[i] == n:
+                return true
+        false
+
+    it("nothing runs after a call that reaches nothing"):
+        let (f, _) = lowered(u32(pool.I32), fn(b):
+            _ := b.call(&Callee.Item(0, 0), &[], &.None, u32(pool.VOID), 0)
+            b.const_value(u32(pool.I32), 7)
+        )
+        assert_equal(f.op.last().unwrap(), Op.Stop)
+        assert(!f.op.contains(&Op.Return))

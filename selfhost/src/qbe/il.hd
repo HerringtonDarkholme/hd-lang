@@ -43,6 +43,7 @@ let FUNCTION: u32 = 1
 let LABEL: u32 = 1000
 let PHI: u32 = 1001
 let CALL: u32 = 1002
+let BLIT: u32 = 1003
 let LOC: u32 = 1004
 let JUMP: u32 = 1005
 let BRANCH: u32 = 1006
@@ -245,6 +246,13 @@ impl Il:
         self.out.u32(op | (kind(value) << 13) | (kind(address) << 16))
         self.arg(value)
         self.arg(address)
+
+    ## Copies `size` bytes at `from` to `to`, a few at a time.
+    pub fn blit(&mut self, from: Arg, to: Arg, size: u32) -> void:
+        self.out.u32(BLIT | (kind(from) << 13) | (kind(to) << 16))
+        self.arg(from)
+        self.arg(to)
+        self.out.u32(size)
 
     ## Calls `callee` with arguments of types and gives the result, if any. All
     ## code that gives an i32 is QBE's, which leaves zeros above it.
