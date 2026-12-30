@@ -35,7 +35,6 @@ std/rt.alloc/free_block#0
 std/rt.cycle/trace_resolved#0
 app/main/relay#0 [u64]
 app/main/relay#0.poll
-app/main/relay#0.drop
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
 std/rt.alloc/alloc_from_span#0

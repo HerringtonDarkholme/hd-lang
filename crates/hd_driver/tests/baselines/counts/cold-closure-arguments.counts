@@ -35,11 +35,6 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   release string (last use)
 >   release List[string] (last use)
 > app/main/stored
->   release string (cancelled)
->   release List[string] (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/stored
 >   retain string (stored)
 >   retain counted reference (stored)
 > app/main/stored
@@ -86,17 +81,8 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   release string (last use)
 >   release List[string] (last use)
 > app/main/live
->   release string (cancelled)
->   release List[string] (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/live
 >   retain string (stored)
 >   retain counted reference (stored)
-> app/main/live
->   release string (cancelled)
->   release List[string] (cancelled)
->   release counted reference (last use)
 > app/main/live
 >   retain counted reference (stored)
     count := keys.len()
