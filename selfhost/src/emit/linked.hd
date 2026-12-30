@@ -220,12 +220,7 @@ fn passed(link: &mut Link, b: &Body, i: u32, target: &Target) -> Result[Passes?,
 # or of an operation that only reads what its operands refer to, in an item's
 # own function that keeps no frame over a wait. Notes in `known` what the calls say
 # of who holds a count, but for the quiet ones.
-fn takes(
-    link: &Link,
-    b: &Body,
-    asks: &List[Ask],
-    known: &mut Links,
-) -> Result[List[Takes], string]:
+fn takes(link: &Link, b: &Body, asks: &List[Ask], known: &mut Links) -> Result[List[Takes], string]:
     let mut out: List[Takes] = []
     # The request of an item's own function names its closures' calls too.
     let mut promoted: Map[u32, u64] = {}
@@ -238,6 +233,7 @@ fn takes(
             let .Some(c) = target.call() else:
                 match target:
                     .VTable(_) => known.tables.push(call)
+                    .Default(_, _, true) => known.made.push(call)
                     _ => pass
                 continue
             if b.tags[usize(call)] != tag.CALL:
@@ -257,6 +253,8 @@ fn takes(
                 .Intrinsic(key, _) if key == "ptr_ref" => known.refs.push(call)
                 _ => pass
     known.tables.sort()
+    known.made.sort()
+    known.made.dedup()
     known.refs.sort()
     .Ok(out)
 

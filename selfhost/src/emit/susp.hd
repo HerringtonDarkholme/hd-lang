@@ -927,14 +927,12 @@ fn results_of(em: &mut Em, i: u32) -> Result[(List[u32], List[u8]), string]:
     .Ok(([for v in &*vs => em.code.local(*v)], (*vs).clone()))
 
 ## Stores the await's result in locals `tmp` as `i`'s. It arrives with its
-## count, which a `&dyn` owns.
+## count, if its type has one.
 fn store_awaited(em: &mut Em, i: u32, tmp: &List[u32]) -> Result[void, string]:
     if em.link.cx.is_block(em.ty_of(i)):
         return indirect.landed(em, i)
     for l in tmp:
         em.code.get(*l)
-    if em.link.cx.local_ref(em.ty_of(i), true):
-        em.owned_refs[i] = true
     em.store(i)
 
 fn fresh_again(em: &mut Em) -> void:

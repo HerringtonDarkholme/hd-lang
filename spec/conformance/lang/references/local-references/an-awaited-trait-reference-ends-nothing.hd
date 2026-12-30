@@ -1,0 +1,39 @@
+# fixture-runtime-profile: pending-tick
+# test: a local trait value reference that an await gives names its lender's value and ends none
+# expect-stdout: kept
+# expect-stdout: new0 kept 5
+# expect-stdout: kept
+# expect-stdout: new1 kept 5
+# expect-stdout: kept
+# expect-stdout: new2 kept 5
+# expect-stdout: 3
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+trait Named:
+    fn name(&self) -> string
+
+struct Item:
+    n: i64
+    text: string
+
+impl Named for Item:
+    fn name(&self) -> string:
+        self.text
+
+fn view!['a](item: &'a Item) -> &'a dyn Named $ Tick:
+    $.use(Tick).tick!("view")
+    item
+
+pub fn main!() -> void $ Console + Tick:
+    item := Item { n: 5, text: "ke" + "pt" }
+    let mut kept: List[string] = []
+    for k in 0..3:
+        seen := view!(&item)
+        println(seen.name())
+        kept.push("x${k}yz-" + "abcdefghijklmnopq")
+        fresh := Item { n: k, text: "new${k}" }
+        r := &fresh
+        println(r.text + " " + item.text + " ${item.n}")
+    println("${kept.len()}")
