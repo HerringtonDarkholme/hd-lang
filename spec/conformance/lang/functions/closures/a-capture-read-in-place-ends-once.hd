@@ -1,0 +1,81 @@
+# test: a capture that a reference reads in place ends once, in a closure that waits and in one that does not
+# Rules: fn.capture.locals.
+use std.meta.{cold, inline}
+use std.testing.assert_equal
+use std.time.{Clock, ms, sleep}
+
+struct Pair:
+    left: string
+    right: string
+
+@inline(.Never)
+fn joined(a: &string, b: string) -> string:
+    "$a/$b"
+
+@inline(.Never)
+fn eat(p: Pair) -> usize:
+    p.left.len()
+
+# Takes the memory of what was freed too early.
+@inline(.Never)
+fn reused(n: usize) -> List[string]:
+    [for d in ["9", "8", "7", "6", "5", "4"] => d.repeat(n)]
+
+@cold
+fn pair() -> Pair:
+    Pair { left: "steps".repeat(3), right: "cache".repeat(3) }
+
+fn whole(p: &Pair) -> void:
+    others := reused(15)
+    assert_equal(others.len(), 6)
+    assert_equal(p.left.clone(), "stepsstepssteps")
+    assert_equal(p.right.clone(), "cachecachecache")
+
+fn plain(takes: bool) -> void:
+    at := pair()
+    moves := fn(takes: bool) -> string:
+        text := joined(&at.left, "a")
+        if takes:
+            assert_equal(eat(at), 15)
+        text
+    copies := fn() -> string:
+        text := joined(&at.left, "b")
+        text + at.right
+    for takes in [takes, !takes, takes]:
+        assert_equal(moves(takes), "stepsstepssteps/a")
+        assert_equal(copies(), "stepsstepssteps/bcachecachecache")
+        whole(&at)
+
+fn waiting!(takes: bool) -> void $ Clock:
+    at := pair()
+    before := fn!(takes: bool) -> string:
+        text := joined(&at.left, "a")
+        if takes:
+            assert_equal(eat(at), 15)
+        sleep!(ms(0))
+        text
+    after := fn!(takes: bool) -> string:
+        sleep!(ms(0))
+        text := joined(&at.left, "b")
+        sleep!(ms(0))
+        if takes:
+            assert_equal(eat(at), 15)
+        text + joined(&text, "c")
+    ready := fn!() -> string:
+        joined(&at.right, "d")
+    for takes in [takes, !takes, takes]:
+        assert_equal(before!(takes), "stepsstepssteps/a")
+        whole(&at)
+        assert_equal(after!(takes), "stepsstepssteps/bstepsstepssteps/b/c")
+        whole(&at)
+        assert_equal(ready!(), "cachecachecache/d")
+        whole(&at)
+        # One that never runs gives up what it holds.
+        unused := after(takes)
+        _ := unused.cancel!()
+        whole(&at)
+
+pub fn main!() -> void $ Clock:
+    for takes in [true, false]:
+        plain(takes)
+        waiting!(takes)

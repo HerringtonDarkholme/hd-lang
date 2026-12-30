@@ -122,43 +122,29 @@
     global.set $stack
     drop
   )
-  (func $main.poll (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
+  (func $main.poll (param $t0 i32) (result i32) (local $t1 i32)
     ;; 9 |     files := MemoryFs::new()
-    local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
     local.get $t0
     call $rt:poll_check
     if
       i32.const 0
-      local.get $t0
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
       return
     end
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
     i32.const 1
+    i32.or
+    i32.store $heap offset=12
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
+    i32.and
+    local.set $t1
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
     i32.or
     i32.store $heap offset=12
     local.get $t0
@@ -178,28 +164,18 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
     local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t1
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
   )
   (func $main.drop (param $t0 i32)
     ;; 9 |     files := MemoryFs::new()
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-    end
     local.get $t0
     i32.load $heap offset=12
     i32.const 64
@@ -212,9 +188,9 @@
     call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
+    local.tee $t0
     if
       local.get $t0
-      i32.load $heap offset=16
       call $rt:release_ref
     end
   )
@@ -223,12 +199,12 @@
     call $rt:frame
     local.tee $t0
     local.get $t1
+    call $retain
+    local.get $t1
     i32.store $heap offset=24
     local.get $t0
     local.get $t2
     i32.store $heap offset=28
-    local.get $t1
-    call $retain
     local.get $t0
   )
   (func $"impl MemoryFs.missing_parent" (param $t4 i32) (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32)

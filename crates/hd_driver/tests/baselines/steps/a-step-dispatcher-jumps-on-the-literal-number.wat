@@ -140,18 +140,15 @@
               local.set $t8
               local.set $t9
               call $rt:frame'1
-              local.tee $t10
-              local.get $t9
-              i32.store $heap offset=24
-              local.get $t10
-              local.get $t8
-              i32.store $heap offset=28
-              local.get $t10
-              local.get $t7
-              i32.store $heap offset=32
+              local.tee $t9
               local.get $t7
               call $retain
-              local.get $t10
+              local.get $t7
+              i32.store $heap offset=28
+              local.get $t9
+              local.get $t8
+              i32.store $heap offset=24
+              local.get $t9
               local.get $t2
               call $rt:release_ref
               local.get $t3
@@ -220,15 +217,12 @@
             local.set $t7
             local.set $t8
             call $rt:frame'3
-            local.tee $t9
-            local.get $t8
-            i32.store $heap offset=24
-            local.get $t9
-            local.get $t7
-            i32.store $heap offset=28
+            local.tee $t8
             local.get $t7
             call $retain
-            local.get $t9
+            local.get $t7
+            i32.store $heap offset=24
+            local.get $t8
             local.get $t1
             call $rt:release_known
             i32.const 0

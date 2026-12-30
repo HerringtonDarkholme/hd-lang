@@ -1435,9 +1435,15 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   regression alongside planning, slot accesses and dispatch construction.
 - **The parts.** The instance's own function
   is the cold constructor and the body, poll and cancel are its parts
-  (`Part`). The frame's release glue is a fourth part. Until the body has
-  left, the glue releases each place the body owns that the save area
-  holds, the results a `join!` kept, the providers and the child. The
+  (`Part`). The frame's release glue is a fourth part. The constructor, poll,
+  cancel and glue are written once for both backends, in the lower form
+  (`selfhost/src/low/beside.hd`), over the one layout of what a frame holds
+  before its body starts (`low/held.hd`): its arguments, captures, drop flags
+  and row, and the objects its reference parameters name. The glue of a frame
+  whose body never started releases those, by the cancel block of the body's
+  root (rustc's `coroutine_drop`). A body that waits ends what it owns when it
+  leaves or is cancelled, so the glue then has what it borrows from the frame, the
+  providers and the child. The
   body is `(frame, args..., providers...) -> (results..., frame)`. A frame
   of 0 starts fresh, and the frame is made at the first Pending (§14.3).
   The cold constructor stores its arguments and providers in a fresh
@@ -3244,7 +3250,8 @@ stored emits nothing and starts no other instance.
   instance itself whether its parameters transfer their count
   (`Inst.transfers`).
 - **Suspending bodies** (`susp.hd`, `susp_end.hd`, `resident.hd`,
-  `drive.hd`) are §23.21's state machine, frame and `block_on`. The
+  `drive.hd`) are §23.21's state machine, frame and `block_on`. The functions
+  beside a body come from `low/beside.hd` through `emit/direct.hd`. The
   frame's layout, its vtable slots and its symbols are what the kernels of
   `emit/rt/task.hd` read.
 - **Count shims** (`shim.hd`) are units as well: the stage builds a shim's

@@ -16,13 +16,16 @@ fn fetch!(key: string) -> string:
 >   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
+>   release counted reference (last use)
 > app/main/fetch
 >   release string (cancelled)
->   release counted reference (last use)
     key + "?"
 
 fn stop!(key: string) -> bool:
     let mut job = fetch(key)
+> app/main/stop
+>   release string (cancelled)
+>   release counted reference (last use)
     end := job.cancel!()
 > app/main/stop
 >   release counted reference (last use)

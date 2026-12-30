@@ -26,7 +26,7 @@ use pkg.emit.type_counts.{Counts, new_counts}
 use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
 use pkg.emit.direct
-use pkg.emit.direct.Direct
+use pkg.emit.direct.{Asked, Direct}
 use pkg.emit.dyn_value
 use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
 use pkg.emit.linked
@@ -40,7 +40,6 @@ use pkg.emit.provider
 use pkg.emit.susp
 use pkg.emit.susp.Susp
 use pkg.emit.susp_end
-use pkg.emit.susp_end.Made
 use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
@@ -67,15 +66,12 @@ use pkg.emit.request.{
     COINDUCTIVE,
     DOUBLE_ADD,
     NATIVE,
-    HELD,
-    HELD_ACTIVE,
     INIT,
     Inst,
     Link,
     OPEN_WORLD,
     OPTIMIZED,
     ORIGINS,
-    READY,
     ROW_PARAMS,
     SUSPENDS,
     THREADS,
@@ -250,6 +246,10 @@ pub struct Em:
     pub borrows: Borrows
     ## The state machine of a suspending body (`susp.hd`).
     pub susp: Susp
+    ## What was asked of the function being written, and what of its unit is written
+    ## for the machine (`direct.hd`).
+    pub asked: Asked
+    pub straight: List[Direct]
     pub guards: Guards
     pub texts: Texts
     ## The matches being decided, the innermost last.
@@ -537,6 +537,8 @@ pub fn new_em(link: Link) -> Em:
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
         susp: Susp::none(),
+        asked: Asked {},
+        straight: [],
         guards: Guards::none(),
         texts: Texts::none(),
         deciding: [],
@@ -629,14 +631,13 @@ impl Em:
         # The link writes an init's constants out of its code first.
         init := inst.flags & INIT != 0
         optimized := self.link.on(OPTIMIZED)
-        whole := direct.asked(&inst)
-        let straight: Direct? = .None
+        self.straight = []
         match adapts:
             .Some(gives) => adapter.write(self, inst, gives)?
             .None =>
                 self.function(inst, false)?
                 if self.link.on(NATIVE):
-                    straight = direct.lowered(self, &whole)?
+                    self.straight.extend(direct.lowered(self)?)
         done := replace(&mut self.code, new_code("", [], [], false))
         self.steps += u64(done.f.body.len())
         let mut unit = done.finish()
@@ -651,9 +652,8 @@ impl Em:
                 self.steps += pack.unit(self, &mut unit)?
         else if !init && optimizes():
             self.steps += clean.unit(self, &mut unit, self.link.on(DOUBLE_ADD))?
-        match straight:
-            .Some(made) => made.put(&mut unit)
-            .None => pass
+        for made in replace(&mut self.straight, []):
+            made.put(&mut unit)
         .Ok(unit)
 
     ## Starts a unit whose code is no body's.
@@ -669,6 +669,7 @@ impl Em:
             return .Err("no body")
         let .Some(b) = self.bodies.get(&at).copied() else:
             return .Err("a malformed body")
+        self.asked = direct.asked(&inst)
         self.b = b
         self.body_at = at
         self.facts = self.facts_of[&at]
@@ -710,7 +711,6 @@ impl Em:
             params.push(address)
             state.on = true
         self.susp = state
-        cell.plan(self, suspending && points)?
         self.locals.clear()
         self.homes = Homes::new()
         for l in &plocals:
@@ -746,10 +746,7 @@ impl Em:
         if self.link.on(ORIGINS):
             self.name_params(&inst.args, suspending, context)
         self.vals.clear()
-        self.frame_of.clear()
-        self.last_frame = (NONE, NONE, NONE)
-        self.frame_index = {}
-        self.frame_paths = {}
+        self.no_frames()
         self.ctl = []
         self.ctl_at = {}
         self.work = []
@@ -757,6 +754,9 @@ impl Em:
         self.texts = Texts::none()
         self.deciding = []
         self.counts.start_unit()
+        if suspending:
+            self.susp.frame = direct.frame(self)?
+        cell.plan(self, suspending && points)?
         self.moved.clear()
         self.loans.clear()
         self.ended.clear()
@@ -775,8 +775,6 @@ impl Em:
         indirect.open(self)?
         if names:
             closure.keep_named(self)?
-        if suspending:
-            susp.keep_arrivals(self, &arrivals)?
         loan.open(self)?
         self.prologue = 0
         self.spill = .None
@@ -813,7 +811,7 @@ impl Em:
         # A resumed body has its locals, which hold their counts, in the
         # frame: only a fresh start takes its parameters' counts.
         if suspending:
-            susp.open_resumed(self)
+            susp.open_resumed(self)?
         # A body that never waits has no frame of its own to find them in.
         framed := !suspending || points
         if framed:
@@ -830,10 +828,8 @@ impl Em:
             self.code.op(op.END)
             if !framed:
                 indirect.take_params(self, &arrivals)?
-                if names:
-                    closure.lay_named(self)?
             if self.counting:
-                susp.hold_referents(self, &plocals)?
+                susp.hold_referents(self)
         provider.enter(self, root)?
         if self.counting:
             own.open_exit(self)
@@ -872,18 +868,7 @@ impl Em:
         if suspending:
             susp.exit_frame(self)
             susp.close_park(self)?
-            let held: bool? = if self.sub == 0 && inst.flags & HELD != 0:
-                .Some(inst.flags & HELD_ACTIVE != 0)
-            else:
-                .None
-            made := Made {
-                plocals,
-                ret,
-                transfers: inst.transfers,
-                ready: inst.flags & READY != 0,
-                held,
-            }
-            return susp_end.finish(self, &made)
+            return susp_end.finish(self, inst.transfers)
         # A call may read an area of the frame by its address: none leaves
         # the frame as a tail call.
         shares := self.pinned || self.spill.is_some() || self.susp.drive_buffer.is_some()
@@ -895,6 +880,13 @@ impl Em:
         if gives_there:
             indirect.wrap(self, inst.key, ret)?
         .Ok(())
+
+    ## Has the function in `code.f`, a new one, no inlined frames yet.
+    pub fn no_frames(&mut self) -> void:
+        self.frame_of.clear()
+        self.last_frame = (NONE, NONE, NONE)
+        self.frame_index = {}
+        self.frame_paths = {}
 
     ## Notes for the function being written what development tools ask, and
     ## the counts that a checked build names.

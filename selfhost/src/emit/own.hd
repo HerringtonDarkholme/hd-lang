@@ -63,7 +63,7 @@ use pkg.wasm_opt.ins.remap
 # with [`because`].
 
 ## The reason that word `w` of a count statement or a `Drop` names.
-fn from_word(w: u32) -> Reason:
+pub fn from_word(w: u32) -> Reason:
     match w:
         0 => .Stored
         1 => .SecondOwner
@@ -241,12 +241,8 @@ pub fn store_releases(em: &Em, i: u32) -> bool:
 pub fn place_taken(em: &Em, i: u32) -> u32?:
     em.facts.stated.index(i, tag.RELEASE, AT_OPERATION, PART_PLACE)
 
-## Whether the function's boundary states `t` of part `part` numbered `index`
-## at `where`.
-pub fn states_part(em: &Em, t: u8, where: u32, part: u32, index: u32) -> bool:
-    boundary_reason(em, t, where, part, index).is_some()
-
-## Why it states that count.
+## Why the function's boundary states a `t` of part `part` numbered `index` at
+## `where`, if it does.
 pub fn stated_reason(em: &Em, t: u8, where: u32, part: u32, index: u32) -> Reason?:
     boundary_reason(em, t, where, part, index).map(from_word)
 

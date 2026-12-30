@@ -13,6 +13,29 @@ pub fn cancel_block(b: &Body, at: u32) -> u32?:
     k := b.cancel.binary_search_by_key(&at, fn(r: &(u32, u32)) -> u32: r._0).ok()?
     .Some(b.cancel[k]._1)
 
+## The flag locals that the tests of cancel block `blk` read, and the locals that it
+## ends, each once and in order. Cost: its statements and those of its guards, sorted.
+pub fn cancel_reads(b: &Body, blk: u32) -> (List[u32], List[u32]):
+    let mut flags: List[u32] = []
+    let mut ends: List[u32] = []
+    let mut stack = [blk]
+    while true:
+        let .Some(blk) = stack.pop() else:
+            break
+        for i in b.record(b.a[usize(blk)]).map(fn(m): usize(*m)):
+            t := b.tags[i]
+            if t == IF:
+                stack.extend(b.record(b.b[i]).filter(fn(x): *x != NONE))
+            else if t == READ || t == DROP:
+                match b.decode_place(b.a[i]).map(fn(p): p.root):
+                    .Some(.Local(l)) =>
+                        (if t == READ: flags.push(l) else: ends.push(l))
+                    _ => pass
+    for all in [&mut flags, &mut ends]:
+        all.sort()
+        all.dedup()
+    (flags, ends)
+
 ## Each value a cancel block releases, as (point, value).
 pub fn cancel_releases(b: &Body) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []

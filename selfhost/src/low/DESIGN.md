@@ -122,17 +122,20 @@ code that a resumed run passed the time before is on its way, so:
   they lie in the frame from the start, which a new run then makes at once. The
   others stay on the stack.
 - What the frame's other makers and readers know (its arguments, providers and
-  captures, and the flags of what its glue releases) lies where the Wasm emitter
-  puts it (`emit/susp_end.hd`), and what only the body reads comes after that, at
-  places of `low/frame.hd`'s own.
+  captures, and the flags of what a cancellation releases) lies where
+  `low/held.hd` says, in both backends, and what only the body reads comes after
+  that, at places of `low/frame.hd`'s own.
 
 A block is written after one that reaches it (the reverse of a depth-first
 postorder), because QBE's stage reads a block that only later ones reach as dead.
 
-The function's cold start, its poll, its cancel and its drop are still the Wasm
-emitter's.
+**The functions beside the body** make a cold frame, poll it, cancel it and release
+it. `low/beside.hd` writes them once, and `low/wasm.hd` writes the Wasm backend's of
+that. Each count in them is one that the body states of its function's boundary
+(`tir/count.hd`), where the memory checker sees it. One that the body does not state is
+refused.
 
 ## Not Covered
 
 The functions of a build that asks for each instruction's place in the source
-(`ORIGINS`), and the one whose polls a test of the runtime holds (`HELD`).
+(`ORIGINS`).
