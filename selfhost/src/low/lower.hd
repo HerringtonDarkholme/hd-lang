@@ -7,30 +7,36 @@
 ## is left to the backend: a division by a constant, a comparison and its jump.
 ##
 ## Cost: O(1) an instruction of the body, but for its operands.
+use pkg.emit.code.EMPTY_STRING
 use pkg.emit.discr.{making}
 use pkg.emit.facts.{Facts, statements}
 use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
 use pkg.emit.literals.Literals
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
-use pkg.emit.sym.{Counted, Global, Sym}
+use pkg.emit.sym.{Counted, Global, Sym, TypeIdParts, with_parts}
 use pkg.hash.xxh3.Hash128
+use pkg.low.call
+use pkg.low.call.{Ended, Target}
 use pkg.low.cell
 use pkg.low.cell.Cell
+use pkg.low.closure
 use pkg.low.count.count
+use pkg.low.dynamic
 use pkg.low.empty.empty
 use pkg.low.func.{Func, NO_VALUE, OWN, Op, SELDOM, TAIL, Ty}
-use pkg.low.intrinsic.{builtin, intrinsic}
 use pkg.low.loan
 use pkg.low.loan.Loans
 use pkg.low.once
 use pkg.low.once.Once
 use pkg.low.own
+use pkg.low.provider
 use pkg.low.refer.refer
+use pkg.low.tag_map
 use pkg.low.tail
 use pkg.low.text
 use pkg.low.variant
-use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER}
+use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
 use pkg.tir.body.{Body, LOWERED, Place, Proj, READ_IN_PLACE, READ_MOVE, STORED_IN, is_const}
 use pkg.tir.count.{AT_OPERATION, PART_RESULT}
@@ -58,18 +64,6 @@ use std.testing.{assert, assert_equal}
 let RESULT: u32 = NONE - 1
 # The value that a way out through others' ends takes along.
 let ANSWER: u32 = NONE - 2
-
-## What a call reaches: a function that gives a `ret`, which owns the arguments
-## that it says and may be the function that calls `itself`; an intrinsic at its
-## type arguments; an operation of a primitive type, which takes the operands of
-## `reads` by reference; a number that the build knows; or nothing, where the
-## program never comes.
-pub enum Target:
-    Dead
-    Number(bits: u64)
-    Function(symbol: u32, ret: u32, owned: List[bool], itself: bool)
-    Intrinsic(key: string, targs: List[u32])
-    Builtin(self_ty: u32, op: u8, reads: u64)
 
 ## Where the value of a top-level binding is: here, a number's bits; in the
 ## static data that a number stands for ([`Op.Named`]); or each of its values in
@@ -152,16 +146,45 @@ pub trait Program:
     fn cell_glue(&mut self, t: u32) -> Result[Sym?, string]
     ## The static data that is local `l`'s cell.
     fn static_cell(&mut self, l: u32) -> Result[u32, string]
-    ## What releases the `t` value that a new object holds, and what takes a count
-    ## of all that it counts.
-    fn object_glue(&mut self, t: u32) -> Result[(Sym, Sym)?, string]
+    ## How all that a `t` value in an object counts is counted.
+    fn counted(&mut self, t: u32) -> Result[Counted, string]
     ## The word of an object that says that `glue` releases what it holds.
     fn descriptor(&mut self, glue: Sym, cyclic: bool, recursive: bool) -> u32
     ## The static data that holds constant `r`, and an empty buffer.
     fn constant(&mut self, r: u32) -> Result[u32, string]
     fn empty_buffer(&mut self) -> u32
+    ## Static data that is `bytes`, whose address is a multiple of `align`.
+    fn record(&mut self, bytes: List[u8], align: u32) -> u32
     ## Type `t` as a program writes it.
     fn printed(&self, t: u32) -> string
+    ## The function type whose values have the classes `params` and `results`, as
+    ## call `i` names it.
+    fn signature(&mut self, i: u32, params: List[u8], results: List[u8]) -> u32
+    ## The code of the closure or function that instruction `i` makes a value of or
+    ## calls through one, if the build knows it.
+    fn code_of(&self, i: u32) -> Sym?
+    ## The slot of `code` in the table of functions, and the static object that is
+    ## its value when it captures nothing.
+    fn table_slot(&mut self, code: Sym) -> u32
+    fn function_value(&mut self, code: Sym) -> u32
+    ## The parameters and the result of function type `t`, and whether it suspends.
+    fn function(&mut self, t: u32) -> Result[(List[u32], u32, bool), string]
+    ## The code of the adapter that `RowAdapt` `i` puts around `a`.
+    fn adapter(&mut self, i: u32, a: u32) -> Result[Sym, string]
+    ## The number that a context knows key `k` by.
+    fn key(&mut self, k: u32) -> u64
+    ## Whether coercion `i` gives a value the vtable of its type, and that vtable,
+    ## for a value of type `from`.
+    fn makes_vtable(&self, i: u32) -> bool
+    fn vtable(&mut self, i: u32, from: u32) -> u32
+    ## Where each vtable lies in the one before it, from that of a trait value that
+    ## a `from` reaches to that of trait value type `to`.
+    fn widening(&mut self, from: u32, to: u32) -> List[u32]?
+    ## The names of type `t` at run time.
+    fn type_parts(&self, t: u32) -> Result[TypeIdParts, string]
+    ## What tells the type of a trait value of type `t`: the trait whose first slot
+    ## does, and the way to its vtable.
+    fn inspectable(&mut self, t: u32) -> (Hash128, List[u32])?
 
 enum Task:
     Inst(i: u32)
@@ -203,6 +226,8 @@ pub struct Lower['a]:
     pub program: &'a mut dyn Program
     # Whether some value of the function ends with work.
     pub counting: bool
+    # The sub-body that is the function's, 0 for the body's own.
+    pub sub: u32 = 0
     # The values that hold no count (`Body.lent_values`).
     pub loans: Set[u32]
     # The reads whose count moved with that of the place they read.
@@ -234,8 +259,17 @@ pub struct Lower['a]:
     # The local references, among values and locals, that own the object they name.
     pub owned_refs: Set[u32] = Set::new()
     pub owned_locals: Set[u32] = Set::new()
-    # Where a result in memory goes.
+    # Where a result in memory goes, and whether those are the function's own bytes,
+    # whose address it returns.
     pub result_at: u32? = .None
+    own_result: bool = false
+    # The values that the function takes for its row: the two of each provider, and
+    # then its context.
+    hidden: List[List[u32]] = []
+    # The bytes of the images that its calls take.
+    pub image_at: u32? = .None
+    # The arguments that a function value's code may have ended.
+    pub ended: Map[u32, Ended] = {}
     # The first of the variables of each local of the body.
     locals: Map[u32, u32] = {}
     # The blocks and loops that a `Break` leaves, and the labels after them;
@@ -260,59 +294,83 @@ pub struct Lower['a]:
     pub open: bool = true
     pub result: u32
 
-## Body `b`'s own function, whose parameters are the locals `params` and whose
-## result has type `result`.
-##
-## Its parameters are the values of `b`'s, and a value in memory is a reference
-## to it, which its caller keeps as it is while the call runs. A result in
-## memory goes where the last parameter says.
+## The function of a sub-body, besides its code.
+pub struct Shape:
+    ## 0 for the body's own, else a closure's, whose environment comes first.
+    pub sub: u32 = 0
+    ## The locals that are its parameters.
+    pub params: List[u32]
+    ## How many providers it takes, and whether a context after them.
+    pub providers: usize = 0
+    pub context: bool = false
+    pub result: u32
+    ## Whether its caller says where a result in memory goes, as the last parameter.
+    ## Else it returns the address of bytes of its own, which its caller reads
+    ## before anything writes over them.
+    pub gives: bool = false
+
+## The function of body `b` that `shape` says. A parameter in memory is a reference
+## to it, which its caller keeps as it is while the call runs.
 pub fn lower(
     b: *Body,
     facts: *Facts,
     program: &mut dyn Program,
     counting: bool,
-    result: u32,
+    shape: &Shape,
 ) -> Result[Func, string]:
     let mut l = Lower {
         b,
         facts,
         counting,
+        sub: shape.sub,
         loans: b.lent_values.clone().into_iter().collect(),
         wasm64: program.cx().wasm64,
         program,
-        result,
+        result: shape.result,
         targets: b.label_inst.clone().into_iter().collect(),
     }
     _ := l.f.block()
-    in_memory := l.is_block(result)?
-    if !in_memory:
-        l.f.results = l.tys(result)?
+    env := if shape.sub != 0: l.param(l.reference()) else: NONE
     let mut given: List[(u32, List[u32])] = []
-    for p in &facts.params:
+    for p in &shape.params:
         tys := l.tys(b.local_ty[usize(*p)])?
         given.push((*p, [for t in &tys => l.param(if *t == .Ptr: l.reference() else: *t)]))
-    if in_memory:
+    for _ in 0..shape.providers:
+        l.hidden.push([for _ in 0..2 => l.param(l.reference())])
+    if shape.context:
+        l.hidden.push([l.param(l.reference())])
+    if !l.is_block(shape.result)?:
+        l.f.results = l.tys(shape.result)?
+    else if shape.gives:
         l.result_at = .Some(l.param(l.reference()))
-    l.once = l.program.once(result)?
+    else:
+        l.own_result = true
+        l.f.results = [l.reference()]
+        l.result_at = .Some(l.slot(shape.result)?)
+    l.once = l.program.once(shape.result)?
     once.enter(&mut l)?
     cell.plan(&mut l)?
+    if shape.sub != 0:
+        closure.enter(&mut l, env, &mut given)?
     l.open_homes(&given)?
     l.clear_locals()?
     loan.open(&mut l)
+    closure.plan(&mut l)?
     for (p, vs) in &given:
         if l.homes.contains_key(&p) || l.cells.contains_key(&p):
             continue
         to := l.local(p)?
         l.set_all(&to, vs)
     if counting:
-        own.enter(&mut l)?
-        for (p, vs) in &given:
-            if l.cells.contains_key(&p):
-                cell.param(&mut l, p, vs)?
+        own.enter(&mut l, &given)?
+        call.plan(&mut l)?
         l.nodes = [for _ in &b.exit_tree => l.label()]
+    for (p, vs) in &given:
+        if l.cells.contains_key(&p):
+            cell.param(&mut l, p, vs)?
     l.end = l.label()
     l.start()?
-    l.work.push(.Block(b.sub_root[0], RESULT))
+    l.work.push(.Block(b.sub_root[usize(shape.sub)], RESULT))
     l.run()?
     l.ways_out()?
     l.finish()
@@ -340,7 +398,7 @@ impl['a] Lower['a]:
         .Ok([for l in &m.leaves => variant.class_ty(l.val)])
 
     # Whether a value of type `t` lies in memory.
-    fn is_block(&mut self, t: u32) -> Result[bool, string]:
+    pub fn is_block(&mut self, t: u32) -> Result[bool, string]:
         .Ok(self.tys(t)?.first() == .Some(.Ptr))
 
     # Writes what the body does before its first statement.
@@ -380,13 +438,13 @@ impl['a] Lower['a]:
     # Cost: O(rows + instructions).
     fn open_homes(&mut self, given: &List[(u32, List[u32])]) -> Result[void, string]:
         facts := self.facts
-        for i in &facts.rows[0]:
+        for i in &facts.rows[usize(self.sub)]:
             if self.b.tags[usize(*i)] == tag.INTRINSIC && self.b.a[usize(*i)] == tag.I_EMPTY:
                 match self.b.decode_place(facts.emptied(&*self.b, *i)).map(fn(p): p.root):
                     .Some(.Value(v)) if !is_const(v) => _ := self.kept.insert(v)
                     _ => pass
-        for (l, row) in &facts.storage[0]:
-            if row & STORED_IN < IN_HOME:
+        for (l, row) in &facts.storage[usize(self.sub)]:
+            if row & STORED_IN < IN_HOME || row & STORED_IN == IN_ENVIRONMENT:
                 continue
             t := self.b.local_ty[usize(l)]
             self.homes[l] = if row == GIVEN:
@@ -417,7 +475,7 @@ impl['a] Lower['a]:
             return .Ok(())
         let mut seen: Set[u32] = Set::new()
         facts := self.facts
-        for i in &facts.rows[0]:
+        for i in &facts.rows[usize(self.sub)]:
             t := self.b.tags[usize(*i)]
             flag := t == tag.FLAG_SET || t == tag.FLAG_CLEAR
             if !flag && t != tag.DROP && t != tag.STORE:
@@ -441,6 +499,33 @@ impl['a] Lower['a]:
     pub fn slot(&mut self, t: u32) -> Result[u32, string]:
         m := self.mem(t)?
         .Ok(self.f.add(.Slot, .Some(.Ptr), &[], imm=u64(m.size), size=u8(max(m.align, 1))))
+
+    # The address of a new object of `size` bytes in the frame, which has no count:
+    # its header says that no loan holds it.
+    pub fn frame_object(&mut self, size: u32) -> u32:
+        all := self.f.add(.Slot, .Some(.Ptr), &[], imm=u64(HEADER + size), size=8)
+        zero := self.f.number(.I64, 0)
+        _ := self.f.add(.Store, .None, &[all, zero], size=8)
+        self.past(all, HEADER)
+
+    # How the fields of an object count: each is its first value there and its type,
+    # or `.None` for the reference to a cell.
+    pub fn parts(&mut self, fields: &List[(u32, u32?)]) -> Result[List[(u32, Counted)], string]:
+        let mut out: List[(u32, Counted)] = []
+        for (first, t) in fields:
+            way := match t:
+                .Some(t) => self.program.counted(t)?
+                .None => .Address(0, true)
+            match &way:
+                .None => pass
+                _ => out.push((first, way.clone()))
+        .Ok(out)
+
+    # What releases `parts` of an object laid out as `m`.
+    pub fn drop_glue(&self, m: &Mem, parts: &List[(u32, Counted)]) -> Sym?:
+        if parts.is_empty():
+            return .None
+        .Some(.Helper(with_parts(.DropParts(m.leaves.clone(), parts.clone()))))
 
     # The address `off` bytes past `at`.
     pub fn past(&mut self, at: u32, off: u32) -> u32:
@@ -630,6 +715,7 @@ impl['a] Lower['a]:
         for b in 0..self.f.next.len():
             let (yes, no) = self.f.next[b]
             self.f.next[b] = (self.block_of(yes), self.block_of(no))
+        self.f.clear_unset()
         tail.run(&mut self.f)
         .Ok(replace(&mut self.f, Func {}))
 
@@ -724,7 +810,7 @@ impl['a] Lower['a]:
 
     # The number whose bits in a body are `bits`. An `f32` is there as the `f64`
     # that it equals, and an integer as its own value extends.
-    fn constant(&mut self, n: &Num, bits: u64) -> u32:
+    pub fn constant(&mut self, n: &Num, bits: u64) -> u32:
         kept := match n.ty:
             .F32 => u64(f32(f64::from_bits(bits)).to_bits())
             _ =>
@@ -878,7 +964,11 @@ impl['a] Lower['a]:
 
     # Returns the values `vs` at once.
     pub fn give_back(&mut self, vs: &List[u32]) -> void:
-        _ := self.f.add(.Return, .None, vs)
+        own := if self.own_result: self.result_at else: .None
+        given := match own:
+            .Some(at) => [self.referred(at)]
+            .None => vs.clone()
+        _ := self.f.add(.Return, .None, &given)
         self.open = false
 
     # Writes the nodes that ways out go through, each once: one goes on to a node
@@ -901,7 +991,8 @@ impl['a] Lower['a]:
                 .Some(first) =>
                     for c in 0..u32(self.f.results.len()):
                         vs.push(self.get(first + c))
-                .None if !self.f.results.is_empty() => return .Err("ways out with no result")
+                .None if !self.f.results.is_empty() && !self.own_result =>
+                    return .Err("ways out with no result")
                 .None => pass
             once.leave(self, &vs)?
             self.give_back(&vs)
@@ -1094,8 +1185,18 @@ impl['a] Lower['a]:
             if kind == tag.C_REF_AS_PROVIDER:
                 self.vals[i] = self.values(a)?
                 return .Ok(())
-            if self.b.same_value_coercion(at) && kind != tag.C_PROVIDER_AS_REF:
+            if kind == tag.C_CLOSURE_TO_FN:
+                return closure.same_object(self, i, a)
+            if kind == tag.C_SUPERTRAIT || kind == tag.C_REF_TO_TRAIT_VALUE:
+                if self.program.makes_vtable(i):
+                    return dynamic.make(self, i, a)
+                return dynamic.widen(self, i, a)
+            if kind == tag.C_ROW_ADAPT:
+                return closure.adapt(self, i, a)
+            if self.b.same_value_coercion(at):
                 self.vals[i] = own.same_value(self, i, a)?
+                if kind == tag.C_PROVIDER_AS_REF:
+                    dynamic.own_made(self, i, a, i)
                 return .Ok(())
             return .Err("no lowering yet of Coerce ${tag.COERCIONS[usize(self.b.coercion(at))]}")
         if t == tag.INTRINSIC:
@@ -1103,6 +1204,9 @@ impl['a] Lower['a]:
             if a == tag.I_EMPTY:
                 return empty(self, self.facts.emptied(&*self.b, i))
             if a == tag.I_PARAM_OWNED || a & ~IN_RANGE == tag.I_CELL_FLAG:
+                return .Ok(())
+            if a == tag.I_TAG_MAP:
+                self.vals[i] = [tag_map.of(self, i, w)?]
                 return .Ok(())
             args := self.b.record(w)
             if a & ~IN_RANGE == tag.I_STR_INDEX:
@@ -1122,65 +1226,54 @@ impl['a] Lower['a]:
         if t == tag.UNREACHABLE:
             self.stop()
             return .Ok(())
-        if t == tag.CALL:
-            given := self.b.call_args(at)
-            let mut args: List[u32] = []
-            let again = false
-            symbol := match self.program.callee(&*self.b, i)?:
-                .Dead =>
-                    self.stop()
-                    return .Ok(())
-                .Number(bits) =>
-                    n := self.num(self.b.ty[at])?
-                    self.vals[i] = [self.constant(&n, bits)]
-                    return .Ok(())
-                .Function(symbol, ret, owned, itself) =>
-                    for k in 0..given.len():
-                        if owned[k]:
-                            own.argument(self, i, k, given[k])?
-                    for r in &given:
-                        for v in self.values(*r)?:
-                            args.push(self.referred(v))
-                    if self.counting && !self.is_block(ret)?:
-                        own.returned(self, i, ret)?
-                    again = itself
-                    symbol
-                .Intrinsic(key, targs) =>
-                    match intrinsic(&mut *self, i, &key, &targs, &given)?:
-                        .Some(vs) =>
-                            self.vals[i] = vs
-                            return .Ok(())
-                        .None =>
-                            let (symbol, parts) = self.program.helper(i, &key, &given)?
-                            for (r, k) in parts:
-                                v := self.values(given[r])?[k]
-                                args.push(self.referred(v))
-                            symbol
-                .Builtin(self_ty, op, reads) =>
-                    self.vals[i] = builtin(&mut *self, i, self_ty, op, reads, &given)?
-                    return .Ok(())
-            result := self.b.ty[at]
-            tys := self.tys(result)?
-            if self.is_block(result)?:
-                to := self.slot(result)?
-                args.push(self.referred(to))
-                _ := self.f.add(.Call, .None, &args, imm=u64(symbol))
-                self.vals[i] = [to]
-                return .Ok(())
-            v := self.f.add(.Call, tys.first(), &args, imm=u64(symbol))
-            if self.b.tail_calls.binary_search(&i).is_ok():
-                self.f.known[usize(v)] = if again: TAIL | OWN else: TAIL
-            let mut vs = if tys.is_empty(): [] else: [v]
-            for k in 1..tys.len():
-                vs.push(self.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
-            self.vals[i] = vs
-            if self.b.ty[at] == pool.NEVER:
-                self.stop()
+        if t == tag.CALL || t == tag.DEFAULT_CALL:
+            return call.run(self, i)
+        if t == tag.CALL_VALUE:
+            return call.value(self, i, a)
+        if t == tag.ITEM_REF:
+            code := self.program.code_of(i).ok_or("a function reference of no adapter")?
+            name := self.program.function_value(code)
+            self.vals[i] = [self.static_(name)]
+            return .Ok(())
+        if t == tag.ENV_NEW:
+            return closure.make(self, i, a, &self.b.record(w))
+        if t == tag.ENV_OF:
+            return closure.image(self, i, a, w)
+        # The function read them before all else.
+        if t == tag.CAPTURE || t == tag.ENV_TAKEN:
+            return .Ok(())
+        if t == tag.GIVEN:
+            self.vals[i] = self.hidden[usize(a)].clone()
+            return .Ok(())
+        if t == tag.CONTEXT_FIND:
+            self.vals[i] = provider.find(self, a, w)?
+            return .Ok(())
+        if t == tag.CONTEXT_ENTRY:
+            self.vals[i] = provider.entry(self, a, w)?
+            return .Ok(())
+        if t == tag.CONTEXT_MAKE:
+            self.vals[i] = [provider.make(self, i, a, &self.b.record(w))?]
+            return .Ok(())
+        if t == tag.REF_DYN:
+            if a != NONE:
+                dynamic.own_made(self, i, self.b.b[usize(a)], a)
+                self.work.push(.Block(a, i))
+            return .Ok(())
+        if t == tag.REF_IDENTITY:
+            # Who a value is: no names, and its address.
+            from := self.values(a)?[0]
+            at := self.wide(self.referred(from))
+            ty := self.reference()
+            let (none, name) = (self.f.number(ty, 0), self.f.number(ty, u64(EMPTY_STRING)))
+            self.vals[i] = [none, none, at, name, none]
+            return .Ok(())
+        # What reads the counter that it names finds it itself.
+        if t == tag.OWN_LOANS:
             return .Ok(())
         .Err("no lowering yet of ${tag.TAG_NAMES[usize(t)]}")
 
     # The program never comes past here.
-    fn stop(&mut self) -> void:
+    pub fn stop(&mut self) -> void:
         _ := self.f.add(.Stop, .None, &[])
         self.open = false
 
@@ -1980,8 +2073,47 @@ tests:
         fn static_cell(&mut self, l: u32) -> Result[u32, string]:
             panic("no body here asks for it")
 
-        fn object_glue(&mut self, t: u32) -> Result[(Sym, Sym)?, string]:
+        fn counted(&mut self, t: u32) -> Result[Counted, string]:
             panic("no body here asks for it")
+
+        fn record(&mut self, bytes: List[u8], align: u32) -> u32:
+            panic("no body here asks for it")
+
+        fn signature(&mut self, i: u32, params: List[u8], results: List[u8]) -> u32:
+            panic("no body here asks for it")
+
+        fn code_of(&self, i: u32) -> Sym?:
+            .None
+
+        fn table_slot(&mut self, code: Sym) -> u32:
+            panic("no body here asks for it")
+
+        fn function_value(&mut self, code: Sym) -> u32:
+            panic("no body here asks for it")
+
+        fn function(&mut self, t: u32) -> Result[(List[u32], u32, bool), string]:
+            panic("no body here asks for it")
+
+        fn adapter(&mut self, i: u32, a: u32) -> Result[Sym, string]:
+            panic("no body here asks for it")
+
+        fn key(&mut self, k: u32) -> u64:
+            panic("no body here asks for it")
+
+        fn makes_vtable(&self, i: u32) -> bool:
+            false
+
+        fn vtable(&mut self, i: u32, from: u32) -> u32:
+            panic("no body here asks for it")
+
+        fn widening(&mut self, from: u32, to: u32) -> List[u32]?:
+            .None
+
+        fn type_parts(&self, t: u32) -> Result[TypeIdParts, string]:
+            panic("no body here asks for it")
+
+        fn inspectable(&mut self, t: u32) -> (Hash128, List[u32])?:
+            .None
 
         fn descriptor(&mut self, glue: Sym, cyclic: bool, recursive: bool) -> u32:
             panic("no body here asks for it")
@@ -2005,7 +2137,8 @@ tests:
         body := box(b.close(root, &[]))
         let mut program = Texts { asked: [], layouts: new_cx(new_pool(), new_env(), false) }
         rows := box(facts(&*body))
-        f := lower(body, rows, &mut program, false, result).unwrap()
+        shape := Shape { params: rows.params.clone(), result }
+        f := lower(body, rows, &mut program, false, &shape).unwrap()
         assert_equal(f.verify(), .None)
         (f, program.asked)
 

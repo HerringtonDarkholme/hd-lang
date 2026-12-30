@@ -10,11 +10,12 @@ use std.collections.Set
 
 use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.op
-use pkg.emit.op.mem
+use pkg.emit.op.{mem, with}
 use pkg.emit.rt.object.drop_mask
 use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
 use pkg.emit.sym.{Helper, Sym, with_parts}
-use pkg.emit.unit.{Ins, Site}
+use pkg.emit.tables.TOOLCHAIN
+use pkg.emit.unit.{Func, Ins, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.{Linker, key_of}
 use pkg.link.wide.{lowered, wide}
@@ -271,6 +272,8 @@ fn through_table(id: u32, sig: u32) -> List[Ins]:
 ## helper across all vtables in the program becomes `[drop, call target]`,
 ## and its now-unread vtable slot is cleared to `NONE`; any polymorphic or
 ## open-world dispatch expands to its vtable walk + `i32.load` + `call_indirect`.
+## A function in the low-level IR keeps its call, so the helper is a function of
+## that code, which our engine writes in place of the call.
 ##
 ## Cost: one scan of the module's symbols and vtables, plus one `Edits` pass
 ## over the functions.
@@ -296,10 +299,9 @@ pub fn settle_dyn(
             match index.get(&(family, slot)).copied():
                 .Some(at) =>
                     target_id := l.name(&devirt[at]._2)
-                    ways[u32(id)] = [
-                        ins(op.DROP),
-                        .Call(target_id, Site { at: .None, tail: false }),
-                    ]
+                    code := [ins(op.DROP), Ins.Call(target_id, Site { at: .None, tail: false })]
+                    dispatcher(l, u32(id), params, results, &code)
+                    ways[u32(id)] = code
                     continue
                 .None => pass
         _ := indirect_reads.insert((family, slot))
@@ -311,6 +313,7 @@ pub fn settle_dyn(
         code.push(.Op(mem(op.I32_LOAD, 4 * u64(slot), 2, HEAP)))
         sig := l.signature(&(params.clone(), results.clone()))
         code.push(.CallIndirect(sig, Site { at: .None, tail: false }))
+        dispatcher(l, u32(id), params, results, &code)
         ways[u32(id)] = code
     changed := !ways.is_empty()
     if changed:
@@ -340,6 +343,28 @@ pub fn settle_dyn(
     if changed || (!open && l.p.optimized && !index.is_empty()):
         l.reach()
 
+# Makes helper `id` the function of `code`, which has its parameters and the
+# vtable's address on the stack.
+fn dispatcher(
+    l: &mut Linker,
+    id: u32,
+    params: &List[u8],
+    results: &List[u8],
+    code: &List[Ins],
+) -> void:
+    let mut all = params.clone()
+    all.push(if l.p.memory64: I64 else: I32)
+    let mut body = [for k in 0..all.len() => Ins.Op(with(op.LOCAL_GET, u64(k)))]
+    body.extend(code.clone())
+    f := Func {
+        memory64: l.p.memory64,
+        name: "rt:dyn_dispatch",
+        params: all,
+        results: results.clone(),
+        body,
+    }
+    l.define(id, f, TOOLCHAIN)
+
 tests:
     use pkg.emit.layout.Leaf
     use pkg.emit.rt.probe.key
@@ -348,7 +373,6 @@ tests:
     use pkg.wasm_opt.case.case
     use pkg.wasm_opt.constant.VTable
     use pkg.wasm_opt.object
-    use pkg.emit.tables.TOOLCHAIN
     use std.testing.{assert, assert_equal}
 
     fn plain() -> (Hash128, Hash128):

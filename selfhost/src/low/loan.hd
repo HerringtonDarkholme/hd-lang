@@ -44,7 +44,7 @@ pub struct Loans:
 pub fn open(l: &mut Lower) -> void:
     if l.b.enforced.is_empty():
         return
-    plan := l.b.enforced[0usize]
+    plan := l.b.enforced[usize(l.sub)]
     ty := l.reference()
     headers := [for _ in &plan.crossings => l.f.var_(ty)]
     held := [for _ in &plan.holds => l.f.var_(ty)]

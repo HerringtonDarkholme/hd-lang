@@ -24,6 +24,8 @@ pub struct Cell:
     # The store that declares the local, and whether that store starts the flags.
     declared: u32
     starts_flags: bool
+    # Whether it is made at entry, of a parameter or a capture.
+    given: bool = false
     # Whether nothing reads the header and the flags.
     unread: bool
     # The address of its bytes, but for an object's.
@@ -39,10 +41,16 @@ pub struct Cell:
 ## start, and each other local's come when a `Box` makes it.
 pub fn plan(l: &mut Lower) -> Result[void, string]:
     facts := l.facts
-    for (p, row) in &facts.storage[0]:
-        kind := u32(row & STORED_IN)
-        if kind > STATIC:
+    # Those that a closure's code shares are in its environment.
+    let mut shared_: Map[u32, bool] = {}
+    if l.sub != 0:
+        for (p, shares) in &l.b.environments[usize(l.sub)]:
+            if shares:
+                shared_[p] = true
+    for (p, row) in &facts.storage[usize(l.sub)]:
+        if u32(row & STORED_IN) > STATIC:
             continue
+        kind := if shared_.contains_key(&p): CELL else: u32(row & STORED_IN)
         t := l.b.local_ty[usize(p)]
         kept := row & ~STORED_IN
         let flags: (*Slots)? = if kept == 0: .None else: l.program.flags(t)?
@@ -63,7 +71,7 @@ pub fn plan(l: &mut Lower) -> Result[void, string]:
         l.cells[p] = Cell {
             kind,
             declared: l.facts.declared[usize(p)],
-            starts_flags: !l.facts.flagged.contains_key(&(0, p)),
+            starts_flags: !l.facts.flagged.contains_key(&(l.sub, p)),
             unread,
             at,
             held,
@@ -139,10 +147,10 @@ fn in_loop(l: &Lower, c: &Cell) -> bool:
 ## `Box` of local `p`: its cell, made where its scope starts. The last round's of
 ## a loop ends here when the declaration says that it writes over it.
 pub fn make_box(l: &mut Lower, p: u32, word: u32) -> Result[void, string]:
-    # A parameter's cell is made at entry.
-    if !l.cells.contains_key(&p) || l.b.local_flags[usize(p)] & L_PARAM != 0:
+    let .Some(c) = l.cells.get(&p).map(fn(c): c.clone()) else:
         return .Ok(())
-    c := l.cells[&p].clone()
+    if c.given || l.b.local_flags[usize(p)] & L_PARAM != 0:
+        return .Ok(())
     if l.releases(c.declared):
         release(l, p, false)?
     make(l, p)?
@@ -153,14 +161,19 @@ pub fn make_box(l: &mut Lower, p: u32, word: u32) -> Result[void, string]:
         start_flags(l, p, false)
     .Ok(())
 
-## Moves the values `vs` of parameter `p` into its cell, which takes over their
-## counts.
+## Moves the values `vs` of parameter or capture `p` into its cell, which takes
+## over their counts.
 pub fn param(l: &mut Lower, p: u32, vs: &List[u32]) -> Result[void, string]:
+    l.cells.get_mut(&p).expect("a cell local").given = true
     make(l, p)?
     at := place(l, p)
     l.write(at, 0, l.b.local_ty[usize(p)], vs)?
     start_flags(l, p, true)
     .Ok(())
+
+## Has local `p`'s cell be the one that reference `at` names, another function's.
+pub fn shared(l: &mut Lower, p: u32, at: u32) -> void:
+    l.set(l.cells[&p].held, at)
 
 # Writes zeros over the value.
 fn clear(l: &mut Lower, p: u32) -> Result[void, string]:

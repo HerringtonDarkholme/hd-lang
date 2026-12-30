@@ -1,0 +1,206 @@
+## Trait values: two references, to the data and to the vtable of its type
+## (`pkg.emit.dyn_value`). A vtable has a slot of the function table for each
+## method that some call names, then the vtables of its trait's supertraits.
+##
+## Cost: O(1) a value, plus the steps of each walk over vtables.
+use pkg.emit.layout.{COUNTED, CYCLE_VALUE}
+use pkg.emit.request.{OPEN_WORLD, OPTIMIZED}
+use pkg.emit.sym.{Sym, with_parts}
+use pkg.hash.xxh3.Hash128
+use pkg.low.call.{To, call, classes}
+use pkg.low.cell
+use pkg.low.count.count
+use pkg.low.func.Ty
+use pkg.low.lower.{At, Lower}
+use pkg.low.own
+use pkg.low.variant.class_of
+use pkg.tir.body.is_const
+use pkg.tir.count.{AT_OPERATION, PART_RESULT}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool
+
+## A trait value found through references: its type, its two values, and whether
+## they were loaded.
+pub struct Found:
+    pub ty: u32
+    pub values: List[u32]
+    pub loaded: bool
+
+fn is_trait_value(l: &mut Lower, t: u32) -> bool:
+    match l.cx().pool.get(t):
+        .TraitValue(_, _, _) => true
+        _ => false
+
+## The trait value that value `r` is, or reaches through references. A load
+## borrows it.
+pub fn reached(l: &mut Lower, r: u32) -> Result[Found, string]:
+    let mut found = Found {
+        ty: l.b.value_ty(r).unwrap_or(NONE),
+        values: l.values(r)?,
+        loaded: false,
+    }
+    while !is_trait_value(l, found.ty):
+        let .Some((next, fat)) = l.cx().reference(found.ty) else:
+            return .Err("a call through no trait value")
+        found.ty = next
+        if fat:
+            break
+        # Each thin reference is the address of the next one.
+        found.values = l.load(&.Mem(found.values[0], 0), next)?
+        found.loaded = true
+    .Ok(found)
+
+# The word `off` bytes into vtable `table`.
+fn word(l: &mut Lower, table: u32, off: u32) -> u32:
+    at := l.address(table)
+    l.f.add(.LoadU, .Some(.I32), &[at], imm=u64(off), size=4)
+
+# The vtable that `steps` lead to from `table`: each is where one lies in the last.
+fn walk(l: &mut Lower, table: u32, steps: &List[u32]) -> u32:
+    let table = table
+    for off in steps:
+        next := word(l, table, *off)
+        table = if l.reference() == .I64: l.wide(next) else: next
+    table
+
+## What a call of slot `slot` past `steps` from vtable `table` goes to, with the
+## values `args`. In a program that is whole that is a function of the link's,
+## which tests for the implementations that there are and takes the table last.
+pub fn slot(
+    l: &mut Lower,
+    family: Hash128,
+    slot: u32,
+    steps: &List[u32],
+    args: &mut List[u32],
+    table: u32,
+    results: &List[Ty],
+) -> To:
+    if l.program.on(OPTIMIZED) && !l.program.on(OPEN_WORLD):
+        params := classes(l, args)
+        gives := [for t in results => class_of(*t)]
+        args.push(table)
+        to := with_parts(.DynDispatch(family, slot, steps.clone(), params, gives))
+        return .Function(l.program.symbol(l.now, .Helper(to)))
+    last := walk(l, table, steps)
+    .Value(word(l, last, 4 * slot))
+
+## `Coerce` `i` of value `a` to a trait value: its data is `a` itself when that is
+## one counted reference, 0 when `a` has no values, and else a new object that
+## holds it.
+pub fn make(l: &mut Lower, i: u32, a: u32) -> Result[void, string]:
+    from := l.b.value_ty(a).unwrap_or(NONE)
+    vs := l.values(a)?
+    data := if l.cx().direct(from):
+        vs[0]
+    else if vs.is_empty():
+        l.f.number(l.reference(), 0)
+    else if l.b.dyn_in_frame(usize(i)):
+        size := l.mem(from)?.size
+        at := l.frame_object(size)
+        l.write(at, 0, from, &vs)?
+        l.referred(at)
+    else:
+        m := l.mem(from)?
+        parts := l.parts(&[(0, .Some(from))])?
+        glue := l.drop_glue(&*m, &parts)
+        cyclic := l.cx().flag(from, CYCLE_VALUE)
+        object := cell.new_object(l, m.size, glue, cyclic, false)
+        l.write(object, 0, from, &vs)?
+        if !parts.is_empty():
+            l.call(.Helper(with_parts(.RetainFields(m.leaves.clone(), parts))), &[object])
+        object
+    table := l.program.vtable(i, from)
+    l.vals[i] = [data, l.static_(table)]
+    .Ok(())
+
+## `Coerce` `i` of trait value `a`, or one that it reaches, to a supertrait's.
+pub fn widen(l: &mut Lower, i: u32, a: u32) -> Result[void, string]:
+    from := l.b.value_ty(a).unwrap_or(NONE)
+    steps := l.program.widening(from, l.b.ty[usize(i)]).ok_or("a widening to another trait")?
+    found := reached(l, a)?
+    table := walk(l, found.values[1], &steps)
+    l.vals[i] = [found.values[0], table]
+    .Ok(())
+
+## Notes that `i`, a `&dyn` made from value `made` that it or `user` takes, owns
+## the trait value that it is.
+pub fn own_made(l: &mut Lower, i: u32, made: u32, user: u32) -> void:
+    b := l.b
+    if !l.cx().local_ref(b.ty[usize(i)], true) || made == NONE || is_const(made):
+        return
+    by := l.b.taker(made)
+    if by != user && by != i || l.loans.contains(&made):
+        return
+    if l.cx().holds(b.ty[usize(made)], COUNTED):
+        _ := l.owned_refs.insert(i)
+
+# Types at run time.
+
+## The address that stands for type `t` when the program runs.
+pub fn type_of(l: &mut Lower, t: u32) -> Result[u32, string]:
+    parts := l.program.type_parts(t)?
+    .Ok(l.given(.Helper(with_parts(.TypeIdOf(parts))), &[l.reference()], &[])[0])
+
+# The type that the trait value `vs`, a `t`, records.
+fn recorded(l: &mut Lower, t: u32, vs: &List[u32]) -> Result[u32, string]:
+    let (family, steps) = l.program.inspectable(t).ok_or("a trait value of no recorded type")?
+    let mut args = [l.referred(vs[0])]
+    results := [l.reference()]
+    to := slot(l, family, 0, &steps, &mut args, vs[1], &results)
+    .Ok(call(l, &to, &results, &args)[0])
+
+## The type of value `r`, a `t`: a trait value's is that of its data.
+pub fn runtime_type(l: &mut Lower, t: u32, r: u32) -> Result[u32, string]:
+    if !is_trait_value(l, t):
+        return type_of(l, t)
+    vs := l.values(r)?
+    recorded(l, t, &vs)
+
+## Call `i` of `downcast_ref` or `downcast_mut` to `t`: the reference that trait
+## value `r` was made from, after a test of its type unless it is `proven`.
+pub fn downcast(l: &mut Lower, i: u32, t: u32, r: u32, proven: bool) -> Result[List[u32], string]:
+    to := l.b.ty[usize(i)]
+    target := l.cx()
+        .variants(to)
+        .and_then(fn(vs):
+            vs.get(1).and_then(fn(v): v.first())
+        )
+        .ok_or("a downcast to no option")?
+    from := l.b.value_ty(r).unwrap_or(NONE)
+    held := match l.cx().reference(from):
+        .Some((inner, _)) => inner
+        .None => from
+    vs := l.values(r)?
+    if !is_trait_value(l, held):
+        same := l.program.type_parts(from)?.name == l.program.type_parts(target)?.name
+        return if same: l.variant_of(to, 1, &[vs]) else: l.variant_of(to, 0, &[])
+    # The payload as the coercion kept it: the data, or an object of its layout.
+    direct := l.cx().direct(target)
+    if proven:
+        of := if direct: [vs[0]] else: l.load(&.Mem(vs[0], 0), target)?
+        return l.variant_of(to, 1, &[of])
+    want := l.program.type_parts(t)?
+    is_ := recorded(l, held, &vs)?
+    info := l.given(.Helper(with_parts(.TypeInfo(want))), &[l.reference()], &[])[0]
+    same := l.two(.Equal, .I32, is_, info)
+    let (yes, no, after) = (l.label(), l.label(), l.label())
+    tys := l.tys(to)?
+    block := l.is_block(to)?
+    room := if block: l.slot(to)? else: NONE
+    vars := if block: [] else: [for ty in &tys => l.f.var_(*ty)]
+    l.branch(same, yes, no)
+    for (label, v) in [(yes, 1u32), (no, 0)]:
+        l.place(label)
+        let mut fields: List[List[u32]] = []
+        if v == 1:
+            fields.push(if direct: [vs[0]] else: l.load(&.Mem(vs[0], 0), target)?)
+        made := l.variant_of(to, v, &fields)?
+        if block:
+            l.write(room, 0, to, &made)?
+        else:
+            for k in 0..vars.len():
+                l.set(vars[k], made[k])
+        l.jump(after)
+    l.place(after)
+    .Ok(if block: [room] else: [for v in &vars => l.get(*v)])

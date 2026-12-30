@@ -7,9 +7,11 @@
 ##
 ## Cost: a walk of the body, and one of what it was made to.
 use pkg.emit.cell
+use pkg.emit.closure
 use pkg.emit.constant
 use pkg.emit.constant.Piece
 use pkg.emit.code.{ABSOLUTE, I32, V128}
+use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
 use pkg.emit.frame.EXHAUSTED
 use pkg.emit.kernel.runs
@@ -19,25 +21,17 @@ use pkg.emit.op
 use pkg.emit.op.{plain, with}
 use pkg.emit.own
 use pkg.emit.place
-use pkg.emit.request.{
-    Aggregate,
-    COINDUCTIVE,
-    GIVES,
-    Inst,
-    ORIGINS,
-    ROW_PARAMS,
-    SUSPENDS,
-    THREADS,
-    WORKER,
-}
+use pkg.emit.provider
+use pkg.emit.request.{Aggregate, COINDUCTIVE, Inst, ORIGINS, ROW_PARAMS, SUSPENDS, THREADS}
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
-use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Sym, with_parts}
+use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Sym, TypeIdParts}
 use pkg.emit.unit.{Address, Func, Ins, LOW, Packed, Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.counts
 use pkg.low.func as low
-use pkg.low.lower.{Binding, Program, Start, Target, Word, lower as to_low}
+use pkg.low.call.{Callee, Target}
+use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
 use pkg.low.stored.{small, stored}
 use pkg.tir.body.{Body, KIND_INIT}
@@ -48,7 +42,8 @@ use std.mem.replace
 pub struct Asked:
     flags: u32
     ret: u32
-    rows: bool
+    # How many keys its row has.
+    row: usize
     consts: List[(Hash128, u32, u64)]
     aggregates: List[Aggregate]
 
@@ -56,7 +51,7 @@ pub fn asked(inst: &Inst) -> Asked:
     Asked {
         flags: inst.flags,
         ret: inst.ret,
-        rows: !inst.row.is_empty(),
+        row: inst.row.len(),
         consts: inst.consts.clone(),
         aggregates: inst.aggregates.clone(),
     }
@@ -78,35 +73,39 @@ struct Names['a]:
 ## The function that [`Em.function`] just wrote, from its body, or `.None` where
 ## that body has what is not lowered yet.
 pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
-    if (
-        em.susp.on
-        || em.sub != 0
-        || of.rows
-        || of.flags & (SUSPENDS | ROW_PARAMS) != 0
-        || em.link.on(ORIGINS)
-    ):
+    if em.susp.on || of.flags & SUSPENDS != 0 || em.link.on(ORIGINS):
         return .Ok(.None)
-    block := em.link.cx.is_block(of.ret)
-    worker := block && of.flags & (WORKER | GIVES) == WORKER | GIVES
-    if block && !worker:
-        return .Ok(.None)
+    let mut shape = Shape { params: em.facts.params.clone(), result: of.ret }
+    if em.sub != 0:
+        made := em.facts.made_by[usize(em.sub)]
+        shape = Shape {
+            sub: em.sub,
+            params: em.b.sub_param_locals(usize(em.sub)),
+            context: true,
+            result: provider.signature(&em.link.cx, em.ty_of(made))?._0,
+        }
+    else:
+        shape.providers = of.row
+        shape.context = of.flags & ROW_PARAMS != 0
+        shape.gives = em.census.gives_there
+    worker := shape.gives
     # The frames of its anchors are the worker's.
     let mut outer = Func {}
     n := em.code.unit.defines.len()
     if worker:
         outer = replace(&mut em.code.f, Func {})
         em.code.f = replace(&mut em.code.unit.defines[n - 1]._1, Func {})
-    made := function(em, of, worker)
+    made := function(em, of, &shape)
     if worker:
         inner := replace(&mut em.code.f, outer)
         em.code.unit.defines[n - 1]._1 = inner
     .Ok(made.ok())
 
-fn function(em: &mut Em, of: &Asked, worker: bool) -> Result[Direct, string]:
+fn function(em: &mut Em, of: &Asked, shape: &Shape) -> Result[Direct, string]:
     b := em.b
     let (facts, counting) = (em.facts, em.counting)
     let mut names = Names { em, of, names: [], count: 0 }
-    f := to_low(b, facts, &mut names, counting, of.ret)?
+    f := to_low(b, facts, &mut names, counting, shape)?
     if passes_many(&f):
         return .Err("a signature of many values")
     let mut bytes: List[u8] = []
@@ -120,7 +119,7 @@ fn function(em: &mut Em, of: &Asked, worker: bool) -> Result[Direct, string]:
     else:
         bytes.push(0)
     bytes.append(&mut stored(&f))
-    .Ok(Direct { bytes, names: names.names, worker })
+    .Ok(Direct { bytes, names: names.names, worker: shape.gives })
 
 # Whether `f` is or calls a function of so many values that a link has them pass
 # over the program's stack (`pkg.link.wide`).
@@ -129,9 +128,10 @@ fn passes_many(f: &low.Func) -> bool:
     for i in 0..f.op.len():
         if f.op[i] == .Result:
             results = max(results, u32(f.imm[i]) + 1)
-        else if f.op[i] == .Call:
+        else if f.op[i] == .Call || f.op[i] == .CallValue:
             let (from, to) = f.operands(i)
-            if counts(u32(to - from), 0):
+            slot := if f.op[i] == .Call: 0usize else: 1
+            if counts(u32(to - from - slot), 0):
                 return true
     counts(u32(f.params.len()), max(results, u32(f.results.len())))
 
@@ -192,8 +192,20 @@ impl['a] Program for Names['a]:
     fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]:
         self.em.anchor_at(i)
         calls := self.em.calls
+        let first: u64? = .None
+        let forbids = false
+        let gives_owned = false
         c := match calls.get(&i):
             .Some(.Call(c)) => c
+            .Some(.CrossingNumber(c, number)) =>
+                first = .Some(number)
+                c
+            .Some(.Default(c, bracket, owned)) =>
+                forbids = bracket
+                gives_owned = owned
+                c
+            .Some(.ConstDefault(bits)) => return .Ok(.Number(bits))
+            .Some(.Dyn(.Some(to))) => return .Ok(.Method(to))
             .Some(.Dead) => return .Ok(.Dead)
             _ => return .Err("a call of another kind")
         at := match &c.kind:
@@ -207,20 +219,31 @@ impl['a] Program for Names['a]:
                     .None => .Err("a builtin of no number")
             .Instance(at) => at
         to := &self.em.link.callees[usize(at)]
-        if to.flags & (SUSPENDS | ROW_PARAMS) != 0 || !to.row.is_empty():
-            return .Err("a call that suspends or takes providers")
-        if to.params.len() != b.call_args(usize(i)).len():
-            return .Err("a call that spreads an argument")
-        let (key, gives) = (to.key, to.gives_block)
-        if self.em.link.cx.is_block(c.ret) && !gives:
-            return .Err("a call that gives a block of its own")
+        if to.flags & SUSPENDS != 0:
+            return .Err("a call that suspends")
+        let (key, gives, params) = (to.key, to.gives_block, to.params.clone())
         lent := c.lends | to.promoted
-        owned := [for k in 0..to.params.len() => (
+        owned := [for k in 0..params.len() => (
             (k >= 64 || (lent >> u64(k)) & 1 == 0)
-            && self.em.link.cx.holds(to.params[k], COUNTED)
+            && self.em.link.cx.holds(params[k], COUNTED)
         )]
         symbol := self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))
-        .Ok(.Function(symbol, c.ret, owned, key == self.em.key))
+        itself := key == self.em.key
+        .Ok(
+            .Function(
+                Callee {
+                    symbol,
+                    ret: c.ret,
+                    params,
+                    owned,
+                    gives,
+                    itself,
+                    first,
+                    forbids,
+                    gives_owned,
+                },
+            ),
+        )
 
     fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
         h := self.em.link.paths.hash(def)
@@ -366,12 +389,9 @@ impl['a] Program for Names['a]:
         at := cell.static_place(self.em, l)?
         .Ok(self.address(at))
 
-    fn object_glue(&mut self, t: u32) -> Result[(Sym, Sym)?, string]:
-        m := place.memory(self.em, t)?
-        parts := cell.typed_parts(self.em, t)?
-        let .Some(release) = cell.drop_parts(&*m, &parts) else:
-            return .Ok(.None)
-        .Ok(.Some((release, .Helper(with_parts(.RetainFields(m.leaves.clone(), parts))))))
+    fn counted(&mut self, t: u32) -> Result[Counted, string]:
+        em := &mut *self.em
+        em.counts.glue(&mut em.link.cx, &mut em.code.unit.shims, t)
 
     fn descriptor(&mut self, glue: Sym, cyclic: bool, recursive: bool) -> u32:
         id := self.em.code.symbol(glue)
@@ -392,3 +412,58 @@ impl['a] Program for Names['a]:
 
     fn printed(&self, t: u32) -> string:
         self.em.link.printed(t)
+
+    fn record(&mut self, bytes: List[u8], align: u32) -> u32:
+        at := self.em.code.record(bytes, align, [])
+        self.address(at)
+
+    fn signature(&mut self, i: u32, params: List[u8], results: List[u8]) -> u32:
+        self.em.anchor_at(i)
+        of := self.em.code.signature(params, results)
+        self.name(.CallIndirect(of, Site { at: self.em.code.f.at, tail: false }))
+
+    fn code_of(&self, i: u32) -> Sym?:
+        calls := self.em.calls
+        match calls.get(&i):
+            .Some(.Closure(key)) => .Some(.Inst(key))
+            .Some(.KnownClosure(key)) => .Some(.Inst(key))
+            _ => .None
+
+    fn table_slot(&mut self, code: Sym) -> u32:
+        id := self.em.code.symbol(code)
+        self.name(.TableSlot(id))
+
+    fn function_value(&mut self, code: Sym) -> u32:
+        at := self.em.code.object_of(code)
+        self.name(.VTable(at))
+
+    fn function(&mut self, t: u32) -> Result[(List[u32], u32, bool), string]:
+        let (list, result, suspends) = provider.function(&self.em.link.cx, t)?
+        .Ok((self.em.link.cx.pool.list_items(list), result, suspends))
+
+    fn adapter(&mut self, i: u32, a: u32) -> Result[Sym, string]:
+        closure.adapter(self.em, i, a)
+
+    fn key(&mut self, k: u32) -> u64:
+        self.em.link.key_id(k)
+
+    fn makes_vtable(&self, i: u32) -> bool:
+        calls := self.em.calls
+        match calls.get(&i):
+            .Some(.VTable(_)) => true
+            _ => false
+
+    fn vtable(&mut self, i: u32, from: u32) -> u32:
+        at := self.em.code.table_of(i, from)
+        self.name(.VTable(at))
+
+    fn widening(&mut self, from: u32, to: u32) -> List[u32]?:
+        dyn_value.widening(self.em, from, to)
+
+    fn type_parts(&self, t: u32) -> Result[TypeIdParts, string]:
+        dyn_value.parts(&*self.em, t)
+
+    fn inspectable(&mut self, t: u32) -> (Hash128, List[u32])?:
+        let signed = self.em.link.signed.as_mut()?
+        steps := signed.inspectable(t)?
+        .Some((signed.inspectable_family(), steps))

@@ -1,0 +1,411 @@
+## Calls: of a function, of an omitted argument's default, of a function value and
+## of a trait's method through a trait value. What a call's arguments count is
+## stated by the body, and a result that lies in memory goes to bytes of the
+## frame at once: the caller gives them to a function that takes them, and any
+## other gives the address of bytes of its own, which stay whole until the next
+## one runs.
+##
+## Cost: O(1) an argument, plus the values of a spread one, the entries of a
+## context and the steps of a walk over vtables.
+use pkg.emit.layout.{COUNTED, INPUT_OWNED, INPUT_THIN, INPUT_TRANSFER}
+use pkg.emit.signed.DynCall
+use pkg.emit.type_counts.{ALL, THIN}
+use pkg.low.count.{address, count, portion}
+use pkg.low.dynamic
+use pkg.low.func.{OWN, TAIL, Ty}
+use pkg.low.intrinsic.{builtin, intrinsic}
+use pkg.low.lower.{At, Lower}
+use pkg.low.own
+use pkg.low.provider
+use pkg.low.variant.class_of
+use pkg.tir.body.is_const
+use pkg.tir.count.{AT_OPERATION, PART_ARGUMENTS, PART_DYNAMIC_RECEIVER}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool
+
+## What a call reaches: a function; a method through a trait value; an intrinsic at
+## its type arguments; an operation of a primitive type, which takes the operands
+## of `reads` by reference; a number that the build knows; or nothing, where the
+## program never comes.
+pub enum Target:
+    Dead
+    Number(bits: u64)
+    Function(of: Callee)
+    Method(of: *DynCall)
+    Intrinsic(key: string, targs: List[u32])
+    Builtin(self_ty: u32, op: u8, reads: u64)
+
+## A function that a call reaches, by its symbol.
+pub struct Callee:
+    pub symbol: u32
+    ## The type that it gives, those of its parameters, and which of them it owns.
+    pub ret: u32
+    pub params: List[u32]
+    pub owned: List[bool]
+    ## Whether its caller gives it the bytes that its result goes to.
+    pub gives: bool
+    ## Whether it is the function that calls.
+    pub itself: bool = false
+    ## A number that it takes for its first argument.
+    pub first: u64? = .None
+    ## Whether it may not suspend, and whether the local reference that it gives
+    ## owns its object.
+    pub forbids: bool = false
+    pub gives_owned: bool = false
+
+## An argument that a function value's code ends only if the call comes to it: the
+## variable that says so, and the portions that the caller counts all the same,
+## each a type and where it lies, by value or by byte.
+@derive(Clone)
+pub struct Ended:
+    pub flag: u32
+    lent: List[(u32, u32, u8)]
+
+## `Call` or `DefaultCall` `i`.
+pub fn run(l: &mut Lower, i: u32) -> Result[void, string]:
+    b := l.b
+    given := b.call_args(usize(i))
+    match l.program.callee(&*b, i)?:
+        .Dead => l.stop()
+        .Number(bits) =>
+            n := l.num(b.ty[usize(i)])?
+            l.vals[i] = [l.constant(&n, bits)]
+        .Function(to) => return function(l, i, &to, &given)
+        .Method(to) => return method(l, i, &*to, &given)
+        .Intrinsic(key, targs) =>
+            match intrinsic(&mut *l, i, &key, &targs, &given)?:
+                .Some(vs) => l.vals[i] = vs
+                .None =>
+                    let (symbol, parts) = l.program.helper(i, &key, &given)?
+                    let mut args: List[u32] = []
+                    for (r, k) in parts:
+                        v := l.values(given[r])?[k]
+                        args.push(l.referred(v))
+                    result := b.ty[usize(i)]
+                    if l.is_block(result)?:
+                        return .Err("a runtime's function that gives a block")
+                    called(l, i, .Function(symbol), &args, result, false)?
+        .Builtin(self_ty, op, reads) => l.vals[i] = builtin(&mut *l, i, self_ty, op, reads, &given)?
+    .Ok(())
+
+## What is called: a function by its symbol, or the one at a slot of the table.
+pub enum To:
+    Function(symbol: u32)
+    Value(slot: u32)
+
+# Calls `to`, which gives a `ret`, for call `i` with the values `args`. One that
+# lies in memory goes where the last argument says when the function `gives` it
+# there.
+fn called(
+    l: &mut Lower,
+    i: u32,
+    to: To,
+    args: &List[u32],
+    ret: u32,
+    gives: bool,
+) -> Result[void, string]:
+    if l.b.ty[usize(i)] == pool.NEVER:
+        _ := call(l, &to, &[], args)
+        l.stop()
+        return .Ok(())
+    if !l.is_block(ret)?:
+        tys := l.tys(ret)?
+        vs := call(l, &to, &tys, args)
+        if !vs.is_empty() && l.b.tail_calls.binary_search(&i).is_ok():
+            l.f.known[usize(vs[0])] |= TAIL
+        l.vals[i] = vs
+        return .Ok(())
+    room := l.slot(ret)?
+    if gives:
+        let mut all = args.clone()
+        all.push(l.referred(room))
+        _ := call(l, &to, &[], &all)
+    else:
+        from := call(l, &to, &[l.reference()], args)
+        l.write(room, 0, ret, &from)?
+    l.vals[i] = [room]
+    .Ok(())
+
+## Calls `to`, which takes the values `args` and gives values of the types `tys`.
+pub fn call(l: &mut Lower, to: &To, tys: &List[Ty], args: &List[u32]) -> List[u32]:
+    v := match to:
+        .Function(symbol) => l.f.add(.Call, tys.first(), args, imm=u64(symbol))
+        .Value(slot) =>
+            of := l.program.signature(l.now, classes(l, args), [for t in tys => class_of(*t)])
+            let mut all = [slot]
+            all.extend(args.clone())
+            l.f.add(.CallValue, tys.first(), &all, imm=u64(of))
+    if tys.is_empty():
+        return []
+    let mut vs = [v]
+    for k in 1..tys.len():
+        vs.push(l.f.add(.Result, .Some(tys[k]), &[], imm=u64(k)))
+    vs
+
+## The layouts' classes of the values `vs`.
+pub fn classes(l: &Lower, vs: &List[u32]) -> List[u8]:
+    [for v in vs => class_of(l.f.ty[usize(*v)].unwrap_or(.I32))]
+
+fn function(l: &mut Lower, i: u32, to: &Callee, given: &List[u32]) -> Result[void, string]:
+    let mut args: List[u32] = []
+    let from: usize = 0
+    match to.first:
+        .Some(bits) =>
+            args.push(l.f.number(.I64, bits))
+            from = 1
+        .None => pass
+    if to.params.len() == given.len():
+        for k in from..given.len():
+            if to.owned[k]:
+                own.argument(l, i, k, given[k])?
+        for k in from..given.len():
+            pass_(l, &mut args, given[k])?
+    else:
+        spread(l, &mut args, &given.slice(from, given.len()), &to.params, from)?
+    provider.pass_row(l, &mut args, i)?
+    if to.forbids:
+        l.forbid(1)
+    at := u32(l.f.op.len())
+    called(l, i, .Function(to.symbol), &args, to.ret, to.gives)?
+    if !l.open:
+        return .Ok(())
+    if to.itself:
+        for k in usize(at)..l.f.op.len():
+            if l.f.known[k] & TAIL != 0:
+                l.f.known[k] |= OWN
+    if to.forbids:
+        l.forbid(0xFFFF_FFFF)
+    if l.counting && !l.is_block(to.ret)?:
+        own.returned(l, i, to.ret)?
+    if to.gives_owned:
+        _ := l.owned_refs.insert(i)
+    provider.release(l, i)
+
+# Adds the values of argument `r`.
+fn pass_(l: &mut Lower, args: &mut List[u32], r: u32) -> Result[void, string]:
+    for v in l.values(r)?:
+        args.push(l.referred(v))
+    .Ok(())
+
+# Adds the values of arguments `given` to `args`, each a tuple of the parameters
+# that it fills, from number `from` of `params` on.
+fn spread(
+    l: &mut Lower,
+    args: &mut List[u32],
+    given: &List[u32],
+    params: &List[u32],
+    from: usize,
+) -> Result[void, string]:
+    let next = from
+    for r in given:
+        t := l.b.value_ty(*r).unwrap_or(NONE)
+        if !l.is_block(t)?:
+            vs := l.values(*r)?
+            let left = vs.len()
+            for v in vs:
+                args.push(l.referred(v))
+            while left > 0 && next < params.len():
+                left = left.saturating_sub(l.tys(params[next])?.len())
+                next += 1
+            continue
+        if params.get(next) == .Some(t):
+            pass_(l, args, *r)?
+            next += 1
+            continue
+        at := l.values(*r)?[0]
+        members := l.cx().members(t)
+        for k in 0..members.tys.len():
+            let (ty, off) = (members.tys[k], members.parts[k].offset)
+            if l.is_block(ty)?:
+                there := l.past(at, off)
+                args.push(l.referred(there))
+            else:
+                args.extend(l.load(&.Mem(at, off), ty)?)
+        next += members.tys.len()
+    .Ok(())
+
+# Function values.
+
+## `CallValue` `i` of `callee`: its environment, the arguments and the row's
+## context, to the closure's own code when the build knows it, else to that whose
+## number the value starts with.
+pub fn value(l: &mut Lower, i: u32, callee: u32) -> Result[void, string]:
+    b := l.b
+    given := b.call_args(usize(i))
+    let (params, ret, suspends) = l.program.function(b.value_ty(callee).unwrap_or(NONE))?
+    if suspends:
+        return .Err("a call of a function value that suspends")
+    env := l.one(callee)?
+    let mut args = [l.referred(env)]
+    if params.len() == given.len():
+        # It borrows its `Copy` inputs and owns the others.
+        lends := b.call_lends(usize(i))
+        for k in 0..given.len():
+            lent := k < 32 && (lends >> k) & 1 != 0
+            if !lent && l.cx().flag(params[k], INPUT_OWNED) && l.cx().holds(params[k], COUNTED):
+                own.argument(l, i, k, given[k])?
+        for r in &given:
+            pass_(l, &mut args, *r)?
+    else:
+        spread(l, &mut args, &given, &params, 0)?
+    provider.pass_row(l, &mut args, i)?
+    to := match l.program.code_of(i):
+        .Some(code) => To.Function(l.program.symbol(i, code))
+        .None =>
+            at := l.address(env)
+            To.Value(l.f.add(.LoadU, .Some(.I32), &[at], size=4))
+    called(l, i, to, &args, ret, false)?
+    if !l.open:
+        return .Ok(())
+    if l.counting && !l.is_block(ret)?:
+        own.returned(l, i, ret)?
+    if ends_arguments(l, i):
+        for r in &given:
+            match l.ended.get(r).map(fn(e): e.flag):
+                .Some(flag) =>
+                    one := l.f.number(.I32, 1)
+                    l.set(flag, one)
+                .None => pass
+    provider.release(l, i)
+
+fn ends_arguments(l: &Lower, i: u32) -> bool:
+    l.facts.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_ARGUMENTS, 0).is_some()
+
+## Gives each argument that a call of a function value ends its variable.
+##
+## Cost: O(instructions), and the arguments of those calls.
+pub fn plan(l: &mut Lower) -> Result[void, string]:
+    facts := l.facts
+    b := l.b
+    for i in &facts.rows[usize(l.sub)]:
+        if b.tags[usize(*i)] != tag.CALL_VALUE || !ends_arguments(l, *i):
+            continue
+        callee := b.value_ty(b.a[usize(*i)]).unwrap_or(NONE)
+        args := b.call_args(usize(*i))
+        lent := lent_parts(l, callee, &args)?
+        for k in 0..args.len():
+            r := args[k]
+            if is_const(r) || r == NONE || l.ended.contains_key(&r):
+                continue
+            if l.cx().flag(b.ty[usize(r)], INPUT_TRANSFER):
+                flag := l.f.var_(.I32)
+                l.clear_vars(&[flag])
+                l.ended[r] = Ended { flag, lent: lent[k].clone() }
+    .Ok(())
+
+# The portion of a function value's input of type `t` that its caller keeps
+# counting.
+fn lent_portion(l: &mut Lower, t: u32) -> u8?:
+    if !l.cx().flag(t, INPUT_TRANSFER):
+        .Some(ALL)
+    else if l.cx().flag(t, INPUT_THIN):
+        .Some(THIN)
+    else:
+        .None
+
+# What the caller keeps counting of each of `args`, passed to a function value of
+# type `callee`. A spread tuple follows the parameters that it fills, so its lent
+# fields stay with the caller while the unique ones beside them move.
+fn lent_parts(
+    l: &mut Lower,
+    callee: u32,
+    args: &List[u32],
+) -> Result[List[List[(u32, u32, u8)]], string]:
+    let (params, _, _) = l.program.function(callee)?
+    whole := params.len() == args.len()
+    let mut out: List[List[(u32, u32, u8)]] = []
+    let next: usize = 0
+    for r in args:
+        t := l.b.value_ty(*r).unwrap_or(NONE)
+        # Each parameter that it fills, and where that lies.
+        let mut fills: List[(u32, u32)] = []
+        if whole || params.get(next) == .Some(t):
+            fills.push((0, t))
+            next += 1
+        else if l.is_block(t)?:
+            members := l.cx().members(t)
+            for k in 0..members.tys.len():
+                fills.push((members.parts[k].offset, members.tys[k]))
+            next += members.tys.len()
+        else:
+            width := l.tys(t)?.len()
+            let at: usize = 0
+            while next < params.len():
+                n := l.tys(params[next])?.len()
+                if n > width - at:
+                    break
+                fills.push((u32(at), params[next]))
+                at += n
+                next += 1
+            if at != width:
+                return .Err("a spread argument that fills no whole parameters")
+        let mut lent: List[(u32, u32, u8)] = []
+        for (at, ty) in fills:
+            match lent_portion(l, ty):
+                .Some(of) => lent.push((at, ty, of))
+                .None => pass
+        out.push(lent)
+    .Ok(out)
+
+## Gives up value `v`, `vs`, by `rest`; or, once its call came to its code, only
+## what the caller still counts of it.
+pub fn end_argument(
+    l: &mut Lower,
+    v: u32,
+    vs: &List[u32],
+    rest: fn(&mut Lower) -> Result[void, string],
+) -> Result[void, string]:
+    let .Some(e) = l.ended.get(&v).map(fn(e): e.clone()) else:
+        return rest(l)
+    in_memory := l.is_block(l.b.ty[usize(v)])?
+    let (yes, no, after) = (l.label(), l.label(), l.label())
+    l.branch(l.get(e.flag), yes, no)
+    l.place(yes)
+    for (from, ty, of) in &e.lent:
+        at := if in_memory:
+            At.Mem(vs[0], from)
+        else:
+            n := l.tys(ty)?.len()
+            At.Values(vs.slice(usize(from), usize(from) + n))
+        portion(l, ty, of, &at, false, false)?
+    l.clear_vars(&[e.flag])
+    l.jump(after)
+    l.place(no)
+    rest(l)?
+    l.place(after)
+    .Ok(())
+
+# Methods.
+
+## Call `i` of a trait's method through the trait value `args[0]`.
+fn method(l: &mut Lower, i: u32, to: &DynCall, given: &List[u32]) -> Result[void, string]:
+    if to.suspends:
+        return .Err("a call of a trait's method that suspends")
+    found := dynamic.reached(l, given[0])?
+    if found.loaded:
+        if !says(l, i, tag.RETAIN):
+            return .Err("a loaded receiver that states no count")
+        count(l, found.ty, &.Values(found.values.clone()), true, false)?
+    let mut args = [l.referred(found.values[0])]
+    for r in given.slice(1, given.len()):
+        pass_(l, &mut args, r)?
+    if to.row.is_some():
+        provider.pass_row(l, &mut args, i)?
+    table := found.values[1]
+    ret := l.b.ty[usize(i)]
+    results := if l.is_block(ret)?: [l.reference()] else: l.tys(ret)?
+    by := dynamic.slot(l, to.family, to.slot, &to.steps, &mut args, table, &results)
+    called(l, i, by, &args, ret, false)?
+    if l.b.ty[usize(i)] == pool.NEVER:
+        return .Ok(())
+    if to.owned && l.cx().local_ref(ret, true):
+        _ := l.owned_refs.insert(i)
+    if found.loaded:
+        if !says(l, i, tag.RELEASE):
+            return .Err("a loaded receiver that states no release")
+        address(l, found.values[0], false, false)
+    provider.release(l, i)
+
+fn says(l: &Lower, i: u32, t: u8) -> bool:
+    l.facts.stated.reason(i, t, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0).is_some()

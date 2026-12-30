@@ -285,6 +285,23 @@ pub fn image(em: &mut Em, i: u32, a: u32, lies: u32) -> Result[void, string]:
 ## context it is called with, by the walk that the conversion's evidence gives
 ## it, and captures no provider.
 pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    code := adapter(em, i, a)?
+    from := em.ty_of(a)
+    _ := own.take(em, a, i)
+    let fields: List[u32?] = [.Some(from)]
+    let .Some((m, parts)) = em.link.cx.env_mem(&fields) else:
+        return .Err("a row adapter of no layout")
+    cyclic := cell.cyclic_holding(em, from)
+    counted := counted_parts(em, &fields, &parts)?
+    at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
+    store_slot(em, at, code)
+    p := parts[0]
+    store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Ref(a))?
+    em.code.get(at)
+    em.store(i)
+
+## The code that `RowAdapt` `i` puts around function value `a`.
+pub fn adapter(em: &mut Em, i: u32, a: u32) -> Result[Sym, string]:
     let .Some(evidence) = em.b.row_adaptation(usize(i)) else:
         return .Err("a row adapter of no evidence")
     from := em.ty_of(a)
@@ -325,22 +342,7 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let code: Hash128? = match em.calls.get(&a):
         .Some(.Closure(key)) => .Some(key)
         _ => .None
-    _ := own.take(em, a, i)
-    let fields: List[u32?] = [.Some(from)]
-    let .Some((m, parts)) = em.link.cx.env_mem(&fields) else:
-        return .Err("a row adapter of no layout")
-    cyclic := cell.cyclic_holding(em, from)
-    counted := counted_parts(em, &fields, &parts)?
-    at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
-    store_slot(
-        em,
-        at,
-        .Helper(with_parts(.RowAdapter(RowAdapter { params, results, entries, open, code, room }))),
-    )
-    p := parts[0]
-    store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Ref(a))?
-    em.code.get(at)
-    em.store(i)
+    .Ok(.Helper(with_parts(.RowAdapter(RowAdapter { params, results, entries, open, code, room }))))
 
 ## A new area of the frame for an object of `size` payload bytes, which no
 ## count reaches: the local of its payload's address.

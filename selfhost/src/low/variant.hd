@@ -2,7 +2,7 @@
 ## Which cell says the variant, and how, is the layout's ([`Enc`]).
 ##
 ## Cost: O(1) a test or a read.
-use pkg.emit.layout.{Discr, Is, Leaf, VAL_F32, VAL_F64, VAL_I32, VAL_I64}
+use pkg.emit.layout.{Discr, Is, Leaf, VAL_F32, VAL_F64, VAL_I32, VAL_I64, VAL_V128}
 use pkg.low.func.{Func, Op, Ty}
 
 ## The type of a value of a layout's class.
@@ -14,6 +14,16 @@ pub fn class_ty(val: u8) -> Ty:
     if val == VAL_F32:
         return .F32
     if val == VAL_F64: .F64 else: .V128
+
+## The layout's class of a value of type `ty`, which is no address.
+pub fn class_of(ty: Ty) -> u8:
+    match ty:
+        .I32 => VAL_I32
+        .I64 => VAL_I64
+        .F32 => VAL_F32
+        .F64 => VAL_F64
+        .V128 => VAL_V128
+        .Ptr => panic("an address has no class")
 
 fn test(f: &mut Func, op: Op, a: u32, bits: u64) -> u32:
     ty := f.ty[usize(a)].unwrap_or(.I32)

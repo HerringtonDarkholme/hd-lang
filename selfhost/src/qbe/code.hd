@@ -377,8 +377,12 @@ pub fn call(f: &mut Func, function: usize, tail: bool, stops: bool) -> Result[vo
 
 # Calls the function at an index of a table, if it is of the type `ty`.
 fn call_through(f: &mut Func, ty: usize, table: usize, tail: bool) -> void:
-    of := f.env.module.types[ty]
     index := f.pop().arg
+    call_at(f, index, table, f.env.module.types[ty], tail)
+
+## Calls the function at `index` of a table with the arguments on the stack, if it
+## is of the type `of`.
+pub fn call_at(f: &mut Func, index: Arg, table: usize, of: *Signature, tail: bool) -> void:
     place := f.env.layout.tables[table]
     let length: Arg = match f.env.module.tables[table].fixed:
         .Some(length) => .Const(i64(length))

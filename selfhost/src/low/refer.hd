@@ -4,6 +4,7 @@
 ##
 ## Cost: O(steps of the place), and the values of a copy.
 use pkg.emit.layout.{CYCLE_VALUE, RECURSIVE}
+use pkg.emit.sym.with_parts
 use pkg.low.cell
 use pkg.low.lower.{At, Lower}
 use pkg.low.own
@@ -80,14 +81,13 @@ fn own_bytes(l: &Lower, p: &Place) -> bool:
 # Reference `i` to a new object that holds a copy of the `t` at `at`.
 fn copied(l: &mut Lower, i: u32, at: &At, t: u32) -> Result[void, string]:
     vs := l.load(at, t)?
-    size := l.mem(t)?.size
-    glue := l.program.object_glue(t)?
+    m := l.mem(t)?
+    parts := l.parts(&[(0, .Some(t))])?
     let (cyclic, recursive) = (l.cx().flag(t, CYCLE_VALUE), l.cx().flag(t, RECURSIVE))
-    object := cell.new_object(l, size, glue.as_ref().map(fn(g): g._0.clone()), cyclic, recursive)
+    object := cell.new_object(l, m.size, l.drop_glue(&*m, &parts), cyclic, recursive)
     l.write(object, 0, t, &vs)?
-    match glue:
-        .Some((_, retain)) => l.call(retain, &[object])
-        .None => pass
+    if !parts.is_empty():
+        l.call(.Helper(with_parts(.RetainFields(m.leaves.clone(), parts))), &[object])
     to := l.b.ty[usize(i)]
     if l.cx().local_ref(to, false):
         _ := l.owned_refs.insert(i)

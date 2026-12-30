@@ -73,7 +73,7 @@ pub fn enter(l: &mut Lower) -> Result[void, string]:
 
 # The count that the kept value takes where the body states one at `where`.
 fn kept(l: &mut Lower, where: u32, at: &At) -> Result[void, string]:
-    root := l.b.sub_root[0]
+    root := l.b.sub_root[usize(l.sub)]
     if l.facts.stated.reason(root, tag.RETAIN, where, PART_RESULT, 0).is_none():
         return .Ok(())
     count(l, l.result, at, true, false)

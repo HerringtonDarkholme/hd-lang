@@ -6,12 +6,14 @@
 ## owns no object.
 ##
 ## Cost: O(1) a statement, plus the steps of its place and the values it counts.
-use pkg.emit.layout.COUNTED
+use pkg.emit.layout.{COUNTED, INPUT_TRANSFER}
+use pkg.emit.type_counts.{ALL, THIN}
+use pkg.low.call.end_argument
 use pkg.low.cell
 use pkg.low.count.{address, count, portion, unless_null}
 use pkg.low.lower.Lower
 use pkg.low.variant
-use pkg.tir.body.{BARE_LOCAL, Place, READ_BY_TAG, is_const}
+use pkg.tir.body.{BARE_LOCAL, L_PARAM, Place, READ_BY_TAG, is_const}
 use pkg.tir.count.{
     AT_ENTRY,
     AT_OPERATION,
@@ -26,13 +28,28 @@ use pkg.layout.shims.IN_PLACE
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
-## Takes the counts that the body says its function takes on entry, of its
-## parameters.
-pub fn enter(l: &mut Lower) -> Result[void, string]:
-    root := l.b.sub_root[0]
+## Takes the counts that the body says its function takes on entry: of the
+## parameters and captures, whose values are `given`, and of the cells that a
+## closure's code shares.
+pub fn enter(l: &mut Lower, given: &List[(u32, List[u32])]) -> Result[void, string]:
+    b := l.b
+    root := b.sub_root[usize(l.sub)]
     for (p, _) in l.facts.stated.locals(root, tag.RETAIN, AT_ENTRY):
-        at := l.at_local(p)?
-        count(l, l.b.local_ty[usize(p)], &at, true, false)?
+        t := b.local_ty[usize(p)]
+        of := given.iter().find(fn(g): g._0 == p).map(fn(g): g._1.clone())
+        let .Some(vs) = of else:
+            if l.cells.contains_key(&p):
+                at := cell.place(l, p)
+                address(l, at, true, true)
+            else:
+                at := l.at_local(p)?
+                count(l, t, &at, true, false)?
+            continue
+        # The caller of a function value gives the counts of such an argument that
+        # it does not lend.
+        param := b.local_flags[usize(p)] & L_PARAM != 0
+        lent := param && l.sub != 0 && l.cx().flag(t, INPUT_TRANSFER)
+        portion(l, t, if lent: THIN else: ALL, &.Values(vs), true, false)?
     .Ok(())
 
 fn local_ref(l: &mut Lower, t: u32) -> bool:
@@ -142,9 +159,11 @@ pub fn drop(l: &mut Lower, i: u32, w: u32) -> Result[void, string]:
     if !l.cx().needs_drop(t):
         return .Ok(())
     vs := l.values(v)?
-    if l.owned_refs.contains(&v):
-        return release_owned(l, t, &vs)
-    count(l, t, &.Values(vs), false, at_start)
+    end_argument(l, v, &vs, fn(l):
+        if l.owned_refs.contains(&v):
+            return release_owned(l, t, &vs)
+        count(l, t, &.Values(vs.clone()), false, at_start)
+    )
 
 # Whether value `v` only decides on the tag of an enum where that lies.
 fn by_tag(l: &Lower, v: u32) -> bool:

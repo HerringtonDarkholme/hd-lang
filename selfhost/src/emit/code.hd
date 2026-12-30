@@ -326,15 +326,19 @@ impl Code:
     ## A call through the table slot on the stack of a function that takes
     ## `params` and gives `results`.
     pub fn call_indirect(&mut self, params: List[u8], results: List[u8]) -> void:
+        id := self.signature(params, results)
+        self.push(.CallIndirect(id, Site { at: self.f.at, tail: false }))
+
+    ## The function type of those classes, by its place in the unit.
+    pub fn signature(&mut self, params: List[u8], results: List[u8]) -> u32:
         signature := (params, results)
-        id := match self.signature_at.get(&signature):
+        match self.signature_at.get(&signature):
             .Some(id) => *id
             .None =>
                 id := LOCAL | u32(self.unit.signatures.len())
                 self.unit.signatures.push(signature.clone())
                 self.signature_at[signature] = id
                 id
-        self.push(.CallIndirect(id, Site { at: self.f.at, tail: false }))
 
     ## Pushes function `s`'s slot in the table.
     pub fn table_slot(&mut self, s: Sym) -> void:
@@ -344,6 +348,11 @@ impl Code:
     ## Pushes the address of the static closure object whose code is `s`: one
     ## per code instance.
     pub fn fn_object(&mut self, s: Sym) -> void:
+        at := self.object_of(s)
+        self.push(.VTable(at))
+
+    ## That object, among the unit's.
+    pub fn object_of(&mut self, s: Sym) -> u64:
         id := self.symbol(s)
         at := match self.object_at.get(&id):
             .Some(at) => *at
@@ -352,16 +361,21 @@ impl Code:
                 self.unit.objects.push(.Code(id))
                 self.object_at[id] = at
                 at
-        self.push(.VTable(u64(LOCAL) | at))
+        u64(LOCAL) | at
 
     ## Pushes the address of the vtable that coercion `at` gives a value of
     ## type `from`, which the merge builds.
     pub fn trait_table(&mut self, at: u32, from: u32) -> void:
+        k := self.table_of(at, from)
+        self.push(.VTable(k))
+
+    ## That vtable, among the unit's objects.
+    pub fn table_of(&mut self, at: u32, from: u32) -> u64:
         k := u64(self.unit.objects.len())
         names := u32(self.unit.names.len())
         shims := u32(self.unit.shims.len())
         self.unit.objects.push(.Table(TraitTable { at, from, names, shims }))
-        self.push(.VTable(u64(LOCAL) | k))
+        u64(LOCAL) | k
 
     ## A call of helper `h` through the function table, for a path a caller
     ## rarely takes: an engine inlines none of it.

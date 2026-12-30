@@ -147,7 +147,8 @@ pub enum Op:
     ## got the first operand's more, or -1 when it can't.
     Pages
     Grow
-    ## Calls function `imm`, or the function that the first operand is.
+    ## Calls function `imm`, or the one at the slot of the table that the first
+    ## operand is, if it is of type `imm`.
     Call
     CallValue
     ## Result `imm`, from 1, of the call just before; the call is result 0.
@@ -277,6 +278,25 @@ impl Func:
     pub fn block_end(&self, b: usize) -> usize:
         if b + 1 < self.blocks.len(): usize(self.blocks[b + 1]) else: self.op.len()
 
+    # Whether some instruction sets each variable.
+    fn set_vars(&self) -> List[bool]:
+        let mut out: List[bool] = List::filled(self.vars.len(), false)
+        for i in 0..self.op.len():
+            if self.op[i] == .Set && usize(self.imm[i]) < out.len():
+                out[usize(self.imm[i])] = true
+        out
+
+    ## Has a read of a variable that nothing sets give 0: a drop flag, once a pass
+    ## saw that no way sets it.
+    ##
+    ## Cost: O(instructions).
+    pub fn clear_unset(&mut self) -> void:
+        set := self.set_vars()
+        for i in 0..self.op.len():
+            if self.op[i] == .Get && !set[usize(self.imm[i])]:
+                self.op[i] = .Const
+                self.imm[i] = 0
+
     fn is_ty(&self, v: u32, ty: Ty?) -> bool:
         ty.is_some() && usize(v) < self.ty.len() && self.ty[usize(v)] == ty
 
@@ -304,6 +324,10 @@ impl Func:
                 block.push(u32(b))
                 if i + 1 < end && ends(self.op[i]):
                     return .Some("%$i ends block $b before its end")
+        set := self.set_vars()
+        for i in 0..self.op.len():
+            if self.op[i] == .Get && !set.get(usize(self.imm[i])).unwrap_or(true):
+                return .Some("%$i reads variable ${self.imm[i]}, which nothing sets")
         within := within(&self.next)
         for i in 0..self.op.len():
             let (from, to) = self.operands(i)
@@ -374,7 +398,7 @@ impl Func:
             .LoadU => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
             .Store => count == 2 && ty.is_none() && self.is_ty(a, .Some(.Ptr))
             .Call => true
-            .CallValue => count > 0 && self.is_ty(a, .Some(.Ptr))
+            .CallValue => count > 0 && self.is_ty(a, .Some(.I32))
             .Result =>
                 last := if i == 0: Op.Param else: self.op[i - 1]
                 before := if last == .Result:
@@ -624,6 +648,19 @@ tests:
         _ := g.add(.SetNamed, .None, &[at], imm=3)
         _ := g.add(.Return, .None, &[])
         assert_equal(g.verify(), .Some("%1: Op.SetNamed of other types"))
+
+    it("reads 0 from a variable that nothing sets"):
+        let mut f = Func { results: [.I32], vars: [.I32, .I32] }
+        _ := f.block()
+        one := f.number(.I32, 1)
+        _ := f.add(.Set, .None, &[one], imm=1)
+        for v in 0..2:
+            _ := f.add(.Get, .Some(.I32), &[], imm=v)
+        _ := f.add(.Return, .None, &[2])
+        assert_equal(f.verify(), .Some("%2 reads variable 0, which nothing sets"))
+        f.clear_unset()
+        assert_equal(f.verify(), .None)
+        assert_equal((f.op[2], f.imm[2], f.op[3]), (.Const, 0, .Get))
 
     it("counts the heap's pages in 64 bits"):
         for ty in [Ty.I64, Ty.I32]:
