@@ -46,11 +46,11 @@ it("names the functions of a profiled image, and no others"):
     unix()
     native()
     root := shop!()
-    plain := build!(&root, .None, ["--engine", "native"], "shop.cwasm")
-    named := build!(&root, .Some("perfmap"), ["--engine", "native"], "shop.cwasm")
+    plain := build!(&root, .None, ["--engine", "native"], "shop.native")
+    named := build!(&root, .Some("perfmap"), ["--engine", "native"], "shop.native")
     assert(named != plain, "a profiled image keeps its names")
     assert(
-        build!(&root, .None, ["--engine", "native"], "shop.cwasm") == plain,
+        build!(&root, .None, ["--engine", "native"], "shop.native") == plain,
         "a stored profiled image must not change a release",
     )
 

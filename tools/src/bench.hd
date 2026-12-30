@@ -353,7 +353,6 @@ fn build!(
     write_tree!(dir, &tree)?
     extra := backend.map(fn(value): ["--backend", value]).unwrap_or([])
     format := if engine == "native" && !checked: [] else: ["--format", "wasm"]
-    extension := if engine == "native" && !checked: "cwasm" else: "wasm"
     let mut environment: List[(string, string?)] = [("HD_CACHE", .Some(string(work.join("cache"))))]
     if checked:
         environment.push(("HD_BENCH_CHECKED", .Some("1")))
@@ -362,7 +361,15 @@ fn build!(
         [hd, "build", "--release", "--engine", engine, format..., extra...],
         &environment,
     )?
-    artifact := dir.join("build/release/$flat.$extension")
+    # hd 0.0.16 wrote `.cwasm` for native release builds; newer builds write `.native`.
+    artifact := if engine == "native" && !checked:
+        native_path := dir.join("build/release/$flat.native")
+        if stat!(native_path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+            native_path
+        else:
+            dir.join("build/release/$flat.cwasm")
+    else:
+        dir.join("build/release/$flat.wasm")
     let mut grants = JsonObject::new()
     grants.set("FsRead", json_value(&input.read)?)
     let mut config = JsonObject::new()
@@ -743,7 +750,11 @@ pub fn run!(
                 input=&input,
             )?
             row.set("${engine}BuildMs", json_value(&f64(elapsed(build_start).as_milliseconds()))?)
-            row.set("${engine}Format", json_value(&(if engine == "native": "cwasm" else: "wasm"))?)
+            format_name := if engine == "native":
+                if string(wasm).ends_with(".cwasm"): "cwasm" else: "native"
+            else:
+                "wasm"
+            row.set("${engine}Format", json_value(&format_name)?)
             bytes := stat!(wasm)
                 .map_err(fn(error): ToolError.Host("$error"))?
                 .ok_or(ToolError.Host("build wrote no artifact"))?
@@ -815,7 +826,7 @@ pub fn run!(
     node := metadata.get("node").and_then(fn(value): value.as_text()).unwrap_or("")
     v8 := metadata.get("v8").and_then(fn(value): value.as_text()).unwrap_or("")
     let mut lines = [
-        "Node $node; V8 $v8. Fresh-process wall time includes startup. V8 compiles .wasm during execution; `native` loads precompiled .cwasm. Native MoonBit, Go and Rust run their executables. Build times are separate in results.json; every discarded preflight and measured sample validates stdout.",
+        "Node $node; V8 $v8. Fresh-process wall time includes startup. V8 compiles .wasm during execution; `native` loads precompiled .native. Native MoonBit, Go and Rust run their executables. Build times are separate in results.json; every discarded preflight and measured sample validates stdout.",
         "| Program | hd, V8 Wasm | hd, native AOT | JS/V8 | Go native | Rust native | MoonBit native | hd/Node | hd/Go | hd/Rust | RSS MB: hd V8, hd native, JS/V8, Go, Rust, MoonBit |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]

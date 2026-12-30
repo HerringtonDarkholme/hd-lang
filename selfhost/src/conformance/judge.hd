@@ -74,7 +74,8 @@ impl Counts:
         self.native_seconds += more.native_seconds
 
 ## A module that a case ran: `v8` or `native`, what it was run as, which is a
-## runtime profile (`-` for none), `tests`, `docN` or `scenario`, and its hash.
+## runtime profile (`-` for none), `tests`, `docN`, `scenario`, or `plain` for the
+## ordinary program of a scenario, and its hash.
 @derive(Eq, Debug, Serialize, Deserialize)
 pub struct Digest:
     pub engine: string
@@ -603,7 +604,16 @@ impl Judge:
         sound(&runnable.built)?
         profile := f.headers.profile()
         ran := self.both!(&runnable, "scenario", profile, .Entry(.Some(scenario)))?
-        self.judge_entry(f, expectation, ran)
+        self.judge_entry(f, expectation, ran)?
+        if held.is_none():
+            return .Ok(())
+        # That program calls no body of the held function. The one that `hd FILE`
+        # makes does, so the engines must take it too. The README says nothing of
+        # what it does, so nothing judges that.
+        plain := self.runnable!(f, f.sources(), .Program("main"))?
+        sound(&plain.built)?
+        _ := self.both!(&plain, "plain", profile, .Entry(.None))?
+        .Ok(())
 
     ## Ends the case with its verdict.
     pub fn done!(&self, verdict: Result[void, string]) -> Ran $ Suite:

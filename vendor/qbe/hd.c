@@ -1475,7 +1475,7 @@ keyhash(Key *k, uint at, uint n, int all)
 
 /* Is key a, which has all constants, key b with the number k->k in it? */
 static int
-isnumber(Key *k, uint a, uint b, uint n)
+isnum(Key *k, uint a, uint b, uint n)
 {
 	Con *c;
 	uint i;
@@ -1596,7 +1596,7 @@ sametargets(Key *k, Ref x, Way *way, uint nway, uint32_t plus)
 			e = &arm[tab[h & (size-1)] - 1];
 			k->k = way[i].lo - plus;
 			if (e->nkey == a->nkey
-			&& isnumber(k, a->key[0], e->key[1], a->nkey))
+			&& isnum(k, a->key[0], e->key[1], a->nkey))
 				joinways(k, &way[i], &way[e - arm]);
 		}
 	}

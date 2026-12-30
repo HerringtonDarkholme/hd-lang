@@ -1,8 +1,8 @@
 # The native release artifact runs without translating its source module.
 run: hd build --engine native --release
-file: build/release/profile.cwasm
+file: build/release/profile.native
 no-file: build/release/profile.wasm
-run: hd --engine native build/release/profile.cwasm
+run: hd --engine native build/release/profile.native
 stdout: module profile
 run: hd run --engine native --release
 stdout: module profile
@@ -14,28 +14,28 @@ stdout: module profile
 # Dev and Node outputs remain portable modules.
 run: hd build --engine native
 file: build/debug/profile.wasm
-no-file: build/debug/profile.cwasm
+no-file: build/debug/profile.native
 run: hd build --engine node --release
 file: build/release/profile.wasm
 run: hd --engine native build/release/profile.wasm
 stdout: module profile
 # The selected source-file output uses the same native/portable choice.
 run: hd build --engine native --release src/main.hd
-file: build/release/files/main.cwasm
+file: build/release/files/main.native
 no-file: build/release/files/main.wasm
-run: hd --engine native build/release/files/main.cwasm
+run: hd --engine native build/release/files/main.native
 stdout: module profile
 run: hd build --engine native --release --format=wasm src/main.hd
 file: build/release/files/main.wasm
-run: hd --engine node build/release/profile.cwasm
+run: hd --engine node build/release/profile.native
 exit: 101
-stderr: error: a .cwasm module runs only on the engine it was built for; name it with `--engine native`, or build `--format wasm` for a portable module
-run: hd --release --engine native build/release/profile.cwasm
+stderr: error: a .native module runs only on the engine it was built for; name it with `--engine native`, or build `--format wasm` for a portable module
+run: hd --release --engine native build/release/profile.native
 exit: 101
-stderr: error: --release does not apply to FILE.cwasm; its optimization level is recorded in the module
-run: hd --engine native broken.cwasm
+stderr: error: --release does not apply to FILE.native; its optimization level is recorded in the module
+run: hd --engine native broken.native
 exit: 101
-stderr: error: broken.cwasm: not an hd native artifact; rebuild with `hd build --release`, or build `--format wasm` for a portable module
+stderr: error: broken.native: not an hd native artifact; rebuild with `hd build --release`, or build `--format wasm` for a portable module
 run: hd install . --root native-store --engine native
 file: native-store/installed/registry.json
 run: hd install . --root portable-store --engine native --format wasm

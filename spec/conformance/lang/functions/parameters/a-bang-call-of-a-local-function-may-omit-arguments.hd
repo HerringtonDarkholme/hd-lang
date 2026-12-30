@@ -1,0 +1,45 @@
+# fixture-runtime-profile: pending-tick
+# test: a bang call of a local function omits its arguments as a plain call does
+# Spec 07 Default Values: fn.default.eval; Spec 11: req.suspend.bang.
+# expect-stdout: 3 5
+# expect-stdout: part7 part8
+# expect-stdout: 0 2
+# expect-stdout: 9 x
+# expect-stdout: 4
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Part:
+    s: string
+
+fn make(n: i32) -> *mut Part:
+    box(Part { s: "part${n}" })
+
+pub fn main!() -> void $ Console + Tick:
+    fn wait!(n: i32 = 3) -> i32 $ Tick:
+        $.use(Tick).tick!("wait")
+        n
+    println("${wait!()} ${wait!(5)}")
+
+    # What the default refers to lives until the call is done.
+    fn shown!(p: &Part = &*make(7)) -> string $ Tick:
+        $.use(Tick).tick!("wait")
+        junk := [for k in 0..40 => make(k)]
+        _ := junk
+        p.s
+    println("${shown!()} ${shown!(&*make(8))}")
+
+    fn count!(ns...: List[i32]) -> usize $ Tick:
+        $.use(Tick).tick!("wait")
+        ns.len()
+    println("${count!()} ${count!(1, 2)}")
+
+    fn same![T](v: T, n: i32 = 9) -> (T, i32) $ Tick:
+        $.use(Tick).tick!("wait")
+        (v, n)
+    let (x, n) = same!("x")
+    println("${n} ${x}")
+
+    # A stored suspension is awaited by the same form.
+    later := wait(4)
+    println(later!())

@@ -6,12 +6,12 @@ run: hd src/main.hd --engine native --profile=source.json
 stdout: profiled
 file: source.json
 run: hd build --release --engine native
-file: build/release/guest_profile.cwasm
-run: hd build/release/guest_profile.cwasm --engine native --profile=native.json
+file: build/release/guest_profile.native
+run: hd build/release/guest_profile.native --engine native --profile=native.json
 exit: 101
 stderr: error: this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them, or from a `--format wasm` build
 no-file: native.json
-run: hd build/release/guest_profile.cwasm --engine native --time-limit=10s
+run: hd build/release/guest_profile.native --engine native --time-limit=10s
 exit: 101
 stderr: error: this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them, or from a `--format wasm` build
 run: hd run --release --engine native --profile=native.json
