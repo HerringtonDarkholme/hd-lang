@@ -1,0 +1,83 @@
+# test: the result of a method of a counted temporary keeps the temporary while it is in use
+# Spec 13 Dependent Results: ref.dep.temporary.
+# expect-stdout: made3made11
+# expect-stdout: made3made12
+# expect-stdout: made3made13
+# expect-stdout: made3made14
+# expect-stdout: made3made16
+# expect-stdout: made3made17!
+# expect-stdout: made3made18made11
+# expect-stdout: made3made19made11
+struct Part:
+    s: string
+
+trait Named:
+    fn name(&self) -> string
+
+struct Tally:
+    part: Part
+
+impl Tally:
+    fn whole(&self) -> &Part:
+        &self.part
+
+impl Named for Tally:
+    fn name(&self) -> string:
+        self.part.s
+
+fn plain(n: i32) -> Tally:
+    Tally { part: Part { s: "made${n}" } }
+
+fn make(n: i32) -> *mut Tally:
+    box(plain(n))
+
+fn named(n: i32) -> *dyn Named:
+    make(n)
+
+# New objects of the same sizes take the room of any that was freed too early.
+fn churn() -> string:
+    junk := [for k in 0..40 => make(k)]
+    junk[3].part.s
+
+impl Part:
+    fn text(&self) -> &string:
+        &self.s
+
+struct Two:
+    a: *Tally
+    b: Tally
+
+impl Tally:
+    fn mine(&mut self) -> &mut Part:
+        &mut self.part
+
+fn two(n: i32) -> Two:
+    Two { a: make(n), b: plain(n + 1) }
+
+trait Whole:
+    fn at(&self) -> &Part
+
+impl Whole for Tally:
+    fn at(&self) -> &Part:
+        &self.part
+
+fn behind(n: i32) -> *dyn Whole:
+    make(n)
+
+pub fn main() -> void $ Console:
+    a := make(11).whole()
+    println(churn() + a.s)
+    b := behind(12).at()
+    println(churn() + b.s)
+    c := two(13).a.whole()
+    println(churn() + c.s)
+    d := make(14).whole().text()
+    println(churn() + d)
+    e := two(15).b.whole()
+    println(churn() + e.s)
+    f := make(17).mine()
+    f.s = f.s + "!"
+    println(churn() + f.s)
+    for k in 18..20:
+        g := make(k).whole()
+        println(churn() + g.s + a.s)

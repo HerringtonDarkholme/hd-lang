@@ -414,6 +414,7 @@ pub struct Known:
     ## The traits the compiler answers for, and std's private templates.
     pub sealed: SealedTraits = SealedTraits {}
     pub templates: List[Template] = []
+    pub option: u32 = NONE
     pub copy_trait: u32 = NONE
     pub clone_trait: u32 = NONE
     pub structure: u32 = NONE
@@ -533,6 +534,7 @@ pub fn known_names(pool: &mut Pool, paths: &mut Paths, usize_bits: u32) -> Known
     Known {
         sealed: SealedTraits::of(&std),
         templates,
+        option: std.option,
         copy_trait: std.copy,
         clone_trait: std.clone,
         structure: std.structure,

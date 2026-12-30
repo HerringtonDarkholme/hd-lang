@@ -334,7 +334,7 @@ impl ProgramCx for Program:
         let mut out: List[(u32, Enters)] = []
         for (i, target) in &self.collected.calls[usize(self.ids[usize(row)])]:
             let enters: Enters = match target:
-                .Default(call, _, _) => self.entered(&call)
+                .Default(call, _) => self.entered(&call)
                 _ if !calls.contains(i) => continue
                 .Call(call) => self.entered(&call)
                 .CrossingNumber(call, _) => self.entered(&call)
@@ -408,7 +408,7 @@ tests:
         for writes in [true, false]:
             assert_equal(run(fn(k): .Call(target(k, .Instance)), writes), writes)
             assert_equal(run(fn(k): .CrossingNumber(target(k, .Instance), 3), writes), writes)
-            assert_equal(run(fn(k): .Default(target(k, .Instance), false, false), writes), writes)
+            assert_equal(run(fn(k): .Default(target(k, .Instance), false), writes), writes)
             assert_equal(run(fn(k): .KnownClosure(key(k)), writes), writes)
             # What it may enter is not known.
             assert(run(fn(_k): .Dyn, writes))

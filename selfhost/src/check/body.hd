@@ -622,6 +622,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
 use pkg.tir.loans.Loans
 use pkg.tir.loans.local_read
+use pkg.tir.omitted.keep_local
 use pkg.tir.slots.{OperandTable, operand_table}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.wire.erase_deps
@@ -8212,7 +8213,23 @@ impl Ck:
         modes := capture_modes(self, &crossing)?
         let mut done = replace(&mut self.b, builder(0, 0)).close(end, &modes)
         erase_deps(&mut done, &mut self.names.pool)
+        if !self.local_defaults.is_empty():
+            self.keep_defaults(&mut done)?
         .Ok(done)
+
+    # Has each call of a local function keep what the defaults of the arguments that it
+    # omits refer to (`tir/omitted.hd`).
+    fn keep_defaults(&mut self, done: &mut Body) -> Result[void, string]:
+        defaults := [for d in &self.local_defaults => (d.own, d.sub)]
+        option := self.names.known.option
+        name := self.names.sym("\$room")
+        moved := keep_local(&mut self.names.pool, done, &defaults, option, name)?
+        match (moved, &mut self.top):
+            (.Some(to), .Some(top)) =>
+                for at in &mut top.first:
+                    *at = to.get(*at).map_or(done.len(), fn(i: u32): usize(i))
+            _ => pass
+        .Ok(())
 
 # [`finish_places`] of a module's initialization, which adds and folds
 # instructions: `first`, the first one of each statement, is kept to their

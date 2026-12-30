@@ -1,0 +1,261 @@
+## Invariant 30: no body gives a local reference to what it ends itself: to the
+## storage of a local of its own, or to the object that a local counts which the body
+## drops. Who uses the result would read freed memory (`ref.dep.return`).
+##
+## A walk back from each result, over the values and locals that may hold it. It takes
+## a call's result as one that refers to nothing of this body: what the callee says
+## of its arguments is the checker's to know. So it finds no error that is not one,
+## and may miss one behind a call.
+##
+## Cost: each value and each store of a local once.
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{Body, L_CAPTURED, L_PARAM, L_VIEW, RETURN_CANCELLED, is_const, word}
+use pkg.tir.exits.{owned_guard, param_flag_starts}
+use pkg.tir.slots.{Operand, Use, for_blocks, operands}
+use pkg.tir.tag.{
+    AWAIT,
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    DROP,
+    INTRINSIC,
+    READ,
+    REF,
+    RETURN,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{Topology, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+
+struct Walk['a]:
+    b: &'a Body
+    cx: *dyn OwnCx
+    topo: &'a Topology
+    # Per local: the sub-body that alone stores into it, else `NONE`, whether it is
+    # dropped, and the values stored.
+    home: List[u32]
+    dropped: List[bool]
+    stores: List[List[u32]]
+    breaks: Map[u32, List[u32]]
+    values: List[bool]
+    locals: List[bool]
+    work: List[u32] = []
+    # The reference that breaks the rule, and the local.
+    found: (u32, u32)? = .None
+
+pub fn results(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
+    let mut from: List[u32] = []
+    for r in &b.sub_root:
+        from.push(*r)
+    for i in 0..b.len():
+        if b.tags[i] == RETURN && b.b[i] != RETURN_CANCELLED:
+            from.push(b.a[i])
+    from.retain(fn(v: &u32): !is_const(*v) && *v != NONE && cx.holds_local_ref(b.ty[usize(*v)]))
+    if from.is_empty():
+        return
+    n := b.local_ty.len()
+    let mut w = Walk {
+        b,
+        cx,
+        topo,
+        home: List::filled(n, NONE),
+        dropped: List::filled(n, false),
+        stores: [for _ in 0..n => []],
+        breaks: {},
+        values: List::filled(b.len(), false),
+        locals: List::filled(n, false),
+    }
+    for (_, l) in &b.exit_drops:
+        w.dropped[usize(l)] = true
+    starts := param_flag_starts(b)
+    for i in 0..b.len():
+        if topo.blk[i] == NONE:
+            continue
+        if b.tags[i] == STORE:
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    at := usize(l)
+                    one := w.stores[at].is_empty() || w.home[at] == topo.sub[i]
+                    w.home[at] = if one: topo.sub[i] else: NONE
+                    w.stores[at].push(b.b[i])
+                .None => pass
+        else if b.tags[i] == DROP:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) if p.whole() && !owned_guard(b, topo, i, l, &starts) =>
+                    w.dropped[usize(l)] = true
+                _ => pass
+        else if b.tags[i] == BREAK && b.b[i] != NONE:
+            to := b.label_inst[usize(b.a[i])]
+            let mut all = w.breaks.remove(&to).unwrap_or([])
+            all.push(b.b[i])
+            w.breaks[to] = all
+    for v in &from:
+        w.reach(*v)
+    w.run()
+    match w.found:
+        .Some((i, l)) =>
+            what := "the result refers to \$$l, which the body ends"
+            errs.push(VerifyError { invariant: 30, inst: i, what })
+        .None => pass
+
+impl['a] Walk['a]:
+    fn reach(&mut self, v: u32) -> void:
+        if v == NONE || is_const(v) || self.values[usize(v)]:
+            return
+        if !self.cx.holds_local_ref(self.b.ty[usize(v)]):
+            return
+        self.values[usize(v)] = true
+        self.work.push(v)
+
+    fn run(&mut self) -> void:
+        b := self.b
+        let mut scratch: List[Operand] = []
+        let mut ops: List[Use] = []
+        let mut blocks: List[u32] = []
+        while self.found.is_none():
+            let .Some(v) = self.work.pop() else:
+                return
+            i := usize(v)
+            tag := b.tags[i]
+            for x in &self.breaks.get(&v).map_or([], fn(from): from.clone()):
+                self.reach(*x)
+            if tag == BLOCK:
+                self.reach(b.b[i])
+            else if tag == SCOPE:
+                self.reach(b.a[i])
+            else if tag == REF || tag == READ:
+                self.place(v, tag == REF)
+            else if ![CALL, CALL_VALUE, DEFAULT_CALL, AWAIT, INTRINSIC].contains(&tag):
+                blocks.clear()
+                for_blocks(b, i, &mut blocks)
+                for blk in &blocks:
+                    self.reach(*blk)
+                operands(b, i, &mut scratch, &mut ops)
+                for x in &ops:
+                    self.reach(x.value)
+
+    # What reference `v` to its place names (`names`), or a value read there holds.
+    fn place(&mut self, v: u32, names: bool) -> void:
+        b := self.b
+        p := view(b, b.a[usize(v)])
+        match p.root:
+            .Local(local) =>
+                l := usize(local)
+                # What another sub-body stored lives as long as that one.
+                if self.home[l] != self.topo.sub[usize(v)]:
+                    return
+                through := p.first_is_deref(b)
+                counts := self.cx.counted_refs_only(b.local_ty[l])
+                own := b.local_flags[l] & (L_PARAM | L_VIEW) == 0
+                if (
+                    names
+                    && (!through && own || through && counts && self.dropped[l] && !self.shared(l))
+                ):
+                    self.found = .Some((v, local))
+                if !self.locals[l]:
+                    self.locals[l] = true
+                    for x in &self.stores[l].clone():
+                        self.reach(*x)
+            .Value(of) => self.reach(of)
+            _ => pass
+
+    # Whether each object that local `l` counts is one that the caller lent: read behind
+    # a reference that is a parameter, so it lives on when `l` ends.
+    fn shared(&self, l: usize) -> bool:
+        b := self.b
+        (
+            !self.stores[l].is_empty()
+            && self.stores[l].all(fn(x: &u32) -> bool:
+                let v = *x
+                while !is_const(v) && b.same_value_coercion(usize(v)):
+                    v = b.a[usize(v)]
+                if is_const(v) || b.tags[usize(v)] != READ:
+                    return false
+                p := view(b, b.a[usize(v)])
+                match p.root:
+                    .Local(from) =>
+                        lent := b.local_flags[usize(from)] & L_PARAM != 0
+                        (
+                            lent
+                            && p.first_is_deref(b)
+                            && self.cx.holds_local_ref(b.local_ty[usize(from)])
+                        )
+                    _ => false
+            )
+        )
+
+# The tests' local reference, and struct that holds one.
+let NEAR: u32 = 70
+let HOLDS: u32 = 71
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{Draft, PAIR, POINTER, TEXT, draft, table}
+    use pkg.tir.body.{Place, Proj, READ_BORROW, READ_COPY, REF_LOCAL}
+    use pkg.tir.tag.NEW_STRUCT
+    use pkg.tir.topo.topology
+
+    # What the rule says of the body in which `of` makes the result.
+    fn judge(name: string, of: fn(&mut Draft) -> u32, want: List[string]) -> void:
+        let mut cx = table()
+        cx.local_refs = [NEAR, HOLDS]
+        let mut d = draft()
+        v := of(&mut d)
+        let mut b = d.body()
+        root := usize(b.sub_root[0])
+        b.b[root] = v
+        b.ty[root] = b.ty[usize(v)]
+        let mut errs: List[VerifyError] = []
+        results(&b, &topology(&b), box(cx), &mut errs)
+        assert_equal([for e in &errs => "${e.invariant} ${e.what}"], want, reason=name)
+
+    # A reference to the part of local `l` at `proj`.
+    fn refer(d: &mut Draft, l: u32, proj: List[Proj]) -> u32:
+        at := d.b.place(&Place { root: .Local(l), proj })
+        d.b.emit(REF, at, REF_LOCAL, NEAR, 1)
+
+    it("a result refers to nothing that its body ends"):
+        ends := ["30 the result refers to \$0, which the body ends"]
+        judge("a part of a local", fn(d: &mut Draft) -> u32:
+            l := d.local(PAIR)
+            refer(d, l, [.Field(0)])
+        , ends.clone())
+        judge("a part of what a local counts, which it drops", fn(d: &mut Draft) -> u32:
+            l := d.local(POINTER)
+            refer(d, l, [.Deref, .Field(0)])
+        , ends.clone())
+        judge("the same behind a struct in another local", fn(d: &mut Draft) -> u32:
+            l := d.local(POINTER)
+            v := refer(d, l, [.Deref])
+            fields := d.b.record(&[v])
+            m := d.binding(HOLDS)
+            d.b.set(m, d.b.emit(NEW_STRUCT, NONE, fields, HOLDS, 1), 1)
+            d.b.get(m, READ_BORROW, HOLDS, 1)
+        , ends)
+        judge("what a local counts that it does not drop", fn(d: &mut Draft) -> u32:
+            l := d.binding(POINTER)
+            d.b.set(l, d.make(POINTER), 1)
+            refer(d, l, [.Deref])
+        , [])
+        judge("a part of what a parameter refers to", fn(d: &mut Draft) -> u32:
+            l := d.param(NEAR)
+            refer(d, l, [.Deref, .Field(1)])
+        , [])
+        judge("a local that shares what a parameter refers to", fn(d: &mut Draft) -> u32:
+            p := d.param(NEAR)
+            at := d.b.place(&Place { root: .Local(p), proj: [.Deref, .Field(0)] })
+            l := d.empty(POINTER)
+            d.b.set(l, d.b.emit(READ, at, READ_COPY, POINTER, 1), 1)
+            refer(d, l, [.Deref])
+        , [])
+        judge("what a call gives for a local", fn(d: &mut Draft) -> u32:
+            l := d.local(PAIR)
+            v := refer(d, l, [])
+            d.b.call(&.Item(7, 0), &[v], &.None, NEAR, 1)
+        , [])
+        judge("a value that refers to nothing", fn(d: &mut Draft) -> u32: d.make(TEXT), [])

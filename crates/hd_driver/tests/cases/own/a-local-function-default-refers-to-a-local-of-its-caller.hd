@@ -1,0 +1,18 @@
+# @dump: tir own
+# `fn.default.eval`: a local function's default is a closure, whose value may
+# refer to a temporary that it makes, or to a local that it captured.
+# expected: the closure for `t` takes a `&mut` to the `$room` of `read`; the
+# one for `u` captures `held`, and is dropped after the call that uses its
+# result, since it may hold the last count of `held`'s cell.
+struct Part:
+    s: string
+
+fn make(n: i32) -> *Part:
+    box(Part { s: "${n}" })
+
+# subject
+fn read(n: i32) -> usize:
+    held := make(n)
+    fn length(t: &Part = &*make(3), u: &Part = &*held) -> usize:
+        t.s.len() + u.s.len()
+    length()
