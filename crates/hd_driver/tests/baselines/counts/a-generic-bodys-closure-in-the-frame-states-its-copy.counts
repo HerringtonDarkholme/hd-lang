@@ -23,10 +23,18 @@ fn twice[T < Display](t: T) -> i32:
 >   retain counted reference (stored)
 >   retain counted reference (stored)
     apply(g, 1) + apply(fn(n: i32): n * i32(s.len()), 7)
+>   retain app.main.twice#closure1 (conservative: copy read)
+>   retain app.main.twice#closure1 (stored)
 >   release fn(i32) -> i32 (last use)
+>   release app.main.twice#closure1 (last use)
+>   release app.main.twice#closure1 (last use)
+>   release string (last use)
+>   retain app.main.twice#closure1 (conservative: copy read)
+>   retain app.main.twice#closure1 (stored)
 >   release fn(i32) -> i32 (last use)
->   release fn(i32) -> i32 (last use)
->   release fn(i32) -> i32 (last use)
+>   release app.main.twice#closure1 (last use)
+>   release app.main.twice#closure1 (last use)
+>   release string (last use)
 
 pub fn main() -> void $ Console:
     for i in 0..2:
