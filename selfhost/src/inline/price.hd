@@ -5,7 +5,6 @@
 ## a list of prices of its own.
 use pkg.tir.body.{Body, word}
 use pkg.tir.facts.{params, starts_deref}
-use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{
     AWAIT,
     AWAIT_ALL,
@@ -136,21 +135,15 @@ fn cold_arms(b: &Body) -> List[u8]:
             if (b.tags[last] != CALL && b.tags[last] != CALL_VALUE) || b.ty[last] != NEVER:
                 continue
             stack.push(a)
-            let mut ops: List[Operand] = []
             while !stack.is_empty():
                 x := stack.pop().unwrap_or(0)
-                if x >= n || cold[x] != WARM:
+                if cold[x] != WARM:
                     continue
                 cold[x] = RUN
                 if b.tags[x] == BLOCK:
                     from := usize(b.a[x]) + 1
                     for m in from..from + b.record_len(b.a[x]):
                         stack.push(usize(b.extra[m]))
-                else:
-                    slots(b, x, &mut ops)
-                    for op in &ops:
-                        if op.slot.is_block():
-                            stack.push(usize(op.value))
             cold[last] = ENDS
     cold
 
