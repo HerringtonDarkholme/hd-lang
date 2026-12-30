@@ -5,8 +5,6 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
-  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
@@ -14,6 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $method (param $h i32) (result i64) (local $t0 i64) (local $x i64) (local $t1 i64)
     ;; 44 |     x := h.a
     local.get $h
@@ -170,20 +169,9 @@
     local.get $size'1
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size'1
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'4
-        unreachable
-      end
       local.get $self
-      local.get $size'1
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[i64]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $self
     i32.load $heap
@@ -207,7 +195,7 @@
     i32.const 4128768
     i32.and
     if
-      call $rt:panic'5
+      call $rt:panic'4
       unreachable
     end
     local.get $b
@@ -307,20 +295,9 @@
     local.get $size'2
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $size'2
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'4
-        unreachable
-      end
       local.get $self
-      local.get $size'2
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[i64]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $self
     i32.load $heap
@@ -459,14 +436,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -490,13 +467,10 @@
     i32.const 0
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
     i32.const 8
     i32.add
-    i32.const 1
-    call $"impl[T] List[T].reserve_for[i64]"
+    i32.const 0
+    call_indirect $table0 (param i32)
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
@@ -518,7 +492,7 @@
     i64.const 1
     ;; 30 |     let mut xs: List[i64] = []
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )

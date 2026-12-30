@@ -107,6 +107,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 app/main/Marked.structure describe#0 [app.main.CountMarks]
 app/main/Plain.structure handle 0 14#1
+std/collections.list/grow_one#0 [*std.meta.Inspectable]
 app/main/derive Probe for Shape.count#0
 app/main/Marked.structure handle 0 25#0
 app/main/Plain.structure handle 0 17#0
@@ -120,7 +121,6 @@ std/rt.cycle/trace_resolved#0
 app/main/derive Probe for Marked.marked#0
 app/main/Plain.structure handle 0 26#1
 app/main/impl[S] Describer[S] for CountMarks.member#0 [app.main.Marked, i64]
-std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.Inspectable]
 app/main/Plain.structure handle 0 30#0
 app/main/Plain.structure handle 0 24#0
 app/main/Plain.structure handle 0 31#0

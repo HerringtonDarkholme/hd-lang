@@ -2,18 +2,16 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "impl[T] List[T].insert[usize]" (func $"impl[T] List[T].insert[usize]" (param i32 i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $smaller (param $n i32) (param $m i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32)
     ;; 12 |     let mut out: List[usize] = []
     global.get $stack
@@ -76,22 +74,11 @@
         local.get $alignment
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $alignment
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $alignment
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -173,22 +160,11 @@
     local.get $alignment
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $alignment
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
       local.get $t0
       i32.const 8
       i32.add
-      local.get $alignment
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[usize]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $t0
     i32.load $heap offset=8
@@ -224,22 +200,11 @@
         local.get $size
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -350,22 +315,11 @@
         local.get $size
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -477,22 +431,11 @@
         local.get $alignment
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $alignment
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $alignment
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -591,22 +534,11 @@
         local.get $size
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -630,22 +562,11 @@
         local.get $size
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -746,22 +667,11 @@
         local.get $size
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -805,14 +715,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -862,7 +772,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $jumps
@@ -896,19 +806,6 @@
         local.get $t1
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t1
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t1
-          i32.const 1
-          i32.add
-          local.set $capacity'2
           local.get $t0
           local.get $alignment
           i32.store $heap
@@ -916,11 +813,8 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t1
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $capacity'2
-          call $"impl[T] List[T].reserve_for[i64]"
+          i32.const 1
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -946,7 +840,7 @@
     local.get $capacity'1
     local.get $t1
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -1012,22 +906,11 @@
         local.get $size
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -1051,22 +934,11 @@
         local.get $size
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $size
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -1156,22 +1028,11 @@
         local.get $alignment
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $alignment
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $alignment
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8

@@ -116,7 +116,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     observe(p.items.at(0), alias)
     local.get $p

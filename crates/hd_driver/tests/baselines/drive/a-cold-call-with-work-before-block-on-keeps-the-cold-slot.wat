@@ -2,8 +2,6 @@
 (module
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[string]" (func $"impl[T] Buffer[T].capacity[string]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
@@ -12,7 +10,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $drive_put (param $s.0 i32) (param $s.1 i32) (param $text.0 i32) (param $text.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 10 |     let call: Suspend[i32] = s.put(text)
     block
@@ -48,10 +46,10 @@
           i32.le_u
           if
             local.get $log
-            local.get $text.0
             i32.const 1
-            call $collection_capacity_sum
-            call $"impl[T] List[T].reserve_for[string]"
+            call_indirect $table0 (param i32)
+            i32.const 0
+            local.set $text.1
           end
           local.get $log
           local.get $text.0

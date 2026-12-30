@@ -13,13 +13,11 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:panic'5" (func $rt:panic'5))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (param i32)))
-  (import "fixture" "rt:panic'6" (func $rt:panic'6))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
@@ -32,6 +30,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $run_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     ;; 16 |     script.run!(command)
     local.get $script
@@ -341,41 +340,29 @@
     local.get $t4
     local.get $t2
     i32.store $heap offset=4
-    local.get $t5
-    i32.const 272
-    i32.add
     local.get $t0
     i32.const 120
     i32.add
     local.get $t1
     i32.const 144
     memory.copy $heap $heap
-    local.tee $t1
-    i32.load $heap offset=8
-    local.set $t2
+    local.get $t5
+    i32.load $heap offset=280
+    local.set $t1
+    local.get $t5
+    i32.load $heap offset=276
     local.get $t1
-    i32.load $heap offset=4
-    local.get $t2
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $t2
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $t1
-      local.get $t2
-      i32.const 1
+      local.get $t5
+      i32.const 272
       i32.add
-      call $"impl[T] List[T].reserve_for[std.process.Command]"
+      i32.const 7
+      call_indirect $table0 (param i32)
     end
+    local.get $t5
+    i32.load $heap offset=272
     local.get $t1
-    i32.load $heap
-    local.get $t2
     i32.const 144
     i32.mul
     i32.add
@@ -384,11 +371,11 @@
     i32.add
     i32.const 144
     memory.copy $heap $heap
+    local.get $t5
     local.get $t1
-    local.get $t2
     i32.const 1
     i32.add
-    i32.store $heap offset=8
+    i32.store $heap offset=280
     block
       local.get $t5
       i32.load $heap offset=84
@@ -881,7 +868,7 @@
             local.set $t22
             br 1
           end
-          call $rt:panic'5
+          call $rt:panic'4
           unreachable
         end
         br 1
@@ -1384,7 +1371,7 @@
                 local.set $t34
                 br 1
               end
-              call $rt:panic'5
+              call $rt:panic'4
               unreachable
             end
             br 1
@@ -2023,7 +2010,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          call $rt:panic'6
+          call $rt:panic'5
           unreachable
         end
         i64.const 239
@@ -2633,9 +2620,6 @@
       local.get $t8
       call $"release_value[std.process.Stdio?]"
     end
-    local.get $t9
-    i32.const 260
-    i32.add
     local.get $t1
     i32.const 0
     i32.store $heap offset=144
@@ -2857,32 +2841,23 @@
         call $rt:release_known
       end
     end
-    local.tee $t1
-    i32.load $heap offset=8
-    local.set $t3
+    local.get $t9
+    i32.load $heap offset=268
+    local.set $t1
+    local.get $t9
+    i32.load $heap offset=264
     local.get $t1
-    i32.load $heap offset=4
-    local.get $t3
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $t3
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $t1
-      local.get $t3
-      i32.const 1
+      local.get $t9
+      i32.const 260
       i32.add
-      call $"impl[T] List[T].reserve_for[std.process.Command]"
+      i32.const 7
+      call_indirect $table0 (param i32)
     end
+    local.get $t9
+    i32.load $heap offset=260
     local.get $t1
-    i32.load $heap
-    local.get $t3
     i32.const 144
     i32.mul
     i32.add
@@ -2891,11 +2866,11 @@
     i32.add
     i32.const 144
     memory.copy $heap $heap
+    local.get $t9
     local.get $t1
-    local.get $t3
     i32.const 1
     i32.add
-    i32.store $heap offset=8
+    i32.store $heap offset=268
     block
       local.get $t9
       i32.load $heap offset=20
@@ -3388,7 +3363,7 @@
             local.set $t23
             br 1
           end
-          call $rt:panic'5
+          call $rt:panic'4
           unreachable
         end
         br 1
@@ -3891,7 +3866,7 @@
                 local.set $t35
                 br 1
               end
-              call $rt:panic'5
+              call $rt:panic'4
               unreachable
             end
             br 1
@@ -4530,7 +4505,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          call $rt:panic'6
+          call $rt:panic'5
           unreachable
         end
         local.get $t23
@@ -4707,14 +4682,12 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:panic'5" (func $rt:panic'5))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (param i32)))
-  (import "fixture" "rt:panic'6" (func $rt:panic'6))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
@@ -4727,6 +4700,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $run_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     ;; 16 |     script.run!(command)
     local.get $script
@@ -5083,50 +5057,38 @@
     local.get $t4
     local.get $t2
     i32.store $heap offset=4
-    local.get $t5
-    i32.const 272
-    i32.add
     local.get $t0
     local.get $t1
     i32.const 144
     memory.copy $heap $heap
-    local.tee $t1
-    i32.load $heap offset=8
-    local.set $t2
+    local.get $t5
+    i32.load $heap offset=280
+    local.set $t1
+    local.get $t5
+    i32.load $heap offset=276
     local.get $t1
-    i32.load $heap offset=4
-    local.get $t2
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $t2
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $t1
-      local.get $t2
-      i32.const 1
+      local.get $t5
+      i32.const 272
       i32.add
-      call $"impl[T] List[T].reserve_for[std.process.Command]"
+      i32.const 7
+      call_indirect $table0 (param i32)
     end
+    local.get $t5
+    i32.load $heap offset=272
     local.get $t1
-    i32.load $heap
-    local.get $t2
     i32.const 144
     i32.mul
     i32.add
     local.get $t0
     i32.const 144
     memory.copy $heap $heap
+    local.get $t5
     local.get $t1
-    local.get $t2
     i32.const 1
     i32.add
-    i32.store $heap offset=8
+    i32.store $heap offset=280
     block
       local.get $t5
       i32.load $heap offset=84
@@ -5868,7 +5830,7 @@
             local.set $t22
             br 1
           end
-          call $rt:panic'5
+          call $rt:panic'4
           unreachable
         end
         br 1
@@ -6620,7 +6582,7 @@
                 local.set $t33
                 br 1
               end
-              call $rt:panic'5
+              call $rt:panic'4
               unreachable
             end
             br 1
@@ -7532,7 +7494,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          call $rt:panic'6
+          call $rt:panic'5
           unreachable
         end
         i64.const 239
@@ -8190,9 +8152,6 @@
       local.get $t8
       call $"release_value[std.process.Stdio?]"
     end
-    local.get $t9
-    i32.const 260
-    i32.add
     local.get $t1
     i32.const 0
     i32.store $heap offset=144
@@ -8437,32 +8396,23 @@
         end
       end
     end
-    local.tee $t1
-    i32.load $heap offset=8
-    local.set $t3
+    local.get $t9
+    i32.load $heap offset=268
+    local.set $t1
+    local.get $t9
+    i32.load $heap offset=264
     local.get $t1
-    i32.load $heap offset=4
-    local.get $t3
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $t3
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $t1
-      local.get $t3
-      i32.const 1
+      local.get $t9
+      i32.const 260
       i32.add
-      call $"impl[T] List[T].reserve_for[std.process.Command]"
+      i32.const 7
+      call_indirect $table0 (param i32)
     end
+    local.get $t9
+    i32.load $heap offset=260
     local.get $t1
-    i32.load $heap
-    local.get $t3
     i32.const 144
     i32.mul
     i32.add
@@ -8471,11 +8421,11 @@
     i32.add
     i32.const 144
     memory.copy $heap $heap
+    local.get $t9
     local.get $t1
-    local.get $t3
     i32.const 1
     i32.add
-    i32.store $heap offset=8
+    i32.store $heap offset=268
     block
       local.get $t9
       i32.load $heap offset=20
@@ -9217,7 +9167,7 @@
             local.set $t23
             br 1
           end
-          call $rt:panic'5
+          call $rt:panic'4
           unreachable
         end
         br 1
@@ -9969,7 +9919,7 @@
                 local.set $t34
                 br 1
               end
-              call $rt:panic'5
+              call $rt:panic'4
               unreachable
             end
             br 1
@@ -10881,7 +10831,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          call $rt:panic'6
+          call $rt:panic'5
           unreachable
         end
         local.get $t23

@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
   (import "fixture" "check_equal[List[string]]" (func $"check_equal[List[string]]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -74,25 +74,25 @@
       local.get $t9
       i32.const 1020 ;; &"a"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t6
       local.get $t9
       i32.const 1022 ;; &"b"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t6
       local.get $t9
       i32.const 1021 ;; &"c"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t6
       local.get $t9
       i32.const 1016 ;; &"main"
       i32.const 4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t6
       local.get $t9

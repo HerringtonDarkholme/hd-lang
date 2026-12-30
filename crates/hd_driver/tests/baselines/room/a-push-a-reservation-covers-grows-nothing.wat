@@ -3,11 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[i64]" (func $"impl[T] List[T].reserve[i64]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[usize]" (func $"impl[T < Debug] Debug for List[T].debug[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
@@ -21,26 +17,25 @@
   (import "fixture" "debug[&List[i64]]" (func $"debug[&List[i64]]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i64]" (func $"impl[T < Debug] Debug for List[T].debug[i64]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]" (func $"impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $ranged (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 7 funcref))
+  (func $ranged (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 10 |     [for i in 0..n => i * 3]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -129,19 +124,6 @@
         local.get $t2
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t2
-          i32.const 1
-          i32.add
-          local.set $t3
           local.get $t0
           local.get $alignment
           i32.store $heap
@@ -149,11 +131,8 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t3
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 1
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -179,7 +158,7 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -258,22 +237,11 @@
         local.get $front
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $front
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
           local.get $t0
           i32.const 8
           i32.add
-          local.get $front
-          i32.const 1
-          i32.add
-          call $"impl[T] List[T].reserve_for[string]"
+          i32.const 2
+          call_indirect $table0 (param i32)
         end
         local.get $t0
         i32.load $heap offset=8
@@ -305,19 +273,19 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $alignment i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $text.0'2 i32) (local $t6 i32) (local $text.0'3 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $value i32) (local $t11 i32) (local $t12 i32) (local $t13 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $alignment i32) (local $t0 i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $text.0'2 i32) (local $t6 i32) (local $text.0'3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32)
     ;; 35 |     xs := listed([1, 2, 3])
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 232
+    i32.const 192
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 232
+    i32.const 192
     i32.sub
     local.tee $t0
     global.set $stack
@@ -329,55 +297,35 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 3
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.tee $block
     i64.const 1
-    call $"impl[T] List[T].push[i64]"
-    local.get $t0
-    i32.const 8
-    i32.add
+    i64.store $heap
+    local.get $block
     i64.const 2
-    call $"impl[T] List[T].push[i64]"
-    local.get $t0
-    i32.const 8
-    i32.add
+    i64.store $heap offset=8
+    local.get $block
     i64.const 3
-    call $"impl[T] List[T].push[i64]"
+    i64.store $heap offset=16
     local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $block
+    i32.const 3
+    i32.const 3
     call $listed
     local.set $block
     local.set $alignment
     local.get $t0
     i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
+    i64.store $heap
+    i32.store $heap offset=8
     local.get $t0
     local.get $alignment
-    i32.store $heap offset=36
+    i32.store $heap offset=12
     local.get $t0
     local.get $block
-    i32.store $heap offset=40
+    i32.store $heap offset=16
     local.get $t0
     ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
     i32.const 4
@@ -387,178 +335,14 @@
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     i64.const 0
-    i64.store $heap offset=192
-    i32.store $heap offset=200
-    ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
-    local.get $t0
-    local.get $alignment
-    i32.store $heap offset=204
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=208
-    i32.const 4
-    local.set $block
-    block
-      block
-        br 1
-      end
-    end
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    i32.const 88
-    i32.const 1
-    call $rt:new/class-6
-    local.tee $t1
-    local.get $block
-    i32.store $heap
-    local.get $t1
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $t1
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t1
-    i32.const 0
-    i32.store8 $heap offset=28
-    local.get $t1
-    i32.const 0
-    i32.store8 $heap offset=29
-    local.get $t1
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t1
-    local.get $alignment
-    i32.store $heap offset=16
-    local.get $t1
-    i32.const 0
-    i32.store $heap offset=20
-    local.get $t1
-    i32.const 0
-    i32.store $heap offset=24
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=84
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.const 8
-      i32.sub
-      local.tee $block
-      i32.load $heap
-      local.tee $alignment
-      i32.eqz
-      br_if 0
-      local.get $block
-      local.get $alignment
-      i32.const 1
-      i32.add
-      i32.store $heap
-    end
-    local.get $t0
-    i32.const 200
-    i32.add
-    local.get $t1
-    call $"impl[T < Debug] Debug for List[T].debug[usize]"
-    local.get $t1
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"impl[T < Display] List[T].join[string]"
-    local.set $t2
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.const 8
-      i32.sub
-      local.tee $block
-      i32.load $heap
-      local.tee $alignment
-      i32.const 1
-      i32.gt_u
-      if
-        local.get $block
-        local.get $alignment
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $alignment
-        if
-          local.get $t1
-          call $rt:release_known
-        end
-      end
-    end
-    local.set $t3
-    local.get $t0
-    i32.const 200
-    i32.add
-    call $"impl[T] Drop for Buffer[T].drop[usize]"
-    ;; 35 |     xs := listed([1, 2, 3])
-    local.get $t0
-    ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
-    i32.const 3
-    call $signed
-    local.set $t1
-    local.set $block
-    ;; 35 |     xs := listed([1, 2, 3])
-    local.get $t0
-    i64.const 0
     i64.store $heap offset=168
     i32.store $heap offset=176
     ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
     local.get $t0
-    local.get $block
+    local.get $alignment
     i32.store $heap offset=180
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=184
     i32.const 4
     local.set $block
@@ -668,11 +452,12 @@
     i32.const 176
     i32.add
     local.get $t1
-    call $"impl[T < Debug] Debug for List[T].debug[i32]"
+    call $"impl[T < Debug] Debug for List[T].debug[usize]"
     local.get $t1
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
+    local.set $t2
     block
       local.get $t1
       i32.eqz
@@ -699,8 +484,7 @@
         end
       end
     end
-    local.set $t4
-    local.set $text.0'1
+    local.set $t3
     local.get $t0
     i32.const 176
     i32.add
@@ -708,9 +492,8 @@
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
-    i32.const -2
-    i32.const 2
-    call $offset
+    i32.const 3
+    call $signed
     local.set $t1
     local.set $block
     ;; 35 |     xs := listed([1, 2, 3])
@@ -864,90 +647,16 @@
         end
       end
     end
-    local.set $t1
+    local.set $t4
+    local.set $text.0'1
     local.get $t0
     i32.const 152
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[usize]"
-    local.get $t2
-    i32.const 1
-    i32.add
-    local.tee $block
-    local.get $t4
-    i32.add
-    local.tee $alignment
-    i32.const 1
-    i32.add
-    local.tee $t5
-    local.get $t1
-    i32.add
-    local.set $text.0'2
-    local.get $t3
-    local.get $t2
-    local.get $text.0'2
-    i32.const 0
-    call $text_after
-    local.tee $t6
-    local.tee $text.0'3
-    local.get $t3
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t3
-      call $rt:release_ref
-    end
-    local.get $t2
-    i32.add
-    i32.const 32
-    i32.store8 $heap
-    local.get $text.0'3
-    local.get $block
-    i32.add
-    local.get $text.0'1
-    local.get $t4
-    call $rt:memory_copy/0/0
-    local.get $text.0'1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $text.0'1
-      call $rt:release_ref
-    end
-    local.get $text.0'3
-    local.get $alignment
-    i32.add
-    i32.const 32
-    i32.store8 $heap
-    local.set $block
-    local.get $text.0'3
-    local.get $t5
-    i32.add
-    local.get $block
-    local.get $t1
-    call $rt:memory_copy/0/0
-    local.get $block
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $block
-      call $rt:release_ref
-    end
-    local.get $t6
-    local.get $text.0'2
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[string]"
-    local.get $t6
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t6
-      call $rt:release_ref
-    end
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
-    ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
-    i32.const 5
+    ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
+    i32.const -2
     i32.const 2
     call $offset
     local.set $t1
@@ -957,7 +666,7 @@
     i64.const 0
     i64.store $heap offset=120
     i32.store $heap offset=128
-    ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
+    ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
     local.get $t0
     local.get $block
     i32.store $heap offset=132
@@ -1077,7 +786,6 @@
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
-    local.set $t2
     block
       local.get $t1
       i32.eqz
@@ -1104,16 +812,92 @@
         end
       end
     end
-    local.set $t3
+    local.set $t1
     local.get $t0
     i32.const 128
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[usize]"
+    local.get $t2
+    i32.const 1
+    i32.add
+    local.tee $block
+    local.get $t4
+    i32.add
+    local.tee $alignment
+    i32.const 1
+    i32.add
+    local.tee $t5
+    local.get $t1
+    i32.add
+    local.set $text.0'2
+    local.get $t3
+    local.get $t2
+    local.get $text.0'2
+    i32.const 0
+    call $text_after
+    local.tee $t6
+    local.tee $text.0'3
+    local.get $t3
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t3
+      call $rt:release_ref
+    end
+    local.get $t2
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.get $text.0'3
+    local.get $block
+    i32.add
+    local.get $text.0'1
+    local.get $t4
+    call $rt:memory_copy/0/0
+    local.get $text.0'1
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $text.0'1
+      call $rt:release_ref
+    end
+    local.get $text.0'3
+    local.get $alignment
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.set $block
+    local.get $text.0'3
+    local.get $t5
+    i32.add
+    local.get $block
+    local.get $t1
+    call $rt:memory_copy/0/0
+    local.get $block
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $block
+      call $rt:release_ref
+    end
+    local.get $t6
+    local.get $text.0'2
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
+    local.get $t6
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t6
+      call $rt:release_ref
+    end
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
-    i32.const -1
-    call $signed
+    i32.const 5
+    i32.const 2
+    call $offset
     local.set $t1
     local.set $block
     ;; 35 |     xs := listed([1, 2, 3])
@@ -1241,6 +1025,7 @@
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
+    local.set $t2
     block
       local.get $t1
       i32.eqz
@@ -1267,25 +1052,16 @@
         end
       end
     end
-    local.set $t4
-    local.set $text.0'1
+    local.set $t3
     local.get $t0
     i32.const 104
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[usize]"
-    local.get $t0
-    i32.const 32
-    i32.add
-    call $"debug[&List[i64]]"
-    local.set $t5
-    local.set $text.0'2
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
-    local.get $t0
-    i32.const 32
-    i32.add
-    call $mapped
+    i32.const -1
+    call $signed
     local.set $t1
     local.set $block
     ;; 35 |     xs := listed([1, 2, 3])
@@ -1408,7 +1184,7 @@
     i32.const 80
     i32.add
     local.get $t1
-    call $"impl[T < Debug] Debug for List[T].debug[i64]"
+    call $"impl[T < Debug] Debug for List[T].debug[i32]"
     local.get $t1
     i32.const 16 ;; &""
     i32.const 0
@@ -1439,124 +1215,31 @@
         end
       end
     end
-    local.set $t6
-    local.set $text.0'3
+    local.set $t4
+    local.set $text.0'1
     local.get $t0
     i32.const 80
     i32.add
-    call $"impl[T] Drop for Buffer[T].drop[i64]"
-    i32.const 3
-    call $"impl[T] List[T].with_capacity[usize]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"debug[&List[i64]]"
+    local.set $t5
+    local.set $text.0'2
+    ;; 35 |     xs := listed([1, 2, 3])
+    local.get $t0
+    ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $mapped
     local.set $t1
     local.set $block
-    local.set $alignment
-    i32.const 0
-    i32.const 3
-    i32.const 0
-    call $"impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]"
-    local.set $t7
-    local.set $t8
-    local.set $t9
-    local.set $t10
-    block
-      loop
-        block
-          block
-            local.get $t8
-            i32.eqz
-            if
-              local.get $t10
-              local.get $t9
-              i32.ge_u
-              br_if 4
-              local.get $t10
-              local.tee $value
-              i32.const 1
-              i32.add
-              local.set $t10
-              br 2
-            end
-            local.get $t7
-            br_if 3
-            local.get $t10
-            local.tee $value
-            local.get $t9
-            i32.eq
-            local.set $t7
-            local.get $value
-            i32.const 0
-            i32.const 1
-            local.get $t7
-            select
-            i32.add
-            local.set $t10
-            br 1
-          end
-        end
-        local.get $value
-        i32.const 1
-        i32.add
-        local.set $value
-        local.get $block
-        local.get $t1
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $t1
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t1
-          i32.const 1
-          i32.add
-          local.set $t11
-          local.get $t0
-          local.get $alignment
-          i32.store $heap offset=216
-          local.get $t0
-          local.get $block
-          i32.store $heap offset=220
-          local.get $t0
-          local.get $t1
-          i32.store $heap offset=224
-          local.get $t0
-          i32.const 216
-          i32.add
-          local.get $t11
-          call $"impl[T] List[T].reserve_for[usize]"
-          local.get $t0
-          i32.load $heap offset=216
-          local.get $t0
-          i32.load $heap offset=220
-          local.set $block
-          local.set $alignment
-        end
-        local.get $alignment
-        local.get $t1
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $value
-        i32.store $heap
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-        br 0
-      end
-    end
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     i64.const 0
     i64.store $heap offset=48
-    local.get $t0
-    ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
-    local.get $alignment
-    ;; 35 |     xs := listed([1, 2, 3])
     i32.store $heap offset=56
     ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
     local.get $t0
@@ -1673,6 +1356,170 @@
     i32.const 56
     i32.add
     local.get $t1
+    call $"impl[T < Debug] Debug for List[T].debug[i64]"
+    local.get $t1
+    i32.const 16 ;; &""
+    i32.const 0
+    call $"impl[T < Display] List[T].join[string]"
+    block
+      local.get $t1
+      i32.eqz
+      br_if 0
+      local.get $t1
+      i32.const 8
+      i32.sub
+      local.tee $block
+      i32.load $heap
+      local.tee $alignment
+      i32.const 1
+      i32.gt_u
+      if
+        local.get $block
+        local.get $alignment
+        i32.const 1
+        i32.sub
+        i32.store $heap
+      else
+        local.get $alignment
+        if
+          local.get $t1
+          call $rt:release_known
+        end
+      end
+    end
+    local.set $t6
+    local.set $text.0'3
+    local.get $t0
+    i32.const 56
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
+    ;; 35 |     xs := listed([1, 2, 3])
+    local.get $t0
+    ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
+    i32.const 3
+    call $sized
+    local.set $t1
+    local.set $block
+    ;; 35 |     xs := listed([1, 2, 3])
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    i32.store $heap offset=32
+    ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
+    local.get $t0
+    local.get $block
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=40
+    i32.const 4
+    local.set $block
+    block
+      block
+        br 1
+      end
+    end
+    i32.const 4
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
+    i32.const 88
+    i32.const 1
+    call $rt:new/class-6
+    local.tee $t1
+    local.get $block
+    i32.store $heap
+    local.get $t1
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $t1
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t1
+    i32.const 0
+    i32.store8 $heap offset=28
+    local.get $t1
+    i32.const 0
+    i32.store8 $heap offset=29
+    local.get $t1
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t1
+    local.get $alignment
+    i32.store $heap offset=16
+    local.get $t1
+    i32.const 0
+    i32.store $heap offset=20
+    local.get $t1
+    i32.const 0
+    i32.store $heap offset=24
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=60
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=64
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=68
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=72
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=76
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=80
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=84
+    block
+      local.get $t1
+      i32.eqz
+      br_if 0
+      local.get $t1
+      i32.const 8
+      i32.sub
+      local.tee $block
+      i32.load $heap
+      local.tee $alignment
+      i32.eqz
+      br_if 0
+      local.get $block
+      local.get $alignment
+      i32.const 1
+      i32.add
+      i32.store $heap
+    end
+    local.get $t0
+    i32.const 32
+    i32.add
+    local.get $t1
     call $"impl[T < Debug] Debug for List[T].debug[usize]"
     local.get $t1
     i32.const 16 ;; &""
@@ -1706,7 +1553,7 @@
     end
     local.set $block
     local.get $t0
-    i32.const 56
+    i32.const 32
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.get $t2
@@ -1730,17 +1577,17 @@
     local.tee $t10
     i32.const 1
     i32.add
-    local.tee $value
+    local.tee $t11
     local.get $block
     i32.add
-    local.set $t11
+    local.set $t12
     local.get $t3
     local.get $t2
-    local.get $t11
+    local.get $t12
     i32.const 0
     call $text_after
-    local.tee $t12
     local.tee $t13
+    local.tee $t14
     local.get $t3
     global.get $heap_floor
     i32.ge_u
@@ -1752,7 +1599,7 @@
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t13
+    local.get $t14
     local.get $alignment
     i32.add
     local.get $text.0'1
@@ -1765,12 +1612,12 @@
       local.get $text.0'1
       call $rt:release_ref
     end
-    local.get $t13
+    local.get $t14
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t13
+    local.get $t14
     local.get $t7
     i32.add
     local.get $text.0'2
@@ -1783,12 +1630,12 @@
       local.get $text.0'2
       call $rt:release_ref
     end
-    local.get $t13
+    local.get $t14
     local.get $t8
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t13
+    local.get $t14
     local.get $t9
     i32.add
     local.get $text.0'3
@@ -1801,14 +1648,14 @@
       local.get $text.0'3
       call $rt:release_ref
     end
-    local.get $t13
+    local.get $t14
     local.get $t10
     i32.add
     i32.const 32
     i32.store8 $heap
     local.set $alignment
-    local.get $t13
-    local.get $value
+    local.get $t14
+    local.get $t11
     i32.add
     local.get $alignment
     local.get $block
@@ -1821,24 +1668,24 @@
       call $rt:release_ref
     end
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
+    local.get $t13
     local.get $t12
-    local.get $t11
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 35 |     xs := listed([1, 2, 3])
-    local.get $t12
+    local.get $t13
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t12
+      local.get $t13
       call $rt:release_ref
     end
     local.get $t0
-    i32.const 232
+    i32.const 192
     i32.add
     global.set $stack
   )
@@ -1847,14 +1694,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1919,19 +1766,6 @@
         local.get $t2
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t2
-          i32.const 1
-          i32.add
-          local.set $capacity'2
           local.get $t0
           local.get $alignment
           i32.store $heap
@@ -1939,11 +1773,8 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $capacity'2
-          call $"impl[T] List[T].reserve_for[string]"
+          i32.const 2
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -1977,23 +1808,23 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
-  (func $signed (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t0 i32)
+  (func $signed (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 13 |     [for i in 0..n => (i * 31 + 7) % 100003]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2086,19 +1917,6 @@
         local.get $t2
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t2
-          i32.const 1
-          i32.add
-          local.set $t3
           local.get $t0
           local.get $alignment
           i32.store $heap
@@ -2106,11 +1924,8 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t3
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 4
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -2136,23 +1951,23 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
-  (func $offset (param $a i32) (param $n i32) (result i32 i32 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
+  (func $offset (param $a i32) (param $n i32) (result i32 i32 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     [for i in a..n => i]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2238,19 +2053,6 @@
         local.get $t1
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t1
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t1
-          i32.const 1
-          i32.add
-          local.set $t2
           local.get $t0
           local.get $alignment
           i32.store $heap
@@ -2258,11 +2060,8 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t1
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t2
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 4
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -2288,23 +2087,23 @@
     local.get $capacity'1
     local.get $t1
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
-  (func $sized (param $n i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $out.len i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $out i32)
+  (func $sized (param $n i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $out.len i32) (local $t0 i32) (local $value i32) (local $out i32)
     ;; 29 |     let mut out = List::[usize].with_capacity(n)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $out
     global.set $stack
@@ -2368,19 +2167,6 @@
         local.get $out.len
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $out.len
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $out.len
-          i32.const 1
-          i32.add
-          local.set $t1
           local.get $out
           local.get $alignment
           i32.store $heap
@@ -2388,11 +2174,8 @@
           local.get $n
           i32.store $heap offset=4
           local.get $out
-          local.get $out.len
-          i32.store $heap offset=8
-          local.get $out
-          local.get $t1
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 1
+          call_indirect $table0 (param i32)
           local.get $out
           i32.load $heap
           local.get $out
@@ -2421,7 +2204,7 @@
     local.get $out.len
     ;; 29 |     let mut out = List::[usize].with_capacity(n)
     local.get $out
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
