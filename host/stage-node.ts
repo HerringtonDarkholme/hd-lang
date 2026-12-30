@@ -17,6 +17,7 @@
 // cost: one compile of each module, one instance per run, and per column
 // one write, small ones gathered.
 import "./node-lifetime.ts";
+import { whenReady } from "./pipe.ts";
 import { runStage } from "./stage.ts";
 import type { StageCaller } from "./stage.ts";
 
@@ -40,20 +41,12 @@ function broken(why: string): never {
   process.exit(1);
 }
 
-const cell = new Int32Array(new SharedArrayBuffer(4));
-
-/** Does a read or a write of a pipe. They block, unless something in Node
- * opened the pipe as a stream, which makes it say `EAGAIN` instead. */
+/** Does a read or a write of a pipe. */
 function io(step: () => number): number {
-  for (;;) {
-    try {
-      return step();
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EAGAIN") {
-        return broken(String(error));
-      }
-      Atomics.wait(cell, 0, 0, 1);
-    }
+  try {
+    return whenReady(step);
+  } catch (error) {
+    return broken(String(error));
   }
 }
 

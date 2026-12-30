@@ -26,9 +26,10 @@ use super::{HOST, NODE_ENGINE, NodeChild, OLD_NODE, command, no_node, publish};
 use crate::columns::{copied, put};
 
 /// The host's modules that the process loads.
-const MODULES: [&str; 4] = [
+const MODULES: [&str; 5] = [
     "package.json",
     "node-lifetime.js",
+    "pipe.js",
     "stage.js",
     "stage-node.js",
 ];

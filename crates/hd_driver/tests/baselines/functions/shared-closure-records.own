@@ -18,10 +18,10 @@ app/main/projected
   %12 = Drop [%6] : ()
   %13 = Drop [$1] : ()
   %14 = Coerce %11 [RefAsProvider -] : Base
-  %15 = Retain %14 Value #0 : ()
+  %15 = Retain %14 Value #0 start : ()
   %16 = Drop [%11] : ()
   %17 = Call app/main/needs_base[] (%0) : usize
-  %18 = Drop [%14] : ()
+  %18 = Drop [%14] start : ()
   %19 = Block %17 : usize
 == @build: release checked
 app/main/projected
@@ -42,9 +42,9 @@ app/main/projected
   %12 = Drop [%6] : ()
   %13 = Drop [$1] : ()
   %14 = Coerce %11 [RefAsProvider -] : Base
-  %15 = Retain %14 Value #0 : ()
+  %15 = Retain %14 Value #0 start : ()
   %16 = Drop [%11] : ()
   %17 = Call app/main/needs_base[] (%0) : usize
-  %18 = Drop [%14] : ()
+  %18 = Drop [%14] start : ()
   %19 = Block %17 : usize
   summary kept [] writes

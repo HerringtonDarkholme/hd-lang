@@ -8,8 +8,8 @@
 ## Cost: O(steps) a place, plus the leaves it loads or stores.
 use pkg.emit.cell
 use pkg.emit.code.{ABSOLUTE, F32, I32}
-use pkg.emit.count
-use pkg.emit.count.{ALL, Lies}
+use pkg.emit.count.Lies
+use pkg.emit.type_counts.ALL
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
 use pkg.emit.layout.{Flat, Leaf, Mem, Part, RECURSIVE, outermost}
@@ -17,7 +17,6 @@ use pkg.emit.op
 use pkg.emit.own.{
     again,
     because,
-    consume,
     count_locals,
     count_portion,
     count_value,
@@ -269,6 +268,13 @@ fn walk(em: &mut Em, start: At, t: u32, proj: &List[Proj]) -> Result[(At, u32), 
         k += 1
     .Ok((at, ty))
 
+## The type of the part at `proj` of a `t` value in memory, and its bytes
+## past the value's.
+pub fn part_lies(em: &mut Em, t: u32, proj: &List[Proj]) -> Result[(u32, u32), string]:
+    match walk(em, .Mem(NONE, 0), t, proj)?:
+        (.Mem(_, off), ty) => .Ok((ty, off))
+        _ => .Err("a part of memory in locals")
+
 ## Walks the first `upto` steps of instruction `i`'s place `p` from `from`, or
 ## from its root. Where the check of the access just loaded the pointer at a
 ## step, the walk resumes at its dereference.
@@ -477,13 +483,11 @@ pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
     let (t, part) = fold(em, target, &path)?
     m := memory(em, t)?
     ls := [for l in &m.leaves => em.code.local(l.val)]
-    moved := take(em, v, i)
+    _ := take(em, v, i)
     em.push(v)?
     em.set_all(&ls)
     if ls.is_empty():
         return .Ok(())
-    if !moved:
-        count_portion(em, &Lies.Locals(ls.clone()), t, ALL, true)?
     # The field lies within its object, so its offset cannot wrap: the accesses
     # take it, and no address of the field is made.
     leaves := [for l in &m.leaves => Leaf { ...*l, offset: l.offset + part.offset }]
@@ -522,13 +526,13 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
     let .Some(address) = slot else:
         to := [for k in part.first..part.first + part.count => (u32(k), vs[k])]
         if drops:
-            consume(em, v, i)?
+            _ := take(em, v, i)
         if releases:
             old := [for (_, class) in &to => em.code.local(class)]
             for k in 0..to.len():
                 em.code.global_get(.Storage(h, to[k]._0, to[k]._1))
                 em.code.set(old[k])
-            release_old(em, &Lies.Locals(old), t)?
+            release_old(em, i, &Lies.Locals(old), t)?
         em.push(v)?
         for k in 0..to.len():
             let (at, class) = to[to.len() - 1 - k]
@@ -541,7 +545,7 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
     whole := path.is_empty()
     old := if whole: [for l in &leaves => em.code.local(l.val)] else: []
     if drops:
-        consume(em, v, i)?
+        _ := take(em, v, i)
     if releases && whole:
         for k in 0..old.len():
             em.code.get(a)
@@ -550,10 +554,10 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
         if em.link.cx.is_block(t):
             indirect.adopt(em, old[0], t, false)?
     else if releases:
-        release_old(em, &Lies.Mem(a, part.offset, leaves.clone()), t)?
+        release_old(em, i, &Lies.Mem(a, part.offset, leaves.clone()), t)?
     store_src(em, a, part.offset, &leaves, &.Ref(v))?
     if releases && whole:
-        release_old(em, &Lies.Locals(old), t)?
+        release_old(em, i, &Lies.Locals(old), t)?
     .Ok(())
 
 ## Where the values of a place that a store writes lie: in Wasm locals, in
@@ -675,14 +679,14 @@ pub fn replace_late(
         if em.link.cx.is_block(t):
             indirect.adopt(em, old[0], t, false)?
     store_src(em, at, 0, leaves, src)?
-    if releases: release_old(em, &Lies.Locals(old.clone()), t) else: .Ok(())
+    if releases: release_old(em, i, &Lies.Locals(old.clone()), t) else: .Ok(())
 
 ## In a checked build, notes binding `h` of type `t` as one whose counts the
 ## audit at exit releases.
 pub fn note_stored(em: &mut Em, h: Hash128, t: u32, slot: &(Address?)) -> Result[void, string]:
     if !em.link.on(CHECKED):
         return .Ok(())
-    counted := em.counts.glue(&mut em.link.cx, &mut em.code, t)?
+    counted := em.counts.glue(&mut em.link.cx, &mut em.code.unit.shims, t)?
     match &counted:
         .None => return .Ok(())
         _ => pass
@@ -751,17 +755,13 @@ pub fn pointed(em: &mut Em, i: u32, p: u32) -> Result[void, string]:
             return .Ok(())
         from := Place { root: .Ptr(p), proj: [] }
         return found(em, i, &from, &.Mem(at, 0), em.ty_of(i))
-    consume(em, v, i)?
+    _ := take(em, v, i)
     store_src(em, at, 0, &m.leaves, &.Ref(v))
 
 ## `Ref` `i` of place word `w`: the place's address, or the trait value there.
 pub fn refer(em: &mut Em, i: u32, w: u32, word: u32) -> Result[void, string]:
     let .Some(p) = em.b.decode_place(w) else:
         return .Err("a malformed place")
-    if em.by_value.contains_key(&i):
-        # An argument by value lends its place's value, which its caller's
-        # frame keeps through the call.
-        return read(em, i, &p)
     if word & TAKES == 0:
         return address_of(em, i, &p)
     # A reference that is no cell's address took a count of its own, and

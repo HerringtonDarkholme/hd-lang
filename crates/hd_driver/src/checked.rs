@@ -39,7 +39,7 @@ impl Run<'_> {
         for (path, bytes) in bodies {
             // A checked body names no deep type by hash, so no rows come first.
             let bytes = [&[0; 4][..], bytes].concat();
-            let text = tir_view::text(names, &bytes, &[], &section);
+            let text = tir_view::text(names, &bytes, &[], &section, &|_| Vec::new());
             lock(&self.tir_text).insert(path, text);
         }
     }

@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use crate::tables::{Tables, Told};
-use crate::tir::SourceAt;
+use crate::tables::Tables;
+use crate::tir::{Body, SourceAt};
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, NodeIdx};
 
 use super::own::kept::KeptBody;
-use super::{Env, ProgramTables, Run};
+use super::{Env, ProgramTables, lock};
 
 pub(super) struct Instance {
     pub(super) item: DefId,
@@ -61,29 +61,29 @@ pub(super) struct Collected {
     /// after the first (`selfhost/src/mono/chunks.hd`).
     pub(super) cuts: Vec<u32>,
     /// Whether the instances' origins are those of an earlier build, whose code
-    /// may have moved since (`recollect.rs`).
+    /// may have moved since.
     pub(super) moved: bool,
 }
 
 impl Collected {
-    /// The distinct bodies that the instances run, by number; `None` where an item has none.
-    pub(super) fn bodies<'a>(
-        &'a self,
-        run: &'a Run<'_>,
-        p: &'a ProgramTables,
-    ) -> Option<Vec<&'a KeptBody>> {
-        let one = |of: &'a Runs| match &of.body {
-            Some(body) => Some(&**body),
-            None => run.body_of(p, self.instances[of.first].item),
-        };
-        self.bodies.iter().map(one).collect()
+    /// The distinct bodies that the instances run, by number; `None` where an
+    /// item has none.
+    pub(super) fn bodies(&self, p: &ProgramTables) -> Option<Vec<Arc<KeptBody>>> {
+        let owned = lock(&p.back.owned_items);
+        self.bodies
+            .iter()
+            .map(|of| match &of.body {
+                Some(body) => Some(Arc::clone(body)),
+                None => owned.get(&self.instances[of.first].item).cloned(),
+            })
+            .collect()
     }
 
-    /// The item whose own body instance `row` runs.
-    pub(super) fn own_body(&self, row: u32) -> Option<DefId> {
-        let of = self.instances.get(row as usize)?;
-        let body = self.bodies.get(of.body as usize)?;
-        body.body.is_none().then_some(of.item)
+    /// Whether body `idx` is its item's own body (rather than a held/generated
+    /// instance body), returning that item's `DefId`.
+    pub(super) fn own_body_item(&self, idx: usize) -> Option<DefId> {
+        let of = self.bodies.get(idx)?;
+        of.body.is_none().then_some(self.instances[of.first].item)
     }
 }
 
@@ -93,13 +93,11 @@ const MADE: u8 = 1;
 const HELD: u8 = 2;
 
 impl Env<'_> {
-    /// The program `r` holds, whose bodies the driver gave are `held`'s by
-    /// number, and how many bodies collection made and owned itself; `None`
-    /// when the words do not read.
+    /// The program `r` holds, whose held bodies are `held`'s by number, and
+    /// how many bodies collection made and owned itself.
     pub(super) fn read_collected(
         &self,
         r: &mut Reader<'_>,
-        told: &mut Told,
         held: &[Arc<KeptBody>],
     ) -> Option<(Collected, usize)> {
         let file = r.blob().to_vec();
@@ -134,14 +132,13 @@ impl Env<'_> {
             };
             bodies.push(Runs { first, body });
         }
-        // The bodies made there come last, in their order.
+        // Bodies collection made come last: deep rows (if any) then wire blob.
         for &k in &made {
-            bodies[k].body = Some(Arc::new(
-                (self
-                    .run
-                    .told_body(instances[bodies[k].first].item, r, told)?)
-                .into(),
-            ));
+            self.run.deep_put(r)?;
+            let wire = r.blob();
+            let item = instances[bodies[k].first].item;
+            let body = Body::of(item, wire)?;
+            bodies[k].body = Some(Arc::new(KeptBody::from(body)));
         }
         let out = Collected {
             file,

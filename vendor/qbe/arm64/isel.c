@@ -660,6 +660,16 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 		return;
 	}
 	fix1 = 1;
+	if (INRANGE(i.op, Ovshl8, Ovshr64) && isconbits(fn, i.arg[1], &n)) {
+		/* the instruction holds the count, which wraps */
+		n &= (8 << (i.op - Ovshl8) % 4) - 1;
+		if (n == 0) {
+			i.op = Ocopy;
+			i.arg[1] = R;
+		} else
+			i.arg[1] = getcon(n, fn);
+		fix1 = 0;
+	}
 	if (KBASE(i.cls) == 0) {
 		switch (i.op) {
 		case Oadd:
@@ -1186,6 +1196,56 @@ sink_cold_extsw(Fn *fn, int *dead_xblk)
 	}
 }
 
+/* a division that becomes a multiplication; isel does those by a power of two
+ * with a sign, some of them as a test of bits */
+static int
+divides(Fn *fn, Ins *i)
+{
+	int64_t d;
+
+	if (!isdivcon(fn, i))
+		return 0;
+	if (i->op == Oudiv || i->op == Ourem)
+		return 1;
+	isconbits(fn, i->arg[1], &d);
+	if (i->cls == Kw)
+		d = (int32_t)d;
+	return ((uint64_t)d & (0 - (uint64_t)d)) != (uint64_t)(d < 0 ? 0 - (uint64_t)d : (uint64_t)d);
+}
+
+/* Expands divisions by constants before GVN and GCM, as amd64_legal() does, so
+ * that a quotient and a remainder share the division, and constants leave
+ * loops. */
+int
+arm64_legal(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *ins;
+	uint n, nins, any;
+
+	any = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (divides(fn, i))
+				break;
+		if (i == &b->ins[b->nins])
+			continue;
+		any = 1;
+		ins = vnew(0, sizeof ins[0], PHeap);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (divides(fn, i)) {
+				divcon(fn, i, &ins, &nins);
+				ins[nins-1].to = i->to;
+			} else
+				addins(&ins, &nins, i);
+		idup(b, ins, nins);
+		vfree(ins);
+	}
+	return any;
+}
+
 void
 arm64_isel(Fn *fn)
 {
@@ -1374,20 +1434,38 @@ arm64_only_used_by_mul(Blk *b, Fn *fn, Ref r)
 	return nuse == (uint)fn->tmp[r.val].nuse;
 }
 
+static int
+arm64_innerfirst(const void *a, const void *b)
+{
+	const Blk *x = *(Blk *const *)a, *y = *(Blk *const *)b;
+
+	if (x->loop != y->loop)
+		return x->loop < y->loop ? 1 : -1;
+	return x->id < y->id ? -1 : x->id > y->id;
+}
+
 void
 arm64_hoist_consts(Fn *fn)
 {
-	Blk *b, *d, *p, **order;
+	Blk *b, *d, **order, **outer;
 	Ins *i, ins;
 	Con *c;
 	uint *nhoist_fp, *nhoist_int;
-	uint k, n, j, pos, bestloop;
+	uint k, n, j, pos;
 
 	if (fn->nblk == 0)
 		return;
 	nhoist_fp = alloc(fn->nblk * sizeof *nhoist_fp);
 	nhoist_int = alloc(fn->nblk * sizeof *nhoist_int);
 	order = alloc(fn->nblk * sizeof *order);
+	/* Nearest block that dominates b, or is b, in the fewest loops (O(V) RPO). */
+	outer = alloc(fn->nblk * sizeof *outer);
+	for (k = 0; k < fn->nblk; k++) {
+		b = fn->rpo[k];
+		outer[k] = b;
+		if (b->idom && outer[b->idom->id]->loop < b->loop)
+			outer[k] = outer[b->idom->id];
+	}
 	n = 0;
 	for (b = fn->start; b; b = b->link) {
 		b->hascall = 0;
@@ -1400,15 +1478,7 @@ arm64_hoist_consts(Fn *fn)
 		if (b->loop > 1)
 			order[n++] = b;
 	}
-	for (k = 1; k < n; k++) {
-		Blk *key = order[k];
-		j = k;
-		while (j > 0 && order[j - 1]->loop < key->loop) {
-			order[j] = order[j - 1];
-			j--;
-		}
-		order[j] = key;
-	}
+	qsort(order, n, sizeof order[0], arm64_innerfirst);
 	for (int pass = 0; pass < 2; pass++)
 	for (j = 0; j < n; j++) {
 		b = order[j];
@@ -1449,16 +1519,9 @@ arm64_hoist_consts(Fn *fn)
 						&& strncmp(sname + 1 + alen, "fp", 2) == 0);
 				}
 				if (is_pool) {
-					d = 0;
-					bestloop = (uint)b->loop;
-					for (p = b->idom; p; p = p->idom) {
-						if ((uint)p->loop < bestloop) {
-							bestloop = (uint)p->loop;
-							d = p;
-							if (bestloop == 1)
-								break;
-						}
-					}
+					d = outer[b->id];
+					if (d == b)
+						d = 0;
 					if (d) {
 						/* Reuse an already-hoisted identical .Lfp load in preheader d */
 						Ref existing = R;
@@ -1549,17 +1612,8 @@ arm64_hoist_consts(Fn *fn)
 				}
 			}
 
-			d = 0;
-			bestloop = (uint)b->loop;
-			for (p = b->idom; p; p = p->idom) {
-				if ((uint)p->loop < bestloop) {
-					bestloop = (uint)p->loop;
-					d = p;
-					if (bestloop == 1)
-						break;
-				}
-			}
-			if (!d)
+			d = outer[b->id];
+			if (d == b)
 				continue;
 			/* Reuse an already-hoisted identical CBits constant in preheader d */
 			{

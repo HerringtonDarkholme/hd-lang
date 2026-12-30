@@ -9,7 +9,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.emit.asking.asking
-use pkg.emit.count.{CELL_DROP, RETAIN}
+use pkg.emit.type_counts.{CELL_DROP, RETAIN}
 use pkg.emit.codec.{Coded, Out, new_in, new_out, read}
 use pkg.emit.emitter
 use pkg.emit.layout.too_large
@@ -135,6 +135,8 @@ fn read_bodies(r: &mut Reader, stores: bool) -> List[BodyFacts]:
             body.hash = .Some(r.hash())
             n := r.count()
             body.names = r.words(n)
+        if stores && r.u8() != 0:
+            body.own_body = .Some(r.hash())
         out.push(body)
     out
 
@@ -267,7 +269,7 @@ fn prepared(
         )
     else:
         .None
-    let mut units = job.units(host, inner, &build, file, &held)
+    let mut units = job.units(host, asker, inner, &build, file, &held)
 
     let mut insts: List[(u32, u32, u32)] = List::with_capacity(job.rows.len())
     for row in &job.rows:
@@ -480,6 +482,7 @@ impl Job:
         &mut self,
         host: *mut dyn Host,
         asker: *mut dyn Asker,
+        inner: *mut dyn Asker,
         build: &Build,
         file: *mut ProgramFile,
         held: &((List[Hash128], List[Hash128])?),
@@ -510,7 +513,9 @@ impl Job:
         verify := self.on(COMPARES)
         units(
             host,
-            fn(request): emitter.answer(request, asker),
+            .Some(asker),
+            self.settings.forget_reads,
+            fn(request): emitter.answer(request, inner),
             build.pool,
             build.paths,
             own,

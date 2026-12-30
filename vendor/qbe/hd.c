@@ -319,6 +319,77 @@ bitops(Fn *fn)
 		}
 }
 
+/* what r is a copy of */
+static Ref
+origin(Fn *fn, Ref r)
+{
+	Ins *i;
+
+	while (rtype(r) == RTmp && (i = fn->tmp[r.val].def)
+	&& i->op == Ocopy)
+		r = i->arg[0];
+	return r;
+}
+
+/* the definition of r, behind copies, if its op is one from o0 to o1 */
+static Ins *
+defby(Fn *fn, Ref r, int o0, int o1)
+{
+	Ins *i;
+
+	r = origin(fn, r);
+	if (rtype(r) != RTmp)
+		return 0;
+	i = fn->tmp[r.val].def;
+	return i && INRANGE(i->op, o0, o1) ? i : 0;
+}
+
+/* is each bit of vector r bit b? */
+static int
+allbits(Fn *fn, Ref r, int b)
+{
+	Con *c;
+	Ins *i;
+	int64_t v;
+
+	if ((i = defby(fn, r, Ovsplat8, Ovsplat64)))
+		return isconbits(fn, i->arg[0], &v) && v == -b;
+	r = origin(fn, r);
+	if (rtype(r) != RCon)
+		return 0;
+	c = &fn->con[r.val];
+	return c->type == CVec && c->bits.i == -b && c->hi == -b;
+}
+
+/* "is a bit set in the lanes that are not 0?" asks for a bit of the vector:
+ * vany(vxor(veq(x, 0), ones)) is vany(x). It comes before T.legal() expands
+ * the operations. LLVM and Cranelift do the same. */
+int
+anylane(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *x, *e;
+	int n, m, any;
+
+	any = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op != Ovany
+			|| !(x = defby(fn, i->arg[0], Ovxor, Ovxor)))
+				continue;
+			for (n=0; n<2; n++)
+				if (allbits(fn, x->arg[!n], 1)
+				&& (e = defby(fn, x->arg[n], Oveq8, Oveq64)))
+					for (m=0; m<2; m++)
+						if (allbits(fn, e->arg[!m], 0)) {
+							i->arg[0] = e->arg[m];
+							any = 1;
+							break;
+						}
+		}
+	return any;
+}
+
 static int
 grp(int op)
 {
@@ -499,6 +570,8 @@ without(float a, float b)
 	return a < 0 || b < 0 ? -1 : a < b ? 0 : a - b;
 }
 
+static void addphiarg(Phi *, Blk *, Ref);
+
 static void
 phifrom(Blk *s, Blk *from, Blk *to)
 {
@@ -635,6 +708,139 @@ switches(Fn *fn)
 	return any;
 }
 
+static int
+seldom(Blk *b)
+{
+	return b->jmp.type == Jhlt || b->cold || b->weight == 0;
+}
+
+/* puts the comparison r, from block home, before the jump of b, where isel can
+ * fuse the two; in home cmplast() does */
+static void
+tojump(Fn *fn, Blk *home, Blk *b, Ref r)
+{
+	Ins *i;
+	int x;
+
+	i = fn->tmp[r.val].def;
+	if (b != home && fn->tmp[r.val].bid == home->id
+	&& iscmp(i->op, &x, &x)) {
+		addins(&b->ins, &b->nins, i);
+		*i = (Ins){.op = Onop};
+	}
+}
+
+/* Gives the phis the pieces of the blocks that splitjumps() split: a piece
+ * follows its block and has its id, and each one that jumps to the phi takes
+ * the argument of the whole block. Reads each argument once, and the pieces of
+ * its block. */
+static void
+splitphis(Fn *fn, char *split)
+{
+	Blk *s, *b, *q;
+	Phi *p;
+	Ref r;
+	uint a, n;
+	int first;
+
+	for (s=fn->start; s; s=s->link)
+		for (p=s->phi; p; p=p->link)
+			for (a=0, n=p->narg; a<n; a++) {
+				b = p->blk[a];
+				if (!split[b->id])
+					continue;
+				r = p->arg[a];
+				first = 1;
+				for (q=b; q && q->id==b->id; q=q->link) {
+					if (q->s1 != s && q->s2 != s)
+						continue;
+					if (first)
+						p->blk[a] = q;
+					else
+						addphiarg(p, q, r);
+					first = 0;
+				}
+			}
+}
+
+/* A jump to a block that seldom runs, or never, for one of several reasons is
+ * a jump for each. A bounds check has two of them, "starts behind the end, or
+ * has no room there", which `a | b` makes values of, joins and tests, where
+ * the machine compares and jumps, and a jump that is not taken costs next to
+ * nothing. Two jumps that are hard to predict would cost more, so all others
+ * keep their joined test. LLVM splits such a jump as well. Linear: a split is
+ * O(1), and splitphis() then goes over the phis once for all of them.
+ *
+ * requires rpo and use, and breaks them if it returns 1 */
+static int
+splitjumps(Fn *fn)
+{
+	Blk *b, *c, *to, *home;
+	Ins *i;
+	Ref r[2];
+	uint n;
+	char *flag; /* 0 or 1, and nothing but one flag or jump reads it */
+	char *split; /* by a block's id: is it in pieces? */
+	int x, any;
+
+	flag = emalloc(fn->ntmp);
+	for (n=0; n<fn->nblk; n++)
+		for (b=fn->rpo[n], i=b->ins; i<&b->ins[b->nins]; i++)
+			if (rtype(i->to) == RTmp && fn->tmp[i->to.val].nuse == 1)
+				flag[i->to.val] = iscmp(i->op, &x, &x)
+					|| ((i->op == Oand || i->op == Oor)
+					&& rtype(i->arg[0]) == RTmp
+					&& rtype(i->arg[1]) == RTmp
+					&& flag[i->arg[0].val]
+					&& flag[i->arg[1].val]);
+	split = emalloc(fn->nblk);
+	any = 0;
+	home = fn->start;
+	for (b=fn->start; b; b=b->link) {
+		if (b->id != home->id)
+			home = b;
+		while (b->jmp.type == Jjnz && b->s1 != b->s2
+		&& rtype(b->jmp.arg) == RTmp && flag[b->jmp.arg.val]) {
+			i = fn->tmp[b->jmp.arg.val].def;
+			if (i->op != Oand && i->op != Oor)
+				break;
+			to = i->op == Oor ? b->s1 : b->s2;
+			if (!seldom(to))
+				break;
+			r[0] = i->arg[0];
+			r[1] = i->arg[1];
+			*i = (Ins){.op = Onop};
+			c = newblk();
+			c->name = b->name;
+			c->id = home->id; /* until fillcfg() */
+			c->loop = b->loop;
+			c->cold = b->cold;
+			c->weight = b->weight;
+			c->jmp = b->jmp;
+			c->jmp.arg = r[1];
+			c->s1 = b->s1;
+			c->s2 = b->s2;
+			c->link = b->link;
+			b->link = c;
+			fn->nblk++;
+			split[home->id] = 1;
+			b->jmp.arg = r[0];
+			if (to == b->s1)
+				b->s2 = c;
+			else
+				b->s1 = c;
+			tojump(fn, home, b, r[0]);
+			tojump(fn, home, c, r[1]);
+			any = 1;
+		}
+	}
+	if (any)
+		splitphis(fn, split);
+	free(split);
+	free(flag);
+	return any;
+}
+
 static int cmplast(Fn *);
 
 /* returns 0 if fn and its uses are as they were */
@@ -644,6 +850,10 @@ hdopt(Fn *fn)
 	if (T.gpr0 != 1)
 		return 0;
 	if (switches(fn)) {
+		fillcfg(fn);
+		filluse(fn);
+	}
+	if (splitjumps(fn)) {
 		fillcfg(fn);
 		filluse(fn);
 	}

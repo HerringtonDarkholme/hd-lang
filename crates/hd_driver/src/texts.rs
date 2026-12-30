@@ -77,6 +77,10 @@ impl<'a> Texts<'a> {
         self.changed.get().map(String::as_str)
     }
 
+    pub(crate) fn source_of(&self, m: usize) -> Option<(u16, &str)> {
+        self.sources.get(m).map(|(p, s)| (*p, s.as_str()))
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.cells.len()

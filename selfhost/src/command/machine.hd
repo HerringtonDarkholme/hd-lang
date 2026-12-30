@@ -195,8 +195,18 @@ pub struct FakeLauncher:
     ## What another `hd` does before it lets go of each lock file that is
     ## there; no lock file is there without it.
     pub holder: (fn!(string) -> void)? = .None
+    ## Lock paths that exist on disk (when `holder` is `.None`), and lock paths
+    ## currently held by another process (`try_lock!` returns `false`).
+    pub exists: fn!(string) -> bool = no_lock_file
+    pub busy: fn(string) -> bool = not_busy
     ## What the editor of the terminal says.
     pub prompted: fn(List[u8]) -> Result[List[u8], string] = no_compiler
+
+fn no_lock_file!(_path: string) -> bool:
+    false
+
+fn not_busy(_path: string) -> bool:
+    false
 
 fn nothing!(_job: List[u8]) -> void:
     pass
@@ -248,7 +258,11 @@ impl Launcher for FakeLauncher:
     fn existing_lock_file!(&mut self, path: string) -> Result[(*mut dyn LockFile)?, string]:
         match self.holder:
             .Some(holder) => .Ok(.Some(box(FakeLock { path, said: self.locks, holder })))
-            .None => .Ok(.None)
+            .None =>
+                if (self.exists)!(path):
+                    .Ok(.Some(box(FakeLock { path, said: self.locks, busy: (self.busy)(path) })))
+                else:
+                    .Ok(.None)
 
 fn nobody!(_path: string) -> void:
     pass
@@ -257,6 +271,7 @@ struct FakeLock:
     path: string
     said: *mut List[string]
     holder: fn!(string) -> void = nobody
+    busy: bool = false
 
 impl LockFile for FakeLock:
     fn lock!(&mut self, shared: bool) -> Result[void, string]:
@@ -265,6 +280,8 @@ impl LockFile for FakeLock:
         .Ok(())
 
     fn try_lock!(&mut self, shared: bool) -> Result[bool, string]:
+        if self.busy:
+            return .Ok(false)
         self.lock!(shared)?
         .Ok(true)
 

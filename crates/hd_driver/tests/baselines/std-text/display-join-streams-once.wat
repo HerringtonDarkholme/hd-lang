@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl TextSink for StringBuilder.append_signed" (func $"impl TextSink for StringBuilder.append_signed" (param i32 i64)))
+  (import "fixture" "impl TextSink for TextBuffer.append_signed" (func $"impl TextSink for TextBuffer.append_signed" (param i32 i64)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
@@ -117,7 +117,7 @@
         local.get $t4
         i32.load $heap
         i64.extend_i32_s
-        call $"impl TextSink for StringBuilder.append_signed"
+        call $"impl TextSink for TextBuffer.append_signed"
         br 0
       end
     end

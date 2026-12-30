@@ -954,7 +954,7 @@ pub fn main() -> void $ Console:
 >   %198 = Block - : Ptr[Field]
 >   %199 = Scope %198 [] : Ptr[Field]
 >   %200 = Read copy [$0] : Field
->   %201 = Retain %200 Value #0 : ()
+>   %201 = Retain %200 Value #0 start : ()
 >   %202 = Store [ptr %199] %200 : ()
 >   %203 = Release %202 Operation #3 : ()
 >   %204 = Read copy [$44] : usize

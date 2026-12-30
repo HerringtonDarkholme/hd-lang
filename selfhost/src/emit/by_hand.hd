@@ -17,8 +17,8 @@ tests:
         # Which leaves the function its instructions.
         em.link.options = OPEN_WORLD
         let mut pool = em.link.cx.pool
-        em.lend_body(1, make(&mut *pool))
-        match em.instance(Inst::of_body("by_hand", 1, ret), .None):
+        body := make(&mut *pool)
+        match em.made(Inst::of_body("by_hand", 1, ret), body):
             .Ok(unit) => [for x in &unit.main.body => x.text()]
             .Err(why) => panic(why)
 

@@ -28,7 +28,7 @@
   (import "fixture" "owner" (global $owner (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 67 funcref))
+  (import "fixture" "table0" (table $table0 66 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t3 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     local.get $env
@@ -231,7 +231,7 @@
             i32.const 8
             i32.add
             local.tee $provider0.vtable
-            i32.const 47
+            i32.const 46
             i32.store $heap
             local.get $provider0.vtable
             local.get $t1
@@ -313,7 +313,24 @@
             i32.store $heap offset=16
             local.get $t1
             i32.load $heap offset=16
-            call $retain
+            local.tee $t5
+            i32.const 0
+            local.set $t6
+            if
+              local.get $t5
+              i32.const 8
+              i32.sub
+              local.tee $t5
+              i32.load $heap
+              local.tee $t6
+              if
+                local.get $t5
+                local.get $t6
+                i32.const 1
+                i32.add
+                i32.store $heap
+              end
+            end
             local.get $t11
             call $rt:release_ref
             i32.const 0
@@ -466,7 +483,7 @@
           end
           local.get $t1
           i32.load $heap offset=16
-          call $rt:release_ref
+          call $rt:release_known
           i32.const 0
           local.set $provider0
           local.get $t1

@@ -8,6 +8,7 @@
 use std.collections.{List, Map}
 use std.core.{Copy}
 pub use std.core.{bytes_len, bytes_mismatch, char_scalar}
+use std.rt.alloc.small_class_of
 use std.rt.hint.inline
 use std.rt.memory.{
     Buffer,
@@ -19,6 +20,7 @@ use std.rt.memory.{
     load_u32,
     new_string,
     new_string_after,
+    store_u32,
     string_bytes,
     store_u8,
 }
@@ -140,6 +142,9 @@ impl ByteBuffer for TextBuffer:
     fn take_text(&mut self) -> string:
         size := self.len
         self.len = 0
+        cap := self.buffer.capacity()
+        if size > 0 && cap <= 120:
+            store_u32(self.buffer.at(0).address - 4, u32(small_class_of(cap + 8) << 25))
         string_from_buffer(self.buffer.take(), size)
 
     fn copy_text(&self) -> string:
@@ -238,10 +243,11 @@ impl TextRoom:
     @inline(.Always)
     pub fn spare(&mut self, additional: usize) -> Ptr[u8]:
         capacity := bytes_len(self.room)
-        address := string_bytes(self.room).address
+        let mut address = string_bytes(self.room).address
         if capacity == 0 || additional > capacity - self.len || load_u32(address - 8) != 1:
             self.grow(additional)
-        Ptr::[u8] { address: string_bytes(self.room).address + self.len }
+            address = string_bytes(self.room).address
+        Ptr::[u8] { address: address + self.len }
 
     @inline(.Never)
     fn grow(&mut self, additional: usize) -> void:

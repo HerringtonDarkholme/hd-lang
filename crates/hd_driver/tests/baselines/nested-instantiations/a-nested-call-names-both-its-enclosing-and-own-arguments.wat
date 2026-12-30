@@ -4,7 +4,7 @@
   (import "fixture" "table0" (table $table0 7 funcref))
   (func $"siblings#1[string]" (param $env i32) (param $b.0 i32) (param $b.1 i32) (param $ctx i32) (result i32 i32)
     ;; 9 |         inner(+2, b)
-    i32.const 724 ;; &vtable[siblings#2]
+    i32.const 524 ;; &vtable[siblings#2]
     local.tee $env
     i32.const 2
     local.get $b.0

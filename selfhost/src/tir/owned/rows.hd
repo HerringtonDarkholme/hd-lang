@@ -8,6 +8,8 @@ use pkg.own.forwards.{forwarding_reads, rc_sources}
 use pkg.own.shape.borrowed_alias
 use pkg.tir.body.{BARE_LOCAL, Body, CHOICE_BOUND, READ_BORROW, READ_MOVE, READ_USE, S_GENERIC, word}
 use pkg.tir.exits.cancel_block
+use pkg.tir.relations.relations
+use pkg.tir.text_tests.{tested, text_tests}
 use pkg.tir.retype.record_type_words
 use pkg.tir.tag.{BLOCK, BREAK, CALL, CALL_VALUE, DEFER, FLAG_CLEAR, FLAG_SET, READ, RETURN, SCOPE}
 use pkg.tir.topo.{Topology, is_await, view}
@@ -169,6 +171,10 @@ pub fn wrappers(b: &Body, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
         call := b.tags.get(usize(c)).is_some_and(fn(t): t == CALL || t == CALL_VALUE)
         if !call || k > 0 && b.tail_calls[k - 1] >= c:
             bad(errs, 23, c, "a tail-call row that is no call, or unsorted")
+    if !b.relations.is_empty() && b.relations != relations(b, fn(c): cx.compares(c)):
+        bad(errs, 23, NONE, "relations that are not what the decisions on its comparisons ask")
+    if !b.text_tests.is_empty() && b.text_tests != text_tests(b):
+        bad(errs, 23, NONE, "text tests that are not what the chains on its strings share")
     # The `Break`s to each block.
     let mut breaks: List[u32] = List::filled(b.len(), 0)
     for i in 0..b.len():
@@ -348,3 +354,20 @@ tests:
         refuse(of_wrappers(&b), "a tail-call row")
         b.tail_calls = [word(b.len()) - 1]
         refuse(of_wrappers(&b), "a tail-call row")
+
+    it("the rows of text tests are what the chains on the string share"):
+        let mut b = tested(3, false, false)
+        b.text_tests = text_tests(&b)
+        assert_equal(b.text_tests.len(), 2)
+        accept(of_wrappers(&b))
+        let mut other = b.clone()
+        other.text_tests[1]._1 = b.text_tests[1]._0
+        refuse(of_wrappers(&other), "text tests that are not")
+        let mut less = b.clone()
+        less.text_tests.truncate(1)
+        refuse(of_wrappers(&less), "text tests that are not")
+
+    it("the relations of a comparison are what its decisions ask"):
+        let mut b = tested(1, false, false)
+        b.relations = [(0, 1)]
+        refuse(of_wrappers(&b), "relations that are not")

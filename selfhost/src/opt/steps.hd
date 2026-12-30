@@ -166,20 +166,22 @@ pub let SELECT: usize = 33
 pub let VERIFY_OWNED: usize = 34
 ## The exit set as statements.
 pub let ELABORATE: usize = 35
+## Matches' decisions as the switches and tag maps a backend translates.
+pub let DECISIONS: usize = 36
 ## Vector values legalized for the target.
-pub let SIMD_LEGALIZE: usize = 36
+pub let SIMD_LEGALIZE: usize = 37
 ## Calls lowered as tail calls.
-pub let TAIL_CALLS: usize = 37
+pub let TAIL_CALLS: usize = 38
 ## The owned verifier on the elaborated form.
-pub let VERIFY_ELABORATED: usize = 38
+pub let VERIFY_ELABORATED: usize = 39
 ## The body passes' plans (`pipeline.plan`).
-pub let PLAN: usize = 39
+pub let PLAN: usize = 40
 ## Fact lookups proved and folded.
-pub let FACT_PROOFS: usize = 40
+pub let FACT_PROOFS: usize = 41
 ## Small read-only reference arguments passed by value.
-pub let ARG_PROMOTE: usize = 41
+pub let ARG_PROMOTE: usize = 42
 ## Emission, with its optimized forms and its arithmetic.
-pub let EMIT: usize = 42
+pub let EMIT: usize = 43
 
 ## Every step, in the order a body meets them.
 pub let STEPS: List[StepInfo] = [
@@ -339,6 +341,7 @@ pub let STEPS: List[StepInfo] = [
     },
     StepInfo { name: "VerifyOwned", origin: O_OWN, gate: [.Verify], reads: [], dirty: .Always },
     StepInfo { name: "Elaborate", origin: O_OWN, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "Decisions", origin: O_OWN, gate: [], reads: [], dirty: .Always },
     StepInfo { name: "SimdLegalize", origin: O_OWN, gate: [], reads: [], dirty: .All(H_VECTORS) },
     StepInfo {
         name: "TailCalls",

@@ -2,7 +2,6 @@
 == @build: dev
 std/console/println#0 [string]
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 app/main/tick#adapter
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
@@ -16,7 +15,6 @@ std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.bytes/write_signed_sized#0
-std/rt.cycle/keep#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
@@ -27,10 +25,12 @@ std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/sweep#0
 app/main/quiet#adapter
+std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/twice#0 [{open row}]
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/rt.alloc/start#0
@@ -41,7 +41,9 @@ std/rt.cycle/collection_due#0
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
 app/main/shout#adapter
+std/rt.alloc/alloc_large#0
 std/rt.alloc/allocation_pages#0
+std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.bytes/write_unsigned_sized#0
@@ -88,20 +90,21 @@ std/rt.alloc/init_classes#0
 app/main/tick#0
 std/rt.alloc/grown#0
 std/rt.alloc/alloc_class#0
-std/rt.alloc/release_acyclic#0
-std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/move_table#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.alloc/alloc_large#0
+std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 app/main/tick#0
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:new/class-1

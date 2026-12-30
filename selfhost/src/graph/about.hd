@@ -68,6 +68,15 @@ use pkg.resolve.iface.{finish, tagged}
 use pkg.resolve.use_roots.DevDep
 use pkg.types.wire.{Reader, reader}
 
+## Goal wire tags written by `crates/hd_driver/src/front/wire.rs` and read by `read_goal`.
+pub let GOAL_PROGRAM: u8 = 0
+pub let GOAL_ENGINE: u8 = 1
+pub let GOAL_FIXTURE: u8 = 2
+pub let GOAL_TESTS: u8 = 3
+pub let GOAL_CHECK_TESTS: u8 = 4
+pub let GOAL_CHECK: u8 = 5
+pub let GOAL_INPUT: u8 = 6
+
 # What the run makes.
 @derive(Eq, Debug)
 enum Goal:
@@ -97,14 +106,20 @@ let ENGINE_MODULE: string = "std.testing.engine"
 fn read_goal(r: &mut Reader) -> Goal:
     what := r.u8()
     names := texts(r)
-    match what:
-        0 => .Program(names.get(0).unwrap_or(""))
-        1 => .Engine
-        2 => .Fixture(names)
-        3 => .Tests
-        4 => .CheckTests
-        5 => .Check
-        _ => .Input
+    if what == GOAL_PROGRAM:
+        .Program(names.get(0).unwrap_or(""))
+    else if what == GOAL_ENGINE:
+        .Engine
+    else if what == GOAL_FIXTURE:
+        .Fixture(names)
+    else if what == GOAL_TESTS:
+        .Tests
+    else if what == GOAL_CHECK_TESTS:
+        .CheckTests
+    else if what == GOAL_CHECK:
+        .Check
+    else:
+        .Input
 
 fn texts(r: &mut Reader) -> List[string]:
     [for _ in 0..r.count() => r.str()]

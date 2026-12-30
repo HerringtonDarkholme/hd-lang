@@ -6,7 +6,7 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
-  (import "fixture" "impl TextSink for StringBuilder.append_signed" (func $"impl TextSink for StringBuilder.append_signed" (param i32 i64)))
+  (import "fixture" "impl TextSink for TextBuffer.append_signed" (func $"impl TextSink for TextBuffer.append_signed" (param i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -16,13 +16,13 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 30 |     println(s.show("e"))
-    i32.const 728 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
-    i32.const 745 ;; &"q"
+    i32.const 528 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
+    i32.const 545 ;; &"q"
     i32.const 1
     ;; 29 |     s := Shelf { item: +7 }
     i32.const 7
     ;; 30 |     println(s.show("e"))
-    i32.const 744 ;; &"e"
+    i32.const 544 ;; &"e"
     i32.const 1
     i32.const 0
     call $"impl[T < Display & 'static & Copy] Shelf[T].show#1[i32, string, string]"
@@ -43,8 +43,8 @@
   )
   (func $"impl[T < Display & 'static & Copy] Shelf[T].show[i32, string]" (param $self i32) (param $extra.0 i32) (param $extra.1 i32) (result i32 i32)
     ;; 26 |         both("q", self.item, extra)
-    i32.const 728 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
-    i32.const 745 ;; &"q"
+    i32.const 528 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
+    i32.const 545 ;; &"q"
     i32.const 1
     local.get $self
     local.get $extra.0
@@ -194,7 +194,7 @@
     local.get $capacity
     i32.load $heap
     i64.extend_i32_s
-    call $"impl TextSink for StringBuilder.append_signed"
+    call $"impl TextSink for TextBuffer.append_signed"
     local.get $u
     call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $capacity
@@ -464,7 +464,7 @@
         call $rt:release_known
       end
     end
-    i32.const 740 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#2]
+    i32.const 540 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#2]
     i32.const 9
     local.get $v.0
     local.get $v.1
@@ -621,7 +621,7 @@
     local.get $t0
     i32.load $heap
     i64.extend_i32_s
-    call $"impl TextSink for StringBuilder.append_signed"
+    call $"impl TextSink for TextBuffer.append_signed"
     local.get $v
     call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $t0

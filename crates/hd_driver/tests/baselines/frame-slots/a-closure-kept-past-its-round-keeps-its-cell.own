@@ -95,8 +95,8 @@ fn kept(n: i32) -> i32:
 >   %65 = Read copy [$4] : i32
 >   %67 = Store [$5] %65 : ()
 >   %68 = Release %67 Operation #3 : ()
+>   %69 = Retain %77 Entry local $5 #0 : ()
         step := fn() -> i32:
->   %69 = Retain %77 Entry captures #0 : ()
 >   %76 = Drop [$5] : ()
 >   %77 = Block %74 : i32
 >   %78 = Closure #2 : closure fn() -> i32

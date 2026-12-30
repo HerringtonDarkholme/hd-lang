@@ -37,9 +37,9 @@ fn pick(b: Box, f: fn() -> usize, k: usize) -> usize:
 fn use(b: Box) -> usize:
 > app/main/use
 >   local $0 b: Box [param read captured]
+>   %0 = Retain %4 Entry local $0 #0 : ()
 >   %1 = Retain %15 Entry local $0 #0 : ()
     pick(b, fn() -> usize: b.n, b.items.len())
->   %0 = Retain %4 Entry captures #0 : ()
 >   %2 = Read copy [$0 .n] : usize
 >   %3 = Drop [$0] : ()
 >   %4 = Block %2 : usize

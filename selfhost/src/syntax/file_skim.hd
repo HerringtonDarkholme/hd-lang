@@ -18,7 +18,7 @@ use pkg.syntax.token.{AT, BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN,
 ## The skim of the file `text`, whose tokens are `lexed`, in the form that
 ## `pkg.modules.skims.read_skim` takes, and that std's manifest and a set's record
 ## keep. It starts with what the compiler alone reads of it, as a blob
-## (`TextFacts::read` of `crates/hd_driver/src/skims.rs`): the tables of its
+## (read in `crates/hd_driver/src/front/wire.rs`): the tables of its
 ## lines, which grow with the text, so that no stage reads them. The hash of the
 ## text and its length, which both read, follow the blob.
 pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:

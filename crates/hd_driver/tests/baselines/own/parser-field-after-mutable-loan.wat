@@ -317,95 +317,93 @@
     block
       block
         block
-          block
-            local.get $text.0
-            local.get $text.1
-            i32.const 0
-            local.get $text.1
-            call $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]"
-            local.set $text.0
-            local.set $text.1
-            local.set $root
-            local.get $t0
-            i64.const 0
-            i64.store $heap
-            local.get $t0
-            i32.const 8
-            i32.add
-            local.tee $parser
-            local.get $root
-            i32.store $heap
-            local.get $parser
-            local.get $text.1
-            i32.store $heap offset=4
-            local.get $parser
-            local.get $text.0
-            i32.store $heap offset=8
-            local.get $parser
-            i32.const 0
-            i32.store $heap offset=12
-    ;; 29 |     root := parser.expression()?
-            local.get $parser
-            call $"impl Parser.expression"
-            local.set $text.0
-            local.tee $text.1
-            br_if 1
-            local.get $text.0
-            local.set $root
-    ;; 30 |     parser.whitespace()
-            local.get $parser
-            call $"impl Parser.whitespace"
-    ;; 31 |     if parser.at != parser.chars.len():
-            local.get $parser
-            i32.load $heap offset=12
-            local.set $text.0
-            local.get $parser
-            i32.load $heap offset=8
-            local.set $text.1
-            local.get $parser
-            if
-              local.get $parser
-              call $"impl[T] Drop for Buffer[T].drop[char]"
-            end
-            local.get $text.0
-            local.get $text.1
-            i32.ne
-            if
-    ;; 32 |         return .Err("trailing input")
-              i32.const 454 ;; &"trailing input"
-              i32.const 14
-              local.set $text.0
-              local.set $text.1
-              br 1
-    ;; 31 |     if parser.at != parser.chars.len():
-            end
-    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
-            i32.const 0
-    ;; 33 |     .Ok(root)
-            local.get $root
-    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
-            local.set $text.0
-            local.set $text.1
-            br 3
-          end
+          local.get $text.0
+          local.get $text.1
+          i32.const 0
+          local.get $text.1
+          call $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]"
+          local.set $text.0
+          local.set $text.1
+          local.set $root
+          local.get $t0
+          i64.const 0
+          i64.store $heap
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.tee $parser
           local.get $root
+          i32.store $heap
+          local.get $parser
+          local.get $text.1
+          i32.store $heap offset=4
+          local.get $parser
+          local.get $text.0
+          i32.store $heap offset=8
+          local.get $parser
+          i32.const 0
+          i32.store $heap offset=12
+    ;; 29 |     root := parser.expression()?
+          local.get $parser
+          call $"impl Parser.expression"
+          local.set $text.0
+          local.tee $text.1
+          br_if 1
+          local.get $text.0
+          local.set $root
+    ;; 30 |     parser.whitespace()
+          local.get $parser
+          call $"impl Parser.whitespace"
+    ;; 31 |     if parser.at != parser.chars.len():
+          local.get $parser
+          i32.load $heap offset=12
+          local.set $text.0
+          local.get $parser
+          i32.load $heap offset=8
+          local.set $text.1
+          local.get $parser
+          if
+            local.get $parser
+            call $"impl[T] Drop for Buffer[T].drop[char]"
+          end
+          local.get $text.0
+          local.get $text.1
+          i32.ne
+          if
+    ;; 32 |         return .Err("trailing input")
+            i32.const 454 ;; &"trailing input"
+            i32.const 14
+            local.set $text.0
+            local.set $text.1
+            br 1
+    ;; 31 |     if parser.at != parser.chars.len():
+          end
+    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
+          i32.const 0
+    ;; 33 |     .Ok(root)
+          local.get $root
+    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
+          local.set $text.0
+          local.set $text.1
+          br 2
+        end
+        local.get $root
+        if
+          local.get $root
+          i32.const 8
+          i32.sub
+          i32.load $heap
           if
             local.get $root
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $root
-              call $rt:release_known
-            end
+            call $rt:release_known
           end
-          br 1
         end
+        br 1
+      end
+      local.get $parser
+      if
         local.get $parser
-        if
-          local.get $parser
-          call $"impl[T] Drop for Buffer[T].drop[char]"
-        end
+        call $"impl[T] Drop for Buffer[T].drop[char]"
       end
     end
     local.get $text.1

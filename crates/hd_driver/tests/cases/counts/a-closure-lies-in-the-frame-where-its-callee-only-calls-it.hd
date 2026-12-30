@@ -1,0 +1,52 @@
+# @dump: own wat stdout
+# @build: v8 release
+# expected: `lent` makes no object: `call` only calls its closure, through a copy too, so both closures lie in the frame. The callees of `kept` return, store, wrap or capture theirs, so each closure there is an object on the heap that outlives its call.
+use std.meta.inline
+
+struct Holder:
+    f: fn(i32) -> i32
+
+@inline(.Never)
+fn call(f: fn(i32) -> i32, x: i32) -> i32:
+    g := f
+    g(x) + f(x + 1)
+
+@inline(.Never)
+fn give(f: fn(i32) -> i32) -> (fn(i32) -> i32):
+    g := f
+    g
+
+@inline(.Never)
+fn hold(f: fn(i32) -> i32) -> Holder:
+    Holder { f }
+
+@inline(.Never)
+fn put(into: &mut List[fn(i32) -> i32], f: fn(i32) -> i32) -> void:
+    into.push(f)
+
+@inline(.Never)
+fn wrap(f: fn(i32) -> i32) -> (fn(i32) -> i32):
+    fn(n: i32): f(n) + 1
+
+@inline(.Never)
+fn lent(n: i32) -> i32:
+    g := fn(x: i32): x + n
+    call(g, 1) + call(fn(x: i32): x * n, 7)
+
+@inline(.Never)
+fn kept(n: i32) -> List[fn(i32) -> i32]:
+    let mut out: List[fn(i32) -> i32] = []
+    out.push(give(fn(x: i32): x + n))
+    out.push(hold(fn(x: i32): x * n).f)
+    put(&mut out, fn(x: i32): x - n)
+    out.push(wrap(fn(x: i32): x * x + n))
+    out
+
+pub fn main() -> void $ Console:
+    println(lent(3))
+    fs := kept(5)
+    # Takes what a closure freed too early would leave.
+    others := kept(9)
+    for f in &fs:
+        println(f(10))
+    println(others.len())

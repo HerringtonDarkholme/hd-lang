@@ -101,16 +101,16 @@
       local.get $t4
       i32.wrap_i64
       local.set $t1
-      local.get $t0
       i32.const 8
       i32.const 0
       call $rt:new/class-1
       local.tee $t2
-      i32.const 32
+      i32.const 31
       i32.store $heap
       local.get $t2
       local.get $t1
       i32.store $heap offset=4
+      local.get $t0
       local.get $t2
       call $"impl MemoryOpenState #4.edit"
       block

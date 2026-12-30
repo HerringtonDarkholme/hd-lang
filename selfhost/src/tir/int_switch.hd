@@ -1,0 +1,34 @@
+## When the cases of a `SwitchInt` fill a table: what the pass that makes one
+## of an equality chain (`pkg.opt.equal_chains`) and the backend that branches
+## on it agree on, as LLVM's `SimplifyCFG` and its lowering share
+## `isSuitableForJumpTable`.
+use std.testing.{assert, assert_equal}
+use pkg.types.pool.{CHAR, I32, U64, is_unsigned}
+
+# The least share, in percent, of a table's entries that are cases. A
+# compare costs about eight bytes of Wasm and of machine code per case, an
+# entry one byte of Wasm and four of a table of machine code, so a table of at
+# least 40% cases is no larger than the chain on either side: LLVM's
+# optimize-for-size density. Speed does not depend on it: 64 cases at 14%
+# ran as fast as 64 dense ones.
+let DENSITY: usize = 40
+
+## The constant `bits` of integer primitive `p`, extended to 64 bits as a
+## constant's are, as an unsigned number that orders as the integer does.
+pub fn ordinal(p: u8, bits: u64) -> u64:
+    if is_unsigned(p) || p == CHAR: bits else: bits ^ 0x8000_0000_0000_0000
+
+## Whether `count` cases whose ordinals lie in `least..=most` fill a table.
+pub fn dense(count: usize, least: u64, most: u64) -> bool:
+    most - least < u64(count * 100 / DENSITY)
+
+tests:
+    it("orders constants as their type does"):
+        assert(ordinal(I32, 0xFFFF_FFFF_FFFF_FFFF) < ordinal(I32, 0))
+        assert_equal(ordinal(I32, 3) - ordinal(I32, 0xFFFF_FFFF_FFFF_FFFE), 5)
+        assert(ordinal(U64, 0xFFFF_FFFF_FFFF_FFFF) > ordinal(U64, 0))
+
+    it("counts the entries that no case takes"):
+        assert(dense(40, 100, 199))
+        assert(!dense(40, 100, 200))
+        assert(!dense(2, 0, 0xFFFF_FFFF_FFFF_FFFF))

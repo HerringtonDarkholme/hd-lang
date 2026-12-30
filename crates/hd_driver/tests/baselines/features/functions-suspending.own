@@ -107,6 +107,7 @@ fn closure_bang!(key: string) -> usize:
 >   local $0 key: string [param read captured]
 >   %0 = Retain %19 Cold local $0 #0 : ()
 >   %1 = Retain %19 Entry local $0 #0 : ()
+>   %6 = Retain %13 Entry local $0 #0 : ()
     run_twice!():
 >   %7 = Release %19 FrameDrop child #2 : ()
 >   %16 = Await app/main/run_twice[] (%14) : usize
@@ -118,7 +119,6 @@ fn closure_bang!(key: string) -> usize:
 >   %3 = Retain %13 Materialize row #0 : ()
 >   %4 = Release %13 FrameDrop row #2 : ()
 >   %5 = Retain %13 Cold captures #0 : ()
->   %6 = Retain %13 Entry captures #0 : ()
 >   %8 = Release %13 FrameDrop child #2 : ()
 >   %9 = Read move [$0] : string
 >   %10 = Intrinsic Empty [] : ()

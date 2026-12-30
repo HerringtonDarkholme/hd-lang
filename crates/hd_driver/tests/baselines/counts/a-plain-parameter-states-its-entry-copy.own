@@ -70,10 +70,10 @@ fn same[T](value: T) -> T:
 @cold
 > app/main/keep
 >   local $0 value: T [param read captured]
+>   %0 = Retain %4 Entry local $0 #0 : ()
 >   %1 = Retain %8 Entry local $0 #0 : ()
 fn keep[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
->   %0 = Retain %4 Entry captures #0 : ()
 >   %2 = Read move [$0] : T
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Block %2 : T

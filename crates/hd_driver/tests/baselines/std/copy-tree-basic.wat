@@ -5,7 +5,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 95 funcref))
+  (import "fixture" "table0" (table $table0 94 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $self.2'1 i32) (local $self.1'1 i32) (local $self.0'1 i32) (local $self.1'2 i32) (local $self.0'2 i32) (local $message.1 i32) (local $t0 i32) (local $message.0 i32) (local $self.1'3 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; ...
     block
@@ -154,7 +154,7 @@
                 i32.const 9
                 local.get $provider0.vtable
                 i32.const 7052 ;; &vtable[rt:dyn_slot]
-                i32.const 79
+                i32.const 78
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -179,7 +179,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 94 funcref))
+  (import "fixture" "table0" (table $table0 93 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $self.2'1 i32) (local $self.1'1 i32) (local $self.0'1 i32) (local $self.1'2 i32) (local $self.0'2 i32) (local $message.1 i32) (local $t0 i32) (local $message.0 i32) (local $self.1'3 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; ...
     block
@@ -328,7 +328,7 @@
                 i32.const 9
                 local.get $provider0.vtable
                 i32.const 7488 ;; &vtable[rt:dyn_slot]
-                i32.const 79
+                i32.const 78
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -354,7 +354,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 38 funcref))
+  (import "fixture" "table0" (table $table0 37 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1'1 i32) (local $value.1'2 i32) (local $value.0 i32) (local $error i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")

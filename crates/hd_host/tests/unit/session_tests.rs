@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use hd_base::wire::Reader;
-use hd_run::journal::{End, Value, read_end, read_handles, read_reply};
+use hd_run::durable::{NoHost, op};
+use hd_run::journal::{End, read_handles, tag};
 use hd_run::{HostSetup, Outcome};
 
 use hd_host::internals::Shared;
@@ -21,6 +22,26 @@ use hd_stages_native::Stages;
 
 #[path = "session_parity_tests.rs"]
 mod parity;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Value {
+    Void,
+    Int(i64),
+    F64(u64),
+    Pair(i32, i32),
+}
+
+fn read_reply(r: &mut Reader<'_>) -> (Value, Option<Vec<u8>>) {
+    let value = match r.u8() {
+        tag::VAL_VOID => Value::Void,
+        tag::VAL_INT => Value::Int(r.u64().cast_signed()),
+        tag::VAL_F64 => Value::F64(r.u64()),
+        tag::VAL_PAIR => Value::Pair(r.u32().cast_signed(), r.u32().cast_signed()),
+        other => panic!("unknown value tag {other}"),
+    };
+    let result = (r.u8() == 1).then(|| r.blob().to_vec());
+    (value, result)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Request {
@@ -89,18 +110,16 @@ pub(crate) fn durable_stage() -> Box<dyn hd_stages::Front> {
     stages.tool(Program::Durable).expect("durable stage")
 }
 
-/// Decodes a REPL journal through `durable` stage job 30, using `hd_run::journal`'s
-/// own wire readers.
+/// Decodes a REPL journal through `durable` stage job `op::SESSION_DECODE`.
 pub(crate) fn decode_journal(bytes: &[u8]) -> (usize, Vec<(u32, Event)>) {
-    const SESSION_DECODE: u8 = 30;
-    let stage = hd_stages::durable::session::backend(durable_stage());
+    let stage = hd_stages::durable::session(durable_stage());
     let mut job = Vec::with_capacity(1 + bytes.len());
-    job.push(SESSION_DECODE);
+    job.push(op::SESSION_DECODE);
     job.extend_from_slice(bytes);
     let reply = stage
         .lock()
         .unwrap()
-        .ask(job)
+        .ask(job, &mut NoHost)
         .expect("session decode job runs");
     let mut r = Reader::new(&reply);
     assert_eq!(r.u8(), 1, "decode failed: {}", r.str());
@@ -157,7 +176,7 @@ pub(crate) fn decode_journal(bytes: &[u8]) -> (usize, Vec<(u32, Event)>) {
             },
             6 => Event::Abort { handle: r.u32() },
             7 => Event::Cancel { poll: r.u64() },
-            _ => Event::End(read_end(&mut r)),
+            _ => Event::End(End::read(&mut r).expect("end")),
         };
         events.push((framed_len, event));
     }
@@ -194,7 +213,7 @@ pub(crate) fn with_session(body: impl FnOnce(&mut NativeSession, &Streams) + Sen
                     args: Vec::new(),
                     program: String::new(),
                 };
-                let journal = hd_stages::durable::session::backend(durable_stage());
+                let journal = hd_stages::durable::session(durable_stage());
                 let mut session = engine.session(&setup, io, journal).expect("session");
                 // Tear down the session normally before resuming a failed
                 // assertion on the test thread, rather than unwinding through

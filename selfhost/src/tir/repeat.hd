@@ -46,6 +46,7 @@ pub fn regions(b: &Body) -> Regions:
         && b.exit_tree.is_empty()
         && b.exits.is_empty()
         && b.exit_empty.is_empty()
+        && b.takes.is_empty()
     )
     Regions { group, side, checked }
 

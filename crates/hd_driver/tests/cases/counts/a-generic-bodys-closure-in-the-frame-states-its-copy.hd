@@ -1,0 +1,19 @@
+# @dump: own counts stdout
+# @build: v8 release
+# expected: a generic body's closure is an object already, so the object that `apply` borrows for one call states a copy of it, and `g` is used again after the call.
+use std.meta.inline
+
+@inline(.Never)
+fn apply(f: fn(i32) -> i32, x: i32) -> i32:
+    f(x)
+
+@inline(.Never)
+fn twice[T < Display](t: T) -> i32:
+    s := "$t!".repeat(2)
+    g := fn(n: i32): n + i32(s.len())
+    apply(g, 1) + apply(fn(n: i32): n * i32(s.len()), 7)
+
+pub fn main() -> void $ Console:
+    for i in 0..2:
+        println(twice("abc".repeat(i + 1)))
+        println(twice(i))

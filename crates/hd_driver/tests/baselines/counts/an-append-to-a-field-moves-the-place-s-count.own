@@ -30,8 +30,8 @@ fn plain(page: &mut Page, more: string) -> void:
 >   %0 = Read borrow [*$0 .text] : string
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic StrConcat [%0 %1] : string
->   %3 = Store [*$0 .text] %2 : ()
->   %4 = Release %3 Operation #3 : ()
+>   %3 = Release %2 Operation place left #3 : ()
+>   %4 = Store [*$0 .text] %2 : ()
 >   %5 = Intrinsic ParamOwned [1:i32] : bool
 >   %6 = Drop [$1] : ()
 >   %7 = Block - : ()
@@ -49,11 +49,12 @@ fn after_a_call(page: &mut Page) -> void:
 >   %3 = Read borrow [$0] : &mut Page
 >   %4 = Call app/main/mark[] (%3) : string
 >   %5 = Intrinsic StrConcat [%1 %4] : string
->   %6 = Drop [%4] : ()
->   %7 = Drop [%1] : ()
->   %8 = Store [*$0 .text] %5 : ()
->   %9 = Release %8 Operation #3 : ()
->   %10 = Block - : ()
+>   %6 = Release %5 Operation place tested #3 : ()
+>   %7 = Drop [%4] : ()
+>   %8 = Drop [%1] : ()
+>   %9 = Store [*$0 .text] %5 : ()
+>   %10 = Release %9 Operation #3 : ()
+>   %11 = Block - : ()
 
 fn chain(page: &mut Page, more: string) -> void:
     page.text = page.text + more + "\n"
@@ -64,9 +65,9 @@ fn chain(page: &mut Page, more: string) -> void:
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic StrConcat [%1 "\n"] : string
 >   %3 = Intrinsic StrConcat [%0 %2] : string
->   %4 = Drop [%2] : ()
->   %5 = Store [*$0 .text] %3 : ()
->   %6 = Release %5 Operation #3 : ()
+>   %4 = Release %3 Operation place left #3 : ()
+>   %5 = Drop [%2] : ()
+>   %6 = Store [*$0 .text] %3 : ()
 >   %7 = Intrinsic ParamOwned [1:i32] : bool
 >   %8 = Drop [$1] : ()
 >   %9 = Block - : ()

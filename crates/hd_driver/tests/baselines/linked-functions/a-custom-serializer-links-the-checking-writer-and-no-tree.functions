@@ -25,41 +25,41 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fill_slo
 std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
-std/rt.alloc/block_of#0
 app/main/main#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].push#0 [u8]
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.bytes/impl TextRoom.take_text#0
+std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
 std/text/impl StringBuilder.push#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[usize]]
 std/rt.alloc/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
-std/int_text_internal/write_decimal_large#0
 std/rt.cycle/sweep#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
 std/encoding.json/impl TextPolicy for ObservedText.fresh#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.encoding.json.FrameKind, usize]
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/int_text_internal/write_unsigned_decimal#0
 std/collections.list/impl[T, I < Unsigned] IndexSet[I, T] for List[T].index_set#0 [usize, usize]
 app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/rt.bytes/impl TextRoom.grow#0
 std/rt.cycle/release#0
+std/rt.cycle/hold_room_slow#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
@@ -67,7 +67,9 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
 std/rt.cycle/trace_resolved#0
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
+std/rt.alloc/alloc_large#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [string, usize]
+std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/result/expect_failed#0
@@ -88,23 +90,22 @@ std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
 std/encoding.json/push_escaped_from#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedFrame]
-std/int_text_internal/write_decimal_large#0
-std/int_text_internal/write_unsigned_decimal#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:panic#3
 rt:panic#4
 rt:panic#5
+rt:release_ref
 rt:new/class-3
 rt:panic#6
 rt:bytes_index_set
 rt:panic#7
+rt:fmt_i64
 rt:panic#8
 rt:panic_str
 rt:entry_init

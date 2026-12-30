@@ -77,15 +77,15 @@ fn whole(o: string?) -> usize:
 >   local $1 s: string [read assigned]
 >   local $2 other: string? [read assigned]
 >   local $3 self: string? [read]
->   %0 = Retain %55 Entry local $0 #0 : ()
+>   %0 = Retain %47 Entry local $0 #0 : ()
     match o:
 >   %1 = Read move [$0] : string?
 >   %2 = Intrinsic Empty [] : ()
->   %33 = Drop [$2] : ()
->   %52 = Block - : never
->   %53 = Match %1 [%52 %15 %34] : usize
->   %54 = Drop [%1] : ()
->   %55 = Block %53 : usize
+>   %25 = Drop [$2] : ()
+>   %44 = Block - : never
+>   %45 = Match %1 [%44 %15 %26] : usize
+>   %46 = Drop [%1] : ()
+>   %47 = Block %45 : usize
         .Some(s) if s.len() > 0 => s.len()
 >   %3 = Read borrow [$1] : string
 >   %4 = Call std/core/bytes_len[] (%3) : usize
@@ -100,32 +100,27 @@ fn whole(o: string?) -> usize:
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = Block %14 : usize
->   %35 = Read borrow [%1 as #1 .0] : string
->   %36 = Store [$1] %35 : ()
->   %45 = Block - : never
->   %51 = SwitchTag %1 [#1 %45 %50] : never
+>   %27 = Read borrow [%1 as #1 .0] : string
+>   %28 = Store [$1] %27 : ()
+>   %37 = Block - : never
+>   %43 = SwitchTag %1 [#1 %37 %42] : never
         other =>
->   %39 = Read copy [%1] : string?
->   %40 = Retain %39 Value #0 : ()
->   %41 = Store [$2] %39 : ()
->   %46 = Read copy [%1] : string?
->   %47 = Retain %46 Value #0 : ()
->   %48 = Store [$2] %46 : ()
+>   %31 = Read copy [%1] : string?
+>   %32 = Retain %31 Value #0 : ()
+>   %33 = Store [$2] %31 : ()
+>   %38 = Read copy [%1] : string?
+>   %39 = Retain %38 Value #0 : ()
+>   %40 = Store [$2] %38 : ()
             if other.is_some(): 1 else: 0
 >   %16 = Read borrow [$2] : string?
 >   %17 = Store [$3] %16 : ()
 >   %18 = Read borrow [$3] : string?
->   %19 = Block 1:bool : bool
->   %20 = Block 0:bool : bool
->   %21 = Read borrow [%18] : string?
->   %23 = Block - : never
->   %26 = SwitchTag %21 [#1 %23 %25] : never
->   %27 = Block - : never
->   %28 = Match %18 [%27 %19 %20] : bool
->   %29 = Break L0 %28 : never
->   %30 = Block - : bool
->   %31 = Scope %30 [] : bool
->   %32 = Prim Select [%31 1:usize 0:usize] : usize
->   %34 = Block %32 : usize
+>   %19 = Read borrow [%18] : string?
+>   %20 = Intrinsic TagMap [%19 1:u64 0:u64 1:u64 1:u64 0:u64] : bool
+>   %21 = Break L0 %20 : never
+>   %22 = Block - : bool
+>   %23 = Scope %22 [] : bool
+>   %24 = Prim Select [%23 1:usize 0:usize] : usize
+>   %26 = Block %24 : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

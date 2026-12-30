@@ -36,28 +36,24 @@
       i32.load $heap
       local.set $ctx
       local.set $ctx
-      local.get $value
-      local.set $ctx
-      i32.const 0
-      local.set $value
       local.get $env
       i32.load $heap offset=4
       local.get $env
       i32.load $heap
       local.set $env
-      local.set $value
+      local.set $ctx
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $value
+      local.tee $ctx
       local.get $env
       i32.store $heap offset=4
-      local.get $value
       local.get $ctx
+      local.get $value
       i32.const 0
       call $main#1
       i32.const 0
-      local.set $ctx
+      local.set $value
       local.set $env
     end
     local.get $env
@@ -173,28 +169,24 @@
       i32.load $heap
       local.set $ctx
       local.set $ctx
-      local.get $value
-      local.set $ctx
-      i32.const 0
-      local.set $value
       local.get $env
       i32.load $heap offset=4
       local.get $env
       i32.load $heap
       local.set $env
-      local.set $value
+      local.set $ctx
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $value
+      local.tee $ctx
       local.get $env
       i32.store $heap offset=4
-      local.get $value
       local.get $ctx
+      local.get $value
       i32.const 0
       call $main#1
       i32.const 0
-      local.set $ctx
+      local.set $value
       local.set $env
     end
     local.get $env

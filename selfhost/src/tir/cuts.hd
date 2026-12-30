@@ -1,0 +1,114 @@
+## Regions cut out of a body, with the statements of them that stay listed
+## where the region ran. A pass that knows what a branch does says so here,
+## and one renumbering takes out all it cut, as LLVM's `SimplifyCFG` folds a
+## branch and moves what its blocks computed before it.
+##
+## Cost: each cut its region's size; then one pass over the body.
+use std.testing.assert_equal
+use pkg.tir.body.{Body, word}
+use pkg.tir.builder.builder
+use pkg.tir.exits.cancel_block
+use pkg.tir.slots.for_blocks
+use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.tag.{BLOCK, IF, TO_ARM}
+use pkg.tir.topo.{Topology, is_await, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, VOID}
+
+pub struct Cuts:
+    ## Whether each instruction goes.
+    pub gone: List[bool]
+    # What is listed before a statement that stays.
+    before: Map[u32, List[u32]] = {}
+    # Whether each block's list changes.
+    touched: List[bool]
+
+## No cut yet, of a body of `n` instructions.
+pub fn cuts(n: usize) -> Cuts:
+    Cuts { gone: List::filled(n, false), touched: List::filled(n, false) }
+
+impl Cuts:
+    ## Cuts all that instruction `at` runs, but not itself.
+    ## A block lists each statement in it and each block that one runs, but a
+    ## suspension point's own, so no block tree is built for it.
+    pub fn below(&mut self, b: &Body, at: u32) -> void:
+        let mut open: List[u32] = []
+        if b.tags[usize(at)] == BLOCK:
+            open.push(at)
+        else:
+            for_blocks(b, usize(at), &mut open)
+            for blk in &open:
+                self.gone[usize(*blk)] = true
+        while true:
+            let .Some(blk) = open.pop() else:
+                break
+            for r in b.record(b.a[usize(blk)]):
+                self.gone[usize(r)] = true
+                tag := b.tags[usize(r)]
+                if tag == BLOCK:
+                    open.push(r)
+                else if is_await(tag):
+                    match cancel_block(b, r):
+                        .Some(own) =>
+                            self.gone[usize(own)] = true
+                            open.push(own)
+                        .None => pass
+
+    ## Cuts instruction `at` itself, which nothing that stays names.
+    pub fn cut(&mut self, topo: &Topology, at: u32) -> void:
+        self.gone[usize(at)] = true
+        if topo.blk[usize(at)] != NONE:
+            self.touched[usize(topo.blk[usize(at)])] = true
+
+    ## Lists `rows`, in order, before statement `at`, and keeps those that no
+    ## later cut takes.
+    pub fn list(&mut self, topo: &Topology, at: u32, rows: &List[u32]) -> void:
+        for r in rows:
+            self.gone[usize(*r)] = false
+        self.before.get_or_insert(at, []).extend(rows.clone())
+        self.touched[usize(topo.blk[usize(at)])] = true
+
+    ## Takes the cuts out of `b`. An error is an instruction that stays and
+    ## names one that went.
+    pub fn apply(self, b: &mut Body) -> Result[void, string]:
+        n := self.gone.len()
+        for i in 0..n:
+            if self.gone[i] || !self.touched[i]:
+                continue
+            let mut members: List[u32] = []
+            for r in b.record(b.a[i]):
+                match self.before.get(&r):
+                    .Some(rows) =>
+                        members.extend(rows.filter(fn(x): !self.gone[usize(*x)]))
+                    .None => pass
+                if !self.gone[usize(r)]:
+                    members.push(r)
+            b.a[i] = push_record(b, &members)
+        b.cancel.retain(fn(r: &(u32, u32)) -> bool: !self.gone[usize(r._0)])
+        order := [for i in 0..n if !self.gone[i] => word(i)]
+        _ := reorder(b, &order)?
+        .Ok(())
+
+tests:
+    it("cuts a branch and lists what stays of it in its place"):
+        let mut b = builder(0, 0)
+        root := b.open_block()
+        inner := b.open_block()
+        kept := b.emit(TO_ARM, 1, NONE, VOID, 0)
+        _ := b.emit(TO_ARM, 2, NONE, VOID, 0)
+        then := b.close_block(inner, NONE, VOID, 0)
+        on := b.const_value(u32(BOOL), 1)
+        rec := b.record(&[then])
+        branch := b.emit(IF, on, rec, VOID, 0)
+        last := b.emit(TO_ARM, 3, NONE, VOID, 0)
+        block := b.close_block(root, NONE, VOID, 0)
+        let mut body = b.close(block, &[])
+        topo := topology(&body)
+        let mut c = cuts(body.len())
+        c.below(&body, branch)
+        c.cut(&topo, branch)
+        c.list(&topo, last, &[kept])
+        c.apply(&mut body).unwrap()
+        assert_equal(body.tags.clone(), [TO_ARM, TO_ARM, BLOCK])
+        assert_equal([body.a[0], body.a[1]], [1, 3])
+        assert_equal(body.record(body.a[2]), [0, 1])

@@ -4,7 +4,7 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] Arc[T].strong_count[i32]" (func $"impl[T] Arc[T].strong_count[i32]" (param i32) (result i32)))
-  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
+  (import "fixture" "impl[T] Arc[T].new[i32]" (func $"impl[T] Arc[T].new[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Arc[T].downgrade[i32]" (func $"impl[T] Arc[T].downgrade[i32]" (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "impl[T] Arc[T].weak_count[i32]" (func $"impl[T] Arc[T].weak_count[i32]" (param i32) (result i32)))
@@ -57,24 +57,14 @@
     call $"impl[T] Arc[T].strong_count[i32]"
     i32.add
   )
-  (func $init.init (local $block i32)
+  (func $init.init
     ;; 14 | T := Table { f: fn(x: usize) -> usize: x + 1, keep: Arc::new(7) }
-    i32.const 12
-    call $alloc
-    local.tee $block
-    i32.const 1
-    i32.store $heap
-    local.get $block
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $block
+    i32.const 24 ;; &T
     i32.const 7
-    i32.store $heap offset=8
+    call $"impl[T] Arc[T].new[i32]"
     i32.const 24 ;; &T
     i32.const 848 ;; &vtable[init.init#1]
     i32.store $heap
-    i32.const 24 ;; &T
-    local.get $block
     i32.store $heap offset=4
   )
   (func $through_local (result i32)

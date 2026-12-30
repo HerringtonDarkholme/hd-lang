@@ -1,8 +1,10 @@
 use hd_base::HashSet;
+use hd_base::wire::{Reader, Writer};
 use hd_host_abi::messages;
 
 use hd_engine::{Caller, FuncType, Linker, Val, ValType};
-use hd_run::journal::{self, Recorder};
+use hd_run::durable::op;
+use hd_run::journal::{self, Recorder, read_handles, tag};
 
 use super::Stop;
 use super::boundary::{self, Data, Delivery};
@@ -231,27 +233,50 @@ impl Site {
             .replay
             .as_mut()
             .ok_or_else(|| Stop::Internal("a call served with no replay".into()))?;
-        let served_ret = |(value, payload): (journal::Value, Option<Vec<u8>>)| Ret {
-            value: match value {
-                journal::Value::Void => Value::Void,
-                journal::Value::Int(v) => Value::Int(v),
-                journal::Value::F64(bits) => Value::F64(f64::from_bits(bits)),
-                journal::Value::Pair(status, v) => Value::Pair(status, v),
-            },
-            payload,
-            directory: None,
-            server: None,
+        let read_ret = |r: &mut Reader<'_>| -> Result<Ret, String> {
+            let value = match r.u8() {
+                tag::VAL_VOID => Value::Void,
+                tag::VAL_INT => Value::Int(r.u64().cast_signed()),
+                tag::VAL_F64 => Value::F64(f64::from_bits(r.u64())),
+                tag::VAL_PAIR => Value::Pair(r.u32().cast_signed(), r.u32().cast_signed()),
+                other => return Err(format!("the `durable` stage: unknown value tag {other}")),
+            };
+            let payload = (r.u8() == 1).then(|| r.blob().to_vec());
+            Ok(Ret {
+                value,
+                payload,
+                directory: None,
+                server: None,
+            })
         };
         let served = match self.record {
             Record::Skip => {
                 return Err(Stop::Internal("an `hd:prim` call is never served".into()).into());
             }
-            Record::Call => replay
-                .call(&self.module, &self.name, args.unwrap_or_default())
-                .map(served_ret),
-            Record::Finish => replay.finish(handle_param(params)).map(served_ret),
-            Record::Abort => replay.abort(handle_param(params)).map(|()| Ret::void()),
-            Record::Block => match replay.block() {
+            Record::Call => replay.step(
+                op::SESSION_REPLAY_CALL,
+                |w| {
+                    w.str(&self.module);
+                    w.str(&self.name);
+                    w.bytes.extend_from_slice(args.unwrap_or_default());
+                },
+                read_ret,
+            ),
+            Record::Finish => replay.step(
+                op::SESSION_REPLAY_FINISH,
+                |w| w.u32(handle_param(params)),
+                read_ret,
+            ),
+            Record::Abort => replay.step(
+                op::SESSION_REPLAY_ABORT,
+                |w| w.u32(handle_param(params)),
+                |_| Ok(Ret::void()),
+            ),
+            Record::Block => match replay.step(
+                op::SESSION_REPLAY_BLOCK,
+                |_| {},
+                |r| Ok((r.u8() == 1).then(|| read_handles(r))),
+            ) {
                 Ok(Some(handles)) => return Ret::batch(&handles),
                 // The first run's block found nothing pending either.
                 Ok(None) => return Err(deadlock(host)),
@@ -271,18 +296,32 @@ impl Site {
         value: &Value,
         payload: Option<&[u8]>,
     ) {
-        let value = match *value {
-            Value::Void => journal::Value::Void,
-            Value::Int(v) => journal::Value::Int(v),
-            Value::F64(v) => journal::Value::F64(v.to_bits()),
-            Value::Pair(status, v) => journal::Value::Pair(status, v),
+        let write_reply = |w: &mut Writer| {
+            match *value {
+                Value::Void => w.u8(tag::VAL_VOID),
+                Value::Int(v) => {
+                    w.u8(tag::VAL_INT);
+                    w.u64(v.cast_unsigned());
+                }
+                Value::F64(v) => {
+                    w.u8(tag::VAL_F64);
+                    w.u64(v.to_bits());
+                }
+                Value::Pair(status, v) => {
+                    w.u8(tag::VAL_PAIR);
+                    w.u32(status.cast_unsigned());
+                    w.u32(v.cast_unsigned());
+                }
+            }
+            w.u8(u8::from(payload.is_some()));
+            if let Some(bytes) = payload {
+                w.blob(bytes);
+            }
         };
         match self.record {
             Record::Skip => {}
-            Record::Call => {
-                journal.call(self.index, &self.module, &self.name, args, value, payload);
-            }
-            Record::Finish => journal.finish(handle_param(params), value, payload),
+            Record::Call => journal.call(self.index, &self.module, &self.name, args, write_reply),
+            Record::Finish => journal.finish(handle_param(params), write_reply),
             Record::Block => {
                 let handles: Vec<u32> = payload
                     .unwrap_or_default()

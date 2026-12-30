@@ -7,11 +7,10 @@
 use std::time::Duration;
 
 use hd_run::Outcome;
-use hd_run::durable::{Before, Call, Part, Probe};
-use hd_stages::durable::Kind;
+use hd_run::durable::{Probe, op, read_exact, tag};
 
 use super::{Ran, build, fresh, run, run_in};
-use crate::engine::journaled::{Journal, of, replaying};
+use crate::engine::journaled::{Journal, Kind, of, replaying};
 
 const HOUR: Duration = Duration::from_secs(3600);
 
@@ -141,21 +140,34 @@ fn a_resumed_deadline_is_unarmed_during_wasm_instantiation() {
     // instantiation. It has no unfinished call or repair that could consume
     // the row: only hd.init's hash_seed import can finish this replay.
     let recorded = fresh(usize::MAX, false);
-    let fact = Call {
-        import: 2,
-        module: "hd:rt",
-        name: "hash_seed",
-        part: Part::Call,
-        request: b"",
-    };
     {
         let mut engine = recorded.engine.lock().unwrap();
-        let before = engine.before(&fact, &mut NoProbe).unwrap();
-        let Before::Dispatch(ticket) = before else {
-            panic!("the scalar fact is recorded: {before:?}")
-        };
+        let (site, reply) = engine
+            .before(
+                2,
+                "hd:rt",
+                "hash_seed",
+                tag::PART_CALL,
+                None,
+                b"",
+                &mut NoProbe,
+            )
+            .unwrap()
+            .expect("hash_seed is recorded");
+        let ticket = read_exact(&reply, |r| {
+            let _replaying = r.u8();
+            assert_eq!(r.u8(), tag::BEFORE_DISPATCH);
+            Ok(r.u64())
+        })
+        .unwrap();
         // The scalar zero in LEB format.
-        engine.after(&fact, ticket, &[0]).unwrap();
+        engine
+            .tell_op(op::AFTER, |w| {
+                engine.put_call(w, site, tag::PART_CALL, None);
+                w.u64(ticket);
+                w.u8(0);
+            })
+            .unwrap();
     }
     let journal = recorded.journal();
     drop(recorded);

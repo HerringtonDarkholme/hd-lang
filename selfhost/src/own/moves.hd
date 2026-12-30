@@ -553,7 +553,7 @@ fn slots(b: &Body, cx: *dyn OwnCx, t: &mut Moves) -> void:
             for c in from..to:
                 if b.cap_mode[c] == CAP_COPY:
                     t.lend(b.cap_local[c])
-        else if closure_to_frame_fn(b, i) && !is_const(b.a[i]):
+        else if (closure_to_frame_fn(b, i) || b.dyn_in_frame(i)) && !is_const(b.a[i]):
             # So does the local whose value an object in the frame copies.
             v := usize(b.a[i])
             if b.tags[v] == READ:

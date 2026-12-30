@@ -16,13 +16,14 @@ use pkg.emit.layout.{HEADER, INPUT_OWNED, Leaf, Mem, Part}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
-use pkg.emit.own.{PART_CAPTURES, again, because, count_locals, operation_reason, retain_copy}
+use pkg.emit.own.{again, because, count_locals, operation_reason, retain_copy}
 use pkg.emit.indirect
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.provider
 use pkg.emit.request.OPTIMIZED
 use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym, with_parts}
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
+use pkg.tir.count.{PART_CAPTURES, PART_OPERAND}
 use pkg.tir.tag
 use pkg.hash.xxh3.Hash128
 use pkg.types.intern.NONE
@@ -147,11 +148,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
     key := match em.calls.get(&i):
         .Some(.Closure(key)) => key
         _ => return .Err("a closure of no code")
-    let mut caps = captures(em, i)
-    for k in 0..caps.len():
-        # A lent parameter has no count to move.
-        if em.borrowed.contains_key(&caps[k].local):
-            caps[k].moved = false
+    caps := captures(em, i)
     match image(em, em.ty_of(i)):
         .Some(repr) => return value(em, i, key, repr, &caps)
         .None => pass
@@ -306,7 +303,13 @@ pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         # Already an object: a lent one's value is a copy.
         if !in_frame:
             return own.same_value(em, i, a)
-        retain_copy(em, a)?
+        match operation_reason(em, i, tag.RETAIN, PART_OPERAND, 0):
+            .Some(why) =>
+                was := because(em, why)
+                retain_copy(em, a)?
+                again(em, was)
+            .None if em.tracked(em.ty_of(a)) => return .Err("a frame closure that states no count")
+            .None => pass
         em.push(a)?
         return em.store(i)
     let (m, rest) = image_environment(em, repr)?
@@ -324,7 +327,7 @@ pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     for t in &tys:
         cyclic = cyclic || cell.cyclic_holding(em, *t)
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
-    own.consume(em, a, i)?
+    _ := own.take(em, a, i)
     write_image(em, at, a, repr, &m, &rest)?
     em.code.get(at)
     em.store(i)
@@ -374,7 +377,7 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let code: Hash128? = match em.calls.get(&a):
         .Some(.Closure(key)) => .Some(key)
         _ => .None
-    own.consume(em, a, i)?
+    _ := own.take(em, a, i)
     let fields: List[u32?] = [.Some(from)]
     let (m, parts) = environment(em, &fields)?
     cyclic := cell.cyclic_holding(em, from)
@@ -392,7 +395,7 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
 
 ## A new area of the frame for an object of `size` payload bytes, which no
 ## count reaches: the local of its payload's address.
-fn frame_area(em: &mut Em, size: u32) -> Result[u32, string]:
+pub fn frame_area(em: &mut Em, size: u32) -> Result[u32, string]:
     if em.susp.on || em.susp.slots != 0:
         return .Err("a frame object in a body that runs over a task's frame")
     end := em.frame.map(fn(f): f._1).unwrap_or(0)
@@ -445,8 +448,6 @@ pub fn load_captures(em: &mut Em, ci: u32, env: u32) -> Result[void, string]:
             ls := em.local(l)?
             em.code.get(env)
             em.code.set(ls[0])
-            if env == 0:
-                em.borrowed[l] = true
         .None => pass
     caps := captures(em, ci)
     if caps.is_empty():
@@ -474,8 +475,6 @@ pub fn load_captures(em: &mut Em, ci: u32, env: u32) -> Result[void, string]:
             em.code.set(ls[n])
         if boxed:
             cell.param_cell(em, l, ls)?
-        if shared && env == 0:
-            em.borrowed[l] = true
     if env == 0 && runs_once(em):
         give_up(em, env)
     .Ok(())
@@ -574,35 +573,3 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     em.results(i, if suspends: em.ty_of(i) else: result)?
     own.arguments_ended(em, i, &args)
     provider.release(em, i, made)
-
-## Takes a count on each capture held by value or shared, for a body that
-## the entry statement of its root says owns them.
-pub fn retain_captures(
-    em: &mut Em,
-    lent: &Map[u32, bool],
-    params: &Map[u32, bool],
-) -> Result[void, string]:
-    let mut held = em.locals.numbers()
-    held.sort()
-    takes := em.b.sub_flags[usize(em.sub)] & S_ONCE != 0
-    let copies: Reason? = if takes:
-        .None
-    else:
-        own.stated_reason(em, tag.RETAIN, own.AT_ENTRY, PART_CAPTURES, 0)
-    for l in &held:
-        if params.contains_key(l):
-            continue
-        if em.borrowed.contains_key(l) || lent.contains_key(l):
-            em.borrowed[*l] = true
-            continue
-        let .Some(why) = &copies else:
-            continue
-        was := because(em, why.clone())
-        ls := em.locals[l]
-        if em.is_cell(*l):
-            em.code.get(ls[0])
-            count_address(&mut em.code, em.link.runtime.retain, true, true)
-        else:
-            count_locals(em, ls, em.b.local_ty[usize(*l)], true)?
-        again(em, was)
-    .Ok(())

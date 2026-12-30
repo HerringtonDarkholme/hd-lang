@@ -132,148 +132,220 @@ struct Head:
     len: u64
     check: u32
 
-# A part of the journal's file.
+# A sliding byte window over a journal file of `len` bytes.
+struct Window:
+    len: u64
+    bytes: List[u8]
+    start: u64
+
+impl Window:
+    fn new(len: u64) -> Window:
+        Window { len, bytes: [], start: 0 }
+
+    # Offset of `at..at + count` within `self.bytes`, or none if not loaded.
+    fn in_window(&self, at: u64, count: u64) -> usize?:
+        if at >= self.start && at + count <= self.start + u64(self.bytes.len()):
+            .Some(usize(at - self.start))
+        else:
+            .None
+
+    # `(from, most)` to read to cover `at..at + count`, or none if past EOF.
+    fn read_span(&self, at: u64, count: u64) -> (u64, usize)?:
+        if at > self.len || count > self.len - at:
+            return .None
+        wide := if count > WINDOW: count else: WINDOW
+        left := self.len - at
+        .Some((at, usize(if wide < left: wide else: left)))
+
+    # Installs `bytes` read from `at` (expecting `most` bytes).
+    fn fill(&mut self, at: u64, bytes: List[u8], most: usize) -> Result[usize, Fault]:
+        self.bytes = bytes
+        self.start = at
+        if self.bytes.len() < most:
+            return .Err(.Io("the journal ended while it was read"))
+        .Ok(0)
+
+    # The header of the frame at window offset `k`, if it passes its check.
+    fn head_in(&self, k: usize, seed: u32) -> Head?:
+        b := &self.bytes
+        if b[k] != MAGIC_0 || b[k + 1] != MAGIC_1:
+            return .None
+        check := u32_at(b, k + FIELDS)
+        if crc32(&byte_slice(b, k, k + FIELDS), seed) != check:
+            return .None
+        .Some(
+            Head {
+                kind: b[k + 2],
+                index: u64(u32_at(b, k + 3)) | (u64(u32_at(b, k + 7)) << 32),
+                len: u64(u32_at(b, k + 11)),
+                check,
+            },
+        )
+
+## What a streaming journal reader needs next from its byte source.
+pub enum Need:
+    Read(at: u64, most: usize)
+    Row(row: Event)
+    Done
+
+## Sans-I/O journal frame parser: holds a bounded sliding byte window
+## (`WINDOW` or the widest row), verifies per-frame CRC-32 checks, and tells a
+## torn tail from damage before the end. Both synchronous [`Rows`] and
+## suspending callers drive it over their own byte sources.
+pub struct RowParser:
+    window: Window
+    run: Hash128
+    seed: u32
+    at: u64
+    end: u64
+    scan: u64?
+
+impl RowParser:
+    pub fn new(len: u64, run: Hash128) -> RowParser:
+        RowParser { window: Window::new(len), run, seed: seed(run), at: 0, end: 0, scan: .None }
+
+    pub fn valid(&self) -> u64:
+        self.at
+
+    pub fn torn(&self) -> u64:
+        self.window.len - self.at
+
+    pub fn feed(&mut self, at: u64, bytes: List[u8], most: usize) -> Result[void, Fault]:
+        _ := self.window.fill(at, bytes, most)?
+        .Ok(())
+
+    pub fn commit(&mut self) -> void:
+        self.at = self.end
+
+    fn corrupt(&self, state: &State, why: string) -> Fault:
+        .Corrupt("the journal is corrupt at row ${state.next()} (byte ${self.at}): $why")
+
+    fn scan_tail(&mut self, state: &State, start: u64) -> Result[Need, Fault]:
+        let mut pos = start
+        while pos + u64(HEAD) <= self.window.len:
+            let .Some(k) = self.window.in_window(pos, u64(HEAD)) else:
+                self.scan = .Some(pos)
+                let (from, most) = self.window.read_span(pos, u64(HEAD)).unwrap()
+                return .Ok(.Read(from, most))
+            if self.window.head_in(k, self.seed).is_some():
+                self.scan = .None
+                return .Err(self.corrupt(state, "it is damaged, and valid rows follow it"))
+            pos += 1
+        self.scan = .None
+        .Ok(.Done)
+
+    pub fn poll(&mut self, state: &State) -> Result[Need, Fault]:
+        for pos in self.scan:
+            return self.scan_tail(state, pos)
+        at := self.at
+        if at == self.window.len:
+            return .Ok(.Done)
+        if u64(HEAD) > self.window.len - at:
+            return .Ok(.Done)
+        let .Some(k) = self.window.in_window(at, u64(HEAD)) else:
+            let (from, most) = self.window.read_span(at, u64(HEAD)).unwrap()
+            return .Ok(.Read(from, most))
+        index := state.next()
+        let .Some(head) = self.window.head_in(k, if index == 0: 0 else: self.seed) else:
+            return self.scan_tail(state, at + 1)
+        if head.index != index:
+            return .Err(self.corrupt(state, "its index breaks the row order"))
+        size := u64(HEAD) + head.len + u64(CHECK)
+        if size > self.window.len - at:
+            # Its header was written and its payload was not.
+            return .Ok(.Done)
+        let .Some(k) = self.window.in_window(at, size) else:
+            let (from, most) = self.window.read_span(at, size).unwrap()
+            return .Ok(.Read(from, most))
+        end := k + usize(size)
+        body := byte_slice(&self.window.bytes, k + FIELDS, end - CHECK)
+        if crc32(&body, head.check) != u32_at(&self.window.bytes, end - CHECK):
+            return self.scan_tail(state, at + size)
+        if head.kind > 9:
+            return .Err(self.corrupt(state, "its kind is unknown"))
+        let mut r = reader(body)
+        r.at = HEAD - FIELDS
+        let .Some(row) = decode(head.kind, &mut r, index, state.imports().len()) else:
+            return .Err(self.corrupt(state, "its payload does not decode"))
+        match &row:
+            .Header(format, run) if format != FORMAT || run != self.run =>
+                return .Err(self.corrupt(state, "its payload does not decode"))
+            _ => pass
+        for why in state.check(&row).err():
+            return .Err(self.corrupt(state, why))
+        self.end = at + size
+        .Ok(.Row(row))
+
+# A part of the journal's file, for synchronous [`Again`].
 struct Source:
     machine: *mut dyn Machine
     file: u32
-    len: u64
-    # The bytes from `start` on.
-    window: List[u8]
-    start: u64
+    window: Window
 
 impl Source:
     # Where the bytes `at..at + count` of the file start in the window; none
     # when the file ends before them. cost: the window moves to a row's start,
     # so a row that it cut is read again, once.
     fn have(&mut self, at: u64, count: u64) -> Result[usize?, Fault]:
-        if at > self.len || count > self.len - at:
+        for k in self.window.in_window(at, count):
+            return .Ok(.Some(k))
+        let .Some((from, most)) = self.window.read_span(at, count) else:
             return .Ok(.None)
-        if at < self.start || at + count > self.start + u64(self.window.len()):
-            wide := if count > WINDOW: count else: WINDOW
-            left := self.len - at
-            most := usize(if wide < left: wide else: left)
-            self.window = self.machine.read_at(self.file, at, most).map_err(fn(e): Fault.Io(e))?
-            self.start = at
-            if self.window.len() < most:
-                return .Err(.Io("the journal ended while it was read"))
-        .Ok(.Some(usize(at - self.start)))
-
-    # The header of the frame at `at`, if it passes its check from `seed`.
-    fn head(&mut self, at: u64, seed: u32) -> Result[Head?, Fault]:
-        let .Some(k) = self.have(at, u64(HEAD))? else:
-            return .Ok(.None)
-        b := &self.window
-        if b[k] != MAGIC_0 || b[k + 1] != MAGIC_1:
-            return .Ok(.None)
-        check := u32_at(b, k + FIELDS)
-        if crc32(&byte_slice(b, k, k + FIELDS), seed) != check:
-            return .Ok(.None)
-        .Ok(
-            .Some(
-                Head {
-                    kind: b[k + 2],
-                    index: u64(u32_at(b, k + 3)) | (u64(u32_at(b, k + 7)) << 32),
-                    len: u64(u32_at(b, k + 11)),
-                    check,
-                },
-            ),
-        )
+        bytes := self.machine.read_at(self.file, from, most).map_err(fn(e): Fault.Io(e))?
+        .Ok(.Some(self.window.fill(from, bytes, most)?))
 
 ## A read of a journal's rows, in order. The caller takes each row with
 ## [`Rows.next`] and, once it has looked at the state before it, has the state
 ## take it with [`Rows.commit`].
 pub struct Rows:
-    source: Source
-    run: Hash128
-    seed: u32
+    machine: *mut dyn Machine
+    file: u32
+    parser: RowParser
     pub state: State
-    # Where the next row starts: the end of the valid ones, at the end.
-    at: u64
-    # Where the row that `next` gave ends.
-    end: u64
 
 ## The rows of the run `run`'s journal, an open file of `len` bytes.
 pub fn rows_of(machine: *mut dyn Machine, file: u32, len: u64, run: Hash128) -> Rows:
-    Rows {
-        source: Source { machine, file, len, window: [], start: 0 },
-        run,
-        seed: seed(run),
-        state: State::new(),
-        at: 0,
-        end: 0,
-    }
+    Rows { machine, file, parser: RowParser::new(len, run), state: State::new() }
 
 impl Rows:
     ## The bytes of the whole rows: a journal goes on there, once its torn tail
     ## is cut.
     pub fn valid(&self) -> u64:
-        self.at
+        self.parser.valid()
 
     ## The bytes after them: a row whose write or sync a crash interrupted.
     pub fn torn(&self) -> u64:
-        self.source.len - self.at
+        self.parser.torn()
 
     ## Cuts the torn bytes off the file, durably, if there are any.
     pub fn cut(&self) -> Result[void, string]:
-        if self.torn() > 0: self.source.machine.cut(self.source.file, self.at) else: .Ok(())
-
-    fn corrupt(&self, why: string) -> Fault:
-        .Corrupt("the journal is corrupt at row ${self.state.next()} (byte ${self.at}): $why")
+        if self.torn() > 0: self.machine.cut(self.file, self.valid()) else: .Ok(())
 
     ## The next row, or none at the end of the valid ones.
     pub fn next(&mut self) -> Result[Event?, Fault]:
-        at := self.at
-        if at == self.source.len:
-            return .Ok(.None)
-        index := self.state.next()
-        let .Some(head) = self.source.head(at, if index == 0: 0 else: self.seed)? else:
-            return self.tail(at + 1)
-        if head.index != index:
-            return .Err(self.corrupt("its index breaks the row order"))
-        size := u64(HEAD) + head.len + u64(CHECK)
-        let .Some(k) = self.source.have(at, size)? else:
-            # Its header was written and its payload was not.
-            return self.tail(self.source.len)
-        end := k + usize(size)
-        body := byte_slice(&self.source.window, k + FIELDS, end - CHECK)
-        if crc32(&body, head.check) != u32_at(&self.source.window, end - CHECK):
-            return self.tail(at + size)
-        if head.kind > 9:
-            return .Err(self.corrupt("its kind is unknown"))
-        let mut r = reader(body)
-        r.at = HEAD - FIELDS
-        let .Some(row) = decode(head.kind, &mut r, index, self.state.imports().len()) else:
-            return .Err(self.corrupt("its payload does not decode"))
-        match &row:
-            .Header(format, run) if format != FORMAT || run != self.run =>
-                return .Err(self.corrupt("its payload does not decode"))
-            _ => pass
-        for why in self.state.check(&row).err():
-            return .Err(self.corrupt(why))
-        self.end = at + size
-        .Ok(.Some(row))
+        while true:
+            match self.parser.poll(&self.state)?:
+                .Read(at, most) =>
+                    bytes := self.machine.read_at(self.file, at, most).map_err(fn(e): Fault.Io(e))?
+                    self.parser.feed(at, bytes, most)?
+                .Row(row) => return .Ok(.Some(row))
+                .Done => return .Ok(.None)
 
     ## Takes the row that [`Rows.next`] gave.
     pub fn commit(&mut self, row: &Event) -> void:
         self.state.commit(row)
-        self.at = self.end
-
-    # The end of the rows at a bad frame: a torn tail when no frame header from
-    # `scan` on passes its check, else damage.
-    fn tail(&mut self, scan: u64) -> Result[Event?, Fault]:
-        let at = scan
-        while at + u64(HEAD) <= self.source.len:
-            if self.source.head(at, self.seed)?.is_some():
-                return .Err(self.corrupt("it is damaged, and valid rows follow it"))
-            at += 1
-        .Ok(.None)
+        self.parser.commit()
 
     ## The rows again from the one after the `Header`, once all were taken: they
     ## passed their checks, so this reads only what they hold.
     ##
     ## cost: a second pass over the file, in place of the rows in memory.
     pub fn again(&mut self) -> Result[Again, Fault]:
-        source := Source { ...self.source, len: self.at, window: [], start: 0 }
+        source := Source {
+            machine: self.machine,
+            file: self.file,
+            window: Window::new(self.parser.valid()),
+        }
         let mut rows = Again { source, at: 0, index: 0, imports: 0 }
         _ := rows.next()?
         .Ok(rows)
@@ -290,10 +362,10 @@ impl Again:
     pub fn next(&mut self) -> Result[Event?, Fault]:
         let .Some(k) = self.source.have(self.at, u64(HEAD))? else:
             return .Ok(.None)
-        size := u64(HEAD) + u64(u32_at(&self.source.window, k + 11)) + u64(CHECK)
+        size := u64(HEAD) + u64(u32_at(&self.source.window.bytes, k + 11)) + u64(CHECK)
         let .Some(k) = self.source.have(self.at, size)? else:
             return .Err(.Io("the journal ended while it was read"))
-        b := &self.source.window
+        b := &self.source.window.bytes
         let mut r = reader(byte_slice(b, k + HEAD, k + usize(size) - CHECK))
         let .Some(row) = decode(b[k + 2], &mut r, self.index, self.imports) else:
             return .Err(.Io("the journal changed while it was read"))
@@ -332,10 +404,10 @@ pub fn go_on(rows: Rows) -> Result[Journal, string]:
         numbers[*names] = u32(k)
     .Ok(
         Journal {
-            machine: rows.source.machine,
-            file: rows.source.file,
-            run: rows.run,
-            seed: rows.seed,
+            machine: rows.machine,
+            file: rows.file,
+            run: rows.parser.run,
+            seed: rows.parser.seed,
             state: rows.state,
             numbers,
             failed: false,

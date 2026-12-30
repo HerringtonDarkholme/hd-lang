@@ -249,7 +249,11 @@ pub fn result(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
     kind := b.coercion(i)
     if kind == C_REF_AS_PROVIDER:
         return true
-    if kind != C_SUPERTRAIT && kind != C_REF_TO_TRAIT_VALUE || dyn_view(b, cx, i).is_some():
+    if (
+        kind != C_SUPERTRAIT && kind != C_REF_TO_TRAIT_VALUE
+        || dyn_view(b, cx, i).is_some()
+        || b.dyn_in_frame(i)
+    ):
         return false
     source := b.value_ty(b.a[i]).unwrap_or(u32(POISON))
     # A trait value has its data words, and widening picks another table.

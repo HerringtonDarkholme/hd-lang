@@ -11,7 +11,6 @@
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl['s] Scope['s].spawn[u64]" (func $"impl['s] Scope['s].spawn[u64]" (param i32 i32) (result i32)))
   (import "fixture" "wait" (func $wait (param i32) (result i32)))
   (import "fixture" "take[u64]" (func $"take[u64]" (param i32) (result i64)))
@@ -299,7 +298,7 @@
           i32.load $heap
           call_indirect $table0 (param i32 i32 i32) (result i64)
           i32.const 0
-          local.set $self
+          local.set $body
           block
             block
               i32.const 1
@@ -319,7 +318,7 @@
                   local.get $at
                   i32.const 1
                   memory.atomic.notify $heap
-                  local.set $self
+                  local.set $body
                 end
               end
               br 0
@@ -329,8 +328,6 @@
           br 0
         end
       end
-      local.get $body
-      call $rt:release_known
       i32.const 0
       local.set $body
       i32.const 0

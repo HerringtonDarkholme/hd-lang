@@ -18,7 +18,7 @@ use pkg.own.call_row.{Wanted, wanted}
 use pkg.own.cold
 use pkg.own.cold.sub_bodies
 use pkg.own.cx.OwnCx
-use pkg.own.draft.{TEXT, draft, facts}
+use pkg.own.draft.{ONCE, POINTER, TEXT, draft, facts}
 use pkg.own.overwrites
 use pkg.own.retains
 use pkg.own.shape.consumers
@@ -57,6 +57,7 @@ use pkg.tir.count.{
     PART_RESULTS,
     PART_ROW,
     PART_WAKER,
+    R_BY_DESIGN,
     R_LAST_USE,
     member,
     read_info,
@@ -71,8 +72,10 @@ use pkg.tir.tag.{
     CALL,
     CALL_VALUE,
     CLOSURE,
+    C_CLOSURE_TO_FN,
     CONTEXT_NEW,
     COPY_STRUCT,
+    DEFAULT_CALL,
     READ,
     RELEASE,
     RETAIN,
@@ -80,9 +83,6 @@ use pkg.tir.tag.{
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON, VOID}
-
-# The reason of a count that ends a frame's saved referent (`own::reason`).
-let R_SAVED: u32 = 8
 
 ## The words a statement is known by.
 pub fn key(tag: u8, target: u32, info: &Info) -> (u32, u32, u32, u32):
@@ -155,13 +155,13 @@ fn referents(b: &Body, cx: *dyn OwnCx, suspended: &List[u32], out: &mut List[Wan
         root := b.sub_root[usize(*sub)]
         for l in &cold.locals(b, *sub):
             if cx.may_frame_referent(b.local_ty[usize(*l)]):
-                out.push(wanted(RETAIN, root, AT_COLD, PART_REFERENT, *l, R_SAVED))
+                out.push(wanted(RETAIN, root, AT_COLD, PART_REFERENT, *l, R_BY_DESIGN))
                 out.push(wanted(RELEASE, root, AT_FRAME_DROP, PART_REFERENT, *l, R_LAST_USE))
-                out.push(wanted(RELEASE, root, AT_EXIT, PART_REFERENT, *l, R_SAVED))
+                out.push(wanted(RELEASE, root, AT_EXIT, PART_REFERENT, *l, R_BY_DESIGN))
 
 # A closure's packets: a fresh environment copies the owned edges captured
 # into it; its cold frame copies the fields its environment keeps; and its
-# body takes copies of the ones it owns on entry. The last two are stated
+# body takes a copy of each one it owns on entry. The last two are stated
 # once for a sub-body, however many closures share it, and a body that runs
 # once takes its environment's counts instead.
 fn captures(b: &Body, cx: *dyn OwnCx, out: &mut List[Wanted]) -> void:
@@ -179,18 +179,19 @@ fn captures(b: &Body, cx: *dyn OwnCx, out: &mut List[Wanted]) -> void:
         at := usize(b.b[i])
         own := recursive.self_local(i)
         let copies = false
-        let keeps = own.is_some()
+        let mut kept: List[u32] = []
         for c in usize(b.extra[at + 1])..usize(b.extra[at + 1] + b.extra[at + 2]):
             l := b.cap_local[c]
-            if shares(b.cap_mode[c]) || cx.counted(b.local_ty[usize(l)]):
-                keeps = true
-                if own != .Some(l):
-                    copies = true
+            if own == .Some(l):
+                kept.push(l)
+            else if shares(b.cap_mode[c]) || cx.counted(b.local_ty[usize(l)]):
+                kept.push(l)
+                copies = true
         sub := usize(b.a[i])
         flags := b.sub_flags.get(sub).unwrap_or(0)
         if copies && flags & S_FRAME_ENV == 0:
             out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_CAPTURES, 0, 0))
-        if sub == 0 || flags & S_ONCE != 0 || !keeps:
+        if sub == 0 || flags & S_ONCE != 0 || kept.is_empty():
             continue
         root := b.sub_root[sub]
         if !stated_cold[sub] && cx.function_suspends(b.ty[i]):
@@ -198,12 +199,15 @@ fn captures(b: &Body, cx: *dyn OwnCx, out: &mut List[Wanted]) -> void:
             colds.push(wanted(RETAIN, root, AT_COLD, PART_CAPTURES, 0, 0))
         if !stated_entry[sub]:
             stated_entry[sub] = true
-            entries.push(wanted(RETAIN, root, AT_ENTRY, PART_CAPTURES, 0, 0))
+            for l in &kept:
+                entries.push(wanted(RETAIN, root, AT_ENTRY, PART_LOCAL, *l, 0))
     out.append(&mut colds)
     out.append(&mut entries)
 
 # An argument the ABI owns while the caller keeps its value, such as one a
-# default argument reads again: the call copies it.
+# default argument reads again: the call copies it. A default's body reads
+# the arguments that its call takes later, so it never moves one, and owns a
+# copy of each that copies.
 fn kept_arguments(
     b: &Body,
     cx: *dyn OwnCx,
@@ -214,7 +218,18 @@ fn kept_arguments(
     for i in 0..b.len():
         # A split module initializer keeps the other steps' columns: only
         # what stands in this body's blocks runs here.
-        if topo.blk[i] == NONE || !is_call(b.tags[i]):
+        if topo.blk[i] == NONE:
+            continue
+        if b.tags[i] == DEFAULT_CALL:
+            args := b.call_args(i)
+            for k in 0..args.len():
+                v := args[k]
+                if v == NONE || is_const(v) || !cx.counted(b.ty[usize(v)]):
+                    continue
+                if cx.copies(b.ty[usize(v)]) == .Yes:
+                    out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_OPERAND, word(k), 0))
+            continue
+        if !is_call(b.tags[i]):
             continue
         callee := match b.callee(i):
             .Some(callee) => callee
@@ -308,6 +323,12 @@ fn operation(b: &Body, cx: *dyn OwnCx, i: usize, out: &mut List[Wanted]) -> void
         for k in 0..pairs.len() / 2:
             if cx.trait_value(pairs[2 * k]):
                 out.push(wanted(RELEASE, at, AT_OPERATION, PART_OPERAND, word(k), R_LAST_USE))
+    else if b.closure_in_frame(i):
+        # An object in the frame is made of the closure's own counts. A
+        # closure that is an object already, as a generic body's is, gives a
+        # copy.
+        if cx.counted(b.ty[usize(b.a[i])]):
+            out.push(wanted(RETAIN, at, AT_OPERATION, PART_OPERAND, 0, 0))
     else if tag == CALL_VALUE:
         # The callback takes the parts of an owned argument, and the call
         # still holds the carrier of its borrowed counts.
@@ -437,12 +458,37 @@ tests:
         let mut all = [
             (RETAIN, AT_OPERATION, PART_CAPTURES),
             (RETAIN, AT_OPERATION, PART_CAPTURES),
-            (RETAIN, AT_ENTRY, PART_CAPTURES),
+            (RETAIN, AT_ENTRY, PART_LOCAL),
             (RELEASE, AT_OPERATION, PART_CHILD),
             (RELEASE, AT_OPERATION, PART_CHILD),
         ]
         all.sort()
         assert_equal(found, all)
+
+    it("a default's call copies the arguments that copy"):
+        let mut d = draft()
+        text := d.make(TEXT)
+        once := d.make(ONCE)
+        call := usize(d.call(9, [text, once], VOID))
+        let mut b = d.body()
+        b.tags[call] = DEFAULT_CALL
+        counted(&mut b)
+        assert_equal(stated(&b), [(RETAIN, AT_OPERATION, PART_OPERAND)])
+        for i in 0..b.len():
+            match read_info(&b, i):
+                .Some(info) => assert_equal((usize(b.a[i]), info.index), (call, 0))
+                .None => pass
+
+    it("an object in the frame states the copy of a closure that is one already"):
+        for framed in [false, true]:
+            let mut d = draft()
+            made := usize(d.coerce(C_CLOSURE_TO_FN, d.make(TEXT), POINTER))
+            let mut b = d.body()
+            word := usize(b.b[made]) + 2
+            b.extra[word] = if framed: 1 else: 0
+            counted(&mut b)
+            copy := (RETAIN, AT_OPERATION, PART_OPERAND)
+            assert_equal(stated(&b), if framed: [copy] else: [])
 
     it("a second run finds every count stated"):
         let mut b = waiting()

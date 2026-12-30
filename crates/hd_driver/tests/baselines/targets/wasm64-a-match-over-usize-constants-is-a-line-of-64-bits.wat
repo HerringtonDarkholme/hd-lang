@@ -3,7 +3,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i64)))
   (import "fixture" "rt:new" (func $rt:new (param i64 i32) (result i64)))
   (import "fixture" "println[string]" (func $"println[string]" (param i64 i64 i64 i64)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i64)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i64)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i64) (result i64)))
   (import "fixture" "impl[T] List[T].push[Size]" (func $"impl[T] List[T].push[Size]" (param i64 i32)))
@@ -67,7 +67,7 @@
     i64.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $falling (param $s i32) (result i64)

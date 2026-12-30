@@ -59,7 +59,24 @@
       local.get $t2
       local.set $t1
       local.tee $t4
-      call $retain
+      local.tee $t5
+      i32.const 0
+      local.set $t6
+      if
+        local.get $t5
+        i32.const 8
+        i32.sub
+        local.tee $t5
+        i32.load $heap
+        local.tee $t6
+        if
+          local.get $t5
+          local.get $t6
+          i32.const 1
+          i32.add
+          i32.store $heap
+        end
+      end
       local.get $t3
       call $rt:release_ref
       i32.const 0
@@ -300,7 +317,7 @@
       local.set $t1
       i32.const 0
       local.set $t1
-      i32.const 10208 ;; &vtable[]
+      i32.const 10020 ;; &vtable[]
       local.set $t1
       i32.const 0
       local.set $t2
@@ -319,6 +336,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -385,7 +403,7 @@
       local.get $t2
       local.set $t1
       local.tee $t4
-      call $retain
+      call $rt:retain_known
       local.get $t3
       call $rt:release_ref
       i32.const 0
@@ -583,7 +601,7 @@
       local.set $t1
       i32.const 0
       local.set $t1
-      i32.const 10644 ;; &vtable[]
+      i32.const 10452 ;; &vtable[]
       local.set $t1
       i32.const 0
       local.set $t2
@@ -819,7 +837,7 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t1
-    i32.const 6076 ;; &vtable[]
+    i32.const 5888 ;; &vtable[]
     local.get $t0
     i32.const 120
     i32.add
@@ -1081,7 +1099,7 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t1
-    i32.const 6556 ;; &vtable[]
+    i32.const 6368 ;; &vtable[]
     local.get $t0
     i32.const 120
     i32.add
