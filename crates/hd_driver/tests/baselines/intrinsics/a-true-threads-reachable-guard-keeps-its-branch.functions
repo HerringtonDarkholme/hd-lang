@@ -92,6 +92,7 @@ std/console/println#0 [string]
 std/rt.alloc/retire#0
 std/rt.cycle/push#0
 std/rt.alloc/local_page#0
+std/thread/started#0 [u32]
 std/rt.alloc/drain#0
 std/rt.alloc/owns#0
 std/rt.alloc/init_classes#0
@@ -124,7 +125,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
 std/rt.alloc/alloc_large#0
 std/rt.thread/run#adapter
-std/rt.thread/run_here#0 [u32]
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/adopt#0

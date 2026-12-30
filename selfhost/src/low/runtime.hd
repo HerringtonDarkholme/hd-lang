@@ -15,7 +15,7 @@ use pkg.emit.unit.{Count, Ins, LOCAL, LOW, Of, Packed, Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.low.build.{Build, new_build}
 use pkg.low.counted.Counts
-use pkg.low.func.{COLD, Op, SELDOM, TAIL, Ty}
+use pkg.low.func.{COLD, Func, Op, SELDOM, TAIL, Ty}
 use pkg.low.stored.{small, stored}
 use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
@@ -30,7 +30,7 @@ pub struct For:
     ## Counts are done in place, where [`Counts.in_place`] says it.
     pub in_place: bool = false
     ## Std's function that retains a reference.
-    pub retains: Hash128 = Hash128 { lo: 0, hi: 0 }
+    pub retains: Hash128
 
 pub struct Rt:
     Build
@@ -46,9 +46,15 @@ pub struct Rt:
 pub fn new_rt(name: string, params: &List[u8], results: &List[u8], program: For) -> Rt:
     let mut code = new_code(name, params.clone(), results.clone(), program.memory64)
     code.f.reason = .None
+    over(code, program)
+
+## The function that `code` has started, of its parameters and results, in the unit
+## that `code` has.
+pub fn over(code: Code, program: For) -> Rt:
+    let (params, results) = (code.f.params.clone(), code.f.results.clone())
     let mut b = Rt { Build: new_build(program.memory64), code, program }
-    b.f.params = [for v in params => class_ty(*v)]
-    b.f.results = [for v in results => class_ty(*v)]
+    b.f.params = [for v in &params => class_ty(*v)]
+    b.f.results = [for v in &results => class_ty(*v)]
     for k in 0..params.len():
         b.given.push(b.f.add(.Param, .Some(class_ty(params[k])), &[], imm=u64(k)))
     b
@@ -61,15 +67,26 @@ fn bytes_of(ty: Ty) -> u8:
         _ => 8
 
 impl Rt:
-    ## The unit, whose function is what was built. One that gives nothing returns
-    ## where its code ends.
-    ##
-    ## Cost: O(instructions).
-    pub fn finish(self) -> Unit:
+    fn ended(self) -> Rt:
         let mut b = self
         if b.open:
             b.give(&[])
         b.settle()
+        b
+
+    ## What was built, what its names stand for, and the unit's code, whose function
+    ## has none yet. A function that gives nothing returns where its code ends.
+    ##
+    ## Cost: O(instructions).
+    pub fn built(self) -> (Func, Names, Code):
+        b := self.ended()
+        (b.Build.f, b.names, b.code)
+
+    ## The unit, whose function is what was built.
+    ##
+    ## Cost: O(instructions).
+    pub fn finish(self) -> Unit:
+        let mut b = self.ended()
         if b.program.native && wide.needed(&b.f):
             b.f = wide.run(&b.f, b.reference())
         slots := b.f.op.contains(&Op.Slot)

@@ -2,6 +2,7 @@
 ## (`selfhost/rt.test.ts`): the functions asked for and every one they call.
 ## std's functions, a program's instances and its shims are imports, which
 ## the test provides. The compiler's own link does not come through here.
+use std.collections.Set
 use std.console.{Console, eprintln, print}
 
 use pkg.emit.code.{ABSOLUTE, I32, I64}
@@ -10,8 +11,9 @@ use pkg.emit.rt.helper
 use pkg.emit.rt.program.Program
 use pkg.emit.runtime.{Checked, Hooks, Report, Runtime}
 use pkg.emit.sym.{Global, Helper, Sym}
-use pkg.emit.unit.{LOCAL, Unit}
+use pkg.emit.unit.{LOCAL, LOW, Unit}
 use pkg.hash.xxh3.Hash128
+use pkg.low.stored.restored
 
 ## A function the test provides: its name and signature.
 pub struct Given:
@@ -286,6 +288,47 @@ fn name(out: &mut List[u8], text: &string) -> void:
     leb(out, u64(text.len()))
     for b in text.bytes():
         out.push(b)
+
+## The first of `roots`, or of the functions they reach, that the native backend
+## would not get in the low-level IR or would get malformed, and what is wrong;
+## and how many functions it looked at. Three serve only Wasm: its copies and
+## fills of a length known when they run, and `rt:frame_ensure` of
+## `pkg.emit.susp`, whose frames native has in `pkg.low.suspend`.
+pub fn unlowered(p: &Program, roots: &List[(string, Helper)]) -> (usize, string?):
+    p := Program { ...p.clone(), native: true }
+    let mut seen: Set[Helper] = Set::new()
+    let mut left = [for (_, h) in roots => h.clone()]
+    while true:
+        let .Some(h) = left.pop() else:
+            break
+        only_wasm := match &h:
+            .FrameEnsure(_) => true
+            .MemoryCopy(_, _) => true
+            .MemoryFill(_) => true
+            _ => false
+        if only_wasm || !seen.insert(h.clone()):
+            continue
+        unit := helper(&h, &p)
+        wrong := match &unit.main.packed:
+            .Some(code) if code.bytes[usize(code.head)] == LOW => verified(&code.bytes)
+            _ => .Some("it is still in Wasm")
+        match wrong:
+            .Some(why) => return (seen.len(), .Some("${Sym.Helper(h).text()}: $why"))
+            .None => pass
+        for s in &unit.names:
+            match s:
+                .Helper(next) => left.push(next.clone())
+                _ => pass
+    (seen.len(), .None)
+
+fn verified(bytes: &List[u8]) -> string?:
+    # How many bytes follow, and the names of its stack.
+    let at: usize = 2
+    for _ in 0..2:
+        while bytes[at] >= 0x80:
+            at += 1
+        at += 1
+    restored(bytes, at).verify()
 
 ## The module of `roots`, each exported by its name, over program `p`. Every
 ## global is exported by its name in a listing, the heap as `heap`, the

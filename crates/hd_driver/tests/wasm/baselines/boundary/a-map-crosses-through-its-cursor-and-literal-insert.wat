@@ -443,8 +443,6 @@
     local.get $t9
     local.get $t2
     i64.store $heap offset=8
-    i32.const 0
-    local.set $t10
     loop
       local.get $t1
       local.set $t4

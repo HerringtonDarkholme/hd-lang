@@ -10,9 +10,9 @@ use pkg.low.func.{Func as Code, Op, Ty}
 use pkg.low.stored.{restored, small, stored}
 use pkg.wasm_opt.ins.{code, i32c, i64c}
 
-# The function's code, and the number that says whether it has bytes on the
-# program's stack.
-fn opened(p: &Packed) -> (Code, u64):
+## The function's code, and the number that says whether it has bytes on the
+## program's stack.
+pub fn opened(p: &Packed) -> (Code, u64):
     # No locals, the mark and how many bytes follow.
     let at: usize = 2
     while p.bytes[at] >= 0x80:
@@ -27,7 +27,9 @@ fn opened(p: &Packed) -> (Code, u64):
     stack |= u64(p.bytes[at]) << shift
     (restored(&p.bytes, at + 1), stack)
 
-fn closed(f: &Code, stack: u64) -> List[u8]:
+## The bytes of a unit's function that is `f`, the place past `stack` of whose names
+## are the program's stack's, or 0.
+pub fn closed(f: &Code, stack: u64) -> List[u8]:
     let mut own: List[u8] = []
     small(&mut own, stack)
     own.append(&mut stored(f))
@@ -36,14 +38,15 @@ fn closed(f: &Code, stack: u64) -> List[u8]:
     out.append(&mut own)
     out
 
-# Where each name starts in `body`: an object's says its flags after its glue.
-fn names(body: &List[Ins]) -> List[usize]:
+## Where each name starts in `body`. Most are one instruction; an object's word and
+## the place of a requirement's table are the sum of two.
+pub fn names(body: &List[Ins]) -> List[usize]:
     let mut out: List[usize] = []
     let k: usize = 0
     while k < body.len():
         out.push(k)
-        k += match body[k]:
-            .Glue(_) => 3
+        k += match body.get_ref(k + 2):
+            .Some(i) if code(i) == op.I32_ADD || code(i) == op.I64_ADD => 3
             _ => 1
         while k < body.len():
             match body[k]:
@@ -117,6 +120,7 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
         f.packed = .None
         f.body = []
         f.origins = .None
+        f.low_origins = []
         return
     # The names that are left, by their old numbers.
     let mut named: List[bool] = List::filled(at.len(), false)
@@ -143,6 +147,7 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
         vars: c.vars.clone(),
     }
     let mut to: List[u32] = []
+    let mut origins: List[u32?] = []
     let b: usize = 0
     for i in 0..n:
         if b < c.blocks.len() && usize(c.blocks[b]) == i:
@@ -152,6 +157,8 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
         to.push(u32(new.op.len()))
         if !stays[i]:
             continue
+        if !f.low_origins.is_empty():
+            origins.push(f.low_origins[i])
         let (from, end) = c.operands(i)
         args := [for a in from..end => to[usize(c.args[a])]]
         imm := if names_one(c.op[i]): number_of[usize(c.imm[i])] else: c.imm[i]
@@ -162,6 +169,7 @@ pub fn without(f: &mut Func, gone: &List[usize]) -> void:
     end := u32(bytes.len())
     f.origins = .Some([for _ in &body => .Some(end)])
     f.body = body
+    f.low_origins = origins
     f.packed = .Some(Packed { bytes, head: 1, locals: 0 })
 
 # Whether `op`'s number is one of the function's names.
@@ -196,6 +204,20 @@ tests:
             body,
             packed: .Some(Packed { bytes: closed(&c, 0), head: 1, locals: 0 }),
         }
+
+    it("a name that is the sum of two takes three instructions, and one's drain a fourth"):
+        body := [
+            Ins.GlobalSet(1),
+            .Glue(4),
+            i32c(1),
+            .Op(op.plain(op.I32_ADD)),
+            .DrainGlue(4),
+            .GlobalSet(2),
+            .TableSlot(3),
+            i32c(1),
+            .Op(op.plain(op.I32_ADD)),
+        ]
+        assert_equal(names(&body), [0usize, 1, 5, 6])
 
     it("an init says the constant of each of its stores"):
         got := stores(&init(true))

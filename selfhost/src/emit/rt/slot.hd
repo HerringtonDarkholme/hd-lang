@@ -159,10 +159,13 @@ pub fn type_info(p: &Program, parts: &TypeIdParts) -> Unit:
     b.give(&[at])
     b.finish()
 
-## `rt:dyn_dispatch(.., data)`: calls slot `word` of the vtable that `steps` lead
-## to from the one of the last parameter.
+## `rt:dyn_dispatch(.., vtable)`: calls slot `word` of the vtable that `steps` lead
+## to from the one of the last parameter, or the `only` function that such a slot
+## holds in the program. The call is a tail call, as in a thunk of LLVM's, so a
+## chain of calls through it takes no more stack than without it.
 pub fn dyn_dispatch(
     p: &Program,
+    only: Sym?,
     word: u32,
     steps: &List[u32],
     params: &List[u8],
@@ -171,9 +174,13 @@ pub fn dyn_dispatch(
     let mut all = params.clone()
     all.push(if p.memory64: I64 else: I32)
     let mut b = p.build("rt:dyn_dispatch", all, results.clone())
-    let table = b.param(params.len())
-    for off in steps:
-        table = b.widen(b.load(.I32, table, *off))
-    given := [for k in 0..params.len() => b.param(k)]
-    b.give(&b.call_at(b.load(.I32, table, 4 * word), &given, &types(results)))
+    let mut given = b.params()
+    let table = given.pop().unwrap()
+    let gives = match only:
+        .Some(only) => b.call(only, &given, &types(results))
+        .None =>
+            for off in steps:
+                table = b.widen(b.load(.I32, table, *off))
+            b.call_at(b.load(.I32, table, 4 * word), &given, &types(results))
+    b.last(&gives)
     b.finish()

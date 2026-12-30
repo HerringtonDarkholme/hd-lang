@@ -13,10 +13,10 @@
   (import "fixture" "table0" (table $table0 8 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
-    i32.const 40 ;; &HITS
+    i32.const 16 ;; &HITS
     i64.const 1
     i64.atomic.rmw.add
-    i32.const 16 ;; &FLAG
+    i32.const 24 ;; &FLAG
     i32.atomic.load $heap
     i64.extend_i32_u
     i32.wrap_i64
@@ -85,29 +85,29 @@
   )
   (func $init.init
     ;; 20 | HITS := Atomic::[u64]::new(0)
-    i32.const 40 ;; &HITS
+    i32.const 16 ;; &HITS
     i64.const 0
     i64.store $heap
     ;; 21 | FLAG := Atomic::[u32]::new(0)
-    i32.const 16 ;; &FLAG
+    i32.const 24 ;; &FLAG
     i64.const 0
     i64.store $heap
     ;; 22 | TOTAL := Mutex::[u64]::new(0)
-    i32.const 24 ;; &TOTAL
+    i32.const 32 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
-    i32.const 24 ;; &TOTAL
+    i32.const 32 ;; &TOTAL
     i64.const 0
     i64.store $heap
   )
   (func $add (param $n i64) (result i64) (local $t0 i32)
     ;; 31 |     TOTAL.lock(fn(t: &mut u64) -> u64:
-    i32.const 32
+    i32.const 40
     i32.const 0
     i32.const 1
     i32.atomic.rmw.cmpxchg
     if
-      i32.const 32
+      i32.const 40
       i32.const 4
       call_indirect $table0 (param i32)
     end
@@ -115,7 +115,7 @@
     i32.const 1
     i32.add
     global.set $held_locks
-    i32.const 24 ;; &TOTAL
+    i32.const 32 ;; &TOTAL
     local.tee $t0
     local.get $t0
     i64.load $heap
@@ -125,7 +125,7 @@
     local.get $t0
     i64.load $heap
     local.set $n
-    i32.const 32
+    i32.const 40
     global.get $held_locks
     i32.const -1
     i32.add
@@ -135,7 +135,7 @@
     i32.const 2
     i32.eq
     if
-      i32.const 32
+      i32.const 40
       i32.const 1
       memory.atomic.notify $heap
       drop

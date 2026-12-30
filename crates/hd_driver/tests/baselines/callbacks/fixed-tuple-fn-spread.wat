@@ -48,6 +48,6 @@
     local.get $arguments.0.buffer.capacity
     local.get $arguments.0.len
     local.get $arguments.1
-    call $length
+    return_call $length
   )
 )

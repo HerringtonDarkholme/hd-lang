@@ -9,11 +9,8 @@ use std.mem.replace
 use pkg.emit.code.{Code, HEAP, I32, I64}
 use pkg.emit.op
 use pkg.emit.op.mem
-use pkg.emit.rt.object.{new_helper, push_kind}
-use pkg.emit.layout.HEADER
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.state
-use pkg.emit.rt.write.Asm
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.emit.unit.{Ins, Unit}
 use pkg.hash.xxh3.Hash128
@@ -88,73 +85,11 @@ pub struct Zeroed:
     pub kind: u8 = FRAME_KIND
     pub fixed: bool = false
 
-## Makes `z`: a new local with its address. One in cycle collection is
-## tagged, as the collector enters it only while its slots are stable.
-pub fn new_zeroed(f: &mut Asm, p: &Program, z: Zeroed) -> u32:
-    at := f.local(f.ptr())
-    tagged := z.cyclic && z.glue.is_some()
-    let size: u32? = if z.fixed && !p.checked() && z.size + HEADER <= 2048:
-        .Some(z.size)
-    else:
-        .None
-    f.addr(z.size)
-    push_kind(f, p, z.glue, z.cyclic, z.kind)
-    f.run(new_helper(p, size, tagged))
-    f.set(at)
-    if tagged:
-        f.get(at)
-        f.run(.Opaque)
-    f.get(at)
-    f.i32(0)
-    f.addr(z.size)
-    f.fill(HEAP)
-    at
-
-pub fn set_slot(f: &mut Asm, frame: u32, field: u32, to: Sym) -> void:
-    f.get(frame)
-    f.table_slot(to)
-    f.store32(field)
-
-## Sets the cancel of the frame in local `frame`, in a program that can
-## cancel: else nothing calls it, and its body is not linked.
-pub fn set_cancel(f: &mut Asm, p: &Program, frame: u32, to: Sym) -> void:
-    if p.cancellable:
-        set_slot(f, frame, F_CANCEL, to)
-
-pub fn call_cancel(f: &mut Asm, frame: u32) -> void:
-    f.get(frame)
-    f.get(frame)
-    f.load32(F_CANCEL)
-    f.call_indirect([f.ptr()], [])
-
-## Pushes the answer of the poll of the frame in local `frame`: whether it is
-## ready, then its results.
-pub fn call_poll(f: &mut Asm, frame: u32, results: &List[u8]) -> void:
-    f.get(frame)
-    f.get(frame)
-    f.load32(F_POLL)
-    f.call_indirect([f.ptr()], answer(results))
-
 ## A poll's results: whether it is ready, then `results`.
 pub fn answer(results: &List[u8]) -> List[u8]:
     let mut out: List[u8] = [I32]
     out.extend(results.clone())
     out
-
-## Returns Pending, with zeros for `results`.
-pub fn pending(f: &mut Asm, results: &List[u8]) -> void:
-    f.i32(0)
-    for v in results:
-        f.push_zero(*v)
-    f.give()
-
-## Answers Pending at once when the frame in local 0 is not to be polled.
-pub fn check_poll(f: &mut Asm, results: &List[u8]) -> void:
-    f.get(0)
-    f.run(.PollCheck)
-    f.then()
-    pending(f, results)
-    f.end()
 
 ## Keeps the collector out of local 0's frame while `f` runs, a finished
 ## body that may make the frame: a helper inside may already have marked it,
@@ -241,7 +176,7 @@ pub fn ensure(p: &Program, key: Hash128) -> Unit:
             f.get(0)
             f.on_addr(op.I32_EQZ)
             f.then()
-            f.run(.Frame(key))
+            f.helper(.Frame(key))
             f.set(0)
             mark(&mut f.Code, 0, RUNNING, true)
             f.get(0)
@@ -300,30 +235,6 @@ pub fn cancel_check(p: &Program) -> Unit:
     state.cancel(&mut b, at)
     b.give(&[b.number(1)])
     b.finish()
-
-## Returns, with 0 when `answers`, from the cancel of a frame in local 0 that
-## is done, or cancelled and no longer unwinding.
-pub fn leave_ended(f: &mut Asm, answers: bool) -> void:
-    has(&mut f.Code, 0, DONE | CANCELLED | UNWINDING)
-    f.with_i32(op.I32_SUB, 1)
-    f.with_i32(op.I32_LT_U, UNWINDING - 1)
-    f.then()
-    if answers:
-        f.i32(0)
-    f.give()
-    f.end()
-
-## Marks the frame in local 0 cancelled, and unwinding while local `wait` is
-## set.
-pub fn mark_cancelled(f: &mut Asm, wait: u32) -> void:
-    f.get(0)
-    has(&mut f.Code, 0, ~UNWINDING)
-    f.i32(CANCELLED)
-    f.get(wait)
-    f.with_i32(op.I32_MUL, UNWINDING)
-    f.op(op.I32_OR)
-    f.op(op.I32_OR)
-    f.store32(F_FLAGS)
 
 ## `rt:cancel_enter() -> seen`: opens the bracket around a frame's cancels.
 ## [`cancel_leave`] closes it: the frame is abandoned when one of them was,

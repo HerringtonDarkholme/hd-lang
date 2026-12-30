@@ -309,8 +309,6 @@
     call $room
     local.tee $t4
     local.set $t5
-    i32.const 0
-    local.set $t6
     loop
       local.get $t3
       local.get $t6
@@ -373,9 +371,9 @@
     i32.const 0
     local.get $t7
     local.set $t9
+    local.set $t6
     local.set $t4
     local.set $t5
-    local.set $t6
     local.get $t3
     i32.const 0
     local.set $t7
@@ -404,9 +402,9 @@
     local.get $t3
     i32.store $heap offset=8
     local.get $t14
-    local.get $t6
     local.get $t5
     local.get $t4
+    local.get $t6
     local.get $t9
     call $"list_extend_run[i64]"
     local.get $t14

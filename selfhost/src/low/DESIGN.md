@@ -85,9 +85,13 @@ programs that are slower than on Wasmtime are the test of the code's speed.
 - `low/suspend.hd` is a function that waits, `low/drive.hd` what drives one, and
   `low/frame.hd` finds what such a function keeps in its frame.
 - `qbe/low.hd` writes QBE's input from it.
-- `emit/direct.hd` lowers an instance beside the Wasm emitter and puts the
-  bytes in its unit. A function that the lowering refuses stays Wasm's, until
-  it refuses none.
+- `emit/direct.hd` lowers an instance for the native engine and puts the bytes in
+  its unit. Nothing of it is written in Wasm, so what the lowering refuses is an
+  error.
+- `low/adapter.hd` writes the code of a function reference, and the function that
+  gives a caller through a function value the reference to a result in memory.
+  They have no body, so `direct.made` gives them a builder over their unit, and
+  `low/wasm.hd` writes the Wasm backend's of the same function.
 
 **In a unit and in a module** the function is an object file's: its bytes,
 which start with a byte that is no Wasm instruction, and after them one
@@ -135,7 +139,8 @@ that. Each count in them is one that the body states of its function's boundary
 (`tir/count.hd`), where the memory checker sees it. One that the body does not state is
 refused.
 
-## Not Covered
-
-The functions of a build that asks for each instruction's place in the source
-(`ORIGINS`).
+**Where an instruction is from** is beside the function, one row for each of its
+instructions, in a build that asks (`ORIGINS`): tools show it, and the count audit
+(`link/audit.hd`) puts its hooks around the counts, loads and stores that it finds
+there. The function itself is the one that programs run, as with LLVM's debug
+locations, which no pass may read to decide anything.

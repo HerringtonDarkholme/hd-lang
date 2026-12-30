@@ -228,17 +228,24 @@ fn place(of: &hd_driver::Place) -> Place<'_> {
     }
 }
 
-/// The code of `p` built as `at`, with that of the functions `asked`, as JSON.
+/// The code of `p` built as `at` for `goal`, with that of the functions `asked`,
+/// as JSON. Only [`Goal::Wasm`] has the text of each instruction.
 ///
 /// # Panics
 /// The build has no module.
-pub(super) fn module(p: &Program, at: Build, asked: &[Asked]) -> Vec<u8> {
-    let built = builds::build(Goal::Emit, p, at);
-    let printed = Printed::of(built.wasm.as_deref().expect("a build with a module"));
+pub(super) fn module(goal: Goal, p: &Program, at: Build, asked: &[Asked]) -> Vec<u8> {
+    let built = builds::build(goal, p, at);
+    let printed = match goal {
+        Goal::Wasm => Printed::of(built.wasm.as_deref().expect("a build with a module")),
+        _ => Printed::default(),
+    };
     let spans = case_spans(p, at, &built);
     let code = |one: &Asked| {
         let f = &built.instruction_origins[one.place];
-        let start = printed.bodies[&f.index];
+        let start = match goal {
+            Goal::Wasm => printed.bodies[&f.index],
+            _ => 0,
+        };
         let from = |origin: Option<u32>| spans.span(f.item.as_deref()?, origin?);
         let instructions = f.instructions.iter().map(|i| {
             let line = printed.lines.get(&(start + u64::from(i.offset)));
@@ -343,6 +350,7 @@ fn json(value: &impl Serialize) -> Vec<u8> {
 }
 
 /// The printed lines of a module by the bytes that they print.
+#[derive(Default)]
 struct Printed {
     lines: BTreeMap<u64, String>,
     /// Where each body starts, by its function's index.

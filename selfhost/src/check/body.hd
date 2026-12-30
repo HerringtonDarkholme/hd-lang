@@ -622,6 +622,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
 use pkg.tir.loans.Loans
 use pkg.tir.loans.local_read
+use pkg.tir.omitted.keep_local
 use pkg.tir.slots.{OperandTable, operand_table}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.wire.erase_deps
@@ -3899,8 +3900,12 @@ impl Ck:
             of := match &b:
                 .Place(p) => p.ty
                 .Value(_, t) => t
-            lent := self.ref_inner(of).unwrap_or(of)
-            whole := self.shallow(lent)
+            let mut whole = of
+            while true:
+                let .Some(inner) = self.ref_inner(whole) else:
+                    break
+                whole = inner
+            whole = self.shallow(whole)
             if self.is_open(whole) && !is_unknown(self, whole):
                 # A number literal, whose type no store waits for.
                 no_field(self, whole, self.src.span_tokens(lhs)._1, lhs)
@@ -5692,9 +5697,26 @@ impl Ck:
             _ => pass
         .Ok([self.field_named(t, name, n)?])
 
+    # The type of the field `name` of a value or reference of type `of`,
+    # following any references and embedded parts (`names.promoted.path`), and
+    # shared fields of an enum (`expr.place.enum-shared-field`).
+    pub fn field_ty(&mut self, of: u32, name: u32, n: usize) -> Result[u32, Declined]:
+        let t = of
+        while true:
+            let .Some(inner) = self.ref_inner(t) else:
+                break
+            t = inner
+        whole := self.infer.resolve(&mut self.names.pool, t)
+        for f in shared_param(self, whole, name):
+            return .Ok(f.ty)
+        path := self.field_path(whole, name, n)?
+        found := path[path.len() - 1]._1
+        # A projection whose base is known is read as what it is.
+        .Ok(if self.names.pool.has_assoc(found): self.normal(found) else: found)
+
     # The index and type of the field `name` of the struct or tuple type
     # `t`.
-    pub fn field_named(&mut self, t0: u32, name: u32, n: usize) -> Result[(u32, u32), Declined]:
+    fn field_named(&mut self, t0: u32, name: u32, n: usize) -> Result[(u32, u32), Declined]:
         _ := still_unknown(self, t0)
         t := self.infer.resolve(&mut self.names.pool, t0)
         text := self.src.text(name)
@@ -8191,7 +8213,23 @@ impl Ck:
         modes := capture_modes(self, &crossing)?
         let mut done = replace(&mut self.b, builder(0, 0)).close(end, &modes)
         erase_deps(&mut done, &mut self.names.pool)
+        if !self.local_defaults.is_empty():
+            self.keep_defaults(&mut done)?
         .Ok(done)
+
+    # Has each call of a local function keep what the defaults of the arguments that it
+    # omits refer to (`tir/omitted.hd`).
+    fn keep_defaults(&mut self, done: &mut Body) -> Result[void, string]:
+        defaults := [for d in &self.local_defaults => (d.own, d.sub)]
+        option := self.names.known.option
+        name := self.names.sym("\$room")
+        moved := keep_local(&mut self.names.pool, done, &defaults, option, name)?
+        match (moved, &mut self.top):
+            (.Some(to), .Some(top)) =>
+                for at in &mut top.first:
+                    *at = to.get(*at).map_or(done.len(), fn(i: u32): usize(i))
+            _ => pass
+        .Ok(())
 
 # [`finish_places`] of a module's initialization, which adds and folds
 # instructions: `first`, the first one of each statement, is kept to their
