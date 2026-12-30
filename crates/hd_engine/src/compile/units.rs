@@ -63,7 +63,13 @@ impl Key {
     fn of(engine: u64, il: &[u32]) -> Key {
         let mut hash = Sha256::new();
         hash.update(engine.to_le_bytes());
-        hash.update(bytes(il));
+        let mut buf = [0u8; 256];
+        for chunk in il.chunks(buf.len() / 4) {
+            for (dst, &word) in buf.as_chunks_mut::<4>().0.iter_mut().zip(chunk) {
+                *dst = word.to_le_bytes();
+            }
+            hash.update(&buf[..chunk.len() * 4]);
+        }
         let hash: [u8; 32] = hash.finalize().into();
         let (hash, _) = hash.as_chunks();
         Key(std::array::from_fn(|k| u32::from_le_bytes(hash[k])))

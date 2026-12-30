@@ -438,9 +438,10 @@ e_ldst(int op, int cls, uint32_t rt, Ref memref, const Enc *e)
 			e_ldst_base_off(d, rt, base, m->offset.bits.i);
 		} else {
 			int sxtw = m->scale < 0;
-			int sc = sxtw ? -m->scale : m->scale;
+			int uxtw = m->scale >= 16;
+			int sc = sxtw ? -m->scale : (uxtw ? m->scale - 16 : m->scale);
 			uint32_t idx = gpreg(m->index.val);
-			uint32_t opt = sxtw ? 6u : 3u; /* sxtw : lsl */
+			uint32_t opt = sxtw ? 6u : (uxtw ? 2u : 3u); /* sxtw : uxtw : lsl */
 			uint32_t sbit = (sc > 1) ? 1u : 0u;
 			assert(sc <= 1 || sc == d.sz);
 			w32(d.rego | (idx << 16) | (opt << 13) | (sbit << 12) | (base << 5) | rt);
@@ -1548,6 +1549,23 @@ e_ins(Ins *i, const Enc *e)
 			w32((sf << 31) | base | (gpreg(i->arg[1].val) << 16) | (rn << 5) | rd);
 		}
 		return;
+	case Oxandn:
+		/* bic rd, arg[1], arg[0] (= arg[1] & ~arg[0]) */
+		w32((sf << 31) | 0x0a200000u | (gpreg(i->arg[0].val) << 16)
+			| (gpref(i->arg[1], e->fn) << 5) | gpreg(i->to.val));
+		return;
+	case Oaadd: case Oasub: case Oaand: case Oaor: case Oaxor: case Oabic: {
+		static const uint32_t abase[6] = {
+			0x0b000000u, 0x4b000000u, 0x0a000000u,
+			0x2a000000u, 0x4a000000u, 0x0a200000u,
+		};
+		uint32_t st = (uint32_t)(i->imm >> 6) & 3u;
+		uint32_t sh = (uint32_t)(i->imm & 63);
+		w32((sf << 31) | abase[op - Oaadd] | (st << 22)
+			| (gpreg(i->arg[1].val) << 16) | (sh << 10)
+			| (gpreg(i->arg[0].val) << 5) | gpreg(i->to.val));
+		return;
+	}
 
 	case Oshl: case Oshr: case Osar: case Orotr:
 		rd = gpreg(i->to.val);
@@ -1828,8 +1846,8 @@ void
 arm64_encfn(Fn *fn)
 {
 	Enc e = {.fn = fn};
-	Blk *b, *next, *s1, *s2, *t;
-	Ins *i, *carry = 0;
+	Blk *b, *next, *s1, *s2, *t, *prev_blk = 0;
+	Ins *i, *carry = 0, *carry_cmp = 0;
 	uint64_t *live_map;
 	int lbl, apart = 0, framed;
 
@@ -1897,9 +1915,15 @@ arm64_encfn(Fn *fn)
 				e_trapframe();
 		}
 
+		Ins *last_cmp = (!lbl && b->npred == 1 && b->pred[0] == prev_blk
+			&& !(fn->late && (b->frame == FrMake || b->frame == FrTrap)))
+			? carry_cmp : 0;
+		carry_cmp = 0;
+		prev_blk = b;
 		for (i = b->ins; i < &b->ins[b->nins]; i++) {
 			if (i == cbz_ins || i == flag_ins) {
 				w32_mask = 0;
+				last_cmp = 0;
 				continue;
 			}
 			if (arm64_moveback(b->ins, i, mov64))
@@ -1909,9 +1933,9 @@ arm64_encfn(Fn *fn)
 			&& (w32_mask & W32BIT(i->to.val)))
 				continue;
 
-			/* ubfx: shr + (extub | extuh | and mask) */
+			/* ubfx: shr + (extub | extuh | and mask) or and mask + shr */
 			ArmUbfx ub;
-			if (i->op == Oshr && i + 1 < &b->ins[b->nins]
+			if ((i->op == Oshr || i->op == Oand) && i + 1 < &b->ins[b->nins]
 			&& i + 1 != cbz_ins && i + 1 != flag_ins
 			&& arm64_ubfx(fn, i, i + 1, &b->ins[b->nins], live_out, &ub)) {
 				uint32_t sf = (uint32_t)(i->cls == Kl);
@@ -1921,6 +1945,8 @@ arm64_encfn(Fn *fn)
 					| (gpreg(i->arg[0].val) << 5) | gpreg(i[1].to.val));
 				uint32_t bit = W32BIT(i[1].to.val);
 				w32_mask = ub.width <= 32 ? w32_mask | bit : w32_mask & ~bit;
+				if (last_cmp && arm64_clobbers_cmp(i + 1, last_cmp))
+					last_cmp = 0;
 				i++;
 				continue;
 			}
@@ -1941,6 +1967,8 @@ arm64_encfn(Fn *fn)
 							| (gpreg(i->arg[0].val) << 5)
 							| gpreg(i1->to.val));
 						w32_mask = arm64_w32_mask(i1, w32_mask);
+						if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
+							last_cmp = 0;
 						i++;
 						continue;
 					}
@@ -1954,13 +1982,15 @@ arm64_encfn(Fn *fn)
 							| (gpreg(i->arg[0].val) << 5)
 							| gpreg(i1->to.val));
 						w32_mask = arm64_w32_mask(i1, w32_mask);
+						if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
+							last_cmp = 0;
 						i++;
 						continue;
 					}
 				}
 			}
 
-			/* Shifted-operand ALU: (shl|shr|sar|rotr) + (add|sub|and|or|xor) */
+			/* Shifted-operand ALU: (shl|shr|sar|rotr) + (add|sub|and|or|xor|bic) */
 			if (i + 1 < &b->ins[b->nins] && i + 1 != cbz_ins && i + 1 != flag_ins
 			&& (i->op == Oshl || i->op == Oshr || i->op == Osar || i->op == Orotr)
 			&& KBASE(i->cls) == 0 && isreg(i->to) && isreg(i->arg[0])
@@ -1977,8 +2007,11 @@ arm64_encfn(Fn *fn)
 							i1->op == Osub && i->op != Orotr ? 0x4b000000u :
 							i1->op == Oand ? 0x0a000000u :
 							i1->op == Oor  ? 0x2a000000u :
-							i1->op == Oxor ? 0x4a000000u : 0;
-						Ref ra_ref = req(i1->arg[1], i->to) ? i1->arg[0]
+							i1->op == Oxor ? 0x4a000000u :
+							i1->op == Oxandn ? 0x0a200000u : 0;
+						Ref ra_ref =
+							i1->op == Oxandn ? (req(i1->arg[0], i->to) ? i1->arg[1] : R)
+							: req(i1->arg[1], i->to) ? i1->arg[0]
 							: i1->op != Osub && req(i1->arg[0], i->to) ? i1->arg[1] : R;
 						if (base && isreg(ra_ref) && ra_ref.val != SP && !req(ra_ref, i->to)) {
 							uint32_t sf = (uint32_t)(i->cls == Kl);
@@ -1990,6 +2023,8 @@ arm64_encfn(Fn *fn)
 								| (gpreg(ra_ref.val) << 5)
 								| gpreg(i1->to.val));
 							w32_mask = arm64_w32_mask(i1, w32_mask);
+							if (last_cmp && arm64_clobbers_cmp(i1, last_cmp))
+								last_cmp = 0;
 							i++;
 							continue;
 						}
@@ -2007,6 +2042,8 @@ arm64_encfn(Fn *fn)
 					: (KBASE(pair.cls) ? fpreg(pair.hi) : gpreg(pair.hi));
 				e_pair(pair.load, pair.cls, rlo, rhi, REG_FP, (int64_t)pair.offset);
 				w32_mask = arm64_w32_mask(i + 1, arm64_w32_mask(i, w32_mask));
+				if (last_cmp && (arm64_clobbers_cmp(i, last_cmp) || arm64_clobbers_cmp(i + 1, last_cmp)))
+					last_cmp = 0;
 				i++;
 				continue;
 			}
@@ -2039,6 +2076,8 @@ arm64_encfn(Fn *fn)
 							uint32_t u2 = KBASE(c0) ? fpreg(r_hi) : gpreg(r_hi);
 							e_pair(1, c0, u1, u2, gpreg(b0), lo_off);
 							w32_mask = arm64_w32_mask(i + 1, arm64_w32_mask(i, w32_mask));
+							if (last_cmp && (arm64_clobbers_cmp(i, last_cmp) || arm64_clobbers_cmp(i + 1, last_cmp)))
+								last_cmp = 0;
 							i++;
 							continue;
 						}
@@ -2120,9 +2159,11 @@ arm64_encfn(Fn *fn)
 							uint32_t r = gpreg(ra.val);
 							/* cinc r, r, cc = csinc r, r, r, cc^1 */
 							uint32_t cc = armcc[i2->op - Oxsel] ^ (uint32_t)(inv ^ 1);
-							e_ins(i1, &e);
+							if (!last_cmp || !arm64_samecmp(fn, last_cmp, i1))
+								e_ins(i1, &e);
 							w32((sf << 31) | 0x1a800400u | (r << 16) | (cc << 12) | (r << 5) | r);
 							w32_mask = arm64_w32_mask(i2, w32_mask);
+							last_cmp = arm64_clobbers_cmp(i2, i1) ? 0 : i1;
 							i += 2;
 							continue;
 						}
@@ -2132,6 +2173,13 @@ arm64_encfn(Fn *fn)
 
 			if (i == tail)
 				break;
+			if (arm64_iscmp(i->op)) {
+				if (last_cmp && arm64_samecmp(fn, last_cmp, i))
+					continue;
+				last_cmp = i;
+			} else if (last_cmp && arm64_clobbers_cmp(i, last_cmp)) {
+				last_cmp = 0;
+			}
 			uint32_t next_w32 = arm64_w32_mask(i, w32_mask);
 			e_ins(i, &e);
 			w32_mask = next_w32;
@@ -2158,6 +2206,7 @@ arm64_encfn(Fn *fn)
 			else {
 				lbl = 0;
 				carry = arm64_lastcopy(b->ins, &b->ins[b->nins], mov64);
+				carry_cmp = last_cmp;
 			}
 			break;
 		case Jjtbl:
@@ -2170,7 +2219,7 @@ arm64_encfn(Fn *fn)
 				die("arm64 enc: unhandled jump %d", b->jmp.type);
 			s1 = b->s1;
 			s2 = b->s2;
-			if (next == s2 || (next != s1 && s1->id <= b->id && s2->id > b->id)) {
+			if (next == s2 || (next != s1 && prefer_cond(b, s1, s2))) {
 				t = s1;
 				s1 = s2;
 				s2 = t;
@@ -2192,8 +2241,10 @@ arm64_encfn(Fn *fn)
 			}
 			if (s1 != next)
 				codejmp(s1->id);
-			else
+			else {
 				lbl = 0;
+				carry_cmp = last_cmp;
+			}
 			break;
 		}
 		}
