@@ -35,14 +35,47 @@ pub(crate) struct Inner {
     code: Range<usize>,
     /// Where the constants after it end.
     end: usize,
-    pub funcs: Vec<u32>,
-    pub entries: Vec<u32>,
-    pub colds: Vec<Cold>,
-    locs: Vec<Loc>,
-    sites: Vec<Site>,
-    frames: Vec<Frame>,
+    tables: Tables,
     /// How often each part of the code ran, if it records that.
     records: Option<Map>,
+}
+
+/// Function, entry, and cold trap/unwind tables of a module: owned vectors for
+/// freshly compiled code, or zero-copy byte ranges inside `Inner::map` for a
+/// deserialized `.cwasm` image. Keeping cold tables (`colds`, `locs`, `sites`,
+/// `frames`) mapped avoids faulting their pages or allocating heap copies on
+/// runs that never trap or sample (prior art: Wasmtime `MmapVec`, Go `pclntab`,
+/// Mach-O `__unwind_info`).
+enum Tables {
+    Owned {
+        funcs: Vec<u32>,
+        entries: Vec<u32>,
+        colds: Vec<Cold>,
+        locs: Vec<Loc>,
+        sites: Vec<Site>,
+        frames: Vec<Frame>,
+    },
+    Mapped(MappedTables),
+}
+
+#[derive(Clone, Copy)]
+struct TableSpan {
+    /// Byte offset from `Inner::map.first()`.
+    offset: usize,
+    /// Number of records in the table.
+    len: usize,
+}
+
+#[derive(Clone, Copy)]
+struct MappedTables {
+    funcs: TableSpan,
+    entries: TableSpan,
+    colds: TableSpan,
+    locs: TableSpan,
+    sites: TableSpan,
+    frames: TableSpan,
+    /// Byte range covering `funcs..frames` in the header's serialized order.
+    raw_end: usize,
 }
 
 /// What an address in the code is of.
@@ -321,12 +354,14 @@ impl Module {
             map,
             code: 0..text as usize,
             end: image.len(),
-            funcs,
-            entries,
-            colds,
-            locs,
-            sites,
-            frames,
+            tables: Tables::Owned {
+                funcs,
+                entries,
+                colds,
+                locs,
+                sites,
+                frames,
+            },
             records: None,
         };
         Module::register(inner)
@@ -361,36 +396,54 @@ impl Module {
             end: inner.layout.end.cast_unsigned(),
             rest: count(inner.rest().len()),
             places: count(inner.layout.places.len()),
-            funcs: count(inner.funcs.len()),
-            entries: count(inner.entries.len()),
-            colds: count(inner.colds.len()),
-            locs: count(inner.locs.len()),
-            sites: count(inner.sites.len()),
+            funcs: count(inner.funcs_len()),
+            entries: count(inner.entries_len()),
+            colds: count(inner.colds_len()),
+            locs: count(inner.locs_len()),
+            sites: count(inner.sites_len()),
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
-            frames: count(inner.frames.len()),
+            frames: count(inner.frames_len()),
         };
         let starts = header
             .places()
             .ok_or_else(|| Error::msg("the module is too large"))?;
         let mut out = Vec::with_capacity(starts[3]);
         out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
-        let colds = inner.colds.iter().flat_map(|cold| [cold.offset, cold.func]);
-        let locs = inner.locs.iter().flat_map(|loc| [loc.offset, loc.wasm]);
-        let sites = inner.sites.iter().flat_map(|site| site.words());
-        let frames = inner.frames.iter().flat_map(|f| [f.offset, f.size]);
-        let places = inner
-            .layout
-            .places
-            .iter()
-            .map(|place| place.cast_unsigned());
-        let numbers = places
-            .chain(inner.funcs.iter().chain(&inner.entries).copied())
-            .chain(colds)
-            .chain(locs)
-            .chain(sites)
-            .chain(frames);
-        out.extend(numbers.flat_map(u32::to_le_bytes));
+        out.extend(
+            inner
+                .layout
+                .places
+                .iter()
+                .flat_map(|place| place.cast_unsigned().to_le_bytes()),
+        );
+        match &inner.tables {
+            Tables::Owned {
+                funcs,
+                entries,
+                colds,
+                locs,
+                sites,
+                frames,
+            } => {
+                let colds = colds.iter().flat_map(|cold| [cold.offset, cold.func]);
+                let locs = locs.iter().flat_map(|loc| [loc.offset, loc.wasm]);
+                let sites = sites.iter().flat_map(|site| site.words());
+                let frames = frames.iter().flat_map(|f| [f.offset, f.size]);
+                let numbers = funcs
+                    .iter()
+                    .chain(entries)
+                    .copied()
+                    .chain(colds)
+                    .chain(locs)
+                    .chain(sites)
+                    .chain(frames);
+                out.extend(numbers.flat_map(u32::to_le_bytes));
+            }
+            Tables::Mapped(mapped) => {
+                out.extend_from_slice(inner.map_slice(mapped.funcs.offset..mapped.raw_end));
+            }
+        }
         out.extend(inner.rest());
         out.resize(starts[2], 0);
         // SAFETY: the code and its constants are mapped to read.
@@ -452,35 +505,34 @@ impl Module {
                 "of a module that shares another's memory, whose place is this process's",
             ));
         }
-        let mut words = bytes[numbers..rest]
+        let places_len = header.places as usize;
+        let places_end = numbers + places_len * 4;
+        let places: Box<[i32]> = bytes[numbers..places_end]
             .as_chunks()
             .0
             .iter()
-            .map(|word| u32::from_le_bytes(*word));
-        let places = words
-            .by_ref()
-            .take(header.places as usize)
-            .map(u32::cast_signed)
+            .map(|word| u32::from_le_bytes(*word).cast_signed())
             .collect();
-        let funcs = words.by_ref().take(header.funcs as usize).collect();
-        let entries = words.by_ref().take(header.entries as usize).collect();
-        let colds = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
-            .take(header.colds as usize)
-            .flatten()
-            .map(|(offset, func)| Cold { offset, func })
-            .collect();
-        let locs = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
-            .take(header.locs as usize)
-            .flatten()
-            .map(|(offset, wasm)| Loc { offset, wasm })
-            .collect();
-        let sites = words.by_ref().take(header.sites as usize * Site::WORDS);
-        let sites = Site::all(&sites.collect::<Vec<_>>());
-        let frames = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
-            .take(header.frames as usize)
-            .flatten()
-            .map(|(offset, size)| Frame { offset, size })
-            .collect();
+        let mut cursor = places_end;
+        let mut take_span = |len: u64, stride_words: usize| {
+            let len = len as usize;
+            let span = TableSpan {
+                offset: cursor,
+                len,
+            };
+            cursor += len * stride_words * 4;
+            span
+        };
+        let mapped = MappedTables {
+            funcs: take_span(header.funcs, 1),
+            entries: take_span(header.entries, 1),
+            colds: take_span(header.colds, 2),
+            locs: take_span(header.locs, 2),
+            sites: take_span(header.sites, Site::WORDS),
+            frames: take_span(header.frames, 2),
+            raw_end: rest,
+        };
+        debug_assert_eq!(cursor, rest);
         let rest = rest..rest + header.rest as usize;
         let meta = Meta::read(&bytes[rest.clone()])?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
@@ -492,12 +544,7 @@ impl Module {
             map,
             code: code..code + header.text as usize,
             end,
-            funcs,
-            entries,
-            colds,
-            locs,
-            sites,
-            frames,
+            tables: Tables::Mapped(mapped),
             records: None,
         };
         Module::register(inner)
@@ -586,36 +633,189 @@ impl Inner {
         unsafe { self.map.first().add(self.code.start + offset) }
     }
 
+    fn map_slice(&self, range: Range<usize>) -> &[u8] {
+        // SAFETY: every validated image range stays inside `self.map` and lives as long as `self`.
+        unsafe { std::slice::from_raw_parts(self.map.first().add(range.start), range.len()) }
+    }
+
+    fn mapped_word(&self, span: TableSpan, index: usize, word: usize, stride_words: usize) -> u32 {
+        debug_assert!(index < span.len && word < stride_words);
+        let at = span.offset + (index * stride_words + word) * 4;
+        // SAFETY: `Header::places` validated the span inside `self.map`.
+        let bytes = unsafe { std::slice::from_raw_parts(self.map.first().add(at), 4) };
+        u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+    }
+
+    fn mapped_partition_point(
+        &self,
+        span: TableSpan,
+        start: usize,
+        stride_words: usize,
+        pred: impl Fn(u32) -> bool,
+    ) -> usize {
+        let mut lo = start;
+        let mut hi = span.len;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if pred(self.mapped_word(span, mid, 0, stride_words)) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo - start
+    }
+
+    pub fn funcs_len(&self) -> usize {
+        match &self.tables {
+            Tables::Owned { funcs, .. } => funcs.len(),
+            Tables::Mapped(m) => m.funcs.len,
+        }
+    }
+
+    pub fn entries_len(&self) -> usize {
+        match &self.tables {
+            Tables::Owned { entries, .. } => entries.len(),
+            Tables::Mapped(m) => m.entries.len,
+        }
+    }
+
+    pub fn colds_len(&self) -> usize {
+        match &self.tables {
+            Tables::Owned { colds, .. } => colds.len(),
+            Tables::Mapped(m) => m.colds.len,
+        }
+    }
+
+    fn locs_len(&self) -> usize {
+        match &self.tables {
+            Tables::Owned { locs, .. } => locs.len(),
+            Tables::Mapped(m) => m.locs.len,
+        }
+    }
+
+    fn sites_len(&self) -> usize {
+        match &self.tables {
+            Tables::Owned { sites, .. } => sites.len(),
+            Tables::Mapped(m) => m.sites.len,
+        }
+    }
+
+    fn frames_len(&self) -> usize {
+        match &self.tables {
+            Tables::Owned { frames, .. } => frames.len(),
+            Tables::Mapped(m) => m.frames.len,
+        }
+    }
+
+    pub fn func_offset(&self, index: usize) -> u32 {
+        match &self.tables {
+            Tables::Owned { funcs, .. } => funcs[index],
+            Tables::Mapped(m) => self.mapped_word(m.funcs, index, 0, 1),
+        }
+    }
+
+    pub fn entry_offset(&self, index: usize) -> u32 {
+        match &self.tables {
+            Tables::Owned { entries, .. } => entries[index],
+            Tables::Mapped(m) => self.mapped_word(m.entries, index, 0, 1),
+        }
+    }
+
+    pub fn cold_at(&self, index: usize) -> Cold {
+        match &self.tables {
+            Tables::Owned { colds, .. } => colds[index],
+            Tables::Mapped(m) => Cold {
+                offset: self.mapped_word(m.colds, index, 0, 2),
+                func: self.mapped_word(m.colds, index, 1, 2),
+            },
+        }
+    }
+
+    fn loc_at(&self, index: usize) -> Loc {
+        match &self.tables {
+            Tables::Owned { locs, .. } => locs[index],
+            Tables::Mapped(m) => Loc {
+                offset: self.mapped_word(m.locs, index, 0, 2),
+                wasm: self.mapped_word(m.locs, index, 1, 2),
+            },
+        }
+    }
+
+    fn site_at(&self, index: usize) -> Site {
+        match &self.tables {
+            Tables::Owned { sites, .. } => sites[index],
+            Tables::Mapped(m) => Site {
+                place: self.mapped_word(m.sites, index, 0, Site::WORDS),
+                body: self.mapped_word(m.sites, index, 1, Site::WORDS),
+                func: self.mapped_word(m.sites, index, 2, Site::WORDS),
+                caller: self.mapped_word(m.sites, index, 3, Site::WORDS),
+            },
+        }
+    }
+
+    fn frame_at(&self, index: usize) -> Frame {
+        match &self.tables {
+            Tables::Owned { frames, .. } => frames[index],
+            Tables::Mapped(m) => Frame {
+                offset: self.mapped_word(m.frames, index, 0, 2),
+                size: self.mapped_word(m.frames, index, 1, 2),
+            },
+        }
+    }
+
+    fn loc_for(&self, offset: u32) -> Option<Loc> {
+        let after = match &self.tables {
+            Tables::Owned { locs, .. } => locs.partition_point(|loc| loc.offset <= offset),
+            Tables::Mapped(m) => self.mapped_partition_point(m.locs, 0, 2, |at| at <= offset),
+        };
+        after.checked_sub(1).map(|i| self.loc_at(i))
+    }
+
     /// The code of a function, or of an import's way to the host.
     pub fn function(&self, func: u32) -> *const u8 {
-        self.address(self.funcs[func as usize] as usize)
+        self.address(self.func_offset(func as usize) as usize)
     }
 
     /// The code that calls a function of `func`'s type from the host.
     pub fn entry(&self, func: u32) -> *const u8 {
-        self.address(self.entries[self.meta.funcs[func as usize] as usize] as usize)
+        self.address(self.entry_offset(self.meta.funcs[func as usize] as usize) as usize)
     }
 
     /// Which code is at `pc`. None for that of an import or an entry.
     pub fn place(&self, pc: usize) -> Option<Place> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
-        let (func, start) = match self.colds.first() {
+        let first_cold = (self.colds_len() > 0).then(|| self.cold_at(0));
+        let (func, start) = match first_cold {
             Some(first) if first.offset <= offset => {
-                let after = self.colds.partition_point(|cold| cold.offset <= offset);
-                let cold = self.colds[after - 1];
+                let after = match &self.tables {
+                    Tables::Owned { colds, .. } => {
+                        colds.partition_point(|cold| cold.offset <= offset)
+                    }
+                    Tables::Mapped(m) => {
+                        self.mapped_partition_point(m.colds, 0, 2, |at| at <= offset)
+                    }
+                };
+                let cold = self.cold_at(after - 1);
                 (cold.func as usize, cold.offset)
             }
             _ => {
                 let own = self.meta.imported_funcs as usize;
                 // The functions are in the order of their indices, the
                 // imports' and the entries' code before them.
-                let after = self.funcs[own..].partition_point(|start| *start <= offset);
+                let after = match &self.tables {
+                    Tables::Owned { funcs, .. } => {
+                        funcs[own..].partition_point(|start| *start <= offset)
+                    }
+                    Tables::Mapped(m) => {
+                        self.mapped_partition_point(m.funcs, own, 1, |start| start <= offset)
+                    }
+                };
                 let func = own + after.checked_sub(1)?;
-                (func, self.funcs[func])
+                (func, self.func_offset(func))
             }
         };
-        let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
-        let loc = loc.filter(|loc| loc.offset >= start);
+        let loc = self.loc_for(offset).filter(|loc| loc.offset >= start);
         Some(Place {
             func: u32::try_from(func).ok()?,
             offset: loc
@@ -628,10 +828,14 @@ impl Inner {
     /// function, an import or an entry.
     pub fn returns(&self, pc: usize) -> Option<Return<'_>> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
-        let after = self.frames.partition_point(|frame| frame.offset <= offset);
-        let frame = self.frames[..after].last()?;
-        let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
-        let loc = loc.filter(|loc| loc.offset >= frame.offset);
+        let after = match &self.tables {
+            Tables::Owned { frames, .. } => frames.partition_point(|frame| frame.offset <= offset),
+            Tables::Mapped(m) => self.mapped_partition_point(m.frames, 0, 2, |at| at <= offset),
+        };
+        let frame = self.frame_at(after.checked_sub(1)?);
+        let loc = self
+            .loc_for(offset)
+            .filter(|loc| loc.offset >= frame.offset);
         if loc.is_some_and(|loc| loc.wasm & FRAMED != 0) {
             return Some(Return::Framed(frame.size));
         }
@@ -649,8 +853,13 @@ impl Inner {
         if offset < INLINED {
             return None;
         }
-        let after = self.sites.partition_point(|site| site.place <= offset);
-        let site = self.sites.get(after.checked_sub(1)?)?;
+        let after = match &self.tables {
+            Tables::Owned { sites, .. } => sites.partition_point(|site| site.place <= offset),
+            Tables::Mapped(m) => {
+                self.mapped_partition_point(m.sites, 0, Site::WORDS, |place| place <= offset)
+            }
+        };
+        let site = self.site_at(after.checked_sub(1)?);
         Some((site.func, site.body + (offset - site.place), site.caller))
     }
 }

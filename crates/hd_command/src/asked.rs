@@ -96,9 +96,9 @@ pub(crate) fn ask_of(kind: u8) -> Result<Ask, String> {
     }
 }
 
-/// The answer to `job`, or why it has none. `desk` has the program's session
-/// of a REPL.
-pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
+/// Ensures the compiler's self-hosted stages (`front`, `opt`, `code`) are
+/// installed before running a driver job.
+fn ensure_stages() -> Result<(), String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
     READY
         .get_or_init(|| {
@@ -108,9 +108,30 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             }
             crate::selfhost::install()
         })
-        .clone()?;
+        .clone()
+}
+
+/// The answer to `job`, or why it has none. `desk` has the program's session
+/// of a REPL.
+pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
     let mut r = Reader::new(job);
-    let answer = match r.str() {
+    let kind = r.str();
+    if !matches!(
+        kind,
+        "std"
+            | "page-files"
+            | "close"
+            | "prebuilt"
+            | "paths"
+            | "node"
+            | "hd"
+            | "exec"
+            | "sync-dir"
+            | "write"
+    ) {
+        ensure_stages()?;
+    }
+    let answer = match kind {
         "flags" => check_cmd::flags(&mut r),
         "check" => deep(check_cmd::check, r.rest()),
         "test kept" => test_cmd::kept(&mut r),

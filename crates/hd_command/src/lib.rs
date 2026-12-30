@@ -9,6 +9,8 @@
 
 mod asked;
 mod check_cmd;
+#[cfg(feature = "native")]
+mod direct;
 mod disk;
 mod engine;
 mod kept;
@@ -72,22 +74,43 @@ pub fn main() -> ExitCode {
     work::return_freed_memory();
     let work = work::start();
     let trace = work::start_trace();
-    let status = match std::thread::Builder::new()
-        .name("main".to_owned())
-        .stack_size(hd_driver::sched::pool::WORKER_STACK)
-        // cost: one thread per `hd` process, whatever the input.
-        .spawn(command_main)
-    {
-        Ok(thread) => thread
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-        Err(_) => command_main(),
-    };
+    let status = fast_main().unwrap_or_else(|| {
+        match std::thread::Builder::new()
+            .name("main".to_owned())
+            .stack_size(hd_driver::sched::pool::WORKER_STACK)
+            // cost: one thread per `hd` process that needs the full CLI/compiler stack.
+            .spawn(command_main)
+        {
+            Ok(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => command_main(),
+        }
+    });
     join_publishing();
     selfhost::finish();
     work::finish(work);
     work::finish_trace(trace);
     status
+}
+
+/// Commands that do not need a 32 MiB compiler stack or the `hd.cwasm` CLI
+/// stage: `--version` and direct execution of prebuilt native `.cwasm` files.
+/// Running them on the OS main thread avoids a `WORKER_STACK` thread spawn,
+/// its per-thread TLS block, and an extra mimalloc segment.
+fn fast_main() -> Option<ExitCode> {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if let [only] = args.as_slice()
+        && only == "--version"
+    {
+        println!("hd {}", disk::TOOLCHAIN);
+        return Some(ExitCode::SUCCESS);
+    }
+    #[cfg(feature = "native")]
+    if let Some(status) = direct::try_run(&args) {
+        return Some(status);
+    }
+    None
 }
 
 /// The threads publishing a build's cache entries while its program

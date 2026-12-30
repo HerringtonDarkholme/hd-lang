@@ -50,14 +50,14 @@ fn symbols(module: &Inner) -> Vec<Symbol<'_>> {
     };
     let mut starts: Vec<(u32, String)> = Vec::new();
     starts.extend(
-        module
-            .entries
-            .iter()
-            .map(|at| (*at, "wasm entry".to_owned())),
+        (0..module.entries_len()).map(|i| (module.entry_offset(i), "wasm entry".to_owned())),
     );
-    starts.extend((0..).zip(&module.funcs).map(|(func, at)| (*at, name(func))));
-    let colds = module.colds.iter();
-    starts.extend(colds.map(|cold| (cold.offset, format!("{}.cold", name(cold.func)))));
+    starts
+        .extend((0..module.funcs_len()).map(|func| (module.func_offset(func), name(func as u32))));
+    starts.extend((0..module.colds_len()).map(|i| {
+        let cold = module.cold_at(i);
+        (cold.offset, format!("{}.cold", name(cold.func)))
+    }));
     hd_base::SliceSort::sort_stable_by_key(&mut starts[..], |(at, _)| *at);
     let code = module.machine_code();
     let ends = starts.iter().skip(1).map(|(at, _)| *at as usize);

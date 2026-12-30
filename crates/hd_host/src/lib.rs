@@ -70,7 +70,7 @@ pub use cancel::HostInterrupt;
 pub use code_cache::{CodeCache, CodeCacheStats, code_cache_stats, install_code_cache};
 pub use engine::{EngineConfig, Module, NativeEngine, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
-pub use host::{HostIo, Wrapped};
+pub use host::{HostIo, Wrapped, supported};
 pub use instance::NativeInstance;
 pub use profiles::RuntimeProfile;
 pub(crate) use run::Shared;
