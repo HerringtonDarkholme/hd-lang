@@ -12,7 +12,6 @@
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "wake_tab" (global $wake_tab (mut i32)))
   (import "fixture" "wake_cap" (global $wake_cap (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
@@ -163,14 +162,6 @@
       local.get $t1
       i32.load $heap offset=4
       global.set $stack_limit
-      global.get $forbid
-      i32.const 1
-      i32.add
-      global.set $forbid
-      global.get $forbid
-      i32.const -1
-      i32.add
-      global.set $forbid
       local.get $t1
       i32.load $heap offset=8
       local.tee $t0
