@@ -38,7 +38,17 @@ use pkg.low.text
 use pkg.low.variant
 use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
-use pkg.tir.body.{Body, LOWERED, Place, Proj, READ_IN_PLACE, READ_MOVE, STORED_IN, is_const}
+use pkg.tir.body.{
+    Body,
+    LOWERED,
+    Place,
+    Proj,
+    READ_BY_TAG,
+    READ_IN_PLACE,
+    READ_MOVE,
+    STORED_IN,
+    is_const,
+}
 use pkg.tir.count.{AT_OPERATION, PART_RESULT}
 use pkg.tir.tag
 use pkg.tir.tag.{
@@ -241,6 +251,9 @@ pub struct Lower['a]:
     # The values of each instruction that has run, one a leaf of its type, or
     # the first of the variables that its paths set.
     pub vals: Map[u32, List[u32]] = {}
+    # The address of each enum that is read by its tag where it lies. A part of it
+    # is loaded where it is used.
+    pub tagged: Map[u32, u32] = {}
     slots: Map[u32, u32] = {}
     # Where the bytes of values that need some of their own are.
     rooms: Map[u32, u32] = {}
@@ -797,6 +810,9 @@ impl['a] Lower['a]:
             .None => pass
         match self.vals.get(&r):
             .Some(vs) => return .Ok(vs.clone())
+            .None => pass
+        match self.tagged.get(&r).copied():
+            .Some(at) => return self.load(&.Mem(at, 0), self.b.ty[usize(r)])
             .None => pass
         tys := self.tys(self.b.value_ty(r).unwrap_or(NONE))?
         if tys.is_empty():
@@ -1389,7 +1405,7 @@ impl['a] Lower['a]:
         to.sort_by_key(fn(c): c._0)
         if !tags:
             v := self.one(a)?
-            self.pick(v, &to, 0, n, other)
+            self.pick(v, &to, 0, n, other, 0, .None)
             return .Ok(())
         flat := self.flat(self.b.value_ty(a).unwrap_or(NONE))?
         match &flat.disc:
@@ -1401,23 +1417,30 @@ impl['a] Lower['a]:
                     .Some(label) => self.jump(label)
                     .None => pass
             .Cell(d) =>
-                vs := self.values(a)?
-                cell := if flat.mem.is_block():
-                    self.load_leaf(vs[0], &d.leaf)
-                else:
-                    vs[usize(d.value)]
+                cell := self.cell_of(a, &d)?
                 # One test tells two targets apart, whatever the niche.
                 if n + (if other.is_some(): 1 else: 0) == 2:
                     on := variant.holds(&mut self.f, cell, &d.enc.is_of(u32(to[0]._0)))
                     self.branch(on, to[0]._1, if n == 2: to[1]._1 else: other.unwrap_or(NONE))
                     return .Ok(())
                 v := variant.index(&mut self.f, &d, cell)
-                self.pick(v, &to, 0, n, other)
+                self.pick(v, &to, 0, n, other, 0, .Some(u64(flat.positions.len())))
         .Ok(())
 
     # Goes to the label of `v` among `to[from..end]`, found by halves, or to
-    # `other`; with none, `v` is one of them.
-    fn pick(&mut self, v: u32, to: &List[(u64, u32)], from: usize, end: usize, other: u32?) -> void:
+    # `other`; with none, `v` is one of them. The tests so far say that `v` is
+    # `low` or more, and less than `high`, so the last number that it may be
+    # takes no test, as in LLVM's `lowerWorkItem`.
+    fn pick(
+        &mut self,
+        v: u32,
+        to: &List[(u64, u32)],
+        from: usize,
+        end: usize,
+        other: u32?,
+        low: u64,
+        high: u64?,
+    ) -> void:
         if from == end:
             match other:
                 .Some(label) => self.jump(label)
@@ -1428,11 +1451,11 @@ impl['a] Lower['a]:
         ty := self.f.ty[usize(v)].unwrap_or(.I32)
         if end - from == 1:
             match other:
-                .Some(label) =>
+                .Some(label) if low != to[from]._0 || high != .Some(low + 1) =>
                     at := self.f.number(ty, to[from]._0)
                     on := self.two(.Equal, .I32, v, at)
                     self.branch(on, to[from]._1, label)
-                .None => self.jump(to[from]._1)
+                _ => self.jump(to[from]._1)
             return
         half := (from + end) / 2
         at := self.f.number(ty, to[half]._0)
@@ -1440,9 +1463,9 @@ impl['a] Lower['a]:
         let (yes, no) = (self.label(), self.label())
         self.branch(below, yes, no)
         self.place(yes)
-        self.pick(v, to, from, half, other)
+        self.pick(v, to, from, half, other, low, .Some(to[half]._0))
         self.place(no)
-        self.pick(v, to, half, end, other)
+        self.pick(v, to, half, end, other, to[half]._0, high)
 
     # Places.
 
@@ -1467,6 +1490,9 @@ impl['a] Lower['a]:
             .Local(l) => .Ok((self.at_local(l)?, self.b.local_ty[usize(l)]))
             .Value(v) =>
                 ty := self.b.value_ty(v).unwrap_or(NONE)
+                match self.tagged.get(&v).copied():
+                    .Some(at) => return .Ok((.Mem(at, 0), ty))
+                    .None => pass
                 # One that a move leaves empty in part is in variables.
                 match self.slots.get(&v).copied():
                     .Some(first) if self.kept.contains(&v) =>
@@ -1529,6 +1555,16 @@ impl['a] Lower['a]:
                     return .Ok((at.clone(), target, 1))
                 from := self.load(at, ty)?
                 .Ok((.Mem(from[0], 0), self.program.cx().referent(ty), 1))
+
+    # The value of the cell that `d` says the variant of enum value `v` with.
+    pub fn cell_of(&mut self, v: u32, d: &Discr) -> Result[u32, string]:
+        match self.tagged.get(&v).copied():
+            .Some(at) => return .Ok(self.load_leaf(at, &d.leaf))
+            .None => pass
+        vs := self.values(v)?
+        if self.mem(self.b.value_ty(v).unwrap_or(NONE))?.is_block():
+            return .Ok(self.load_leaf(vs[0], &d.leaf))
+        .Ok(vs[usize(d.value)])
 
     # The value of the cell that `d` says the variant with, of the enum at `at`.
     pub fn tag_of(&mut self, at: &At, d: &Discr) -> Result[u32, string]:
@@ -1625,7 +1661,14 @@ impl['a] Lower['a]:
             .Local(l) if moves && p.proj.is_empty() => own.moved_out(self, i, l)
             _ => pass
         let (at, _) = self.walk(&p)?
-        in_place := self.b.b[usize(i)] & READ_IN_PLACE != 0 && self.is_block(t)?
+        block := self.is_block(t)?
+        match &at:
+            .Mem(a, off) if !block && self.b.b[usize(i)] & READ_BY_TAG != 0 =>
+                from := self.address(a)
+                self.tagged[i] = self.past(from, off)
+                return .Ok(())
+            _ => pass
+        in_place := block && self.b.b[usize(i)] & READ_IN_PLACE != 0
         self.vals[i] = match &at:
             .Mem(a, off) if in_place =>
                 from := self.address(a)
@@ -2187,6 +2230,24 @@ tests:
             at := f.op.position(fn(o): *o == .Equal).unwrap()
             let (from, _) = f.operands(at)
             assert_equal(f.imm[usize(f.args[from + 1])], on)
+
+    it("a switch tests no number that its other tests leave alone"):
+        let (f, _) = lowered(u32(pool.VOID), fn(b):
+            t := u32(pool.I32)
+            of := b.const_value(t, 3)
+            let mut cases: List[u32] = []
+            for k in 0u64..4:
+                block := b.open_block()
+                arm := b.close_block(block, NONE, u32(pool.VOID), 0)
+                if k < 3:
+                    cases.push(b.const_value(t, k))
+                cases.push(arm)
+            b.emit(tag.SWITCH_INT, of, b.record(&cases), u32(pool.VOID), 0)
+        )
+        count := fn(op: Op) -> usize:
+            f.op.iter().filter(fn(o): *o == op).count()
+        # Less than 1, less than 2, and 2 or more than that.
+        assert_equal((count(.LessU), count(.Equal)), (2, 1))
 
     it("nothing runs after a call that reaches nothing"):
         let (f, _) = lowered(u32(pool.I32), fn(b):
