@@ -8,7 +8,7 @@ use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.ConstInit
 use pkg.emit.unit.{FrameSpill, StoredBinding}
 use pkg.hash.xxh3.Hash128
-use pkg.low.runtime.{Rt, new_rt}
+use pkg.low.runtime.{For, Rt, new_rt}
 
 ## The descriptor's fields: the release glue's table slot plus one, the
 ## allocation class, and the two collector flags. The glue field's top bit
@@ -88,7 +88,17 @@ impl Program:
         new_asm(name, params, results, self.memory64)
 
     pub fn build(&self, name: string, params: List[u8], results: List[u8]) -> Rt:
-        new_rt(name, &params, &results, self.memory64, self.native, self.runtime.retain)
+        new_rt(
+            name,
+            &params,
+            &results,
+            For {
+                memory64: self.memory64,
+                native: self.native,
+                in_place: self.native && self.optimized && !self.checked(),
+                retains: self.runtime.retain,
+            },
+        )
 
     pub fn checked(&self) -> bool:
         self.runtime.checked.is_some()

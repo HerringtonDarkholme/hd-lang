@@ -299,6 +299,7 @@ impl['a] Writer['a]:
         match self.f.op[i]:
             .LoadS => READS_MEMORY
             .LoadU => READS_MEMORY
+            .LoadBit => READS_MEMORY
             .Pages => READS_MEMORY
             .Named => READS_GLOBALS
             .Get => READS_VARS
@@ -809,6 +810,7 @@ impl['a] Writer['a]:
         match self.f.op[i]:
             .LoadS => true
             .LoadU => true
+            .LoadBit => true
             .Store => true
             _ => false
 
@@ -836,6 +838,7 @@ impl['a] Writer['a]:
             .Offset => self.on_address(op.I32_ADD, op.I64_ADD)
             .LoadS => self.load(class, size, imm + self.more[usize(f.args[from])], true)
             .LoadU => self.load(class, size, imm + self.more[usize(f.args[from])], false)
+            .LoadBit => self.load(class, size, imm + self.more[usize(f.args[from])], false)
             .Store =>
                 self.store(
                     self.class_of(f.args[from + 1]),
@@ -1160,14 +1163,13 @@ tests:
     use pkg.emit.code.I32 as WORD
     use pkg.emit.layout.{Leaf, VAL_V128}
     use pkg.emit.sym.Helper
-    use pkg.hash.xxh3.Hash128
-    use pkg.low.runtime.{Rt, new_rt}
+    use pkg.low.runtime.{For, Rt, new_rt}
     use pkg.wasm_opt.case.text
     use std.testing.assert_equal
 
     # A function of `params` words that gives one.
     fn building(params: usize) -> Rt:
-        new_rt("f", &List::filled(params, WORD), &[WORD], false, false, Hash128 { lo: 0, hi: 0 })
+        new_rt("f", &List::filled(params, WORD), &[WORD], For {})
 
     fn code_of(b: Rt) -> string:
         text(&b.finish().main)

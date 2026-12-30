@@ -21,31 +21,32 @@ use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
 use pkg.low.wasm.{Names, write}
 
+## What a function of the runtime is written for.
+@derive(Clone)
+pub struct For:
+    pub memory64: bool = false
+    ## The native backend.
+    pub native: bool = false
+    ## Counts are done in place, where [`Counts.in_place`] says it.
+    pub in_place: bool = false
+    ## Std's function that retains a reference.
+    pub retains: Hash128 = Hash128 { lo: 0, hi: 0 }
+
 pub struct Rt:
     Build
     ## The unit, whose function has no code until the end.
     pub code: Code
     names: Names = Names {}
-    ## Whether the function is for the native backend.
-    native: bool
-    # Std's function that retains a reference.
-    retains: Hash128
+    program: For
     # The value of each parameter.
     given: List[u32] = []
 
 ## A function named `name` that takes and gives values of the layouts' classes
-## `params` and `results`, of a program in which `retains` retains a reference.
-pub fn new_rt(
-    name: string,
-    params: &List[u8],
-    results: &List[u8],
-    memory64: bool,
-    native: bool,
-    retains: Hash128,
-) -> Rt:
-    let mut code = new_code(name, params.clone(), results.clone(), memory64)
+## `params` and `results`.
+pub fn new_rt(name: string, params: &List[u8], results: &List[u8], program: For) -> Rt:
+    let mut code = new_code(name, params.clone(), results.clone(), program.memory64)
     code.f.reason = .None
-    let mut b = Rt { Build: new_build(memory64), code, native, retains }
+    let mut b = Rt { Build: new_build(program.memory64), code, program }
     b.f.params = [for v in params => class_ty(*v)]
     b.f.results = [for v in results => class_ty(*v)]
     for k in 0..params.len():
@@ -69,7 +70,7 @@ impl Rt:
         if b.open:
             b.give(&[])
         b.settle()
-        if b.native && wide.needed(&b.f):
+        if b.program.native && wide.needed(&b.f):
             b.f = wide.run(&b.f, b.reference())
         slots := b.f.op.contains(&Op.Slot)
         first := b.names.from.len()
@@ -79,7 +80,7 @@ impl Rt:
             _ := b.names.add([.GlobalGet(top)])
             _ := b.names.add([.GlobalGet(limit)])
             _ := b.symbol(.Helper(.Panic(EXHAUSTED)))
-        if !b.native:
+        if !b.program.native:
             write(&b.f, &b.names, &mut b.code)
             return b.code.finish()
         # As `pkg.emit.direct` stores an instance's.
@@ -329,7 +330,7 @@ impl Rt:
     pub fn call_at(&mut self, slot: u32, args: &List[u32], tys: &List[Ty]) -> List[u32]:
         let mut params = [for v in args => class_of(self.ty(*v))]
         let mut results = [for t in tys => class_of(*t)]
-        if self.native && counts(u32(params.len()), u32(results.len())):
+        if self.program.native && counts(u32(params.len()), u32(results.len())):
             (params, results) = lowered(&params, &results, class_of(self.reference()))
         of := self.code.signature(params, results)
         name := self.names.add([.CallIndirect(of, Site { at: .None, tail: false })])
@@ -341,13 +342,19 @@ impl Counts for Rt:
     fn build(&mut self) -> &mut Build:
         &mut self.Build
 
+    fn in_place(&self) -> bool:
+        self.program.in_place
+
+    fn holds(&mut self, g: Global, ty: Ty) -> u32:
+        self.global(g, ty)
+
     fn retains(&self) -> Hash128:
-        self.retains
+        self.program.retains
 
     fn count(&mut self, to: Sym, args: &List[u32], retain: bool, of: Of?) -> void:
         given := [for v in args => self.referred(*v)]
         # Only the passes over Wasm code ask which calls count.
-        let of: Of? = if self.native: .None else: of
+        let of: Of? = if self.program.native: .None else: of
         name := match of:
             .Some(of) =>
                 id := self.code.symbol(to)

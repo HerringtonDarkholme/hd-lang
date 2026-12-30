@@ -6,7 +6,7 @@
 ## of a body with it, and [`Rt`](pkg.low.runtime) a function of the runtime.
 ##
 ## Cost: O(1) an instruction, and what [`Build.settle`] says.
-use pkg.emit.layout.{Leaf, outermost}
+use pkg.emit.layout.{HEADER, Leaf, outermost}
 use pkg.low.func.{Func, NO_VALUE, Op, Ty}
 use pkg.low.lanes.{EXTRACT, SPLAT}
 use pkg.low.variant.class_ty
@@ -151,6 +151,11 @@ impl Build:
             return self.with(.Add, at, u64(off))
         by := self.f.number(.I64, u64(off))
         self.f.add(.Offset, .Some(.Ptr), &[at, by])
+
+    ## The address of the header before the object at address `at`.
+    pub fn header(&mut self, at: u32) -> u32:
+        back := self.f.number(.I64, 0u64.wrapping_sub(u64(HEADER)))
+        self.f.add(.Offset, .Some(.Ptr), &[at, back])
 
     ## `size` bytes of the function's own: their address.
     pub fn bytes(&mut self, size: u32, align: u32) -> u32:

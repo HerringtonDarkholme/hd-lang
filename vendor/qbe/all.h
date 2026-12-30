@@ -280,6 +280,12 @@ struct Op {
 	uint pinned:1;    /* GCM pinned op? */
 };
 
+/* Ins.imm of a load */
+enum {
+	LoadBit = 1, /* of a byte that is 0 or 1 */
+	LoadFree = 2, /* need not trap if unused */
+};
+
 struct Ins {
 	uint op:11;
 	uint cls:3;
@@ -1073,6 +1079,7 @@ void simpljmp(Fn *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
 int threadjmp(Fn *);
+int threadvars(Fn *);
 
 /* mem.c */
 int promote(Fn *);
@@ -1102,6 +1109,7 @@ int narrowpars(Fn *fn);
 int narrow_ext32_uses(Fn *fn);
 Ref copyref(Fn *, Blk *, Ins *);
 Ref phicopyref(Fn *, Blk *, Phi *);
+int isw1(Fn *, Ref);
 
 /* fold.c */
 int foldint(Con *, int, int, Con *, Con *);
