@@ -137,6 +137,12 @@ impl Build:
         wide := if self.ty(at) == .I32: self.f.add(.WidenU, .Some(.I64), &[at]) else: at
         self.f.add(.Offset, .Some(.Ptr), &[heap, wide])
 
+    ## The address in the exchange buffer that is `at`, an `I32`, from its start.
+    pub fn exchange(&mut self, at: u32) -> u32:
+        start := self.f.add(.Exchange, .Some(.Ptr), &[])
+        by := self.f.add(.WidenU, .Some(.I64), &[at])
+        self.f.add(.Offset, .Some(.Ptr), &[start, by])
+
     ## What a function is given for value `v`: for an address, a reference.
     pub fn referred(&mut self, v: u32) -> u32:
         if self.ty(v) == .Ptr:

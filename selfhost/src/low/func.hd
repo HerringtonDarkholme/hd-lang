@@ -109,6 +109,10 @@ pub enum Op:
     BitsOf
     ## The address that references in memory count from.
     Heap
+    ## The address that the exchange buffer starts at, through which the program and
+    ## its host give each other text and data. An address there is the operand of an
+    ## access or of an [`Offset`] alone: no reference holds one.
+    Exchange
     ## The address of `imm` bytes of the function's frame, aligned to `size`:
     ## the same ones each time.
     Slot
@@ -154,7 +158,8 @@ pub enum Op:
     ## Orders what comes before it against what comes after, for every thread.
     Fence
     ## The pages of 64 KiB that the heap has, and the ones that it had when it
-    ## got the first operand's more, or -1 when it can't.
+    ## got the first operand's more, or -1 when it can't. Where `imm` is
+    ## [`EXCHANGE`], those of the exchange buffer.
     Pages
     Grow
     ## The operation of SIMD128 whose number the low half of `imm` is, on the lane
@@ -176,6 +181,21 @@ pub enum Op:
     Return
     Stop
 
+impl Op:
+    # How many of its operands, from the first, are addresses that it reads or
+    # writes at, or that its result is one from.
+    fn addresses(&self) -> usize:
+        match self:
+            .Offset => 1
+            .LoadS => 1
+            .LoadU => 1
+            .LoadBit => 1
+            .Store => 1
+            .Copy => 2
+            .Move => 2
+            .Fill => 1
+            _ => 0
+
 ## What is known of an instruction, a bit each, which a backend may use.
 ## Nothing writes what a load reads for as long as the function runs.
 pub let FROZEN: u8 = 1
@@ -190,6 +210,10 @@ pub let OWN: u8 = 8
 pub let COLD: u8 = 16
 
 pub let NO_VALUE: u32 = 0xFFFF_FFFF
+
+## The `imm` of [`Op.Pages`] and [`Op.Grow`] that names the exchange buffer, which
+## is its number among the memories too.
+pub let EXCHANGE: u32 = 1
 
 pub struct Func:
     pub params: List[Ty] = []
@@ -346,8 +370,11 @@ impl Func:
             if self.op[i] == .Get && !set.get(usize(self.imm[i])).unwrap_or(true):
                 return .Some("%$i reads variable ${self.imm[i]}, which nothing sets")
         within := within(&self.next)
+        # Whether each value is an address in the exchange buffer.
+        let mut outside: List[bool] = List::filled(self.op.len(), false)
         for i in 0..self.op.len():
             let (from, to) = self.operands(i)
+            outside[i] = self.op[i] == .Exchange
             for k in from..to:
                 v := usize(self.args[k])
                 if v >= self.op.len() || self.ty[v].is_none():
@@ -358,6 +385,10 @@ impl Func:
                 # Nothing is wrong in a block that no way reaches.
                 if at != 0 && (if set == here: v >= i else: at < first || at > last):
                     return .Some("%$i reads %$v, which not every way to it sets")
+                if outside[v]:
+                    if k - from >= self.op[i].addresses():
+                        return .Some("%$i keeps %$v, an address in the exchange buffer")
+                    outside[i] = self.op[i] == .Offset
             match self.typed(i, from, to - from):
                 .Some(wrong) => return .Some("%$i: $wrong")
                 .None => pass
@@ -393,8 +424,8 @@ impl Func:
             .SetNamed => count == 1 && ty.is_none() && self.ty[usize(a)] != .Some(.Ptr)
             .Poll => count == 0 && ty.is_none()
             .Fence => count == 0 && ty.is_none()
-            .Pages => count == 0 && ty == .Some(.I64)
-            .Grow => count == 1 && ty == .Some(.I64) && self.is_ty(a, ty)
+            .Pages => count == 0 && ty == .Some(.I64) && self.imm[i] <= 1
+            .Grow => count == 1 && ty == .Some(.I64) && self.is_ty(a, ty) && self.imm[i] <= 1
             .Get => count == 0 && ty.is_some() && self.vars.get(usize(self.imm[i])) == ty
             .Set => count == 1 && ty.is_none() && self.is_ty(a, self.vars.get(usize(self.imm[i])))
             .Neg => count == 1 && self.is_ty(a, ty)
@@ -416,6 +447,7 @@ impl Func:
                 )
             .BitsOf => count == 1 && ty.is_some() && self.ty[usize(a)] == same_bits(ty)
             .Heap => count == 0 && ty == .Some(.Ptr)
+            .Exchange => count == 0 && ty == .Some(.Ptr)
             .Slot => count == 0 && ty == .Some(.Ptr)
             .RefOf => count == 1 && whole(ty) && self.is_ty(a, .Some(.Ptr))
             .Copy =>
@@ -812,6 +844,24 @@ tests:
             _ := f.add(.Fence, .None, &[])
             _ := f.add(.Return, .None, &[])
             wrong := if ty == .I64: Option.None else: .Some("%1: Op.Grow of other types")
+            assert_equal(f.verify(), wrong)
+
+    it("an address in the exchange buffer is one of an access, and no reference holds it"):
+        for holds in [false, true]:
+            let mut f = Func {}
+            _ := f.block()
+            start := f.add(.Exchange, .Some(.Ptr), &[])
+            by := f.number(.I64, 8)
+            at := f.add(.Offset, .Some(.Ptr), &[start, by])
+            v := f.add(.LoadU, .Some(.I32), &[at], size=4)
+            _ := f.add(.Store, .None, &[at, v], size=4)
+            if holds:
+                _ := f.add(.RefOf, .Some(.I32), &[at])
+            _ := f.add(.Return, .None, &[])
+            wrong := if holds:
+                Option.Some("%5 keeps %2, an address in the exchange buffer")
+            else:
+                .None
             assert_equal(f.verify(), wrong)
 
     # Block 0 goes to 1 or 2, both go to 3, which returns a value of block
