@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "release_value[Result[(), std.fs.FsError]]" (func $"release_value[Result[(), std.fs.FsError]]" (param i32 i32 i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -393,7 +393,7 @@
     local.get $t3
     local.get $t2
   )
-  (func $save.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $save.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 9 |     write_atomic!(path, bytes)
     local.get $t0
     i32.load $heap offset=12
@@ -410,49 +410,23 @@
       i32.load $heap offset=36
       local.set $t2
       local.get $t0
-      i32.load $heap offset=40
-      local.set $t3
-      local.get $t0
       i32.load $heap offset=44
-      local.set $t4
-      local.tee $t5
+      local.set $t3
+      local.tee $t4
       global.get $heap_floor
       i32.ge_u
       if
-        local.get $t5
+        local.get $t4
         call $rt:release_ref
       end
-      local.get $t4
+      local.get $t3
       if
-        global.get $stack
-        global.get $stack_limit
-        i32.sub
-        i32.const 16
-        i32.lt_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        global.get $stack
-        i32.const 16
-        i32.sub
-        local.tee $t4
-        global.set $stack
-        local.get $t4
-        local.get $t1
-        i32.store $heap
-        local.get $t4
         local.get $t2
-        i32.store $heap offset=4
-        local.get $t4
-        local.get $t3
-        i32.store $heap offset=8
-        local.get $t4
-        call $"impl[T] Drop for Buffer[T].drop[u8]"
-        local.get $t4
-        i32.const 16
-        i32.add
-        global.set $stack
+        if
+          local.get $t1
+          local.get $t2
+          call $free_room
+        end
       end
     end
     local.get $t0
@@ -1790,7 +1764,7 @@
     local.get $t3
     local.get $t2
   )
-  (func $write_atomic.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $write_atomic.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=12
@@ -1807,55 +1781,29 @@
       i32.load $heap offset=32
       local.set $t2
       local.get $t0
-      i32.load $heap offset=36
-      local.set $t3
-      local.get $t0
       i32.load $heap offset=40
-      local.set $t4
-      local.tee $t5
+      local.set $t3
+      local.tee $t4
       if
-        local.get $t5
+        local.get $t4
         i32.const 8
         i32.sub
         i32.load $heap
         global.get $tracing
         i32.or
         if
-          local.get $t5
+          local.get $t4
           call $rt:release_known
         end
       end
-      local.get $t4
+      local.get $t3
       if
-        global.get $stack
-        global.get $stack_limit
-        i32.sub
-        i32.const 16
-        i32.lt_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        global.get $stack
-        i32.const 16
-        i32.sub
-        local.tee $t4
-        global.set $stack
-        local.get $t4
-        local.get $t1
-        i32.store $heap
-        local.get $t4
         local.get $t2
-        i32.store $heap offset=4
-        local.get $t4
-        local.get $t3
-        i32.store $heap offset=8
-        local.get $t4
-        call $"impl[T] Drop for Buffer[T].drop[u8]"
-        local.get $t4
-        i32.const 16
-        i32.add
-        global.set $stack
+        if
+          local.get $t1
+          local.get $t2
+          call $free_room
+        end
       end
     end
     local.get $t0

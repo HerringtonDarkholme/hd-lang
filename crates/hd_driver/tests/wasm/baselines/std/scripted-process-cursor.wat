@@ -2324,53 +2324,6 @@
     local.get $t3
     local.get $t2
   )
-  (func $status_sample.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 10 |     script.status!(command)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=168
-      local.get $t0
-      i32.load $heap offset=172
-      local.set $t1
-      local.tee $t2
-      if
-        local.get $t2
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t2
-          call $rt:release_known
-        end
-      end
-      local.get $t1
-      if
-        local.get $t0
-        i32.const 24
-        i32.add
-        call $"release_value[std.process.Command]"
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
-  )
   (func $status_sample'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 10 |     script.status!(command)
     call $rt:frame'2
@@ -7927,77 +7880,6 @@
     local.get $t4
     local.get $t3
     local.get $t2
-  )
-  (func $status_sample.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
-    ;; 10 |     script.status!(command)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=168
-      local.get $t0
-      i32.load $heap offset=172
-      local.set $t1
-      local.set $t2
-      block
-        local.get $t2
-        i32.eqz
-        br_if 0
-        local.get $t2
-        i32.const 8
-        i32.sub
-        local.tee $t3
-        i32.load $heap
-        local.tee $t4
-        i32.const 1
-        i32.gt_u
-        global.get $tracing
-        i32.eqz
-        i32.and
-        local.get $t3
-        i32.load $heap offset=4
-        i32.const -1073741824
-        i32.ge_s
-        i32.and
-        if
-          local.get $t3
-          local.get $t4
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t4
-          global.get $tracing
-          i32.or
-          if
-            local.get $t2
-            call $rt:release_known
-          end
-        end
-      end
-      local.get $t1
-      if
-        local.get $t0
-        i32.const 24
-        i32.add
-        call $"release_value[std.process.Command]"
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
   )
   (func $status_sample'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 10 |     script.status!(command)

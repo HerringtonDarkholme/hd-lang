@@ -8,9 +8,8 @@
   (import "fixture" "impl Workers for LoopbackWorkers.send" (func $"impl Workers for LoopbackWorkers.send" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
-  (import "fixture" "release_value[std.remote.Reply]" (func $"release_value[std.remote.Reply]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -477,7 +476,7 @@
     local.get $t3
     local.get $t2
   )
-  (func $"impl Workers for PausingWorkers.send.drop" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $"impl Workers for PausingWorkers.send.drop" (param $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |         pause!()
     local.get $t0
     i32.load $heap offset=12
@@ -492,40 +491,14 @@
       i32.load $heap offset=32
       local.set $t2
       local.get $t0
-      i32.load $heap offset=36
-      local.set $t3
-      local.get $t0
       i32.load $heap offset=40
       if
-        global.get $stack
-        global.get $stack_limit
-        i32.sub
-        i32.const 16
-        i32.lt_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        global.get $stack
-        i32.const 16
-        i32.sub
-        local.tee $t4
-        global.set $stack
-        local.get $t4
-        local.get $t1
-        i32.store $heap
-        local.get $t4
         local.get $t2
-        i32.store $heap offset=4
-        local.get $t4
-        local.get $t3
-        i32.store $heap offset=8
-        local.get $t4
-        call $"impl[T] Drop for Buffer[T].drop[u8]"
-        local.get $t4
-        i32.const 16
-        i32.add
-        global.set $stack
+        if
+          local.get $t1
+          local.get $t2
+          call $free_room
+        end
       end
       local.get $t0
       i32.load $heap offset=44
@@ -596,41 +569,12 @@
           i32.const 1
           i32.lt_u
           if
-            global.get $stack
-            global.get $stack_limit
-            i32.sub
-            i32.const 16
-            i32.lt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            global.get $stack
-            i32.const 16
-            i32.sub
-            local.tee $t2
-            global.set $stack
-            local.get $t2
             local.get $t7
-            i32.store8 $heap
-            local.get $t2
             local.get $t6
-            i32.store8 $heap offset=1
-            local.get $t2
             local.get $t5
-            i32.store $heap offset=4
-            local.get $t2
             local.get $t4
-            i32.store $heap offset=8
-            local.get $t2
             local.get $t3
-            i32.store $heap offset=12
-            local.get $t2
-            call $"release_value[std.remote.Reply]"
-            local.get $t2
-            i32.const 16
-            i32.add
-            global.set $stack
+            call $rt:release_spilled
           end
         end
       end
