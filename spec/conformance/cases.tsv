@@ -1848,6 +1848,7 @@ std/collections/map-methods/map-properties.hd	runtime	accept	std/collections.md#
 lang/modules/prelude/map-remove-absent-key.hd	runtime	accept	std/collections.md#r-std-collections.core.methods
 lang/functions/parameters/defaults-reference-earlier-parameters.hd	runtime	accept	lang/07-functions.md#default-values
 lang/functions/parameters/a-default-may-refer-to-what-it-makes.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/a-default-may-gather-references-to-what-it-makes.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
 lang/functions/parameters/a-waiting-call-keeps-what-a-default-refers-to.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
 lang/functions/parameters/a-local-function-default-may-refer-to-what-it-makes-or-captures.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
 lang/functions/parameters/default-later-parameter-earlier-twin.hd	type	reject	lang/07-functions.md#default-values

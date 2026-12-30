@@ -1,0 +1,83 @@
+# test: an omitted argument that is a list, a map or a struct of references to what its default makes is read whole
+# Spec 07 Default Values: fn.default.eval; Spec 13: ref.dep.scope.temporary.
+# expect-stdout: made3made1made2
+# expect-stdout: made3made1made2
+# expect-stdout: made3made3
+# expect-stdout: made3made4made5
+# expect-stdout: made3newmade7
+# expect-stdout: made3made8made9
+# expect-stdout: made3made10made11
+# expect-stdout: made3made12made13
+struct Part:
+    s: string
+
+trait Named:
+    fn name(&self) -> string
+
+struct Tally:
+    part: Part
+
+impl Tally:
+    fn whole(&self) -> &Part:
+        &self.part
+
+impl Named for Tally:
+    fn name(&self) -> string:
+        self.part.s
+
+fn plain(n: i32) -> Tally:
+    Tally { part: Part { s: "made${n}" } }
+
+fn make(n: i32) -> *mut Tally:
+    box(plain(n))
+
+fn named(n: i32) -> *dyn Named:
+    make(n)
+
+# New objects of the same sizes take the room of any that was freed too early.
+fn churn() -> string:
+    junk := [for k in 0..40 => make(k)]
+    junk[3].part.s
+
+struct Held['a]:
+    all: List[&'a Part]
+
+impl['a] Held['a]:
+    fn with(self, p: &'a Part) -> Held['a]:
+        let mut all = self.all
+        all.push(p)
+        Held { all }
+
+fn lent(all: &List[&Part] = &[&make(1).part, make(2).whole()]) -> string:
+    churn() + all[0].s + all[1].s
+
+fn given(all: List[&Part] = [&make(1).part, &plain(2).part]) -> string:
+    churn() + all[0].s + all[1].s
+
+fn map(all: Map[string, &Part] = { "k": &make(3).part }) -> string:
+    churn() + all[&"k"].s
+
+fn some(pair: (&Part, &Part)? = .Some((&make(4).part, &make(5).part))) -> string:
+    churn() + pair.map_or("none", fn(p: (&Part, &Part)) -> string: p._0.s + p._1.s)
+
+fn changed(all: List[&mut Tally] = [&mut *make(6), &mut *make(7)]) -> string:
+    all[0].part.s = "new"
+    churn() + all[0].part.s + all[1].part.s
+
+fn built(h: Held = Held { all: [&make(8).part] }.with(&make(9).part)) -> string:
+    churn() + h.all[0].s + h.all[1].s
+
+fn nested(all: List[List[&Part]] = [[&make(10).part], [&make(11).part]]) -> string:
+    churn() + all[0][0].s + all[1][0].s
+
+pub fn main() -> void $ Console:
+    println(lent())
+    println(given())
+    println(map())
+    println(some())
+    println(changed())
+    println(built())
+    println(nested())
+    fn local(all: &List[&Part] = &[&make(12).part, &make(13).part]) -> string:
+        churn() + all[0].s + all[1].s
+    println(local())

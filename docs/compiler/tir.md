@@ -698,7 +698,8 @@ and a data field default at each construction that omits it
   **room** is a caller's local of type `Option[T]`, `.None` before the call; the
   default takes a `&mut` to it after the earlier arguments, stores `.Some`, and
   refers to the part there (`selfhost/src/tir/omitted.hd`, which finds the
-  temporaries by one walk back from the value). A default has these parameters
+  temporaries by one walk back from the value, and through what a list or
+  another holder is given by a call that takes a `&mut` to it). A default has these parameters
   in an instance's body, not in the checked one; a local function's default,
   which is a closure, has them from the check on, in its type.
 
@@ -1264,7 +1265,7 @@ The verifier checks each of these:
     verifier walks back from each result over the values and the stores
     that may hold it, once each. What a call gives is the callee's to
     answer for, so an error behind a call is found in the callee or not
-    at all.
+    at all, as is a reference that a call puts into a list.
 
 `verify_checked` (`selfhost/src/tir/verify.hd`) checks invariants 1 to 6,
 8 to 16 and 20 to 22, several in part, and `pkg.tir.owned.verify` the
