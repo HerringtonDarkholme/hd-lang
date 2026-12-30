@@ -2,7 +2,6 @@
 //! hd's own engine in this process.
 
 use std::any::Any;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_host::HostIo;
@@ -39,7 +38,7 @@ struct File {
 
 /// The program, for each of its instances.
 struct Program {
-    file: PathBuf,
+    native: hd_run::artifact::Native,
     contract: Contract,
     traits: Arc<Traits>,
     /// The launcher's trait, as a binding names it.
@@ -48,16 +47,16 @@ struct Program {
     module: &'static str,
 }
 
-/// Runs the program's image `file`, whose module has `contract`, to its end,
-/// with its standard streams on `io` and its REPL at `desk`.
+/// Runs the program's open image `native`, whose module has `contract`, to its
+/// end, with its standard streams on `io` and its REPL at `desk`.
 pub(super) fn command(
-    file: &Path,
+    native: hd_run::artifact::Native,
     contract: &Contract,
     host: &HostSetup,
     io: HostIo,
     desk: &Arc<Desk>,
 ) -> Result<RunEnd, String> {
-    let program = Arc::new(program(file, contract)?);
+    let program = Arc::new(program(native, contract)?);
     let role = Role::Command {
         program: Arc::clone(&program),
         workers: crew::Workers::default(),
@@ -65,7 +64,7 @@ pub(super) fn command(
     run(&program, host, io, role, desk)
 }
 
-fn program(file: &Path, contract: &Contract) -> Result<Program, String> {
+fn program(native: hd_run::artifact::Native, contract: &Contract) -> Result<Program, String> {
     let (at, root) = contract
         .interfaces
         .iter()
@@ -88,7 +87,7 @@ fn program(file: &Path, contract: &Contract) -> Result<Program, String> {
         handle: other.and_then(|at| u32::try_from(at).ok()).unwrap_or(0),
     });
     Ok(Program {
-        file: file.to_owned(),
+        native,
         contract: contract.clone(),
         traits,
         // Kept for the process, which runs one command.
@@ -127,10 +126,9 @@ fn run(
         of_hd: true,
         ..Default::default()
     };
-    let native = hd_run::artifact::Native::open(&program.file)?;
     // SAFETY: the image is this `hd`'s own, which it made in its cache and
     // no writer changes in place (`selfhost::program_image`).
-    unsafe { hd_host::run_native(&native, host, io, &options) }
+    unsafe { hd_host::run_native(&program.native, host, io, &options) }
 }
 
 /// What `send` and `next` give.
@@ -360,8 +358,9 @@ mod tests {
             input: None,
         };
         let path = dir.join("own.lock").to_string_lossy().into_owned();
+        let native = hd_run::artifact::Native::open(&image)?;
         let end = command(
-            &image,
+            native,
             &contract,
             &super::super::setup(&contract, vec![path]),
             io,
