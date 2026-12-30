@@ -52,6 +52,8 @@ use pkg.tir.count.{
     R_EXIT_DROP,
     R_LAST_PART,
     R_OVERWRITTEN,
+    STARTS,
+    drop_reason,
 }
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -100,9 +102,9 @@ pub fn reason_at(em: &Em, i: u32) -> Reason?:
                 .None => pass
         .None => pass
     if t == tag.RETAIN || t == tag.RELEASE:
-        return .Some(from_word(b.extra[usize(b.b[k]) + 4]))
+        return .Some(from_word(b.extra[usize(b.b[k]) + 4] & ~STARTS))
     if t == tag.DROP:
-        return .Some(from_word(b.b[k]))
+        return .Some(from_word(drop_reason(b, k)))
     if t == tag.READ && b.b[k] == READ_COPY:
         return .Some(.Conservative("copy read"))
     counts := [
@@ -140,7 +142,10 @@ pub fn count_value(em: &mut Em, lies: &Lies, t: u32, retain: bool) -> Result[voi
         .None => pass
         .Address(index, known) =>
             lies.push(&mut em.code, index)
-            count.count_address(&mut em.code, em.link.runtime.retain, known, retain)
+            if em.starts && !known:
+                count.count_start(&mut em.code, retain)
+            else:
+                count.count_address(&mut em.code, em.link.runtime.retain, known, retain)
         _ => count_portion(em, lies, t, ALL, retain)?
     if em.code.f.origins.is_some():
         subject := em.link.shown(t).subject
@@ -169,6 +174,7 @@ pub fn count_portion(
         portion,
         lies,
         retain,
+        em.starts,
     )
 
 ## Whether a `t` value counts as one known address.
@@ -242,10 +248,12 @@ pub fn operation_reason(em: &Em, target: u32, t: u8, part: u32, index: u32) -> R
 pub fn result_retained(em: &Em, v: u32) -> bool:
     em.facts.stated.reason(v, tag.RETAIN, AT_VALUE, PART_RESULT, 0).is_some()
 
-## One count less on the `t` value that a store overwrites.
-pub fn release_old(em: &mut Em, lies: &Lies, t: u32) -> Result[void, string]:
+## One count less on the `t` value that `Store` `i` overwrites.
+pub fn release_old(em: &mut Em, i: u32, lies: &Lies, t: u32) -> Result[void, string]:
     was := because(em, .Overwritten)
+    em.starts = em.facts.stated.starts(i)
     count_value(em, lies, t, false)?
+    em.starts = false
     again(em, was)
     .Ok(())
 

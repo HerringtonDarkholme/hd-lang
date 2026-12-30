@@ -2022,7 +2022,7 @@ pub fn main() -> void $ Console:
 >   %515 = Scope %514 [] : ()
 >   %516 = Call std/console/println[string] (%300) : ()
 >   %517 = Retain %516 Operation operand 0 #0 : ()
->   %518 = Drop [%300] : ()
+>   %518 = Drop [%300] start : ()
 >   %519 = Block - : ()
 >   storage sub 0: $0 slot, $1 slot, $2 slot
 >   summary kept [] writes
@@ -3242,7 +3242,7 @@ pub fn main() -> void $ Console:
 >   %404 = Scope %403 [] : ()
 >   %405 = Call std/console/println[string] (%189) : ()
 >   %406 = Retain %405 Operation operand 0 #0 : ()
->   %407 = Drop [%189] : ()
+>   %407 = Drop [%189] start : ()
 >   %408 = Block - : ()
 >   storage sub 0: $0 slot, $1 slot, $2 slot
 >   summary kept [] writes

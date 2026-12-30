@@ -2228,6 +2228,9 @@ references, and open values.
   header copies inherit their original cycle eligibility. The emitter uses
   this path for cells, nominal heap objects, closure environments,
   suspension and collection headers, and collection buffers.
+- **Known starts.** `pkg.own.starts` marks the counts of strings and trait
+  values that the body itself allocated. They take this path too, though
+  their type admits an interior address.
 - **Known leaves in shims.** A count shim marks each counted address
   whose type proves a payload start as known
   (`Address` of `pkg.layout.shims`), so the shims of struct

@@ -533,7 +533,7 @@ pub fn set_part(em: &mut Em, i: u32, l: u32, path: &List[u32], v: u32) -> Result
     if em.needs_drop(t):
         _ := own.take(em, v, i)
         if own.store_releases(em, i):
-            own.release_old(em, &Lies.Mem(c, 0, leaves.clone()), t)?
+            own.release_old(em, i, &Lies.Mem(c, 0, leaves.clone()), t)?
     store_src(em, c, 0, &leaves, &.Ref(v))
 
 ## `Read move` `i` of the part of cell local `l` that `path` reaches: its

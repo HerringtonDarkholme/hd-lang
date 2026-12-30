@@ -532,7 +532,7 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
             for k in 0..to.len():
                 em.code.global_get(.Storage(h, to[k]._0, to[k]._1))
                 em.code.set(old[k])
-            release_old(em, &Lies.Locals(old), t)?
+            release_old(em, i, &Lies.Locals(old), t)?
         em.push(v)?
         for k in 0..to.len():
             let (at, class) = to[to.len() - 1 - k]
@@ -554,10 +554,10 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
         if em.link.cx.is_block(t):
             indirect.adopt(em, old[0], t, false)?
     else if releases:
-        release_old(em, &Lies.Mem(a, part.offset, leaves.clone()), t)?
+        release_old(em, i, &Lies.Mem(a, part.offset, leaves.clone()), t)?
     store_src(em, a, part.offset, &leaves, &.Ref(v))?
     if releases && whole:
-        release_old(em, &Lies.Locals(old), t)?
+        release_old(em, i, &Lies.Locals(old), t)?
     .Ok(())
 
 ## Where the values of a place that a store writes lie: in Wasm locals, in
@@ -679,7 +679,7 @@ pub fn replace_late(
         if em.link.cx.is_block(t):
             indirect.adopt(em, old[0], t, false)?
     store_src(em, at, 0, leaves, src)?
-    if releases: release_old(em, &Lies.Locals(old.clone()), t) else: .Ok(())
+    if releases: release_old(em, i, &Lies.Locals(old.clone()), t) else: .Ok(())
 
 ## In a checked build, notes binding `h` of type `t` as one whose counts the
 ## audit at exit releases.

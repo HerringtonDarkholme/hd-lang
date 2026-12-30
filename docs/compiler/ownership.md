@@ -107,6 +107,7 @@ check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
            verify (checked builds and CI)       pkg.tir.owned.verify
            exit sets as statements              pkg.own.elaborate
            appends that take their place's count pkg.own.appends
+           counts of allocations' starts        pkg.own.starts
            tail calls (release)                 pkg.own.tail
          ─► emit: lowers the statements, reads ReadMode ─► Wasm cleanup (no count rules)
 ```

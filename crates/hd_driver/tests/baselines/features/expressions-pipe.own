@@ -443,7 +443,7 @@ fn chain(raw: string) -> string:
 >   %66 = Scope %65 [] : string
 >   %67 = Call app/main/tag[] (%66, 2:i64) : string
 >   %68 = Retain %67 Operation operand 0 #0 : ()
->   %69 = Drop [%66] : ()
+>   %69 = Drop [%66] start : ()
 >   %70 = Intrinsic ParamOwned [0:i32] : bool
 >   %71 = Drop [$0] : ()
 >   %72 = Block - : ()
@@ -534,7 +534,7 @@ fn direct(raw: string) -> string:
 >   %66 = Scope %65 [] : string
 >   %67 = Call app/main/tag[] (%66, 2:i64) : string
 >   %68 = Retain %67 Operation operand 0 #0 : ()
->   %69 = Drop [%66] : ()
+>   %69 = Drop [%66] start : ()
 >   %70 = Intrinsic ParamOwned [0:i32] : bool
 >   %71 = Drop [$0] : ()
 >   %72 = Block - : ()

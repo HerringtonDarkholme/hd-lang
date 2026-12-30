@@ -51,7 +51,6 @@ use pkg.emit.facts.{Facts, facts}
 use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
-use pkg.emit.payload.specialize
 use pkg.emit.share
 use pkg.emit.shim
 use pkg.emit.short
@@ -111,7 +110,7 @@ use pkg.tir.body.{
     RETURN_CANCELLED,
     is_const,
 }
-use pkg.tir.count.boundary
+use pkg.tir.count.{boundary, drop_reason, starts}
 use pkg.tir.tag
 use pkg.tir.tag.{
     COERCIONS,
@@ -312,6 +311,9 @@ pub struct Em:
     pub loans_of: Map[u32, *Shared]
     ## What the function keeps in memory (`indirect.hd`).
     pub homes: Homes
+    ## Whether the counts being written are of the starts of allocations, as
+    ## their statement says.
+    pub starts: bool
     counted_bodies: Map[u32, bool]
     settled: Map[u32, bool]
     ctl: List[(Ctl, usize?)]
@@ -578,6 +580,7 @@ pub fn new_em(link: Link) -> Em:
         pinned: false,
         closures: {},
         body_at: 0,
+        starts: false,
         uses_of: {},
         short_uses: {},
         copy_reasons: {},
@@ -930,7 +933,6 @@ impl Em:
         match self.frame:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
-        _ := specialize(&mut self.code)
         if worker:
             indirect.wrap(self, inst.key, ret)?
         .Ok(())
@@ -1585,6 +1587,7 @@ impl Em:
         # and each has values of its own to move.
         _ := self.moved.remove(&i)
         self.anchor_at(i)
+        self.starts = (t == tag.DROP || t == tag.RETAIN || t == tag.RELEASE) && starts(self.b, at)
         if self.code.f.names_counts:
             self.code.f.reason = own.reason_at(self, i)
         loan.access(self, i)?
@@ -1727,7 +1730,7 @@ impl Em:
                             return .Ok(())
                         _ => pass
                 .None => pass
-            return own.drop(self, a, w)
+            return own.drop(self, a, drop_reason(self.b, at))
         if t == tag.LOAN_BEGIN:
             return loan.begin(self, i, a, w)
         if t == tag.LOAN_CLOSE:

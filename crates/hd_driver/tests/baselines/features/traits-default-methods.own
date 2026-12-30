@@ -55,7 +55,7 @@ fn direct(l: Logger) -> usize:
 >   %12 = Break L0 %11 : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
->   %15 = Drop [$1] : ()
+>   %15 = Drop [$1] start : ()
 >   %16 = Intrinsic ParamOwned [0:i32] : bool
 >   %17 = Drop [$0] : ()
 >   %18 = Block - : ()
@@ -109,7 +109,7 @@ fn use_generic(l: Logger) -> usize:
 >   %12 = Break L0 %11 : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
->   %15 = Drop [$2] : ()
+>   %15 = Drop [$2] start : ()
 >   %16 = Break L3 %14 : never
 >   %17 = Block - : usize
 >   %18 = Scope %17 [] : usize
@@ -141,7 +141,7 @@ fn qualified(l: Logger) -> usize:
 >   %12 = Break L0 %11 : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
->   %15 = Drop [$1] : ()
+>   %15 = Drop [$1] start : ()
 >   %16 = Intrinsic ParamOwned [0:i32] : bool
 >   %17 = Drop [$0] : ()
 >   %18 = Block - : ()

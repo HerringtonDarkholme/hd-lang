@@ -17,6 +17,7 @@ use pkg.own.elaborate.elaborate
 use pkg.own.overwrites
 use pkg.own.parts.last_parts
 use pkg.own.shape.consumers
+use pkg.own.starts
 use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -30,6 +31,7 @@ use pkg.tir.body.{
     READ_MOVE,
     word,
 }
+use pkg.tir.count
 use pkg.tir.count.{
     AT_EXIT,
     AT_OPERATION,
@@ -44,6 +46,7 @@ use pkg.tir.count.{
     R_LAST_PART,
     R_OVERWRITTEN,
     STORE_CHECKS,
+    drop_reason,
     member,
     read_info,
 }
@@ -105,7 +108,10 @@ fn takes(b: &Body, taken_by: &List[u32], errs: &mut List[VerifyError]) -> void:
 ## elaborated body and names the one counted part of a value that the takes
 ## before it in its block leave. Cost: [`last_parts`].
 fn ends(b: &Body, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
-    let mut said: List[bool] = [for i in 0..b.len() => b.tags[i] == DROP && b.b[i] == R_LAST_PART]
+    let mut said: List[bool] = [for i in 0..b.len() => b.tags[i] == DROP && drop_reason(
+        b,
+        i,
+    ) == R_LAST_PART]
     if !said.contains(&true):
         return
     if b.phase == ELABORATED || b.phase == LOWERED:
@@ -154,11 +160,27 @@ fn taken_places(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void
             what := "a concatenation takes its place's count in no way that it may"
             errs.push(VerifyError { invariant: 28, inst: word(i), what })
 
+## Invariant 29: a count that says that its addresses are the starts of
+## allocations stands in an elaborated body and is one that
+## [`starts.found`] gives. Cost: [`starts.found`].
+fn from_starts(b: &Body, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
+    let mut said: List[bool] = [for i in 0..b.len() => count.starts(b, i)]
+    if !said.contains(&true):
+        return
+    if b.phase == ELABORATED || b.phase == LOWERED:
+        for i in starts.found(b, cx):
+            said[usize(i)] = false
+    for i in 0..said.len():
+        if said[i]:
+            what := "a count says that it is of allocations' starts, which nothing proves"
+            errs.push(VerifyError { invariant: 29, inst: word(i), what })
+
 pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
     taken_by := consumers(b, topo, cx, &operand_table(b))
     takes(b, &taken_by, errs)
     ends(b, cx, errs)
     taken_places(b, topo, errs)
+    from_starts(b, cx, errs)
     all := expected(b, cx, topo, &taken_by)
     let mut index: Map[Key, usize] = {}
     for k in 0..all.len():
@@ -337,6 +359,7 @@ fn restate(b: &mut Body, x: usize, again: bool) -> void:
 
 let ABSENT: string = "a required boundary count is absent or repeated"
 let PLACE: string = "a concatenation takes its place's count in no way that it may"
+let START: string = "a count says that it is of allocations' starts, which nothing proves"
 let LAST: string = "a `Drop` that ends its value names no last part of it"
 let WAY_OUT: string = "a boundary count is absent or repeated on a way out"
 
@@ -418,7 +441,7 @@ tests:
             b.tags.iter().position(fn(t): t == DROP).unwrap()
         b := pair([0], READ_MOVE)
         x := ending(&b)
-        assert_equal((b.b[x], step_words(&b, b.a[x])), (R_LAST_PART, [PROJ_FIELD | 1]))
+        assert_equal((drop_reason(&b, x), step_words(&b, b.a[x])), (R_LAST_PART, [PROJ_FIELD | 1]))
         assert_equal(findings(&b), [])
         # Its own take, a whole value and no value are no last part.
         let mut wrong = b.clone()
@@ -432,7 +455,10 @@ tests:
         for (takes, how) in [([], READ_MOVE), ([0u32], READ_COPY)]:
             let mut b = pair(takes, how)
             x := ending(&b)
-            assert_equal((b.b[x] == R_LAST_PART, view(&b, b.a[x]).whole()), (false, true))
+            assert_equal(
+                (drop_reason(&b, x) == R_LAST_PART, view(&b, b.a[x]).whole()),
+                (false, true),
+            )
             b.a[x] = word_of(&mut b, value, &[PROJ_FIELD | 1])
             b.b[x] = R_LAST_PART
             assert_equal(findings(&b), [LAST])
@@ -482,6 +508,26 @@ tests:
         let mut early = b.clone()
         early.phase = CHECKED
         assert(findings(&early).contains(&PLACE))
+
+    it("a count of allocations' starts is one that a proof gives"):
+        # The drop of a new string, then that of a call's.
+        let mut d = draft()
+        parts := [d.b.const_str("a"), d.make(TEXT)]
+        record := d.b.record(&parts)
+        v := d.b.emit(INTRINSIC, I_STR_CONCAT, record, TEXT, 1)
+        _ := d.drop_value(v)
+        _ := d.drop_value(d.make(TEXT))
+        b := stated(d.body(), true)
+        assert_equal(findings(&b), [])
+        drops := [for i in 0..b.len() if b.tags[i] == DROP => i]
+        assert_equal([for i in &drops => count.starts(&b, *i)], [true, false])
+        let mut wrong = b.clone()
+        count.mark_starts(&mut wrong, drops[1])
+        assert_equal(findings(&wrong), [START])
+        # None before the exits are elaborated.
+        let mut early = b.clone()
+        early.phase = CHECKED
+        assert(findings(&early).contains(&START))
 
     it("refuses a count record no operation states"):
         let mut b = stated(handed(false), false)

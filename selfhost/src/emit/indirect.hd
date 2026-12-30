@@ -410,7 +410,7 @@ pub fn store(em: &mut Em, i: u32, v: u32) -> Result[bool, string]:
     else if em.needs_drop(t):
         _ := own.take(em, v, i)
         if own.store_releases(em, i):
-            own.release_old(em, &.Mem(at, to, m.leaves.clone()), t)?
+            own.release_old(em, i, &.Mem(at, to, m.leaves.clone()), t)?
     store_src(em, at, to, &m.leaves, &.Ref(v))?
     .Ok(true)
 

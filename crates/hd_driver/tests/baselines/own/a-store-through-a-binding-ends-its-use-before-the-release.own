@@ -1135,6 +1135,6 @@ pub fn main() -> void $ Console:
 >   %491 = Scope %490 [] : ()
 >   %492 = Call std/console/println[string] (%273) : ()
 >   %493 = Retain %492 Operation operand 0 #0 : ()
->   %494 = Drop [%273] : ()
+>   %494 = Drop [%273] start : ()
 >   storage sub 0: $0 slot, $1 cell, $2 cell, $3 cell, $5 cell, $7 cell
 >   summary kept [] writes

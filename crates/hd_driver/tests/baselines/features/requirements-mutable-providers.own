@@ -226,7 +226,7 @@ fn demo(a: string, b: string) -> usize:
 >   %73 = Coerce %72 [RefAsProvider -] : Recorder
 >   %74 = LoanEnd [%72] : ()
 >   %110 = With [Recorder %73] %109 : ()
->   %111 = Drop [%73] : ()
+>   %111 = Drop [%73] start : ()
         _ := tick(a)
 >   %75 = ProviderGet Recorder : Recorder
 >   %76 = Coerce %75 [ProviderAsRef -] : &mut dyn Recorder

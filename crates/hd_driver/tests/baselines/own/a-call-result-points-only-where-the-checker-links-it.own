@@ -564,7 +564,7 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
 >   %238 = Scope %237 [] : ()
 >   %239 = Call std/console/println[string] (%151) : ()
 >   %240 = Retain %239 Operation operand 0 #0 : ()
->   %241 = Drop [%151] : ()
+>   %241 = Drop [%151] start : ()
     value
 >   %242 = Read move [$3] : R
 >   %243 = Intrinsic Empty [] : ()

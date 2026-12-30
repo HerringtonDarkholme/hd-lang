@@ -3,7 +3,7 @@
 ## param_owned}`.
 use std.collections.Set
 use pkg.tir.body.{Body, CONST_BIT, is_const}
-use pkg.tir.count.R_CANCELLED
+use pkg.tir.count.{R_CANCELLED, drop_reason}
 use pkg.tir.tag.{BLOCK, DROP, IF, INTRINSIC, I_PARAM_OWNED, READ, RELEASE, STORE}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
@@ -46,7 +46,7 @@ fn released_by(b: &Body, blk: u32, out: &mut List[u32]) -> void:
             tag := b.tags[i]
             if tag == RELEASE && top:
                 out.push(b.a[i])
-            else if tag == DROP && !top && b.b[i] == R_CANCELLED:
+            else if tag == DROP && !top && drop_reason(b, i) == R_CANCELLED:
                 match view(b, b.a[i]).value():
                     .Some(v) => out.push(v)
                     .None => pass

@@ -52,6 +52,7 @@ use pkg.own.drop_flags.{
 use pkg.own.parts.last_parts
 use pkg.own.scopes.{Span, place}
 use pkg.own.shape.{consumers, tracked}
+use pkg.own.starts
 use pkg.own.storage.declarations
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -882,6 +883,7 @@ pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     place(b, n, &out.spans, &out.gone)?
     b.cancel.sort()
     appends.run(b)?
+    starts.run(b, cx)
     # The last lowering: what is left is the backend's.
     b.phase = ELABORATED
     .Ok(())

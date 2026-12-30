@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -33,7 +34,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 40 |         apply(fn() -> usize: tag.name().len())
     local.get $s.0
@@ -80,7 +81,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 26 |         read_tag()
     local.get $s.0
@@ -141,7 +142,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $nested (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
@@ -200,14 +201,14 @@
     i32.ge_u
     if
       local.get $a.1
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
 )

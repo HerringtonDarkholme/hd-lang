@@ -4,7 +4,7 @@
 ## the record `[4, at, part, index, reason]` that [`read_info`] decodes.
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{Body, word}
-use pkg.tir.tag.{BLOCK, READ, RELEASE, RETAIN}
+use pkg.tir.tag.{BLOCK, DROP, READ, RELEASE, RETAIN}
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
 
@@ -64,6 +64,11 @@ pub let R_EXIT_DROP: u32 = 9
 ## A `Drop` of the one counted part that earlier takes in its block leave of
 ## a value. It ends the value, which holds the variants on the way.
 pub let R_LAST_PART: u32 = 10
+## A bit beside the reason of a `Drop` or a count statement: each address that
+## it counts is the start of its allocation, or of the empty string
+## (`pkg.own.starts`). A count of another string's or trait value's address
+## has to find the start.
+pub let STARTS: u32 = 0x100
 
 @derive(Eq)
 pub struct Info:
@@ -87,7 +92,7 @@ pub fn read_info(b: &Body, i: usize) -> Info?:
     at := b.extra[r + 1]
     part := b.extra[r + 2]
     index := b.extra[r + 3]
-    reason := b.extra[r + 4]
+    reason := b.extra[r + 4] & ~STARTS
     if at > AT_FRAME_DROP || part > PART_PLACE || reason >= 9:
         return .None
     known := if part == PART_LOCAL || part == PART_REFERENT:
@@ -97,6 +102,30 @@ pub fn read_info(b: &Body, i: usize) -> Info?:
     else:
         part == PART_OPERAND || index == 0
     if known: .Some(Info { at, part, index, reason }) else: .None
+
+## Why `Drop` `i` stands.
+pub fn drop_reason(b: &Body, i: usize) -> u32:
+    b.b[i] & ~STARTS
+
+## Whether `Drop` or count statement `i` counts only the starts of
+## allocations.
+pub fn starts(b: &Body, i: usize) -> bool:
+    if b.tags[i] == DROP:
+        return b.b[i] != NONE && b.b[i] & STARTS != 0
+    if read_info(b, i).is_none():
+        return false
+    b.extra[usize(b.b[i]) + 4] & STARTS != 0
+
+## Has statement `i` say so. Other statements may share its record.
+pub fn mark_starts(b: &mut Body, i: usize) -> void:
+    if b.tags[i] == DROP:
+        b.b[i] = b.b[i] | STARTS
+        return
+    let .Some(info) = read_info(b, i) else:
+        return
+    at := info.write(b)
+    b.extra[usize(at) + 4] = info.reason | STARTS
+    b.b[i] = at
 
 ## Whether instruction `i` is a count statement with record `info`.
 pub fn has_info(b: &Body, i: usize, info: &Info) -> bool:
@@ -161,7 +190,8 @@ pub fn stated(b: &Body) -> Stated:
                 continue
             if info.at == AT_VALUE && (b.a[i] != last || b.tags[i] != RETAIN):
                 continue
-            out.rows.push((b.a[i], what(b.tags[i], info.at, info.part), info.index, info.reason))
+            said := b.extra[usize(b.b[i]) + 4]
+            out.rows.push((b.a[i], what(b.tags[i], info.at, info.part), info.index, said))
     out.rows.sort()
     if out.rows.is_empty():
         return out
@@ -191,8 +221,18 @@ impl Stated:
             else:
                 high = mid
         if low < end && (self.rows[low]._1, self.rows[low]._2) == want:
-            return .Some(self.rows[low]._3)
+            return .Some(self.rows[low]._3 & ~STARTS)
         .None
+
+    ## Whether the release of what instruction `target` overwrites counts only
+    ## the starts of allocations. Cost: its own counts.
+    pub fn starts(&self, target: u32) -> bool:
+        if self.from.is_empty():
+            return false
+        for k in usize(self.from[usize(target)])..usize(self.from[usize(target) + 1]):
+            if self.rows[k]._1 == what(RELEASE, AT_OPERATION, PART_RESULT):
+                return self.rows[k]._3 & STARTS != 0
+        false
 
     ## The index of the count of tag `tag` at `at` that instruction `target`
     ## states of its `part`. Cost: its own counts.
@@ -213,7 +253,10 @@ impl Stated:
             usize(self.from[usize(target)]),
             usize(self.from[usize(target) + 1]),
         )
-        [for (_, of, index, reason) in rows if of == what(tag, at, PART_LOCAL) => (index, reason)]
+        [for (_, of, index, reason) in rows if of == what(tag, at, PART_LOCAL) => (
+            index,
+            reason & ~STARTS,
+        )]
 
 ## The insertion point just after instruction `i`, as (block, position):
 ## past the count statements that follow it, which stay next to their

@@ -35,8 +35,8 @@ rt:panic#5
 rt:release_ref
 rt:panic#6
 rt:fmt_i64
-rt:panic#7
 rt:release_known
+rt:panic#7
 rt:entry_init
 rt:collect_poll
 rt:to_buf

@@ -154,6 +154,7 @@ fn count_locals(
         portion,
         &lies,
         retain,
+        false,
     )
 
 ## New locals holding the results on the stack.

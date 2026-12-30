@@ -3,6 +3,8 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 28 funcref))
   (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
@@ -21,7 +23,7 @@
     local.get $provider0
     local.set $provider0.vtable
     local.tee $provider0
-    call $retain
+    call $rt:retain_known
     local.get $t0
     call $rt:release_ref
     local.get $value
@@ -30,14 +32,14 @@
     i32.const 24
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.get $provider0
-    call $rt:release_ref
+    call $rt:release_known
   )
 )
 == @build: release checked
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 25 funcref))
@@ -65,7 +67,7 @@
     i32.ge_u
     if
       local.get $provider0
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end

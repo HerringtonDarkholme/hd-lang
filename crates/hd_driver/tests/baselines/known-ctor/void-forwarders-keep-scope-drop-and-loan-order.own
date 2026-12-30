@@ -934,7 +934,7 @@ pub fn main() -> void $ Console:
 >   %219 = Scope %218 [] : ()
 >   %220 = Call std/console/println[string] (%35) : ()
 >   %221 = Retain %220 Operation operand 0 #0 : ()
->   %222 = Drop [%35] : ()
+>   %222 = Drop [%35] start : ()
     local.value = 0
 >   %223 = Store [$2 .value] 0:usize : ()
     trace.value = 0
@@ -1160,7 +1160,7 @@ pub fn main() -> void $ Console:
 >   %440 = Scope %439 [] : ()
 >   %441 = Call std/console/println[string] (%256) : ()
 >   %442 = Retain %441 Operation operand 0 #0 : ()
->   %443 = Drop [%256] : ()
+>   %443 = Drop [%256] start : ()
     shared := box(Counter { value: 0 })
 >   %444 = NewStruct [0:usize] : Counter
 >   %446 = Store [$3] %444 : ()
@@ -1394,7 +1394,7 @@ pub fn main() -> void $ Console:
 >   %670 = Scope %669 [] : ()
 >   %671 = Call std/console/println[string] (%486) : ()
 >   %672 = Retain %671 Operation operand 0 #0 : ()
->   %673 = Drop [%486] : ()
+>   %673 = Drop [%486] start : ()
     shared.value = 0
 >   %674 = Coerce 0:usize [Weaken -] : usize
 >   %675 = Store [*$4 .value] %674 : ()
@@ -1628,7 +1628,7 @@ pub fn main() -> void $ Console:
 >   %899 = Scope %898 [] : ()
 >   %900 = Call std/console/println[string] (%715) : ()
 >   %901 = Retain %900 Operation operand 0 #0 : ()
->   %902 = Drop [%715] : ()
+>   %902 = Drop [%715] start : ()
 >   storage sub 0: $0 cell, $2 slot, $3 cell
 >   summary kept [] writes
 == @build: std release checked
@@ -2171,7 +2171,7 @@ pub fn main() -> void $ Console:
 >   %219 = Scope %218 [] : ()
 >   %220 = Call std/console/println[string] (%35) : ()
 >   %221 = Retain %220 Operation operand 0 #0 : ()
->   %222 = Drop [%35] : ()
+>   %222 = Drop [%35] start : ()
     local.value = 0
 >   %223 = Store [$2 .value] 0:usize : ()
     trace.value = 0
@@ -2397,7 +2397,7 @@ pub fn main() -> void $ Console:
 >   %440 = Scope %439 [] : ()
 >   %441 = Call std/console/println[string] (%256) : ()
 >   %442 = Retain %441 Operation operand 0 #0 : ()
->   %443 = Drop [%256] : ()
+>   %443 = Drop [%256] start : ()
     shared := box(Counter { value: 0 })
 >   %444 = NewStruct [0:usize] : Counter
 >   %446 = Store [$3] %444 : ()
@@ -2631,7 +2631,7 @@ pub fn main() -> void $ Console:
 >   %670 = Scope %669 [] : ()
 >   %671 = Call std/console/println[string] (%486) : ()
 >   %672 = Retain %671 Operation operand 0 #0 : ()
->   %673 = Drop [%486] : ()
+>   %673 = Drop [%486] start : ()
     shared.value = 0
 >   %674 = Coerce 0:usize [Weaken -] : usize
 >   %675 = Store [*$4 .value] %674 : ()
@@ -2865,6 +2865,6 @@ pub fn main() -> void $ Console:
 >   %899 = Scope %898 [] : ()
 >   %900 = Call std/console/println[string] (%715) : ()
 >   %901 = Retain %900 Operation operand 0 #0 : ()
->   %902 = Drop [%715] : ()
+>   %902 = Drop [%715] start : ()
 >   storage sub 0: $0 cell, $2 slot, $3 cell
 >   summary kept [] writes

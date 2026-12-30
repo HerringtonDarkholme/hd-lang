@@ -44,6 +44,7 @@ use pkg.tir.count.{
     PART_LOCAL,
     R_BY_DESIGN,
     R_OVERWRITTEN,
+    drop_reason,
     read_info,
 }
 use pkg.tir.exits.param_owned
@@ -322,7 +323,7 @@ impl Plan:
             return false
         if !self.lends(sub, l) || p.has_deref(b):
             return false
-        !shared.cells.contains_key(&(sub, l)) || p.whole() && b.b[i] != R_OVERWRITTEN
+        !shared.cells.contains_key(&(sub, l)) || p.whole() && drop_reason(b, i) != R_OVERWRITTEN
 
     # What becomes of count `i` of function `sub`: whether it goes.
     fn count(&self, b: &mut Body, i: usize, sub: u32) -> bool:
@@ -550,7 +551,10 @@ pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
             continue
         if holds.get(&(sub, l)) == .Some(&false) && !p.has_deref(b):
             # The value in a cell that others share is no one's own.
-            if !shared.cells.contains_key(&(sub, l)) || p.whole() && b.b[i] != R_OVERWRITTEN:
+            if (
+                !shared.cells.contains_key(&(sub, l))
+                || p.whole() && drop_reason(b, i) != R_OVERWRITTEN
+            ):
                 return .Some("%$i ends \$$l, of which function $sub holds no count")
     .None
 

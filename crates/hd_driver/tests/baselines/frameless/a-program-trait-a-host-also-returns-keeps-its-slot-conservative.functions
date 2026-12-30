@@ -148,13 +148,13 @@ std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive#0
 rt:drive#1
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:new/class-1
 rt:frame_ensure#0
+rt:release_ref
 rt:cancel_child
 rt:frame#0
 rt:panic#3

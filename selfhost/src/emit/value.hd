@@ -299,7 +299,7 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
     if em.needs_drop(part.ty):
         _ := take(em, v, i)
         if own.store_releases(em, i):
-            own.release_old(em, &Lies.Locals(to.clone()), part.ty)?
+            own.release_old(em, i, &Lies.Locals(to.clone()), part.ty)?
     em.push(v)?
     em.set_all(&to)
     .Ok(())

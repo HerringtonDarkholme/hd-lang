@@ -1349,7 +1349,7 @@
           i32.ge_u
           if
             local.get $provider0.vtable
-            call $rt:release_ref
+            call $rt:release_known
           end
         end
         local.get $frame

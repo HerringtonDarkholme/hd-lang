@@ -20,7 +20,6 @@ use pkg.emit.op
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.own
 use pkg.emit.own.{again, because, count_locals, count_portion, lent_portion}
-use pkg.emit.payload.specialize
 use pkg.emit.place.memory
 use pkg.emit.request.{CHECKED, READY}
 use pkg.emit.resident.{Saved, initial, live_after, load_op, resident, save_area, store_op}
@@ -143,7 +142,6 @@ pub fn finish(em: &mut Em, made: &Made) -> Result[void, string]:
             match held:
                 .Some((base, below)) if base != NONE => reserve(&mut em.code, base, below)
                 _ => pass
-    _ := specialize(&mut em.code)
     if made.ready:
         direct(&mut em.code.f)
     body = taken(em)

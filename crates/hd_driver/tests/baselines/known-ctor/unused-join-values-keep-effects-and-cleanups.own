@@ -1097,7 +1097,7 @@ pub fn main() -> void $ Console:
 >   %182 = Scope %181 [] : ()
 >   %183 = Call std/console/println[string] (%62) : ()
 >   %184 = Retain %183 Operation operand 0 #0 : ()
->   %185 = Drop [%62] : ()
+>   %185 = Drop [%62] start : ()
     trace.digits = 0
 >   %186 = Coerce 0:usize [Weaken -] : usize
 >   %187 = Store [*$1 .digits] %186 : ()
@@ -1284,7 +1284,7 @@ pub fn main() -> void $ Console:
 >   %367 = Scope %366 [] : ()
 >   %368 = Call std/console/println[string] (%247) : ()
 >   %369 = Retain %368 Operation operand 0 #0 : ()
->   %370 = Drop [%247] : ()
+>   %370 = Drop [%247] start : ()
     trace.digits = 0
 >   %371 = Coerce 0:usize [Weaken -] : usize
 >   %372 = Store [*$1 .digits] %371 : ()
@@ -1377,7 +1377,7 @@ pub fn main() -> void $ Console:
 >   %457 = Scope %456 [] : ()
 >   %458 = Call std/console/println[string] (%401) : ()
 >   %459 = Retain %458 Operation operand 0 #0 : ()
->   %460 = Drop [%401] : ()
+>   %460 = Drop [%401] start : ()
     trace.digits = 0
 >   %461 = Coerce 0:usize [Weaken -] : usize
 >   %462 = Store [*$1 .digits] %461 : ()
@@ -1468,7 +1468,7 @@ pub fn main() -> void $ Console:
 >   %547 = Scope %546 [] : ()
 >   %548 = Call std/console/println[string] (%491) : ()
 >   %549 = Retain %548 Operation operand 0 #0 : ()
->   %550 = Drop [%491] : ()
+>   %550 = Drop [%491] start : ()
     trace.digits = 0
 >   %551 = Coerce 0:usize [Weaken -] : usize
 >   %552 = Store [*$1 .digits] %551 : ()
@@ -1566,7 +1566,7 @@ pub fn main() -> void $ Console:
 >   %642 = Scope %641 [] : ()
 >   %643 = Call std/console/println[string] (%586) : ()
 >   %644 = Retain %643 Operation operand 0 #0 : ()
->   %645 = Drop [%586] : ()
+>   %645 = Drop [%586] start : ()
     trace.digits = 0
 >   %646 = Coerce 0:usize [Weaken -] : usize
 >   %647 = Store [*$1 .digits] %646 : ()
@@ -1661,7 +1661,7 @@ pub fn main() -> void $ Console:
 >   %738 = Scope %737 [] : ()
 >   %739 = Call std/console/println[string] (%682) : ()
 >   %740 = Retain %739 Operation operand 0 #0 : ()
->   %741 = Drop [%682] : ()
+>   %741 = Drop [%682] start : ()
 >   storage sub 0: $0 cell, $15 cell, $28 cell, $78 slot, $106 slot
 >   summary kept [] writes
 == @build: std release checked
@@ -2188,7 +2188,7 @@ pub fn main() -> void $ Console:
 >   %182 = Scope %181 [] : ()
 >   %183 = Call std/console/println[string] (%62) : ()
 >   %184 = Retain %183 Operation operand 0 #0 : ()
->   %185 = Drop [%62] : ()
+>   %185 = Drop [%62] start : ()
     trace.digits = 0
 >   %186 = Coerce 0:usize [Weaken -] : usize
 >   %187 = Store [*$1 .digits] %186 : ()
@@ -2375,7 +2375,7 @@ pub fn main() -> void $ Console:
 >   %367 = Scope %366 [] : ()
 >   %368 = Call std/console/println[string] (%247) : ()
 >   %369 = Retain %368 Operation operand 0 #0 : ()
->   %370 = Drop [%247] : ()
+>   %370 = Drop [%247] start : ()
     trace.digits = 0
 >   %371 = Coerce 0:usize [Weaken -] : usize
 >   %372 = Store [*$1 .digits] %371 : ()
@@ -2468,7 +2468,7 @@ pub fn main() -> void $ Console:
 >   %457 = Scope %456 [] : ()
 >   %458 = Call std/console/println[string] (%401) : ()
 >   %459 = Retain %458 Operation operand 0 #0 : ()
->   %460 = Drop [%401] : ()
+>   %460 = Drop [%401] start : ()
     trace.digits = 0
 >   %461 = Coerce 0:usize [Weaken -] : usize
 >   %462 = Store [*$1 .digits] %461 : ()
@@ -2559,7 +2559,7 @@ pub fn main() -> void $ Console:
 >   %547 = Scope %546 [] : ()
 >   %548 = Call std/console/println[string] (%491) : ()
 >   %549 = Retain %548 Operation operand 0 #0 : ()
->   %550 = Drop [%491] : ()
+>   %550 = Drop [%491] start : ()
     trace.digits = 0
 >   %551 = Coerce 0:usize [Weaken -] : usize
 >   %552 = Store [*$1 .digits] %551 : ()
@@ -2657,7 +2657,7 @@ pub fn main() -> void $ Console:
 >   %642 = Scope %641 [] : ()
 >   %643 = Call std/console/println[string] (%586) : ()
 >   %644 = Retain %643 Operation operand 0 #0 : ()
->   %645 = Drop [%586] : ()
+>   %645 = Drop [%586] start : ()
     trace.digits = 0
 >   %646 = Coerce 0:usize [Weaken -] : usize
 >   %647 = Store [*$1 .digits] %646 : ()
@@ -2752,6 +2752,6 @@ pub fn main() -> void $ Console:
 >   %738 = Scope %737 [] : ()
 >   %739 = Call std/console/println[string] (%682) : ()
 >   %740 = Retain %739 Operation operand 0 #0 : ()
->   %741 = Drop [%682] : ()
+>   %741 = Drop [%682] start : ()
 >   storage sub 0: $0 cell, $15 cell, $28 cell, $78 slot, $106 slot
 >   summary kept [] writes

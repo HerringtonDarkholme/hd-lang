@@ -306,11 +306,11 @@ std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:panic#2
+rt:release_ref
 rt:frame#0
 rt:poll_check
 rt:cancel_check
@@ -427,11 +427,11 @@ std/rt.cycle/due#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
 rt:str
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:panic#2
+rt:release_ref
 rt:frame#0
 rt:poll_check
 rt:cancel_enter

@@ -21,7 +21,7 @@ use pkg.tir.body.{
     REF_LOCAL,
     word,
 }
-use pkg.tir.count.R_EXIT_DROP
+use pkg.tir.count.{R_EXIT_DROP, drop_reason}
 use pkg.tir.owned.verify.each_rule
 use pkg.tir.tag.{
     BLOCK,
@@ -844,10 +844,10 @@ fn picked(b: &Body, seed: u32) -> (u32, usize):
 # Whether `x` drops a whole local that the exit set drops too.
 fn dropped_again(b: &Body, x: u32) -> bool:
     w := b.a[usize(x)]
-    if b.tags[usize(x)] != DROP || w & BARE_LOCAL == 0 || b.b[usize(x)] == R_EXIT_DROP:
+    if b.tags[usize(x)] != DROP || w & BARE_LOCAL == 0 || drop_reason(b, usize(x)) == R_EXIT_DROP:
         return false
     for i in 0..b.len():
-        if b.tags[i] == DROP && b.a[i] == w && b.b[i] == R_EXIT_DROP:
+        if b.tags[i] == DROP && b.a[i] == w && drop_reason(b, i) == R_EXIT_DROP:
             return true
     false
 

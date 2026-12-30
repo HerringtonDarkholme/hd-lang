@@ -13,8 +13,8 @@ app/main/derive Probe for Shape.count#0
 std/rt.alloc/take#0
 app/main/derive Probe for Marked.count#0
 app/main/main#0
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:panic#3

@@ -31,7 +31,7 @@ fn widened(dog: *dyn Dog) -> *dyn Animal:
 >   %11 = Read move [$3] : *(*dyn Dog)
 >   %12 = Intrinsic Empty [] : ()
 >   %13 = Coerce %11 [RefToTraitValue -] : Animal
->   %14 = Retain %13 Value #0 : ()
+>   %14 = Retain %13 Value #0 start : ()
 >   %15 = Drop [%11] : ()
 >   %16 = Block %13 : Animal
 >   %17 = RefDyn %16 : *dyn Animal

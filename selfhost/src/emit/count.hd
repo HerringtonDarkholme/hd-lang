@@ -443,7 +443,8 @@ impl Counts:
         .Ok(way)
 
     ## Counts `portion` of the `t` value that lies in `lies`, and asks for the
-    ## one shim that takes, in `code`'s unit.
+    ## one shim that takes, in `code`'s unit. With `starts`, the body says that
+    ## each address of it is the start of its allocation.
     pub fn emit_count(
         &mut self,
         cx: &mut Cx,
@@ -453,12 +454,13 @@ impl Counts:
         portion: u8,
         lies: &Lies,
         retain: bool,
+        starts: bool,
     ) -> Result[void, string]:
         way := self.way(cx, t, portion)?
         match &way:
             .Shims(s) => self.ask(cx, code, t, portion, s, retain)?
             _ => pass
-        emit_at(code, runtime, &way, lies, retain)
+        emit_at(code, runtime, &way, lies, retain, starts)
         .Ok(())
 
     ## Asks for the shim that a count of a value calls.
@@ -650,24 +652,31 @@ impl Lies:
 
 ## A count of the value in locals `ls`: one more (`retain`) or one less.
 pub fn emit(code: &mut Code, runtime: Hash128, way: &Counted, ls: &List[u32], retain: bool) -> void:
-    emit_at(code, runtime, way, &Lies.Locals(ls.clone()), retain)
+    emit_at(code, runtime, way, &Lies.Locals(ls.clone()), retain, false)
 
 ## A count of the value where it lies (`Counted::emit`, `emit_at`): a value
 ## in memory whose shim counts it in place gives its address, and one in
 ## locals whose release runs a hook is spilled for it. A block's local holds
 ## that address, or null once the value moved out, which counts nothing.
-pub fn emit_at(code: &mut Code, runtime: Hash128, way: &Counted, lies: &Lies, retain: bool) -> void:
+pub fn emit_at(
+    code: &mut Code,
+    runtime: Hash128,
+    way: &Counted,
+    lies: &Lies,
+    retain: bool,
+    starts: bool,
+) -> void:
     match way:
         .None => pass
         .Address(index, known) =>
             lies.push(code, index)
-            address_count(code, runtime, known, retain)
+            one_address(code, runtime, known, starts, retain)
         .Optional(index, known) =>
             lies.push(code, index)
             code.addr_nonzero()
             code.block(IF)
             lies.push(code, index)
-            address_count(code, runtime, known, retain)
+            one_address(code, runtime, known, starts, retain)
             code.op(END)
         .Shims(s) =>
             home := at_home(s, lies, retain)
@@ -746,6 +755,20 @@ pub fn count_address(code: &mut Code, runtime: Hash128, known: bool, retain: boo
     address_count(code, runtime, known, retain)
     if !known && retain:
         code.note_raw(.Retain)
+
+# A count of the address on the stack: `starts` when the body says that it is
+# its allocation's start, whatever the type says.
+fn one_address(code: &mut Code, runtime: Hash128, known: bool, starts: bool, retain: bool) -> void:
+    if starts && !known:
+        count_start(code, retain)
+    else:
+        address_count(code, runtime, known, retain)
+
+## A count of the address on the stack, which the body says is the start of its
+## allocation.
+pub fn count_start(code: &mut Code, retain: bool) -> void:
+    to := if retain: Helper.RetainKnown else: Helper.ReleaseKnown
+    code.count(retain, if retain: .Known else: .Fresh, 1, .Helper(to))
 
 fn address_count(code: &mut Code, runtime: Hash128, known: bool, retain: bool) -> void:
     if known:
