@@ -23,7 +23,7 @@ use pkg.emit.own
 use pkg.emit.own.{again, because, count_locals, operation_reason, release_value}
 use pkg.emit.place.memory
 use pkg.emit.provider
-use pkg.emit.request.{READY, RELEASE, SUSPENDS, Target}
+use pkg.emit.request.{Link, READY, RELEASE, SUSPENDS, Target}
 use pkg.emit.signed.DynCall
 use pkg.emit.rt.frame.{
     ABANDONED,
@@ -41,6 +41,7 @@ use pkg.emit.rt.frame.{
     mark,
 }
 use pkg.emit.sym.{Global, Helper, Reason, Sym}
+use pkg.tir.count.boundary
 use pkg.tir.body.Body
 use pkg.tir.count.{AT_COLD, AT_EXIT, PART_CHILD, PART_REFERENT, PART_RESULTS, PART_WAKER, boundary}
 use pkg.tir.exits.cancel_block
@@ -158,14 +159,23 @@ pub fn is_point(t: u8) -> bool:
 pub fn ready_callee(em: &Em, i: u32) -> u32?:
     if em.b.tags[usize(i)] != tag.AWAIT:
         return .None
-    match em.calls.get(&i):
-        .Some(.Call(c)) =>
-            match &c.kind:
-                .Instance(at) =>
-                    ready := em.link.callees[usize(at)].flags & READY != 0
-                    if ready: .Some(at) else: .None
-                _ => .None
-        _ => .None
+    ready_instance(&em.link, em.calls.get(&i)?)
+
+fn ready_instance(link: &Link, to: &Target) -> u32?:
+    let .Call(c) = to else:
+        return .None
+    let .Instance(at) = c.kind else:
+        return .None
+    if link.callees[usize(at)].flags & READY != 0: .Some(at) else: .None
+
+## Whether a bang call of tag `t`, which reaches `to`, may have to wait.
+pub fn may_wait(link: &Link, t: u8, to: (&Target)?) -> bool:
+    if t != tag.AWAIT:
+        return is_point(t)
+    match to:
+        .Some(.Dyn(.Some(slot))) => !slot.ready
+        .Some(other) => ready_instance(link, other).is_none()
+        .None => true
 
 ## The method of dynamic bang call `i`.
 pub fn dyn_target(em: &Em, i: u32) -> (*DynCall)?:
@@ -182,7 +192,7 @@ fn ready_slot(em: &Em, i: u32) -> bool:
         .None => false
 
 fn waits(em: &Em, i: u32) -> bool:
-    is_point(em.b.tags[usize(i)]) && ready_callee(em, i).is_none() && !ready_slot(em, i)
+    may_wait(&em.link, em.b.tags[usize(i)], em.calls.get(&i))
 
 ## The blocks instruction `i` runs, in order (`susp::operand_blocks`).
 fn operand_blocks(b: &Body, i: u32) -> List[u32]:
@@ -205,7 +215,7 @@ fn operand_blocks(b: &Body, i: u32) -> List[u32]:
             out.push(r[2 * k + 1])
         if !r.is_empty():
             out.push(r[r.len() - 1])
-    else if t == tag.AND || t == tag.OR || t == tag.WITH:
+    else if t == tag.AND || t == tag.OR:
         out = [w]
     else:
         # A point's cancel block runs the cleanup suites around it, which
@@ -505,14 +515,11 @@ fn leave_waiting(em: &mut Em) -> void:
 
 ## Makes the locals of the state machine, and opens its parking exit. The
 ## frame holds a count of each provider's data and of the context.
-pub fn open(em: &mut Em, context: u32?) -> void:
+pub fn open(em: &mut Em) -> void:
     em.susp.pc = em.code.local(I32)
     em.susp.cancelled = em.code.local(I32)
     em.susp.spill_base = em.code.local(em.code.ptr())
-    em.susp.provs = em.scope.data()
-    match context:
-        .Some(c) => em.susp.provs.push(c)
-        .None => pass
+    em.susp.provs = em.hidden.clone()
     if em.susp.slots != 0:
         em.susp.own = .Some(em.code.local(I32))
     open_park(em)
@@ -935,15 +942,15 @@ fn fresh_again(em: &mut Em) -> void:
     em.code.set(em.susp.pc)
 
 ## Pushes the arguments and providers of cold call `i` of callee `at`, whose
-## copies are only made while local `child` is 0: the context it built.
-pub fn cold_args(em: &mut Em, i: u32, at: u32, child: u32?) -> Result[u32?, string]:
+## copies are only made while local `child` is 0.
+pub fn cold_args(em: &mut Em, i: u32, at: u32, child: u32?) -> Result[void, string]:
     args := em.b.call_args(usize(i))
     transfers := em.link.callees[usize(at)].transfers.clone()
     if transfers.len() != args.len():
         return .Err("a cold call of other arguments")
     for k in 0..args.len():
         dyn_value.cold_operand(em, i, k, args[k], transfers[k], child)?
-    provider.pass_to(em, i, at)
+    provider.pass_row(em, i)
 
 ## `g!(x)` of known callee `at`: its body, called with the frame's child on a
 ## resume.
@@ -960,7 +967,7 @@ fn await_direct(em: &mut Em, i: u32, k: u32, at: u32) -> Result[void, string]:
     if shields:
         shield_enter(em, i, k, child, &tmp, now)?
     em.code.get(child)
-    made := cold_args(em, i, at, .Some(child))?
+    cold_args(em, i, at, .Some(child))?
     em.code.call(.Part(em.link.callees[usize(at)].key, .Body))
     em.code.set(now)
     em.set_all(&tmp)
@@ -968,7 +975,7 @@ fn await_direct(em: &mut Em, i: u32, k: u32, at: u32) -> Result[void, string]:
     # The callee owns the arguments even if it waits, so they end before a
     # way out that saves or unwinds this frame.
     settle(em, i)
-    provider.release(em, i, made)?
+    provider.release(em, i)?
     if shields:
         shield_leave(em, i, now, child)?
     em.code.get(now)
@@ -984,12 +991,12 @@ fn await_direct(em: &mut Em, i: u32, k: u32, at: u32) -> Result[void, string]:
 ## `g!(x)` of callee `at`, which completes at once: a plain call of its body.
 fn await_ready(em: &mut Em, i: u32, at: u32) -> Result[void, string]:
     let (tmp, _) = results_of(em, i)?
-    made := cold_args(em, i, at, .None)?
+    cold_args(em, i, at, .None)?
     em.code.call(.Part(em.link.callees[usize(at)].key, .Body))
     em.set_all(&tmp)
     indirect.arrived(em, i, &tmp)?
     settle(em, i)
-    provider.release(em, i, made)?
+    provider.release(em, i)?
     store_awaited(em, i, &tmp)
 
 ## Pushes the frame and the results of bang call `i` through drive slot

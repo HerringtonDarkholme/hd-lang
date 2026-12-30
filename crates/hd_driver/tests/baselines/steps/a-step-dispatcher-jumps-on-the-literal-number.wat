@@ -110,32 +110,33 @@
             local.set $t2
             if
               i32.const 4476 ;; &vtable[std/remote/crossing_absent#adapter]
-              local.tee $t3
-              local.get $t2
+              local.set $t3
               local.get $ctx
               i64.const -5451866295234159286
               call $rt:ctx_find
-              local.tee $t2
+              local.tee $t4
               i32.load $heap offset=24
-              local.set $t4
-              local.get $t2
+              local.set $t0
+              local.get $t4
               i32.load $heap offset=28
-              local.set $t2
+              local.set $t4
+              local.get $t3
+              local.get $t2
               i32.const 1
               i32.const 0
               call $rt:ctx_new
-              local.tee $t0
+              local.tee $t2
               i64.const -5451866295234159286
               i64.store $heap offset=16
-              local.get $t0
-              local.get $t4
-              i32.store $heap offset=24
-              local.get $t0
               local.get $t2
-              i32.store $heap offset=28
-              local.get $t4
-              call $retain
               local.get $t0
+              i32.store $heap offset=24
+              local.get $t2
+              local.get $t4
+              i32.store $heap offset=28
+              local.get $t0
+              call $retain
+              local.get $t2
               local.set $t7
               local.set $t8
               local.set $t9
@@ -152,7 +153,7 @@
               local.get $t7
               call $retain
               local.get $t10
-              local.get $t0
+              local.get $t2
               call $rt:release_ref
               local.get $t3
               call $rt:release_known

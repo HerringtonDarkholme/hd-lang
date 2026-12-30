@@ -1,0 +1,191 @@
+## Verifies what `pkg.evidence.arguments` wrote into a link's copy of a body, in a
+## build that verifies its code. Each rule is one that a backend relies on and
+## cannot see broken: it would pass a call other parameters than it takes, search
+## what is no context, or end a provider twice or never.
+##
+## Cost: linear in the body, and one numbering of its block tree.
+use pkg.emit.layout.Cx
+use pkg.evidence.arguments.Rows
+use pkg.tir.body.{Body, has_footer, is_const, word}
+use pkg.tir.count.{AT_OPERATION, PART_ROW, Stated, stated}
+use pkg.tir.nest.{Nest, nest}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+
+# What the rules read of a body, and of its values: how often each is an operand,
+# and what ends it, a context that takes its count before a `Drop`.
+struct Read:
+    topo: Topology
+    stated: Stated
+    tree: Nest
+    count: List[u32]
+    ends: List[u32]
+
+## What is wrong with the functions of `b` that `rows` lists, `.None` for nothing.
+pub fn check(cx: &Cx, b: &Body, rows: &Rows) -> string?:
+    if !rows.any:
+        return .None
+    topo := topology(b)
+    tree := nest(b, &topo)
+    let mut r = Read {
+        topo,
+        stated: stated(b),
+        tree,
+        count: List::filled(b.len(), 0),
+        ends: List::filled(b.len(), NONE),
+    }
+    let mut wants: Map[u32, usize] = {}
+    for k in 0..rows.calls.len():
+        wants[rows.calls[k].call] = k
+    let mut of: List[usize] = List::filled(b.sub_root.len(), rows.functions.len())
+    for k in 0..rows.functions.len():
+        of[usize(rows.functions[k].sub)] = k
+        root := b.sub_root[usize(rows.functions[k].sub)]
+        match entry(b, root):
+            .Some(why) => return .Some(why)
+            .None => pass
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        if of[usize(r.topo.sub[i])] == rows.functions.len() || r.tree.entry[i] == NONE:
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            r.count[v] += 1
+            takes := match op.role:
+                .Dropped => b.tags[i] == tag.DROP
+                .Consume => b.tags[i] == tag.CONTEXT_MAKE
+                _ => false
+            # A part of a value that ends leaves the others. Two arms may each end it,
+            # so only an end that lies on the way of a context's is wrong.
+            if takes && (b.tags[i] != tag.DROP || b.record_len(b.a[i]) == 2):
+                old := r.ends[v]
+                if old == NONE:
+                    r.ends[v] = word(i)
+                    continue
+                took := b.tags[usize(old)] == tag.CONTEXT_MAKE
+                if took && (reaches(b, &r, old, i) || reaches(b, &r, word(i), usize(old))):
+                    return .Some("%$i ends provider %$v, which %$old took")
+                if !took:
+                    r.ends[v] = word(i)
+    for (v, by) in &b.takes:
+        if b.tags[usize(by)] == tag.CONTEXT_MAKE && r.ends[usize(v)] != by:
+            return .Some("%$by does not take provider %$v, as the body says")
+    for i in 0..b.len():
+        at := of[usize(r.topo.sub[i])]
+        if at == rows.functions.len() || r.tree.entry[i] == NONE:
+            continue
+        for wrong in [one(cx, b, &r, rows, at, i), passed(cx, b, &r, rows, &wants, i)]:
+            if wrong.is_some():
+                return wrong
+    .None
+
+# The hidden parameters of a function are read at its entry alone.
+fn entry(b: &Body, root: u32) -> string?:
+    let first = true
+    for i in &b.record(b.a[usize(root)]):
+        t := b.tags[usize(*i)]
+        if t == tag.GIVEN && !first:
+            return .Some("%$i reads a parameter past the function's entry")
+        first = first && (t == tag.GIVEN || t == tag.CONTEXT_FIND)
+    .None
+
+fn is_context(cx: &Cx, b: &Body, v: u32) -> bool:
+    let .Some(t) = b.value_ty(v) else:
+        return false
+    match cx.stripped(t):
+        .Context(_) => true
+        _ => false
+
+# Whether value `v` is made on every way to instruction `i`: `i` lies in the block
+# that makes it, after that.
+fn reaches(b: &Body, r: &Read, v: u32, i: usize) -> bool:
+    if is_const(v):
+        return true
+    let (at, blk) = (r.tree.entry[usize(v)], r.topo.blk[usize(v)])
+    if at == NONE || blk == NONE:
+        return false
+    here := r.tree.entry[i]
+    at < here && here <= r.tree.exit[usize(blk)]
+
+# What is wrong with instruction `i` of function `at`, if it reads or makes a
+# provider or a context.
+fn one(cx: &Cx, b: &Body, r: &Read, rows: &Rows, at: usize, i: usize) -> string?:
+    t := b.tags[i]
+    if t == tag.WITH || t == tag.PROVIDER_GET || t == tag.CONTEXT_NEW:
+        return .Some("%$i is a ${tag.TAG_NAMES[usize(t)]} in a link's copy")
+    if t == tag.GIVEN:
+        f := &rows.functions[at]
+        k := usize(b.a[i])
+        n := if f.value: 0 else: f.keys.len()
+        if r.topo.blk[i] != b.sub_root[usize(f.sub)]:
+            return .Some("%$i reads a parameter past the function's entry")
+        if k < n:
+            return if b.ty[i] == f.keys[k]: .None else: .Some("%$i is parameter $k of another key")
+        whole := k == n && (f.value || f.open) && is_context(cx, b, word(i))
+        return if whole: .None else: .Some("%$i reads parameter $k, which the function has not")
+    if t == tag.CONTEXT_FIND || t == tag.CONTEXT_ENTRY:
+        if !is_context(cx, b, b.a[i]) || !reaches(b, r, b.a[i], i):
+            return .Some("%$i reads a provider of no context")
+        if t == tag.CONTEXT_FIND:
+            return if b.ty[i] == b.b[i]: .None else: .Some("%$i finds a provider of another key")
+        let same = false
+        match rows.contexts.get_ref(&b.value_ty(b.a[i]).unwrap_or(NONE)):
+            .Some(keys) => same = keys.get(usize(b.b[i])) == .Some(b.ty[i])
+            .None => pass
+        if !same:
+            return .Some("%$i reads another entry than its context has")
+    if t == tag.CONTEXT_MAKE:
+        if b.a[i] != NONE && (!is_context(cx, b, b.a[i]) || !reaches(b, r, b.a[i], i)):
+            return .Some("the base of %$i is no context")
+        list := b.record(b.b[i])
+        let copies = false
+        for j in 0..list.len() / 3:
+            let (v, key) = (list[3 * j], list[3 * j + 1])
+            if b.value_ty(v) != .Some(key) || !reaches(b, r, v, i):
+                return .Some("entry $j of %$i is no provider of its key")
+            if (list[3 * j + 2] != 0) != (b.taker(v) == word(i)):
+                return .Some("%$i takes entry $j, and the body names another use")
+            copies = copies || list[3 * j + 2] == 0
+        if copies && r.stated.reason(word(i), tag.RETAIN, AT_OPERATION, PART_ROW, 0).is_none():
+            return .Some("%$i copies a provider and states no count")
+    .None
+
+# What is wrong with what call `i` passes: a provider for each key of its callee's
+# row, in order, then a context when the callee takes one. A context made for it is
+# its alone, and it ends that one and no other.
+fn passed(cx: &Cx, b: &Body, r: &Read, rows: &Rows, wants: &Map[u32, usize], i: usize) -> string?:
+    if !has_footer(b.tags[i]):
+        return .None
+    let list = NONE
+    match b.call_providers(i):
+        .None => pass
+        .Passed(x) => list = x
+        _ => return .Some("%$i names its providers and passes none")
+    let .Some(at) = wants.get(&word(i)).copied() else:
+        return if list == NONE: .None else: .Some("%$i passes a row that its callee has not")
+    to := &rows.calls[at]
+    if list == NONE:
+        return .Some("%$i passes no row")
+    given := b.record(list)
+    if given.len() != to.keys.len() + (if to.row.is_some(): 1 else: 0):
+        return .Some("%$i passes ${given.len()} values for its callee's row")
+    for k in 0..to.keys.len():
+        if b.value_ty(given[k]) != .Some(to.keys[k]) || !reaches(b, r, given[k], i):
+            return .Some("%$i passes no provider for key $k of its callee's row")
+    ends := r.stated.reason(word(i), tag.RELEASE, AT_OPERATION, PART_ROW, 0).is_some()
+    let .Some(row) = &to.row else:
+        return if ends: .Some("%$i ends a context that it does not pass") else: .None
+    v := given[to.keys.len()]
+    if v == NONE:
+        return if row.keys.is_empty() && !ends: .None else: .Some("%$i passes no context")
+    if !is_context(cx, b, v) || !reaches(b, r, v, i):
+        return .Some("%$i passes a context that is none")
+    made := !is_const(v) && b.tags[usize(v)] == tag.CONTEXT_MAKE && r.count[usize(v)] == 1
+    if ends != (made && r.topo.blk[usize(v)] == r.topo.blk[i]):
+        done := if ends: "ends" else: "leaves"
+        return .Some("%$i $done the context %$v that it passes")
+    .None

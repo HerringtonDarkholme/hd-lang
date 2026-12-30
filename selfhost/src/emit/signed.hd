@@ -30,6 +30,7 @@ let COMPLETES: u8 = 8
 
 ## The keys of a function type's row in key order, but its open row, and
 ## whether it lists the open row, whose keys only the context names.
+@derive(Clone)
 pub struct Row:
     pub keys: List[u32]
     pub open: bool

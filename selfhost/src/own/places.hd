@@ -123,7 +123,7 @@ fn place_words(b: &Body, i: u32) -> List[u32]?:
         t := b.tags[usize(v)]
         if t == REF:
             _ := steps.pop()
-        else if t != READ || b.b[usize(v)] == READ_MOVE:
+        else if t != READ || b.read_mode(usize(v)) == READ_MOVE:
             break
         p = b.decode_place(b.a[usize(v)])?
     steps.extend(p.root.words())
@@ -161,3 +161,22 @@ pub fn fixed_place(b: &Body, i: u32) -> bool:
         _ => return false
     replaced := L_ASSIGNED | L_CAPTURED_ASSIGNED | L_MUTATED
     !p.proj.is_empty() && b.local_flags[usize(root)] & (L_PARAM | replaced) == L_PARAM
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{TEXT, draft}
+    use pkg.tir.body.{READ_BORROW, READ_IN_PLACE}
+
+    it("a place behind a read is that of what was read, read in place or not, but for a move"):
+        for (mode, same) in [
+            (READ_BORROW, true),
+            (READ_BORROW | READ_IN_PLACE, true),
+            (READ_MOVE, false),
+            (READ_MOVE | READ_IN_PLACE, false),
+        ]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            r := d.part(l, [.Field(0)], mode, TEXT)
+            i := d.of(r, [.Deref, .Field(1)], READ_BORROW, TEXT)
+            j := d.part(l, [.Field(0), .Deref, .Field(1)], READ_BORROW, TEXT)
+            assert_equal(same_place(&d.body(), i, j), same)

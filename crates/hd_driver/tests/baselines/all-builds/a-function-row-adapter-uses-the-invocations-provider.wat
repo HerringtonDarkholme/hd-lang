@@ -354,9 +354,8 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 32 |     $.with(Named=box(S { n: 6 })):
-    local.get $t0
     ;; 29 |     let callback: fn() -> i32 $ Named = original
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
@@ -508,9 +507,8 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 32 |     $.with(Named=box(S { n: 6 })):
-    local.get $t0
     ;; 29 |     let callback: fn() -> i32 $ Named = original
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if

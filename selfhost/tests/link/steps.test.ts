@@ -40,7 +40,15 @@ const PROGRAMS = {
   emit_steps: {
     most: 4.5,
     levels: ["debug"],
-    shapes: { moves: 1000, drives: 1000, texts: 4000, cases: 1000, breaks: 1000 },
+    shapes: {
+      moves: 1000,
+      drives: 1000,
+      texts: 4000,
+      cases: 1000,
+      breaks: 1000,
+      closures: 1000,
+      captures: 1000,
+    },
   },
   // Each byte is read and written a fixed number of times, so nothing is
   // added to four times but what a call costs.

@@ -181,12 +181,16 @@ impl Draft:
 
     ## A closure that copies `locals`.
     pub fn closure(&mut self, locals: List[u32]) -> void:
+        self.closure_as(POINTER, locals)
+
+    ## The same, as a value of type `ty`.
+    pub fn closure_as(&mut self, ty: u32, locals: List[u32]) -> void:
         m := self.b.open_sub(&[])
         for l in &locals:
             self.b.capture(&m, *l)
         inner := self.b.open_block()
         root := self.b.close_block(inner, NONE, NOTHING, 1)
-        self.closed = self.b.close_sub(&m, root, POINTER, 1)
+        self.closed = self.b.close_sub(&m, root, ty, 1)
 
     ## Another closure over the captures of the last one.
     pub fn same_closure(&mut self) -> void:

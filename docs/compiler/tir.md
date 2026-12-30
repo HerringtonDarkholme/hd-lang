@@ -542,13 +542,15 @@ pub struct Body {
     // the ownership passes' output, empty in the checker's TIR; the wire's owned section
     pub exit_drops: Vec<(SubId, LocalId)>, // the exit set
     pub storage: Vec<(SubId, LocalId, Storage)>, // where a local lives when not in Wasm locals
-                                        // and, in a link's copy, the drop flags after its value
+                                        // and, in a link's copy, the drop flags after its value,
+                                        // and where each local that no register holds lies
     pub cancel: Vec<(u32, u32)>,        // each suspension point's cancel block: (point, block)
     pub forwarded_reads: Vec<(u32, u32)>, // unary RC forwarding identities
     pub tail_calls: Vec<u32>,           // calls a release build may lower as tail calls
     pub exit_tree: Vec<[u32; 3]>, pub exits: Vec<(u32, u32)>, pub exit_empty: Vec<(u32, LocalId)>, // exit chains
     pub anchors: Vec<u32>,              // per pass-made instruction, the checker's instruction it came from
     pub inlined: Inlined,               // the inliner's provenance rows
+    pub built: Vec<Built>,              // in a link's copy, where its functions build values in memory
 }
 pub struct Inst(pub u32);
 pub struct Ref(pub u32);   // bit 31 clear: an Inst's value; set: a row in this body's consts
@@ -731,7 +733,8 @@ plus the canonical self type in its instance key. **Arguments** are
 listed in parameter order; their instructions appear earlier in the
 enclosing block's list in source order, which is how named arguments
 keep their evaluation order. **Providers** (`Providers`, 3 words) are
-`None`, `(required key, borrowed provider)` pairs, or one context `Ref`.
+`None`, `(required key, borrowed provider)` pairs, or one context `Ref`; in a
+link's copy, the values that the call passes, in the order of its callee's row.
 `Call`, `CallValue`, `DefaultCall`, `Await` and `AwaitValue` share that
 footer; a stored suspension has an empty argument prefix. Identity keys
 keep exact signature-row lookup. Projected keys carry checked borrowed
@@ -811,7 +814,7 @@ dereference writes or addresses a referent, not the local, and the passes and th
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
-| `Read` | a: place, b: `ReadMode` (`Use` from the checker; `Copy`, `Move` or `Borrow` after the ownership passes) | the place's type; the value at the place |
+| `Read` | a: place, b: `ReadMode` (`Use` from the checker; `Copy`, `Move` or `Borrow` after the ownership passes); in a link's copy also whether the value is the bytes where they lie, and whether only its tag and parts of a variant are read (`selfhost/src/memory/reads.hd`) | the place's type; the value at the place |
 | `Store` | a: place, b: value | `void`; replaces the value at the place. The place is writable (invariant 21) |
 | `Ref` | a: place, b: `0` shared or `1` mutable (`REF_MUT` in `selfhost/src/tir/body.hd`), plus `8` (`REF_LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`REF_TAKES`) after the move pass, and `16` (`REF_FRAME`) after insertion for a frame local's (`own/frame.hd`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
 
@@ -846,6 +849,27 @@ count there.
 | --- | --- | --- |
 | `With` | a: `[(key, provider value)]`, b: body `Block` | the block's type (`$.with`). Each value is a trait value of its key; a pair whose key is a context type spreads that context value |
 | `ContextNew` | a: `[(key, provider value)]`, as for `With` | the reusable context's type (`$.context`) |
+
+A link's copy has none of `With`, `ProviderGet`, `ContextNew` and `Closure`:
+`selfhost/src/evidence/arguments.hd` makes providers ordinary values there, and
+`selfhost/src/memory/environments.hd` makes each closure's environment one. No
+stored body has one of the tags below.
+
+| Tag | Operands | Type rule |
+| --- | --- | --- |
+| `Given` | a: the number of a hidden parameter | that parameter's key, or the context type of a closure's or an open row; at the function's entry alone |
+| `ContextFind` | a: context, b: key | `key`: the context's nearest provider of it, lent |
+| `ContextEntry` | a: context, b: position in the context type's row | the key there, lent |
+| `ContextMake` | a: base context or `NONE`, b: `[(provider value, key, given)]` | a counted context: the entries, then the base's. An entry that is `given` moves its count in, and the `Retain` after the instruction counts the others |
+| `EnvNew` | a: sub-body, b: `[place, a fill for each field]` | the closure: an object, or its own type's value. The place is `static` (no field), `object`, `frame` or `value`. A field is filled by `copy`, which the `Retain` after the instruction counts, by `take`, which ends the local, or by `lend`, in each field of an environment that a frame outlives |
+| `EnvOf` | a: a value of a closure's own type, b: place | its signature's function type: an `object`, which takes the value's counts, an object in the `frame`, or the image that the one call right after it reads, in the function's area for `calls` or in one for that `call` |
+| `Capture` | a: local, b: field, or `NONE` | `void`; the captured local has that field of the environment, or, for a closure's own name inside itself, is the environment. At the function's entry alone, each field once and in order |
+| `EnvTaken` | none | `void`; after the `Capture`s of a body that runs once: it owns the fields now, and the environment holds none |
+
+`Body.environments` lists the fields of each sub-body's environment: the local,
+and whether the field holds the value or the address of a shared cell. The
+closure's code comes before them. Their offsets are the layout's, for the
+target's address width.
 
 **Control flow and cleanup**
 

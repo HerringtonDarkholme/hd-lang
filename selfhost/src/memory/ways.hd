@@ -1,0 +1,96 @@
+## The types and parts along a place: what each of its steps reaches from its
+## root. Cost: O(1) a step.
+use pkg.emit.layout.{Cx, Flat, Mem, Part}
+use pkg.tir.body.Proj
+
+## What a place's last dereference goes through: its step, the target's
+## stripped type, whether the reference is a trait value's, and its type.
+pub struct Through:
+    pub step: usize
+    pub target: u32
+    pub fat: bool
+    pub ty: u32
+
+pub fn memory(cx: &mut Cx, t: u32) -> Result[*Mem, string]:
+    cx.mem(t).ok_or("a type with no layout")
+
+pub fn flat_of(cx: &mut Cx, t: u32) -> Result[*Flat, string]:
+    match cx.flat(t):
+        .Some(.Some(flat)) => .Ok(flat)
+        _ => .Err("a payload of no enum")
+
+## Field `f` of struct, tuple or newtype `t`: its type and its part.
+pub fn step(cx: &mut Cx, t: u32, f: u32) -> Result[(u32, Part), string]:
+    match cx.newtype(t):
+        .Some(base) =>
+            n := memory(cx, base)?.leaves.len()
+            return .Ok((base, Part { first: 0, count: n, offset: 0 }))
+        .None => pass
+    m := cx.members(t)
+    let .Some(ty) = m.tys.get(usize(f)) else:
+        return .Err("a field of a type with no layout")
+    .Ok((ty, m.parts[usize(f)]))
+
+## The part of `t` that field path `path` reaches.
+pub fn fold(cx: &mut Cx, t: u32, path: &List[u32]) -> Result[(u32, Part), string]:
+    let ty = t
+    let mut all = Part { first: 0, count: 0, offset: 0 }
+    if path.is_empty():
+        all.count = memory(cx, t)?.leaves.len()
+    for f in path:
+        let (ft, part) = step(cx, ty, *f)?
+        ty = ft
+        all = Part {
+            first: all.first + part.first,
+            count: part.count,
+            offset: all.offset + part.offset,
+        }
+    .Ok((ty, all))
+
+## The fields `proj` names, when it is only fields.
+pub fn fields(proj: &List[Proj]) -> List[u32]?:
+    let mut path: List[u32] = []
+    for s in proj:
+        match s:
+            .Field(f) => path.push(f)
+            _ => return .None
+    .Some(path)
+
+## The field a payload step names after its variant.
+pub fn payload_field(proj: &List[Proj], k: usize) -> Result[u32, string]:
+    match proj.get(k):
+        .Some(.Field(f)) => .Ok(f)
+        _ => .Err("a payload of no field")
+
+## The type `proj` reaches from `t`.
+pub fn walk_ty(cx: &mut Cx, t: u32, proj: &List[Proj]) -> Result[u32, string]:
+    let ty = t
+    let k: usize = 0
+    while k < proj.len():
+        match proj[k]:
+            .Field(f) => ty = step(cx, ty, f)?._0
+            .Deref =>
+                let .Some((target, _)) = cx.reference(ty) else:
+                    return .Err("a dereference of no reference")
+                ty = target
+            .Variant(v) =>
+                k += 1
+                f := payload_field(proj, k)?
+                let .Some(vs) = cx.variants(ty) else:
+                    return .Err("a payload of no enum")
+                ty = vs[usize(v)][usize(f)]
+        k += 1
+    .Ok(ty)
+
+## The last dereference of steps `proj` from a `root`, `.None` for none.
+pub fn last_through(cx: &mut Cx, root: u32, proj: &List[Proj]) -> Result[Through?, string]:
+    let k = proj.len()
+    while k > 0:
+        k -= 1
+        if proj[k] != .Deref:
+            continue
+        ty := walk_ty(cx, root, &proj.slice(0, k))?
+        let .Some((target, fat)) = cx.reference(ty) else:
+            return .Err("a dereference of no reference")
+        return .Ok(.Some(Through { step: k, target, fat, ty }))
+    .Ok(.None)

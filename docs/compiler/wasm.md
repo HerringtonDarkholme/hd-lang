@@ -223,7 +223,7 @@ what the spec names as intrinsic or what only it can build.
 | --- | --- |
 | this design | `docs/compiler/wasm.md` §23 |
 | the backend up to units: layouts and emission from TIR | `selfhost/src/emit` (§23.44) |
-| what a link decides about a body, written into its copy as TIR | `selfhost/src/memory`, run by `selfhost/src/emit/linked.hd` |
+| what a link decides about a body, written into its copy as TIR | `selfhost/src/evidence` (§23.26) and `selfhost/src/memory`, run by `selfhost/src/emit/linked.hd` |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
 | `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
@@ -509,7 +509,8 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   literal's object layout has its own descriptor, whose
   release and trace know the captures. A closure whose value never
   outlives its maker's frame (a
-  `ClosureToFn` whose evidence says so; `pkg.own.frame` rule 8)
+  `ClosureToFn` whose evidence says so, an `EnvOf` in the frame in the link's
+  copy; `pkg.own.frame` rule 8)
   is the same object in a slot of that frame, with count and descriptor
   words zero, so every retain and release of it skips it as a static
   object's; its captures are stored with no count, and the ownership
@@ -669,14 +670,24 @@ lowers their instructions.
   (§23.3) is one leaf: a load gives its address and a store copies its
   bytes.
 - **Blocks in a body** (`emit/indirect.hd`). The bytes at a block's address
-  stay as they are for as long as the value is read. Each local of a block
-  type has a home, a slot of the function's frame, or, for a parameter
-  that the body only reads, its caller's memory (rustc's
-  `LocalRef::Place`). A read names the bytes where they lie when nothing
-  can write them before its last use, and else copies them once to the
-  frame. A literal, a branch or a call whose value heads for a place writes
-  it there (destination-passing style, as in GHC and MLIR), so a nest of
-  literals writes each byte once. A direct call takes the address its
+  stay as they are for as long as the value is read. Two passes over the
+  link's copy of the body say where they are, so a backend only translates.
+  `memory/homes.hd` gives each local of a block type a storage row: a home,
+  a slot of the function's frame; for a parameter that the body only reads,
+  its caller's memory (rustc's `LocalRef::Place`); or the place that the
+  local only names a part of. `memory/reads.hd` marks each `Read` that names
+  the bytes where they lie, since nothing can write them before its last use
+  (rustc's `OperandValue::Ref`); any other copies them once to the frame.
+  `memory/verify.hd` checks both in a build that verifies its code: no
+  statement writes the bytes of a marked read before a use of it. A
+  literal, a branch or a call whose value heads for a place writes it there
+  (destination-passing style, as in GHC and MLIR), so a nest of literals
+  writes each byte once: `memory/built.hd` gives each such value a row that
+  names the place, which is the function's result, a local, bytes of its
+  own or a part of another such value, and says whether all of a literal's
+  bytes are known. The emitter folds the parts' offsets and copies a known
+  literal from static data. The verifier checks that each way through a
+  branch or a scope fills the place. A direct call takes the address its
   result goes to, as `sret` does. Code is constant for each value, field
   and call.
 - **Structs and tuples** are their fields' values: a literal pushes them,
@@ -722,8 +733,9 @@ lowers their instructions.
   to decide and bind parts loads the tag once and each arm's fields where
   the arm binds them, not every value first. Which
   values every use only decides on or reaches a part of is a per-body
-  fact (`Em::part_only`), one pass over the operands, so each read asks
-  in O(1).
+  fact (`Facts::part_only`), one pass over the operands. Such a read whose
+  enum stays as it is meanwhile is marked in the link's copy of the body
+  (`READ_BY_TAG`, `memory/reads.hd`).
 - **Matches that only pick a constant** (`selfhost/src/opt/tag_map.hd`).
   A value match whose arms are each a constant integer, decided by one
   such switch, computes its value from the tag with no branch, as LLVM's
@@ -1003,8 +1015,10 @@ runtime code knows them; their operations are hd in
 
 ### 23.19 Closure And Trait Values
 
-Closure environments and function-value calls are in
-`selfhost/src/emit/closure.hd`. Trait values use `dyn_value.hd` there, and the
+`selfhost/src/memory/environments.hd` writes each closure's environment in the
+link's copy of a body: its fields, how each is filled, where it lies, and what
+the closure's code reads of it at its entry (docs/compiler/tir.md, `EnvNew`).
+`selfhost/src/emit/closure.hd` translates that, and calls of function values. Trait values use `dyn_value.hd` there, and the
 link asks for their vtables in one job (`selfhost/src/tables/slots.hd`, §23.8).
 
 - **Function values.** The address of a closure object whose offset 0
@@ -1437,7 +1451,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   member counted on one side and local on the other
   (`Types.input_mode` of `pkg.program.types`). A noncopy aggregate
   still transfers its native ownership and other owned counts;
-  `pkg.emit.boundary` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
+  `pkg.memory.borrows` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
   A cold constructor or fresh entry acquires borrowed inputs'
   counts before keeping them; polling reuses those saved owners.
   A cold frame counts the object of each thin
@@ -1487,7 +1501,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   may lend an open parameter even when the value takes an owning argument. Weakening a suspending function
   value to an ordinary constructor preserves its argument convention. The
   body runs over the resulting frame. Function-value calls pass the
-  context selected from the callee type's row (`provider.hd`, `pass_to_value`). An
+  context selected from the callee type's row (§23.26). An
   open row forwards the caller's context with nearer `$.with` providers
   in front, as docs/compiler/back-half.md §12.4 describes.
 - **Cancellation.** Each point's cancellation branch cancels the child
@@ -1908,8 +1922,24 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
 ### 23.26 Requirement Rows And Context Values
 
 The backend lowers requirement rows with row parameters, function values
-whose row changes and `$.Context` values on the linear backend
-(`selfhost/src/emit/provider.hd`), after docs/compiler/back-half.md §12.4.
+whose row changes and `$.Context` values, after docs/compiler/back-half.md
+§12.4. Which value each call passes is decided on TIR, once per linked body:
+`selfhost/src/evidence/arguments.hd` rewrites the link's copy so that
+providers are ordinary values, as Koka passes evidence and GHC dictionaries.
+`selfhost/src/emit/provider.hd` translates the result.
+
+- **Providers as values.** A function's hidden parameters are its `Given`s,
+  and a call lists what it passes (`Providers.Passed`), in the order of its
+  callee's row. `$.with` becomes a plain `Scope`, `$.use` a read of the
+  provider's value, and a context is a value too: `ContextMake` builds one,
+  `ContextFind` looks a key up in one and `ContextEntry` reads the entry of
+  a key that the context's type lists. The retain and the release of a
+  context stand in the body, and a context made for the next call is built
+  as that call pushes it, so a resumed call builds none.
+  `selfhost/src/evidence/verify.hd` checks in a verifying link that each call
+  passes its callee's row and ends exactly the context made for it. The pass
+  is linear in the body: a scope's keys go on a stack per key, and a lookup
+  reads its top.
 
 - **A context** is a counted runtime buffer whose elements are
   16-byte entries: a key id (`i64`, the first 64 bits of the key's
@@ -1956,8 +1986,8 @@ whose row changes and `$.Context` values on the linear backend
   transfers its operand's count when ownership gives it one consumer.
   Borrowed sources and spread entries take copies. A shadowed direct
   operand releases the count it transferred to the constructor, using
-  its stated operand packet. A spread in `$.with` reads each entry into
-  provider locals, borrowed from the value.
+  its stated operand packet. A spread in `$.with` reads each entry as a
+  value borrowed from the context.
 - **Dynamic calls.** A vtable slot of a method whose row lists a key or
   names a row parameter of its trait, or that has row parameters, takes
   one context last: the caller cannot know the implementation's row,

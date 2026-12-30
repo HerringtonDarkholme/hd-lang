@@ -44,9 +44,7 @@
     end
     ;; 32 |         count(n)
     local.get $n
-    ;; 31 |     $.with(Meter=counters):
     local.get $t1
-    ;; 32 |         count(n)
     i32.const 432 ;; &vtable[_]
     call $count
     ;; 31 |     $.with(Meter=counters):
