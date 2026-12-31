@@ -73,12 +73,162 @@ function w $chase(w %a, w %n) {
 	ret %r
 }
 
+# a field's offset, up to 16 bytes, goes into the address that is read; a
+# larger one stays in an addition of 32 bits, which may wrap to one of a program's
+export
+function w $fields(w %a) {
+@start
+	%h =l heap
+	%b =w add %a, 12
+	%c =w add %b, 2
+	%d =w add 4, %c
+	%e =l extuw %c
+	%f =l extuw %d
+	%p =l add %h, %e
+	%q =l add %f, %h
+	%x =w loaduh %p
+	%y =w loaduh %q
+	%s =w shl %y, 16
+	%r =w or %s, %x
+	ret %r
+}
+
+export
+function w $wraps(w %a) {
+@start
+	%h =l heap
+	%b =w add %a, 20
+	%e =l extuw %b
+	%p =l add %h, %e
+	%x =w loadw %p
+	%c =w add %a, 8
+	%f =l extuw %c
+	%q =l add %h, %f
+	%q12 =l add %q, 12
+	%y =w loadw %q12
+	%r =w add %x, %y
+	ret %r
+}
+
+# the second block's addresses are the first one's, whose instructions its own
+# load has moved, each to where the one of another address was
+export
+function w $later(w %a) {
+@start
+	%h =l heap
+	%b0 =w add %a, 4
+	%e0 =l extuw %b0
+	%p0 =l add %h, %e0
+	%x =w loadw %p0
+	%b1 =w add %a, 8
+	%e1 =l extuw %b1
+	%p1 =l add %h, %e1
+	%b2 =w add %a, 12
+	%e2 =l extuw %b2
+	%p2 =l add %h, %e2
+	%b3 =w add %a, 16
+	%e3 =l extuw %b3
+	%p3 =l add %h, %e3
+	%b4 =w add %a, 2
+	%e4 =l extuw %b4
+	%p4 =l add %h, %e4
+	%c0 =w add %a, %x
+	%c1 =w mul %c0, 3
+	%c2 =w loadw %p1
+	jnz %x, @then, @else
+@then
+	%y =w loadw %p2
+	%z =w loadw %p3
+	%w =w loaduh %p4
+	%s =w shl %y, 8
+	%t =w shl %z, 16
+	%u =w or %s, %t
+	%r =w or %u, %w
+	ret %r
+@else
+	ret %c2
+}
+
+# the address of the reads is computed twice, by the same instructions: a write
+# in between that may reach it is seen, and a part that was read is no whole
+export
+function w $twice(w %a, w %b) {
+@start
+	%h =l heap
+	%i0 =w sub %a, 4
+	%e0 =l extuw %i0
+	%p0 =l add %h, %e0
+	%x =w loadw %p0
+	%eb =l extuw %b
+	%pb =l add %h, %eb
+	jnz %x, @then, @else
+@then
+	%i1 =w sub %a, 4
+	%e1 =l extuw %i1
+	%p1 =l add %h, %e1
+	%y =w loadw %p1
+	storew 7, %pb
+	%i2 =w sub %a, 4
+	%e2 =l extuw %i2
+	%p2 =l add %h, %e2
+	%z =w loadw %p2
+	%v =l loadl %p2
+	%w =l shr %v, 32
+	%w =w copy %w
+	%r =w mul %y, 10
+	%r =w add %r, %z
+	%r =w mul %r, 10
+	%r =w add %r, %w
+	ret %r
+@else
+	ret 0
+}
+
+# a constant that was written is read again, whole and in part, by an address
+# that is computed once more
+export
+function w $known(w %a, w %b) {
+@start
+	%h =l heap
+	%e0 =l extuw %a
+	%p0 =l add %h, %e0
+	storeb 7, %p0
+	%w0 =w add %b, 40
+	%e1 =l extuw %w0
+	%p1 =l add %h, %e1
+	storew -2, %p1
+	jnz %a, @then, @else
+@then
+	%w1 =w add %b, 40
+	%e2 =l extuw %w1
+	%p2 =l add %h, %e2
+	%x =l loadsw %p2
+	%y =l loaduw %p2
+	%z =w loaduh %p2
+	%d =l sub %y, %x
+	%c =w ceql %d, 4294967296
+	%r =w add %z, %c
+	%w2 =w copy %a
+	%e3 =l extuw %w2
+	%p3 =l add %h, %e3
+	%v =w loadub %p3
+	%r =w add %r, %v
+	ret %r
+@else
+	ret 0
+}
+
 # >>> driver
 # #include <assert.h>
 # #ifdef __x86_64__
 # extern unsigned global(unsigned, unsigned);
 # extern unsigned edge(unsigned, unsigned, unsigned);
 # extern unsigned chase(unsigned, unsigned);
+# extern unsigned fields(unsigned);
+# extern unsigned wraps(unsigned);
+# extern unsigned later(unsigned);
+# extern unsigned twice(unsigned, unsigned);
+# extern unsigned known(unsigned, unsigned);
 # static unsigned long at[200];
 # static unsigned run(void *f, unsigned a, unsigned b, unsigned c) {
 # 	unsigned r;
@@ -99,6 +249,17 @@ function w $chase(w %a, w %n) {
 # 	assert(run(chase, 80, 1, 0) == 81);
 # 	assert(run(chase, 80, 2, 0) == 82);
 # 	assert(run(chase, 80, 3, 0) == 160);
+# 	h[7] = 2 << 16, h[8] = 5 << 16, h[4] = 9;
+# 	assert(run(fields, 16, 0, 0) == (5 << 16 | 2));
+# 	assert(run(wraps, -4, 0, 0) == 18);
+# 	h[8] = 2 << 16, h[9] = 1, h[10] = 9, h[11] = 3, h[12] = 4;
+# 	assert(run(later, 32, 0, 0) == 0x40302);
+# 	h[7] = 3, h[8] = 5;
+# 	assert(run(twice, 32, 40, 0) == 335);
+# 	assert(run(twice, 32, 28, 0) == 375);
+# 	h[7] = 3;
+# 	assert(run(twice, 32, 32, 0) == 337);
+# 	assert(run(known, 32, 0, 0) == 65534 + 1 + 7);
 # 	return 0;
 # }
 # #else

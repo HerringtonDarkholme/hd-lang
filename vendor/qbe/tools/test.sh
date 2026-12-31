@@ -13,12 +13,16 @@ tmp=/tmp/qbe.$$
 # OBJ=1 tests the object output, and SEED=n random weights of blocks
 drv=$tmp.c
 asm=$tmp.s
+def=
 asmref=$tmp.ref.s
 exe=$tmp.exe
 out=$tmp.out
 if [ -n "${OBJ:-}" ]; then
 	asm=$tmp.o
 	bin="$bin -c"
+	# a driver can look at the code, but not where weights are random
+	def=${SEED:--DOBJ}
+	def=${def##[0-9]*}
 fi
 if [ -n "${SEED:-}" ]; then
 	bin="$bin -r $SEED"
@@ -204,7 +208,7 @@ once() {
 		src="$asm"
 	fi
 
-	if ! $cc -g -o $exe $src $ccpost
+	if ! $cc $def -g -o $exe $src $ccpost
 	then
 		echo "[cc fail]"
 		return 1

@@ -395,19 +395,19 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
     // the imports have none, then the requests.
     let functions = meta.functions as usize;
     let mut places = vec![NOWHERE; functions + meta.known.len() + EVERY_REQUEST.len()];
-    let add = |code: &mut Code, bytes: &[u8]| {
-        let at = align(&mut code.image, crate::arch::CODE_PAD)?;
+    let add = |code: &mut Code, bytes: &[u8], to: u32| {
+        let at = align(&mut code.image, crate::arch::CODE_PAD, to)?;
         code.image.extend(bytes);
         Ok::<_, crate::Error>(at)
     };
     let texts: Vec<u32> = (units.iter())
-        .map(|unit| add(&mut code, &unit.object.text))
+        .map(|unit| add(&mut code, &unit.object.text, unit.object.align))
         .collect::<Result<_>>()?;
-    let hot = align(&mut code.image, crate::arch::CODE_PAD)?;
+    let hot = align(&mut code.image, crate::arch::CODE_PAD, 16)?;
     let colds: Vec<u32> = (units.iter())
-        .map(|unit| add(&mut code, &unit.object.cold))
+        .map(|unit| add(&mut code, &unit.object.cold, 16))
         .collect::<Result<_>>()?;
-    code.text = align(&mut code.image, crate::arch::CODE_PAD)?;
+    code.text = align(&mut code.image, crate::arch::CODE_PAD, 16)?;
     // Where the places of each function's bodies in place of calls start:
     // after those of the functions before it.
     let mut inlined = Vec::with_capacity(units.len());
@@ -468,7 +468,7 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
         }
     }
     for (k, Unit { object, place, .. }) in units.iter().enumerate() {
-        let rodata = align(&mut code.image, 0)?;
+        let rodata = align(&mut code.image, 0, 16)?;
         code.image.extend(&object.rodata);
         for relocation in &object.relocations {
             let symbol = &object.symbols[relocation.symbol as usize];
@@ -513,9 +513,11 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
     Ok(code)
 }
 
-/// Pads `image` for what comes next, and says where that starts.
-fn align(image: &mut Vec<u8>, with: u8) -> Result<u32> {
-    image.resize(image.len().next_multiple_of(16), with);
+/// Pads `image` for what comes next at a multiple of `to`, and says where that
+/// starts.
+fn align(image: &mut Vec<u8>, with: u8, to: u32) -> Result<u32> {
+    let to = to.max(16) as usize;
+    image.resize(image.len().next_multiple_of(to), with);
     u32::try_from(image.len()).map_err(bad)
 }
 
