@@ -150,7 +150,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
     if optimizes() && settings.reenters:
         loops.run(&mut l)?
         module.verify(&mut l.m, &"loops in functions of their own")
-    if optimizes() && settings.stays:
+    # Every stage does this: it brings back the functions that stay stored.
+    if settings.stays:
         l.take(module.ends(&mut l.m, calls))
     if optimizes():
         match replace(&mut l.m.crew, .None):
