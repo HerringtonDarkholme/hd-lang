@@ -1,0 +1,7 @@
+fn countdown(n: i32) -> i32:
+    fn down[S](k: i32, s: S) -> i32:
+        if k == 0: 0 else: down(k - 1, s) + 1
+    down(n, "x") + down(n, 1)
+
+pub fn main() -> void $ Console:
+    println(countdown(4))
