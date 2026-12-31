@@ -8,6 +8,7 @@
 //! `CacheSection` handles looked up by `BlobId`.
 
 use std::collections::BTreeMap;
+#[cfg(feature = "testing")]
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -140,7 +141,7 @@ pub(super) fn encode_start(
     listed: &[Vec<SourceEntry>],
     toolchain: Hash128,
     build_profile: BuildProfile,
-    gates: &crate::opt::Gates,
+    gates: &crate::Gates,
     max_workers: usize,
 ) -> Vec<u8> {
     let report = cfg!(feature = "checked-report") && gates.checked && packages.report;
@@ -480,15 +481,29 @@ pub(super) fn decode_front_done<'a>(
         });
     }
 
-    let iface: Vec<Option<HeldIface>> = (0..r.count())
+    let mut iface_blobs = Vec::new();
+    let iface_n = r.count();
+    if full_back {
+        iface_blobs.reserve(iface_n);
+    }
+    let iface: Vec<Option<HeldIface>> = (0..iface_n)
         .map(|_| {
             if r.u8() == 0 {
+                if full_back {
+                    iface_blobs.push((0, 0));
+                }
                 return Some(None);
             }
             if full_back {
                 let (deep, loose) = (r.hash(), r.u8() != 0);
-                let sections: Vec<CacheSection> = (0..8)
-                    .map(|_| keep.blobs.get_section(r.u32()).ok())
+                let mut ids = [0u32; 8];
+                for slot in &mut ids {
+                    *slot = r.u32();
+                }
+                iface_blobs.push((ids[0], ids[6]));
+                let sections: Vec<CacheSection> = ids
+                    .into_iter()
+                    .map(|id| keep.blobs.get_section(id).ok())
                     .collect::<Option<_>>()?;
                 let bid = r.u32();
                 let broken = if bid == 0 {
@@ -512,13 +527,29 @@ pub(super) fn decode_front_done<'a>(
             }
         })
         .collect::<Option<_>>()?;
-    let check: Vec<Option<CheckOut>> = (0..r.count())
+    let mut check_blobs = Vec::new();
+    let check_n = r.count();
+    if full_back {
+        check_blobs.reserve(check_n);
+    }
+    let check: Vec<Option<CheckOut>> = (0..check_n)
         .map(|_| {
             if r.u8() == 0 {
+                if full_back {
+                    check_blobs.push([0; 3]);
+                }
                 return Some(None);
             }
             let (whole, found) = (r.u8() != 0, r.u8());
-            let sections: Entry = r_u32s(&mut r)
+            let ids = r_u32s(&mut r);
+            if full_back {
+                check_blobs.push([
+                    ids.get(2).copied().unwrap_or(0),
+                    ids.get(3).copied().unwrap_or(0),
+                    ids.get(5).copied().unwrap_or(0),
+                ]);
+            }
+            let sections: Entry = ids
                 .into_iter()
                 .map(|id| keep.blobs.get_section(id).ok())
                 .collect::<Option<Vec<_>>>()?
@@ -655,6 +686,8 @@ pub(super) fn decode_front_done<'a>(
             deps,
             iface,
             check,
+            iface_blobs,
+            check_blobs,
             init_runs,
             repl_sorted,
             host_owners: host_owners.clone(),
@@ -775,6 +808,7 @@ pub(crate) fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {
     r.ok().then_some(cycles)
 }
 
+#[cfg(feature = "testing")]
 pub(crate) fn body_index(
     section: &CacheSection,
     profile: BuildProfile,

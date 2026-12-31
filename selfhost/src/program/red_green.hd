@@ -361,7 +361,7 @@ pub fn kept_reads(rows: &List[u8], forget_mask: u16) -> List[u8]?:
         entries.push(RowEntry { kind, id: hash_at(rows, at + 1), answer: hash_at(rows, at + 17) })
     pack_entries(&mut entries)
 
-fn child_hash_slice(
+pub fn child_hash_slice(
     parent: Hash128,
     kind: u8,
     bytes: &List[u8],

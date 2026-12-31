@@ -61,6 +61,7 @@ use pkg.program.coordinator.{
     new_coordinator,
 }
 use pkg.program.protocol.{
+    JOB_BLOBS_PATHS,
     JOB_COLLECT,
     JOB_COORDINATOR_BUILD,
     JOB_DEEP,
@@ -450,6 +451,8 @@ impl Stage:
             self.reach(&mut r)
         else if kind == JOB_COORDINATOR_BUILD:
             self.coord_build(&mut r)
+        else if kind == JOB_BLOBS_PATHS:
+            self.blobs_paths_job(&mut r)
         else if kind == JOB_SITES:
             self.sites(&mut r)
         else if kind == JOB_FINGERPRINTS:
@@ -508,10 +511,27 @@ impl Stage:
                 full.u8(JOB_PRICE)
                 full.raw(&job)
                 inner.run(full.bytes)
+            , fn(wire) -> (List[(u32, u32)], List[u32]):
+                inner := new_stage(asker_host, sb.clone())
+                let (mut pool, mut paths) = (inner.build.pool, inner.build.paths)
+                let .Some(body) = read_shared(wire, inner.build.deep, &mut *pool, &mut *paths) else:
+                    return ([], [])
+                inner.prepare()
+                cx := owning(&inner.build, &inner.types, Job {})
+                (kept_args(&cx, &body), body.syn)
         )
         let mut out = writer()
         out.u8(MADE)
         out.append(payload)
+        out.bytes
+
+    fn blobs_paths_job(&self, r: &mut Reader) -> List[u8]:
+        let mut asker = self.build.asker
+        rest := r.rest()
+        ans := asker.ask("blobs_paths", &rest)
+        let mut out = writer()
+        out.u8(MADE)
+        out.append(ans)
         out.bytes
 
     # Learns, in the first job, what only std says of the names that the stage

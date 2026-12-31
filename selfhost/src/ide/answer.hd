@@ -15,7 +15,7 @@
 ##
 ## Cost: one read of each map named, and for a declaration elsewhere one parse
 ## of its file.
-use pkg.driver.Driver
+use pkg.front.driver.Driver
 use pkg.ide.declared.{Declarations, declarations}
 use pkg.ide.names.{Name, NameMap, names_def, read_map}
 use pkg.check.placed.{Places, unit_places}

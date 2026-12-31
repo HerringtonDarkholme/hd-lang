@@ -69,7 +69,7 @@ impl Spans {
             // A derived instance has no line: its nodes are of its template's
             // file.
             if line.is_some()
-                && let Some(own) = hd_driver::tir::body::Stored::of(bytes).and_then(|b| b.nodes())
+                && let Some(own) = stored_body_nodes(bytes)
             {
                 nodes.entry(path).or_insert(own);
             }
@@ -98,4 +98,70 @@ impl Spans {
         let (lo, hi) = item.starts_with(items).then(|| file.node(node))??;
         Some((lo as usize, hi as usize))
     }
+}
+
+/// Decodes the syntax-node column of a stored TIR body (`selfhost/src/tir/wire.hd`).
+fn stored_body_nodes(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
+    let word = |at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(
+            bytes.get(at..at.checked_add(4)?)?.try_into().ok()?,
+        ))
+    };
+    let block = 8usize.checked_add(word(4)? as usize)?;
+    let at = block.checked_add(word(block + 8)? as usize)?;
+    let is_packed = *bytes.get(block)? == 0;
+    let mut r = Reader::new(bytes.get(at..)?);
+    let words = if is_packed {
+        let mut col = r.blob();
+        if col.is_empty() {
+            if !r.ok() {
+                return None;
+            }
+            Vec::new()
+        } else {
+            let count = u32::from_le_bytes(col.get(0..4)?.try_into().ok()?) as usize;
+            col = &col[4..];
+            if count > col.len() {
+                return None;
+            }
+            let mut out = Vec::with_capacity(count);
+            for _ in 0..count {
+                let (&lead, rest) = col.split_first()?;
+                let size = match lead {
+                    0..=223 => {
+                        out.push(u32::from(lead));
+                        col = rest;
+                        continue;
+                    }
+                    224..=252 => {
+                        let (&low, rest) = rest.split_first()?;
+                        out.push(224 + (u32::from(lead - 224) << 8 | u32::from(low)));
+                        col = rest;
+                        continue;
+                    }
+                    253 => 0,
+                    254 => 2,
+                    255 => 4,
+                };
+                let (head, tail) = rest.split_at_checked(size)?;
+                let mut le = [0; 4];
+                le[..size].copy_from_slice(head);
+                out.push(if size == 0 {
+                    hd_driver::tir::NONE
+                } else {
+                    u32::from_le_bytes(le)
+                });
+                col = tail;
+            }
+            if !col.is_empty() {
+                return None;
+            }
+            out
+        }
+    } else {
+        let n = r.count();
+        (0..n).map(|_| r.u32()).collect()
+    };
+    r.ok()
+        .then(|| words.into_iter().map(NodeIdx::from_raw).collect())
 }

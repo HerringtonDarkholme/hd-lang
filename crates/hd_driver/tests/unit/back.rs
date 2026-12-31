@@ -1,14 +1,24 @@
-//! Unit tests for the back-half (`opt` + `code`) host protocol
-//! (`hd_driver::opt_answers::back_op`):
-//! 1. Bidirectional lockstep verification between Rust `back_op` and
-//!    `selfhost/src/program/protocol.hd`, `selfhost/src/link/host.hd`, and
-//!    `selfhost/src/link/program.hd`.
-//! 2. Unreadable, unknown, or coordinator-only requests sent by a worker are
-//!    rejected with an explicit stage-bug error rather than silently answered.
+//! Unit tests for the back-half (`opt` + `code`) host protocol over the
+//! unified `DriverHost` (`hd_driver::back::op`, `hd_driver::host::op`):
+//! 1. Bidirectional lockstep verification between Rust `back::op` and
+//!    `selfhost/src/program/protocol.hd`, `selfhost/src/link/host.hd`,
+//!    `selfhost/src/link/program.hd`, and `selfhost/src/emit/request.hd`.
+//! 2. New domain-agnostic `DriverHost` primitives (`OP_BLOB_HASH`,
+//!    `OP_BLOB_SCAN`, `OP_HKV_GET`/`PUT`, `OP_KV_SLOT`, `CACHE_INLINE_MASK`,
+//!    `PUT_BATCH | PUT_MIXED`, `RT_CACHE_COUNT`) including freed-blob errors.
+//! 3. Back-half host-call scaling (`n` vs `4n` functions) and zero leaked
+//!    `BlobArena` bytes after a full `Goal::Program` build.
+//! 4. Runtime/std memory invariants (`ROOM_BYTES`, `shared_pages`).
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
-use hd_driver::testing::{back_op, probe_back_request};
+use hd_base::Hash128;
+use hd_base::wire::{Reader, Writer};
+use hd_cache::MemoryStore;
+use hd_driver::testing::{TestHost, back_op, host_op, with_host_blob_bytes, with_host_call_counts};
+use hd_driver::{Goal, Packages, build_packages};
+use hd_project::MemorySources;
 
 fn parse_int(raw: &str) -> u32 {
     let clean: String = raw.chars().filter(|&c| c != '_').collect();
@@ -65,9 +75,9 @@ fn parse_lets(src: &str, only_pub: bool) -> Lets<'_> {
 }
 
 /// Every `pub let` constant in `selfhost/src/program/protocol.hd` matches
-/// `hd_driver::opt_answers::back_op` in name, type, value, and order, and
-/// matches `selfhost/src/link/host.hd` and `selfhost/src/link/program.hd` for
-/// the shared link host/flag constants.
+/// `hd_driver::back::op` in name, type, value, and order, and matches
+/// `selfhost/src/link/host.hd`, `selfhost/src/link/program.hd`, and
+/// `selfhost/src/emit/request.hd` for shared link constants.
 #[test]
 fn protocol_constants_match_selfhost_back_protocol_hd() {
     let protocol_src = include_str!("../../../../selfhost/src/program/protocol.hd");
@@ -75,17 +85,17 @@ fn protocol_constants_match_selfhost_back_protocol_hd() {
     assert_eq!(
         protocol.u8s.as_slice(),
         back_op::ALL_U8,
-        "selfhost/src/program/protocol.hd and hd_driver::opt_answers::back_op u8 constants drifted"
+        "selfhost/src/program/protocol.hd and hd_driver::back::op u8 constants drifted"
     );
     assert_eq!(
         protocol.u32s.as_slice(),
         back_op::ALL_U32,
-        "selfhost/src/program/protocol.hd and hd_driver::opt_answers::back_op u32 constants drifted"
+        "selfhost/src/program/protocol.hd and hd_driver::back::op u32 constants drifted"
     );
 
     // No duplicate values within each u8 namespace.
     for prefix in [
-        "JOB_", "KIND_", "CG_", "GOAL_", "BUILD_", "STOP_", "SPAN_", "LH_", "WHY_",
+        "JOB_", "EXT_", "NS_", "KIND_", "GOAL_", "BUILD_", "STOP_", "SPAN_", "LH_", "WHY_",
     ] {
         let mut seen = BTreeSet::new();
         for &(name, val) in back_op::ALL_U8 {
@@ -96,6 +106,7 @@ fn protocol_constants_match_selfhost_back_protocol_hd() {
                 );
             }
         }
+        assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
     }
 
     // Cross-check `LH_*` against `selfhost/src/link/host.hd`.
@@ -157,62 +168,294 @@ fn protocol_constants_match_selfhost_back_protocol_hd() {
     }
 }
 
-/// Unknown, unreadable, or unauthorized back-half host requests are rejected
-/// with a descriptive error rather than silently answered.
+/// Verifies the domain-agnostic primitives added for Phase 2 (`OP_BLOB_HASH`,
+/// `OP_BLOB_SCAN`, `OP_HKV_GET`/`PUT`, `OP_KV_SLOT`, `CACHE_INLINE_MASK`,
+/// `PUT_BATCH | PUT_MIXED`, `RT_CACHE_COUNT`) and freed-blob error checks.
 #[test]
-fn unknown_or_unauthorized_back_requests_are_rejected() {
-    let err =
-        probe_back_request(b"no_space_framing", false).expect_err("unframed request must fail");
-    assert!(err.contains("unreadable"), "unexpected error: {err}");
+fn back_host_primitives_work_and_reject_freed_blobs() {
+    let sources = MemorySources::default();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let mut th = TestHost::new(&host);
 
-    let err = probe_back_request(b"totally_unknown ", true).expect_err("unknown request must fail");
+    // 1. Put a record-table blob and test `OP_BLOB_SCAN` + `OP_BLOB_HASH`.
+    let mut table = Writer::default();
+    table.u32(2);
+    table.bytes.extend_from_slice(&[1, 2, 3]);
+    table.blob(b"alpha");
+    table.bytes.extend_from_slice(&[4, 5, 6]);
+    table.blob(b"beta-payload");
+
+    let mut put = Writer::default();
+    put.u8(host_op::OP_BLOB_PUT);
+    put.u8(0);
+    put.u32(1);
+    put.blob(&table.bytes);
+    let rep = th.serve(&put.bytes).expect("OP_BLOB_PUT");
+    let mut rr = Reader::new(&rep);
+    let _ = (rr.u32(), rr.u32(), rr.count());
+    let blob_id = rr.u32();
+    assert_ne!(blob_id, 0);
+
+    let mut scan = Writer::default();
+    scan.u8(host_op::OP_BLOB_SCAN);
+    scan.u32(1);
+    scan.u32(blob_id);
+    scan.u8(3);
+    let srep = th.serve(&scan.bytes).expect("OP_BLOB_SCAN");
+    let mut sr = Reader::new(&srep);
+    assert_eq!(sr.u8(), 1);
+    assert_eq!(sr.count(), 2);
+    let p0 = [sr.u8(), sr.u8(), sr.u8()];
+    let (off0, len0) = (sr.u32(), sr.u32());
+    let p1 = [sr.u8(), sr.u8(), sr.u8()];
+    let (off1, len1) = (sr.u32(), sr.u32());
+    assert!(sr.ok() && sr.at_end());
+    assert_eq!(p0, [1, 2, 3]);
+    assert_eq!(p1, [4, 5, 6]);
+    assert_eq!(len0, 5);
+    assert_eq!(len1, 12);
+
+    let mut hreq = Writer::default();
+    hreq.u8(host_op::OP_BLOB_HASH);
+    hreq.u32(2);
+    hreq.u32(blob_id);
+    hreq.u32(off0);
+    hreq.u32(len0);
+    hreq.u32(blob_id);
+    hreq.u32(off1);
+    hreq.u32(len1);
+    let hash_out = th.serve(&hreq.bytes).expect("OP_BLOB_HASH");
+    let mut hr = Reader::new(&hash_out);
+    assert_eq!(hr.hash(), hd_base::hash128(b"alpha"));
+    assert_eq!(hr.hash(), hd_base::hash128(b"beta-payload"));
+    assert!(hr.ok() && hr.at_end());
+
+    // 2. Test `OP_CACHE_PUT(PUT_BATCH | PUT_MIXED)` + `OP_CACHE_GET(CACHE_INLINE_MASK)`.
+    let key = Hash128(0xABCD_1234);
+    let mut cput = Writer::default();
+    cput.u8(host_op::OP_CACHE_PUT);
+    cput.u8(back_op::KIND_OWNED);
+    cput.u8(host_op::PUT_BATCH | host_op::PUT_MIXED);
+    cput.u32(1);
+    cput.hash(key);
+    cput.u32(3);
+    cput.u8(0);
+    cput.blob(b"told-sec");
+    cput.u8(0);
+    cput.blob(b"reads-sec");
+    cput.u8(1);
+    cput.u32(blob_id);
+    th.serve(&cput.bytes).expect("OP_CACHE_PUT mixed batch");
+
+    let mut cget = Writer::default();
+    cget.u8(host_op::OP_CACHE_GET);
+    cget.u8(back_op::KIND_OWNED);
+    cget.u8(host_op::CACHE_INLINE_MASK);
+    cget.u8(3);
+    cget.u8(0);
+    cget.u32(1);
+    cget.hash(key);
+    let crep = th.serve(&cget.bytes).expect("OP_CACHE_GET masked");
+    let mut cr = Reader::new(&crep);
+    assert_eq!(cr.u8(), 1);
+    assert_eq!(cr.count(), 3);
+    assert_eq!(cr.blob(), b"told-sec");
+    assert_eq!(cr.blob(), b"reads-sec");
+    let body_blob = cr.u32();
+    let body_len = cr.u32();
+    assert_ne!(body_blob, 0);
+    assert_eq!(body_len as usize, table.bytes.len());
+    assert!(cr.ok() && cr.at_end());
+
+    // 3. Free blobs and verify `OP_BLOB_HASH` and `OP_BLOB_SCAN` reject freed ids.
+    let mut free = Writer::default();
+    free.u8(host_op::OP_BLOB_FREE);
+    free.u32(2);
+    free.u32(blob_id);
+    free.u32(body_blob);
+    th.serve(&free.bytes).expect("OP_BLOB_FREE");
     assert!(
-        err.contains("unknown host request"),
-        "unexpected error: {err}"
+        th.serve(&hreq.bytes).is_err(),
+        "OP_BLOB_HASH must reject freed blob"
+    );
+    assert!(
+        th.serve(&scan.bytes).is_err(),
+        "OP_BLOB_SCAN must reject freed blob"
     );
 
-    for coord_op in [
-        "par_opt_batch",
-        "set_summaries",
-        "set_decls",
-        "set_entry_roots",
-        "blobs_paths",
-        "link_programs",
-        "render_own",
-        "note_prices",
-    ] {
-        let req = format!("{coord_op} ");
-        let err = probe_back_request(req.as_bytes(), false)
-            .expect_err("worker calling coordinator-only op must fail");
-        assert!(
-            err.contains("coordinator-only"),
-            "unexpected error for `{coord_op}`: {err}"
-        );
-        probe_back_request(req.as_bytes(), true)
-            .unwrap_or_else(|e| panic!("coordinator should be allowed `{coord_op}`: {e}"));
-    }
+    // 4. Test `OP_HKV_PUT` (insert-only vs overwrite) and `OP_HKV_GET`.
+    let hk = Hash128(42);
+    let mut hput = Writer::default();
+    hput.u8(host_op::OP_HKV_PUT);
+    hput.u8(0);
+    hput.u8(0); // insert-only
+    hput.u32(1);
+    hput.hash(hk);
+    hput.blob(b"first");
+    th.serve(&hput.bytes).expect("OP_HKV_PUT insert-only");
 
-    for worker_op in [
-        "section",
-        "docs",
-        "body",
-        "guards",
-        "loan",
-        "sole_caller",
-        "constant",
-        "sources",
-        "item",
-        "untyped",
-        "impls",
-        "plans",
-        "start",
-        "c_hosts",
-        "c_build",
-        "c_sections",
-        "c_owned",
-    ] {
-        let req = format!("{worker_op} ");
-        probe_back_request(req.as_bytes(), false)
-            .unwrap_or_else(|e| panic!("worker should be allowed `{worker_op}`: {e}"));
-    }
+    let mut hput2 = Writer::default();
+    hput2.u8(host_op::OP_HKV_PUT);
+    hput2.u8(0);
+    hput2.u8(0); // insert-only must NOT overwrite
+    hput2.u32(1);
+    hput2.hash(hk);
+    hput2.blob(b"second");
+    th.serve(&hput2.bytes)
+        .expect("OP_HKV_PUT insert-only second");
+
+    let mut hget = Writer::default();
+    hget.u8(host_op::OP_HKV_GET);
+    hget.u8(0);
+    hget.u32(2);
+    hget.hash(hk);
+    hget.hash(Hash128(99));
+    let grep = th.serve(&hget.bytes).expect("OP_HKV_GET");
+    let mut gr = Reader::new(&grep);
+    assert_eq!(gr.u8(), 1);
+    assert_eq!(gr.blob(), b"first");
+    assert_eq!(gr.u8(), 0);
+    assert!(gr.ok() && gr.at_end());
+
+    // 5. Test `OP_KV_SLOT` push & batch get.
+    let mut push = Writer::default();
+    push.u8(host_op::OP_KV_SLOT);
+    push.u8(host_op::SLOT_PUSH);
+    push.u8(0);
+    push.blob(b"slot-zero");
+    let prep = th.serve(&push.bytes).expect("OP_KV_SLOT push");
+    assert_eq!(Reader::new(&prep).u32(), 0);
+
+    let mut sget = Writer::default();
+    sget.u8(host_op::OP_KV_SLOT);
+    sget.u8(host_op::SLOT_GET);
+    sget.u8(0);
+    sget.u32(2);
+    sget.u32(0);
+    sget.u32(5);
+    let slot_out = th.serve(&sget.bytes).expect("OP_KV_SLOT get");
+    let mut sgr = Reader::new(&slot_out);
+    assert_eq!(sgr.u8(), 1);
+    assert_eq!(sgr.blob(), b"slot-zero");
+    assert_eq!(sgr.u8(), 0);
+    assert!(sgr.ok() && sgr.at_end());
+
+    // 6. Test `RT_CACHE_COUNT`.
+    let mut cc = Writer::default();
+    cc.u8(host_op::OP_RUNTIME);
+    cc.u8(host_op::RT_CACHE_COUNT);
+    cc.u8(back_op::KIND_OWNED);
+    cc.u32(3);
+    cc.u32(2);
+    th.serve(&cc.bytes).expect("RT_CACHE_COUNT");
+}
+
+/// Back-half host-call counts stay batched per round (growing far below 4x when
+/// function count quadruples), and zero `BlobArena` bytes leak after build end.
+#[test]
+fn back_half_host_calls_scale_with_rounds_and_leak_zero_blobs() {
+    let measure = |n: usize| -> (usize, usize) {
+        let mut src = String::new();
+        for i in 0..n {
+            let _ = writeln!(src, "fn fn_{i}(x: i64) -> i64:\n    x + {i}\n");
+        }
+        src.push_str("pub fn main() -> void:\n    let mut s: i64 = 0\n");
+        for i in 0..n {
+            let _ = writeln!(src, "    s += fn_{i}(s)");
+        }
+        let mut sources = MemorySources::default();
+        sources.insert("main.hd", &src);
+        let store = hd_testkit::warm_std_store();
+        let host = hd_testkit::serial_host(&sources, &store);
+        let ((out, calls), end_live, _peak) = with_host_blob_bytes(|| {
+            with_host_call_counts(|| {
+                build_packages(
+                    &host,
+                    "scale_back",
+                    &Packages::default(),
+                    &Goal::Program {
+                        entry: "main".to_owned(),
+                    },
+                )
+            })
+        });
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        assert!(out.wasm.is_some(), "expected linked wasm");
+        drop(out);
+        let total: usize = calls.iter().sum();
+        (total, end_live)
+    };
+
+    let (calls_10, live_10) = measure(10);
+    let (calls_40, live_40) = measure(40);
+    assert_eq!(
+        live_10, 0,
+        "BlobArena leaked {live_10} bytes on 10-fn build"
+    );
+    assert_eq!(
+        live_40, 0,
+        "BlobArena leaked {live_40} bytes on 40-fn build"
+    );
+    assert!(
+        calls_40 < calls_10 * 2,
+        "expected batched host calls across 4x functions: 10 fns = {calls_10}, 40 fns = {calls_40}"
+    );
+}
+
+/// The range proofs bound a list's length by `ROOM_BYTES` of
+/// `selfhost/src/layout/facts.hd`; std's `room_bytes`, which `room`
+/// compares with, is what enforces it.
+#[test]
+fn room_bytes_match_std() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/memory.hd");
+    let text = std::fs::read_to_string(path).expect("std's memory module");
+    let limit = text.find("pub fn room_bytes(").expect("its limit");
+    let limits: Vec<u64> = (text[limit..].lines().skip(1).take(1))
+        .filter_map(|l| l.trim().strip_prefix("0x"))
+        .map(|hex| u64::from_str_radix(hex, 16).expect("a hexadecimal byte limit"))
+        .collect();
+    let proofs = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../selfhost/src/layout/facts.hd"
+    );
+    let proofs = std::fs::read_to_string(proofs).expect("the proofs' limit");
+    let bound = proofs
+        .split_once("pub let ROOM_BYTES: u64 = 0x")
+        .and_then(|(_, rest)| rest.lines().next())
+        .map(|hex| hex.replace('_', ""));
+    let bound = bound.and_then(|hex| u64::from_str_radix(&hex, 16).ok());
+    assert_eq!(limits, Vec::from_iter(bound), "std's room limit");
+    let start = text.find("pub fn room(").expect("std.rt.memory has `room`");
+    let tests: Vec<&str> = text[start..]
+        .lines()
+        .skip(1)
+        .take_while(|l| l.is_empty() || l.starts_with(' '))
+        .filter_map(|l| l.trim().strip_prefix("if bytes > "))
+        .collect();
+    assert_eq!(
+        tests,
+        ["room_bytes():"],
+        "`room` must refuse more than room_bytes() bytes, in one test"
+    );
+}
+
+/// The allocator's owner table has an entry for each page a shared heap
+/// may have, so `owner_entry` needs no bound check.
+#[test]
+fn shared_pages_match_the_declared_heap() {
+    use hd_base::WasmTarget;
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/alloc.hd");
+    let text = std::fs::read_to_string(path).expect("std's allocator");
+    let start = text.find("fn shared_pages(").expect("its `shared_pages`");
+    let body = text[start..].lines().nth(1).expect("a one-line body");
+    let pages: Vec<u64> = body
+        .split_whitespace()
+        .filter_map(|word| u64::from_str_radix(word.strip_prefix("0x")?, 16).ok())
+        .collect();
+    assert_eq!(
+        pages,
+        [WasmTarget::Wasm64, WasmTarget::Wasm32].map(hd_driver::wasm::shared_heap_pages),
+        "a shared heap's pages on Wasm64, then on Wasm32: {body}"
+    );
 }

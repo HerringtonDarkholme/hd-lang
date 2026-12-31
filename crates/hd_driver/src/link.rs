@@ -15,10 +15,33 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
 
-use super::opt_answers::{Question, back_op};
+use super::back::op as back_op;
+use super::host::blobs::Blob;
+use super::host::{DriverHost, JobCtx};
 use super::selfhost::{self, Asked, Crew, StageRunner};
 use super::unit_bytes::UnitBytes;
-use super::{CacheSection, Env, Run, lock};
+use super::{CacheSection, Run, lock};
+
+fn outline_bytes(bytes: &[u8]) -> Option<&[u8]> {
+    let word = |b: &[u8], at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(
+            b.get(at..at.checked_add(4)?)?.try_into().ok()?,
+        ))
+    };
+    let block_at = 8usize.checked_add(word(bytes, 4)? as usize)?;
+    let block = bytes.get(block_at..)?;
+    let words = word(block, 12)? as usize;
+    let end = block_at
+        .checked_add(16)?
+        .checked_add(words.checked_mul(4)?)?;
+    bytes.get(..end)
+}
+
+struct LinkCtx<'a, 'd> {
+    run: &'a Run<'a>,
+    driver: &'a DriverHost<'d>,
+    link_settings: &'a [u8],
+}
 
 /// One chunk's link input prepared by the back-half coordinator.
 struct ChunkJob<'a> {
@@ -85,21 +108,30 @@ impl Run<'_> {
     }
 }
 
-impl Env<'_> {
-    /// Runs `code_stage` for all link chunks requested by `Coordinator`
-    /// (`"link_programs"`), keeping finished Wasm and origins directly in
-    /// `Run` so megabytes of Wasm never copy back into the coordinator.
-    pub(super) fn link_programs(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+/// Runs `code_stage` for all link chunks requested by `Coordinator`
+/// (`EXT_LINK_PROGRAMS`), keeping finished Wasm and origins directly in
+/// `Run` so megabytes of Wasm never copy back into the coordinator.
+pub(super) fn link_programs<'a>(
+    run: &'a Run<'a>,
+    driver: &'a DriverHost<'_>,
+    link_settings: &'a [u8],
+    bytes: &[u8],
+) -> Option<Vec<u8>> {
+    LinkCtx {
+        run,
+        driver,
+        link_settings,
+    }
+    .link_programs(bytes)
+}
+
+impl LinkCtx<'_, '_> {
+    fn link_programs(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         let mut r = Reader::new(bytes);
         let stored_link = r.u8() != 0;
         let prog_key = r.hash();
         let is_split_tests = r.u8() != 0;
         let chunk_cases: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-        let owned_count = r.count();
-        let mut owned_items = Vec::with_capacity(owned_count);
-        for _ in 0..owned_count {
-            owned_items.push((r.hash(), r.u32()));
-        }
         let count = r.count();
         let mut chunks = Vec::with_capacity(count);
         for _ in 0..count {
@@ -124,14 +156,8 @@ impl Env<'_> {
         if !r.ok() || !r.at_end() {
             return None;
         }
-        {
-            let mut map = lock(&self.p.back.owned_items);
-            for (h, blob) in owned_items {
-                map.entry(h).or_insert(blob);
-            }
-        }
         // Release worker `opt` instances before `code_stage` runs.
-        self.run.opt.end_idle();
+        self.driver.keep.end_stages();
         let built = self.run.part("Link", || {
             if chunks.len() == 1 {
                 vec![self.link_one(&chunks[0])]
@@ -227,7 +253,11 @@ impl Env<'_> {
             env: self,
             chunk,
             runner,
-            asks: Talk { env: self, chunk },
+            asks: Talk {
+                env: self,
+                chunk,
+                job: JobCtx::default(),
+            },
             inner: None,
             kept: UnitBytes::default(),
             crew: Crew::new(runner, workers),
@@ -250,8 +280,8 @@ impl Env<'_> {
                 words: failed.what,
             };
         }
-        if let Some(err) = lock(&self.p.bodies.own_error).clone() {
-            return linker_err(&err);
+        if let Some((_, err)) = lock(&self.driver.stage_stop).as_ref() {
+            return linker_err(&err.what);
         }
         let mut answer = match answer {
             Ok(a) => a,
@@ -328,22 +358,21 @@ impl Env<'_> {
         c.shims_emitted += shims;
     }
 
-    fn body_blob(&self, chunk: &ChunkJob<'_>, idx: usize) -> Option<crate::own::kept::Blob> {
+    fn body_blob(&self, chunk: &ChunkJob<'_>, idx: usize) -> Option<Blob> {
         let &blob_id = chunk.bodies.get(idx)?;
-        let blob = self.run.blobs.get(blob_id)?;
+        let blob = self.driver.keep.blobs.get(blob_id).ok()?;
         chunk.body_read[idx].store(true, Ordering::Relaxed);
         Some(blob)
     }
 
     /// Builds an emitter request (`back_op::LINK_REQUEST_VERSION`) directly from
-    /// zero-copy `Run::blobs` handles without decoding `Body`.
+    /// zero-copy `BlobArena` handles without decoding `Body`.
     fn emitter_request(
         &self,
         chunk: &ChunkJob<'_>,
         bodies: &[u8],
         rest: &[u8],
     ) -> StageResult<Vec<u8>> {
-        let settings = self.link_settings();
         let nums = bodies.as_chunks::<4>().0;
         let mut held = Writer::default();
         // Deep type rows are pulled on demand via `deep_take`.
@@ -352,12 +381,12 @@ impl Env<'_> {
         for number in nums {
             let idx = u32::from_le_bytes(*number) as usize;
             let blob = self.body_blob(chunk, idx).ok_or_else(another_form)?;
-            held.blob(&blob);
+            held.blob(blob.as_bytes());
         }
         lock(&self.run.counters).link_bodies += nums.len();
         let mut w = Writer::default();
         w.u32(back_op::LINK_REQUEST_VERSION);
-        w.blob(&settings);
+        w.blob(self.link_settings);
         w.bytes.extend(held.bytes);
         w.bytes.extend_from_slice(rest);
         w.blob(chunk.file);
@@ -465,28 +494,40 @@ fn another_form() -> NotImplemented {
 }
 
 /// Answers questions from the `code` stage (linker and emitter).
-struct Talk<'l> {
-    env: &'l Env<'l>,
+struct Talk<'l, 'a, 'd> {
+    env: &'l LinkCtx<'a, 'd>,
     chunk: &'l ChunkJob<'l>,
+    job: JobCtx<'d>,
 }
 
-impl Talk<'_> {
+impl Talk<'_, '_, '_> {
     fn answer(&mut self, question: &[u8]) -> Vec<u8> {
-        let Some(asked) = Question::read(question) else {
-            self.env
-                .p
-                .note_own_error("the `code` stage sent an unreadable host request".to_owned());
-            return Vec::new();
-        };
-        if asked.kind == "e_callees" {
-            return self.e_callees(asked.bytes).unwrap_or_else(|| {
-                self.env.p.note_own_error(
-                    "the `code` stage sent a malformed `e_callees` request".to_owned(),
+        if question.first().is_some_and(|&b| b < b' ') {
+            return self
+                .env
+                .driver
+                .serve_or_abort(None, &mut self.job, question);
+        }
+        if let Some(bytes) = question.strip_prefix(b"e_callees ") {
+            return self.e_callees(bytes).unwrap_or_else(|| {
+                self.env.driver.record_stop(
+                    Stage::Link,
+                    NotImplemented::bug(
+                        Stage::Link,
+                        "the `code` stage sent a malformed `e_callees` request",
+                    ),
                 );
                 Vec::new()
             });
         }
-        self.env.worker_answer(asked)
+        self.env.driver.record_stop(
+            Stage::Link,
+            NotImplemented::bug(
+                Stage::Link,
+                "the `code` stage sent an unreadable host request",
+            ),
+        );
+        Vec::new()
     }
 
     fn e_callees(&self, bytes: &[u8]) -> Option<Vec<u8>> {
@@ -502,7 +543,7 @@ impl Talk<'_> {
             w.u32(0);
             if body_idx != NONE
                 && let Some(blob) = self.env.body_blob(self.chunk, body_idx as usize)
-                && let Some(outline) = crate::tir::body::outline_bytes(&blob)
+                && let Some(outline) = outline_bytes(blob.as_bytes())
             {
                 w.blob(outline);
             } else {
@@ -514,13 +555,13 @@ impl Talk<'_> {
 }
 
 /// The questions of one link's job, answered (`pkg.link.host`).
-struct Serves<'l> {
-    env: &'l Env<'l>,
+struct Serves<'l, 'a, 'd> {
+    env: &'l LinkCtx<'a, 'd>,
     chunk: &'l ChunkJob<'l>,
     runner: &'l dyn StageRunner,
-    asks: Talk<'l>,
+    asks: Talk<'l, 'a, 'd>,
     /// Of the emitter that runs in the job's own instance.
-    inner: Option<Talk<'l>>,
+    inner: Option<Talk<'l, 'a, 'd>>,
     /// All the units' bytes: the answers to `LH_GET`, `LH_EMIT`, `LH_MADE`,
     /// and what `LH_KEEP` gave, in order.
     kept: UnitBytes,
@@ -528,7 +569,7 @@ struct Serves<'l> {
     failed: Option<NotImplemented>,
 }
 
-impl Serves<'_> {
+impl Serves<'_, '_, '_> {
     fn answer(&mut self, question: &[u8]) -> Vec<u8> {
         let Some((&kind, words)) = question.split_last() else {
             self.failed
@@ -599,7 +640,11 @@ impl Serves<'_> {
                 format!("link: emit units of {} bodies", bodies.len() / 4)
             });
             let request = env.emitter_request(chunk, bodies, rest)?;
-            let mut talk = Talk { env, chunk };
+            let mut talk = Talk {
+                env,
+                chunk,
+                job: JobCtx::default(),
+            };
             let mut stage = runner.code().map_err(|why| failed(&why))?;
             let units =
                 selfhost::answer(&mut *stage, Asked::Units, request, &mut |q| talk.answer(q));
@@ -628,6 +673,7 @@ impl Serves<'_> {
         self.inner = Some(Talk {
             env: self.env,
             chunk: self.chunk,
+            job: JobCtx::default(),
         });
         Ok(request)
     }

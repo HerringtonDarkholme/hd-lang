@@ -58,11 +58,34 @@ fn answered(asked: &[u8], sections: &Sections<'_>, deep: &DeepLookup<'_>) -> Opt
             r.ok().then(|| deep(hash))
         }
         0 => {
-            let mod_hashes = crate::own::read_path_module_hashes(&mut r)?;
-            crate::own::skip_syms_and_tys(&mut r)?;
+            let count = r.count();
+            let mut hashes = Vec::with_capacity(count);
+            let mut mods = Vec::with_capacity(count);
+            for _ in 0..count {
+                let (parent, kind, seg) = (r.u32(), r.u8(), r.str());
+                if kind >= 8 {
+                    return None;
+                }
+                let (ph, pm) = if parent == crate::tir::NONE {
+                    (Hash128(0), Hash128(0))
+                } else {
+                    (*hashes.get(parent as usize)?, *mods.get(parent as usize)?)
+                };
+                let h = crate::checked::child_path_hash(ph, kind, seg);
+                hashes.push(h);
+                mods.push(if kind <= 1 { h } else { pm });
+            }
+            for _ in 0..r.count() {
+                r.blob();
+            }
+            for _ in 0..r.count() {
+                r.u8();
+                let words = r.count();
+                r.skip(words.checked_mul(4)?);
+            }
             let mut out = Writer::default();
             for _ in 0..r.count() {
-                let mh = *mod_hashes.get(r.u32() as usize)?;
+                let mh = *mods.get(r.u32() as usize)?;
                 out.blob(sections(mh).unwrap_or_default());
             }
             r.ok().then_some(out.bytes)
