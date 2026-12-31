@@ -12,7 +12,6 @@
 use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.constant
-use pkg.emit.constant.Piece
 use pkg.emit.code.{ABSOLUTE, F32, F64, I32, I64, V128, new_code}
 use pkg.emit.drive
 use pkg.emit.dyn_value
@@ -42,7 +41,8 @@ use pkg.emit.request.{
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Reason, Sym, TypeIdParts}
-use pkg.emit.unit.{Address, Count, CountAction, CountOrigin, Func, Ins, LOW, Of, Packed, Site}
+use pkg.emit.unit
+use pkg.emit.unit.{Address, Count, CountAction, CountOrigin, Func, Ins, Of, Piece, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.{counts, lowered as passed}
 use pkg.low.beside
@@ -53,7 +53,7 @@ use pkg.low.held.{Frame, held}
 use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
 use pkg.low.runtime.{For, Rt, over as builder}
-use pkg.low.stored.{small, stored}
+use pkg.low.stored.closed
 use pkg.low.suspend.Cold
 use pkg.low.wasm
 use pkg.low.wide
@@ -66,6 +66,9 @@ struct Names['a]:
     names: wasm.Names = wasm.Names {}
     # Whether the function is for the machine.
     native: bool
+    # What the variables that no code writes hold: one's number is its place here, and
+    # any other's has [`LOCAL`].
+    kept: List[Ins] = []
     # The size of its frame, if it runs over one.
     size: u32? = .None
     # Why it counts what it counts now.
@@ -282,6 +285,10 @@ fn function(em: &mut Em, shape: &Shape) -> Result[void, string]:
     let (facts, counting) = (em.facts, em.counting)
     let mut names = Names { em, native: true }
     made := to_low(b, facts, &mut names, counting, shape)?
+    if names.em.link.verifies():
+        match made.verify():
+            .Some(why) => return .Err("a lowered function: $why")
+            .None => pass
     names.keep(made)
     .Ok(())
 
@@ -290,25 +297,17 @@ impl['a] Names['a]:
     fn keep(&mut self, whole: low.Func) -> void:
         let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
         f := if wide.needed(&whole): wide.run(&whole, reference) else: whole
-        let mut code: List[u8] = []
+        let stack: u64 = 0
         if f.op.contains(&low.Op.Slot):
-            small(&mut code, u64(self.names.from.len()) + 1)
+            stack = u64(self.names.from.len()) + 1
             self.stack()
-        else:
-            code.push(0)
-        code.append(&mut stored(&f))
-        # No locals of Wasm's.
-        let mut bytes: List[u8] = [0, LOW]
-        small(&mut bytes, u64(code.len()))
-        bytes.append(&mut code)
-        end := u32(bytes.len())
         if self.em.link.on(ORIGINS):
             self.trace(&f)
         names := replace(&mut self.names.ins, [])
         to := &mut self.em.code.f
-        to.origins = .Some([for _ in &names => .Some(end)])
+        to.origins = .None
         to.body = names
-        to.packed = .Some(Packed { bytes, head: 1, locals: 0 })
+        to.packed = .Some(.Low(closed(&f, stack)))
         to.coalesced = true
         to.cleaned = true
         match self.size:
@@ -397,6 +396,20 @@ impl['a] Names['a]:
                 id := self.em.code.global(.Binding(key))
                 self.name(.GlobalGet(id))
 
+    # The number of a variable that holds `p`, of class `val`, for good.
+    fn lasting(&mut self, p: &Piece, val: u8) -> u32:
+        self.kept.push(
+            match p:
+                .Addr(at) => .Static(at)
+                .Pending(at) => .Static(at)
+                .Bits(bits) if val == F32 =>
+                    .Op(with(op.F32_CONST, u64(f32(f64::from_bits(bits)).to_bits())))
+                .Bits(bits) if val == F64 => .Op(with(op.F64_CONST, bits))
+                .Bits(bits) if val == I64 => .Op(with(op.I64_CONST, bits))
+                .Bits(bits) => .Op(with(op.I32_CONST, bits & 0xFFFF_FFFF))
+        )
+        u32(self.kept.len() - 1)
+
     fn word(&mut self, p: &Piece) -> Word:
         match p:
             .Bits(bits) => .Bits(bits)
@@ -457,10 +470,17 @@ impl['a] Program for Names['a]:
     fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[Binding, string]:
         h := self.em.link.paths.hash(def)
         classes := self.em.classes_of(t)?
-        match self.em.link.constants.get(&h).copied():
-            .Some(bits) if !lies && classes.len() == 1 && !self.em.link.cx.is_block(t) =>
-                return .Ok(.Number(bits))
-            _ => pass
+        if !lies && !self.em.link.cx.is_block(t):
+            match constant.known(self.em, h, t)?:
+                .Some(.At(at)) => return .Ok(.At(self.address(at)))
+                .Some(.Parts(parts)) =>
+                    match parts[0]:
+                        .Bits(bits) if parts.len() == 1 => return .Ok(.Number(bits))
+                        _ => pass
+                    return .Ok(
+                        .Parts([for k in 0..parts.len() => self.lasting(&parts[k], classes[k])]),
+                    )
+                .None => pass
         match self.em.link.addressed.get(&h).map(fn(at): at.clone()):
             .Some(at) => return .Ok(.At(self.slot(&at)))
             .None => pass
@@ -472,6 +492,8 @@ impl['a] Program for Names['a]:
         .Ok(.Parts(parts))
 
     fn variable(&mut self, id: u32, writes: bool) -> u32:
+        if id & unit.LOCAL == 0:
+            return self.name(self.kept[usize(id)])
         self.name(if writes: .GlobalSet(id) else: .GlobalGet(id))
 
     fn stored(&mut self, def: u32, t: u32) -> Result[void, string]:

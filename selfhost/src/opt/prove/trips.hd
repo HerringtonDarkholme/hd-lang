@@ -19,6 +19,7 @@ use pkg.tir.tag.{
     LOOP,
     MATCH,
     NEW_VARIANT,
+    PRIM,
     P_ADD,
     P_EQ,
     P_GE,
@@ -29,12 +30,29 @@ use pkg.tir.tag.{
     P_SUB,
     READ,
     SCOPE,
+    STORE,
     SWITCH_TAG,
     TO_ARM,
 }
 use pkg.tir.topo.is_await
 use pkg.types.intern.NONE
-use pkg.types.pool.{USIZE, VOID}
+use pkg.types.pool.{NEVER, USIZE, VOID}
+
+## A `KNOWN_CTOR`-threaded header exit (`Scope(target)` inside `parent`,
+## followed by `after` breaking out of the loop, with `tail` skipping
+## `after` on non-final trips).
+pub struct Threaded:
+    pub owner: u32
+    pub parent: u32
+    ## `owner`'s block `target` and the direct member of `target` containing
+    ## `test` (so the final trip stops right after it instead of copying the
+    ## loop body inside `target`), or `NONE`s.
+    pub target: u32
+    pub final_stop: u32
+    ## The direct member of the loop's root block containing `after` (so the
+    ## final trip stops after it instead of copying anything after `parent`),
+    ## or `NONE`.
+    pub stop: u32
 
 ## A loop's iterations and the counter reads to substitute in a copy of
 ## each. The final header visit still runs; its reads have ordinal `trips`.
@@ -48,6 +66,9 @@ pub struct Trip:
     ## The switch that a header's exit is routed through a constructor to,
     ## and the arm its final visit takes, or `NONE`s.
     pub terminal: (u32, u32)
+    ## The threaded header-exit structure, when `prefix_guard` exited through
+    ## an inner `Scope` rather than directly to the loop.
+    pub threaded: Threaded? = .None
     ## Each read, and 1 when it comes after the mandatory increment.
     pub reads: List[(u32, u32)]
 
@@ -65,9 +86,18 @@ fn literal(b: &Body, v: u32, bits: u32) -> u64?:
         .Some((ty, x)) if ty == u32(USIZE) => .Some(x & usize_max(bits))
         _ => .None
 
-fn last_of(b: &Body, blk: u32) -> u32:
-    n := b.record_len(b.a[usize(blk)])
-    if n == 0: NONE else: b.extra[usize(b.a[usize(blk)]) + n]
+# The last non-block statement of `blk`, or `NONE` (skipping child `Block`
+# listings and empty `Block` placeholders that `fold` leaves behind).
+fn last_stmt(b: &Body, blk: u32) -> u32:
+    rec := b.a[usize(blk)]
+    let k = b.record_len(rec)
+    at := usize(rec) + 1
+    while k > 0:
+        k -= 1
+        x := b.extra[at + k]
+        if b.tags[usize(x)] != BLOCK:
+            return x
+    NONE
 
 # The variant that transfer `x` carries to block `join` in a constructor,
 # or `NONE`.
@@ -97,7 +127,7 @@ fn matched_exit(p: &Facts, l: u32, exit: u32, arm: u32, m: u32) -> Route?:
         || b.b[usize(join)] != NONE
         || p.sets.breaks[usize(join)] != 2
         || !p.dominates(value, m)
-        || last_of(b, arm) != exit
+        || last_stmt(b, arm) != exit
     ):
         return .None
     arms := b.record(b.b[usize(m)])
@@ -118,13 +148,44 @@ fn matched_exit(p: &Facts, l: u32, exit: u32, arm: u32, m: u32) -> Route?:
     cases := b.record(b.b[switch])
     if cases.len() != 3 || cases[1] != decision[0] || cases[2] != decision[1]:
         return .None
-    other := last_of(b, join)
+    # Unwrap trailing single-entry `Scope(blk, [])` or constant `If` wrappers
+    # inside `join` (as `fold` leaves for folded `if !self.inclusive:` in
+    # `RangeIter.next`). Each step moves strictly deeper in the block tree.
+    let inner = join
+    while true:
+        last := last_stmt(b, inner)
+        if last == NONE:
+            break
+        child := if b.tags[usize(last)] == SCOPE && b.record_len(b.b[usize(last)]) == 0:
+            b.a[usize(last)]
+        else:
+            selected_arm(b, usize(last))
+        if (
+            child == NONE
+            || child == inner
+            || b.tags.get(usize(child)) != .Some(BLOCK)
+            || b.b[usize(child)] != NONE
+        ):
+            break
+        let plain = true
+        for m in b.record(b.a[usize(inner)]):
+            if m == last:
+                break
+            t := b.tags[usize(m)]
+            if t != BLOCK && t != READ && t != STORE && t != COERCE && t != PRIM && t != LOAN_CLOSE:
+                plain = false
+                break
+        if !plain:
+            break
+        p.scan(1)
+        inner = child
+    other := last_stmt(b, inner)
     success := carried(b, other, join)
     if success == NONE:
         return .None
     let test = NONE
-    for i in b.record(b.a[usize(join)]):
-        if b.tags[usize(i)] == IF:
+    for i in b.record(b.a[usize(inner)]):
+        if b.tags[usize(i)] == IF && selected_arm(b, usize(i)) == NONE:
             test = i
             break
     if test == NONE || b.record_len(b.b[usize(test)]) != 2:
@@ -134,12 +195,12 @@ fn matched_exit(p: &Facts, l: u32, exit: u32, arm: u32, m: u32) -> Route?:
         return .None
     exits := sides[0] != NONE
     block := if exits: sides[0] else: sides[1]
-    transfer := last_of(b, block)
+    transfer := last_stmt(b, block)
     fail := carried(b, transfer, join)
     if fail == NONE || (fail == cases[0]) == (success == cases[0]):
         return .None
     selected := if fail == cases[0]: cases[1] else: cases[2]
-    jump := last_of(b, selected)
+    jump := last_stmt(b, selected)
     if jump == NONE || b.tags[usize(jump)] != TO_ARM || b.a[usize(jump)] > 1:
         return .None
     if arms[usize(b.a[usize(jump)]) + 1] != arm:
@@ -147,9 +208,12 @@ fn matched_exit(p: &Facts, l: u32, exit: u32, arm: u32, m: u32) -> Route?:
     # No other control flow may skip either transfer.
     for path in [arm, block, selected]:
         list := b.record(b.a[usize(path)])
-        for k in 0..list.len() - 1:
+        end_stmt := last_stmt(b, path)
+        for k in 0..list.len():
+            if list[k] == end_stmt:
+                break
             tag := b.tags[usize(list[k])]
-            if tag != LOAN_CLOSE && tag != NEW_VARIANT:
+            if tag != BLOCK && tag != LOAN_CLOSE && tag != NEW_VARIANT:
                 return .None
     .Some(Route { test, exits, transfer, join, exit_arm: arm, other })
 
@@ -284,6 +348,157 @@ pub fn may_count(b: &Body) -> bool:
             return true
     false
 
+struct ThreadedInfo:
+    exit_blk: u32
+    transfer: u32
+    plan: Threaded
+
+# A prefix guard whose failing arm breaks to an enclosing `Scope`'s block
+# `target` inside loop `l` (as `KNOWN_CTOR` leaves when threading
+# `RangeIter.next`): returns `ThreadedInfo` when `target` is broken to solely
+# by `test`'s failing arm, the normal path out of `target` jumps past the
+# post-scope exit, and the sole statement after `target`'s scope
+# unconditionally breaks out of `l`.
+fn threaded_exit(p: &Facts, l: u32, test: u32, exits: bool, target: u32) -> ThreadedInfo?:
+    b := &p.b
+    topo := &p.topo
+    if (
+        target == l
+        || b.tags.get(usize(target)) != .Some(BLOCK)
+        || !p.nest.in_loop(target, l)
+        || p.sets.breaks[usize(target)] != 1
+    ):
+        return .None
+    owner := topo.owner[usize(target)]
+    if owner == NONE || b.tags[usize(owner)] != SCOPE || b.record_len(b.b[usize(owner)]) != 0:
+        return .None
+    parent := topo.blk[usize(owner)]
+    if parent == NONE:
+        return .None
+    # The normal path of `target` must leave `parent` (skipping the exit
+    # after `owner`), never falling through to it.
+    tail := last_stmt(b, target)
+    if tail == NONE || b.tags[usize(tail)] != BREAK:
+        return .None
+    skip := b.label_inst.get(usize(b.a[usize(tail)]))?
+    if skip != parent && p.nest.child_above(skip, parent).is_none():
+        return .None
+    # Find the first non-block statement in `parent` after `owner`.
+    let after = NONE
+    let seen = false
+    for m in b.record(b.a[usize(parent)]):
+        if !seen:
+            if m == owner:
+                seen = true
+            continue
+        if b.tags[usize(m)] != BLOCK:
+            after = m
+            break
+    if after == NONE:
+        return .None
+    # Follow plain `Scope` / constant-`If` wrappers from `after` down to a
+    # block whose sole effect is `Break(l)`.
+    let cur = after
+    let exit_blk = parent
+    while true:
+        t := b.tags[usize(cur)]
+        if t == BREAK:
+            if b.label_inst.get(usize(b.a[usize(cur)])) != .Some(l):
+                return .None
+            break
+        child := if t == SCOPE && b.record_len(b.b[usize(cur)]) == 0:
+            b.a[usize(cur)]
+        else:
+            selected_arm(b, usize(cur))
+        if child == NONE || b.tags.get(usize(child)) != .Some(BLOCK):
+            return .None
+        p.scan(1)
+        exit_blk = child
+        let next = NONE
+        for m in b.record(b.a[usize(child)]):
+            mt := b.tags[usize(m)]
+            if mt == BLOCK || mt == LOAN_CLOSE:
+                continue
+            if next != NONE:
+                return .None
+            next = m
+        if next == NONE:
+            return .None
+        cur = next
+    # Locate the unique failing-arm `Break(target)` of `test`.
+    arm := b.record_get(b.b[usize(test)], if exits: 0usize else: 1usize)?
+    if arm == NONE:
+        return .None
+    transfer := last_stmt(b, arm)
+    if (
+        transfer == NONE
+        || b.tags[usize(transfer)] != BREAK
+        || b.label_inst.get(usize(b.a[usize(transfer)])) != .Some(target)
+    ):
+        return .None
+    # Non-final trips never reach `after` in `parent`.
+    void_chain := (
+        (b.ty[usize(owner)] == VOID || b.ty[usize(owner)] == NEVER)
+        && (b.ty[usize(target)] == VOID || b.ty[usize(target)] == NEVER)
+        && (b.ty[usize(parent)] == VOID || b.ty[usize(parent)] == NEVER)
+        && b.b[usize(target)] == NONE
+        && b.b[usize(parent)] == NONE
+    )
+    final_stop := if topo.blk[usize(test)] == target:
+        test
+    else:
+        p.nest.child_above(target, test).unwrap_or(NONE)
+    # Walk from `parent` up to the direct member of `l`'s root block so the
+    # final trip can stop right after it instead of copying anything after it.
+    root := b.a[usize(l)]
+    let stop = NONE
+    if parent == root:
+        stop = after
+    else:
+        let cur_blk = parent
+        let cur_stmt = NONE
+        while cur_blk != root:
+            cur_owner := topo.owner[usize(cur_blk)]
+            if (
+                cur_owner == NONE
+                || b.tags[usize(cur_owner)] != SCOPE
+                || b.record_len(b.b[usize(cur_owner)]) != 0
+            ):
+                cur_stmt = NONE
+                break
+            cur_stmt = cur_owner
+            cur_blk = topo.blk[usize(cur_owner)]
+            if cur_blk == NONE:
+                cur_stmt = NONE
+                break
+        stop = cur_stmt
+    plan := Threaded {
+        owner: if void_chain: owner else: NONE,
+        parent: if void_chain: parent else: NONE,
+        target,
+        final_stop,
+        stop,
+    }
+    .Some(ThreadedInfo { exit_blk, transfer, plan })
+
+# Whether instruction `x` can execute only after `step` has executed, walking
+# out of enclosing plain `Scope`s strictly inside `limit` (where no non-exit
+# break may bypass `step`).
+fn after_step(p: &Facts, step: u32, limit: u32, x: u32) -> bool:
+    b := &p.b
+    topo := &p.topo
+    let cur = step
+    while true:
+        if p.dominates(cur, x):
+            return true
+        blk := topo.blk[usize(cur)]
+        if blk == NONE || blk == limit:
+            return false
+        owner := topo.owner[usize(blk)]
+        if owner == NONE || b.tags[usize(owner)] != SCOPE || b.record_len(b.b[usize(owner)]) != 0:
+            return false
+        cur = owner
+
 ## The exact iterations of `Loop` `l`, when its test counts a `usize` from
 ## 0 up to a literal or from a literal down to 0, and no edge skips the
 ## step.
@@ -299,8 +514,18 @@ pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
             return .None
     let guard: (u32, bool, u32) = (NONE, false, NONE)
     let route: Route? = .None
+    let threaded: ThreadedInfo? = .None
     match p.prefix_guard(l):
         .Some(g) if g._2 == l => guard = g
+        .Some(g) =>
+            match threaded_exit(p, l, g._0, g._1, g._2):
+                .Some(th) =>
+                    guard = g
+                    threaded = .Some(th)
+                .None =>
+                    r := continuation(p, l)?
+                    guard = (r.test, r.exits, r.join)
+                    route = .Some(r)
         _ =>
             r := continuation(p, l)?
             guard = (r.test, r.exits, r.join)
@@ -344,9 +569,10 @@ pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
     count := literal(b, if descending: ind.initial else: ind.len, bits)?
     if count > 0xFFFF_FFFF || b.b[usize(b.a[usize(l)])] != NONE:
         return .None
-    exit := match &route:
-        .Some(r) => r.exit_arm
-        .None =>
+    exit := match (&route, &threaded):
+        (.Some(r), _) => r.exit_arm
+        (_, .Some(th)) => th.exit_blk
+        (.None, .None) =>
             b.record_get(b.b[usize(ind.test)], if ind.outcome: 1usize else: 0usize).unwrap_or(NONE)
     let mut reads: List[(u32, u32)] = []
     for i in &own:
@@ -370,8 +596,8 @@ pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
                     if taken == NONE || taken == block:
                         return .None
                 continue
-            match &route:
-                .Some(r) =>
+            match (&route, &threaded):
+                (.Some(r), _) =>
                     # Only the certified failure may jump past the step.
                     if (
                         *i != r.transfer
@@ -380,13 +606,23 @@ pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
                         && !p.dominates(r.join, *i)
                     ):
                         return .None
-                .None =>
-                    # An internal exit rejoins before the step or is
-                    # dominated by it: neither can skip it.
-                    if !p.dominates(target, ind.step) && !p.dominates(ind.step, *i):
+                (_, .Some(th)) =>
+                    # Only the certified exit transfer may jump past the step;
+                    # any other break whose target encloses `step` must run
+                    # strictly after `step`.
+                    if (
+                        *i != th.transfer
+                        && p.nest.child_above(target, ind.step).is_some()
+                        && !after_step(p, ind.step, guard._2, *i)
+                    ):
+                        return .None
+                (.None, .None) =>
+                    # An internal exit can skip the step only when the step
+                    # stands inside `target` and does not dominate the break.
+                    if p.nest.child_above(target, ind.step).is_some() && !p.dominates(ind.step, *i):
                         return .None
         else if tag == READ && p.counters.place(b, *i) == .Some(ind.current):
-            after := p.dominates(ind.step, *i)
+            after := after_step(p, ind.step, guard._2, *i)
             # An early return can read the counter in an arm before the
             # step: its statement then precedes the step.
             if !after && !p.dominates(*i, ind.step):
@@ -401,6 +637,14 @@ pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
             if b.tags[usize(switch)] == SWITCH_TAG:
                 terminal = (switch, r.exit_arm)
         .None => pass
+    let threaded_plan: Threaded? = match threaded:
+        .Some(th) =>
+            let mut plan = th.plan
+            if p.nest.child_above(guard._2, ind.step).is_none():
+                plan.final_stop = NONE
+                plan.stop = NONE
+            .Some(plan)
+        .None => .None
     .Some(
         Trip {
             at: l,
@@ -409,6 +653,7 @@ pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
             test: ind.test,
             exits_on_true: !ind.outcome,
             terminal,
+            threaded: threaded_plan,
             reads,
         },
     )

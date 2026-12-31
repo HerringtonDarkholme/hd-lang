@@ -42,6 +42,7 @@ mod front;
 use body_facts::BodyFacts;
 pub use front::CaseNeed;
 use front::{HeldIface, NOWHERE, body_index};
+mod host;
 mod host_declarations;
 pub mod ide;
 #[cfg(feature = "fixtures")]
@@ -858,21 +859,6 @@ struct InitRun {
 /// computed once (`docs/compiler/type-checking.md` (trait solver) §3.9).
 type Plans = HashMap<Hash128, Arc<[u8]>>;
 
-/// A claimed miss the task still owes a put: dropping it abandons the
-/// claim, a no-op once the entry is put ([`Run::lookup_owed`]).
-#[must_use = "dropping the guard at once ends the claim before the put"]
-struct Owed<'s> {
-    store: &'s dyn CacheStore,
-    kind: EntryKind,
-    key: Hash128,
-}
-
-impl Drop for Owed<'_> {
-    fn drop(&mut self) {
-        self.store.abandon(self.kind, &self.key);
-    }
-}
-
 struct Run<'a> {
     host: &'a Host<'a>,
     package: String,
@@ -1442,25 +1428,6 @@ fn package_ins<'a>(
     }))
     .chain(std::iter::once(std_in))
     .collect()
-}
-
-/// `f` of each of `items`, in their order, on the run's threads (#1802):
-/// a cold run reads, hashes and skims every file before the task graph
-/// starts, and each file's result is its own, so the results are the same
-/// at any thread count.
-fn par_files<R: Send>(
-    executor: Executor,
-    items: &[usize],
-    f: impl Fn(usize) -> R + Sync + Send,
-) -> Vec<R> {
-    #[cfg(feature = "threads")]
-    if let Executor::Pool(threads) = executor
-        && items.len() > 1
-    {
-        return crate::sched::pool::run(threads, |_| crate::sched::par_map(items, |&m| f(m)));
-    }
-    let _ = executor;
-    items.iter().map(|&m| f(m)).collect()
 }
 
 /// A named serial phase of the run in the timing trace (`hd_base::trace`).

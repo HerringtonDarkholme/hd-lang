@@ -20,7 +20,7 @@ use pkg.tir.body.{
 use pkg.tir.facts.{Rows, is_value, local_in_place, local_read, stored_local, use_counts}
 use pkg.tir.slots.{Loc, Operand, slots}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, NEW_STRUCT, OPS_A, OP_PLACE, READ, REF, SCOPE, STORE}
-use pkg.tir.topo.{Root, csr, step, topology, view}
+use pkg.tir.topo.{Root, csr, step, subs, view}
 use pkg.types.intern.NONE
 
 ## Each function value's closure and its uses.
@@ -256,7 +256,7 @@ fn follow_uses(b: &Body, origins: List[u32], holds: &List[bool]) -> Flow:
     let mut escapes: List[bool] = List::filled(n, false)
     let mut held: List[bool] = List::filled(n, false)
     let mut calls: List[(u32, u32)] = []
-    subs := topology(b).sub
+    subs := subs(b)
     cleanup := cleanup_members(b)
     let mut ops: List[Operand] = []
     for i in 0..n:

@@ -218,6 +218,10 @@ fn code_starts(base: usize, body: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The section with the program of a module for hd's own engine
+/// (`selfhost/src/link/write.hd`), which has no code section.
+const PROGRAM: &str = "hd.program";
+
 /// Custom sections that are only needed on a panic trace or profile naming,
 /// never during normal module loading or startup. Placed after startup
 /// sections in native artifacts so startup reads only the first part.
@@ -240,12 +244,10 @@ pub(crate) fn metadata_projection_parts(wasm: &[u8]) -> Result<(Vec<u8>, Vec<u8>
         if matches!(id, 2 | 7) {
             startup.extend_from_slice(&wasm[start..end]);
         } else if id == 0 {
-            let is_cold = (Bytes { b: body, at: 0 })
-                .name()
-                .is_ok_and(|name| COLD_SECTIONS.contains(&name.as_str()));
-            if is_cold {
+            let name = (Bytes { b: body, at: 0 }).name().unwrap_or_default();
+            if COLD_SECTIONS.contains(&name.as_str()) {
                 cold.extend_from_slice(&wasm[start..end]);
-            } else {
+            } else if name != PROGRAM {
                 startup.extend_from_slice(&wasm[start..end]);
             }
         } else if id == 10 {

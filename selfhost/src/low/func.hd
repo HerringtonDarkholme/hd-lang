@@ -135,6 +135,10 @@ pub enum Op:
     ## second.
     Move
     Fill
+    ## Writes at an address the bytes of static data that the module keeps apart, for
+    ## the program to put there itself: as many from the start of piece `imm >> 32` as
+    ## the low half of `imm` says.
+    Data
     ## Reads or writes `size` bytes in one step that every thread sees in one
     ## order. The others write what they make of the bytes and the second
     ## operand, and give what was there; `Compare` writes the third if the bytes
@@ -478,6 +482,7 @@ impl Func:
                     && self.is_ty(a, .Some(.Ptr))
                     && self.is_ty(b, .Some(.Ptr))
                 )
+            .Data => count == 1 && ty.is_none() && self.is_ty(a, .Some(.Ptr))
             .Offset =>
                 count == 2 && ty == .Some(.Ptr) && self.is_ty(a, ty) && self.is_ty(b, .Some(.I64))
             .LoadS => count == 1 && ty.is_some() && self.is_ty(a, .Some(.Ptr))
@@ -869,6 +874,33 @@ tests:
             else:
                 .Some("%1: Op.LoadBit of other types")
             assert_equal(f.verify(), wrong)
+
+    it("static data goes to one address of the heap and gives nothing"):
+        let cases: List[(List[Ty], Ty?, bool)] = [
+            ([.Ptr], .None, true),
+            ([], .None, false),
+            ([.Ptr, .Ptr], .None, false),
+            ([.I32], .None, false),
+            ([.I64], .None, false),
+            ([.Ptr], .Some(.I32), false),
+        ]
+        for (params, ty, right) in &cases:
+            let mut f = Func {}
+            _ := f.block()
+            let mut args: List[u32] = []
+            for t in params:
+                args.push(if *t == .Ptr: f.add(.Heap, .Some(.Ptr), &[]) else: f.number(*t, 1))
+            _ := f.add(.Data, ty, &args, imm=2 << 32 | 40)
+            _ := f.add(.Return, .None, &[])
+            wrong := if right: Option.None else: .Some("%${params.len()}: Op.Data of other types")
+            assert_equal(f.verify(), wrong)
+        # The exchange buffer has none.
+        let mut f = Func {}
+        _ := f.block()
+        at := f.add(.Exchange, .Some(.Ptr), &[])
+        _ := f.add(.Data, .None, &[at], imm=40)
+        _ := f.add(.Return, .None, &[])
+        assert_equal(f.verify(), .Some("%1 keeps %0, an address in the exchange buffer"))
 
     it("counts the heap's pages in 64 bits"):
         for ty in [Ty.I64, Ty.I32]:

@@ -79,8 +79,8 @@ impl Facts:
             self.loop_of = List::filled(b.len(), NONE)
         else:
             t := topology(b)
-            self.loop_of = t.loop_of.clone()
-            self.sub = t.sub.clone()
+            self.loop_of = t.loop_of
+            self.sub = t.sub
 
     # The variants call `c`'s arguments give, resolved for the whole body
     # once an argument may be one.

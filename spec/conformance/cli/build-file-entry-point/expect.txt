@@ -1,0 +1,18 @@
+# A public `main` that no executable names is an ordinary function.
+run: hd run
+stdout: 3
+run: hd check --format json
+stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]
+run: hd build src/good.hd
+file: build/debug/files/good.wasm
+# `hd build FILE` starts from FILE, so its `main` is an entry point.
+run: hd build src/count.hd --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","severity":"error","message":"i32 does not implement `Termination`, so the entry point `main` cannot return it","file":"src/count.hd","line":2,"column":18},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+no-file: build/debug/files/count.wasm
+run: hd build src/takes.hd --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"entry-point-parameters","severity":"error","message":"the entry point `main` takes no parameters and no generic parameters","file":"src/takes.hd","line":1,"column":8},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+# So it is no entry point of the package's own program.
+run: hd build
+file: build/debug/shop.wasm

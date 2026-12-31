@@ -112,6 +112,46 @@ fn site(p: &Facts, d: &Defs, key: u32) -> Site:
         .Some(field) if field != SHARED => .Field(root, field)
         _ => .Unknown
 
+## Whether the rooms of the buffers at places `x` and `y` share no byte, where
+## instruction `at` finds both. Each buffer has a room of its own, so two do when
+## they are two values: two fields of one, two locals, a local and what a
+## parameter refers to, or what two parameters do when one is `&mut`
+## (`ref.excl.params.disjoint`). Two that a `*T` leads to may be one.
+pub fn rooms_apart(p: &Facts, d: &Defs, x: u32, y: u32, at: u32) -> bool:
+    let (r, s) = (d.root_of(x), d.root_of(y))
+    if r == s:
+        let (a, z) = (d.proj(x), d.proj(y))
+        for k in 0..a.len():
+            if k >= z.len():
+                return false
+            if a[k] != z[k]:
+                # Two pointers in two fields may still lead to one value.
+                return (
+                    a[k] & PROJ_KIND == PROJ_FIELD
+                    && z[k] & PROJ_KIND == PROJ_FIELD
+                    && !a.slice(k, a.len()).contains(&PROJ_DEREF)
+                    && !z.slice(k, z.len()).contains(&PROJ_DEREF)
+                )
+        return false
+    # A reference in a local that is no parameter may be one of the other.
+    for (key, root) in [(x, usize(r)), (y, usize(s))]:
+        ty := p.b.local_ty[root]
+        if d.deref_count(key) == 0:
+            if site(p, d, key) != .Own && !p.cell(at, root):
+                return false
+        else if (
+            d.deref_count(key) != 1
+            || d.first_step(key) != PROJ_DEREF
+            || !(p.cx.mutable_ref(ty) || p.cx.shared_ref(ty))
+            || !p.fixed(at, root)
+        ):
+            return false
+    let (both, unique) = (
+        d.deref_count(x) != 0 && d.deref_count(y) != 0,
+        exclusive_formal(p, r, at) || exclusive_formal(p, s, at),
+    )
+    !both || unique
+
 # Whether local `l` is a `&mut` parameter that instruction `x` finds as the
 # caller gave it.
 fn exclusive_formal(p: &Facts, l: u32, x: u32) -> bool:

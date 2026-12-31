@@ -668,8 +668,13 @@ emitins(Ins *i, E *e)
 		}
 		break;
 	case Oaddr:
-		assert(rtype(i->arg[0]) == RSlot);
 		rn = rname(i->to.val, Kl);
+		if (isreg(i->arg[0])) {
+			/* the heap's register, by hd.c */
+			fprintf(e->f, "\tmov\t%s, %s\n", rn, rname(i->arg[0].val, Kl));
+			break;
+		}
+		assert(rtype(i->arg[0]) == RSlot);
 		s = slot(i->arg[0], e);
 		if (s <= 4095)
 			fprintf(e->f, "\tadd\t%s, x29, #%"PRIu64"\n", rn, s);
@@ -1163,8 +1168,24 @@ arm64_reg_dead_after(Fn *fn, Ins *start, Ins *end, Ref reg, uint64_t live_out)
 	int j;
 
 	for (ins = start; ins < end; ins++) {
-		if (ins->op == Ocall)
-			return 0;
+		if (ins->op == Ocall) {
+			uint64_t rbit;
+			if (!isreg(reg))
+				return 0;
+			rbit = BIT(reg.val);
+			/* Heap/global registers, LR (passed on by tail calls),
+			 * and callee-saved registers stay live across a call. */
+			if ((rbit & T.rglob) || reg.val == LR)
+				return 0;
+			if (!((reg.val >= R0 && reg.val <= IP0)
+			|| (reg.val >= V0 && reg.val <= V7)
+			|| (reg.val >= V16 && reg.val <= V30)))
+				return 0;
+			/* Indirect target and the call's own argument registers stay live. */
+			if (req(ins->arg[0], reg) || rtype(ins->arg[1]) != RCall)
+				return 0;
+			return (arm64_argregs(ins->arg[1], 0) & rbit) == 0;
+		}
 		if (arm64_llsc(ins->op) && (reg.val == R0 || reg.val == R1))
 			return 0;
 		for (j = 0; j < 2; j++) {

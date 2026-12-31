@@ -117,6 +117,10 @@ compile(Fn *fn, FILE *outf)
 		jtguard(fn);
 	fillcfg(fn);
 	filluse(fn);
+	if (slots(fn)) {
+		fillcfg(fn);
+		filluse(fn);
+	}
 	n = promote(fn);
 	if (threadvars(fn)) {
 		fillcfg(fn);

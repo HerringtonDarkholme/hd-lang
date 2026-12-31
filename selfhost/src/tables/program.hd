@@ -74,7 +74,11 @@ fn settled(cx: &mut Cx, bound: &Bindings, session: &(Held?), tools: bool) -> Mad
         if session.is_some():
             out.bindings.push((s.key, at))
     for init in &bound.inits:
-        for (key, ty, bits, _) in &init.values:
+        for (key, ty, bits, written) in &init.values:
+            # What reads one that no code writes has its value (`pkg.emit.request`),
+            # but in a session, where a later input may write it.
+            if !written && session.is_none():
+                continue
             before := match session:
                 .Some(held) => held.places.contains(&key)
                 .None => false

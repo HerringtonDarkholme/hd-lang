@@ -13,7 +13,6 @@
   (import "fixture" "impl Inflater.symbol" (func $"impl Inflater.symbol" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "std/compress.inflate/NEED_INPUT" (global $std/compress.inflate/NEED_INPUT (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $main (local $block i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t0 i64)
@@ -544,7 +543,7 @@
           i32.add
           call $"impl Inflater.symbol"
           local.tee $t3
-          global.get $std/compress.inflate/NEED_INPUT
+          i32.const -1
           i32.eq
           if
             local.get $t0

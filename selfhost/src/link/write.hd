@@ -5,7 +5,7 @@
 
 use std.mem.replace
 
-use pkg.emit.code.{F32, F64, I32, I64, V128}
+use pkg.emit.code.{F32, F64, I32, I64, V128, new_code}
 use pkg.emit.encode.{address_const, class, i32_const, leb}
 use pkg.emit.rt.probe.global_class
 use pkg.emit.sym.{DataAddr, Global}
@@ -21,8 +21,10 @@ use pkg.link.graph.{
     table as table_node,
     type_node,
 }
+use pkg.link.image.{Bodies, bodies, names as names_of}
 use pkg.link.linker.{Linker, key_of}
 use pkg.link.number.{
+    Export,
     Numbers,
     Options,
     Settled,
@@ -36,11 +38,14 @@ use pkg.link.origins
 use pkg.link.origins.FunctionOrigins
 use pkg.link.session.Session
 use pkg.link.statics.Statics
+use pkg.low.build.new_build
+use pkg.low.stored.closed
+use pkg.low.wasm.{Names, write as write_wasm}
 use pkg.tir.body.INLINED
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ins.NONE
-use pkg.wasm_opt.object.{Object, Reloc}
+use pkg.wasm_opt.object.{Object, Reloc, encode}
 
 ## A link's module, and for a tool that asks, what each function holds.
 @derive(Eq)
@@ -54,6 +59,13 @@ pub struct Linked:
     ## optimized, how many functions the link wrote.
     pub entries: List[(Hash128, List[u8])] = []
     pub worked: usize = 0
+
+## The section with the program of a native build.
+pub let PROGRAM: string = "hd.program"
+
+## The section that says where the locations of each of its functions count from, as
+## there is no code section that would.
+pub let STARTS: string = "hd.code.starts"
 
 # A module's section under a number, but a custom one's.
 let TYPES: u8 = 1
@@ -71,6 +83,21 @@ pub let DATA_COUNT: u8 = 12
 
 # The word below the static data that the first instance on a shared heap sets.
 let HEAP_READY: u64 = 8
+
+## What a program has from the outside: the module and the name, and what it is.
+pub struct Outside:
+    pub module: string
+    pub name: string
+    pub what: What
+
+pub enum What:
+    ## Of the type of this number.
+    Function(ty: u32)
+    Table
+    ## Its flags, as Wasm has them, and its least pages and its most.
+    Memory(flags: u32, least: u32, most: u32)
+    ## Its class, and whether it changes.
+    Variable(ty: u8, changes: bool)
 
 struct Writer:
     out: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0]
@@ -108,41 +135,123 @@ impl Writer:
         append(&mut all, bytes)
         self.section(0, all)
 
+    fn imports(&mut self, all: &List[Outside]) -> void:
+        if all.is_empty():
+            return
+        let mut out: List[u8] = []
+        for of in all:
+            text(&mut out, &of.module)
+            text(&mut out, &of.name)
+            match of.what:
+                .Function(ty) =>
+                    out.push(0)
+                    leb(&mut out, u64(ty))
+                .Table => out.extend([1, 0x70, 0, 0])
+                .Memory(flags, least, most) =>
+                    out.extend([2, u8(flags)])
+                    leb(&mut out, u64(least))
+                    if flags & 1 != 0:
+                        leb(&mut out, u64(most))
+                .Variable(ty, changes) =>
+                    out.extend([3, class(ty), if changes: 1 else: 0])
+        self.counted(IMPORTS, all.len(), out)
+
+    fn exports(&mut self, all: &List[Export]) -> void:
+        let mut out: List[u8] = []
+        for export in all:
+            text(&mut out, &export.name)
+            # The kinds have Wasm's numbers.
+            out.push(u8(export.kind))
+            leb(&mut out, u64(export.index))
+        self.counted(EXPORTS, all.len(), out)
+
+    # The sections of the program in Wasm, whose functions are `code`.
+    fn program(
+        &mut self,
+        l: &Linker,
+        s: &Settled,
+        imports: &List[Outside],
+        previous: (&Session)?,
+        code: List[u8],
+    ) -> void:
+        n := &s.numbers
+        let mut functions: List[u8] = []
+        for ty in n.functions.slice(s.imports.len(), n.functions.len()):
+            leb(&mut functions, u64(ty))
+        let mut types: List[u8] = []
+        for (params, results) in &n.types:
+            types.push(0x60)
+            for vals in [params, results]:
+                leb(&mut types, u64(vals.len()))
+                for v in vals:
+                    types.push(class(*v))
+        self.counted(TYPES, n.types.len(), types)
+        self.imports(imports)
+        self.counted(FUNCTIONS, s.names.len(), functions)
+        match s.table:
+            .Some((length, fixed)) =>
+                let mut table: List[u8] = [0x70, if fixed: 1 else: 0]
+                leb(&mut table, u64(length))
+                if fixed:
+                    leb(&mut table, u64(length))
+                self.counted(TABLES, 1, table)
+            .None => pass
+        if previous.is_none():
+            memories(self, l, s.memory.pages)
+        if !s.starts.is_empty():
+            let mut bytes: List[u8] = []
+            for start in &s.starts:
+                global_entry(&mut bytes, start, n, l.p.memory64)
+            self.counted(GLOBALS, s.starts.len(), bytes)
+        self.exports(&s.exports)
+        for function in s.start:
+            let mut start: List[u8] = []
+            leb(&mut start, u64(function))
+            self.section(START, start)
+        if !n.slots.is_empty():
+            let mut elements: List[u8] = [0]
+            i32_const(&mut elements, u64(n.table_start))
+            elements.push(0x0B)
+            leb(&mut elements, u64(n.slots.len()))
+            for f in &n.slots:
+                leb(&mut elements, u64(*f))
+            self.counted(ELEMENTS, 1, elements)
+        if l.p.threads:
+            let mut count: List[u8] = []
+            leb(&mut count, u64(s.segments.len()))
+            self.section(DATA_COUNT, count)
+        self.counted(CODE, s.names.len(), code)
+        if !s.segments.is_empty():
+            data := if previous.is_some():
+                later_data(n, &s.layout)
+            else:
+                data_of(&s.layout.bytes, &s.segments, l.p.threads, l.p.memory64)
+            self.counted(DATA, s.segments.len(), data)
+
 ## The module of `l`, whose numbers are `s`; `base` gets what the next link of the
-## program reads of it, if its numbers are spaced.
-pub fn write(l: &Linker, mut s: Settled, options: &Options, base: (&mut Base)? = .None) -> Linked:
+## program reads of it, if its numbers are spaced. One for the native engine has
+## its program in [`PROGRAM`] (`pkg.link.image`), and of Wasm's sections only those
+## that a host reads.
+pub fn write(
+    l: &Linker,
+    mut s: Settled,
+    options: &Options,
+    base: (&mut Base)? = .None,
+) -> Result[Linked, string]:
     let previous: (&Session)? = match &options.epoch:
         .Some(epoch) => epoch.previous.as_ref()
         .None => .None
     n := &s.numbers
     let mut w = Writer {}
-    let mut import_bytes: List[u8] = []
-    for id in &s.imports:
-        match &l.m.names[*id]:
-            .Import(i) =>
-                text(&mut import_bytes, &i.module)
-                text(&mut import_bytes, &i.name)
-                import_bytes.push(0)
-                leb(&mut import_bytes, u64(n.functions[n.index[*id]]))
-            _ => pass
-    if l.p.threads:
-        text(&mut import_bytes, &"hd:rt")
-        text(&mut import_bytes, &"heap")
-        import_bytes.push(2)
-        shared_heap(&mut import_bytes, l.p.memory64)
-    let import_count = s.imports.len() + (if l.p.threads: 1 else: 0)
-    match previous:
-        .Some(previous) =>
-            import_count += s.own + 3
-            import_state(&mut import_bytes, l, previous, &s.globals, s.own)
-        .None => pass
+    imports := outside(l, &s, previous)
     keeps := s.spaced && base.is_some()
-    let mut code = code_of(l, &s, keeps)
-    let mut functions: List[u8] = []
-    for ty in n.functions.slice(s.imports.len(), n.functions.len()):
-        leb(&mut functions, u64(ty))
+    let mut native: Bodies? = if l.p.native: .Some(bodies()) else: .None
+    let mut code = code_of(l, &s, keeps, native.as_mut())?
     if s.start.is_some():
-        code.body(&heap_start(&s.segments, s.memory.pages, l.p.memory64))
+        start := heap_start(&s.segments, s.memory.pages, l.p.memory64, l.p.native)
+        match &mut native:
+            .Some(native) => native.low(&start, &[])
+            .None => code.body(&start)
 
     w.custom(&"hd.build", [1, if l.p.optimized: 1 else: 0])
     if l.p.threads && l.p.memory64:
@@ -151,62 +260,15 @@ pub fn write(l: &Linker, mut s: Settled, options: &Options, base: (&mut Base)? =
         w.custom(&name, bytes.clone())
     if options.epoch.is_some():
         w.custom(&"hd.session", session_section(&s, previous))
-    let mut types: List[u8] = []
-    for (params, results) in &n.types:
-        types.push(0x60)
-        for vals in [params, results]:
-            leb(&mut types, u64(vals.len()))
-            for v in vals:
-                types.push(class(*v))
-    w.counted(TYPES, n.types.len(), types)
-    if import_count > 0:
-        w.counted(IMPORTS, import_count, import_bytes)
-    w.counted(FUNCTIONS, s.names.len(), functions)
-    match s.table:
-        .Some((length, fixed)) =>
-            let mut table: List[u8] = [0x70, if fixed: 1 else: 0]
-            leb(&mut table, u64(length))
-            if fixed:
-                leb(&mut table, u64(length))
-            w.counted(TABLES, 1, table)
-        .None => pass
-    if previous.is_none():
-        memories(&mut w, l, s.memory.pages)
-    if !s.starts.is_empty():
-        let mut bytes: List[u8] = []
-        for start in &s.starts:
-            global_entry(&mut bytes, start, n, l.p.memory64)
-        w.counted(GLOBALS, s.starts.len(), bytes)
-    let mut exports: List[u8] = []
-    for export in &s.exports:
-        text(&mut exports, &export.name)
-        # The kinds have Wasm's numbers.
-        exports.push(u8(export.kind))
-        leb(&mut exports, u64(export.index))
-    w.counted(EXPORTS, s.exports.len(), exports)
-    for function in s.start:
-        let mut start: List[u8] = []
-        leb(&mut start, u64(function))
-        w.section(START, start)
-    if !n.slots.is_empty():
-        let mut elements: List[u8] = [0]
-        i32_const(&mut elements, u64(n.table_start))
-        elements.push(0x0B)
-        leb(&mut elements, u64(n.slots.len()))
-        for f in &n.slots:
-            leb(&mut elements, u64(*f))
-        w.counted(ELEMENTS, 1, elements)
-    if l.p.threads:
-        let mut count: List[u8] = []
-        leb(&mut count, u64(s.segments.len()))
-        w.section(DATA_COUNT, count)
-    w.counted(CODE, s.names.len(), replace(&mut code.bytes, bytes_out(0)).done())
-    if !s.segments.is_empty():
-        data := if previous.is_some():
-            later_data(n, &s.layout)
-        else:
-            data_of(&s.layout.bytes, &s.segments, l.p.threads, l.p.memory64)
-        w.counted(DATA, s.segments.len(), data)
+    match native:
+        .Some(native) =>
+            # What a host reads of any module, in Wasm's own form.
+            w.imports(&imports)
+            w.exports(&s.exports)
+            w.custom(&STARTS, starts_of(&native.starts))
+            data := previous.map(fn(_p): n.global[n.session_data])
+            w.custom(&PROGRAM, native.program(&s, &imports, data, l.p.threads, l.p.memory64)?)
+        .None => w.program(l, &s, &imports, previous, replace(&mut code.bytes, bytes_out(0)).done())
     if !code.lines.is_empty():
         w.custom(&"hd.lines", counted_rows(&code.lines))
     name_sections(&mut w, l, &s, options.release)
@@ -245,7 +307,14 @@ pub fn write(l: &Linker, mut s: Settled, options: &Options, base: (&mut Base)? =
                 roots: roots_of(l, &s.imports, &s.defined, &base.index),
             }
         _ => pass
-    Linked { wasm: w.out, functions: code.functions, session: s.added, worked: s.defined.len() }
+    .Ok(
+        Linked {
+            wasm: w.out,
+            functions: code.functions,
+            session: s.added,
+            worked: s.defined.len(),
+        },
+    )
 
 # What each table names, for the next link.
 fn tables_of(l: &Linker) -> Rows:
@@ -300,38 +369,50 @@ fn statics_of(l: &Linker, w: &mut Numbers, layout: &Layout) -> Statics:
         bytes: layout.bytes.clone(),
     }
 
-# The imports of what the earlier modules hold: globals, the two memories and
-# the table.
-fn import_state(
-    out: &mut List[u8],
-    l: &Linker,
-    previous: &Session,
-    globals: &List[u32],
-    own: usize,
-) -> void:
+# What the program has from the outside: functions, a shared heap, and what the
+# earlier modules of its session hold: globals, the two memories and the table.
+fn outside(l: &Linker, s: &Settled, previous: (&Session)?) -> List[Outside]:
+    n := &s.numbers
+    let mut out: List[Outside] = []
+    for id in &s.imports:
+        match &l.m.names[*id]:
+            .Import(i) =>
+                what := What.Function(n.functions[n.index[*id]])
+                out.push(Outside { module: i.module.clone(), name: i.name.clone(), what })
+            _ => pass
+    if l.p.threads:
+        # All the pages that its addresses reach; an engine sets a lower limit.
+        what := if l.p.memory64: What.Memory(7, 1, 262_144) else: .Memory(3, 1, 65_536)
+        out.push(Outside { module: "hd:rt", name: "heap", what })
+    let .Some(previous) = previous else:
+        return out
     let mut places: Map[Global, (u32, string)] = {}
     for (g, module, name) in &previous.globals:
         places[g.clone()] = (module, name.clone())
-    for g in globals.slice(0, own):
+    for g in s.globals.slice(0, s.own):
         global := &l.m.globals[g]
-        match places.get(global):
-            .Some(place) =>
-                text(out, &"hd:session:${place._0}")
-                text(out, &place._1)
-            .None =>
-                text(out, &"hd:session")
-                text(out, &"data")
-        out.push(3)
-        out.push(class(global_class(global, l.p.memory64)))
+        let (module, name) = match places.get(global):
+            .Some(place) => ("hd:session:${place._0}", place._1.clone())
+            .None => ("hd:session", "data")
         fixed := *global == Global.SessionData || *global == Global.HeapFloor
-        out.push(if fixed: 0 else: 1)
-    for (name, memory64) in [("hd.session.heap", l.p.memory64), ("hd.x", false)]:
-        text(out, &"hd:session:0")
-        text(out, &name)
-        out.extend([2, if memory64: 4 else: 0, 1])
-    text(out, &"hd:session:0")
-    text(out, &"hd.session.table")
-    out.extend([1, 0x70, 0, 0])
+        what := What.Variable(global_class(global, l.p.memory64), !fixed)
+        out.push(Outside { module, name, what })
+    first := fn(name: string, what: What) -> Outside: Outside { module: "hd:session:0", name, what }
+    out.push(first("hd.session.heap", .Memory(if l.p.memory64: 4 else: 0, 1, 0)))
+    out.push(first("hd.x", .Memory(0, 1, 0)))
+    out.push(first("hd.session.table", .Table))
+    out
+
+## What [`STARTS`] has for functions whose locations count from `starts`: each from
+## the last one's.
+pub fn starts_of(starts: &List[u32]) -> List[u8]:
+    let mut out: List[u8] = []
+    leb(&mut out, u64(starts.len()))
+    let last: u32 = 0
+    for start in starts:
+        leb(&mut out, u64(*start - last))
+        last = *start
+    out
 
 # What a host reads to place this module: the form's version, the module's
 # number, the size of its data, the table's length, and where in the data
@@ -393,7 +474,13 @@ pub fn code_from(paths: List[string]) -> Code:
         _ := out.path(path)
     out
 
-fn code_of(l: &Linker, s: &Settled, keeps: bool) -> Code:
+# The functions' code, which goes to `native` in a native build.
+fn code_of(
+    l: &Linker,
+    s: &Settled,
+    keeps: bool,
+    mut native: (&mut Bodies)?,
+) -> Result[Code, string]:
     n := &s.numbers
     let room: usize = 0
     for id in &s.defined:
@@ -405,18 +492,18 @@ fn code_of(l: &Linker, s: &Settled, keeps: bool) -> Code:
             continue
         if keeps:
             out.keep(f, &s.objects[*id], &n.index)
-        match &f.raw:
-            .Some(raw) =>
-                out.body(raw)
-                if keeps:
-                    out.sites.close()
-                continue
-            .None => pass
         object := &s.objects[*id]
-        left := out.bytes.open(object.bytes.len() + 4 * object.relocs.len())
         let mut by = Written { l, s }
-        placed := object.link(&mut out.bytes, keeps, fn(r, to): relocated(r, to, &mut by))
-        size := u32(out.bytes.close(left)) - 1
+        let (placed, size) = match &mut native:
+            .Some(native) =>
+                if !object.low:
+                    return .Err("ruled out: `${name}` is in Wasm in a native build")
+                native.low(&object.bytes, &names_of(object, &mut by))
+                (object.named(keeps), u32(object.bytes.len()))
+            .None =>
+                left := out.bytes.open(object.bytes.len() + 4 * object.relocs.len())
+                placed := object.link(&mut out.bytes, keeps, fn(r, to): relocated(r, to, &mut by))
+                (placed, u32(out.bytes.close(left)) - 1)
         if l.p.tools:
             numbers := origins.Numbers {
                 index: &n.index,
@@ -429,7 +516,7 @@ fn code_of(l: &Linker, s: &Settled, keeps: bool) -> Code:
         if keeps:
             out.sites.words.extend(site_rows(object, &placed.sites))
             out.sites.close()
-    out
+    .Ok(out)
 
 # The rows of `Base.sites` for the static addresses `sites` of `o`.
 fn site_rows(o: &Object, sites: &List[(u32, u32)]) -> List[u32]:
@@ -447,7 +534,7 @@ impl Code:
     # and what another that is the same shares with it.
     fn keep(&mut self, f: &Func, o: &Object, index: &List[u32]) -> void:
         self.likes.push(like(f, o))
-        self.named.words.extend(named_by_code(f, o, index))
+        self.named.words.extend(named_by_code(o, index))
         self.named.close()
         let mut refs: List[(u32, u32)] = [for at in named_by(f, o) => (at.data, at.offset)]
         refs.sort()
@@ -577,12 +664,6 @@ impl['a] Numbered for Written['a]:
     fn slot(&mut self, i: &Ins) -> u32:
         self.s.numbers.slot_named(i, self.l.p.allocation_kinds)
 
-# A heap of all the pages its addresses reach; an engine sets a lower limit.
-fn shared_heap(out: &mut List[u8], memory64: bool) -> void:
-    out.push(if memory64: 7 else: 3)
-    leb(out, 1)
-    leb(out, if memory64: 262_144 else: 65_536)
-
 # Memory 0 is the heap, whose first pages hold the static data and the local
 # stack, and a shared one is an import. Memory 1 is the exchange buffer.
 fn memories(w: &mut Writer, l: &Linker, pages: u32) -> void:
@@ -621,29 +702,34 @@ fn constant(out: &mut List[u8], v: u8, bits: u64) -> void:
             out.push(if k < 8: u8(bits >> (8 * k) & 0xFF) else: 0)
 
 ## The start function of a program on a shared heap: the first instance to run
-## it grows the heap and copies the static data there; a thread's leaves it.
-pub fn heap_start(segments: &List[(usize, usize)], pages: u32, memory64: bool) -> List[u8]:
-    let mut f: List[u8] = [0]
-    address_const(&mut f, memory64, HEAP_READY)
-    i32_const(&mut f, 0)
-    i32_const(&mut f, 1)
-    # i32.atomic.rmw.cmpxchg, i32.eqz, if
-    f.extend([0xFE, 0x48, 2, 0, 0x45, 0x04, 0x40])
+## it grows the heap and copies the static data there; a thread's leaves it. It is
+## in the low-level IR in a native build, and else in Wasm. LLVM's linker makes such
+## a function too (`__wasm_init_memory` of `lld/wasm/Writer.cpp`).
+pub fn heap_start(
+    segments: &List[(usize, usize)],
+    pages: u32,
+    memory64: bool,
+    native: bool,
+) -> List[u8]:
+    let mut b = new_build(memory64)
+    word := b.reference()
+    ready := b.address(b.f.number(word, HEAP_READY))
+    let (not, done) = (b.f.number(.I32, 0), b.f.number(.I32, 1))
+    was := b.f.add(.AtomicCompare, .Some(.I32), &[ready, not, done], size=4)
+    after := b.then(b.is_zero(was))
     if pages > 1:
-        address_const(&mut f, memory64, u64(pages - 1))
-        # memory.grow, drop
-        f.extend([0x40, 0, 0x1A])
-    for k in 0..segments.len():
-        let (from, to) = segments[k]
-        address_const(&mut f, memory64, u64(from) + u64(STATIC_BASE))
-        i32_const(&mut f, 0)
-        i32_const(&mut f, u64(to - from))
-        # memory.init
-        f.extend([0xFC, 8])
-        leb(&mut f, u64(k))
-        f.push(0)
-    f.extend([0x0B, 0x0B])
-    f
+        _ := b.f.add(.Grow, .Some(.I64), &[b.f.number(.I64, u64(pages - 1))])
+    for (k, (from, to)) in segments.iter().enumerate():
+        there := b.address(b.f.number(word, u64(from) + u64(STATIC_BASE)))
+        _ := b.f.add(.Data, .None, &[there], imm=u64(k) << 32 | u64(to - from))
+    b.place(after)
+    _ := b.f.add(.Return, .None, &[])
+    b.settle()
+    if native:
+        return closed(&b.f, 0)
+    let mut code = new_code("", [], [], memory64)
+    write_wasm(&b.f, &Names {}, &mut code)
+    [encode(&code.finish().main, false).bytes..., 0x0B]
 
 ## The segments of the static data: a program on a shared heap copies them
 ## itself.
@@ -749,3 +835,27 @@ fn allocation_kinds(w: &Numbers, previous: (&Session)?) -> List[u8]:
             out.push(u8(slot + 1 >> (8 * k) & 0xFF))
         out.push(kind)
     out
+
+tests:
+    use pkg.low.stored.opened
+    use std.testing.{assert, assert_equal}
+
+    it("the first instance alone grows a shared heap and copies the static data there"):
+        segments := [(0usize, 16usize), (40, 48)]
+        # Its locals; whether the word at 8 was 0, and is 1 now; an `if`; one more
+        # page; 16 bytes at 16 and 8 at 56.
+        assert_equal(
+            heap_start(&segments, 2, false, false),
+            [
+                0, 0x41, 8, 0x41, 0, 0x41, 1, 0xFE, 0x48, 2, 0, 0x45, 0x04, 0x40, 0x41, 1, 0x40, 0,
+                0xAC, 0x1A, 0x41, 16, 0x41, 0, 0x41, 16, 0xFC, 8, 0, 0, 0x41, 56, 0x41, 0, 0x41, 8,
+                0xFC, 8, 1, 0, 0x0B, 0x0B,
+            ],
+        )
+        for (pages, grows) in [(1u32, 0usize), (2, 1)]:
+            for memory64 in [false, true]:
+                let (f, stack) = opened(&heap_start(&segments, pages, memory64, true))
+                assert_equal((f.verify(), stack), (.None, 0))
+                assert_equal(f.op.iter().filter(fn(op): *(*op) == .Grow).count(), grows)
+                data := [for i in 0..f.op.len() if f.op[i] == .Data => f.imm[i]]
+                assert_equal(data, [16, 1 << 32 | 8])

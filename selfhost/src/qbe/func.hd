@@ -680,8 +680,17 @@ impl Func:
     pub fn apart(&mut self, function: usize, body: &Code) -> void:
         place := self.next_place
         self.sites.push(Site { place, body: body.place, function: u32(function), caller: self.at })
-        self.next_place += u32(body.to - body.from)
-        self.shift = place.wrapping_sub(u32(body.from))
+        self.next_place += body.span()
+        self.count_from(place, body)
+
+    ## Counts the places in the body `body` from `place`: of a function in the
+    ## low-level IR by its names, and of one in Wasm by its bytes.
+    pub fn count_from(&mut self, place: u32, body: &Code) -> void:
+        self.shift = place
+        self.at = place
+        if body.names.is_none():
+            self.shift = place.wrapping_sub(u32(body.from))
+            self.at = self.shift.wrapping_add(u32(self.r.at))
 
     pub fn enter_block(&mut self, of: *Signature) -> void:
         self.enter(.Block, of, self.stack.len() - of.params.len())

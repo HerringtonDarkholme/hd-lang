@@ -16,6 +16,9 @@
 
 #define MAKESURE(what, x) typedef char make_sure_##what[(x)?1:-1]
 #define die(...) die_(__FILE__, __VA_ARGS__)
+/* What the writers of machine code need to know of an instruction. Without it
+ * they would write another one, so it holds in a release build too. */
+#define must(x) ((x) ? (void)0 : die("no machine code: %s", #x))
 
 /* The library compiles functions on several threads at once
  * (lib.c), so every mutable global belongs to one thread. */
@@ -146,7 +149,12 @@ enum {
 
 static inline int req(Ref a, Ref b)
 {
-	return a.type == b.type && a.val == b.val;
+	uint32_t x, y;
+
+	/* the two fields at once, which not every compiler does */
+	memcpy(&x, &a, sizeof x);
+	memcpy(&y, &b, sizeof y);
+	return x == y;
 }
 
 static inline int rtype(Ref r)
@@ -902,6 +910,7 @@ void dumpts(BSet *, Tmp *, FILE *);
 void runmatch(uchar *, Num *, Ref, Ref *);
 void bsinit(BSet *, uint);
 MAKESURE(NBit_is_64, NBit == 64);
+MAKESURE(ref_is_a_word, sizeof(Ref) == sizeof(uint32_t)); /* req() */
 
 static inline uint
 bs_popcnt(bits b)
@@ -1095,6 +1104,8 @@ void simplcfg(Fn *);
 int threadjmp(Fn *);
 int threadvars(Fn *);
 
+/* slots.c */
+int slots(Fn *);
 /* mem.c */
 int promote(Fn *);
 int coalesce(Fn *);

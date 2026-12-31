@@ -181,11 +181,20 @@ fn limits(bytes: &List[u8], at: usize) -> usize:
 pub fn of(wasm: &List[u8], id: u8) -> List[u8]?:
     .Some(sections(wasm).find(fn(section): section.id == id)?.bytes.clone())
 
+## Whether `wasm` has its program for hd's own engine, whose functions are in no
+## Wasm (`selfhost/src/link/image.hd`).
+pub fn is_linked(wasm: &List[u8]) -> bool:
+    sections(wasm).any(fn(section): section.name == "hd.program")
+
 ## How many functions `wasm` defines.
 pub fn functions(wasm: &List[u8]) -> usize:
-    match of(wasm, 3):
-        .Some(bytes) => number(&bytes, 0)._0
-        .None => 0
+    for section in sections(wasm):
+        if section.id == 3:
+            return number(&section.bytes, 0)._0
+        # Those that are in no Wasm have where each starts.
+        if section.name == "hd.code.starts":
+            return number(&section.bytes, named(&section.bytes, 0)._1)._0
+    0
 
 ## The bytes of each body of `wasm`, in the order of its functions.
 pub fn bodies(wasm: &List[u8]) -> List[List[u8]]:
@@ -286,11 +295,6 @@ fn reached(
             left.extend(calls[function - imported].clone())
     false
 
-## The code of a function in hd's low-level IR, which is one instruction here:
-## `arg` bytes, before the instructions that name what it names
-## (`selfhost/src/emit/direct.hd`).
-pub let DIRECT: u32 = 0xFF
-
 ## Shows `see` each instruction of each function that `wasm` defines, with the
 ## function's place among those.
 ##
@@ -307,10 +311,6 @@ pub fn each_op(wasm: &List[u8], see: fn(usize, Op) -> void) -> void:
             for _ in 0..groups:
                 # How many variables, and their type.
                 at = number(&bytes, at)._1 + 1
-            if u32(bytes[at]) == DIRECT:
-                let (arg, code) = number(&bytes, at + 1)
-                see(k, Op { code: DIRECT, arg })
-                at = code + arg
             while at < next:
                 let (op, end) = instruction(&bytes, at)
                 see(k, op)

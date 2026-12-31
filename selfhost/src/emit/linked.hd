@@ -14,7 +14,7 @@
 ## instruction, by which the request names calls and loans.
 ##
 ## Cost: each pass is linear in the body and in the calls asked of it.
-use pkg.emit.facts.{Facts, past_anchors}
+use pkg.emit.facts.{Facts, facts as facts_of, past_anchors}
 use pkg.emit.request.{
     CallKind,
     GIVES,
@@ -40,6 +40,7 @@ use pkg.memory.by_value.Takes
 use pkg.memory.flags
 use pkg.memory.lent.Links
 use pkg.memory.passes
+use pkg.memory.shared_cell
 use pkg.opt.builds.verifies
 use pkg.memory.suspend.check.check
 use pkg.memory.suspend.live.live
@@ -47,7 +48,7 @@ use pkg.memory.suspend.points.number
 use pkg.own.pointer.enforce.{Answers, enforce}
 use pkg.own.pointer.packed.unpacked
 use pkg.own.pointer.verify.verify_enforced
-use pkg.tir.body.{Body, has_footer}
+use pkg.tir.body.{Body, KIND_INIT, has_footer}
 use pkg.tir.enforced.Enforced
 use pkg.tir.suspend.Waiting
 use pkg.tir.tag
@@ -76,6 +77,8 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
     # Of the stored body: how many instructions the passes add says which of its
     # functions this request asks for, and no unit may depend on that.
     anchors := past_anchors(b)
+    if b.kind == KIND_INIT:
+        link.without_constants(b)
     # The references that lend are read as they were taken, so this comes first.
     pointer_loans(link, b, asks)?
     made_by := if asks.any(fn(a): a.inst.sub != 0): makers(b) else: []
@@ -107,6 +110,14 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
         match passes.check(&mut link.cx, b, &functions, &known):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
+    # Last, as the others read a match as its source nests it.
+    if shared_cell.run(&mut link.cx, b, &facts)?:
+        facts = facts_of(b)
+        facts.build(&b.built)
+        if link.verifies():
+            match shared_cell.check(&mut link.cx, b):
+                .Some(why) => return .Err("a pass of the link: $why")
+                .None => pass
     facts.anchor_len = anchors
     .Ok(Linked { facts, blocks, functions })
 

@@ -11,6 +11,7 @@ pub use self.{
     data,
     fold,
     graph,
+    image,
     host,
     inits,
     input,

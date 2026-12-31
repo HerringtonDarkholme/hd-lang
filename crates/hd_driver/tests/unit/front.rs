@@ -1,23 +1,39 @@
-//! Unit tests for the front stage host protocol (`hd_driver::front`):
-//! 1. Bidirectional lockstep verification between Rust `front::op` (including
-//!    `RUN_*`, `ORDER_*`, `Project.flags`, `ASKS_*`, and `GOAL_*`) and
-//!    `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`, and
-//!    `selfhost/src/graph/about.hd`.
-//! 2. Every unknown opcode or sub-opcode records a stage bug and triggers
-//!    `OP_STOP_CHECK` so the run stops immediately instead of reading as
-//!    "no entry".
-//! 3. Partial or total worker thread spawn failure completes without hanging.
-//! 4. Unreadable REPL `leaves` reports a stage bug instead of vanishing.
-//! 5. One failed front instance reports once across subsequent callers.
+//! Unit tests for the unified `DriverHost` (`hd_driver::host`) and front stage
+//! protocol (`hd_driver::front`):
+//! 1. Bidirectional lockstep verification between:
+//!    - Rust `host::op` and `selfhost/src/driver/protocol.hd`.
+//!    - Rust `front::op` (including `SESS_*`, `FOUND_*`, `ORDER_*`, `NS_*`,
+//!      `KIND_*`, `WORK_*`, `RUN_*`, `Project.flags`, `ASKS_*`, and `GOAL_*`)
+//!      and `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`,
+//!      and `selfhost/src/graph/about.hd`.
+//! 2. Every unknown opcode, unknown sub-opcode, malformed request, freed or
+//!    never-made `BlobId`, or out-of-context coordinator request records a stage
+//!    bug and triggers `OP_SRC_STATUS` so the run stops immediately.
+//! 3. `DriverHost` primitive invariants (tested directly via `TestHost`):
+//!    - `OP_BLOB_FREE` drops backing `Arc`; reading/gathering/splitting/freeing
+//!      a freed or never-made `BlobId` returns `Err`.
+//!    - `OP_BLOB_GATHER(GATHER_BLOB_IF_CHANGED)` skips allocation when unchanged.
+//!    - `ClaimGuard` resets unfinished claims on job drop; `OP_CLAIM_FINISH`
+//!      shares `Blob` `Arc`s so `OP_CLAIM` hits atomically and survives blob free
+//!      or concurrent eviction cleanly.
+//! 4. Host-call scaling: calls follow build rounds, not function count (`n` vs
+//!    `4n` functions) or unbatched module count (`n` vs `4n` modules).
+//! 5. Long-session memory stability: 100 edits hold the exact same bytes after
+//!    edit 100 as after edit 10, with 0 leaked `BlobArena` bytes.
+//! 6. Partial or total worker thread spawn failure completes without hanging.
+//! 7. Unreadable REPL `leaves` reports a stage bug instead of vanishing.
+//! 8. One failed front instance reports once across subsequent callers.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::sync::Arc;
 
 use hd_base::Hash128;
-use hd_base::wire::Writer;
+use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
 use hd_driver::testing::{
-    front_op as op, probe_corrupt_leaves, probe_front_request, probe_session_ended_by,
-    with_front_spawn_limit,
+    TestHost, front_op, host_op, probe_corrupt_leaves, probe_front_request, probe_session_ended_by,
+    with_front_spawn_limit, with_host_blob_bytes, with_host_call_counts,
 };
 use hd_driver::{Executor, Goal, Packages, build_packages};
 use hd_project::MemorySources;
@@ -68,41 +84,29 @@ fn parse_pub_lets(src: &str) -> PubLets<'_> {
     PubLets { u8s, u32s }
 }
 
-/// Every `pub let` constant in `selfhost/src/front/protocol.hd`,
-/// `selfhost/src/graph/project.hd` (`Project.flags` and `ASKS_*`), and
-/// `selfhost/src/graph/about.hd` (`GOAL_*`) matches `hd_driver::front::op`
-/// in name, type, value, and order, with no duplicates within each namespace.
+/// Every `pub let` constant in `selfhost/src/driver/protocol.hd`,
+/// `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`, and
+/// `selfhost/src/graph/about.hd` matches `hd_driver::host::op` and
+/// `hd_driver::front::op` in name, type, value, and order.
 #[test]
 fn protocol_constants_match_selfhost_protocol_hd() {
-    let protocol_src = include_str!("../../../../selfhost/src/front/protocol.hd");
-    let protocol = parse_pub_lets(protocol_src);
+    // 1. Unified domain-agnostic `DriverHost` protocol (`selfhost/src/driver/protocol.hd`).
+    let host_src = include_str!("../../../../selfhost/src/driver/protocol.hd");
+    let host_proto = parse_pub_lets(host_src);
     assert_eq!(
-        protocol.u8s.as_slice(),
-        op::ALL_U8,
-        "selfhost/src/front/protocol.hd and hd_driver::front::op u8 constants drifted"
+        host_proto.u8s.as_slice(),
+        host_op::ALL_U8,
+        "selfhost/src/driver/protocol.hd and hd_driver::host::op u8 constants drifted"
     );
     assert_eq!(
-        protocol.u32s.as_slice(),
-        op::ALL_U32,
-        "selfhost/src/front/protocol.hd and hd_driver::front::op u32 constants drifted"
+        host_proto.u32s.as_slice(),
+        host_op::ALL_U32,
+        "selfhost/src/driver/protocol.hd and hd_driver::host::op u32 constants drifted"
     );
 
-    for prefix in [
-        "OP_",
-        "KIND_",
-        "WORK_",
-        "PB_",
-        "FS_",
-        "SESS_",
-        "W_",
-        "PART_",
-        "SKIM_MODE_",
-        "REC_",
-        "FOUND_",
-        "ORDER_",
-    ] {
+    for prefix in ["OP_", "GATHER_", "PIECE_", "SRC_", "RT_"] {
         let mut seen = BTreeSet::new();
-        for &(name, val) in op::ALL_U8 {
+        for &(name, val) in host_op::ALL_U8 {
             if name.starts_with(prefix) {
                 assert!(
                     seen.insert(val),
@@ -119,8 +123,35 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
     }
 
+    // 2. Front-specific wire constants (`selfhost/src/front/protocol.hd`).
+    let front_src = include_str!("../../../../selfhost/src/front/protocol.hd");
+    let front_proto = parse_pub_lets(front_src);
+    assert_eq!(
+        front_proto.u8s.as_slice(),
+        front_op::ALL_U8,
+        "selfhost/src/front/protocol.hd and hd_driver::front::op u8 constants drifted"
+    );
+    assert_eq!(
+        front_proto.u32s.as_slice(),
+        front_op::ALL_U32,
+        "selfhost/src/front/protocol.hd and hd_driver::front::op u32 constants drifted"
+    );
+
+    for prefix in ["SESS_", "FOUND_", "ORDER_", "NS_", "KIND_", "WORK_"] {
+        let mut seen = BTreeSet::new();
+        for &(name, val) in front_op::ALL_U8 {
+            if name.starts_with(prefix) {
+                assert!(
+                    seen.insert(val),
+                    "duplicate value {val} for `{name}` in `{prefix}*`"
+                );
+            }
+        }
+        assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
+    }
+
     let mut run_bits = BTreeSet::new();
-    for &(name, val) in op::ALL_U32 {
+    for &(name, val) in front_op::ALL_U32 {
         if name.starts_with("RUN_") {
             assert!(
                 val.is_power_of_two(),
@@ -131,7 +162,7 @@ fn protocol_constants_match_selfhost_protocol_hd() {
     }
     assert!(!run_bits.is_empty(), "missing RUN_* constants");
 
-    // `selfhost/src/graph/project.hd`: `Project.flags` and `ASKS_*`.
+    // 3. `selfhost/src/graph/project.hd`: `Project.flags` and `ASKS_*`.
     let project_src = include_str!("../../../../selfhost/src/graph/project.hd");
     let (project_flags_section, _) = project_src
         .split_once("## What is true of a module")
@@ -141,7 +172,7 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         .into_iter()
         .collect();
     let mut proj_bits = BTreeSet::new();
-    for &(name, val) in op::project::ALL_U32 {
+    for &(name, val) in front_op::project::ALL_U32 {
         assert_eq!(
             proj_u32.get(name).copied(),
             Some(val),
@@ -158,11 +189,11 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         .collect();
     assert_eq!(
         hd_asks.as_slice(),
-        op::project::ALL_U8,
+        front_op::project::ALL_U8,
         "ASKS_* drifted between graph/project.hd and front::op::project"
     );
 
-    // `selfhost/src/graph/about.hd`: `GOAL_*`.
+    // 4. `selfhost/src/graph/about.hd`: `GOAL_*`.
     let about_src = include_str!("../../../../selfhost/src/graph/about.hd");
     let hd_goals: Vec<(&str, u8)> = parse_pub_lets(about_src)
         .u8s
@@ -171,35 +202,86 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         .collect();
     assert_eq!(
         hd_goals.as_slice(),
-        op::goal::ALL_U8,
+        front_op::goal::ALL_U8,
         "GOAL_* drifted between graph/about.hd and front::op::goal"
     );
 }
 
-/// Every unknown opcode, unknown sub-opcode, or out-of-context coordinator
-/// request records a stage bug and triggers `OP_STOP_CHECK`.
+/// Every unknown opcode, unknown sub-opcode, invalid blob id, or out-of-context
+/// coordinator request records a stage bug and triggers `OP_SRC_STATUS`.
 #[test]
 fn unknown_front_requests_record_stage_bug_and_stop() {
     let sources = MemorySources::default();
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
 
-    let mut bad_record = Writer::default();
-    bad_record.u8(op::OP_RECORD_WRITE);
-    bad_record.hash(Hash128(1));
-    bad_record.u32(0);
-    bad_record.u32(0);
-    bad_record.u8(0);
-    bad_record.blob(&[]);
-    bad_record.u32(1);
-    bad_record.u8(99);
+    let mut bad_blob_read = Writer::default();
+    bad_blob_read.u8(host_op::OP_BLOB_READ);
+    bad_blob_read.u32(999);
+    bad_blob_read.u32(0);
+    bad_blob_read.u32(host_op::READ_ALL);
 
-    let mut bad_worker_idx = Writer::default();
-    bad_worker_idx.u8(op::OP_START_JOB);
-    bad_worker_idx.u32(99);
-    bad_worker_idx.u32(0);
-    bad_worker_idx.str("Parse bad");
-    bad_worker_idx.blob(&[]);
+    let mut bad_gather_piece = Writer::default();
+    bad_gather_piece.u8(host_op::OP_BLOB_GATHER);
+    bad_gather_piece.u8(host_op::GATHER_BYTES);
+    bad_gather_piece.u8(0);
+    bad_gather_piece.u32(1);
+    bad_gather_piece.u8(99);
+
+    let mut bad_cache_get = Writer::default();
+    bad_cache_get.u8(host_op::OP_CACHE_GET);
+    bad_cache_get.u8(99);
+    bad_cache_get.u8(0);
+    bad_cache_get.u8(0);
+    bad_cache_get.u8(0);
+    bad_cache_get.u32(0);
+
+    let mut bad_cache_put = Writer::default();
+    bad_cache_put.u8(host_op::OP_CACHE_PUT);
+    bad_cache_put.u8(99);
+    bad_cache_put.u8(0);
+    bad_cache_put.hash(Hash128(1));
+    bad_cache_put.u32(0);
+
+    let mut bad_cache_abandon = Writer::default();
+    bad_cache_abandon.u8(host_op::OP_CACHE_ABANDON);
+    bad_cache_abandon.u8(99);
+    bad_cache_abandon.hash(Hash128(1));
+
+    let mut bad_claim_finish = Writer::default();
+    bad_claim_finish.u8(host_op::OP_CLAIM_FINISH);
+    bad_claim_finish.u8(0);
+    bad_claim_finish.u32(7);
+    bad_claim_finish.u32(1);
+    bad_claim_finish.u8(host_op::CLAIM_PART_INLINE);
+    bad_claim_finish.blob(&[]);
+
+    let mut bad_claim_part = Writer::default();
+    bad_claim_part.u8(host_op::OP_CLAIM_FINISH);
+    bad_claim_part.u8(0);
+    bad_claim_part.u32(7);
+    bad_claim_part.u32(1);
+    bad_claim_part.u8(99);
+
+    let mut bad_pool_send = Writer::default();
+    bad_pool_send.u8(host_op::OP_POOL_SEND);
+    bad_pool_send.u32(99);
+    bad_pool_send.u32(0);
+    bad_pool_send.str("Parse");
+    bad_pool_send.str("Parse bad");
+    bad_pool_send.blob(&[]);
+
+    let mut bad_work_add = Writer::default();
+    bad_work_add.u8(host_op::OP_RUNTIME);
+    bad_work_add.u8(host_op::RT_WORK_ADD);
+    bad_work_add.u8(99);
+    bad_work_add.u64(1);
+
+    let mut bad_task_begin = Writer::default();
+    bad_task_begin.u8(host_op::OP_RUNTIME);
+    bad_task_begin.u8(host_op::RT_TASK_BEGIN);
+    bad_task_begin.str("");
+    bad_task_begin.str("bad");
 
     let cases: &[(&str, Vec<u8>, bool, &str)] = &[
         ("empty request", vec![], true, "empty host request"),
@@ -210,68 +292,104 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             "unknown host request opcode 85",
         ),
         (
-            "coordinator-only opcode outside coordinator",
-            vec![op::OP_INIT_SOURCES],
+            "never-made blob id in OP_BLOB_READ",
+            bad_blob_read.bytes,
+            true,
+            "freed or unknown blob id 999",
+        ),
+        (
+            "coordinator-only OP_SRC_BIND outside coordinator",
+            vec![host_op::OP_SRC_BIND],
             false,
             "coordinator-only request opcode",
         ),
         (
+            "coordinator-only OP_PAR_MAP outside coordinator",
+            vec![host_op::OP_PAR_MAP],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_POOL_START outside coordinator",
+            vec![host_op::OP_POOL_START],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "unknown OP_BLOB_GATHER mode",
+            vec![host_op::OP_BLOB_GATHER, 99],
+            true,
+            "unknown OP_BLOB_GATHER mode 99",
+        ),
+        (
+            "unknown OP_BLOB_GATHER piece tag",
+            bad_gather_piece.bytes,
+            true,
+            "unknown OP_BLOB_GATHER piece tag 99",
+        ),
+        (
             "unknown OP_CACHE_GET kind",
-            vec![op::OP_CACHE_GET, 99],
+            bad_cache_get.bytes,
             true,
             "unknown cache entry kind 99",
         ),
         (
             "unknown OP_CACHE_PUT kind",
-            vec![op::OP_CACHE_PUT, 99],
+            bad_cache_put.bytes,
             true,
             "unknown cache entry kind 99",
         ),
         (
-            "unknown OP_WORK_ADD counter",
-            vec![op::OP_WORK_ADD, 99, 1, 0, 0, 0, 0, 0, 0, 0],
+            "unknown OP_CACHE_ABANDON kind",
+            bad_cache_abandon.bytes,
             true,
-            "unknown work counter 99",
+            "unknown cache entry kind 99",
         ),
         (
-            "unknown OP_HOST_FS sub-opcode",
-            vec![op::OP_HOST_FS, 99],
+            "OP_CLAIM_FINISH without active claim",
+            bad_claim_finish.bytes,
             true,
-            "unknown OP_HOST_FS sub-opcode 99",
+            "OP_CLAIM_FINISH without active claim",
         ),
         (
-            "unknown OP_SESSION sub-opcode",
-            vec![op::OP_SESSION, 99],
+            "unknown OP_CLAIM_FINISH part tag",
+            bad_claim_part.bytes,
             true,
-            "unknown OP_SESSION sub-opcode 99",
+            "unknown OP_CLAIM_FINISH part tag 99",
         ),
         (
-            "unknown OP_PUBLISH_BATCH tag",
-            vec![op::OP_PUBLISH_BATCH, 99],
+            "unknown OP_SRC_READ mode",
+            vec![host_op::OP_SRC_READ, 99],
             true,
-            "unknown OP_PUBLISH_BATCH tag 99",
+            "unknown OP_SRC_READ mode 99",
         ),
         (
-            "unknown OP_WORKER_GET sub-opcode",
-            vec![op::OP_WORKER_GET, 99],
+            "unknown OP_RUNTIME sub-opcode",
+            vec![host_op::OP_RUNTIME, 99],
             true,
-            "unknown OP_WORKER_GET sub-opcode 99",
+            "unknown OP_RUNTIME sub-opcode 99",
         ),
         (
-            "unknown OP_WORKER_GET check-part slot",
-            vec![op::OP_WORKER_GET, op::W_CHECK_PART, 0, 0, 0, 0, 99],
+            "out-of-range RT_WORK_ADD counter index",
+            bad_work_add.bytes,
             true,
-            "check-part slot 99",
+            "out-of-range work counter index 99",
         ),
         (
-            "unknown OP_RECORD_WRITE piece tag",
-            bad_record.bytes,
+            "empty RT_TASK_BEGIN task kind",
+            bad_task_begin.bytes,
             true,
-            "unknown OP_RECORD_WRITE piece tag 99",
+            "empty task kind in RT_TASK_BEGIN",
         ),
         (
-            "out-of-range OP_START_JOB worker index",
-            bad_worker_idx.bytes,
+            "unknown OP_EXT session sub-opcode",
+            vec![host_op::OP_EXT, 99],
+            true,
+            "unknown OP_EXT session sub-opcode 99",
+        ),
+        (
+            "out-of-range OP_POOL_SEND worker index",
+            bad_pool_send.bytes,
             true,
             "out-of-range worker index 99",
         ),
@@ -284,8 +402,275 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             msg.contains(expected),
             "{label}: expected `{expected}` in `{msg}`"
         );
-        assert!(stopped, "{label}: OP_STOP_CHECK did not signal stop");
+        assert!(stopped, "{label}: OP_SRC_STATUS did not signal stop");
     }
+}
+
+/// Tests `BlobArena` strict unknown/freed `BlobId` rejection, `OP_BLOB_FREE`
+/// `Arc` drop, `GATHER_BLOB_IF_CHANGED`, and atomic `OP_CLAIM` + `ClaimGuard`
+/// RAII directly from `tests/unit/` via `TestHost`.
+#[test]
+fn driver_host_blob_lifecycle_and_atomic_claim_raii() {
+    let sources = MemorySources::default();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let mut th = TestHost::new(&host);
+
+    // 1. Never-made BlobId is an error in read, gather, split, and free.
+    let read_req = |id: u32| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_BLOB_READ);
+        w.u32(id);
+        w.u32(0);
+        w.u32(host_op::READ_ALL);
+        w.bytes
+    };
+    let split_req = |id: u32| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_BLOB_SPLIT);
+        w.u32(1);
+        w.u32(id);
+        w.u32(0);
+        w.u32(0);
+        w.u8(0);
+        w.u8(0);
+        w.bytes
+    };
+    let free_req = |id: u32| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_BLOB_FREE);
+        w.u32(1);
+        w.u32(id);
+        w.bytes
+    };
+    assert!(
+        th.serve(&read_req(42)).is_err(),
+        "never-made read must fail"
+    );
+    assert!(
+        th.serve(&split_req(42)).is_err(),
+        "never-made split must fail"
+    );
+    assert!(
+        th.serve(&free_req(42)).is_err(),
+        "never-made free must fail"
+    );
+
+    // 2. OP_BLOB_FREE drops backing Arc, and subsequent read/split/free all fail.
+    let backing: Arc<[u8]> = Arc::from(&b"hello world"[..]);
+    let id = th.push_arc(Arc::clone(&backing));
+    assert_eq!(Arc::strong_count(&backing), 2);
+    assert!(th.serve(&free_req(id)).is_ok());
+    assert_eq!(Arc::strong_count(&backing), 1);
+    assert!(th.serve(&read_req(id)).is_err(), "freed read must fail");
+    assert!(th.serve(&split_req(id)).is_err(), "freed split must fail");
+    assert!(th.serve(&free_req(id)).is_err(), "double free must fail");
+
+    // 3. OP_BLOB_GATHER(GATHER_BLOB_IF_CHANGED) skips alloc when unchanged.
+    let old_id = th.push_arc(Arc::from(&b"abcdef"[..]));
+    let same_id = th.push_arc(Arc::from(&b"cd"[..]));
+    let diff_id = th.push_arc(Arc::from(&b"XY"[..]));
+    let gather_eq = |piece_id: u32| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_BLOB_GATHER);
+        w.u8(host_op::GATHER_BLOB_IF_CHANGED);
+        w.u8(0);
+        w.u32(1);
+        w.u8(host_op::PIECE_BLOB_EQ);
+        w.u32(piece_id);
+        w.u32(old_id);
+        w.u32(2);
+        w.u32(2);
+        w.bytes
+    };
+    assert_eq!(th.serve(&gather_eq(same_id)).unwrap(), [0; 9]);
+    let changed = th.serve(&gather_eq(diff_id)).unwrap();
+    let mut cr = Reader::new(&changed);
+    let (new_id, new_len, did_change) = (cr.u32(), cr.u32(), cr.u8());
+    assert!(new_id != 0 && new_len == 2 && did_change == 1);
+    assert_eq!(th.blob_bytes(new_id).unwrap(), b"XY");
+    assert!(
+        th.serve(&gather_eq(id)).is_err(),
+        "gather over freed blob id must fail"
+    );
+
+    // 4. ClaimGuard RAII resets unfinished claim on job drop, and atomic
+    //    CLAIM_PART_LEN_BLOB + CLAIM_PART_INLINE survives subsequent blob free
+    //    and resets cleanly on OP_CLAIM_EVICT.
+    let mut claim = Writer::default();
+    claim.u8(host_op::OP_CLAIM);
+    claim.u8(7);
+    claim.u32(42);
+    assert_eq!(th.serve(&claim.bytes).unwrap(), [host_op::CLAIM_WON]);
+    th.reset_job(); // Drops unfinished ClaimGuard -> resets Running to Idle.
+    assert_eq!(th.serve(&claim.bytes).unwrap(), [host_op::CLAIM_WON]);
+
+    let text_blob = th.push_arc(Arc::from(&b"hi"[..]));
+    let mut finish = Writer::default();
+    finish.u8(host_op::OP_CLAIM_FINISH);
+    finish.u8(7);
+    finish.u32(42);
+    finish.u32(2);
+    finish.u8(host_op::CLAIM_PART_LEN_BLOB);
+    finish.u32(text_blob);
+    finish.u8(host_op::CLAIM_PART_INLINE);
+    finish.blob(b"COLS");
+    assert!(th.serve(&finish.bytes).is_ok());
+
+    // Even after freeing `text_blob` in the arena, the claim slot holds its own
+    // `Arc` so atomic `OP_CLAIM` returns `[CLAIM_HIT, u32_le(2), "hi", "COLS"]`.
+    assert!(th.serve(&free_req(text_blob)).is_ok());
+    let hit = th.serve(&claim.bytes).unwrap();
+    assert_eq!(hit, b"\x01\x02\x00\x00\x00hiCOLS");
+
+    // Evicting resets `Done` -> `Idle` so the next claim wins cleanly.
+    let mut evict = Writer::default();
+    evict.u8(host_op::OP_CLAIM_EVICT);
+    evict.u8(7);
+    evict.u32(1);
+    evict.u32(42);
+    assert!(th.serve(&evict.bytes).is_ok());
+    assert_eq!(th.serve(&claim.bytes).unwrap(), [host_op::CLAIM_WON]);
+}
+
+/// Counts host calls for `n` vs `4n` functions and `n` vs `4n` modules:
+/// - 4x functions in a module produces ZERO extra host calls (cold and warm).
+/// - 4x modules in a package keeps round-batched ops (`OP_SRC_BIND`,
+///   `OP_CACHE_GET` incl. `doc_scopes` with `CACHE_PARALLEL`, `OP_BLOB_GATHER`,
+///   `OP_BLOB_FREE`) O(rounds) rather than scaling with module count.
+#[test]
+fn host_calls_follow_rounds_not_functions_or_unbatched_modules() {
+    let make_fn_pkg = |n: usize| {
+        let mut src = String::new();
+        for i in 0..n {
+            let _ = writeln!(src, "pub fn f{i}(x: i32) -> i32:\n    x + {i}\n");
+        }
+        let _ = writeln!(src, "pub fn main() -> void:\n    _ := f0(1)\n");
+        let mut sources = MemorySources::default();
+        sources.insert("src/main.hd", &src);
+        sources
+    };
+    let run_check = |sources: &MemorySources, store: &MemoryStore, doc_scopes: bool| {
+        let host = hd_testkit::serial_host(sources, store);
+        let pkgs = Packages {
+            doc_scopes,
+            ..Packages::default()
+        };
+        let (out, counts) =
+            with_host_call_counts(|| build_packages(&host, "app", &pkgs, &Goal::Analyze));
+        assert!(
+            !out.diags.has_errors(),
+            "unexpected errors: {:?}",
+            out.diags
+        );
+        counts
+    };
+
+    // 1. n vs 4n functions: exact same host call count (cold AND warm).
+    let (src_8, src_32) = (make_fn_pkg(8), make_fn_pkg(32));
+    let (store_8, store_32) = (MemoryStore::default(), MemoryStore::default());
+    let cold_8 = run_check(&src_8, &store_8, false);
+    let cold_32 = run_check(&src_32, &store_32, false);
+    assert_eq!(
+        cold_8.iter().sum::<usize>(),
+        cold_32.iter().sum::<usize>(),
+        "cold host calls must not grow with function count (8 vs 32 fns)"
+    );
+    let warm_8 = run_check(&src_8, &store_8, false);
+    let warm_32 = run_check(&src_32, &store_32, false);
+    assert_eq!(
+        warm_8.iter().sum::<usize>(),
+        warm_32.iter().sum::<usize>(),
+        "warm host calls must not grow with function count (8 vs 32 fns)"
+    );
+
+    // 2. n=4 vs 4n=16 modules (warm check with doc_scopes enabled):
+    //    `OP_SRC_BIND`, `OP_CACHE_GET` (doc_scopes batched via `CACHE_PARALLEL`),
+    //    `OP_BLOB_GATHER`, `OP_BLOB_FREE` stay constant in module count.
+    let make_mod_pkg = |n: usize| {
+        let mut sources = MemorySources::default();
+        let mut main = String::new();
+        for i in 0..n {
+            let _ = writeln!(main, "use pkg.m{i}.v{i}");
+            sources.insert(
+                &format!("src/m{i}.hd"),
+                &format!("pub fn v{i}() -> i32:\n    {i}\n"),
+            );
+        }
+        main.push_str("\npub fn main() -> void:\n    _ := v0()\n");
+        sources.insert("src/main.hd", &main);
+        sources
+    };
+    let (m4, m16) = (make_mod_pkg(4), make_mod_pkg(16));
+    let (stm4, stm16) = (MemoryStore::default(), MemoryStore::default());
+    let _ = run_check(&m4, &stm4, true);
+    let _ = run_check(&m16, &stm16, true);
+    let wm4 = run_check(&m4, &stm4, true);
+    let wm16 = run_check(&m16, &stm16, true);
+
+    for (name, op) in [
+        ("OP_SRC_BIND", host_op::OP_SRC_BIND),
+        ("OP_CACHE_GET", host_op::OP_CACHE_GET),
+        ("OP_BLOB_GATHER", host_op::OP_BLOB_GATHER),
+        ("OP_BLOB_FREE", host_op::OP_BLOB_FREE),
+    ] {
+        assert_eq!(
+            wm4[usize::from(op)],
+            wm16[usize::from(op)],
+            "warm {name} calls should be O(rounds), not O(modules): 4 mods={}, 16 mods={}",
+            wm4[usize::from(op)],
+            wm16[usize::from(op)]
+        );
+    }
+}
+
+/// Long-session memory stability: 100 edits over one persistent `MemoryStore`
+/// hold the exact same store bytes and peak `BlobArena` bytes after edit 100
+/// as after edit 10, and leave zero live `BlobArena` bytes retained after each run.
+#[test]
+fn long_session_100_edits_holds_bounded_bytes() {
+    let store = MemoryStore::default();
+    let (mut store_at_10, mut store_at_100) = (0usize, 0usize);
+    let (mut peak_at_10, mut peak_at_100) = (0usize, 0usize);
+    for edit in 1..=100usize {
+        let variant = edit % 4;
+        let mut sources = MemorySources::default();
+        sources.insert(
+            "src/main.hd",
+            &format!("use pkg.helper.val\n\npub fn main() -> void:\n    _ := val() + {variant}\n"),
+        );
+        sources.insert(
+            "src/helper.hd",
+            &format!("pub fn val() -> i32:\n    {}\n", 10 + variant),
+        );
+        let host = hd_testkit::serial_host(&sources, &store);
+        let ((), live_after, peak) = with_host_blob_bytes(|| {
+            let out = build_packages(&host, "app", &Packages::default(), &Goal::Analyze);
+            assert!(
+                !out.diags.has_errors(),
+                "edit {edit} failed: {:?}",
+                out.diags
+            );
+            drop(out);
+        });
+        assert_eq!(live_after, 0, "leaked BlobArena bytes after edit {edit}");
+        if edit == 10 {
+            store_at_10 = store.bytes();
+            peak_at_10 = peak;
+        } else if edit == 100 {
+            store_at_100 = store.bytes();
+            peak_at_100 = peak;
+        }
+    }
+    assert!(store_at_10 > 0, "store should hold compiled entries");
+    assert_eq!(
+        store_at_100, store_at_10,
+        "session store grew between edit 10 ({store_at_10} B) and edit 100 ({store_at_100} B)"
+    );
+    assert_eq!(
+        peak_at_100, peak_at_10,
+        "peak BlobArena bytes grew between edit 10 ({peak_at_10} B) and edit 100 ({peak_at_100} B)"
+    );
 }
 
 fn multi_module_sources() -> MemorySources {
@@ -332,7 +717,7 @@ fn second_worker_failing_to_start_still_completes() {
 }
 
 /// If no worker thread starts, the coordinator falls back to serial in-process
-/// execution (`workers = 0`, `parallel = false`) and produces identical Wasm.
+/// execution (`workers = 0`) and produces identical Wasm.
 #[test]
 fn all_workers_failing_to_start_falls_back_to_serial() {
     let expected = build_multi_module(4);

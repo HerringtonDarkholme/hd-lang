@@ -1,0 +1,350 @@
+## The constants that a module's init stores in its bindings, once each: a string, a
+## number with a fraction, a struct, a tuple or an enum of constants, and another
+## binding that is one. A program that
+## stores nothing else in such a binding reads the constant wherever it reads the
+## binding, for an init runs before any code that reads what it binds
+## (`module.init.binding`); then the store may go too.
+##
+## This is LLVM's `GlobalOpt` for an internal global stored once
+## (`optimizeOnceStoredGlobal`), on the typed form and before any code is made.
+## The bindings that start with their value before any statement are not here
+## (`Body.const_inits`, `Body.const_values`).
+##
+## Cost: a pass over the body's rows, and one over the words of its strings.
+use std.cmp.min
+use std.ops.FnMut
+
+use pkg.tir.body.{Body, word}
+use pkg.mono.scalar.{convert, primitive}
+use pkg.tir.tag.{
+    BLOCK,
+    COERCE,
+    C_IDENTITY,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    PRIM,
+    P_CONV,
+    READ,
+    STORE,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{STRING, VOID}
+
+# The forms of a constant's words (`Body.const_words`) that a checked body has too:
+# the two halves of a number's bits, and how many fields a struct or a tuple has,
+# which come next.
+let SCALAR: u32 = 0
+let FIELDS: u32 = 3
+## A string: its length in bytes, and the bytes, four a word, the first the lowest.
+pub let TEXT: u32 = 4
+## An enum's value: its variant and how many fields that has, which come next.
+pub let VARIANT: u32 = 5
+# The value of another binding, whose place in [`Value.names`] comes next, and a
+# number of a type as one of another type, both before that number. [`settled`] takes
+# both out.
+let SAME: u32 = 6
+let CONV: u32 = 7
+
+## A binding that a statement of an init stores a constant to, and the constant's
+## words.
+@derive(Eq, Debug)
+pub struct Value:
+    pub binding: u32
+    pub ty: u32
+    pub words: List[u32]
+    ## The definitions of the bindings that the words name.
+    pub names: List[u32]
+
+## The constants that init `b` stores by a statement of its own, in their order:
+## those of the bindings that it stores to at no other place.
+pub fn stored(b: &Body) -> List[Value]:
+    let mut stores: Map[u32, u32] = {}
+    for i in 0..b.len():
+        if b.tags[i] != STORE:
+            continue
+        match view(b, b.a[i]).root:
+            .Global(def, _) => stores[def] = stores.get(&def).copied().unwrap_or(0) + 1
+            _ => pass
+    if stores.is_empty():
+        return []
+    # A store of one that starts with its value is a second value.
+    for (def, _, _, _) in &b.const_inits:
+        _ := stores.remove(&def)
+    for (def, _, _, _) in &b.const_values:
+        _ := stores.remove(&def)
+    let mut out: List[Value] = []
+    for i in statements(b):
+        if b.tags[usize(i)] != STORE:
+            continue
+        place := view(b, b.a[usize(i)])
+        let .Global(binding, ty) = place.root else:
+            continue
+        if !place.whole() || stores.get(&binding) != .Some(&1):
+            continue
+        match value(b, b.b[usize(i)]):
+            .Some((words, names)) => out.push(Value { binding, ty, words, names })
+            .None => pass
+    out
+
+# The words of value `v` of `b`, and the bindings that they name, if it is made of
+# constants alone; `.None` if not.
+fn value(b: &Body, v: u32) -> (List[u32], List[u32])?:
+    let mut out: List[u32] = []
+    let mut names: List[u32] = []
+    let mut left = [v]
+    while true:
+        let .Some(v) = left.pop() else:
+            break
+        match b.const_of(v):
+            .Some((ty, bits)) if ty == u32(STRING) =>
+                out.extend(text_words(b.strings.get_ref(usize(bits))?))
+                continue
+            .Some((ty, bits)) =>
+                if primitive(ty).is_none() || ty == u32(VOID):
+                    return .None
+                out.extend([SCALAR, u32(bits & 0xFFFF_FFFF), u32(bits >> 32)])
+                continue
+            .None => pass
+        i := usize(v)
+        if i >= b.len():
+            return .None
+        let (tag, x, record) = (b.tags[i], b.a[i], b.b[i])
+        if tag == NEW_STRUCT || tag == NEW_TUPLE || tag == NEW_VARIANT:
+            let mut fields = b.record(record)
+            if tag == NEW_VARIANT:
+                out.extend([VARIANT, x])
+            else:
+                out.push(FIELDS)
+                if tag == NEW_TUPLE && x != NONE:
+                    fields.push(x)
+            out.push(word(fields.len()))
+            fields.reverse()
+            left.extend(fields)
+        else if tag == COERCE && b.wraps_some(i):
+            out.extend([VARIANT, 1, 1])
+            left.push(x)
+        else if tag == COERCE && b.coercion(i) == C_IDENTITY:
+            left.push(x)
+        else if tag == PRIM && x == P_CONV && b.record_len(record) == 1:
+            from := b.record_at(record, 0)
+            out.extend([CONV, b.value_ty(from)?, b.ty[i]])
+            left.push(from)
+        else if tag == READ:
+            place := view(b, x)
+            match place.root:
+                .Global(def, _) if place.whole() =>
+                    out.extend([SAME, word(names.len())])
+                    names.push(def)
+                _ => return .None
+        else:
+            return .None
+    .Some((out, names))
+
+## Takes the statements that store to a binding which `known` says has one value
+## for good out of init `b`.
+pub fn without[F < FnMut(u32) -> bool](b: &mut Body, mut known: F) -> void:
+    let mut kept: List[u32] = []
+    all := statements(b)
+    for i in &all:
+        def := match view(b, b.a[usize(*i)]).root:
+            .Global(def, _) if b.tags[usize(*i)] == STORE => def
+            _ => NONE
+        if def == NONE || !known(def):
+            kept.push(*i)
+    if kept.len() == all.len():
+        return
+    b.a[usize(b.sub_root[0])] = word(b.extra.len())
+    b.extra.push(word(kept.len()))
+    b.extra.extend(kept)
+
+# The statements of `b`'s own block.
+fn statements(b: &Body) -> List[u32]:
+    let .Some(root) = b.sub_root.get(0) else:
+        return []
+    if root == NONE || b.tags.get(usize(root)) != .Some(BLOCK):
+        return []
+    b.record(b.a[usize(root)])
+
+## The words of a number whose bits' two halves are `bits`, the low one first.
+pub fn scalar(bits: &List[u32]) -> List[u32]:
+    let mut out = [SCALAR]
+    out.extend(bits.clone())
+    out
+
+# How many words the form at `at` has, without the fields that come after it.
+fn len_of(words: &List[u32], at: usize) -> usize?:
+    match words.get(at)?:
+        _ if words[at] == SCALAR || words[at] == VARIANT || words[at] == CONV => .Some(3)
+        _ if words[at] == FIELDS || words[at] == SAME => .Some(2)
+        _ if words[at] == TEXT => .Some(2 + (usize(words.get(at + 1)?) + 3) / 4)
+        _ => .None
+
+## `words` with the value of each other binding in place of its place among the names,
+## by which `of` says it. `.None` where that is no number, struct, tuple or enum of numbers,
+## which a value of the type holds by itself.
+##
+## Cost: the words of the result, which the binding holds too.
+pub fn settled[F < FnMut(u32) -> List[u32]?](
+    words: &List[u32],
+    usize_bits: u32,
+    mut of: F,
+) -> List[u32]?:
+    let mut out: List[u32] = []
+    # The types of the conversions that the next number goes through, the last first.
+    let mut turns: List[(u32, u32)] = []
+    let at: usize = 0
+    while at < words.len():
+        tag := words[at]
+        if tag == CONV:
+            turns.push((words.get(at + 1)?, words.get(at + 2)?))
+            at += 3
+            continue
+        let mut part: List[u32] = []
+        if tag == SAME:
+            part = of(words.get(at + 1)?)?
+            if has_text(&part)?:
+                return .None
+            at += 2
+        else:
+            n := len_of(words, at)?
+            part = words.slice(at, at + n)
+            at += n
+        if !turns.is_empty():
+            if part.len() != 3 || part[0] != SCALAR:
+                return .None
+            let bits = u64(part[1]) | u64(part[2]) << 32
+            while true:
+                let .Some((from, to)) = turns.pop() else:
+                    break
+                bits = convert(primitive(from)?, primitive(to)?, bits, usize_bits)?
+            part = [SCALAR, u32(bits & 0xFFFF_FFFF), u32(bits >> 32)]
+        out.extend(part)
+    .Some(out)
+
+# Whether settled `words` have a string; `.None` for a form that no statement has.
+fn has_text(words: &List[u32]) -> bool?:
+    let at: usize = 0
+    while at < words.len():
+        if words[at] == TEXT:
+            return .Some(true)
+        at += len_of(words, at)?
+    .Some(false)
+
+fn text_words(text: &string) -> List[u32]:
+    bytes := text.clone().to_utf8()
+    let mut out = [TEXT, word(bytes.len())]
+    for at in (0..bytes.len()).step_by(4):
+        let w: u32 = 0
+        for k in at..min(at + 4, bytes.len()):
+            w |= u32(bytes[k]) << (u32(k - at) * 8)
+        out.push(w)
+    out
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    use pkg.tir.body.{KIND_INIT, Place, READ_COPY}
+    use pkg.tir.builder.{TirBuilder, builder}
+    use pkg.tir.tag.{C_WRAP_SOME, P_ADD}
+    use pkg.types.pool.{F64, I32, U32, U8}
+
+    # Type 90 stands for each struct, tuple and enum: nothing here looks it up.
+
+    # An init whose block has the statements that `rows` writes.
+    fn init(rows: fn(&mut TirBuilder) -> void) -> Body:
+        let mut t = builder(0, KIND_INIT)
+        block := t.open_block()
+        rows(&mut t)
+        t.body.sub_root[0] = t.close_block(block, NONE, VOID, NONE)
+        t.body
+
+    fn store(t: &mut TirBuilder, def: u32, v: u32) -> void:
+        at := t.place(&Place { root: .Global(def, 90), proj: [] })
+        _ := t.emit(STORE, at, v, VOID, NONE)
+
+    fn known(b: &Body) -> List[(u32, List[u32])]:
+        [for v in stored(b) => (v.binding, v.words)]
+
+    it("a string, a number, a struct, a tuple and an enum of constants are values"):
+        b := init(fn(t):
+            store(t, 1, t.const_str("abcde"))
+            store(t, 2, t.const_value(u32(F64), 0x3FF8_0000_0000_0000))
+            let (one, two) = (t.const_value(u32(I32), 1), t.const_value(u32(I32), 2))
+            inner := t.record(&[one, two])
+            pair := t.emit(NEW_TUPLE, NONE, inner, 90, NONE)
+            fields := t.record(&[two, pair])
+            store(t, 3, t.emit(NEW_STRUCT, NONE, fields, 90, NONE))
+            payload := t.record(&[one])
+            store(t, 4, t.emit(NEW_VARIANT, 5, payload, 90, NONE))
+            store(t, 5, t.coerce(C_WRAP_SOME, NONE, two, 90, NONE))
+        )
+        assert_equal(
+            known(&b),
+            [
+                (1, [TEXT, 5, 0x6463_6261, 0x65]),
+                (2, [SCALAR, 0, 0x3FF8_0000]),
+                (3, [FIELDS, 2, SCALAR, 2, 0, FIELDS, 2, SCALAR, 1, 0, SCALAR, 2, 0]),
+                (4, [VARIANT, 5, 1, SCALAR, 1, 0]),
+                (5, [VARIANT, 1, 1, SCALAR, 2, 0]),
+            ],
+        )
+
+    it("a binding stored twice, in part, in a branch or with a computed value is none"):
+        b := init(fn(t):
+            one := t.const_value(u32(I32), 1)
+            store(t, 1, one)
+            store(t, 1, one)
+            store(t, 2, one)
+            part := t.place(&Place { root: .Global(2, 90), proj: [.Field(0)] })
+            _ := t.emit(STORE, part, one, VOID, NONE)
+            inner := t.open_block()
+            store(t, 3, one)
+            _ := t.close_block(inner, NONE, VOID, NONE)
+            store(t, 4, t.prim(P_ADD, &[one, one], u32(I32), NONE))
+            store(t, 5, one)
+            t.body.const_inits.push((5, u32(I32), 7, 0))
+            store(t, 6, one)
+        )
+        assert_equal(known(&b), [(6, [SCALAR, 1, 0])])
+
+    it("a value names the other bindings that it reads"):
+        b := init(fn(t):
+            other := t.read_global(8, READ_COPY, u32(I32), NONE)
+            store(t, 1, other)
+            store(t, 2, t.prim(P_CONV, &[other], u32(U8), NONE))
+        )
+        all := stored(&b)
+        assert_equal([for v in &all => v.names.clone()], [[8], [8]])
+        assert_equal(&all[0usize].words, &[SAME, 0])
+        assert_equal(&all[1usize].words, &[CONV, u32(I32), u32(U8), SAME, 0])
+
+    it("the value of a named binding stands in place of it, converted"):
+        of := fn(k: u32) -> List[u32]?:
+            if k != 0:
+                return .None
+            .Some([SCALAR, 0x107, 0])
+        words := [FIELDS, 2, SAME, 0, CONV, u32(U32), u32(U8), SCALAR, 9, 0]
+        assert_equal(settled(&words, 32, of), .Some([FIELDS, 2, SCALAR, 0x107, 0, SCALAR, 9, 0]))
+        assert_equal(settled(&[SAME, 1], 32, of), .None)
+        # A string's object is its binding's own.
+        assert_equal(settled(&[SAME, 0], 32, fn(k): .Some([TEXT, 0])), .None)
+        # Nothing but a number converts.
+        assert_equal(
+            settled(&[CONV, u32(U32), u32(U8), SAME, 0], 32, fn(k): .Some([FIELDS, 0])),
+            .None,
+        )
+
+    it("the stores of the bindings that are known go, and the other statements stay"):
+        let mut b = init(fn(t):
+            for def in 1u32..4:
+                store(t, def, t.const_value(u32(I32), u64(def)))
+        )
+        without(&mut b, fn(def): def != 2)
+        assert_equal([for v in stored(&b) => v.binding], [2])
+        before := b.extra.len()
+        without(&mut b, fn(def): def != 2)
+        assert_equal(b.extra.len(), before)
+        without(&mut b, fn(k): true)
+        assert(statements(&b).is_empty())

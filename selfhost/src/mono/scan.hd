@@ -31,6 +31,7 @@ use pkg.mono.trace.{Tracer, asks_more, note_value, play, tracer}
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
 use pkg.mono.waiting.only_stores
+use pkg.tir.init_values
 use pkg.tir.body.{Body, CHOICE_BUILTIN, CHOICE_IMPL, KIND_DERIVE_INSTANCE, KIND_INIT, is_const}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE, ITEM_REF, READ, STORE}
 use pkg.types.intern.NONE
@@ -128,6 +129,12 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             ty := cx.subst(scan.item, scan.args, t)
             words := b.const_words.slice(usize(from), usize(from + count))
             constant(cx, &mut scan, Constant { binding, ty, several: true, words })?
+        if b.kind == KIND_INIT:
+            for v in init_values.stored(b):
+                ty := cx.subst(scan.item, scan.args, v.ty)
+                let (binding, words, names) = (v.binding, v.words, v.names)
+                c := Constant { binding, ty, several: true, words, stored: true, names }
+                constant(cx, &mut scan, c)?
     for binding in rows.bindings(b, own):
         scan.trace.names(binding)
         cx.names(binding)?

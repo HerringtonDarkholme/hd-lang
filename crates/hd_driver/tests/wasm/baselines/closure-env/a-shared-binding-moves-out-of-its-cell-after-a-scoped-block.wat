@@ -13,13 +13,23 @@
     local.get $p.name.0
     local.get $p.name.1
   )
-  (func $init.init (param $provider0 i32) (param $provider0.vtable i32)
+  (func $init.init (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i64) (local $t1 i32) (local $t0 i32)
     block
     ;; 29 | println(scoped(Photo { n: 1, name: "a" }))
       i64.const 1
       i32.const 451 ;; &"a"
       i32.const 1
+      local.set $t0
+      local.set $t1
+      local.set $t2
+      local.get $t2
+      local.get $t1
+      local.get $t0
       call $scoped
+      local.set $t0
+      local.set $t1
+      local.get $t1
+      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"

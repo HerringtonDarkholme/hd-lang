@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value'1 i32) (local $self'2 i32) (local $value'2 i32) (local $self'3 i32)
+  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32) (local $self'2 i32)
     ;; 13 |         for r in 0..9:
     local.get $self'1
     i32.load $heap offset=8
@@ -30,7 +30,7 @@
           i32.ge_u
           br_if 0
           local.get $t3
-          local.tee $value'1
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t3
@@ -48,7 +48,7 @@
           i32.mul
           i32.add
           local.set $self'2
-          local.get $value'1
+          local.get $value
           local.get $self'2
           i32.load $heap offset=8
           i32.ge_u
@@ -58,12 +58,12 @@
           end
           local.get $self'2
           i32.load $heap
-          local.get $value'1
+          local.get $value
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
-          local.tee $value'1
+          local.tee $value
     ;; 15 |             marks[hit] += 1
           local.tee $self'2
           local.get $t1
@@ -89,77 +89,166 @@
           i32.const 1
           i32.ne
           br_if 2
-    ;; 18 |             for k in 0..4:
-          i32.const 0
-          local.set $self'2
-          block
-            local.get $self'2
-            i32.const 4
-            i32.ge_u
-            br_if 0
     ;; 19 |                 counts[self.rows[hit][k]] -= 1
-            local.get $value'1
-            local.get $t0
-            i32.ge_u
-            if
-              call $rt:panic
-              unreachable
-            end
-    ;; 18 |             for k in 0..4:
-            loop
-              local.get $self'2
-              local.tee $value'2
-              i32.const 1
-              i32.add
-              local.set $self'2
-    ;; 19 |                 counts[self.rows[hit][k]] -= 1
-              local.get $self'1
-              local.get $value'1
-              i32.const 12
-              i32.mul
-              i32.add
-              local.set $self'3
-              local.get $value'2
-              local.get $self'3
-              i32.load $heap offset=8
-              i32.ge_u
-              if
-                call $rt:panic
-                unreachable
-              end
-              local.get $self'3
-              i32.load $heap
-              local.get $value'2
-              i32.const 4
-              i32.mul
-              i32.add
-              i32.load $heap
-              local.tee $value'2
-              local.get $t2
-              i32.ge_u
-              if
-                call $rt:panic
-                unreachable
-              end
-              local.get $counts
-              local.get $value'2
-              i32.const 4
-              i32.mul
-              i32.add
-              local.tee $value'2
-              local.get $value'2
-              i32.load $heap
-              i32.const 1
-              i32.sub
-              i32.store $heap
-    ;; 18 |             for k in 0..4:
-              local.get $self'2
-              i32.const 4
-              i32.lt_u
-              br_if 0
-              br 1
-            end
+          local.get $value
+          local.get $t0
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
           end
+          local.get $self'1
+          local.get $value
+          i32.const 12
+          i32.mul
+          i32.add
+          local.set $self'2
+          i32.const 0
+          local.get $self'2
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $self'2
+          i32.load $heap
+          i32.load $heap
+          local.tee $self'2
+          local.get $t2
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $counts
+          local.get $self'2
+          i32.const 4
+          i32.mul
+          i32.add
+          local.tee $self'2
+          local.get $self'2
+          i32.load $heap
+          i32.const 1
+          i32.sub
+          i32.store $heap
+          local.get $self'1
+          local.get $value
+          i32.const 12
+          i32.mul
+          i32.add
+          local.set $self'2
+    ;; 18 |             for k in 0..4:
+          i32.const 1
+    ;; 19 |                 counts[self.rows[hit][k]] -= 1
+          local.get $self'2
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $self'2
+          i32.load $heap
+    ;; 18 |             for k in 0..4:
+          i32.load $heap offset=4
+    ;; 19 |                 counts[self.rows[hit][k]] -= 1
+          local.tee $self'2
+          local.get $t2
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $counts
+          local.get $self'2
+          i32.const 4
+          i32.mul
+          i32.add
+          local.tee $self'2
+          local.get $self'2
+          i32.load $heap
+          i32.const 1
+          i32.sub
+          i32.store $heap
+          local.get $self'1
+          local.get $value
+          i32.const 12
+          i32.mul
+          i32.add
+          local.set $self'2
+    ;; 18 |             for k in 0..4:
+          i32.const 2
+    ;; 19 |                 counts[self.rows[hit][k]] -= 1
+          local.get $self'2
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $self'2
+          i32.load $heap
+    ;; 18 |             for k in 0..4:
+          i32.load $heap offset=8
+    ;; 19 |                 counts[self.rows[hit][k]] -= 1
+          local.tee $self'2
+          local.get $t2
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $counts
+          local.get $self'2
+          i32.const 4
+          i32.mul
+          i32.add
+          local.tee $self'2
+          local.get $self'2
+          i32.load $heap
+          i32.const 1
+          i32.sub
+          i32.store $heap
+          local.get $self'1
+          local.get $value
+          i32.const 12
+          i32.mul
+          i32.add
+          local.set $value
+    ;; 18 |             for k in 0..4:
+          i32.const 3
+    ;; 19 |                 counts[self.rows[hit][k]] -= 1
+          local.get $value
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $value
+          i32.load $heap
+    ;; 18 |             for k in 0..4:
+          i32.load $heap offset=12
+    ;; 19 |                 counts[self.rows[hit][k]] -= 1
+          local.tee $value
+          local.get $t2
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $counts
+          local.get $value
+          i32.const 4
+          i32.mul
+          i32.add
+          local.tee $value
+          local.get $value
+          i32.load $heap
+          i32.const 1
+          i32.sub
+          i32.store $heap
     ;; 13 |         for r in 0..9:
           br 1
         end

@@ -8,8 +8,6 @@
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (local $t0 i32)
     ;; 13 |     match missing:
-    i32.const 0
-    local.set $t0
     block
       block
         block
@@ -54,8 +52,6 @@
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (local $t0 i32)
     ;; 13 |     match missing:
-    i32.const 0
-    local.set $t0
     block
       block
         block

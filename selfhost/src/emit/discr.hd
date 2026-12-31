@@ -114,6 +114,10 @@ pub enum Made:
     Bits(pieces: List[usize])
 
 impl Making:
+    ## The value that says the variant, with what it holds.
+    pub fn cell(&self) -> (usize, u32)?:
+        self.written
+
     pub fn value(&self, flat: &Flat, c: usize) -> Made:
         match &self.written:
             .Some((cell, raw)) =>

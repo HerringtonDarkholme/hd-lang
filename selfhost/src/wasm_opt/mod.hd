@@ -105,10 +105,7 @@
 ##     `k - c`: an `AArch64` memory operand takes an index register or an
 ##     offset, not both, so the offset costs an extended add on the path
 ##     from the index to the access (`pkg.wasm_opt.bases`);
-## 23. an innermost loop that only steps an index over bytes until one is
-##     in a constant set or equals an invariant byte skips ahead 16 bytes
-##     at a time in SIMD128 before its backedge (`pkg.wasm_opt.byte_search`);
-## 24. `T; if A else B end; R; block*; local.get x; i32.eqz*; br_if`
+## 23. `T; if A else B end; R; block*; local.get x; i32.eqz*; br_if`
 ##     (or `br_table`), where each arm leaves `x` a constant (or, for an
 ##     `if (result i32)` that `R` sets into `x`, its value), `x` changes
 ##     nowhere else and `R` is a straight-line run of at most
@@ -116,25 +113,21 @@
 ##     B R [br] end`: each arm branches where its constant sent the
 ##     test, which goes, as an optional's tag that a map probe sets and
 ##     a `match` tests (`pkg.wasm_opt.threads`);
-## 25. a retain and a later release of one value in one block, with no
+## 24. a retain and a later release of one value in one block, with no
 ##     call, count, load, store, trap or branch between, are two drops:
 ##     the release never frees (`pkg.wasm_opt.counts`);
-## 26. a frame on the local stack whose base every use reads in one
+## 25. a frame on the local stack whose base every use reads in one
 ##     region that some path skips is reserved at that region's start and
 ##     given back at its end, out of every loop, when no frame address
 ##     outlives it (`pkg.wasm_opt.shrink_wrap`);
-## 27. a local-stack frame whose base never escapes scalar loads and stores
+## 26. a local-stack frame whose base never escapes scalar loads and stores
 ##     of non-overlapping slots becomes Wasm locals, with its prologue and
 ##     restores removed (`pkg.wasm_opt.frame_sroa`).
-##
-## Across functions, `pkg.wasm_opt.inits` reads a top-level binding that only
-## its init writes, with a constant, as that constant.
 pub use self.{
     alone,
     bases,
     blocks,
     buried,
-    byte_search,
     cfg,
     case,
     chains,
@@ -157,7 +150,6 @@ pub use self.{
     live,
     live_rules,
     locals,
-    low_inits,
     minmax,
     module,
     names,

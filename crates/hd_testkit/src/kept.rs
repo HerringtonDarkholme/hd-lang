@@ -13,8 +13,9 @@ const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tests-ke
 /// What `make` gives, from the file that an earlier process of this test
 /// binary wrote. The first process makes it, and those that start meanwhile
 /// wait for it. A binary that is linked again makes its own, since `make` may
-/// run any of its code, and removes the one before. Where the folder takes no
-/// file, each process makes its own.
+/// run any of its code, and removes the one before; so does one whose compiler
+/// stages were built again, which are files beside it. Where the folder takes
+/// no file, each process makes its own.
 ///
 /// `name` says what is made: one binary keeps one file of each name.
 ///
@@ -22,7 +23,8 @@ const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tests-ke
 /// of a binary also runs `make`, writes the file and lists the folder, which
 /// holds one file for each name and test binary.
 pub(crate) fn kept(name: &str, make: impl FnOnce() -> Vec<u8>) -> Vec<u8> {
-    let Some((binary, key)) = binary() else {
+    let stages = hd_stages::StageDir::dev();
+    let Some((binary, key)) = binary(stages.map_or(&[], |s| s.files())) else {
         return make();
     };
     let dir = Path::new(FOLDER);
@@ -47,16 +49,22 @@ pub(crate) fn kept(name: &str, make: impl FnOnce() -> Vec<u8>) -> Vec<u8> {
     contents
 }
 
-/// This process's program: its file's name, and what tells its builds apart.
-fn binary() -> Option<(String, Hash128)> {
+/// This process's program: its file's name, and what tells its builds, and
+/// those of the compiler's `stages`, apart. cost: one hash of their names.
+fn binary(stages: &[(String, Hash128)]) -> Option<(String, Hash128)> {
     let path: PathBuf = std::env::current_exe().ok()?;
     let made = path.metadata().ok()?;
-    let mut key = hd_base::StableHasher::new("tests-kept-v1");
+    let mut key = hd_base::StableHasher::new("tests-kept-v2");
     key.str(&path.to_string_lossy());
     key.u64(made.len());
     let modified = made.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     key.u64(modified.as_secs());
     key.u32(modified.subsec_nanos());
+    key.len(stages.len());
+    for (name, hash) in stages {
+        key.str(name);
+        key.hash(*hash);
+    }
     Some((
         path.file_stem()?.to_string_lossy().into_owned(),
         key.finish(),
@@ -91,4 +99,20 @@ fn write(dir: &Path, of_name: &str, file: &Path, contents: &[u8]) -> std::io::Re
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::binary;
+    use hd_base::Hash128;
+
+    /// The stages are no part of the binary, which stays as it is when they
+    /// are built again.
+    #[test]
+    fn another_build_of_a_stage_has_another_file() {
+        let of = |hash| binary(&[("opt_stage.wasm".to_owned(), Hash128(hash))]);
+        assert!(of(1).is_some());
+        assert_eq!(of(1), of(1));
+        assert_ne!(of(1), of(2));
+    }
 }

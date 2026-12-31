@@ -6,17 +6,19 @@
 ##   (`pkg.front.coordinator`), owning opening, the red-green graph loop,
 ##   worker dispatch, diagnostics placement, host validation, capability
 ##   checks, test planning, editor queries, doc scopes, and REPL leaves.
-## - `parse`, `iface`, `uses`, `paths`, `check`, `unit`, `reach`, `order`,
-##   `apart`: parallel worker jobs executed over `WorkerDriver` (`pkg.front.worker`).
+## - `skim`, `parse`, `iface`, `uses`, `paths`, `check`, `unit`, `reach`,
+##   `order`, `apart`: parallel worker jobs executed over `WorkerDriver`
+##   (`pkg.front.worker`) and `DriverHost` (`pkg.driver.host`).
 ## - `syntax KEY`: standalone file columns (`hd_driver::selfhost::file`).
 ## - `report\n...`: lazy post-front span placement (`declaration` / `node`).
 ## - `goal plans ...`: lazy post-front tuple-template member plans.
 use pkg.check.linted.Linter
 use pkg.check.reported.reported
 use pkg.check.together.words as judge_words
+use pkg.driver.host.{DriverHost, new_driver_host}
 use pkg.front.coordinator.run_coordinator
 use pkg.front.jobs.{UnitCache, new_unit_cache}
-use pkg.front.protocol.{Rpc, new_rpc}
+use pkg.front.protocol.WORK_STAGE_IFACES
 use pkg.front.worker.{WorkerDriver, new_worker_driver}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
@@ -26,21 +28,21 @@ use pkg.resolve.world.Questions
 ## One instance of the front stage, serving jobs until the driver stops.
 pub struct Front:
     compiler: *mut dyn Compiler
-    rpc: *mut Rpc
+    host: *mut DriverHost
     ## The worker driver (exposes `next()` and `chain_limit` for `front_stage.hd`
     ## and `page_stage.hd`).
     pub driver: *mut WorkerDriver
     cache: UnitCache
 
 pub fn new_front(compiler: *mut dyn Compiler, lint: Linter? = .None) -> Front:
-    rpc := new_rpc(compiler)
-    Front { compiler, rpc, driver: new_worker_driver(rpc), cache: new_unit_cache(lint) }
+    host := new_driver_host(compiler)
+    Front { compiler, host, driver: new_worker_driver(host), cache: new_unit_cache(lint) }
 
 impl Front:
     ## Executes `job`, which is non-empty, writing its answer to column 1.
     pub fn run(&mut self, job: List[u8]) -> void:
         if job.starts_with(&"graph run\n".to_utf8()):
-            answer := run_coordinator(&mut self.cache, self.rpc, self.driver.chain_limit, job, 10)
+            answer := run_coordinator(&mut self.cache, self.host, self.driver.chain_limit, job, 10)
             self.compiler.bytes(1, &answer)
             return
         for asked in after("report\n", &job):
@@ -64,21 +66,23 @@ impl Front:
         words := [for w in line.split(" ") => w]
         place := fn() -> usize: words[1].parse::[usize]().expect("a place")
         match words[0]:
+            "skim" => .Some(self.driver.skim_module(place()))
             "parse" =>
                 key := Hash128::from_hex(words[2]).expect("a parse key")
-                ans := self.cache.exec_parse(place(), key, self.driver, self.rpc)
+                ans := self.cache.exec_parse(place(), key, self.driver, self.host)
                 self.cache.let_go(&self.driver.turn())
                 .Some(ans)
             "iface" =>
+                self.host.work_add(WORK_STAGE_IFACES, 1)
                 u := place()
                 modules := self.driver.project().units[u].modules.clone()
                 self.begin(&Job { goal: .Entry, unit: u, tested: false, modules })
-                .Some(self.cache.exec_iface(u, self.driver, self.rpc))
+                .Some(self.cache.exec_iface(u, self.driver, self.host))
             "uses" =>
                 u := place()
                 modules := self.driver.project().units[u].modules.clone()
                 self.begin(&Job { goal: .Uses, unit: u, tested: false, modules })
-                .Some(self.cache.exec_uses(u, self.driver, self.rpc))
+                .Some(self.cache.exec_uses(u, self.driver, self.host))
             "paths" =>
                 u := place()
                 modules := self.driver.project().units[u].modules.clone()
@@ -126,7 +130,7 @@ impl Front:
                         has_err,
                         begin_j,
                         self.driver,
-                        self.rpc,
+                        self.host,
                     ),
                 )
             _ =>

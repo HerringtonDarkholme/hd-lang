@@ -50,6 +50,7 @@ std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
 std/rt.thread/produce#0 [u32]
+std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.alloc/alloc_large#0
 std/rt.thread/run#adapter
 std/rt.alloc/allocation_pages#0
@@ -57,7 +58,6 @@ std/rt.thread/run_here#0 [u32]
 std/rt.alloc/alloc_from_span#0
 std/rt.thread/abandon#0 [u32]
 std/rt.cycle/adopt#0
-std/rt.thread/release#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.thread/take#0 [u32]
 std/rt.alloc/take#0

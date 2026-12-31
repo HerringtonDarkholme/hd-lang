@@ -22,7 +22,7 @@ use pkg.emit.sym.Helper
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
 use pkg.layout.shown.{Shown, shown}
-use pkg.mono.bindings.{Bindings, Held, held}
+use pkg.mono.bindings.{Bindings, Held, Several, held}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.file.{Instance, Linking, ProgramFile, program_file}
 use pkg.mono.keys.{Canons, canons}
@@ -35,6 +35,7 @@ use pkg.program.build.Build
 use pkg.tables.cx.{Cx as Host, new_cx}
 use pkg.tables.host.step_leaf
 use pkg.tir.body.{Body, KIND_FN, word}
+use pkg.tir.init_values
 use pkg.tir.wire.{read_outline, read_shared}
 use pkg.emit.sites.{Sites, no_sites, sites_of}
 use pkg.program.asker.Asker
@@ -116,6 +117,13 @@ pub struct Aggregate:
     ## its init runs again.
     pub written: bool
     pub reruns: bool
+
+## The value of a binding that no code writes: the bits of its one value, or
+## where the words of its several values are.
+@derive(Clone)
+pub enum Constant:
+    Bits(bits: u64)
+    Words(of: Several)
 
 ## What a function value's adapter gives: a call of the instance its one
 ## call reaches, or of a function of its own that makes that call.
@@ -218,10 +226,11 @@ pub struct Link:
     callee_at: Map[Hash128, u32]? = .None
     ## The top-level bindings that live in memory.
     pub addressed: Map[Hash128, Address]
-    ## The bits of each binding that has one constant value for good: a read of
+    ## The value of each binding that has one constant value for good: a read of
     ## the binding is the constant, and only a reference to it needs its place
-    ## (LLVM's `GlobalOpt` reads a constant global so).
-    pub constants: Map[Hash128, u64] = {}
+    ## (LLVM's `GlobalOpt` reads a constant global so). One of several values is
+    ## here only if it has no place.
+    pub constants: Map[Hash128, Constant] = {}
     ## Those of them that hold a loan state (`ref.excl.alias.global`).
     pub objects: Set[Hash128] = Set::new()
     ## What the program's signatures say; `.None` in a link that a test makes.
@@ -390,6 +399,22 @@ impl Link:
         let (mut pool, mut paths) = (self.cx.pool, self.paths)
         deep := self.asking?.build.deep
         read_shared(self.request.blob(), deep, &mut *pool, &mut *paths)
+
+    ## Takes the statements that store a constant which every read of its binding has
+    ## out of init `b`.
+    pub fn without_constants(&self, b: &mut Body) -> void:
+        if self.constants.is_empty():
+            return
+        let (paths, constants) = (self.paths, &self.constants)
+        init_values.without(b, fn(def): constants.contains_key(&paths.hash(def)))
+
+    ## The words of the several values of `k`, as an init's that no code writes.
+    pub fn constant_of(&mut self, k: &Several) -> Aggregate?:
+        match &mut self.program:
+            .Some(program) =>
+                words := program.words_of(k)?
+                .Some(Aggregate { binding: k.key, ty: k.ty, words, written: false, reruns: false })
+            .None => .None
 
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())
@@ -635,8 +660,8 @@ struct Starting:
     reruns: bool
     # The bindings that live in memory.
     addressed: Map[Hash128, Address] = {}
-    # The bindings of one value that no code writes, with its bits.
-    constants: Map[Hash128, u64] = {}
+    # The bindings that no code writes ([`Link.constants`]).
+    constants: Map[Hash128, Constant] = {}
 
 # The init that gives each of `bound` its constant, in a program that runs
 # `entry` (`module.init.constant`). A binding in memory has its value before any
@@ -654,7 +679,8 @@ struct Starting:
 # cycle-mate whose init runs before the runtime module's may allocate. So does
 # a binding whose init an earlier module ran, when this one is the first to
 # read it and so gives it its slot: that init does not run again.
-fn starting(bound: Bindings, session: Held?, entry: &Entry) -> Starting:
+fn starting(program: &mut ProgramFile, session: Held?, entry: &Entry) -> Starting?:
+    bound := program.bindings()?
     let mut unit_of: Map[Hash128, Hash128] = {}
     let first: Hash128? = .None
     match entry:
@@ -693,12 +719,15 @@ fn starting(bound: Bindings, session: Held?, entry: &Entry) -> Starting:
     # A later input of a session may write any binding. A unit's key holds what
     # this reads (`UnitFacts.bindings`).
     if out.session.is_some():
-        return out
+        return .Some(out)
     for init in &out.bound.inits:
         for (key, _, bits, written) in &init.values:
             if !written:
-                out.constants[key] = bits
-    out
+                out.constants[key] = .Bits(bits)
+        for of in program.several(init)?:
+            if !of.written && !out.addressed.contains_key(&of.key):
+                out.constants[of.key] = .Words(of)
+    .Some(out)
 
 impl Starting:
     # Gives `inst` what it stores before its own code. A binding of one value in a
@@ -714,6 +743,8 @@ impl Starting:
                 if self.addressed.contains_key(&key) && !self.placed(&key):
                     inst.consts.push((key, ty, bits))
             for v in program.several(init)?:
+                if self.constants.contains_key(&v.key):
+                    continue
                 before := if self.addressed.contains_key(&v.key):
                     self.placed(&v.key)
                 else:
@@ -721,12 +752,11 @@ impl Starting:
                         .Some(held) => held.stored.contains(&v.key)
                         .None => false
                 if !before:
-                    let (ty, words, written) = (v.ty, v.words, v.written)
                     aggregate := Aggregate {
                         binding: v.key,
-                        ty,
-                        words,
-                        written,
+                        ty: v.ty,
+                        words: program.words_of(&v)?,
+                        written: v.written,
                         reruns: self.reruns,
                     }
                     inst.aggregates.push(aggregate)
@@ -847,7 +877,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
 
     let mut facts = program.linking()?
     let runs = program.starts()?
-    let mut starting = starting(program.bindings()?, session, &runs.entry)
+    let mut starting = starting(&mut program, session, &runs.entry)?
     let mut objects: Set[Hash128] = Set::new()
     for s in &starting.bound.slots:
         if s.object(starting.session.is_some()):

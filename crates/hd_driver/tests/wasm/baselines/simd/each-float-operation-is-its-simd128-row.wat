@@ -11,28 +11,20 @@
     local.get $a
     i32x4.trunc_sat_f32x4_u
   )
-  (func $most_f64 (param $a v128) (param $b v128) (result v128) (local $t0 v128) (local $t1 v128)
+  (func $most_f64 (param $a v128) (param $b v128) (result v128)
     ;; 41 |     a.simd_max(b)
     local.get $a
     local.get $b
+    local.get $a
+    local.get $b
     f64x2.max
-    local.set $t0
     local.get $a
     local.get $a
     f64x2.ne
-    local.set $t1
-    local.get $b
-    local.get $t0
-    local.get $t1
     v128.bitselect
-    local.set $t0
     local.get $b
     local.get $b
     f64x2.ne
-    local.set $b
-    local.get $a
-    local.get $t0
-    local.get $b
     v128.bitselect
   )
   (func $neg_f32 (param $a v128) (result v128)
@@ -46,7 +38,7 @@
     local.get $b
     f64x2.sub
   )
-  (func $escaped (param $x.0 v128) (param $x.1 v128) (param $y.0 v128) (param $y.1 v128) (param $counts.0 v128) (param $counts.1 v128) (result v128 v128 i32) (local $t0 v128) (local $t1 i32)
+  (func $escaped (param $x.0 v128) (param $x.1 v128) (param $y.0 v128) (param $y.1 v128) (param $counts.0 v128) (param $counts.1 v128) (result v128 v128 i32)
     ;; 91 |     inside := (x * x + y * y).simd_le(Simd::splat(4.0))
     local.get $x.0
     local.get $x.0
@@ -55,48 +47,38 @@
     local.get $x.1
     f32x4.mul
     local.set $x.0
+    local.get $y.0
+    local.get $y.0
+    f32x4.mul
+    local.get $y.1
+    local.get $y.1
+    f32x4.mul
     local.set $x.1
-    local.get $y.0
-    local.get $y.0
-    f32x4.mul
-    local.get $y.1
-    local.get $y.1
-    f32x4.mul
-    local.set $y.0
-    local.set $y.1
-    local.get $x.1
-    local.get $y.1
     f32x4.add
     local.get $x.0
-    local.get $y.0
+    local.get $x.1
     f32x4.add
     local.set $x.0
+    f32.const 0x1p+2
+    f32x4.splat
+    f32.const 0x1p+2
+    f32x4.splat
     local.set $x.1
-    f32.const 0x1p+2
-    f32x4.splat
-    f32.const 0x1p+2
-    f32x4.splat
-    local.set $y.0
-    local.set $y.1
-    local.get $x.1
-    local.get $y.1
     f32x4.le
     local.get $x.0
-    local.get $y.0
+    local.get $x.1
     f32x4.le
     ;; 92 |     m := inside.cast_mask::[u32]()
     local.set $x.0
     local.tee $x.1
     ;; 93 |     (m.select(counts + Simd::splat(1), counts), m.any())
     local.set $y.0
+    local.get $counts.0
     i32.const 1
     i32x4.splat
     i32.const 1
     i32x4.splat
     local.set $y.1
-    local.set $t0
-    local.get $counts.0
-    local.get $t0
     i32x4.add
     local.get $counts.1
     local.get $y.1
@@ -109,54 +91,36 @@
     local.get $counts.1
     local.get $x.0
     v128.bitselect
-    local.set $y.0
-    local.set $y.1
     local.get $x.1
     local.get $x.0
     v128.or
     v128.any_true
-    local.set $t1
-    local.get $y.1
-    local.get $y.0
-    local.get $t1
   )
-  (func $least_f32 (param $a v128) (param $b v128) (result v128) (local $t0 v128) (local $t1 v128)
+  (func $least_f32 (param $a v128) (param $b v128) (result v128)
     ;; 38 |     a.simd_min(b)
     local.get $a
     local.get $b
+    local.get $a
+    local.get $b
     f32x4.min
-    local.set $t0
     local.get $a
     local.get $a
     f32x4.ne
-    local.set $t1
-    local.get $b
-    local.get $t0
-    local.get $t1
     v128.bitselect
-    local.set $t0
     local.get $b
     local.get $b
     f32x4.ne
-    local.set $b
-    local.get $a
-    local.get $t0
-    local.get $b
     v128.bitselect
   )
-  (func $to_u8 (param $a v128) (result v128) (local $t0 v128) (local $t1 v128)
+  (func $to_u8 (param $a v128) (result v128)
     ;; 68 |     a.cast::[u8]()
     local.get $a
     i32x4.trunc_sat_f32x4_s
-    local.set $a
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-    local.set $t0
     v128.const i32x4 0x000000ff 0x000000ff 0x000000ff 0x000000ff
-    local.set $t1
-    local.get $a
-    local.get $t0
+    local.set $a
     i32x4.max_s
-    local.get $t1
+    local.get $a
     i32x4.min_s
     v128.const i32x4 0x0000ffff 0x0000ffff 0x0000ffff 0x0000ffff
     v128.and
@@ -406,86 +370,54 @@
     local.get $a
     i32x4.trunc_sat_f32x4_s
   )
-  (func $smallest (param $a.0 v128) (param $a.1 v128) (result f32) (local $t0 v128) (local $t1 v128)
+  (func $smallest (param $a.0 v128) (param $a.1 v128) (result f32)
     ;; 77 |     a.reduce_min()
     local.get $a.0
     local.get $a.1
+    local.get $a.0
+    local.get $a.1
     f32x4.min
-    local.set $t0
     local.get $a.0
     local.get $a.0
     f32x4.ne
-    local.set $t1
-    local.get $a.1
-    local.get $t0
-    local.get $t1
     v128.bitselect
-    local.set $t0
     local.get $a.1
     local.get $a.1
     f32x4.ne
-    local.set $a.1
-    local.get $a.0
-    local.get $t0
-    local.get $a.1
     v128.bitselect
     local.tee $a.0
-    local.set $a.1
     v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-    local.set $t0
-    local.get $a.1
-    local.get $t0
     i8x16.swizzle
     local.set $a.1
     local.get $a.0
     local.get $a.1
+    local.get $a.0
+    local.get $a.1
     f32x4.min
-    local.set $t0
     local.get $a.0
     local.get $a.0
     f32x4.ne
-    local.set $t1
-    local.get $a.1
-    local.get $t0
-    local.get $t1
     v128.bitselect
-    local.set $t0
     local.get $a.1
     local.get $a.1
     f32x4.ne
-    local.set $a.1
-    local.get $a.0
-    local.get $t0
-    local.get $a.1
     v128.bitselect
     local.tee $a.0
-    local.set $a.1
     v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
-    local.set $t0
-    local.get $a.1
-    local.get $t0
     i8x16.swizzle
     local.set $a.1
     local.get $a.0
     local.get $a.1
+    local.get $a.0
+    local.get $a.1
     f32x4.min
-    local.set $t0
     local.get $a.0
     local.get $a.0
     f32x4.ne
-    local.set $t1
-    local.get $a.1
-    local.get $t0
-    local.get $t1
     v128.bitselect
-    local.set $t0
     local.get $a.1
     local.get $a.1
     f32x4.ne
-    local.set $a.1
-    local.get $a.0
-    local.get $t0
-    local.get $a.1
     v128.bitselect
     f32x4.extract_lane 0
   )
@@ -494,19 +426,15 @@
     local.get $a
     f32x4.convert_i32x4_u
   )
-  (func $to_i64 (param $a v128) (result v128) (local $t0 v128) (local $t1 i64)
+  (func $to_i64 (param $a v128) (result v128)
     ;; 74 |     a.cast::[i64]()
     local.get $a
     f64x2.extract_lane 0
     i64.trunc_sat_f64_s
     i64x2.splat
-    local.set $t0
     local.get $a
     f64x2.extract_lane 1
     i64.trunc_sat_f64_s
-    local.set $t1
-    local.get $t0
-    local.get $t1
     i64x2.replace_lane 1
   )
   (func $at_most_f64 (param $a v128) (param $b v128) (result v128)
@@ -526,21 +454,15 @@
     local.get $x
     f32x4.splat
   )
-  (func $total (param $a.0 v128) (param $a.1 v128) (result f64) (local $t0 v128)
+  (func $total (param $a.0 v128) (param $a.1 v128) (result f64)
     ;; 80 |     a.reduce_sum()
     local.get $a.0
     local.get $a.1
     f64x2.add
     local.tee $a.0
-    local.set $a.1
-    v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-    local.set $t0
-    local.get $a.1
-    local.get $t0
-    i8x16.swizzle
-    local.set $a.1
     local.get $a.0
-    local.get $a.1
+    v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+    i8x16.swizzle
     f64x2.add
     f64x2.extract_lane 0
   )
@@ -549,8 +471,10 @@
     local.get $a
     i32x4.trunc_sat_f64x2_s_zero
   )
-  (func $least_f32x64 (param $a.0 v128) (param $a.1 v128) (param $a.2 v128) (param $a.3 v128) (param $a.4 v128) (param $a.5 v128) (param $a.6 v128) (param $a.7 v128) (param $a.8 v128) (param $a.9 v128) (param $a.10 v128) (param $a.11 v128) (param $a.12 v128) (param $a.13 v128) (param $a.14 v128) (param $a.15 v128) (param $b.0 v128) (param $b.1 v128) (param $b.2 v128) (param $b.3 v128) (param $b.4 v128) (param $b.5 v128) (param $b.6 v128) (param $b.7 v128) (param $b.8 v128) (param $b.9 v128) (param $b.10 v128) (param $b.11 v128) (param $b.12 v128) (param $b.13 v128) (param $b.14 v128) (param $b.15 v128) (result v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128) (local $t15 v128) (local $t14 v128) (local $t13 v128) (local $t12 v128) (local $t11 v128) (local $t10 v128) (local $t9 v128) (local $t8 v128) (local $t7 v128) (local $t6 v128) (local $t5 v128) (local $t4 v128) (local $t3 v128) (local $t2 v128) (local $t1 v128) (local $t0 v128) (local $t31 v128) (local $t30 v128) (local $t29 v128) (local $t28 v128) (local $t27 v128) (local $t26 v128) (local $t25 v128) (local $t24 v128) (local $t23 v128) (local $t22 v128) (local $t21 v128) (local $t20 v128) (local $t19 v128) (local $t18 v128) (local $t17 v128) (local $t16 v128)
+  (func $least_f32x64 (param $a.0 v128) (param $a.1 v128) (param $a.2 v128) (param $a.3 v128) (param $a.4 v128) (param $a.5 v128) (param $a.6 v128) (param $a.7 v128) (param $a.8 v128) (param $a.9 v128) (param $a.10 v128) (param $a.11 v128) (param $a.12 v128) (param $a.13 v128) (param $a.14 v128) (param $a.15 v128) (param $b.0 v128) (param $b.1 v128) (param $b.2 v128) (param $b.3 v128) (param $b.4 v128) (param $b.5 v128) (param $b.6 v128) (param $b.7 v128) (param $b.8 v128) (param $b.9 v128) (param $b.10 v128) (param $b.11 v128) (param $b.12 v128) (param $b.13 v128) (param $b.14 v128) (param $b.15 v128) (result v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128 v128) (local $t14 v128) (local $t13 v128) (local $t12 v128) (local $t11 v128) (local $t10 v128) (local $t9 v128) (local $t8 v128) (local $t7 v128) (local $t6 v128) (local $t5 v128) (local $t4 v128) (local $t3 v128) (local $t2 v128) (local $t1 v128) (local $t0 v128) (local $t28 v128) (local $t27 v128) (local $t26 v128) (local $t25 v128) (local $t24 v128) (local $t23 v128) (local $t22 v128) (local $t21 v128) (local $t20 v128) (local $t19 v128) (local $t18 v128) (local $t17 v128) (local $t16 v128) (local $t15 v128)
     ;; 101 |     a.simd_min(b)
+    local.get $a.0
+    local.get $b.0
     local.get $a.0
     local.get $b.0
     f32x4.min
@@ -614,55 +538,56 @@
     local.set $t12
     local.set $t13
     local.set $t14
+    local.get $a.0
+    local.get $a.0
+    f32x4.ne
+    local.get $a.1
+    local.get $a.1
+    f32x4.ne
+    local.get $a.2
+    local.get $a.2
+    f32x4.ne
+    local.get $a.3
+    local.get $a.3
+    f32x4.ne
+    local.get $a.4
+    local.get $a.4
+    f32x4.ne
+    local.get $a.5
+    local.get $a.5
+    f32x4.ne
+    local.get $a.6
+    local.get $a.6
+    f32x4.ne
+    local.get $a.7
+    local.get $a.7
+    f32x4.ne
+    local.get $a.8
+    local.get $a.8
+    f32x4.ne
+    local.get $a.9
+    local.get $a.9
+    f32x4.ne
+    local.get $a.10
+    local.get $a.10
+    f32x4.ne
+    local.get $a.11
+    local.get $a.11
+    f32x4.ne
+    local.get $a.12
+    local.get $a.12
+    f32x4.ne
+    local.get $a.13
+    local.get $a.13
+    f32x4.ne
+    local.get $a.14
+    local.get $a.14
+    f32x4.ne
+    local.get $a.15
+    local.get $a.15
+    f32x4.ne
+    local.set $a.0
     local.set $t15
-    local.get $a.0
-    local.get $a.0
-    f32x4.ne
-    local.get $a.1
-    local.get $a.1
-    f32x4.ne
-    local.get $a.2
-    local.get $a.2
-    f32x4.ne
-    local.get $a.3
-    local.get $a.3
-    f32x4.ne
-    local.get $a.4
-    local.get $a.4
-    f32x4.ne
-    local.get $a.5
-    local.get $a.5
-    f32x4.ne
-    local.get $a.6
-    local.get $a.6
-    f32x4.ne
-    local.get $a.7
-    local.get $a.7
-    f32x4.ne
-    local.get $a.8
-    local.get $a.8
-    f32x4.ne
-    local.get $a.9
-    local.get $a.9
-    f32x4.ne
-    local.get $a.10
-    local.get $a.10
-    f32x4.ne
-    local.get $a.11
-    local.get $a.11
-    f32x4.ne
-    local.get $a.12
-    local.get $a.12
-    f32x4.ne
-    local.get $a.13
-    local.get $a.13
-    f32x4.ne
-    local.get $a.14
-    local.get $a.14
-    f32x4.ne
-    local.get $a.15
-    local.get $a.15
-    f32x4.ne
     local.set $t16
     local.set $t17
     local.set $t18
@@ -676,73 +601,68 @@
     local.set $t26
     local.set $t27
     local.set $t28
-    local.set $t29
-    local.set $t30
-    local.set $t31
-    local.get $b.0
-    local.get $t15
-    local.get $t31
     v128.bitselect
     local.get $b.1
     local.get $t14
-    local.get $t30
+    local.get $t28
     v128.bitselect
     local.get $b.2
     local.get $t13
-    local.get $t29
+    local.get $t27
     v128.bitselect
     local.get $b.3
     local.get $t12
-    local.get $t28
+    local.get $t26
     v128.bitselect
     local.get $b.4
     local.get $t11
-    local.get $t27
+    local.get $t25
     v128.bitselect
     local.get $b.5
     local.get $t10
-    local.get $t26
+    local.get $t24
     v128.bitselect
     local.get $b.6
     local.get $t9
-    local.get $t25
+    local.get $t23
     v128.bitselect
     local.get $b.7
     local.get $t8
-    local.get $t24
+    local.get $t22
     v128.bitselect
     local.get $b.8
     local.get $t7
-    local.get $t23
+    local.get $t21
     v128.bitselect
     local.get $b.9
     local.get $t6
-    local.get $t22
+    local.get $t20
     v128.bitselect
     local.get $b.10
     local.get $t5
-    local.get $t21
+    local.get $t19
     v128.bitselect
     local.get $b.11
     local.get $t4
-    local.get $t20
+    local.get $t18
     v128.bitselect
     local.get $b.12
     local.get $t3
-    local.get $t19
+    local.get $t17
     v128.bitselect
     local.get $b.13
     local.get $t2
-    local.get $t18
+    local.get $t16
     v128.bitselect
     local.get $b.14
     local.get $t1
-    local.get $t17
+    local.get $t15
     v128.bitselect
     local.get $b.15
     local.get $t0
-    local.get $t16
+    local.get $a.0
     v128.bitselect
+    local.set $a.0
     local.set $t0
     local.set $t1
     local.set $t2
@@ -757,8 +677,6 @@
     local.set $t11
     local.set $t12
     local.set $t13
-    local.set $t14
-    local.set $t15
     local.get $b.0
     local.get $b.0
     f32x4.ne
@@ -822,69 +740,65 @@
     local.set $b.12
     local.set $b.13
     local.set $b.14
-    local.set $b.15
-    local.get $a.0
-    local.get $t15
-    local.get $b.15
     v128.bitselect
     local.get $a.1
-    local.get $t14
+    local.get $t13
     local.get $b.14
     v128.bitselect
     local.get $a.2
-    local.get $t13
+    local.get $t12
     local.get $b.13
     v128.bitselect
     local.get $a.3
-    local.get $t12
+    local.get $t11
     local.get $b.12
     v128.bitselect
     local.get $a.4
-    local.get $t11
+    local.get $t10
     local.get $b.11
     v128.bitselect
     local.get $a.5
-    local.get $t10
+    local.get $t9
     local.get $b.10
     v128.bitselect
     local.get $a.6
-    local.get $t9
+    local.get $t8
     local.get $b.9
     v128.bitselect
     local.get $a.7
-    local.get $t8
+    local.get $t7
     local.get $b.8
     v128.bitselect
     local.get $a.8
-    local.get $t7
+    local.get $t6
     local.get $b.7
     v128.bitselect
     local.get $a.9
-    local.get $t6
+    local.get $t5
     local.get $b.6
     v128.bitselect
     local.get $a.10
-    local.get $t5
+    local.get $t4
     local.get $b.5
     v128.bitselect
     local.get $a.11
-    local.get $t4
+    local.get $t3
     local.get $b.4
     v128.bitselect
     local.get $a.12
-    local.get $t3
+    local.get $t2
     local.get $b.3
     v128.bitselect
     local.get $a.13
-    local.get $t2
+    local.get $t1
     local.get $b.2
     v128.bitselect
     local.get $a.14
-    local.get $t1
+    local.get $t0
     local.get $b.1
     v128.bitselect
     local.get $a.15
-    local.get $t0
+    local.get $a.0
     local.get $b.0
     v128.bitselect
   )

@@ -9,19 +9,13 @@ use std::sync::{Arc, OnceLock};
 #[derive(Clone)]
 pub struct StandardLibrary {
     source: Arc<dyn SourceSet + Send>,
-    /// Its rows, as the front stage writes them.
-    import_index: Arc<OnceLock<Arc<[u8]>>>,
     pub hash: Hash128,
 }
 
 impl StandardLibrary {
     #[must_use]
     pub fn new(source: Arc<dyn SourceSet + Send>, hash: Hash128) -> Self {
-        Self {
-            source,
-            hash,
-            import_index: Arc::new(OnceLock::new()),
-        }
+        Self { source, hash }
     }
 
     /// cost: O(B+P+F log F) to validate/copy text and build the ordered index;
@@ -44,18 +38,6 @@ impl StandardLibrary {
             }),
             bundle.hash,
         ))
-    }
-}
-
-impl StandardLibrary {
-    /// Keeps `index` as its import index, unless a run did before.
-    pub(crate) fn keep_import_index(&self, index: Arc<[u8]>) {
-        let _ = self.import_index.set(index);
-    }
-
-    /// The index, if a run made it. It never waits for one being made.
-    pub(crate) fn held_import_index(&self) -> Option<&[u8]> {
-        self.import_index.get().map(AsRef::as_ref)
     }
 }
 

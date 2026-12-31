@@ -10,7 +10,7 @@ use std.cmp.min
 use pkg.tir.body.{Body, Slot, word}
 use pkg.tir.facts.{Rows, buckets}
 use pkg.tir.slots.{Operand, slots}
-use pkg.tir.tag.{BLOCK, LOOP}
+use pkg.tir.tag.BLOCK
 use pkg.tir.topo.Topology
 use pkg.types.intern.NONE
 use std.collections.Set
@@ -157,7 +157,7 @@ fn tree(b: &Body, topo: &Topology, operand_order: bool, lows: bool) -> Nest:
 
 fn build(b: &Body, topo: &Topology, operand_order: bool) -> Nest:
     # Most bodies have no loop.
-    loops := b.tags.contains(&LOOP)
+    loops := topo.has_loops
     let mut out = tree(b, topo, operand_order, loops)
     if loops:
         out.own = buckets(b.len(), &topo.loop_of)
