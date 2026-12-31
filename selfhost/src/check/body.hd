@@ -881,7 +881,7 @@ pub struct Module:
     pub builders: *mut Map[bool, (u32, u32)]
     # The `@literal_default` implementation of each trait that was asked for.
     pub literal_defaults: *mut Map[u32, u32?]
-    # Whether a block declares a trait or an implementation.
+    ## The methods of the traits that bodies declare.
     pub local_methods: *LocalMethods
     # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
     pub fields: *mut Map[u32, Map[u32, u32]]
