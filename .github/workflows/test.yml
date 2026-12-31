@@ -1780,7 +1780,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Four modes, each partitioned by case with no repeats, evenly by
+        # Five modes, each partitioned by case with no repeats, evenly by
         # measured time (scripts/conformance-shards.py):
         # - Each mode still builds a quarter of the runtime cases twice, on one
         #   thread and on eight, cold and warm on the shared store, and needs
@@ -1791,7 +1791,7 @@ jobs:
         # - `node and native` runs every case on Node too, so there is no
         #   separate Node-only run.
         partition: ["0/2", "1/2"]
-        mode: [node and native, checked, optimized, checked optimized]
+        mode: [node and native, checked, optimized, checked optimized, optimized native]
         include:
           # Every engine: each runs a build tuned for its own target and the
           # outputs are compared (docs/compiler/optimizer.md (optimization
@@ -1830,6 +1830,15 @@ jobs:
             checked: "1"
             phase: runtime
             determinism: "3/4"
+          # What a release build for hd's own engine, the shipped default, runs:
+          # its passes and its machine code differ from Node's and from dev's.
+          # Alone, since `optimized` has the same cases on Node.
+          - mode: optimized native
+            engine: native-only
+            pipeline: optimized
+            checked: ""
+            phase: runtime
+            determinism: "2/4"
     steps:
       - name: Check out
         uses: actions/checkout@v7
