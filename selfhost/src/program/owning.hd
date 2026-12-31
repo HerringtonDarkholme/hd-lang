@@ -20,10 +20,7 @@ use pkg.mono.scalar.integer_width
 use pkg.program.calls.{Calls, calls}
 use pkg.program.build.{Build, ByType, by_type, Kept}
 use pkg.program.settings.Settings
-use pkg.program.test_items.{Decl, Left, build_over, built, items}
-use pkg.program.cleaning.{Cleaning, Folder}
 use pkg.program.context_keys.init_keys
-use pkg.opt.cleanup.Questions
 use pkg.tir.body.{
     Body,
     CHOICE_BOUND,
@@ -242,8 +239,6 @@ impl Component:
 pub struct Owning:
     build: Build
     kept: OwnTypes
-    # The build's places, whose walks ask the same parts.
-    places: Cleaning
     ## What it is owned with.
     pub component: Component
     pub job: Job
@@ -266,14 +261,7 @@ pub fn owning(build: &Build, kept: &OwnTypes, job: Job) -> Owning:
     owning_member(build, kept, &component(), job)
 
 pub fn owning_member(build: &Build, kept: &OwnTypes, component: &Component, job: Job) -> Owning:
-    let nothing: Folder = box(.None)
-    Owning {
-        build: build.clone(),
-        kept: kept.clone(),
-        places: Cleaning { build: build.clone(), effects: kept.effects.clone(), inliner: nothing },
-        component: component.clone(),
-        job,
-    }
+    Owning { build: build.clone(), kept: kept.clone(), component: component.clone(), job }
 
 # A byte, then a count and words when it is 1.
 impl Owning:
@@ -834,7 +822,7 @@ impl OwnCx for Owning:
         false
 
     fn room_pointer(&self, b: &Body, w: u32) -> bool:
-        self.places.room_pointer(b, w)
+        self.build.room_pointer(b, w)
 
 impl Proof for Owning:
     fn usize_bits(&self) -> u32:
@@ -889,7 +877,7 @@ impl Proof for Owning:
             .None => .None
 
     fn room_pointer(&self, b: &Body, w: u32) -> bool:
-        self.places.room_pointer(b, w)
+        self.build.room_pointer(b, w)
 
     fn vector_ty(&self, lane: u8, n: u32, mask: bool) -> u32:
         vectors := &self.build.known.types.vectors
@@ -924,6 +912,8 @@ impl Proof for Owning:
         if t == POISON: .None else: types.field_max(t, k)
 
 tests:
+    use pkg.program.test_items.{Decl, Left, build_over, built, items}
+
     it("asks nothing about the type of a word that names no value"):
         let mut driver = items()
         build := build_over(driver)

@@ -14,7 +14,6 @@ use pkg.own.cx.Pass
 use pkg.program.build.{Build, Worked, callee_key}
 use pkg.program.effects.{Effects, effects}
 use pkg.program.facts.{ItemFacts, no_intrinsic}
-use pkg.program.test_items.{Decl, Impl, build_over, items}
 use pkg.program.types.pass_of
 use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
 use pkg.tir.builder.builder
@@ -492,7 +491,7 @@ fn shape_of(pool: &Pool, def: u32, item: &ItemFacts) -> Shape:
 
 tests:
     use pkg.program.settings.Settings
-    use pkg.program.test_items.built
+    use pkg.program.test_items.{Decl, Impl, build_over, built, items}
     use pkg.tir.body.CONST_BIT
     use pkg.tir.slots.{Operand, Use, operands}
     use pkg.tir.tag.CONTEXT_NEW

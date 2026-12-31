@@ -1,0 +1,228 @@
+## The open drop of a place, as statements (rustc's `open_drop`): the place
+## drops whole when every flag at and under it holds, else each part the same
+## way.
+##
+## A module of its own because two stages write one: drop elaboration
+## ([`pkg.own.elaborate`]) for the releases of a body, and the backend
+## (`pkg.layout.shims`) for a cell's release, whose layout only it knows. The
+## backend runs no ownership pass, so it imports none.
+##
+## Cost: the flags at and under the place and the fields on their paths,
+## which is the output's size.
+use std.cmp.Ordering
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_VARIANT,
+    READ_COPY,
+    word,
+}
+use pkg.tir.count.R_LAST_USE
+use pkg.tir.root_key.{is_local, word_of}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{BLOCK, DROP, IF, INTRINSIC, I_CELL_FLAG, I_PARAM_OWNED, PRIM, P_AND, READ}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, VOID}
+
+## A flagged path of a root: its step words and its flag local. A root's
+## are sorted, so the paths under a path follow it. A flag of `NONE` is
+## whether the instance owns the parameter that is the root.
+pub struct Path:
+    pub steps: List[u32]
+    pub flag: u32
+
+## The order of two paths' steps.
+pub fn compare(a: &List[u32], b: &List[u32]) -> Ordering:
+    let k: usize = 0
+    while k < a.len() && k < b.len():
+        if a[k] != b[k]:
+            return a[k].cmp(&b[k])
+        k += 1
+    a.len().cmp(&b.len())
+
+pub fn starts_with(a: &List[u32], prefix: &List[u32]) -> bool:
+    if a.len() < prefix.len():
+        return false
+    for k in 0..prefix.len():
+        if a[k] != prefix[k]:
+            return false
+    true
+
+## What the open drop asks of types: the parts it descends into
+## ([`OwnCx.drop_parts`]), and whether a cell's node of a type has drop
+## slots under it ([`OwnCx.counted`]): one with no counted reference and no
+## hook is one slot.
+pub trait Parts:
+    fn parts(&self, ty: u32, variant: u32?) -> List[u32]?
+    fn opens(&self, ty: u32) -> bool
+
+# A place the open drop is at: how deep it stands, its own flag's value,
+# the value that says all flags under it hold, its whole `Drop`, the rows
+# written so far, and its parts, with the rows of those already done.
+struct Opening:
+    depth: usize
+    own: u32
+    all: u32
+    leaf: u32
+    list: List[u32]
+    children: List[(List[u32], u32)]
+    next: usize = 0
+    parts: List[u32] = []
+
+## The writer of one release: its root, its flags, its `Drop`s' reason and
+## source position.
+pub struct OpenDrop:
+    pub types: *dyn Parts
+    pub key: u32
+    pub paths: List[Path] = []
+    pub reason: u32 = 0
+    pub syn: u32 = NONE
+
+## A writer of the open drops of places whose types `types` opens.
+pub fn open_drop(types: *dyn Parts) -> OpenDrop:
+    OpenDrop { types, key: 0 }
+
+impl OpenDrop:
+    pub fn row(&self, b: &mut Body, tag: u8, a: u32, w: u32, ty: u32) -> u32:
+        b.tags.push(tag)
+        b.a.push(a)
+        b.b.push(w)
+        b.ty.push(ty)
+        b.syn.push(self.syn)
+        if !b.anchors.is_empty():
+            b.anchors.push(NONE)
+        word(b.len() - 1)
+
+    # `Intrinsic op` of the constant `k`, a `bool`.
+    fn intrinsic(&self, b: &mut Body, op: u32, k: u32) -> u32:
+        c := CONST_BIT | word(b.consts.len())
+        b.consts.push((u32(I32), u64(k)))
+        args := push_record(b, &[c])
+        self.row(b, INTRINSIC, op, args, u32(BOOL))
+
+    ## Reads flag local `flag`; `NONE`: whether the instance owns the root.
+    pub fn read(&self, b: &mut Body, flag: u32) -> u32:
+        if flag == NONE && is_local(self.key):
+            return self.intrinsic(b, I_PARAM_OWNED, self.key & ~BARE_LOCAL)
+        self.row(b, READ, BARE_LOCAL | flag, READ_COPY, u32(BOOL))
+
+    pub fn arm(&self, b: &mut Body, list: &List[u32]) -> u32:
+        r := push_record(b, list)
+        self.row(b, BLOCK, r, NONE, u32(VOID))
+
+    ## `If cond [yes, no]`, with no `no` arm when it is empty.
+    pub fn when(&self, b: &mut Body, cond: u32, yes: &List[u32], no: &List[u32]) -> u32:
+        first := self.arm(b, yes)
+        second := if no.is_empty(): NONE else: self.arm(b, no)
+        arms := push_record(b, &[first, second])
+        self.row(b, IF, cond, arms, u32(VOID))
+
+    # The parts the open drop descends into, as their steps and type: a
+    # struct's or tuple's fields, or each variant's payload fields.
+    fn children(&self, ty: u32) -> List[(List[u32], u32)]:
+        match self.types.parts(ty, .None):
+            .Some(fields) =>
+                return [for f in 0..fields.len() => ([PROJ_FIELD | word(f)], fields[f])]
+            .None => pass
+        let mut out: List[(List[u32], u32)] = []
+        let v: u32 = 0
+        while true:
+            let .Some(fields) = self.types.parts(ty, .Some(v)) else:
+                return out
+            for f in 0..fields.len():
+                out.push(([PROJ_VARIANT | v, PROJ_FIELD | word(f)], fields[f]))
+            v += 1
+
+    # Starts the open drop of the place at `steps`, of type `ty`, under its
+    # flags: each read stands before what it guards.
+    fn enter(&self, b: &mut Body, steps: &List[u32], ty: u32) -> Opening:
+        # The paths at and under `steps` are one sorted range: one search.
+        let at = self.paths.partition_point(fn(p: &Path): compare(&p.steps, steps) == .Less)
+        let own = NONE
+        if at < self.paths.len() && compare(&self.paths[at].steps, steps) == .Equal:
+            own = self.read(b, self.paths[at].flag)
+            at += 1
+        w := word_of(b, self.key, steps)
+        leaf := self.row(b, DROP, w, self.reason, u32(VOID))
+        let all = NONE
+        let mut list: List[u32] = [leaf]
+        while at < self.paths.len() && starts_with(&self.paths[at].steps, steps):
+            r := self.read(b, self.paths[at].flag)
+            if all == NONE:
+                all = r
+                list = [r]
+            else:
+                args := push_record(b, &[all, r])
+                all = self.row(b, PRIM, P_AND, args, u32(BOOL))
+                list.push(r)
+                list.push(all)
+            at += 1
+        let mut children: List[(List[u32], u32)] = []
+        if all != NONE:
+            children = self.children(ty)
+        Opening { depth: steps.len(), own, all, leaf, list, children }
+
+    # The same in a cell, or in the memory a `Deref` at the start reaches,
+    # whose drop slots say, per node, whether it and all under it are whole.
+    fn enter_cell(&self, b: &mut Body, steps: &List[u32], ty: u32) -> Opening:
+        w := word_of(b, self.key, steps)
+        all := self.intrinsic(b, I_CELL_FLAG, w)
+        leaf := self.row(b, DROP, w, self.reason, u32(VOID))
+        let mut children: List[(List[u32], u32)] = []
+        if self.types.opens(ty):
+            children = self.children(ty)
+        Opening { depth: steps.len(), own: NONE, all, leaf, list: [all], children }
+
+    ## The rows of the open drop of the place at `from`, in evaluation
+    ## order. The parts not done yet stand on a list, not the stack: a type
+    ## nests as deep as the program writes it.
+    pub fn open(
+        &self,
+        b: &mut Body,
+        from: List[u32],
+        ty: u32,
+        cell: bool,
+    ) -> Result[List[u32], string]:
+        let mut steps = from
+        first := if cell: self.enter_cell(b, &steps, ty) else: self.enter(b, &steps, ty)
+        let mut stack: List[Opening] = [first]
+        while true:
+            top := stack.len() - 1
+            next := stack[top].next
+            if next < stack[top].children.len():
+                stack[top].next = next + 1
+                steps.truncate(stack[top].depth)
+                part := &stack[top].children[next]
+                for s in &part._0:
+                    steps.push(*s)
+                t := part._1
+                stack.push(if cell: self.enter_cell(b, &steps, t) else: self.enter(b, &steps, t))
+                continue
+            let .Some(done) = stack.pop() else:
+                return .Ok([])
+            let mut list = done.list
+            if cell:
+                list.push(self.when(b, done.all, &[done.leaf], &done.parts))
+            else if done.all != NONE:
+                # ruled out: the checker moves a part only out of a value
+                # laid out in place, whose parts `Parts` names.
+                if done.parts.is_empty():
+                    return .Err("a drop flag under a type that does not open")
+                list.push(self.when(b, done.all, &[done.leaf], &done.parts))
+            if done.own != NONE:
+                list = [done.own, self.when(b, done.own, &list, &[])]
+            if stack.is_empty():
+                return .Ok(list)
+            stack[top - 1].parts.extend(list)
+        .Ok([])
+
+## The root block of a cell's release, in `b`, whose parameter local `x` is
+## the address of a `ty` with its drop slots after it: the open drop of `*x`
+## over them (`pkg.layout.shims`).
+pub fn cell_drop(b: &mut Body, x: u32, ty: u32, types: *dyn Parts) -> Result[u32, string]:
+    e := OpenDrop { types, key: BARE_LOCAL | x, reason: R_LAST_USE }
+    list := e.open(b, [PROJ_DEREF], ty, true)?
+    .Ok(e.arm(b, &list))

@@ -1,0 +1,46 @@
+## The key of a place's root: the word that names it, a bare local's place
+## word or a value's number.
+##
+## Cost: O(1), but the words of the steps a call copies.
+use pkg.tir.body.{BARE_LOCAL, Body, ROOT_LOCAL, ROOT_VALUE, word}
+use pkg.tir.facts.in_place
+use pkg.tir.topo.view
+
+## The key of place word `w`'s root, when it names a part of a local or an
+## instruction's value in place, by fields and variants only.
+pub fn key_of(b: &Body, w: u32) -> u32?:
+    p := view(b, w)
+    if !in_place(b, &p):
+        return .None
+    match p.root:
+        .Local(l) => .Some(BARE_LOCAL | l)
+        .Value(v) => .Some(v)
+        _ => .None
+
+pub fn is_local(key: u32) -> bool:
+    key & BARE_LOCAL != 0
+
+## The local that `key` names.
+pub fn local_of(key: u32) -> usize:
+    usize(key & ~BARE_LOCAL)
+
+## The type of root `key`.
+pub fn key_ty(b: &Body, key: u32) -> u32:
+    if is_local(key): b.local_ty[local_of(key)] else: b.ty[usize(key)]
+
+## The step words of place word `w`.
+pub fn step_words(b: &Body, w: u32) -> List[u32]:
+    p := view(b, w)
+    b.extra.slice(p.from, p.to)
+
+## The place word of `key` then `steps`: a bare local, or a new record.
+pub fn word_of(b: &mut Body, key: u32, steps: &List[u32]) -> u32:
+    if is_local(key) && steps.is_empty():
+        return key
+    at := word(b.extra.len())
+    b.extra.push(word(steps.len() + 2))
+    b.extra.push(if is_local(key): ROOT_LOCAL else: ROOT_VALUE)
+    b.extra.push(key & ~BARE_LOCAL)
+    for s in steps:
+        b.extra.push(*s)
+    at

@@ -11,7 +11,6 @@
 use std.collections.Set
 use std.testing.assert_equal
 use pkg.own.cx.OwnCx
-use pkg.own.draft.{POINTER, TEXT, draft}
 use pkg.own.shared.TopoCache
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -704,6 +703,8 @@ pub fn forward(
     cache.apply_void(b, ed)
 
 tests:
+    use pkg.own.draft.{POINTER, TEXT, draft}
+
     it("a reference through any number of whole reads makes its local a place"):
         for n in [1usize, 65, 1000]:
             let mut d = draft()

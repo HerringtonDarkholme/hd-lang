@@ -33,6 +33,7 @@ pub use self.{
     repeat,
     retype,
     root,
+    root_key,
     slots,
     spans,
     splice,

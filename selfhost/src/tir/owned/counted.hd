@@ -12,7 +12,7 @@ use pkg.own.counts
 use pkg.own.counts.{expected, key}
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{PAIR, TEXT, draft, table}
-use pkg.own.drop_flags.{step_words, word_of}
+use pkg.tir.root_key.{step_words, word_of}
 use pkg.own.elaborate.elaborate
 use pkg.own.overwrites
 use pkg.own.parts.last_parts

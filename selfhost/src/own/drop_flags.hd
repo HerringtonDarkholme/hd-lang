@@ -49,7 +49,6 @@ use pkg.tir.body.{
     READ_MOVE,
     REF_LOCAL,
     ROOT_LOCAL,
-    ROOT_VALUE,
     is_const,
     word,
 }
@@ -67,6 +66,7 @@ use pkg.tir.count.{
 }
 use pkg.tir.exits.cancel_releases
 use pkg.tir.facts.{in_place, local_in_place}
+use pkg.tir.root_key.{is_local, key_of, key_ty, local_of, step_words, word_of}
 use pkg.tir.slots.{Operand, Use, operands, slots}
 use pkg.tir.splice.{Edits, Insert, push_record}
 use pkg.tir.tag.{
@@ -104,45 +104,6 @@ pub struct MovePaths:
     sibling: List[u32] = []
     by_key: Map[u32, u32] = {}
     by_step: Map[(u32, u32), u32] = {}
-
-## The key of place word `w`'s root, when it names a part of a local or an
-## instruction's value in place, by fields and variants only.
-pub fn key_of(b: &Body, w: u32) -> u32?:
-    p := view(b, w)
-    if !in_place(b, &p):
-        return .None
-    match p.root:
-        .Local(l) => .Some(BARE_LOCAL | l)
-        .Value(v) => .Some(v)
-        _ => .None
-
-pub fn is_local(key: u32) -> bool:
-    key & BARE_LOCAL != 0
-
-## The local that `key` names.
-pub fn local_of(key: u32) -> usize:
-    usize(key & ~BARE_LOCAL)
-
-## The type of root `key`.
-pub fn key_ty(b: &Body, key: u32) -> u32:
-    if is_local(key): b.local_ty[local_of(key)] else: b.ty[usize(key)]
-
-## The step words of place word `w`.
-pub fn step_words(b: &Body, w: u32) -> List[u32]:
-    p := view(b, w)
-    b.extra.slice(p.from, p.to)
-
-## The place word of `key` then `steps`: a bare local, or a new record.
-pub fn word_of(b: &mut Body, key: u32, steps: &List[u32]) -> u32:
-    if is_local(key) && steps.is_empty():
-        return key
-    at := word(b.extra.len())
-    b.extra.push(word(steps.len() + 2))
-    b.extra.push(if is_local(key): ROOT_LOCAL else: ROOT_VALUE)
-    b.extra.push(key & ~BARE_LOCAL)
-    for s in steps:
-        b.extra.push(*s)
-    at
 
 ## The table of `b`'s moves, stores and drops of places in a root that
 ## `tracked` admits. `dropped` counts each root's drop sites beyond its

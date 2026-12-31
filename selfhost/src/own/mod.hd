@@ -36,6 +36,7 @@ pub use self.{
     moves,
     nested_takes,
     moves_cases,
+    open_drop,
     origins,
     overwrites,
     parts,

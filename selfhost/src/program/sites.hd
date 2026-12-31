@@ -10,7 +10,6 @@ use std.testing.{assert, assert_equal}
 use pkg.own.cx.OwnCx
 use pkg.program.effects.effects
 use pkg.program.owning.{Job, Owning, own_types, owning}
-use pkg.program.test_items.{Decl, Left, build_over, items}
 use pkg.tir.body.{Body, CHOICE_BOUND, Callee, L_PARAM, READ_COPY, is_const, word}
 use pkg.tir.tag.{AWAIT, CALL, CALL_VALUE}
 use pkg.tir.builder.{TirBuilder, builder}
@@ -77,6 +76,8 @@ fn calls(b: &Body) -> List[(usize, Callee)]:
     out
 
 tests:
+    use pkg.program.test_items.{Decl, Left, build_over, items}
+
     fn given(b: &mut TirBuilder, ty: u32) -> u32:
         at := b.local(ty, 0, L_PARAM, 0)
         b.get(at, READ_COPY, ty, 0)

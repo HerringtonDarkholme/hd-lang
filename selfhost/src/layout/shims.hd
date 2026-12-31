@@ -23,7 +23,7 @@
 use std.ops.FnMut
 use pkg.emit.layout.Cx
 use pkg.layout.facts.{in_place_parts, newtype_layers}
-use pkg.own.elaborate.{Parts, cell_drop}
+use pkg.own.open_drop.{Parts, cell_drop}
 use pkg.tir.body.{
     Body,
     L_PARAM,
