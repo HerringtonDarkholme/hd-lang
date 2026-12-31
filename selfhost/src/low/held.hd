@@ -35,6 +35,7 @@ pub struct Guard:
     pub parent: usize?
     pub discr: Discr
     pub variant: u32
+    pub variants: usize
 
 ## The objects that a parameter's local references name, which the frame counts: a
 ## place for each value that is one, which holds 0 while it names none.
@@ -222,8 +223,8 @@ fn objects(
         if leaf.counted:
             continue
         let parent: usize? = .None
-        for (discr, variant, _) in &leaf.guards:
-            g := Guard { parent, discr: discr.clone(), variant: u32(variant) }
+        for (discr, variant, variants) in &leaf.guards:
+            g := Guard { parent, discr: discr.clone(), variant: u32(variant), variants }
             match guard_at.get(&g).copied():
                 .Some(k) => parent = .Some(k)
                 .None =>
