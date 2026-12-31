@@ -32,7 +32,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Late frames (`sinkvalues`, `lateframe`) | `late`, `deadphi` | `late`, `deadphi` |
 | %rbp for values (`freefp`) | `press` | - x86-64's alone |
 | Paths without a call (`splitpaths`) | `split` | `split` |
-| Weights: the order of blocks (`hdlayout`, `chains`) | `cold`, `late`, `orient` | `cold`, `bitops`, `orient` |
+| The order of blocks, by weights or guesses (`hdlayout`) | `layout`, `cold`, `late`, `orient` | `layout`, `cold`, `bitops`, `orient` |
 | Weights: guessed ones (`fillfreq`) | `arms`, `heap`, `lea` | `again` |
 | Weights: a section for what seldom runs (`codecold`) | `cold` | `cold` |
 | Tail calls (`tailcall`) | - a mark of the words alone: `crates/hd_engine/tests/tail_calls.rs` | the same |

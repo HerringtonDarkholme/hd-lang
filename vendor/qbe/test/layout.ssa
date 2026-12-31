@@ -89,10 +89,38 @@ function w $pair(l %p, w %n) {
 	ret 1000
 }
 
+# the sum of what passes two tests: the block that adds goes on to the head
+export
+function l $kept(l %p, w %n, l %x) {
+@start
+@head
+	%i =w phi @start 0, @one %i1, @two %i1, @add %i1
+	%s =l phi @start 0, @one %s, @two %s, @add %s1
+	%c =w cultw %i, %n
+	jnz %c, @one, @end
+@one
+	%o =l extuw %i
+	%m =l mul %o, 8
+	%q =l add %p, %m
+	%v =l loadl %q
+	%i1 =w add %i, 1
+	%w =l and %v, 3
+	jnz %w, @two, @head
+@two
+	%d =w csltl %v, %x
+	jnz %d, @add, @head
+@add
+	%s1 =l add %s, %v
+	jmp @head
+@end
+	ret %s
+}
+
 # >>> driver
 # #include <assert.h>
 # extern unsigned find(unsigned char *, unsigned, unsigned);
 # extern unsigned most(unsigned char *, unsigned), pair(unsigned char *, unsigned);
+# extern long kept(long *, unsigned, long);
 # #if defined(OBJ) && defined(__x86_64__)
 # /* the jumps that are always taken, and the padding, in the innermost loop of f:
 #  * from where the last short branch back goes to, up to that branch */
@@ -113,11 +141,13 @@ function w $pair(l %p, w %n) {
 # #endif
 # int main(void) {
 # 	unsigned char d[] = {4, 9, 1, 7, 5, 9, 2, 8};
+# 	long v[] = {4, 7, 9, 2, -3, 90};
 # 	assert(find(d, 8, 7) == 3 && find(d, 8, 4) == 0 && find(d, 8, 3) == 1000);
 # 	assert(find(d, 0, 4) == 1000);
 # 	assert(most(d, 0) == 0 && most(d, 5) == 26);
 # 	assert(most(d, 9) == 26 * 64 + 4);
 # 	assert(pair(d, 8) == 5 * 16 + 1 && pair(d, 5) == 1000 && pair(d, 0) == 1000);
+# 	assert(kept(v, 6, 50) == 7 + 9 + 2 - 3 && kept(v, 0, 50) == 0);
 # #if defined(OBJ) && defined(__x86_64__)
 # 	unsigned char *f[] = {(void *)find, (void *)most, (void *)pair};
 # 	for (int k=0; k<3; k++)
@@ -125,4 +155,20 @@ function w $pair(l %p, w %n) {
 # #endif
 # 	return 0;
 # }
+# <<<
+# >>> code amd64
+# kept 1 ^jmp
+# kept 0 ; add [^;]*; [^;]*nop
+# <<<
+# >>> code arm64
+# kept 1 ^b [^.]
+# kept 0 ; add [^;]*; nop
+# <<<
+#
+# with these weights its loop seldom runs twice, so the way into it has no jump
+# >>> code amd64 40
+# kept 0 ; xor [^;]*; jmp
+# <<<
+# >>> code arm64 40
+# kept 0 ; mov [wx][0-9]+, #0x0[^;]*; b [0-9a-f]
 # <<<

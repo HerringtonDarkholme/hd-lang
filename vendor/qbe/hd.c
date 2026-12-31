@@ -2979,9 +2979,10 @@ lateframe(Fn *fn)
  * would bite its tail, and one of the loop's jumps has to stay. That is the one
  * where the least is lost: a block that can go on to a way out of the loop
  * instead loses little, so a loop's test is at its end, whether or not there
- * are other ways out. LLVM's rotateLoopWithProfile() tries each place in the
- * loop; here a chain remembers its best one, so that all is linear but for
- * sorting the edges. */
+ * are other ways out; and the way into the loop can go on to its first block,
+ * which counts if the loop runs few times. LLVM's rotateLoopWithProfile() and
+ * findBestLoopTop() weigh the same. A chain is looked over once for each loop
+ * that it closes, as fillloop() does it. */
 enum { Cold = 1, Head = 2 };
 
 typedef struct Edge Edge;
@@ -2993,10 +2994,8 @@ struct Edge {
 };
 
 struct Chain {
-	uint end;   /* at both ends of a chain, the other one */
-	uint next;  /* the block after this one, or the number of blocks */
-	uint open;  /* at a head: the block to end with if the chain is a ring, */
-	float loss; /* and what is lost by that */
+	uint end;  /* at both ends of a chain, the other one */
+	uint next; /* the block after this one, or the number of blocks */
 };
 
 /* the most first, and else in the order of the blocks */
@@ -3074,32 +3073,56 @@ runs(Fn *fn)
 	}
 }
 
-/* What is saved if s comes right after b, as far as it can: to save a jump
- * counts for more than to have a branch go on instead of being taken. */
+/* What is saved if s comes right after b and not elsewhere, as far as it can. A
+ * jump costs more than a branch that is taken, and that more than one that goes
+ * on. A branch with none of its ways behind it needs a jump for one of them,
+ * the one that runs less. */
 static float
 saved(float *run, char *st, Blk *b, Blk *s)
 {
 	Blk *o;
+	float f, g;
 
 	if (s->id == 0 || s == b || (st[s->id] ^ st[b->id]) & Cold)
 		return 0;
 	o = b->s1 == s ? b->s2 : b->s1;
-	return edgefreq(run, b, s, o) * (o ? 1 : 1.5f);
+	f = edgefreq(run, b, s, o);
+	g = run[b->id] - f;
+	return o && g < f ? f + g / 2 : 1.5f * f;
 }
 
-/* what is lost if s does not come right after b, in a chain that starts with
- * head: b can have its other successor there, if that starts another chain */
-static float
-loss(float *run, char *st, Blk *b, Blk *s, uint head)
+/* Does b, which goes on to s, enter a loop there? Else it can be in it.
+ * requires rpo and fillloop() */
+static int
+enters(Blk *b, Blk *s)
 {
-	Blk *o;
-	float w;
+	return s->visit == s->id && b->id < s->id;
+}
+
+/* What is lost if s does not come right after b in a ring that starts with
+ * head: b can have its other way there, and s the way into the loop, if they
+ * are at an end of another chain. */
+static float
+loss(Fn *fn, Chain *ch, float *run, char *st, Blk *b, Blk *s, uint head)
+{
+	Blk *o, *p;
+	float w, w1, in;
+	uint n;
 
 	o = b->s1 == s ? b->s2 : b->s1;
 	w = saved(run, st, b, s);
 	if (o && o->id != head && st[o->id] & Head)
 		w -= saved(run, st, b, o);
-	return w;
+	in = 0;
+	for (n=0; n<s->npred; n++) {
+		p = s->pred[n];
+		if (ch[p->id].next == fn->nblk && enters(p, s)) {
+			w1 = saved(run, st, p, s);
+			if (w1 > in)
+				in = w1;
+		}
+	}
+	return w - in;
 }
 
 /* puts the chain that starts with e->to behind the one that ends with e->from;
@@ -3107,60 +3130,50 @@ loss(float *run, char *st, Blk *b, Blk *s, uint head)
 static void
 joinchains(Fn *fn, Chain *ch, float *run, char *st, Edge *e)
 {
-	Chain *c;
 	float w, w1;
-	uint k, m;
+	uint k, m, n, end;
 
 	if (ch[e->from].next != fn->nblk || !(st[e->to] & Head))
 		return;
-	w = loss(run, st, fn->rpo[e->from], fn->rpo[e->to], e->to);
 	k = ch[e->from].end;
-	c = &ch[e->to];
-	if (k != e->to) {
-		m = c->end;
-		if (w < ch[k].loss) {
-			ch[k].loss = w;
-			ch[k].open = e->from;
+	end = ch[e->to].end;
+	if (k == e->to) {
+		w = loss(fn, ch, run, st, fn->rpo[e->from], fn->rpo[k], k);
+		end = e->from;
+		for (m=k; m!=e->from; m=n) {
+			n = ch[m].next;
+			w1 = loss(fn, ch, run, st, fn->rpo[m], fn->rpo[n], k);
+			if (w1 < w) {
+				w = w1;
+				end = m;
+			}
 		}
-		if (c->loss < ch[k].loss) {
-			ch[k].loss = c->loss;
-			ch[k].open = c->open;
-		}
-	} else {
-		/* what b could go on to when it was put there may be taken */
-		m = c->open;
-		k = ch[m].next;
-		w1 = loss(run, st, fn->rpo[m], fn->rpo[k], e->to);
-		if (w1 >= w)
+		if (end == e->from)
 			return;
-		ch[m].next = fn->nblk;
+		k = ch[end].next;
+		ch[end].next = fn->nblk;
 		st[k] |= Head;
-		ch[k].loss = w;
-		ch[k].open = e->from;
 	}
 	ch[e->from].next = e->to;
 	st[e->to] &= ~Head;
-	ch[k].end = m;
-	ch[m].end = k;
+	ch[k].end = end;
+	ch[end].end = k;
 }
 
 /* Marks the blocks of o, the hot ones in their order, that begin a loop there:
  * those that code below jumps back to, but not where only code that seldom runs
- * comes back, or where the code above often goes on, and would run the padding.
- * LLVM's MachineBlockAlignment has the same rule, with a fifth. */
+ * comes back, or where the block above is in the loop and goes on to this one:
+ * it would run the padding each time. */
 static void
 markloops(Blk **o, uint hot, float *run, uint *place)
 {
 	Blk *b, *p;
-	float w;
 	uint m, k;
 
 	for (m=1; m<hot; m++) {
 		b = o[m];
 		p = o[m-1];
-		w = p->s1 != b && p->s2 != b ? 0
-			: edgefreq(run, p, b, p->s1 == b ? p->s2 : p->s1);
-		if (4 * w > run[b->id])
+		if ((p->s1 == b || p->s2 == b) && !enters(p, b))
 			continue;
 		for (k=0; k<b->npred; k++)
 			if (place[b->pred[k]->id] >= m
@@ -3194,7 +3207,7 @@ hdlayout(Fn *fn)
 	for (m=0; m<n; m++) {
 		run[m] = fn->rpo[m]->freq;
 		st[m] |= Head;
-		ch[m] = (Chain){.end = m, .next = n, .open = n, .loss = FLT_MAX};
+		ch[m] = (Chain){.end = m, .next = n};
 	}
 	ne = 0;
 	for (m=0; m<n; m++) {

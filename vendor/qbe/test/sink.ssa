@@ -168,7 +168,7 @@ function l $reduce(l %p, l %n, l %seed) {
 # <<<
 
 # >>> code amd64
-# reduce 1 ; jb [^;]*; .*; shr
+# reduce 1 ; jb [^;]*; (.*; )?shr
 # <<<
 
 # >>> code arm64
