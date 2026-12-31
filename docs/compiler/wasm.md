@@ -510,7 +510,12 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   `call_indirect` through the entry's index. Release glues come first,
   in the order the bodies name them, so the descriptor word's 16-bit glue
   field (§23.4) holds any glue's slot; vtables, closures and cold helpers
-  follow, with no limit but Wasm's.
+  follow, with no limit but Wasm's. In a native program the table lies at a
+  fixed offset from the heap, eight bytes an entry, and a call through it
+  loads the code's address and compares neither the index nor the type: only
+  the link gives an index out, by the type of what holds it (`TYPED` in
+  `selfhost/src/low/program.hd`). A checked build, a REPL session and a Wasm
+  file that the native engine runs keep both comparisons.
 - **A closure** is one address: a counted closure object holding its
   code's table slot at offset 0 and the captures inline after it, or the
   code's static object (count 0) when nothing is captured; each closure
