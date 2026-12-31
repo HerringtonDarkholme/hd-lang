@@ -52,6 +52,7 @@ use pkg.low.program.{
     TABLE,
     TABLES,
     TEXT,
+    TYPED,
     VARIABLE,
     WIDE,
     making,
@@ -184,7 +185,7 @@ impl Bodies:
 
     ## The whole program, whose functions are all added: `imports` is what it has
     ## from the outside, and `data` the variable with the place of a later module's
-    ## data.
+    ## data. In a `checked` build each call looks at what the table has.
     pub fn program(
         self,
         s: &Settled,
@@ -192,6 +193,7 @@ impl Bodies:
         data: u32?,
         threads: bool,
         memory64: bool,
+        checked: bool,
     ) -> Result[List[u8], string]:
         let mut out = self
         n := &s.numbers
@@ -212,9 +214,7 @@ impl Bodies:
             out.import(of)
         out.to.row(FUNCTIONS, &n.functions.slice(s.imports.len(), n.functions.len()))
         match s.table:
-            .Some((length, fixed)) =>
-                most := if fixed: length else: 0
-                out.to.row(TABLES, &[if fixed: BOUNDED else: 0, length, 0, most, 0])
+            .Some((length, fixed)) => out.to.row(TABLES, &table_row(length, fixed, checked))
             .None => pass
         # The heap and the exchange buffer, which a later module has from the first.
         if data.is_none():
@@ -265,6 +265,13 @@ impl Bodies:
             self.to.row(DATA, &row)
         for (from, to) in segments:
             _ := self.to.bytes(BYTES, bytes, from, to)
+
+# The row of the program's own table, which is `fixed` in a program that no later
+# module makes longer.
+fn table_row(length: u32, fixed: bool, checked: bool) -> List[u32]:
+    if !fixed:
+        return [0, length, 0, 0, 0]
+    [BOUNDED | (if checked: 0 else: TYPED), length, 0, length, 0]
 
 # The rows of the static data in `segments`, whose bytes come one after the other.
 fn data_rows(
@@ -351,6 +358,11 @@ pub fn changed(
 
 tests:
     use std.testing.assert_equal
+
+    it("calls look into the table of a session and of a checked build"):
+        assert_equal(table_row(3, true, false), [BOUNDED | TYPED, 3, 0, 3, 0])
+        assert_equal(table_row(3, true, true), [BOUNDED, 3, 0, 3, 0])
+        assert_equal(table_row(3, false, false), [0, 3, 0, 0, 0])
 
     # A program of three functions, of which the second names nothing, and its data.
     fn whole(

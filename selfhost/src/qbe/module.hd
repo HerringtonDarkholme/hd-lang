@@ -37,6 +37,7 @@ use pkg.low.program.{
     TABLES,
     Program,
     TEXT,
+    TYPED,
     WIDE,
     number_of,
     program_at,
@@ -53,6 +54,8 @@ pub struct Signature:
 pub struct Table:
     ## Its length if it keeps it.
     pub fixed: u32?
+    ## Whether only typed code calls through it ([`TYPED`]).
+    pub typed: bool
 
 pub struct Global:
     pub ty: u8
@@ -173,12 +176,13 @@ pub fn read_module(r: &mut Bytes) -> Module:
         bodies.push(Code { from, to, place, names: own })
     let mut tables: List[Table] = []
     for k in 0..table(r, of, TABLES, LIMITS_ROW):
-        bounded := word(r) & BOUNDED != 0
+        flags := word(r)
+        bounded := flags & BOUNDED != 0
         let (least, most) = (r.fixed(8), r.fixed(8))
         # Nobody makes one longer that is as long as it may be.
         kept := (bounded && least == most) || k >= imported[usize(TABLE)]
         let fixed: u32? = if kept && least < 1 << 31: .Some(u32(least)) else: .None
-        tables.push(Table { fixed })
+        tables.push(Table { fixed, typed: flags & TYPED != 0 })
     let mut memories: List[bool] = []
     for _ in 0..table(r, of, MEMORIES, LIMITS_ROW):
         memories.push(word(r) & WIDE != 0)
@@ -242,7 +246,7 @@ tests:
         of.row(CODES, &[2, 3, 77, NONE])
         # An import that may grow, one that its owner may lengthen, and one of
         # the program's alone.
-        for flags in [0u32, 0, 0]:
+        for flags in [0u32, 0, TYPED]:
             of.row(TABLES, &[flags, 3, 0, 0, 0])
         of.row(EXPORTS, &[0, 0, TABLE, 1])
         of.row(MEMORIES, &[WIDE, 1, 0, 0, 0])
@@ -262,6 +266,7 @@ tests:
         assert_equal((code.to - code.from, code.place), (3, 77))
         fixed := [for table in &module.tables => table.fixed]
         assert_equal(fixed, [.None, .None, .Some(3)])
+        assert_equal([for table in &module.tables => table.typed], [false, false, true])
         assert_equal(module.memories, [true])
         assert_equal(module.globals[0].value, .Some(-2))
         assert(module.globals[1].value.is_none())

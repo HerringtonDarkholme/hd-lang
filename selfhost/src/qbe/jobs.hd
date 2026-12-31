@@ -28,6 +28,7 @@ use pkg.qbe.code.function
 use pkg.qbe.func.{Env, Func, new_func}
 use pkg.qbe.glue.glue
 use pkg.qbe.layout.layout_of
+use pkg.qbe.ops
 use pkg.qbe.uses.uses_of
 use pkg.qbe.module.read_module
 pub use pkg.qbe.wasm.{bytes_of, program_of}
@@ -92,6 +93,7 @@ impl Open:
 tests:
     use pkg.low.func.Func as Code
     use pkg.low.program.{
+        BOUNDED,
         CODE,
         CODES,
         FUNCTION,
@@ -99,8 +101,11 @@ tests:
         NUMBER,
         REFERS,
         REFER_ROW,
+        SIGNATURE,
         SIGNATURES,
+        TABLES,
         TEXT,
+        TYPED,
         making,
     }
     use pkg.qbe.il.I32
@@ -204,6 +209,41 @@ tests:
         answer := two(calls(true), five()).unwrap()
         # Two symbols and no body.
         assert_equal(last(&answer, 4), [2, 0, 0, 1])
+
+    # The answer for a function that calls the one whose number it is given, in a
+    # program whose table has these flags.
+    fn by_number(flags: u32) -> List[u8]:
+        let mut f = Code { params: [.I32], results: [.I32] }
+        _ := f.block()
+        to := f.add(.Param, .Some(.I32), &[])
+        given := f.add(.CallValue, .Some(.I32), &[to], imm=0)
+        _ := f.add(.Return, .None, &[given])
+        let mut of = making()
+        _ := of.bytes(TEXT, &[I32, I32], 0, 2)
+        of.row(SIGNATURES, &[0, 1, 1, 9])
+        of.row(SIGNATURES, &[1, 0, 1, 8])
+        code := closed(&f, 0)
+        of.row(FUNCTIONS, &[0])
+        at := of.bytes(CODE, &code, 0, code.len())
+        of.row(CODES, &[at, u32(code.len()), 0, 1])
+        of.row(REFERS, &[SIGNATURE, 1, 0])
+        of.row(TABLES, &[BOUNDED | flags, 1, 0, 1, 0])
+        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        job.extend(of.done())
+        open(job).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0]).unwrap()
+
+    # How many of the operation `op` are in an answer for one function.
+    fn count(answer: &List[u8], op: u32) -> usize:
+        # The word that starts one with a result has this bit, and the operation in
+        # its low ones.
+        words := last(answer, answer.len() / 4)
+        [for w in &words if *w & (1 << 19) != 0 && *w & 0x3FF == op => 1].len()
+
+    it("only a call through a table that may hold anything looks what is there"):
+        for (flags, loads, looks) in [(0u32, 3usize, 3usize), (TYPED, 1, 0)]:
+            answer := by_number(flags)
+            assert_equal(count(&answer, ops.LOAD), loads)
+            assert_equal(count(&answer, ops.CUGEW) + count(&answer, ops.CNEW), looks)
 
     it("names an instruction that has no translation"):
         # ref.null func, drop
