@@ -149,8 +149,9 @@ fn entry(at: Build) -> String {
 /// selects (`cli.test.filter`).
 fn tests(filter: Option<String>) -> hd_driver::Goal {
     hd_driver::Goal::Tests {
-        module: None,
+        modules: None,
         filter,
+        link: true,
     }
 }
 
@@ -354,6 +355,54 @@ mod tests {
                     "case {n}"
                 );
             }
+        }
+    }
+
+    /// A stage case's build takes std's units from the store and emits only
+    /// its own, and prepares only its own bodies for the `own` view.
+    #[test]
+    fn a_case_emits_only_its_own_units() {
+        let program = |n: usize| {
+            let text = include_str!("programs/stored_std.hd").replace("42", &n.to_string());
+            Program::new(&text).expect("a case")
+        };
+        for at in [false, true].map(|release| Build {
+            release,
+            ..Build::default()
+        }) {
+            make(Goal::Emit, &program(500), at);
+            let built = make(Goal::Emit, &program(501), at);
+            let counted = &built.counters;
+            assert!(counted.units_reused > 0);
+            let emitted = &counted.units_emitted;
+            assert!(
+                emitted.iter().all(|unit| unit.contains("app")),
+                "{emitted:?}"
+            );
+            let shown = &built.own_text;
+            assert!(
+                shown.keys().all(|name| name.starts_with("app/")),
+                "{shown:?}"
+            );
+        }
+    }
+
+    /// The `own` view of a body is the same whether the build made the body or
+    /// took it from the store: here a generic local function, which is shown
+    /// apart from its item.
+    #[test]
+    fn a_stored_body_is_shown_as_a_made_one() {
+        let program = Program::new(include_str!("programs/generic_local.hd")).expect("a case");
+        let shown = |built: &hd_driver::Output| format!("{:?}", built.own_text);
+        for at in [false, true].map(|release| Build {
+            release,
+            ..Build::default()
+        }) {
+            let made = make(Goal::Emit, &program, at);
+            let stored = make(Goal::Emit, &program, at);
+            assert!(stored.counters.hit("owned") > made.counters.hit("owned"));
+            assert!(made.own_text.keys().any(|name| name.contains('#')));
+            assert_eq!(shown(&made), shown(&stored));
         }
     }
 }

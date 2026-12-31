@@ -4,6 +4,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "release_value[Pair]" (func $"release_value[Pair]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
@@ -115,7 +116,7 @@
     i32.load $heap
     call_indirect $table0 (param i32) (result i32 i32)
     local.get $g.0
-    call $rt:release_ref
+    call $rt:release_known
   )
   (func $"impl Greet for User.greet" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 40 |         self.name

@@ -19,6 +19,7 @@ use pkg.qbe.layout.{
     MISALIGNED,
     NOTIFY,
     TABLE_BOUNDS,
+    TYPED_ENTRY,
     WAIT,
 }
 use pkg.qbe.rows
@@ -364,9 +365,23 @@ fn call_through(f: &mut Func, ty: usize, table: usize, tail: bool) -> void:
     index := f.pop().arg
     call_at(f, index, table, f.env.module.types[ty], tail)
 
-## Calls the function at `index` of a table with the arguments on the stack, if it
-## is of the type `of`.
-pub fn call_at(f: &mut Func, index: Arg, table: usize, of: *Signature, tail: bool) -> void:
+## Calls the function whose number in the first table is the value `index`, which
+## typed code has for one of the type `of`, with the arguments on the stack.
+pub fn call_value(f: &mut Func, index: Arg, of: *Signature, tail: bool) -> void:
+    if !f.env.module.tables[0].typed:
+        return call_at(f, index, 0, of, tail)
+    wide := f.one(I64, ops.EXTUW, index)
+    more := f.two(I64, ops.SHL, wide, .Const(i64(TYPED_ENTRY.trailing_zeros())))
+    # The heap comes last: where the table starts would be a value that a loop
+    # keeps in a register, though a load on x86-64 adds it for nothing.
+    offset := f.two(I64, ops.ADD, more, .Const(f.env.layout.tables[0]))
+    entry := f.two(I64, ops.ADD, f.heap, offset)
+    callee := f.load(I64, ops.LOAD, entry)
+    made(f, callee, of, tail)
+
+# Calls the function at `index` of a table with the arguments on the stack, if it
+# is of the type `of`.
+fn call_at(f: &mut Func, index: Arg, table: usize, of: *Signature, tail: bool) -> void:
     place := f.env.layout.tables[table]
     let length: Arg = match f.env.module.tables[table].fixed:
         .Some(length) => .Const(i64(length))

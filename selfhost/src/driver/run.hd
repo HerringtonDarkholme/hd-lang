@@ -171,8 +171,9 @@ pub struct DriverReq:
     pub goal_debug: string = ""
     pub about_goal_desc: string = ""
     pub entry: string = ""
-    pub test_module: string? = .None
+    pub test_modules: List[string]? = .None
     pub test_filter: string? = .None
+    pub test_link: bool = true
     pub scenario_hold: (string, bool)? = .None
     pub fixture_modules: List[string] = []
     pub repl_input: u32 = 0
@@ -372,8 +373,9 @@ fn read_req(bytes: List[u8]) -> DriverReq?:
     goal_debug := r.str()
     about_goal_desc := r.str()
     let mut entry = ""
-    let mut test_module: string? = .None
+    let mut test_modules: List[string]? = .None
     let mut test_filter: string? = .None
+    let mut test_link = true
     let mut scenario_hold: (string, bool)? = .None
     let mut fixture_modules: List[string] = []
     let mut repl_input: u32 = 0
@@ -383,8 +385,9 @@ fn read_req(bytes: List[u8]) -> DriverReq?:
     if goal_kind == REQ_GOAL_PROGRAM:
         entry = r.str()
     else if goal_kind == REQ_GOAL_TESTS:
-        test_module = read_opt_str(&mut r)
+        test_modules = if r.u8() != 0: .Some([for _ in 0..r.count() => r.str()]) else: .None
         test_filter = read_opt_str(&mut r)
+        test_link = r.u8() != 0
     else if goal_kind == REQ_GOAL_SCENARIO:
         entry = r.str()
         if r.u8() != 0:
@@ -447,8 +450,9 @@ fn read_req(bytes: List[u8]) -> DriverReq?:
             goal_debug,
             about_goal_desc,
             entry,
-            test_module,
+            test_modules,
             test_filter,
+            test_link,
             scenario_hold,
             fixture_modules,
             repl_input,
@@ -609,8 +613,11 @@ fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
     if req.order == 2:
         w.u64(req.order_seed)
     if req.goal_kind == REQ_GOAL_TESTS:
-        write_opt_str(&mut w, req.test_module)
+        w.u8(if req.test_modules.is_some(): 1 else: 0)
+        for modules in req.test_modules.as_ref():
+            write_strs(&mut w, modules)
         write_opt_str(&mut w, req.test_filter)
+        w.u8(if req.test_link: 1 else: 0)
     if req.has(F_HAS_GRANTS):
         for keys in &req.grants:
             write_strs(&mut w, keys)
@@ -998,7 +1005,7 @@ fn encode_build_request(
     open_world := has_session || req.goal_kind == REQ_GOAL_REPL_INPUT
     joined_repl := req.joined_repl()
     audits := req.has(F_REPORT) && !fixture && !has_session && !joined_repl
-    allow_stores_units := !has_session && !fixture && req.package != "std"
+    allow_stores_units := !has_session && req.package != "std"
     let mut bits: u8 = 0
     if stored_link:
         bits |= 1

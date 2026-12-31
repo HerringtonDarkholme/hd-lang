@@ -309,6 +309,7 @@ rt:new
 rt:panic#11
 rt:alloc_class/4
 rt:alloc_class/6
+rt:entry_poll
 rt:alloc_class/14
 rt:free_class_loaded
 rt:memory_copy/0/0

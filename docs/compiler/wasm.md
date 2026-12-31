@@ -510,7 +510,12 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   `call_indirect` through the entry's index. Release glues come first,
   in the order the bodies name them, so the descriptor word's 16-bit glue
   field (§23.4) holds any glue's slot; vtables, closures and cold helpers
-  follow, with no limit but Wasm's.
+  follow, with no limit but Wasm's. In a native program the table lies at a
+  fixed offset from the heap, eight bytes an entry, and a call through it
+  loads the code's address and compares neither the index nor the type: only
+  the link gives an index out, by the type of what holds it (`TYPED` in
+  `selfhost/src/low/program.hd`). A checked build, a REPL session and a Wasm
+  file that the native engine runs keep both comparisons.
 - **A closure** is one address: a counted closure object holding its
   code's table slot at offset 0 and the captures inline after it, or the
   code's static object (count 0) when nothing is captured; each closure
@@ -2272,7 +2277,7 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
 The backend avoids finding an object's block when its representation
 already supplies the payload start, eight bytes after its header.
 Interior pointers keep the page-table path: string slices, local
-references, and open values.
+references, and open trait values that no counted reference holds.
 
 - **Known counts.** The runtime's `retain_known` and `release_known`
   entries use `address - 8`. Null and static zero-count objects stay
@@ -2284,7 +2289,8 @@ references, and open values.
   suspension and collection headers, and collection buffers.
 - **Known starts.** `pkg.own.starts` marks the counts of strings and trait
   values that the body itself allocated. They take this path too, though
-  their type admits an interior address.
+  their type admits an interior address. The type of a `*dyn T` admits
+  none, so its counts need no such mark.
 - **Known leaves in shims.** A count shim marks each counted address
   whose type proves a payload start as known
   (`Address` of `pkg.layout.shims`), so the shims of struct
@@ -2296,7 +2302,11 @@ references, and open values.
   kind, `TyData::Ref { counted, .. }`, through every stage to this
   backend, whose `layout::kind` reads it as `Kind::Ref { whole }`. A thin
   counted reference is null or a payload start in every build, so it
-  counts through the known path. A local reference may point
+  counts through the known path. So does the data address of a `*dyn T` or
+  `*mut dyn T`: a counted reference became it, or a new object, a frame
+  object with its zero count word, or null for a type with no values, as
+  the pointer in a Rust `Rc<dyn T>` is one to the start of its allocation.
+  A local reference may point
   inside an object (a field, an element), so a local `&T` value keeps
   the page-table path. The checker keeps a counted reference whole
   (`selfhost/src/check`):
@@ -3262,9 +3272,8 @@ stored emits nothing and starts no other instance.
   change (`Edits`, `wasm_opt/stored.hd`) and on no other. LLVM's ThinLTO
   splits its passes the same way: it simplifies a module before it writes
   the summary and the bitcode that every link starts from.
-- **What stays in Rust**: what an
-  instance reads of other bodies, such as whose loan its result carries, which
-  its unit's key records.
+- **What an instance reads of other bodies**, such as whose loan its result
+  carries, is in its unit's key.
 
 The stage computes the range test of a checked operation with a constant
 in saturating 64-bit arithmetic. That loses nothing against exact

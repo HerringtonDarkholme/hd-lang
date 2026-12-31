@@ -2,10 +2,9 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $promoted (param $x i64) (result i64) (local $t0 i32)
@@ -171,11 +170,15 @@
       i64.store $heap
       local.get $fallback.1
       local.get $fallback.0
-      global.get $heap_floor
-      i32.ge_u
       if
         local.get $fallback.0
-        call $rt:release_ref
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        if
+          local.get $fallback.0
+          call $rt:release_known
+        end
       end
       i32.const 408 ;; &vtable[_]
       local.set $cond
@@ -192,11 +195,15 @@
     call $measure
     ;; 40 |     let m: *dyn Meter = if cond: box(Gauge { n: x }) else: fallback
     local.get $fallback.0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $fallback.0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $fallback.0
+        call $rt:release_known
+      end
     end
   )
 )

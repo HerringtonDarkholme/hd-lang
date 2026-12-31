@@ -6,6 +6,7 @@
   (import "fixture" "rt:drive" (func $rt:drive (param i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
@@ -15,7 +16,6 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "hd:rt/block" (func $hd:rt/block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -23,10 +23,10 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 18 funcref))
   (func $dynamic'1 (param $frame i32) (param $reader.0 i32) (param $reader.1 i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t8 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
@@ -280,11 +280,17 @@
             local.get $t1
             i32.load $heap
             local.tee $values.buffer.ptr
-            global.get $heap_floor
-            i32.ge_u
             if
               local.get $values.buffer.ptr
-              call $rt:release_ref
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              global.get $tracing
+              i32.or
+              if
+                local.get $values.buffer.ptr
+                call $rt:release_known
+              end
             end
             i32.const 0
             local.set $values.buffer.ptr
@@ -295,11 +301,17 @@
           local.get $t1
           i32.load $heap
           local.tee $reader.1
-          global.get $heap_floor
-          i32.ge_u
           if
             local.get $reader.1
-            call $rt:release_ref
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            global.get $tracing
+            i32.or
+            if
+              local.get $reader.1
+              call $rt:release_known
+            end
           end
           local.get $t1
           i32.const 0
@@ -449,11 +461,17 @@
       i32.load $heap offset=44
       local.set $t4
       local.tee $t5
-      global.get $heap_floor
-      i32.ge_u
       if
         local.get $t5
-        call $rt:release_ref
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        global.get $tracing
+        i32.or
+        if
+          local.get $t5
+          call $rt:release_known
+        end
       end
       local.get $t4
       if

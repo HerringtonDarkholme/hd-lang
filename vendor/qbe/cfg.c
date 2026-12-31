@@ -1,7 +1,14 @@
 #include "all.h"
 
+#ifdef QBE_COUNT_WORK
+THREAD uint64_t qbe_dom_work;
+#define DOM_WORK() (qbe_dom_work++)
+#else
+#define DOM_WORK() ((void)0)
+#endif
+
 Blk *
-newblk()
+newblk(void)
 {
 	static const Blk z = {.weight = -1};
 	Blk *b;
@@ -146,59 +153,299 @@ fillcfg(Fn *f)
 	fixphis(f);
 }
 
-/* for dominators computation, read
- * "A Simple, Fast Dominance Algorithm"
- * by K. Cooper, T. Harvey, and K. Kennedy.
- */
+/* Dominators by Lengauer and Tarjan (1979), "A Fast Algorithm for Finding
+ * Dominators in a Flowgraph", TOPLAS 1(1), balanced path-compression version,
+ * iterative (no native recursion): O((V + E) alpha(V)) worst-case time,
+ * O(V) scratch space. Also populates the dominator tree children list
+ * (dom/dlink), Euler-tour intervals (pre/post) for O(1) dom()/sdom(), and
+ * dominator-tree depth (depth). */
 
-static Blk *
-inter(Blk *b1, Blk *b2)
+typedef struct {
+	uint bid;
+	uint k;
+} DomDfs;
+
+static void
+lt_compress(uint v, uint *ancestor, uint *label, uint *semi, uint *stk)
 {
-	Blk *bt;
+	uint n, a, u, au;
 
-	if (b1 == 0)
-		return b2;
-	while (b1 != b2) {
-		if (b1->id < b2->id) {
-			bt = b1;
-			b1 = b2;
-			b2 = bt;
-		}
-		while (b1->id > b2->id) {
-			b1 = b1->idom;
-			assert(b1);
-		}
+	n = 0;
+	a = ancestor[v];
+	while (ancestor[a] != 0) {
+		DOM_WORK();
+		stk[n++] = v;
+		v = a;
+		a = ancestor[a];
 	}
-	return b1;
+	while (n > 0) {
+		DOM_WORK();
+		u = stk[--n];
+		au = ancestor[u];
+		if (semi[label[au]] < semi[label[u]])
+			label[u] = label[au];
+		ancestor[u] = ancestor[au];
+	}
 }
 
+static uint
+lt_eval(uint v, uint *ancestor, uint *label, uint *semi, uint *stk)
+{
+	DOM_WORK();
+	if (ancestor[v] == 0)
+		return label[v];
+	lt_compress(v, ancestor, label, semi, stk);
+	return semi[label[ancestor[v]]] >= semi[label[v]]
+		? label[v] : label[ancestor[v]];
+}
+
+static void
+lt_link(uint v, uint w, uint *ancestor, uint *label, uint *semi,
+	uint *size, uint *child)
+{
+	uint s, t;
+
+	s = w;
+	while (semi[label[w]] < semi[label[child[s]]]) {
+		if (size[s] + size[child[child[s]]] >= 2 * size[child[s]]) {
+			ancestor[child[s]] = s;
+			child[s] = child[child[s]];
+		} else {
+			size[child[s]] = size[s];
+			s = ancestor[s] = child[s];
+		}
+	}
+	label[s] = label[w];
+	size[v] += size[w];
+	if (size[v] < 2 * size[w]) {
+		t = s;
+		s = child[v];
+		child[v] = t;
+	}
+	while (s != 0) {
+		ancestor[s] = v;
+		s = child[s];
+	}
+}
+
+static void
+filldom_lt(Fn *fn)
+{
+	enum { DomSmall = 64 };
+	uint sbuf[12 * (DomSmall + 1)];
+	DomDfs sdfs[DomSmall];
+	uint *buf, *dfn, *vertex, *parent, *semi, *label, *ancestor;
+	uint *size, *child, *bucket, *bnext, *domnum, *stk;
+	DomDfs *dfs;
+	Blk *b, *s;
+	uint nblk, stride, ndfs, nd, i, p, w, v, u, pw;
+
+	nblk = fn->nblk;
+	for (b=fn->start; b; b=b->link)
+		b->idom = 0;
+
+	stride = nblk + 1;
+	if (nblk <= DomSmall) {
+		buf = sbuf;
+		dfs = sdfs;
+	} else {
+		buf = malloc(12 * (size_t)stride * sizeof buf[0]);
+		dfs = malloc((size_t)nblk * sizeof dfs[0]);
+		if (!buf || !dfs)
+			die("filldom, out of memory");
+	}
+	dfn      = buf + 0 * stride;
+	vertex   = buf + 1 * stride;
+	parent   = buf + 2 * stride;
+	semi     = buf + 3 * stride;
+	label    = buf + 4 * stride;
+	ancestor = buf + 5 * stride;
+	size     = buf + 6 * stride;
+	child    = buf + 7 * stride;
+	bucket   = buf + 8 * stride;
+	bnext    = buf + 9 * stride;
+	domnum   = buf + 10 * stride;
+	stk      = buf + 11 * stride;
+
+	memset(dfn, 0, (size_t)nblk * sizeof dfn[0]);
+
+	/* Step 1: iterative DFS preorder numbering from fn->start (id == 0). */
+	dfn[0] = 1;
+	vertex[1] = 0;
+	parent[1] = 0;
+	ndfs = 1;
+	dfs[0] = (DomDfs){0, 0};
+	nd = 1;
+	while (nd > 0) {
+		DomDfs *fr = &dfs[nd - 1];
+		b = fn->rpo[fr->bid];
+		s = 0;
+		if (fr->k == 0) {
+			s = b->s1;
+			fr->k = 1;
+		} else if (fr->k == 1) {
+			s = b->s2;
+			fr->k = 2;
+		} else if (b->jmp.type == Jjtbl && fr->k - 2 < b->njtbl) {
+			s = b->jtbl[fr->k - 2];
+			fr->k++;
+		} else {
+			nd--;
+			continue;
+		}
+		if (s && !dfn[s->id]) {
+			w = ++ndfs;
+			dfn[s->id] = w;
+			vertex[w] = s->id;
+			parent[w] = dfn[b->id];
+			dfs[nd++] = (DomDfs){s->id, 0};
+		}
+	}
+	assert(ndfs == nblk);
+
+	semi[0] = 0;
+	label[0] = 0;
+	ancestor[0] = 0;
+	size[0] = 0;
+	child[0] = 0;
+	bucket[0] = 0;
+	for (i=1; i<=ndfs; i++) {
+		semi[i] = i;
+		label[i] = i;
+		ancestor[i] = 0;
+		size[i] = 1;
+		child[i] = 0;
+		bucket[i] = 0;
+		bnext[i] = 0;
+		domnum[i] = 0;
+	}
+
+	/* Steps 2 & 3: semidominators and implicit immediate dominators. */
+	for (i=ndfs; i>=2; i--) {
+		w = i;
+		b = fn->rpo[vertex[w]];
+		for (p=0; p<b->npred; p++) {
+			v = dfn[b->pred[p]->id];
+			if (!v)
+				continue;
+			u = lt_eval(v, ancestor, label, semi, stk);
+			if (semi[u] < semi[w])
+				semi[w] = semi[u];
+		}
+		bnext[w] = bucket[semi[w]];
+		bucket[semi[w]] = w;
+		pw = parent[w];
+		lt_link(pw, w, ancestor, label, semi, size, child);
+		while (bucket[pw] != 0) {
+			v = bucket[pw];
+			bucket[pw] = bnext[v];
+			u = lt_eval(v, ancestor, label, semi, stk);
+			domnum[v] = semi[u] < semi[v] ? u : pw;
+		}
+	}
+
+	/* Step 4: explicit immediate dominators. */
+	domnum[1] = 0;
+	for (i=2; i<=ndfs; i++) {
+		if (domnum[i] != semi[i])
+			domnum[i] = domnum[domnum[i]];
+		fn->rpo[vertex[i]]->idom = fn->rpo[vertex[domnum[i]]];
+	}
+
+	if (nblk > DomSmall) {
+		free(buf);
+		free(dfs);
+	}
+}
+
+/* Bounded Cooper-Harvey-Kennedy fast path (at most 4 passes and 4*nblk
+ * intersect hops = O(V + E)) that falls back to balanced iterative
+ * Lengauer-Tarjan (O((V + E) alpha(V))) whenever the CFG has deep merges
+ * or slow convergence. On acyclic CFGs (no back-edges in RPO), one pass
+ * is exact. */
 void
 filldom(Fn *fn)
 {
-	Blk *b, *d;
-	int ch;
-	uint n, p;
+	Blk *b, *d, *b1, *b2, *bt;
+	uint nblk, n, p, budget, pass;
+	int ch, has_back, fallback;
+	int depth;
 
 	for (b=fn->start; b; b=b->link) {
 		b->idom = 0;
 		b->dom = 0;
 		b->dlink = 0;
 	}
-	do {
+	nblk = fn->nblk;
+	if (!fn->start || nblk == 0)
+		return;
+	if (nblk == 1) {
+		fn->start->pre = 0;
+		fn->start->post = 1;
+		fn->start->depth = 0;
+		return;
+	}
+
+	budget = 4 * nblk;
+	has_back = 0;
+	fallback = 0;
+	for (pass=0; pass<4; pass++) {
 		ch = 0;
-		for (n=1; n<fn->nblk; n++) {
+		for (n=1; n<nblk; n++) {
 			b = fn->rpo[n];
-			d = 0;
-			for (p=0; p<b->npred; p++)
-				if (b->pred[p]->idom
-				||  b->pred[p] == fn->start)
-					d = inter(d, b->pred[p]);
+			if (b->npred == 1) {
+				d = b->pred[0];
+				if (d->id >= n)
+					has_back = 1;
+				if (!d->idom && d != fn->start)
+					d = 0;
+			} else {
+				d = 0;
+				for (p=0; p<b->npred; p++) {
+					b2 = b->pred[p];
+					if (b2->id >= n)
+						has_back = 1;
+					if (!b2->idom && b2 != fn->start)
+						continue;
+					if (!d) {
+						d = b2;
+						continue;
+					}
+					b1 = d;
+					while (b1 != b2) {
+						if (b1->id < b2->id) {
+							bt = b1;
+							b1 = b2;
+							b2 = bt;
+						}
+						while (b1->id > b2->id) {
+							DOM_WORK();
+							if (budget == 0) {
+								fallback = 1;
+								goto DoneCHK;
+							}
+							budget--;
+							b1 = b1->idom;
+							assert(b1);
+						}
+					}
+					d = b1;
+				}
+			}
 			if (d != b->idom) {
-				ch++;
+				ch = 1;
 				b->idom = d;
 			}
 		}
-	} while (ch);
+		if (!ch || (!has_back && pass == 0))
+			break;
+	}
+	if (pass == 4)
+		fallback = 1;
+DoneCHK:
+	if (fallback)
+		filldom_lt(fn);
+
 	for (b=fn->start; b; b=b->link)
 		if ((d=b->idom)) {
 			assert(d != b);
@@ -208,13 +455,16 @@ filldom(Fn *fn)
 
 	/* b1 dominates b2 when its interval contains b2's */
 	n = 0;
+	depth = 0;
 	for (b=fn->start; b;) {
 		b->pre = n++;
+		b->depth = depth;
 		if (b->dom) {
 			b = b->dom;
+			depth++;
 			continue;
 		}
-		for (; b; b=b->idom) {
+		for (; b; b=b->idom, depth--) {
 			b->post = n++;
 			if (b->dlink) {
 				b = b->dlink;
@@ -235,28 +485,6 @@ int
 dom(Blk *b1, Blk *b2)
 {
 	return b1 == b2 || sdom(b1, b2);
-}
-
-/* fill the dominance frontier */
-void
-fillfron(Fn *fn)
-{
-	Blk *a, *b;
-	uint p;
-
-	for (b=fn->start; b; b=b->link)
-		b->nfron = 0;
-	for (b=fn->start; b; b=b->link)
-		for (p=0; p<b->npred; p++)
-			for (a=b->pred[p]; a!=b->idom; a=a->idom) {
-				/* that and those above it have b already */
-				if (a->nfron && a->fron[a->nfron-1] == b)
-					break;
-				if (!a->nfron)
-					a->fron = vnew(1, sizeof a->fron[0], PFn);
-				vgrow(&a->fron, ++a->nfron);
-				a->fron[a->nfron-1] = b;
-			}
 }
 
 static void

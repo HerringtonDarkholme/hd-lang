@@ -1062,7 +1062,7 @@ fn build_driver_req(
         goal_debug,
         about_goal_desc: about_desc,
         entry: spec.entry,
-        test_module: spec.test_module,
+        test_modules: spec.test_module.map(fn(m): [m]),
         repl_input: spec.repl_input,
         repl_from: spec.repl_from,
         repl_failed: spec.repl_failed.clone(),
@@ -1083,9 +1083,9 @@ fn format_goal_debug(spec: &BuildSpec) -> string:
         "Program { entry: \"${spec.entry}\" }"
     else if spec.goal_kind == REQ_GOAL_TESTS:
         m := match spec.test_module:
-            .Some(s) => "Some(\"$s\")"
+            .Some(s) => "Some([\"$s\"])"
             .None => "None"
-        "Tests { module: $m, filter: None }"
+        "Tests { modules: $m, filter: None, link: true }"
     else if spec.goal_kind == REQ_GOAL_ANALYZE:
         "Analyze"
     else if spec.goal_kind == REQ_GOAL_CHECK_TESTS:

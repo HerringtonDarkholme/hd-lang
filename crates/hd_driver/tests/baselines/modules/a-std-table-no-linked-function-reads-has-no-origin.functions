@@ -186,6 +186,7 @@ rt:panic#7
 rt:panic#8
 rt:release_drain
 rt:panic#9
+rt:entry_poll
 rt:memory_fill/0/0
 rt:memory_copy/0/0
 rt:memory_copy/0/1

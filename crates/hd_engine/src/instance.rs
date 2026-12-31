@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::call::{HostFunc, Place, Run};
 use crate::code::Module;
 use crate::compile::meta::{self, Constant, Step};
-use crate::layout::is_beside;
+use crate::layout::{TYPED_ENTRY, is_beside};
 use crate::memory::{Heap, SharedMemory, WASM_PAGE};
 use crate::store::{
     AsContext, AsContextMut, Core, Entry, GlobalData, Inner, InstanceData, Link, TableData,
@@ -475,9 +475,12 @@ impl Instance {
             };
             memories.push(core.add_heap(heap)?);
         }
-        for ty in inner.meta.tables.iter().skip(tables.len()) {
-            core.tables.push(TableData::new(ty)?);
-            tables.push(u32::try_from(core.tables.len() - 1)?);
+        // The one that only typed code calls through is in the instance's part.
+        if inner.meta.typed.is_none() {
+            for ty in inner.meta.tables.iter().skip(tables.len()) {
+                core.tables.push(TableData::new(ty)?);
+                tables.push(u32::try_from(core.tables.len() - 1)?);
+            }
         }
         // A module without a memory has a heap for its other parts.
         let heap = match memories.first() {
@@ -487,8 +490,8 @@ impl Instance {
         let layout = &inner.layout;
         let taken = core.instances.iter().any(|other| {
             other.heap == heap
-                && other.module.0.layout.start() < layout.end
-                && layout.start() < other.module.0.layout.end
+                && other.module.0.layout.first < layout.end
+                && layout.first < other.module.0.layout.end
         });
         if taken
             || memories
@@ -504,7 +507,7 @@ impl Instance {
                 || layout.end == 0
                 || !core.instances.iter().any(|i| i.heap == heap)
         );
-        core.heaps[heap as usize].open(layout.start(), layout.end)?;
+        core.heaps[heap as usize].open(layout.first, layout.end)?;
         core.heaps[heap as usize].set(layout.start(), index.into());
         core.heaps[heap as usize].set(layout.start() + 8, inner.records());
         for (k, memory) in memories.iter().enumerate() {
@@ -575,6 +578,14 @@ impl Instance {
             let Some((table, offset)) = &element.active else {
                 continue;
             };
+            if inner.meta.typed.is_some() {
+                let first = inner.layout.table(0);
+                let heap = &core.heaps[core.instances[at].heap as usize];
+                for (k, (func, _)) in (0..).zip(element.items.iter().flatten()) {
+                    heap.set(first + TYPED_ENTRY * k, core.code_of(self.index, *func));
+                }
+                continue;
+            }
             let offset = self.offset(core, offset)?;
             let table = core.instances[at].tables[*table as usize] as usize;
             let end = offset.saturating_add(element.items.len() as u64);

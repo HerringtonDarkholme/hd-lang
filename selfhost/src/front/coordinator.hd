@@ -19,7 +19,7 @@
 ## O(changed modules) for parsing/checking/serialization, and O(1) blob handles
 ## per unchanged module/unit.
 use std.mem.replace
-use pkg.check.entries.{needed, planned}
+use pkg.check.entries.{Filter, needed, planned, read_filter, write_filter}
 use pkg.check.hosts
 use pkg.check.leaves.left
 use pkg.check.reported.reported
@@ -748,8 +748,9 @@ pub fn run_coordinator(
         .Rank
     else:
         .Seeded(r.u64())
-    let test_module: string? = if run_flags & RUN_TESTS_GOAL != 0: read_opt_str(&mut r) else: .None
-    let test_filter: string? = if run_flags & RUN_TESTS_GOAL != 0: read_opt_str(&mut r) else: .None
+    let mut wanted = Filter {}
+    if run_flags & RUN_TESTS_GOAL != 0:
+        wanted = read_filter(&mut r)
     let mut grants: List[List[string]] = []
     if run_flags & RUN_HAS_GRANTS != 0:
         for _ in 0..2:
@@ -1188,7 +1189,7 @@ pub fn run_coordinator(
     # Test plan (`plan`).
     let mut test_plan_bytes: List[u8] = []
     if !stopped && state.has(RUN_TESTS_GOAL) && !state.case_mods.is_empty():
-        test_plan_bytes = run_test_plan(state, coord_q, test_module, test_filter)
+        test_plan_bytes = run_test_plan(state, coord_q, &wanted)
 
     # REPL session leaves (`leaves`).
     let mut leaves_bytes: List[u8] = []
@@ -1979,12 +1980,7 @@ fn doc_scope_key(
         h.str(deep)
     .Some(finish(&h))
 
-fn run_test_plan(
-    state: *mut State,
-    coord_q: *mut CoordQuestions,
-    module_filter: string?,
-    name_filter: string?,
-) -> List[u8]:
+fn run_test_plan(state: *mut State, coord_q: *mut CoordQuestions, wanted: &Filter) -> List[u8]:
     let mut mods: List[(usize, List[u8])] = []
     for m in &state.case_mods:
         if state.project.modules[*m].package != 0:
@@ -1998,8 +1994,7 @@ fn run_test_plan(
         return []
     mods.sort_by_key(fn(e): e._0)
     let mut w = writer()
-    write_opt_str(&mut w, module_filter)
-    write_opt_str(&mut w, name_filter)
+    write_filter(&mut w, wanted)
     w.len(0)
     w.len(mods.len())
     for (m, _) in &mods:
@@ -2040,11 +2035,6 @@ fn run_leaves(state: *mut State, cache: &mut UnitCache, coord_q: *mut CoordQuest
     for n in &state.repl_failed:
         w.u32(*n)
     left(w.bytes, coord_q, cache.store)
-
-fn write_opt_str(w: &mut Writer, text: string?) -> void:
-    w.u8(if text.is_some(): 1 else: 0)
-    for t in text:
-        w.str(t)
 
 fn write_front_done(
     state: *mut State,

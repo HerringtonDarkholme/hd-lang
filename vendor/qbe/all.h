@@ -348,8 +348,6 @@ struct Blk {
 
 	Blk *idom;
 	Blk *dom, *dlink;
-	Blk **fron;
-	uint nfron;
 	int depth;
 
 	Blk **pred;
@@ -1081,7 +1079,6 @@ void fillcfg(Fn *);
 void filldom(Fn *);
 int sdom(Blk *, Blk *);
 int dom(Blk *, Blk *);
-void fillfron(Fn *);
 void loopiter(Fn *, void (*)(Blk *, Blk *));
 void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
@@ -1115,6 +1112,10 @@ void filluse(Fn *);
 int ssa(Fn *);
 void redefine(Fn *);
 void ssacheck(Fn *);
+void qbe_ssa_work(uint64_t [2]);
+#ifdef QBE_COUNT_WORK
+extern THREAD uint64_t qbe_dom_work;
+#endif
 
 /* copy.c */
 void copyfree(void);

@@ -1,6 +1,6 @@
 # Compiler Architecture
 
-A code map of the Rust compiler, in the style of rust-analyzer's
+A code map of the compiler and its Rust hosts, in the style of rust-analyzer's
 `architecture.md`: where things live and which rules hold across crates.
 The crates are in [`crates/`](../../crates); [`crates/README.md`](../../crates/README.md)
 covers building, testing and the disk cache. The [specification](../../spec/README.md)
@@ -9,17 +9,18 @@ or the spec, the code and the spec win.
 
 ## Pipeline
 
-`hd_driver` runs one task graph per package. Each source file is skimmed
+The driver (`selfhost/src/driver`), on the host that `hd_driver` gives it, runs
+one task graph per package. Each source file is skimmed
 for its imports and header, and parsed on demand into a green tree
 (`hd_base::syntax`). `selfhost/src/modules` maps files to modules, units and packages.
 The front stage's resolver (`selfhost/src/resolve`) builds each unit's
 interface: names, signatures, impl tables and content hashes, whose bytes the
-driver keeps. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
+host keeps. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
 those interfaces and emits one typed IR (TIR, `selfhost/src/tir`) per body; jobs over
 several modules (`selfhost/src/check/together.hd`) add the overlap and
 initialization-order results. For a program, `selfhost/src/mono` collects the
 reachable instances from the TIR, with the body passes of the pipeline
-that `selfhost/src/opt/pipeline.hd` picks by engine target and level. The driver then instantiates
+that `selfhost/src/opt/pipeline.hd` picks by engine target and level. The optimizer stage then instantiates
 each instance's body and runs the folds, the inliner and the ownership
 passes on it, and `selfhost/src/emit` and `selfhost/src/link` emit and link one RC-managed Wasm module.
 The CLI runs it on V8 through Node (`host/*.ts`), or in process on
@@ -57,7 +58,7 @@ Front half:
   stage makes a derivation's, the opt stage the others.
 - `selfhost/src/check`: the checker, which gives the errors, typed bodies
   and facts. [Type checking](type-checking.md)
-- `hd_driver::tir`: a typed body as its bytes, with what the driver asks of one.
+- `hd_driver::tir`: a typed body as its bytes, for the tests and the tools.
   Its builder, verifier and printer are `selfhost/src/tir`. [TIR](tir.md)
 
 Back half:
@@ -77,8 +78,12 @@ Services, driver and runtime:
   entry framing and key rules. [DESIGN.md](../../crates/hd_cache/DESIGN.md)
 - `hd_driver::sched`: the threads of a run and the batched maps of a task.
   [Scheduler](scheduler.md)
-- `hd_driver`: the threads, bytes and store of a run, whose loop is
-  `selfhost/src/graph`; assembles every output.
+- `selfhost/src/driver`: the order of a run's stages, what a stored link or
+  check answers at once, and the state of a REPL session. Each stage has the
+  loop of its own jobs: `selfhost/src/front`, `selfhost/src/program` and
+  `selfhost/src/link/host.hd`.
+- `hd_driver`: the host of the driver: the sources, bytes, store and threads of
+  a run, and the compiler as a Rust library.
 - `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
   driver asks of a stage's runner, the runner on Node, and the engine of a
   durable run on such a stage.

@@ -86,6 +86,7 @@ rt:dec#1
 rt:dec#2
 rt:dec#3
 rt:entry_poll
+rt:root_start
 rt:panic#7
 rt:alloc_class/5
 rt:host_cancel

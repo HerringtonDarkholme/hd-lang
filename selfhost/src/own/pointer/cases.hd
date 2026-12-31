@@ -19,7 +19,7 @@ pub let UNIQUE: u32 = 2_000_004
 pub let DYN: u32 = 2_000_005
 pub let UNIQUE_DYN: u32 = 2_000_006
 pub let OTHER_POINTER: u32 = 2_000_007
-let NUMBER: u32 = u32(I32)
+pub let NUMBER: u32 = u32(I32)
 let NOTHING: u32 = u32(VOID)
 
 ## The program's facts, by instance and instruction.

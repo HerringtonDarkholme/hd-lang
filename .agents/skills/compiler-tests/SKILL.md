@@ -172,6 +172,14 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
   the same with `HD_CONFORMANCE_CHECKED=1`. Add a third run with
   `HD_CONFORMANCE_PIPELINE=optimized` when the change touches inlining or
   the release pipeline. Unfocused conformance runs on CI only.
+- `hd test --affected` in `selfhost/` after an edit there, in place of `hd test`:
+  it checks the package, then links and runs only the test programs that the
+  edit reaches, and records those that pass. After a merge, or with an `hd` that
+  has not tested this checkout, the first run runs all of them. `hd test FILE`
+  is the quickest look at one module, and does not stand in for it. After an
+  edit of a file outside `selfhost/` that its tests read (`lib/std`,
+  `spec/conformance`, `crates`), run plain `hd test`: `--affected` sees the
+  package's own files only.
 - `bash scripts/hd-tools.sh check-spec` only when spec files change; `cargo test -p
   hd_driver --test stages` only when stage baselines can change.
 - Diagnostic, fix-it, or diagnostic JSON changes also run both affected

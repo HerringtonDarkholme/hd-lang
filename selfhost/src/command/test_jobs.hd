@@ -33,10 +33,16 @@ use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## What a command line names, and how its test programs are built.
+@derive(Clone)
 pub struct Selection:
     pub file: string? = .None
     pub packages: List[string] = []
     pub filter: string? = .None
+    ## The files ([`Record.file`]) whose cases are taken; none for all of them.
+    pub only: List[string]? = .None
+    ## Whether the programs are linked. A build that does not lists every case
+    ## and what each test program is made of, and costs the check alone.
+    pub link: bool = true
     pub engine: Engine = Engine.Node
     pub release: bool = false
     pub builds: Builds = Builds {}
@@ -123,8 +129,8 @@ pub struct Compiled:
     pub uses: List[List[usize]] = []
     ## The program of each is its module, by its place in `modules`.
     pub cases: List[Case] = []
-    ## For each file with integration tests whose cases name traits in a row,
-    ## those (`cli.cap.total.test`).
+    ## For each case that names traits in its row, its file and those
+    ## (`cli.cap.total.test`).
     pub needs: List[(string, List[string])] = []
     ## Its modules, at least one: a large program is cut into many. The
     ## compiler numbers the modules of all programs through.
@@ -225,6 +231,8 @@ pub enum Source:
 ## test file, or a doc test.
 pub struct Record:
     pub id: string
+    ## The file whose cases it has, as the compiler lists it.
+    pub file: string = ""
     pub sources: List[Source] = []
     ## Whether its cases may read the package's files, and not only their
     ## snapshots.
@@ -270,6 +278,10 @@ fn put_asked(w: &mut Writer, unit: &Unit, selection: &Selection, wanted: &List[u
     w.str(unit.root)
     put_text(w, unit.file)
     put_text(w, selection.filter)
+    put_flag(w, selection.only.is_some())
+    for files in selection.only.as_ref():
+        put_texts(w, files)
+    put_flag(w, selection.link)
     put_engine(w, selection.engine)
     put_flag(w, selection.release)
     # Only V8 does work per defined function in each case's instance, which a
@@ -420,6 +432,7 @@ pub fn put_planned(w: &mut Writer, planned: &Planned) -> void:
     w.len(planned.records.len())
     for record in &planned.records:
         w.str(record.id)
+        w.str(record.file)
         w.len(record.sources.len())
         for source in &record.sources:
             match source:
@@ -517,9 +530,10 @@ fn case(r: &mut Reader) -> Case:
 
 fn record(r: &mut Reader) -> Record:
     id := r.str()
+    file := r.str()
     sources := [for _ in 0..r.count() => source_of(r)]
     whole := flag(r)
-    Record { id, sources, whole, cases: r.hash() }
+    Record { id, file, sources, whole, cases: r.hash() }
 
 fn source_of(r: &mut Reader) -> Source:
     match r.u8():

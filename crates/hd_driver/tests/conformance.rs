@@ -370,8 +370,9 @@ fn built(build: &Build, store: &dyn CacheStore, threads: usize, audit: bool) -> 
             entry: entry.clone(),
         },
         Making::Tests { module } => Goal::Tests {
-            module: Some(module.clone()),
+            modules: Some(vec![module.clone()]),
             filter: None,
+            link: true,
         },
         Making::Scenario { entry, held } => Goal::Scenario {
             entry: entry.clone(),

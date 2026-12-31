@@ -95,7 +95,12 @@ dependency set, executables a test may start, and data files it may read
 (`cli.test.fingerprint`). A comment edit therefore reruns the affected
 tests.
 
-1. Check with test code as `hd test` does.
+1. Check with test code as `hd test` does, and list the cases without
+   linking any (`Goal::Tests` without `link`). What a fingerprint holds is
+   known then: the files that each group reaches, and, from the rows of its
+   cases, whether it reads the environment, reads files or starts a program.
+   The list is kept in the cache, so a run with nothing changed reads that
+   alone.
 2. Select each case group whose fingerprint differs from its record or
    has no record. A group that failed, or ran only partly under a filter,
    has no record, so it is selected until it passes in full.
@@ -234,11 +239,11 @@ public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.
 1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
 
 **What it asks of the compiler** (`asked.rs`, `asked/`,
-`selfhost/src/command/compile.hd`). The driver is in Rust until pieces 15 to
-17 of #3384 are done, so a command that compiles sends it a job through
-`Launcher.compile!` and gets bytes back. A job is a whole compile, such as all
+`selfhost/src/command/compile.hd`). A command that compiles sends the driver
+a job through `Launcher.compile!` and gets bytes back, until the command calls
+the driver itself (#3384). A job is a whole compile, such as all
 that `hd check` checks, and never one part of it: each kind of job needs a
-form of its own on both sides, and all of them go with the Rust driver. The
+form of its own on both sides, and all of them go then. The
 program reads the command line, words the report and picks the exit status.
 The compiler runs on a thread with a pool worker's stack, and the program's
 other tasks run on. Its new cache entries reach the disk when the program has

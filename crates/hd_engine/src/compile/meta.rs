@@ -65,6 +65,9 @@ pub struct Meta {
     /// These have the imports first, as the functions do.
     pub imports: Vec<Import>,
     pub tables: Vec<TableType>,
+    /// The length of the table that only typed code calls through, whose calls
+    /// do not look what is there. The program has no other then.
+    pub typed: Option<u32>,
     pub memories: Vec<MemoryType>,
     pub globals: Vec<GlobalType>,
     pub imported_funcs: u32,
@@ -144,6 +147,9 @@ const STEPPED: u32 = 0;
 const BOUNDED: u32 = 1;
 const SHARED: u32 = 2;
 const WIDE: u32 = 4;
+/// Only typed code calls through the table, whose calls do not look what is there
+/// (`selfhost/src/low/program.hd`).
+const TYPED: u32 = 8;
 
 /// The least and the most of a table or a memory.
 fn limits([flags, least, high, most, most_high]: [u32; 5]) -> (u64, Option<u64>) {
@@ -218,7 +224,8 @@ impl Meta {
             m.imported_globals,
         ] = imported;
         let tables = program.rows(program::TABLES)?;
-        m.tables = tables.map(table).collect::<Result<_>>()?;
+        let tables = tables.collect::<Vec<_>>();
+        m.tables = tables.iter().copied().map(table).collect::<Result<_>>()?;
         m.memories = program.rows(program::MEMORIES)?.map(memory).collect();
         let steps = program.rows(program::STEPS)?.collect::<Vec<_>>();
         for [head, first, second] in program.rows(program::GLOBALS)? {
@@ -254,6 +261,11 @@ impl Meta {
                 items: part(&items, item, of)?.to_vec(),
             });
         }
+        if tables.iter().any(|row| row[0] & TYPED != 0) {
+            m.typed = Some(m.typed_table().ok_or_else(|| {
+                bad("a table that no call looks into is not the program's own and full")
+            })?);
+        }
         let bytes = program.place(program::BYTES)?;
         for [head, memory, first, second, at, size] in program.rows(program::DATA)? {
             program.slice(program::BYTES, at, size)?;
@@ -267,6 +279,46 @@ impl Meta {
             });
         }
         Ok(m)
+    }
+
+    /// Whether an instance has the memory of another in its store. Then it has a
+    /// part of its own, as they share the heap's address. A shared memory has
+    /// another address in each store (`memory.rs`).
+    pub fn is_beside(&self) -> bool {
+        self.memories[..self.imported_memories as usize]
+            .iter()
+            .any(|memory| !memory.is_shared())
+    }
+
+    /// The length of the program's table if it can be one whose calls do not look
+    /// what is there: the only one, not an import or an export, as long as it may
+    /// be, and with a function in each place from the start. The program is its
+    /// store's first, as the table is below that one's part.
+    ///
+    /// cost: one step a place.
+    fn typed_table(&self) -> Option<u32> {
+        let [table] = &self.tables[..] else {
+            return None;
+        };
+        let items = match &self.elements[..] {
+            // Code that never runs calls through it.
+            [] => &[][..],
+            [
+                Element {
+                    active: Some((0, at)),
+                    items,
+                },
+            ] if matches!(at[..], [Step::I32(0)]) => items,
+            _ => return None,
+        };
+        let outside = |place: &Extern| matches!(place, Extern::Table(_));
+        let length = u32::try_from(items.len()).ok()?;
+        let whole = self.imported_tables == 0
+            && !self.is_beside()
+            && !self.exports.iter().any(|(_, place)| outside(place))
+            && (table.minimum(), table.maximum()) == (length.into(), Some(length.into()))
+            && items.iter().all(Option::is_some);
+        whole.then_some(length)
     }
 
     /// The place of a function in `known`.
