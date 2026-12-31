@@ -18,7 +18,7 @@
 // one write, small ones gathered.
 import "./node-lifetime.ts";
 import { whenReady } from "./pipe.ts";
-import { runStage } from "./stage.ts";
+import { runStage, startStage } from "./stage.ts";
 import type { StageCaller } from "./stage.ts";
 
 const { readFileSync, readSync, writeSync } = process.getBuiltinModule("node:fs");
@@ -119,6 +119,7 @@ function send(kind: number, head: Uint8Array, bytes: Uint8Array): void {
 }
 
 const none = new Uint8Array(0);
+const nextJob = new TextEncoder().encode("next");
 const caller: StageCaller = {
   column(tag, bytes) {
     const head = new Uint8Array(4);
@@ -157,7 +158,18 @@ for (let path = receive(RUN); path; path = receive(RUN)) {
       module = new WebAssembly.Module(readFileSync(name));
       modules.set(name, module);
     }
-    runStage(module, caller);
+    if (
+      WebAssembly.Module.imports(module).some(
+        (entry) => entry.module.startsWith("hd:pkg:") && entry.name === "next.start",
+      )
+    ) {
+      const resident = startStage(module, caller);
+      for (let job = caller.ask(nextJob); job.length > 0; job = caller.ask(nextJob)) {
+        resident.run(job);
+      }
+    } else {
+      runStage(module, caller);
+    }
     send(DONE, none, none);
   } catch (error) {
     send(

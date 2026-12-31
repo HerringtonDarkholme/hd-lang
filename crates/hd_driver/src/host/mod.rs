@@ -34,11 +34,12 @@ use pool::{PoolBoard, PoolGuard};
 use sources::SourceState;
 
 use crate::toolchains::Toolchains;
-use crate::{Counters, Host, lock, selfhost, u32_of};
+use crate::{CacheSection, Counters, Host, lock, selfhost, u32_of};
 
 /// Maximum synchronous cross-stage coordinator nesting depth (`OP_STAGE_CALL`
 /// and `OP_PAR_MAP(PAR_COORD)`).
 pub(crate) const MAX_STAGE_DEPTH: u8 = 3;
+const MAX_RUN_DEPTH: usize = 8;
 
 #[cfg(feature = "testing")]
 mod call_spy {
@@ -146,6 +147,11 @@ host_protocol_ops! {
         OP_STAGE_CONFIG = 128,
         OP_STAGE_CALL = 129,
         OP_STAGE_END = 130,
+        OP_RUN_BEGIN = 131,
+        OP_RUN_END = 132,
+        // `OP_RUN_BEGIN` source-set descriptor kinds.
+        RUN_SET_PARENT = 0,
+        RUN_SET_MEM = 1,
         // `OP_BLOB_GATHER` output modes and piece tags.
         GATHER_BYTES = 0,
         GATHER_BLOB = 1,
@@ -207,13 +213,15 @@ host_protocol_ops! {
     u32 {
         READ_ALL = u32::MAX,
         READ_LEN_PREFIXED = u32::MAX - 1,
+        READ_LEN = u32::MAX - 2,
     }
 }
 
 /// Per-job RAII state so cache misses and KV claims release cleanly on exit,
-/// abort, or trap.
-#[derive(Default)]
+/// abort, or trap. Holds the run active for this job so host requests read it
+/// directly with zero locking or refcount traffic.
 pub(crate) struct JobCtx<'s> {
+    pub(crate) run: Arc<RunState<'s>>,
     pub(crate) task_kind: String,
     pub(crate) name: String,
     _span: Option<hd_base::trace::Span>,
@@ -225,15 +233,35 @@ pub(crate) struct JobCtx<'s> {
     pub(crate) failed: Option<NotImplemented>,
 }
 
-impl JobCtx<'_> {
-    pub(crate) fn named(task_kind: String, name: String, started: u64, depth: u8) -> Self {
+impl<'s> JobCtx<'s> {
+    pub(crate) fn with_run(run: Arc<RunState<'s>>, depth: u8) -> Self {
+        Self {
+            run,
+            task_kind: String::new(),
+            name: String::new(),
+            _span: None,
+            spans: Vec::new(),
+            started: 0,
+            depth,
+            claims: Vec::new(),
+            owed: Vec::new(),
+            failed: None,
+        }
+    }
+
+    pub(crate) fn named(
+        run: Arc<RunState<'s>>,
+        task_kind: String,
+        name: String,
+        started: u64,
+        depth: u8,
+    ) -> Self {
         Self {
             task_kind,
             _span: Some(hd_base::trace::span("task", || name.clone())),
             started,
-            depth,
             name,
-            ..Self::default()
+            ..Self::with_run(run, depth)
         }
     }
 }
@@ -248,17 +276,33 @@ struct StageSlot {
     session: Option<Arc<selfhost::Session>>,
 }
 
+/// What one run sees. Dropping it frees all that the run made.
+pub(crate) struct RunState<'a> {
+    pub(crate) blobs: Arc<BlobArena>,
+    pub(crate) kv: KvBoard,
+    pub(crate) sources: SourceState<'a>,
+    pub(crate) text_blobs: OnceLock<Box<[OnceLock<u32>]>>,
+}
+
 /// Lifetime-free host resources shared across every stage slot of a run.
-/// `text_blobs` is allocated once per run in `OP_SRC_BIND`.
 pub(crate) struct HostKeep {
     threads: usize,
     slots: RwLock<Vec<StageSlot>>,
     pub(crate) blobs: Arc<BlobArena>,
-    pub(crate) kv: KvBoard,
-    pub(crate) text_blobs: OnceLock<Box<[OnceLock<u32>]>>,
 }
 
 impl HostKeep {
+    pub(crate) fn standard(threads: usize) -> Arc<Self> {
+        let keep = Arc::new(Self::new(selfhost::Session::holding_driver(1), threads));
+        keep.register_session(1, selfhost::Session::holding(threads));
+        keep.register_slot(
+            2,
+            Arc::new(|init, n| selfhost::Session::holding_opt(n, Arc::from(init))),
+        );
+        keep.register_slot(3, Arc::new(|_, n| selfhost::Session::holding_code(n)));
+        keep
+    }
+
     pub(crate) fn new(stages: selfhost::Session, threads: usize) -> Self {
         Self {
             threads: threads.max(1),
@@ -267,8 +311,6 @@ impl HostKeep {
                 session: Some(Arc::new(stages)),
             }]),
             blobs: Arc::new(BlobArena::default()),
-            kv: KvBoard::default(),
-            text_blobs: OnceLock::new(),
         }
     }
 
@@ -375,7 +417,9 @@ pub(crate) struct DriverHost<'a> {
     pub(crate) host: &'a Host<'a>,
     pub(crate) toolchains: Toolchains,
     pub(crate) keep: Arc<HostKeep>,
-    pub(crate) sources: SourceState<'a>,
+    pub(crate) root_run: Arc<RunState<'a>>,
+    runs: RwLock<Vec<Arc<RunState<'a>>>>,
+    changed_err: OnceLock<String>,
     pub(crate) stage_of: fn(&str) -> Stage,
     pub(crate) stage_stop: Mutex<Option<(Stage, NotImplemented)>>,
     aborted: AtomicBool,
@@ -392,11 +436,19 @@ impl<'a> DriverHost<'a> {
         listed: Vec<Vec<SourceEntry>>,
         stage_of: fn(&str) -> Stage,
     ) -> Self {
+        let root_run = Arc::new(RunState {
+            blobs: Arc::clone(&keep.blobs),
+            kv: KvBoard::default(),
+            sources: SourceState::new(sets, listed),
+            text_blobs: OnceLock::new(),
+        });
         Self {
             host,
             toolchains,
             keep,
-            sources: SourceState::new(sets, listed),
+            root_run,
+            runs: RwLock::default(),
+            changed_err: OnceLock::new(),
             stage_of,
             stage_stop: Mutex::default(),
             aborted: AtomicBool::new(false),
@@ -405,12 +457,18 @@ impl<'a> DriverHost<'a> {
         }
     }
 
-    pub(crate) fn stop_err(&self) -> bool {
-        self.host.std.has_read_errors() || self.sources.changed().is_some()
+    pub(crate) fn changed(&self) -> Option<&str> {
+        self.changed_err
+            .get()
+            .map(String::as_str)
+            .or_else(|| self.root_run.sources.changed())
     }
 
-    pub(crate) fn should_stop(&self) -> bool {
-        self.stop_err() || self.aborted.load(Ordering::Acquire)
+    pub(crate) fn should_stop_in(&self, run: &RunState<'a>) -> bool {
+        self.host.std.has_read_errors()
+            || self.changed().is_some()
+            || run.sources.changed().is_some()
+            || self.aborted.load(Ordering::Acquire)
     }
 
     pub(crate) fn record_stop(&self, stage: Stage, bug: NotImplemented) {
@@ -470,7 +528,7 @@ impl<'a> DriverHost<'a> {
             self.record_stop(bug.stage, bug);
             return None;
         }
-        ans.filter(|_| !self.should_stop())
+        ans.filter(|_| !self.should_stop_in(&job.run))
     }
 
     /// Runs `start` on slot 0's coordinator stage instance inside a thread scope
@@ -480,7 +538,7 @@ impl<'a> DriverHost<'a> {
             let stage = (self.stage_of)("");
             NotImplemented::bug(stage, format!("the stage: {why}"))
         })?;
-        self.run_coord_nested(&session, 0, true, start)
+        self.run_coord_nested(&session, Arc::clone(&self.root_run), 0, true, start)
     }
 
     /// Runs `start` in a nested coordinator frame at `depth` against a fresh
@@ -488,6 +546,7 @@ impl<'a> DriverHost<'a> {
     pub(crate) fn run_coord_nested(
         &self,
         session: &selfhost::Session,
+        run: Arc<RunState<'a>>,
         depth: u8,
         allow_pool: bool,
         start: Vec<u8>,
@@ -502,17 +561,17 @@ impl<'a> DriverHost<'a> {
                     own: RefCell::new(None),
                     depth,
                 };
-                let res = self.run_coord_in(&coord_session, start, &coord);
+                let res = self.run_coord_in(&coord_session, run, start, &coord);
                 coord.pool.into_inner().finish();
                 res
             })
         } else {
-            self.run_coord_serial(&coord_session, depth, start)
+            self.run_coord_serial(&coord_session, run, depth, start)
         };
         #[cfg(not(feature = "threads"))]
         let res = {
             let _ = allow_pool;
-            self.run_coord_serial(&coord_session, depth, start)
+            self.run_coord_serial(&coord_session, run, depth, start)
         };
         coord_session.end();
         res
@@ -521,6 +580,7 @@ impl<'a> DriverHost<'a> {
     fn run_coord_serial(
         &self,
         stages: &selfhost::Session,
+        run: Arc<RunState<'a>>,
         depth: u8,
         start: Vec<u8>,
     ) -> Result<Vec<u8>, NotImplemented> {
@@ -530,28 +590,32 @@ impl<'a> DriverHost<'a> {
             own: RefCell::new(None),
             depth,
         };
-        self.run_coord_in(stages, start, &coord)
+        self.run_coord_in(stages, run, start, &coord)
     }
 
     fn run_coord_in<'s, 'scope>(
         &'s self,
         stages: &selfhost::Session,
+        run: Arc<RunState<'a>>,
         start: Vec<u8>,
         coord: &CoordCtx<'s, 'a, 'scope>,
     ) -> Result<Vec<u8>, NotImplemented> {
+        let base_runs = rlock(&self.runs).len();
         let stage_label = stages.label();
         let _span = hd_base::trace::span("phase", || "coordinator".to_owned());
-        let (mut inst, mut rest) = (stages.hold()?, JobCtx::default());
-        rest.depth = coord.depth;
+        let (mut inst, mut rest) = (stages.hold()?, JobCtx::with_run(run, coord.depth));
         let res = hd_cache::task(|| {
             inst.does(
                 start,
                 &mut |req| {
-                    let is_lifecycle = req.first() == Some(&op::OP_RUNTIME)
+                    let is_lifecycle = matches!(
+                        req.first().copied(),
+                        Some(op::OP_RUN_BEGIN | op::OP_RUN_END)
+                    ) || (req.first() == Some(&op::OP_RUNTIME)
                         && matches!(
                             req.get(1).copied(),
                             Some(op::RT_TASK_BEGIN | op::RT_TASK_END)
-                        );
+                        ));
                     if is_lifecycle {
                         return self.serve_or_abort(Some(coord), &mut rest, stage_label, req);
                     }
@@ -584,6 +648,12 @@ impl<'a> DriverHost<'a> {
         .flatten()
         {
             self.record_stop(bug.stage, bug);
+        }
+        let leftover: Vec<_> = wlock(&self.runs).drain(base_runs..).collect();
+        for run in leftover.into_iter().rev() {
+            if let Some(why) = run.sources.changed() {
+                let _ = self.changed_err.set(why.to_owned());
+            }
         }
         res
     }
@@ -625,17 +695,17 @@ impl<'a> DriverHost<'a> {
         call_spy::note(opcode);
         let need_coord = || format!("coordinator-only request opcode {opcode} outside coordinator");
         match opcode {
-            op::OP_BLOB_PUT => self.keep.blobs.op_put(&mut r),
-            op::OP_BLOB_READ => self.keep.blobs.op_read(&mut r),
-            op::OP_BLOB_GATHER => self.keep.blobs.op_gather(&mut r),
-            op::OP_BLOB_SPLIT => self.keep.blobs.op_split(&mut r),
-            op::OP_BLOB_FREE => self.keep.blobs.op_free(&mut r),
-            op::OP_BLOB_HASH => self.keep.blobs.op_hash(&mut r),
-            op::OP_BLOB_SCAN => self.keep.blobs.op_scan(&mut r),
+            op::OP_BLOB_PUT => job.run.blobs.op_put(&mut r),
+            op::OP_BLOB_READ => job.run.blobs.op_read(&mut r),
+            op::OP_BLOB_GATHER => job.run.blobs.op_gather(&mut r),
+            op::OP_BLOB_SPLIT => job.run.blobs.op_split(&mut r),
+            op::OP_BLOB_FREE => job.run.blobs.op_free(&mut r),
+            op::OP_BLOB_HASH => job.run.blobs.op_hash(&mut r),
+            op::OP_BLOB_SCAN => job.run.blobs.op_scan(&mut r),
             op::OP_CACHE_GET => cache::op_get(
                 self.host.store,
                 &self.toolchains,
-                &self.keep.blobs,
+                &job.run.blobs,
                 Some(&self.counters),
                 &mut job.owed,
                 &mut r,
@@ -643,33 +713,33 @@ impl<'a> DriverHost<'a> {
             op::OP_CACHE_PUT => cache::op_put(
                 self.host.store,
                 &self.toolchains,
-                &self.keep.blobs,
-                self.should_stop(),
+                &job.run.blobs,
+                self.should_stop_in(&job.run),
                 &mut r,
             ),
             op::OP_CACHE_ABANDON => cache::op_abandon(self.host.store, &mut r),
-            op::OP_KV_GET => self.keep.kv.op_get(&mut r),
-            op::OP_KV_PUT => self.keep.kv.op_put(&mut r),
-            op::OP_KV_APPEND => self.keep.kv.op_append(&mut r),
-            op::OP_KV_TAIL => self.keep.kv.op_tail(&mut r),
-            op::OP_HKV_GET => self.keep.kv.op_hget(&mut r),
-            op::OP_HKV_PUT => self.keep.kv.op_hput(&mut r),
-            op::OP_KV_SLOT => self.keep.kv.op_slot(&mut r),
-            op::OP_CLAIM => self.keep.kv.op_claim(&mut job.claims, &mut r),
+            op::OP_KV_GET => job.run.kv.op_get(&mut r),
+            op::OP_KV_PUT => job.run.kv.op_put(&mut r),
+            op::OP_KV_APPEND => job.run.kv.op_append(&mut r),
+            op::OP_KV_TAIL => job.run.kv.op_tail(&mut r),
+            op::OP_HKV_GET => job.run.kv.op_hget(&mut r),
+            op::OP_HKV_PUT => job.run.kv.op_hput(&mut r),
+            op::OP_KV_SLOT => job.run.kv.op_slot(&mut r),
+            op::OP_CLAIM => job.run.kv.op_claim(&mut job.claims, &mut r),
             op::OP_CLAIM_FINISH => {
-                KvBoard::op_claim_finish(&self.keep.blobs, &mut job.claims, &mut r)
+                KvBoard::op_claim_finish(&job.run.blobs, &mut job.claims, &mut r)
             }
-            op::OP_CLAIM_EVICT => self.keep.kv.op_claim_evict(&mut r),
+            op::OP_CLAIM_EVICT => job.run.kv.op_claim_evict(&mut r),
             op::OP_SRC_BIND => {
                 let _ = coord.ok_or_else(need_coord)?;
-                self.sources.op_bind(&self.keep.text_blobs, &mut r)
+                job.run.sources.op_bind(&job.run.text_blobs, &mut r)
             }
-            op::OP_SRC_LIST => self.sources.op_list(&mut r),
-            op::OP_SRC_READ => {
-                self.sources
-                    .op_read(&self.keep.blobs, &self.keep.text_blobs, &mut r)
-            }
-            op::OP_SRC_STATUS if r.at_end() => Ok(if self.should_stop() {
+            op::OP_SRC_LIST => job.run.sources.op_list(&mut r),
+            op::OP_SRC_READ => job
+                .run
+                .sources
+                .op_read(&job.run.blobs, &job.run.text_blobs, &mut r),
+            op::OP_SRC_STATUS if r.at_end() => Ok(if self.should_stop_in(&job.run) {
                 vec![1]
             } else {
                 Vec::new()
@@ -677,11 +747,13 @@ impl<'a> DriverHost<'a> {
             op::OP_SRC_STATUS => Err("a malformed OP_SRC_STATUS request".to_owned()),
             op::OP_PAR_MAP => {
                 let co = coord.ok_or_else(need_coord)?;
-                pool::op_par_map(self, co, &mut r)
+                pool::op_par_map(self, co, &job.run, &mut r)
             }
             op::OP_POOL_START => {
                 let co = coord.ok_or_else(need_coord)?;
-                co.pool.borrow_mut().op_start(co.scope, co.depth, &mut r)
+                co.pool
+                    .borrow_mut()
+                    .op_start(co.scope, &job.run, co.depth, &mut r)
             }
             op::OP_POOL_SEND => coord.ok_or_else(need_coord)?.pool.borrow().op_send(&mut r),
             op::OP_POOL_WAIT => coord.ok_or_else(need_coord)?.pool.borrow().op_wait(&mut r),
@@ -708,15 +780,93 @@ impl<'a> DriverHost<'a> {
                 self.keep.end_slot(slot);
                 Ok(Vec::new())
             }
-            op::OP_STAGE_CALL => self.op_stage_call(coord, job.depth, &mut r),
+            op::OP_RUN_BEGIN => self.op_run_begin(coord.ok_or_else(need_coord)?, job, &mut r),
+            op::OP_RUN_END => self.op_run_end(coord.ok_or_else(need_coord)?, job, &mut r),
+            op::OP_STAGE_CALL => self.op_stage_call(coord, &job.run, job.depth, &mut r),
             op::OP_RUNTIME => self.op_runtime(coord, job, &mut r),
             other => Err(format!("an unknown host request opcode {other}")),
         }
     }
 
+    fn op_run_begin(
+        &self,
+        coord: &CoordCtx<'_, 'a, '_>,
+        job: &mut JobCtx<'a>,
+        r: &mut Reader<'_>,
+    ) -> Result<Vec<u8>, String> {
+        if coord.pool.borrow().is_active() {
+            return Err("OP_RUN_BEGIN called while a worker pool is active".to_owned());
+        }
+        let sources = job.run.sources.child_for_run(r)?;
+        let shared_ids: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_RUN_BEGIN request".to_owned());
+        }
+        let shared = job.run.blobs.get_many(&shared_ids)?;
+        let child = Arc::new(RunState {
+            blobs: Arc::new(BlobArena::default()),
+            kv: KvBoard::default(),
+            sources,
+            text_blobs: OnceLock::new(),
+        });
+        let child_ids = child.blobs.push_blobs(shared);
+        let mut g = wlock(&self.runs);
+        if g.len() + 1 >= MAX_RUN_DEPTH {
+            return Err(format!(
+                "OP_RUN_BEGIN nesting depth limit ({MAX_RUN_DEPTH}) exceeded"
+            ));
+        }
+        g.push(Arc::clone(&child));
+        drop(g);
+        if let Some(own) = coord.own.borrow_mut().as_mut() {
+            own.run = Arc::clone(&child);
+        }
+        job.run = child;
+        Ok(encode_u32s(&child_ids))
+    }
+
+    fn op_run_end(
+        &self,
+        coord: &CoordCtx<'_, 'a, '_>,
+        job: &mut JobCtx<'a>,
+        r: &mut Reader<'_>,
+    ) -> Result<Vec<u8>, String> {
+        let keep_ids: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_RUN_END request".to_owned());
+        }
+        if coord.pool.borrow().is_active() {
+            return Err("OP_RUN_END called while a worker pool is active".to_owned());
+        }
+        let (ended, kept, parent) = {
+            let mut g = wlock(&self.runs);
+            let Some(child) = g.last() else {
+                return Err("OP_RUN_END without matching OP_RUN_BEGIN".to_owned());
+            };
+            let kept = child.blobs.get_many(&keep_ids)?;
+            let ended = g.pop();
+            let parent = g
+                .last()
+                .map_or_else(|| Arc::clone(&self.root_run), Arc::clone);
+            (ended, kept, parent)
+        };
+        if let Some(own) = coord.own.borrow_mut().as_mut() {
+            own.run = Arc::clone(&parent);
+        }
+        job.run = Arc::clone(&parent);
+        if let Some(ended) = ended {
+            if let Some(why) = ended.sources.changed() {
+                let _ = self.changed_err.set(why.to_owned());
+            }
+            drop(ended);
+        }
+        Ok(encode_u32s(&parent.blobs.push_blobs(kept)))
+    }
+
     fn op_stage_call<'s>(
         &'s self,
         coord: Option<&CoordCtx<'s, 'a, '_>>,
+        run: &Arc<RunState<'a>>,
         job_depth: u8,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, String> {
@@ -745,7 +895,7 @@ impl<'a> DriverHost<'a> {
             ));
         }
         let session = self.keep.slot_session(slot)?;
-        let payload = spec.materialize(&self.keep.blobs)?;
+        let payload = spec.materialize(&run.blobs)?;
         let reply = if is_leaf {
             let mut held = match session.hold() {
                 Ok(h) => h,
@@ -754,10 +904,7 @@ impl<'a> DriverHost<'a> {
                     return Ok(vec![0]);
                 }
             };
-            let mut leaf_job = JobCtx {
-                depth: depth + 1,
-                ..JobCtx::default()
-            };
+            let mut leaf_job = JobCtx::with_run(Arc::clone(run), depth + 1);
             let default_stage = (self.stage_of)("");
             let Some(bytes) = self.run_stage_job(
                 &mut held,
@@ -771,7 +918,7 @@ impl<'a> DriverHost<'a> {
             };
             bytes
         } else {
-            let run = || self.run_coord_nested(&session, depth + 1, true, payload);
+            let run = || self.run_coord_nested(&session, Arc::clone(run), depth + 1, true, payload);
             #[cfg(feature = "threads")]
             let res = if use_pool && self.host.executor.threads() > 1 {
                 crate::sched::pool::run(self.host.executor.threads(), |_| run())
@@ -791,12 +938,12 @@ impl<'a> DriverHost<'a> {
                 }
             }
         };
-        if self.should_stop() {
+        if self.should_stop_in(run) {
             return Ok(vec![0]);
         }
         if result_mode & op::RESULT_BLOBS != op::RESULT_BYTES {
             let len = u32_of(reply.len());
-            let id = self.keep.blobs.push_owned(reply);
+            let id = run.blobs.push_owned(reply);
             let mut w = Writer::default();
             w.u8(1);
             w.u32(id);
@@ -812,7 +959,7 @@ impl<'a> DriverHost<'a> {
     fn op_runtime<'s>(
         &'s self,
         coord: Option<&CoordCtx<'s, 'a, '_>>,
-        job: &mut JobCtx<'_>,
+        job: &mut JobCtx<'a>,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, String> {
         match r.u8() {
@@ -841,6 +988,7 @@ impl<'a> DriverHost<'a> {
                     return Err("an empty task kind in RT_TASK_BEGIN".to_owned());
                 }
                 *co.own.borrow_mut() = Some(JobCtx::named(
+                    Arc::clone(&job.run),
                     task_kind,
                     name,
                     self.host.clock.now_ns(),
@@ -859,7 +1007,7 @@ impl<'a> DriverHost<'a> {
                         self.record_stop(bug.stage, bug);
                         return false;
                     }
-                    if self.should_stop() {
+                    if self.should_stop_in(&j.run) {
                         return false;
                     }
                     self.count_task(&j.task_kind, j.started);
@@ -923,6 +1071,67 @@ impl<'a> DriverHost<'a> {
     }
 }
 
+/// Raw outcome of a single coordinator run over [`DriverHost`].
+pub struct RawDriverOut {
+    pub reply: Vec<u8>,
+    pub blobs: Arc<BlobArena>,
+    pub stage_stop: Option<(Stage, NotImplemented)>,
+    pub changed: Option<String>,
+    pub std_err: bool,
+    pub counters: Counters,
+}
+
+fn encode_u32s(ids: &[u32]) -> Vec<u8> {
+    let mut w = Writer {
+        bytes: Vec::with_capacity(4 + ids.len() * 4),
+    };
+    w.len_of(ids);
+    for &id in ids {
+        w.u32(id);
+    }
+    w.bytes
+}
+
+/// Runs one raw coordinator request over [`DriverHost`] with the standard
+/// compiler stage slots (0 = coordinator, 1 = front, 2 = opt, 3 = code) and
+/// pre-registered `extra_blobs` in the root `BlobArena`.
+pub fn run_raw<'a>(
+    host: &'a Host<'a>,
+    toolchains: Toolchains,
+    sets: Vec<&'a dyn SourceSet>,
+    listed: Vec<Vec<SourceEntry>>,
+    extra_blobs: &[Arc<[u8]>],
+    build_req: impl FnOnce(&[u32]) -> Vec<u8>,
+) -> RawDriverOut {
+    host.store.runs(&toolchains.all());
+    let keep = HostKeep::standard(host.executor.threads().max(1));
+    let extra_ids: Vec<u32> = extra_blobs
+        .iter()
+        .map(|b| keep.blobs.push(CacheSection::whole(Arc::clone(b))))
+        .collect();
+    let req = build_req(&extra_ids);
+    let driver = DriverHost::new(
+        host,
+        toolchains,
+        Arc::clone(&keep),
+        sets,
+        listed,
+        crate::stage_of,
+    );
+    let reply = driver.run_coordinator(req);
+    keep.end_stages();
+    RawDriverOut {
+        stage_stop: lock(&driver.stage_stop)
+            .take()
+            .or_else(|| reply.as_ref().err().cloned().map(|e| (e.stage, e))),
+        changed: driver.changed().map(str::to_owned),
+        std_err: host.std.has_read_errors(),
+        counters: std::mem::take(&mut *lock(&driver.counters)),
+        reply: reply.unwrap_or_default(),
+        blobs: Arc::clone(&keep.blobs),
+    }
+}
+
 /// Thin test-only harness exposing `DriverHost` RPC dispatch to `tests/unit/`
 /// so all assertions live in integration tests rather than `src/`.
 #[cfg(feature = "testing")]
@@ -945,25 +1154,26 @@ impl<'a> TestHost<'a> {
             Vec::new(),
             |_| Stage::UnitGraph,
         );
-        Self {
-            driver,
-            job: JobCtx::default(),
-        }
+        let job = JobCtx::with_run(Arc::clone(&driver.root_run), 0);
+        Self { driver, job }
     }
 
-    /// Pushes `bytes` directly into `BlobArena` so tests can inspect
+    /// Pushes `bytes` directly into the active `BlobArena` so tests can inspect
     /// `Arc::strong_count` across `OP_BLOB_FREE`.
     #[must_use]
     pub fn push_arc(&self, bytes: Arc<[u8]>) -> u32 {
-        self.driver
-            .keep
-            .blobs
-            .push(crate::CacheSection::whole(bytes))
+        self.job.run.blobs.push(crate::CacheSection::whole(bytes))
     }
 
-    /// Reads raw bytes of `id` directly from `BlobArena`.
+    /// Reads raw bytes of `id` directly from the active `BlobArena`.
     pub fn blob_bytes(&self, id: u32) -> Result<Vec<u8>, String> {
-        Ok(self.driver.keep.blobs.get(id)?.as_bytes().to_vec())
+        Ok(self.job.run.blobs.get(id)?.as_bytes().to_vec())
+    }
+
+    /// Number of currently live non-empty blobs in the root `BlobArena`.
+    #[must_use]
+    pub fn live_blob_count(&self) -> usize {
+        self.driver.root_run.blobs.live_count()
     }
 
     /// Serves one raw request on the current job context.
@@ -1002,7 +1212,7 @@ impl<'a> TestHost<'a> {
         let session = self.driver.keep.slot_session(slot)?;
         let res = self
             .driver
-            .run_coord_nested(&session, 0, true, start)
+            .run_coord_nested(&session, Arc::clone(&self.driver.root_run), 0, true, start)
             .map_err(|e| e.what);
         if let Some((_, bug)) = lock(&self.driver.stage_stop).take() {
             return Err(bug.what);
@@ -1013,6 +1223,6 @@ impl<'a> TestHost<'a> {
     /// Drops the current `JobCtx` (releasing any unfinished `Owed` / `ClaimGuard`
     /// RAII guards) and replaces it with a fresh one.
     pub fn reset_job(&mut self) {
-        self.job = JobCtx::default();
+        self.job = JobCtx::with_run(Arc::clone(&self.job.run), 0);
     }
 }

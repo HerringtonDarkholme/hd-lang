@@ -43,10 +43,10 @@ use crate::selfhost::{self, Until};
 
 /// The keys of the table above.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Toolchains {
-    pub(crate) front: Hash128,
-    pub(crate) bodies: Hash128,
-    pub(crate) program: Hash128,
+pub struct Toolchains {
+    pub front: Hash128,
+    pub bodies: Hash128,
+    pub program: Hash128,
 }
 
 impl Toolchains {
@@ -129,4 +129,10 @@ fn named(rust: &str, until: Until) -> String {
 #[must_use]
 pub fn compiler() -> String {
     named(WHOLE, Until::Code)
+}
+
+/// The standard compilation toolchain keys for `target` and `std_hash`.
+#[must_use]
+pub fn toolchains_for(target: WasmTarget, std_hash: Hash128) -> Toolchains {
+    Toolchains::of(target, &format!("a1=bounded;std={:032x}", std_hash.0))
 }

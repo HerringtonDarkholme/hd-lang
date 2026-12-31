@@ -101,7 +101,7 @@ impl Made {
             // Each runs for a command or a test of its own.
             Program::Durable
             | Program::Driver
-            | Program::Edit
+            | Program::Page
             | Program::AbiModel
             | Program::TirView
             | Program::Cases

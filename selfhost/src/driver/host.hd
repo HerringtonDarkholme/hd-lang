@@ -44,6 +44,8 @@ use pkg.driver.protocol.{
     OP_POOL_START,
     OP_POOL_WAIT,
     OP_RUNTIME,
+    OP_RUN_BEGIN,
+    OP_RUN_END,
     OP_SRC_LIST,
     OP_SRC_READ,
     OP_SRC_STATUS,
@@ -59,6 +61,7 @@ use pkg.driver.protocol.{
     PUT_INLINE,
     PUT_KEEP_BLOBS,
     READ_ALL,
+    READ_LEN,
     READ_LEN_PREFIXED,
     RESULT_BLOBS,
     RESULT_BYTES,
@@ -69,6 +72,8 @@ use pkg.driver.protocol.{
     RT_TASK_BEGIN,
     RT_TASK_END,
     RT_WORK_ADD,
+    RUN_SET_MEM,
+    RUN_SET_PARENT,
     SLOT_GET,
     SLOT_PUSH,
     SRC_MOD_BLOB_AND_BYTES,
@@ -102,6 +107,13 @@ pub fn read_peeked(r: &mut Reader, peek_mask: u16) -> List[Peeked]:
             head = r.blob()
         out.push(Peeked { id, len, nonzero, head })
     out
+
+## One source-set entry for `DriverHost::run_begin`.
+pub enum RunSet:
+    ## Reuse source set `id` from the caller's run.
+    Parent(u32)
+    ## In-memory files, optionally overlaying caller's source set `base`.
+    Mem(base: u32?, files: List[(string, string)])
 
 ## Binary RPC client over the `Compiler` host trait for `DriverHost`.
 pub struct DriverHost:
@@ -165,6 +177,18 @@ impl DriverHost:
         w.u32(0)
         w.u32(READ_ALL)
         self.call(&w.bytes)
+
+    ## Returns the byte length of `blob_id` without copying its contents.
+    pub fn blob_len(&self, blob_id: u32) -> u32:
+        if blob_id == 0:
+            return 0
+        let mut w = writer()
+        w.u8(OP_BLOB_READ)
+        w.u32(blob_id)
+        w.u32(0)
+        w.u32(READ_LEN)
+        let mut r = reader(self.call(&w.bytes))
+        r.u32()
 
     ## Reads one u32-length-prefixed payload starting at `off` in `blob_id`.
     pub fn blob_read_prefixed(&self, blob_id: u32, off: usize) -> List[u8]:
@@ -780,6 +804,46 @@ impl DriverHost:
     ## Drops idle instances of stage `slot` when a phase finishes.
     pub fn stage_end(&self, slot: u8) -> void:
         self.send(&[OP_STAGE_END, slot])
+
+    ## Pushes an isolated sub-run with its own `BlobArena`, `KvBoard`, and
+    ## `SourceState` described by `sets`, sharing `shared` caller blobs into the
+    ## child arena and returning their new child blob IDs.
+    pub fn run_begin(&self, sets: &List[RunSet], shared: &List[u32]) -> List[u32]:
+        let mut w = writer()
+        w.u8(OP_RUN_BEGIN)
+        w.len(sets.len())
+        for s in sets:
+            match s:
+                .Parent(id) =>
+                    w.u8(RUN_SET_PARENT)
+                    w.u32(id)
+                .Mem(base, files) =>
+                    w.u8(RUN_SET_MEM)
+                    match base:
+                        .Some(b) =>
+                            w.u8(1)
+                            w.u32(b)
+                        .None => w.u8(0)
+                    w.len(files.len())
+                    for (path, text) in files:
+                        w.str(path)
+                        w.str(text)
+        w.len(shared.len())
+        for b in shared:
+            w.u32(*b)
+        let mut r = reader(self.call(&w.bytes))
+        [for _ in 0..r.count() => r.u32()]
+
+    ## Ends the current sub-run, moving `keep_blobs` to the caller's arena,
+    ## dropping all other state made by the run, and returning the caller IDs.
+    pub fn run_end(&self, keep_blobs: &List[u32]) -> List[u32]:
+        let mut w = writer()
+        w.u8(OP_RUN_END)
+        w.len(keep_blobs.len())
+        for b in keep_blobs:
+            w.u32(*b)
+        let mut r = reader(self.call(&w.bytes))
+        [for _ in 0..r.count() => r.u32()]
 
     ## Runs a synchronous nested call on stage `slot` with a hole-spliced job
     ## (`JOB_HOLES`), storing its output straight into `BlobArena` (`RESULT_BLOBS`).
