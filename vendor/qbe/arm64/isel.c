@@ -709,46 +709,252 @@ alu_shift_other(Fn *fn, Ins *u, Ref sh_ref, int sh_cls, Ref *rn_out)
 	return 1;
 }
 
-/* Convert constant power-of-2 integer multiplies into shifts in place before
- * shift-folding analysis so mul-by-4/8 array-index scaling folds into shifted
- * ALU ops across extended basic blocks (e.g. matmul, spectral-norm, fannkuch). */
+/* Whether integer constant u fits in a single AArch64 mov/movn/orr imm. */
+static int
+arm64_single_imm(uint64_t u, int cls)
+{
+	if (cls == Kw) {
+		uint32_t w = (uint32_t)u;
+		int64_t nv = (int32_t)w;
+		return (w & ~0xffffu) == 0 || (nv | 0xffff) == -1
+			|| arm64_logimm(w, Kw);
+	}
+	int64_t nv = (int64_t)u;
+	return (u & ~0xffffULL) == 0 || (nv | 0xffff) == -1
+		|| arm64_logimm(u, Kl);
+}
+
+/* Whether ui (an Oadd Kl) will be folded into a single load/store addressing
+ * mode [base, idx] or [base, idx, lsl #s] by seladdr(), so madd cannot form. */
+static int
+arm64_add_folded_into_mem(Fn *fn, Ins *ui, Ref other)
+{
+	Tmp *at;
+	Use *au;
+	Ins *mi;
+
+	if (ui->cls != Kl || (!iskltmp(other, fn) && !req(other, TMP(R28))))
+		return 0;
+	if (rtype(ui->to) != RTmp || isreg(ui->to))
+		return 0;
+	at = &fn->tmp[ui->to.val];
+	if (at->nuse != 1)
+		return 0;
+	au = &at->use[0];
+	if (au->type != UIns || au->bid != at->bid)
+		return 0;
+	mi = au->u.ins;
+	if (isload(mi->op) && req(mi->arg[0], ui->to))
+		return loadsz(mi) > 0;
+	if (isstore(mi->op) && req(mi->arg[1], ui->to) && !req(mi->arg[0], ui->to))
+		return storesz(mi) > 0;
+	return 0;
+}
+
+/* Whether res has a single same-block Oadd/Osub user that arm64/enc.c can
+ * fuse with mul into madd/msub (base + prod or base - prod). */
+static int
+arm64_mul_feeds_madd(Fn *fn, Ref res, int cls)
+{
+	Tmp *t;
+	Use *u;
+	Ins *ui;
+	Ref other;
+
+	if (rtype(res) != RTmp || isreg(res))
+		return 0;
+	t = &fn->tmp[res.val];
+	if (t->nuse != 1)
+		return 0;
+	u = &t->use[0];
+	if (u->type != UIns || u->bid != t->bid)
+		return 0;
+	ui = u->u.ins;
+	if (ui->cls != cls)
+		return 0;
+	if (ui->op == Oadd) {
+		if (req(ui->arg[0], res))
+			other = ui->arg[1];
+		else if (req(ui->arg[1], res))
+			other = ui->arg[0];
+		else
+			return 0;
+		if (rtype(other) != RTmp || req(other, res))
+			return 0;
+		return !arm64_add_folded_into_mem(fn, ui, other);
+	}
+	if (ui->op == Osub)
+		return req(ui->arg[1], res)
+			&& rtype(ui->arg[0]) == RTmp
+			&& !req(ui->arg[0], res);
+	return 0;
+}
+
+/* Whether mul(x, u) has a 32->64 sign/zero-extended operand and 32-bit
+ * constant that AArch64 smull/umull can take directly. */
+static int
+arm64_mul_is_ext(Fn *fn, Ref x, int cls, uint64_t u)
+{
+	Ins *d;
+
+	if (cls != Kl)
+		return 0;
+	if (rtype(x) == RTmp && !isreg(x) && fn->tmp[x.val].wide)
+		return u <= UINT32_MAX;
+	d = ssadef(x, fn);
+	if (!d)
+		return 0;
+	if (d->op == Oextuw)
+		return u <= UINT32_MAX;
+	if (d->op == Oextsw)
+		return (int64_t)u >= INT32_MIN && (int64_t)u <= INT32_MAX;
+	return 0;
+}
+
+/* Classify an integer multiply res = mul(x, u) under AArch64's <=2-op cost
+ * model (mirrors LLVM's AArch64ISelLowering::performMulCombine against a
+ * single 3-cycle, 1/cycle-throughput mul):
+ *   1: u = 2^tz               -> 1 op  (lsl #tz)
+ *   2: u = (2^k + 1) << tz    -> 1 op (tz==0) or 2 ops (add lsl #k; lsl #tz)
+ *   3: u = (2^k - 1), tz == 0 -> 2 ops (lsl #k; sub)
+ *   0: > 2 ops (incl. (2^k - 1) << tz with tz > 0 like 56 = 7<<3, 112, 120),
+ *      or a 2-op decomposition whose sole use feeds madd/msub or whose
+ *      operand is a sign/zero extension for smull/umull -> keep as one mul.
+ * Zero UB on all 32/64-bit constants (including UINT64_MAX). */
+static int
+arm64_mul_plan(Fn *fn, Ref res, Ref x, int cls, uint64_t u,
+	uint64_t *odd_out, int *tz_out, int *k_out)
+{
+	uint64_t odd, p2, t;
+	int maxsh = KWIDE(cls) ? 64 : 32;
+	int tz = 0, k;
+
+	if (maxsh == 32)
+		u = (uint32_t)u;
+	if (u < 2)
+		return 0;
+	odd = u;
+	while ((odd & 1) == 0) {
+		odd >>= 1;
+		tz++;
+	}
+	if (tz >= maxsh)
+		return 0;
+	if (odd == 1) {
+		if (odd_out) *odd_out = 1;
+		if (tz_out) *tz_out = tz;
+		if (k_out) *k_out = 0;
+		return 1;
+	}
+	if (odd >= 3 && ((odd - 1) & (odd - 2)) == 0) {
+		p2 = odd - 1;
+		k = 0;
+		for (t = p2; t > 1; t >>= 1)
+			k++;
+		if (k >= 1 && k < maxsh) {
+			if (tz > 0 && (arm64_mul_feeds_madd(fn, res, cls)
+			|| arm64_mul_is_ext(fn, x, cls, u)))
+				return 0;
+			if (odd_out) *odd_out = odd;
+			if (tz_out) *tz_out = tz;
+			if (k_out) *k_out = k;
+			return 2;
+		}
+	}
+	if (tz == 0 && odd >= 3 && odd != UINT64_MAX) {
+		p2 = odd + 1;
+		if ((p2 & (p2 - 1)) == 0) {
+			k = 0;
+			for (t = p2; t > 1; t >>= 1)
+				k++;
+			if (k >= 2 && k < maxsh) {
+				if (arm64_mul_feeds_madd(fn, res, cls)
+				|| arm64_mul_is_ext(fn, x, cls, u))
+					return 0;
+				if (odd_out) *odd_out = odd;
+				if (tz_out) *tz_out = 0;
+				if (k_out) *k_out = k;
+				return 3;
+			}
+		}
+	}
+	return 0;
+}
+
+/* Convert constant power-of-2 multiplies into shifts and split (2^k + 1) << tz
+ * (tz > 0, 2 ops total: add lsl #k + lsl #tz) in place before shift-folding
+ * and addressing-mode analysis so the trailing shift folds into shifted ALU
+ * ops and scaled loads/stores (e.g. struct strides 12, 20, 24, 40, 48). */
 static void
-lower_pow2_muls(Fn *fn)
+lower_const_muls(Fn *fn)
 {
 	Blk *b;
-	Ins *i;
+	Ins *i, *ni;
 	Con *c;
 	Ref x;
-	uint64_t u;
-	int maxsh, sh;
+	uint64_t u, odd;
+	uint nins;
+	int tz, k, plan, expanded = 0;
 
-	for (b = fn->start; b; b = b->link)
-	for (i = b->ins; i < &b->ins[b->nins]; i++) {
-		if (i->op != Omul || KBASE(i->cls))
-			continue;
-		if (rtype(i->arg[1]) == RCon && rtype(i->arg[0]) != RCon) {
-			x = i->arg[0];
-			c = &fn->con[i->arg[1].val];
-		} else if (rtype(i->arg[0]) == RCon && rtype(i->arg[1]) != RCon) {
-			x = i->arg[1];
-			c = &fn->con[i->arg[0].val];
-		} else
-			continue;
-		if (c->type != CBits)
-			continue;
-		u = KWIDE(i->cls) ? (uint64_t)c->bits.i : (uint64_t)(uint32_t)c->bits.i;
-		maxsh = KWIDE(i->cls) ? 64 : 32;
-		if (u < 2 || (u & (u - 1)) != 0)
-			continue;
-		sh = 0;
-		while ((1ULL << sh) != u)
-			sh++;
-		if (sh >= maxsh)
-			continue;
-		i->op = Oshl;
-		i->arg[0] = x;
-		i->arg[1] = getcon(sh, fn);
+	for (b = fn->start; b; b = b->link) {
+		ni = 0;
+		nins = 0;
+		for (i = b->ins; i < &b->ins[b->nins]; i++) {
+			if (i->op != Omul || KBASE(i->cls)) {
+				if (ni)
+					addins(&ni, &nins, i);
+				continue;
+			}
+			if (rtype(i->arg[1]) == RCon && rtype(i->arg[0]) != RCon) {
+				x = i->arg[0];
+				c = &fn->con[i->arg[1].val];
+			} else if (rtype(i->arg[0]) == RCon && rtype(i->arg[1]) != RCon) {
+				x = i->arg[1];
+				c = &fn->con[i->arg[0].val];
+			} else {
+				if (ni)
+					addins(&ni, &nins, i);
+				continue;
+			}
+			if (c->type != CBits) {
+				if (ni)
+					addins(&ni, &nins, i);
+				continue;
+			}
+			u = KWIDE(i->cls) ? (uint64_t)c->bits.i : (uint64_t)(uint32_t)c->bits.i;
+			plan = arm64_mul_plan(fn, i->to, x, i->cls, u, &odd, &tz, &k);
+			if (plan == 1) {
+				Ins sh = {.op = Oshl, .cls = i->cls, .to = i->to,
+					.arg = {x, getcon(tz, fn)}};
+				if (ni)
+					addins(&ni, &nins, &sh);
+				else
+					*i = sh;
+			} else if (plan == 2 && tz > 0
+			&& rtype(x) == RTmp && !isreg(x) && fn->tmp[x.val].slot == -1) {
+				if (!ni) {
+					ni = vnew(b->nins + 4, sizeof ni[0], PHeap);
+					for (Ins *p = b->ins; p < i; p++)
+						addins(&ni, &nins, p);
+				}
+				Ref t = newtmp("mul", i->cls, fn);
+				Ins m = {.op = Omul, .cls = i->cls, .to = t,
+					.arg = {x, getcon((int64_t)odd, fn)}};
+				Ins s = {.op = Oshl, .cls = i->cls, .to = i->to,
+					.arg = {t, getcon(tz, fn)}};
+				addins(&ni, &nins, &m);
+				addins(&ni, &nins, &s);
+				expanded = 1;
+			} else if (ni)
+				addins(&ni, &nins, i);
+		}
+		if (ni) {
+			idup(b, ni, nins);
+			vfree(ni);
+		}
 	}
+	if (expanded)
+		filluse(fn);
 }
 
 static uchar *
@@ -1109,44 +1315,39 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, const uchar *fold_shift,
 				c = &fn->con[i.arg[1].val];
 				if (c->type == CBits) {
 					uint64_t u = KWIDE(i.cls) ? (uint64_t)c->bits.i : (uint64_t)(uint32_t)c->bits.i;
-					int maxsh = KWIDE(i.cls) ? 64 : 32;
-					if (u >= 2 && (u & (u - 1)) == 0) {
-						int sh = 0;
-						while ((1ULL << sh) != u)
-							sh++;
-						if (sh < maxsh) {
-							i.op = Oshl;
-							i.arg[1] = getcon(sh, fn);
-							fix1 = 0;
-						}
-					} else if (u >= 3 && ((u - 1) & (u - 2)) == 0) {
-						uint64_t p2 = u - 1;
-						int sh = 0;
-						while ((1ULL << sh) != p2)
-							sh++;
-						if (sh < maxsh) {
+					uint64_t odd;
+					int tz, sh, plan = arm64_mul_plan(fn, i.to, i.arg[0], i.cls, u, &odd, &tz, &sh);
+					if (plan == 1) {
+						i.op = Oshl;
+						i.arg[1] = getcon(tz, fn);
+						fix1 = 0;
+					} else if (plan == 2) {
+						if (tz == 0) {
 							Ins si = {.op = Oaadd, .cls = i.cls, .to = i.to,
 								.arg = {i.arg[0], i.arg[0]}, .imm = sh};
 							emiti(si);
 							iarg = curi->arg;
 							fixarg(&iarg[0], i.cls, 0, fn);
 							iarg[1] = iarg[0];
-							return;
-						}
-					} else if (u >= 3 && ((u + 1) & u) == 0) {
-						uint64_t p2 = u + 1;
-						int sh = 0;
-						while (sh < maxsh && (1ULL << sh) != p2)
-							sh++;
-						if (sh < maxsh && (1ULL << sh) == p2) {
+						} else {
 							Ref r1 = newtmp("mul", i.cls, fn);
-							Ref x = i.arg[0];
-							emit(Osub, i.cls, i.to, r1, x);
+							emit(Oshl, i.cls, i.to, r1, getcon(tz, fn));
+							Ins si = {.op = Oaadd, .cls = i.cls, .to = r1,
+								.arg = {i.arg[0], i.arg[0]}, .imm = sh};
+							emiti(si);
 							iarg = curi->arg;
-							fixarg(&iarg[1], i.cls, 0, fn);
-							emit(Oshl, i.cls, r1, iarg[1], getcon(sh, fn));
-							return;
+							fixarg(&iarg[0], i.cls, 0, fn);
+							iarg[1] = iarg[0];
 						}
+						return;
+					} else if (plan == 3) {
+						Ref r1 = newtmp("mul", i.cls, fn);
+						Ref x = i.arg[0];
+						emit(Osub, i.cls, i.to, r1, x);
+						iarg = curi->arg;
+						fixarg(&iarg[1], i.cls, 0, fn);
+						emit(Oshl, i.cls, r1, iarg[1], getcon(sh, fn));
+						return;
 					}
 				}
 			}
@@ -1592,23 +1793,95 @@ reassoc_scaled(Fn *fn, Ins *i, int *has_loop,
 	return 0;
 }
 
-/* Expands divisions by constants and reassociates base + (scaled +/- C)
- * before GVN and GCM, as amd64_legal() does for divisions, so that shared
- * base offsets merge and leave loops. */
+/* Combine chained constant multiplies mul/shl(mul(x, c1), c2) when the inner
+ * product has a single use and re-factor under arm64_mul_plan's <=2-op cost
+ * model before GVN/GCM/loopaddrs:
+ *  - 56 = 7 * 8 (would cost 3 ops: lsl #3; sub; lsl #3) -> single mul(x, 56)
+ *  - 48 = 6 * 8 (would cost mul + lsl #3)               -> mul(x, 3) << 4 (2 ops)
+ *  - 24 = 3 * 8, 40 = 5 * 8                             -> already 2 ops, kept. */
+static int
+combine_mul_chain(Fn *fn, Ins *i, Ref *x_out, int *plan_out,
+	uint64_t *u_out, uint64_t *odd_out, int *tz_out)
+{
+	Ref lhs, x;
+	Ins *d;
+	int64_t c1, c2;
+	uint64_t u1, u2, u, odd;
+	int maxsh, tz, k, plan;
+
+	if (KBASE(i->cls))
+		return 0;
+	maxsh = KWIDE(i->cls) ? 64 : 32;
+	if (i->op == Omul) {
+		if (isconbits(fn, i->arg[1], &c2))
+			lhs = i->arg[0];
+		else if (isconbits(fn, i->arg[0], &c2))
+			lhs = i->arg[1];
+		else
+			return 0;
+		u2 = maxsh == 64 ? (uint64_t)c2 : (uint64_t)(uint32_t)c2;
+	} else if (i->op == Oshl) {
+		if (!isconbits(fn, i->arg[1], &c2) || c2 < 1 || c2 >= maxsh)
+			return 0;
+		lhs = i->arg[0];
+		u2 = 1ULL << c2;
+	} else
+		return 0;
+	if (rtype(lhs) != RTmp || isreg(lhs) || fn->tmp[lhs.val].nuse != 1)
+		return 0;
+	d = ssadef(lhs, fn);
+	if (!d || d->op != Omul || d->cls != i->cls)
+		return 0;
+	if (isconbits(fn, d->arg[1], &c1))
+		x = d->arg[0];
+	else if (isconbits(fn, d->arg[0], &c1))
+		x = d->arg[1];
+	else
+		return 0;
+	if (rtype(x) != RTmp || isreg(x) || fn->tmp[x.val].slot != -1)
+		return 0;
+	u1 = maxsh == 64 ? (uint64_t)c1 : (uint64_t)(uint32_t)c1;
+	u = maxsh == 64 ? u1 * u2 : (uint64_t)(uint32_t)(u1 * u2);
+	if (u < 2)
+		return 0;
+	plan = arm64_mul_plan(fn, i->to, x, i->cls, u, &odd, &tz, &k);
+	if (plan == 2 && tz > 0) {
+		/* Already in optimal (2^k + 1) * (1 << tz) split (e.g. 24=3*8, 40=5*8). */
+		if (u1 == odd && u2 == (1ULL << tz))
+			return 0;
+	} else if (plan == 0) {
+		/* Fold to a single mul(x, u) unless u would worsen immediate materialization. */
+		if (!arm64_single_imm(u, i->cls) && arm64_single_imm(u1, i->cls))
+			return 0;
+	}
+	*x_out = x;
+	*plan_out = plan;
+	*u_out = u;
+	*odd_out = odd;
+	*tz_out = tz;
+	return 1;
+}
+
+/* Expands divisions by constants, combines chained constant multiplies under
+ * AArch64's <=2-op cost model, and reassociates base + (scaled +/- C) before
+ * GVN and GCM, as amd64_legal() does for divisions, so that shared base
+ * offsets merge and leave loops. */
 int
 arm64_legal(Fn *fn)
 {
 	Blk *b;
 	Ins *i, *ins;
 	uint n, nins, any;
-	int has_loop = 0, rop;
-	Ref rbase, rcon, rscaled;
+	int has_loop = 0, rop, mplan, mtz;
+	uint64_t mu, modd;
+	Ref rbase, rcon, rscaled, mx;
 
 	any = 0;
 	for (n=0; n<fn->nblk; n++) {
 		b = fn->rpo[n];
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (divides(fn, i)
+			|| combine_mul_chain(fn, i, &mx, &mplan, &mu, &modd, &mtz)
 			|| reassoc_scaled(fn, i, &has_loop, &rop, &rbase, &rcon, &rscaled))
 				break;
 		if (i == &b->ins[b->nins])
@@ -1620,6 +1893,24 @@ arm64_legal(Fn *fn)
 			if (divides(fn, i)) {
 				divcon(fn, i, &ins, &nins);
 				ins[nins-1].to = i->to;
+			} else if (combine_mul_chain(fn, i, &mx, &mplan, &mu, &modd, &mtz)) {
+				if (mplan == 1) {
+					Ins t0 = {.op = Oshl, .cls = i->cls, .to = i->to,
+						.arg = {mx, getcon(mtz, fn)}};
+					addins(&ins, &nins, &t0);
+				} else if (mplan == 2 && mtz > 0) {
+					Ref tmp = newtmp("mul", i->cls, fn);
+					Ins t0 = {.op = Omul, .cls = i->cls, .to = tmp,
+						.arg = {mx, getcon((int64_t)modd, fn)}};
+					Ins t1 = {.op = Oshl, .cls = i->cls, .to = i->to,
+						.arg = {tmp, getcon(mtz, fn)}};
+					addins(&ins, &nins, &t0);
+					addins(&ins, &nins, &t1);
+				} else {
+					Ins t0 = {.op = Omul, .cls = i->cls, .to = i->to,
+						.arg = {mx, getcon((int64_t)mu, fn)}};
+					addins(&ins, &nins, &t0);
+				}
 			} else if (reassoc_scaled(fn, i, &has_loop, &rop, &rbase, &rcon, &rscaled)) {
 				Ref bc = newtmp("leg", Kl, fn);
 				Ins t0 = {.op = rop, .cls = Kl, .to = bc, .arg = {rbase, rcon}};
@@ -1682,7 +1973,7 @@ arm64_isel(Fn *fn)
 		}
 	}
 
-	lower_pow2_muls(fn);
+	lower_const_muls(fn);
 	sink_shifted_alu(fn);
 	sink_cold_extsw(fn, &dead_xblk);
 	/* Extended basic block roots in RPO order: blocks in the same EBB

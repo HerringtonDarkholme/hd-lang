@@ -670,8 +670,9 @@ emitins(Ins *i, E *e)
 	case Oaddr:
 		rn = rname(i->to.val, Kl);
 		if (isreg(i->arg[0])) {
-			/* the heap's register, by hd.c */
-			fprintf(e->f, "\tmov\t%s, %s\n", rn, rname(i->arg[0].val, Kl));
+			/* the heap's register, by hd.c; rname has one buffer */
+			fprintf(e->f, "\tmov\t%s, ", rn);
+			fprintf(e->f, "%s\n", rname(i->arg[0].val, Kl));
 			break;
 		}
 		assert(rtype(i->arg[0]) == RSlot);
