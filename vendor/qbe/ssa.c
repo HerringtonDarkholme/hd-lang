@@ -1,7 +1,7 @@
 #include "all.h"
 #include <stdarg.h>
 
-#ifndef NDEBUG
+#ifdef QBE_COUNT_WORK
 static THREAD uint64_t qbe_phi_work;
 #define PHI_WORK() (qbe_phi_work++)
 #else
@@ -11,7 +11,7 @@ static THREAD uint64_t qbe_phi_work;
 void
 qbe_ssa_work(uint64_t out[2])
 {
-#ifndef NDEBUG
+#ifdef QBE_COUNT_WORK
 	out[0] = qbe_dom_work;
 	out[1] = qbe_phi_work;
 	qbe_dom_work = 0;

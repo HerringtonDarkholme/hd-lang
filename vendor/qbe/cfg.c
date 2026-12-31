@@ -1,6 +1,6 @@
 #include "all.h"
 
-#ifndef NDEBUG
+#ifdef QBE_COUNT_WORK
 THREAD uint64_t qbe_dom_work;
 #define DOM_WORK() (qbe_dom_work++)
 #else

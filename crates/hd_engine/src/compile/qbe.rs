@@ -281,10 +281,10 @@ mod tests {
     /// and `phiins` (Sreedhar & Gao `IDFCalculator`) on:
     /// 1. A 12,002-block deep diamond chain (proves iterative traversal with
     ///    zero native recursion).
-    /// 2. Deterministic work-count linearity (`work(4n) / work(n) <= 5.5` in
-    ///    debug builds via `qbe_ssa_work`, whereas quadratic `inter` /
-    ///    `fillfron` / per-variable backward liveness walks grow ~16x) across
-    ///    all four Cause B shapes:
+    /// 2. Deterministic work-count linearity (`work(4n) <= 5.5 * work(n)`
+    ///    under `--features testing` via `QBE_COUNT_WORK` / `qbe_ssa_work`,
+    ///    whereas quadratic `inter` / `fillfron` / per-variable backward
+    ///    liveness walks grow ~16x) across all four Cause B shapes:
     ///    - `live-strings`, `if-values`, and `dispatch` (end-to-end native
     ///      scale is also gated by Lane 4's `live-strings`, `if-values`, and
     ///      `dispatch-on-strings` rows in `tools/src/metrics_scale_builds.hd`),
@@ -302,6 +302,7 @@ mod tests {
                 len: usize,
                 obj: *mut Obj,
             ) -> c_int;
+            #[cfg(feature = "testing")]
             fn qbe_ssa_work(out: *mut u64);
         }
 
@@ -309,15 +310,21 @@ mod tests {
             DONE.with(|_| ());
             let cstr = std::ffi::CString::new(il).expect("IL has no NUL");
             let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
+            #[cfg(feature = "testing")]
             let mut work = [0u64; 2];
+            #[cfg(not(feature = "testing"))]
+            let work = [0u64; 2];
             // SAFETY: `cstr` is NUL-terminated with length `il.len()`, and
-            // `qbe_ssa_work` reads and resets this thread's debug counters.
+            // under `testing` `qbe_ssa_work` reads and resets this thread's
+            // work counters.
             let obj = unsafe {
+                #[cfg(feature = "testing")]
                 qbe_ssa_work(work.as_mut_ptr());
                 if qbe_compile(target.as_ptr(), cstr.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
                     let why = CStr::from_ptr(qbe_error()).to_string_lossy();
                     return Err(Error::msg(format!("QBE refused IL: {why}")));
                 }
+                #[cfg(feature = "testing")]
                 qbe_ssa_work(work.as_mut_ptr());
                 obj.assume_init()
             };
@@ -443,13 +450,13 @@ mod tests {
             let (small_bytes, small_work) = compile_il(c"arm64_apple", &small_il)?;
             let (large_bytes, large_work) = compile_il(c"arm64_apple", &large_il)?;
             assert!(small_bytes > 0 && large_bytes > 0);
-            #[cfg(debug_assertions)]
+            #[cfg(feature = "testing")]
             {
                 let [small_dom, small_phi] = small_work;
                 let [large_dom, large_phi] = large_work;
                 assert!(
                     small_dom > 0 && small_phi > 0,
-                    "{name}: expected non-zero debug work counts, got dom={small_dom} phi={small_phi}"
+                    "{name}: expected non-zero work counts, got dom={small_dom} phi={small_phi}"
                 );
                 assert!(
                     large_dom * 2 <= small_dom * 11,
@@ -460,7 +467,7 @@ mod tests {
                     "{name}: phiins work is superlinear ({small_phi} -> {large_phi})"
                 );
             }
-            #[cfg(not(debug_assertions))]
+            #[cfg(not(feature = "testing"))]
             let _ = (name, small_work, large_work);
         }
         Ok(())

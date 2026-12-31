@@ -1113,7 +1113,7 @@ int ssa(Fn *);
 void redefine(Fn *);
 void ssacheck(Fn *);
 void qbe_ssa_work(uint64_t [2]);
-#ifndef NDEBUG
+#ifdef QBE_COUNT_WORK
 extern THREAD uint64_t qbe_dom_work;
 #endif
 
