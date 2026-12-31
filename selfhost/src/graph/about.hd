@@ -135,12 +135,17 @@ fn flag(flag: u32, on: bool) -> u32:
 
 # Whether module `m` is an entry module that the rules of an entry point cover
 # (`module.entry.private-main.lint`, `module.entry.parameters`): a root file of
-# the root package other than the library root, an executable's module, or the
-# file of a single-file program.
-fn is_entry(m: &Placed, goal: &Goal) -> bool:
+# the root package other than the library root, an executable's module, the file
+# of a single-file program, or the module that this run starts from
+# (`module.init.entry-module.selected`), which `hd build FILE` may name.
+fn is_entry(m: &Placed, goal: &Goal, below: string) -> bool:
+    if m.package != 0:
+        return false
+    listed := m.entry || root_of(m.file)._0 == .Flat
     match goal:
         .Fixture(_) => false
-        _ => m.package == 0 && (m.entry || root_of(m.file)._0 == .Flat)
+        .Program(entry) => listed || below == entry
+        _ => listed
 
 # Whether module `m` runs in its entry context in this run. A script may use the
 # default profile's row (`module.init.script-profile`); an entry with `main`
@@ -162,8 +167,8 @@ fn is_entered(m: &Placed, goal: &Goal, tested: bool, below: string) -> bool:
     match goal:
         .Program(entry) => below == entry
         .Fixture(modules) => modules.contains(&below)
-        .Check => is_entry(m, goal) && m.role != .Test
-        .CheckTests => is_entry(m, goal) && m.role != .Test && !tested
+        .Check => is_entry(m, goal, below) && m.role != .Test
+        .CheckTests => is_entry(m, goal, below) && m.role != .Test && !tested
         _ => false
 
 # The std trait at `path` that the host provides, where the public one at `path`
@@ -287,7 +292,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
                     | flag(TEST_IMPLS, skim.test_impls)
                     | flag(DERIVES, skim.derives)
                     | flag(MARKED, skim.host)
-                    | flag(ENTRY, is_entry(module, &goal))
+                    | flag(ENTRY, is_entry(module, &goal, below))
                     | flag(ENTERED, entered)
                     | flag(BROKEN_USE, links.broken)
                     | flag(READ, links.reached)

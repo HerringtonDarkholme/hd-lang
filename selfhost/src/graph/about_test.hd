@@ -117,6 +117,11 @@ it("a program enters its entry, and a check each entry module without test code"
     assert_equal(having(&project, ENTRY), ["my_app.main", "my_app.\$tests.buy"])
     assert_equal(having(&project, INTEGRATION), having(&project, TEST))
     assert(!having(&project, USABLE).contains(&"my_app.main"))
+    # `hd build FILE` starts from a file that nothing else makes an entry.
+    let (built, given) = Case { what: 0, modules: ["shop"] }.start()
+    assert_equal(given.entry, built.module("my_app.shop").expect("the entry"))
+    assert_equal(having(&built, ENTERED), ["my_app.shop"])
+    assert(having(&built, ENTRY).contains(&"my_app.shop"))
     let (check, given) = Case { what: 5, roots: .Some(["src/shop.hd"]) }.start()
     assert_equal(check.flags, ANALYZE | NARROWED | SUPPLIED_STD)
     assert_equal(given.entry, NONE)
