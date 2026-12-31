@@ -20,33 +20,29 @@ pub fn main() -> void $ Console:
 >   local $9 text: string [read]
 >   local $10 at: usize [read]
 >   local $11 offset: usize [read]
->   local $12 text: string [read]
 >   local $13 at: usize [read]
 >   local $15 text: string [read]
 >   local $16 result: string [read]
 >   local $17 self: bool [read]
 >   local $19 self: bool [read]
->   local $22 capacity: usize [read]
 >   local $25 alignment: usize [read]
 >   local $29 self: &mut (List[i32]?) [read]
 >   local $30 value: List[i32] [read]
 >   local $31 self: &mut (List[i32]?) [read]
 >   local $32 value: &mut List[i32] [read assigned]
->   local $34 capacity: usize [read]
 >   local $37 alignment: usize [read]
->   local $41 capacity: usize [read]
 >   local $44 alignment: usize [read]
 >   %0 = NewVariant #0 [] : List[i32]?
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
 >   %201 = Box #3 #0 : ()
 >   %280 = Box #4 #0 : ()
->   %387 = Block - : ()
+>   %386 = Block - : ()
     list := held.get_or_insert_with(fn() -> List[i32]: List::[i32].new())
 >   %3 = Ref mut local frame [$0] : &mut (List[i32]?)
 >   %4 = Block - : ()
 >   %5 = Block - : ()
->   %6 = Store [$41] 0:usize : ()
+>   %6 = Block - : ()
 >   %7 = Block - : ()
 >   %9 = Block - : ()
 >   %10 = Block - : ()
@@ -90,8 +86,8 @@ pub fn main() -> void $ Console:
 >   %50 = Block - : usize
 >   %51 = Scope %50 [] : usize
 >   %52 = NewStruct [%51] : Ptr[i32]
->   %53 = Read copy [$41] : usize
->   %54 = NewStruct [%52 %53] : Buffer[i32]
+>   %53 = Block - : ()
+>   %54 = NewStruct [%52 0:usize] : Buffer[i32]
 >   %55 = Break L23 %54 : never
 >   %56 = Block - : Buffer[i32]
 >   %57 = Scope %56 [] : Buffer[i32]
@@ -116,7 +112,7 @@ pub fn main() -> void $ Console:
 >   %75 = Ref mut local frame [$0] : &mut (List[i32]?)
 >   %76 = Block - : ()
 >   %77 = Block - : ()
->   %78 = Store [$34] 0:usize : ()
+>   %78 = Block - : ()
 >   %79 = Block - : ()
 >   %81 = Block - : ()
 >   %82 = Block - : ()
@@ -160,8 +156,8 @@ pub fn main() -> void $ Console:
 >   %122 = Block - : usize
 >   %123 = Scope %122 [] : usize
 >   %124 = NewStruct [%123] : Ptr[i32]
->   %125 = Read copy [$34] : usize
->   %126 = NewStruct [%124 %125] : Buffer[i32]
+>   %125 = Block - : ()
+>   %126 = NewStruct [%124 0:usize] : Buffer[i32]
 >   %127 = Break L18 %126 : never
 >   %128 = Block - : Buffer[i32]
 >   %129 = Scope %128 [] : Buffer[i32]
@@ -252,7 +248,7 @@ pub fn main() -> void $ Console:
 >   %215 = Ref mut local frame [$0] : &mut (List[i32]?)
 >   %216 = Block - : ()
 >   %217 = Block - : ()
->   %218 = Store [$22] 0:usize : ()
+>   %218 = Block - : ()
 >   %219 = Block - : ()
 >   %221 = Block - : ()
 >   %222 = Block - : ()
@@ -296,8 +292,8 @@ pub fn main() -> void $ Console:
 >   %262 = Block - : usize
 >   %263 = Scope %262 [] : usize
 >   %264 = NewStruct [%263] : Ptr[i32]
->   %265 = Read copy [$22] : usize
->   %266 = NewStruct [%264 %265] : Buffer[i32]
+>   %265 = Block - : ()
+>   %266 = NewStruct [%264 0:usize] : Buffer[i32]
 >   %267 = Break L10 %266 : never
 >   %268 = Block - : Buffer[i32]
 >   %269 = Scope %268 [] : Buffer[i32]
@@ -383,40 +379,39 @@ pub fn main() -> void $ Console:
 >   %349 = Drop [$15] : ()
 >   %350 = Store [$10] %331 : ()
 >   %351 = Store [$11] %320 : ()
->   %352 = Store [$12] " " : ()
+>   %352 = Block - : ()
 >   %353 = Read copy [$10] : usize
 >   %354 = Read copy [$11] : usize
 >   %355 = Prim Add wraps [%353 %354] : usize
->   %356 = Read borrow [$12] : string
->   %357 = Call std/rt.memory/string_bytes[] (%356) : Ptr[u8]
+>   %356 = Block - : ()
+>   %357 = Call std/rt.memory/string_bytes[] (" ") : Ptr[u8]
 >   %358 = Read copy [%357 .address] : usize
->   %359 = Read borrow [$12] : string
->   %360 = Call std/core/bytes_len[] (%359) : usize
+>   %359 = Block - : ()
+>   %360 = Call std/core/bytes_len[] (" ") : usize
 >   %361 = Call std/rt.memory/copy[] (%355, %358, %360) : ()
 >   %362 = Break L1 - : never
 >   %363 = Block - : ()
 >   %364 = Scope %363 [] : ()
->   %365 = Drop [$12] : ()
->   %366 = Store [$7] %331 : ()
->   %367 = Store [$8] %321 : ()
->   %368 = Read move [%318] : string
->   %369 = Intrinsic Empty [] : ()
->   %370 = Store [$9] %368 : ()
->   %371 = Read copy [$7] : usize
->   %372 = Read copy [$8] : usize
->   %373 = Prim Add wraps [%371 %372] : usize
->   %374 = Read borrow [$9] : string
->   %375 = Call std/rt.memory/string_bytes[] (%374) : Ptr[u8]
->   %376 = Read copy [%375 .address] : usize
->   %377 = Read borrow [$9] : string
->   %378 = Call std/core/bytes_len[] (%377) : usize
->   %379 = Call std/rt.memory/copy[] (%373, %376, %378) : ()
->   %380 = Break L0 - : never
->   %381 = Block - : ()
->   %382 = Scope %381 [] : ()
->   %383 = Drop [$9] : ()
->   %384 = Call std/console/println[string] (%323) : ()
->   %385 = Retain %384 Operation operand 0 #0 : ()
->   %386 = Drop [%323] start : ()
+>   %365 = Store [$7] %331 : ()
+>   %366 = Store [$8] %321 : ()
+>   %367 = Read move [%318] : string
+>   %368 = Intrinsic Empty [] : ()
+>   %369 = Store [$9] %367 : ()
+>   %370 = Read copy [$7] : usize
+>   %371 = Read copy [$8] : usize
+>   %372 = Prim Add wraps [%370 %371] : usize
+>   %373 = Read borrow [$9] : string
+>   %374 = Call std/rt.memory/string_bytes[] (%373) : Ptr[u8]
+>   %375 = Read copy [%374 .address] : usize
+>   %376 = Read borrow [$9] : string
+>   %377 = Call std/core/bytes_len[] (%376) : usize
+>   %378 = Call std/rt.memory/copy[] (%372, %375, %377) : ()
+>   %379 = Break L0 - : never
+>   %380 = Block - : ()
+>   %381 = Scope %380 [] : ()
+>   %382 = Drop [$9] : ()
+>   %383 = Call std/console/println[string] (%323) : ()
+>   %384 = Retain %383 Operation operand 0 #0 : ()
+>   %385 = Drop [%323] start : ()
 >   storage sub 0: $0 slot, $3 slot, $4 slot
 >   summary kept [] writes

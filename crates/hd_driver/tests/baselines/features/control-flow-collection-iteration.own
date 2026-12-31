@@ -185,16 +185,14 @@ fn keys(m: Map[string, string]) -> List[string]:
 >   local $5 k: string [read assigned]
 >   local $8 size: usize [:= read assigned]
 >   local $10 index: usize [read]
->   local $15 capacity: usize [read]
->   local $16 capacity: usize [read]
 >   local $19 alignment: usize [read]
 >   local $22 out: Buffer[string] [read assigned mutated]
 >   local $25 $temporary_owner: bool [read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$15] 0:usize : ()
->   %3 = Read copy [$15] : usize
->   %4 = Store [$16] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -238,8 +236,8 @@ fn keys(m: Map[string, string]) -> List[string]:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[string]
->   %51 = Read copy [$16] : usize
->   %52 = NewStruct [%50 %51] : Buffer[string]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 0:usize] : Buffer[string]
 >   %53 = Break L8 %52 : never
 >   %54 = Block - : Buffer[string]
 >   %55 = Scope %54 [] : Buffer[string]

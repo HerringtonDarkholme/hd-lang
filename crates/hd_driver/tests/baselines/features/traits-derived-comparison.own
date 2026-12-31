@@ -100,7 +100,6 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   local $29 self: FoldHasher [read]
 >   local $30 x: u64 [read]
 >   local $31 y: u64 [read]
->   local $32 mask: u64 [:= read assigned]
 >   local $33 lx: u64 [:= read assigned]
 >   local $34 ly: u64 [:= read assigned]
 >   local $35 hx: u64 [:= read assigned]
@@ -191,14 +190,14 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   %75 = Prim BitXor [%71 %74] : u64
 >   %76 = Store [$30] %70 : ()
 >   %77 = Store [$31] %75 : ()
->   %78 = Store [$32] 4294967295:u64 : ()
+>   %78 = Block - : ()
 >   %79 = Read copy [$30] : u64
->   %80 = Read copy [$32] : u64
->   %81 = Prim BitAnd [%79 %80] : u64
+>   %80 = Block - : ()
+>   %81 = Prim BitAnd [%79 4294967295:u64] : u64
 >   %82 = Store [$33] %81 : ()
 >   %83 = Read copy [$31] : u64
->   %84 = Read copy [$32] : u64
->   %85 = Prim BitAnd [%83 %84] : u64
+>   %84 = Block - : ()
+>   %85 = Prim BitAnd [%83 4294967295:u64] : u64
 >   %86 = Store [$34] %85 : ()
 >   %87 = Read copy [$30] : u64
 >   %88 = Prim Shr proven [%87 32:u32] : u64
@@ -436,7 +435,6 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   local $0 m: Map[(string, i32), i32] [param read]
 >   local $1 s: string [param read]
 >   local $2 $ref: (string, i32) [read assigned captured captured-assigned]
->   local $4 fallback: i32 [read]
 >   local $5 value: i32 [read assigned]
 >   local $6 self: &i32? [read]
 >   local $7 value: &i32 [read assigned]
@@ -464,7 +462,6 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   local $33 self: FoldHasher [read]
 >   local $34 x: u64 [read]
 >   local $35 y: u64 [read]
->   local $36 mask: u64 [:= read assigned]
 >   local $37 lx: u64 [:= read assigned]
 >   local $38 ly: u64 [:= read assigned]
 >   local $39 hx: u64 [:= read assigned]
@@ -556,14 +553,14 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   %77 = Prim BitXor [%73 %76] : u64
 >   %78 = Store [$34] %72 : ()
 >   %79 = Store [$35] %77 : ()
->   %80 = Store [$36] 4294967295:u64 : ()
+>   %80 = Block - : ()
 >   %81 = Read copy [$34] : u64
->   %82 = Read copy [$36] : u64
->   %83 = Prim BitAnd [%81 %82] : u64
+>   %82 = Block - : ()
+>   %83 = Prim BitAnd [%81 4294967295:u64] : u64
 >   %84 = Store [$37] %83 : ()
 >   %85 = Read copy [$35] : u64
->   %86 = Read copy [$36] : u64
->   %87 = Prim BitAnd [%85 %86] : u64
+>   %86 = Block - : ()
+>   %87 = Prim BitAnd [%85 4294967295:u64] : u64
 >   %88 = Store [$38] %87 : ()
 >   %89 = Read copy [$34] : u64
 >   %90 = Prim Shr proven [%89 32:u32] : u64
@@ -784,10 +781,10 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   %317 = Block - : i32?
 >   %318 = Scope %317 [] : i32?
 >   %319 = Drop [$6] : ()
->   %320 = Store [$4] 0:i32 : ()
+>   %320 = Block - : ()
 >   %321 = Read copy [$5] : i32
 >   %322 = Block %321 : i32
->   %323 = Read copy [$4] : i32
+>   %323 = Block - : ()
 >   %324 = Block 0:i32 : i32
 >   %325 = Read copy [%318 as #1 .0] : i32
 >   %326 = Store [$5] %325 : ()

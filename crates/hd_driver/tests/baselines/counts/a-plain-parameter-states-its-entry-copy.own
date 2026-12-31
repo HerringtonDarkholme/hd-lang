@@ -17,7 +17,6 @@ fn word(i: i32) -> string:
 > app/main/word
 >   local $0 i: i32 [param read]
 >   local $1 at: usize [read]
->   local $3 text: string [read]
 >   local $4 result: string [read]
 >   %0 = Read copy [$0] : i32
 >   %1 = Prim Conv [%0] : i64
@@ -35,24 +34,23 @@ fn word(i: i32) -> string:
 >   %13 = Scope %12 [] : usize
 >   %14 = Store [$1] %13 : ()
 >   %15 = Block - : ()
->   %16 = Store [$3] "held" : ()
+>   %16 = Block - : ()
 >   %17 = Read copy [$1] : usize
 >   %18 = Block - : ()
 >   %19 = Prim Add wraps [%17 0:usize] : usize
->   %20 = Read borrow [$3] : string
->   %21 = Call std/rt.memory/string_bytes[] (%20) : Ptr[u8]
+>   %20 = Block - : ()
+>   %21 = Call std/rt.memory/string_bytes[] ("held") : Ptr[u8]
 >   %22 = Read copy [%21 .address] : usize
->   %23 = Read borrow [$3] : string
->   %24 = Call std/core/bytes_len[] (%23) : usize
+>   %23 = Block - : ()
+>   %24 = Call std/core/bytes_len[] ("held") : usize
 >   %25 = Call std/rt.memory/copy[] (%19, %22, %24) : ()
 >   %26 = Break L0 - : never
 >   %27 = Block - : ()
 >   %28 = Scope %27 [] : ()
->   %29 = Drop [$3] : ()
->   %30 = Call std/text/impl StringBuilder.room_signed[] (%13, %3, %1, %2) : ()
->   %31 = Read move [%5] : string
->   %32 = Intrinsic Empty [] : ()
->   %33 = Block %31 : string
+>   %29 = Call std/text/impl StringBuilder.room_signed[] (%13, %3, %1, %2) : ()
+>   %30 = Read move [%5] : string
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = Block %30 : string
 >   summary kept [] writes
 
 @cold
@@ -133,10 +131,8 @@ pub fn main() -> void $ Console:
 >   local $3 shared: *mut Named [:= read assigned]
 >   local $4 items: List[i32] [read assigned mutated]
 >   local $5 $ref: List[i32] [read assigned mutated]
->   local $8 value: i32 [read]
 >   local $9 size: usize [:= read assigned]
 >   local $11 index: usize [read]
->   local $15 capacity: usize [read]
 >   local $18 alignment: usize [read]
 >   local $21 items: Buffer[i32] [read assigned mutated]
 >   local $23 $temporary_owner: bool [read assigned]
@@ -224,7 +220,7 @@ pub fn main() -> void $ Console:
     let mut items = List::[i32].new()
 >   %69 = Block - : ()
 >   %70 = Block - : ()
->   %71 = Store [$15] 0:usize : ()
+>   %71 = Block - : ()
 >   %72 = Block - : ()
 >   %74 = Block - : ()
 >   %75 = Block - : ()
@@ -268,8 +264,8 @@ pub fn main() -> void $ Console:
 >   %115 = Block - : usize
 >   %116 = Scope %115 [] : usize
 >   %117 = NewStruct [%116] : Ptr[i32]
->   %118 = Read copy [$15] : usize
->   %119 = NewStruct [%117 %118] : Buffer[i32]
+>   %118 = Block - : ()
+>   %119 = NewStruct [%117 0:usize] : Buffer[i32]
 >   %120 = Break L7 %119 : never
 >   %121 = Block - : Buffer[i32]
 >   %122 = Scope %121 [] : Buffer[i32]
@@ -283,7 +279,7 @@ pub fn main() -> void $ Console:
 >   %130 = Store [$4] %129 : ()
 >   %131 = FlagSet [$4 .buffer] #23 : ()
     items.push(7)
->   %132 = Store [$8] 7:i32 : ()
+>   %132 = Block - : ()
 >   %133 = Block - : ()
 >   %134 = Block - : ()
 >   %135 = Read copy [$4 .len] : usize
@@ -325,7 +321,7 @@ pub fn main() -> void $ Console:
 >   %171 = Break L1 %170 : never
 >   %172 = Block - : Ptr[i32]
 >   %173 = Scope %172 [] : Ptr[i32]
->   %174 = Read copy [$8] : i32
+>   %174 = Block - : ()
 >   %175 = Store [ptr %173] 7:i32 : ()
 >   %176 = Read copy [$9] : usize
 >   %177 = Prim Add wraps [%176 1:usize] : usize

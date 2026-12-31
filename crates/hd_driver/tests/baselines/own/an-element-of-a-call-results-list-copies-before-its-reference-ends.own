@@ -22,16 +22,11 @@ pub fn main() -> void $ Console:
 >   local $7 self: &List[*mut Item] [read]
 >   local $9 key: usize [:= read assigned]
 >   local $11 index: usize [read]
->   local $13 self: usize [read]
 >   local $15 item: *mut Item [read]
 >   local $17 index: usize [read]
->   local $19 capacity: usize [read]
->   local $20 capacity: usize [read]
 >   local $25 block: usize [:= read assigned]
 >   local $27 item: *mut Item [read]
 >   local $29 index: usize [read]
->   local $31 capacity: usize [read]
->   local $32 capacity: usize [read]
 >   local $37 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
@@ -43,9 +38,9 @@ pub fn main() -> void $ Console:
 >   %7 = Store [$0] %5 : ()
 >   %8 = Block - : ()
 >   %9 = Block - : ()
->   %10 = Store [$31] 1:usize : ()
->   %11 = Read copy [$31] : usize
->   %12 = Store [$32] %11 : ()
+>   %10 = Block - : ()
+>   %11 = Block - : ()
+>   %12 = Block - : ()
 >   %13 = Block - : ()
 >   %15 = Block - : ()
 >   %16 = Block - : ()
@@ -88,8 +83,8 @@ pub fn main() -> void $ Console:
 >   %56 = Block - : usize
 >   %57 = Scope %56 [] : usize
 >   %58 = NewStruct [%57] : Ptr[*mut Item]
->   %59 = Read copy [$32] : usize
->   %60 = NewStruct [%58 %59] : Buffer[*mut Item]
+>   %59 = Block - : ()
+>   %60 = NewStruct [%58 1:usize] : Buffer[*mut Item]
 >   %61 = Break L13 %60 : never
 >   %62 = Block - : Buffer[*mut Item]
 >   %63 = Scope %62 [] : Buffer[*mut Item]
@@ -129,9 +124,9 @@ pub fn main() -> void $ Console:
 >   %97 = Intrinsic Empty [] : ()
 >   %98 = Block - : ()
 >   %99 = Block - : ()
->   %100 = Store [$19] 1:usize : ()
->   %101 = Read copy [$19] : usize
->   %102 = Store [$20] %101 : ()
+>   %100 = Block - : ()
+>   %101 = Block - : ()
+>   %102 = Block - : ()
 >   %103 = Block - : ()
 >   %105 = Block - : ()
 >   %106 = Block - : ()
@@ -174,8 +169,8 @@ pub fn main() -> void $ Console:
 >   %146 = Block - : usize
 >   %147 = Scope %146 [] : usize
 >   %148 = NewStruct [%147] : Ptr[*mut Item]
->   %149 = Read copy [$20] : usize
->   %150 = NewStruct [%148 %149] : Buffer[*mut Item]
+>   %149 = Block - : ()
+>   %150 = NewStruct [%148 1:usize] : Buffer[*mut Item]
 >   %151 = Break L7 %150 : never
 >   %152 = Block - : Buffer[*mut Item]
 >   %153 = Scope %152 [] : Buffer[*mut Item]
@@ -239,9 +234,9 @@ pub fn main() -> void $ Console:
 >   %209 = Drop [%204] : ()
 >   %210 = Block - : ()
 >   %211 = Block - : ()
->   %212 = Store [$13] 0:usize : ()
->   %213 = Read copy [$13] : usize
->   %214 = Break L2 %213 : never
+>   %212 = Block - : ()
+>   %213 = Block - : ()
+>   %214 = Break L2 0:usize : never
 >   %215 = Block - : usize
 >   %216 = Scope %215 [] : usize
 >   %217 = Store [$9] %216 : ()

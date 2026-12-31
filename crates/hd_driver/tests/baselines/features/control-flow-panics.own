@@ -81,21 +81,20 @@ fn must(s: string, n: i32) -> usize:
 >   local $5 offset: usize [read]
 >   local $6 text: string [read]
 >   local $7 at: usize [read]
->   local $9 text: string [read]
 >   local $10 result: string [read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Intrinsic StrConcat [%0 "!"] : string
 >   %2 = Store [$2] %1 : ()
->   %59 = Intrinsic ParamOwned [0:i32] : bool
->   %60 = Drop [$0] : ()
->   %61 = Block - : ()
->   %62 = If %59 [%61 -] : ()
->   %63 = Release %64 Exit local $0 #2 : ()
->   %64 = Block %57 : usize
+>   %58 = Intrinsic ParamOwned [0:i32] : bool
+>   %59 = Drop [$0] : ()
+>   %60 = Block - : ()
+>   %61 = If %58 [%60 -] : ()
+>   %62 = Release %63 Exit local $0 #2 : ()
+>   %63 = Block %56 : usize
     if n < 0:
 >   %3 = Read copy [$1] : i32
 >   %4 = Prim Lt [%3 0:i32] : bool
->   %52 = If %4 [%51 -] : ()
+>   %51 = If %4 [%50 -] : ()
         panic("negative: $t")
 >   %5 = Read borrow [$2] : string
 >   %6 = Call std/core/bytes_len[] (%5) : usize
@@ -112,45 +111,44 @@ fn must(s: string, n: i32) -> usize:
 >   %17 = Scope %16 [] : usize
 >   %18 = Store [$7] %17 : ()
 >   %19 = Block - : ()
->   %20 = Store [$9] "negative: " : ()
+>   %20 = Block - : ()
 >   %21 = Read copy [$7] : usize
 >   %22 = Block - : ()
 >   %23 = Prim Add wraps [%21 0:usize] : usize
->   %24 = Read borrow [$9] : string
->   %25 = Call std/rt.memory/string_bytes[] (%24) : Ptr[u8]
+>   %24 = Block - : ()
+>   %25 = Call std/rt.memory/string_bytes[] ("negative: ") : Ptr[u8]
 >   %26 = Read copy [%25 .address] : usize
->   %27 = Read borrow [$9] : string
->   %28 = Call std/core/bytes_len[] (%27) : usize
+>   %27 = Block - : ()
+>   %28 = Call std/core/bytes_len[] ("negative: ") : usize
 >   %29 = Call std/rt.memory/copy[] (%23, %26, %28) : ()
 >   %30 = Break L2 - : never
 >   %31 = Block - : ()
 >   %32 = Scope %31 [] : ()
->   %33 = Drop [$9] : ()
->   %34 = Store [$4] %17 : ()
->   %35 = Store [$5] %7 : ()
->   %36 = Read borrow [%5] : string
->   %37 = Store [$6] %36 : ()
->   %38 = Read copy [$4] : usize
->   %39 = Read copy [$5] : usize
->   %40 = Prim Add wraps [%38 %39] : usize
->   %41 = Read borrow [$6] : string
->   %42 = Call std/rt.memory/string_bytes[] (%41) : Ptr[u8]
->   %43 = Read copy [%42 .address] : usize
->   %44 = Read borrow [$6] : string
->   %45 = Call std/core/bytes_len[] (%44) : usize
->   %46 = Call std/rt.memory/copy[] (%40, %43, %45) : ()
->   %47 = Break L1 - : never
->   %48 = Block - : ()
->   %49 = Scope %48 [] : ()
->   %50 = Call std/core/panic[] (%9) : never
->   %51 = Block - : never
+>   %33 = Store [$4] %17 : ()
+>   %34 = Store [$5] %7 : ()
+>   %35 = Read borrow [%5] : string
+>   %36 = Store [$6] %35 : ()
+>   %37 = Read copy [$4] : usize
+>   %38 = Read copy [$5] : usize
+>   %39 = Prim Add wraps [%37 %38] : usize
+>   %40 = Read borrow [$6] : string
+>   %41 = Call std/rt.memory/string_bytes[] (%40) : Ptr[u8]
+>   %42 = Read copy [%41 .address] : usize
+>   %43 = Read borrow [$6] : string
+>   %44 = Call std/core/bytes_len[] (%43) : usize
+>   %45 = Call std/rt.memory/copy[] (%39, %42, %44) : ()
+>   %46 = Break L1 - : never
+>   %47 = Block - : ()
+>   %48 = Scope %47 [] : ()
+>   %49 = Call std/core/panic[] (%9) : never
+>   %50 = Block - : never
     t.len()
->   %53 = Read borrow [$2] : string
->   %54 = Call std/core/bytes_len[] (%53) : usize
->   %55 = Break L0 %54 : never
->   %56 = Block - : usize
->   %57 = Scope %56 [] : usize
->   %58 = Drop [$2] : ()
+>   %52 = Read borrow [$2] : string
+>   %53 = Call std/core/bytes_len[] (%52) : usize
+>   %54 = Break L0 %53 : never
+>   %55 = Block - : usize
+>   %56 = Scope %55 [] : usize
+>   %57 = Drop [$2] : ()
 >   summary kept [] borrows [$0] writes
 
 fn guarded(log: *mut List[string], s: string, n: i32) -> usize:

@@ -69,7 +69,6 @@ fn rename(target: &mut Member, m: Member) -> void:
 >   local $1 m: Member [param read]
 >   local $2 at: usize [read]
 >   local $3 offset: usize [read]
->   local $4 text: string [read]
 >   local $5 _at: usize
 >   local $7 _text: string
 >   local $8 result: string [read]
@@ -94,30 +93,29 @@ fn rename(target: &mut Member, m: Member) -> void:
 >   %19 = Block - : ()
 >   %20 = Store [$2] %12 : ()
 >   %21 = Store [$3] %2 : ()
->   %22 = Store [$4] "!" : ()
+>   %22 = Block - : ()
 >   %23 = Read copy [$2] : usize
 >   %24 = Read copy [$3] : usize
 >   %25 = Prim Add wraps [%23 %24] : usize
->   %26 = Read borrow [$4] : string
->   %27 = Call std/rt.memory/string_bytes[] (%26) : Ptr[u8]
+>   %26 = Block - : ()
+>   %27 = Call std/rt.memory/string_bytes[] ("!") : Ptr[u8]
 >   %28 = Read copy [%27 .address] : usize
->   %29 = Read borrow [$4] : string
->   %30 = Call std/core/bytes_len[] (%29) : usize
+>   %29 = Block - : ()
+>   %30 = Call std/core/bytes_len[] ("!") : usize
 >   %31 = Call std/rt.memory/copy[] (%25, %28, %30) : ()
 >   %32 = Break L0 - : never
 >   %33 = Block - : ()
 >   %34 = Scope %33 [] : ()
 >   %35 = Read move [%4] : string
 >   %36 = Intrinsic Empty [] : ()
->   %37 = Drop [$4] : ()
->   %38 = Store [*$0 .name] %35 : ()
->   %39 = Release %38 Operation #3 : ()
->   %40 = Intrinsic ParamOwned [1:i32] : bool
->   %41 = Drop [$1] : ()
->   %42 = Block - : ()
->   %43 = If %40 [%42 -] : ()
->   %44 = Release %45 Exit local $1 #2 : ()
->   %45 = Block - : ()
+>   %37 = Store [*$0 .name] %35 : ()
+>   %38 = Release %37 Operation #3 : ()
+>   %39 = Intrinsic ParamOwned [1:i32] : bool
+>   %40 = Drop [$1] : ()
+>   %41 = Block - : ()
+>   %42 = If %39 [%41 -] : ()
+>   %43 = Release %44 Exit local $1 #2 : ()
+>   %44 = Block - : ()
 >   summary kept [] borrows [$1] writes
 
 impl Tally:

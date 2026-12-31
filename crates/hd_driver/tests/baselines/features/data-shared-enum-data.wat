@@ -6,21 +6,21 @@
   (func $init.init
     ;; 8 |     Ok -> HttpStatus(200, phrase="OK")
     i32.const 16 ;; &HttpStatus.Ok.phrase
-    i32.const 243 ;; &"OK"
+    i32.const 40 ;; &"OK"
     i32.store $heap
     i32.const 16 ;; &HttpStatus.Ok.phrase
     i32.const 2
     i32.store $heap offset=4
     ;; 9 |     NotFound -> HttpStatus(404, phrase="Not Found")
     i32.const 24 ;; &HttpStatus.NotFound.phrase
-    i32.const 245 ;; &"Not Found"
+    i32.const 42 ;; &"Not Found"
     i32.store $heap
     i32.const 24 ;; &HttpStatus.NotFound.phrase
     i32.const 9
     i32.store $heap offset=4
     ;; 10 |     Busy -> HttpStatus(503, phrase="Busy", retryable=true)
     i32.const 32 ;; &HttpStatus.Busy.phrase
-    i32.const 254 ;; &"Busy"
+    i32.const 51 ;; &"Busy"
     i32.store $heap
     i32.const 32 ;; &HttpStatus.Busy.phrase
     i32.const 4

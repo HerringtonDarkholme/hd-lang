@@ -294,16 +294,13 @@ pub fn copied(xs: List[Shape]) -> i64:
 >   local $2 r: i64 [read assigned]
 >   local $5 key: usize [:= read assigned]
 >   local $7 index: usize [read]
->   local $9 self: usize [read]
 >   local $12 value: Shape [read]
 >   local $13 key: usize [:= read assigned]
 >   local $14 previous: Shape [:= read assigned]
 >   local $16 index: usize [read]
 >   local $18 index: usize [read]
->   local $20 self: usize [read]
 >   local $23 key: usize [:= read assigned]
 >   local $25 index: usize [read]
->   local $27 self: usize [read]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &List[Shape]
 >   %2 = Read borrow [%1] : &List[Shape]
@@ -319,9 +316,9 @@ pub fn copied(xs: List[Shape]) -> i64:
     match xs[0]:
 >   %11 = Block - : ()
 >   %12 = Block - : ()
->   %13 = Store [$27] 0:usize : ()
->   %14 = Read copy [$27] : usize
->   %15 = Break L11 %14 : never
+>   %13 = Block - : ()
+>   %14 = Block - : ()
+>   %15 = Break L11 0:usize : never
 >   %16 = Block - : usize
 >   %17 = Scope %16 [] : usize
 >   %18 = Store [$23] %17 : ()
@@ -362,9 +359,9 @@ pub fn copied(xs: List[Shape]) -> i64:
 >   %45 = Block - : ()
 >   %46 = Store [$12] %44 : ()
 >   %47 = Block - : ()
->   %48 = Store [$20] 0:usize : ()
->   %49 = Read copy [$20] : usize
->   %50 = Break L7 %49 : never
+>   %48 = Block - : ()
+>   %49 = Block - : ()
+>   %50 = Break L7 0:usize : never
 >   %51 = Block - : usize
 >   %52 = Scope %51 [] : usize
 >   %53 = Store [$13] %52 : ()
@@ -409,9 +406,9 @@ pub fn copied(xs: List[Shape]) -> i64:
             match ys[0]:
 >   %91 = Block - : ()
 >   %92 = Block - : ()
->   %93 = Store [$9] 0:usize : ()
->   %94 = Read copy [$9] : usize
->   %95 = Break L2 %94 : never
+>   %93 = Block - : ()
+>   %94 = Block - : ()
+>   %95 = Break L2 0:usize : never
 >   %96 = Block - : usize
 >   %97 = Scope %96 [] : usize
 >   %98 = Store [$5] %97 : ()

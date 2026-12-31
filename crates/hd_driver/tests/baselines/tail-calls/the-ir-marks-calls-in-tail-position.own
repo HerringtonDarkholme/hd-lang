@@ -219,14 +219,12 @@ fn lend(n: i64) -> i64:
 >   local $6 index: usize [read]
 >   local $8 item: i64 [read]
 >   local $10 index: usize [read]
->   local $12 capacity: usize [read]
->   local $13 capacity: usize [read]
 >   local $18 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$12] 2:usize : ()
->   %3 = Read copy [$12] : usize
->   %4 = Store [$13] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -269,8 +267,8 @@ fn lend(n: i64) -> i64:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[i64]
->   %51 = Read copy [$13] : usize
->   %52 = NewStruct [%50 %51] : Buffer[i64]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 2:usize] : Buffer[i64]
 >   %53 = Break L5 %52 : never
 >   %54 = Block - : Buffer[i64]
 >   %55 = Scope %54 [] : Buffer[i64]

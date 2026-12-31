@@ -271,13 +271,6 @@ fn returned(n: usize) -> string:
 fn paused!(n: usize) -> usize $ Clock:
     match make(n):
 > app/main/paused
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
-> app/main/paused
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/paused
@@ -286,6 +279,7 @@ fn paused!(n: usize) -> usize $ Clock:
 >   retain counted reference (stored)
         .Text(text) =>
             sleep!(ms(1))
+> app/main/paused
 >   release counted reference (last use)
 >   release counted reference (last use)
             text.len()
@@ -316,11 +310,7 @@ pub fn main!() -> void $ Console + Clock:
 >   retain counted reference (stored)
         println(
             "${take(n)} ${nested(n)} ${guarded(n)} ${wildcard(n)} ${paused!(n)} ${returned(n).len()}",
->   release string (last use)
->   release string (last use)
->   release string (last use)
 >   release app.main.Shape (last use)
->   release string (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release string (last use)

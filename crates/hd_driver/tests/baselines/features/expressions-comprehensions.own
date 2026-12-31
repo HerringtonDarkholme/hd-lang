@@ -27,8 +27,6 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   local $20 front: Ptr[string] [:= read assigned]
 >   local $21 self: &List[string] [read]
 >   local $22 self: &List[string] [read]
->   local $26 capacity: usize [read]
->   local $27 capacity: usize [read]
 >   local $30 alignment: usize [read]
 >   local $35 size: usize [:= read assigned]
 >   local $37 index: usize [read]
@@ -38,9 +36,9 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %1 = Box #1 #0 : ()
 >   %2 = Block - : ()
 >   %3 = Block - : ()
->   %4 = Store [$26] 0:usize : ()
->   %5 = Read copy [$26] : usize
->   %6 = Store [$27] %5 : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
 >   %9 = Block - : ()
@@ -84,8 +82,8 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %47 = Block - : usize
 >   %48 = Scope %47 [] : usize
 >   %49 = NewStruct [%48] : Ptr[(string, string)]
->   %50 = Read copy [$27] : usize
->   %51 = NewStruct [%49 %50] : Buffer[(string, string)]
+>   %50 = Block - : ()
+>   %51 = NewStruct [%49 0:usize] : Buffer[(string, string)]
 >   %52 = Break L13 %51 : never
 >   %53 = Block - : Buffer[(string, string)]
 >   %54 = Scope %53 [] : Buffer[(string, string)]
@@ -310,8 +308,6 @@ fn names(users: List[User]) -> List[string]:
 >   local $3 $iter: &mut ListIntoIter[User] [assigned]
 >   local $4 u: User [read assigned]
 >   local $6 item: string [read]
->   local $10 capacity: usize [read]
->   local $11 capacity: usize [read]
 >   local $14 alignment: usize [read]
 >   local $19 size: usize [:= read assigned]
 >   local $21 index: usize [read]
@@ -319,9 +315,9 @@ fn names(users: List[User]) -> List[string]:
 >   local $28 $temporary_owner: bool [read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$10] 0:usize : ()
->   %3 = Read copy [$10] : usize
->   %4 = Store [$11] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -365,8 +361,8 @@ fn names(users: List[User]) -> List[string]:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[string]
->   %51 = Read copy [$11] : usize
->   %52 = NewStruct [%50 %51] : Buffer[string]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 0:usize] : Buffer[string]
 >   %53 = Break L5 %52 : never
 >   %54 = Block - : Buffer[string]
 >   %55 = Scope %54 [] : Buffer[string]
@@ -547,8 +543,6 @@ fn sizes(users: List[User]) -> List[usize]:
 >   local $5 n: usize [:= read assigned]
 >   local $7 item: usize [read]
 >   local $8 self: string [read]
->   local $12 capacity: usize [read]
->   local $13 capacity: usize [read]
 >   local $16 alignment: usize [read]
 >   local $20 value: usize [read]
 >   local $21 size: usize [:= read assigned]
@@ -557,9 +551,9 @@ fn sizes(users: List[User]) -> List[usize]:
 >   local $30 $temporary_owner: bool [read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$12] 0:usize : ()
->   %3 = Read copy [$12] : usize
->   %4 = Store [$13] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -603,8 +597,8 @@ fn sizes(users: List[User]) -> List[usize]:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[usize]
->   %51 = Read copy [$13] : usize
->   %52 = NewStruct [%50 %51] : Buffer[usize]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 0:usize] : Buffer[usize]
 >   %53 = Break L6 %52 : never
 >   %54 = Block - : Buffer[usize]
 >   %55 = Scope %54 [] : Buffer[usize]

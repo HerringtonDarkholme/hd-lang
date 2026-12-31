@@ -3,7 +3,6 @@ app/main/escaping
   local $0 items: List[usize] [param read assigned captured captured-assigned]
   local $1 read: closure fn() -> usize [:= read assigned]
   local $2 self: &mut List[usize] [read]
-  local $3 value: usize [read]
   local $4 size: usize [:= read assigned]
   local $6 index: usize [read]
   %0 = Box #0 #1 : ()
@@ -25,7 +24,7 @@ app/main/escaping
   %17 = LoanBegin %16 #0 : ()
   %18 = LoanBegin %16 #2 : ()
   %19 = Store [$2] %16 : ()
-  %20 = Store [$3] 91:usize : ()
+  %20 = Block - : ()
   %21 = Block - : ()
   %22 = Block - : ()
   %23 = Read copy [*$2 .len] : usize
@@ -54,7 +53,7 @@ app/main/escaping
   %46 = Break L0 %45 : never
   %47 = Block - : Ptr[usize]
   %48 = Scope %47 [] : Ptr[usize]
-  %49 = Read copy [$3] : usize
+  %49 = Block - : ()
   %50 = Store [ptr %48] 91:usize : ()
   %51 = Read copy [$4] : usize
   %52 = Prim Add wraps [%51 1:usize] : usize

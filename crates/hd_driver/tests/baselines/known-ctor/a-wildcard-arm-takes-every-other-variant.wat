@@ -6,33 +6,28 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $wildcard (param $n i32) (result i32) (local $text.1 i32)
+  (func $wildcard (param $n i32) (result i32)
     ;; 17 |     match make(n):
     block
       block
         local.get $n
         i32.eqz
-        if
-          i32.const 5
-          local.set $text.1
-          br 1
-        else
-          local.get $n
-          i32.const 1
-          i32.eq
-          i32.eqz
-          br_if 2
-          br 2
-        end
+        br_if 0
+        local.get $n
+        i32.const 1
+        i32.eq
+        i32.eqz
+        br_if 1
+        br 1
       end
     ;; 18 |         .Text(text) => text.len()
-      local.get $text.1
+      i32.const 5
     ;; 17 |     match make(n):
       return
     end
     i32.const 0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i32) (local $text.1 i32) (local $remaining i64) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $t1 i32) (local $t2 i32)
     ;; 22 |     for n in 0..3:
     loop
       block
@@ -52,39 +47,36 @@
               block
                 local.get $value
                 i32.eqz
-                if
-                  i32.const 5
-                  local.set $text.1
-                  br 1
-                else
-                  local.get $value
-                  i32.const 1
-                  i32.eq
-                  i32.eqz
-                  br_if 2
-                  br 2
-                end
+                br_if 0
+                local.get $value
+                i32.const 1
+                i32.eq
+                i32.eqz
+                br_if 1
+                br 1
               end
+              i32.const 5
+              local.set $value
               br 1
             end
             i32.const 0
-            local.set $text.1
+            local.set $value
           end
-          local.get $text.1
+          local.get $value
           i64.extend_i32_u
           local.tee $remaining
           call $unsigned_width
           local.tee $value
-          local.tee $text.1
+          local.tee $t1
           i32.const 16
-          local.set $t1
+          local.set $t2
           if
-            local.get $text.1
+            local.get $t1
             i32.const 0
             call $rt:new
-            local.set $t1
+            local.set $t2
           end
-          local.get $t1
+          local.get $t2
           local.get $value
           i32.add
           local.set $value
@@ -112,17 +104,17 @@
               br 0
             end
           end
+          local.get $t2
           local.get $t1
-          local.get $text.1
           local.get $provider0
           local.get $provider0.vtable
           call $"println[string]"
     ;; 22 |     for n in 0..3:
-          local.get $t1
+          local.get $t2
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t1
+            local.get $t2
             call $rt:release_known
           end
           br 1

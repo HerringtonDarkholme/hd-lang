@@ -95,11 +95,7 @@ fn update(r: Rec, n: string) -> Rec:
 fn reuse(n: string) -> (Rec, Rec):
 > app/main/reuse
 >   local $0 n: string [param read]
->   local $4 capacity: usize [read]
->   local $5 capacity: usize [read]
 >   local $8 alignment: usize [read]
->   local $12 capacity: usize [read]
->   local $13 capacity: usize [read]
 >   local $16 alignment: usize [read]
 >   %0 = Retain %134 Entry local $0 #0 : ()
     (Rec { name: n, tags: [] }, Rec { name: n, tags: [] })
@@ -107,9 +103,9 @@ fn reuse(n: string) -> (Rec, Rec):
 >   %2 = Retain %1 Value #0 : ()
 >   %3 = Block - : ()
 >   %4 = Block - : ()
->   %5 = Store [$12] 0:usize : ()
->   %6 = Read copy [$12] : usize
->   %7 = Store [$13] %6 : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
+>   %7 = Block - : ()
 >   %8 = Block - : ()
 >   %10 = Block - : ()
 >   %11 = Block - : ()
@@ -153,8 +149,8 @@ fn reuse(n: string) -> (Rec, Rec):
 >   %51 = Block - : usize
 >   %52 = Scope %51 [] : usize
 >   %53 = NewStruct [%52] : Ptr[string]
->   %54 = Read copy [$13] : usize
->   %55 = NewStruct [%53 %54] : Buffer[string]
+>   %54 = Block - : ()
+>   %55 = NewStruct [%53 0:usize] : Buffer[string]
 >   %56 = Break L7 %55 : never
 >   %57 = Block - : Buffer[string]
 >   %58 = Scope %57 [] : Buffer[string]
@@ -170,9 +166,9 @@ fn reuse(n: string) -> (Rec, Rec):
 >   %68 = Intrinsic Empty [] : ()
 >   %69 = Block - : ()
 >   %70 = Block - : ()
->   %71 = Store [$4] 0:usize : ()
->   %72 = Read copy [$4] : usize
->   %73 = Store [$5] %72 : ()
+>   %71 = Block - : ()
+>   %72 = Block - : ()
+>   %73 = Block - : ()
 >   %74 = Block - : ()
 >   %76 = Block - : ()
 >   %77 = Block - : ()
@@ -216,8 +212,8 @@ fn reuse(n: string) -> (Rec, Rec):
 >   %117 = Block - : usize
 >   %118 = Scope %117 [] : usize
 >   %119 = NewStruct [%118] : Ptr[string]
->   %120 = Read copy [$5] : usize
->   %121 = NewStruct [%119 %120] : Buffer[string]
+>   %120 = Block - : ()
+>   %121 = NewStruct [%119 0:usize] : Buffer[string]
 >   %122 = Break L2 %121 : never
 >   %123 = Block - : Buffer[string]
 >   %124 = Scope %123 [] : Buffer[string]

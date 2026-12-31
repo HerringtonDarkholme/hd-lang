@@ -10,11 +10,7 @@ app/main/collect
   local $8 index: usize [read]
   local $10 item: i64 [read]
   local $12 index: usize [read]
-  local $14 capacity: usize [read]
-  local $15 capacity: usize [read]
   local $20 block: usize [:= read assigned]
-  local $29 capacity: usize [read]
-  local $30 capacity: usize [read]
   local $33 alignment: usize [read]
   local $36 $temporary_owner: bool [read assigned]
   %0 = Retain %256 Cold row #0 : ()
@@ -23,9 +19,9 @@ app/main/collect
   %3 = Release %256 FrameDrop child #2 : ()
   %4 = Block - : ()
   %5 = Block - : ()
-  %6 = Store [$29] 0:usize : ()
-  %7 = Read copy [$29] : usize
-  %8 = Store [$30] %7 : ()
+  %6 = Block - : ()
+  %7 = Block - : ()
+  %8 = Block - : ()
   %9 = Block - : ()
   %11 = Block - : ()
   %12 = Block - : ()
@@ -69,8 +65,8 @@ app/main/collect
   %52 = Block - : usize
   %53 = Scope %52 [] : usize
   %54 = NewStruct [%53] : Ptr[i64]
-  %55 = Read copy [$30] : usize
-  %56 = NewStruct [%54 %55] : Buffer[i64]
+  %55 = Block - : ()
+  %56 = NewStruct [%54 0:usize] : Buffer[i64]
   %57 = Break L12 %56 : never
   %58 = Block - : Buffer[i64]
   %59 = Scope %58 [] : Buffer[i64]
@@ -126,9 +122,9 @@ app/main/collect
   %138 = LoanEnd [%134] : ()
   %139 = Block - : ()
   %140 = Block - : ()
-  %141 = Store [$14] 2:usize : ()
-  %142 = Read copy [$14] : usize
-  %143 = Store [$15] %142 : ()
+  %141 = Block - : ()
+  %142 = Block - : ()
+  %143 = Block - : ()
   %144 = Block - : ()
   %146 = Block - : ()
   %147 = Block - : ()
@@ -171,8 +167,8 @@ app/main/collect
   %187 = Block - : usize
   %188 = Scope %187 [] : usize
   %189 = NewStruct [%188] : Ptr[i64]
-  %190 = Read copy [$15] : usize
-  %191 = NewStruct [%189 %190] : Buffer[i64]
+  %190 = Block - : ()
+  %191 = NewStruct [%189 2:usize] : Buffer[i64]
   %192 = Break L5 %191 : never
   %193 = Block - : Buffer[i64]
   %194 = Scope %193 [] : Buffer[i64]
@@ -258,11 +254,7 @@ app/main/collect
   local $8 index: usize [read]
   local $10 item: i64 [read]
   local $12 index: usize [read]
-  local $14 capacity: usize [read]
-  local $15 capacity: usize [read]
   local $20 block: usize [:= read assigned]
-  local $29 capacity: usize [read]
-  local $30 capacity: usize [read]
   local $33 alignment: usize [read]
   local $36 $temporary_owner: bool [read assigned]
   %0 = Retain %256 Cold row #0 : ()
@@ -271,9 +263,9 @@ app/main/collect
   %3 = Release %256 FrameDrop child #2 : ()
   %4 = Block - : ()
   %5 = Block - : ()
-  %6 = Store [$29] 0:usize : ()
-  %7 = Read copy [$29] : usize
-  %8 = Store [$30] %7 : ()
+  %6 = Block - : ()
+  %7 = Block - : ()
+  %8 = Block - : ()
   %9 = Block - : ()
   %11 = Block - : ()
   %12 = Block - : ()
@@ -317,8 +309,8 @@ app/main/collect
   %52 = Block - : usize
   %53 = Scope %52 [] : usize
   %54 = NewStruct [%53] : Ptr[i64]
-  %55 = Read copy [$30] : usize
-  %56 = NewStruct [%54 %55] : Buffer[i64]
+  %55 = Block - : ()
+  %56 = NewStruct [%54 0:usize] : Buffer[i64]
   %57 = Break L12 %56 : never
   %58 = Block - : Buffer[i64]
   %59 = Scope %58 [] : Buffer[i64]
@@ -374,9 +366,9 @@ app/main/collect
   %138 = LoanEnd [%134] : ()
   %139 = Block - : ()
   %140 = Block - : ()
-  %141 = Store [$14] 2:usize : ()
-  %142 = Read copy [$14] : usize
-  %143 = Store [$15] %142 : ()
+  %141 = Block - : ()
+  %142 = Block - : ()
+  %143 = Block - : ()
   %144 = Block - : ()
   %146 = Block - : ()
   %147 = Block - : ()
@@ -419,8 +411,8 @@ app/main/collect
   %187 = Block - : usize
   %188 = Scope %187 [] : usize
   %189 = NewStruct [%188] : Ptr[i64]
-  %190 = Read copy [$15] : usize
-  %191 = NewStruct [%189 %190] : Buffer[i64]
+  %190 = Block - : ()
+  %191 = NewStruct [%189 2:usize] : Buffer[i64]
   %192 = Break L5 %191 : never
   %193 = Block - : Buffer[i64]
   %194 = Scope %193 [] : Buffer[i64]

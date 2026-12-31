@@ -390,20 +390,17 @@ pub fn run(steps: i64) -> f64:
 >   local $3 $ref: RangeIter[i64] [read assigned mutated]
 >   local $7 key: usize [:= read assigned]
 >   local $9 index: usize [read]
->   local $11 self: usize [read]
 >   local $15 self: Range[i64] [read]
 >   local $18 item: Body [read]
 >   local $20 index: usize [read]
 >   local $22 item: Body [read]
 >   local $24 index: usize [read]
->   local $26 capacity: usize [read]
->   local $27 capacity: usize [read]
 >   local $32 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$26] 2:usize : ()
->   %3 = Read copy [$26] : usize
->   %4 = Store [$27] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %6 = Block - : ()
 >   %7 = Block - : ()
@@ -446,8 +443,8 @@ pub fn run(steps: i64) -> f64:
 >   %46 = Block - : usize
 >   %47 = Scope %46 [] : usize
 >   %48 = NewStruct [%47] : Ptr[Body]
->   %49 = Read copy [$27] : usize
->   %50 = NewStruct [%48 %49] : Buffer[Body]
+>   %49 = Block - : ()
+>   %50 = NewStruct [%48 2:usize] : Buffer[Body]
 >   %51 = Break L11 %50 : never
 >   %52 = Block - : Buffer[Body]
 >   %53 = Scope %52 [] : Buffer[Body]
@@ -574,9 +571,9 @@ pub fn run(steps: i64) -> f64:
     bodies[0].x
 >   %177 = Block - : ()
 >   %178 = Block - : ()
->   %179 = Store [$11] 0:usize : ()
->   %180 = Read copy [$11] : usize
->   %181 = Break L3 %180 : never
+>   %179 = Block - : ()
+>   %180 = Block - : ()
+>   %181 = Break L3 0:usize : never
 >   %182 = Block - : usize
 >   %183 = Scope %182 [] : usize
 >   %184 = Store [$7] %183 : ()

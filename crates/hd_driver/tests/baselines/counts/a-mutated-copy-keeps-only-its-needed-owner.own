@@ -93,7 +93,6 @@ fn list_copy(a: List[usize]) -> usize:
 > app/main/list_copy
 >   local $0 a: List[usize] [param read captured]
 >   local $1 t: List[usize] [read assigned mutated]
->   local $5 value: usize [read]
 >   local $6 size: usize [:= read assigned]
 >   local $8 index: usize [read]
 >   local $12 t: Buffer[usize] [read assigned mutated]
@@ -114,7 +113,7 @@ fn list_copy(a: List[usize]) -> usize:
 >   %12 = FlagSet [$1 .buffer] #14 : ()
 >   %86 = Block %85 : usize
     t.push(3)
->   %13 = Store [$5] 3:usize : ()
+>   %13 = Block - : ()
 >   %14 = Block - : ()
 >   %15 = Block - : ()
 >   %16 = Read copy [$1 .len] : usize
@@ -156,7 +155,7 @@ fn list_copy(a: List[usize]) -> usize:
 >   %52 = Break L2 %51 : never
 >   %53 = Block - : Ptr[usize]
 >   %54 = Scope %53 [] : Ptr[usize]
->   %55 = Read copy [$5] : usize
+>   %55 = Block - : ()
 >   %56 = Store [ptr %54] 3:usize : ()
 >   %57 = Read copy [$6] : usize
 >   %58 = Prim Add wraps [%57 1:usize] : usize
@@ -240,7 +239,6 @@ fn early_list_copy(a: List[usize]) -> usize:
 >   local $0 a: List[usize] [param read captured]
 >   local $1 t: List[usize] [read assigned mutated]
 >   local $2 n: usize [:= read assigned]
->   local $5 value: usize [read]
 >   local $6 size: usize [:= read assigned]
 >   local $8 index: usize [read]
 >   local $13 t: Buffer[usize] [read assigned mutated]
@@ -268,7 +266,7 @@ fn early_list_copy(a: List[usize]) -> usize:
 >   %17 = Drop [$0] : ()
 >   %18 = Store [$2] %16 : ()
     t.push(3)
->   %19 = Store [$5] 3:usize : ()
+>   %19 = Block - : ()
 >   %20 = Block - : ()
 >   %21 = Block - : ()
 >   %22 = Read copy [$1 .len] : usize
@@ -310,7 +308,7 @@ fn early_list_copy(a: List[usize]) -> usize:
 >   %58 = Break L1 %57 : never
 >   %59 = Block - : Ptr[usize]
 >   %60 = Scope %59 [] : Ptr[usize]
->   %61 = Read copy [$5] : usize
+>   %61 = Block - : ()
 >   %62 = Store [ptr %60] 3:usize : ()
 >   %63 = Read copy [$6] : usize
 >   %64 = Prim Add wraps [%63 1:usize] : usize
