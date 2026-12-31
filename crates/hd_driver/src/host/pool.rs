@@ -16,7 +16,7 @@ use hd_base::NotImplemented;
 use hd_base::wire::{Reader, Writer};
 
 use super::blobs::BlobArena;
-use super::{CoordCtx, DriverHost, JobCtx, MAX_STAGE_DEPTH, RunScope, op};
+use super::{CoordCtx, DriverHost, JobCtx, MAX_STAGE_DEPTH, op};
 use crate::{CacheSection, Executor, u32_of};
 
 /// One blob slice spliced into a [`JobSpec`] base buffer at byte offset `at`.
@@ -202,9 +202,9 @@ fn par_items<T: Sync, R: Send>(
 /// Fans out jobs across `slot`'s stage instances, splicing `JobSpec` holes on
 /// worker threads and returning either inline blobs (`RESULT_BYTES`) or
 /// `BlobArena` handles (`RESULT_BLOBS`, allocating `Arc`s on worker threads).
-pub(crate) fn op_par_map<'s, 'a>(
-    driver: &'s DriverHost<'a>,
-    coord: &CoordCtx<'s, 'a, '_>,
+pub(crate) fn op_par_map(
+    driver: &DriverHost<'_>,
+    coord: &CoordCtx<'_, '_, '_>,
     r: &mut Reader<'_>,
 ) -> Result<Vec<u8>, String> {
     let (slot, result_mode) = (r.u8(), r.u8());
@@ -227,7 +227,6 @@ pub(crate) fn op_par_map<'s, 'a>(
         return Err("a malformed OP_PAR_MAP request".to_owned());
     }
     let session = driver.keep.slot_session(slot)?;
-    let run_scope = coord.current_scope();
     let stage_label = session.label();
     let default_stage = (driver.stage_of)("");
     let next_depth = coord.depth + 1;
@@ -235,7 +234,7 @@ pub(crate) fn op_par_map<'s, 'a>(
         if driver.should_stop() {
             return None;
         }
-        let payload = match spec.materialize(&driver.keep.blobs) {
+        let payload = match spec.materialize(&driver.active_run().blobs) {
             Ok(p) => p,
             Err(why) => {
                 driver.record_stop(
@@ -249,13 +248,7 @@ pub(crate) fn op_par_map<'s, 'a>(
             }
         };
         if par_coord {
-            return match driver.run_coord_nested(
-                &session,
-                Arc::clone(&run_scope),
-                next_depth,
-                false,
-                payload,
-            ) {
+            return match driver.run_coord_nested(&session, next_depth, false, payload) {
                 Ok(b) if !driver.should_stop() => Some(b),
                 Ok(_) => None,
                 Err(e) => {
@@ -271,7 +264,10 @@ pub(crate) fn op_par_map<'s, 'a>(
                 return None;
             }
         };
-        let mut job = JobCtx::with_scope(Arc::clone(&run_scope), next_depth);
+        let mut job = JobCtx {
+            depth: next_depth,
+            ..JobCtx::default()
+        };
         driver.run_stage_job(
             &mut held,
             &mut job,
@@ -300,7 +296,7 @@ pub(crate) fn op_par_map<'s, 'a>(
             sections.push(sec);
             lens.push(len);
         }
-        let ids = run_scope.push_many_blobs(sections);
+        let ids = driver.active_run().blobs.push_many(sections);
         let mut w = Writer {
             bytes: Vec::with_capacity(5 + ids.len() * 8),
         };
@@ -341,7 +337,7 @@ mod threaded {
     use hd_base::NotImplemented;
     use hd_base::wire::{Reader, Writer};
 
-    use super::{DriverHost, JobCtx, JobSpecOwned, RunScope, read_job_spec};
+    use super::{DriverHost, JobCtx, JobSpecOwned, read_job_spec};
     use crate::{lock, selfhost, u32_of};
 
     struct Mail {
@@ -451,7 +447,6 @@ mod threaded {
         pub(crate) fn op_start(
             &mut self,
             scope: Option<&'scope Scope<'scope, 's>>,
-            run_scope: &Arc<RunScope<'a>>,
             depth: u8,
             r: &mut Reader<'_>,
         ) -> Result<Vec<u8>, String> {
@@ -474,16 +469,11 @@ mod threaded {
                     if super::FRONT_SPAWN_LIMIT.get().is_some_and(|lim| w >= lim) {
                         break;
                     }
-                    let (d, b, s, rs) = (
-                        self.driver,
-                        Arc::clone(&board),
-                        Arc::clone(&session),
-                        Arc::clone(run_scope),
-                    );
+                    let (d, b, s) = (self.driver, Arc::clone(&board), Arc::clone(&session));
                     match std::thread::Builder::new()
                         .name(format!("hd-worker-{w}"))
                         .stack_size(crate::sched::pool::WORKER_STACK)
-                        .spawn_scoped(scope, move || worker_loop(d, &b, &s, &rs, w, depth))
+                        .spawn_scoped(scope, move || worker_loop(d, &b, &s, w, depth))
                     {
                         Ok(h) => handles.push(h),
                         Err(_) => break,
@@ -583,11 +573,10 @@ mod threaded {
         }
     }
 
-    fn worker_loop<'a>(
-        driver: &DriverHost<'a>,
+    fn worker_loop(
+        driver: &DriverHost<'_>,
         board: &PoolBoard,
         session: &selfhost::Session,
-        run_scope: &Arc<RunScope<'a>>,
         worker: usize,
         depth: u8,
     ) {
@@ -597,7 +586,7 @@ mod threaded {
             let default_stage = (driver.stage_of)("");
             while let Some(mail) = board.next(worker) {
                 let stage = (driver.stage_of)(&mail.task_kind);
-                let payload = match mail.spec.materialize(&driver.keep.blobs) {
+                let payload = match mail.spec.materialize(&driver.active_run().blobs) {
                     Ok(p) => p,
                     Err(why) => {
                         driver.record_stop(
@@ -623,13 +612,8 @@ mod threaded {
                 }
                 let ans = inst.as_mut().and_then(|held| {
                     let started = driver.host.clock.now_ns();
-                    let mut job = JobCtx::named(
-                        Arc::clone(run_scope),
-                        mail.task_kind.clone(),
-                        mail.name.clone(),
-                        started,
-                        depth,
-                    );
+                    let mut job =
+                        JobCtx::named(mail.task_kind.clone(), mail.name.clone(), started, depth);
                     let res = driver.run_stage_job(
                         held,
                         &mut job,
@@ -656,11 +640,10 @@ mod threaded {
 #[cfg(not(feature = "threads"))]
 mod serial {
     use std::marker::PhantomData;
-    use std::sync::Arc;
 
     use hd_base::wire::{Reader, Writer};
 
-    use super::{DriverHost, RunScope, read_job_spec};
+    use super::{DriverHost, read_job_spec};
 
     pub(crate) struct PoolBoard;
     impl PoolBoard {
@@ -689,7 +672,6 @@ mod serial {
         pub(crate) fn op_start(
             &mut self,
             _: Option<&'scope ()>,
-            _run_scope: &Arc<RunScope<'a>>,
             _depth: u8,
             r: &mut Reader<'_>,
         ) -> Result<Vec<u8>, String> {

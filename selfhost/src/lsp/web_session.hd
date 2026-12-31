@@ -13,13 +13,13 @@
 ## circuits directly via `pkg.syntax.file.File` + `pkg.diag.settled.settled`
 ## without touching `std` or `CacheStore`; `GOAL_RESOLVE` reads only the
 ## queried item's declaring module text without compiling.
-use std.collections.Set
+use std.collections.{Map, Set}
 use std.text.StringBuilder
-use pkg.diag.record.{Place, Report, read_reports}
+use pkg.diag.record.{Place, Report, read_reports, write_reports}
 use pkg.diag.render.push_quoted
 use pkg.diag.rows.{read_row, write_row}
 use pkg.diag.settled.settled
-use pkg.driver.host.DriverHost
+use pkg.driver.host.{DriverHost, RunSet}
 use pkg.driver.run.{
     BACK_CACHED_LINK,
     BACK_NONE,
@@ -454,6 +454,7 @@ fn handle_test(
 
     single := is_single_file(deduped.len(), entry)
     let mut all_reports: List[Report] = []
+    let mut seen_reports: Set[List[u8]] = Set::new()
     let mut all_cases: List[PlannedCase] = []
     let mut built_files: List[string?] = []
     let mut built_blobs: List[u32] = []
@@ -476,7 +477,7 @@ fn handle_test(
         if prog_idx == 0:
             first_checked = out.modules_checked
         for rep in &out.reports:
-            if !all_reports.contains(rep):
+            if seen_reports.insert(report_key(rep)):
                 all_reports.push(rep.clone())
         for tc in out.cases:
             all_cases.push(
@@ -818,6 +819,22 @@ fn ide_spec(file_count: usize, entry: string, offset: u32, ask: u8) -> BuildSpec
                 query: .Some((ask, offset, entry)),
             }
 
+fn report_key(rep: &Report) -> List[u8]:
+    let mut w = writer()
+    write_reports(&mut w, &[rep.clone()])
+    w.bytes
+
+fn mem_entries(files: &List[(string, string)]) -> List[(string, Hash128)]:
+    let mut by_path: Map[string, Hash128] = Map::new()
+    for (path, text) in files:
+        let mut h = stable("source-content-stamp")
+        raw := text.to_utf8()
+        h.bytes(&raw, 0, raw.len())
+        _ := by_path.insert(path, h.finish())
+    let mut entries: List[(string, Hash128)] = [for (p, s) in by_path.iter() => (*p, *s)]
+    entries.sort_by_key(fn(e: &(string, Hash128)): e._0)
+    entries
+
 fn run_ide_hover(
     compiler: *mut dyn Compiler,
     host: &DriverHost,
@@ -825,10 +842,10 @@ fn run_ide_hover(
     files: &List[(string, string)],
     spec: &BuildSpec,
 ) -> (string, bool):
-    host.run_begin(&[])
-    let (root_set, root_id, root_entries) = host.src_mem(.None, .None, files)
-    host.run_begin(&[root_set, 0])
-    req := encode_driver_req(host, env, spec, root_id, &root_entries)
+    std_pkg_wire := host.blob_read(env.std_listing_blob)
+    root_entries := mem_entries(files)
+    _ := host.run_begin(&[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)], &[])
+    req := encode_driver_req(env, &std_pkg_wire, spec, &[], &root_entries)
     done_bytes := run_driver(compiler, req)
     out := decode_build_outcome(host, &done_bytes, true, false)
     let mut shown: string? = .None
@@ -839,8 +856,7 @@ fn run_ide_hover(
                 for d in found.declared.as_ref():
                     source = read_module_text(host, &out.modules, d.module)
                 shown = .Some(hover(&found, source))
-    host.run_end(&[])
-    host.run_end(&[])
+    _ := host.run_end(&[])
     (encode_optional_field("hover", shown), out.stopped)
 
 fn run_ide_complete(
@@ -851,15 +867,14 @@ fn run_ide_complete(
     spec: &BuildSpec,
     completions: u32,
 ) -> (string, List[u8], bool):
-    host.run_begin(&[])
-    let (root_set, root_id, root_entries) = host.src_mem(.None, .None, files)
-    host.run_begin(&[root_set, 0])
-    req := encode_driver_req(host, env, spec, root_id, &root_entries)
+    std_pkg_wire := host.blob_read(env.std_listing_blob)
+    root_entries := mem_entries(files)
+    _ := host.run_begin(&[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)], &[])
+    req := encode_driver_req(env, &std_pkg_wire, spec, &[], &root_entries)
     done_bytes := run_driver(compiler, req)
     out := decode_build_outcome(host, &done_bytes, true, false)
     if out.stopped:
-        host.run_end(&[])
-        host.run_end(&[])
+        _ := host.run_end(&[])
         return ("{\"completion\":[]}", [], true)
 
     found := read_candidates(out.editor.clone()).unwrap_or([])
@@ -881,8 +896,7 @@ fn run_ide_complete(
                             saved_mods.push((src.module, false, text))
                         break
 
-    host.run_end(&[])
-    host.run_end(&[])
+    _ := host.run_end(&[])
 
     let mut sw = writer()
     sw.u32(completions)
@@ -946,32 +960,46 @@ fn run_scoped_build(
     spec: &BuildSpec,
     ide_only: bool,
 ) -> BuildOutcome:
-    # Outer scope owns the temporary `OP_SRC_MEM` set; inner scope maps logical
-    # sets `[0 -> root_set, 1 -> std (0)]` and gets its own `KvBoard` + `Texts`.
-    host.run_begin(&[])
-    let (root_set, root_id, root_entries) = host.src_mem(.None, .None, files)
-    host.run_begin(&[root_set, 0])
-    req := encode_driver_req(host, env, spec, root_id, &root_entries)
+    std_pkg_wire := host.blob_read(env.std_listing_blob)
+    root_entries := mem_entries(files)
+    child_deltas := host.run_begin(
+        &[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)],
+        &spec.session_deltas,
+    )
+    req := encode_driver_req(env, &std_pkg_wire, spec, &child_deltas, &root_entries)
     done_bytes := run_driver(compiler, req)
-    out := decode_build_outcome(host, &done_bytes, ide_only, spec.goal_kind == REQ_GOAL_TESTS)
+    let mut out = decode_build_outcome(
+        host,
+        &done_bytes,
+        ide_only,
+        spec.goal_kind == REQ_GOAL_TESTS,
+    )
     let mut keep: List[u32] = []
+    let mut wasm_idx: usize? = .None
     if out.wasm_blob != 0:
+        wasm_idx = .Some(keep.len())
         keep.push(out.wasm_blob)
+    let mut delta_idx: usize? = .None
     if out.delta_blob != 0:
+        delta_idx = .Some(keep.len())
         keep.push(out.delta_blob)
-    host.run_end(&keep)
-    host.run_end(&keep)
+    kept := host.run_end(&keep)
+    out.wasm_blob = match wasm_idx:
+        .Some(i) => kept.get(i).unwrap_or(0)
+        .None => 0
+    out.delta_blob = match delta_idx:
+        .Some(i) => kept.get(i).unwrap_or(0)
+        .None => 0
     out
 
 fn encode_driver_req(
-    host: &DriverHost,
     env: &WebEnv,
+    std_pkg_wire: &List[u8],
     spec: &BuildSpec,
-    root_id: Hash128?,
+    session_deltas: &List[u32],
     root_entries: &List[(string, Hash128)],
 ) -> List[u8]:
     ident := package_ident(spec.package)
-    std_pkg_wire := host.blob_read(env.std_listing_blob)
 
     let mut open_w = writer()
     open_w.u32(2)
@@ -987,10 +1015,10 @@ fn encode_driver_req(
         open_w.str(path)
     for (_, stamp) in root_entries:
         open_w.hash(stamp)
-    open_w.u8(if root_id.is_some(): 1 else: 0)
+    open_w.u8(0)
     open_w.u8(0)
     # Package 1: pre-encoded `std` package entry.
-    open_w.raw(&std_pkg_wire)
+    open_w.raw(std_pkg_wire)
     # Neither package has `[host]` manifest declarations.
     open_w.u8(0)
     open_w.u8(0)
@@ -1049,7 +1077,7 @@ fn encode_driver_req(
     w.blob(&open_w.bytes)
     # Two sets: root (0) and std (1).
     w.u32(2)
-    write_set_info(&mut w, root_id, spec.package)
+    write_set_info(&mut w, .None, spec.package)
     write_set_info(&mut w, if env.std_has_id: .Some(env.std_id) else: .None, "std")
     # profile = None, body_fuel = None.
     w.u8(0)
@@ -1071,8 +1099,8 @@ fn encode_driver_req(
     w.u32(0)
     w.u8(0)
     # session_deltas
-    w.len(spec.session_deltas.len())
-    for d in &spec.session_deltas:
+    w.len(session_deltas.len())
+    for d in session_deltas:
         w.u32(*d)
     w.bytes
 

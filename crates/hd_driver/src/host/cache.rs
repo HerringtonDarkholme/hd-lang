@@ -14,8 +14,8 @@ use hd_base::work::{Counter, add};
 use hd_base::{Hash128, SliceSort as _};
 use hd_cache::{CacheStore, EntryKind};
 
-use super::blobs::{Blob, write_sections};
-use super::{RunScope, op};
+use super::blobs::{Blob, BlobArena, write_sections};
+use super::op;
 use crate::values::CachePlace;
 use crate::{CacheSection, Counters, lock};
 
@@ -53,7 +53,7 @@ fn write_inline_sections(w: &mut Writer, sections: &[CacheSection]) {
 /// to `blobs` as `(id: u32, len: u32)`.
 fn write_masked_sections(
     w: &mut Writer,
-    scope: &RunScope<'_>,
+    blobs: &BlobArena,
     sections: Vec<CacheSection>,
     inline_mask: u16,
 ) {
@@ -66,7 +66,7 @@ fn write_masked_sections(
             to_push.push(Some(s.clone()));
         }
     }
-    let ids = scope.push_many_blobs(to_push);
+    let ids = blobs.push_many(to_push);
     let mut id_iter = ids.into_iter();
     w.len_of(&sections);
     for (s, inline) in sections.into_iter().zip(is_inline) {
@@ -85,7 +85,7 @@ fn write_masked_sections(
 pub(crate) fn op_get<'s>(
     store: &'s dyn CacheStore,
     toolchain: Hash128,
-    scope: &RunScope<'_>,
+    blobs: &BlobArena,
     counters: Option<&Mutex<Box<Counters>>>,
     owed: &mut Vec<Owed<'s>>,
     r: &mut Reader<'_>,
@@ -108,14 +108,14 @@ pub(crate) fn op_get<'s>(
                     w.u32(1);
                     w.blob(&sec);
                     if (mask & 1) != 0 {
-                        kept_ids.push(scope.push_blob(sec));
+                        kept_ids.push(blobs.push(sec));
                     }
                 } else if inline {
                     write_inline_sections(&mut w, &[sec]);
                 } else if inline_mask {
-                    write_masked_sections(&mut w, scope, vec![sec], mask);
+                    write_masked_sections(&mut w, blobs, vec![sec], mask);
                 } else {
-                    write_sections(&mut w, scope, [sec], mask);
+                    write_sections(&mut w, blobs, [sec], mask);
                 }
             } else {
                 w.u8(0);
@@ -181,7 +181,7 @@ pub(crate) fn op_get<'s>(
     let kept_ids = if batch_blobs.is_empty() {
         Vec::new()
     } else {
-        scope.push_many_blobs(batch_blobs)
+        blobs.push_many(batch_blobs)
     };
     let mut mask_ids = if !inline && inline_mask {
         kept_ids.iter().copied()
@@ -207,7 +207,7 @@ pub(crate) fn op_get<'s>(
                     }
                 }
             } else {
-                write_sections(&mut w, scope, secs, mask);
+                write_sections(&mut w, blobs, secs, mask);
             }
         } else {
             misses += 1;
@@ -247,11 +247,10 @@ pub(crate) fn op_get<'s>(
 pub(crate) fn op_put(
     store: &dyn CacheStore,
     toolchain: Hash128,
-    scope: &RunScope<'_>,
+    blobs: &BlobArena,
     should_stop: bool,
     r: &mut Reader<'_>,
 ) -> Result<Vec<u8>, String> {
-    let blobs = &scope.blobs;
     let (kind_tag, flags) = (r.u8(), r.u8());
     let from_blobs = flags & op::PUT_FROM_BLOBS != op::PUT_INLINE;
     let free_blobs = flags & op::PUT_FREE_BLOBS != 0;
@@ -438,7 +437,7 @@ pub(crate) fn op_put(
         .iter()
         .map(|&b| (!b.is_empty()).then(|| CacheSection::whole(Arc::from(b))))
         .collect();
-    let out_ids = scope.push_many_blobs(secs);
+    let out_ids = blobs.push_many(secs);
     let mut w = Writer::default();
     w.len_of(&out_ids);
     for id in out_ids {

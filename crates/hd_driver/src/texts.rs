@@ -14,12 +14,23 @@ use hd_project::SourceSet;
 pub(crate) enum TextOrigin<'a> {
     /// The set the run was given.
     Set(&'a dyn SourceSet),
-    /// An owned or overlaid set registered for this run (`OP_SRC_MEM`).
+    /// An owned or overlaid set registered for a sub-run (`OP_RUN_BEGIN`).
     Owned(Arc<dyn SourceSet + Send + Sync + 'a>),
     /// A handle that outlives the run (`SourceSet::detach`).
     Detached(Arc<dyn SourceSet + Send>),
     /// None: the text of a module the run did not read is unknown.
     Gone,
+}
+
+impl TextOrigin<'_> {
+    pub(crate) fn as_set(&self) -> Option<&dyn SourceSet> {
+        match self {
+            Self::Set(s) => Some(*s),
+            Self::Owned(s) => Some(&**s),
+            Self::Detached(s) => Some(&**s),
+            Self::Gone => None,
+        }
+    }
 }
 
 /// Per module, its text: read on first use through its package's source
@@ -58,11 +69,10 @@ impl<'a> Texts<'a> {
         let from = self
             .from
             .iter()
-            .map(|f| match f {
-                TextOrigin::Set(s) => s.detach().map_or(TextOrigin::Gone, TextOrigin::Detached),
-                TextOrigin::Owned(s) => s.detach().map_or(TextOrigin::Gone, TextOrigin::Detached),
-                TextOrigin::Detached(s) => TextOrigin::Detached(Arc::clone(s)),
-                TextOrigin::Gone => TextOrigin::Gone,
+            .map(|f| {
+                f.as_set()
+                    .and_then(SourceSet::detach)
+                    .map_or(TextOrigin::Gone, TextOrigin::Detached)
             })
             .collect();
         Texts {
@@ -111,12 +121,7 @@ impl<'a> Texts<'a> {
             }
             text
         };
-        let text = match self.from.get(usize::from(*package))? {
-            TextOrigin::Set(s) => read(*s),
-            TextOrigin::Owned(s) => read(&**s),
-            TextOrigin::Detached(s) => read(&**s),
-            TextOrigin::Gone => return None,
-        };
+        let text = read(self.from.get(usize::from(*package))?.as_set()?);
         Some(cell.get_or_init(|| text))
     }
 }

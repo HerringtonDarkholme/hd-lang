@@ -251,12 +251,6 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             "coordinator-only request opcode",
         ),
         (
-            "coordinator-only OP_SRC_MEM outside coordinator",
-            vec![host_op::OP_SRC_MEM],
-            false,
-            "coordinator-only request opcode",
-        ),
-        (
             "coordinator-only OP_RUN_BEGIN outside coordinator",
             vec![host_op::OP_RUN_BEGIN],
             false,
@@ -693,22 +687,37 @@ fn one_failed_front_instance_reports_once_across_callers() {
     );
 }
 
-/// Scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) isolate `KvBoard` claims and
-/// source bindings, and free every unkept blob and dynamic `OP_SRC_MEM` set on
-/// exit while promoting kept blobs to the parent scope. Over 100 sub-runs, live
-/// blobs grow strictly with what is kept and slot capacity stays constant.
+/// Scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) give each run its own
+/// `BlobArena`, `KvBoard`, and `SourceState`, isolate claims across runs,
+/// share caller blobs zero-copy into the child, move kept blobs back to the
+/// caller on exit, and drop everything else whole. Over 100 sub-runs, live
+/// blobs grow strictly with what is kept.
 #[test]
 fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
     let sources = MemorySources::default();
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
 
-    let begin_req = |sets: &[u32]| {
+    let begin_mem_req = |base: Option<u32>, files: &[(&str, &str)], shared: &[u32]| {
         let mut w = Writer::default();
         w.u8(host_op::OP_RUN_BEGIN);
-        w.len_of(sets);
-        for &s in sets {
-            w.u32(s);
+        w.u32(1);
+        w.u8(host_op::RUN_SET_MEM);
+        match base {
+            Some(b) => {
+                w.u8(1);
+                w.u32(b);
+            }
+            None => w.u8(0),
+        }
+        w.len_of(files);
+        for &(p, t) in files {
+            w.str(p);
+            w.str(t);
+        }
+        w.len_of(shared);
+        for &id in shared {
+            w.u32(id);
         }
         w.bytes
     };
@@ -729,14 +738,12 @@ fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
         w.blob(payload);
         w.bytes
     };
-    let src_mem_req = |base: u32, path: &str, text: &str| {
+    let read_path_req = |set_id: u32, path: &str| {
         let mut w = Writer::default();
-        w.u8(host_op::OP_SRC_MEM);
-        w.u32(base);
-        w.u8(0);
-        w.u32(1);
+        w.u8(host_op::OP_SRC_READ);
+        w.u8(host_op::SRC_SET_PATH);
+        w.u32(set_id);
         w.str(path);
-        w.str(text);
         w.bytes
     };
     let claim_req = |ns: u8, key: u32| {
@@ -756,44 +763,54 @@ fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
         w.blob(val);
         w.bytes
     };
+    let read_u32s = |bytes: &[u8]| -> Vec<u32> {
+        let mut r = Reader::new(bytes);
+        let out: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+        assert!(r.ok() && r.at_end());
+        out
+    };
 
     let ((), live_bytes_after, _) = with_host_blob_bytes(|| {
         let mut th = TestHost::new(&host);
+        let shared_root = th.push_arc(Arc::from(&b"shared-session"[..]));
         let mut kept_ids = Vec::new();
-        let mut slots_at_10 = 0usize;
 
         for run in 1..=100u32 {
-            th.serve_coord(&begin_req(&[])).unwrap();
-
-            // Register a scoped in-memory source set and overlay it.
-            let m_reply = th
-                .serve_coord(&src_mem_req(
-                    u32::MAX,
-                    "src/main.hd",
-                    &format!("x := {run}\n"),
+            let main_src = format!("x := {run}\n");
+            let helper_src = format!("y := {run}\n");
+            let child_shared = read_u32s(
+                &th.serve_coord(&begin_mem_req(
+                    None,
+                    &[("src/main.hd", &main_src), ("src/helper.hd", &helper_src)],
+                    &[shared_root],
                 ))
-                .unwrap();
-            let mut mr = Reader::new(&m_reply);
-            let set_id = mr.u32();
-            assert_eq!(mr.u8(), 0);
-            assert_eq!(mr.count(), 1);
-            assert_eq!(mr.str(), "src/main.hd");
-            let _ = mr.hash();
-            assert!(mr.ok() && mr.at_end());
+                .unwrap(),
+            );
+            assert_eq!(child_shared.len(), 1);
+            assert_eq!(th.blob_bytes(child_shared[0]).unwrap(), b"shared-session");
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/main.hd")).unwrap(),
+                main_src.as_bytes()
+            );
 
-            let ov_reply = th
-                .serve_coord(&src_mem_req(
-                    set_id,
-                    "src/main.hd",
-                    &format!("x := {}\n", run + 1000),
-                ))
-                .unwrap();
-            let mut or = Reader::new(&ov_reply);
-            let ov_id = or.u32();
-            assert_ne!(ov_id, set_id);
+            // Nested overlay over parent set 0 overrides `src/main.hd` while reading `src/helper.hd` from parent.
+            let ov_src = format!("x := {}\n", run + 1000);
+            let _ = read_u32s(
+                &th.serve_coord(&begin_mem_req(Some(0), &[("src/main.hd", &ov_src)], &[]))
+                    .unwrap(),
+            );
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/main.hd")).unwrap(),
+                ov_src.as_bytes()
+            );
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/helper.hd")).unwrap(),
+                helper_src.as_bytes()
+            );
+            assert!(read_u32s(&th.serve_coord(&end_req(&[])).unwrap()).is_empty());
 
             // Claim (ns=1, key=7) MUST win fresh in EVERY sub-run (never answered
-            // by the previous sub-run's completed claim!).
+            // by an earlier sub-run's completed claim).
             assert_eq!(
                 th.serve_coord(&claim_req(1, 7)).unwrap(),
                 [host_op::CLAIM_WON],
@@ -801,19 +818,14 @@ fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
             );
             th.serve_coord(&finish_claim_req(1, 7, &run.to_le_bytes()))
                 .unwrap();
-            // Inside the same sub-run, the claim hits with THIS run's value.
             let hit = th.serve_coord(&claim_req(1, 7)).unwrap();
             assert_eq!(&hit[1..], &run.to_le_bytes());
 
-            // Allocate 3 temp blobs and 1 optionally-kept blob inside the sub-run.
-            let mut temp_id = 0u32;
+            // Allocate 3 temp blobs and 1 optionally-kept blob inside the child arena.
             for k in 0..3u32 {
-                let r = th
+                let _ = th
                     .serve_coord(&put_blob_req(&vec![u8::try_from(k).unwrap(); 256]))
                     .unwrap();
-                let mut pr = Reader::new(&r);
-                let _ = (pr.u32(), pr.u32(), pr.count());
-                temp_id = pr.u32();
             }
 
             let keep_this_run = run % 10 == 0;
@@ -824,32 +836,20 @@ fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
                     .unwrap();
                 let mut pr = Reader::new(&r);
                 let _ = (pr.u32(), pr.u32(), pr.count());
-                let kid = pr.u32();
-                keep_slice.push(kid);
-                kept_ids.push((run, kid));
+                keep_slice.push(pr.u32());
             }
 
-            th.serve_coord(&end_req(&keep_slice)).unwrap();
-
-            // Unkept temp blob from the ended sub-run is freed and rejected.
-            assert!(
-                th.blob_bytes(temp_id).is_err(),
-                "unkept temp blob survived OP_RUN_END in run {run}"
-            );
-            // Live blob count equals EXACTLY the kept count, and all scoped sets freed.
-            assert_eq!(th.live_blob_count(), kept_ids.len(), "run {run}");
-            assert_eq!(
-                th.live_set_count(),
-                0,
-                "scoped OP_SRC_MEM sets leaked in run {run}"
-            );
-
-            if run == 10 {
-                slots_at_10 = th.blob_slot_count();
+            let returned = read_u32s(&th.serve_coord(&end_req(&keep_slice)).unwrap());
+            assert_eq!(returned.len(), keep_slice.len());
+            if keep_this_run {
+                kept_ids.push((run, returned[0]));
             }
+
+            // Root live blob count equals EXACTLY `shared_root` + kept count.
+            assert_eq!(th.live_blob_count(), 1 + kept_ids.len(), "run {run}");
         }
 
-        // Verify all 10 kept blobs survived intact and slot capacity grew only with kept blobs.
+        // Verify all 10 kept blobs survived intact in the root arena.
         assert_eq!(kept_ids.len(), 10);
         for &(run, kid) in &kept_ids {
             assert_eq!(
@@ -857,11 +857,6 @@ fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
                 format!("kept-{run}").as_bytes()
             );
         }
-        assert!(
-            th.blob_slot_count() <= slots_at_10 + kept_ids.len(),
-            "BlobArena slots grew with run count instead of kept count: at_10={slots_at_10}, at_100={}",
-            th.blob_slot_count()
-        );
     });
     assert_eq!(
         live_bytes_after, 0,

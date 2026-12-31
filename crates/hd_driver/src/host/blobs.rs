@@ -1,23 +1,19 @@
 //! Zero-copy opaque byte-slice arena (`BlobArena`) for [`super::DriverHost`].
 //!
-//! `BlobId` is a packed generational `u32` (`0` = canonical empty sentinel;
-//! non-zero = `(gen << 22) | index` with `gen` in `1..=1023` and `index` in
-//! `0..4_194_304`). Freed slots are recycled on a free-list with incremented
-//! generation so long-lived hosts stay O(peak live blobs) while any non-zero
-//! `BlobId` that was freed or never allocated is still rejected as an error
-//! (never silently treated as empty).
+//! `BlobId` is `u32` (`0` = canonical empty sentinel, `1..=N` = slot `id - 1`).
+//! Any non-zero `BlobId` that was freed or never allocated is an error (never
+//! silently treated as empty).
 //!
 //! Ownership & lifecycle of every blob kind in a run:
 //! - Source texts (`Blob::Text`): shares `Texts`'s `Arc<str>` with zero byte
-//!   copy; dropped when the owning [`super::RunScope`] ends.
-//! - Temporary records & packed rows: freed via `OP_BLOB_FREE` once consumed,
-//!   or reclaimed automatically when a scoped sub-run ends via `OP_RUN_END`.
+//!   copy; dropped when `HostKeep` drops at run end.
+//! - Temporary records & packed rows: freed via `OP_BLOB_FREE` once consumed.
 //! - Gathered write payloads (`GATHER_BLOB_IF_CHANGED`): freed atomically by
 //!   `OP_CACHE_PUT(PUT_FROM_BLOBS | PUT_FREE_BLOBS)`.
 //! - Fire-and-forget cache reads (`CACHE_INLINE`) & writes (without
 //!   `PUT_KEEP_BLOBS`) and `KvBoard` claims: never enter `BlobArena`.
 //! - Kept sections: shared zero-copy via `Arc<CacheSection>` across stages and
-//!   post-run jobs, then dropped when `BlobArena` drops (zero cross-run
+//!   post-run jobs, then dropped when `HostKeep` ends (zero cross-run
 //!   retention).
 //!
 //! Cost: O(1) `push`, `get`, and `free`; allocations in `op_put` happen before
@@ -28,33 +24,8 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use hd_base::wire::{Reader, Writer};
 
-use super::{RunScope, op, rlock, wlock};
+use super::{op, rlock, wlock};
 use crate::{CacheSection, u32_of};
-
-const INDEX_BITS: u32 = 22;
-const INDEX_MASK: u32 = (1 << INDEX_BITS) - 1;
-const MAX_EPOCH: u16 = (1 << (32 - INDEX_BITS)) - 1;
-
-#[inline]
-fn pack_id(epoch: u16, idx: u32) -> u32 {
-    debug_assert!((1..=MAX_EPOCH).contains(&epoch));
-    debug_assert!(idx <= INDEX_MASK);
-    (u32::from(epoch) << INDEX_BITS) | idx
-}
-
-#[inline]
-fn unpack_id(id: u32) -> Option<(u16, usize)> {
-    let epoch = (id >> INDEX_BITS) as u16;
-    if epoch == 0 {
-        return None;
-    }
-    Some((epoch, (id & INDEX_MASK) as usize))
-}
-
-#[inline]
-fn next_epoch(epoch: u16) -> u16 {
-    if epoch >= MAX_EPOCH { 1 } else { epoch + 1 }
-}
 
 #[cfg(feature = "testing")]
 mod stats {
@@ -148,50 +119,32 @@ impl Blob {
     }
 }
 
-struct Slot {
-    epoch: u16,
-    blob: Option<Blob>,
-}
-
-#[derive(Default)]
-struct ArenaState {
-    slots: Vec<Slot>,
-    free_list: Vec<u32>,
-    live: usize,
-}
-
-fn slot_of(state: &ArenaState, id: u32) -> Result<Blob, String> {
+fn slot_of(slots: &[Option<Blob>], id: u32) -> Result<Blob, String> {
     if id == 0 {
         return Ok(Blob::Section(empty_section()));
     }
-    let Some((epoch, idx)) = unpack_id(id) else {
-        return Err(format!("a freed or unknown blob id {id}"));
-    };
-    state
-        .slots
-        .get(idx)
-        .filter(|s| s.epoch == epoch)
-        .and_then(|s| s.blob.as_ref())
+    slots
+        .get(id as usize - 1)
+        .and_then(Option::as_ref)
         .cloned()
         .ok_or_else(|| format!("a freed or unknown blob id {id}"))
 }
 
-/// Zero-copy opaque blob arena (`BlobId` 0 = empty; non-zero = generational slot).
+/// Zero-copy opaque blob arena (`BlobId` 0 = empty, `1..=N` = `slots[id - 1]`).
 #[derive(Default)]
 pub struct BlobArena {
-    state: RwLock<ArenaState>,
+    slots: RwLock<Vec<Option<Blob>>>,
 }
 
 #[cfg(feature = "testing")]
 impl Drop for BlobArena {
     fn drop(&mut self) {
         let total: usize = self
-            .state
+            .slots
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .slots
             .drain(..)
-            .filter_map(|s| s.blob)
+            .flatten()
             .map(|b| b.owned_bytes())
             .sum();
         stats::sub(total);
@@ -199,67 +152,21 @@ impl Drop for BlobArena {
 }
 
 impl BlobArena {
-    fn push_locked(state: &mut ArenaState, blob: Blob) -> u32 {
+    fn push_locked(g: &mut Vec<Option<Blob>>, blob: Blob) -> u32 {
         if blob.is_empty() {
             return 0;
         }
         #[cfg(feature = "testing")]
         stats::add(blob.owned_bytes());
-        state.live += 1;
-        if let Some(idx) = state.free_list.pop() {
-            let slot = &mut state.slots[idx as usize];
-            slot.blob = Some(blob);
-            return pack_id(slot.epoch, idx);
-        }
-        let idx = u32_of(state.slots.len());
-        assert!(
-            idx <= INDEX_MASK,
-            "BlobArena exceeded {INDEX_MASK} live slots"
-        );
-        state.slots.push(Slot {
-            epoch: 1,
-            blob: Some(blob),
-        });
-        pack_id(1, idx)
-    }
-
-    /// Reads the raw bytes of `id`, returning an error if `id` is unknown or freed.
-    pub fn read(&self, id: u32) -> Result<Vec<u8>, String> {
-        Ok(self.get(id)?.as_bytes().to_vec())
-    }
-
-    /// Returns an `Arc<[u8]>` sharing `id`'s backing bytes (zero-copy when whole).
-    pub fn read_arc(&self, id: u32) -> Result<Arc<[u8]>, String> {
-        if id == 0 {
-            return Ok(Arc::from(&[][..]));
-        }
-        let sec = self.get_section(id)?;
-        if sec.range == (0..sec.bytes.len()) {
-            Ok(sec.bytes)
-        } else {
-            Ok(Arc::from(&*sec))
-        }
-    }
-
-    /// Returns the number of currently live non-empty blobs in this arena.
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn live_count(&self) -> usize {
-        rlock(&self.state).live
-    }
-
-    /// Returns the total allocated slot capacity (live + recycled free-list).
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn slot_count(&self) -> usize {
-        rlock(&self.state).slots.len()
+        g.push(Some(blob));
+        u32_of(g.len())
     }
 
     pub(crate) fn push(&self, section: CacheSection) -> u32 {
         if section.is_empty() {
             return 0;
         }
-        let mut g = wlock(&self.state);
+        let mut g = wlock(&self.slots);
         Self::push_locked(&mut g, Blob::Section(section))
     }
 
@@ -267,7 +174,7 @@ impl BlobArena {
         if text.is_empty() {
             return 0;
         }
-        let mut g = wlock(&self.state);
+        let mut g = wlock(&self.slots);
         Self::push_locked(&mut g, Blob::Text(text))
     }
 
@@ -284,65 +191,67 @@ impl BlobArena {
         if secs.is_empty() {
             return Vec::new();
         }
-        let mut g = wlock(&self.state);
+        let mut g = wlock(&self.slots);
         secs.into_iter()
             .map(|s| s.map_or(0, |sec| Self::push_locked(&mut g, Blob::Section(sec))))
             .collect()
     }
 
+    pub(crate) fn push_blobs(&self, blobs: Vec<Blob>) -> Vec<u32> {
+        let mut g = wlock(&self.slots);
+        blobs
+            .into_iter()
+            .map(|b| Self::push_locked(&mut g, b))
+            .collect()
+    }
+
+    /// Reads the raw bytes of blob `id` (`0` = empty slice).
+    pub fn read(&self, id: u32) -> Result<Vec<u8>, String> {
+        Ok(self.get(id)?.as_bytes().to_vec())
+    }
+
+    /// Reads blob `id` as an `Arc<[u8]>`, sharing the allocation when whole.
+    pub fn read_arc(&self, id: u32) -> Result<Arc<[u8]>, String> {
+        Ok(self.get(id)?.into_section().into_arc())
+    }
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_count(&self) -> usize {
+        rlock(&self.slots).iter().filter(|s| s.is_some()).count()
+    }
+
     pub(crate) fn get(&self, id: u32) -> Result<Blob, String> {
-        slot_of(&rlock(&self.state), id)
+        slot_of(&rlock(&self.slots), id)
     }
 
     /// Resolves `ids` under a single read lock and releases the lock before returning.
     pub(crate) fn get_many(&self, ids: &[u32]) -> Result<Vec<Blob>, String> {
-        let g = rlock(&self.state);
+        let g = rlock(&self.slots);
         ids.iter().map(|&id| slot_of(&g, id)).collect()
-    }
-
-    /// Verifies that every non-zero `id` in `ids` is currently live.
-    pub(crate) fn validate_live(&self, ids: &[u32]) -> Result<(), String> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let g = rlock(&self.state);
-        for &id in ids {
-            if id != 0 {
-                let _ = slot_of(&g, id)?;
-            }
-        }
-        Ok(())
     }
 
     pub(crate) fn get_section(&self, id: u32) -> Result<CacheSection, String> {
         Ok(self.get(id)?.into_section())
     }
 
-    /// Drops the backing `Arc` for each non-zero `id` and recycles its slot with
-    /// an incremented generation. Rejects unknown or already-freed non-zero ids
-    /// so double-free bugs abort cleanly.
+    /// Drops the backing `Arc` for each non-zero `id`. Rejects unknown or
+    /// already-freed non-zero ids so double-free bugs abort cleanly.
     pub(crate) fn free(&self, ids: &[u32]) -> Result<(), String> {
         if ids.is_empty() {
             return Ok(());
         }
         let mut dropped = Vec::with_capacity(ids.len());
-        let mut g = wlock(&self.state);
+        let mut g = wlock(&self.slots);
         for &id in ids {
             if id == 0 {
                 continue;
             }
-            let Some((epoch, idx)) = unpack_id(id) else {
+            let Some(slot) = g.get_mut(id as usize - 1) else {
                 return Err(format!("a freed or unknown blob id {id}"));
             };
-            let Some(slot) = g.slots.get_mut(idx).filter(|s| s.epoch == epoch) else {
+            let Some(blob) = slot.take() else {
                 return Err(format!("a freed or unknown blob id {id}"));
             };
-            let Some(blob) = slot.blob.take() else {
-                return Err(format!("a freed or unknown blob id {id}"));
-            };
-            slot.epoch = next_epoch(slot.epoch);
-            g.free_list.push(u32_of(idx));
-            g.live -= 1;
             #[cfg(feature = "testing")]
             stats::sub(blob.owned_bytes());
             dropped.push(blob);
@@ -352,46 +261,9 @@ impl BlobArena {
         Ok(())
     }
 
-    /// Frees every `id` in `ids` whose exact `(gen, index)` is still live,
-    /// skipping ids already freed earlier (even if their slot was recycled).
-    /// Used when a scoped sub-run ends via `OP_RUN_END` or RAII drop.
-    pub(crate) fn free_if_live(&self, ids: &[u32]) {
-        if ids.is_empty() {
-            return;
-        }
-        let mut dropped = Vec::new();
-        let mut g = wlock(&self.state);
-        for &id in ids {
-            if id == 0 {
-                continue;
-            }
-            let Some((epoch, idx)) = unpack_id(id) else {
-                continue;
-            };
-            let Some(slot) = g.slots.get_mut(idx).filter(|s| s.epoch == epoch) else {
-                continue;
-            };
-            let Some(blob) = slot.blob.take() else {
-                continue;
-            };
-            slot.epoch = next_epoch(slot.epoch);
-            g.free_list.push(u32_of(idx));
-            g.live -= 1;
-            #[cfg(feature = "testing")]
-            stats::sub(blob.owned_bytes());
-            dropped.push(blob);
-        }
-        drop(g);
-        drop(dropped);
-    }
-
-    /// Serves `OP_BLOB_PUT`: allocates all `Arc`s BEFORE locking `self.state`,
-    /// then locks once to push them and tracks them in `scope`.
-    pub(crate) fn op_put(
-        &self,
-        scope: &RunScope<'_>,
-        r: &mut Reader<'_>,
-    ) -> Result<Vec<u8>, String> {
+    /// Serves `OP_BLOB_PUT`: allocates all `Arc`s BEFORE locking `self.slots`,
+    /// then locks once to push them.
+    pub(crate) fn op_put(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         let (pack, count) = (r.u8() != 0, r.count());
         let raw: Vec<&[u8]> = (0..count).map(|_| r.blob()).collect();
         if !r.ok() || !r.at_end() {
@@ -416,15 +288,13 @@ impl BlobArena {
             (None, 0)
         };
 
-        let mut g = wlock(&self.state);
+        let mut g = wlock(&self.slots);
         let ids: Vec<u32> = secs
             .into_iter()
             .map(|s| s.map_or(0, |sec| Self::push_locked(&mut g, Blob::Section(sec))))
             .collect();
         let packed_id = packed_sec.map_or(0, |sec| Self::push_locked(&mut g, Blob::Section(sec)));
         drop(g);
-        scope.track(packed_id);
-        scope.track_many(&ids);
 
         let mut w = Writer::default();
         w.u32(packed_id);
@@ -459,11 +329,7 @@ impl BlobArena {
     /// Serves `OP_BLOB_GATHER`: concatenates inline bytes, blobs, slices, and
     /// length-prefixed blobs with optional equality checks against an old blob.
     /// In `GATHER_BLOB_IF_CHANGED` mode, allocates nothing if unchanged.
-    pub(crate) fn op_gather(
-        &self,
-        scope: &RunScope<'_>,
-        r: &mut Reader<'_>,
-    ) -> Result<Vec<u8>, String> {
+    pub(crate) fn op_gather(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         enum Src<'a> {
             Inline(&'a [u8]),
             Blob(Blob),
@@ -491,7 +357,7 @@ impl BlobArena {
         }
         let (mut changed, count) = (r.u8() != 0, r.count());
         let mut pieces: Vec<(Src<'_>, bool)> = Vec::with_capacity(count);
-        let g = rlock(&self.state);
+        let g = rlock(&self.slots);
         for _ in 0..count {
             match r.u8() {
                 op::PIECE_INLINE => pieces.push((Src::Inline(r.blob()), false)),
@@ -543,7 +409,7 @@ impl BlobArena {
             return Ok(out.bytes);
         }
         let len = u32_of(out.bytes.len());
-        let id = scope.push_blob(CacheSection::whole(out.bytes.into()));
+        let id = self.push(CacheSection::whole(out.bytes.into()));
         let mut w = Writer::default();
         w.u32(id);
         w.u32(len);
@@ -553,11 +419,7 @@ impl BlobArena {
 
     /// Serves batched `OP_BLOB_SPLIT`: `[count: u32, (id: u32, off: u32, len: u32, mask: u16)*]`.
     /// Zero-copy splits length-prefixed sections inside each blob slice.
-    pub(crate) fn op_split(
-        &self,
-        scope: &RunScope<'_>,
-        r: &mut Reader<'_>,
-    ) -> Result<Vec<u8>, String> {
+    pub(crate) fn op_split(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         let items: Vec<(u32, usize, usize, u16)> = (0..r.count())
             .map(|_| {
                 let (id, off, len) = (r.u32(), r.u32() as usize, r.u32() as usize);
@@ -591,7 +453,7 @@ impl BlobArena {
             }
             if ok {
                 w.u8(1);
-                write_sections(&mut w, scope, secs, mask);
+                write_sections(&mut w, self, secs, mask);
             } else {
                 w.u8(0);
             }
@@ -620,7 +482,7 @@ impl BlobArena {
             return Err("a malformed OP_BLOB_HASH request".to_owned());
         }
         let held: Vec<(Blob, usize, usize)> = {
-            let g = rlock(&self.state);
+            let g = rlock(&self.slots);
             items
                 .into_iter()
                 .map(|(id, off, len)| Ok((slot_of(&g, id)?, off, len)))
@@ -653,7 +515,7 @@ impl BlobArena {
             return Err("a malformed OP_BLOB_SCAN request".to_owned());
         }
         let held: Vec<(Blob, usize)> = {
-            let g = rlock(&self.state);
+            let g = rlock(&self.slots);
             items
                 .into_iter()
                 .map(|(id, pfx)| Ok((slot_of(&g, id)?, pfx)))
@@ -702,11 +564,11 @@ impl BlobArena {
     }
 }
 
-/// Registers `sections` zero-copy in `scope`'s arena in one lock, writing
-/// `(id, len)` and, for bits set in `peek_mask`, `(nonzero, head[..min(len, 32)])`.
+/// Registers `sections` zero-copy in `blobs` in one lock, writing `(id, len)`
+/// and, for bits set in `peek_mask`, `(nonzero, head[..min(len, 32)])`.
 pub(crate) fn write_sections(
     w: &mut Writer,
-    scope: &RunScope<'_>,
+    blobs: &BlobArena,
     sections: impl IntoIterator<Item = CacheSection>,
     peek_mask: u16,
 ) {
@@ -720,7 +582,7 @@ pub(crate) fn write_sections(
             (u32_of(s.len()), head)
         })
         .collect();
-    let ids = scope.push_many_blobs(sections.into_iter().map(Some).collect());
+    let ids = blobs.push_many(sections.into_iter().map(Some).collect());
     w.len_of(&ids);
     for (id, (len, head)) in ids.into_iter().zip(meta) {
         w.u32(id);
