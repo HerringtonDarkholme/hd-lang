@@ -103,11 +103,12 @@ fn listens!() -> void $ Clock + Console + Net:
     # takes a write whole, whatever its size, while its buffer has room, and moves
     # what it took to the peer's: a later one waits, when both are full.
     let payload: List[u8] = List::filled(16777216, 120)
-    wrote := apply!(timeout(ms(50)), fn!() -> Result[void, NetError]:
-        for _ in 0..8:
-            client.write!(payload.clone())?
-        .Ok(())
-    )
+    write := fn!() -> Result[void, NetError]:
+        apply!(timeout(ms(50)), fn!() -> Result[void, NetError]: client.write!(payload.clone()))
+    let wrote = write!()
+    # cost: until both buffers are full.
+    while wrote.is_ok():
+        wrote = write!()
     println("a write no one reads ${debug(wrote)}")
 
 struct Socket:

@@ -11,4 +11,4 @@ fn terminated!() -> void $ Signals:
 it("a cancelled wait gives the signal back to its default action"):
     race!(terminated(), sleep(1ms))
     _ := Command.new("signal").args(["TERM", id().to_string()]).status!()
-    sleep!(1s)
+    sleep!(60s)

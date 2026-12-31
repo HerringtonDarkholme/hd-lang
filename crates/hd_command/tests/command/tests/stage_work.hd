@@ -11,7 +11,7 @@ let PRINT: string = "    println(\"\$t\")\n"
 let SUMS: string = MAIN + "    xs := [1, 2, 3]\n    let t = +0\n"
 
 it("does linear work on loops", timeout=15minutes):
-    unix()
+    unix("the counts are the compiler's own, the same on each system")
     linear!(
         [
             # A level nests two deep: 68 levels stay below the nesting limit.
@@ -24,7 +24,7 @@ it("does linear work on loops", timeout=15minutes):
     )
 
 it("does linear work on loops over changing lists", timeout=15minutes):
-    unix()
+    unix("the counts are the compiler's own, the same on each system")
     linear!(
         [
             shape("param-length-loop-run", param_length_loop_run, 100, .Some(fn(n): 3 * n)),
@@ -36,7 +36,7 @@ it("does linear work on loops over changing lists", timeout=15minutes):
     )
 
 it("does linear work on moves and matches", timeout=15minutes):
-    unix()
+    unix("the counts are the compiler's own, the same on each system")
     tuple := program!("stage_work/wide_tuple_comparison.hd")
     linear!(
         [
@@ -55,7 +55,7 @@ it("does linear work on moves and matches", timeout=15minutes):
     )
 
 it("does linear work on calls and vectors", timeout=10minutes):
-    unix()
+    unix("the counts are the compiler's own, the same on each system")
     vector := program!("stage_work/vector_operations.hd")
     ops := "    x = x.swizzle_dyn(m)\n    total = total + x.reduce_min()\n"
     linear!(
@@ -71,7 +71,7 @@ it("does linear work on calls and vectors", timeout=10minutes):
 # A chain of tests of one integer branches once, and a match whose arms are
 # constants is computed from its tag, in work linear in the cases (#2912, #3024).
 it("does linear work on equality chains and constant matches", timeout=15minutes):
-    unix()
+    unix("the counts are the compiler's own, the same on each system")
     linear!(
         [
             shape("match-on-literals", literal_match, 50),
@@ -84,7 +84,7 @@ it("does linear work on equality chains and constant matches", timeout=15minutes
 # A borrow for one call finds the store of its local from the body's uses
 # (#2686), and a repeated call asks for its callee once (#3345).
 it("does linear work on repeated borrows and calls", timeout=10minutes):
-    unix()
+    unix("the counts are the compiler's own, the same on each system")
     calls := program!("stage_work/repeated_trait_call.hd")
     linear!(
         [
@@ -101,7 +101,7 @@ it("does linear work on repeated borrows and calls", timeout=10minutes):
 # Each inliner job makes a callee's copy once, however many callers and levels
 # are above it (`selfhost/src/inline/driver_cases.hd` counts them).
 it("does linear work on chains of calls", timeout=15minutes):
-    unix()
+    unix("the counts are the compiler's own, the same on each system")
     linear!(
         [
             shape("deep-chain", fn(n): chains(1, n, "{next} + 1"), 250),
@@ -147,7 +147,7 @@ fn alias_chain(n: usize) -> string:
 # a flag that remembers the member before, a scan of each member's facts,
 # unrolled, and lookups through the members' handles.
 it("does linear work on generated walks", timeout=10minutes):
-    unix()
+    unix("the counts are the compiler's own, the same on each system")
     let (adjacent, scan) = (program!("stage_work/adjacent.hd"), program!("stage_work/scan.hd"))
     lookups := program!("stage_work/handle_lookups.hd")
     linear!(

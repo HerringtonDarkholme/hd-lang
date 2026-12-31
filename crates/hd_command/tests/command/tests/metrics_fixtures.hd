@@ -5,7 +5,7 @@
 use pkg.{checkout, native, place, released, tested, unix}
 
 it("checks the metrics fixtures"):
-    unix()
+    unix("the task runs through a shell script")
     # The task asks for the engine that a shipped `hd` has.
     native()
     at := place!("metrics", [])
