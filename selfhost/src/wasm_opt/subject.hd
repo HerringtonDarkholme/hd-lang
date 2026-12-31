@@ -23,7 +23,6 @@ use pkg.wasm_opt.encode.{
     static_address,
 }
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.{ABSOLUTE, word}
 use pkg.wasm_opt.tables
 use pkg.wasm_opt.tables.Records
@@ -41,9 +40,8 @@ pub struct Link:
     pub fixed: List[List[bool]] = []
     pub quiet: List[u32?] = []
     pub vtables: List[VTable] = []
-    ## The bindings a pass read as constants, and the module inits.
-    pub folded: List[(u32, Ins)] = []
-    pub inits: Inits = Inits {}
+    ## The keys of the module inits' instances.
+    pub inits: List[Hash128] = []
     ## The tables that a pass made, and whether marked calls are jumps now.
     pub records: Records = tables.records(0)
     pub jumps: bool = false
@@ -84,7 +82,7 @@ fn stubs(v: u8) -> List[Sym]:
 ## `@NAME` stands for the number of the file's function NAME. A name that
 ## starts with `init-` is a module init's, and with `drop-` a cell's drop
 ## glue's; static data below 64 is free to name; globals 4 and 5 are bindings, of
-## an address and of a number, and 6 is constant storage that starts at 41.
+## an address and of a number.
 ## Vtable 0 has the slot of stub 3 and the parent 1, whose slot is stub 2's.
 pub fn written(text: string) -> Link:
     let mut l = Link { solver: solver() }
@@ -99,12 +97,10 @@ pub fn written(text: string) -> Link:
         .HeapFloor,
         binding(4, if wide: 1 else: 0),
         binding(5, 0),
-        binding(6, 0),
     ]
     for g in &all:
         _ := l.global(g)
     l.records.next = 64
-    l.inits.starts[Hash128 { lo: 6, hi: 1 }] = (0, 41)
     l.vtables = [VTable { slots: [3], parents: [1] }, VTable { slots: [2] }]
     let mut rows: List[List[string]] = []
     let mut syms: List[Sym] = []
@@ -116,7 +112,7 @@ pub fn written(text: string) -> Link:
         key := Hash128 { lo: u64(rows.len()), hi: 0 }
         let sym: Sym = .Inst(key)
         if row[0usize].starts_with("init-"):
-            l.inits.keys.push(key)
+            l.inits.push(key)
         else if row[0usize].starts_with("drop-"):
             sym = .CellDrop(key)
         syms.push(sym.clone())
@@ -268,8 +264,8 @@ impl Link:
     ## alone, `!` for a panic, `q` for a call that does nothing,
     ## `s` and `l` for the local stack's pointer and limit, `t` for the
     ## collector's flag, `h` for the heap's first address. Then `1` for each
-    ## parameter that holds only constants; `ADDRESS:BYTES` for the vtables and
-    ## the tables they read; and `ID:NUMBER` for a global that always holds it.
+    ## parameter that holds only constants; and `ADDRESS:BYTES` for the vtables and
+    ## the tables they read.
     pub fn kinds(&self, k: usize, before: &Func, after: &Func) -> string:
         let mut names: List[string] = []
         counted := count_kinds(before)
@@ -305,19 +301,7 @@ impl Link:
         let mut memory: List[string] = []
         for (at, bytes) in &self.data(before, after):
             memory.push("$at:${hex_encode(bytes)}")
-        let mut held: List[string] = []
-        for (g, constant) in &self.folded:
-            value := match constant:
-                .Static(at) => u64(static_address(&at))
-                _ => word(&constant)
-            held.push("$g:$value")
-        parts := [
-            names.join(","),
-            globals.join(","),
-            fixed.join(""),
-            memory.join(","),
-            held.join(","),
-        ]
+        parts := [names.join(","), globals.join(","), fixed.join(""), memory.join(",")]
         parts.join("|")
 
     # `f` with each table that a pass made at a number of its own in the

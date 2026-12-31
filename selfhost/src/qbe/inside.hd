@@ -13,6 +13,9 @@
 ## where the reference is null. One that is set in several places and also read as a
 ## number stays a reference: to have both would take two registers.
 ##
+## Code that nothing reads is not written. QBE would drop it, but only after it has
+## looked at who has the address of a slot (`vendor/qbe/slots.c`).
+##
 ## Cost: O(instructions and operands).
 use pkg.low.func.{Func, INSIDE, NO_VALUE, Op, Ty}
 
@@ -26,7 +29,13 @@ pub struct Places:
     ## Whether each variable that holds an address holds only that, and no reference:
     ## one set in several places. In a loop both would go on, of which one is not read.
     pub alone: List[bool]
-    ## How many do.
+    ## Whether something reads each value itself, and not only the address it is of.
+    pub read: List[bool]
+    ## Whether something reads the number in each variable that also holds an address.
+    pub kept: List[bool]
+    ## Whether something reads how far each address is from the heap's.
+    pub far: List[bool]
+    ## How many variables hold an address.
     pub count: u32
     ## How many values and `Set`s it took off its lists.
     pub steps: usize
@@ -66,11 +75,19 @@ pub fn places(f: &Func) -> Places:
         values: List::filled(f.op.len(), false),
         vars: List::filled(f.vars.len(), NO_VALUE),
         alone: List::filled(f.vars.len(), false),
+        read: List::filled(f.op.len(), false),
+        kept: List::filled(f.vars.len(), false),
+        far: List::filled(f.op.len(), false),
         count: 0,
         steps: 0,
     }
-    if !f.known.iter().any(fn(k): *k & INSIDE != 0):
-        return out
+    if f.known.iter().any(fn(k): *k & INSIDE != 0):
+        addresses(f, &mut out)
+    reads(f, &mut out)
+    out
+
+# Finds the values and variables that are addresses.
+fn addresses(f: &Func, out: &mut Places) -> void:
     s := sets(f)
     let (reached, there) = reached(f, &s)
     let (numbers, read) = numbers(f, &s)
@@ -110,7 +127,62 @@ pub fn places(f: &Func) -> Places:
         # Whether one is null asks its address too.
         if f.op[i] == .Get && out.vars[usize(f.imm[i])] != NO_VALUE:
             out.values[i] = true
-    out
+
+# Finds what is read, from the last instruction to the first: only a variable is read
+# by one before it.
+fn reads(f: &Func, out: &mut Places) -> void:
+    let mut set: List[bool] = List::filled(f.vars.len(), false)
+    for i in 0..f.op.len():
+        x := usize(f.imm[i])
+        match f.op[i]:
+            .Set => set[x] = true
+            .Get if !set[x] => out.kept[x] = true
+            _ => pass
+    let mut i = f.op.len()
+    while i > 0:
+        i -= 1
+        let (from, to) = f.operands(i)
+        x := usize(f.imm[i])
+        match f.op[i]:
+            .Get => out.kept[x] = out.kept[x] || (out.read[i] && (!out.values[i] || !out.alone[x]))
+            .Set if out.vars[x] != NO_VALUE =>
+                out.reference(f.args[from])
+                out.read[usize(f.args[from])] = (
+                    out.read[usize(f.args[from])]
+                    || out.kept[x] && !out.alone[x]
+                )
+            .WidenU => out.read[usize(f.args[from])] = out.read[usize(f.args[from])] || out.read[i]
+            .RefOf =>
+                out.far[usize(f.args[from])] = true
+                out.read[usize(f.args[from])] = true
+            .Offset =>
+                let (at, by) = (usize(f.args[from]), usize(f.args[from + 1]))
+                out.far[at] = out.far[at] || out.far[i]
+                match of(f, i):
+                    .Some(v) =>
+                        out.reference(v)
+                        out.read[by] = out.read[by] || out.far[i]
+                    .None =>
+                        out.read[at] = true
+                        out.read[by] = true
+            op if out.values[i] =>
+                for v in from..to:
+                    if op == .Add && v == from:
+                        out.reference(f.args[v])
+                    else if !out.values[usize(f.args[v])] || f.op[usize(f.args[v])] != .Mul:
+                        out.read[usize(f.args[v])] = true
+            _ =>
+                asks := to > from && asks_null(f, i)
+                for v in from..to:
+                    if v == from && asks && f.op[usize(f.args[v])] != .Mul:
+                        out.reference(f.args[v])
+                    else:
+                        out.read[usize(f.args[v])] = true
+
+impl Places:
+    # Notes that the address that reference `v` is of is read.
+    fn reference(&mut self, v: u32) -> void:
+        self.read[usize(v)] = self.read[usize(v)] || !self.values[usize(v)]
 
 # Which variables a sum inside the heap reaches, in how many steps.
 fn reached(f: &Func, s: &Sets) -> (List[bool], usize):
@@ -247,6 +319,56 @@ tests:
     it("one that is no address stays a reference"):
         p := places(&element(2, fn(f, at): _ := f.add(.SetNamed, .None, &[at])))
         assert_equal((p.count, p.values.contains(&true)), (0, false))
+
+    it("says what is read beside the addresses, and how far one is only for a reference to it"):
+        for asked in [false, true]:
+            f := element(2, fn(f, at):
+                read(f, at)
+                if asked:
+                    _ := f.add(.SetNamed, .None, &[at])
+                    there := f.op.position(fn(op): *op == .Offset).unwrap_or(0)
+                    ref := f.add(.RefOf, .Some(.I32), &[u32(there)])
+                    _ := f.add(.SetNamed, .None, &[ref])
+            )
+            p := places(&f)
+            assert_equal(p.count, 2)
+            # Variable 1 is read as a number, which comes from 0, and that from the sum.
+            assert_equal(p.kept.clone(), [asked, asked])
+            for i in 0..f.op.len():
+                match f.op[i]:
+                    .Mul => assert_equal(p.read[i], false)
+                    .Add => assert_equal(p.read[i], asked)
+                    .Get => assert_equal(p.read[i], asked)
+                    .WidenU => assert_equal(p.read[i], asked)
+                    .Heap => assert_equal(p.far[i], asked)
+                    .Offset => assert_equal(p.far[i], asked)
+                    # The list and the index, of which the address is made.
+                    .Param => assert(p.read[i])
+                    _ => pass
+
+    it("a variable that is read before it is set, as in a loop, keeps its number"):
+        for before in [false, true]:
+            let mut f = Func { params: [.I32], vars: [.I32] }
+            _ := f.block()
+            list := f.add(.Param, .Some(.I32), &[])
+            f.jump(1)
+            _ := f.block()
+            if before:
+                old := f.add(.Get, .Some(.I32), &[], imm=0)
+                _ := f.add(.SetNamed, .None, &[old])
+            eight := f.number(.I32, 8)
+            next := f.add(.Add, .Some(.I32), &[list, eight])
+            f.known[usize(next)] = INSIDE
+            _ := f.add(.Set, .None, &[next], imm=0)
+            front := f.add(.Get, .Some(.I32), &[], imm=0)
+            read(&mut f, front)
+            f.branch(front, 1, 2)
+            _ := f.block()
+            _ := f.add(.Return, .None, &[])
+            assert_equal(f.verify(), .None)
+            p := places(&f)
+            assert_equal((p.count, p.kept.clone()), (1, [before]))
+            assert_equal(p.read[usize(next)], before)
 
     it("a variable set in a loop has the address, unless it is read as a number"):
         # `front`, variable 0, is parameter 0 and then, in the loop, 8 more.

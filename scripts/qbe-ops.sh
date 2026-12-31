@@ -10,7 +10,7 @@ root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cp -R "$root/vendor/qbe/." "$work"
-make -C "$work" qbe >/dev/null 2>&1 || { echo "qbe-ops.sh: QBE does not build" >&2; exit 1; }
+make -C "$work" clean qbe >/dev/null 2>&1 || { echo "qbe-ops.sh: QBE does not build" >&2; exit 1; }
 "$work/qbe" -l | awk '
   NR == 1 {
     print "## The numbers of QBE\x27s operations. `scripts/qbe-ops.sh` writes this file from"

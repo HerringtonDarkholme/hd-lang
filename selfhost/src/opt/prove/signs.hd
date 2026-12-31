@@ -127,7 +127,8 @@ struct Int:
     bits: u32
     signed: bool
 
-fn is_signed(t: u32) -> bool:
+## Whether `t` is a signed integer type.
+pub fn is_signed(t: u32) -> bool:
     t <= u32(I64)
 
 fn is_integer(t: u32) -> bool:

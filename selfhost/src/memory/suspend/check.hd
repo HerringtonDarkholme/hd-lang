@@ -5,7 +5,12 @@
 ## (`pkg.tir.flow`), where the pass walks from its start, so the two agree by
 ## nothing but the answer.
 ##
-## Cost: one backward walk, whose states hold only what is missing.
+## A local that nothing wrote before the point has no value to miss: the function
+## starts anew at each step, so it is still what a first read finds.
+##
+## Cost: one walk of the order that code runs in, and one backward, whose states
+## hold only what is missing.
+use std.cmp.min
 use pkg.emit.facts.Facts
 use pkg.memory.borrows.{Convention, by_sub}
 use pkg.memory.suspend.uses.{addressed, captured, flag_of, given, reads, written}
@@ -14,8 +19,10 @@ use pkg.tir.body.{Body, is_const, word}
 use pkg.tir.count.boundary
 use pkg.tir.exits.cancel_block
 use pkg.tir.flow.{Backward, backward, flow}
+use pkg.tir.slots.for_blocks
 use pkg.tir.suspend.Waiting
 use pkg.tir.tag
+use pkg.tir.topo.view
 use pkg.types.intern.NONE
 
 # The walk: a bit for each value, then one for each local.
@@ -27,6 +34,10 @@ struct Missing['a]:
     memory: Map[u32, bool] = {}
     captures: Map[u32, bool] = {}
     kept: Map[u32, bool] = {}
+    # Where the function first writes each local, `NONE` for nowhere, and for each
+    # point the end of what may run before it: a loop around it comes back.
+    first: List[u32] = []
+    until: Map[u32, u32] = {}
     record: bool = false
     locals: List[u32] = []
     wrong: string? = .None
@@ -85,17 +96,75 @@ impl['a] Missing['a]:
         if !self.record || self.wrong.is_some():
             return
         n := word(self.b.len())
-        match s.first(s.set_of(live), 0, n + word(self.b.local_ty.len())):
-            .Some(bit) =>
-                what := if bit < n: "%$bit" else: "\$${bit - n}"
-                self.wrong = .Some("$what is read after %$x, where it may wait, and not kept")
-            .None => pass
+        until := self.until.get(&x).copied().unwrap_or(NONE)
+        for bit in &s.bits(s.set_of(live), 0, n + word(self.b.local_ty.len())):
+            if *bit >= n && self.first[usize(*bit - n)] >= until:
+                continue
+            what := if *bit < n: "%$bit" else: "\$${*bit - n}"
+            self.wrong = .Some("$what is read after %$x, where it may wait, and not kept")
+            return
+
+    # Numbers what the function runs, in order.
+    fn order(&mut self) -> void:
+        b := self.b
+        self.until = {}
+        self.first = List::filled(b.local_ty.len(), NONE)
+        for l in 0..word(b.local_ty.len()):
+            if given(b, &self.captures, l):
+                self.first[usize(l)] = 0
+        let at: u32 = 0
+        # The outermost loop here, and the points in it.
+        let around = NONE
+        let mut inside: List[u32] = []
+        let mut inner: List[u32] = []
+        let mut stack = [(b.sub_root[self.sub], false)]
+        while true:
+            let .Some((x, ran)) = stack.pop() else:
+                break
+            at += 1
+            if ran:
+                around = NONE
+                for i in &inside:
+                    self.until[*i] = at
+                inside.clear()
+                continue
+            t := b.tags[usize(x)]
+            if t == tag.STORE:
+                match view(b, b.a[usize(x)]).local():
+                    .Some(l) => self.first[usize(l)] = min(self.first[usize(l)], at)
+                    .None => pass
+            l := written(b, &self.memory, x)
+            if l != NONE:
+                self.first[usize(l)] = min(self.first[usize(l)], at)
+            if b.suspends[self.sub].states.contains_key(&x):
+                self.until[x] = at
+                if around != NONE:
+                    inside.push(x)
+            if t == tag.LOOP && around == NONE:
+                around = x
+                stack.push((x, true))
+            inner.clear()
+            if t == tag.BLOCK:
+                inner.extend(b.record(b.a[usize(x)]).filter(fn(i): b.tags[usize(*i)] != tag.BLOCK))
+            else:
+                for_blocks(b, usize(x), &mut inner)
+                match cancel_block(b, x):
+                    .Some(blk) => inner.push(blk)
+                    .None => pass
+            for k in 0..inner.len():
+                stack.push((inner[inner.len() - 1 - k], false))
+        # One in memory that no cell is made for has its bytes from the start.
+        for (l, _) in &self.memory:
+            if self.first[usize(*l)] == NONE:
+                self.first[usize(*l)] = 0
 
 impl['a] Backward for Missing['a]:
     fn open(&mut self, sub: usize, s: &mut BitArena) -> void:
         self.sub = sub
         self.memory = addressed(self.f, word(sub))
         self.captures = captured(self.b, word(sub))
+        if self.framed[sub]:
+            self.order()
         self.kept = {}
         for v in &self.b.suspends[sub].values:
             self.kept[*v] = true
@@ -144,10 +213,11 @@ impl['a] Backward for Missing['a]:
                 self.wrong = .Some("\$${*bit - n} is given to a frame and not kept")
 
 tests:
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
     use pkg.emit.facts.facts
     use pkg.memory.suspend.cases.{functions, kept, point}
     use pkg.own.draft.{Draft, TEXT}
+    use pkg.types.pool.BOOL
 
     # What the verifier says of the points of the function that `make` writes,
     # after `then` changed them.
@@ -208,6 +278,31 @@ tests:
     it("refuses a range that lacks a state"):
         says(fn(b, s): s.ranges[b.cancel[1]._0] = (1, 1), "holds no state of its own")
         says(fn(b, s): s.ranges[b.sub_root[0]] = (1, 1), "does not hold every state")
+
+    # A local whose first write is past a point, which a way out before that reads.
+    it("takes a local that nothing wrote before the point"):
+        late := fn(d: &mut Draft) -> List[(u32, u32)]:
+            l := d.empty(TEXT)
+            row := point(d, fn(d): d.look(d.copy(l, TEXT)))
+            d.b.set(l, d.make(TEXT), 1)
+            [row]
+        assert_equal(after(late, fn(_b, s): s.locals.clear()), .None)
+
+    it("refuses a local that a loop writes past the point and reads on its next round"):
+        round := fn(d: &mut Draft) -> List[(u32, u32)]:
+            c := d.local(u32(BOOL))
+            l := d.empty(TEXT)
+            let row = (0u32, 0u32)
+            d.repeat(c, fn(d):
+                row = point(d, fn(_d): pass)
+                d.look(d.copy(l, TEXT))
+                d.b.set(l, d.make(TEXT), 1)
+            )
+            [row]
+        lost := fn(_b: &mut Body, s: &mut Waiting) -> void:
+            s.locals.retain(fn(l): *l != 1)
+        why := after(round, lost).unwrap_or("nothing")
+        assert(why.contains("\$1 is read after"), why)
 
     it("takes a local written again before each read"):
         again := fn(d: &mut Draft) -> List[(u32, u32)]:

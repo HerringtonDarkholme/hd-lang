@@ -85,8 +85,9 @@ let OMITS: u32 = 14
 let DEFAULT: u32 = 15
 # What the link asks of the instance, last (`pkg.mono.links`).
 pub let LINK: u32 = 16
-# declaration, type, whether it is of several values, how many words and the
-# words: a binding that starts with a constant.
+# declaration, type, whether it is of several values and whether a statement
+# stores it, how many words and the words, how many other bindings these name and
+# the declarations: a binding that starts with a constant.
 let BINDING: u32 = 17
 # what the next call offers a copy of its callee (`pkg.mono.cx.Offer`), two
 # words a mask.
@@ -175,11 +176,14 @@ impl Tracer:
 
     pub fn binding(&mut self, c: &Constant) -> void:
         if self.on:
-            self.step(BINDING, if c.several: 1 else: 0)
+            let several: u32 = if c.several: 1 else: 0
+            self.step(BINDING, several | (if c.stored: 2 else: 0))
             self.trace.defs.push(c.binding)
             self.trace.types.push(c.ty)
             self.trace.words.push(word(c.words.len()))
             self.trace.words.extend(c.words.clone())
+            self.trace.words.push(word(c.names.len()))
+            self.trace.defs.extend(c.names.clone())
 
     pub fn key(&mut self, t: u32) -> void:
         self.ty(KEY, t)
@@ -503,14 +507,18 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
                 .Some(SourceAt { item, derived: trace.derived, node })
             continue
         if step == BINDING:
+            how := p.next()
             let mut c = Constant {
-                several: p.next() != 0,
+                several: how & 1 != 0,
+                stored: how & 2 != 0,
                 binding: p.next_def(),
                 ty: p.next_ty(),
                 words: [],
             }
             for _ in 0..p.next():
                 c.words.push(p.next())
+            for _ in 0..p.next():
+                c.names.push(p.next_def())
             cx.note_constant(id, c)?
             continue
         if step == NAMES:

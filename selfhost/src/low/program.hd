@@ -57,10 +57,11 @@ pub let ITEMS: usize = 7
 pub let DATA: usize = 8
 ## The name, a text, the kind and the number.
 pub let EXPORTS: usize = 9
-## The functions that have a name, by number: the function, and the name, a text.
-pub let NAMES: usize = 10
-pub let TEXT: usize = 11
-pub let BYTES: usize = 12
+pub let TEXT: usize = 10
+pub let BYTES: usize = 11
+## The functions' names, as a Wasm file's section of names has them. Only the engine
+## writes these, from the file around the program.
+pub let NAMES: usize = 12
 ## How often the code ran when that was recorded (`pkg.qbe.module`).
 pub let COUNTS: usize = 13
 ## The signatures that code names, each with the number that a call through a
@@ -69,10 +70,20 @@ pub let SIGNATURES: usize = 14
 ## Which of those each function has, the imports first.
 pub let FUNCTIONS: usize = 15
 ## The code of each function that is no import: where in [`CODE`] it is, its
-## bytes, and what its locations count from.
+## bytes, what its locations count from, and how many rows of [`REFERS`] are its,
+## which come in the order of the functions. The functions of a program that is
+## read from a Wasm file are in Wasm, with [`NONE`] there (`pkg.qbe.wasm`). Those of
+## any other are in the low-level IR: a number of seven bits a byte, then the
+## function (`pkg.low.stored`). That number is one more than the place among its
+## names of the first of three, if it has bytes on the program's stack: the
+## stack's variable, its limit, and the function that says that it ran out. A
+## location in such code is a name's place.
 pub let CODES: usize = 16
-pub let CODE: usize = 17
-pub let PARTS: usize = 18
+## What the functions in the low-level IR name: one of [`FUNCTION`] and those
+## after it, and two words.
+pub let REFERS: usize = 17
+pub let CODE: usize = 18
+pub let PARTS: usize = 19
 
 ## The words of a row of each table.
 pub let KNOWN_ROW: usize = 4
@@ -83,13 +94,20 @@ pub let STEP_ROW: usize = 3
 pub let ITEM_ROW: usize = 2
 pub let EXPORT_ROW: usize = 4
 pub let SIGNATURE_ROW: usize = 4
-pub let CODE_ROW: usize = 3
+pub let CODE_ROW: usize = 4
+pub let REFER_ROW: usize = 3
 
-## The kinds of what a program imports and exports.
+## The kinds of what a program imports and exports, and of what a function names,
+## each by its number.
 pub let FUNCTION: u32 = 0
 pub let TABLE: u32 = 1
 pub let MEMORY: u32 = 2
 pub let GLOBAL: u32 = 3
+## What only a function names: a signature, for a call through the first table;
+## the bits of a number; and so many bytes past what a variable holds.
+pub let SIGNATURE: u32 = 4
+pub let NUMBER: u32 = 5
+pub let HELD: u32 = 6
 
 ## The flags of a table and a memory: it has a most, threads share it, and its
 ## addresses have 64 bits.
@@ -102,6 +120,53 @@ pub let CHANGES: u32 = 0x100
 
 ## The operation of a value that takes more than one step.
 pub let STEPPED: u32 = 0
+
+## The operations of a value that a program is written with.
+pub let CONST_32: u32 = 0x41
+pub let CONST_64: u32 = 0x42
+pub let CONST_F32: u32 = 0x43
+pub let CONST_F64: u32 = 0x44
+pub let CONST_VECTOR: u32 = 0xFD
+pub let VARIABLE: u32 = 0x23
+pub let ADD_32: u32 = 0x6A
+pub let ADD_64: u32 = 0x7C
+
+## The number that a call through a table compares, which the runtime gives the
+## functions of its own too (`crates/hd_engine/src/types.rs`): FNV-1a, below
+## 2^31 so that an instruction can hold it, and never 0, an empty place's.
+pub fn number_of(params: &List[u8], results: &List[u8]) -> u32:
+    let hash: u32 = 0x811C9DC5
+    for ty in params:
+        hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
+    # A zero between the two.
+    hash = hash.wrapping_mul(0x01000193)
+    for ty in results:
+        hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
+    if hash >> 1 == 0: 1 else: hash >> 1
+
+## Whether two different `types`, each a signature's parameters, a zero and its
+## results, have one number of `numbers`, which a call through a table would take
+## for one another.
+##
+## Cost: a sort by the bits of the number, the low ones first, which takes a step
+## for each bit of each type, whatever the numbers are.
+pub fn shares_number(types: &List[List[u8]], numbers: &List[u32]) -> bool:
+    let mut order: List[usize] = [for k in 0..types.len() => k]
+    for bit in 0u32..32:
+        let mut zeros: List[usize] = []
+        let mut ones: List[usize] = []
+        for k in &order:
+            if (numbers[*k] >> bit) & 1 == 0:
+                zeros.push(*k)
+            else:
+                ones.push(*k)
+        zeros.append(&mut ones)
+        order = zeros
+    for k in 1..order.len():
+        let (a, b) = (order[k - 1], order[k])
+        if numbers[a] == numbers[b] && types[a] != types[b]:
+            return true
+    false
 
 # The words before the first part.
 let HEAD: usize = 3 + PARTS
@@ -131,6 +196,10 @@ impl Making:
         at := out.written()
         out.bytes(from, start, end)
         u32(at)
+
+    ## Writes `word` where `part` has its word `at` already.
+    pub fn set(&mut self, part: usize, at: usize, word: u32) -> void:
+        self.parts[part].set_u32(4 * at, word)
 
     ## How many bytes `part` has.
     pub fn size(&self, part: usize) -> usize:

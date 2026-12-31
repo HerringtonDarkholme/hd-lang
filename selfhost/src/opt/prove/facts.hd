@@ -34,6 +34,9 @@ use pkg.tir.nest.{Nest, nest}
 use pkg.tir.spans.loop_members
 use pkg.tir.stores.{FieldStores, field_stores, field_stores_with}
 use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
     AND,
     BLOCK,
     BREAK,
@@ -312,7 +315,9 @@ pub fn facts(b: &mut Body, cx: *dyn Cx, work: *mut usize) -> Facts:
     *work += 2 * body.len()
     let mut awaits: List[bool] = List::filled(body.sub_root.len(), false)
     let mut waits: List[bool] = List::filled(body.len(), false)
-    for i in 0..body.len():
+    # Few bodies have one, and a search for a tag takes 16 at a time.
+    has_await := [AWAIT, AWAIT_VALUE, AWAIT_ALL].iter().any(fn(t): body.tags.contains(*t))
+    for i in 0..(if has_await: body.len() else: 0):
         if is_await(body.tags[i]):
             awaits[usize(topo.sub[i])] = true
             # The loops around a marked one are marked too.

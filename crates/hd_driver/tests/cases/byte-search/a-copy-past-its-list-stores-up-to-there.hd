@@ -1,0 +1,20 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A loop that copies 40 elements into lists of 35 and 40 stores 35 and
+# panics at the same index in every build, though the release builds copy
+# four at a time in front of it (#3384). The first copy fits.
+use std.meta.inline
+
+@inline(.Never)
+fn copy(from: &List[u32], to: &mut List[u32]) -> void:
+    for i in 0..from.len():
+        to[i] = from[i]
+
+pub fn main() -> void $ Console:
+    xs := [for i in 0..40u32 => i * i]
+    let mut same = List::[u32]::filled(40, 0)
+    copy(&xs, &mut same)
+    println("${same == xs}")
+    let mut short = List::[u32]::filled(35, 0)
+    copy(&xs, &mut short)
+    println("unreached")

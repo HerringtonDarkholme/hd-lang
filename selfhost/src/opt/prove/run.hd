@@ -1,7 +1,9 @@
 ## Check elimination over owned TIR. Each vector access whose index its
 ## loop's table bounds loses its check; in release, divisions of nonnegative
 ## operands divide unsigned, invariant loads leave their loops, decided
-## bounds guards become constants, and repeated loads read once; where
+## bounds guards become constants, a loop runs only as far as the lists it
+## indexes, a loop over elements gets a vector loop in front of it, and repeated
+## loads read once; where
 ## arithmetic is checked, a sum whose exact result is in range loses its
 ## overflow check.
 ##
@@ -14,8 +16,11 @@ use pkg.opt.prove.facts.facts
 use pkg.opt.prove.fill
 use pkg.opt.prove.load_reuse
 use pkg.opt.prove.loop_loads
+use pkg.opt.prove.narrow
+use pkg.opt.prove.rooms.rooms
 use pkg.opt.prove.signs
 use pkg.opt.prove.table.{UNCHECKED, proofs}
+use pkg.opt.prove.vectorize
 use pkg.tir.body.{Body, Callee, L_PARAM, Place, PlaceRoot, READ_COPY, is_const, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{
@@ -58,9 +63,10 @@ pub fn counted(b: &mut Body, cx: *dyn Cx, release: bool, work: *mut usize) -> Re
         if divides || checked:
             signs.run(&mut p, divides, checked)
         let mut proven: List[u32] = []
+        let mut known = rooms(&p)
         for i in 0..p.b.len():
             if p.b.tags[i] == LOOP && !p.awaits[usize(p.topo.sub[i])]:
-                for x in proofs(&p, word(i), release):
+                for x in proofs(&p, &mut known, word(i), release):
                     proven.push(x)
         for x in &proven:
             p.b.a[usize(*x)] = p.b.a[usize(*x)] | UNCHECKED
@@ -74,10 +80,24 @@ pub fn counted(b: &mut Body, cx: *dyn Cx, release: bool, work: *mut usize) -> Re
             p = facts(b, cx, work)
             p.count()
         if done.is_ok():
-            done = loop_loads.run(&mut p)
-        if done == .Ok(true):
-            swap(b, &mut p.b)
-            p = facts(b, cx, work)
+            let (moved, guarded) = match loop_loads.run(&mut p):
+                .Ok(found) => found
+                .Err(e) =>
+                    done = .Err(e)
+                    (false, false)
+            if moved:
+                swap(b, &mut p.b)
+                p = facts(b, cx, work)
+            if guarded:
+                done = narrow.run(&mut p)
+                if done == .Ok(true):
+                    swap(b, &mut p.b)
+                    p = facts(b, cx, work)
+            if done.is_ok():
+                done = vectorize.run(&mut p)
+                if done == .Ok(true) && reuses:
+                    swap(b, &mut p.b)
+                    p = facts(b, cx, work)
     let mut end: Result[void, string] = match done:
         .Ok(_) => .Ok(())
         .Err(e) => .Err(e)

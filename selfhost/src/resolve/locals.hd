@@ -13,6 +13,8 @@ use pkg.resolve.names.Names
 pub struct Innermost:
     ## Each segment's first byte and its owner, in order.
     segments: List[(u32, usize?)]
+    ## The owner of the extent around each owner's, if one is.
+    outer: Map[usize, usize]
 
 impl Innermost:
     ## Cuts `extents`, each an owner with the bytes `lo..hi` it holds. The
@@ -32,6 +34,7 @@ impl Innermost:
         let mut segments: List[(u32, usize?)] = []
         # The open extents by start: the last pushed starts last.
         let mut open: List[usize] = []
+        let mut outer: Map[usize, usize] = {}
         let next: usize = 0
         for k in 0..ends.len():
             at := ends[k]
@@ -40,6 +43,11 @@ impl Innermost:
             while next < order.len() && order[next]._0 <= at:
                 i := order[next]._1
                 if extents[i]._1 < extents[i]._2:
+                    # One that ends where this starts is not around it.
+                    while !open.is_empty() && extents[open[open.len() - 1]]._2 <= at:
+                        _ := open.pop()
+                    if !open.is_empty():
+                        outer[extents[i]._0] = extents[open[open.len() - 1]]._0
                     open.push(i)
                 next += 1
             while !open.is_empty() && extents[open[open.len() - 1]]._2 <= at:
@@ -50,7 +58,7 @@ impl Innermost:
                 .Some(extents[open[open.len() - 1]]._0)
             if segments.is_empty() || segments[segments.len() - 1]._1 != owner:
                 segments.push((at, owner))
-        Innermost { segments }
+        Innermost { segments, outer }
 
     ## The owner of the innermost extent that holds byte `at`.
     pub fn at(&self, at: u32) -> usize?:
@@ -63,6 +71,19 @@ impl Innermost:
             else:
                 high = middle
         if low == 0: .None else: self.segments[low - 1]._1
+
+    ## The owners of all the extents that hold byte `at`, the first started
+    ## first: one search, and one step for each of them.
+    pub fn all_at(&self, at: u32) -> List[usize]:
+        let mut out: List[usize] = []
+        let found = self.at(at)
+        while true:
+            let .Some(owner) = found else:
+                break
+            out.push(owner)
+            found = self.outer.get(&owner).copied()
+        out.reverse()
+        out
 
 ## One block-local declaration.
 pub struct LocalItem:
@@ -152,5 +173,15 @@ tests:
         ]
         for (at, owner) in &want:
             assert_equal(m.at(at), owner)
+        let all: List[(u32, List[usize])] = [
+            (9, []),
+            (39, [0, 1, 2]),
+            (40, [0, 1, 3]),
+            (45, [0, 1]),
+            (60, [0]),
+            (100, []),
+        ]
+        for (at, owners) in &all:
+            assert_equal(m.all_at(at), owners.clone())
         tie := Innermost::new(&[(7, 5, 9), (8, 5, 9)])
         assert_equal(tie.at(6), .Some(8usize))

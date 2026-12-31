@@ -185,6 +185,7 @@ pub let I32_ROTL: u8 = 179
 pub let I32_ROTR: u8 = 180
 pub let I64_ROTL: u8 = 181
 pub let I64_ROTR: u8 = 182
+pub let MEMORY_INIT: u8 = 183
 
 ## Each instruction's name by number.
 pub let OP_NAMES: List[string] = [
@@ -371,6 +372,7 @@ pub let OP_NAMES: List[string] = [
     "I32Rotr",
     "I64Rotl",
     "I64Rotr",
+    "MemoryInit",
 ]
 
 ## What an instruction's operands are: nothing, a block type, one `u32`,
@@ -569,7 +571,7 @@ let SHAPES: List[u8] = [
     NO,
     NO,
     NO,
-    NO,
+    TWO,
 ]
 
 ## The block types: no result, one value class, or a function type.

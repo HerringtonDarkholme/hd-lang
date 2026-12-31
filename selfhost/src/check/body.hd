@@ -406,7 +406,7 @@ use pkg.check.misfit.{
 }
 use pkg.check.update.{update_source, updated}
 use pkg.resolve.enclosing.EnclosingScope
-use pkg.resolve.locals.Locals
+use pkg.resolve.locals.{Innermost, Locals}
 use pkg.resolve.lower.{fill_type_args, outer_args, row_of, ty as lower_ty}
 use pkg.resolve.heads.{
     ALIAS as ALIAS_HEAD,
@@ -787,13 +787,28 @@ pub let SCRIPT: u8 = 2
 ## context, and a value it is alone is shown (`cli.repl.value`).
 pub let INPUT: u8 = 3
 
-## A method of a trait that a body declares, and the bytes of the module
-## that see the trait.
-pub struct LocalMethod:
-    trait_: u32
-    method: u32
-    lo: u32
-    hi: u32
+## The methods of the traits that bodies declare, by where each trait is seen:
+## a lookup reads only what is seen at its place, not each body's traits.
+pub struct LocalMethods:
+    # The trait and the method of each.
+    rows: List[(u32, u32)]
+    # The rows of each name.
+    by_name: Map[u32, Innermost]
+    # The names that each trait declares, and the traits.
+    names: List[List[u32]]
+    traits: Innermost
+
+impl LocalMethods:
+    ## The traits seen at byte `at` with a method `name`, and that method, in
+    ## the order of their declarations.
+    fn named(&self, name: u32, at: u32) -> List[(u32, u32)]:
+        match self.by_name.get(&name):
+            .Some(seen) => [for i in seen.all_at(at) => self.rows[i]]
+            .None => []
+
+    ## The names of the methods of the traits seen at byte `at`.
+    pub fn names_at(&self, at: u32) -> List[u32]:
+        [for i in self.traits.all_at(at) for name in &self.names[i] => *name]
 
 ## What the bodies of one module are checked against.
 @derive(Clone)
@@ -866,10 +881,8 @@ pub struct Module:
     pub builders: *mut Map[bool, (u32, u32)]
     # The `@literal_default` implementation of each trait that was asked for.
     pub literal_defaults: *mut Map[u32, u32?]
-    # Whether a block declares a trait or an implementation.
-    ## The methods of the traits that bodies declare, by name: the trait, the
-    ## method, and where the trait is seen.
-    pub local_methods: Map[u32, List[LocalMethod]]
+    ## The methods of the traits that bodies declare.
+    pub local_methods: *LocalMethods
     # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
     pub fields: *mut Map[u32, Map[u32, u32]]
     # The variants of each enum asked for, by name.
@@ -1384,7 +1397,7 @@ fn opened(
         knows_traits,
         builders: box({}),
         literal_defaults: box({}),
-        local_methods: methods_of_locals(u, locals),
+        local_methods: box(methods_of_locals(u, locals)),
         fields: box({}),
         variants: box({}),
         test_span: tests_block(src),
@@ -1440,10 +1453,13 @@ pub fn trait_methods(u: *mut Unit, scope: *ModuleScope) -> (Map[u32, List[(u32, 
             out.get_or_insert(name, []).push((b.value, method))
     (out, all)
 
-# The methods of the traits among the declarations `locals` inside bodies, by
-# name. Cost: those declarations and methods once.
-fn methods_of_locals(u: *mut Unit, locals: &Locals) -> Map[u32, List[LocalMethod]]:
-    let mut out: Map[u32, List[LocalMethod]] = {}
+# The methods of the traits among the declarations `locals` inside bodies.
+# Cost: those declarations and methods, sorted once.
+fn methods_of_locals(u: *mut Unit, locals: &Locals) -> LocalMethods:
+    let mut rows: List[(u32, u32)] = []
+    let mut names: List[List[u32]] = []
+    let mut named: Map[u32, List[(usize, u32, u32)]] = {}
+    let mut traits: List[(usize, u32, u32)] = []
     for l in &locals.items:
         if l.kind != TRAIT_HEAD:
             continue
@@ -1452,9 +1468,14 @@ fn methods_of_locals(u: *mut Unit, locals: &Locals) -> Map[u32, List[LocalMethod
         let .Trait(data) = &item.data else:
             continue
         for (name, method) in &data.methods:
-            out.get_or_insert(name, [])
-                .push(LocalMethod { trait_: l.def, method, lo: l.lo, hi: l.hi })
-    out
+            named.get_or_insert(name, []).push((rows.len(), l.lo, l.hi))
+            rows.push((l.def, method))
+        traits.push((names.len(), l.lo, l.hi))
+        names.push([for (name, _) in &data.methods => name])
+    let mut by_name: Map[u32, Innermost] = {}
+    for (name, extents) in &named:
+        by_name[*name] = Innermost::new(extents)
+    LocalMethods { rows, by_name, names, traits: Innermost::new(&traits) }
 
 # The names that the module's `let` statements bind with `mut`.
 fn mutable_bindings(src: &Src) -> Set[string]:
@@ -5513,15 +5534,7 @@ impl Ck:
 
     ## Those of [`traits_with`] that this body declares before this place.
     pub fn local_traits_with(&self, name: u32) -> List[(u32, u32)]:
-        let mut out: List[(u32, u32)] = []
-        match self.m.local_methods.get(&name):
-            .Some(declared) =>
-                at := self.m.bounds.seen_from()
-                for l in declared:
-                    if l.lo <= at && at < l.hi:
-                        out.push((l.trait_, l.method))
-            .None => pass
-        out
+        self.m.local_methods.named(name, self.m.bounds.seen_from())
 
     ## Where std offers the item `name`, unless this module is std's own.
     pub fn import_hint(&self, name: string) -> ImportHint:

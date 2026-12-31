@@ -712,6 +712,11 @@ evalins(Con *c, Ins *i, Con *a, Con *b)
 		*c = *a;
 		return a->type == CBits || i->cls == Kl;
 	}
+	if (a->type == CAddr && b->type == CBits && b->bits.i == 0
+	&& i->op == Oadd && i->cls == Kl) {
+		*c = *a;
+		return 1;
+	}
 	if (a->type == CAddr && b->type == CAddr) {
 		*c = (Con){.type = CBits, .bits.i = i->op == Oceql};
 		return i->op == Oceql || i->op == Ocnel;

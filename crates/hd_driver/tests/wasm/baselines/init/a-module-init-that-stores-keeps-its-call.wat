@@ -20,9 +20,11 @@
     ;; 19 |     if COUNT != 1:
     end
   )
-  (func $init.init
+  (func $init.init (local $t0 i32)
     ;; 9 | let COUNT = seed()
     i32.const 0
+    local.set $t0
+    local.get $t0
     global.set $COUNT
   )
   (func $bump

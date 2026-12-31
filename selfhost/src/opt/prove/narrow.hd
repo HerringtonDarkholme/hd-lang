@@ -1,0 +1,584 @@
+## A loop that runs only as far as the lists it indexes reach. The checks of
+## `while i < n: if i >= len: panic; ..` hold on each trip whose `i` is below
+## the least of `n` and the lengths, so the loop tests that alone, and the way
+## out of it tells the two apart:
+##
+##     room = min(n, len)
+##     loop:
+##         if i >= room: break
+##         ..
+##     if i < n: panic
+##
+## As LLVM's `InductiveRangeCheckElimination`, which narrows a loop's range and
+## runs the rest in a loop with its checks. Here the rest is one trip that ends
+## in the panic, so no loop is copied: a check counts only when nothing before
+## it on a trip can be told from outside, end the trip, or fail otherwise. The
+## order of the checks stays. A step of `i` need not be one, or even known.
+##
+## The lengths and `n` are values from before the loop, or places that it does
+## not store into: `pkg.opt.prove.loop_loads` has taken the headers of lists out
+## of it by then, and `pkg.opt.prove.peel` those of rows.
+##
+## A loop with a second way out, or whose `i` is gone by then, asks before the
+## `break`.
+##
+## A build that checks arithmetic keeps its checks: a sum before one may panic.
+##
+## Cost: one walk of each loop's own instructions, up to the first that does
+## more than give a value. A loop gains at most 10 instructions for each check.
+use pkg.opt.prove.facts.{Facts, new_local, prim_op, selected_arm}
+use pkg.opt.prove.fill.same
+use pkg.opt.prove.kept.{Kept, kept}
+use pkg.opt.prove.memory.{is_pure, only_computes, writes_memory}
+use pkg.opt.prove.trip.{lead, put_before, trip}
+use pkg.opt.prove.writes.fields_from
+use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_COPY, is_const, word}
+use pkg.tir.facts.local_read
+use pkg.tir.splice.{add_inst, push_record}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    COPY_STRUCT,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    IF,
+    IS,
+    LOAN_CLOSE,
+    LOAN_END,
+    LOOP,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OR,
+    PRIM,
+    P_ADD,
+    P_GE,
+    P_LT,
+    P_NE,
+    P_SUB,
+    READ,
+    REF,
+    REF_IDENTITY,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+use std.collections.Set
+use std.mem.replace
+
+# A loop to narrow: its test, and the first condition of it, which is all of it
+# or what `branch` joins to the rest by `&&`; that it is `low < high`, or that
+# it leaves if not; and the checks that `low` is below a length, in the order of
+# a trip.
+struct Narrow:
+    l: u32
+    test: u32
+    branch: u32
+    exits: bool
+    low: u32
+    high: u32
+    # The bound as a value to have in front of the loop.
+    bound: u32
+    # Whether the test is the only way to after the loop, and the place that
+    # `low` reads still holds it there.
+    after: bool = false
+    # One check for each length, and all that hold where those do.
+    checks: List[Check]
+    held: List[u32]
+
+struct Check:
+    # What the index is more than `low`: 0 or 1.
+    more: u32
+    # The length as a value to have in front of the loop, and the call.
+    len: u32
+    call: u32
+
+# Whether loop `f`, of instructions `rows`, ends only at its test, whose block
+# `on` goes on, and with `low` where it was read.
+fn outlasts(p: &Facts, stores: &Kept, f: &Narrow, rows: &List[u32], on: u32) -> bool:
+    b := &p.b
+    w := b.a[usize(f.low)]
+    if b.tags[usize(f.low)] != READ || p.sets.breaks[usize(f.l)] == 0:
+        return false
+    v := view(b, w)
+    let .Some(k) = v.local() else:
+        return false
+    if (
+        !fields_from(b, v.from, v.to)
+        || !p.plain_index_local(f.low, usize(k))
+        || p.sets.empty_count(usize(k)) != 0
+    ):
+        return false
+    let .Some(t) = trip(p, f.l, rows) else:
+        return false
+    if t.leaves(p, if on == NONE: f.test else: on):
+        return false
+    step := if v.from < v.to: b.extra[v.from] else: NONE
+    for key in [(k, NONE), (k, step)]:
+        match stores.of.get(&key):
+            .Some(at) =>
+                from := at.partition_point(fn(x): *x < f.low)
+                for x in at.slice(from, at.partition_point(fn(x): *x < f.l)):
+                    if t.leaves(p, x):
+                        return false
+            .None => pass
+    true
+
+# The rows of loop `l` as a trip meets them.
+struct Walk:
+    l: u32
+    # The test's first branch, and its block that goes on, or `NONE`.
+    branch: u32
+    on: u32
+    # Whether each trip that passes the branch runs a block.
+    runs: Map[u32, bool] = {}
+    # The value the test read; those that are it, or one more; and the locals
+    # that hold one of them. The test is that it is below another number, so one
+    # more does not wrap.
+    low: u32
+    near: Map[u32, u32] = {}
+    holds: Map[u32, u32] = {}
+
+impl Walk:
+    # Whether each trip that passes the branch, and no `break` takes round it,
+    # runs block `blk`.
+    fn always(&mut self, p: &Facts, blk: u32) -> bool:
+        b := &p.b
+        let mut path: List[u32] = []
+        let at = blk
+        let found = false
+        while at != NONE:
+            match self.runs.get(&at):
+                .Some(known) =>
+                    found = *known
+                    break
+                .None => pass
+            path.push(at)
+            if at == b.a[usize(self.l)]:
+                found = true
+                break
+            owner := p.topo.owner[usize(at)]
+            if owner == NONE:
+                break
+            if (
+                b.tags[usize(owner)] != SCOPE
+                && !(owner == self.branch && at == self.on)
+                && selected_arm(b, usize(owner)) != at
+            ):
+                break
+            at = p.topo.blk[usize(owner)]
+        p.scan(path.len())
+        for x in &path:
+            self.runs[*x] = found
+        found
+
+    # What value `v` is more than the one the test read.
+    fn more(&self, p: &Facts, v: u32) -> u32?:
+        match self.near.get(&v):
+            .Some(more) => .Some(*more)
+            .None => self.near.get(&p.source(v)).copied()
+
+    # Follows the tested value through instruction `x`, which each trip runs if
+    # `always`.
+    fn follow(&mut self, p: &Facts, stores: &mut Kept, x: u32, always: bool) -> void:
+        b := &p.b
+        i := usize(x)
+        tag := b.tags[i]
+        let more: u32? = .None
+        if tag == PRIM:
+            if prim_op(b, i) == P_ADD && b.ty[i] == u32(USIZE):
+                args := b.record(b.b[i])
+                if p.const_usize(args[1]) == .Some(1) && self.more(p, args[0]) == .Some(0):
+                    more = .Some(1)
+        else if tag == READ:
+            more = match local_read(b, i):
+                .Some(k) => self.holds.get(&k).copied()
+                .None =>
+                    again := (
+                        b.tags[usize(self.low)] == READ
+                        && same(b, b.a[usize(self.low)], b.a[i])
+                        && stores.keeps(p, b.a[i], self.low, x)
+                    )
+                    if again: .Some(0) else: .None
+        else if tag == STORE:
+            let .Some(k) = view(b, b.a[i]).local() else:
+                return
+            _ := self.holds.remove(&k)
+            if always && b.a[i] & BARE_LOCAL != 0 && p.plain_index_local(x, usize(k)):
+                match self.more(p, b.b[i]):
+                    .Some(m) => self.holds[k] = m
+                    .None => pass
+        match more:
+            .Some(m) => self.near[x] = m
+            .None => pass
+
+# Loop `l` as one to narrow.
+fn plan(p: &Facts, stores: &mut Kept, l: u32) -> Narrow?:
+    b := &p.b
+    rows := p.nest.own(l)
+    p.scan(rows.len())
+    let (test, exits, _) = p.prefix_guard(l)?
+    arms := b.record(b.b[usize(test)])
+    goes := arms.get(if exits: 1usize else: 0usize).unwrap_or(NONE)
+    let on = goes
+    out_ := arms.get(if exits: 0usize else: 1usize).unwrap_or(NONE)
+    # `a && b` goes on where `a` does, as a leaving `a || b` does where `a` does
+    # not. What `b` may have done is no reason for the way out to panic, so the
+    # checks in `b` alone count then.
+    joins := if exits: OR else: AND
+    let branch = test
+    let c = p.source(b.a[usize(test)])
+    while !is_const(c) && b.tags[usize(c)] == joins:
+        p.scan(1)
+        branch = c
+        on = b.b[usize(c)]
+        c = p.source(b.a[usize(c)])
+    op := if is_const(c): NONE else: prim_op(b, usize(c))
+    if op == NONE || op < P_LT || op > P_GE:
+        return .None
+    let (low, high, gap) = p.bound_of(c, !exits)?
+    if gap != 1 || p.ty_of(low) != u32(USIZE):
+        return .None
+    bound := ahead(p, stores, l, high)?
+    # Another instruction that ran the way out would run the checks in it.
+    if out_ == NONE || p.topo.owner[usize(out_)] != test:
+        return .None
+    let mut out = Narrow { l, test, branch, exits, low, high, bound, checks: [], held: [] }
+    let mut walk = Walk { l, branch, on, low }
+    if is_const(low) || low < p.topo.first[usize(l)] || !p.dominates(low, branch):
+        return .None
+    if !is_const(high) && !p.dominates(high, branch):
+        return .None
+    walk.near[low] = 0
+    match local_read(b, usize(low)):
+        .Some(k) if p.plain_index_local(low, usize(k)) => walk.holds[k] = 0
+        _ => pass
+    # What runs up to here has jumped over the rows up to `past`; whether an arm
+    # that some trips skip did more than give a value.
+    start := p.topo.first[usize(branch)]
+    leaves := p.topo.first[usize(out_)]
+    let past: u32 = 0
+    let mut lengths: Set[(u32, u32, u32)] = Set::new()
+    let odd = false
+    for x in &rows:
+        if *x == branch && branch != test:
+            break
+        i := usize(*x)
+        if (
+            *x <= low
+            || *x < past
+            || *x == test
+            || (leaves <= *x && *x <= out_)
+            || b.tags[i] == BLOCK
+        ):
+            continue
+        always := walk.always(p, p.topo.blk[i])
+        walk.follow(p, stores, *x, always)
+        if *x < start:
+            continue
+        if !always:
+            odd = odd || !quiet(p, *x)
+            continue
+        tag := b.tags[i]
+        if tag == IF:
+            if selected_arm(b, i) == NONE && !b.const_of(b.a[i]).is_some():
+                match check(p, stores, &walk, *x):
+                    .Some(found) =>
+                        out.held.push(*x)
+                        # A local that the loop reads keeps its value.
+                        inside := !is_const(found.len) && found.len >= p.topo.first[usize(l)]
+                        whole := if inside: local_read(b, usize(found.len)) else: .None
+                        if lengths.insert(
+                            whole.map_or(
+                                (found.more, found.len, NONE),
+                                fn(k): (found.more, NONE, k)
+                            )
+                        ):
+                            out.checks.push(found)
+                    .None => break
+            odd = false
+            continue
+        if tag == BREAK:
+            to := b.label_inst[usize(b.a[i])]
+            if odd || to < *x || to >= l:
+                break
+            past = to
+            continue
+        if odd || !quiet(p, *x):
+            break
+    if out.checks.is_empty():
+        return .None
+    out.after = outlasts(p, stores, &out, &rows, goes)
+    .Some(out)
+
+# `If` `x` as a check of the value that the test read against a length: its arm
+# only panics, with constants.
+fn check(p: &Facts, stores: &mut Kept, walk: &Walk, x: u32) -> Check?:
+    b := &p.b
+    let (index, end) = p.guard_shape(x)?
+    more := walk.more(p, index)?
+    let call = NONE
+    for s in b.record(b.a[usize(b.record_get(b.b[usize(x)], 0)?)]):
+        if b.tags[usize(s)] == BLOCK:
+            continue
+        if call != NONE || !p.calls_panic(s):
+            return .None
+        call = s
+    if b.call_args(usize(call)).any(fn(v): !is_const(*v)):
+        return .None
+    .Some(Check { more, len: ahead(p, stores, walk.l, end)?, call })
+
+# Value `v` of loop `l` as one to have in front of it: itself, or a read in the
+# loop to repeat there, of a place that the loop does not store into.
+fn ahead(p: &Facts, stores: &mut Kept, l: u32, v: u32) -> u32?:
+    if p.ty_of(v) != u32(USIZE):
+        return .None
+    b := &p.b
+    first := p.topo.first[usize(l)]
+    for x in [v, p.source(v)]:
+        if is_const(x) || (x < first && p.dominates(x, l)):
+            return .Some(x)
+        i := usize(x)
+        if x < first || b.tags[i] != READ || b.b[i] != READ_COPY:
+            continue
+        if stores.keeps(p, b.a[i], first, l):
+            return .Some(x)
+    .None
+
+# Whether instruction `x` gives a value, or changes what only this body sees,
+# and can neither panic nor go elsewhere.
+fn quiet(p: &Facts, x: u32) -> bool:
+    b := &p.b
+    i := usize(x)
+    tag := b.tags[i]
+    if tag == READ:
+        return b.b[i] == READ_COPY || !p.cx.tracked(b.ty[i])
+    if tag == PRIM:
+        return only_computes(b, i)
+    if tag == COERCE:
+        return b.same_value_coercion(i)
+    if tag == SCOPE:
+        return b.record_len(b.b[i]) == 0
+    if tag == CALL:
+        return is_pure(p.intrinsic(x))
+    if tag == STORE:
+        return !writes_memory(p, x)
+    if tag == DROP:
+        return match view(b, b.a[i]).local():
+            .Some(l) => !p.cx.release_effect(b.local_ty[usize(l)])
+            .None => false
+    (
+        tag == REF
+        || tag == REF_IDENTITY
+        || tag == AND
+        || tag == OR
+        || tag == IS
+        || tag == NEW_STRUCT
+        || tag == NEW_TUPLE
+        || tag == NEW_VARIANT
+        || tag == COPY_STRUCT
+        || tag == FLAG_SET
+        || tag == FLAG_CLEAR
+        || tag == LOAN_END
+        || tag == LOAN_CLOSE
+    )
+
+## Narrows the loops of `p` that check an index against a length, whose facts
+## are stale then. Whether there are any; an error is a malformed body.
+pub fn run(p: &mut Facts) -> Result[bool, string]:
+    if p.cx.checked_arithmetic(&p.b):
+        return .Ok(false)
+    n := p.b.len()
+    # Most bodies have no loop, and most loops no check.
+    let mut loops: List[u32] = []
+    for i in 0..n:
+        if p.b.tags[i] == LOOP && !p.waits[i]:
+            rows := p.nest.own(word(i))
+            p.scan(rows.len())
+            if rows.any(fn(x): p.guard_shape(*x).is_some()):
+                loops.push(word(i))
+    if loops.is_empty():
+        return .Ok(false)
+    p.scan(n)
+    let mut stores = kept(&p.b)
+    let mut found: List[Narrow] = []
+    for l in &loops:
+        match plan(p, &mut stores, *l):
+            .Some(mine) => found.push(mine)
+            .None => pass
+    if found.is_empty():
+        return .Ok(false)
+    no := word(p.b.consts.len()) | CONST_BIT
+    p.b.consts.push((u32(BOOL), 0))
+    let mut before: Map[u32, List[u32]] = {}
+    for f in &found:
+        at := usize(f.l)
+        first := p.topo.first[at]
+        syn := p.b.syn[at]
+        room := new_local(&mut p.b, u32(USIZE), p.cx.load_name(), syn) | BARE_LOCAL
+        # The test, in front of the blocks it picks from.
+        branch := usize(f.branch)
+        let mut code = Code { b: &mut p.b, of: f.branch, first }
+        limit := code.put(READ, (room, READ_COPY), u32(USIZE))
+        cond := code.prim(if f.exits: P_GE else: P_LT, f.low, limit)
+        head := code.rows
+        after := p.topo.first[branch]
+        blk := usize(p.topo.blk[branch])
+        members := p.b.a[blk]
+        list := insert(&mut p.b, members, after, &head)
+        p.b.a[blk] = list
+        p.b.a[branch] = cond
+        ahead_of(&mut before, after, head)
+        # The way out, which a failing check takes too.
+        if !f.after:
+            out := p.b.record_get(p.b.b[usize(f.test)], if f.exits: 0usize else: 1usize)
+            arm := usize(out.unwrap_or(NONE))
+            rest := p.b.record(p.b.a[arm])
+            let mut code = Code { b: &mut p.b, of: f.test, first }
+            code.fails(f, f.low, f.high)
+            let (rows, members) = (code.rows, code.members)
+            before.get_or_insert(p.topo.first[arm], []).extend(rows)
+            p.b.a[arm] = push_record(&mut p.b, &[members..., rest...])
+        # The least of the bound and the lengths, in front of the loop, whose
+        # block holds its members by now.
+        let mut code = Code { b: &mut p.b, of: f.l, first }
+        code.least(f, room)
+        let (rows, members) = (code.rows, code.members)
+        ahead_of(&mut before, first, rows)
+        body := p.b.a[at]
+        let mut end = lead(&mut p.b, p.topo.label_of[at], f.l, &members)
+        if f.after:
+            all := p.b.record(p.b.a[usize(body)])
+            let mut code = Code { b: &mut p.b, of: f.l, first }
+            low := code.read(f.low)
+            high := code.value(f.bound)
+            code.fails(f, low, high)
+            let (rows, members) = (code.rows, code.members)
+            end.extend(rows)
+            p.b.a[usize(body)] = push_record(&mut p.b, &[all..., members...])
+        before[body] = end
+        for x in &f.held:
+            p.b.a[usize(*x)] = no
+    put_before(&mut p.b, n, &mut before)?
+    .Ok(true)
+
+# Lists `rows` before instruction `x`, and before what an inner loop, which came
+# earlier, has there.
+fn ahead_of(before: &mut Map[u32, List[u32]], x: u32, rows: List[u32]) -> void:
+    let mut all = rows
+    match before.remove(&x):
+        .Some(inner) => all.extend(inner)
+        .None => pass
+    before[x] = all
+
+# The members of a block's `list`, with `rows` before those from `x` on.
+fn insert(b: &mut Body, list: u32, x: u32, rows: &List[u32]) -> u32:
+    let mut out: List[u32] = []
+    let added = false
+    for m in b.record(list):
+        if m >= x && !added:
+            out.extend(rows.clone())
+            added = true
+        out.push(m)
+    push_record(b, &out)
+
+# Instructions to add for loop `of`, whose first is `first`: all in their order,
+# and the statements of the block being written.
+struct Code['a]:
+    b: &'a mut Body
+    of: u32
+    first: u32
+    rows: List[u32] = []
+    members: List[u32] = []
+
+impl['a] Code['a]:
+    fn put(&mut self, tag: u8, words: (u32, u32), ty: u32) -> u32:
+        x := add_inst(self.b, self.of, tag, words, ty)
+        self.rows.push(x)
+        self.members.push(x)
+        x
+
+    fn prim(&mut self, op: u32, x: u32, y: u32) -> u32:
+        record := push_record(self.b, &[x, y])
+        self.put(PRIM, (op, record), u32(BOOL))
+
+    fn number(&mut self, n: u64) -> u32:
+        self.b.consts.push((u32(USIZE), n))
+        word(self.b.consts.len() - 1) | CONST_BIT
+
+    # One more than `x`, or one less.
+    fn sum(&mut self, op: u32, x: u32) -> u32:
+        record := push_record(self.b, &[x, self.number(1)])
+        self.put(PRIM, (op, record), u32(USIZE))
+
+    # A value that [`ahead`] gave.
+    fn value(&mut self, v: u32) -> u32:
+        if is_const(v) || v < self.first: v else: self.read(v)
+
+    # Read `v` again.
+    fn read(&mut self, v: u32) -> u32:
+        w := self.b.a[usize(v)]
+        words := if w & BARE_LOCAL != 0: [] else: self.b.record(w)
+        place := if words.is_empty(): w else: push_record(self.b, &words)
+        self.put(READ, (place, READ_COPY), u32(USIZE))
+
+    # Makes the statements since `outer` the arm of an `if cond` after them.
+    fn when(&mut self, cond: u32, outer: List[u32], ty: u32) -> void:
+        members := replace(&mut self.members, outer)
+        list := push_record(self.b, &members)
+        arm := self.put(BLOCK, (list, NONE), ty)
+        arms := push_record(self.b, &[arm, NONE])
+        _ := self.put(IF, (cond, arms), u32(VOID))
+
+    # Stores the least of the bound and the lengths into `room`.
+    fn least(&mut self, f: &Narrow, room: u32) -> void:
+        bound := self.value(f.bound)
+        _ := self.put(STORE, (room, bound), u32(VOID))
+        for c in &f.checks:
+            len := self.value(c.len)
+            so_far := self.put(READ, (room, READ_COPY), u32(USIZE))
+            # A test of `>=` serves both: the least index that the check refuses
+            # is `len`, or one less.
+            less := self.prim(P_GE, so_far, len)
+            let outer = replace(&mut self.members, [])
+            _ := self.put(STORE, (room, len), u32(VOID))
+            if c.more != 0:
+                some := self.prim(P_NE, len, self.number(0))
+                let least = replace(&mut self.members, [])
+                fewer := self.sum(P_SUB, len)
+                _ := self.put(STORE, (room, fewer), u32(VOID))
+                self.when(some, least, u32(VOID))
+            self.when(less, outer, u32(VOID))
+
+    # The checks again, where the loop ends below its own bound. One of them
+    # fails then, so the last needs no test, but for a loop that the rest of its
+    # test may have ended.
+    fn fails(&mut self, f: &Narrow, low: u32, high: u32) -> void:
+        runs := self.prim(P_LT, low, high)
+        let all = replace(&mut self.members, [])
+        for k in 0..f.checks.len():
+            c := &f.checks[k]
+            if k + 1 == f.checks.len() && f.branch == f.test:
+                self.panic(c)
+                break
+            len := self.value(c.len)
+            index := if c.more == 0: low else: self.sum(P_ADD, low)
+            past := self.prim(P_GE, index, len)
+            let outer = replace(&mut self.members, [])
+            self.panic(c)
+            self.when(past, outer, u32(NEVER))
+        self.when(runs, all, if f.branch == f.test: u32(NEVER) else: u32(VOID))
+
+    fn panic(&mut self, c: &Check) -> void:
+        i := usize(c.call)
+        callee := push_record(self.b, &self.b.record(self.b.a[i]))
+        args := push_record(self.b, &self.b.record(self.b.b[i]))
+        x := add_inst(self.b, c.call, CALL, (callee, args), u32(NEVER))
+        self.rows.push(x)
+        self.members.push(x)

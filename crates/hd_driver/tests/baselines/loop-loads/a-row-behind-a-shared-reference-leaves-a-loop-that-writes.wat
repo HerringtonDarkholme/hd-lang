@@ -7,88 +7,180 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Table.mark" (param $self'1 i32) (param $marks i32) (param $row i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $self'2 i32)
-    ;; 20 |         for c in 0..4:
-    local.get $self'1
+  (func $"impl Table.mark" (param $self i32) (param $marks i32) (param $row i32) (local $t0 i32)
+    ;; 21 |             marks[self.rows[row][c]] += 1
+    local.get $self
     i32.load $heap offset=8
     local.set $t0
-    local.get $self'1
+    local.get $self
     i32.load $heap
-    local.set $self'1
+    local.tee $self
+    local.get $row
+    local.get $t0
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $row
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $t0
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap
+    i32.load $heap
+    local.tee $t0
     local.get $marks
     i32.load $heap offset=8
-    local.set $t1
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
     local.get $marks
     i32.load $heap
-    local.set $marks
-    loop
-      block
-        block
-          local.get $t2
-          i32.const 4
-          i32.ge_u
-          br_if 0
-          local.get $t2
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t2
-    ;; 21 |             marks[self.rows[row][c]] += 1
-          local.get $row
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $self'1
-          local.get $row
-          i32.const 12
-          i32.mul
-          i32.add
-          local.set $self'2
-          local.get $value
-          local.get $self'2
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $self'2
-          i32.load $heap
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.tee $value
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $marks
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          local.tee $value
-          local.get $value
-          i32.load $heap
-          i32.const 1
-          i32.add
-          i32.store $heap
+    local.get $t0
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
+    local.get $self
+    local.get $row
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $t0
     ;; 20 |         for c in 0..4:
-          br 1
-        end
-        block
-          return
-        end
-      end
-      br 0
+    i32.const 1
+    ;; 21 |             marks[self.rows[row][c]] += 1
+    local.get $t0
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
     end
+    local.get $t0
+    i32.load $heap
+    ;; 20 |         for c in 0..4:
+    i32.load $heap offset=4
+    ;; 21 |             marks[self.rows[row][c]] += 1
+    local.tee $t0
+    local.get $marks
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $marks
+    i32.load $heap
+    local.get $t0
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
+    local.get $self
+    local.get $row
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $t0
+    ;; 20 |         for c in 0..4:
+    i32.const 2
+    ;; 21 |             marks[self.rows[row][c]] += 1
+    local.get $t0
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap
+    ;; 20 |         for c in 0..4:
+    i32.load $heap offset=8
+    ;; 21 |             marks[self.rows[row][c]] += 1
+    local.tee $t0
+    local.get $marks
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $marks
+    i32.load $heap
+    local.get $t0
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
+    local.get $self
+    local.get $row
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $self
+    ;; 20 |         for c in 0..4:
+    i32.const 3
+    ;; 21 |             marks[self.rows[row][c]] += 1
+    local.get $self
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self
+    i32.load $heap
+    ;; 20 |         for c in 0..4:
+    i32.load $heap offset=12
+    ;; 21 |             marks[self.rows[row][c]] += 1
+    local.tee $self
+    local.get $marks
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $marks
+    i32.load $heap
+    local.get $self
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $self
+    local.get $self
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
   )
   (func $count (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 33 |     for i in 0..xs.len():
@@ -227,87 +319,203 @@
       call $rt:release_known
     end
   )
-  (func $"impl Table.mark_mut" (param $self'1 i32) (param $marks i32) (param $row i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $self'2 i32)
-    ;; 24 |         for c in 0..4:
-    local.get $self'1
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $self'1
-    i32.load $heap
-    local.set $self'1
-    local.get $marks
-    i32.load $heap offset=8
-    local.set $t1
-    local.get $marks
-    i32.load $heap
-    local.set $marks
-    loop
-      block
-        block
-          local.get $t2
-          i32.const 4
-          i32.ge_u
-          br_if 0
-          local.get $t2
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t2
+  (func $"impl Table.mark_mut" (param $self'1 i32) (param $marks i32) (param $row i32) (local $self'2 i32)
     ;; 25 |             marks[self.rows[row][c]] += 1
-          local.get $row
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $self'1
-          local.get $row
-          i32.const 12
-          i32.mul
-          i32.add
-          local.set $self'2
-          local.get $value
-          local.get $self'2
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $self'2
-          i32.load $heap
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.tee $value
-          local.get $t1
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $marks
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          local.tee $value
-          local.get $value
-          i32.load $heap
-          i32.const 1
-          i32.add
-          i32.store $heap
-    ;; 24 |         for c in 0..4:
-          br 1
-        end
-        block
-          return
-        end
-      end
-      br 0
+    local.get $row
+    local.get $self'1
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
     end
+    local.get $self'1
+    i32.load $heap
+    local.get $row
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $self'2
+    i32.const 0
+    local.get $self'2
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self'2
+    i32.load $heap
+    i32.load $heap
+    local.tee $self'2
+    local.get $marks
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $marks
+    i32.load $heap
+    local.get $self'2
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $self'2
+    local.get $self'2
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
+    local.get $row
+    local.get $self'1
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self'1
+    i32.load $heap
+    local.get $row
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $self'2
+    ;; 24 |         for c in 0..4:
+    i32.const 1
+    ;; 25 |             marks[self.rows[row][c]] += 1
+    local.get $self'2
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self'2
+    i32.load $heap
+    ;; 24 |         for c in 0..4:
+    i32.load $heap offset=4
+    ;; 25 |             marks[self.rows[row][c]] += 1
+    local.tee $self'2
+    local.get $marks
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $marks
+    i32.load $heap
+    local.get $self'2
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $self'2
+    local.get $self'2
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
+    local.get $row
+    local.get $self'1
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self'1
+    i32.load $heap
+    local.get $row
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $self'2
+    ;; 24 |         for c in 0..4:
+    i32.const 2
+    ;; 25 |             marks[self.rows[row][c]] += 1
+    local.get $self'2
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self'2
+    i32.load $heap
+    ;; 24 |         for c in 0..4:
+    i32.load $heap offset=8
+    ;; 25 |             marks[self.rows[row][c]] += 1
+    local.tee $self'2
+    local.get $marks
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $marks
+    i32.load $heap
+    local.get $self'2
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $self'2
+    local.get $self'2
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
+    local.get $row
+    local.get $self'1
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self'1
+    i32.load $heap
+    local.get $row
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $self'1
+    ;; 24 |         for c in 0..4:
+    i32.const 3
+    ;; 25 |             marks[self.rows[row][c]] += 1
+    local.get $self'1
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $self'1
+    i32.load $heap
+    ;; 24 |         for c in 0..4:
+    i32.load $heap offset=12
+    ;; 25 |             marks[self.rows[row][c]] += 1
+    local.tee $self'1
+    local.get $marks
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $marks
+    i32.load $heap
+    local.get $self'1
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $self'1
+    local.get $self'1
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
   )
 )

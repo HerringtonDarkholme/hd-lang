@@ -1094,6 +1094,8 @@ void simplcfg(Fn *);
 int threadjmp(Fn *);
 int threadvars(Fn *);
 
+/* slots.c */
+int slots(Fn *);
 /* mem.c */
 int promote(Fn *);
 int coalesce(Fn *);

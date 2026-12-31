@@ -55,6 +55,8 @@ pub struct Object:
     ## says how often it runs in [`ONCE`] runs of the function, or 0 when it
     ## only leads to a trap, as a panic's report does.
     pub weights: List[u8] = []
+    ## Whether it is in the low-level IR, with a relocation for each name.
+    pub low: bool = false
 
 ## Rows by their bytes from the code's start.
 pub struct Placed:
@@ -105,8 +107,6 @@ impl Flow:
 ## instruction is when `places` says so.
 pub fn encode(f: &Func, places: bool) -> Object:
     let mut o = Object {}
-    if f.raw.is_some():
-        return o
     locals(&mut o.bytes, f)
     let mut last: u32? = .None
     let mut flow = Flow {}
@@ -178,10 +178,42 @@ pub fn pack(f: &mut Func) -> void:
                     body.push(f.body[k])
                     places.push(.Some(u32(bytes.len())))
                 at += n
-    f.packed = .Some(Packed { bytes, head, locals: u32(f.locals.len()) })
+    f.packed = .Some(.Wasm(bytes, head, u32(f.locals.len())))
     f.body = body
     f.origins = .Some(places)
     f.labels = []
+
+# The object of `f`, whose code in the low-level IR is `code`: that, and a
+# relocation for each of its names, whose number is where it is. A number that a
+# step of the link put in place of a name is one too. The place of a piece of a
+# later module's data in a session is the sum of two, which have one name's.
+#
+# Cost: a step a name.
+fn low_object(f: &Func, code: List[u8]) -> Object:
+    let mut o = Object { bytes: code, low: true }
+    let mut last: u32? = .None
+    let (at, name) = (0usize, 0u32)
+    while at < f.body.len():
+        i := &f.body[at]
+        match i:
+            # A note to the link's own passes.
+            .DrainGlue(_) =>
+                at += 1
+                continue
+            _ => pass
+        anchor := call_anchor(i)
+        if anchor.is_some() && anchor != last:
+            last = anchor
+            o.lines.push(Row { at: name, reloc: u32(o.relocs.len()), of: anchor.unwrap() })
+        n := width(&f.body, at)
+        o.relocs.push(reloc(&f.body, at, n, name))
+        at += n
+        sum := code_at(&f.body, at + 1)
+        if n == 1 && (sum == op.I32_ADD || sum == op.I64_ADD):
+            o.relocs.push(reloc(&f.body, at, 1, name))
+            at += 2
+        name += 1
+    o
 
 ## The object of `f`, which was packed as `code`. An instruction of its body that
 ## names nothing is one that a step of the link put in place of one that did,
@@ -190,6 +222,9 @@ pub fn pack(f: &mut Func) -> void:
 ## Cost: a step an instruction of the body, and one copy of the bytes when they
 ## change.
 pub fn patched(f: &Func, code: Packed) -> Object:
+    let (code, head, had) = match code:
+        .Low(code) => return low_object(f, code)
+        .Wasm(code, head, had) => (code, head, had)
     let mut o = Object {}
     let .Some(places) = &f.origins else:
         panic("a packed function has the places of its body")
@@ -199,10 +234,10 @@ pub fn patched(f: &Func, code: Packed) -> Object:
     let from: usize = 0
     # What an instruction is, before it goes there.
     let mut one: List[u8] = []
-    if f.locals.len() != usize(code.locals):
+    if f.locals.len() != usize(had):
         locals(&mut one, f)
         out = .Some(begun(&one, &code, f.body.len()))
-        from = usize(code.head)
+        from = usize(head)
     let mut last: u32? = .None
     let at: usize = 0
     while at < f.body.len():
@@ -215,7 +250,7 @@ pub fn patched(f: &Func, code: Packed) -> Object:
             out = .Some(begun(&[], &code, f.body.len()))
         match &mut out:
             .Some(out) =>
-                out.bytes(&code.bytes, from, place)
+                out.bytes(&code, from, place)
                 from = place
             .None => pass
         match i:
@@ -247,15 +282,15 @@ pub fn patched(f: &Func, code: Packed) -> Object:
     o.bytes = match out:
         .Some(out) =>
             let mut out = out
-            out.bytes(&code.bytes, from, code.bytes.len())
+            out.bytes(&code, from, code.len())
             out.done()
-        .None => replace(&mut code.bytes, [])
+        .None => replace(&mut code, [])
     o
 
 # The bytes of a patched `code` with `more` instructions, which begin with
 # `head`.
-fn begun(head: &List[u8], code: &Packed, more: usize) -> BytesOut:
-    let mut out = bytes_out(head.len() + code.bytes.len() + 2 * more)
+fn begun(head: &List[u8], code: &List[u8], more: usize) -> BytesOut:
+    let mut out = bytes_out(head.len() + code.len() + 2 * more)
     out.bytes(head, 0, head.len())
     out
 
@@ -268,6 +303,16 @@ fn is_address(i: &Ins) -> bool:
         _ => false
 
 impl Object:
+    ## What [`Object.link`] says of a function in the low-level IR, whose rows are
+    ## at its names.
+    pub fn named(&self, sites: bool) -> Placed:
+        let mut placed = Placed { lines: [for row in &self.lines => (row.at, row.of)] }
+        if sites:
+            for (k, r) in self.relocs.iter().enumerate():
+                if is_address(&r.ins):
+                    placed.sites.push((r.at, u32(k)))
+        placed
+
     ## Appends the code to `out`, with each relocation as `write` writes it, and
     ## gives the rows their places in it, and the static addresses where `sites`
     ## says so.
@@ -314,6 +359,7 @@ impl Coded for Object:
             for n in [row.at, row.reloc, row.of]:
                 n.put(o)
         o.w.blob(&self.weights)
+        self.low.put(o)
 
     fn get(i: &mut In) -> Object?:
         let mut out = Object { bytes: i.r.blob() }
@@ -322,6 +368,7 @@ impl Coded for Object:
         for _ in 0..i.r.count():
             out.lines.push(Row { at: read(i)?, reloc: read(i)?, of: read(i)? })
         out.weights = i.r.blob()
+        out.low = read(i)?
         .Some(out)
 
 # Gives `out` the rows from `next` on that come before relocation `k`, each
