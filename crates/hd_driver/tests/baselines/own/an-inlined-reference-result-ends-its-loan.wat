@@ -250,12 +250,12 @@
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $seen.1 i32) (local $t0 i32)
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
     i32.load $heap offset=8
@@ -270,32 +270,31 @@
       end
       local.get $p
       i32.load $heap
-      local.set $seen.1
-    end
-    local.get $seen.1
-    i32.eqz
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $seen.1
-    i32.load $heap
-    local.tee $p
-    local.get $seen.1
-    i32.load $heap offset=4
-    local.set $seen.1
-    local.tee $t0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t0
-      call $retain
-    end
+      local.tee $p
+      if
+        local.get $p
+        i32.load $heap
+        local.tee $t0
+        local.get $p
+        i32.load $heap offset=4
+        local.set $p
+        local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t1
+          call $retain
+        end
     ;; 31 |     alias.push()
-    local.get $alias
-    call $"impl Slots.push"
+        local.get $alias
+        call $"impl Slots.push"
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
-    local.get $p
-    local.get $seen.1
+        local.get $t0
+        local.get $p
+        return
+      end
+    end
+    call $rt:panic'2
+    unreachable
   )
 )

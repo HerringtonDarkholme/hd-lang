@@ -11,6 +11,7 @@ std/rt.alloc/registry#0
 std/rt.alloc/owner#0
 std/rt_tests.stage_case/main#0
 std/rt.memory/free_room#0
+std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.thread/exit#0
 std/rt.alloc/orphan_candidates#0

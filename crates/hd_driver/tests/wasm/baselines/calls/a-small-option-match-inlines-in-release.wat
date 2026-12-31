@@ -295,36 +295,37 @@
         end
       end
     end
-    local.get $t4
-    if (result i32)
-      local.get $t1
-      local.get $t5
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $t4
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t1
+        local.get $t5
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $key
+        local.get $values
+        if
+          local.get $key
+          f64.load $heap
+          i32.const 1
+          local.set $t6
+          local.set $t7
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
-    if (result f64)
-      local.get $values
-      f64.load $heap
-      i32.const 1
-      local.set $t6
-    else
-      f64.const 0x0p+0
-    end
-    local.set $t7
     local.get $t6
     if (result f64)
       local.get $t7

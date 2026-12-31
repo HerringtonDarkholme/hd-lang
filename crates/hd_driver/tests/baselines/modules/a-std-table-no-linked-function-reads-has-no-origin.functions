@@ -17,6 +17,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, usize]
 std/rt.memory/free_room#0
+std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/encoding.json/impl Parser.hex4#0
 std/encoding.json/push_quoted#0
@@ -97,7 +98,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, usize]
 std/rt.alloc/init_table#0
 std/rt.bytes/impl TextRoom.grow#0
 std/float_text_internal/big_mul_small#0
-std/rt.alloc/extend#0
 std/rt.cycle/hold_room_slow#0
 std/encoding.json/impl Parser.array#0
 std/rt.scan/bytes_index_set#0

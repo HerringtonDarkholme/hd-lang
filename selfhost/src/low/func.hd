@@ -440,22 +440,6 @@ impl Func:
             self.args.push(moved[usize(f.args[k])])
         v
 
-    ## Takes away block `b` and those after it.
-    pub fn cut(&mut self, b: usize) -> void:
-        if b == self.blocks.len():
-            return
-        n := usize(self.blocks[b])
-        self.args.truncate(self.operands(n)._0)
-        self.op.truncate(n)
-        self.ty.truncate(n)
-        self.first.truncate(n)
-        self.imm.truncate(n)
-        self.size.truncate(n)
-        self.known.truncate(n)
-        self.from.truncate(n)
-        self.blocks.truncate(b)
-        self.next.truncate(b)
-
     ## A function like `f` with nothing in it yet, and room for as much.
     pub fn like(f: &Func) -> Func:
         n := f.op.len()

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $stored (param $values i32) (param $key i32) (result i32 i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
+  (func $stored (param $values i32) (param $key i32) (result i32 i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t7 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
     ;; 19 |     Slot { found: values.get(&key).copied() }
     block
       local.get $values
@@ -184,38 +184,39 @@
         end
       end
     end
-    local.get $t4
-    if (result i32)
-      local.get $t1
-      local.get $t5
-      i32.const 16
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $t4
       if
-        call $rt:panic
-        unreachable
+        local.get $t1
+        local.get $t5
+        i32.const 16
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $values
+        i32.const 12
+        i32.add
+        local.tee $values
+        local.set $key
+        local.get $values
+        if
+          local.get $key
+          i32.load $heap
+          i32.const 1
+          local.set $t6
+          local.set $t7
+          br 2
+        end
       end
-      local.get $values
-      i32.const 12
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
-    if (result i32)
-      local.get $values
-      i32.load $heap
-      i32.const 1
-      local.set $t6
-    else
-      i32.const 0
-    end
-    local.set $values
     local.get $t6
-    local.get $values
+    local.get $t7
   )
   (func $keep (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 13 |     value.unwrap_or(+0)
@@ -226,7 +227,7 @@
       i32.const 0
     end
   )
-  (func $passed (param $values i32) (param $key i32) (result i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
+  (func $passed (param $values i32) (param $key i32) (result i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t7 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
     ;; 22 |     keep(values.get(&key).copied())
     block
       local.get $values
@@ -408,41 +409,42 @@
         end
       end
     end
-    local.get $t4
-    if (result i32)
-      local.get $t1
-      local.get $t5
-      i32.const 16
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $t4
       if
-        call $rt:panic
-        unreachable
+        local.get $t1
+        local.get $t5
+        i32.const 16
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $values
+        i32.const 12
+        i32.add
+        local.tee $values
+        local.set $key
+        local.get $values
+        if
+          local.get $key
+          i32.load $heap
+          i32.const 1
+          local.set $t6
+          local.set $t7
+          br 2
+        end
       end
-      local.get $values
-      i32.const 12
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
-    if (result i32)
-      local.get $values
-      i32.load $heap
-      i32.const 1
-      local.set $t6
-    else
-      i32.const 0
-    end
-    local.set $values
     local.get $t6
-    local.get $values
+    local.get $t7
     return_call $keep
   )
-  (func $returned (param $values i32) (param $key i32) (result i32 i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
+  (func $returned (param $values i32) (param $key i32) (result i32 i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t7 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
     ;; 16 |     values.get(&key).copied()
     block
       local.get $values
@@ -624,37 +626,38 @@
         end
       end
     end
-    local.get $t4
-    if (result i32)
-      local.get $t1
-      local.get $t5
-      i32.const 16
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $t4
       if
-        call $rt:panic
-        unreachable
+        local.get $t1
+        local.get $t5
+        i32.const 16
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $values
+        i32.const 12
+        i32.add
+        local.tee $values
+        local.set $key
+        local.get $values
+        if
+          local.get $key
+          i32.load $heap
+          i32.const 1
+          local.set $t6
+          local.set $t7
+          br 2
+        end
       end
-      local.get $values
-      i32.const 12
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
-    if (result i32)
-      local.get $values
-      i32.load $heap
-      i32.const 1
-      local.set $t6
-    else
-      i32.const 0
-    end
-    local.set $values
     local.get $t6
-    local.get $values
+    local.get $t7
   )
 )

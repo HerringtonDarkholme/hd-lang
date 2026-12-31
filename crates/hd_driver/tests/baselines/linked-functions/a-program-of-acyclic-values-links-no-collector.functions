@@ -3,6 +3,7 @@ std/console/println#0 [string]
 std/rt.cycle/push#0
 std/rt.alloc/init_classes#0
 std/rt.memory/free_room#0
+std/rt.alloc/grown#0
 std/rt.bytes/write_signed_sized#0
 std/rt.alloc/release_acyclic#0
 app/main/main#0
@@ -17,7 +18,6 @@ std/text/impl StringBuilder.room_text#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
-std/rt.alloc/extend#0
 std/rt.cycle/hold_room_slow#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.alloc/start#0

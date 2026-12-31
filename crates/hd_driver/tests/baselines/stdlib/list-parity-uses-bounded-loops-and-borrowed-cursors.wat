@@ -611,171 +611,172 @@
     i32.const 32
     i32.add
     local.set $part.start
-    loop
-      local.get $part.start
-      local.set $part.end
-      local.get $part.start
-      i32.load $heap offset=12
-      local.get $part.start
-      i32.load $heap offset=16
-      i32.ge_u
-      if
-        i32.const 0
-        local.set $value.0
-      else
-        local.get $part.end
+    block
+      loop
+        local.get $part.start
+        local.set $part.end
+        local.get $part.start
         i32.load $heap offset=12
-        local.set $at
-        local.get $part.end
-        i32.load $heap offset=12
-        local.tee $self
-        i32.const -2
-        i32.gt_u
+        local.get $part.start
+        i32.load $heap offset=16
+        i32.lt_u
         if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $part.end
-        local.get $self
-        i32.const 1
-        i32.add
-        i32.store $heap offset=12
-        local.get $part.end
-        i32.load $heap
-        local.set $part.items
-        local.get $part.end
-        i32.load $heap offset=4
-        local.set $value.1
-        local.get $part.end
-        i32.load $heap offset=8
-        local.set $value.0
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=56
-        local.get $t0
-        local.get $part.items
-        i32.store $heap offset=64
-        local.get $t0
-        local.get $value.1
-        i32.store $heap offset=68
-        local.get $t0
-        local.get $value.0
-        i32.store $heap offset=72
-        local.get $at
-        local.get $t0
-        i32.const 64
-        i32.add
-        call $"impl[T, 'a] Span[T, 'a].len[string]"
-        i32.ge_u
-        if
-          i32.const 0
-          local.set $value.0
-        else
-          local.get $t0
-          i32.load $heap offset=64
-          local.set $value.0
-          local.get $t0
-          i32.load $heap offset=68
-          i64.extend_i32_u
-          local.get $at
-          i64.extend_i32_u
-          i64.add
-          local.tee $t1
-          i32.wrap_i64
-          local.tee $part.end
-          i64.extend_i32_u
-          local.get $t1
-          i64.ne
+          local.get $part.end
+          i32.load $heap offset=12
+          local.set $at
+          local.get $part.end
+          i32.load $heap offset=12
+          local.tee $self
+          i32.const -2
+          i32.gt_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $value.0
           local.get $part.end
-          call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-          local.set $value.0
-        end
-      end
-      local.get $value.0
-      if
-        local.get $value.0
-        local.set $part.end
-        i32.const 24 ;; &empty-buffer
-        local.set $value.0
-        local.get $part.end
-        local.set $part.items
-    ;; 21 |         out.push(*item)
-        local.get $part.items
-        i32.load $heap
-        local.set $part.end
-        local.get $part.items
-        i32.load $heap offset=4
-        local.set $part.items
-        local.get $part.end
-        call $retain
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $self
-        local.get $part.end
-        local.set $value.0
-        local.get $part.items
-        local.set $value.1
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] List[T].len[usize]"
-        local.tee $at
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl string.len"
-        i32.ge_u
-        if
           local.get $self
+          i32.const 1
+          i32.add
+          i32.store $heap offset=12
+          local.get $part.end
+          i32.load $heap
+          local.set $part.items
+          local.get $part.end
+          i32.load $heap offset=4
+          local.set $value.1
+          local.get $part.end
+          i32.load $heap offset=8
+          local.set $value.0
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=56
+          local.get $t0
+          local.get $part.items
+          i32.store $heap offset=64
+          local.get $t0
+          local.get $value.1
+          i32.store $heap offset=68
+          local.get $t0
+          local.get $value.0
+          i32.store $heap offset=72
+          local.get $at
+          local.get $t0
+          i32.const 64
+          i32.add
+          call $"impl[T, 'a] Span[T, 'a].len[string]"
+          i32.ge_u
+          if
+            i32.const 0
+            local.set $part.items
+          else
+            local.get $t0
+            i32.load $heap offset=64
+            local.set $part.items
+            local.get $t0
+            i32.load $heap offset=68
+            i64.extend_i32_u
+            local.get $at
+            i64.extend_i32_u
+            i64.add
+            local.tee $t1
+            i32.wrap_i64
+            local.tee $part.end
+            i64.extend_i32_u
+            local.get $t1
+            i64.ne
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $part.items
+            local.get $part.end
+            call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+            local.set $part.items
+          end
+          local.get $part.items
+          i32.eqz
+          br_if 2
+          local.get $part.items
+          local.set $part.end
+          i32.const 24 ;; &empty-buffer
+          local.set $part.items
+          local.get $part.end
+          local.set $part.items
+    ;; 21 |         out.push(*item)
+          local.get $part.items
+          i32.load $heap
+          local.set $part.end
+          local.get $part.items
+          i32.load $heap offset=4
+          local.set $part.items
+          local.get $part.end
+          call $retain
+          local.get $t0
           i32.const 8
-          call_indirect $table0 (param i32)
-        end
-        local.get $self
-        local.get $at
-        call $"impl[T] Buffer[T].at[string]"
-        local.set $part.items
-        local.get $value.0
-        local.set $part.end
-        local.get $value.1
-        local.set $size
-        i32.const 0
-        local.set $value.0
-        i32.const 0
-        local.set $value.1
-        local.get $part.items
-        local.get $part.end
-        i32.store $heap
-        local.get $part.items
-        local.get $size
-        i32.store $heap offset=4
-        local.get $at
-        local.tee $size
-        i32.const -2
-        i32.gt_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $self
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=8
+          i32.add
+          local.set $self
+          local.get $part.end
+          local.set $value.0
+          local.get $part.items
+          local.set $value.1
+          local.get $t0
+          i32.const 8
+          i32.add
+          call $"impl[T] List[T].len[usize]"
+          local.tee $at
+          local.get $t0
+          i32.const 8
+          i32.add
+          call $"impl string.len"
+          i32.ge_u
+          if
+            local.get $self
+            i32.const 8
+            call_indirect $table0 (param i32)
+          end
+          local.get $self
+          local.get $at
+          call $"impl[T] Buffer[T].at[string]"
+          local.set $part.items
+          local.get $value.0
+          local.set $part.end
+          local.get $value.1
+          local.set $size
+          i32.const 0
+          local.set $value.0
+          i32.const 0
+          local.set $value.1
+          local.get $part.items
+          local.get $part.end
+          i32.store $heap
+          local.get $part.items
+          local.get $size
+          i32.store $heap offset=4
+          local.get $at
+          local.tee $size
+          i32.const -2
+          i32.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $self
+          local.get $size
+          i32.const 1
+          i32.add
+          i32.store $heap offset=8
     ;; 20 |     for item in part.iter():
-        i32.const 0
-        local.set $self
-        i32.const 0
-        local.set $part.items
-        i32.const 0
-        local.set $part.end
-        br 1
+          i32.const 0
+          local.set $self
+          i32.const 0
+          local.set $part.items
+          i32.const 0
+          local.set $part.end
+          br 1
+        end
       end
+      i32.const 0
+      local.set $part.items
     end
     i32.const 0
     local.set $part.end
@@ -1456,171 +1457,172 @@
     i32.const 32
     i32.add
     local.set $part.start
-    loop
-      local.get $part.start
-      local.set $part.end
-      local.get $part.start
-      i32.load $heap offset=12
-      local.get $part.start
-      i32.load $heap offset=16
-      i32.ge_u
-      if
-        i32.const 0
-        local.set $value.0
-      else
-        local.get $part.end
+    block
+      loop
+        local.get $part.start
+        local.set $part.end
+        local.get $part.start
         i32.load $heap offset=12
-        local.set $at
-        local.get $part.end
-        i32.load $heap offset=12
-        local.tee $self
-        i32.const -2
-        i32.gt_u
+        local.get $part.start
+        i32.load $heap offset=16
+        i32.lt_u
         if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $part.end
-        local.get $self
-        i32.const 1
-        i32.add
-        i32.store $heap offset=12
-        local.get $part.end
-        i32.load $heap
-        local.set $part.items
-        local.get $part.end
-        i32.load $heap offset=4
-        local.set $value.1
-        local.get $part.end
-        i32.load $heap offset=8
-        local.set $value.0
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=56
-        local.get $t0
-        local.get $part.items
-        i32.store $heap offset=64
-        local.get $t0
-        local.get $value.1
-        i32.store $heap offset=68
-        local.get $t0
-        local.get $value.0
-        i32.store $heap offset=72
-        local.get $at
-        local.get $t0
-        i32.const 64
-        i32.add
-        call $"impl[T, 'a] Span[T, 'a].len[string]"
-        i32.ge_u
-        if
-          i32.const 0
-          local.set $value.0
-        else
-          local.get $t0
-          i32.load $heap offset=64
-          local.set $value.0
-          local.get $t0
-          i32.load $heap offset=68
-          i64.extend_i32_u
-          local.get $at
-          i64.extend_i32_u
-          i64.add
-          local.tee $t1
-          i32.wrap_i64
-          local.tee $part.end
-          i64.extend_i32_u
-          local.get $t1
-          i64.ne
+          local.get $part.end
+          i32.load $heap offset=12
+          local.set $at
+          local.get $part.end
+          i32.load $heap offset=12
+          local.tee $self
+          i32.const -2
+          i32.gt_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $value.0
           local.get $part.end
-          call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-          local.set $value.0
-        end
-      end
-      local.get $value.0
-      if
-        local.get $value.0
-        local.set $part.end
-        i32.const 24 ;; &empty-buffer
-        local.set $value.0
-        local.get $part.end
-        local.set $part.items
-    ;; 21 |         out.push(*item)
-        local.get $part.items
-        i32.load $heap
-        local.set $part.end
-        local.get $part.items
-        i32.load $heap offset=4
-        local.set $part.items
-        local.get $part.end
-        call $retain
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $self
-        local.get $part.end
-        local.set $value.0
-        local.get $part.items
-        local.set $value.1
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] List[T].len[usize]"
-        local.tee $at
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl string.len"
-        i32.ge_u
-        if
           local.get $self
+          i32.const 1
+          i32.add
+          i32.store $heap offset=12
+          local.get $part.end
+          i32.load $heap
+          local.set $part.items
+          local.get $part.end
+          i32.load $heap offset=4
+          local.set $value.1
+          local.get $part.end
+          i32.load $heap offset=8
+          local.set $value.0
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=56
+          local.get $t0
+          local.get $part.items
+          i32.store $heap offset=64
+          local.get $t0
+          local.get $value.1
+          i32.store $heap offset=68
+          local.get $t0
+          local.get $value.0
+          i32.store $heap offset=72
+          local.get $at
+          local.get $t0
+          i32.const 64
+          i32.add
+          call $"impl[T, 'a] Span[T, 'a].len[string]"
+          i32.ge_u
+          if
+            i32.const 0
+            local.set $part.items
+          else
+            local.get $t0
+            i32.load $heap offset=64
+            local.set $part.items
+            local.get $t0
+            i32.load $heap offset=68
+            i64.extend_i32_u
+            local.get $at
+            i64.extend_i32_u
+            i64.add
+            local.tee $t1
+            i32.wrap_i64
+            local.tee $part.end
+            i64.extend_i32_u
+            local.get $t1
+            i64.ne
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $part.items
+            local.get $part.end
+            call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+            local.set $part.items
+          end
+          local.get $part.items
+          i32.eqz
+          br_if 2
+          local.get $part.items
+          local.set $part.end
+          i32.const 24 ;; &empty-buffer
+          local.set $part.items
+          local.get $part.end
+          local.set $part.items
+    ;; 21 |         out.push(*item)
+          local.get $part.items
+          i32.load $heap
+          local.set $part.end
+          local.get $part.items
+          i32.load $heap offset=4
+          local.set $part.items
+          local.get $part.end
+          call $retain
+          local.get $t0
           i32.const 8
-          call_indirect $table0 (param i32)
-        end
-        local.get $self
-        local.get $at
-        call $"impl[T] Buffer[T].at[string]"
-        local.set $part.items
-        local.get $value.0
-        local.set $part.end
-        local.get $value.1
-        local.set $size
-        i32.const 0
-        local.set $value.0
-        i32.const 0
-        local.set $value.1
-        local.get $part.items
-        local.get $part.end
-        i32.store $heap
-        local.get $part.items
-        local.get $size
-        i32.store $heap offset=4
-        local.get $at
-        local.tee $size
-        i32.const -2
-        i32.gt_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $self
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=8
+          i32.add
+          local.set $self
+          local.get $part.end
+          local.set $value.0
+          local.get $part.items
+          local.set $value.1
+          local.get $t0
+          i32.const 8
+          i32.add
+          call $"impl[T] List[T].len[usize]"
+          local.tee $at
+          local.get $t0
+          i32.const 8
+          i32.add
+          call $"impl string.len"
+          i32.ge_u
+          if
+            local.get $self
+            i32.const 8
+            call_indirect $table0 (param i32)
+          end
+          local.get $self
+          local.get $at
+          call $"impl[T] Buffer[T].at[string]"
+          local.set $part.items
+          local.get $value.0
+          local.set $part.end
+          local.get $value.1
+          local.set $size
+          i32.const 0
+          local.set $value.0
+          i32.const 0
+          local.set $value.1
+          local.get $part.items
+          local.get $part.end
+          i32.store $heap
+          local.get $part.items
+          local.get $size
+          i32.store $heap offset=4
+          local.get $at
+          local.tee $size
+          i32.const -2
+          i32.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $self
+          local.get $size
+          i32.const 1
+          i32.add
+          i32.store $heap offset=8
     ;; 20 |     for item in part.iter():
-        i32.const 0
-        local.set $self
-        i32.const 0
-        local.set $part.items
-        i32.const 0
-        local.set $part.end
-        br 1
+          i32.const 0
+          local.set $self
+          i32.const 0
+          local.set $part.items
+          i32.const 0
+          local.set $part.end
+          br 1
+        end
       end
+      i32.const 0
+      local.set $part.items
     end
     i32.const 0
     local.set $part.end

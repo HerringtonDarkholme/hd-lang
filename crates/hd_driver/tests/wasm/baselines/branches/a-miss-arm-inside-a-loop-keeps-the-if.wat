@@ -195,37 +195,40 @@
           local.set $entry
         end
       end
-      local.get $values
-      if (result i32)
-        local.get $t3
-        local.get $entry
-        i32.const 16
-        i32.mul
-        i32.add
-        local.tee $values
-        i32.load $heap
-        i32.eqz
+      block
+        local.get $values
         if
-          call $rt:panic
-          unreachable
+          local.get $t3
+          local.get $entry
+          i32.const 16
+          i32.mul
+          i32.add
+          local.tee $values
+          i32.load $heap
+          i32.eqz
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $values
+          i32.const 12
+          i32.add
+          local.tee $values
+          local.set $entry
+          local.get $values
+          if
+            local.get $entry
+            i32.load $heap
+            i32.const 1
+            local.set $values
+            local.set $entry
+            br 2
+          end
         end
-        local.get $values
-        i32.const 12
-        i32.add
-      else
-        i32.const 0
-      end
-      local.tee $values
-      if (result i32)
-        local.get $values
-        i32.load $heap
-        i32.const 1
-        local.set $values
-      else
         i32.const 0
         local.tee $values
+        local.set $entry
       end
-      local.set $entry
       local.get $values
       if
     ;; 22 |         total += v
@@ -453,37 +456,40 @@
             local.set $entry
           end
         end
-        local.get $total
-        if (result i32)
-          local.get $t3
-          local.get $entry
-          i32.const 16
-          i32.mul
-          i32.add
-          local.tee $total
-          i32.load $heap
-          i32.eqz
+        block
+          local.get $total
           if
-            call $rt:panic
-            unreachable
+            local.get $t3
+            local.get $entry
+            i32.const 16
+            i32.mul
+            i32.add
+            local.tee $total
+            i32.load $heap
+            i32.eqz
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $total
+            i32.const 12
+            i32.add
+            local.tee $total
+            local.set $i
+            local.get $total
+            if
+              local.get $i
+              i32.load $heap
+              i32.const 1
+              local.set $total
+              local.set $i
+              br 2
+            end
           end
-          local.get $total
-          i32.const 12
-          i32.add
-        else
-          i32.const 0
-        end
-        local.tee $total
-        if (result i32)
-          local.get $total
-          i32.load $heap
-          i32.const 1
-          local.set $total
-        else
           i32.const 0
           local.tee $total
+          local.set $i
         end
-        local.set $i
         local.get $total
         if (result i32)
           local.get $i

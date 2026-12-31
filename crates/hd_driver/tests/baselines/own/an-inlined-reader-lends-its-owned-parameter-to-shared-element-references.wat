@@ -255,7 +255,7 @@
     i32.add
     global.set $stack
   )
-  (func $twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t1 i32) (local $n i32) (local $t0 i32) (local $t3 i32) (local $t2 i64)
+  (func $twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t1 i32) (local $n i32) (local $t0 i32) (local $x i32) (local $t2 i64)
     ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -330,7 +330,7 @@
     local.set $xs.len
     local.get $t0
     i32.load $heap offset=96
-    local.set $t3
+    local.set $x
     ;; 59 |     let n: usize = 0
     local.get $t0
     i64.const 0
@@ -343,7 +343,7 @@
     local.get $xs.len
     i32.store $heap offset=36
     local.get $t0
-    local.get $t3
+    local.get $x
     i32.store $heap offset=40
     local.get $t0
     i32.const 0
@@ -355,85 +355,57 @@
     i32.const 32
     i32.add
     local.set $xs.buffer.ptr
-    loop
-      local.get $xs.buffer.ptr
-      i32.load $heap offset=12
-      local.get $xs.buffer.ptr
-      i32.load $heap offset=16
-      i32.ge_u
-      if
-        i32.const 0
-        local.set $xs.buffer.capacity
-      else
+    block
+      loop
         local.get $xs.buffer.ptr
         i32.load $heap offset=12
-        local.set $xs.len
         local.get $xs.buffer.ptr
-        i32.load $heap offset=12
-        local.tee $t3
-        i32.const -2
-        i32.gt_u
+        i32.load $heap offset=16
+        i32.lt_u
         if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $xs.buffer.ptr
-        local.get $t3
-        i32.const 1
-        i32.add
-        i32.store $heap offset=12
-        local.get $xs.buffer.ptr
-        i32.load $heap offset=4
-        local.set $xs.buffer.capacity
-        local.get $xs.buffer.ptr
-        i32.load $heap offset=8
-        local.set $t3
-        local.get $t0
-        local.get $xs.buffer.ptr
-        i32.load $heap
-        i32.store $heap offset=64
-        local.get $t0
-        local.get $xs.buffer.capacity
-        i32.store $heap offset=68
-        local.get $t0
-        local.get $t3
-        i32.store $heap offset=72
-        local.get $t0
-        i32.load $heap offset=72
-        i64.extend_i32_u
-        local.get $t0
-        i32.load $heap offset=68
-        i64.extend_i32_u
-        i64.sub
-        local.tee $t2
-        i32.wrap_i64
-        local.tee $t3
-        i64.extend_i32_u
-        local.get $t2
-        i64.ne
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $xs.len
-        local.get $t3
-        i32.ge_u
-        if
-          i32.const 0
+          local.get $xs.buffer.ptr
+          i32.load $heap offset=12
+          local.set $xs.len
+          local.get $xs.buffer.ptr
+          i32.load $heap offset=12
+          local.tee $x
+          i32.const -2
+          i32.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $xs.buffer.ptr
+          local.get $x
+          i32.const 1
+          i32.add
+          i32.store $heap offset=12
+          local.get $xs.buffer.ptr
+          i32.load $heap offset=4
           local.set $xs.buffer.capacity
-        else
+          local.get $xs.buffer.ptr
+          i32.load $heap offset=8
+          local.set $x
           local.get $t0
-          i32.load $heap offset=64
-          local.set $xs.buffer.capacity
+          local.get $xs.buffer.ptr
+          i32.load $heap
+          i32.store $heap offset=64
+          local.get $t0
+          local.get $xs.buffer.capacity
+          i32.store $heap offset=68
+          local.get $t0
+          local.get $x
+          i32.store $heap offset=72
+          local.get $t0
+          i32.load $heap offset=72
+          i64.extend_i32_u
           local.get $t0
           i32.load $heap offset=68
           i64.extend_i32_u
-          local.get $xs.len
-          i64.extend_i32_u
-          i64.add
+          i64.sub
           local.tee $t2
           i32.wrap_i64
-          local.tee $xs.len
+          local.tee $x
           i64.extend_i32_u
           local.get $t2
           i64.ne
@@ -441,44 +413,73 @@
             call $rt:panic'2
             unreachable
           end
-          local.get $xs.buffer.capacity
           local.get $xs.len
-          call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-          local.set $xs.buffer.capacity
-        end
-      end
-      local.get $xs.buffer.capacity
-      if
+          local.get $x
+          i32.ge_u
+          if
+            i32.const 0
+            local.set $x
+          else
+            local.get $t0
+            i32.load $heap offset=64
+            local.set $xs.buffer.capacity
+            local.get $t0
+            i32.load $heap offset=68
+            i64.extend_i32_u
+            local.get $xs.len
+            i64.extend_i32_u
+            i64.add
+            local.tee $t2
+            i32.wrap_i64
+            local.tee $x
+            i64.extend_i32_u
+            local.get $t2
+            i64.ne
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $xs.buffer.capacity
+            local.get $x
+            call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+            local.set $x
+          end
+          local.get $x
+          i32.eqz
+          br_if 2
     ;; 61 |         n += x.len() * 2
-        local.get $xs.buffer.capacity
-        call $"impl string.len"
-        local.tee $xs.buffer.capacity
-        i32.const 2147483647
-        i32.gt_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $n
-        i64.extend_i32_u
-        local.get $xs.buffer.capacity
-        i32.const 2
-        i32.mul
-        i64.extend_i32_u
-        i64.add
-        local.tee $t2
-        i32.wrap_i64
-        local.tee $n
-        i64.extend_i32_u
-        local.get $t2
-        i64.ne
-        if
-          call $rt:panic'2
-          unreachable
-        end
+          local.get $x
+          call $"impl string.len"
+          local.tee $x
+          i32.const 2147483647
+          i32.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $n
+          i64.extend_i32_u
+          local.get $x
+          i32.const 2
+          i32.mul
+          i64.extend_i32_u
+          i64.add
+          local.tee $t2
+          i32.wrap_i64
+          local.tee $n
+          i64.extend_i32_u
+          local.get $t2
+          i64.ne
+          if
+            call $rt:panic'2
+            unreachable
+          end
     ;; 60 |     for x in xs.walk():
-        br 1
+          br 1
+        end
       end
+      i32.const 0
+      local.set $x
     end
     i32.const 0
     local.set $xs.buffer.ptr
@@ -853,119 +854,96 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $t0
-    i32.load $heap offset=88
-    local.set $values.buffer.capacity
-    local.get $t0
-    i32.load $heap offset=92
-    local.set $values.len
-    local.get $t0
-    i32.load $heap offset=96
-    local.set $t3
-    ;; 68 |     f()
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    ;; 69 |     let mut cursor = values.walk()
-    local.get $t0
-    local.get $values.buffer.capacity
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $values.len
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=44
-    local.get $t0
-    local.get $values.buffer.ptr
-    i32.store $heap offset=48
-    ;; 70 |     match cursor.next():
-    local.get $t0
-    i32.const 32
-    i32.add
-    local.set $values.buffer.ptr
-    local.get $t0
-    i32.load $heap offset=44
-    local.get $t0
-    i32.load $heap offset=48
-    i32.ge_u
-    if
-    else
-      local.get $values.buffer.ptr
-      i32.load $heap offset=12
-      local.set $values.len
-      local.get $values.buffer.ptr
-      i32.load $heap offset=12
-      local.tee $t3
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $values.buffer.ptr
-      local.get $t3
-      i32.const 1
-      i32.add
-      i32.store $heap offset=12
-      local.get $values.buffer.ptr
-      i32.load $heap
+    block
+      local.get $t0
+      i32.load $heap offset=88
       local.set $values.buffer.capacity
-      local.get $values.buffer.ptr
-      i32.load $heap offset=4
+      local.get $t0
+      i32.load $heap offset=92
+      local.set $values.len
+      local.get $t0
+      i32.load $heap offset=96
       local.set $t3
-      local.get $values.buffer.ptr
-      i32.load $heap offset=8
-      local.set $values.buffer.ptr
+    ;; 68 |     f()
       local.get $t0
       i64.const 0
-      i64.store $heap offset=56
+      i64.store $heap offset=24
+    ;; 69 |     let mut cursor = values.walk()
       local.get $t0
       local.get $values.buffer.capacity
-      i32.store $heap offset=64
+      i32.store $heap offset=32
+      local.get $t0
+      local.get $values.len
+      i32.store $heap offset=36
       local.get $t0
       local.get $t3
-      i32.store $heap offset=68
+      i32.store $heap offset=40
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=44
       local.get $t0
       local.get $values.buffer.ptr
-      i32.store $heap offset=72
+      i32.store $heap offset=48
+    ;; 70 |     match cursor.next():
       local.get $t0
-      i32.load $heap offset=72
-      i64.extend_i32_u
+      i32.const 32
+      i32.add
+      local.set $values.buffer.ptr
       local.get $t0
-      i32.load $heap offset=68
-      i64.extend_i32_u
-      i64.sub
-      local.tee $t2
-      i32.wrap_i64
-      local.tee $values.buffer.ptr
-      i64.extend_i32_u
-      local.get $t2
-      i64.ne
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $values.len
-      local.get $values.buffer.ptr
+      i32.load $heap offset=44
+      local.get $t0
+      i32.load $heap offset=48
       i32.ge_u
       if
       else
-        local.get $t0
-        i32.load $heap offset=64
+        local.get $values.buffer.ptr
+        i32.load $heap offset=12
+        local.set $values.len
+        local.get $values.buffer.ptr
+        i32.load $heap offset=12
+        local.tee $t3
+        i32.const -2
+        i32.gt_u
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values.buffer.ptr
+        local.get $t3
+        i32.const 1
+        i32.add
+        i32.store $heap offset=12
+        local.get $values.buffer.ptr
+        i32.load $heap
+        local.set $values.buffer.capacity
+        local.get $values.buffer.ptr
+        i32.load $heap offset=4
         local.set $t3
+        local.get $values.buffer.ptr
+        i32.load $heap offset=8
+        local.set $values.buffer.ptr
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=56
+        local.get $t0
+        local.get $values.buffer.capacity
+        i32.store $heap offset=64
+        local.get $t0
+        local.get $t3
+        i32.store $heap offset=68
+        local.get $t0
+        local.get $values.buffer.ptr
+        i32.store $heap offset=72
+        local.get $t0
+        i32.load $heap offset=72
+        i64.extend_i32_u
         local.get $t0
         i32.load $heap offset=68
         i64.extend_i32_u
-        local.get $values.len
-        i64.extend_i32_u
-        i64.add
+        i64.sub
         local.tee $t2
         i32.wrap_i64
-        local.tee $values.buffer.capacity
+        local.tee $values.buffer.ptr
         i64.extend_i32_u
         local.get $t2
         i64.ne
@@ -973,20 +951,45 @@
           call $rt:panic'2
           unreachable
         end
-        local.get $t3
-        local.get $values.buffer.capacity
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-        local.set $x
-      end
-    end
+        local.get $values.len
+        local.get $values.buffer.ptr
+        i32.ge_u
+        if
+        else
+          local.get $t0
+          i32.load $heap offset=64
+          local.set $t3
+          local.get $t0
+          i32.load $heap offset=68
+          i64.extend_i32_u
+          local.get $values.len
+          i64.extend_i32_u
+          i64.add
+          local.tee $t2
+          i32.wrap_i64
+          local.tee $values.buffer.capacity
+          i64.extend_i32_u
+          local.get $t2
+          i64.ne
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t3
+          local.get $values.buffer.capacity
+          call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+          local.set $x
+        end
     ;; 71 |         .Some(x) => *x
-    local.get $x
-    if
-      local.get $x
-      i32.load $heap
+        local.get $x
+        if
+          local.get $x
+          i32.load $heap
     ;; 70 |     match cursor.next():
-      local.set $values.buffer.capacity
-    else
+          local.set $values.buffer.capacity
+          br 2
+        end
+      end
       i32.const 0
       local.set $values.buffer.capacity
     ;; 68 |     f()

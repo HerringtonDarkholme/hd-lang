@@ -73,33 +73,36 @@
         i32.mul
       end
       local.set $t6
-      local.get $t3
-      global.get $heap_floor
-      i32.ge_u
-      if
+      block
         local.get $t3
-        call $retain
-      end
-      local.get $t2
-      local.get $t3
-      local.get $t4
-      local.get $t6
-      local.get $t5
-      call $"impl Regex.take"
-      local.set $t7
-      local.get $t8
-      if
-        local.get $t7
-        i32.const 0
-        call $locate
-        local.set $t1
-      else
-        local.get $t7
-        call $advance
-        local.set $t1
-      end
-      local.get $t1
-      if
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t3
+          call $retain
+        end
+        local.get $t2
+        local.get $t3
+        local.get $t4
+        local.get $t6
+        local.get $t5
+        call $"impl Regex.take"
+        local.set $t7
+        local.get $t8
+        if
+          local.get $t7
+          i32.const 0
+          call $locate
+          local.tee $t1
+          i32.eqz
+          br_if 1
+        else
+          local.get $t7
+          call $advance
+          local.tee $t1
+          i32.eqz
+          br_if 1
+        end
         i32.const 36
         i32.const 1
         call $rt:new/class-3
@@ -737,33 +740,36 @@
         i32.mul
       end
       local.set $t2
-      local.get $t4
-      global.get $heap_floor
-      i32.ge_u
-      if
+      block
         local.get $t4
-        call $retain
-      end
-      local.get $t3
-      local.get $t4
-      local.get $t5
-      local.get $t2
-      local.get $t6
-      call $"impl Regex.take"
-      local.set $t9
-      local.get $t10
-      if
-        local.get $t9
-        i32.const 0
-        call $locate
-        local.set $t1
-      else
-        local.get $t9
-        call $advance
-        local.set $t1
-      end
-      local.get $t1
-      if
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t4
+          call $retain
+        end
+        local.get $t3
+        local.get $t4
+        local.get $t5
+        local.get $t2
+        local.get $t6
+        call $"impl Regex.take"
+        local.set $t9
+        local.get $t10
+        if
+          local.get $t9
+          i32.const 0
+          call $locate
+          local.tee $t1
+          i32.eqz
+          br_if 1
+        else
+          local.get $t9
+          call $advance
+          local.tee $t1
+          i32.eqz
+          br_if 1
+        end
         i32.const 36
         i32.const 1
         call $rt:new/class-3

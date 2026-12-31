@@ -27,17 +27,17 @@
       i32.const 0
       return
     end
-    local.get $t0
-    i32.load8_u $heap offset=44
-    if
-      local.get $t1
+    block
+      local.get $t0
+      i32.load8_u $heap offset=44
       if
-        local.get $t2
         local.get $t1
-        return
-      end
-    else
-      block
+        if
+          local.get $t2
+          local.get $t1
+          return
+        end
+      else
         local.get $t1
         i32.const 1
         i32.ge_u
@@ -76,36 +76,38 @@
           call $bytes_mismatch
           i32.const 1
           i32.eq
-          br_if 1
+          if
+            local.get $t1
+            i32.const 1
+            i32.sub
+            local.tee $t3
+            local.get $t1
+            i32.gt_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $t2
+            i32.const 16
+            i32.const 0
+            local.get $t3
+            i32.ne
+            select
+            local.tee $t4
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $t4
+              call $retain
+            else
+              call $skipped_test
+            end
+            br 3
+          end
         end
         local.get $t2
         local.get $t1
         return
-      end
-      local.get $t1
-      i32.const 1
-      i32.sub
-      local.tee $t3
-      local.get $t1
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t2
-      i32.const 16
-      i32.const 0
-      local.get $t3
-      i32.ne
-      select
-      local.tee $t4
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t4
-        call $retain
-      else
-        call $skipped_test
       end
     end
     local.get $t2

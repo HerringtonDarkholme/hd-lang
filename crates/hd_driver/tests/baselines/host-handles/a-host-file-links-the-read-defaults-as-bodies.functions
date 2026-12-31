@@ -18,6 +18,7 @@ std/io/read_to_string#0.drop
 std/io/read_to_string#0.cancel
 std/rt.cycle/suspect#0
 std/rt.memory/free_room#0
+std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/collections.list/list_extend_run#0 [u8]
 std/rt.scan/utf8_vector_start#5
@@ -67,7 +68,6 @@ std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/collections.list/impl[T] ExactSizeIterator[T] for ListIntoIter[T].len#0 [u8]
 std/rt.alloc/init_table#0
-std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/rt.cycle/hold_room_slow#0
 std/console/println#0 [usize]

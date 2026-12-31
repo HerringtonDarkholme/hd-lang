@@ -59,31 +59,32 @@
                       i32.load $heap offset=80
                       local.set $t6
                       local.set $t7
-                      loop
-                        local.get $t7
-                        local.get $t5
-                        i32.le_u
-                        if
-                          call $rt:panic'1
-                          unreachable
-                        end
-                        local.get $t6
-                        local.get $t5
-                        i32.add
-                        i32.load8_u $heap
-                        local.tee $t8
-                        i32.const 128
-                        i32.ge_u
-                        if
-                          local.get $t8
-                          i32.const 192
-                          i32.lt_u
+                      block
+                        loop
+                          local.get $t7
+                          local.get $t5
+                          i32.le_u
                           if
+                            call $rt:panic'1
+                            unreachable
+                          end
+                          local.get $t6
+                          local.get $t5
+                          i32.add
+                          i32.load8_u $heap
+                          local.tee $t8
+                          i32.const 128
+                          i32.ge_u
+                          if
+                            local.get $t8
+                            i32.const 192
+                            i32.ge_u
+                            br_if 2
                             local.get $t5
                             i32.const 1
                             i32.sub
                             local.set $t5
-                            br 2
+                            br 1
                           end
                         end
                       end

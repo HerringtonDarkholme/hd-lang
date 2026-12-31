@@ -2506,7 +2506,7 @@
     i32.add
     global.set $stack
   )
-  (func $wide_key (param $values i32) (param $key i64) (result i64) (local $found'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $base'2 i32) (local $hash i32) (local $base'1 i32) (local $found'1 i32) (local $g'1 i32) (local $at i32) (local $entry i32) (local $g'2 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i32) (local $t3 i64) (local $first i64) (local $ctrl i64) (local $pattern i64) (local $m i64) (local $t4 i32) (local $t6 i32)
+  (func $wide_key (param $values i32) (param $key i64) (result i64) (local $found'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $gmask i32) (local $base'2 i32) (local $base'1 i32) (local $found'1 i32) (local $g i32) (local $at i32) (local $entry i32) (local $hash i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i32) (local $t3 i64) (local $first i64) (local $t10 i64) (local $ctrl i64) (local $pattern i64) (local $m i64) (local $t4 i32) (local $t6 i32)
     ;; 19 |     first := values.get(&key).copied().unwrap_or(0)
     block
       local.get $values
@@ -2584,12 +2584,12 @@
         i32.shr_u
         local.get $values
         i32.and
-        local.set $g'1
+        local.set $g
         block
           block
             loop
               local.get $base'1
-              local.get $g'1
+              local.get $g
               i32.const 40
               i32.mul
               i32.add
@@ -2673,56 +2673,57 @@
               i64.const 0
               i64.ne
               br_if 2
-              local.get $g'1
+              local.get $g
               i32.const 1
               i32.add
               local.get $values
               i32.and
-              local.set $g'1
+              local.set $g
               br 0
             end
           end
           i32.const 1
-          local.set $base'2
+          local.set $gmask
           local.get $entry
-          local.set $hash
+          local.set $base'2
           br 2
         end
       end
     end
-    local.get $base'2
-    if (result i32)
-      local.get $t2
-      local.get $hash
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $gmask
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t2
+        local.get $base'2
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $gmask
+        local.get $values
+        if
+          local.get $gmask
+          i64.load $heap
+          i32.const 1
+          local.set $hash
+          local.set $first
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
+    local.get $hash
     if (result i64)
-      local.get $values
-      i64.load $heap
-      i32.const 1
-      local.set $g'2
-    else
-      i64.const 0
-    end
-    local.set $m
-    local.get $g'2
-    if (result i64)
-      local.get $m
+      local.get $first
     else
       i64.const 0
     end
@@ -2738,7 +2739,7 @@
         i32.shr_u
         i32.const 1
         i32.sub
-        local.set $values
+        local.set $gmask
         local.get $t2
         local.get $t1
         i32.const 24
@@ -2791,18 +2792,18 @@
         local.get $hash
         i32.const 7
         i32.shr_u
-        local.get $values
+        local.get $gmask
         i32.and
-        local.set $g'2
+        local.set $t0
         block
           block
             loop
               local.get $base'2
-              local.get $g'2
+              local.get $t0
               i32.const 40
               i32.mul
               i32.add
-              local.tee $t0
+              local.tee $t1
               i64.load $heap
               local.tee $pattern
               local.get $t3
@@ -2817,7 +2818,7 @@
               i64.const -9187201950435737472
               i64.and
               local.set $ctrl
-              local.get $t0
+              local.get $t1
               i32.const 8
               i32.add
               local.set $t6
@@ -2836,20 +2837,20 @@
                   i32.shl
                   i32.add
                   i32.load $heap
-                  local.set $t1
+                  local.set $base'1
                   local.get $t2
-                  local.get $t1
+                  local.get $base'1
                   i32.const 24
                   i32.mul
                   i32.add
-                  local.tee $base'1
+                  local.tee $values
                   i32.load $heap
                   if
-                    local.get $base'1
+                    local.get $values
                     i32.const 8
                     i32.add
                     local.set $found'1
-                    local.get $base'1
+                    local.get $values
                     i32.load $heap offset=4
                     local.get $hash
                     i32.eq
@@ -2882,56 +2883,57 @@
               i64.const 0
               i64.ne
               br_if 2
-              local.get $g'2
+              local.get $t0
               i32.const 1
               i32.add
-              local.get $values
+              local.get $gmask
               i32.and
-              local.set $g'2
+              local.set $t0
               br 0
             end
           end
           i32.const 1
           local.set $t7
-          local.get $t1
+          local.get $base'1
           local.set $t8
           br 2
         end
       end
     end
-    local.get $t7
-    if (result i32)
-      local.get $t2
-      local.get $t8
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $t7
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t2
+        local.get $t8
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $gmask
+        local.get $values
+        if
+          local.get $gmask
+          i64.load $heap
+          i32.const 1
+          local.set $t9
+          local.set $t10
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
-    if (result i64)
-      local.get $values
-      i64.load $heap
-      i32.const 1
-      local.set $t9
-    else
-      i64.const 0
-    end
-    local.set $key
     local.get $t9
     if (result i64)
-      local.get $key
+      local.get $t10
     else
       i64.const 0
     ;; 21 |     first + second
@@ -5487,7 +5489,7 @@
     i32.add
     global.set $stack
   )
-  (func $integer (param $values i32) (param $key i32) (result i64) (local $found'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $base'2 i32) (local $hash i32) (local $base'1 i32) (local $found'1 i32) (local $g'1 i32) (local $at i32) (local $entry i32) (local $g'2 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i32) (local $t3 i64) (local $first i64) (local $ctrl i64) (local $pattern i64) (local $m i64) (local $t4 i32) (local $t6 i32)
+  (func $integer (param $values i32) (param $key i32) (result i64) (local $found'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $gmask i32) (local $base'2 i32) (local $base'1 i32) (local $found'1 i32) (local $g i32) (local $at i32) (local $entry i32) (local $hash i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i32) (local $t3 i64) (local $first i64) (local $t10 i64) (local $ctrl i64) (local $pattern i64) (local $m i64) (local $t4 i32) (local $t6 i32)
     ;; 9 |     first := values.get(&key).copied().unwrap_or(0)
     block
       local.get $values
@@ -5566,12 +5568,12 @@
         i32.shr_u
         local.get $values
         i32.and
-        local.set $g'1
+        local.set $g
         block
           block
             loop
               local.get $base'1
-              local.get $g'1
+              local.get $g
               i32.const 40
               i32.mul
               i32.add
@@ -5655,56 +5657,57 @@
               i64.const 0
               i64.ne
               br_if 2
-              local.get $g'1
+              local.get $g
               i32.const 1
               i32.add
               local.get $values
               i32.and
-              local.set $g'1
+              local.set $g
               br 0
             end
           end
           i32.const 1
-          local.set $base'2
+          local.set $gmask
           local.get $entry
-          local.set $hash
+          local.set $base'2
           br 2
         end
       end
     end
-    local.get $base'2
-    if (result i32)
-      local.get $t2
-      local.get $hash
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $gmask
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t2
+        local.get $base'2
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $gmask
+        local.get $values
+        if
+          local.get $gmask
+          i64.load $heap
+          i32.const 1
+          local.set $hash
+          local.set $first
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
+    local.get $hash
     if (result i64)
-      local.get $values
-      i64.load $heap
-      i32.const 1
-      local.set $g'2
-    else
-      i64.const 0
-    end
-    local.set $m
-    local.get $g'2
-    if (result i64)
-      local.get $m
+      local.get $first
     else
       i64.const 0
     end
@@ -5720,7 +5723,7 @@
         i32.shr_u
         i32.const 1
         i32.sub
-        local.set $values
+        local.set $gmask
         local.get $t2
         local.get $t1
         i32.const 24
@@ -5774,18 +5777,18 @@
         local.get $hash
         i32.const 7
         i32.shr_u
-        local.get $values
+        local.get $gmask
         i32.and
-        local.set $g'2
+        local.set $t0
         block
           block
             loop
               local.get $base'2
-              local.get $g'2
+              local.get $t0
               i32.const 40
               i32.mul
               i32.add
-              local.tee $t0
+              local.tee $t1
               i64.load $heap
               local.tee $pattern
               local.get $t3
@@ -5800,7 +5803,7 @@
               i64.const -9187201950435737472
               i64.and
               local.set $ctrl
-              local.get $t0
+              local.get $t1
               i32.const 8
               i32.add
               local.set $t6
@@ -5819,20 +5822,20 @@
                   i32.shl
                   i32.add
                   i32.load $heap
-                  local.set $t1
+                  local.set $base'1
                   local.get $t2
-                  local.get $t1
+                  local.get $base'1
                   i32.const 24
                   i32.mul
                   i32.add
-                  local.tee $base'1
+                  local.tee $values
                   i32.load $heap
                   if
-                    local.get $base'1
+                    local.get $values
                     i32.const 8
                     i32.add
                     local.set $found'1
-                    local.get $base'1
+                    local.get $values
                     i32.load $heap offset=4
                     local.get $hash
                     i32.eq
@@ -5865,65 +5868,66 @@
               i64.const 0
               i64.ne
               br_if 2
-              local.get $g'2
+              local.get $t0
               i32.const 1
               i32.add
-              local.get $values
+              local.get $gmask
               i32.and
-              local.set $g'2
+              local.set $t0
               br 0
             end
           end
           i32.const 1
           local.set $t7
-          local.get $t1
+          local.get $base'1
           local.set $t8
           br 2
         end
       end
     end
-    local.get $t7
-    if (result i32)
-      local.get $t2
-      local.get $t8
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $t7
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t2
+        local.get $t8
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $key
+        local.get $values
+        if
+          local.get $key
+          i64.load $heap
+          i32.const 1
+          local.set $t9
+          local.set $t10
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
-    if (result i64)
-      local.get $values
-      i64.load $heap
-      i32.const 1
-      local.set $t9
-    else
-      i64.const 0
-    end
-    local.set $t3
     local.get $t9
     if (result i64)
-      local.get $t3
+      local.get $t10
     else
       i64.const 0
     ;; 11 |     first + second
     end
     ;; 10 |     second := values.get(&key).copied().unwrap_or(0)
-    local.set $t3
+    local.set $t10
     ;; 11 |     first + second
     local.get $first
-    local.get $t3
+    local.get $t10
     i64.add
   )
   (func $changed (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t1 i32) (local $found i32) (local $gmask i32) (local $base i32) (local $hasher.bits i32) (local $current i32) (local $text.1 i32) (local $at i32) (local $t3 i32) (local $entry i32) (local $text.0 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high'1 i64) (local $low'1 i64) (local $m i64) (local $first i64) (local $hasher.high'2 i64) (local $low'2 i64) (local $hasher.high'3 i64) (local $low'3 i64) (local $ctrl'2 i64) (local $t2 i64) (local $ctrl'1 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32)
@@ -11107,7 +11111,7 @@
     i32.add
     global.set $stack
   )
-  (func $wide_key (param $values i32) (param $key i64) (result i64) (local $found'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $base'2 i32) (local $hash i32) (local $base'1 i32) (local $found'1 i32) (local $g'1 i32) (local $at i32) (local $entry i32) (local $g'2 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i32) (local $t3 i64) (local $first i64) (local $ctrl i64) (local $pattern i64) (local $m i64) (local $t4 i32) (local $t6 i32)
+  (func $wide_key (param $values i32) (param $key i64) (result i64) (local $found'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $gmask i32) (local $base'2 i32) (local $base'1 i32) (local $found'1 i32) (local $g i32) (local $at i32) (local $entry i32) (local $hash i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i32) (local $t3 i64) (local $first i64) (local $t10 i64) (local $ctrl i64) (local $pattern i64) (local $m i64) (local $t4 i32) (local $t6 i32)
     ;; 19 |     first := values.get(&key).copied().unwrap_or(0)
     block
       local.get $values
@@ -11185,12 +11189,12 @@
         i32.shr_u
         local.get $values
         i32.and
-        local.set $g'1
+        local.set $g
         block
           block
             loop
               local.get $base'1
-              local.get $g'1
+              local.get $g
               i32.const 40
               i32.mul
               i32.add
@@ -11274,56 +11278,57 @@
               i64.const 0
               i64.ne
               br_if 2
-              local.get $g'1
+              local.get $g
               i32.const 1
               i32.add
               local.get $values
               i32.and
-              local.set $g'1
+              local.set $g
               br 0
             end
           end
           i32.const 1
-          local.set $base'2
+          local.set $gmask
           local.get $entry
-          local.set $hash
+          local.set $base'2
           br 2
         end
       end
     end
-    local.get $base'2
-    if (result i32)
-      local.get $t2
-      local.get $hash
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $gmask
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t2
+        local.get $base'2
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $gmask
+        local.get $values
+        if
+          local.get $gmask
+          i64.load $heap
+          i32.const 1
+          local.set $hash
+          local.set $first
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
+    local.get $hash
     if (result i64)
-      local.get $values
-      i64.load $heap
-      i32.const 1
-      local.set $g'2
-    else
-      i64.const 0
-    end
-    local.set $m
-    local.get $g'2
-    if (result i64)
-      local.get $m
+      local.get $first
     else
       i64.const 0
     end
@@ -11339,7 +11344,7 @@
         i32.shr_u
         i32.const 1
         i32.sub
-        local.set $values
+        local.set $gmask
         local.get $t2
         local.get $t1
         i32.const 24
@@ -11392,18 +11397,18 @@
         local.get $hash
         i32.const 7
         i32.shr_u
-        local.get $values
+        local.get $gmask
         i32.and
-        local.set $g'2
+        local.set $t0
         block
           block
             loop
               local.get $base'2
-              local.get $g'2
+              local.get $t0
               i32.const 40
               i32.mul
               i32.add
-              local.tee $t0
+              local.tee $t1
               i64.load $heap
               local.tee $pattern
               local.get $t3
@@ -11418,7 +11423,7 @@
               i64.const -9187201950435737472
               i64.and
               local.set $ctrl
-              local.get $t0
+              local.get $t1
               i32.const 8
               i32.add
               local.set $t6
@@ -11437,20 +11442,20 @@
                   i32.shl
                   i32.add
                   i32.load $heap
-                  local.set $t1
+                  local.set $base'1
                   local.get $t2
-                  local.get $t1
+                  local.get $base'1
                   i32.const 24
                   i32.mul
                   i32.add
-                  local.tee $base'1
+                  local.tee $values
                   i32.load $heap
                   if
-                    local.get $base'1
+                    local.get $values
                     i32.const 8
                     i32.add
                     local.set $found'1
-                    local.get $base'1
+                    local.get $values
                     i32.load $heap offset=4
                     local.get $hash
                     i32.eq
@@ -11483,56 +11488,57 @@
               i64.const 0
               i64.ne
               br_if 2
-              local.get $g'2
+              local.get $t0
               i32.const 1
               i32.add
-              local.get $values
+              local.get $gmask
               i32.and
-              local.set $g'2
+              local.set $t0
               br 0
             end
           end
           i32.const 1
           local.set $t7
-          local.get $t1
+          local.get $base'1
           local.set $t8
           br 2
         end
       end
     end
-    local.get $t7
-    if (result i32)
-      local.get $t2
-      local.get $t8
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $t7
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t2
+        local.get $t8
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $gmask
+        local.get $values
+        if
+          local.get $gmask
+          i64.load $heap
+          i32.const 1
+          local.set $t9
+          local.set $t10
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
-    if (result i64)
-      local.get $values
-      i64.load $heap
-      i32.const 1
-      local.set $t9
-    else
-      i64.const 0
-    end
-    local.set $key
     local.get $t9
     if (result i64)
-      local.get $key
+      local.get $t10
     else
       i64.const 0
     ;; 21 |     first + second
@@ -14974,7 +14980,7 @@
     i32.add
     global.set $stack
   )
-  (func $integer (param $values i32) (param $key i32) (result i64) (local $found'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $base'2 i32) (local $hash i32) (local $base'1 i32) (local $found'1 i32) (local $g'1 i32) (local $at i32) (local $entry i32) (local $g'2 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i32) (local $t3 i64) (local $first i64) (local $ctrl i64) (local $pattern i64) (local $m i64) (local $t4 i32) (local $t6 i32)
+  (func $integer (param $values i32) (param $key i32) (result i64) (local $found'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $gmask i32) (local $base'2 i32) (local $base'1 i32) (local $found'1 i32) (local $g i32) (local $at i32) (local $entry i32) (local $hash i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t5 i32) (local $t3 i64) (local $first i64) (local $t10 i64) (local $ctrl i64) (local $pattern i64) (local $m i64) (local $t4 i32) (local $t6 i32)
     ;; 9 |     first := values.get(&key).copied().unwrap_or(0)
     block
       local.get $values
@@ -15053,12 +15059,12 @@
         i32.shr_u
         local.get $values
         i32.and
-        local.set $g'1
+        local.set $g
         block
           block
             loop
               local.get $base'1
-              local.get $g'1
+              local.get $g
               i32.const 40
               i32.mul
               i32.add
@@ -15142,56 +15148,57 @@
               i64.const 0
               i64.ne
               br_if 2
-              local.get $g'1
+              local.get $g
               i32.const 1
               i32.add
               local.get $values
               i32.and
-              local.set $g'1
+              local.set $g
               br 0
             end
           end
           i32.const 1
-          local.set $base'2
+          local.set $gmask
           local.get $entry
-          local.set $hash
+          local.set $base'2
           br 2
         end
       end
     end
-    local.get $base'2
-    if (result i32)
-      local.get $t2
-      local.get $hash
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $gmask
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t2
+        local.get $base'2
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $gmask
+        local.get $values
+        if
+          local.get $gmask
+          i64.load $heap
+          i32.const 1
+          local.set $hash
+          local.set $first
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
+    local.get $hash
     if (result i64)
-      local.get $values
-      i64.load $heap
-      i32.const 1
-      local.set $g'2
-    else
-      i64.const 0
-    end
-    local.set $m
-    local.get $g'2
-    if (result i64)
-      local.get $m
+      local.get $first
     else
       i64.const 0
     end
@@ -15207,7 +15214,7 @@
         i32.shr_u
         i32.const 1
         i32.sub
-        local.set $values
+        local.set $gmask
         local.get $t2
         local.get $t1
         i32.const 24
@@ -15261,18 +15268,18 @@
         local.get $hash
         i32.const 7
         i32.shr_u
-        local.get $values
+        local.get $gmask
         i32.and
-        local.set $g'2
+        local.set $t0
         block
           block
             loop
               local.get $base'2
-              local.get $g'2
+              local.get $t0
               i32.const 40
               i32.mul
               i32.add
-              local.tee $t0
+              local.tee $t1
               i64.load $heap
               local.tee $pattern
               local.get $t3
@@ -15287,7 +15294,7 @@
               i64.const -9187201950435737472
               i64.and
               local.set $ctrl
-              local.get $t0
+              local.get $t1
               i32.const 8
               i32.add
               local.set $t6
@@ -15306,20 +15313,20 @@
                   i32.shl
                   i32.add
                   i32.load $heap
-                  local.set $t1
+                  local.set $base'1
                   local.get $t2
-                  local.get $t1
+                  local.get $base'1
                   i32.const 24
                   i32.mul
                   i32.add
-                  local.tee $base'1
+                  local.tee $values
                   i32.load $heap
                   if
-                    local.get $base'1
+                    local.get $values
                     i32.const 8
                     i32.add
                     local.set $found'1
-                    local.get $base'1
+                    local.get $values
                     i32.load $heap offset=4
                     local.get $hash
                     i32.eq
@@ -15352,65 +15359,66 @@
               i64.const 0
               i64.ne
               br_if 2
-              local.get $g'2
+              local.get $t0
               i32.const 1
               i32.add
-              local.get $values
+              local.get $gmask
               i32.and
-              local.set $g'2
+              local.set $t0
               br 0
             end
           end
           i32.const 1
           local.set $t7
-          local.get $t1
+          local.get $base'1
           local.set $t8
           br 2
         end
       end
     end
-    local.get $t7
-    if (result i32)
-      local.get $t2
-      local.get $t8
-      i32.const 24
-      i32.mul
-      i32.add
-      local.tee $values
-      i32.load $heap
-      i32.eqz
+    block
+      local.get $t7
       if
-        call $rt:panic'2
-        unreachable
+        local.get $t2
+        local.get $t8
+        i32.const 24
+        i32.mul
+        i32.add
+        local.tee $values
+        i32.load $heap
+        i32.eqz
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $values
+        i32.const 16
+        i32.add
+        local.tee $values
+        local.set $key
+        local.get $values
+        if
+          local.get $key
+          i64.load $heap
+          i32.const 1
+          local.set $t9
+          local.set $t10
+          br 2
+        end
       end
-      local.get $values
-      i32.const 16
-      i32.add
-    else
-      i32.const 0
     end
-    local.tee $values
-    if (result i64)
-      local.get $values
-      i64.load $heap
-      i32.const 1
-      local.set $t9
-    else
-      i64.const 0
-    end
-    local.set $t3
     local.get $t9
     if (result i64)
-      local.get $t3
+      local.get $t10
     else
       i64.const 0
     ;; 11 |     first + second
     end
     ;; 10 |     second := values.get(&key).copied().unwrap_or(0)
-    local.set $t3
+    local.set $t10
     ;; 11 |     first + second
     local.get $first
-    local.get $t3
+    local.get $t10
     i64.add
   )
   (func $changed (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t1 i32) (local $found'3 i32) (local $gmask i32) (local $base i32) (local $bits i32) (local $found'1 i32) (local $current i32) (local $found'2 i32) (local $t2 i32) (local $entry i32) (local $next i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t0 i32) (local $value i64) (local $high i64) (local $accumulator i64) (local $low'2 i64) (local $low'3 i64) (local $low'4 i64) (local $first i64) (local $low'5 i64) (local $low'6 i64) (local $low'1 i64) (local $pattern i64) (local $m i64) (local $t3 i32) (local $t4 i32) (local $t5 i32)

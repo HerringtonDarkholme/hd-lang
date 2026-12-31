@@ -143,55 +143,51 @@
     i32.store $heap offset=8
     local.get $t6
   )
-  (func $"impl TextBuffer #2.insert" (param $t0 i32) (param $t2 i32) (param $t4 i32) (local $t1 i32) (local $t3 i32)
+  (func $"impl TextBuffer #2.insert" (param $t0 i32) (param $t2 i32) (param $t3 i32) (local $t1 i32) (local $t4 i32)
+    block
     ;; (no span)
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $t1
-    local.get $t2
-    local.get $t1
-    i32.eq
-    if
-      i32.const 1
-      local.set $t3
-    else
+      local.get $t0
+      i32.load $heap offset=8
+      local.set $t1
       local.get $t2
       local.get $t1
-      i32.gt_u
+      i32.eq
       if
       else
-        local.get $t0
-        i32.load $heap
         local.get $t2
-        i32.add
-        i32.load8_u $heap
-        local.tee $t3
-        i32.const 128
-        i32.lt_u
-        if (result i32)
-          i32.const 1
+        local.get $t1
+        i32.gt_u
+        if
         else
-          local.get $t3
-          i32.const 192
-          i32.ge_u
+          local.get $t0
+          i32.load $heap
+          local.get $t2
+          i32.add
+          i32.load8_u $heap
+          local.tee $t1
+          i32.const 128
+          i32.lt_u
+          if (result i32)
+            i32.const 1
+          else
+            local.get $t1
+            i32.const 192
+            i32.ge_u
+          end
+          br_if 2
         end
-        local.set $t3
+        call $rt:panic'2
+        unreachable
       end
     end
     local.get $t3
-    i32.eqz
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t4
     i32.const 128
     i32.lt_u
     if
       i32.const 1
-      local.set $t3
+      local.set $t1
     else
-      local.get $t4
+      local.get $t3
       i32.const 2048
       i32.lt_u
       if (result i32)
@@ -199,14 +195,14 @@
       else
         i32.const 3
         i32.const 4
-        local.get $t4
+        local.get $t3
         i32.const 65536
         i32.lt_u
         select
       end
-      local.set $t3
+      local.set $t1
     end
-    local.get $t3
+    local.get $t1
     local.get $t0
     i32.load $heap offset=4
     local.get $t0
@@ -215,17 +211,17 @@
     i32.gt_u
     if
       local.get $t0
-      local.get $t3
+      local.get $t1
       call $"impl TextBuffer #2.grow_bytes"
     end
     local.get $t0
     i32.load $heap
-    local.tee $t1
+    local.tee $t4
     local.get $t2
     i32.add
-    local.get $t3
-    i32.add
     local.get $t1
+    i32.add
+    local.get $t4
     local.get $t2
     i32.add
     local.get $t0
@@ -233,19 +229,19 @@
     local.get $t2
     i32.sub
     call $rt:memory_copy/0/0
+    local.get $t3
     local.get $t4
-    local.get $t1
     local.get $t2
     i32.add
     call $write_char_sized
     local.get $t0
     local.get $t0
     i32.load $heap offset=8
-    local.get $t3
+    local.get $t1
     i32.add
     i32.store $heap offset=8
   )
-  (func $shorten (param $builder i32) (param $length i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t2 i32) (local $self i32) (local $byte i32) (local $t3 i32)
+  (func $shorten (param $builder i32) (param $length i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t2 i32) (local $self i32) (local $t3 i32)
     ;; 16 |     builder.truncate(length)
     local.get $builder
     i32.const 4
@@ -342,55 +338,51 @@
     local.get $builder
     i32.lt_u
     if
-      local.get $length
-      local.get $builder
-      i32.eq
-      if
-        i32.const 1
-        local.set $byte
-      else
+      block
         local.get $length
         local.get $builder
-        i32.gt_u
+        i32.eq
         if
         else
-          local.get $self
-          i32.const 4
-          i32.sub
-          i32.load $heap
-          i32.const 2097152
-          i32.and
-          local.get $t2
-          i32.const 2097152
-          i32.and
-          i32.ne
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $self
-          i32.load $heap
           local.get $length
-          i32.add
-          i32.load8_u $heap
-          local.tee $byte
-          i32.const 128
-          i32.lt_u
-          if (result i32)
-            i32.const 1
+          local.get $builder
+          i32.gt_u
+          if
           else
-            local.get $byte
-            i32.const 192
-            i32.ge_u
+            local.get $self
+            i32.const 4
+            i32.sub
+            i32.load $heap
+            i32.const 2097152
+            i32.and
+            local.get $t2
+            i32.const 2097152
+            i32.and
+            i32.ne
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            local.get $self
+            i32.load $heap
+            local.get $length
+            i32.add
+            i32.load8_u $heap
+            local.tee $builder
+            i32.const 128
+            i32.lt_u
+            if (result i32)
+              i32.const 1
+            else
+              local.get $builder
+              i32.const 192
+              i32.ge_u
+            end
+            br_if 2
           end
-          local.set $byte
+          call $rt:panic'5
+          unreachable
         end
-      end
-      local.get $byte
-      i32.eqz
-      if
-        call $rt:panic'5
-        unreachable
       end
       local.get $self
       i32.const 4

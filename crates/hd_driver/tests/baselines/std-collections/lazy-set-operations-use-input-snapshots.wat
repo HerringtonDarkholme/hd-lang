@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
     i32.load8_u $heap offset=32
@@ -35,14 +35,11 @@
             br_if 0
           end
           local.get $t1
-          local.set $t2
-          br 1
+          i32.eqz
+          br_if 1
+          local.get $t1
+          return
         end
-      end
-      local.get $t2
-      if
-        local.get $t2
-        return
       end
       local.get $t0
       i32.const 0
@@ -54,16 +51,16 @@
         i32.const 16
         i32.add
         call $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]"
-        local.tee $t2
+        local.tee $t1
         i32.eqz
         br_if 1
         local.get $t0
         i32.load $heap offset=28
-        local.get $t2
+        local.get $t1
         call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
         br_if 0
       end
-      local.get $t2
+      local.get $t1
       return
     end
     i32.const 0

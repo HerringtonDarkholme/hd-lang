@@ -2640,7 +2640,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
-  (func $main (local $actual.nanos i32) (local $t0 i32) (local $point.1 i32) (local $result.1 i32) (local $actual'2 i64) (local $actual'1 i64)
+  (func $main (local $actual.nanos i32) (local $t1 i32) (local $expected.nanos i32) (local $t0 i32) (local $actual'2 i64) (local $actual'1 i64)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     global.get $stack
     global.get $stack_limit
@@ -2654,7 +2654,7 @@
     global.get $stack
     i32.const 24
     i32.sub
-    local.tee $result.1
+    local.tee $t0
     global.set $stack
     ;; 30 |     assert_equal(Duration::seconds(3).mul_f64(0.5).as_nanos(), 1500000000)
     f64.const 0x1p-1
@@ -2710,107 +2710,107 @@
     local.set $actual.nanos
     local.tee $actual'1
     local.set $actual'2
-    block
-      local.get $actual'1
-      i64.eqz
-      if
-        local.get $actual.nanos
-        i32.const 1000000
-        i32.eq
-        br_if 1
-      end
-      local.get $actual'2
+    local.get $actual'1
+    i64.eqz
+    if
       local.get $actual.nanos
-      i64.const 0
       i32.const 1000000
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 6
-      call_indirect $table0 (param i64 i32 i64 i32 i32 i32)
-      unreachable
-    end
-    ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-    i32.const 1404 ;; &"0.0000000000025h"
-    i32.const 16 ;; &""
-    call $parse_duration_text
-    local.set $point.1
-    local.set $actual'1
-    local.set $actual.nanos
-    local.set $t0
-    local.get $result.1
-    i64.const 0
-    i64.store $heap
-    i32.eqz
-    if
-      local.get $actual'1
-      i64.const 9
-      i64.ne
+      i32.eq
       if
-        local.get $actual'1
-        i64.const 9
-        i32.const 16 ;; &""
-        i32.const 0
-        i32.const 5
-        call_indirect $table0 (param i64 i64 i32 i32)
-        unreachable
-    ;; 19 |     value := Duration::from_nanos(3123456789)
-      end
-      local.get $result.1
-      i32.const 24
-      i32.add
-      global.set $stack
-      return
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
+        i32.const 1404 ;; &"0.0000000000025h"
+        i32.const 16 ;; &""
+        call $parse_duration_text
+        local.set $expected.nanos
+        local.set $actual'1
+        local.set $actual.nanos
+        local.set $t1
+        local.get $t0
+        i64.const 0
+        i64.store $heap
+        i32.eqz
+        if
+          local.get $actual'1
+          i64.const 9
+          i64.ne
+          if
+            local.get $actual'1
+            i64.const 9
+            i32.const 16 ;; &""
+            i32.const 0
+            i32.const 5
+            call_indirect $table0 (param i64 i64 i32 i32)
+            unreachable
+    ;; 19 |     value := Duration::from_nanos(3123456789)
+          end
+          local.get $t0
+          i32.const 24
+          i32.add
+          global.set $stack
+          return
+    ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
+        end
+        local.get $t0
+        local.get $t1
+        i32.store $heap offset=8
+        local.get $t0
+        local.get $actual.nanos
+        i32.store $heap offset=12
+        local.get $t0
+        local.get $expected.nanos
+        i32.store $heap offset=16
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"debug[&std.time.ParseTimeError]"
+        local.set $actual.nanos
+        local.set $t0
+        local.get $actual.nanos
+        local.set $expected.nanos
+        i32.const 45
+        local.get $actual.nanos
+        i32.add
+        local.tee $actual.nanos
+        i32.const 16 ;; &""
+        local.set $t1
+        if
+          local.get $actual.nanos
+          i32.const 0
+          call $rt:new
+          local.set $t1
+        end
+        local.get $t1
+        i32.const 1420 ;; &"called `Result::unwrap()` on an `Err` value: "
+        i32.const 45
+        memory.copy $heap $heap
+        local.get $t1
+        i32.const 45
+        i32.add
+        local.get $t0
+        local.get $expected.nanos
+        call $rt:memory_copy/0/0
+        local.get $t0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t0
+          call $rt:release_ref
+        end
+        local.get $t1
+        local.get $actual.nanos
+        call $rt:panic_str
+        unreachable
+    ;; 33 |     assert_equal(moved(start, Duration::from_nanos(999999)), start)
+      end
     end
-    local.get $result.1
-    local.get $t0
-    i32.store $heap offset=8
-    local.get $result.1
+    local.get $actual'2
     local.get $actual.nanos
-    i32.store $heap offset=12
-    local.get $result.1
-    local.get $point.1
-    i32.store $heap offset=16
-    local.get $result.1
-    i32.const 8
-    i32.add
-    call $"debug[&std.time.ParseTimeError]"
-    local.set $result.1
-    local.set $actual.nanos
-    local.get $result.1
-    local.set $point.1
-    i32.const 45
-    local.get $result.1
-    i32.add
-    local.tee $result.1
+    i64.const 0
+    i32.const 1000000
     i32.const 16 ;; &""
-    local.set $t0
-    if
-      local.get $result.1
-      i32.const 0
-      call $rt:new
-      local.set $t0
-    end
-    local.get $t0
-    i32.const 1420 ;; &"called `Result::unwrap()` on an `Err` value: "
-    i32.const 45
-    memory.copy $heap $heap
-    local.get $t0
-    i32.const 45
-    i32.add
-    local.get $actual.nanos
-    local.get $point.1
-    call $rt:memory_copy/0/0
-    local.get $actual.nanos
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $actual.nanos
-      call $rt:release_ref
-    end
-    local.get $t0
-    local.get $result.1
-    call $rt:panic_str
+    i32.const 0
+    i32.const 6
+    call_indirect $table0 (param i64 i32 i64 i32 i32 i32)
     unreachable
   )
   (func $parsed (param $text.0 i32) (param $text.1 i32) (result i64) (local $t2 i32) (local $t0 i32) (local $t1 i64)

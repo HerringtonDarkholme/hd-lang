@@ -207,37 +207,40 @@
             local.set $entry
           end
         end
-        local.get $table.used
-        if (result i32)
-          local.get $table.slots.ptr
-          local.get $entry
-          i32.const 12
-          i32.mul
-          i32.add
-          local.tee $table.used
-          i32.load8_u $heap
-          i32.eqz
+        block
+          local.get $table.used
           if
-            call $rt:panic'2
-            unreachable
+            local.get $table.slots.ptr
+            local.get $entry
+            i32.const 12
+            i32.mul
+            i32.add
+            local.tee $table.used
+            i32.load8_u $heap
+            i32.eqz
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $table.used
+            i32.const 8
+            i32.add
+            local.tee $table.used
+            local.set $entry
+            local.get $table.used
+            if
+              local.get $entry
+              i32.load $heap
+              i32.const 1
+              local.set $table.used
+              local.set $entry
+              br 2
+            end
           end
-          local.get $table.used
-          i32.const 8
-          i32.add
-        else
-          i32.const 0
-        end
-        local.tee $table.used
-        if (result i32)
-          local.get $table.used
-          i32.load $heap
-          i32.const 1
-          local.set $table.used
-        else
           i32.const 0
           local.tee $table.used
+          local.set $entry
         end
-        local.set $entry
         local.get $table.used
         if (result i32)
           local.get $entry

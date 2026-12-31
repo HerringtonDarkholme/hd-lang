@@ -46,46 +46,47 @@
       i32.load $heap
       local.set $a
       block
-        loop
-          local.get $index
-          local.get $t0
-          i32.ge_u
-          br_if 1
-          local.get $t1
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          local.tee $b
-          local.get $a
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          local.set $t2
-          i32.load $heap offset=4
-          local.get $t2
-          i32.load $heap offset=4
-          i32.eq
-          if
-            local.get $b
-            i32.load $heap
-            local.get $b
+        block
+          loop
+            local.get $index
+            local.get $t0
+            i32.ge_u
+            br_if 2
+            local.get $t1
+            local.get $index
+            i32.const 8
+            i32.mul
+            i32.add
+            local.tee $b
+            local.get $a
+            local.get $index
+            i32.const 8
+            i32.mul
+            i32.add
+            local.set $t2
             i32.load $heap offset=4
             local.get $t2
-            i32.load $heap
-            local.get $t2
-            i32.load $heap offset=4
-            call $bytes_mismatch
-            local.get $b
             i32.load $heap offset=4
             i32.eq
             if
+              local.get $b
+              i32.load $heap
+              local.get $b
+              i32.load $heap offset=4
+              local.get $t2
+              i32.load $heap
+              local.get $t2
+              i32.load $heap offset=4
+              call $bytes_mismatch
+              local.get $b
+              i32.load $heap offset=4
+              i32.ne
+              br_if 2
               local.get $index
               i32.const 1
               i32.add
               local.set $index
-              br 2
+              br 1
             end
           end
         end

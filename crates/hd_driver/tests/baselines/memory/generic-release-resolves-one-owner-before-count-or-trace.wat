@@ -136,7 +136,7 @@
       call $rt:release_ref
     end
   )
-  (func $release (param $t0 i32) (result i32) (local $t5 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $release (param $t0 i32) (result i32) (local $t1 i32) (local $t5 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $binding'1
     local.get $t0
@@ -300,45 +300,44 @@
           end
         end
       end
-    end
-    local.get $t5
-    i32.eqz
-    if
-      i32.const 0
-      return
-    end
-    global.get $binding'4
-    if
-      local.get $t0
       local.get $t5
-      i32.const 3
-      call_indirect $table0 (param i32 i32)
-      i32.const 0
-      return
-    end
-    local.get $t5
-    i32.load $heap
-    local.tee $t0
-    i32.const 1
-    i32.eq
-    if (result i32)
-      local.get $t5
-    else
-      local.get $t5
-      local.get $t0
-      i32.const 1
-      i32.sub
-      i32.store $heap
-      local.get $t5
-      i32.load $heap offset=4
-      i32.const -1073741824
-      i32.lt_s
       if
+        global.get $binding'4
+        if
+          local.get $t0
+          local.get $t5
+          i32.const 3
+          call_indirect $table0 (param i32 i32)
+          i32.const 0
+          return
+        end
         local.get $t5
-        call $suspect
+        i32.load $heap
+        local.tee $t0
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t5
+        else
+          local.get $t5
+          local.get $t0
+          i32.const 1
+          i32.sub
+          i32.store $heap
+          local.get $t5
+          i32.load $heap offset=4
+          i32.const -1073741824
+          i32.lt_s
+          if
+            local.get $t5
+            call $suspect
+          end
+          i32.const 0
+        end
+        return
       end
-      i32.const 0
     end
+    i32.const 0
   )
   (func $copied (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 12 |     value
@@ -493,7 +492,7 @@
       call $rt:release_ref
     end
   )
-  (func $release (param $t0 i32) (result i32) (local $t5 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $release (param $t0 i32) (result i32) (local $t1 i32) (local $t5 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $binding'1
     local.get $t0
@@ -657,45 +656,44 @@
           end
         end
       end
-    end
-    local.get $t5
-    i32.eqz
-    if
-      i32.const 0
-      return
-    end
-    global.get $binding'4
-    if
-      local.get $t0
       local.get $t5
-      i32.const 3
-      call_indirect $table0 (param i32 i32)
-      i32.const 0
-      return
-    end
-    local.get $t5
-    i32.load $heap
-    local.tee $t0
-    i32.const 1
-    i32.eq
-    if (result i32)
-      local.get $t5
-    else
-      local.get $t5
-      local.get $t0
-      i32.const 1
-      i32.sub
-      i32.store $heap
-      local.get $t5
-      i32.load $heap offset=4
-      i32.const -1073741824
-      i32.lt_s
       if
+        global.get $binding'4
+        if
+          local.get $t0
+          local.get $t5
+          i32.const 3
+          call_indirect $table0 (param i32 i32)
+          i32.const 0
+          return
+        end
         local.get $t5
-        call $suspect
+        i32.load $heap
+        local.tee $t0
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t5
+        else
+          local.get $t5
+          local.get $t0
+          i32.const 1
+          i32.sub
+          i32.store $heap
+          local.get $t5
+          i32.load $heap offset=4
+          i32.const -1073741824
+          i32.lt_s
+          if
+            local.get $t5
+            call $suspect
+          end
+          i32.const 0
+        end
+        return
       end
-      i32.const 0
     end
+    i32.const 0
   )
   (func $copied (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 12 |     value

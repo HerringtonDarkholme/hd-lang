@@ -113,7 +113,7 @@
       end
     end
   )
-  (func $"derive Probe for Marked.count" (result i64) (local $h i32) (local $self i32) (local $item.0 i32) (local $count i64)
+  (func $"derive Probe for Marked.count" (result i64) (local $h i32) (local $self i32) (local $t0 i32) (local $count i64)
     ;; (no span)
     call $"Marked.structure handle 0 0"
     local.tee $h
@@ -132,37 +132,34 @@
     i32.add
     local.tee $self
     i32.load $heap
-    local.tee $item.0
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
     i32.load $heap
     call_indirect $table0 (param i32) (result i32)
     call $rt:type_info
     i32.eq
-    if (result i32)
-      local.get $item.0
-    else
-      i32.const 0
-    end
-    local.tee $self
     if
-      local.get $self
-      i32.load $heap offset=4
-      i32.const 4
-      i32.eq
-      local.tee $item.0
-      local.get $self
-      i32.load $heap
-      i32.const 941 ;; &"flag"
-      local.get $item.0
-      select
-      i32.load $heap
-      i32.const 1734437990
-      i32.eq
-      i32.and
+      local.get $t0
       if
-        i64.const 1
-        local.set $count
+        local.get $t0
+        i32.load $heap offset=4
+        i32.const 4
+        i32.eq
+        local.tee $self
+        local.get $t0
+        i32.load $heap
+        i32.const 941 ;; &"flag"
+        local.get $self
+        select
+        i32.load $heap
+        i32.const 1734437990
+        i32.eq
+        i32.and
+        if
+          i64.const 1
+          local.set $count
+        end
       end
     end
     local.get $h

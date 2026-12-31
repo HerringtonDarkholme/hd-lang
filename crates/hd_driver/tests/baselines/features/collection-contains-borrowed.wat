@@ -25,12 +25,12 @@
     local.set $t2
     block
       block
-        loop
-          local.get $t4
-          local.get $t1
-          i32.ge_u
-          br_if 1
-          block
+        block
+          loop
+            local.get $t4
+            local.get $t1
+            i32.ge_u
+            br_if 2
             local.get $t0
             local.get $t4
             i32.const 8
@@ -51,13 +51,13 @@
               local.get $t5
               i32.load $heap offset=4
               i32.eq
-              br_if 1
+              br_if 2
             end
             local.get $t4
             i32.const 1
             i32.add
             local.set $t4
-            br 1
+            br 0
           end
         end
         i32.const 1

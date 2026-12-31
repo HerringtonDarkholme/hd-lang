@@ -127,46 +127,47 @@
       if
       else
         block
-          loop
-            local.get $index
-            local.get $a.len
-            i32.ge_u
-            br_if 1
-            local.get $a.buffer.ptr
-            local.get $index
-            i32.const 8
-            i32.mul
-            i32.add
-            local.tee $t0
-            local.get $b.buffer.ptr
-            local.get $index
-            i32.const 8
-            i32.mul
-            i32.add
-            local.set $t1
-            i32.load $heap offset=4
-            local.get $t1
-            i32.load $heap offset=4
-            i32.eq
-            if
-              local.get $t0
-              i32.load $heap
-              local.get $t0
+          block
+            loop
+              local.get $index
+              local.get $a.len
+              i32.ge_u
+              br_if 2
+              local.get $a.buffer.ptr
+              local.get $index
+              i32.const 8
+              i32.mul
+              i32.add
+              local.tee $t0
+              local.get $b.buffer.ptr
+              local.get $index
+              i32.const 8
+              i32.mul
+              i32.add
+              local.set $t1
               i32.load $heap offset=4
               local.get $t1
-              i32.load $heap
-              local.get $t1
-              i32.load $heap offset=4
-              call $bytes_mismatch
-              local.get $t0
               i32.load $heap offset=4
               i32.eq
               if
+                local.get $t0
+                i32.load $heap
+                local.get $t0
+                i32.load $heap offset=4
+                local.get $t1
+                i32.load $heap
+                local.get $t1
+                i32.load $heap offset=4
+                call $bytes_mismatch
+                local.get $t0
+                i32.load $heap offset=4
+                i32.ne
+                br_if 2
                 local.get $index
                 i32.const 1
                 i32.add
                 local.set $index
-                br 2
+                br 1
               end
             end
           end

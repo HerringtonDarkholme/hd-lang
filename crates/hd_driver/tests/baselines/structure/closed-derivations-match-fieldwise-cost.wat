@@ -345,55 +345,56 @@
       end
     end
     local.set $actual.0
-    block
+    local.get $actual.1
+    local.get $expected.1
+    i32.eq
+    if
+      local.get $actual.0
       local.get $actual.1
+      local.get $expected.0
       local.get $expected.1
+      call $bytes_mismatch
+      local.get $actual.1
       i32.eq
       if
-        local.get $actual.0
-        local.get $actual.1
         local.get $expected.0
-        local.get $expected.1
-        call $bytes_mismatch
-        local.get $actual.1
-        i32.eq
-        br_if 1
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $expected.0
+          call $rt:release_ref
+        end
+        local.get $actual.0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $actual.0
+          call $rt:release_ref
+        end
+    ;; 65 |     println("fieldwise Eq Hash Debug")
+        i32.const 788 ;; &"fieldwise Eq Hash Debug"
+        i32.const 23
+        local.get $provider0
+        local.get $provider0.vtable
+        call $"println[string]"
+    ;; 57 |     value := Pair { first: 3, second: 5 }
+        local.get $t0
+        i32.const 96
+        i32.add
+        global.set $stack
+        return
+    ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
       end
-      local.get $actual.0
-      local.get $actual.1
-      local.get $expected.0
-      local.get $expected.1
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 4
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $expected.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $expected.0
-      call $rt:release_ref
     end
     local.get $actual.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $actual.0
-      call $rt:release_ref
-    end
-    ;; 65 |     println("fieldwise Eq Hash Debug")
-    i32.const 788 ;; &"fieldwise Eq Hash Debug"
-    i32.const 23
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[string]"
-    ;; 57 |     value := Pair { first: 3, second: 5 }
-    local.get $t0
-    i32.const 96
-    i32.add
-    global.set $stack
+    local.get $actual.1
+    local.get $expected.0
+    local.get $expected.1
+    i32.const 16 ;; &""
+    i32.const 0
+    i32.const 4
+    call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
+    unreachable
   )
   (func $direct_hash'2 (param $value.first i64) (param $value.second i64) (result i64)
     ;; 38 |     value.first.hash(&mut state)

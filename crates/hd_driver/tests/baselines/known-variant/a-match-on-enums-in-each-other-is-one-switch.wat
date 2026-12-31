@@ -37,7 +37,7 @@
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $o i32) (local $at i32) (local $destination i32) (local $t2 i32) (local $t3 i32) (local $width i32) (local $result.0 i32) (local $offset'1 i32) (local $offset'2 i32) (local $offset'3 i32) (local $offset'4 i32) (local $offset'5 i32) (local $result.1 i32) (local $value'2 i64) (local $value'1 i64) (local $value'3 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $o i32) (local $at i32) (local $destination i32) (local $t2 i32) (local $t3 i32) (local $width i32) (local $t10 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $value'2 i64) (local $value'1 i64) (local $value'3 i64)
     ;; 37 |     let all: List[Ordering?] = [.None, .Some(.Less), .Some(.Equal), .Some(.Greater)]
     i32.const 12
     call $alloc
@@ -76,24 +76,18 @@
         i32.const 1
         i32.add
         local.set $t1
+        local.get $t0
+        local.get $destination
+        i32.add
+        i32.load8_u $heap
+        local.tee $o
     ;; 39 |         println("${is_less(o)} ${is_less_deep(.Some(o))} ${rank(.Some(o))} ${says(o)}")
-        block (result i32)
-    ;; 38 |     for o in all:
-          local.get $t0
-          local.get $destination
-          i32.add
-          i32.load8_u $heap
-          local.tee $o
-    ;; 39 |         println("${is_less(o)} ${is_less_deep(.Some(o))} ${rank(.Some(o))} ${says(o)}")
-          i32.eqz
-          if
-            i32.const 405 ;; &"true"
-            local.set $at
-            i32.const 4
-    ;; (no span)
-            br 1
-    ;; 39 |         println("${is_less(o)} ${is_less_deep(.Some(o))} ${rank(.Some(o))} ${says(o)}")
-          end
+        i32.eqz
+        if (result i32)
+          i32.const 405 ;; &"true"
+          local.set $at
+          i32.const 4
+        else
           i32.const 409 ;; &"false"
           local.set $at
           i32.const 5
@@ -107,25 +101,18 @@
             local.get $o
             i32.eqz
             if
-              i32.const 1
+              i32.const 405 ;; &"true"
               local.set $t2
+              i32.const 4
+              local.set $t3
               br 2
             end
           end
-          i32.const 0
-          local.set $t2
-        end
-        local.get $t2
-        if (result i32)
-          i32.const 405 ;; &"true"
-          local.set $t2
-          i32.const 4
-        else
           i32.const 409 ;; &"false"
           local.set $t2
           i32.const 5
+          local.set $t3
         end
-        local.set $t3
         block
           block
             block
@@ -223,52 +210,52 @@
         local.get $destination
         i32.const 1
         i32.add
-        local.tee $offset'1
+        local.tee $t4
         local.get $t3
         i32.add
-        local.tee $offset'2
+        local.tee $t5
         i32.const 1
         i32.add
-        local.tee $offset'3
+        local.tee $t6
         local.get $width
         i32.add
-        local.tee $offset'4
+        local.tee $t7
         i32.const 1
         i32.add
-        local.tee $offset'5
+        local.tee $t8
         local.get $o
         i32.add
-        local.tee $result.1
+        local.tee $t9
         i32.const 16
-        local.set $result.0
+        local.set $t10
         if
-          local.get $result.1
+          local.get $t9
           i32.const 0
           call $rt:new
-          local.set $result.0
+          local.set $t10
         end
-        local.get $result.0
+        local.get $t10
         local.get $at
         local.get $destination
         call $rt:memory_copy/0/0
-        local.get $result.0
+        local.get $t10
         local.get $destination
         i32.add
         i32.const 32
         i32.store8 $heap
-        local.get $result.0
-        local.get $offset'1
+        local.get $t10
+        local.get $t4
         i32.add
         local.get $t2
         local.get $t3
         call $rt:memory_copy/0/0
-        local.get $result.0
-        local.get $offset'2
+        local.get $t10
+        local.get $t5
         i32.add
         i32.const 32
         i32.store8 $heap
-        local.get $result.0
-        local.get $offset'3
+        local.get $t10
+        local.get $t6
         i32.add
         local.set $destination
         local.get $value'1
@@ -320,13 +307,13 @@
           i32.const 45
           i32.store8 $heap
         end
-        local.get $result.0
-        local.get $offset'4
+        local.get $t10
+        local.get $t7
         i32.add
         i32.const 32
         i32.store8 $heap
-        local.get $result.0
-        local.get $offset'5
+        local.get $t10
+        local.get $t8
         i32.add
         local.set $destination
         local.get $value'2
@@ -378,20 +365,20 @@
           i32.const 45
           i32.store8 $heap
         end
-        local.get $result.0
-        local.get $result.1
+        local.get $t10
+        local.get $t9
         local.get $provider0
         local.get $provider0.vtable
         call $"println[string]"
     ;; 38 |     for o in all:
-        local.get $result.0
+        local.get $t10
         if
-          local.get $result.0
+          local.get $t10
           i32.const 8
           i32.sub
           i32.load $heap
           if
-            local.get $result.0
+            local.get $t10
             call $rt:release_known
           end
         end

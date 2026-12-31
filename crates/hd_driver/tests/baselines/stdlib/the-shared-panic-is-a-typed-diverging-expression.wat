@@ -858,254 +858,254 @@
     call $bytes_mismatch
     i32.const 4
     i32.eq
-    i32.eqz
     if
-      i32.const 872 ;; &"kept"
-      i32.const 4
-      i32.const 872 ;; &"kept"
-      i32.const 4
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 3
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
-      unreachable
-    end
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=64
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 876 ;; &"variant"
-    i32.store $heap offset=76
-    local.get $t0
-    i64.const 7
-    i64.store $heap offset=80
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=88
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=96
-    local.get $t0
-    i32.const 876 ;; &"variant"
-    i32.store $heap offset=100
-    local.get $t0
-    i64.const 7
-    i64.store $heap offset=104
-    local.get $t0
-    i32.const 72
-    i32.add
-    local.get $t0
-    i32.const 96
-    i32.add
-    call $"derive Eq for Choice.eq"
-    i32.eqz
-    if
       local.get $t0
-      i32.load $heap offset=72
-      local.get $t0
-      i32.load $heap offset=76
-      local.get $t0
-      i32.load $heap offset=80
-      local.get $t0
-      i64.load $heap offset=80
+      i64.const 0
+      i64.store $heap offset=64
       local.get $t0
       i32.const 0
       i32.store $heap offset=72
       local.get $t0
-      i32.const 0
+      i32.const 876 ;; &"variant"
       i32.store $heap offset=76
       local.get $t0
-      i64.const 0
+      i64.const 7
       i64.store $heap offset=80
       local.get $t0
-      i32.load $heap offset=96
-      local.get $t0
-      i32.load $heap offset=100
-      local.get $t0
-      i32.load $heap offset=104
-      local.get $t0
-      i64.load $heap offset=104
+      i64.const 0
+      i64.store $heap offset=88
       local.get $t0
       i32.const 0
       i32.store $heap offset=96
       local.get $t0
-      i32.const 0
+      i32.const 876 ;; &"variant"
       i32.store $heap offset=100
       local.get $t0
-      i64.const 0
+      i64.const 7
       i64.store $heap offset=104
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 4
-      call_indirect $table0 (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap offset=96
-    i32.const 1
-    i32.lt_u
-    if
+      local.get $t0
+      i32.const 72
+      i32.add
+      local.get $t0
+      i32.const 96
+      i32.add
+      call $"derive Eq for Choice.eq"
+      i32.eqz
+      if
+        local.get $t0
+        i32.load $heap offset=72
+        local.get $t0
+        i32.load $heap offset=76
+        local.get $t0
+        i32.load $heap offset=80
+        local.get $t0
+        i64.load $heap offset=80
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=72
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=76
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=80
+        local.get $t0
+        i32.load $heap offset=96
+        local.get $t0
+        i32.load $heap offset=100
+        local.get $t0
+        i32.load $heap offset=104
+        local.get $t0
+        i64.load $heap offset=104
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=96
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=100
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=104
+        i32.const 16 ;; &""
+        i32.const 0
+        i32.const 3
+        call_indirect $table0 (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)
+        unreachable
+      end
       local.get $t0
       i32.load $heap offset=96
-      local.get $t0
-      i32.load $heap offset=100
-      local.set $t1
-      i32.eqz
+      i32.const 1
+      i32.lt_u
       if
-        local.get $t1
-        call $rt:release_ref
+        local.get $t0
+        i32.load $heap offset=96
+        local.get $t0
+        i32.load $heap offset=100
+        local.set $t1
+        i32.eqz
+        if
+          local.get $t1
+          call $rt:release_ref
+        end
       end
-    end
-    local.get $t0
-    i32.load $heap offset=72
-    i32.const 1
-    i32.lt_u
-    if
       local.get $t0
       i32.load $heap offset=72
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $t0
+        i32.load $heap offset=72
+        local.get $t0
+        i32.load $heap offset=76
+        local.set $t1
+        i32.eqz
+        if
+          local.get $t1
+          call $rt:release_ref
+        end
+      end
+    ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
       local.get $t0
-      i32.load $heap offset=76
-      local.set $t1
+      i64.const 0
+      i64.store $heap offset=16
+      local.get $t0
+      i64.const 9
+      i64.store $heap offset=32
+      local.get $t0
+      i32.const 883 ;; &"pair"
+      i32.store $heap offset=24
+      local.get $t0
+      i32.const 4
+      i32.store $heap offset=28
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=40
+      local.get $t0
+      i64.const 9
+      i64.store $heap offset=56
+      local.get $t0
+      i32.const 883 ;; &"pair"
+      i32.store $heap offset=48
+      local.get $t0
+      i32.const 4
+      i32.store $heap offset=52
+      local.get $t0
+      i32.const 24
+      i32.add
+      local.get $t0
+      i32.const 48
+      i32.add
+      call $"impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]"
       i32.eqz
+      if
+        local.get $t0
+        i64.load $heap offset=32
+        local.get $t0
+        i32.load $heap offset=24
+        local.get $t0
+        i32.load $heap offset=28
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=32
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=24
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=28
+        local.get $t0
+        i64.load $heap offset=56
+        local.get $t0
+        i32.load $heap offset=48
+        local.get $t0
+        i32.load $heap offset=52
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=56
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=48
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=52
+        i32.const 16 ;; &""
+        i32.const 0
+        i32.const 4
+        call_indirect $table0 (param i64 i32 i32 i64 i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t0
+      i32.load $heap offset=48
+      local.tee $t1
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t1
         call $rt:release_ref
       end
-    end
-    ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 9
-    i64.store $heap offset=32
-    local.get $t0
-    i32.const 883 ;; &"pair"
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 4
-    i32.store $heap offset=28
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    i64.const 9
-    i64.store $heap offset=56
-    local.get $t0
-    i32.const 883 ;; &"pair"
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 4
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 24
-    i32.add
-    local.get $t0
-    i32.const 48
-    i32.add
-    call $"impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]"
-    i32.eqz
-    if
-      local.get $t0
-      i64.load $heap offset=32
       local.get $t0
       i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=28
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=32
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=24
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=28
-      local.get $t0
-      i64.load $heap offset=56
-      local.get $t0
-      i32.load $heap offset=48
-      local.get $t0
-      i32.load $heap offset=52
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=56
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=48
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=52
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 5
-      call_indirect $table0 (param i64 i32 i32 i64 i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap offset=48
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=24
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
+      local.tee $t1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t1
+        call $rt:release_ref
+      end
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
-    i64.const 11
-    local.set $actual'1
-    i64.const 11
-    i64.const 11
-    i64.ne
-    if
-      local.get $actual'1
       i64.const 11
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 6
-      call_indirect $table0 (param i64 i64 i32 i32)
-      unreachable
-    end
+      local.set $actual'1
+      i64.const 11
+      i64.const 11
+      i64.ne
+      if
+        local.get $actual'1
+        i64.const 11
+        i32.const 16 ;; &""
+        i32.const 0
+        i32.const 5
+        call_indirect $table0 (param i64 i64 i32 i32)
+        unreachable
+      end
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
-    local.get $t0
-    i64.const 0
-    i64.store $heap
+      local.get $t0
+      i64.const 0
+      i64.store $heap
     ;; 46 |     value := 13i64
-    local.get $t0
-    i64.const 13
-    i64.store $heap offset=8
-    ;; 47 |     assert_equal(*reference(.Some(&value)), 13)
-    local.get $t0
-    i64.load $heap offset=8
-    local.tee $actual'2
-    local.set $actual'1
-    local.get $actual'2
-    i64.const 13
-    i64.ne
-    if
-      local.get $actual'1
+      local.get $t0
       i64.const 13
-      i32.const 16 ;; &""
-      i32.const 0
-      i32.const 6
-      call_indirect $table0 (param i64 i64 i32 i32)
-      unreachable
-    end
+      i64.store $heap offset=8
+    ;; 47 |     assert_equal(*reference(.Some(&value)), 13)
+      local.get $t0
+      i64.load $heap offset=8
+      local.tee $actual'2
+      local.set $actual'1
+      local.get $actual'2
+      i64.const 13
+      i64.ne
+      if
+        local.get $actual'1
+        i64.const 13
+        i32.const 16 ;; &""
+        i32.const 0
+        i32.const 5
+        call_indirect $table0 (param i64 i64 i32 i32)
+        unreachable
+      end
     ;; 48 |     _ := scalar(.None)
-    call $rt:panic'2
+      call $rt:panic'2
+      unreachable
+    ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
+    end
+    i32.const 872 ;; &"kept"
+    i32.const 4
+    i32.const 872 ;; &"kept"
+    i32.const 4
+    i32.const 16 ;; &""
+    i32.const 0
+    i32.const 6
+    call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
     unreachable
   )
   (func $reference (param $value i32) (result i32)
