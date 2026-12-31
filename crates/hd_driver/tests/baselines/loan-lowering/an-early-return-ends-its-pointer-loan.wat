@@ -34,24 +34,21 @@
         i32.sub
         local.tee $change
         i32.load $heap
-        i32.const 2097152
+        i32.const 4128768
         i32.and
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $alias
-        local.get $change
         if
           local.get $change
           i32.load $heap
-          i32.const 4128768
+          i32.const 2097152
           i32.and
           if
-            call $rt:panic'2
+            call $rt:panic'1
             unreachable
           end
+          call $rt:panic'2
+          unreachable
         end
+        local.get $alias
         local.set $change
         i32.const 710 ;; &"alias"
         i32.const 5
@@ -231,24 +228,21 @@
       i32.sub
       local.tee $self
       i32.load $heap
-      i32.const 2097152
+      i32.const 4128768
       i32.and
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $p
-      local.get $self
       if
         local.get $self
         i32.load $heap
-        i32.const 4128768
+        i32.const 2097152
         i32.and
         if
-          call $rt:panic'2
+          call $rt:panic'1
           unreachable
         end
+        call $rt:panic'2
+        unreachable
       end
+      local.get $p
       local.set $self
       i32.const 719 ;; &"after"
       i32.const 5
@@ -336,24 +330,21 @@
       i32.sub
       local.tee $self
       i32.load $heap
-      i32.const 2097152
+      i32.const 4128768
       i32.and
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $p
-      local.get $self
       if
         local.get $self
         i32.load $heap
-        i32.const 4128768
+        i32.const 2097152
         i32.and
         if
-          call $rt:panic'2
+          call $rt:panic'1
           unreachable
         end
+        call $rt:panic'2
+        unreachable
       end
+      local.get $p
       local.set $self
       i32.const 724 ;; &"again"
       i32.const 5
@@ -636,22 +627,19 @@
       i32.sub
       local.tee $change
       i32.load $heap
-      i32.const 2097152
+      i32.const 4128768
       i32.and
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $change
       if
         local.get $change
         i32.load $heap
-        i32.const 4128768
+        i32.const 2097152
         i32.and
         if
-          call $rt:panic'2
+          call $rt:panic'1
           unreachable
         end
+        call $rt:panic'2
+        unreachable
       end
       local.get $alias
       i32.load $heap offset=8
@@ -759,22 +747,19 @@
     i32.sub
     local.tee $block
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $block
     if
       local.get $block
       i32.load $heap
-      i32.const 4128768
+      i32.const 2097152
       i32.and
       if
-        call $rt:panic'2
+        call $rt:panic'1
         unreachable
       end
+      call $rt:panic'2
+      unreachable
     end
     local.get $t0
     i32.load $heap offset=8
@@ -829,22 +814,19 @@
     i32.sub
     local.tee $block
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $block
     if
       local.get $block
       i32.load $heap
-      i32.const 4128768
+      i32.const 2097152
       i32.and
       if
-        call $rt:panic'2
+        call $rt:panic'1
         unreachable
       end
+      call $rt:panic'2
+      unreachable
     end
     local.get $t0
     i32.load $heap offset=8

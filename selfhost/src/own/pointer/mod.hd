@@ -1,6 +1,7 @@
 ## Whole-program pointer-loan decisions, in a part for each body and one for
 ## the program.
 pub use self.{
+    at_once,
     cases,
     context,
     decide,

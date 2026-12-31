@@ -2,9 +2,7 @@
 == @build: v8 release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "release_value[std.process.Command]" (func $"release_value[std.process.Command]" (param i32)))
@@ -31,79 +29,39 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 15 funcref))
-  (func $run_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
+  (func $run_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 16 |     script.run!(command)
     local.get $script
     i32.const 4
     i32.sub
     local.tee $t0
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
     if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap
-    local.tee $t1
-    i32.const 2031616
-    i32.and
-    i32.const 2031616
-    i32.eq
-    if
-      local.get $t0
-      call $loan_share
-    else
-      local.get $t0
-      local.get $t1
-      i32.const 65536
-      i32.add
-      i32.store $heap
-    end
-    local.get $t0
-    if
-      local.get $t0
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      i32.const 65536
-      i32.ne
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t0
-      i32.load $heap
-      local.tee $t2
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t0
-        call $loan_unshare
-      else
-        local.get $t0
-        local.get $t2
-        i32.const 65536
-        i32.sub
-        i32.store $heap
-      end
-      local.get $t0
       local.get $t0
       i32.load $heap
       i32.const 2097152
-      i32.add
-      i32.store $heap
-      i32.const 1
-      local.set $t2
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      call $rt:panic'2
+      unreachable
     end
     local.get $script
+    local.get $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
     local.get $command
     call $"impl Process for ScriptedProcess.run"
     local.set $command
     local.set $t1
+    local.set $t2
     local.set $t3
     local.set $t4
     local.set $t5
@@ -111,36 +69,14 @@
     local.set $t7
     local.set $t8
     local.set $t9
-    local.set $t10
     local.get $t0
     if
-      local.get $t2
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t0
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t0
-          call $loan_unshare
-        else
-          local.get $t0
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-      end
+      local.get $t0
+      local.get $t0
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
     end
     local.get $script
     if
@@ -155,7 +91,6 @@
         call $rt:release_known
       end
     end
-    local.get $t10
     local.get $t9
     local.get $t8
     local.get $t7
@@ -163,6 +98,7 @@
     local.get $t5
     local.get $t4
     local.get $t3
+    local.get $t2
     local.get $t1
     local.get $command
   )
@@ -2108,115 +2044,53 @@
     i32.add
     global.set $stack
   )
-  (func $status_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
+  (func $status_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     script.status!(command)
     local.get $script
     i32.const 4
     i32.sub
     local.tee $t0
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
     if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap
-    local.tee $t1
-    i32.const 2031616
-    i32.and
-    i32.const 2031616
-    i32.eq
-    if
-      local.get $t0
-      call $loan_share
-    else
-      local.get $t0
-      local.get $t1
-      i32.const 65536
-      i32.add
-      i32.store $heap
-    end
-    local.get $t0
-    if
-      local.get $t0
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      i32.const 65536
-      i32.ne
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t0
-      i32.load $heap
-      local.tee $t2
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t0
-        call $loan_unshare
-      else
-        local.get $t0
-        local.get $t2
-        i32.const 65536
-        i32.sub
-        i32.store $heap
-      end
-      local.get $t0
       local.get $t0
       i32.load $heap
       i32.const 2097152
-      i32.add
-      i32.store $heap
-      i32.const 1
-      local.set $t2
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      call $rt:panic'2
+      unreachable
     end
     local.get $script
+    local.get $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
     local.get $command
     call $"impl Process for ScriptedProcess.status"
     local.set $command
     local.set $t1
+    local.set $t2
     local.set $t3
     local.set $t4
     local.set $t5
     local.set $t6
     local.set $t7
     local.set $t8
-    local.set $t9
     local.get $t0
     if
-      local.get $t2
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t0
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t0
-          call $loan_unshare
-        else
-          local.get $t0
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-      end
+      local.get $t0
+      local.get $t0
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
     end
     local.get $script
     if
@@ -2231,13 +2105,13 @@
         call $rt:release_known
       end
     end
-    local.get $t9
     local.get $t8
     local.get $t7
     local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3
+    local.get $t2
     local.get $t1
     local.get $command
   )
@@ -4671,9 +4545,7 @@
 == @build: native release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "release_value[std.process.Command]" (func $"release_value[std.process.Command]" (param i32)))
@@ -4701,79 +4573,39 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 15 funcref))
-  (func $run_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
+  (func $run_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t10 i32)
     ;; 16 |     script.run!(command)
     local.get $script
     i32.const 4
     i32.sub
     local.tee $t0
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
     if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap
-    local.tee $t1
-    i32.const 2031616
-    i32.and
-    i32.const 2031616
-    i32.eq
-    if
-      local.get $t0
-      call $loan_share
-    else
-      local.get $t0
-      local.get $t1
-      i32.const 65536
-      i32.add
-      i32.store $heap
-    end
-    local.get $t0
-    if
-      local.get $t0
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      i32.const 65536
-      i32.ne
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t0
-      i32.load $heap
-      local.tee $t2
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t0
-        call $loan_unshare
-      else
-        local.get $t0
-        local.get $t2
-        i32.const 65536
-        i32.sub
-        i32.store $heap
-      end
-      local.get $t0
       local.get $t0
       i32.load $heap
       i32.const 2097152
-      i32.add
-      i32.store $heap
-      i32.const 1
-      local.set $t2
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      call $rt:panic'2
+      unreachable
     end
     local.get $script
+    local.get $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
     local.get $command
     call $"impl Process for ScriptedProcess.run"
     local.set $command
     local.set $t1
+    local.set $t2
     local.set $t3
     local.set $t4
     local.set $t5
@@ -4781,36 +4613,14 @@
     local.set $t7
     local.set $t8
     local.set $t9
-    local.set $t10
     local.get $t0
     if
-      local.get $t2
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t0
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t0
-          call $loan_unshare
-        else
-          local.get $t0
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-      end
+      local.get $t0
+      local.get $t0
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
     end
     block
       local.get $script
@@ -4819,27 +4629,27 @@
       local.get $script
       i32.const 8
       i32.sub
-      local.tee $t2
-      i32.load $heap
       local.tee $t0
+      i32.load $heap
+      local.tee $t10
       i32.const 1
       i32.gt_u
       global.get $tracing
       i32.eqz
       i32.and
-      local.get $t2
+      local.get $t0
       i32.load $heap offset=4
       i32.const -1073741824
       i32.ge_s
       i32.and
       if
-        local.get $t2
         local.get $t0
+        local.get $t10
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t0
+        local.get $t10
         global.get $tracing
         i32.or
         if
@@ -4848,7 +4658,6 @@
         end
       end
     end
-    local.get $t10
     local.get $t9
     local.get $t8
     local.get $t7
@@ -4856,6 +4665,7 @@
     local.get $t5
     local.get $t4
     local.get $t3
+    local.get $t2
     local.get $t1
     local.get $command
   )
@@ -7617,115 +7427,53 @@
     i32.add
     global.set $stack
   )
-  (func $status_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
+  (func $status_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t9 i32)
     ;; 10 |     script.status!(command)
     local.get $script
     i32.const 4
     i32.sub
     local.tee $t0
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
     if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap
-    local.tee $t1
-    i32.const 2031616
-    i32.and
-    i32.const 2031616
-    i32.eq
-    if
-      local.get $t0
-      call $loan_share
-    else
-      local.get $t0
-      local.get $t1
-      i32.const 65536
-      i32.add
-      i32.store $heap
-    end
-    local.get $t0
-    if
-      local.get $t0
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      i32.const 65536
-      i32.ne
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t0
-      i32.load $heap
-      local.tee $t2
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t0
-        call $loan_unshare
-      else
-        local.get $t0
-        local.get $t2
-        i32.const 65536
-        i32.sub
-        i32.store $heap
-      end
-      local.get $t0
       local.get $t0
       i32.load $heap
       i32.const 2097152
-      i32.add
-      i32.store $heap
-      i32.const 1
-      local.set $t2
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      call $rt:panic'2
+      unreachable
     end
     local.get $script
+    local.get $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
     local.get $command
     call $"impl Process for ScriptedProcess.status"
     local.set $command
     local.set $t1
+    local.set $t2
     local.set $t3
     local.set $t4
     local.set $t5
     local.set $t6
     local.set $t7
     local.set $t8
-    local.set $t9
     local.get $t0
     if
-      local.get $t2
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t0
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t0
-          call $loan_unshare
-        else
-          local.get $t0
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-      end
+      local.get $t0
+      local.get $t0
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
     end
     block
       local.get $script
@@ -7734,27 +7482,27 @@
       local.get $script
       i32.const 8
       i32.sub
-      local.tee $t2
-      i32.load $heap
       local.tee $t0
+      i32.load $heap
+      local.tee $t9
       i32.const 1
       i32.gt_u
       global.get $tracing
       i32.eqz
       i32.and
-      local.get $t2
+      local.get $t0
       i32.load $heap offset=4
       i32.const -1073741824
       i32.ge_s
       i32.and
       if
-        local.get $t2
         local.get $t0
+        local.get $t9
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t0
+        local.get $t9
         global.get $tracing
         i32.or
         if
@@ -7763,13 +7511,13 @@
         end
       end
     end
-    local.get $t9
     local.get $t8
     local.get $t7
     local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3
+    local.get $t2
     local.get $t1
     local.get $command
   )

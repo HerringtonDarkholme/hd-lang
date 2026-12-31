@@ -117,7 +117,7 @@
     ;; 58 |     s
     local.get $s
   )
-  (func $nested (param $b i32) (result i64) (local $t1 i32) (local $x i64) (local $size'1 i32) (local $self i32) (local $t0 i32) (local $value i64) (local $size'2 i32)
+  (func $nested (param $b i32) (result i64) (local $t1 i32) (local $x i64) (local $self i32) (local $size'1 i32) (local $t0 i32) (local $value i64) (local $size'2 i32)
     ;; 71 |     x := b.n
     local.get $b
     i32.load $heap
@@ -138,30 +138,26 @@
     local.get $b
     i32.const 4
     i32.sub
-    local.tee $size'1
+    local.tee $self
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
     if
-      call $rt:panic'2
+      local.get $self
+      i32.load $heap
+      i32.const 2097152
+      i32.and
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      call $rt:panic'3
       unreachable
     end
     local.get $b
     i32.const 8
     i32.add
-    local.set $self
-    local.get $size'1
-    if
-      local.get $size'1
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic'3
-        unreachable
-      end
-    end
-    local.get $self
+    local.tee $self
     i32.load $heap offset=8
     local.set $size'1
     local.get $self
@@ -190,7 +186,7 @@
     local.get $b
     i32.const 4
     i32.sub
-    local.tee $size'1
+    local.tee $self
     i32.load $heap
     i32.const 4128768
     i32.and
@@ -201,8 +197,8 @@
     local.get $b
     i32.const 8
     i32.add
-    local.set $self
-    local.get $size'1
+    local.set $size'1
+    local.get $self
     i32.load $heap
     local.tee $t0
     i32.const 2031616
@@ -210,10 +206,10 @@
     i32.const 2031616
     i32.eq
     if
-      local.get $size'1
+      local.get $self
       call $loan_share
     else
-      local.get $size'1
+      local.get $self
       local.get $t0
       i32.const 65536
       i32.add
@@ -247,9 +243,9 @@
     i64.load $heap
     i64.add
     local.set $value
-    local.get $size'1
+    local.get $self
     if
-      local.get $size'1
+      local.get $self
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -259,7 +255,7 @@
         call $rt:panic'3
         unreachable
       end
-      local.get $size'1
+      local.get $self
       i32.load $heap
       local.tee $t0
       i32.const 2031616
@@ -267,17 +263,17 @@
       i32.const 2031616
       i32.eq
       if
-        local.get $size'1
+        local.get $self
         call $loan_unshare
       else
-        local.get $size'1
+        local.get $self
         local.get $t0
         i32.const 65536
         i32.sub
         i32.store $heap
       end
-      local.get $size'1
-      local.get $size'1
+      local.get $self
+      local.get $self
       i32.load $heap
       i32.const 2097152
       i32.add
@@ -287,19 +283,19 @@
       i32.const 1
       local.set $t1
     end
-    local.get $self
+    local.get $size'1
     i32.load $heap offset=8
     local.set $size'2
-    local.get $self
+    local.get $size'1
     i32.load $heap offset=4
     local.get $size'2
     i32.le_u
     if
-      local.get $self
+      local.get $size'1
       i32.const 0
       call_indirect $table0 (param i32)
     end
-    local.get $self
+    local.get $size'1
     i32.load $heap
     local.get $size'2
     i32.const 8
@@ -307,17 +303,17 @@
     i32.add
     local.get $value
     i64.store $heap
-    local.get $self
+    local.get $size'1
     local.get $size'2
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    local.get $size'1
+    local.get $self
     if
       local.get $t1
       if
-        local.get $size'1
-        local.get $size'1
+        local.get $self
+        local.get $self
         i32.load $heap
         i32.const 2097152
         i32.sub
@@ -327,7 +323,7 @@
         i32.sub
         local.set $t0
       else
-        local.get $size'1
+        local.get $self
         i32.load $heap
         local.tee $t1
         i32.const 2031616
@@ -335,10 +331,10 @@
         i32.const 2031616
         i32.eq
         if
-          local.get $size'1
+          local.get $self
           call $loan_unshare
         else
-          local.get $size'1
+          local.get $self
           local.get $t1
           i32.const 65536
           i32.sub

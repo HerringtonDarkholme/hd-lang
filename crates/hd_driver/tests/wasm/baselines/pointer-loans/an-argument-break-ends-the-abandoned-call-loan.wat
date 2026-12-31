@@ -564,22 +564,19 @@
     i32.sub
     local.tee $p
     i32.load $heap
-    i32.const 2097152
+    i32.const 4128768
     i32.and
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $p
     if
       local.get $p
       i32.load $heap
-      i32.const 4128768
+      i32.const 2097152
       i32.and
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
+      call $rt:panic'3
+      unreachable
     end
     local.get $alias
     i32.const 682 ;; &"after the loop"
