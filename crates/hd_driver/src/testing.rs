@@ -15,7 +15,6 @@ pub use crate::front::{
 pub use crate::host::blobs::with_blob_bytes as with_host_blob_bytes;
 pub use crate::host::op as host_op;
 pub use crate::host::{TestHost, with_host_call_counts};
-pub use crate::selfhost::crew_answers;
 use crate::{Run, lock};
 
 /// What a red-green query asks (`selfhost/src/program/red_green.hd`).

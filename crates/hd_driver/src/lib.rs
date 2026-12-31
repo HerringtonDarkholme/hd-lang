@@ -46,7 +46,6 @@ mod host_declarations;
 pub mod ide;
 #[cfg(feature = "fixtures")]
 mod layouts;
-mod link;
 mod positions;
 mod report;
 pub mod sched;
@@ -58,7 +57,6 @@ pub mod testing;
 mod texts;
 pub mod tir;
 mod tir_view;
-mod unit_bytes;
 pub use stdlib::StandardLibrary;
 mod values;
 pub mod wasm;
@@ -1708,16 +1706,6 @@ impl Run<'_> {
             c.misses.entry(kind.as_str())
         }
         .or_default() += 1;
-    }
-
-    fn put(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]]) {
-        if self.host.std.has_read_errors() {
-            self.host.store.abandon(kind, &key);
-            return;
-        }
-        let s: Vec<(u16, u32, &[u8])> = (0u16..).zip(sections).map(|(i, b)| (i, 0, *b)).collect();
-        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, 0, &s);
-        self.host.store.put(kind, &key, &bytes);
     }
 
     fn tuple_plan(&self, template_hash: Hash128, m: usize) -> Option<Arc<[u8]>> {

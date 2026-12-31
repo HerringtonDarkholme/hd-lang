@@ -588,7 +588,6 @@ pub fn build_link_job(
     else:
         w.len(0)
 
-    w.blob(&collected.file)
     w.bytes
 
 ## Encodes a declaration span request payload (`[0u32, tables_blob, row]`) for

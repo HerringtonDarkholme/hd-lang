@@ -7,16 +7,14 @@
 //! Ownership & lifecycle of every blob kind in a run:
 //! - Source texts (`Blob::Text`): shares `Texts`'s `Arc<str>` with zero byte
 //!   copy; dropped when `HostKeep` drops at run end.
-//! - Package cache records & packed output rows (`made_*_row`): freed via
-//!   `OP_BLOB_FREE` immediately at the end of `Do.Write(set, ...)`.
+//! - Temporary records & packed rows: freed via `OP_BLOB_FREE` once consumed.
 //! - Gathered write payloads (`GATHER_BLOB_IF_CHANGED`): freed atomically by
 //!   `OP_CACHE_PUT(PUT_FROM_BLOBS | PUT_FREE_BLOBS)`.
 //! - Fire-and-forget cache reads (`CACHE_INLINE`) & writes (without
-//!   `PUT_KEEP_BLOBS`) and parse columns (`KvBoard` claims): never enter
-//!   `BlobArena`.
-//! - Kept check/interface/header sections: shared zero-copy with `FrontBack`
-//!   (`Arc<CacheSection>`) for `decode_front_done` and post-front `post_job`
-//!   calls, then dropped when `Run` ends (zero cross-run retention).
+//!   `PUT_KEEP_BLOBS`) and `KvBoard` claims: never enter `BlobArena`.
+//! - Kept sections: shared zero-copy via `Arc<CacheSection>` across stages and
+//!   post-run jobs, then dropped when `HostKeep` ends (zero cross-run
+//!   retention).
 //!
 //! Cost: O(1) `push`, `get`, and `free`; allocations in `op_put` happen before
 //! acquiring `wlock`; O(output bytes) `gather` (O(0) allocation when
@@ -189,6 +187,15 @@ impl BlobArena {
         self.push(sec)
     }
 
+    pub(crate) fn push_owned(&self, bytes: Vec<u8>) -> u32 {
+        if bytes.is_empty() {
+            return 0;
+        }
+        // Allocate Arc before taking `wlock`.
+        let sec = CacheSection::whole(Arc::from(bytes));
+        self.push(sec)
+    }
+
     pub(crate) fn push_many(&self, secs: Vec<Option<CacheSection>>) -> Vec<u32> {
         if secs.is_empty() {
             return Vec::new();
@@ -201,6 +208,12 @@ impl BlobArena {
 
     pub(crate) fn get(&self, id: u32) -> Result<Blob, String> {
         slot_of(&rlock(&self.slots), id)
+    }
+
+    /// Resolves `ids` under a single read lock and releases the lock before returning.
+    pub(crate) fn get_many(&self, ids: &[u32]) -> Result<Vec<Blob>, String> {
+        let g = rlock(&self.slots);
+        ids.iter().map(|&id| slot_of(&g, id)).collect()
     }
 
     pub(crate) fn get_section(&self, id: u32) -> Result<CacheSection, String> {

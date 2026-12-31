@@ -189,16 +189,19 @@ pub(crate) fn op_put(
         enum Sec<'a> {
             Inline(&'a [u8]),
             Blob(u32),
+            Slice(u32, usize, usize),
         }
         enum HeldSec<'a> {
             Inline(&'a [u8]),
             Blob(Blob),
+            Slice(Blob, usize, usize),
         }
         impl HeldSec<'_> {
             fn bytes(&self) -> &[u8] {
                 match self {
                     Self::Inline(b) => b,
                     Self::Blob(b) => b.as_bytes(),
+                    Self::Slice(b, off, len) => &b.as_bytes()[*off..*off + *len],
                 }
             }
         }
@@ -213,8 +216,11 @@ pub(crate) fn op_put(
             for _ in 0..sc {
                 if mixed {
                     match r.u8() {
-                        0 => secs.push(Sec::Inline(r.blob())),
-                        1 => secs.push(Sec::Blob(r.u32())),
+                        op::MIXED_INLINE => secs.push(Sec::Inline(r.blob())),
+                        op::MIXED_BLOB => secs.push(Sec::Blob(r.u32())),
+                        op::MIXED_SLICE => {
+                            secs.push(Sec::Slice(r.u32(), r.u32() as usize, r.u32() as usize));
+                        }
                         other => {
                             return Err(format!("an unknown OP_CACHE_PUT section tag {other}"));
                         }
@@ -239,6 +245,21 @@ pub(crate) fn op_put(
                     Sec::Inline(b) => held.push(HeldSec::Inline(b)),
                     Sec::Blob(id) => {
                         held.push(HeldSec::Blob(blobs.get(id)?));
+                        if free_blobs && id != 0 {
+                            to_free.push(id);
+                        }
+                    }
+                    Sec::Slice(id, off, len) => {
+                        let blob = blobs.get(id)?;
+                        if off
+                            .checked_add(len)
+                            .is_none_or(|end| end > blob.as_bytes().len())
+                        {
+                            return Err(format!(
+                                "out-of-range slice {off}..+{len} for blob {id} in OP_CACHE_PUT"
+                            ));
+                        }
+                        held.push(HeldSec::Slice(blob, off, len));
                         if free_blobs && id != 0 {
                             to_free.push(id);
                         }

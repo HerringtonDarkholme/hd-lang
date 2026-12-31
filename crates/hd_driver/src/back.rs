@@ -1,13 +1,15 @@
 //! Back-half compilation wiring over the unified [`crate::host::DriverHost`]
 //! (#3384):
-//! - [`op`]: back-half wire constants (`JOB_*`, `EXT_*`, `NS_*`, `KIND_*`,
-//!   `GOAL_*`, `BUILD_*`, `STOP_*`, `SPAN_*`, `LH_*`, `WHY_*`, `LINK_*`),
-//!   verified in lockstep against `selfhost/src/program/protocol.hd`,
-//!   `selfhost/src/link/host.hd`, and `selfhost/src/link/program.hd`.
-//! - [`run`]: runs `selfhost/src/program/coordinator.hd` over `DriverHost`
-//!   (sharing the front half's `BlobArena` zero-copy with a fresh `KvBoard`
-//!   and `opt` `selfhost::Session`) with a minimal 3-sub-op `OP_EXT` bridge
-//!   (`EXT_LINK_PROGRAMS`, `EXT_TUPLE_PLANS`, `EXT_RENDER_OWN`).
+//! - [`op`]: back-half wire constants (`JOB_*`, `EXT_*`, `SLOT_*`, `CODE_*`,
+//!   `NS_*`, `KIND_*`, `WORK_*`, `GOAL_*`, `BUILD_*`, `STOP_*`, `SPAN_*`,
+//!   `WHY_*`, `LINK_*`), verified in lockstep against
+//!   `selfhost/src/program/protocol.hd`, `selfhost/src/link/program.hd`, and
+//!   `selfhost/src/emit/request.hd`.
+//! - [`run`]: runs `selfhost/src/program/coordinator.hd` (`opt` on slot 0,
+//!   `code` on slot 1 via `OP_STAGE_CALL` / `OP_PAR_MAP` / `OP_POOL_*`) over
+//!   `DriverHost`, sharing the front half's `BlobArena` zero-copy with a fresh
+//!   `KvBoard` and a 2-sub-op `OP_EXT` bridge (`EXT_TUPLE_PLANS`,
+//!   `EXT_RENDER_OWN`).
 
 use std::sync::Arc;
 
@@ -22,7 +24,7 @@ use crate::front::{NOWHERE, r_strs};
 use crate::host::{DriverHost, ExtHandler, HostKeep};
 use crate::selfhost::Session as StageSession;
 use crate::tir::{NONE, u32_of};
-use crate::{Goal, OwnText, Run, lock};
+use crate::{CacheSection, Goal, OwnText, Run, lock};
 
 macro_rules! back_protocol_ops {
     (
@@ -31,7 +33,7 @@ macro_rules! back_protocol_ops {
     ) => {
         /// Shared wire constants for the back half (`opt` + `code` stages),
         /// mirrored verbatim in `selfhost/src/program/protocol.hd`,
-        /// `selfhost/src/link/host.hd`, and `selfhost/src/link/program.hd`.
+        /// `selfhost/src/link/program.hd`, and `selfhost/src/emit/request.hd`.
         pub mod op {
             $( $(#[$m8])* pub const $n8: u8 = $v8; )*
             $( $(#[$m32])* pub const $n32: u32 = $v32; )*
@@ -73,9 +75,21 @@ back_protocol_ops! {
         JOB_BLOBS_PATHS = 23,
 
         // Back-half `OP_EXT` sub-opcodes.
-        EXT_LINK_PROGRAMS = 0,
-        EXT_TUPLE_PLANS = 1,
-        EXT_RENDER_OWN = 2,
+        EXT_TUPLE_PLANS = 0,
+        EXT_RENDER_OWN = 1,
+
+        // Back-half opaque stage slots (`OP_STAGE_CONFIG` / `OP_STAGE_CALL` / `OP_STAGE_END`).
+        #[cfg(feature = "testing")]
+        SLOT_OPT = 0,
+        SLOT_CODE = 1,
+
+        // Code-stage job tags (trailing byte of `code_stage` payloads).
+        #[cfg(feature = "testing")]
+        CODE_LINK = 1,
+        #[cfg(feature = "testing")]
+        CODE_UNITS = 2,
+        #[cfg(feature = "testing")]
+        CODE_PART = 3,
 
         // Back-half `KvBoard` namespaces (opaque to Rust `KvBoard`; mirrored for lockstep).
         #[cfg(feature = "testing")]
@@ -107,6 +121,12 @@ back_protocol_ops! {
         NS_GLOBAL_BODIES = 13,
         #[cfg(feature = "testing")]
         NS_MOD_META = 14,
+        #[cfg(feature = "testing")]
+        NS_LINK_CHUNK = 15,
+        #[cfg(feature = "testing")]
+        NS_LINK_RESULT = 16,
+        #[cfg(feature = "testing")]
+        NS_LINK_DECODED = 17,
 
         // Back-half `hd_cache::EntryKind` discriminants (`EntryKind::* as u8`).
         #[cfg(feature = "testing")]
@@ -114,13 +134,27 @@ back_protocol_ops! {
         #[cfg(feature = "testing")]
         KIND_OWNED = hd_cache::EntryKind::Owned as u8,
         #[cfg(feature = "testing")]
+        KIND_UNIT = hd_cache::EntryKind::Unit as u8,
+        #[cfg(feature = "testing")]
         KIND_DECLS = hd_cache::EntryKind::Decls as u8,
         #[cfg(feature = "testing")]
         KIND_EFFECTS = hd_cache::EntryKind::Effects as u8,
         #[cfg(feature = "testing")]
+        KIND_LINKED = hd_cache::EntryKind::Linked as u8,
+        #[cfg(feature = "testing")]
         KIND_DEEP = hd_cache::EntryKind::Deep as u8,
         #[cfg(feature = "testing")]
         KIND_COLLECTED = hd_cache::EntryKind::Collected as u8,
+
+        // Back-half `hd_base::work::Counter::ALL` discriminants (`RT_WORK_ADD`).
+        #[cfg(feature = "testing")]
+        WORK_UNITS_EMITTED = hd_base::work::Counter::UnitsEmitted as u8,
+        #[cfg(feature = "testing")]
+        WORK_UNITS_REUSED = hd_base::work::Counter::UnitsReused as u8,
+        #[cfg(feature = "testing")]
+        WORK_LINKED_FUNCTIONS = hd_base::work::Counter::LinkedFunctions as u8,
+        #[cfg(feature = "testing")]
+        WORK_STAGE_UNITS = hd_base::work::Counter::StageUnits as u8,
 
         // Back-half build goal tags (`JOB_COORDINATOR_BUILD`).
         #[cfg(any(feature = "fixtures", feature = "testing"))]
@@ -155,21 +189,10 @@ back_protocol_ops! {
         SPAN_DECL = 1,
         SPAN_NODE = 2,
 
-        // Link host question tags (`pkg.link.host`, trailing byte of request).
-        LH_PARTS = 1,
-        LH_GET = 2,
-        LH_PUT = 3,
-        LH_EMIT = 4,
-        LH_REQUEST = 5,
-        LH_KEEP = 6,
-        LH_INNER = 7,
-        LH_ASKED = 8,
-        LH_MADE = 9,
-        LH_KEEP_MADE = 10,
-
         // Link refusal reason tags (`pkg.link.program` / `pkg.link.units`).
         #[cfg(feature = "testing")]
         WHY_EMITTER = 0,
+        #[cfg(feature = "testing")]
         WHY_LINKER = 1,
         #[cfg(feature = "testing")]
         WHY_LIMIT = 2,
@@ -180,6 +203,7 @@ back_protocol_ops! {
         // Link job and emitter request versions and flags (`pkg.link.program`).
         #[cfg(feature = "testing")]
         LINK_JOB_VERSION = 4,
+        #[cfg(feature = "testing")]
         LINK_REQUEST_VERSION = 25,
         #[cfg(feature = "testing")]
         LINK_OPEN = 1,
@@ -261,8 +285,43 @@ pub(crate) fn settings_bytes(
 fn stage_of(kind: &str) -> Stage {
     match kind {
         "Emit" => Stage::Emit,
-        "Link" => Stage::Link,
+        "Link" | "LinkPart" => Stage::Link,
         _ => Stage::Collect,
+    }
+}
+
+impl Run<'_> {
+    /// A stored link `sections` as this run's program or chunks; false when
+    /// they do not decode, and the program is linked.
+    pub(super) fn linked(&self, sections: &[CacheSection]) -> bool {
+        if self.test_chunks.is_none() {
+            let Some(w) = sections.first() else {
+                return false;
+            };
+            let _ = self.wasm.set(w.to_vec());
+            return true;
+        }
+        let Some((manifest, wasm)) = sections.split_first() else {
+            return false;
+        };
+        let (counts, rest) = manifest.as_chunks::<4>();
+        if !rest.is_empty() || (counts.is_empty() && wasm.len() != 1) {
+            return false;
+        }
+        if counts.is_empty() {
+            let _ = self.wasm.set(wasm[0].to_vec());
+            return true;
+        }
+        if counts.len() != wasm.len() {
+            return false;
+        }
+        let _ = self
+            .chunk_cases
+            .set(counts.iter().map(|c| u32::from_le_bytes(*c)).collect());
+        let _ = self
+            .chunk_wasm
+            .set(wasm.iter().map(|w| w.to_vec()).collect());
+        true
     }
 }
 
@@ -377,12 +436,15 @@ pub(crate) fn run(run: &Run<'_>) {
     let job = encode_build_request(run, goal_kind, pkey, stored_link, &cases, &link_settings);
     let keep = Arc::new(HostKeep::with_blobs(
         StageSession::holding_opt(threads, opt_settings),
+        threads,
         Arc::clone(&run.front.keep.blobs),
     ));
-    let link_settings_ext = link_settings;
-    let ext: Box<ExtHandler<'_>> = Box::new(move |driver: &DriverHost<'_>, r: &mut Reader<'_>| {
-        serve_ext(run, driver, &link_settings_ext, r)
-    });
+    keep.register_slot(
+        op::SLOT_CODE,
+        Arc::new(|_init, width| StageSession::holding_code(width.max(1))),
+    );
+    let ext: Box<ExtHandler<'_>> =
+        Box::new(move |driver: &DriverHost<'_>, r: &mut Reader<'_>| serve_ext(run, driver, r));
     let driver = DriverHost::new(
         run.host,
         run.toolchain,
@@ -428,7 +490,7 @@ pub(crate) fn run(run: &Run<'_>) {
             return;
         }
     }
-    decode_build_reply(run, r.rest());
+    decode_build_reply(run, &driver, r.rest());
 }
 
 fn merge_counters(run: &Run<'_>, driver: &DriverHost<'_>) {
@@ -451,15 +513,9 @@ fn merge_counters(run: &Run<'_>, driver: &DriverHost<'_>) {
 fn serve_ext(
     run: &Run<'_>,
     driver: &DriverHost<'_>,
-    link_settings: &[u8],
     r: &mut Reader<'_>,
 ) -> Result<Vec<u8>, String> {
     match r.u8() {
-        op::EXT_LINK_PROGRAMS => {
-            let payload = r.rest();
-            crate::link::link_programs(run, driver, link_settings, payload)
-                .ok_or_else(|| "a malformed EXT_LINK_PROGRAMS request".to_owned())
-        }
         op::EXT_TUPLE_PLANS => {
             let count = r.count();
             let reqs: Vec<(Hash128, u32)> = (0..count).map(|_| (r.hash(), r.u32())).collect();
@@ -797,8 +853,8 @@ fn encode_build_request(
     w.bytes
 }
 
-fn decode_build_reply(run: &Run<'_>, bytes: &[u8]) {
-    if decode_build_reply_inner(run, bytes).is_none() {
+fn decode_build_reply(run: &Run<'_>, driver: &DriverHost<'_>, bytes: &[u8]) {
+    if decode_build_reply_inner(run, driver, bytes).is_none() {
         run.stage::<()>(
             Stage::Collect,
             Err(NotImplemented::bug(
@@ -809,10 +865,13 @@ fn decode_build_reply(run: &Run<'_>, bytes: &[u8]) {
     }
 }
 
-fn decode_build_reply_inner(run: &Run<'_>, bytes: &[u8]) -> Option<()> {
+fn decode_build_reply_inner(run: &Run<'_>, driver: &DriverHost<'_>, bytes: &[u8]) -> Option<()> {
     let mut r = Reader::new(bytes);
     match r.u8() {
         op::BUILD_OK => {
+            let wasm_blobs: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+            let chunk_cases: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+            let origins_blob = r.u32();
             let form = r.blob();
             let inits: Vec<Hash128> = (0..r.count()).map(|_| r.hash()).collect();
             let notes = r_strs(&mut r);
@@ -847,9 +906,38 @@ fn decode_build_reply_inner(run: &Run<'_>, bytes: &[u8]) -> Option<()> {
                 #[cfg(not(feature = "testing"))]
                 let _ = (name, cost);
             }
+            let linked_functions = r.u32() as usize;
+            let units_reused = r.u32() as usize;
+            let shims_emitted = r.u32() as usize;
+            let link_bodies = r.u32() as usize;
             absorb_counters(run, &mut r);
             if !r.ok() || !r.at_end() {
                 return None;
+            }
+            let mut to_free = Vec::with_capacity(wasm_blobs.len() + usize::from(origins_blob != 0));
+            let mut wasms = Vec::with_capacity(wasm_blobs.len());
+            for &bid in &wasm_blobs {
+                let blob = driver.keep.blobs.get(bid).ok()?;
+                wasms.push(blob.as_bytes().to_vec());
+                if bid != 0 {
+                    to_free.push(bid);
+                }
+            }
+            if origins_blob != 0 {
+                let ob = driver.keep.blobs.get(origins_blob).ok()?;
+                if run.map_instructions {
+                    let mut or = Reader::new(ob.as_bytes());
+                    let functions = crate::wasm::read_origins(&mut or)?;
+                    let _ = run.instruction_origins.set(functions);
+                }
+                to_free.push(origins_blob);
+            }
+            let _ = driver.keep.blobs.free(&to_free);
+            if !chunk_cases.is_empty() {
+                let _ = run.chunk_cases.set(chunk_cases);
+                let _ = run.chunk_wasm.set(wasms);
+            } else if let Some(wasm) = wasms.into_iter().next() {
+                let _ = run.wasm.set(wasm);
             }
             #[cfg(feature = "testing")]
             if !prices.is_empty() {
@@ -860,6 +948,10 @@ fn decode_build_reply_inner(run: &Run<'_>, bytes: &[u8]) -> Option<()> {
                 if decl_rows != 0 {
                     c.decl_rows = decl_rows;
                 }
+                c.linked_functions += linked_functions;
+                c.units_reused += units_reused;
+                c.shims_emitted += shims_emitted;
+                c.link_bodies += link_bodies;
                 c.bodies_decoded += tir_decoded.len();
                 c.tir_decoded.extend(tir_decoded);
                 c.units_emitted.extend(units_emitted);

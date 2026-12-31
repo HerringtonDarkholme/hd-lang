@@ -14,17 +14,19 @@
 ##   so unchanged body bytes never cross the Wasm boundary.
 ##
 ## Precedent: rustc's red-green query system (`try_mark_green` +
-## `-Z incremental-verify-ich`) combined with hd's `front/board.rs` and
-## `link.rs` `Crew` coordinator-and-workers split.
+## `-Z incremental-verify-ich`) combined with hd's `DriverHost`
+## coordinator-and-workers split.
 ##
 ## Cost: O(bodies + edges) across the walk, O(1) blob handles per warm hit,
 ## and batched parallel cache/worker rounds per level.
 use std.collections.Set
 use std.mem.replace
 
+use pkg.driver.protocol.{JOB_HOLES, MIXED_BLOB, MIXED_INLINE, READ_LEN_PREFIXED}
 use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.stable.{Stable, ZERO, stable}
 use pkg.hash.xxh3.{Hash128, xxh3_128, xxh3_128_prefix}
+use pkg.opt.builds.{optimizes, verifies}
 use pkg.program.asker.Asker
 use pkg.program.back_host.{CG_COUNTED_PAR, encode_program_table}
 use pkg.program.build.AskedRows
@@ -47,6 +49,7 @@ use pkg.program.protocol.{
     BUILD_OK,
     BUILD_REFUSED,
     BUILD_STOP,
+    CODE_LINK,
     GOAL_FIXTURE,
     GOAL_PROGRAM,
     GOAL_SCENARIO,
@@ -58,7 +61,13 @@ use pkg.program.protocol.{
     KIND_COLLECTED,
     KIND_DECLS,
     KIND_OWNED,
+    LINK_NATIVE,
     LINK_STORES,
+    NS_LINK_CHUNK,
+    NS_LINK_DECODED,
+    NS_LINK_RESULT,
+    SLOT_CODE,
+    SLOT_OPT,
     SPAN_DECL,
     SPAN_NODE,
     SPAN_NONE,
@@ -74,6 +83,10 @@ use pkg.program.protocol.{
     WHY_LIMIT,
     WHY_LINKER,
     WHY_VECTOR,
+    WORK_LINKED_FUNCTIONS,
+    WORK_STAGE_UNITS,
+    WORK_UNITS_EMITTED,
+    WORK_UNITS_REUSED,
     intern_item_in,
     intern_module,
 }
@@ -775,7 +788,7 @@ impl Coordinator:
     # Publishes memory/rest summaries to Rust's thin read-only summary table
     # for `OWN` workers and `Link`.
     fn publish_summaries(&mut self, ids: &List[Hash128]) -> void:
-        if ids.is_empty() || !self.settings.whole:
+        if !optimizes() || ids.is_empty() || !self.settings.whole:
             return
         let mut req = writer()
         req.len(ids.len())
@@ -824,7 +837,7 @@ impl Coordinator:
         if !generic:
             self.item_blobs[def] = body.clone()
         self.owned[id] = OwnedEntry { body: .Some(body), exclusive: excl, scans }
-        if self.settings.whole:
+        if optimizes() && self.settings.whole:
             self.verifier.set_summary(R_EXCLUSIVE, id, hash_section(.Some(&exclusive)))
             self.verifier.set_summary(R_FIELDS, id, hash_section(.Some(&fields)))
             self.verifier.set_summary(R_LENT, id, hash_section(.Some(&lent)))
@@ -894,7 +907,7 @@ impl Coordinator:
     # Renders `own` view text for `id` (and lifted sub-bodies if generic) when
     # `render_tir` is enabled.
     fn maybe_render(&mut self, id: Hash128, def: u32, generic: bool) -> void:
-        if !self.settings.render_tir:
+        if !verifies() || !self.settings.render_tir:
             return
         let .Some(entry) = self.owned.get(&id) else:
             return
@@ -957,7 +970,7 @@ impl Coordinator:
         for def in defs:
             ids.push(c.plain_node(*def))
         Coordinator::walk_nodes(this, &ids)
-        if this.settings.render_tir:
+        if verifies() && this.settings.render_tir:
             for (def, id) in defs.iter().zip(&ids):
                 c.maybe_render(*id, *def, false)
 
@@ -968,7 +981,7 @@ impl Coordinator:
         if todo.is_empty():
             return
         let mut c = this
-        whole := this.settings.whole
+        whole := optimizes() && this.settings.whole
         let mut asker = WalkAsker { coord: this }
         match walk(&mut asker, whole, todo):
             .Ok(_) => pass
@@ -1099,7 +1112,7 @@ impl Coordinator:
             hash := r.hash()
             let own_key: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
             lifted := [for _ in 0..r.count() => r.u32()]
-            if !lifted.is_empty() && self.settings.render_tir:
+            if verifies() && !lifted.is_empty() && self.settings.render_tir:
                 self.lifted[id] = lifted
             let .Some((names, lists)) = self.read_facts_from(r) else:
                 return .Elsewhere
@@ -1119,7 +1132,7 @@ impl Coordinator:
                 .None
             self.keep_owned_from(id, def, generic, body, excl, r)
             lifted := [for _ in 0..r.count() => r.u32()]
-            if !lifted.is_empty() && self.settings.render_tir:
+            if verifies() && !lifted.is_empty() && self.settings.render_tir:
                 self.lifted[id] = lifted
             let .Some((names, lists)) = self.read_facts_from(r) else:
                 return .Elsewhere
@@ -1127,7 +1140,7 @@ impl Coordinator:
         .Elsewhere
 
     fn reach_round(&mut self, ids: &List[Hash128], out: &mut Writer) -> void:
-        whole := self.settings.whole
+        whole := optimizes() && self.settings.whole
         if !whole && ids.len() == 1:
             self.counters.owned_serial_probes += 1
         mode := if whole: REACH_RELEASE else: REACH_DEV
@@ -1212,6 +1225,8 @@ impl Coordinator:
         memory_ids: List[Hash128],
         components: List[(List[Hash128], bool, Hash128?)],
     ) -> void:
+        if !optimizes():
+            return
         if !memory_ids.is_empty():
             self.publish_summaries(&memory_ids)
         if components.is_empty():
@@ -1432,7 +1447,7 @@ impl Coordinator:
             _ := self.reach_nodes(ids, REACH_ALONE_DEV)
 
     fn make_alone(&mut self, id: Hash128) -> void:
-        if !self.settings.whole:
+        if !optimizes() || !self.settings.whole:
             _ := self.reach_nodes(&[id], REACH_ALONE_DEV)
             return
         found := self.reach_nodes(&[id], REACH_ALONE_REL)
@@ -1489,7 +1504,7 @@ impl Coordinator:
             .Some(k) if !this.settings.verify_stored => Coordinator::recollect(this, k)
             _ => .None
         match kept:
-            .Some((result_blob, held, errors)) if !this.settings.verify_hits =>
+            .Some((result_blob, held, errors)) if !verifies() || !this.settings.verify_hits =>
                 let mut c = this
                 bytes := c.fetch_blob(result_blob)
                 c.free_blobs(&[result_blob])
@@ -1504,7 +1519,7 @@ impl Coordinator:
                 let mut c = this
                 kept_result := c.fetch_blob(kept_blob)
                 c.free_blobs(&[kept_blob])
-                if !collections_agree(&kept_result, &made_result):
+                if verifies() && !collections_agree(&kept_result, &made_result):
                     c.note_error(
                         "the stored program differs from collecting it again: an answer it had is not in its record",
                     )
@@ -1572,7 +1587,7 @@ impl Coordinator:
         let mut fixture_layouts: List[(string, List[u8])] = []
         let mut fixture_notes: List[string] = []
 
-        if req.goal_kind == GOAL_FIXTURE:
+        if verifies() && req.goal_kind == GOAL_FIXTURE:
             let (mut pool, mut paths, mut host) = (this.pool, this.paths, this.host)
             let (structs, defs, gen_set, unmade_map) = discover_fixture_items(
                 &mut *pool,
@@ -1674,7 +1689,7 @@ impl Coordinator:
             .Ok(col) => col
             .Err(reply) => return reply
 
-        if req.goal_kind == GOAL_FIXTURE:
+        if verifies() && req.goal_kind == GOAL_FIXTURE:
             let mut present: Set[u32] = Set::new()
             for inst in &first.instances:
                 _ := present.insert(inst.item)
@@ -1721,7 +1736,7 @@ impl Coordinator:
 
         # Testing hook: price every instance body before linking when armed.
         let mut prices: List[(string, u64)] = []
-        if req.arm_prices:
+        if verifies() && req.arm_prices:
             for chunk in &chunks:
                 let mut blob_ids: List[u32] = []
                 let mut names: List[string] = []
@@ -1764,25 +1779,27 @@ impl Coordinator:
                 e.scans_blob = NONE
         c.free_blobs(&temp_blobs)
 
-        # Build `code_stage` Link jobs for all chunks and dispatch in one call.
+        # Build `code_stage` Link jobs for all chunks and run directly on
+        # `SLOT_CODE` via `OP_STAGE_CALL` / `OP_PAR_MAP(RESULT_BLOBS | PAR_COORD)`.
         threads := usize(if this.settings.threads == 0: 1 else: this.settings.threads)
         workers := if threads == 1: 1usize else: 2 * threads
-        let mut lreq = writer()
-        lreq.u8(if req.stored_link: 1 else: 0)
-        lreq.hash(req.prog_key)
-        lreq.u8(if req.is_split_tests: 1 else: 0)
-        lreq.len(chunk_cases.len())
-        lreq.words(&chunk_cases)
-        lreq.len(chunks.len())
+        pool_cap := if chunks.len() > 1: 1usize else: threads
+        let mut host = this.host
         let mut any_stores = false
-        for (k, chunk) in chunks.iter().enumerate():
+        let mut chunk_stores: List[bool] = List::with_capacity(chunks.len())
+        let mut file_blobs: List[u32] = List::with_capacity(chunks.len())
+        let mut code_jobs: List[(List[u8], u32, u32)] = List::with_capacity(chunks.len())
+        for (k, chunk) in chunks.iter_mut().enumerate():
             flags := link_flags(&req, chunk.providers, this.settings.verify_hits)
             stores := flags & LINK_STORES != 0
+            needs_crew := pool_cap > 1 && optimizes() && (flags & LINK_NATIVE == 0)
+            chunk_stores.push(stores)
             let mut body_paths: List[List[Hash128]] = []
             if stores:
                 any_stores = true
                 c.ensure_decls()
                 if !this.own_error.is_empty():
+                    c.free_blobs(&file_blobs)
                     err := replace(&mut c.own_error, "")
                     return Coordinator::finish_stop(
                         this,
@@ -1798,7 +1815,6 @@ impl Coordinator:
                     bpreq.len(nb)
                     for slot in &chunk.bodies:
                         bpreq.u32(slot.blob.blob)
-                    let mut host = this.host
                     let mut bpr = reader(host.ask("blobs_paths", &bpreq.bytes))
                     for _ in 0..nb:
                         body_paths.push([for _ in 0..bpr.count() => bpr.hash()])
@@ -1827,7 +1843,7 @@ impl Coordinator:
                         else:
                             for _ in 0..cnt:
                                 body_paths.push([])
-            job_bytes := build_link_job(
+            job_head := build_link_job(
                 &*this.paths,
                 &req,
                 chunk,
@@ -1839,34 +1855,247 @@ impl Coordinator:
                 &body_paths,
                 &this.decls_bytes,
             )
-            lreq.u8(if stores: 1 else: 0)
-            # Where the job's file starts, which each request of the emitter ends with.
-            lreq.len(job_bytes.len() - chunk.file.len())
-            lreq.take_blob(job_bytes)
-            lreq.len(chunk.bodies.len())
+            # Upload `chunk.file` once to `BlobArena` and drop the coordinator's
+            # Wasm copy immediately; `code_stage` splices it via `JOB_HOLES`.
+            chunk_file := replace(&mut chunk.file, [])
+            let mut fr = reader(host.ask("blob_put_raw", &chunk_file))
+            file_blob := fr.u32()
+            file_blobs.push(file_blob)
+            let mut cmeta = writer()
+            cmeta.u8(if stores: 1 else: 0)
+            cmeta.u8(if needs_crew: 1 else: 0)
+            cmeta.u32(u32(pool_cap))
+            cmeta.blob(&req.link_settings)
+            cmeta.u32(file_blob)
+            cmeta.len(chunk.bodies.len())
             for slot in &chunk.bodies:
-                lreq.u32(slot.blob.blob)
-            lreq.len(chunk.instances.len())
+                cmeta.u32(slot.blob.blob)
+            cmeta.len(chunk.instances.len())
             for inst in &chunk.instances:
-                lreq.u32(inst.body)
+                cmeta.u32(inst.body)
+            let mut kv_req = writer()
+            kv_req.u8(NS_LINK_CHUNK)
+            kv_req.u32(u32(k))
+            kv_req.take_blob(cmeta.bytes)
+            _ := host.ask("kv_put", &kv_req.bytes)
 
-        let mut host = this.host
-        let mut lr = reader(host.ask("link_programs", &lreq.bytes))
-        if lr.u8() == 0:
-            c_idx := usize(lr.u32())
-            why := lr.u8()
-            code := lr.str()
-            row := lr.u32()
-            words := lr.str()
-            let stop_tag: u8 = if why == WHY_EMITTER:
-                STOP_EMIT_BUG
-            else if why == WHY_LINKER:
-                STOP_LINK_BUG
-            else if why == WHY_LIMIT:
-                STOP_EMIT_LIMIT
-            else if why == WHY_VECTOR:
-                STOP_EMIT_VECTOR
+            file_at := u32(job_head.len())
+            let mut cj = writer()
+            cj.bytes.reserve(job_head.len() + 5)
+            cj.append(job_head)
+            cj.u32(u32(k))
+            cj.u8(CODE_LINK)
+            code_jobs.push((cj.bytes, file_at, file_blob))
+
+        # Release dead `decls_bytes` and idle `opt` workers before starting `code`.
+        c.decls_bytes = []
+        _ := host.ask("stage_end", &[SLOT_OPT])
+        let mut scfg = writer()
+        scfg.u8(SLOT_CODE)
+        scfg.len(0)
+        _ := host.ask("stage_config", &scfg.bytes)
+
+        let mut tb = writer()
+        tb.str("Link")
+        tb.str("Link")
+        _ := host.ask("task_begin", &tb.bytes)
+        let mut wasm_blobs: List[u32] = List::with_capacity(code_jobs.len())
+        let mut link_ok = true
+        if code_jobs.len() == 1:
+            let (base, file_at, file_blob) = code_jobs.pop().unwrap()
+            let mut call_req = writer()
+            call_req.u8(SLOT_CODE)
+            call_req.take_blob(base)
+            call_req.u32(file_at)
+            call_req.u32(file_blob)
+            let mut cr = reader(host.ask("stage_call_file_blobs", &call_req.bytes))
+            if cr.at_end() || cr.u8() == 0:
+                link_ok = false
             else:
+                wasm_blobs.push(cr.u32())
+                _ := cr.u32()
+        else:
+            let mut par_req = writer()
+            par_req.u8(SLOT_CODE)
+            par_req.len(code_jobs.len())
+            for (base, file_at, file_blob) in code_jobs:
+                par_req.u8(JOB_HOLES)
+                par_req.take_blob(base)
+                par_req.u32(1)
+                par_req.u32(file_at)
+                par_req.u32(file_blob)
+                par_req.u32(0)
+                par_req.u32(READ_LEN_PREFIXED)
+            let mut pr = reader(host.ask("par_stage_specs_blobs", &par_req.bytes))
+            if pr.at_end() || pr.u8() == 0:
+                link_ok = false
+            else:
+                for _ in 0..pr.count():
+                    wasm_blobs.push(pr.u32())
+                    _ := pr.u32()
+        _ := host.ask("task_end", &[])
+        _ := host.ask("stage_end", &[SLOT_CODE])
+
+        if !link_ok || wasm_blobs.len() != chunks.len():
+            # Free any `file_blobs` whose chunk never ran `link_chunk`.
+            let mut unfreed_files: List[u32] = []
+            for (k, fb) in file_blobs.iter().enumerate():
+                let mut mreq = writer()
+                mreq.u8(NS_LINK_RESULT)
+                mreq.u32(u32(k))
+                if host.ask("kv_get", &mreq.bytes).is_empty() && *fb != 0:
+                    unfreed_files.push(*fb)
+            c.free_blobs(&unfreed_files)
+            c.free_blobs(&wasm_blobs)
+            return Coordinator::finish_stop(
+                this,
+                STOP_LINK_BUG,
+                "",
+                "the `code` stage failed",
+                (SPAN_NONE, 0, 0, []),
+                (SPAN_NONE, 0, 0, []),
+            )
+
+        # Collect body reads logged by `e_callees` across parallel emit workers.
+        let mut tail_req = writer()
+        tail_req.u8(NS_LINK_DECODED)
+        tail_req.u32(0)
+        let mut dtr = reader(host.ask("kv_tail", &tail_req.bytes))
+        let mut callee_decoded: List[Set[u32]] = [for _ in 0..chunks.len() => Set::new()]
+        while dtr.left() >= 8:
+            ck := usize(dtr.u32())
+            bidx := dtr.u32()
+            if ck < callee_decoded.len():
+                _ := callee_decoded[ck].insert(bidx)
+
+        let mut form: List[u8] = []
+        let mut origins_blob: u32 = 0
+        let mut extra_origins: List[u32] = []
+        let mut units_emitted: List[string] = []
+        let mut owned_decoded: List[string] = []
+        let mut total_linked_functions: usize = 0
+        let mut total_units_reused: usize = 0
+        let mut total_shims_emitted: usize = 0
+        let mut total_link_bodies: usize = 0
+        for k in 0..chunks.len():
+            let mut mreq = writer()
+            mreq.u8(NS_LINK_RESULT)
+            mreq.u32(u32(k))
+            meta_bytes := host.ask("kv_get", &mreq.bytes)
+            let mut mr = reader(meta_bytes)
+            if mr.at_end():
+                c.free_blobs(&wasm_blobs)
+                c.free_blobs(&extra_origins)
+                if origins_blob != 0:
+                    c.free_blobs(&[origins_blob])
+                return Coordinator::finish_stop(
+                    this,
+                    STOP_LINK_BUG,
+                    "",
+                    "the `code` stage failed: missing link result",
+                    (SPAN_NONE, 0, 0, []),
+                    (SPAN_NONE, 0, 0, []),
+                )
+            if mr.u8() == 0:
+                why := mr.u8()
+                code := mr.str()
+                row := mr.u32()
+                raw_words := mr.str()
+                words := if why == WHY_LINKER: "the `code` stage failed: $raw_words" else: raw_words
+                c.free_blobs(&wasm_blobs)
+                c.free_blobs(&extra_origins)
+                if origins_blob != 0:
+                    c.free_blobs(&[origins_blob])
+                let stop_tag: u8 = if why == WHY_EMITTER:
+                    STOP_EMIT_BUG
+                else if why == WHY_LINKER:
+                    STOP_LINK_BUG
+                else if why == WHY_LIMIT:
+                    STOP_EMIT_LIMIT
+                else if why == WHY_VECTOR:
+                    STOP_EMIT_VECTOR
+                else:
+                    return Coordinator::finish_stop(
+                        this,
+                        STOP_LINK_BUG,
+                        "",
+                        "the `code` stage failed: a message of another form",
+                        (SPAN_NONE, 0, 0, []),
+                        (SPAN_NONE, 0, 0, []),
+                    )
+                let mut primary = (SPAN_NONE, 0u32, 0u32, [])
+                let mut layout_span = (SPAN_NONE, 0u32, 0u32, [])
+                if why == WHY_LIMIT:
+                    let mut target_insts = &chunks[k].instances
+                    let mut fresh_col: DecodedCollected? = .None
+                    if chunks[k].moved:
+                        sub_cases := if !chunk_bounds.is_empty():
+                            cases.slice(chunk_bounds[k]._0, chunk_bounds[k]._1)
+                        else:
+                            cases.clone()
+                        match Coordinator::collect_and_decode(
+                            this,
+                            &req,
+                            &mod_idx_by_hash,
+                            &sub_cases,
+                            .None,
+                            held_target,
+                            closed,
+                            false,
+                            run_collect,
+                        ):
+                            .Ok(fresh) => fresh_col = .Some(fresh)
+                            .Err(_) => pass
+                    let insts_ref = match &fresh_col:
+                        .Some(fresh) => &fresh.instances
+                        .None => target_insts
+                    if usize(row) < insts_ref.len():
+                        at := &insts_ref[usize(row)]
+                        let (mut pool, mut paths, mut h2) = (this.pool, this.paths, this.host)
+                        item_s := resolve_span(
+                            &mut *pool,
+                            &mut *paths,
+                            &mut *h2,
+                            &req,
+                            &mod_idx_by_hash,
+                            at.item,
+                            false,
+                            NONE,
+                        )
+                        orig_s := resolve_span(
+                            &mut *pool,
+                            &mut *paths,
+                            &mut *h2,
+                            &req,
+                            &mod_idx_by_hash,
+                            at.origin_item,
+                            at.origin_derived,
+                            at.origin_node,
+                        )
+                        if orig_s._0 != SPAN_NONE:
+                            primary = orig_s
+                            layout_span = item_s
+                        else:
+                            primary = item_s
+                return Coordinator::finish_stop(this, stop_tag, code, words, primary, layout_span)
+
+            reused := usize(mr.u32())
+            emitted := [for _ in 0..mr.count() => mr.u32()]
+            shims := usize(mr.u32())
+            worked := usize(mr.u32())
+            c_form := mr.blob()
+            c_origins := mr.u32()
+            let mut dec_set = replace(&mut callee_decoded[k], Set::new())
+            for _ in 0..mr.count():
+                _ := dec_set.insert(mr.u32())
+            c_link_bodies := usize(mr.u32())
+            if !mr.ok():
+                c.free_blobs(&wasm_blobs)
+                c.free_blobs(&extra_origins)
+                if origins_blob != 0:
+                    c.free_blobs(&[origins_blob])
+                if c_origins != 0:
+                    c.free_blobs(&[c_origins])
                 return Coordinator::finish_stop(
                     this,
                     STOP_LINK_BUG,
@@ -1875,77 +2104,76 @@ impl Coordinator:
                     (SPAN_NONE, 0, 0, []),
                     (SPAN_NONE, 0, 0, []),
                 )
-            let mut primary = (SPAN_NONE, 0u32, 0u32, [])
-            let mut layout_span = (SPAN_NONE, 0u32, 0u32, [])
-            if why == WHY_LIMIT && c_idx < chunks.len():
-                let mut target_insts = &chunks[c_idx].instances
-                let mut fresh_col: DecodedCollected? = .None
-                if chunks[c_idx].moved:
-                    sub_cases := if !chunk_bounds.is_empty():
-                        cases.slice(chunk_bounds[c_idx]._0, chunk_bounds[c_idx]._1)
-                    else:
-                        cases.clone()
-                    match Coordinator::collect_and_decode(
-                        this,
-                        &req,
-                        &mod_idx_by_hash,
-                        &sub_cases,
-                        .None,
-                        held_target,
-                        closed,
-                        false,
-                        run_collect,
-                    ):
-                        .Ok(fresh) => fresh_col = .Some(fresh)
-                        .Err(_) => pass
-                let insts_ref = match &fresh_col:
-                    .Some(fresh) => &fresh.instances
-                    .None => target_insts
-                if usize(row) < insts_ref.len():
-                    at := &insts_ref[usize(row)]
-                    let (mut pool, mut paths, mut host) = (this.pool, this.paths, this.host)
-                    item_s := resolve_span(
-                        &mut *pool,
-                        &mut *paths,
-                        &mut *host,
-                        &req,
-                        &mod_idx_by_hash,
-                        at.item,
-                        false,
-                        NONE,
-                    )
-                    orig_s := resolve_span(
-                        &mut *pool,
-                        &mut *paths,
-                        &mut *host,
-                        &req,
-                        &mod_idx_by_hash,
-                        at.origin_item,
-                        at.origin_derived,
-                        at.origin_node,
-                    )
-                    if orig_s._0 != SPAN_NONE:
-                        primary = orig_s
-                        layout_span = item_s
-                    else:
-                        primary = item_s
-            return Coordinator::finish_stop(this, stop_tag, code, words, primary, layout_span)
-
-        form := lr.blob()
-        let mut units_emitted: List[string] = []
-        let mut owned_decoded: List[string] = []
-        for k in 0..lr.count():
-            for _ in 0..lr.count():
-                row := usize(lr.u32())
-                if k < chunks.len() && row < chunks[k].instances.len():
-                    units_emitted.push(this.paths.display(chunks[k].instances[row].item))
-            for _ in 0..lr.count():
-                bidx := usize(lr.u32())
-                if k < chunks.len() && bidx < chunks[k].bodies.len():
-                    first := chunks[k].bodies[bidx].first
+            for (counter, delta) in [
+                (WORK_UNITS_REUSED, u64(reused)),
+                (WORK_UNITS_EMITTED, u64(emitted.len())),
+                (WORK_STAGE_UNITS, u64(emitted.len() + shims)),
+                (WORK_LINKED_FUNCTIONS, u64(worked)),
+            ]:
+                if delta > 0:
+                    let mut ww = writer()
+                    ww.u8(counter)
+                    ww.u64(delta)
+                    _ := host.ask("work_add", &ww.bytes)
+            total_linked_functions += worked
+            total_link_bodies += c_link_bodies
+            if chunk_stores[k]:
+                total_units_reused += reused
+                total_shims_emitted += shims
+                for row in &emitted:
+                    if usize(*row) < chunks[k].instances.len():
+                        units_emitted.push(
+                            this.paths.display(chunks[k].instances[usize(*row)].item),
+                        )
+            let mut dec_list: List[u32] = [for b in dec_set.iter() => *b]
+            dec_list.sort()
+            for bidx in &dec_list:
+                if usize(*bidx) < chunks[k].bodies.len():
+                    first := chunks[k].bodies[usize(*bidx)].first
                     owned_decoded.push(this.paths.display(chunks[k].instances[first].item))
+            if k == 0:
+                form = c_form
+                if req.map_instructions:
+                    origins_blob = c_origins
+                else if c_origins != 0:
+                    extra_origins.push(c_origins)
+            else if c_origins != 0:
+                extra_origins.push(c_origins)
+        c.free_blobs(&extra_origins)
+
+        # Store `EntryKind::Link` straight from `BlobArena` (zero Wasm copy).
+        if req.stored_link && !wasm_blobs.is_empty():
+            let mut lp = writer()
+            lp.u32(1)
+            lp.hash(req.prog_key)
+            if !chunk_cases.is_empty():
+                let mut manifest = writer()
+                manifest.words(&chunk_cases)
+                lp.len(1 + wasm_blobs.len())
+                lp.u8(MIXED_INLINE)
+                lp.take_blob(manifest.bytes)
+                for wb in &wasm_blobs:
+                    lp.u8(MIXED_BLOB)
+                    lp.u32(*wb)
+            else if req.is_split_tests:
+                lp.u32(2)
+                lp.u8(MIXED_INLINE)
+                lp.u32(0)
+                lp.u8(MIXED_BLOB)
+                lp.u32(wasm_blobs[0])
+            else:
+                lp.u32(1)
+                lp.u8(MIXED_BLOB)
+                lp.u32(wasm_blobs[0])
+            _ := host.ask("cache_put_link", &lp.bytes)
+
         let mut out = writer()
         out.u8(BUILD_OK)
+        out.len(wasm_blobs.len())
+        out.words(&wasm_blobs)
+        out.len(chunk_cases.len())
+        out.words(&chunk_cases)
+        out.u32(origins_blob)
         out.take_blob(form)
         if req.has_session && !chunks.is_empty():
             out.len(chunks[0].inits.len())
@@ -1976,6 +2204,10 @@ impl Coordinator:
         for (name, cost) in &prices:
             out.str(name)
             out.u64(cost)
+        out.len(total_linked_functions)
+        out.len(total_units_reused)
+        out.len(total_shims_emitted)
+        out.len(total_link_bodies)
         let counters = replace(&mut c.counters, Counters {})
         counters.write(&mut out)
         out.bytes
@@ -2594,7 +2826,7 @@ impl Coordinator:
             else:
                 Coordinator::walk_nodes(this, &[id])
         c.maybe_render(id, def, generic)
-        if generic && this.settings.render_tir:
+        if verifies() && generic && this.settings.render_tir:
             # The view shows a generic item by its own body, whatever its
             # instances are: the names of its locals are read there.
             plain := c.plain_node(def)
@@ -2774,7 +3006,7 @@ impl Coordinator:
             w.u8(0)
             return .Some(())
         let verify = if !given.again: self.needs_stored_verify(def) else: false
-        if !given.again && self.settings.verify_hits:
+        if verifies() && !given.again && self.settings.verify_hits:
             given.last_written = byte_slice(asked, asked_from, asked_end)
             given.noted = .Later
             owned_bytes := self.fetch_blob(body.blob)
@@ -2848,6 +3080,8 @@ impl Coordinator:
         .Some(body_ref)
 
     fn needs_stored_verify(&mut self, def: u32) -> bool:
+        if !verifies():
+            return false
         armed := self.settings.verify_stored
         if !armed && !self.settings.verify_hits && !self.settings.verify:
             return false

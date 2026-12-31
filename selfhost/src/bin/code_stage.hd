@@ -4,43 +4,46 @@
 # holds and starts one module, not two.
 #
 # It takes jobs until it gets an empty one, and a job's last byte says what is
-# asked. The answer is column 1: the module of a program, or why there is none
-# (`pkg.link.program`); or what this instance does for the one that links it,
-# which a program large enough gives work to several (`pkg.link.host`): some of
-# the program's units (`pkg.emit.emitter`), or a step of a part of the module's
-# functions (`pkg.wasm_opt.parts`).
+# asked (`CODE_LINK`, `CODE_UNITS`, `CODE_PART`). The answer is column 1: the
+# module of a program (`pkg.link.host.link_chunk`); or what this instance does
+# for the one that links it over `DriverHost` (`OP_PAR_MAP` / `OP_POOL_*`):
+# some of the program's units (`pkg.emit.emitter`), or a step of a part of the
+# module's functions (`pkg.wasm_opt.parts`).
 #
 # Cost: the emission or the link, and one copy each way.
 use pkg.emit.emitter
 use pkg.host.Compiler
-use pkg.link.host.{ASKED, INNER, Outside}
-use pkg.link.program
+use pkg.link.host.link_chunk
 use pkg.program.asker.Host
+use pkg.program.protocol.{CODE_LINK, CODE_PART, CODE_UNITS}
 use pkg.wasm_opt.parts.new_worker
-
-## What a job asks for (`hd_driver::selfhost`).
-let LINK: u8 = 1
-let UNITS: u8 = 2
-let PART: u8 = 3
 
 fn next(compiler: *mut dyn Compiler) -> List[u8]:
     let mut into = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
     compiler.answer(&mut into)
     into
 
+fn pop_u32_tail(job: &mut List[u8]) -> u32:
+    b3 := job.pop().unwrap_or(0)
+    b2 := job.pop().unwrap_or(0)
+    b1 := job.pop().unwrap_or(0)
+    b0 := job.pop().unwrap_or(0)
+    u32(b0) | (u32(b1) << 8) | (u32(b2) << 16) | (u32(b3) << 24)
+
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
     let mut worker = new_worker()
+    let mut units_asker = box(Host { compiler })
     while true:
         let mut job = next(compiler)
         let .Some(asked) = job.pop() else:
             return
-        if asked == LINK:
-            outside := box(Outside { compiler })
-            asker := box(Host { compiler, mark: .Some(ASKED) })
-            inner := box(Host { compiler, mark: .Some(INNER) })
-            compiler.bytes(1, &program.answer(job, outside, asker, inner, outside))
-        else if asked == UNITS:
-            compiler.bytes(1, &emitter.answer(job, box(Host { compiler })))
-        else if asked == PART:
+        if asked == CODE_LINK:
+            chunk_id := pop_u32_tail(&mut job)
+            compiler.bytes(1, &link_chunk(compiler, chunk_id, job))
+        else if asked == CODE_UNITS:
+            chunk_id := pop_u32_tail(&mut job)
+            units_asker.set_link_chunk(chunk_id)
+            compiler.bytes(1, &emitter.answer(job, units_asker))
+        else if asked == CODE_PART:
             compiler.bytes(1, &worker.run(job))

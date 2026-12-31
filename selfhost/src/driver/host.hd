@@ -15,6 +15,9 @@ use pkg.driver.protocol.{
     CLAIM_PART_LEN_BLOB,
     GATHER_BLOB,
     GATHER_BYTES,
+    JOB_BLOB,
+    JOB_HOLES,
+    JOB_RAW,
     OP_BLOB_FREE,
     OP_BLOB_GATHER,
     OP_BLOB_HASH,
@@ -45,6 +48,10 @@ use pkg.driver.protocol.{
     OP_SRC_LIST,
     OP_SRC_READ,
     OP_SRC_STATUS,
+    OP_STAGE_CALL,
+    OP_STAGE_CONFIG,
+    OP_STAGE_END,
+    PAR_COORD,
     PIECE_LEN_BLOB,
     PIECE_SLICE,
     PUT_BATCH,
@@ -54,6 +61,8 @@ use pkg.driver.protocol.{
     PUT_KEEP_BLOBS,
     READ_ALL,
     READ_LEN_PREFIXED,
+    RESULT_BLOBS,
+    RESULT_BYTES,
     RT_ABORT,
     RT_CACHE_COUNT,
     RT_TASK_BEGIN,
@@ -689,32 +698,137 @@ impl DriverHost:
     pub fn stopped(&self) -> bool:
         !self.call_op(OP_SRC_STATUS).is_empty()
 
-    # ---- Parallel Map & Worker Pool ----
+    # ---- Stage Slots, Parallel Map & Worker Pool ----
 
-    ## Fans out `jobs` across stage instances in parallel, returning replies in
-    ## order or `.None` if aborted.
-    pub fn par_map(&self, jobs: &List[List[u8]]) -> List[List[u8]]?:
+    ## Configures opaque stage `slot` with startup `init_bytes`.
+    pub fn stage_config(&self, slot: u8, init_bytes: &List[u8]) -> void:
+        let mut w = writer()
+        w.u8(OP_STAGE_CONFIG)
+        w.u8(slot)
+        w.blob(init_bytes)
+        self.send(&w.bytes)
+
+    ## Drops idle instances of stage `slot` when a phase finishes.
+    pub fn stage_end(&self, slot: u8) -> void:
+        self.send(&[OP_STAGE_END, slot])
+
+    ## Runs a synchronous nested call on stage `slot` with a hole-spliced job
+    ## (`JOB_HOLES`), storing its output straight into `BlobArena` (`RESULT_BLOBS`).
+    pub fn stage_call_holes_blobs(
+        &self,
+        slot: u8,
+        base: &List[u8],
+        holes: &List[(u32, u32, u32, u32)],
+    ) -> (u32, usize)?:
+        let mut w = writer()
+        w.u8(OP_STAGE_CALL)
+        w.u8(slot)
+        w.u8(RESULT_BLOBS)
+        w.u8(JOB_HOLES)
+        w.blob(base)
+        w.len(holes.len())
+        for (at, bid, off, len) in holes:
+            w.u32(at)
+            w.u32(bid)
+            w.u32(off)
+            w.u32(len)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some((r.u32(), usize(r.u32())))
+
+    ## Runs a synchronous nested call on stage `slot` with raw `payload`,
+    ## storing its output straight into `BlobArena` (`RESULT_BLOBS`).
+    pub fn stage_call_blobs(&self, slot: u8, payload: &List[u8]) -> (u32, usize)?:
+        let mut w = writer()
+        w.u8(OP_STAGE_CALL)
+        w.u8(slot)
+        w.u8(RESULT_BLOBS)
+        w.u8(JOB_RAW)
+        w.blob(payload)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some((r.u32(), usize(r.u32())))
+
+    ## Runs a synchronous nested call on stage `slot` from `blob_id` (`JOB_BLOB`),
+    ## storing its output straight into `BlobArena` (`RESULT_BLOBS`).
+    pub fn stage_call_blob_to_blob(&self, slot: u8, blob_id: u32) -> (u32, usize)?:
+        let mut w = writer()
+        w.u8(OP_STAGE_CALL)
+        w.u8(slot)
+        w.u8(RESULT_BLOBS)
+        w.u8(JOB_BLOB)
+        w.u32(blob_id)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some((r.u32(), usize(r.u32())))
+
+    ## Fans out `jobs` across `slot`'s stage instances in parallel, returning
+    ## inline replies in order or `.None` if aborted.
+    pub fn par_map(&self, jobs: &List[List[u8]], slot: u8 = 0) -> List[List[u8]]?:
         let mut w = writer()
         w.u8(OP_PAR_MAP)
+        w.u8(slot)
+        w.u8(RESULT_BYTES)
         w.len(jobs.len())
         for j in jobs:
+            w.u8(JOB_RAW)
             w.blob(j)
         let mut r = reader(self.call(&w.bytes))
         if r.at_end() || r.u8() == 0:
             return .None
         .Some([for _ in 0..r.count() => r.blob()])
 
-    ## Starts up to `requested` persistent worker threads; returns started count.
-    pub fn pool_start(&self, requested: usize) -> usize:
+    ## Fans out pre-encoded `[count, JobSpec*]` across `slot` in parallel,
+    ## returning inline `[len, bytes]*` directly (skipping `BlobArena`).
+    pub fn par_map_specs_bytes(&self, slot: u8, coord: bool, specs_body: &List[u8]) -> List[u8]?:
+        let mut w = writer()
+        w.u8(OP_PAR_MAP)
+        w.u8(slot)
+        w.u8(if coord: RESULT_BYTES | PAR_COORD else: RESULT_BYTES)
+        w.raw(specs_body)
+        reply := self.call(&w.bytes)
+        if reply.is_empty() || reply[0] == 0:
+            return .None
+        # Reply is `[1, count: u32, (len, bytes)*]`; strip `[1, count]` to match
+        # `blob_get_batch`'s `[len, bytes]*` wire layout.
+        if reply.len() < 5:
+            return .None
+        .Some(reply.slice(5, reply.len()))
+
+    ## Fans out pre-encoded `[count, JobSpec*]` across `slot` in parallel,
+    ## returning `(blob_id, len)` per job in `BlobArena` (`RESULT_BLOBS`).
+    pub fn par_map_specs_blobs(
+        &self,
+        slot: u8,
+        coord: bool,
+        specs_body: &List[u8],
+    ) -> List[(u32, usize)]?:
+        let mut w = writer()
+        w.u8(OP_PAR_MAP)
+        w.u8(slot)
+        w.u8(if coord: RESULT_BLOBS | PAR_COORD else: RESULT_BLOBS)
+        w.raw(specs_body)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some([for _ in 0..r.count() => (r.u32(), usize(r.u32()))])
+
+    ## Starts up to `requested` persistent worker threads on `slot`; returns
+    ## started count.
+    pub fn pool_start(&self, requested: usize, slot: u8 = 0) -> usize:
         if requested <= 1:
             return 0
         let mut w = writer()
         w.u8(OP_POOL_START)
+        w.u8(slot)
         w.len(requested)
         let mut r = reader(self.call(&w.bytes))
         if r.at_end(): 0 else: usize(r.u32())
 
-    ## Dispatches one job to persistent worker `worker`.
+    ## Dispatches one raw job to persistent worker `worker`.
     pub fn pool_send(
         &self,
         worker: usize,
@@ -729,7 +843,35 @@ impl DriverHost:
         w.len(key)
         w.str(task_kind)
         w.str(name)
+        w.u8(JOB_RAW)
         w.blob(payload)
+        self.send(&w.bytes)
+
+    ## Dispatches one hole-spliced job (`JOB_HOLES`) to persistent worker
+    ## `worker`; holes `(at, blob_id, off, len)` splice on the worker thread.
+    pub fn pool_send_holes(
+        &self,
+        worker: usize,
+        key: usize,
+        task_kind: string,
+        name: string,
+        base: &List[u8],
+        holes: &List[(u32, u32, u32, u32)],
+    ) -> void:
+        let mut w = writer()
+        w.u8(OP_POOL_SEND)
+        w.len(worker)
+        w.len(key)
+        w.str(task_kind)
+        w.str(name)
+        w.u8(JOB_HOLES)
+        w.blob(base)
+        w.len(holes.len())
+        for (at, blob_id, off, len) in holes:
+            w.u32(at)
+            w.u32(blob_id)
+            w.u32(off)
+            w.u32(len)
         self.send(&w.bytes)
 
     ## Waits for completed worker jobs; empty when stopped.

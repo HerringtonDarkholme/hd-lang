@@ -1,69 +1,658 @@
-## What a program's link asks of the compiler that runs it (`pkg.link.program`),
-## beside what the declarations say (`pkg.program.asker`): the entries of its
-## store of units, the bodies of the functions it emits, and other instances
-## of this stage that take part of the work. The compiler's side is
-## `crates/hd_driver/src/link.rs`.
+## Link-stage host boundary over the unified domain-agnostic `DriverHost`
+## (`pkg.driver.host`, `crates/hd_driver/src/host/`).
 ##
-## Cost: one copy of a question and of its answer.
+## Replaces the old Rust link bridge (`link.rs`, `unit_bytes.rs`, `Crew`) with
+## direct `DriverHost` RPCs:
+## - `GET` / `PUT` / `MADE` / `KEEP_MADE` use batched parallel `OP_CACHE_GET`
+##   and `OP_CACHE_PUT` (with `MIXED_SLICE` zero-copy unit storage from
+##   `BlobArena`).
+## - `EMIT` fans out emitter batches across `SLOT_CODE` workers via
+##   `OP_PAR_MAP(RESULT_BLOBS)` using `JOB_HOLES` to splice body TIR and
+##   `ProgramFile` straight from `BlobArena` on worker threads.
+## - `Crew` (`pkg.wasm_opt.parts`) dispatches persistent `CODE_PART` workers
+##   via `OP_POOL_START` / `OP_POOL_SEND(JOB_HOLES)` / `OP_POOL_WAIT` /
+##   `OP_POOL_END`, splicing unit code holes on worker threads with zero
+##   `UnitBytes` copies.
+##
+## Cost: O(log P) binary search per unit slice lookup, O(1) batched RPCs per
+## phase, and zero temporary `BlobArena` leaks (`finish()` frees all chunk
+## blobs).
+use pkg.driver.host.DriverHost
+use pkg.driver.protocol.{
+    GATHER_BYTES,
+    JOB_HOLES,
+    MIXED_INLINE,
+    MIXED_SLICE,
+    OP_BLOB_GATHER,
+    PIECE_INLINE,
+    PIECE_LEN_BLOB,
+    PUT_INLINE,
+    PUT_MIXED,
+    READ_LEN_PREFIXED,
+}
+use pkg.hash.le.u32_at
+use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
-use pkg.wasm_opt.parts.Crew
+use pkg.link.program.answer_split
+use pkg.opt.builds.optimizes
+use pkg.program.asker.Host as ProgramHost
+use pkg.program.protocol.{
+    CODE_PART,
+    CODE_UNITS,
+    KIND_LINKED,
+    KIND_UNIT,
+    LINK_REQUEST_VERSION,
+    NS_LINK_CHUNK,
+    NS_LINK_RESULT,
+    SLOT_CODE,
+}
+use pkg.types.bytes_out.byte_slice
+use pkg.types.wire.{Cursor, cursor_of, reader, writer}
+use pkg.wasm_opt.parts.{Crew, Worker, new_worker}
 
-## What a question is, in its last byte. Those of `pkg.program.asker` are text,
-## whose bytes are no control characters.
-##
-## A list of jobs for other instances of this stage, each its own; the answers,
-## one after another (`Crew.run`). What a job leaves out is in the units' bytes.
-pub let PARTS: u8 = 1
-## The entries of the units keyed as the question lists. For each, a 1 and the
-## entry, or a 0 where the store has none, or has one whose reads of other
-## bodies have another answer now.
-##
-## An entry is three blobs: the instances that the unit's emission read, each
-## by key, with its content then; the types that the unit names; and the unit.
+## Internal link-layer question tags used by `pkg.link.units` and
+## `pkg.link.program` against [`Host`].
 pub let GET: u8 = 2
-## Units to store: how many, then each one's key, the first two parts of its
-## entry, where its bytes start among the units' and how many there are, the
-## rows of the instances it read, and what the answers of the calls in its body
-## read (`pkg.program.reads`).
 pub let PUT: u8 = 3
-## Requests to the emitter (`pkg.emit.request`), each for an instance of its
-## own, all at once: for each the bodies it holds, by number, and the part of
-## it that is written here, a blob apiece. The answers, a blob each.
 pub let EMIT: u8 = 4
-## One such request, whole, for this instance to answer; the questions that it
-## asks end in [`INNER`].
 pub let REQUEST: u8 = 5
-## The answer to it, for the compiler to have the units' bytes.
 pub let KEEP: u8 = 6
-pub let INNER: u8 = 7
-## A question of the job itself (`pkg.program.asker`).
-pub let ASKED: u8 = 8
-## What the store has under each key that the question lists, of what an earlier
-## link of the program made of a unit (`pkg.wasm_opt.kept`): a blob apiece,
-## empty for none. The answer joins the units' bytes.
 pub let MADE: u8 = 9
-## Such entries to store: for each its key and a blob.
 pub let KEEP_MADE: u8 = 10
 
-## The units' bytes are the answers to `GET`, `EMIT` and `MADE` and what `KEEP` gave,
-## one after another in the order of the questions. `question` is as it was
-## after the answer.
+## The units' bytes are the answers to `GET`, `EMIT` and `MADE` and what `KEEP`
+## gave, one after another in the order of the questions. `question` is as it
+## was after the answer.
 pub trait Host:
     fn ask(&mut self, kind: u8, question: &mut List[u8]) -> List[u8]
 
-## The compiler, through the stage's host trait.
-pub struct Outside:
-    pub compiler: *mut dyn Compiler
+struct UnitPiece:
+    start: usize
+    blob_id: u32
+    blob_off: usize
+    len: usize
 
-impl Host for Outside:
+## Link-stage host & persistent worker crew over `DriverHost`.
+pub struct DriverLinkHost:
+    host: DriverHost
+    chunk_id: u32
+    stores: bool
+    pool_cap: usize
+    keep_blobs: bool
+    link_settings: List[u8]
+    file_blob_id: u32
+    bodies: List[u32]
+    pub body_read: List[bool]
+    pub link_bodies: u32 = 0
+    pieces: List[UnitPiece] = []
+    stream_len: usize = 0
+    owned_blobs: List[u32] = []
+    pool_workers: usize = 0
+    local_workers: List[Worker] = []
+
+fn load_chunk_host(compiler: *mut dyn Compiler, chunk_id: u32) -> DriverLinkHost?:
+    host := DriverHost { compiler }
+    meta := host.kv_get(NS_LINK_CHUNK, chunk_id)?
+    let mut c = cursor_of(&meta)
+    stores := c.u8(&meta) != 0
+    needs_crew := c.u8(&meta) != 0
+    pool_cap := usize(c.u32(&meta))
+    link_settings := c.blob(&meta)
+    file_blob_id := c.u32(&meta)
+    b_count := c.count(&meta)
+    bodies := [for _ in 0..b_count => c.u32(&meta)]
+    # Skip `instances` (read by `BackHost::handle_e_callees`).
+    i_count := c.count(&meta)
+    c.skip(i_count * 4)
+    if !c.ok():
+        return .None
+    .Some(
+        DriverLinkHost {
+            host,
+            chunk_id,
+            stores,
+            pool_cap,
+            keep_blobs: needs_crew,
+            link_settings,
+            file_blob_id,
+            bodies,
+            body_read: List::filled(b_count, false),
+        },
+    )
+
+impl DriverLinkHost:
+    # O(log P) lookup mapping a `(from, len)` range in `Units.bytes` to its
+    # backing `(blob_id, blob_off)` in `BlobArena`.
+    fn find_piece(&self, from: usize, len: usize) -> (u32, usize)?:
+        if len == 0:
+            return .Some((0, 0))
+        let mut lo: usize = 0
+        let mut hi: usize = self.pieces.len()
+        while lo < hi:
+            mid := lo + (hi - lo) / 2
+            if self.pieces[mid].start <= from:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo == 0:
+            return .None
+        p := &self.pieces[lo - 1]
+        at := from - p.start
+        if at + len > p.len:
+            return .None
+        .Some((p.blob_id, p.blob_off + at))
+
+    fn push_piece(&mut self, start: usize, blob_id: u32, blob_off: usize, len: usize) -> void:
+        if blob_id != 0 && len > 0:
+            self.pieces.push(UnitPiece { start, blob_id, blob_off, len })
+            self.owned_blobs.push(blob_id)
+
+    ## Frees `file_blob_id` once `prepared()` has finished emitting units.
+    pub fn release_file(&mut self) -> void:
+        if self.file_blob_id != 0:
+            self.host.blob_free(&[self.file_blob_id])
+            self.file_blob_id = 0
+
+    ## Shuts down any active persistent worker pool and frees all temporary
+    ## chunk blobs from `BlobArena`.
+    pub fn finish(&mut self) -> void:
+        if self.pool_workers > 0:
+            self.host.pool_end()
+            self.pool_workers = 0
+        self.release_file()
+        if !self.owned_blobs.is_empty():
+            self.host.blob_free(&self.owned_blobs)
+            self.owned_blobs = []
+            self.pieces = []
+
+    fn read_keys(bytes: &List[u8]) -> List[Hash128]:
+        n := bytes.len() / 16
+        let mut c = cursor_of(bytes)
+        [for _ in 0..n => c.hash(bytes)]
+
+    fn handle_get(&mut self, question: &List[u8]) -> List[u8]:
+        keys := Self::read_keys(question)
+        if keys.is_empty():
+            return []
+        if !self.keep_blobs:
+            hits := self.host.cache_get_batch_inline(
+                KIND_UNIT,
+                &keys,
+                owe=false,
+                parallel=true,
+                count=true,
+            )
+            let mut cap = keys.len()
+            for entry in &hits:
+                match entry:
+                    .Some(secs) if secs.len() == 4 =>
+                        for s in secs:
+                            cap += 4 + s.len()
+                    _ => pass
+            let mut w = writer()
+            w.bytes.reserve(cap)
+            for entry in hits:
+                match entry:
+                    .Some(secs) if secs.len() == 4 =>
+                        w.u8(1)
+                        for s in secs:
+                            w.take_blob(s)
+                    _ => w.u8(0)
+            self.stream_len += w.bytes.len()
+            return w.bytes
+
+        # Parallel mode (`pool_cap > 1`): keep section 2 (`unit`) in `BlobArena`
+        # for zero-copy `Crew` hole splicing while returning sections 0, 1, 3 inline.
+        raw := self.host.cache_get_masked(
+            KIND_UNIT,
+            &keys,
+            inline_mask=u16(0b1011),
+            parallel=true,
+            count=true,
+        )
+        let mut c = cursor_of(&raw)
+        # Per key: `None` on miss, or `(s0_span, s1_span, unit_blob_id, unit_len, s3_span)`.
+        let mut rows: List[
+            ((usize, usize), (usize, usize), u32, usize, (usize, usize))?,
+        ] = List::with_capacity(keys.len())
+        let mut unit_ids: List[u32] = []
+        let mut bad_blobs: List[u32] = []
+        let mut total_bytes = keys.len()
+        for _ in 0..keys.len():
+            if c.at_end() || c.u8(&raw) == 0:
+                rows.push(.None)
+                continue
+            sc := c.count(&raw)
+            if sc != 4:
+                for i in 0..sc:
+                    if i < 16 && ((u16(0b1011) >> u16(i)) & 1) != 0:
+                        c.skip_blob(&raw)
+                    else:
+                        bid := c.u32(&raw)
+                        _ := c.u32(&raw)
+                        if bid != 0:
+                            bad_blobs.push(bid)
+                rows.push(.None)
+                continue
+            s0 := c.blob_span(&raw)
+            s1 := c.blob_span(&raw)
+            u_bid := c.u32(&raw)
+            u_len := usize(c.u32(&raw))
+            s3 := c.blob_span(&raw)
+            unit_ids.push(u_bid)
+            total_bytes += 16 + s0._1 + s1._1 + u_len + s3._1
+            rows.push(.Some((s0, s1, u_bid, u_len, s3)))
+        if !bad_blobs.is_empty():
+            self.host.blob_free(&bad_blobs)
+        unit_bytes := self.host.blob_get_batch(&unit_ids)
+        let mut uc = cursor_of(&unit_bytes)
+        let mut w = writer()
+        w.bytes.reserve(total_bytes)
+        for row in rows:
+            match row:
+                .None => w.u8(0)
+                .Some((s0, s1, u_bid, u_len, s3)) =>
+                    let (u_at, u_got_len) = uc.blob_span(&unit_bytes)
+                    w.u8(1)
+                    w.len(s0._1)
+                    w.raw_span(&raw, s0._0, s0._0 + s0._1)
+                    w.len(s1._1)
+                    w.raw_span(&raw, s1._0, s1._0 + s1._1)
+                    u_stream_start := self.stream_len + w.bytes.len() + 4
+                    w.len(u_got_len)
+                    w.raw_span(&unit_bytes, u_at, u_at + u_got_len)
+                    self.push_piece(u_stream_start, u_bid, 0, u_len)
+                    w.len(s3._1)
+                    w.raw_span(&raw, s3._0, s3._0 + s3._1)
+        self.stream_len += w.bytes.len()
+        w.bytes
+
+    fn handle_made(&mut self, question: &List[u8]) -> List[u8]:
+        keys := Self::read_keys(question)
+        if keys.is_empty():
+            return []
+        if !self.keep_blobs:
+            hits := self.host.cache_get_batch_inline(
+                KIND_LINKED,
+                &keys,
+                owe=false,
+                parallel=true,
+                count=true,
+            )
+            let mut w = writer()
+            for entry in hits:
+                match entry:
+                    .Some(secs) if !secs.is_empty() => w.blob(&secs[0])
+                    _ => w.len(0)
+            self.stream_len += w.bytes.len()
+            return w.bytes
+
+        raw := self.host.cache_get_masked(
+            KIND_LINKED,
+            &keys,
+            inline_mask=0u16,
+            parallel=true,
+            count=true,
+        )
+        let mut c = cursor_of(&raw)
+        let mut ids: List[(u32, usize)] = List::with_capacity(keys.len())
+        let mut extra_blobs: List[u32] = []
+        for _ in 0..keys.len():
+            if c.at_end() || c.u8(&raw) == 0:
+                ids.push((0, 0))
+                continue
+            sc := c.count(&raw)
+            if sc == 0:
+                ids.push((0, 0))
+                continue
+            bid := c.u32(&raw)
+            blen := usize(c.u32(&raw))
+            for _ in 1..sc:
+                eb := c.u32(&raw)
+                _ := c.u32(&raw)
+                if eb != 0:
+                    extra_blobs.push(eb)
+            ids.push((bid, blen))
+        if !extra_blobs.is_empty():
+            self.host.blob_free(&extra_blobs)
+        # `blob_get_batch` returns `[len, bytes]*` directly (exact `MADE` wire format).
+        blob_ids := [for (id, _) in &ids => id]
+        reply := self.host.blob_get_batch(&blob_ids)
+        let mut pos: usize = 0
+        for (bid, blen) in ids:
+            self.push_piece(self.stream_len + pos + 4, bid, 0, blen)
+            pos += 4 + blen
+        self.stream_len += reply.len()
+        reply
+
+    fn handle_put(&mut self, question: &List[u8]) -> List[u8]:
+        let mut c = cursor_of(question)
+        count := c.count(question)
+        if count == 0:
+            return []
+        let mut body = writer()
+        body.len(count)
+        for _ in 0..count:
+            key := c.hash(question)
+            insts := c.blob_span(question)
+            types := c.blob_span(question)
+            from := usize(c.u32(question))
+            ulen := usize(c.u32(question))
+            reads := c.blob_span(question)
+            body.hash(key)
+            body.u32(4)
+            body.u8(MIXED_INLINE)
+            body.len(insts._1)
+            body.raw_span(question, insts._0, insts._0 + insts._1)
+            body.u8(MIXED_INLINE)
+            body.len(types._1)
+            body.raw_span(question, types._0, types._0 + types._1)
+            if ulen == 0:
+                body.u8(MIXED_INLINE)
+                body.u32(0)
+            else:
+                let .Some((bid, boff)) = self.find_piece(from, ulen) else:
+                    self.host.abort("Link", "a stored unit slice was not found in BlobArena")
+                    return []
+                body.u8(MIXED_SLICE)
+                body.u32(bid)
+                body.len(boff)
+                body.len(ulen)
+            body.u8(MIXED_INLINE)
+            body.len(reads._1)
+            body.raw_span(question, reads._0, reads._0 + reads._1)
+        if !c.ok() || !c.at_end():
+            self.host.abort("Link", "a malformed unit store request")
+            return []
+        self.host.cache_put_batch(KIND_UNIT, PUT_MIXED, &body.bytes)
+        # When `Crew` (`wasm_opt::parts`) will not run, release all emitted/kept
+        # unit blobs immediately before `tabled()` and `link()` allocate.
+        if !self.keep_blobs && !self.owned_blobs.is_empty():
+            self.host.blob_free(&self.owned_blobs)
+            self.owned_blobs = []
+            self.pieces = []
+        []
+
+    fn handle_keep_made(&mut self, question: &List[u8]) -> List[u8]:
+        let mut c = cursor_of(question)
+        let mut count: usize = 0
+        while c.ok() && !c.at_end():
+            _ := c.hash(question)
+            c.skip_blob(question)
+            count += 1
+        if !c.ok() || count == 0:
+            return []
+        let mut c2 = cursor_of(question)
+        let mut body = writer()
+        body.len(count)
+        for _ in 0..count:
+            key := c2.hash(question)
+            span := c2.blob_span(question)
+            body.hash(key)
+            body.u32(1)
+            body.len(span._1)
+            body.raw_span(question, span._0, span._0 + span._1)
+        self.host.cache_put_batch(KIND_LINKED, PUT_INLINE, &body.bytes)
+        []
+
+    fn handle_emit(&mut self, question: &List[u8]) -> List[u8]:
+        let mut c = cursor_of(question)
+        let mut asked: List[((usize, usize), (usize, usize))] = []
+        while c.ok() && !c.at_end():
+            bodies_span := c.blob_span(question)
+            rest_span := c.blob_span(question)
+            asked.push((bodies_span, rest_span))
+        if !c.ok() || asked.is_empty():
+            return []
+        let mut specs = writer()
+        specs.len(asked.len())
+        for (b_span, r_span) in &asked:
+            nb := b_span._1 / 4
+            self.link_bodies += u32(nb)
+            let mut base = writer()
+            base.u32(LINK_REQUEST_VERSION)
+            base.blob(&self.link_settings)
+            base.u32(0)
+            base.len(nb)
+            let mut holes: List[(u32, u32, u32, u32)] = List::with_capacity(nb + 1)
+            for j in 0..nb:
+                bidx := usize(u32_at(question, b_span._0 + j * 4))
+                if bidx >= self.bodies.len():
+                    self.host.abort("Link", "out-of-range body index in emit request")
+                    return []
+                self.body_read[bidx] = true
+                holes.push((u32(base.bytes.len()), self.bodies[bidx], 0u32, READ_LEN_PREFIXED))
+            base.raw_span(question, r_span._0, r_span._0 + r_span._1)
+            holes.push((u32(base.bytes.len()), self.file_blob_id, 0u32, READ_LEN_PREFIXED))
+            base.u32(self.chunk_id)
+            base.u8(CODE_UNITS)
+            specs.u8(JOB_HOLES)
+            specs.take_blob(base.bytes)
+            specs.len(holes.len())
+            for (at, bid, off, len) in holes:
+                specs.u32(at)
+                specs.u32(bid)
+                specs.u32(off)
+                specs.u32(len)
+        if !self.stores && !self.keep_blobs:
+            let .Some(reply) = self.host.par_map_specs_bytes(SLOT_CODE, false, &specs.bytes) else:
+                return []
+            if self.pool_cap > 1:
+                self.host.stage_end(SLOT_CODE)
+            self.stream_len += reply.len()
+            return reply
+        let .Some(ans_blobs) = self.host.par_map_specs_blobs(SLOT_CODE, false, &specs.bytes) else:
+            return []
+        specs.bytes = []
+        if self.pool_cap > 1:
+            self.host.stage_end(SLOT_CODE)
+        let mut total: usize = 0
+        for (_, blen) in &ans_blobs:
+            total += 4 + blen
+        let mut reply = writer()
+        reply.bytes.reserve(total)
+        for (bid, blen) in ans_blobs:
+            part := self.host.blob_get_batch(&[bid])
+            self.push_piece(self.stream_len + reply.bytes.len() + 4, bid, 0, blen)
+            reply.raw(&part)
+        self.stream_len += reply.bytes.len()
+        reply.bytes
+
+    fn handle_request(&mut self, question: &List[u8]) -> List[u8]:
+        let mut c = cursor_of(question)
+        b_span := c.blob_span(question)
+        r_span := c.blob_span(question)
+        if !c.ok() || !c.at_end():
+            self.host.abort("Link", "a malformed single emitter request")
+            return []
+        nb := b_span._1 / 4
+        self.link_bodies += u32(nb)
+        let mut head = writer()
+        head.u32(LINK_REQUEST_VERSION)
+        head.blob(&self.link_settings)
+        head.u32(0)
+        head.len(nb)
+        let mut g = writer()
+        g.u8(OP_BLOB_GATHER)
+        g.u8(GATHER_BYTES)
+        g.u8(0)
+        g.len(nb + 3)
+        g.u8(PIECE_INLINE)
+        g.take_blob(head.bytes)
+        for j in 0..nb:
+            bidx := usize(u32_at(question, b_span._0 + j * 4))
+            if bidx >= self.bodies.len():
+                self.host.abort("Link", "out-of-range body index in single emit request")
+                return []
+            self.body_read[bidx] = true
+            g.u8(PIECE_LEN_BLOB)
+            g.u32(self.bodies[bidx])
+        g.u8(PIECE_INLINE)
+        g.len(r_span._1)
+        g.raw_span(question, r_span._0, r_span._0 + r_span._1)
+        g.u8(PIECE_LEN_BLOB)
+        g.u32(self.file_blob_id)
+        self.host.call(&g.bytes)
+
+    fn handle_keep(&mut self, question: &List[u8]) -> List[u8]:
+        if (self.stores || self.keep_blobs) && !question.is_empty():
+            bid := self.host.blob_put(question)
+            self.push_piece(self.stream_len, bid, 0, question.len())
+        self.stream_len += question.len()
+        []
+
+impl Host for DriverLinkHost:
     fn ask(&mut self, kind: u8, question: &mut List[u8]) -> List[u8]:
-        question.push(kind)
-        let mut into = List::filled(self.compiler.ask(question), u8(0))
-        _ := question.pop()
-        self.compiler.answer(&mut into)
-        into
+        if kind == GET:
+            return self.handle_get(question)
+        if kind == PUT:
+            return self.handle_put(question)
+        if kind == MADE:
+            return self.handle_made(question)
+        if kind == KEEP_MADE:
+            return self.handle_keep_made(question)
+        if kind == EMIT:
+            return self.handle_emit(question)
+        if kind == REQUEST:
+            return self.handle_request(question)
+        if kind == KEEP:
+            return self.handle_keep(question)
+        self.host.abort("Link", "unknown link host request opcode $kind")
+        []
 
-impl Crew for Outside:
+impl Crew for DriverLinkHost:
     fn run(&mut self, jobs: List[u8]) -> List[u8]:
-        let mut jobs = jobs
-        self.ask(PARTS, &mut jobs)
+        if !optimizes():
+            return []
+        if jobs.is_empty():
+            self.finish()
+            return []
+        let mut c = cursor_of(&jobs)
+        n := c.count(&jobs)
+        if n == 0:
+            return []
+        let mut parsed: List[((usize, usize), List[(u32, u32, u32)])] = List::with_capacity(n)
+        for _ in 0..n:
+            b_span := c.blob_span(&jobs)
+            hc := c.count(&jobs)
+            let mut holes: List[(u32, u32, u32)] = List::with_capacity(hc)
+            for _ in 0..hc:
+                holes.push((c.u32(&jobs), c.u32(&jobs), c.u32(&jobs)))
+            parsed.push((b_span, holes))
+        if !c.ok():
+            self.host.abort("Link", "malformed crew jobs")
+            return []
+        if self.pool_workers == 0 && n > 1 && self.pool_cap > 1:
+            self.pool_workers = self.host.pool_start(n, SLOT_CODE)
+        pooled := if self.pool_workers < n: self.pool_workers else: n
+        for k in 0..pooled:
+            let (b_span, holes) = &parsed[k]
+            let mut base = writer()
+            base.bytes.reserve(b_span._1 + 1)
+            base.raw_span(&jobs, b_span._0, b_span._0 + b_span._1)
+            base.u8(CODE_PART)
+            if holes.is_empty():
+                self.host.pool_send(k, k, "LinkPart", "Link part", &base.bytes)
+            else:
+                let mut blob_holes: List[(u32, u32, u32, u32)] = List::with_capacity(holes.len())
+                for (at, from, len) in holes:
+                    let .Some((bid, boff)) = self.find_piece(usize(from), usize(len)) else:
+                        self.host.abort("Link", "out-of-range crew hole")
+                        return []
+                    blob_holes.push((at, bid, u32(boff), len))
+                self.host.pool_send_holes(k, k, "LinkPart", "Link part", &base.bytes, &blob_holes)
+
+        let mut answers: List[List[u8]] = [for _ in 0..n => []]
+        # Fallback if OS thread spawn returned fewer workers than `n`.
+        if pooled < n:
+            while self.local_workers.len() < n - pooled:
+                self.local_workers.push(new_worker())
+            for k in pooled..n:
+                let (b_span, holes) = &parsed[k]
+                payload := if holes.is_empty():
+                    byte_slice(&jobs, b_span._0, b_span._0 + b_span._1)
+                else:
+                    let mut slices: List[(u32, usize, usize)] = List::with_capacity(holes.len())
+                    for (_, from, len) in holes:
+                        let .Some((bid, boff)) = self.find_piece(usize(from), usize(len)) else:
+                            self.host.abort("Link", "out-of-range crew hole")
+                            return []
+                        slices.push((bid, boff, usize(len)))
+                    raw := self.host.blob_read_slices(&slices)
+                    let mut spliced = writer()
+                    spliced.bytes.reserve(b_span._1 + raw.len())
+                    let mut done: usize = 0
+                    let mut rpos: usize = 0
+                    for (at, _, len) in holes:
+                        at_u := usize(at)
+                        l_u := usize(len)
+                        spliced.raw_span(&jobs, b_span._0 + done, b_span._0 + at_u)
+                        spliced.raw_span(&raw, rpos, rpos + l_u)
+                        done = at_u
+                        rpos += l_u
+                    spliced.raw_span(&jobs, b_span._0 + done, b_span._0 + b_span._1)
+                    spliced.bytes
+                answers[k] = self.local_workers[k - pooled].run(payload)
+
+        let mut remaining = pooled
+        while remaining > 0:
+            let mut wr = reader(self.host.pool_wait())
+            if wr.at_end():
+                break
+            while !wr.at_end():
+                k := usize(wr.u32())
+                ans := wr.blob()
+                if k < answers.len():
+                    answers[k] = ans
+                remaining -= 1
+
+        let mut total: usize = 0
+        for a in &answers:
+            total += a.len()
+        let mut out = writer()
+        out.bytes.reserve(total)
+        for a in answers:
+            out.append(a)
+        out.bytes
+
+## Links one chunk in `code_stage` / `page_stage`, writing link metadata to
+## `NS_LINK_RESULT[chunk_id]` and returning the finished Wasm bytes directly
+## (zero-copy into `BlobArena` via `RESULT_BLOBS`).
+pub fn link_chunk(compiler: *mut dyn Compiler, chunk_id: u32, job: List[u8]) -> List[u8]:
+    host := DriverHost { compiler }
+    let .Some(loaded) = load_chunk_host(compiler, chunk_id) else:
+        let mut err = writer()
+        err.u8(0)
+        err.u8(1)
+        err.str("")
+        err.u32(0xFFFF_FFFF)
+        err.str("the `code` stage failed: missing chunk metadata")
+        host.kv_put(NS_LINK_RESULT, chunk_id, &err.bytes)
+        return []
+    pool_cap := loaded.pool_cap
+    link_host := box(loaded)
+    asker := box(ProgramHost { compiler, link_chunk: chunk_id })
+    let (
+        wasm,
+        mut meta,
+        origins_bytes,
+    ) = answer_split(job, link_host, asker, asker, link_host, pool_cap, fn():
+        let mut lh = link_host
+        lh.release_file()
+    )
+    if !meta.is_empty() && meta[0] == 1:
+        origins_blob := if origins_bytes.is_empty(): 0u32 else: host.blob_put(&origins_bytes)
+        let mut tail = writer()
+        tail.u32(origins_blob)
+        let mut decoded: List[u32] = []
+        for (i, hit) in link_host.body_read.iter().enumerate():
+            if *hit:
+                decoded.push(u32(i))
+        tail.len(decoded.len())
+        tail.words(&decoded)
+        tail.u32(link_host.link_bodies)
+        meta.append(&mut tail.bytes)
+    let mut lh = link_host
+    lh.finish()
+    host.kv_put(NS_LINK_RESULT, chunk_id, &meta)
+    wasm

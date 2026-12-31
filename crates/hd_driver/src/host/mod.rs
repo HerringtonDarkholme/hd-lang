@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use hd_base::wire::Reader;
+use hd_base::wire::{Reader, Writer};
 use hd_base::work::{Counter, add};
 use hd_base::{Hash128, NotImplemented, Stage};
 use hd_project::{SourceEntry, SourceSet};
@@ -33,14 +33,18 @@ use kv::{ClaimGuard, KvBoard};
 use pool::{PoolBoard, PoolGuard};
 use sources::SourceState;
 
-use crate::{Counters, Host, Texts, lock, selfhost};
+use crate::{Counters, Host, Texts, lock, selfhost, u32_of};
+
+/// Maximum synchronous cross-stage coordinator nesting depth (`OP_STAGE_CALL`
+/// and `OP_PAR_MAP(PAR_COORD)`).
+pub(crate) const MAX_STAGE_DEPTH: u8 = 3;
 
 #[cfg(feature = "testing")]
 mod call_spy {
     use std::cell::RefCell;
 
     thread_local! {
-        static COUNTS: RefCell<Option<[usize; 32]>> = const { RefCell::new(None) };
+        static COUNTS: RefCell<Option<[usize; 256]>> = const { RefCell::new(None) };
     }
 
     pub(super) fn note(opcode: u8) {
@@ -54,18 +58,18 @@ mod call_spy {
     }
 
     /// Runs `f` while counting `DriverHost` requests served on this thread by
-    /// opcode (`0..32`), returning `(result, counts)`.
-    pub fn with_host_call_counts<R>(f: impl FnOnce() -> R) -> (R, [usize; 32]) {
-        struct Reset(Option<[usize; 32]>);
+    /// opcode (`0..256`), returning `(result, counts)`.
+    pub fn with_host_call_counts<R>(f: impl FnOnce() -> R) -> (R, [usize; 256]) {
+        struct Reset(Option<[usize; 256]>);
         impl Drop for Reset {
             fn drop(&mut self) {
                 COUNTS.with(|c| *c.borrow_mut() = self.0.take());
             }
         }
-        let prev = COUNTS.with(|c| c.borrow_mut().replace([0; 32]));
+        let prev = COUNTS.with(|c| c.borrow_mut().replace([0; 256]));
         let _reset = Reset(prev);
         let res = f();
-        let counts = COUNTS.with(|c| c.borrow().unwrap_or([0; 32]));
+        let counts = COUNTS.with(|c| c.borrow().unwrap_or([0; 256]));
         (res, counts)
     }
 }
@@ -137,6 +141,11 @@ host_protocol_ops! {
         OP_HKV_GET = 29,
         OP_HKV_PUT = 30,
         OP_KV_SLOT = 31,
+        // Stage-slot lifecycle and synchronous cross-stage calls (`>= 0x80`,
+        // disjoint from ASCII text commands `0x20..=0x7F`).
+        OP_STAGE_CONFIG = 128,
+        OP_STAGE_CALL = 129,
+        OP_STAGE_END = 130,
         // `OP_BLOB_GATHER` output modes and piece tags.
         GATHER_BYTES = 0,
         GATHER_BLOB = 1,
@@ -160,6 +169,9 @@ host_protocol_ops! {
         PUT_KEEP_BLOBS = 4,
         PUT_BATCH = 8,
         PUT_MIXED = 16,
+        MIXED_INLINE = 0,
+        MIXED_BLOB = 1,
+        MIXED_SLICE = 2,
         // `OP_KV_SLOT` sub-opcodes.
         SLOT_PUSH = 0,
         SLOT_GET = 1,
@@ -179,6 +191,14 @@ host_protocol_ops! {
         RT_TASK_END = 2,
         RT_ABORT = 3,
         RT_CACHE_COUNT = 4,
+        // `JobSpec` payload encodings for `OP_STAGE_CALL`, `OP_PAR_MAP`, and `OP_POOL_SEND`.
+        JOB_RAW = 0,
+        JOB_BLOB = 1,
+        JOB_HOLES = 2,
+        // Output and coordinator flags for `OP_STAGE_CALL` and `OP_PAR_MAP`.
+        RESULT_BYTES = 0,
+        RESULT_BLOBS = 1,
+        PAR_COORD = 2,
     }
     u32 {
         READ_ALL = u32::MAX,
@@ -215,11 +235,22 @@ impl JobCtx<'_> {
     }
 }
 
-/// Lifetime-free host resources kept on `Run` for lazy post-front calls.
+/// Factory creating a stage session for an opaque `slot: u8` when configured
+/// via `OP_STAGE_CONFIG`.
+pub(crate) type SlotFactory = Arc<dyn Fn(&[u8], usize) -> selfhost::Session + Send + Sync>;
+
+#[derive(Default)]
+struct StageSlot {
+    factory: Option<SlotFactory>,
+    session: Option<Arc<selfhost::Session>>,
+}
+
+/// Lifetime-free host resources kept on `Run` for lazy post-run calls.
 /// `text_blobs` is allocated once per run in `OP_SRC_BIND` and reused across
-/// all post-front jobs so `post_job` never allocates per module.
+/// all post-run jobs so `post_job` never allocates per module.
 pub(crate) struct HostKeep {
-    pub(crate) stages: selfhost::Session,
+    threads: usize,
+    slots: RwLock<Vec<StageSlot>>,
     pub(crate) blobs: Arc<BlobArena>,
     pub(crate) kv: KvBoard,
     pub(crate) text_blobs: OnceLock<Box<[OnceLock<u32>]>>,
@@ -229,25 +260,93 @@ impl HostKeep {
     pub(crate) fn new(threads: usize) -> Self {
         Self::with_blobs(
             selfhost::Session::holding(threads),
+            threads,
             Arc::new(BlobArena::default()),
         )
     }
 
-    pub(crate) fn with_blobs(stages: selfhost::Session, blobs: Arc<BlobArena>) -> Self {
+    pub(crate) fn with_blobs(
+        stages: selfhost::Session,
+        threads: usize,
+        blobs: Arc<BlobArena>,
+    ) -> Self {
         Self {
-            stages,
+            threads: threads.max(1),
+            slots: RwLock::new(vec![StageSlot {
+                factory: None,
+                session: Some(Arc::new(stages)),
+            }]),
             blobs,
             kv: KvBoard::default(),
             text_blobs: OnceLock::new(),
         }
     }
 
+    /// Registers an opaque stage-slot factory (unconfigured until
+    /// `OP_STAGE_CONFIG` runs).
+    pub(crate) fn register_slot(&self, slot: u8, factory: SlotFactory) {
+        let idx = usize::from(slot);
+        let mut g = wlock(&self.slots);
+        if g.len() <= idx {
+            g.resize_with(idx + 1, StageSlot::default);
+        }
+        g[idx].factory = Some(factory);
+    }
+
+    /// Configures `slot` with `init_bytes`, running its factory and dropping
+    /// any previous session outside the slots lock.
+    pub(crate) fn configure_slot(&self, slot: u8, init_bytes: &[u8]) -> Result<(), String> {
+        let idx = usize::from(slot);
+        let factory = rlock(&self.slots)
+            .get(idx)
+            .and_then(|s| s.factory.as_ref())
+            .cloned()
+            .ok_or_else(|| format!("stage slot {slot} is not available"))?;
+        let next = Arc::new(factory(init_bytes, self.threads));
+        let prev = {
+            let mut g = wlock(&self.slots);
+            g[idx].session.replace(next)
+        };
+        if let Some(old) = prev {
+            old.end();
+        }
+        Ok(())
+    }
+
+    /// Returns the configured stage session for `slot`, releasing the read
+    /// lock immediately.
+    pub(crate) fn slot_session(&self, slot: u8) -> Result<Arc<selfhost::Session>, String> {
+        rlock(&self.slots)
+            .get(usize::from(slot))
+            .and_then(|s| s.session.as_ref())
+            .cloned()
+            .ok_or_else(|| format!("stage slot {slot} is not configured"))
+    }
+
+    /// Drops idle instances of `slot` outside the slots lock.
+    pub(crate) fn end_slot(&self, slot: u8) {
+        let session = rlock(&self.slots)
+            .get(usize::from(slot))
+            .and_then(|s| s.session.as_ref())
+            .cloned();
+        if let Some(s) = session {
+            s.end();
+        }
+    }
+
     pub(crate) fn end_stages(&self) {
-        self.stages.end();
+        let all: Vec<Arc<selfhost::Session>> = rlock(&self.slots)
+            .iter()
+            .filter_map(|s| s.session.clone())
+            .collect();
+        for s in all {
+            s.end();
+        }
     }
 
     pub(crate) fn ended_by(&self, e: &NotImplemented) -> Option<bool> {
-        self.stages.ended_by(e)
+        let s = self.slot_session(0).ok()?;
+        s.ended_by(e)
     }
 
     /// Runs one post-coordinator stage job against this `HostKeep`'s blobs,
@@ -266,6 +365,9 @@ impl HostKeep {
             &mut dyn FnMut(&[u8]) -> Vec<u8>,
         ) -> Result<R, NotImplemented>,
     ) -> Result<R, NotImplemented> {
+        let session = self.slot_session(0).map_err(|why| {
+            NotImplemented::bug(stage_of(""), format!("the {stage_label} stage: {why}"))
+        })?;
         let driver = DriverHost::with_sources(
             host,
             toolchain,
@@ -275,7 +377,7 @@ impl HostKeep {
             stage_of,
             ext,
         );
-        let (mut inst, mut job) = (self.stages.hold()?, JobCtx::default());
+        let (mut inst, mut job) = (session.hold()?, JobCtx::default());
         let ran = f(&mut inst, &mut |req| {
             driver.serve_or_abort(None, &mut job, req)
         });
@@ -283,7 +385,7 @@ impl HostKeep {
     }
 }
 
-/// Coordinator-only context active while the coordinator instance is running.
+/// Coordinator-only context active while a coordinator instance is running.
 pub(crate) struct CoordCtx<'s, 'a, 'scope> {
     pool: RefCell<PoolGuard<'s, 'a, 'scope>>,
     #[cfg(feature = "threads")]
@@ -291,6 +393,7 @@ pub(crate) struct CoordCtx<'s, 'a, 'scope> {
     #[cfg(not(feature = "threads"))]
     scope: Option<&'scope ()>,
     own: RefCell<Option<JobCtx<'a>>>,
+    pub(crate) depth: u8,
 }
 
 /// Unified per-run host serving coordinator, parallel workers, and post-front
@@ -423,27 +526,47 @@ impl<'a> DriverHost<'a> {
         ans.filter(|_| !self.should_stop())
     }
 
-    /// Runs `start` on a coordinator stage instance inside a thread scope so
-    /// `OP_POOL_START` can safely spawn borrowed worker threads with zero `unsafe`.
+    /// Runs `start` on slot 0's coordinator stage instance inside a thread scope
+    /// so `OP_POOL_START` can safely spawn borrowed worker threads with zero `unsafe`.
     pub(crate) fn run_coordinator(&self, start: Vec<u8>) -> Result<Vec<u8>, NotImplemented> {
-        let coord_session = self.keep.stages.single();
+        let session = self.keep.slot_session(0).map_err(|why| {
+            let stage = (self.stage_of)("");
+            NotImplemented::bug(stage, format!("the {} stage: {why}", self.stage_label))
+        })?;
+        self.run_coord_nested(&session, 0, true, start)
+    }
+
+    /// Runs `start` in a nested coordinator frame at `depth` against a fresh
+    /// single-instance session derived from `session`.
+    pub(crate) fn run_coord_nested(
+        &self,
+        session: &selfhost::Session,
+        depth: u8,
+        allow_pool: bool,
+        start: Vec<u8>,
+    ) -> Result<Vec<u8>, NotImplemented> {
+        let coord_session = session.single();
         #[cfg(feature = "threads")]
-        let res = if self.host.executor.threads() > 1 {
+        let res = if allow_pool && self.host.executor.threads() > 1 {
             std::thread::scope(|scope| {
                 let coord = CoordCtx {
                     pool: RefCell::new(PoolGuard::new(self)),
                     scope: Some(scope),
                     own: RefCell::new(None),
+                    depth,
                 };
                 let res = self.run_coord_in(&coord_session, start, &coord);
                 coord.pool.into_inner().finish();
                 res
             })
         } else {
-            self.run_coord_serial(&coord_session, start)
+            self.run_coord_serial(&coord_session, depth, start)
         };
         #[cfg(not(feature = "threads"))]
-        let res = self.run_coord_serial(&coord_session, start);
+        let res = {
+            let _ = allow_pool;
+            self.run_coord_serial(&coord_session, depth, start)
+        };
         coord_session.end();
         res
     }
@@ -451,12 +574,14 @@ impl<'a> DriverHost<'a> {
     fn run_coord_serial(
         &self,
         stages: &selfhost::Session,
+        depth: u8,
         start: Vec<u8>,
     ) -> Result<Vec<u8>, NotImplemented> {
         let coord = CoordCtx {
             pool: RefCell::new(PoolGuard::new(self)),
             scope: None,
             own: RefCell::new(None),
+            depth,
         };
         self.run_coord_in(stages, start, &coord)
     }
@@ -606,8 +731,8 @@ impl<'a> DriverHost<'a> {
             }),
             op::OP_SRC_STATUS => Err("a malformed OP_SRC_STATUS request".to_owned()),
             op::OP_PAR_MAP => {
-                let _ = coord.ok_or_else(need_coord)?;
-                pool::op_par_map(self, &mut r)
+                let co = coord.ok_or_else(need_coord)?;
+                pool::op_par_map(self, co, &mut r)
             }
             op::OP_POOL_START => {
                 let co = coord.ok_or_else(need_coord)?;
@@ -620,6 +745,28 @@ impl<'a> DriverHost<'a> {
                 .pool
                 .borrow_mut()
                 .op_end(&mut r),
+            op::OP_STAGE_CONFIG => {
+                let _ = coord.ok_or_else(need_coord)?;
+                let (slot, init_bytes) = (r.u8(), r.blob());
+                if !r.ok() || !r.at_end() {
+                    return Err("a malformed OP_STAGE_CONFIG request".to_owned());
+                }
+                self.keep.configure_slot(slot, init_bytes)?;
+                Ok(Vec::new())
+            }
+            op::OP_STAGE_END => {
+                let _ = coord.ok_or_else(need_coord)?;
+                let slot = r.u8();
+                if !r.ok() || !r.at_end() {
+                    return Err("a malformed OP_STAGE_END request".to_owned());
+                }
+                self.keep.end_slot(slot);
+                Ok(Vec::new())
+            }
+            op::OP_STAGE_CALL => {
+                let co = coord.ok_or_else(need_coord)?;
+                self.op_stage_call(co, &mut r)
+            }
             op::OP_RUNTIME => self.op_runtime(coord, &mut r),
             op::OP_EXT => self
                 .ext
@@ -629,6 +776,53 @@ impl<'a> DriverHost<'a> {
             ),
             other => Err(format!("an unknown host request opcode {other}")),
         }
+    }
+
+    fn op_stage_call(
+        &self,
+        coord: &CoordCtx<'_, 'a, '_>,
+        r: &mut Reader<'_>,
+    ) -> Result<Vec<u8>, String> {
+        let (slot, result_mode) = (r.u8(), r.u8());
+        if !matches!(result_mode, op::RESULT_BYTES | op::RESULT_BLOBS) {
+            return Err(format!(
+                "an unknown OP_STAGE_CALL result mode {result_mode}"
+            ));
+        }
+        let spec = pool::read_job_spec(r)?;
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_STAGE_CALL request".to_owned());
+        }
+        if coord.depth >= MAX_STAGE_DEPTH {
+            return Err(format!(
+                "OP_STAGE_CALL nesting depth limit ({MAX_STAGE_DEPTH}) exceeded"
+            ));
+        }
+        let session = self.keep.slot_session(slot)?;
+        let payload = spec.materialize(&self.keep.blobs)?;
+        let reply = match self.run_coord_nested(&session, coord.depth + 1, true, payload) {
+            Ok(bytes) => bytes,
+            Err(bug) => {
+                self.record_stop(bug.stage, bug);
+                return Ok(vec![0]);
+            }
+        };
+        if self.should_stop() {
+            return Ok(vec![0]);
+        }
+        if result_mode == op::RESULT_BLOBS {
+            let len = u32_of(reply.len());
+            let id = self.keep.blobs.push_owned(reply);
+            let mut w = Writer::default();
+            w.u8(1);
+            w.u32(id);
+            w.u32(len);
+            return Ok(w.bytes);
+        }
+        let mut out = Vec::with_capacity(1 + reply.len());
+        out.push(1);
+        out.extend_from_slice(&reply);
+        Ok(out)
     }
 
     fn op_runtime<'s>(
@@ -736,7 +930,7 @@ pub struct TestHost<'a> {
 impl<'a> TestHost<'a> {
     #[must_use]
     pub fn new(host: &'a Host<'a>) -> Self {
-        let keep = Arc::new(HostKeep::new(1));
+        let keep = Arc::new(HostKeep::new(host.executor.threads().max(1)));
         let driver = DriverHost::new(
             host,
             Hash128(1),
@@ -773,6 +967,45 @@ impl<'a> TestHost<'a> {
         self.driver.serve(None, &mut self.job, req)
     }
 
+    /// Serves one raw request inside a coordinator context at nesting depth `0`.
+    pub fn serve_coord(&mut self, req: &[u8]) -> Result<Vec<u8>, String> {
+        let coord = CoordCtx {
+            pool: RefCell::new(PoolGuard::new(&self.driver)),
+            scope: None,
+            own: RefCell::new(None),
+            depth: 0,
+        };
+        self.driver.serve(Some(&coord), &mut self.job, req)
+    }
+
+    /// Registers a custom test stage factory for `slot`.
+    pub fn register_slot(&self, slot: u8, make: selfhost::CustomStageMaker) {
+        self.driver.keep.register_slot(
+            slot,
+            Arc::new(move |init, threads| {
+                selfhost::Session::holding_custom(
+                    threads.max(1),
+                    Arc::from(init),
+                    Arc::clone(&make),
+                )
+            }),
+        );
+    }
+
+    /// Runs a full coordinator job on `slot` inside a real thread scope so
+    /// tests can exercise `OP_STAGE_CALL` nesting and `OP_POOL_*` end to end.
+    pub fn run_slot_coordinator(&self, slot: u8, start: Vec<u8>) -> Result<Vec<u8>, String> {
+        let session = self.driver.keep.slot_session(slot)?;
+        let res = self
+            .driver
+            .run_coord_nested(&session, 0, true, start)
+            .map_err(|e| e.what);
+        if let Some((_, bug)) = lock(&self.driver.stage_stop).take() {
+            return Err(bug.what);
+        }
+        res
+    }
+
     /// Drops the current `JobCtx` (releasing any unfinished `Owed` / `ClaimGuard`
     /// RAII guards) and replaces it with a fresh one.
     pub fn reset_job(&mut self) {
@@ -806,6 +1039,7 @@ pub(crate) fn probe_request<'a>(
         pool: RefCell::new(PoolGuard::new(&driver)),
         scope: None,
         own: RefCell::new(None),
+        depth: 0,
     };
     let mut job = JobCtx::default();
     let _ = driver.serve_or_abort(with_coord.then_some(&coord), &mut job, req);
