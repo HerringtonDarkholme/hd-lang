@@ -12,8 +12,8 @@
 ## map; only a writer, which changes the rows, does.
 use pkg.cache.key.{Key, key_order, kind_of}
 use pkg.hash.le.{u32_at, u64_at}
-use pkg.hash.xxh3.Hash128
-use pkg.hash.stable.{hash_order, stable}
+use pkg.hash.xxh3.{Hash128, hash_order}
+use pkg.hash.stable.stable
 use pkg.types.bytes_out.byte_slice
 use pkg.types.wire.{Writer, writer}
 use std.cmp.{max, min}

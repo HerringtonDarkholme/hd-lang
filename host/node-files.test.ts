@@ -740,6 +740,26 @@ test("Fs published read-only trees remain owned by their caller after host exit"
   assert.equal(existsSync(made.value), true);
 });
 
+// `std-fs.entry.readonly-access`: whether a write to a read-only file is refused
+// is up to the user's privileges, so the system's own answer is the measure.
+// CI's user has none, and is refused.
+test("Fs refuses a write to a read-only file as the system refuses it", (testContext) => {
+  const api = netHost(testContext, "hd:FsWrite");
+  const path = join(fixture(testContext, { file: "seed" }), "file");
+  assert.deepEqual(api.call("set_readonly", path, true), { result: Ok(undefined) });
+  let refused = false;
+  try {
+    closeSync(openSync(path, "r+"));
+  } catch {
+    refused = true;
+  }
+  const answer = refused ? Err({ tag: "PermissionDenied", path }) : Ok(undefined);
+  assert.deepEqual(api.call("write_text", path, "x"), { result: answer });
+  // Windows removes no read-only file.
+  chmodSync(path, 0o600);
+  assert.equal(readFileSync(path, "utf8"), refused ? "seed" : "x");
+});
+
 test("Fs temporary-directory creation checks the OS-temp grant and prefix", (testContext) => {
   const root = fixture(testContext, {});
   const denied = netHost(testContext, "hd:FsWrite", { grants: { FsWrite: [root] } });

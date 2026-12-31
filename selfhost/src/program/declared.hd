@@ -35,8 +35,8 @@
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
-use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.hash.stable.{ZERO, hash_order, hash_set, stable}
+use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
+use pkg.hash.stable.{ZERO, hash_set, stable}
 use pkg.resolve.item.{Item, ItemWriter, decode_items}
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scc.components

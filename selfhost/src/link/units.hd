@@ -12,11 +12,10 @@ use std.collections.Set
 use std.mem.replace
 use pkg.emit.codec.{Coded, In, new_in, new_out}
 use pkg.emit.unit.{ShimRequest, Unit, next_unit}
-use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.link.batch.{SHIM, batches}
 use pkg.link.host.{EMIT, GET, Host, KEEP, MADE, PUT, REQUEST}
 use pkg.link.keys.{BodyFacts, Keys}
-use pkg.hash.stable.hash_order
 use pkg.program.asker.Asker
 use pkg.program.red_green.{R_BODY, Verifier, prefetch, verifier}
 use pkg.types.intern.{NONE, Paths}
@@ -231,6 +230,11 @@ impl Units:
         let mut batch = prefetch()
         for k in at:
             if i.r.u8() != 0:
+                sc := i.r.count()
+                if sc != 4:
+                    for _ in 0..sc:
+                        i.r.skip_blob()
+                    continue
                 insts := next_blob(&mut i.r)
                 types := next_blob(&mut i.r)
                 unit := next_blob(&mut i.r)
@@ -873,6 +877,7 @@ tests:
                     match self.store.get(&r.hash()):
                         .Some(held) =>
                             out.u8(1)
+                            out.u32(4)
                             for part in [&held.reads, &held.types, &held.unit, &held.calls]:
                                 out.blob(part)
                         .None => out.u8(0)

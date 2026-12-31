@@ -1,12 +1,9 @@
 //! `hd_driver::tir`: what the Rust side of the compiler knows of TIR
 //! (`docs/compiler/tir.md` §4.13.11), the IR that the stages in hd make and
-//! read (`selfhost/src/tir`): a body as its bytes, with what the driver asks
-//! of one ([`body`]), and what the ownership passes report ([`own`]).
+//! read (`selfhost/src/tir`): its absent sentinel and what the ownership passes
+//! report ([`own`]).
 
-pub mod body;
 pub mod own;
-
-pub use body::BodyKind;
 
 /// The absent ID, as the wire forms of the stages write it.
 pub const NONE: u32 = u32::MAX;

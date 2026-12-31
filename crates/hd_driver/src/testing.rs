@@ -3,15 +3,11 @@
 //! neither compiles nor exports it. The unit tests live outside `src` so
 //! that a test build compiles this library once, not again in test mode
 //! (`[lib] test = false`).
-//!
-//! It holds wrappers of crate-root items the tests call, re-exports from
-//! the private modules whose algorithms they test whole, and the switches
-//! of the checks `own::test_hooks` runs inside a build.
-//!
-//! Cost: nothing in a normal build; with the feature, one thread-local
-//! read per build and one flag read per hook it passes
-//! (`own::test_hooks`).
 
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::{Arc, Mutex};
+
+pub use crate::back::op as back_op;
 pub use crate::front::op as front_op;
 pub use crate::front::{
     probe_corrupt_leaves, probe_front_request, probe_session_ended_by, with_front_spawn_limit,
@@ -19,9 +15,114 @@ pub use crate::front::{
 pub use crate::host::blobs::with_blob_bytes as with_host_blob_bytes;
 pub use crate::host::op as host_op;
 pub use crate::host::{TestHost, with_host_call_counts};
-pub use crate::opt_answers::{back_op, probe_back_request};
-pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
-pub use crate::selfhost::crew_answers;
+use crate::{Run, lock};
+
+/// What a red-green query asks (`selfhost/src/program/red_green.hd`).
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ReadKind {
+    Memory = 0,
+    Fields = 1,
+    Exclusive = 2,
+    Lent = 3,
+    ReturnLoan = 4,
+    Body = 5,
+    Constants = 6,
+    Caller = 7,
+    Decl = 8,
+    BodyDecls = 9,
+    LoanGuard = 10,
+}
+
+impl ReadKind {
+    /// Every kind, in its wire order.
+    pub const ALL: [ReadKind; 11] = [
+        ReadKind::Memory,
+        ReadKind::Fields,
+        ReadKind::Exclusive,
+        ReadKind::Lent,
+        ReadKind::ReturnLoan,
+        ReadKind::Body,
+        ReadKind::Constants,
+        ReadKind::Caller,
+        ReadKind::Decl,
+        ReadKind::BodyDecls,
+        ReadKind::LoanGuard,
+    ];
+}
+
+/// One instance's price, as hd's inliner prices the rows of a copy of it
+/// (`selfhost/src/program/cost.hd`), by the name of the Wasm function its
+/// body becomes.
+#[derive(Debug)]
+pub struct Price {
+    pub name: String,
+    pub price: usize,
+}
+
+/// Checks armed on one test thread, shared with each build it starts.
+#[derive(Default)]
+pub(crate) struct Armed {
+    verify_stored: AtomicBool,
+    prices: AtomicBool,
+    priced: Mutex<Vec<Price>>,
+    forget: AtomicU16,
+}
+
+thread_local! {
+    static ARMED: Arc<Armed> = Arc::default();
+}
+
+pub(crate) fn armed() -> Arc<Armed> {
+    ARMED.with(Arc::clone)
+}
+
+pub(crate) fn verifies_stored(run: &Run<'_>) -> bool {
+    run.armed.verify_stored.load(Ordering::Relaxed)
+}
+
+pub(crate) fn forget_bits(run: &Run<'_>) -> u16 {
+    run.armed.forget.load(Ordering::Relaxed)
+}
+
+pub(crate) fn prices_armed(run: &Run<'_>) -> bool {
+    run.armed.prices.load(Ordering::Relaxed)
+}
+
+pub(crate) fn record_prices(run: &Run<'_>, prices: Vec<Price>) {
+    if run.armed.prices.load(Ordering::Relaxed) {
+        lock(&run.armed.priced).extend(prices);
+    }
+}
+
+/// Leaves the read kinds `kinds` out of every record the next builds on
+/// this thread store (#3303).
+pub fn forget_reads(kinds: &[ReadKind]) {
+    let bits = kinds.iter().fold(0, |bits, &k| bits | 1u16 << (k as u8));
+    ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
+}
+
+/// Verifies each body that the next builds on this thread take from the store.
+pub fn verify_stored_bodies() {
+    ARMED.with(|a| a.verify_stored.store(true, Ordering::Relaxed));
+}
+
+/// Record the price of each instance body the next builds on this thread link.
+pub fn arm_prices() {
+    ARMED.with(|a| {
+        lock(&a.priced).clear();
+        a.prices.store(true, Ordering::Relaxed);
+    });
+}
+
+/// Disarm the observation and take its prices.
+#[must_use]
+pub fn take_prices() -> Vec<Price> {
+    ARMED.with(|a| {
+        a.prices.store(false, Ordering::Relaxed);
+        std::mem::take(&mut *lock(&a.priced))
+    })
+}
 
 /// Reports the stage stop `e` into `diags`.
 pub fn report_stop(
@@ -78,5 +179,3 @@ pub fn checked_bodies(out: &crate::Output, m: usize) -> Option<Vec<Vec<u8>>> {
     let bodies = index.into_iter();
     Some(bodies.map(|(_, at)| section.bytes[at].to_vec()).collect())
 }
-
-pub use crate::own::test_hooks::{Price, arm_prices, take_prices};

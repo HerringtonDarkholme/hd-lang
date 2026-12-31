@@ -119,3 +119,16 @@ function w $k(w %n, w %k) {
 # 		&& h(2, 5) == 15 && k(2, 5) == 15);
 # }
 # <<<
+# >>> code amd64
+# f 0 ^(j|test|cmp)
+# g 1 ^j
+# h 0 ^j
+# k 0 ^j
+# h 0 ^sub
+# <<<
+# >>> code arm64
+# f 0 ^(b|cb|cmp)
+# h 0 ^(b|cb|cmp)
+# k 0 ^(b|cb|cmp)
+# h 0 ^stp
+# <<<

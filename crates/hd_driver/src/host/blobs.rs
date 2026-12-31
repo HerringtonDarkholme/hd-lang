@@ -7,16 +7,14 @@
 //! Ownership & lifecycle of every blob kind in a run:
 //! - Source texts (`Blob::Text`): shares `Texts`'s `Arc<str>` with zero byte
 //!   copy; dropped when `HostKeep` drops at run end.
-//! - Package cache records & packed output rows (`made_*_row`): freed via
-//!   `OP_BLOB_FREE` immediately at the end of `Do.Write(set, ...)`.
+//! - Temporary records & packed rows: freed via `OP_BLOB_FREE` once consumed.
 //! - Gathered write payloads (`GATHER_BLOB_IF_CHANGED`): freed atomically by
 //!   `OP_CACHE_PUT(PUT_FROM_BLOBS | PUT_FREE_BLOBS)`.
 //! - Fire-and-forget cache reads (`CACHE_INLINE`) & writes (without
-//!   `PUT_KEEP_BLOBS`) and parse columns (`KvBoard` claims): never enter
-//!   `BlobArena`.
-//! - Kept check/interface/header sections: shared zero-copy with `FrontBack`
-//!   (`Arc<CacheSection>`) for `decode_front_done` and post-front `post_job`
-//!   calls, then dropped when `Run` ends (zero cross-run retention).
+//!   `PUT_KEEP_BLOBS`) and `KvBoard` claims: never enter `BlobArena`.
+//! - Kept sections: shared zero-copy via `Arc<CacheSection>` across stages and
+//!   post-run jobs, then dropped when `HostKeep` ends (zero cross-run
+//!   retention).
 //!
 //! Cost: O(1) `push`, `get`, and `free`; allocations in `op_put` happen before
 //! acquiring `wlock`; O(output bytes) `gather` (O(0) allocation when
@@ -189,6 +187,15 @@ impl BlobArena {
         self.push(sec)
     }
 
+    pub(crate) fn push_owned(&self, bytes: Vec<u8>) -> u32 {
+        if bytes.is_empty() {
+            return 0;
+        }
+        // Allocate Arc before taking `wlock`.
+        let sec = CacheSection::whole(Arc::from(bytes));
+        self.push(sec)
+    }
+
     pub(crate) fn push_many(&self, secs: Vec<Option<CacheSection>>) -> Vec<u32> {
         if secs.is_empty() {
             return Vec::new();
@@ -201,6 +208,12 @@ impl BlobArena {
 
     pub(crate) fn get(&self, id: u32) -> Result<Blob, String> {
         slot_of(&rlock(&self.slots), id)
+    }
+
+    /// Resolves `ids` under a single read lock and releases the lock before returning.
+    pub(crate) fn get_many(&self, ids: &[u32]) -> Result<Vec<Blob>, String> {
+        let g = rlock(&self.slots);
+        ids.iter().map(|&id| slot_of(&g, id)).collect()
     }
 
     pub(crate) fn get_section(&self, id: u32) -> Result<CacheSection, String> {
@@ -442,6 +455,98 @@ impl BlobArena {
         }
         self.free(&ids)?;
         Ok(Vec::new())
+    }
+
+    /// Serves batched `OP_BLOB_HASH`: `[count: u32, (id: u32, off: u32, len: u32)*]`
+    /// -> `[Hash128 * count]`, hashing each slice in place without copying bytes
+    /// and outside the arena lock.
+    pub(crate) fn op_hash(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+        let items: Vec<(u32, usize, usize)> = (0..r.count())
+            .map(|_| (r.u32(), r.u32() as usize, r.u32() as usize))
+            .collect();
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_BLOB_HASH request".to_owned());
+        }
+        let held: Vec<(Blob, usize, usize)> = {
+            let g = rlock(&self.slots);
+            items
+                .into_iter()
+                .map(|(id, off, len)| Ok((slot_of(&g, id)?, off, len)))
+                .collect::<Result<_, String>>()?
+        };
+        let mut w = Writer {
+            bytes: Vec::with_capacity(held.len() * 16),
+        };
+        for (blob, off, len) in held {
+            let bytes = blob.as_bytes();
+            let slice = if len == op::READ_ALL as usize {
+                bytes.get(off..)
+            } else {
+                off.checked_add(len).and_then(|end| bytes.get(off..end))
+            }
+            .ok_or_else(|| format!("out-of-range slice {off}..+{len} in OP_BLOB_HASH"))?;
+            w.hash(hd_base::hash128(slice));
+        }
+        Ok(w.bytes)
+    }
+
+    /// Serves batched `OP_BLOB_SCAN`: `[count: u32, (id: u32, prefix_len: u8)*]`.
+    /// Scans `[n: u32, (prefix: prefix_len, len: u32, payload: len)*]` in place
+    /// without copying payload bytes, returning `[ok: u8, (n: u32, (prefix, off: u32, len: u32)*)?]`.
+    pub(crate) fn op_scan(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+        let items: Vec<(u32, usize)> = (0..r.count())
+            .map(|_| (r.u32(), usize::from(r.u8())))
+            .collect();
+        if !r.ok() || !r.at_end() {
+            return Err("a malformed OP_BLOB_SCAN request".to_owned());
+        }
+        let held: Vec<(Blob, usize)> = {
+            let g = rlock(&self.slots);
+            items
+                .into_iter()
+                .map(|(id, pfx)| Ok((slot_of(&g, id)?, pfx)))
+                .collect::<Result<_, String>>()?
+        };
+        let mut w = Writer::default();
+        for (blob, pfx) in held {
+            let bytes = blob.as_bytes();
+            if bytes.is_empty() {
+                w.u8(1);
+                w.u32(0);
+                continue;
+            }
+            let mut sr = Reader::new(bytes);
+            let n = sr.count();
+            let mut rows: Vec<(&[u8], u32, u32)> = Vec::with_capacity(n);
+            let mut ok = sr.ok();
+            for _ in 0..n {
+                let Some(prefix) = bytes.get(sr.pos()..sr.pos().saturating_add(pfx)) else {
+                    ok = false;
+                    break;
+                };
+                sr.skip(pfx);
+                let plen = sr.u32();
+                let poff = u32_of(sr.pos());
+                sr.skip(plen as usize);
+                if !sr.ok() {
+                    ok = false;
+                    break;
+                }
+                rows.push((prefix, poff, plen));
+            }
+            if ok && sr.at_end() {
+                w.u8(1);
+                w.len_of(&rows);
+                for (prefix, poff, plen) in rows {
+                    w.bytes.extend_from_slice(prefix);
+                    w.u32(poff);
+                    w.u32(plen);
+                }
+            } else {
+                w.u8(0);
+            }
+        }
+        Ok(w.bytes)
     }
 }
 

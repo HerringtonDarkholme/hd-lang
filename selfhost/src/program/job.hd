@@ -61,6 +61,7 @@ use pkg.program.coordinator.{
     new_coordinator,
 }
 use pkg.program.protocol.{
+    JOB_BLOBS_PATHS,
     JOB_COLLECT,
     JOB_COORDINATOR_BUILD,
     JOB_DEEP,
@@ -442,7 +443,7 @@ impl Stage:
             flagged(FAILED, "the settings do not read")
         else if !self.holds:
             flagged(FAILED, "this stage makes dev builds alone, and verifies none")
-        else if kind == JOB_OWN:
+        else if optimizes() && kind == JOB_OWN:
             self.own(&mut r)
         else if kind == JOB_COLLECT:
             self.collected(&mut r)
@@ -450,13 +451,15 @@ impl Stage:
             self.reach(&mut r)
         else if kind == JOB_COORDINATOR_BUILD:
             self.coord_build(&mut r)
-        else if kind == JOB_SITES:
+        else if kind == JOB_BLOBS_PATHS:
+            self.blobs_paths_job(&mut r)
+        else if verifies() && kind == JOB_SITES:
             self.sites(&mut r)
         else if kind == JOB_FINGERPRINTS:
             declared(&mut r)
         else if kind == JOB_DEEP:
             deep(&mut r)
-        else if kind == JOB_LAYOUTS:
+        else if verifies() && kind == JOB_LAYOUTS:
             self.layouts(&mut r)
         else if verifies() && kind == JOB_PRICE:
             self.price(&mut r)
@@ -497,21 +500,44 @@ impl Stage:
                 full.raw(&job)
                 inner.run(full.bytes)
             , fn(job) -> List[u8]:
+                if !verifies():
+                    return []
                 inner := new_stage(asker_host, sb.clone())
                 let mut full = writer()
                 full.u8(JOB_LAYOUTS)
                 full.raw(&job)
                 inner.run(full.bytes)
             , fn(job) -> List[u8]:
+                if !verifies():
+                    return []
                 inner := new_stage(asker_host, sb.clone())
                 let mut full = writer()
                 full.u8(JOB_PRICE)
                 full.raw(&job)
                 inner.run(full.bytes)
+            , fn(wire) -> (List[(u32, u32)], List[u32]):
+                if !verifies():
+                    return ([], [])
+                inner := new_stage(asker_host, sb.clone())
+                let (mut pool, mut paths) = (inner.build.pool, inner.build.paths)
+                let .Some(body) = read_shared(wire, inner.build.deep, &mut *pool, &mut *paths) else:
+                    return ([], [])
+                inner.prepare()
+                cx := owning(&inner.build, &inner.types, Job {})
+                (kept_args(&cx, &body), body.syn)
         )
         let mut out = writer()
         out.u8(MADE)
         out.append(payload)
+        out.bytes
+
+    fn blobs_paths_job(&self, r: &mut Reader) -> List[u8]:
+        let mut asker = self.build.asker
+        rest := r.rest()
+        ans := asker.ask("blobs_paths", &rest)
+        let mut out = writer()
+        out.u8(MADE)
+        out.append(ans)
         out.bytes
 
     # Learns, in the first job, what only std says of the names that the stage
@@ -558,7 +584,7 @@ impl Stage:
             return flagged(FAILED, "the job does not read")
         alone_mode := mode >= REACH_ALONE_DEV
         prewarm := mode == REACH_PREWARM
-        release := mode == REACH_RELEASE || mode == REACH_ALONE_REL
+        release := optimizes() && (mode == REACH_RELEASE || mode == REACH_ALONE_REL)
         sure := mode != REACH_PROBE && !prewarm
         if release && !alone_mode:
             self.prepare()
@@ -724,8 +750,8 @@ impl Stage:
                     else:
                         cache_misses += 1
             match valid_rel:
-                .Some((body, hash, facts_span)) =>
-                    if build.verify_hits:
+                .Some((body, hash, facts_span)) if optimizes() =>
+                    if verifies() && build.verify_hits:
                         cr.seek(facts_span._0)
                         facts_copy := cr.raw(facts_span._1)
                         match self.audited(nodes[i], entry, true, hash, &[], &facts_copy):
@@ -750,7 +776,7 @@ impl Stage:
                     out.len(facts_span._1)
                     out.raw_span(cr.bytes_ref(), facts_span._0, facts_span._0 + facts_span._1)
                     continue
-                .None => pass
+                _ => pass
             match valid_dev:
                 .Some((body, excl, summary_blob, facts_span)) =>
                     let mut verify_err: string? = .None
@@ -759,7 +785,7 @@ impl Stage:
                         build.verify_hits
                         || (build.settings.verify && !is_std_path(&*build.paths, def))
                     )
-                    if armed || verifies_now:
+                    if verifies() && (armed || verifies_now):
                         counters.stored_verified += 1
                         self.prepare()
                         let .Some(wires) = get_blobs(&mut *asker, &[body.blob]) else:
@@ -803,7 +829,7 @@ impl Stage:
                             )
                             continue
                         .None => pass
-                    if sure && build.verify_hits:
+                    if verifies() && sure && build.verify_hits:
                         let .Some(sum_wires) = get_blobs(&mut *asker, &[summary_blob]) else:
                             return flagged(FAILED, "a stored summary to audit does not read")
                         cr.seek(facts_span._0)
@@ -1088,7 +1114,7 @@ impl Stage:
         # All that asks comes before the result, whose tables the driver reads
         # after its answers.
         effects := &self.types.effects
-        let equation: Written? = if self.build.whole && folded.is_ok():
+        let equation: Written? = if optimizes() && self.build.whole && folded.is_ok():
             .Some(effects.equation(&body))
         else:
             .None
@@ -1417,7 +1443,11 @@ impl Stage:
         out: &mut Writer,
     ) -> string?:
         # It may lay types out, so before the tables are read below.
-        let (plain, exclusive) = if !self.build.whole || !self.pipeline.has(F_ARG_PROMOTE):
+        let (plain, exclusive) = if (
+            !optimizes()
+            || !self.build.whole
+            || !self.pipeline.has(F_ARG_PROMOTE)
+        ):
             (0, 0)
         else:
             let copy: u64 = match &made.exclusive:
@@ -1453,7 +1483,7 @@ impl Stage:
     # "summary none" for a function with no summary (one that suspends), and
     # nothing for any other body or in a dev build, which makes no summaries.
     fn view(&self, made: &Output, recursive: bool, silent: bool) -> string:
-        if !self.build.whole:
+        if !optimizes() || !self.build.whole:
             return ""
         b := &made.body
         let .Some((kept, borrows)) = made.owned.kept else:
@@ -1637,7 +1667,7 @@ impl Stage:
         build := self.build.clone()
         out.decide_lending(fn(wanted: &List[(u32, u32)]) -> List[u64]:
             declared := wanted.map(fn(w): build.lends(w._0, w._1))
-            if !build.whole || wanted.is_empty():
+            if !optimizes() || !build.whole || wanted.is_empty():
                 return declared
             nodes := wanted.map(fn(w): build.node(w._0, w._1))
             let .Some(mut r) = build.ask_of("c_lent", &nodes, &[]) else:
@@ -1878,6 +1908,8 @@ impl Passes for Stage:
         self.folds.cleaner.ask.ctor_payload()
 
     fn verify(&self, body: &Body, entry: bool) -> string?:
+        if !verifies():
+            return .None
         job := Job.of(&self.build, body.item, entry)
         cx := box(owning(&self.build, &self.types, job))
         finding("the stored form", &verify_owned(body, cx, self.build.pool))

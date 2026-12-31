@@ -8,6 +8,17 @@ use std.collections.Set
 use pkg.hash.stable.stable
 use pkg.hash.xxh3.Hash128
 use pkg.program.asker.Asker
+use pkg.program.back_host.{
+    InitStepRow,
+    ModTableRow,
+    ProgramTable,
+    UnitTableRow,
+    build_program_table,
+    child_path_hash,
+    init_path_hash,
+    item_path_hash,
+    module_path_hash,
+}
 use pkg.program.coordinator.BlobRef
 use pkg.program.protocol.{
     GOAL_ENGINE,
@@ -80,11 +91,14 @@ pub struct BuildRequest:
     ## The functions it starts from: none for the property engine's own program.
     pub cases: List[(string, string, u32)]
     pub inputs: List[(u32, u32)]
-    pub decls_sections: List[(bool, u32, Hash128, usize)]
+    ## `(replaces, sec_num, items_blob, items_len)` — section hashes computed lazily via `OP_BLOB_HASH`.
+    pub decls_sections: List[(bool, u32, u32, usize)]
     pub fixture_sections: List[(string, u32)]
     pub all_sections: List[u32]
     pub section_by_mod: Map[Hash128, u32]
+    pub program: ProgramTable
     pub arm_prices: bool
+    pub trace_on: bool
 
 pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
     goal_kind := r.u8()
@@ -100,7 +114,9 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
     map_instructions := bits & 32 != 0
     audits := bits & 64 != 0
     allow_stores_units := bits & 128 != 0
-    arm_prices := r.u8() != 0
+    extra_bits := r.u8()
+    arm_prices := extra_bits & 1 != 0
+    trace_on := extra_bits & 2 != 0
     features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
     link_settings := r.blob()
     toolchain := r.hash()
@@ -115,10 +131,28 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
         .Some((r.str(), r.str(), r.u8() != 0))
     else:
         .None
+    checked := r.u8() != 0
+    report := r.u8() != 0
+    single_file := r.u8() != 0
+    release_profile := r.u8() != 0
+    render_tir := r.u8() != 0
+    optimized := r.u8() != 0
+    build_id := r.u64()
+    host_owners := r.blob()
+    let mut roots: List[(string, string)] = []
+    for _ in 0..r.count():
+        roots.push((r.str(), r.str()))
     let mut modules: List[ModInfo] = []
+    let mut mod_rows: List[ModTableRow] = []
     for _ in 0..r.count():
         path := r.str()
+        pkg_idx := r.u32()
+        unit_idx := r.u32()
         m_bits := r.u8()
+        items_blob := r.u32()
+        items_len := r.u32()
+        bodies_blob := r.u32()
+        flow_blob := r.u32()
         deps := [for _ in 0..r.count() => r.u32()]
         test_uses := [for _ in 0..r.count() => r.u32()]
         modules.push(
@@ -131,11 +165,62 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
                 test_uses,
             },
         )
+        mod_rows.push(
+            ModTableRow {
+                path,
+                mod_hash: module_path_hash(path),
+                package: pkg_idx,
+                unit: unit_idx,
+                is_std: m_bits & 8 != 0,
+                is_fetched: m_bits & 16 != 0,
+                is_kept: m_bits & 32 != 0,
+                first_use: m_bits & 64 != 0,
+                has_check: m_bits & 128 != 0,
+                items_blob,
+                items_len,
+                bodies_blob,
+                flow_blob,
+            },
+        )
+    let mut unit_rows: List[UnitTableRow] = []
+    for _ in 0..r.count():
+        has_iface := r.u8() != 0
+        iface_items := r.u32()
+        iface_items_len := r.u32()
+        iface_docs := r.u32()
+        u_mods := [for _ in 0..r.count() => r.u32()]
+        unit_rows.push(
+            UnitTableRow { has_iface, iface_items, iface_items_len, iface_docs, modules: u_mods },
+        )
     let mut init_runs: List[List[(string, u32, u32)]] = []
+    let mut init_steps: List[InitStepRow] = []
     for _ in 0..r.count():
         let mut cycle: List[(string, u32, u32)] = []
+        let mut raw_cycle: List[(string, u32, u32, u32)] = []
+        let mut per_mod: Map[string, usize] = {}
         for _ in 0..r.count():
-            cycle.push((r.str(), r.u32(), r.u32()))
+            mp := r.str()
+            start := r.u32()
+            insts_start := r.u32()
+            insts_end := r.u32()
+            mod_idx := r.u32()
+            per_mod[mp] = per_mod.get(&mp).copied().unwrap_or(0) + 1
+            cycle.push((mp, start, mod_idx))
+            raw_cycle.push((mp, start, insts_start, insts_end))
+        for (mp, start, insts_start, insts_end) in raw_cycle:
+            if per_mod.get(&mp).copied().unwrap_or(0) > 1:
+                ih := init_path_hash(module_path_hash(mp))
+                rh := child_path_hash(ih, 6, "run$start")
+                init_steps.push(
+                    InitStepRow {
+                        run_hash: rh,
+                        init_hash: ih,
+                        mod_path: mp,
+                        start,
+                        insts_start,
+                        insts_end,
+                    },
+                )
         init_runs.push(cycle)
     let mut cases: List[(string, string, u32)] = []
     for _ in 0..r.count():
@@ -143,23 +228,42 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
     let mut inputs: List[(u32, u32)] = []
     for _ in 0..r.count():
         inputs.push((r.u32(), r.u32()))
-    let mut decls_sections: List[(bool, u32, Hash128, usize)] = []
-    for _ in 0..r.count():
-        replaces := r.u8() != 0
-        sec := r.u32()
-        h := r.hash()
-        blen := usize(r.u32())
-        decls_sections.push((replaces, sec, h, blen))
-    let mut fixture_sections: List[(string, u32)] = []
-    for _ in 0..r.count():
-        fixture_sections.push((r.str(), r.u32()))
-    all_sections := [for _ in 0..r.count() => r.u32()]
-    let mut section_by_mod: Map[Hash128, u32] = {}
-    for _ in 0..r.count():
-        mh := r.hash()
-        section_by_mod[mh] = r.u32()
+    fixture_paths := [for _ in 0..r.count() => r.str()]
     if !r.ok() || !r.at_end():
         return .None
+
+    let scenario_hold_hash: Hash128? = match &hold:
+        .Some((mp, func, _)) => .Some(item_path_hash(module_path_hash(mp), func))
+        .None => .None
+    program := build_program_table(
+        checked,
+        report,
+        single_file,
+        release_profile,
+        render_tir,
+        optimized,
+        package == "std",
+        build_id,
+        host_owners,
+        roots,
+        scenario_hold_hash,
+        mod_rows,
+        unit_rows,
+        init_steps,
+    )
+    let mut decls_sections: List[(bool, u32, u32, usize)] = []
+    let mut all_sections: List[u32] = []
+    for (num, sec) in program.sections.iter().enumerate():
+        if sec.waits_mod == NONE:
+            all_sections.push(u32(num))
+            if package == "std" || !sec.is_std:
+                decls_sections.push((!sec.is_iface, u32(num), sec.items_blob, usize(sec.items_len)))
+    let mut fixture_sections: List[(string, u32)] = []
+    for mp in &fixture_paths:
+        match program.by_module.get(&module_path_hash(*mp)):
+            .Some(sec) => fixture_sections.push((*mp, *sec))
+            .None => pass
+    section_by_mod := program.by_module.clone()
     .Some(
         BuildRequest {
             goal_kind,
@@ -193,7 +297,9 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
             fixture_sections,
             all_sections,
             section_by_mod,
+            program,
             arm_prices,
+            trace_on,
         },
     )
 
@@ -335,7 +441,7 @@ pub fn resolve_cases(paths: &mut Paths, req: &BuildRequest) -> List[(u32, u32)]:
 
 ## Divides `sections` into at most `parts` runs of about equal byte length.
 pub fn divide_sections(
-    sections: &List[(bool, u32, Hash128, usize)],
+    sections: &List[(bool, u32, u32, usize)],
     parts: usize,
 ) -> List[List[(bool, u32)]]:
     let mut total: usize = 0
@@ -486,7 +592,6 @@ pub fn build_link_job(
     else:
         w.len(0)
 
-    w.blob(&collected.file)
     w.bytes
 
 ## Encodes a declaration span request payload (`[0u32, tables_blob, row]`) for

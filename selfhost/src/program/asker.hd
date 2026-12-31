@@ -1,20 +1,25 @@
 ## How a stage asks the compiler a question whose words are bytes.
+##
+## Every back-half query (including `code` stage's `"e_callees"`) routes
+## directly through `BackHost` (`pkg.program.back_host`) over the unified
+## domain-agnostic binary `DriverHost` (`pkg.driver.host`).
+use pkg.driver.host.DriverHost
 use pkg.host.Compiler
-use pkg.types.bytes_out.bytes_out
+use pkg.program.back_host.{BackHost, new_back_host}
 
 ## Answers `kind` questions: the types, items and callees of a request are in
 ## the wire form's tables, and so are those of its answer.
 pub trait Asker:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]
 
-## The compiler, through the stage's host trait. A question goes as its kind, a
-## space and its bytes.
+## The compiler, through the stage's host trait. Every query dispatches through
+## `BackHost` over binary `DriverHost`.
 @derive(Clone)
 pub struct Host:
     pub compiler: *mut dyn Compiler
-    ## What ends each question, where the compiler answers more than one kind of
-    ## them for a job.
-    pub mark: u8? = .None
+    ## Link chunk id for `code` stage's `"e_callees"` lookups (`NS_LINK_CHUNK`).
+    pub link_chunk: u32 = 0
+    pub back: *mut ((*mut BackHost)?) = box(.None)
 
 impl Host:
     ## Ends the job before, and takes the next; empty when there is none.
@@ -26,20 +31,35 @@ impl Host:
         self.compiler.answer(&mut into)
         into
 
+    ## Switches the active link chunk for `"e_callees"` lookups without
+    ## dropping the worker's cached `BackHost` memos.
+    pub fn set_link_chunk(&mut self, chunk: u32) -> void:
+        self.link_chunk = chunk
+        match *self.back:
+            .Some(b) =>
+                let mut b = b
+                b.set_link_chunk(chunk)
+            .None => pass
+
+    fn back_host(&self) -> *mut BackHost:
+        let mut slot = self.back
+        match *slot:
+            .Some(b) => return b
+            .None => pass
+        let mut b = new_back_host(DriverHost { compiler: self.compiler })
+        b.link_chunk = self.link_chunk
+        *slot = .Some(b)
+        b
+
 impl Asker for Host:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
-        extra := if self.mark.is_some(): 2usize else: 1usize
-        let mut line = bytes_out(kind.len() + extra + request.len())
-        line.str_raw(kind)
-        line.u8(32)
-        line.bytes(request, 0, request.len())
-        match self.mark:
-            .Some(mark) => line.u8(mark)
-            .None => pass
-        self.read(&line.done())
+        let mut back = self.back_host()
+        back.dispatch(kind, request)
 
 tests:
     use std.testing.assert_equal
+    use pkg.driver.protocol.OP_BLOB_FREE
+    use pkg.types.wire.writer
 
     struct Echo:
         sent: *mut List[u8]
@@ -56,15 +76,15 @@ tests:
         fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
             pass
 
-    it("sends each byte of a question once, whatever it is"):
+    it("forwards back-half queries directly over binary DriverHost"):
         let sent: *mut List[u8] = box([])
-        let marks: List[u8?] = [.None, .Some(8)]
-        for mark in marks:
-            let mut host = Host { compiler: box(Echo { sent }), mark }
-            _ := host.ask("body", &[0, 32, 255, 8])
-            let mut expected = "body ".to_utf8()
-            expected.extend([0, 32, 255, 8])
-            match mark:
-                .Some(mark) => expected.push(mark)
-                .None => pass
-            assert_equal(sent.clone(), expected)
+        let mut host = Host { compiler: box(Echo { sent }) }
+        let mut req = writer()
+        req.len(1)
+        req.u32(7)
+        _ := host.ask("blob_free", &req.bytes)
+        let mut expected_bin = writer()
+        expected_bin.u8(OP_BLOB_FREE)
+        expected_bin.len(1)
+        expected_bin.u32(7)
+        assert_equal(sent.clone(), expected_bin.bytes)

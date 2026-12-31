@@ -38,3 +38,7 @@ function w $next(l %p, w %n, w %x) {
 # >>> output
 # 42
 # <<<
+
+# >>> code amd64
+# next 3 ^lea
+# <<<

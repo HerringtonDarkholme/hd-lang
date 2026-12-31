@@ -134,7 +134,7 @@ pub fn verify(m: &mut Module, step: &string) -> void:
 # A stored body is checked when it is read, one that a worker keeps there, and a
 # packed one where it was packed.
 fn check_all(m: &mut Module, step: &string, env: &Env) -> void:
-    if !m.check.on:
+    if !verifies() || !m.check.on:
         return
     all := m.check.jumps
     for k in 0..m.funcs.len():
@@ -357,7 +357,8 @@ pub fn jumps(m: &mut Module) -> void:
             .Some(f) => _ := tail.run(f, u32(k), &results, &env)
             _ => pass
     m.check.jumps = true
-    check_all(m, &"tail calls", &env)
+    if verifies():
+        check_all(m, &"tail calls", &env)
 
 # What the passes ask about the symbols, signatures and globals of `m`. It
 # names the globals that a pass reads, so it adds the ones `m` does not have.

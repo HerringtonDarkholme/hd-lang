@@ -4,7 +4,7 @@
 ## Cost: one sort of the instances, then one look at each.
 use pkg.mono.env.BodyRef
 use pkg.mono.program.{Collected, Runs}
-use pkg.hash.stable.hash_order
+use pkg.hash.xxh3.hash_order
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 

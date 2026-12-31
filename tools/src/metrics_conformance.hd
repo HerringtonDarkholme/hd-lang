@@ -41,7 +41,7 @@ fn measured(data: &Evidence, mode: string, label: string, expected: usize) -> Ta
     let passed: usize = 0
     let known: usize = 0
     let total: usize = 0
-    # cost: five modes, at most two partitions each, nine summaries.
+    # cost: six modes, at most two partitions each, eleven summaries.
     parts := if mode == "CLI": 1 else: 2
     for shard in 0..parts:
         job := if mode == "CLI": "Rust tests (cli)" else: "Driver conformance ($mode, $shard/2)"
@@ -78,7 +78,7 @@ fn evidence!(root: Path) -> Evidence? $ Env + FsRead + Process + Clock:
     data := decode::[Evidence](read_text!(Path(file)).ok()?).ok()?
     git := HdCommand { argv: ["git"], display: "git" }
     head := invoke!(&git, &["rev-parse", "HEAD"], root).ok()?.ok().ok()?.stdout.trim()
-    if head.is_empty() || head != data.commit || data.url.is_empty() || data.rows.len() > 9:
+    if head.is_empty() || head != data.commit || data.url.is_empty() || data.rows.len() > 11:
         return .None
     .Some(data)
 
@@ -100,6 +100,7 @@ pub fn run!(
         ("checked", "driver conformance on node, dev pipeline, checked", runtime),
         ("optimized", "driver conformance on node, optimized pipeline", runtime),
         ("checked optimized", "driver conformance on node, optimized pipeline, checked", runtime),
+        ("optimized native", "driver conformance on native, optimized pipeline", runtime),
         ("CLI", "CLI conformance on native", data.as_ref().map(fn(d): d.cli).unwrap_or(0))
     ]:
         found := data.as_ref().and_then(fn(d): measured(d, mode, label, expected))

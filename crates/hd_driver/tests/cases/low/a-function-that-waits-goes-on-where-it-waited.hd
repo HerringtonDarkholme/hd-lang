@@ -1,0 +1,15 @@
+# @dump: low
+# @build: native release
+# expected: a run with a frame goes to the wait whose number the frame has, and one
+# without starts at the beginning. A wait that is over at once makes no frame.
+use std.meta.inline
+use std.time.{Clock, ms, sleep}
+
+@inline(.Never)
+fn read!(n: i64) -> i64 $ Clock:
+    sleep!(ms(n))
+    n
+
+# subject
+fn first!() -> i64 $ Clock:
+    read!(1)

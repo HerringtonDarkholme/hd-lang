@@ -1,6 +1,6 @@
 ## Shared wire constants and small path helpers for the back half (`opt` +
-## `code` stages), mirrored verbatim in `crates/hd_driver/src/opt_answers.rs`
-## (`pub mod back_op`) and checked by `crates/hd_driver/tests/unit/back.rs`.
+## `code` stages), mirrored verbatim in `crates/hd_driver/src/back.rs`
+## (`pub mod op`) and checked by `crates/hd_driver/tests/unit/back.rs`.
 use pkg.hash.le.u32_at
 use pkg.types.intern.{HIDDEN, ITEM, MODULE, NONE, PACKAGE, Paths}
 
@@ -14,19 +14,58 @@ pub let JOB_FINGERPRINTS: u8 = 15
 pub let JOB_DEEP: u8 = 16
 pub let JOB_REACH: u8 = 18
 pub let JOB_COORDINATOR_BUILD: u8 = 22
+pub let JOB_BLOBS_PATHS: u8 = 23
 
-## `hd_cache::EntryKind` tags for back-half `cache_get` / `cache_put` / `cache_count`.
-pub let KIND_OWNED: u8 = 0
-pub let KIND_EFFECTS: u8 = 1
-pub let KIND_COLLECTED: u8 = 2
-pub let KIND_DECLS: u8 = 3
-pub let KIND_LINK: u8 = 4
+## Back-half `OP_EXT` sub-opcodes.
+pub let EXT_TUPLE_PLANS: u8 = 0
+pub let EXT_RENDER_OWN: u8 = 1
 
-## `cache_get` flags bits.
-pub let CG_COUNTED_PAR: u8 = 1
-pub let CG_DEV_SUMMARY_BLOB: u8 = 2
-pub let CG_OMIT_FACTS: u8 = 4
-pub let CG_REL_SCANS_BLOB: u8 = 8
+## Back-half opaque stage slots (`OP_STAGE_CONFIG` / `OP_STAGE_CALL` / `OP_STAGE_END`).
+pub let SLOT_OPT: u8 = 0
+pub let SLOT_CODE: u8 = 1
+
+## Code-stage job tags (trailing byte of `code_stage` payloads).
+pub let CODE_LINK: u8 = 1
+pub let CODE_UNITS: u8 = 2
+pub let CODE_PART: u8 = 3
+## High-bit flag on a code-stage job tag enabling `HD_TRACE` spans on workers.
+pub let CODE_TRACE: u8 = 0x80
+
+## Back-half `KvBoard` namespaces.
+pub let NS_CONFIG: u8 = 0
+pub let NS_MOD_BODIES: u8 = 1
+pub let NS_BODY_FACTS: u8 = 2
+pub let NS_BODY_DECLS: u8 = 3
+pub let NS_DECLS: u8 = 4
+pub let NS_DEEP: u8 = 5
+pub let NS_EFFECTS: u8 = 6
+pub let NS_SUMMARIES: u8 = 7
+pub let NS_SUMMARY_HASHES: u8 = 8
+pub let NS_COPY_SLOTS: u8 = 9
+pub let NS_COPY_MADE: u8 = 10
+pub let NS_OWNED_ITEMS: u8 = 11
+pub let NS_BODIES_DECODED: u8 = 12
+pub let NS_GLOBAL_BODIES: u8 = 13
+pub let NS_MOD_META: u8 = 14
+pub let NS_LINK_CHUNK: u8 = 15
+pub let NS_LINK_RESULT: u8 = 16
+pub let NS_LINK_DECODED: u8 = 17
+
+## `hd_cache::EntryKind` discriminants (`EntryKind::* as u8`) for back-half cache ops.
+pub let KIND_LINK: u8 = 5
+pub let KIND_OWNED: u8 = 8
+pub let KIND_UNIT: u8 = 9
+pub let KIND_DECLS: u8 = 11
+pub let KIND_EFFECTS: u8 = 12
+pub let KIND_LINKED: u8 = 13
+pub let KIND_DEEP: u8 = 14
+pub let KIND_COLLECTED: u8 = 15
+
+## `hd_base::work::Counter::ALL` discriminants (`RT_WORK_ADD`).
+pub let WORK_UNITS_EMITTED: u8 = 6
+pub let WORK_UNITS_REUSED: u8 = 7
+pub let WORK_LINKED_FUNCTIONS: u8 = 8
+pub let WORK_STAGE_UNITS: u8 = 13
 
 ## Back-half build goal tags (`JOB_COORDINATOR_BUILD`).
 pub let GOAL_FIXTURE: u8 = 0
@@ -56,18 +95,6 @@ pub let STOP_EMIT_VECTOR: u8 = 9
 pub let SPAN_NONE: u8 = 0
 pub let SPAN_DECL: u8 = 1
 pub let SPAN_NODE: u8 = 2
-
-## Link host question tags (`pkg.link.host`, trailing byte of request).
-pub let LH_PARTS: u8 = 1
-pub let LH_GET: u8 = 2
-pub let LH_PUT: u8 = 3
-pub let LH_EMIT: u8 = 4
-pub let LH_REQUEST: u8 = 5
-pub let LH_KEEP: u8 = 6
-pub let LH_INNER: u8 = 7
-pub let LH_ASKED: u8 = 8
-pub let LH_MADE: u8 = 9
-pub let LH_KEEP_MADE: u8 = 10
 
 ## Link refusal reason tags (`pkg.link.program` / `pkg.link.units`).
 pub let WHY_EMITTER: u8 = 0

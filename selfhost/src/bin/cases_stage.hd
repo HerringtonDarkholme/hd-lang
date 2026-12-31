@@ -62,6 +62,8 @@ enum Ask:
     Built(goal: Goal, build: Build, program: Program)
     ## A [`Module`].
     Module(goal: Goal, build: Build, program: Program, asked: List[Asked])
+    ## The module's bytes.
+    Code(goal: Goal, build: Build, program: Program)
     ## Each [`Body`].
     Bodies(goal: Goal, build: Build, program: Program)
     ## An [`Output`].
@@ -137,6 +139,12 @@ impl Suite for Host:
         asked: List[Asked],
     ) -> Result[Module, string]:
         self.given(.Module(goal, build, program, asked))
+
+    fn code!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[u8], string]:
+        match self.ask(.Code(goal, build, program)):
+            .Given(bytes) => .Ok(bytes)
+            .Nothing => .Err("the build has no module")
+            .Failed(why) => .Err(why)
 
     fn bodies!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[Body], string]:
         self.given(.Bodies(goal, build, program))

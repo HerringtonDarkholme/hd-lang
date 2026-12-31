@@ -104,7 +104,9 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         "selfhost/src/driver/protocol.hd and hd_driver::host::op u32 constants drifted"
     );
 
-    for prefix in ["OP_", "GATHER_", "PIECE_", "SRC_", "RT_"] {
+    for prefix in [
+        "OP_", "GATHER_", "PIECE_", "MIXED_", "SLOT_", "SRC_", "RT_", "JOB_",
+    ] {
         let mut seen = BTreeSet::new();
         for &(name, val) in host_op::ALL_U8 {
             if name.starts_with(prefix) {
@@ -114,7 +116,7 @@ fn protocol_constants_match_selfhost_protocol_hd() {
                 );
                 if prefix == "OP_" {
                     assert!(
-                        val > 0 && val < b' ',
+                        val > 0 && !(b' '..0x80).contains(&val),
                         "opcode `{name}` ({val}) must stay disjoint from ASCII text commands"
                     );
                 }
@@ -269,6 +271,7 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
     bad_pool_send.u32(0);
     bad_pool_send.str("Parse");
     bad_pool_send.str("Parse bad");
+    bad_pool_send.u8(host_op::JOB_RAW);
     bad_pool_send.blob(&[]);
 
     let mut bad_work_add = Writer::default();
@@ -312,6 +315,24 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
         (
             "coordinator-only OP_POOL_START outside coordinator",
             vec![host_op::OP_POOL_START],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_STAGE_CONFIG outside coordinator",
+            vec![host_op::OP_STAGE_CONFIG],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_STAGE_CALL outside coordinator",
+            vec![host_op::OP_STAGE_CALL],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_STAGE_END outside coordinator",
+            vec![host_op::OP_STAGE_END],
             false,
             "coordinator-only request opcode",
         ),

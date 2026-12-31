@@ -1,6 +1,5 @@
 ## What the compile cache's entries are named by: a kind and a 128-bit key.
-use pkg.hash.xxh3.Hash128
-use pkg.hash.stable.hash_order
+use pkg.hash.xxh3.{Hash128, hash_order}
 use std.convert.TryFrom
 
 ## What an entry holds. The numbers are in the files, so they never change.

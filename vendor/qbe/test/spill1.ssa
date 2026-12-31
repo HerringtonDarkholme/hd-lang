@@ -66,3 +66,7 @@ function w $f(w %n0) {
 # extern int f(int);
 # int main() { return !(f(1) == 136); }
 # <<<
+
+# >>> code amd64
+# f 0 ^movss
+# <<<

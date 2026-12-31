@@ -2,13 +2,14 @@
 ## mirrored verbatim in `crates/hd_driver/src/host/mod.rs` (`hd_driver::host::op`)
 ## and verified in lockstep by `crates/hd_driver/tests/unit/front.rs`.
 ##
-## Every request begins with a single opcode byte in `1..=26`, keeping it
-## disjoint from ASCII text commands such as `"next"` (`0x6E`) and `"source -"`
-## (`0x73`). Contains zero compiler domain words: cache kinds use
-## `EntryKind::ALL` indices (plus `CACHE_RAW`), work counters use `Counter::ALL`
-## indices, and tasks carry their own string kind name.
+## Every request begins with a single opcode byte in `1..=31` or `>= 128`,
+## keeping it disjoint from ASCII text commands (`0x20..=0x7F`, such as
+## `"next"` `0x6E` and `"source -"` `0x73`). Contains zero compiler domain
+## words: cache kinds use `EntryKind::ALL` indices (plus `CACHE_RAW`), work
+## counters use `Counter::ALL` indices, and tasks carry their own string kind
+## name.
 
-# Request opcodes (`1..=26`).
+# Request opcodes (`1..=31`, plus `>= 128` for stage-slot lifecycle).
 pub let OP_BLOB_PUT: u8 = 1
 pub let OP_BLOB_READ: u8 = 2
 pub let OP_BLOB_GATHER: u8 = 3
@@ -35,6 +36,14 @@ pub let OP_POOL_WAIT: u8 = 23
 pub let OP_POOL_END: u8 = 24
 pub let OP_RUNTIME: u8 = 25
 pub let OP_EXT: u8 = 26
+pub let OP_BLOB_HASH: u8 = 27
+pub let OP_BLOB_SCAN: u8 = 28
+pub let OP_HKV_GET: u8 = 29
+pub let OP_HKV_PUT: u8 = 30
+pub let OP_KV_SLOT: u8 = 31
+pub let OP_STAGE_CONFIG: u8 = 128
+pub let OP_STAGE_CALL: u8 = 129
+pub let OP_STAGE_END: u8 = 130
 
 # `OP_BLOB_GATHER` output modes.
 pub let GATHER_BYTES: u8 = 0
@@ -55,10 +64,20 @@ pub let CACHE_OWE: u8 = 1
 pub let CACHE_COUNT: u8 = 2
 pub let CACHE_PARALLEL: u8 = 4
 pub let CACHE_INLINE: u8 = 8
+pub let CACHE_INLINE_MASK: u8 = 16
 pub let PUT_INLINE: u8 = 0
 pub let PUT_FROM_BLOBS: u8 = 1
 pub let PUT_FREE_BLOBS: u8 = 2
 pub let PUT_KEEP_BLOBS: u8 = 4
+pub let PUT_BATCH: u8 = 8
+pub let PUT_MIXED: u8 = 16
+pub let MIXED_INLINE: u8 = 0
+pub let MIXED_BLOB: u8 = 1
+pub let MIXED_SLICE: u8 = 2
+
+# `OP_KV_SLOT` sub-opcodes.
+pub let SLOT_PUSH: u8 = 0
+pub let SLOT_GET: u8 = 1
 
 # `OP_CLAIM` / `OP_CLAIM_FINISH` tags.
 pub let CLAIM_WON: u8 = 0
@@ -77,6 +96,19 @@ pub let RT_WORK_ADD: u8 = 0
 pub let RT_TASK_BEGIN: u8 = 1
 pub let RT_TASK_END: u8 = 2
 pub let RT_ABORT: u8 = 3
+pub let RT_CACHE_COUNT: u8 = 4
+pub let RT_SPAN_BEGIN: u8 = 5
+pub let RT_SPAN_END: u8 = 6
+
+# `JobSpec` payload encodings for `OP_STAGE_CALL`, `OP_PAR_MAP`, and `OP_POOL_SEND`.
+pub let JOB_RAW: u8 = 0
+pub let JOB_BLOB: u8 = 1
+pub let JOB_HOLES: u8 = 2
+
+# Output and coordinator flags for `OP_STAGE_CALL` and `OP_PAR_MAP`.
+pub let RESULT_BYTES: u8 = 0
+pub let RESULT_BLOBS: u8 = 1
+pub let PAR_COORD: u8 = 2
 
 # `OP_BLOB_READ` length sentinels.
 pub let READ_ALL: u32 = 0xFFFF_FFFF

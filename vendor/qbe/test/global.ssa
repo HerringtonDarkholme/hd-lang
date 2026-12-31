@@ -1,0 +1,65 @@
+# what a global holds, by its own name: after a store to it or to a part of
+# it, and after a call, which may change it
+
+data $cell = align 8 { l 1234605616436508552 }
+
+export
+function l $whole(l %a) {
+@start
+	storel %a, $cell
+	%x =l loadl $cell
+	%y =w loadub $cell
+	%z =l extuw %y
+	%r =l add %x, %z
+	ret %r
+}
+
+export
+function w $part(w %a) {
+@start
+	storew 0, $cell
+	storeb %a, $cell
+	%p =l add $cell, 1
+	storeb 7, %p
+	%x =w loadw $cell
+	%y =w loadub %p
+	%r =w mul %x, %y
+	ret %r
+}
+
+export
+function l $across(l %a) {
+@start
+	%x =l loadl $cell
+	call $change(l %a)
+	%y =l loadl $cell
+	%z =l loadl $cell
+	%d =l sub %y, %x
+	%r =l add %d, %z
+	ret %r
+}
+
+export
+function l $place() {
+@start
+	ret $cell
+}
+
+# >>> driver
+# #include <assert.h>
+# extern long long whole(long long), across(long long), *place(void);
+# extern unsigned part(unsigned);
+# void change(long long a) { *place() += a; }
+# int main(void) {
+# 	assert(*place() == 0x1122334455667788);
+# 	assert(across(5) == 5 + 0x112233445566778d);
+# 	assert(whole(0x1234) == 0x1234 + 0x34 && *place() == 0x1234);
+# 	assert(part(0x1fe) == 0x7fe * 7 && *place() == 0x7fe);
+# 	assert(across(-0x7fe) == -0x7fe);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# across 2 ^mov 0x0\(%rip\)
+# <<<
