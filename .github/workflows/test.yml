@@ -1780,18 +1780,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Five modes, each partitioned by case with no repeats, evenly by
+        # Six modes, each partitioned by case with no repeats, evenly by
         # measured time (scripts/conformance-shards.py):
-        # - Each mode still builds a quarter of the runtime cases twice, on one
-        #   thread and on eight, cold and warm on the shared store, and needs
-        #   the same bytes (HD_CONFORMANCE_DETERMINISM, #2479, #2485).
+        # - Each mode but `checked native` still builds a quarter of the runtime
+        #   cases twice, on one thread and on eight, cold and warm on the shared
+        #   store, and needs the same bytes (HD_CONFORMANCE_DETERMINISM, #2479,
+        #   #2485).
         # - Parse and type cases (4,533 of 8,875) only check, so their verdict
         #   is the same in every mode. Only `node and native` runs them; the
         #   others run the runtime cases (HD_CONFORMANCE_PHASE=runtime).
         # - `node and native` runs every case on Node too, so there is no
         #   separate Node-only run.
         partition: ["0/2", "1/2"]
-        mode: [node and native, checked, optimized, checked optimized, optimized native]
+        mode: [node and native, checked, optimized, checked optimized, optimized native, checked native]
         include:
           # Every engine: each runs a build tuned for its own target and the
           # outputs are compared (docs/compiler/optimizer.md (optimization
@@ -1839,6 +1840,15 @@ jobs:
             checked: ""
             phase: runtime
             determinism: "2/4"
+          # The count audit and the leak report of the code that native runs,
+          # whose count operations are not Node's (owner, 2026-12-31). It builds
+          # each case once: `node and native` builds dev's twice.
+          - mode: checked native
+            engine: native-only
+            pipeline: ""
+            checked: "1"
+            phase: runtime
+            determinism: ""
     steps:
       - name: Check out
         uses: actions/checkout@v7
