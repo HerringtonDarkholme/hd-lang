@@ -14,45 +14,39 @@
 //! A run stops at a stage that answers "not implemented": the answer
 //! becomes an internal `unsupported` diagnostic, which is an error.
 
-use crate::opt::Gates;
-use hd_base::{HashMap, HashSet};
+use hd_base::{HashMap, StableHasher};
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::opt_answers::back_op;
-use crate::own::{child_path_hash, init_path_hash, item_path_hash, module_path_hash};
 use crate::sched::SerialOrder;
-use crate::tir::{NONE, u32_of};
+use crate::tir::u32_of;
 pub use crate::wasm::views::{CountAction, CountOperation};
 pub use crate::wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 use hd_base::diag::{Code, DiagBuf};
-use hd_base::wire::{Reader, Writer};
+use hd_base::wire::Writer;
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
-use hd_base::{FileId, Hash128, ModuleId, NodeIdx, NotImplemented, Span, StageResult, UnitId};
+use hd_base::{FileId, Hash128, ModuleId, NotImplemented, Span, StageResult};
 use hd_cache::{CacheStore, EntryKind, toolchain_key};
 use hd_project::{MemorySources, ModuleTable, Overlay, PackageIn, Scope, SourceSet};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 
-mod body_facts;
+mod back;
 mod checked;
 mod chunks;
 pub use chunks::ChunkPrice;
 pub mod diagnostics;
 mod front;
-use body_facts::BodyFacts;
 pub use front::CaseNeed;
-use front::{HeldIface, NOWHERE, body_index};
+#[cfg(feature = "testing")]
+use front::body_index;
+use front::{HeldIface, NOWHERE};
 mod host;
 mod host_declarations;
 pub mod ide;
 #[cfg(feature = "fixtures")]
 mod layouts;
 mod link;
-mod opt;
-mod opt_answers;
-pub mod opt_stage;
-mod own;
-pub use own::copy_report_label;
 mod positions;
 mod report;
 pub mod sched;
@@ -70,6 +64,67 @@ mod values;
 pub mod wasm;
 pub use texts::Texts;
 pub use values::CachePlace;
+
+thread_local! {
+    static COPY_LABEL: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Names the builds this thread runs next in a checked count report: a
+/// conformance case's path.
+pub fn copy_report_label(label: &str) {
+    COPY_LABEL.with(|l| label.clone_into(&mut l.borrow_mut()));
+}
+
+#[cfg(feature = "checked-report")]
+fn count_report_label() -> String {
+    COPY_LABEL.with(|l| l.borrow().clone())
+}
+
+/// What a build's settings say of its bodies: the inputs that gate body steps.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Gates {
+    pub(crate) native: bool,
+    pub(crate) optimized: bool,
+    pub(crate) release: bool,
+    pub(crate) checked: bool,
+    pub(crate) verify: bool,
+    pub(crate) native_steps: bool,
+    pub(crate) steps: Hash128,
+    pub(crate) key: Hash128,
+}
+
+impl Gates {
+    fn new(
+        (target, level): (EngineTarget, OptLevel),
+        profile: BuildProfile,
+        checked: bool,
+        verify: bool,
+    ) -> Self {
+        let (native, optimized, release) = (
+            target == EngineTarget::Native,
+            level == OptLevel::Optimized,
+            profile == BuildProfile::Release,
+        );
+        let native_steps = native && optimized;
+        let keyed = |engine| {
+            let mut h = StableHasher::new("body-steps");
+            for on in [engine, optimized, release, checked, verify] {
+                h.u8(u8::from(on));
+            }
+            h.finish()
+        };
+        Self {
+            native,
+            native_steps,
+            optimized,
+            release,
+            checked,
+            verify,
+            steps: keyed(native_steps),
+            key: keyed(native),
+        }
+    }
+}
 
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
@@ -610,241 +665,6 @@ struct CheckOut {
     found: u8,
 }
 
-/// The program as `Collect` reads it: raw declaration sections and lazy
-/// bodies, indexed by stable `Hash128` path hashes (no Rust `PathTable`).
-struct ProgramTables {
-    items: ProgramItems,
-    bodies: Bodies,
-    /// Thin cross-worker shared byte tables for the back half.
-    back: own::SharedBackHalf,
-    /// The program's non-std declarations' deep hashes (`EntryKind::Decls`),
-    /// populated by the coordinator (`"set_decls"`) on first use.
-    decls: OnceLock<HashMap<Hash128, Hash128>>,
-}
-
-/// The declarations of one program, in the sections that hold them: that of
-/// each checked module, and the interface of each unit with a module that has
-/// none, or that waits ([`Section::waits`]). Sections are served verbatim as
-/// byte slices to the `opt` and `code` stages, indexed by each module's stable
-/// path hash. Precedent: rustc decodes a crate's metadata item by item, as
-/// asked.
-struct ProgramItems {
-    build_profile: BuildProfile,
-    sections: Vec<Section>,
-    /// By a module's stable path hash: the place of its section in `sections`.
-    by_module: HashMap<Hash128, u32>,
-    /// The same of each checked module, and of each unit's interface.
-    checked: HashMap<usize, u32>,
-    interfaces: HashMap<usize, u32>,
-}
-
-struct Section {
-    at: CacheSection,
-    /// Whether this section belongs to std (covered by the toolchain key
-    /// outside builds whose root package is std itself).
-    is_std: bool,
-    /// The documentation of an interface.
-    docs: Option<CacheSection>,
-    /// The checked module whose `check` entry it is in, and the entry's bodies,
-    /// when these wait until something asks for one ([`Run::reads_on_first_use`]).
-    waits: Waits,
-    /// The bodies of an entry that waits. [`Bodies`] has the others.
-    bodies: OnceLock<HashMap<Hash128, LazyBody>>,
-}
-
-type Waits = Option<(usize, CacheSection)>;
-
-impl Section {
-    fn new(at: CacheSection, is_std: bool, docs: Option<CacheSection>, waits: Waits) -> Self {
-        Self {
-            at,
-            is_std,
-            docs,
-            waits,
-            bodies: OnceLock::new(),
-        }
-    }
-}
-
-/// The bodies of module `m`, by path hash, of which `section` is that of its
-/// `check` entry.
-fn indexed(
-    m: usize,
-    section: &CacheSection,
-    profile: BuildProfile,
-) -> Option<impl Iterator<Item = (Hash128, LazyBody)>> {
-    let bytes = Arc::clone(&section.bytes);
-    Some(
-        (body_index(section, profile)?.into_iter()).map(move |(item, at)| {
-            let lazy = LazyBody {
-                wire: Some((m, Arc::clone(&bytes), at)),
-                step: None,
-                forms: OnceLock::new(),
-            };
-            (item, lazy)
-        }),
-    )
-}
-
-impl ProgramItems {
-    /// The number of the section of the module whose path hash is `mod_hash`.
-    fn module_section(&self, mod_hash: Hash128) -> Option<u32> {
-        self.by_module.get(&mod_hash).copied()
-    }
-
-    /// The documentation of section `number` (`pkg.resolve.item.read_docs`).
-    fn docs(&self, number: u32) -> Option<&[u8]> {
-        let docs = self.sections.get(number as usize)?.docs.as_ref();
-        Some(docs.map_or(&[0; 4], |docs| docs))
-    }
-
-    /// The bytes of section `number`, which the stage decodes
-    /// (`pkg.program.build.Build.stored`).
-    fn section(&self, number: u32) -> Option<&[u8]> {
-        Some(&self.sections.get(number as usize)?.at)
-    }
-
-    /// The numbers of the sections that hold the declarations of unit `id`:
-    /// its `modules`', or its interface's where one of them has none.
-    fn sections_of(&self, id: UnitId, modules: &[ModuleId]) -> Vec<u32> {
-        let of = |m: &ModuleId| self.checked.get(&m.idx()).copied();
-        (modules.iter().map(of).collect::<Option<Vec<_>>>())
-            .unwrap_or_else(|| Vec::from_iter(self.interfaces.get(&id.idx()).copied()))
-    }
-
-    /// Whether section `number` has an implementation that no goal's trait or
-    /// type leads to, which its last byte says (`pkg.resolve.item.encode_items`).
-    fn reaches_out(&self, number: u32) -> bool {
-        (self.section(number)).is_some_and(|section| section.last() == Some(&1))
-    }
-
-    /// The sections that no entry waits in, each with its number.
-    fn listed(&self) -> impl Iterator<Item = (u32, &Section)> {
-        (0..).zip(&self.sections).filter(|(_, s)| s.waits.is_none())
-    }
-
-    /// Adds `section`, that of `modules`, and gives its number.
-    fn add(&mut self, section: Section, modules: impl Iterator<Item = Hash128>) -> u32 {
-        let number = u32_of(self.sections.len());
-        for mod_hash in modules {
-            self.by_module.entry(mod_hash).or_insert(number);
-        }
-        self.sections.push(section);
-        number
-    }
-
-    /// The body with path hash `hash` in module `mod_hash`, in an entry that
-    /// waits.
-    fn waiting_body(&self, hash: Hash128, mod_hash: Hash128) -> Option<&LazyBody> {
-        let section = &self.sections[self.module_section(mod_hash)? as usize];
-        let (m, bodies) = section.waits.as_ref()?;
-        let read = || {
-            let bodies = indexed(*m, bodies, self.build_profile);
-            bodies.map_or_default(Iterator::collect)
-        };
-        section.bodies.get_or_init(read).get(&hash)
-    }
-}
-
-/// The program's TIR bodies, by item path hash. Each is read on first use:
-/// collection reaches a small part of the program (most of std is never
-/// called), and a relink after an edit would otherwise touch every body of
-/// every module again (#49). An earlier REPL input's bodies are read the same
-/// way, so a build does not decode the session.
-struct Bodies {
-    /// By the item's path hash, which a `check` entry stores with each
-    /// body: indexing interns nothing.
-    all: HashMap<Hash128, LazyBody>,
-    /// Set when a body's bytes did not decode: `Collect` then fails as a
-    /// module whose entry did not decode.
-    bad: std::sync::atomic::AtomicBool,
-    /// Set when the ownership passes refused a body, or their output
-    /// failed its verification: `Collect` then fails with it.
-    own_error: Mutex<Option<String>>,
-}
-
-/// One body: where its wire bytes are, and what a build derives from them. The
-/// table holds one per body of every module and a build reads few, so the
-/// derived forms are allocated on first use.
-struct LazyBody {
-    /// The module, its `check` entry, and the body's bytes in it; `None`
-    /// for one step of a module cycle's initialization, whose key no later
-    /// build finds.
-    wire: Option<Held>,
-    step: Option<Box<InitStep>>,
-    forms: OnceLock<Box<BodyForms>>,
-}
-
-/// A module, its `check` entry, and where a body's bytes are in it.
-type Held = (usize, Arc<[u8]>, std::ops::Range<usize>);
-
-/// One step of a module cycle's initialization (`module.init.cycle.step`): the
-/// module's `Init` body, the step's module path and start statement, and the
-/// instructions of the root block that it runs.
-struct InitStep {
-    code: Held,
-    module: String,
-    start: u32,
-    insts: std::ops::Range<u32>,
-}
-
-/// Lazily hashed wire metadata for one checked body.
-#[derive(Default)]
-struct BodyForms {
-    /// Set once the build read its code or gave it to a stage.
-    read: OnceLock<()>,
-    /// The body's TIR hash, read from its bytes once per run
-    /// ([`LazyBody::tir_hash`]).
-    tir: OnceLock<Option<Hash128>>,
-    /// The digest of the declarations the body's bytes name, once per run
-    /// ([`Run::body_decls`]).
-    decls: OnceLock<Option<Hash128>>,
-}
-
-impl std::ops::Deref for LazyBody {
-    type Target = BodyForms;
-    fn deref(&self) -> &BodyForms {
-        self.forms.get_or_init(Box::default)
-    }
-}
-
-impl LazyBody {
-    /// The TIR hash of the body's stored bytes (`crate::tir::body::tir_hash`),
-    /// once per run: every store key and recorded read that names the body
-    /// hashes its bytes once, not once per reader. `None` for a body built
-    /// in this run, which has no bytes.
-    fn tir_hash(&self) -> Option<Hash128> {
-        *self.tir.get_or_init(|| {
-            let (_, entry, at) = self.wire.as_ref()?;
-            entry.get(at.clone()).map(crate::tir::body::tir_hash)
-        })
-    }
-
-    /// Whether there is a body, without decoding it: its bytes in a check
-    /// entry, which the store took whole and checksummed, or a body built
-    /// in this run. Collection asks it of each callee (`has_body`); a
-    /// decode there read every callee's checked body, though a dev build
-    /// takes most owned forms from the store and reads none of them.
-    fn present(&self) -> bool {
-        self.code().is_some()
-    }
-
-    /// The module whose `check` entry holds the body, and its bytes there.
-    fn code(&self) -> Option<(usize, &[u8])> {
-        let step = || self.step.as_ref().map(|step| &step.code);
-        let (m, entry, at) = self.wire.as_ref().or_else(step)?;
-        Some((*m, entry.get(at.clone())?))
-    }
-
-    fn of_step(step: InitStep) -> Self {
-        LazyBody {
-            wire: None,
-            step: Some(Box::new(step)),
-            forms: OnceLock::new(),
-        }
-    }
-}
-
 /// One run of a module cycle's initialization (`InitOrder`, spec 10
 /// `module.init.cycle.step`): statements `start..end` of `module`, which
 /// run one after another, and their instructions in its `Init` body.
@@ -862,95 +682,50 @@ type Plans = HashMap<Hash128, Arc<[u8]>>;
 struct Run<'a> {
     host: &'a Host<'a>,
     package: String,
-    /// Whether the root package is a single-file program
-    /// ([`Packages::single_file`]).
     single_file: bool,
     goal: Goal,
     table: ModuleTable,
-    /// Each module's stable path hash mapped to its project row.
+    /// Each module's stable path hash mapped to its project row (used by `note_tir`).
     module_by_hash: HashMap<Hash128, ModuleId>,
-    /// Precomputed item path hash of `Goal::Scenario::hold`, if any.
-    scenario_hold_hash: Option<Hash128>,
     texts: Texts<'a>,
-    /// The build's Wasm target: the width of a `usize` and of an address.
     target: WasmTarget,
     toolchain: Hash128,
-    /// What the settings and the packages decide, from the front half.
     decided: front::Decided,
     features: HostTargets<WasmFeatures>,
-    /// Its key is in every owned body's and unit's key.
     gates: Gates,
-    /// The optimizer stage's instances.
-    opt: opt_stage::Instances,
-    /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,
-    /// Whether a checked build links the report's hooks ([`Packages::report`]).
     checked_report: bool,
-    /// Whether validated cache hits are audited again in this build.
     cache_verification: CacheVerification,
-    /// Per package, in the table's order: whether it is fetched, so not
-    /// the user's own code (`module.dbg.own-code`).
     fetched: Vec<bool>,
     front: front::FrontBack,
     out: Output,
-    /// Per module: the modules only its `tests:` block uses.
     test_uses: Vec<Vec<ModuleId>>,
-    /// Per module: the modules it depends on, sorted, itself left out.
     deps: Vec<Vec<ModuleId>>,
     iface: Vec<Option<HeldIface>>,
-    /// Per module, the member steps of the tuple templates that it declares
-    /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
     check: Vec<Option<CheckOut>>,
-    /// Per unit: `InitOrder`'s runs, one list per module cycle of the
-    /// unit whose statements sit in several modules.
     init_runs: Vec<Vec<Vec<InitRun>>>,
-    /// The price a test program's chunks are cut at, when it may split
-    /// ([`Packages::test_chunks`]).
     test_chunks: Option<ChunkPrice>,
     map_instructions: bool,
-    /// The session this run links one more module of ([`Packages::session`]).
     session: Option<&'a Session>,
-    /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
-    /// Per module: what its flow tells of its bodies, read once
-    /// ([`Run::body_facts`]).
-    body_facts: Vec<OnceLock<BodyFacts>>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
-    /// The checks a test armed on the thread that started this run,
-    /// which every thread of the run reads (`own::test_hooks`).
     #[cfg(feature = "testing")]
-    armed: std::sync::Arc<own::test_hooks::Armed>,
-    /// The run's tables that start empty and fill as its tasks run, on
-    /// the heap: `Run` derefs to them, as rustc's `TyCtxt` derefs to its
-    /// `GlobalCtxt`. A `Run` is built once in a frame of the caller's
-    /// thread, and every field it holds inline sits in that frame two or
-    /// three times over (#2423).
+    armed: std::sync::Arc<testing::Armed>,
     caches: Box<RunCaches>,
 }
 
-/// The fields of a [`Run`] that start empty: its memo tables, its
-/// once-set results and its counters, built by `Default` on the heap.
+/// The fields of a [`Run`] that start empty: its once-set results and counters,
+/// built by `Default` on the heap (#2423).
 #[derive(Default)]
 struct RunCaches {
-    /// Append-only arena of owned/inlined body wire blobs indexed by `BlobId`.
-    blobs: own::kept::Blobs,
-    /// The rows of deep types that a stage told or an entry named.
-    deep: Mutex<HashMap<Hash128, Arc<[u8]>>>,
-    /// The roots only the entry calls (`Env::entry_root`): `main`, or the
-    /// test cases. The coordinator sets them before collection asks for bodies.
-    entry_roots: OnceLock<HashSet<Hash128>>,
-    program: OnceLock<Box<ProgramTables>>,
     fixture_notes: OnceLock<Vec<String>>,
     #[cfg(feature = "fixtures")]
     fixture_layouts: OnceLock<Vec<FixtureLayout>>,
     wasm: OnceLock<Vec<u8>>,
-    /// A split test program: each chunk's number of running cases and its
-    /// program ([`Output::chunks`]).
     chunk_cases: OnceLock<Vec<u32>>,
     chunk_wasm: OnceLock<Vec<Vec<u8>>>,
     instruction_origins: OnceLock<Vec<FunctionOrigins>>,
-    /// What this run's module adds to that session ([`Output::session_added`]).
     session_added: OnceLock<Session>,
     diags: Mutex<DiagBuf>,
     source_error_reported: OnceLock<()>,
@@ -1569,24 +1344,11 @@ fn run_setup<'r>(
         .enumerate()
         .map(|(i, module)| {
             (
-                module_path_hash(&module.path),
+                checked::module_path_hash(&module.path),
                 ModuleId::from_raw(u32_of(i)),
             )
         })
         .collect();
-    let scenario_hold_hash = match goal {
-        Goal::Scenario {
-            entry,
-            hold: Some(held),
-        } => {
-            let pkg = hd_project::package_ident(package);
-            Some(item_path_hash(
-                module_path_hash(&format!("{pkg}.{entry}")),
-                &held.func,
-            ))
-        }
-        _ => None,
-    };
     let caches = hd_base::stack::on_heap(RunCaches::default);
     *lock(&caches.diags) = std::mem::take(&mut out.diags);
     **lock(&caches.counters) = std::mem::take(&mut out.counters);
@@ -1608,7 +1370,6 @@ fn run_setup<'r>(
         decided,
         features: packages.wasm_features(),
         gates,
-        opt: opt_stage::Instances::default(),
         build_profile,
         checked_report: packages.report,
         cache_verification: packages.cache_verification,
@@ -1633,13 +1394,11 @@ fn run_setup<'r>(
         map_instructions: packages.instruction_origins,
         session: packages.session,
         repl_inputs,
-        body_facts: (0..n).map(|_| OnceLock::new()).collect(),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
         #[cfg(feature = "testing")]
-        armed: own::test_hooks::armed(),
+        armed: testing::armed(),
         table,
         module_by_hash,
-        scenario_hold_hash,
     });
     #[cfg(not(feature = "checked-builds"))]
     if packages.checked || packages.verify_own {
@@ -1736,7 +1495,7 @@ fn run_output(mut run: Box<Run<'_>>, packages: &Packages<'_>) -> Output {
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
         let positions = output.positions(&mut PositionPool::default());
-        let label = own::count_report_label();
+        let label = count_report_label();
         let mut failed = DiagBuf::default();
         for wasm in output.wasm.iter_mut().chain(&mut output.chunks) {
             match positions.sites(wasm, &label) {
@@ -1812,31 +1571,43 @@ fn tool<'a>(
 }
 
 impl Run<'_> {
-    /// Whether the build links the linear backend's checked runtime
-    /// (the internal allocation/count audit setting).
     fn checked(&self) -> bool {
         self.gates.checked
     }
 
-    /// Whether this checked build links the checked report's hooks.
     fn report(&self) -> bool {
         cfg!(feature = "checked-report") && self.checked() && self.checked_report
     }
 
-    /// Whether the ownership passes' output is verified.
     fn verifies_own(&self) -> bool {
         self.gates.verify
     }
 
-    /// Cache hits share the fresh artifact's key; the audit selection
-    /// itself is not an input to compilation or dependency validation.
     fn verifies_cache_hits(&self) -> bool {
         self.verifies_own() && self.cache_verification == CacheVerification::Always
     }
 
-    /// Whether the output renders the body with stable path `path`
-    /// ([`Host::render_tir`]): a listed path, or one that starts with a
-    /// listed prefix ending in `*`.
+    fn hash_run_settings(&self, k: &mut StableHasher) {
+        k.hash(self.toolchain);
+        k.hash(self.gates.steps);
+        k.hash(self.decided.package);
+        k.hash(self.decided.settings);
+        if let Goal::Scenario {
+            entry,
+            hold: Some(held),
+        } = &self.goal
+        {
+            let pkg = hd_project::package_ident(&self.package);
+            let mut h = checked::child_path_hash(Hash128(0), 0, &pkg);
+            for seg in entry.split('.') {
+                h = checked::child_path_hash(h, 1, seg);
+            }
+            let held_hash = checked::child_path_hash(h, 2, &held.func);
+            k.str("held");
+            k.hash(held_hash);
+        }
+    }
+
     fn renders_tir(&self, path: &str) -> bool {
         tir_view::PRINTS
             && self
@@ -1849,24 +1620,12 @@ impl Run<'_> {
                 })
     }
 
-    /// Whether the module whose stable path hash is `mod_hash` is a std module,
-    /// whose declarations the toolchain's hash covers.
-    fn is_std_mod_hash(&self, mod_hash: Hash128) -> bool {
-        self.module_by_hash.get(&mod_hash).is_some_and(|m| {
-            usize::from(self.table.modules[m.idx()].package) + 1 == self.table.packages.len()
-        })
-    }
-
-    /// Whether the next build may recollect this program: an input of a
-    /// session has no next one, and std's own build and a fixture share nothing.
     pub(crate) fn keeps_collections(&self) -> bool {
         self.session.is_none()
             && !matches!(self.goal, Goal::Fixture { .. })
             && self.package != "std"
     }
 
-    /// A provider publishes its failed read before this flag. Healthy tasks
-    /// do one constant-time probe; only the first failure copies a message.
     fn stop_source_error(&self) -> bool {
         let std = self.host.std.has_read_errors();
         let changed = self.texts.changed();
@@ -1883,16 +1642,12 @@ impl Run<'_> {
         true
     }
 
-    /// Runs the back half (`Collect` and `Link`) through the `opt` coordinator.
+    /// Runs the back half (`Collect` and `Link`) through the `opt` coordinator
+    /// over `DriverHost`.
     fn goes(&self) {
-        let _ = self.part("Collect", || self.build_back());
-        self.opt.end();
+        let _ = self.part("Collect", || back::run(self));
     }
 
-    /// Does a part of the run, unless an input failed to read before it. The
-    /// pool may run it inside another task's join on the same thread;
-    /// [`hd_cache::task`] tells the cache so, and a claimed miss there does
-    /// not wait while the outer task's claim is held (#2018).
     fn part<R>(&self, name: &'static str, f: impl FnOnce() -> R) -> Option<R> {
         if self.stop_source_error() {
             return None;
@@ -1904,13 +1659,7 @@ impl Run<'_> {
         Some(given)
     }
 
-    /// Records a stage's answer. A "not implemented" answer is
-    /// reported as an internal `unsupported` diagnostic, in analysis too: a
-    /// package whose checking stops at a construct is not a checked package.
-    /// A failed internal check is reported as an internal error.
     fn stage<T>(&self, s: Stage, r: StageResult<T>) -> Option<T> {
-        // A load failure is the input diagnostic, not an unsupported feature
-        // or an internal failure caused by the missing input's metadata.
         if self.host.std.has_read_errors() {
             return None;
         }
@@ -1923,12 +1672,6 @@ impl Run<'_> {
         }
     }
 
-    /// Reports a stop at the construct, or at the sentinel span when the
-    /// stage has no position: a construct this build does not support, or
-    /// a compiler bug ([`NotImplemented::bug`]). A front stage's instance
-    /// that failed stops every later job alike: that is one report, whose
-    /// text names what failed, whichever caller it stopped first. The others
-    /// return once it is reported, since one of them may end the run.
     fn stop(&self, s: Stage, e: &NotImplemented) {
         let mut diags = lock(&self.diags);
         let ended;
@@ -1943,25 +1686,12 @@ impl Run<'_> {
         diagnostics::report_stop(&mut diags, s, e);
     }
 
-    /// What the checker tells of module `m`'s bodies; none when it has
-    /// errors.
-    fn body_facts(&self, m: usize) -> Option<&BodyFacts> {
-        Some(
-            self.body_facts
-                .get(m)?
-                .get_or_init(|| BodyFacts::read(self.check_part(m, CheckOut::FLOW))),
-        )
-    }
-
     fn lookup(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {
         let sections = self.fetch(kind, key);
         self.count_lookup(kind, sections.is_some());
         sections
     }
 
-    /// [`Self::lookup`]'s read, uncounted: a probe made ahead of the walk
-    /// that asks for it counts when that walk takes it
-    /// ([`Self::count_lookup`]), so the counts are a serial run's.
     fn fetch(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {
         self.host
             .store
@@ -1969,7 +1699,6 @@ impl Run<'_> {
             .and_then(|bytes| cache_sections(&bytes, key, self.toolchain))
     }
 
-    /// Counts one lookup of `kind`, a hit or a miss.
     fn count_lookup(&self, kind: EntryKind, hit: bool) {
         hd_base::work::add(hd_base::work::Counter::EntryLookups, 1);
         let mut c = lock(&self.counters);
@@ -1991,680 +1720,13 @@ impl Run<'_> {
         self.host.store.put(kind, &key, &bytes);
     }
 
-    /// Indexes every module's sections and TIR bodies by path hash (a
-    /// `prog_key` miss), without interning any `PathTable` or decoding any
-    /// items.
-    fn program(&self) -> Option<&ProgramTables> {
-        if let Some(p) = self.program.get() {
-            return Some(p);
-        }
-        let std_pkg = self.table.packages.len();
-        let mut items = ProgramItems {
-            build_profile: self.build_profile,
-            sections: Vec::new(),
-            by_module: HashMap::default(),
-            checked: HashMap::default(),
-            interfaces: HashMap::default(),
-        };
-        let mut bodies: HashMap<Hash128, LazyBody> = HashMap::default();
-        for m in 0..self.table.modules.len() {
-            let Some(c) = self.check[m].as_ref() else {
-                if self.table.modules[m].package != 0 || !self.builds_module(m) {
-                    continue;
-                }
-                return None;
-            };
-            if c.has_errors() {
-                return None;
-            }
-            // A build takes no rows, so each checked module has its entry.
-            let [_, _, at, given, ..] = c.sections.get(..).filter(|_| c.whole)? else {
-                return None;
-            };
-            let waits = (self.reads_on_first_use(m)).then(|| (m, given.clone()));
-            let first_use = waits.is_some();
-            let mod_hash = module_path_hash(&self.table.modules[m].path);
-            let is_std = usize::from(self.table.modules[m].package) + 1 == std_pkg;
-            let section = Section::new(at.clone(), is_std, None, waits);
-            let number = items.add(section, std::iter::once(mod_hash));
-            items.checked.insert(m, number);
-            if first_use {
-                continue;
-            }
-            // An earlier REPL input's bodies yield to this build's.
-            let kept = self.is_kept(m);
-            for (item, lazy) in indexed(m, given, self.build_profile)? {
-                if kept {
-                    bodies.entry(item).or_insert(lazy);
-                } else {
-                    bodies.insert(item, lazy);
-                }
-            }
-        }
-        for (u, unit) in self.table.units.iter().enumerate() {
-            let given = |m: &ModuleId| {
-                let number = items.checked.get(&m.idx());
-                number.is_some_and(|n| items.sections[*n as usize].waits.is_none())
-            };
-            if unit.modules.iter().all(given) {
-                continue;
-            }
-            if let Some(held) = self.held(unit.id) {
-                let [at, _, _, _, _, _, docs, _] = &held.sections[..] else {
-                    return None;
-                };
-                let Some(first_m) = unit.modules.first() else {
-                    continue;
-                };
-                let is_std = usize::from(self.table.modules[first_m.idx()].package) + 1 == std_pkg;
-                let hashes = unit
-                    .modules
-                    .iter()
-                    .map(|m| module_path_hash(&self.table.modules[m.idx()].path));
-                let section = Section::new(at.clone(), is_std, Some(docs.clone()), None);
-                let number = items.add(section, hashes);
-                items.interfaces.insert(u, number);
-            }
-        }
-        // A module cycle's runs that split a module's init: one body per
-        // run (`module.init.cycle.step`).
-        for cycles in &self.init_runs {
-            for runs in cycles {
-                let mut per_module: HashMap<&str, usize> = HashMap::default();
-                for r in runs {
-                    *per_module.entry(&r.module).or_default() += 1;
-                }
-                for r in runs {
-                    if per_module[r.module.as_str()] == 1 {
-                        continue;
-                    }
-                    let init_hash = init_path_hash(module_path_hash(&r.module));
-                    let whole = bodies.get(&init_hash);
-                    let Some(code) = whole.and_then(|whole| whole.wire.clone()) else {
-                        continue;
-                    };
-                    let run_hash = child_path_hash(init_hash, 6, &format!("run{}", r.start));
-                    let step = InitStep {
-                        code,
-                        module: r.module.clone(),
-                        start: r.start,
-                        insts: r.insts.clone(),
-                    };
-                    bodies.insert(run_hash, LazyBody::of_step(step));
-                }
-            }
-        }
-        let _ = self.program.set(Box::new(ProgramTables {
-            items,
-            bodies: Bodies {
-                all: bodies,
-                bad: std::sync::atomic::AtomicBool::new(false),
-                own_error: Mutex::new(None),
-            },
-            back: own::SharedBackHalf::new(crate::sched::map_width()),
-            decls: OnceLock::new(),
-        }));
-        self.program.get().map(AsRef::as_ref)
-    }
-
-    /// Whether module `m`'s entry waits until something asks for it. A root module
-    /// has diagnostics and tests to serve, and a session and a module-cycle init read
-    /// bodies while the tables are built, so those are read at once.
-    fn reads_on_first_use(&self, m: usize) -> bool {
-        let module = &self.table.modules[m];
-        usize::from(module.package) + 1 == self.table.packages.len()
-            && module.package != 0
-            && self.session.is_none()
-            && self
-                .init_runs
-                .iter()
-                .flatten()
-                .flatten()
-                .all(|r| r.module != module.path)
-    }
-
-    /// The `own` fixture view's text of body `item` when `Host::render_tir`
-    /// names it ([`Output::own_text`]), once: the body as collection reads
-    /// it, after the ownership passes.
-    /// A lifted generic local function's own body, sub-body `sub`
-    /// (`pkg.tir.lift`), renders as `path#sub`.
-    fn render_own(&self, p: &ProgramTables, item: &str, sub: u16, wire: &[u8], summary_view: &str) {
-        if !self.renders_tir(item) {
-            return;
-        }
-        let path = if sub == 0 {
-            item.to_owned()
-        } else {
-            format!("{item}#{sub}")
-        };
-        if lock(&self.own_text).contains_key(&path) {
-            return;
-        }
-        let mut text = self.render_owned(p, wire);
-        text.push_str(summary_view);
-        let syn = crate::tir::body::Stored::of(wire)
-            .and_then(|s| s.nodes())
-            .unwrap_or_default();
-        let own = OwnText { text, syn };
-        lock(&self.own_text).insert(path, own);
-    }
-
-    /// Body wire `body_wire` after the ownership passes, as the `own` view
-    /// reads it: locals and fields by name.
-    fn render_owned(&self, p: &ProgramTables, body_wire: &[u8]) -> String {
-        // The function values each call may keep (`Env::kept_args`).
-        let kept = (self.with_env(p, |env| {
-            self.stage(Stage::Collect, env.kept_args(body_wire))
-        }))
-        .unwrap_or_default();
-        let mut wire = Writer::default();
-        // Deep type rows are fetched on demand via `tir_view::DeepLookup`.
-        wire.u32(0);
-        wire.bytes.extend_from_slice(body_wire);
-        tir_view::text(
-            &wire.bytes,
-            &kept,
-            &|mod_hash| p.items.section(p.items.module_section(mod_hash)?),
-            &|h| self.deep_take(h).map_or_default(|b| b.to_vec()),
-        )
-    }
-
-    /// Whether module `m` is of a fetched package, not the user's own code
-    /// (`fn.caller.root-package`).
-    fn foreign(&self, m: usize) -> bool {
-        self.fetched[usize::from(self.table.modules[m].package)]
-    }
-
-    /// Counts a checked body that a build reads the code of, once.
-    fn count_read(&self, b: &LazyBody) {
-        if let Some((m, _)) = b.code()
-            && b.read.set(()).is_ok()
-        {
-            let mut c = lock(&self.counters);
-            c.bodies_decoded += 1;
-            c.tir_decoded.push(self.table.modules[m].path.clone());
-        }
-    }
-
-    /// Runs collection, fixture discovery, declaration deep hashing, and
-    /// linking through the back-half coordinator (`JOB_COORDINATOR_BUILD`).
-    fn build_back(&self) {
-        if lock(&self.diags).has_errors() {
-            return;
-        }
-        let module = |path: &str| self.table.module(path).map_or(NONE, |m| u32_of(m.idx()));
-        let (goal_kind, cases): (u8, Vec<(String, String, u32)>) = match &self.goal {
-            Goal::Fixture { .. } => {
-                #[cfg(not(feature = "fixtures"))]
-                {
-                    self.stage::<()>(
-                        Stage::Collect,
-                        Err(NotImplemented::new(
-                            Stage::Collect,
-                            "fixture emission requires hd_driver's fixtures feature",
-                        )),
-                    );
-                    return;
-                }
-                #[cfg(feature = "fixtures")]
-                (back_op::GOAL_FIXTURE, Vec::new())
-            }
-            Goal::Program { entry } => {
-                let path = format!("{}.{entry}", hd_project::package_ident(&self.package));
-                let m = module(&path);
-                (back_op::GOAL_PROGRAM, vec![(path, "main".to_owned(), m)])
-            }
-            Goal::Scenario { entry, .. } => {
-                let path = format!("{}.{entry}", hd_project::package_ident(&self.package));
-                let m = module(&path);
-                (back_op::GOAL_SCENARIO, vec![(path, "main".to_owned(), m)])
-            }
-            Goal::ReplInput { input } => {
-                let path = hd_project::module_path(&self.package, &hd_project::repl_file(*input));
-                let m = module(&path);
-                let kind = if self.repl_inputs.joined {
-                    back_op::GOAL_REPL_JOINED
-                } else {
-                    back_op::GOAL_REPL_SINGLE
-                };
-                (kind, vec![(path, String::new(), m)])
-            }
-            Goal::Tests { .. } => {
-                let cases: Vec<_> = self
-                    .test_plan()
-                    .into_iter()
-                    .filter(|p| p.case.run.is_some())
-                    .map(|p| (p.case.module, p.item, u32_of(p.module)))
-                    .collect();
-                if cases.is_empty() {
-                    return;
-                }
-                (back_op::GOAL_TESTS, cases)
-            }
-            Goal::Engine => (back_op::GOAL_ENGINE, Vec::new()),
-            Goal::Analyze | Goal::CheckTests => return,
-        };
-        // The loop gives none when a module of the package has no check.
-        let Some(pkey) = self.front.program_key else {
-            return;
-        };
-        let fixture = matches!(self.goal, Goal::Fixture { .. });
-        let session = self.session.is_some();
-        let stored_link = !self.map_instructions && !session && !fixture;
-        // A session module's link depends on the session: it is not cached.
-        if stored_link
-            && let Some(sections) = self.lookup(EntryKind::Link, pkey)
-            && self.linked(&sections)
-        {
-            return;
-        }
-        // There is a program to build, and no more to check.
-        self.front.keep.end_stages();
-        let Some(p) = self.program() else {
-            self.stage::<()>(
-                Stage::Collect,
-                Err(NotImplemented::bug(
-                    Stage::Collect,
-                    "a module's check entry did not decode",
-                )),
-            );
-            return;
-        };
-        self.with_env(p, |env| {
-            let job = self.encode_build_request(p, env, goal_kind, pkey, stored_link, &cases);
-            let reach = phase("collect: reach");
-            let reply = env.run_coordinator(job);
-            drop(reach);
-            let reply = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
-                Err(NotImplemented::bug(
-                    Stage::Collect,
-                    "a module's check entry did not decode",
-                ))
-            } else if let Some(what) = lock(&p.bodies.own_error).clone() {
-                Err(NotImplemented::bug(Stage::Collect, what))
-            } else {
-                reply.map_err(|why| {
-                    NotImplemented::bug(
-                        Stage::Collect,
-                        format!("the `opt` stage did not build the program: {why}"),
-                    )
-                })
-            };
-            let Some(bytes) = self.stage(Stage::Collect, reply) else {
-                return;
-            };
-            self.decode_build_reply(env, &bytes);
-        });
-    }
-
-    fn encode_build_request(
-        &self,
-        p: &ProgramTables,
-        env: &Env<'_>,
-        goal_kind: u8,
-        pkey: Hash128,
-        stored_link: bool,
-        cases: &[(String, String, u32)],
-    ) -> Vec<u8> {
-        let fixture = matches!(self.goal, Goal::Fixture { .. });
-        let session = self.session.is_some();
-        let open_world = session || matches!(self.goal, Goal::ReplInput { .. });
-        let audits = cfg!(feature = "checked-report")
-            && self.report()
-            && !fixture
-            && !session
-            && !self.repl_inputs.joined;
-        let allow_stores_units = !session && !fixture && self.package != "std";
-        let bits = u8::from(stored_link)
-            | (u8::from(self.test_chunks.is_some()) << 1)
-            | (u8::from(session) << 2)
-            | (u8::from(open_world) << 3)
-            | (u8::from(self.repl_inputs.joined) << 4)
-            | (u8::from(self.map_instructions) << 5)
-            | (u8::from(audits) << 6)
-            | (u8::from(allow_stores_units) << 7);
-
-        let mut w = Writer::default();
-        w.u8(back_op::JOB_COORDINATOR_BUILD);
-        w.u8(goal_kind);
-        w.str(&self.package);
-        w.str(&format!("{:?}", self.goal));
-        w.hash(pkey);
-        w.u8(bits);
-        #[cfg(feature = "testing")]
-        w.u8(u8::from(own::test_hooks::prices_armed(self)));
-        #[cfg(not(feature = "testing"))]
-        w.u8(0);
-        for f in [
-            self.features.default,
-            self.features.native,
-            self.features.external,
-        ] {
-            w.u8(u8::from(f.native));
-        }
-        w.blob(&env.link_settings());
-        for h in [
-            self.toolchain,
-            self.gates.steps,
-            self.decided.package,
-            self.decided.settings,
-            self.gates.key,
-        ] {
-            w.hash(h);
-        }
-        let linked_sess = self.session.and_then(|s| s.linked.as_ref());
-        let ran: Vec<_> = linked_sess
-            .into_iter()
-            .flat_map(crate::wasm::Session::ran)
-            .collect();
-        w.len_of(&ran);
-        for k in ran {
-            w.hash(k);
-        }
-        w.blob(linked_sess.map_or(&[][..], crate::wasm::Session::form));
-
-        let tests = matches!(self.goal, Goal::Tests { .. } | Goal::Engine);
-        if let Some(price) = opt_answers::opt(self.test_chunks.filter(|_| tests), &mut w) {
-            w.u64(price.page);
-            w.u64(price.relink);
-        }
-        if let Goal::Scenario {
-            entry,
-            hold: Some(held),
-        } = &self.goal
-        {
-            w.u8(1);
-            w.str(&format!(
-                "{}.{entry}",
-                hd_project::package_ident(&self.package)
-            ));
-            w.str(&held.func);
-            w.u8(u8::from(held.active));
-        } else {
-            w.u8(0);
-        }
-
-        w.len_of(&self.table.modules);
-        for (m, info) in self.table.modules.iter().enumerate() {
-            w.str(&info.path);
-            let mod_h = module_path_hash(&info.path);
-            let init_has = self.check[m].as_ref().map_or_else(
-                || p.body_entry(init_path_hash(mod_h), mod_h).is_some(),
-                CheckOut::initializes,
-            );
-            w.u8(u8::from(init_has && !self.is_kept(m))
-                | (u8::from(info.package == 0) << 1)
-                | (u8::from(self.public_main(m)) << 2));
-            for list in [&self.deps[m], &self.test_uses[m]] {
-                w.len_of(list);
-                for d in list {
-                    w.u32(u32_of(d.idx()));
-                }
-            }
-        }
-
-        let cycles: Vec<_> = self.init_runs.iter().flatten().collect();
-        w.len_of(&cycles);
-        for cycle in cycles {
-            w.len_of(cycle);
-            for r in cycle {
-                w.str(&r.module);
-                w.u32(r.start);
-                w.u32(
-                    self.table
-                        .module(&r.module)
-                        .map_or(NONE, |m| u32_of(m.idx())),
-                );
-            }
-        }
-
-        w.len_of(cases);
-        for (mp, item, m_idx) in cases {
-            w.str(mp);
-            w.str(item);
-            w.u32(*m_idx);
-        }
-
-        let fixture_paths: Vec<String> = match &self.goal {
-            Goal::Fixture { modules } => {
-                let pkg = hd_project::package_ident(&self.package);
-                modules.iter().map(|m| format!("{pkg}.{m}")).collect()
-            }
-            _ => Vec::new(),
-        };
-        let inputs: Vec<(u32, u32)> = if self.repl_inputs.joined {
-            self.repl_inputs
-                .sorted
-                .iter()
-                .filter(|(n, ..)| self.repl_inputs.builds(*n))
-                .map(|&(n, m, _)| (n, u32_of(m)))
-                .collect()
-        } else {
-            fixture_paths
-                .iter()
-                .filter_map(|path| Some((0, u32_of(self.table.module(path)?.idx()))))
-                .collect()
-        };
-        w.len_of(&inputs);
-        for (n, m) in inputs {
-            w.u32(n);
-            w.u32(m);
-        }
-
-        let decl_secs: Vec<_> = p
-            .items
-            .listed()
-            .filter(|(_, s)| self.package == "std" || !s.is_std)
-            .collect();
-        w.len_of(&decl_secs);
-        for (num, sec) in decl_secs {
-            w.u8(u8::from(sec.docs.is_none()));
-            w.u32(num);
-            w.hash(hd_base::hash128(&sec.at));
-            w.u32(u32_of(sec.at.len()));
-        }
-
-        let fix_secs: Vec<_> = fixture_paths
-            .iter()
-            .filter_map(|mp| Some((mp.as_str(), p.items.module_section(module_path_hash(mp))?)))
-            .collect();
-        w.len_of(&fix_secs);
-        for (mp, sec) in fix_secs {
-            w.str(mp);
-            w.u32(sec);
-        }
-
-        let all_secs: Vec<u32> = p.items.listed().map(|(n, _)| n).collect();
-        front::w_u32s(&mut w, &all_secs);
-        w.u32(u32_of(p.items.by_module.len()));
-        for (&mh, &sec) in &p.items.by_module {
-            w.hash(mh);
-            w.u32(sec);
-        }
-        w.bytes
-    }
-
-    fn decode_build_reply(&self, env: &Env<'_>, bytes: &[u8]) {
-        if self.decode_build_reply_inner(env, bytes).is_none() {
-            self.stage::<()>(
-                Stage::Collect,
-                Err(NotImplemented::bug(
-                    Stage::Collect,
-                    "the coordinator build result does not read",
-                )),
-            );
-        }
-    }
-
-    fn decode_build_reply_inner(&self, env: &Env<'_>, bytes: &[u8]) -> Option<()> {
-        let mut r = Reader::new(bytes);
-        match r.u8() {
-            back_op::BUILD_OK => {
-                let form = r.blob();
-                let inits: Vec<Hash128> = (0..r.count()).map(|_| r.hash()).collect();
-                let notes = front::r_strs(&mut r);
-                let layouts_n = r.count();
-                #[cfg(feature = "fixtures")]
-                let mut layouts_out = Vec::with_capacity(layouts_n);
-                for _ in 0..layouts_n {
-                    let (item, lbytes) = (r.str(), r.blob());
-                    #[cfg(feature = "fixtures")]
-                    if let Some(layout) = layouts::read_layout(lbytes) {
-                        layouts_out.push(FixtureLayout {
-                            item: item.to_owned(),
-                            layout,
-                        });
-                    }
-                    #[cfg(not(feature = "fixtures"))]
-                    let _ = (item, lbytes);
-                }
-                let decl_rows = r.u32() as usize;
-                let (units_emitted, owned_decoded) = (front::r_strs(&mut r), front::r_strs(&mut r));
-                env.absorb_counters(&mut r);
-                if !r.ok() || !r.at_end() {
-                    return None;
-                }
-                {
-                    let mut c = lock(&self.counters);
-                    if decl_rows != 0 {
-                        c.decl_rows = decl_rows;
-                    }
-                    c.units_emitted.extend(units_emitted);
-                    c.owned_decoded.extend(owned_decoded);
-                }
-                if !notes.is_empty() || matches!(self.goal, Goal::Fixture { .. }) {
-                    let _ = self.fixture_notes.set(notes);
-                }
-                #[cfg(feature = "fixtures")]
-                if !layouts_out.is_empty() || matches!(self.goal, Goal::Fixture { .. }) {
-                    let _ = self.fixture_layouts.set(layouts_out);
-                }
-                if let Some(earlier) = self.session.and_then(|s| s.linked.as_ref())
-                    && let Some(added) = self.leaves(earlier.with(form.to_vec(), &inits))
-                {
-                    let _ = self.session_added.set(added);
-                }
-                Some(())
-            }
-            back_op::BUILD_REFUSED => {
-                let (code, msg, span) = (
-                    Code::named(r.str()),
-                    r.str().to_owned(),
-                    self.read_span(&mut r),
-                );
-                env.absorb_counters(&mut r);
-                if !r.ok() || !r.at_end() {
-                    return None;
-                }
-                lock(&self.diags).error(&code, span.unwrap_or(NOWHERE), &msg);
-                Some(())
-            }
-            back_op::BUILD_STOP => {
-                let (tag, code, msg) = (r.u8(), r.str().to_owned(), r.str().to_owned());
-                let (primary, layout) = (self.read_span(&mut r), self.read_span(&mut r));
-                env.absorb_counters(&mut r);
-                if !r.ok() || !r.at_end() {
-                    return None;
-                }
-                let (stage, mut err) = match tag {
-                    back_op::STOP_UNWRITTEN => {
-                        (Stage::Collect, NotImplemented::new(Stage::Collect, msg))
-                    }
-                    back_op::STOP_EMIT_BUG => (Stage::Emit, NotImplemented::bug(Stage::Emit, msg)),
-                    back_op::STOP_LINK_BUG => (Stage::Link, NotImplemented::bug(Stage::Link, msg)),
-                    back_op::STOP_EMIT_LIMIT => (
-                        Stage::Emit,
-                        NotImplemented::limit(Stage::Emit, Code::named(&code), msg),
-                    ),
-                    back_op::STOP_EMIT_VECTOR => {
-                        (Stage::Emit, NotImplemented::new(Stage::Emit, msg))
-                    }
-                    _ => (Stage::Collect, NotImplemented::bug(Stage::Collect, msg)),
-                };
-                if let Some(span) = primary {
-                    err = NotImplemented {
-                        layout_span: layout.filter(|l| *l != span),
-                        ..err.at(span)
-                    };
-                }
-                self.stop(stage, &err);
-                Some(())
-            }
-            _ => None,
-        }
-    }
-
-    fn read_span(&self, r: &mut Reader<'_>) -> Option<Span> {
-        match r.u8() {
-            back_op::SPAN_NONE => None,
-            back_op::SPAN_DECL => self.declaration_slot(r.blob()),
-            back_op::SPAN_NODE => {
-                let m = r.u32() as usize;
-                let node = NodeIdx::from_raw(r.u32());
-                self.node(m, node)
-            }
-            _ => None,
-        }
-    }
-}
-
-impl Run<'_> {
-    /// The member steps of tuple template `(template_hash, mod_hash)`,
-    /// computed once per module from its body and the walker bounds it names
-    /// (`annot.limit.interfaces`).
-    fn tuple_plan(&self, template_hash: Hash128, mod_hash: Hash128) -> Option<Arc<[u8]>> {
-        let m = self.module_by_hash.get(&mod_hash)?.idx();
-        (self.template_plans[m].get_or_init(|| self.template_plans(m)))
-            .get(&template_hash)
-            .cloned()
-    }
-}
-
-/// The program as collection and emission see it.
-struct Env<'r> {
-    run: &'r Run<'r>,
-    p: &'r ProgramTables,
-}
-
-impl ProgramTables {
-    /// The body table's entry for `(hash, mod_hash)`.
-    fn body_entry(&self, hash: Hash128, mod_hash: Hash128) -> Option<&LazyBody> {
-        (self.items.waiting_body(hash, mod_hash)).or_else(|| self.bodies.all.get(&hash))
-    }
-}
-
-impl Env<'_> {
-    /// Absorbs coordinator run counters from `r` into `Run::counters`.
-    fn absorb_counters(&self, r: &mut Reader<'_>) {
-        let mut c = lock(&self.run.counters);
-        for _ in 0..r.count() {
-            c.bodies_owned.push(r.str().to_owned());
-        }
-        for _ in 0..r.count() {
-            c.instances_owned.push(r.str().to_owned());
-        }
-        for _ in 0..r.count() {
-            c.bodies_inlined.push(r.str().to_owned());
-        }
-        for _ in 0..r.count() {
-            c.inlined_decoded.push(r.str().to_owned());
-        }
-        c.collected_bodies += r.u32() as usize;
-        c.collected_again += r.u32() as usize;
-        c.owned_serial_probes += r.u32() as usize;
-        c.batched_inlines += r.u32() as usize;
-        c.elaborated_verified += r.u32() as usize;
-        c.uncached_owned += r.u32() as usize;
-        c.stored_verified += r.u32() as usize;
-    }
-
-    /// Whether a module's `Init` body suspends: a REPL input's top level
-    /// is a driver context, so it suspends where it awaits outside its
-    /// closures. No other top level awaits.
-    fn init_suspends(&self, def_hash: Hash128, mod_hash: Hash128) -> bool {
-        let facts =
-            (self.run.module_by_hash.get(&mod_hash)).and_then(|m| self.run.body_facts(m.idx()));
-        facts.is_some_and(|facts| facts.awaits.contains(&def_hash))
+    fn tuple_plan(&self, template_hash: Hash128, m: usize) -> Option<Arc<[u8]>> {
+        (self
+            .template_plans
+            .get(m)?
+            .get_or_init(|| self.template_plans(m)))
+        .get(&template_hash)
+        .cloned()
     }
 }
 

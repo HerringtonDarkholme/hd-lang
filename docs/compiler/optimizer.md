@@ -199,7 +199,7 @@ only (docs/compiler/tiering.md §3.1 and §7.1).
 
 ### 3.2 The key
 
-The gates' key (`crates/hd_driver/src/opt.rs`) holds what picks the row: whether
+The gates' key (`crates/hd_driver/src/lib.rs`, `Gates`) holds what picks the row: whether
 the engine is `native`, and the level; then the profile, a checked build and the
 owned verifier. V8 and the browser share every cache entry.
 
@@ -294,7 +294,7 @@ for frame slots measured no gain.
   `returns` the parameter every result is, unchanged; `writes`
   whether the body may write memory its caller can reach. Parameters
   past 63 are always kept; a suspending body has no summary.
-- **Where they are computed** (`hd_driver/src/own.rs`, `Summaries`).
+- **Where they are computed** (`selfhost/src/program/coordinator.hd`, `NS_SUMMARIES`).
   The driver owns bodies callees first. A recursive component's members
   borrow by a fixed point (`pkg.program.component`, Lean 4's borrow
   inference): each starts borrowing every value parameter that may hold

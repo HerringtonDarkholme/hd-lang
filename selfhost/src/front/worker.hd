@@ -5,7 +5,7 @@
 ## Used by parallel worker instances (`workers > 0`), `OP_PAR_MAP` skim jobs,
 ## and post-front lazy requests (`template_plans`, `declaration`, `node`,
 ## `syntax`).
-use pkg.driver.{Files, Gone, new_files}
+use pkg.front.driver.{Files, Gone, new_files}
 use pkg.driver.host.DriverHost
 use pkg.driver.protocol.{OP_EXT, PIECE_BLOB, PIECE_INLINE, PIECE_LEN_BLOB}
 use pkg.front.protocol.{

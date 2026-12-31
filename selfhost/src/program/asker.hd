@@ -1,5 +1,11 @@
 ## How a stage asks the compiler a question whose words are bytes.
+##
+## Back-half queries route through `BackHost` (`pkg.program.back_host`) over
+## the unified domain-agnostic `DriverHost` (`pkg.driver.host`). Only the
+## `code` stage's `"e_callees"` query passes through as text to `link.rs`.
+use pkg.driver.host.DriverHost
 use pkg.host.Compiler
+use pkg.program.back_host.{BackHost, new_back_host}
 use pkg.types.bytes_out.bytes_out
 
 ## Answers `kind` questions: the types, items and callees of a request are in
@@ -7,14 +13,35 @@ use pkg.types.bytes_out.bytes_out
 pub trait Asker:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]
 
-## The compiler, through the stage's host trait. A question goes as its kind, a
-## space and its bytes.
+# Appends a trailing routing mark (`LH_ASKED` / `LH_INNER`) to every host
+# request sent by a `code` stage's linker/inner emitter.
+struct MarkedCompiler:
+    inner: *mut dyn Compiler
+    mark: u8
+
+impl Compiler for MarkedCompiler:
+    fn ask(&mut self, request: &List[u8]) -> usize:
+        let mut buf = bytes_out(request.len() + 1)
+        buf.bytes(request, 0, request.len())
+        buf.u8(self.mark)
+        self.inner.ask(&buf.done())
+
+    fn answer(&mut self, into: &mut List[u8]) -> void:
+        self.inner.answer(into)
+
+    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void:
+        self.inner.bytes(tag, column)
+
+## The compiler, through the stage's host trait. Back-half queries dispatch
+## through `BackHost` over binary `DriverHost`; `"e_callees"` passes through as
+## text to `code_stage`'s link host.
 @derive(Clone)
 pub struct Host:
     pub compiler: *mut dyn Compiler
     ## What ends each question, where the compiler answers more than one kind of
     ## them for a job.
     pub mark: u8? = .None
+    pub back: *mut ((*mut BackHost)?) = box(.None)
 
 impl Host:
     ## Ends the job before, and takes the next; empty when there is none.
@@ -26,20 +53,37 @@ impl Host:
         self.compiler.answer(&mut into)
         into
 
+    fn back_host(&self) -> *mut BackHost:
+        let mut slot = self.back
+        match *slot:
+            .Some(b) => return b
+            .None => pass
+        let comp: *mut dyn Compiler = match self.mark:
+            .Some(m) => box(MarkedCompiler { inner: self.compiler, mark: m })
+            .None => self.compiler
+        b := new_back_host(DriverHost { compiler: comp })
+        *slot = .Some(b)
+        b
+
 impl Asker for Host:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
-        extra := if self.mark.is_some(): 2usize else: 1usize
-        let mut line = bytes_out(kind.len() + extra + request.len())
-        line.str_raw(kind)
-        line.u8(32)
-        line.bytes(request, 0, request.len())
-        match self.mark:
-            .Some(mark) => line.u8(mark)
-            .None => pass
-        self.read(&line.done())
+        if kind == "e_callees":
+            extra := if self.mark.is_some(): 2usize else: 1usize
+            let mut line = bytes_out(kind.len() + extra + request.len())
+            line.str_raw(kind)
+            line.u8(32)
+            line.bytes(request, 0, request.len())
+            match self.mark:
+                .Some(mark) => line.u8(mark)
+                .None => pass
+            return self.read(&line.done())
+        let mut back = self.back_host()
+        back.dispatch(kind, request)
 
 tests:
     use std.testing.assert_equal
+    use pkg.driver.protocol.OP_BLOB_FREE
+    use pkg.types.wire.writer
 
     struct Echo:
         sent: *mut List[u8]
@@ -56,15 +100,28 @@ tests:
         fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
             pass
 
-    it("sends each byte of a question once, whatever it is"):
+    it("forwards e_callees as text and back-half queries over binary DriverHost"):
         let sent: *mut List[u8] = box([])
         let marks: List[u8?] = [.None, .Some(8)]
         for mark in marks:
             let mut host = Host { compiler: box(Echo { sent }), mark }
-            _ := host.ask("body", &[0, 32, 255, 8])
-            let mut expected = "body ".to_utf8()
+            _ := host.ask("e_callees", &[0, 32, 255, 8])
+            let mut expected = "e_callees ".to_utf8()
             expected.extend([0, 32, 255, 8])
             match mark:
-                .Some(mark) => expected.push(mark)
+                .Some(m) => expected.push(m)
                 .None => pass
             assert_equal(sent.clone(), expected)
+
+            let mut req = writer()
+            req.len(1)
+            req.u32(7)
+            _ := host.ask("blob_free", &req.bytes)
+            let mut expected_bin = writer()
+            expected_bin.u8(OP_BLOB_FREE)
+            expected_bin.len(1)
+            expected_bin.u32(7)
+            match mark:
+                .Some(m) => expected_bin.u8(m)
+                .None => pass
+            assert_equal(sent.clone(), expected_bin.bytes)

@@ -6,6 +6,7 @@
 use pkg.driver.protocol.{
     CACHE_COUNT,
     CACHE_INLINE,
+    CACHE_INLINE_MASK,
     CACHE_OWE,
     CACHE_PARALLEL,
     CACHE_RAW,
@@ -16,8 +17,10 @@ use pkg.driver.protocol.{
     GATHER_BYTES,
     OP_BLOB_FREE,
     OP_BLOB_GATHER,
+    OP_BLOB_HASH,
     OP_BLOB_PUT,
     OP_BLOB_READ,
+    OP_BLOB_SCAN,
     OP_BLOB_SPLIT,
     OP_CACHE_ABANDON,
     OP_CACHE_GET,
@@ -26,8 +29,12 @@ use pkg.driver.protocol.{
     OP_CLAIM_EVICT,
     OP_CLAIM_FINISH,
     OP_EXT,
+    OP_HKV_GET,
+    OP_HKV_PUT,
+    OP_KV_APPEND,
     OP_KV_GET,
     OP_KV_PUT,
+    OP_KV_SLOT,
     OP_KV_TAIL,
     OP_PAR_MAP,
     OP_POOL_END,
@@ -39,15 +46,21 @@ use pkg.driver.protocol.{
     OP_SRC_READ,
     OP_SRC_STATUS,
     PIECE_LEN_BLOB,
+    PIECE_SLICE,
+    PUT_BATCH,
     PUT_FREE_BLOBS,
     PUT_FROM_BLOBS,
     PUT_INLINE,
     PUT_KEEP_BLOBS,
     READ_ALL,
     READ_LEN_PREFIXED,
+    RT_ABORT,
+    RT_CACHE_COUNT,
     RT_TASK_BEGIN,
     RT_TASK_END,
     RT_WORK_ADD,
+    SLOT_GET,
+    SLOT_PUSH,
     SRC_MOD_BLOB_AND_BYTES,
     SRC_MOD_BYTES,
     SRC_MOD_META,
@@ -191,6 +204,73 @@ impl DriverHost:
     pub fn split_row(&self, rec_blob: u32, off: usize, len: usize, peek_mask: u16) -> List[Peeked]?:
         res := self.split_rows(&[(rec_blob, off, len, peek_mask)])
         res.get(0).and_then(fn(x): x.clone())
+
+    ## Reads a byte range `off..off+len` of `blob_id` from the host `BlobArena`.
+    pub fn blob_read_slice(&self, blob_id: u32, off: usize, len: usize) -> List[u8]:
+        if blob_id == 0 || len == 0:
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_READ)
+        w.u32(blob_id)
+        w.len(off)
+        w.len(len)
+        self.call(&w.bytes)
+
+    ## Reads `ids` as `[len, bytes]*` in one batched `OP_BLOB_GATHER` call.
+    pub fn blob_get_batch(&self, ids: &List[u32]) -> List[u8]:
+        if ids.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_GATHER)
+        w.u8(GATHER_BYTES)
+        w.u8(0)
+        w.len(ids.len())
+        for id in ids:
+            w.u8(PIECE_LEN_BLOB)
+            w.u32(*id)
+        self.call(&w.bytes)
+
+    ## Reads byte slices `(id, off, len)` concatenated in one batched `OP_BLOB_GATHER` call.
+    pub fn blob_read_slices(&self, slices: &List[(u32, usize, usize)]) -> List[u8]:
+        if slices.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_GATHER)
+        w.u8(GATHER_BYTES)
+        w.u8(0)
+        w.len(slices.len())
+        for (id, off, len) in slices:
+            w.u8(PIECE_SLICE)
+            w.u32(id)
+            w.len(off)
+            w.len(len)
+        self.call(&w.bytes)
+
+    ## Hashes byte slices `(id, off, len)` in place in `BlobArena` (`OP_BLOB_HASH`).
+    pub fn blob_hash_batch(&self, slices: &List[(u32, usize, usize)]) -> List[Hash128]:
+        if slices.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_HASH)
+        w.len(slices.len())
+        for (id, off, len) in slices:
+            w.u32(id)
+            w.len(off)
+            w.len(len)
+        let mut r = reader(self.call(&w.bytes))
+        [for _ in 0..slices.len() => r.hash()]
+
+    ## Scans `[n: u32, (prefix: prefix_len, len: u32, payload)*]` in place (`OP_BLOB_SCAN`).
+    pub fn blob_scan_batch(&self, specs: &List[(u32, u8)]) -> List[u8]:
+        if specs.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_SCAN)
+        w.len(specs.len())
+        for (id, pfx) in specs:
+            w.u32(id)
+            w.u8(pfx)
+        self.call(&w.bytes)
 
     ## Drops backing allocations in `BlobArena` for `ids`.
     pub fn blob_free(&self, ids: &List[u32]) -> void:
@@ -361,6 +441,42 @@ impl DriverHost:
         w.u32(blob_id)
         self.send(&w.bytes)
 
+    ## Batch-looks up `(kind, keys)` returning bit-selected sections inline
+    ## (`CACHE_INLINE_MASK`) and remaining sections as zero-copy `(id, len)` pairs.
+    pub fn cache_get_masked(
+        &self,
+        kind: u8,
+        keys: &List[Hash128],
+        inline_mask: u16,
+        parallel: bool = false,
+        count: bool = false,
+    ) -> List[u8]:
+        if keys.is_empty():
+            return []
+        let mut flags = CACHE_INLINE_MASK
+        if count:
+            flags |= CACHE_COUNT
+        if parallel && keys.len() > 1:
+            flags |= CACHE_PARALLEL
+        let mut w = writer()
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(inline_mask)
+        w.len(keys.len())
+        for key in keys:
+            w.hash(*key)
+        self.call(&w.bytes)
+
+    ## Batch-writes cache entries (`PUT_BATCH`, optionally `PUT_MIXED` / `PUT_FROM_BLOBS`).
+    pub fn cache_put_batch(&self, kind: u8, flags: u8, body: &List[u8]) -> void:
+        let mut w = writer()
+        w.u8(OP_CACHE_PUT)
+        w.u8(kind)
+        w.u8(flags | PUT_BATCH)
+        w.raw(body)
+        self.send(&w.bytes)
+
     ## Explicitly releases a claimed cache miss for `(kind, key)`.
     pub fn cache_abandon(&self, kind: u8, key: Hash128) -> void:
         let mut w = writer()
@@ -391,6 +507,64 @@ impl DriverHost:
         w.u32(key)
         w.blob(val)
         self.send(&w.bytes)
+
+    ## Appends `bytes` to `KvBoard` log `ns`.
+    pub fn kv_append(&self, ns: u8, bytes: &List[u8]) -> void:
+        if bytes.is_empty():
+            return
+        let mut w = writer()
+        w.u8(OP_KV_APPEND)
+        w.u32(1)
+        w.u8(ns)
+        w.blob(bytes)
+        self.send(&w.bytes)
+
+    ## Batch-reads hash-keyed values from `KvBoard` namespace `ns`.
+    pub fn hkv_get(&self, ns: u8, keys: &List[Hash128]) -> List[u8]:
+        if keys.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_HKV_GET)
+        w.u8(ns)
+        w.len(keys.len())
+        for k in keys:
+            w.hash(*k)
+        self.call(&w.bytes)
+
+    ## Batch-writes hash-keyed `(key, blob)` pairs to `KvBoard` namespace `ns`.
+    pub fn hkv_put(&self, ns: u8, overwrite: bool, count: usize, body: &List[u8]) -> void:
+        if count == 0:
+            return
+        let mut w = writer()
+        w.u8(OP_HKV_PUT)
+        w.u8(ns)
+        w.u8(if overwrite: 1 else: 0)
+        w.len(count)
+        w.raw(body)
+        self.send(&w.bytes)
+
+    ## Atomically appends `val` to indexed slot table `ns`, returning its `u32` index.
+    pub fn kv_slot_push(&self, ns: u8, val: &List[u8]) -> u32:
+        let mut w = writer()
+        w.u8(OP_KV_SLOT)
+        w.u8(SLOT_PUSH)
+        w.u8(ns)
+        w.blob(val)
+        let mut r = reader(self.call(&w.bytes))
+        r.u32()
+
+    ## Batch-reads indexed slots `idxs` from `ns`.
+    pub fn kv_slot_get(&self, ns: u8, idxs: &List[u32]) -> List[u8]:
+        if idxs.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_KV_SLOT)
+        w.u8(SLOT_GET)
+        w.u8(ns)
+        w.len(idxs.len())
+        for i in idxs:
+            w.u32(*i)
+        self.call(&w.bytes)
 
     ## Reads bytes appended to `ns` from `byte_offset` onward.
     pub fn kv_tail(&self, ns: u8, byte_offset: usize) -> List[u8]:
@@ -590,9 +764,38 @@ impl DriverHost:
     pub fn task_end(&self) -> bool:
         !self.call(&[OP_RUNTIME, RT_TASK_END]).is_empty()
 
+    ## Records `hits` and `misses` for `EntryKind::ALL[kind]`.
+    pub fn cache_count(&self, kind: u8, hits: u32, misses: u32) -> void:
+        if hits == 0 && misses == 0:
+            return
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_CACHE_COUNT)
+        w.u8(kind)
+        w.u32(hits)
+        w.u32(misses)
+        self.send(&w.bytes)
+
+    ## Records a fatal stage abort on the host.
+    pub fn abort(&self, stage_name: string, msg: string) -> void:
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_ABORT)
+        w.str(stage_name)
+        w.str(msg)
+        self.send(&w.bytes)
+
     ## Calls the domain extension (`OP_EXT`) with `sub` and empty body.
     pub fn ext_sub(&self, sub: u8) -> List[u8]:
         self.call(&[OP_EXT, sub])
+
+    ## Calls the domain extension (`OP_EXT`) with `sub` and `body`.
+    pub fn ext_call(&self, sub: u8, body: &List[u8]) -> List[u8]:
+        let mut w = writer()
+        w.u8(OP_EXT)
+        w.u8(sub)
+        w.raw(body)
+        self.call(&w.bytes)
 
     ## Gathers bytes from host blobs (`OP_BLOB_GATHER` with `GATHER_BYTES`).
     pub fn gather_bytes(&self, count: usize, pieces_bytes: List[u8]) -> List[u8]:

@@ -405,17 +405,9 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   local $2 s: Record [read assigned mutated]
 >   local $7 $ref: List[*dyn Inspectable] [assigned]
 >   local $8 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
->   local $10 capacity: usize [read]
->   local $11 capacity: usize [read]
 >   local $14 alignment: usize [read]
->   local $18 capacity: usize [read]
->   local $19 capacity: usize [read]
 >   local $22 alignment: usize [read]
->   local $26 capacity: usize [read]
->   local $27 capacity: usize [read]
 >   local $30 alignment: usize [read]
->   local $34 capacity: usize [read]
->   local $35 capacity: usize [read]
 >   local $38 alignment: usize [read]
 >   local $42 size: usize [:= read assigned]
 >   local $43 index: usize [read assigned mutated]
@@ -485,9 +477,9 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
         steps: [],
 >   %50 = Block - : ()
 >   %51 = Block - : ()
->   %52 = Store [$34] 0:usize : ()
->   %53 = Read copy [$34] : usize
->   %54 = Store [$35] %53 : ()
+>   %52 = Block - : ()
+>   %53 = Block - : ()
+>   %54 = Block - : ()
 >   %55 = Block - : ()
 >   %57 = Block - : ()
 >   %58 = Block - : ()
@@ -531,8 +523,8 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %98 = Block - : usize
 >   %99 = Scope %98 [] : usize
 >   %100 = NewStruct [%99] : Ptr[i64]
->   %101 = Read copy [$35] : usize
->   %102 = NewStruct [%100 %101] : Buffer[i64]
+>   %101 = Block - : ()
+>   %102 = NewStruct [%100 0:usize] : Buffer[i64]
 >   %103 = Break L17 %102 : never
 >   %104 = Block - : Buffer[i64]
 >   %105 = Scope %104 [] : Buffer[i64]
@@ -546,9 +538,9 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
         names: [],
 >   %113 = Block - : ()
 >   %114 = Block - : ()
->   %115 = Store [$26] 0:usize : ()
->   %116 = Read copy [$26] : usize
->   %117 = Store [$27] %116 : ()
+>   %115 = Block - : ()
+>   %116 = Block - : ()
+>   %117 = Block - : ()
 >   %118 = Block - : ()
 >   %120 = Block - : ()
 >   %121 = Block - : ()
@@ -592,8 +584,8 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %161 = Block - : usize
 >   %162 = Scope %161 [] : usize
 >   %163 = NewStruct [%162] : Ptr[string]
->   %164 = Read copy [$27] : usize
->   %165 = NewStruct [%163 %164] : Buffer[string]
+>   %164 = Block - : ()
+>   %165 = NewStruct [%163 0:usize] : Buffer[string]
 >   %166 = Break L12 %165 : never
 >   %167 = Block - : Buffer[string]
 >   %168 = Scope %167 [] : Buffer[string]
@@ -608,9 +600,9 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
         frames: [],
 >   %176 = Block - : ()
 >   %177 = Block - : ()
->   %178 = Store [$18] 0:usize : ()
->   %179 = Read copy [$18] : usize
->   %180 = Store [$19] %179 : ()
+>   %178 = Block - : ()
+>   %179 = Block - : ()
+>   %180 = Block - : ()
 >   %181 = Block - : ()
 >   %183 = Block - : ()
 >   %184 = Block - : ()
@@ -654,8 +646,8 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %224 = Block - : usize
 >   %225 = Scope %224 [] : usize
 >   %226 = NewStruct [%225] : Ptr[usize]
->   %227 = Read copy [$19] : usize
->   %228 = NewStruct [%226 %227] : Buffer[usize]
+>   %227 = Block - : ()
+>   %228 = NewStruct [%226 0:usize] : Buffer[usize]
 >   %229 = Break L7 %228 : never
 >   %230 = Block - : Buffer[usize]
 >   %231 = Scope %230 [] : Buffer[usize]
@@ -669,9 +661,9 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
         facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
 >   %239 = Block - : ()
 >   %240 = Block - : ()
->   %241 = Store [$10] 0:usize : ()
->   %242 = Read copy [$10] : usize
->   %243 = Store [$11] %242 : ()
+>   %241 = Block - : ()
+>   %242 = Block - : ()
+>   %243 = Block - : ()
 >   %244 = Block - : ()
 >   %246 = Block - : ()
 >   %247 = Block - : ()
@@ -715,8 +707,8 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %287 = Block - : usize
 >   %288 = Scope %287 [] : usize
 >   %289 = NewStruct [%288] : Ptr[*dyn Inspectable]
->   %290 = Read copy [$11] : usize
->   %291 = NewStruct [%289 %290] : Buffer[*dyn Inspectable]
+>   %290 = Block - : ()
+>   %291 = NewStruct [%289 0:usize] : Buffer[*dyn Inspectable]
 >   %292 = Break L2 %291 : never
 >   %293 = Block - : Buffer[*dyn Inspectable]
 >   %294 = Scope %293 [] : Buffer[*dyn Inspectable]
@@ -742,11 +734,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
 >   local $0 text: string [param read]
->   local $5 capacity: usize [read]
->   local $6 capacity: usize [read]
 >   local $9 alignment: usize [read]
->   local $13 capacity: usize [read]
->   local $14 capacity: usize [read]
 >   local $17 alignment: usize [read]
 >   %0 = Retain %136 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
@@ -757,9 +745,9 @@ fn make_owner(text: string) -> Owner:
 >   %5 = Scope %4 [] : usize
 >   %6 = Block - : ()
 >   %7 = Block - : ()
->   %8 = Store [$13] 0:usize : ()
->   %9 = Read copy [$13] : usize
->   %10 = Store [$14] %9 : ()
+>   %8 = Block - : ()
+>   %9 = Block - : ()
+>   %10 = Block - : ()
 >   %11 = Block - : ()
 >   %13 = Block - : ()
 >   %14 = Block - : ()
@@ -803,8 +791,8 @@ fn make_owner(text: string) -> Owner:
 >   %54 = Block - : usize
 >   %55 = Scope %54 [] : usize
 >   %56 = NewStruct [%55] : Ptr[usize]
->   %57 = Read copy [$14] : usize
->   %58 = NewStruct [%56 %57] : Buffer[usize]
+>   %57 = Block - : ()
+>   %58 = NewStruct [%56 0:usize] : Buffer[usize]
 >   %59 = Break L7 %58 : never
 >   %60 = Block - : Buffer[usize]
 >   %61 = Scope %60 [] : Buffer[usize]
@@ -817,9 +805,9 @@ fn make_owner(text: string) -> Owner:
 >   %68 = Scope %67 [] : List[usize]
 >   %69 = Block - : ()
 >   %70 = Block - : ()
->   %71 = Store [$5] 0:usize : ()
->   %72 = Read copy [$5] : usize
->   %73 = Store [$6] %72 : ()
+>   %71 = Block - : ()
+>   %72 = Block - : ()
+>   %73 = Block - : ()
 >   %74 = Block - : ()
 >   %76 = Block - : ()
 >   %77 = Block - : ()
@@ -863,8 +851,8 @@ fn make_owner(text: string) -> Owner:
 >   %117 = Block - : usize
 >   %118 = Scope %117 [] : usize
 >   %119 = NewStruct [%118] : Ptr[usize]
->   %120 = Read copy [$6] : usize
->   %121 = NewStruct [%119 %120] : Buffer[usize]
+>   %120 = Block - : ()
+>   %121 = NewStruct [%119 0:usize] : Buffer[usize]
 >   %122 = Break L2 %121 : never
 >   %123 = Block - : Buffer[usize]
 >   %124 = Scope %123 [] : Buffer[usize]

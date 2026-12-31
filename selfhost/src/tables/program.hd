@@ -9,14 +9,13 @@ use pkg.emit.entry.Entry
 use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.{ConstInit, Key, ProgramTables, Root, Settled}
 use pkg.emit.unit.ShimRequest
-use pkg.hash.xxh3.Hash128
+use pkg.hash.xxh3.{Hash128, hash_order}
 use pkg.mono.bindings.{Bindings, Held}
 use pkg.mono.dyn_graph.dyn_paths
 use pkg.mono.env.ProgramEnv
 use pkg.mono.file.ProgramFile
 use pkg.mono.naming.shown_type
 use pkg.mono.program.Collected
-use pkg.hash.stable.hash_order
 use pkg.program.build.Build
 use pkg.tables.contract.sections
 use pkg.tables.cx.{Cx, Made, new_cx}

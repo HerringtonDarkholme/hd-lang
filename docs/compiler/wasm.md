@@ -2186,9 +2186,9 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   `free_block`, `release_acyclic`, `release_known_acyclic`;
   `std.rt.checked`'s `free_acyclic`, `release_acyclic`,
   `release_known_acyclic`). `link/choices.hd` looks through what the exports
-  reach for a descriptor that `push_desc` of `emit/rt/object.hd` pushed with `CYCLIC`. When
-  there is none, it points the runtime at the
-  releases without hooks, and builds every helper again. `rt:new` then
+  reach for a descriptor with the flag `CYCLIC` (`any_cyclic`). When there is
+  none, it points the runtime at the releases without hooks, and builds every
+  helper again. `rt:new` then
   never collects, `rt:release_ref` has no
   `Tracing` check, and neither the entry's poll nor checked mode's
   shutdown collects. The init of `std.rt.cycle` is skipped too, unless
@@ -2957,7 +2957,7 @@ object files.
   settings; not the program's declarations), the few
   program-wide facts that any unit may read (threads, the runtime, the types
   whose objects the program writes), the instance's key and its content: its
-  body without node indices (`hd_driver::tir::body::tir_hash`), entry root, what
+  body without node indices (`pkg.tir.wire.tir_hash` / `OP_BLOB_HASH`), entry root, what
   it and its callees receive lent, and what collection found of it, which it
   hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
   stable names, the closures its types reach with what each captures, its
@@ -3187,7 +3187,7 @@ stored emits nothing and starts no other instance.
 
 - **The request** (`pkg.emit.request`) holds, of the asked instances, what the
   program's file has not: the build's settings, the bodies with their IDs as rows of the
-  request's tables (`hd_driver::tir::body::Body::put`),
+  request's tables (`selfhost/src/tir/wire.hd`),
   what their calls do, and which constants an initializer writes. Beside them
   is the program's file (`pkg.mono.file`), as collection wrote it: its call
   targets and instances, each behind an index of where its rows start, then

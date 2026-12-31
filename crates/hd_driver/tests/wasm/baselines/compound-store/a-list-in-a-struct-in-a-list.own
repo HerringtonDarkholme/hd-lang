@@ -100,18 +100,14 @@ struct Row:
     cells: List[i32] = [0, 0]
 > app/main/Row.cells
 >   local $0 $ref: List[i32] [read assigned mutated]
->   local $2 item: i32 [read]
 >   local $4 index: usize [read]
->   local $6 item: i32 [read]
 >   local $8 index: usize [read]
->   local $10 capacity: usize [read]
->   local $11 capacity: usize [read]
 >   local $16 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$10] 2:usize : ()
->   %3 = Read copy [$10] : usize
->   %4 = Store [$11] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -154,8 +150,8 @@ struct Row:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[i32]
->   %51 = Read copy [$11] : usize
->   %52 = NewStruct [%50 %51] : Buffer[i32]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 2:usize] : Buffer[i32]
 >   %53 = Break L5 %52 : never
 >   %54 = Block - : Buffer[i32]
 >   %55 = Scope %54 [] : Buffer[i32]
@@ -167,7 +163,7 @@ struct Row:
 >   %61 = Block - : List[i32]
 >   %62 = Scope %61 [] : List[i32]
 >   %63 = Store [$0] %62 : ()
->   %64 = Store [$6] 0:i32 : ()
+>   %64 = Block - : ()
 >   %65 = Block - : ()
 >   %66 = Read copy [$0 .len] : usize
 >   %67 = Store [$8] %66 : ()
@@ -177,7 +173,7 @@ struct Row:
 >   %71 = Break L2 %70 : never
 >   %72 = Block - : Ptr[i32]
 >   %73 = Scope %72 [] : Ptr[i32]
->   %74 = Read copy [$6] : i32
+>   %74 = Block - : ()
 >   %75 = Store [ptr %73] 0:i32 : ()
 >   %76 = Read copy [$0 .len] : usize
 >   %77 = Prim Add wraps [%76 1:usize] : usize
@@ -185,7 +181,7 @@ struct Row:
 >   %79 = Break L3 - : never
 >   %80 = Block - : ()
 >   %81 = Scope %80 [] : ()
->   %82 = Store [$2] 0:i32 : ()
+>   %82 = Block - : ()
 >   %83 = Block - : ()
 >   %84 = Read copy [$0 .len] : usize
 >   %85 = Store [$4] %84 : ()
@@ -195,7 +191,7 @@ struct Row:
 >   %89 = Break L0 %88 : never
 >   %90 = Block - : Ptr[i32]
 >   %91 = Scope %90 [] : Ptr[i32]
->   %92 = Read copy [$2] : i32
+>   %92 = Block - : ()
 >   %93 = Store [ptr %91] 0:i32 : ()
 >   %94 = Read copy [$0 .len] : usize
 >   %95 = Prim Add wraps [%94 1:usize] : usize
@@ -311,31 +307,23 @@ pub fn main() -> void $ Console:
 >   local $2 self: &List[i32] [read]
 >   local $4 key: usize [:= read assigned]
 >   local $6 index: usize [read]
->   local $8 self: usize [read]
 >   local $11 key: usize [:= read assigned]
 >   local $13 index: usize [read]
->   local $15 self: usize [read]
 >   local $20 self: &mut List[i32] [read]
->   local $21 at: usize [read]
 >   local $22 key: usize [:= read assigned]
 >   local $24 index: usize [read]
->   local $26 self: usize [read]
->   local $28 at: usize [read]
 >   local $29 key: usize [:= read assigned]
 >   local $31 index: usize [read]
->   local $33 self: usize [read]
 >   local $35 item: Row [read]
 >   local $37 index: usize [read]
 >   local $39 item: Row [read]
 >   local $41 index: usize [read]
->   local $43 capacity: usize [read]
->   local $44 capacity: usize [read]
 >   local $49 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$43] 2:usize : ()
->   %3 = Read copy [$43] : usize
->   %4 = Store [$44] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -378,8 +366,8 @@ pub fn main() -> void $ Console:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[Row]
->   %51 = Read copy [$44] : usize
->   %52 = NewStruct [%50 %51] : Buffer[Row]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 2:usize] : Buffer[Row]
 >   %53 = Break L22 %52 : never
 >   %54 = Block - : Buffer[Row]
 >   %55 = Scope %54 [] : Buffer[Row]
@@ -447,11 +435,11 @@ pub fn main() -> void $ Console:
 >   %115 = Block - : ()
 >   %116 = Block - : ()
 >   %117 = Block - : ()
->   %118 = Store [$28] 1:usize : ()
->   %119 = Read copy [$28] : usize
->   %120 = Store [$33] %119 : ()
->   %121 = Read copy [$33] : usize
->   %122 = Break L14 %121 : never
+>   %118 = Block - : ()
+>   %119 = Block - : ()
+>   %120 = Block - : ()
+>   %121 = Block - : ()
+>   %122 = Break L14 1:usize : never
 >   %123 = Block - : usize
 >   %124 = Scope %123 [] : usize
 >   %125 = Store [$29] %124 : ()
@@ -482,11 +470,11 @@ pub fn main() -> void $ Console:
 >   %150 = Ref mut local [*%149 .cells] : &mut List[i32]
 >   %151 = Store [$20] %150 : ()
 >   %152 = LoanEnd [%149] : ()
->   %153 = Store [$21] 1:usize : ()
->   %154 = Read copy [$21] : usize
->   %155 = Store [$26] %154 : ()
->   %156 = Read copy [$26] : usize
->   %157 = Break L10 %156 : never
+>   %153 = Block - : ()
+>   %154 = Block - : ()
+>   %155 = Block - : ()
+>   %156 = Block - : ()
+>   %157 = Break L10 1:usize : never
 >   %158 = Block - : usize
 >   %159 = Scope %158 [] : usize
 >   %160 = Store [$22] %159 : ()
@@ -525,9 +513,9 @@ pub fn main() -> void $ Console:
     println(rows[1].cells[1])
 >   %193 = Block - : ()
 >   %194 = Block - : ()
->   %195 = Store [$15] 1:usize : ()
->   %196 = Read copy [$15] : usize
->   %197 = Break L6 %196 : never
+>   %195 = Block - : ()
+>   %196 = Block - : ()
+>   %197 = Break L6 1:usize : never
 >   %198 = Block - : usize
 >   %199 = Scope %198 [] : usize
 >   %200 = Store [$11] %199 : ()
@@ -559,9 +547,9 @@ pub fn main() -> void $ Console:
 >   %226 = LoanEnd [%223] : ()
 >   %227 = Block - : ()
 >   %228 = Block - : ()
->   %229 = Store [$8] 1:usize : ()
->   %230 = Read copy [$8] : usize
->   %231 = Break L2 %230 : never
+>   %229 = Block - : ()
+>   %230 = Block - : ()
+>   %231 = Break L2 1:usize : never
 >   %232 = Block - : usize
 >   %233 = Scope %232 [] : usize
 >   %234 = Store [$4] %233 : ()

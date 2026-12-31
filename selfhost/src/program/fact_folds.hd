@@ -31,7 +31,7 @@ use pkg.program.passes.{Factories, choose}
 use pkg.program.stored.written_key
 use pkg.tir.body.{Body, INLINED, KIND_FACT, S_EXCLUSIVE, word}
 use pkg.tir.facts.params as params_of
-use pkg.tir.wire.read_shared
+use pkg.tir.wire.{HEADER as BODY_HEADER, read_shared}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, Pool}
 use pkg.types.wire.{Reader, reader, tell_rows}
@@ -285,10 +285,16 @@ impl Folding:
         let mut verify_err: string? = .None
         let found: Stored? = match form:
             0 =>
-                let mut hdr = reader(bytes.slice(0, 8))
+                let mut hdr = reader(bytes.slice(0, BODY_HEADER))
                 _ := hdr.u32()
-                block := 8 + usize(hdr.u32())
-                .Some(.Miss(key, bytes.slice(0, block)))
+                _ := hdr.u32()
+                index_at := usize(hdr.u32())
+                index_len := usize(hdr.u32())
+                from := BODY_HEADER + index_at
+                if hdr.ok() && from <= bytes.len() && index_len <= bytes.len() - from:
+                    .Some(.Miss(key, bytes.slice(from, from + index_len)))
+                else:
+                    .None
             1 =>
                 number := r.u32()
                 if r.u8() != 0:

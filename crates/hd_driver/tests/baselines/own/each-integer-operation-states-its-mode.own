@@ -204,12 +204,11 @@ fn calls(a: i32) -> i32:
 > app/main/calls
 >   local $0 a: i32 [param read]
 >   local $1 a: i32 [read]
->   local $2 b: i32 [read]
 >   %0 = Read copy [$0] : i32
 >   %1 = Store [$1] %0 : ()
->   %2 = Store [$2] 1:i32 : ()
+>   %2 = Block - : ()
 >   %3 = Read copy [$1] : i32
->   %4 = Read copy [$2] : i32
+>   %4 = Block - : ()
 >   %5 = Prim Add wraps [%3 1:i32] : i32
 >   %6 = Break L0 %5 : never
 >   %7 = Block - : i32

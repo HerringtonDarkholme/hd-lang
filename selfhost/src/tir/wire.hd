@@ -18,7 +18,8 @@
 use std.cmp.{max, min}
 use std.mem.replace
 use std.testing.{assert, assert_equal}
-use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.hash.le.u32_at
+use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.tir.body_ids.{BodyIds, Outline, constants, outline, unmade_in}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -63,11 +64,13 @@ use pkg.types.bytes_out.{BytesOut, PackedWords, bytes_out, empty_packed, packed_
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
 use pkg.types.wire.{
+    Cursor,
     Deep,
     Reader,
     TableWriter,
     Tables,
     Writer,
+    cursor,
     learn_rows,
     read_sharing,
     read_tables,
@@ -882,14 +885,17 @@ pub fn write_body(b: &Body, pool: &Pool, paths: &Paths) -> List[u8]?:
 pub fn write_sharing(b: &Body, deep: *mut Deep, pool: &Pool, paths: &Paths) -> List[u8]?:
     write_whole(b, .Packed, .Some(deep), pool, paths)
 
-# A stored body starts with two words: how many bytes after them its hash
-# covers, and after how many its block starts.
-let HEADER: usize = 8
+## A stored body starts with four words (`LAYOUT_VERSION` 85):
+## - `[0..4]`: `covered`, bytes after `HEADER` covered by `tir_hash`
+## - `[4..8]`: `block_at`, offset after `HEADER` to `block`
+## - `[8..12]`: `index_at`, offset after `HEADER` to the precomputed index trailer
+## - `[12..16]`: `index_len`, byte length of the index trailer (`path_hashes` + `deep_roots`)
+pub let HEADER: usize = 16
 
-# Where a block has its instance mark, and the bit of it that says that the
-# tables name a deep type by hash, whose rows the driver then looks for.
-let INSTANCE_AT: usize = 3
-let NAMES_DEEP: u8 = 2
+## Where a block has its instance mark, and the bit of it that says that the
+## tables name a deep type by hash, whose rows the driver then looks for.
+pub let INSTANCE_AT: usize = 3
+pub let NAMES_DEEP: u8 = 2
 
 # An id word of a told body is its position times this, and its kind.
 let ID_KINDS: usize = 4
@@ -911,21 +917,39 @@ fn write_whole(b: &Body, form: Form, deep: (*mut Deep)?, pool: &Pool, paths: &Pa
         .None => pass
     let mut id_bytes = writer()
     let (mut block, hashed) = put_body(b, form, pool, paths, &mut t, &mut id_bytes)?
-    if t.names_deep():
+    deep_roots := t.deep_roots()
+    if !deep_roots.is_empty():
         block[INSTANCE_AT] |= NAMES_DEEP
+    # Precompute sorted unique path hashes once when storing the body so cached
+    # body checks read them directly with zero table parsing or name hashing.
+    let mut path_hashes: List[Hash128] = [for p in &t.paths() => paths.hash(*p)]
+    path_hashes.sort_by(hash_order)
+    path_hashes.dedup()
     # The hash ends before the locations, so moving a body in its file changes
-    # node indices, not the body's hash. Then where the block starts, which
-    # spares the driver a walk of the tables.
+    # node indices, not the body's hash. Then where the block starts, and the
+    # precomputed index trailer (`index_at`, `index_len`) after the block.
     let mut w = writer()
+    w.u32(0)
+    w.u32(0)
     w.u32(0)
     w.u32(0)
     t.write(paths, &mut w)
     tables_len := w.bytes.len() - HEADER
     from := id_bytes.bytes.len()
+    index_at := tables_len + from + block.len()
     w.set_u32(0, word(tables_len + from + hashed))
     w.set_u32(4, word(tables_len + from))
+    w.set_u32(8, word(index_at))
     w.append(id_bytes.bytes)
     w.append(block)
+    index_start := w.bytes.len()
+    w.len(path_hashes.len())
+    for h in &path_hashes:
+        w.hash(*h)
+    w.len(deep_roots.len())
+    for h in &deep_roots:
+        w.hash(*h)
+    w.set_u32(12, word(w.bytes.len() - index_start))
     .Some(w.bytes)
 
 # Writes `b`'s lists of ids as rows of `t` into `id_out` and returns the
@@ -989,13 +1013,26 @@ fn put_body(
         return .None
     .Some((w.done(), hashed))
 
+# Reads and validates `(block_end, index_len)` from a stored body's 16-byte header.
+fn header_block_end(r: &mut Reader, total: usize) -> usize?:
+    r.skip(8)
+    index_at := usize(r.u32())
+    index_len := usize(r.u32())
+    if !r.ok() || index_at > total || HEADER + index_at > total:
+        return .None
+    block_end := HEADER + index_at
+    if index_len > total - block_end || block_end + index_len != total:
+        return .None
+    .Some(block_end)
+
 ## Decodes a body into this run's tables; `.None` when malformed, which a
 ## cache entry reads as a miss.
 pub fn read_body(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Body?:
+    total := bytes.len()
     let mut r = reader(bytes)
-    r.skip(HEADER)
+    block_end := header_block_end(&mut r, total)?
     t := read_tables(&mut r, pool, paths, &[])?
-    read_whole(r, &t)
+    read_whole(r, &t, block_end)
 
 ## The body that [`tell_body`] told.
 pub fn read_told_body(r: &mut Reader, deep: *mut Deep, pool: &mut Pool, paths: &mut Paths) -> Body?:
@@ -1004,17 +1041,52 @@ pub fn read_told_body(r: &mut Reader, deep: *mut Deep, pool: &mut Pool, paths: &
 
 ## [`read_body`] of bytes that [`write_sharing`] gave.
 pub fn read_shared(bytes: List[u8], deep: *mut Deep, pool: &mut Pool, paths: &mut Paths) -> Body?:
+    total := bytes.len()
     let mut r = reader(bytes)
-    r.skip(HEADER)
+    block_end := header_block_end(&mut r, total)?
     t := read_sharing(&mut r, pool, paths, deep)?
-    read_whole(r, &t)
+    read_whole(r, &t, block_end)
 
-# The body that `r` is at the lists of, whose tables are `t`.
-fn read_whole(r: Reader, t: &Tables) -> Body?:
+# The body that `r` is at the lists of, whose tables are `t` and block ends at `block_end`.
+fn read_whole(r: Reader, t: &Tables, block_end: usize) -> Body?:
     let mut r = r
     ids := BodyIds::read(&mut r, t)?
-    end := r.pos() + r.left()
-    read_block(&mut r, end, &ids)
+    read_block(&mut r, block_end, &ids)
+
+## Reads the precomputed sorted unique path hashes from a body index trailer at `(b, c)`.
+pub fn read_index_paths(b: &List[u8], c: &mut Cursor) -> List[Hash128]?:
+    n := c.count(b)
+    if n > c.left() / 16:
+        return .None
+    out := [for _ in 0..n => c.hash(b)]
+    if c.ok(): .Some(out) else: .None
+
+## Reads the precomputed deep-type root hashes from a body index trailer at `(b, c)`.
+pub fn read_index_deep_roots(b: &List[u8], c: &mut Cursor) -> List[Hash128]?:
+    p_count := c.count(b)
+    if p_count > c.left() / 16:
+        return .None
+    c.skip(p_count * 16)
+    d_count := c.count(b)
+    if d_count > c.left() / 16:
+        return .None
+    out := [for _ in 0..d_count => c.hash(b)]
+    if c.ok() && c.at_end(): .Some(out) else: .None
+
+## Reads the precomputed sorted unique path hashes directly from a stored wire
+## body's index trailer without touching `Tables` or hashing any name.
+pub fn body_path_hashes(wire: &List[u8]) -> List[Hash128]?:
+    if wire.len() < HEADER:
+        return .None
+    index_at := usize(u32_at(wire, 8))
+    index_len := usize(u32_at(wire, 12))
+    if index_at > wire.len() || HEADER + index_at > wire.len():
+        return .None
+    start := HEADER + index_at
+    if index_len > wire.len() - start || start + index_len != wire.len():
+        return .None
+    let mut c = cursor(start, start + index_len)
+    read_index_paths(wire, &mut c)
 
 ## What `bytes`, a body up to its columns (`hd_driver::tir::Body::outline`), says
 ## to a reader that does not run it; `.None` when they are malformed.
@@ -1038,6 +1110,7 @@ pub fn read_unmade(bytes: List[u8]) -> (u8, List[u32])?:
     let mut r = reader(bytes)
     r.skip(4)
     block := r.u32()
+    r.skip(8)
     r.skip(usize(block))
     let (kind, seen) = head(&mut r)?
     .Some((kind, unmade_in(&seen)?))

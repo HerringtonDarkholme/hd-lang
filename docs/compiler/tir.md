@@ -1420,7 +1420,7 @@ from the solver, so neither is checked again.
 
 **The wire form** (`selfhost/src/tir/wire.hd`). A stage writes a body and a
 stage reads it. The driver, which passes it from one to the other and to the
-store, keeps its bytes and never decodes a column (`hd_driver::tir::body`).
+store, keeps its bytes in `hd_driver::host::blobs::BlobArena` and never decodes a column (`selfhost/src/program/back_host.hd`).
 
 | Part | Content |
 | --- | --- |
@@ -1440,14 +1440,14 @@ store, keeps its bytes and never decodes a column (`hd_driver::tir::body`).
   `extra`, so the reader finds them without a walk of the records. A reader
   takes either form from either place. Three in five bytes of a plain block
   are zeros, so the driver keeps one in the store without them
-  (`hd_driver::tir::body::Body::stored`, Cap'n Proto's packing).
+  (`selfhost/src/tir/wire.hd`, Cap'n Proto's packing).
 - **The outline** is what the driver asks of a body: how many instructions it
   has, the types of its values and its locals (the first of its list of
   types), its result, its parameters, whether it holds a `Hole` or `Poison`,
   its fallback rows with the locals' names, what it does with the parameters
   that it may take by address, the constants of an `Init` body, and what each
   closure literal captures.
-  `pkg.tir.body_ids.outline` writes it, and `hd_driver::tir::body::Body` reads it.
+  `pkg.tir.body_ids.outline` writes it, and `selfhost/src/program/back_host.hd` slices it.
 - **Edits** (`pkg.tir.edits`). A body differs from its stored one in three
   cases, which the driver writes before the block and the reader applies:
   a fetched package's calls say that they are not the root package's

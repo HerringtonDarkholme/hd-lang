@@ -148,46 +148,48 @@ pub let DROP_UNREAD_RECORDS: usize = 24
 pub let TAG_MAP: usize = 25
 ## The void continuation graph.
 pub let CONTROL: usize = 26
+## Locals that hold a constant.
+pub let CONSTANT_LOCALS: usize = 27
 ## Scalar replacement of a derived copy at its site.
-pub let SITE_SROA: usize = 27
+pub let SITE_SROA: usize = 28
 ## A copy's constructors threaded at its site.
-pub let SITE_KNOWN_CTOR: usize = 28
+pub let SITE_KNOWN_CTOR: usize = 29
 ## The fold of what threading exposed.
-pub let SITE_FOLD: usize = 29
+pub let SITE_FOLD: usize = 30
 ## Places rooted across pure calls.
-pub let ROOT_PURE_CALLS: usize = 30
+pub let ROOT_PURE_CALLS: usize = 31
 ## The ownership passes.
-pub let OWN: usize = 31
+pub let OWN: usize = 32
 ## The census the later passes may only shrink.
-pub let CENSUS: usize = 32
+pub let CENSUS: usize = 33
 ## What the body's code says of its parameters.
-pub let SUMMARIZE: usize = 33
+pub let SUMMARIZE: usize = 34
 ## Bounds checks proved in range.
-pub let PROVE: usize = 34
+pub let PROVE: usize = 35
 ## Conditional updates and two-way values as selects.
-pub let SELECT: usize = 35
+pub let SELECT: usize = 36
 ## The owned verifier on the passes' output.
-pub let VERIFY_OWNED: usize = 36
+pub let VERIFY_OWNED: usize = 37
 ## The exit set as statements.
-pub let ELABORATE: usize = 37
+pub let ELABORATE: usize = 38
 ## Matches' decisions as the switches and tag maps a backend translates.
-pub let DECISIONS: usize = 38
+pub let DECISIONS: usize = 39
 ## Vector values legalized for the target.
-pub let SIMD_LEGALIZE: usize = 39
+pub let SIMD_LEGALIZE: usize = 40
 ## Each integer operation's mode, and each builtin operator's call as one.
-pub let MODES: usize = 40
+pub let MODES: usize = 41
 ## Calls lowered as tail calls.
-pub let TAIL_CALLS: usize = 41
+pub let TAIL_CALLS: usize = 42
 ## The owned verifier on the elaborated form.
-pub let VERIFY_ELABORATED: usize = 42
+pub let VERIFY_ELABORATED: usize = 43
 ## The body passes' plans (`pipeline.plan`).
-pub let PLAN: usize = 43
+pub let PLAN: usize = 44
 ## Fact lookups proved and folded.
-pub let FACT_PROOFS: usize = 44
+pub let FACT_PROOFS: usize = 45
 ## Small read-only reference arguments passed by value.
-pub let ARG_PROMOTE: usize = 45
+pub let ARG_PROMOTE: usize = 46
 ## Emission, with its optimized forms.
-pub let EMIT: usize = 46
+pub let EMIT: usize = 47
 
 ## Every step, in the order a body meets them.
 pub let STEPS: List[StepInfo] = [
@@ -320,6 +322,13 @@ pub let STEPS: List[StepInfo] = [
         dirty: .Any(H_INSTANCE | H_FOLDING),
     },
     StepInfo { name: "Control", origin: O_CLEANUP, gate: [], reads: [], dirty: .Always },
+    StepInfo {
+        name: "ConstantLocals",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_CONST_FOLD), .Release],
+        reads: [],
+        dirty: .All(H_INSTANCE),
+    },
     StepInfo { name: "SiteSroa", origin: O_SITE, gate: [.Flag(F_SROA)], reads: [], dirty: .Always },
     StepInfo {
         name: "SiteKnownCtor",

@@ -6,7 +6,7 @@
 ## Cost: the output's size, each distinct target once.
 use std.collections.Set
 use std.mem.replace
-use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.emit.codec.{Coded, new_out}
 use pkg.emit.tables.RUNTIME
 use pkg.mono.bindings.{Slot, lasting}
@@ -16,7 +16,7 @@ use pkg.mono.loans.Linked
 use pkg.mono.merging.Merging
 use pkg.mono.order.{Order, order_of}
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, Target}
-use pkg.hash.stable.{Stable, ZERO, hash_order, hash_set, stable}
+use pkg.hash.stable.{Stable, ZERO, hash_set, stable}
 use pkg.mono.starts.Starts
 use pkg.mono.unit_facts.{UnitFacts, unit_facts}
 use pkg.mono.value.promoted_mask

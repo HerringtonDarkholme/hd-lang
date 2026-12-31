@@ -5,9 +5,8 @@
 ## when its substitutions nest deeper than the caller's.
 ##
 ## Cost: a request is one probe of the index; its growth is constant time.
-use pkg.hash.xxh3.Hash128
+use pkg.hash.xxh3.{Hash128, hash_order}
 use pkg.mono.keys.Sub
-use pkg.hash.stable.hash_order
 use pkg.mono.value.{Defaults, Known, digest}
 use pkg.tir.body.{Body, KIND_DERIVE_INSTANCE}
 use pkg.types.intern.NONE

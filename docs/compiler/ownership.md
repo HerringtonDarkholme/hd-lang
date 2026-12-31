@@ -94,7 +94,7 @@ lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads)).
 ### Pipeline
 
 ```ir
-check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
+check ─► decode ─► per instance (selfhost/src/program/job.hd):
            substitute types, rechoose impls (instance_body)
            builtin clone of a Copy type → read  opt/clone_copy.hd
            inline                               selfhost/src/inline
@@ -115,7 +115,7 @@ check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
 Each stage is a TIR-to-TIR pass; there is no second IR. The ownership
 passes are in `selfhost/src/own/` (`values.hd` and `storage.hd`
 for the first two). The driver sends each inlined body to the optimizer
-stage as one job (`crates/hd_driver/src/opt_stage.rs`). `pkg.opt.prove` and
+stage as one job (`crates/hd_driver/src/back.rs`, `selfhost/src/program/back_host.hd`). `pkg.opt.prove` and
 `pkg.opt.select` run on the owned body there and only remove or
 move counts; a checked build compares the counts before and after them.
 

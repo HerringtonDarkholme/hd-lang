@@ -21,13 +21,14 @@
   (import "fixture" "impl Replacer for string.no_expansion" (func $"impl Replacer for string.no_expansion" (param i32) (result i32 i32)))
   (import "fixture" "expand_append" (func $expand_append (param i32 i32 i32)))
   (import "fixture" "impl Captures.get" (func $"impl Captures.get" (param i32 i32) (result i32 i32 i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 24 funcref))
+  (import "fixture" "table0" (table $table0 23 funcref))
   (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t7 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t12 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t15 i32) (local $t17 i32) (local $t13 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
@@ -1565,7 +1566,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 1009 ;; &"x"
+    i32.const 1017 ;; &"x"
     i32.const 1
     i32.const 0
     return_call $"impl Regex.replacing[string]"
@@ -1586,10 +1587,7 @@
         br_if 0
         br 1
       end
-      i32.const 1394 ;; &"whole"
-      i32.const 5
-      i32.const 18
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'3
       unreachable
     end
     local.get $c

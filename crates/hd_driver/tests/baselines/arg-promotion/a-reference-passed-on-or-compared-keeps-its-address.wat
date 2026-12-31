@@ -158,9 +158,7 @@
       i32.add
     ;; 23 |     if same_place(&p, &p):
     else
-    ;; 26 |         n
       i32.const 3
-    ;; 23 |     if same_place(&p, &p):
     end
     ;; 21 |     let p = Point { x: +1, y: +2 }
     local.get $t0

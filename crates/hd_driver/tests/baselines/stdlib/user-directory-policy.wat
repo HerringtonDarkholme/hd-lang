@@ -1612,11 +1612,14 @@
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.host.HostError]" (func $"release_value[std.host.HostError]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "println[std.path.Path]" (func $"println[std.path.Path]" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl Env for ScriptedEnv.get" (func $"impl Env for ScriptedEnv.get" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -2090,7 +2093,7 @@
     i32.add
     i32.const 156 ;; &"HOME"
     i32.const 4
-    i32.const 1556 ;; &"/home/alice"
+    i32.const 1652 ;; &"/home/alice"
     i32.const 11
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
@@ -2191,7 +2194,7 @@
     i32.add
     i32.const 758 ;; &"os"
     i32.const 2
-    i32.const 1567 ;; &"linux"
+    i32.const 1663 ;; &"linux"
     i32.const 5
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
@@ -2263,9 +2266,9 @@
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t6
-    i32.const 1544 ;; &vtable[_]
+    i32.const 1640 ;; &vtable[_]
     local.get $t5
-    i32.const 1540 ;; &vtable[_]
+    i32.const 1636 ;; &vtable[_]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2319,12 +2322,12 @@
         end
         br 1
       end
-      i32.const 1572 ;; &"home"
+      i32.const 1668 ;; &"home"
       i32.const 4
       local.get $t0
       i32.const 152
       i32.add
-      i32.const 1548 ;; &vtable[_]
+      i32.const 1644 ;; &vtable[_]
       i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2347,10 +2350,7 @@
         br_if 0
         br 1
       end
-      i32.const 1576 ;; &"available home"
-      i32.const 14
-      i32.const 4
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $value.0
@@ -2370,9 +2370,9 @@
     end
     i32.const 1
     local.get $t6
-    i32.const 1544 ;; &vtable[_]
+    i32.const 1640 ;; &vtable[_]
     local.get $t5
-    i32.const 1540 ;; &vtable[_]
+    i32.const 1636 ;; &vtable[_]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2426,12 +2426,12 @@
         end
         br 1
       end
-      i32.const 1590 ;; &"config"
+      i32.const 1672 ;; &"config"
       i32.const 6
       local.get $t0
       i32.const 120
       i32.add
-      i32.const 1548 ;; &vtable[_]
+      i32.const 1644 ;; &vtable[_]
       i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2454,10 +2454,7 @@
         br_if 0
         br 1
       end
-      i32.const 1596 ;; &"available config"
-      i32.const 16
-      i32.const 4
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'3
       unreachable
     end
     local.get $value.0
@@ -2477,9 +2474,9 @@
     end
     i32.const 2
     local.get $t6
-    i32.const 1544 ;; &vtable[_]
+    i32.const 1640 ;; &vtable[_]
     local.get $t5
-    i32.const 1540 ;; &vtable[_]
+    i32.const 1636 ;; &vtable[_]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2533,12 +2530,12 @@
         end
         br 1
       end
-      i32.const 1612 ;; &"cache"
+      i32.const 1678 ;; &"cache"
       i32.const 5
       local.get $t0
       i32.const 88
       i32.add
-      i32.const 1548 ;; &vtable[_]
+      i32.const 1644 ;; &vtable[_]
       i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2561,10 +2558,7 @@
         br_if 0
         br 1
       end
-      i32.const 1617 ;; &"available cache"
-      i32.const 15
-      i32.const 4
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'4
       unreachable
     end
     local.get $value.0
@@ -2649,7 +2643,7 @@
             i32.gt_u
             i32.or
             if
-              call $rt:panic'2
+              call $rt:panic'5
               unreachable
             end
             local.get $t3

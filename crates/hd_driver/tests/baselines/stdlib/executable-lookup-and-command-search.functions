@@ -1028,12 +1028,12 @@ rt:wake_register
 rt:dec#0
 rt:to_buf
 rt:panic#31
-rt:release_drain
 rt:collect
 rt:panic#32
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
+rt:release_drain
 rt:leb_get
 rt:panic#33
 rt:dec#1

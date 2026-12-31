@@ -56,7 +56,12 @@ pub fn one[C < Counts](c: &mut C, way: &Counted, lies: &Lies, retain: bool, star
         .None => pass
         .Address(index, known) =>
             v := lies.part(c.build(), index)
-            address(c, v, known || starts, retain)
+            # Only this body knows where a text starts, as it made it, so few
+            # others hold it and most of its releases are the last.
+            if starts && !known && !retain:
+                called(c, v, true, false)
+            else:
+                address(c, v, known || starts, retain)
         .Optional(index, known) =>
             v := lies.part(c.build(), index)
             unless_null(c, v, fn(c): address(c, v, known || starts, retain))
@@ -222,3 +227,51 @@ fn guard(b: &mut Build, skip: &Skip, home: u32, lies: &Lies) -> u32:
             break
         last = b.f.add(.Select, .Some(.I32), &[inner, last, on])
     last
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.sym.Helper
+    use pkg.hash.stable.ZERO
+    use pkg.low.build.new_build
+    use pkg.low.func.Op
+
+    # A function that counts in place, and what it calls to count.
+    struct Probe:
+        b: Build
+        called: List[Sym]
+
+    impl Counts for Probe:
+        fn build(&mut self) -> &mut Build:
+            &mut self.b
+
+        fn in_place(&self) -> bool:
+            true
+
+        fn spills(&self) -> bool:
+            false
+
+        fn holds(&mut self, g: Global, ty: Ty) -> u32:
+            self.b.f.number(ty, 0)
+
+        fn retains(&self) -> Hash128:
+            ZERO
+
+        fn count(&mut self, to: Sym, args: &List[u32], retain: bool, of: Of?) -> void:
+            self.called.push(to)
+
+    # What a count of one reference calls, and how many branches stand before it.
+    fn one_of(known: bool, retain: bool, starts: bool) -> (List[Sym], usize):
+        let mut c = Probe { b: new_build(false), called: [] }
+        v := c.b.f.number(.I32, 4096)
+        one(&mut c, &.Address(0, known), &.Values(&[v]), retain, starts)
+        (c.called, c.b.f.op.iter().filter(fn(o): *o == Op.Branch).count())
+
+    it("a release of a text that its function made is one call"):
+        release := Sym.Helper(Helper.ReleaseKnown)
+        assert_equal(one_of(false, false, true), ([release], 0))
+        # One of an object, which others often hold, tests its count in place, and
+        # one of a text of unknown start whether it is in the heap.
+        assert(one_of(true, false, false)._1 > 1)
+        assert_equal(one_of(false, false, false), ([Sym.Helper(Helper.ReleaseRef)], 1))
+        # One more of a text is in its header, in place.
+        assert_equal(one_of(false, true, true)._0, [])

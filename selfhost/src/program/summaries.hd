@@ -10,10 +10,10 @@
 use std.collections.Set
 use std.testing.{assert, assert_equal}
 
-use pkg.hash.xxh3.Hash128
+use pkg.hash.xxh3.{Hash128, hash_order}
 use pkg.inline.allocations.CallMemory
 use pkg.inline.program.Hashed
-use pkg.hash.stable.{hash_order, stable}
+use pkg.hash.stable.stable
 use pkg.own.full_copy.append.{Append, Target, component, infer}
 use pkg.own.full_copy.sink.{Action, Actions, classify}
 use pkg.own.memory_effects.{Call, Equation as Sums, Writes, external, solve}

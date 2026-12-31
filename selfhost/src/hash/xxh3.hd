@@ -16,6 +16,10 @@ pub struct Hash128:
     pub lo: u64
     pub hi: u64
 
+## The order of hashes as 128-bit numbers.
+pub fn hash_order(a: &Hash128, b: &Hash128) -> Ordering:
+    if a.hi == b.hi: a.lo.cmp(&b.lo) else: a.hi.cmp(&b.hi)
+
 impl Hash128:
     ## The hash as 32 lowercase hexadecimal digits, as Rust's `{:032x}`
     ## prints the `u128`.
