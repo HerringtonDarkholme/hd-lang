@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $stepped_inside (param $n i32) (result i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t0 i32) (local $k i32) (local $xs i32) (local $t1 i32) (local $s i32) (local $t2 i32)
+  (func $stepped_inside (param $n i32) (result i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t0 i32) (local $k i32) (local $xs i32) (local $s i32) (local $t1 i32)
     ;; 42 |     let mut xs: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -76,27 +76,11 @@
         i32.const 1
         i32.add
         local.set $xs.len
-    ;; 46 |         for _ in 0..2:
-        i32.const 0
-        local.set $t1
-        block
-          loop
-            local.get $t1
-            i32.const 1
-            i32.add
-            local.tee $t1
     ;; 47 |             k += 1
-            local.get $k
-            i32.const 1
-            i32.add
-            local.set $k
-    ;; 46 |         for _ in 0..2:
-            i32.const 2
-            i32.lt_u
-            br_if 0
-            br 1
-          end
-        end
+        local.get $k
+        i32.const 2
+        i32.add
+        local.set $k
     ;; 44 |     while k < n:
         br 0
       end
@@ -108,15 +92,15 @@
     if
       block
         loop
-          local.get $t2
+          local.get $t1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $t2
+          local.get $t1
           local.tee $k
           i32.const 1
           i32.add
-          local.set $t2
+          local.set $t1
     ;; 50 |         s += xs[j]
           local.get $s
           local.get $alignment
@@ -134,15 +118,15 @@
     else
       block
         loop
-          local.get $t2
+          local.get $t1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $t2
+          local.get $t1
           local.tee $k
           i32.const 1
           i32.add
-          local.set $t2
+          local.set $t1
     ;; 50 |         s += xs[j]
           local.get $k
           local.get $xs.len

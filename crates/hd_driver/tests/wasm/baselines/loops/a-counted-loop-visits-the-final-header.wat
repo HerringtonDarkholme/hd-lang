@@ -23,31 +23,19 @@
     return_call $"println[usize]"
   )
   (func $once (param $seed i32) (result i32)
-    ;; 11 |     while true:
-    block
-    ;; 12 |         total = total * 10 + index
-      local.get $seed
-      i32.const 10
-      i32.mul
-    ;; 16 |         total += index
-      i32.const 1
-      i32.add
-    ;; 12 |         total = total * 10 + index
-      i32.const 10
-      i32.mul
-      i32.const 1
-      i32.add
-      local.set $seed
-    ;; 13 |         if index >= 1:
-      block
-    ;; 14 |             break
-        br 1
-    ;; 13 |         if index >= 1:
-      end
-    ;; 11 |     while true:
-    end
-    ;; 17 |     total
+    ;; 10 |     let total = seed
     local.get $seed
+    ;; 12 |         total = total * 10 + index
+    i32.const 10
+    i32.mul
+    ;; 16 |         total += index
+    i32.const 1
+    i32.add
+    ;; 12 |         total = total * 10 + index
+    i32.const 10
+    i32.mul
+    i32.const 1
+    i32.add
   )
   (func $variable (param $stop i32) (result i32) (local $index i32) (local $total i32)
     ;; 34 |     while index < stop:
@@ -76,23 +64,11 @@
     local.get $total
   )
   (func $empty (param $seed i32) (result i32)
-    ;; 23 |     while true:
-    block
-    ;; 24 |         total += 1
-      local.get $seed
-      i32.const 1
-      i32.add
-      local.set $seed
-    ;; 25 |         if index >= 0:
-      block
-    ;; 26 |             break
-        br 1
-    ;; 25 |         if index >= 0:
-      end
-    ;; 23 |     while true:
-    end
-    ;; 28 |     total
+    ;; 22 |     let total = seed
     local.get $seed
+    ;; 24 |         total += 1
+    i32.const 1
+    i32.add
   )
 )
 == @build: release checked
@@ -119,31 +95,19 @@
     return_call $"println[usize]"
   )
   (func $once (param $seed i32) (result i32)
-    ;; 11 |     while true:
-    block
-    ;; 12 |         total = total * 10 + index
-      local.get $seed
-      i32.const 10
-      i32.mul
-    ;; 16 |         total += index
-      i32.const 1
-      i32.add
-    ;; 12 |         total = total * 10 + index
-      i32.const 10
-      i32.mul
-      i32.const 1
-      i32.add
-      local.set $seed
-    ;; 13 |         if index >= 1:
-      block
-    ;; 14 |             break
-        br 1
-    ;; 13 |         if index >= 1:
-      end
-    ;; 11 |     while true:
-    end
-    ;; 17 |     total
+    ;; 10 |     let total = seed
     local.get $seed
+    ;; 12 |         total = total * 10 + index
+    i32.const 10
+    i32.mul
+    ;; 16 |         total += index
+    i32.const 1
+    i32.add
+    ;; 12 |         total = total * 10 + index
+    i32.const 10
+    i32.mul
+    i32.const 1
+    i32.add
   )
   (func $variable (param $stop i32) (result i32) (local $index i32) (local $total i32)
     ;; 34 |     while index < stop:
@@ -172,22 +136,10 @@
     local.get $total
   )
   (func $empty (param $seed i32) (result i32)
-    ;; 23 |     while true:
-    block
-    ;; 24 |         total += 1
-      local.get $seed
-      i32.const 1
-      i32.add
-      local.set $seed
-    ;; 25 |         if index >= 0:
-      block
-    ;; 26 |             break
-        br 1
-    ;; 25 |         if index >= 0:
-      end
-    ;; 23 |     while true:
-    end
-    ;; 28 |     total
+    ;; 22 |     let total = seed
     local.get $seed
+    ;; 24 |         total += 1
+    i32.const 1
+    i32.add
   )
 )

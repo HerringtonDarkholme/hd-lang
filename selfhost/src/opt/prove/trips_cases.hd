@@ -17,6 +17,7 @@ use pkg.tir.body.{
     READ_MOVE,
     REF_LOCAL,
     REF_MUT,
+    word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{
@@ -396,3 +397,106 @@ tests:
             assert(*work > 0 && *work <= 128 * p.b.len())
             assert(previous == 0 || *work <= 11 * previous)
             previous = *work
+
+    it("allows a break inside a nested scope before the step, refuses one skipping it"):
+        for skips in [false, true]:
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            counter := b.local(US, 0, 0, 0)
+            zero := b.const_value(US, 0)
+            one := b.const_value(US, 1)
+            end := b.const_value(US, 4)
+            b.set(counter, zero, 0)
+            loop_label := b.open_loop()
+            body := b.open_block()
+            cur := b.get(counter, READ_COPY, US, 0)
+            cond := b.prim(P_LT, &[cur, end], u32(BOOL), 0)
+            yes := b.open_block()
+            outer_s := b.open_scope()
+            outer_b := b.open_block()
+            inner_s := b.open_scope()
+            inner_b := b.open_block()
+            inner_lbl := word(b.body.label_inst.len())
+            b.body.label_inst.push(NONE)
+            outer_lbl := word(b.body.label_inst.len())
+            b.body.label_inst.push(NONE)
+            _ := b.emit(BREAK, if skips: outer_lbl else: inner_lbl, NONE, NEVER, 0)
+            ib := b.close_block(inner_b, NONE, VOID, 0)
+            b.body.label_inst[usize(inner_lbl)] = ib
+            _ := b.close_scope(inner_s, ib, VOID, 0)
+            if skips:
+                next := b.prim(P_ADD, &[cur, one], US, 0)
+                b.set(counter, next, 0)
+            ob := b.close_block(outer_b, NONE, VOID, 0)
+            b.body.label_inst[usize(outer_lbl)] = ob
+            _ := b.close_scope(outer_s, ob, VOID, 0)
+            if !skips:
+                next := b.prim(P_ADD, &[cur, one], US, 0)
+                b.set(counter, next, 0)
+            stay := b.close_block(yes, NONE, VOID, 0)
+            no := b.open_block()
+            _ := b.emit(BREAK, loop_label, NONE, NEVER, 0)
+            leave := b.close_block(no, NONE, NEVER, 0)
+            arms := b.record(&[stay, leave])
+            _ := b.emit(IF, cond, arms, VOID, 0)
+            done := b.close_block(body, NONE, VOID, 0)
+            at := b.close_loop(loop_label, done, VOID, 0)
+            last := b.close_block(root, NONE, VOID, 0)
+            let mut finished = b.finish(last, &[], &[]).unwrap()
+            if skips:
+                assert(trip_of(&mut finished, at).is_none())
+            else:
+                assert_equal(trip_of(&mut finished, at).unwrap().trips, 4)
+
+    it("proves a threaded scope exit as KNOWN_CTOR leaves for a range loop"):
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        counter := b.local(US, 0, 0, 0)
+        zero := b.const_value(US, 0)
+        one := b.const_value(US, 1)
+        end := b.const_value(US, 4)
+        b.set(counter, zero, 0)
+        loop_label := b.open_loop()
+        loop_b := b.open_block()
+        iter_s := b.open_scope()
+        iter_b := b.open_block()
+        iter_lbl := word(b.body.label_inst.len())
+        b.body.label_inst.push(NONE)
+        exit_s := b.open_scope()
+        exit_b := b.open_block()
+        exit_lbl := word(b.body.label_inst.len())
+        b.body.label_inst.push(NONE)
+        hdr_s := b.open_scope()
+        hdr_b := b.open_block()
+        hdr_lbl := word(b.body.label_inst.len())
+        b.body.label_inst.push(NONE)
+        cur := b.get(counter, READ_COPY, US, 0)
+        cond := b.prim(P_GE, &[cur, end], u32(BOOL), 0)
+        fail_b := b.open_block()
+        _ := b.emit(BREAK, exit_lbl, NONE, NEVER, 0)
+        fail := b.close_block(fail_b, NONE, NEVER, 0)
+        arms := b.record(&[fail, NONE])
+        _ := b.emit(IF, cond, arms, VOID, 0)
+        next := b.prim(P_ADD, &[cur, one], US, 0)
+        b.set(counter, next, 0)
+        _ := b.emit(BREAK, hdr_lbl, NONE, NEVER, 0)
+        hb := b.close_block(hdr_b, NONE, VOID, 0)
+        b.body.label_inst[usize(hdr_lbl)] = hb
+        _ := b.close_scope(hdr_s, hb, VOID, 0)
+        _ := b.emit(BREAK, iter_lbl, NONE, NEVER, 0)
+        eb := b.close_block(exit_b, NONE, VOID, 0)
+        b.body.label_inst[usize(exit_lbl)] = eb
+        _ := b.close_scope(exit_s, eb, VOID, 0)
+        leave_s := b.open_scope()
+        leave_b := b.open_block()
+        _ := b.emit(BREAK, loop_label, NONE, NEVER, 0)
+        lb := b.close_block(leave_b, NONE, NEVER, 0)
+        _ := b.close_scope(leave_s, lb, NEVER, 0)
+        ib := b.close_block(iter_b, NONE, VOID, 0)
+        b.body.label_inst[usize(iter_lbl)] = ib
+        _ := b.close_scope(iter_s, ib, VOID, 0)
+        done := b.close_block(loop_b, NONE, VOID, 0)
+        at := b.close_loop(loop_label, done, VOID, 0)
+        last := b.close_block(root, NONE, VOID, 0)
+        let mut finished = b.finish(last, &[], &[]).unwrap()
+        assert_equal(trip_of(&mut finished, at).unwrap().trips, 4)
