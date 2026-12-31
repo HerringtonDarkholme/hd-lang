@@ -89,10 +89,10 @@ clean-gen: clean
 check: qbe forms
 	tools/test.sh all
 
-# each way that hd uses QBE: as text and as objects, without weights of
-# blocks and with random ones.  `make -j check-modes` runs them at once, and
+# each way that hd uses QBE: as text, as objects, and from words, without
+# weights of blocks and with random ones.  `make -j check-modes` runs them at once, and
 # TARGET=arm64 in qemu.
-check-modes: check-text check-text-1 check-obj check-obj-1 check-obj-2 check-obj-3
+check-modes: check-text check-text-1 check-obj check-words check-obj-1 check-obj-2 check-obj-3
 
 check-text: qbe
 	tools/test.sh all
@@ -102,6 +102,9 @@ check-text-1: qbe
 
 check-obj: qbe qbe-arm64
 	OBJ=1 tools/test.sh all
+
+check-words: qbe qbe-arm64
+	WORDS=1 OBJ=1 tools/test.sh all
 
 check-obj-1 check-obj-2 check-obj-3: qbe qbe-arm64
 	OBJ=1 SEED=$(@:check-obj-%=%) tools/test.sh all
@@ -144,4 +147,4 @@ wc:
 	@wc -l $(SRCALL)
 
 .PHONY: clean clean-gen forms check check-modes check-text check-text-1 check-obj \
-	check-obj-1 check-obj-2 check-obj-3 check-vectors check-same check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall
+	check-words check-obj-1 check-obj-2 check-obj-3 check-vectors check-same check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall

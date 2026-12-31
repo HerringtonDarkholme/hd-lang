@@ -1,3 +1,4 @@
+# skip words (which have no aggregate types)
 # test calling into C with two
 # large struct arguments (passed
 # on the stack)

@@ -10,11 +10,22 @@ fi
 
 tmp=/tmp/qbe.$$
 
-# OBJ=1 tests the object output, and SEED=n random weights of blocks.  The
+# OBJ=1 tests the object output, and SEED=n random weights of blocks.  With
+# WORDS=1, qbe reads each test as words (qbe.h), which is what hd writes.  The
 # first line of a test names the targets that it is not for (`skip arm64`), and
-# with `-text` or `-obj` the output (`skip arm64-text`, or `skip obj`).
+# with `-text` or `-obj` the output (`skip arm64-text`, `skip obj`, `skip words`).
+#
+# A section `code TARGET` of a test (amd64 or arm64) says what its object holds
+# of each optimization that the test is about, one line each:
+#
+#	FUNCTION COUNT REGEX
+#
+# So many instructions of the function, as objdump prints them, match, or at
+# least one if COUNT is `+`.  Where weights are random, nothing is counted.
 drv=$tmp.c
 asm=$tmp.s
+want=$tmp.want
+words=$tmp.w
 def=
 form=text
 asmref=$tmp.ref.s
@@ -150,7 +161,7 @@ init() {
 }
 
 cleanup() {
-	rm -f $drv $asm $exe $out
+	rm -f $drv $asm $exe $out $want $words
 }
 
 extract() {
@@ -171,6 +182,55 @@ extract() {
 	| sed -e 's/#$//'
 }
 
+code() {
+	case "$TARGET" in
+	x86_64|amd64_sysv)
+		extract "code amd64" $1 > $want
+		;;
+	arm64)
+		extract "code arm64" $1 > $want
+		;;
+	*)
+		return 0
+		;;
+	esac
+	test -s $want || return 0
+	${cc%%gcc*}objdump -drw --no-show-raw-insn $asm | awk '
+		NR == FNR {
+			if (NF < 3)
+				next
+			fn[++n] = $1
+			count[n] = $2
+			$1 = $2 = ""
+			sub(/^ +/, "")
+			regex[n] = $0
+			next
+		}
+		/^[0-9a-f]+ <.*>:$/ {
+			name = substr($2, 2, length($2) - 3)
+			seen[name] = 1
+			next
+		}
+		/^[ \t]+[0-9a-f]+:/ {
+			sub(/^[ \t]+[0-9a-f]+:[ \t]*/, "")
+			gsub(/[ \t]+/, " ")
+			text[name] = text[name] "\t" $0 "\n"
+			for (i=1; i<=n; i++)
+				if (fn[i] == name && $0 ~ regex[i])
+					got[i]++
+		}
+		END {
+			for (i=1; i<=n; i++) {
+				if (seen[fn[i]] && (count[i] == "+" ? got[i] > 0 : got[i]+0 == count[i]))
+					continue
+				bad = 1
+				printf "%s: %d of /%s/, not %s\n%s", fn[i], got[i], regex[i], count[i], text[fn[i]]
+			}
+			exit bad
+		}
+	' $want -
+}
+
 once() {
 	t="$1"
 
@@ -182,7 +242,7 @@ once() {
 
 	if
 		sed -e 1q $t |
-		grep -E "skip.* ($TARGET(-$form)?|$form)( |$)" \
+		grep -E "skip.* ($TARGET(-$form)?|$form${WORDS:+|words})( |$)" \
 		>/dev/null
 	then
 		printf "%-45s[skip]\n" "$(basename $t)..."
@@ -191,7 +251,13 @@ once() {
 
 	printf "%-45s" "$(basename $t)..."
 
-	if ! $bin -o $asm $t
+	il=$t
+	if [ -n "${WORDS:-}" ]; then
+		il=$words
+		$dir/../qbe -w -o $il $t
+	fi
+
+	if ! $bin -o $asm $il
 	then
 		echo "[qbe fail]"
 		return 1
@@ -242,6 +308,12 @@ once() {
 	if test $ret -ne 0
 	then
 		echo "[$reason fail]"
+		return 1
+	fi
+
+	if test -n "$def" && ! code $t
+	then
+		echo "[code fail]"
 		return 1
 	fi
 
