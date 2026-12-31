@@ -618,13 +618,13 @@ usecls(Fn *fn, Use *u, Ref r, int cls)
 }
 
 static void
-propjnz0(Fn *fn, Blk *bif, Blk *s0, Blk *snon0, Ref r, int cls)
+propjnz(Fn *fn, Blk *bif, Blk *to, Blk *other, Ref r, int cls, Ref val)
 {
 	Blk *b;
 	Tmp *t;
 	Use *u;
 
-	if (s0->npred != 1 || rtype(r) != RTmp)
+	if (to->npred != 1 || rtype(r) != RTmp)
 		return;
 	t = &fn->tmp[r.val];
 	for (u=t->use; u<&t->use[t->nuse]; u++) {
@@ -633,8 +633,8 @@ propjnz0(Fn *fn, Blk *bif, Blk *s0, Blk *snon0, Ref r, int cls)
 		 * comparison; so check that the use
 		 * does not involve high bits */
 		if (usecls(fn, u, r, cls) == cls)
-		if (branchdom(bif, s0, snon0, b))
-			replaceuse(fn, u, r, CON_Z);
+		if (branchdom(bif, to, other, b))
+			replaceuse(fn, u, r, val);
 	}
 }
 
@@ -663,11 +663,14 @@ dedupjmp(Fn *fn, Blk *b)
 		return 0;
 
 	/* propagate jmp arg as 0 through s2 */
-	propjnz0(fn, b, b->s2, b->s1, b->jmp.arg, Kw);
+	propjnz(fn, b, b->s2, b->s1, b->jmp.arg, Kw, CON_Z);
+	/* and a truth value as 1 through s1 */
+	if (isw1(fn, b->jmp.arg))
+		propjnz(fn, b, b->s1, b->s2, b->jmp.arg, Kw, con01[1]);
 	/* propagate cmp eq/ne 0 def of jmp arg as 0 */
 	if (cmpeqz(fn, b->jmp.arg, &arg, &cls, &eqval)) {
 		ps = (Blk*[]){b->s1, b->s2};
-		propjnz0(fn, b, ps[eqval^1], ps[eqval], arg, cls);
+		propjnz(fn, b, ps[eqval^1], ps[eqval], arg, cls, CON_Z);
 	}
 
 	/* strip 32->64 ext wrapper on jnz (jnz only tests low 32 bits) */

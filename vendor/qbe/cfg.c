@@ -759,6 +759,13 @@ knownins(Fn *fn, Known *k, Ins *i)
 		return;
 	k->gen[i->to.val] = 0;
 	k->set[i->to.val] = k->cur;
+	if (i->op == Oand
+	&& ((knownref(fn, k, i->arg[0], &c0) && c0.bits.i == 0)
+	|| (knownref(fn, k, i->arg[1], &c0) && c0.bits.i == 0))) {
+		k->gen[i->to.val] = k->cur;
+		k->con[i->to.val] = c0;
+		return;
+	}
 	if (!is_pure_int_op(i) || !knownref(fn, k, i->arg[0], &c0))
 		return;
 	c1 = (Con){.type = CBits};
@@ -770,6 +777,35 @@ knownins(Fn *fn, Known *k, Ins *i)
 		return;
 	k->gen[i->to.val] = k->cur;
 	k->con[i->to.val] = c;
+}
+
+/* what the jump to p tells of the value that it tests */
+static void
+knownjmp(Fn *fn, Known *k, Blk *p)
+{
+	Blk *q;
+	Ins *i;
+	Ref r;
+	int one, x;
+
+	if (p->npred != 1)
+		return;
+	q = p->pred[0];
+	r = q->jmp.arg;
+	if (q->jmp.type != Jjnz || q->s1 == q->s2
+	|| rtype(r) != RTmp || fn->tmp[r.val].cls != Kw)
+		return;
+	one = p == q->s1;
+	if (one) {
+		/* not 0, which is 1 only for a comparison */
+		for (i=&q->ins[q->nins]; i-->q->ins;)
+			if (req(i->to, r))
+				break;
+		if (i < q->ins || !iscmp(i->op, &x, &x))
+			return;
+	}
+	k->gen[r.val] = k->cur;
+	k->con[r.val] = (Con){.type = CBits, .bits.i = one};
 }
 
 /* does ifconvert() take b for one side of an if */
@@ -797,6 +833,11 @@ isarm(Blk *b)
  * ssa() has yet to run, so a copy of an instruction only sets its variable
  * once more.  It leaves alone what has phis already.
  *
+ * A block also knows what the jump to it tells: past `if a`, `a && b` is 0 on
+ * the way where a is.  Such a test may load, as one of a text against a short
+ * literal does, whose load is safe only for one length: the way that knows the
+ * answer drops the load, and the other one has no join in front of its test.
+ *
  * A block that only returns goes to the end of each that jumps to it, so
  * that a way through the function which needs no frame ends without one, as
  * in LLVM's TailDuplicator.
@@ -805,8 +846,9 @@ isarm(Blk *b)
  * successors of a block are done before it, so what was threaded is not
  * looked at again.
  *
- * cost: a block that ends in a jump is read once, and a test of at most
- * MaxThread instructions once for each block before it.
+ * cost: a block that ends in a jump is read once, a test of at most
+ * MaxThread instructions once for each block before it, and a block that ends
+ * in two ways once more for each way that comes to a test.
  *
  * requires rpo pred use, before ssa; breaks them */
 int
@@ -818,7 +860,7 @@ threadvars(Fn *fn)
 	Ins *i;
 	Con c;
 	uint n, a, work;
-	int known, changed, own, ret;
+	int known, changed, loads, own, ret;
 	Ref r;
 
 	changed = 0;
@@ -837,12 +879,14 @@ threadvars(Fn *fn)
 				break;
 		if (a < b->npred)
 			continue;
-		work = 0;
+		work = loads = 0;
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (rtype(i->to) == RTmp && fn->tmp[i->to.val].phi)
 				break;
 			else if (i->op == Onop || i->op == Odbgloc || i->op == Ocopy)
 				continue;
+			else if (!ret && isload(i->op))
+				loads++;
 			else if (++work > MaxWork
 			|| !(is_pure_int_op(i) || (ret && i->op == Oretval)))
 				break;
@@ -858,9 +902,10 @@ threadvars(Fn *fn)
 			if (p->jmp.type != Jjmp)
 				continue;
 			k.cur++;
+			knownjmp(fn, &k, p);
 			for (i=p->ins; i<&p->ins[p->nins]; i++)
 				knownins(fn, &k, i);
-			own = work == 0;
+			own = work + loads == 0;
 			if (own && !ret && b->npred == 2 && isarm(p)) {
 				r = b->jmp.arg;
 				for (i=&b->ins[b->nins]; i-->b->ins;)
