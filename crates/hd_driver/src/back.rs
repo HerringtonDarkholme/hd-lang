@@ -103,6 +103,10 @@ back_protocol_ops! {
         NS_OWNED_ITEMS = 11,
         #[cfg(feature = "testing")]
         NS_BODIES_DECODED = 12,
+        #[cfg(feature = "testing")]
+        NS_GLOBAL_BODIES = 13,
+        #[cfg(feature = "testing")]
+        NS_MOD_META = 14,
 
         // Back-half `hd_cache::EntryKind` discriminants (`EntryKind::* as u8`).
         #[cfg(feature = "testing")]

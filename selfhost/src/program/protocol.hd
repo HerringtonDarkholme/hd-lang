@@ -35,6 +35,8 @@ pub let NS_COPY_SLOTS: u8 = 9
 pub let NS_COPY_MADE: u8 = 10
 pub let NS_OWNED_ITEMS: u8 = 11
 pub let NS_BODIES_DECODED: u8 = 12
+pub let NS_GLOBAL_BODIES: u8 = 13
+pub let NS_MOD_META: u8 = 14
 
 ## `hd_cache::EntryKind` discriminants (`EntryKind::* as u8`) for back-half cache ops.
 pub let KIND_LINK: u8 = 5
