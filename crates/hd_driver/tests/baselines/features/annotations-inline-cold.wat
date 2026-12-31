@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $use_first (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t4 i32)
     ;; 28 |     first_len(&xs) + checksum(&xs)
     global.get $stack

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $read_after_change (param $read i32) (param $change i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 10 |     for i in 0..3:
     block

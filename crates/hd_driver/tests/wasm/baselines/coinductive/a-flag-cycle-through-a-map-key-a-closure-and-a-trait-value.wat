@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $"impl Fast for Tree.regular" (result i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.seed i64) (local $t1 i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t2 i32)
     ;; 40 |         let mut seen: Map[Key, i32] = {}
     global.get $stack

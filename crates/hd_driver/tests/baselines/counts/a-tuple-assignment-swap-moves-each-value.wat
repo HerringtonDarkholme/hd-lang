@@ -9,7 +9,7 @@
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $previous.0 i32) (local $value.0'2 i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     (names[i], names[j]) = (names[j], names[i])
     block

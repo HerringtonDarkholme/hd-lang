@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $promoted (param $x i64) (result i64) (local $t0 i32)
     ;; 29 |     let m: *dyn Meter = box(Gauge { n: x })
     global.get $stack
@@ -74,7 +74,7 @@
     i32.le_u
     if
       local.get $out
-      i32.const 2
+      i32.const 0
       call_indirect $table0 (param i32)
     end
     local.get $out

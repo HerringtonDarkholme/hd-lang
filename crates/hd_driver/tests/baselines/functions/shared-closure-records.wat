@@ -6,7 +6,7 @@
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 35 funcref))
+  (import "fixture" "table0" (table $table0 29 funcref))
   (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 31 |     needs_base(value)
     local.get $provider0
@@ -29,7 +29,7 @@
     local.get $value
     local.get $provider0
     local.get $provider0.vtable
-    i32.const 31
+    i32.const 25
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.get $provider0
     call $rt:release_known
@@ -42,7 +42,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 32 funcref))
+  (import "fixture" "table0" (table $table0 26 funcref))
   (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 31 |     needs_base(value)
     local.get $provider0

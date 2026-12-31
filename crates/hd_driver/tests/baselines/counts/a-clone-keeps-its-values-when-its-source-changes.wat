@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $replace_list (param $values i32) (local $at i32) (local $value.0 i32) (local $value.1 i32) (local $previous.0 i32) (local $t0 i32)
     ;; 13 |     values[0] = "changed"
     block

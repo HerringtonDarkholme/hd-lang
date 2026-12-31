@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] Buffer[T].at[i32??]" (func $"impl[T] Buffer[T].at[i32??]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $wrap (param $x i32) (result i32 i32)
     ;; 19 |     .Some(.Some(x))
     i32.const 1
@@ -149,7 +149,7 @@
           i32.le_u
           if
             local.get $slot
-            i32.const 4
+            i32.const 1
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $t0

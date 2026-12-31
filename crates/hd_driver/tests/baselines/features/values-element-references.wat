@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $by_key (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i64) (local $t0 i32)
     ;; 23 |     let mut out = m
     global.get $stack
@@ -172,7 +172,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 3
+      i32.const 0
       call_indirect $table0 (param i32)
       local.get $t0
       i32.load $heap offset=8

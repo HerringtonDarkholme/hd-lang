@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $stolen_via_mut_struct (param $x i64) (param $out i32) (local $t1 i32) (local $t0 i32)
     ;; 28 |     c := box(Counter { n: x })
     global.get $stack

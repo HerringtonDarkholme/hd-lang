@@ -110,7 +110,7 @@
                 br_table 1 2 0
               end
               local.get $t1
-              i32.const 12
+              i32.const 9
               i32.store $heap offset=32
     ;; 29 |     a := total(text(1), nap!(first))
               i32.const 1

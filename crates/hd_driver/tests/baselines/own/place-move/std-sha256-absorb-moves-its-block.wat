@@ -11,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     h := sha256.Sha256.new()
     global.get $stack
@@ -317,7 +317,7 @@
             local.get $t0
             i32.const 8
             i32.add
-            i32.const 4
+            i32.const 1
             call_indirect $table0 (param i32)
           end
           local.get $t0
@@ -444,7 +444,7 @@
           local.get $t0
           i32.const 8
           i32.add
-          i32.const 4
+          i32.const 1
           call_indirect $table0 (param i32)
         end
         local.get $t0

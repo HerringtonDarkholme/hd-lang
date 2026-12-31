@@ -145,7 +145,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $f
-    i32.const 3
+    i32.const 0
     i32.store $heap
     local.get $f
     local.get $offset

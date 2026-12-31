@@ -134,7 +134,6 @@ app/main/main#0.poll
 app/main/main#0.drop
 app/main/main#0.cancel
 app/main/main#0
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 app/main/pause#0
 app/main/pause#0.poll
@@ -154,7 +153,6 @@ std/rt.alloc/free_block#0
 std/rt.cycle/trace_resolved#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0

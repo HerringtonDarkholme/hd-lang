@@ -546,7 +546,7 @@
   (func $scalar_sort (param $values i32)
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $values
-    i32.const 8
+    i32.const 5
     ;; (no span)
     call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )
@@ -586,7 +586,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $integer_min (param $left i64) (param $right i64) (result i64)
     ;; 24 |     min(left, right)
     local.get $left
@@ -642,7 +642,7 @@
       i64.const -4
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -735,7 +735,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 5
+    i32.const 3
     call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
     ;; 42 |     assert_equal(values[0], -4i64)
     i32.const 0
@@ -758,7 +758,7 @@
       i64.const -4
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -783,7 +783,7 @@
       i64.const 1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -808,7 +808,7 @@
       i64.const 3
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -870,7 +870,7 @@
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $values
     ;; (no span)
-    i32.const 5
+    i32.const 3
     return_call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )
   (func $float_min (param $left f64) (param $right f64) (result i32 f64)

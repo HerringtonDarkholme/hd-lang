@@ -126,7 +126,6 @@ app/main/main#0.poll
 app/main/main#0.drop
 app/main/main#0.cancel
 app/main/main#0
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
@@ -148,7 +147,6 @@ app/main/first#0.poll
 app/main/first#0.drop
 app/main/first#0.cancel
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0

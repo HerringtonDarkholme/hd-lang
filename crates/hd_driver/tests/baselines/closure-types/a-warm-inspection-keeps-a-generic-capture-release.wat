@@ -239,7 +239,7 @@
     i32.add
     local.set $seed
     ;; 36 |     invoke(fn() -> i32: token.number())
-    i32.const 8
+    i32.const 5
     local.get $seed
     call $"invoke[fixed#closure1]"
   )
@@ -261,7 +261,7 @@
     i32.const 0
     call $rt:new
     local.tee $t0
-    i32.const 10
+    i32.const 7
     i32.store $heap
     local.get $t0
     local.get $seed
@@ -485,7 +485,7 @@
     i32.add
     ;; 36 |     invoke(fn() -> i32: token.number())
     local.set $seed
-    i32.const 8
+    i32.const 5
     local.get $seed
     call $"invoke[fixed#closure1]"
   )
@@ -500,7 +500,7 @@
     i32.const 0
     call $rt:new
     local.tee $t0
-    i32.const 9
+    i32.const 6
     i32.store $heap
     local.get $t0
     ;; 31 |     token := seed

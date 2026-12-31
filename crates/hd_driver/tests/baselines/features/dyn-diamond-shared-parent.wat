@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
     local.get $x.0
@@ -160,7 +160,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 49 |     callback := fn() -> i32: read(boxed)
-      i32.const 6
+      i32.const 4
       local.get $boxed.0
       local.get $t2
       local.get $t1
@@ -360,7 +360,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
     local.get $x.0

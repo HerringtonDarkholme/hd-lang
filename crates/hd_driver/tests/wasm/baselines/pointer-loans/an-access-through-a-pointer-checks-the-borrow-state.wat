@@ -7,9 +7,10 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 8 funcref))
   (func $lend_lead (param $t i32) (param $other i32) (local $t1 i32) (local $held i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32)
     ;; 30 |     held := &mut t.lead
     block
@@ -274,8 +275,7 @@
         i32.eq
         if
           local.get $held
-          i32.const 5
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $held
           local.get $t0
@@ -298,8 +298,7 @@
       i32.eq
       if
         local.get $held
-        i32.const 6
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $held
         local.get $t0
@@ -357,8 +356,7 @@
         i32.eq
         if
           local.get $held
-          i32.const 5
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $held
           local.get $t3

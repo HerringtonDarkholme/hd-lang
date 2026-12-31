@@ -499,7 +499,6 @@ app/main/main#0.poll
 app/main/main#0.drop
 app/main/main#0.cancel
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [Suspend[i32]]
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 app/main/producer#0
@@ -555,7 +554,6 @@ app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.drop
 app/main/combine#0.cancel
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
@@ -606,10 +604,10 @@ rt:release_spilled
 rt:frame#6
 rt:frame_ensure#7
 rt:frame#7
+rt:panic#7
 rt:waker_new
 rt:frame_ensure#8
 rt:frame#8
-rt:panic#7
 rt:frame_ensure#9
 rt:panic#8
 rt:frame#9
@@ -684,7 +682,6 @@ std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
-std/rt.loan/find#0
 std/rt.alloc/settle#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
@@ -699,7 +696,6 @@ app/main/main#0.drop
 app/main/main#0.cancel
 app/main/main#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [Suspend[i32]]
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
@@ -771,7 +767,6 @@ app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.drop
 app/main/combine#0.cancel
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
@@ -834,11 +829,11 @@ rt:frame#6
 rt:release_spilled#1
 rt:frame_ensure#7
 rt:frame#7
+rt:panic#9
 rt:waker_new
 rt:waker_parent
 rt:frame_ensure#8
 rt:frame#8
-rt:panic#9
 rt:frame_ensure#9
 rt:panic#10
 rt:panic#11

@@ -40,7 +40,6 @@ app/main/main#0
 app/main/Plain.structure handle 0 15#0
 app/main/Marked.structure handle 0 25#1
 app/main/Plain.structure handle 0 18#0
-std/rt.alloc/full#0
 app/main/Plain.structure handle 0#0
 app/main/Marked.structure handle 0 5#1
 std/rt.alloc/move_table#0
@@ -135,7 +134,6 @@ app/main/Plain.structure handle 0 22#0
 app/main/Marked.structure handle 0 8#0
 app/main/Marked.structure handle 0 22#0
 app/main/Marked.structure handle 0 14#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 app/main/Marked.structure describe#0 [app.main.AnyMark]

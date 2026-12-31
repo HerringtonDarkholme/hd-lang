@@ -2,11 +2,13 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $"impl Shape for Pair.grow" (param $self i32) (local $t4 i32) (local $t6 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32)
     ;; 25 |         self.a.grow()
     local.get $self
@@ -51,8 +53,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 4
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $t0
         local.get $t3
@@ -84,8 +85,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 5
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $t0
         local.get $t4
@@ -126,8 +126,7 @@
         i32.eq
         if
           local.get $t0
-          i32.const 5
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t0
           local.get $t4
@@ -187,8 +186,7 @@
       i32.eq
       if
         local.get $t4
-        i32.const 4
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $t4
         local.get $t5
@@ -220,8 +218,7 @@
       i32.eq
       if
         local.get $t4
-        i32.const 5
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $t4
         local.get $t6
@@ -262,8 +259,7 @@
         i32.eq
         if
           local.get $t4
-          i32.const 5
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t4
           local.get $self

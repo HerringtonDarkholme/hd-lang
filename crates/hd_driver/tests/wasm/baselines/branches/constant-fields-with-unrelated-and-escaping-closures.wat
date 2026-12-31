@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $call_unrelated (param $action i32) (result i32)
     ;; 15 |     action()
     local.get $action
@@ -45,7 +45,7 @@
     i32.const 32770
     call $rt:new/class-1
     local.tee $delta
-    i32.const 2
+    i32.const 0
     i32.store $heap
     local.get $delta
     ;; 29 |     let mut change = fn() -> void:
@@ -137,7 +137,7 @@
         i64.const 0
         i64.store $heap
         local.get $t0
-        i32.const 4
+        i32.const 1
         i32.store $heap offset=8
         local.get $t0
         local.get $action.1

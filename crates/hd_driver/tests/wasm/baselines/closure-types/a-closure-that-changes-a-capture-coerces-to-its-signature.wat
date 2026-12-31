@@ -11,7 +11,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $n i32) (local $bump.0 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64) (local $t3 i32)
     ;; 9 |     let mut n = 0
     block
@@ -24,7 +24,7 @@
     ;; 10 |     bump := fn() -> void: n += 1
       local.get $n
       call $retain_known
-      i32.const 7
+      i32.const 5
       local.get $n
       local.set $bump.0
     ;; 11 |     run(bump)

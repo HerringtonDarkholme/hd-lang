@@ -316,7 +316,6 @@ enum {
 	ApartCopy = 1, /* imm of a copy whose ends should not share a register */
 	TailCall = 2,  /* in the imm of a call: see tailcall() */
 	MoveCall = 4,  /* the same: see movebytes() */
-	KeepCall = 8,  /* the same: see keepcalls() */
 };
 
 enum {
@@ -324,7 +323,6 @@ enum {
 	FrNone, /* has none */
 	FrMake, /* makes it */
 	FrTrap, /* makes a small one, for the call that ends in a trap */
-	FrKeep, /* makes it for its calls that keep all registers, and undoes it */
 };
 
 struct Blk {
@@ -1161,9 +1159,6 @@ void splitpaths(Fn *);
 void hdlayout(Fn *);
 void freefp(Fn *);
 void sinkvalues(Fn *);
-void keepcalls(Fn *);
-int iskept(Ins *);
-bits callregs(Ins *);
 Ins *tailcall(Blk *);
 Ins *lastcall(Blk *);
 int hasalloc(Fn *);

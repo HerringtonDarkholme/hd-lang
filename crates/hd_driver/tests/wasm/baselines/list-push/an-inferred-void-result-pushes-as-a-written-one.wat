@@ -7,7 +7,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve[u8]" (func $"impl[T] List[T].reserve[u8]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $either (param $out i32) (param $value i32) (local $size i32) (local $t1 i32) (local $t0 i32)
     ;; 15 |     let done = if value > 0: out.push(value) else: out.reserve(1)
     block
@@ -184,7 +184,7 @@
 (module
   (import "fixture" "impl[T] List[T].reserve[u8]" (func $"impl[T] List[T].reserve[u8]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $either (param $out i32) (param $value i32) (local $size i32)
     ;; 15 |     let done = if value > 0: out.push(value) else: out.reserve(1)
     local.get $value

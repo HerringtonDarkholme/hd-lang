@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $one (param $f i32) (param $value.0.0 i32) (param $value.0.1 i32) (param $value.1.buffer.ptr i32) (param $value.1.buffer.capacity i32) (param $value.1.len i32) (result i32)
     ;; 19 |     f(value)
     local.get $f

@@ -5,7 +5,7 @@
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $hours (param $count i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 14 |     h(count).as_milliseconds()
     local.get $count

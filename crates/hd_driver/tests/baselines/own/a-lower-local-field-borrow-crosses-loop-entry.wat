@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $fill (param $self.inclusive i32) (param $self.end i32) (param $self.start i32) (param $t1 i32) (param $t2 i32) (param $other.label.0 i32) (param $other.label.1 i32) (param $other.items.buffer.ptr i32) (param $other.items.buffer.capacity i32) (param $other.items.len i32) (param $n i32) (result i32) (local $bag i32) (local $t0 i32) (local $t3 i64)
     ;; 9 |     match other.label:
     global.get $stack

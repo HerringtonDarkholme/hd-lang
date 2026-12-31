@@ -15,7 +15,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_variant#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.cycle/scan#0
 std/encoding.serde/member_name_nonempty#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 app/main/Shape.structure facts#0
@@ -52,7 +51,6 @@ app/main/main#0
 app/main/Shape.structure type facts#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].begin_tagged#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
-std/rt.alloc/full#0
 std/encoding.serde/tag#0
 std/rt.alloc/move_table#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_tuple_variant#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -155,7 +153,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_list#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/collections.list/grow_one#0 [std.encoding.json.CheckedFrame]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [string, usize]
-std/rt.alloc/allocation_pages#0
 app/main/Shape.structure handle 0 0#0
 app/main/Shape.structure handle 1 1#0
 std/rt.alloc/alloc_from_span#0
@@ -191,6 +188,7 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
+std/collections.list/impl List[u8].grow_bytes#0
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedFrame]

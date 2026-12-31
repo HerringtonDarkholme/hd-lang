@@ -2,6 +2,8 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
@@ -12,7 +14,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $through_struct (param $p i32) (param $alias i32) (result i32 i32) (local $held i32) (local $self i32) (local $t0 i32) (local $value.1 i32) (local $value.0 i32) (local $size i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 43 |     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
     block
@@ -43,8 +45,7 @@
         i32.eq
         if
           local.get $held
-          i32.const 0
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $held
           local.get $value.1
@@ -67,8 +68,7 @@
       i32.eq
       if
         local.get $held
-        i32.const 1
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $held
         local.get $self
@@ -132,7 +132,7 @@
           i32.le_u
           if
             local.get $self
-            i32.const 2
+            i32.const 0
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $t1
@@ -198,8 +198,7 @@
         i32.eq
         if
           local.get $held
-          i32.const 0
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $held
           local.get $value.0
@@ -259,8 +258,7 @@
         i32.eq
         if
           local.get $held
-          i32.const 0
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $held
           local.get $value.1
@@ -283,8 +281,7 @@
       i32.eq
       if
         local.get $held
-        i32.const 1
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $held
         local.get $self
@@ -327,8 +324,7 @@
         i32.eq
         if
           local.get $t2
-          i32.const 0
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t2
           local.get $value.1
@@ -351,8 +347,7 @@
       i32.eq
       if
         local.get $t2
-        i32.const 1
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $t2
         local.get $self
@@ -415,7 +410,7 @@
           i32.le_u
           if
             local.get $self
-            i32.const 2
+            i32.const 0
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $t3
@@ -481,8 +476,7 @@
         i32.eq
         if
           local.get $held
-          i32.const 0
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $held
           local.get $value.0
@@ -508,8 +502,7 @@
         i32.eq
         if
           local.get $t2
-          i32.const 0
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t2
           local.get $held
@@ -589,8 +582,7 @@
         i32.eq
         if
           local.get $t1
-          i32.const 0
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t1
           local.get $held.0
@@ -613,8 +605,7 @@
       i32.eq
       if
         local.get $t1
-        i32.const 1
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $t1
         local.get $held.1
@@ -680,7 +671,7 @@
           i32.le_u
           if
             local.get $held.0
-            i32.const 2
+            i32.const 0
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $t2
@@ -746,8 +737,7 @@
         i32.eq
         if
           local.get $t1
-          i32.const 0
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t1
           local.get $held.0
@@ -799,12 +789,14 @@
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $through_struct (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $size i32) (local $t1 i32)
     ;; 43 |     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
     local.get $p
@@ -827,8 +819,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 0
-      call_indirect $table0 (param i32)
+      call $loan_share
     else
       local.get $t0
       local.get $size
@@ -863,7 +854,7 @@
       end
       i32.const 592 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -903,7 +894,7 @@
     i32.le_u
     if
       local.get $alias
-      i32.const 2
+      i32.const 1
       call_indirect $table0 (param i32)
     end
     local.get $alias
@@ -947,8 +938,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 3
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $t0
         local.get $size
@@ -987,8 +977,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 0
-      call_indirect $table0 (param i32)
+      call $loan_share
     else
       local.get $t0
       local.get $t1
@@ -1023,7 +1012,7 @@
       end
       i32.const 592 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -1047,8 +1036,7 @@
     i32.eq
     if
       local.get $t1
-      i32.const 0
-      call_indirect $table0 (param i32)
+      call $loan_share
     else
       local.get $t1
       local.get $t2
@@ -1083,7 +1071,7 @@
       end
       i32.const 592 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -1123,7 +1111,7 @@
     i32.le_u
     if
       local.get $alias
-      i32.const 2
+      i32.const 1
       call_indirect $table0 (param i32)
     end
     local.get $alias
@@ -1167,8 +1155,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 3
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $t0
         local.get $alias
@@ -1188,8 +1175,7 @@
       i32.eq
       if
         local.get $t1
-        i32.const 3
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $t1
         local.get $alias
@@ -1238,8 +1224,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 0
-      call_indirect $table0 (param i32)
+      call $loan_share
     else
       local.get $t0
       local.get $size
@@ -1274,7 +1259,7 @@
       end
       i32.const 592 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -1315,7 +1300,7 @@
     i32.le_u
     if
       local.get $alias
-      i32.const 2
+      i32.const 1
       call_indirect $table0 (param i32)
     end
     local.get $alias
@@ -1359,8 +1344,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 3
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $t0
         local.get $size

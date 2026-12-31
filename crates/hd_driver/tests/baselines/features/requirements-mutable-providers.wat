@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $tick (param $s.0 i32) (param $s.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 24 |     rec.note(s)
     local.get $s.0
@@ -130,7 +130,7 @@
     i32.le_u
     if
       local.get $self
-      i32.const 4
+      i32.const 1
       call_indirect $table0 (param i32)
     end
     local.get $self

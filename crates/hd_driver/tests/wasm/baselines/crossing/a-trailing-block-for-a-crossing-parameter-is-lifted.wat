@@ -31,7 +31,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 29 funcref))
+  (import "fixture" "table0" (table $table0 25 funcref))
   (func $send (param $shared.len i32) (param $shared.buffer.ptr'1 i32) (param $shared.buffer.ptr'2 i32) (result i32) (local $words i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t5 i64)
     ;; 26 |     shared := words.clone()
     global.get $stack
@@ -118,7 +118,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $t1
-      i32.const 18
+      i32.const 17
       i32.store $heap
       local.get $t1
       local.get $shared.buffer.ptr'2
@@ -687,7 +687,7 @@
       i32.const -2147483645
       call $rt:new/class-3
       local.tee $words.buffer.capacity
-      i32.const 25
+      i32.const 21
       i32.store $heap
       local.get $words.buffer.capacity
       local.get $words.buffer.ptr

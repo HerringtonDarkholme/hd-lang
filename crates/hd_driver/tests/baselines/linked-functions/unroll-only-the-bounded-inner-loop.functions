@@ -3,7 +3,6 @@ std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
 std/rt.alloc/release_acyclic#0
 app/main/main#0
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 app/main/wide#0
 std/rt.alloc/reclaim#0
@@ -16,7 +15,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 app/main/scan#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 rt:panic#0

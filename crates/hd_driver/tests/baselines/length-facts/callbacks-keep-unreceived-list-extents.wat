@@ -587,7 +587,7 @@
     ;; 29 |     for i in 0..n:
     i32.const 0
     ;; ...
-    i32.const 5
+    i32.const 2
     call $"arrange[probe_range_sort#closure1]"
     local.get $n
     ;; 30 |         sum += xs[i]

@@ -319,7 +319,6 @@ std/text/slice_out_of_bounds#0
 std/core/string_to_bytes#0
 std/url_internal/url_ipv6_groups#0
 std/rt.scan/bytes_mismatch#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
@@ -345,7 +344,6 @@ std/url_internal/url_invalid_message#0
 app/main/main#0
 std/text/search_before#0
 std/url_internal/url_decode_component#0
-std/rt.alloc/full#0
 std/url/error Display for UrlError.to_string#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
@@ -418,7 +416,6 @@ std/text/reverse_searcher#0
 std/rt.alloc/alloc_large#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/text/impl string.from_utf8#0
-std/rt.alloc/allocation_pages#0
 std/text/parse_unsigned#0
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0

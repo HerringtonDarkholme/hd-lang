@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 15 |     callback(arguments...)
     local.get $callback
@@ -23,7 +23,7 @@
 (module
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 15 |     callback(arguments...)
     local.get $callback
@@ -42,7 +42,7 @@
 == @build: native release
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 15 |     callback(arguments...)
     local.get $callback

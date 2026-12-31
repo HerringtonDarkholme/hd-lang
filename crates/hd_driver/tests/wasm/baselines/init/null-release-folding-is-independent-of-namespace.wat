@@ -5,7 +5,7 @@
 )
 == @build: program checked
 (module
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (local $t0 i32)
     ;; 13 |     match missing:
     block
@@ -49,7 +49,7 @@
 )
 == @build: std program checked
 (module
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (local $t0 i32)
     ;; 13 |     match missing:
     block

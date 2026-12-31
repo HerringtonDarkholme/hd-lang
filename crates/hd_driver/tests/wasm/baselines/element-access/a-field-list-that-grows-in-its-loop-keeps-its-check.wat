@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $total (param $b i32) (result i64) (local $s i64) (local $i i32) (local $size i32)
     ;; 14 |     while i < b.xs.len():
     block
@@ -28,7 +28,7 @@
           i32.le_u
           if
             local.get $b
-            i32.const 3
+            i32.const 0
             call_indirect $table0 (param i32)
           end
           local.get $b

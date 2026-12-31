@@ -25,7 +25,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 80 funcref))
+  (import "fixture" "table0" (table $table0 76 funcref))
   (func $"serve[Table]" (param $frame i32) (param $t4 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (result i32 i32 i32 i32) (local $t5 i32) (local $t23 i32) (local $t17 i32) (local $t18 i32) (local $t20 i32) (local $t19 i64) (local $t21 i32) (local $t22 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; (no span)
     global.get $stack

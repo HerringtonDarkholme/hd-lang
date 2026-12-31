@@ -4,7 +4,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $build (param $n i64) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $xs.len i32) (local $i i64) (local $xs i32)
     ;; 10 |     let mut xs: List[i64] = List::[i64].new()
     global.get $stack
@@ -48,7 +48,7 @@
           local.get $capacity
           i32.store $heap offset=4
           local.get $xs
-          i32.const 3
+          i32.const 0
           call_indirect $table0 (param i32)
           local.get $xs
           i32.load $heap

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $grow (param $n i32) (result i64) (local $alignment i32) (local $xs.buffer.ptr i32) (local $xs.len i32) (local $t2 i32) (local $t1 i32) (local $sum i64) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
     ;; ...
     ;; 12 |     for i in 0..n:
@@ -49,7 +49,7 @@
           local.get $t1
           i32.const 16
           i32.add
-          i32.const 3
+          i32.const 0
           call_indirect $table0 (param i32)
           local.get $t1
           i32.load $heap offset=16

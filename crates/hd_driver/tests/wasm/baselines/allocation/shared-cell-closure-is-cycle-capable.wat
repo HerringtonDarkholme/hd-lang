@@ -14,7 +14,7 @@
     ;; 8 |     read := fn() -> i32: count
       local.get $count
       call $retain_known
-      i32.const 8
+      i32.const 5
       local.get $count
       local.set $seed
       ;; ...

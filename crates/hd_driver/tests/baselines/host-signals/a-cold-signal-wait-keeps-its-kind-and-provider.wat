@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $arm (param $provider.0 i32) (param $provider.1 i32) (result i32)
     ;; 8 |     provider.wait(.Terminate)
     local.get $provider.0
@@ -15,7 +15,7 @@
 == @build: checked
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $arm (param $provider.0 i32) (param $provider.1 i32) (result i32)
     ;; 8 |     provider.wait(.Terminate)
     local.get $provider.0

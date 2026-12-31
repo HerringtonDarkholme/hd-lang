@@ -24,7 +24,7 @@
   (import "fixture" "waker" (global $waker (mut i32)))
   (import "fixture" "wake_bit" (global $wake_bit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 23 funcref))
   (func $ready'1 (param $frame i32) (param $value.0 i32) (param $value.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 8 |     pause!()
     global.get $stack
@@ -610,7 +610,7 @@
           if
     ;; 19 |     step!()
             local.get $t1
-            i32.const 11
+            i32.const 9
             i32.store $heap
             global.get $stack
             global.get $stack_limit

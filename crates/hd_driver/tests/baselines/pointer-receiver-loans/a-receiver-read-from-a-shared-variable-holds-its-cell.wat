@@ -2,10 +2,11 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl Held.text" (func $"impl Held.text" (param i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 15 funcref))
   (func $main (local $t1 i32) (local $replace.2 i32) (local $source i32) (local $replace.0 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32)
     block
       ;; ...
@@ -32,8 +33,7 @@
         i32.eq
         if
           local.get $t1
-          i32.const 8
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t1
           local.get $t2
@@ -55,8 +55,7 @@
       i32.eq
       if
         local.get $t1
-        i32.const 9
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $t1
         local.get $t2
@@ -106,8 +105,7 @@
         i32.eq
         if
           local.get $t1
-          i32.const 8
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t1
           local.get $replace.2

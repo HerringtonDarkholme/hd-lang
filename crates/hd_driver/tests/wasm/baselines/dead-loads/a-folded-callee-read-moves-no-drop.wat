@@ -9,7 +9,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "impl[T] Arc[T].weak_count[i32]" (func $"impl[T] Arc[T].weak_count[i32]" (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $through_box (param $p i32) (result i32) (local $t0 i32)
     ;; 30 |     n := (p.f)(2)
     local.get $p

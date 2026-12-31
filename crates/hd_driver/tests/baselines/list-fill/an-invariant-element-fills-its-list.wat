@@ -21,7 +21,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $zeros (param $n i32) (result i32 i32 i32) (local $t2 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $t0 i32)
     ;; 33 |     [for _ in 0..n => 0.0]
     global.get $stack
@@ -1586,7 +1586,7 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          i32.const 9
+          i32.const 6
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
@@ -1738,7 +1738,7 @@
               local.get $t0
               i32.const 24
               i32.add
-              i32.const 10
+              i32.const 7
               call_indirect $table0 (param i32)
               local.get $t0
               i32.load $heap offset=24
@@ -1925,7 +1925,7 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          i32.const 10
+          i32.const 7
           call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap

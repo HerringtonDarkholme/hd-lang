@@ -3,7 +3,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $escape#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 13 |     fn() -> usize: s.len()
     local.get $env
@@ -25,7 +25,7 @@
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 4
+    i32.const 1
     i32.store $heap
     local.get $t0
     local.get $s.0

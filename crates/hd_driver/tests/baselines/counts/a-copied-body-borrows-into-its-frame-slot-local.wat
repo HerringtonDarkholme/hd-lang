@@ -11,7 +11,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t1 i32) (local $self.1 i32) (local $t3 i32) (local $rounds i64) (local $t2 i64) (local $total i64) (local $t4 i64) (local $t5 i64) (local $length i32) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $destination i32)
     ;; 39 |     rounds := args().get(0).and_then(fn(value): value.parse::[i64]().ok()).unwrap_or(10)
     local.get $provider1

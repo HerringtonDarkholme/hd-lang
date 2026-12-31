@@ -16,7 +16,7 @@
   (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $remaining i64)
     ;; 19 |     let value = make()
     call $make
@@ -322,7 +322,7 @@
     if
       local.get $t0
       local.get $t5
-      i32.const 6
+      i32.const 3
       call_indirect $table0 (param i32 i32)
       i32.const 0
       return
@@ -383,7 +383,7 @@
   (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $remaining i64) (local $t2 i32) (local $t3 i32)
     ;; 19 |     let value = make()
     call $make
@@ -746,7 +746,7 @@
     if
       local.get $t0
       local.get $t5
-      i32.const 6
+      i32.const 3
       call_indirect $table0 (param i32 i32)
       i32.const 0
       return

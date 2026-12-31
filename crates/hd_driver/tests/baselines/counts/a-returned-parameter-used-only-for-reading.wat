@@ -10,7 +10,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $generic_reads (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 22 |     generic(s).len() + s.len()
     local.get $s.0

@@ -5,12 +5,14 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 8 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $method (param $h i32) (result i64) (local $t0 i64) (local $x i64) (local $t1 i64)
     ;; 44 |     x := h.a
     local.get $h
@@ -168,7 +170,7 @@
     i32.le_u
     if
       local.get $self
-      i32.const 3
+      i32.const 0
       call_indirect $table0 (param i32)
     end
     local.get $self
@@ -209,8 +211,7 @@
     i32.eq
     if
       local.get $size'1
-      i32.const 4
-      call_indirect $table0 (param i32)
+      call $loan_share
     else
       local.get $size'1
       local.get $t0
@@ -267,8 +268,7 @@
       i32.eq
       if
         local.get $size'1
-        i32.const 5
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $size'1
         local.get $t0
@@ -296,7 +296,7 @@
     i32.le_u
     if
       local.get $self
-      i32.const 3
+      i32.const 0
       call_indirect $table0 (param i32)
     end
     local.get $self
@@ -336,8 +336,7 @@
         i32.eq
         if
           local.get $size'1
-          i32.const 5
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $size'1
           local.get $t1
@@ -470,7 +469,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 3
+    i32.const 0
     call_indirect $table0 (param i32)
     local.get $t0
     i32.load $heap offset=8

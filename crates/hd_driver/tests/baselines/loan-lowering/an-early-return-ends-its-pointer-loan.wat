@@ -15,12 +15,14 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $value.0 i32) (local $value.1 i32) (local $size i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 18 |     if change:
     block
@@ -70,7 +72,7 @@
             i32.le_u
             if
               local.get $change
-              i32.const 5
+              i32.const 3
               call_indirect $table0 (param i32)
               i32.const 0
               local.set $t0
@@ -267,7 +269,7 @@
           i32.le_u
           if
             local.get $self
-            i32.const 5
+            i32.const 3
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $t2
@@ -372,7 +374,7 @@
           i32.le_u
           if
             local.get $self
-            i32.const 5
+            i32.const 3
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $t2
@@ -470,8 +472,7 @@
         i32.eq
         if
           local.get $t1
-          i32.const 6
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t1
           local.get $t2
@@ -494,8 +495,7 @@
       i32.eq
       if
         local.get $t1
-        i32.const 7
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $t1
         local.get $value
@@ -537,8 +537,7 @@
           i32.eq
           if
             local.get $t1
-            i32.const 6
-            call_indirect $table0 (param i32)
+            call $loan_unshare
           else
             local.get $t1
             local.get $value
@@ -579,8 +578,7 @@
         i32.eq
         if
           local.get $t1
-          i32.const 6
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t1
           local.get $value
@@ -621,11 +619,13 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32)
     ;; 18 |     if change:
     local.get $change
@@ -662,7 +662,7 @@
       i32.le_u
       if
         local.get $alias
-        i32.const 3
+        i32.const 1
         call_indirect $table0 (param i32)
       end
       local.get $alias
@@ -785,7 +785,7 @@
     i32.le_u
     if
       local.get $t0
-      i32.const 3
+      i32.const 1
       call_indirect $table0 (param i32)
     end
     local.get $t0
@@ -855,7 +855,7 @@
     i32.le_u
     if
       local.get $t0
-      i32.const 3
+      i32.const 1
       call_indirect $table0 (param i32)
     end
     local.get $t0
@@ -915,8 +915,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 4
-      call_indirect $table0 (param i32)
+      call $loan_share
     else
       local.get $t0
       local.get $t1
@@ -958,8 +957,7 @@
         i32.eq
         if
           local.get $t0
-          i32.const 5
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t0
           local.get $early
@@ -997,8 +995,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 5
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $t0
         local.get $early

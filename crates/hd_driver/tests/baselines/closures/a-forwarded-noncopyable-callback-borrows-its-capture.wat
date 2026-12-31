@@ -95,7 +95,7 @@
       i32.const -2147450878
       call $rt:new/class-1
       local.tee $t1
-      i32.const 13
+      i32.const 9
       i32.store $heap
       local.get $t1
       local.get $predicate
@@ -228,7 +228,7 @@
       i32.const -2147450878
       call $rt:new
       local.tee $t1
-      i32.const 14
+      i32.const 8
       i32.store $heap
       local.get $t1
       local.get $predicate
@@ -275,7 +275,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i32)
     ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     local.get $env
@@ -295,7 +295,7 @@
     i32.le_u
     if
       local.get $ctx
-      i32.const 14
+      i32.const 10
       call_indirect $table0 (param i32)
     end
     local.get $ctx
@@ -345,7 +345,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t1
-    i32.const 15
+    i32.const 11
     i32.store $heap
     local.get $t1
     local.get $t0

@@ -17,7 +17,7 @@
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 18 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $holder (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32)
     ;; 18 |     Holder { store: $.use(Store) }
     local.get $provider0
@@ -593,7 +593,7 @@
           if
     ;; 27 |     step!()
             local.get $t1
-            i32.const 8
+            i32.const 6
             i32.store $heap
             global.get $stack
             global.get $stack_limit

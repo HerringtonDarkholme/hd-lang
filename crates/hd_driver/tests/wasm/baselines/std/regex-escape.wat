@@ -525,11 +525,11 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "next_non_ascii" (func $next_non_ascii (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "impl StringBuilder.push_char" (func $"impl StringBuilder.push_char" (param i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
   (func $is_meta_character (param $t0 i32) (result i32)
     block
       block
@@ -807,8 +807,7 @@
           if
             local.get $t1
             i32.const 1
-            i32.const 3
-            call_indirect $table0 (param i32 i32)
+            call $"impl TextBuffer #2.grow_bytes"
           end
           local.get $t1
           i32.load $heap offset=8

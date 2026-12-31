@@ -10,7 +10,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $drive_put (param $s.0 i32) (param $s.1 i32) (param $text.0 i32) (param $text.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 10 |     let call: Suspend[i32] = s.put(text)
     block
@@ -46,7 +46,7 @@
           i32.le_u
           if
             local.get $log
-            i32.const 4
+            i32.const 1
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $text.1

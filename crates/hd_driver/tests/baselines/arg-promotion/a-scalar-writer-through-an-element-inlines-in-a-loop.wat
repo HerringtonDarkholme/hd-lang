@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $run (param $tape i32) (param $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32)
     ;; 21 |     for i in 0..n:
     local.get $tape

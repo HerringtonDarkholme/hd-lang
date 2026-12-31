@@ -13,7 +13,7 @@
   (import "fixture" "wake_tab" (global $wake_tab (mut i32)))
   (import "fixture" "wake_cap" (global $wake_cap (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $"impl['s] Scope['s].spawn[bool]" (param $t1 i32) (param $t0 i32) (result i32) (local $t2 i32)
     ;; (no span)
     local.get $t0

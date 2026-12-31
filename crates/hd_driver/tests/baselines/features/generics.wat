@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $use_generic (param $s.0 i32) (param $s.1 i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $out.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $alignment i32) (local $t0 i32)
     ;; 22 |     ident(s).len() + size(&xs) + first(xs).unwrap_or("").len() + keep(s).len()
     global.get $stack
@@ -98,7 +98,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 3
+    i32.const 0
     call_indirect $table0 (param i32)
     local.get $t0
     i32.load $heap offset=8

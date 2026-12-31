@@ -1084,22 +1084,6 @@ emittrapframe(E *e)
 		codeframed(1);
 }
 
-/* undoes that of a block that goes on; the jump may use the flags */
-static void
-emitkeepend(E *e)
-{
-	Ins i;
-
-	if (e->fn->nofp) {
-		i = (Ins){.op = Olea, .cls = Kl, .to = TMP(RSP),
-			.arg = {tmpmem(TMP(RSP), e->fsz + 8*e->nclob, e)}};
-		emitf("leaq %M0, %=", &i, e);
-	} else
-		emits("popq %%rbp", e);
-	if (objmode)
-		codeframed(0);
-}
-
 static void
 countclob(E *e, int *rclob, int nclr)
 {
@@ -1202,7 +1186,6 @@ emitblks(E *e, int *rclob, int nclr)
 			 * comes back to */
 			for (p=0; p<b->npred; p++)
 				if (b->pred[p]->id >= b->id && !apart
-				&& !b->pred[p]->cold
 				&& (b->weight < 0
 				 || 4 * b->pred[p]->weight >= b->weight))
 					break;
@@ -1212,13 +1195,12 @@ emitblks(E *e, int *rclob, int nclr)
 		}
 		if (fn->late) {
 			if (objmode && (b->frame == FrMake || b->frame == FrTrap
-			|| b->frame == FrKeep
 			|| framed != (b->frame == FrOwn)))
 				codeframed(b->frame == FrOwn);
 			framed = b->frame != FrNone;
 			if (b->frame == FrMake)
 				emitprologue(e, rclob, nclr);
-			else if (b->frame == FrTrap || b->frame == FrKeep)
+			else if (b->frame == FrTrap)
 				emittrapframe(e);
 		}
 		/* an add can be a lea, and a 0 an xor, if the flags
@@ -1242,17 +1224,13 @@ emitblks(E *e, int *rclob, int nclr)
 		tail = b->jmp.type == Jtail ? lastcall(b) : 0;
 		for (i=b->ins; i!=&b->ins[b->nins] && i!=tail; i++)
 			emitins(*i, e);
-		if (fn->late && b->frame == FrKeep) {
-			emitkeepend(e);
-			framed = 0;
-		}
 		lbl = 1;
 		switch (b->jmp.type) {
 		case Jhlt:
 			emits("ud2", e);
 			break;
 		case Jret0:
-			if (fn->late && (b->frame == FrNone || b->frame == FrKeep)) {
+			if (fn->late && b->frame == FrNone) {
 				emits("ret", e);
 				break;
 			}

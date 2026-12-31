@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $"impl Disposable for Res.dispose" (param $self i32) (local $size i32)
     ;; 12 |         self.log.push(1)
     local.get $self

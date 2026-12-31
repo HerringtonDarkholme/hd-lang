@@ -2,7 +2,7 @@
 (module
   (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $take (param $page i32) (param $stop i32) (local $t1 i32) (local $t0 i32) (local $size i32) (local $start i32) (local $self.0 i32)
     ;; 15 |     page.text += page.input.slice(page.from, stop)
     local.get $page
@@ -32,7 +32,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 3
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -71,7 +71,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 4
+      i32.const 1
       call_indirect $table0 
       unreachable
     end

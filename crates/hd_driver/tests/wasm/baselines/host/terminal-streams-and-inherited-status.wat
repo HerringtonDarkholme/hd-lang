@@ -17,7 +17,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $terminal (param $stream i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 9 |     is_terminal(stream)
     local.get $provider0
@@ -580,7 +580,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $terminal (param $stream i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 9 |     is_terminal(stream)
     local.get $provider0

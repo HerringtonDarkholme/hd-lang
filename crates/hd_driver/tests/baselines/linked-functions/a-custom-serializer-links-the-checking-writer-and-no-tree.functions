@@ -6,7 +6,6 @@ std/rt.cycle/push#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.encoding.json.CheckedFrame, usize]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].checked_end#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.cycle/scan#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].path#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -28,7 +27,6 @@ std/rt.alloc/release#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 app/main/main#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.bytes/impl TextRoom.take_text#0
@@ -72,7 +70,6 @@ std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [string, usize]
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
@@ -104,9 +101,9 @@ rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:panic#3
-rt:panic#4
 rt:release_ref
 rt:new/class-3
+rt:panic#4
 rt:panic#5
 rt:panic#6
 rt:panic#7

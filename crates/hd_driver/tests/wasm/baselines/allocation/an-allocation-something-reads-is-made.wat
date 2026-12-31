@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $escapes#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 14 |     fn(): x > 0
     local.get $env
@@ -76,7 +76,7 @@
     i32.const 0
     call $rt:new/class-2
     local.tee $t0
-    i32.const 2
+    i32.const 0
     i32.store $heap
     local.get $t0
     local.get $x
@@ -103,7 +103,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 3
+    i32.const 1
     i32.store $heap offset=8
     local.get $t0
     local.get $x

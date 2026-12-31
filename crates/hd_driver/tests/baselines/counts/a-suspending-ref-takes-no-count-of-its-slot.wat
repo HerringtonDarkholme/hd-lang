@@ -18,7 +18,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 18 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $bump#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i64 i32) (local $t0 i32)
     ;; 11 |     step := fn!() -> i64: 1
     local.get $frame
@@ -621,7 +621,7 @@
             local.get $t5
             i64.store $heap offset=8
             local.get $t1
-            i32.const 10
+            i32.const 7
             i32.store $heap offset=16
             global.get $stack
             global.get $stack_limit

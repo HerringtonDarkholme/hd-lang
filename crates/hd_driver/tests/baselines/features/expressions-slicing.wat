@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $list_full (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32)
     ;; 17 |     xs.slice(0, xs.len())
     global.get $stack
@@ -119,7 +119,7 @@
     local.get $s.1
     i32.gt_u
     if
-      i32.const 3
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -151,7 +151,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 4
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -185,7 +185,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 3
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -202,7 +202,7 @@
       i32.const 128
       i32.eq
       if
-        i32.const 4
+        i32.const 1
         call_indirect $table0 
         unreachable
       end

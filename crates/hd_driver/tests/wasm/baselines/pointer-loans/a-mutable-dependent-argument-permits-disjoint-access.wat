@@ -2,13 +2,14 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Slots.at" (func $"impl Slots.at" (param i32 i32) (result i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t4 i32)
     ;; 27 |     observe(p.items.at(0), later(alias))
     block
@@ -50,8 +51,7 @@
           i32.eq
           if
             local.get $t2
-            i32.const 7
-            call_indirect $table0 (param i32)
+            call $loan_unshare
           else
             local.get $t2
             local.get $t3
@@ -77,8 +77,7 @@
       i32.eq
       if
         local.get $t2
-        i32.const 8
-        call_indirect $table0 (param i32)
+        call $loan_share
       else
         local.get $t2
         local.get $t0
@@ -111,8 +110,7 @@
         i32.eq
         if
           local.get $t2
-          i32.const 7
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t2
           local.get $t3
@@ -174,8 +172,7 @@
           i32.eq
           if
             local.get $t2
-            i32.const 7
-            call_indirect $table0 (param i32)
+            call $loan_unshare
           else
             local.get $t2
             local.get $t3
@@ -206,13 +203,14 @@
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 9 funcref))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 27 |     observe(p.items.at(0), later(alias))
     local.get $p
@@ -235,8 +233,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 5
-      call_indirect $table0 (param i32)
+      call $loan_share
     else
       local.get $t0
       local.get $t1
@@ -265,8 +262,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 6
-        call_indirect $table0 (param i32)
+        call $loan_unshare
       else
         local.get $t0
         local.get $t2
@@ -319,8 +315,7 @@
         i32.eq
         if
           local.get $t0
-          i32.const 6
-          call_indirect $table0 (param i32)
+          call $loan_unshare
         else
           local.get $t0
           local.get $t2

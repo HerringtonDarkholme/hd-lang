@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t1 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t0 i64) (local $text.0 i32)
     ;; 16 |     let stream: List[u8] = [
     global.get $stack
@@ -203,7 +203,7 @@
       end
       local.get $provider0.vtable
       local.get $provider0
-      i32.const 7
+      i32.const 5
       call_indirect $table0 (param i32 i32)
       unreachable
     end

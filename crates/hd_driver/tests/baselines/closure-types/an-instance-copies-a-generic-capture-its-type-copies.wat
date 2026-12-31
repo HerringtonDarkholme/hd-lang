@@ -31,7 +31,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $seed
-    i32.const 7
+    i32.const 4
     i32.store $heap
     local.get $seed
     local.get $held
@@ -61,7 +61,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $other
-    i32.const 8
+    i32.const 5
     i32.store $heap
     local.get $other
     local.get $last

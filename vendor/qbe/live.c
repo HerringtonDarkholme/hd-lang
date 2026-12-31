@@ -200,13 +200,13 @@ recompute_nlive(Fn *f, Blk *b, BSet *u, BSet *fp_mask)
 			u->t[0] &= ~T.retregs(i->arg[1], m);
 			for (k=0; k<2; k++) {
 				nlv[k] -= m[k];
-				nlv[k] += iskept(i) ? 0 : T.nrsave[k];
+				nlv[k] += T.nrsave[k];
 				if (nlv[k] > b->nlive[k])
 					b->nlive[k] = nlv[k];
 			}
 			u->t[0] |= T.argregs(i->arg[1], m);
 			for (k=0; k<2; k++) {
-				nlv[k] -= iskept(i) ? 0 : T.nrsave[k];
+				nlv[k] -= T.nrsave[k];
 				nlv[k] += m[k];
 			}
 		}
@@ -350,7 +350,7 @@ filllive(Fn *f)
 				b->in->t[0] &= ~retm;
 				for (k=0; k<2; k++) {
 					nlv[k] -= m[k];
-					nlv[k] += iskept(i) ? 0 : T.nrsave[k];
+					nlv[k] += T.nrsave[k];
 					if (nlv[k] > b->nlive[k])
 						b->nlive[k] = nlv[k];
 				}
@@ -359,7 +359,7 @@ filllive(Fn *f)
 				if (argm)
 					b->in_lo = 0;
 				for (k=0; k<2; k++) {
-					nlv[k] -= iskept(i) ? 0 : T.nrsave[k];
+					nlv[k] -= T.nrsave[k];
 					nlv[k] += m[k];
 				}
 			}

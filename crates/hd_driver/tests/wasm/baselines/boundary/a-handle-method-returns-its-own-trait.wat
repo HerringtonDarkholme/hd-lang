@@ -9,7 +9,7 @@
   (import "fixture" "host_provider[Vault]" (func $"host_provider[Vault]" (param i32 i32) (result i32 i32)))
   (import "fixture" "hd:Node/next" (func $hd:Node/next (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 14 |     _ := $.use(Vault).root().next()
     local.get $provider0

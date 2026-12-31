@@ -4,7 +4,7 @@
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $read_cell (param $c.value.0 i32) (param $c.value.1 i32) (result i32)
     ;; 25 |     c().len()
     local.get $c.value.1

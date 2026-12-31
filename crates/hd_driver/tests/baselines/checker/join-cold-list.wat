@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $later_list (param $tasks.buffer.ptr i32) (param $tasks.buffer.capacity i32) (param $tasks.len i32) (result i32) (local $t0 i32)
     ;; 6 |     join(tasks...)
     local.get $tasks.buffer.ptr

@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $run_with (param $f i32) (param $suffix.0 i32) (param $suffix.1 i32)
     ;; 13 |     f(suffix)
     local.get $f
@@ -209,7 +209,7 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 3
+    i32.const 0
     i32.store $heap offset=24
     local.get $t0
     ;; 20 |     let mut append = fn(suffix: string) -> void: current += suffix

@@ -2,6 +2,7 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
@@ -9,7 +10,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
   (func $text (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32)
     ;; 6 |     Iterable::[char]::into_iter(values).collect()
     local.get $values.buffer.ptr
@@ -106,8 +106,7 @@
               i32.const 8
               i32.add
               local.get $t6
-              i32.const 3
-              call_indirect $table0 (param i32 i32)
+              call $"impl List[u8].grow_bytes"
             end
             local.get $t0
             i32.load $heap offset=16
@@ -207,6 +206,7 @@
 == @build: release checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
@@ -215,7 +215,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
   (func $text (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32)
     ;; 6 |     Iterable::[char]::into_iter(values).collect()
     local.get $values.buffer.ptr
@@ -313,8 +312,7 @@
               i32.const 8
               i32.add
               local.get $t6
-              i32.const 4
-              call_indirect $table0 (param i32 i32)
+              call $"impl List[u8].grow_bytes"
             end
             local.get $t0
             i32.load $heap offset=16

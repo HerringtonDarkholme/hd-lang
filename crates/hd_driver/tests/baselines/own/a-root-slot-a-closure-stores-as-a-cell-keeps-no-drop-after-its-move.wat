@@ -34,7 +34,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $eat (param $t1 i32) (param $t2 i32) (result i32) (local $s i32) (local $t0 i32)
     ;; 9 |     s.len()
     global.get $stack
@@ -136,7 +136,7 @@
           i32.le_u
           if
             local.get $env
-            i32.const 5
+            i32.const 3
             call_indirect $table0 (param i32)
             i32.const 0
             local.set $t0
@@ -622,7 +622,7 @@
               local.set $tag.0
     ;; 15 |         xs = xs.map(fn(x): "$x$tag")
               local.get $t2
-              i32.const 9
+              i32.const 5
               local.get $tag.0
               local.get $self.end
               i32.const 0
@@ -896,7 +896,7 @@
     ;; 23 |     let mut add = fn() -> void: xs.push("b")
       local.get $t1
       call $retain_known
-      i32.const 10
+      i32.const 6
       local.get $t1
       local.set $add.1
       local.set $add.0

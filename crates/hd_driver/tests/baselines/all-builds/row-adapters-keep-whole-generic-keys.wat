@@ -26,7 +26,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $callback
-    i32.const 19
+    i32.const 16
     i32.store $heap
     local.get $callback
     local.get $t0
@@ -41,7 +41,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $callback
-    i32.const 20
+    i32.const 17
     i32.store $heap
     local.get $callback
     local.get $t0
@@ -76,7 +76,7 @@
     i32.const -2147450878
     call $rt:new
     local.tee $callback
-    i32.const 18
+    i32.const 15
     i32.store $heap
     local.get $callback
     local.get $t0
@@ -91,7 +91,7 @@
     i32.const -2147450878
     call $rt:new
     local.tee $callback
-    i32.const 19
+    i32.const 16
     i32.store $heap
     local.get $callback
     local.get $t0

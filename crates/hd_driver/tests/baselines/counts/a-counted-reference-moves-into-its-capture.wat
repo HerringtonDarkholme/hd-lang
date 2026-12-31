@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 18 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $"later#1[*Point]" (param $env i32) (param $ctx i32) (result i32)
     ;; 28 |     fn() -> T: value
     local.get $env
@@ -39,7 +39,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 6
+    i32.const 4
     i32.store $heap
     local.get $t0
     local.get $value
@@ -49,13 +49,13 @@
   (func $generic (param $value i32) (result i32)
     ;; 48 |     later(value)
     local.get $value
-    i32.const 7
+    i32.const 5
     return_call_indirect $table0 (param i32) (result i32)
   )
   (func $local_view (param $value i32) (result i32)
     ;; 45 |     loan(View(value))
     local.get $value
-    i32.const 8
+    i32.const 6
     call_indirect $table0 (param i32) (result i32)
   )
   (func $capture#1 (param $env i32) (param $ctx i32) (result i32)
@@ -88,7 +88,7 @@
     i32.const 0
     i32.store $heap offset=8
     local.get $t0
-    i32.const 9
+    i32.const 7
     return_call_indirect $table0 (param i32) (result i32)
   )
   (func $capture (param $value i32) (result i32) (local $t0 i32)
@@ -97,7 +97,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 12
+    i32.const 9
     i32.store $heap
     local.get $t0
     local.get $value
@@ -118,7 +118,7 @@
       end
     end
     local.get $value
-    i32.const 9
+    i32.const 7
     call_indirect $table0 (param i32) (result i32)
     ;; 39 |     step() + value.x
     local.tee $t0
@@ -149,7 +149,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 13
+    i32.const 10
     i32.store $heap
     local.get $t0
     local.get $value

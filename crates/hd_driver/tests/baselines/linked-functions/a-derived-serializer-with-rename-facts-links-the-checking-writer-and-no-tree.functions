@@ -15,7 +15,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].checked_
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].leave_inline#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.cycle/scan#0
 std/encoding.serde/member_name_nonempty#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].path#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -48,7 +47,6 @@ app/main/main#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
-std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/collections.list/repeat_from#0 [usize]
@@ -145,7 +143,6 @@ std/rt.alloc/alloc_large#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/collections.list/grow_one#0 [std.encoding.json.CheckedFrame]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [string, usize]
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 app/main/Pair.structure handle 0 1#1
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
