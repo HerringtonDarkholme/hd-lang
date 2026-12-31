@@ -1082,26 +1082,27 @@
     local.get $t3
     i32.load $heap offset=128
     if
+      local.get $t3
+      i32.const 128
+      i32.add
+      local.set $t1
+      local.get $t0
+      i32.load $heap offset=8
+      local.set $t2
+      local.get $t0
+      i32.load $heap offset=12
+      local.set $t4
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=56
+      local.get $t0
+      local.get $t2
+      i32.store $heap offset=64
+      local.get $t0
+      local.get $t4
+      i32.store $heap offset=68
       block
-        local.get $t3
-        i32.const 128
-        i32.add
-        local.tee $t1
-        local.get $t0
-        i32.load $heap offset=8
-        local.set $t2
-        local.get $t0
-        i32.load $heap offset=12
-        local.set $t4
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=56
-        local.get $t0
-        local.get $t2
-        i32.store $heap offset=64
-        local.get $t0
-        local.get $t4
-        i32.store $heap offset=68
+        local.get $t1
         i32.load $heap offset=4
         local.get $t0
         i32.load $heap offset=68

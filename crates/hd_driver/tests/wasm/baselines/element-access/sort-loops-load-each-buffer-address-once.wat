@@ -44,15 +44,16 @@
       local.set $t1
       local.get $t4
       local.set $t6
-      loop
-        local.get $t4
-        local.get $t3
-        i32.lt_u
-        if
-          local.get $t1
-          local.get $t5
+      block
+        loop
+          local.get $t4
+          local.get $t3
           i32.lt_u
           if
+            local.get $t1
+            local.get $t5
+            i32.ge_u
+            br_if 2
             local.get $t2
             local.get $t4
             i32.const 4
@@ -106,7 +107,7 @@
             i32.const 1
             i32.add
             local.set $t6
-            br 2
+            br 1
           end
         end
       end
@@ -148,15 +149,16 @@
     local.set $t1
     local.get $t5
     local.set $t6
-    loop
-      local.get $t1
-      local.get $t4
-      i32.gt_u
-      if
-        local.get $t5
-        local.get $t3
+    block
+      loop
+        local.get $t1
+        local.get $t4
         i32.gt_u
         if
+          local.get $t5
+          local.get $t3
+          i32.le_u
+          br_if 2
           local.get $t0
           local.get $t1
           i32.const 1
@@ -221,7 +223,7 @@
           i32.sub
           i32.sub
           local.set $t5
-          br 2
+          br 1
         end
       end
     end

@@ -28,8 +28,8 @@ fn awaited!(work: &dyn Work) -> i32 $ Tag:
 >   release counted reference (last use)
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 >   release counted reference (by design)
 > app/main/awaited
 >   release counted reference (last use)

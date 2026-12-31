@@ -10,8 +10,8 @@ fn read!() -> i32 $ Value:
 > app/main/read
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/read
 >   release counted reference (last use)
 >   release counted reference (last use)

@@ -39,29 +39,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $n
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -202,29 +205,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $n
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -646,29 +652,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $n
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -898,29 +907,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $n
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -1037,29 +1049,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $n
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -1165,29 +1180,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $n
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -1299,29 +1317,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $n
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -1728,29 +1749,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $xs.len
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $xs.len
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $xs.len
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1

@@ -220,19 +220,21 @@
             local.get $t9
             i32.eqz
             br_if 2
-            local.get $t0
-            i32.eqz
-            if
-              call $rt:frame
-              local.set $t0
-              i32.const 1
-              local.set $t10
+            block
               local.get $t0
-              i32.const 128
-              i32.store $heap offset=12
-            end
-            local.get $t10
-            if
+              if
+                local.get $t10
+                i32.eqz
+                br_if 1
+              else
+                call $rt:frame
+                local.set $t0
+                i32.const 1
+                local.set $t10
+                local.get $t0
+                i32.const 128
+                i32.store $heap offset=12
+              end
               local.get $t2
               i32.load $heap offset=4
               local.tee $ctx
@@ -333,19 +335,21 @@
           br 2
         end
       end
-      local.get $t0
-      i32.eqz
-      if
-        call $rt:frame
-        local.set $t0
-        i32.const 1
-        local.set $t10
+      block
         local.get $t0
-        i32.const 128
-        i32.store $heap offset=12
-      end
-      local.get $t10
-      if
+        if
+          local.get $t10
+          i32.eqz
+          br_if 1
+        else
+          call $rt:frame
+          local.set $t0
+          i32.const 1
+          local.set $t10
+          local.get $t0
+          i32.const 128
+          i32.store $heap offset=12
+        end
         local.get $t1
         i32.load $heap offset=4
         local.tee $ctx

@@ -439,7 +439,6 @@ rt:panic_with
 rt:panic#1
 rt:panic#2
 rt:frame#0
-rt:free_frame
 rt:poll_check
 rt:release_ref
 rt:cancel_enter

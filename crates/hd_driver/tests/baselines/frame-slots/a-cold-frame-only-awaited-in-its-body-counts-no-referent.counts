@@ -17,8 +17,8 @@ fn size!(text: &string) -> usize $ Clock:
 > app/main/size
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 >   release counted reference (by design)
 > app/main/size
 >   release counted reference (last use)
@@ -83,9 +83,9 @@ fn first!(n: usize) -> usize $ Clock:
 > app/main/first
 >   release string (last use)
 >   retain counted reference (stored)
->   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/first
 >   retain counted reference (stored)
     let b = "b".repeat(n)

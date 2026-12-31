@@ -257,28 +257,29 @@
         i32.const 0
         local.set $t0
     ;; 25 |     match held:
-      end
-      local.get $t0
-      if
+      else
         local.get $t0
-        i32.load $heap
-        local.tee $name
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
         if
           local.get $t0
-          call $loan_unshare
-        else
-          local.get $t0
-          local.get $name
-          i32.const 65536
-          i32.sub
-          i32.store $heap
+          i32.load $heap
+          local.tee $name
+          i32.const 2031616
+          i32.and
+          i32.const 2031616
+          i32.eq
+          if
+            local.get $t0
+            call $loan_unshare
+          else
+            local.get $t0
+            local.get $name
+            i32.const 65536
+            i32.sub
+            i32.store $heap
+          end
+          i32.const 0
+          local.set $t0
         end
-        i32.const 0
-        local.set $t0
       end
       i32.const 16 ;; &""
       local.set $name

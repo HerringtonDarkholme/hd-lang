@@ -18,29 +18,22 @@
           i64.lt_s
           br_if 1
         end
-        block (result i64)
-          local.get $value
+        local.get $value
+        i64.const 0
+        i64.lt_s
+        if
           i64.const 0
-          i64.lt_s
-          if
-            i64.const 0
-            i64.const 9223372036854775807
-            local.get $value
-            i64.add
-            i64.gt_s
-            if
-              i64.const 0
-    ;; (no span)
-              br 2
-    ;; 15 |     value.checked_abs()
-            end
-          end
-          i64.const 0
+          i64.const 9223372036854775807
           local.get $value
-          i64.sub
-          i32.const 1
-          local.set $t0
+          i64.add
+          i64.gt_s
+          br_if 1
         end
+        i64.const 0
+        local.get $value
+        i64.sub
+        i32.const 1
+        local.set $t0
         local.set $t1
       end
       local.get $t1
@@ -97,29 +90,22 @@
           i32.lt_s
           br_if 1
         end
-        block (result i32)
-          local.get $value
+        local.get $value
+        i32.const 0
+        i32.lt_s
+        if
           i32.const 0
-          i32.lt_s
-          if
-            i32.const 0
-            i32.const 2147483647
-            local.get $value
-            i32.add
-            i32.gt_s
-            if
-              i32.const 0
-    ;; (no span)
-              br 2
-    ;; 12 |     value.checked_abs()
-            end
-          end
-          i32.const 0
+          i32.const 2147483647
           local.get $value
-          i32.sub
-          i32.const 1
-          local.set $t0
+          i32.add
+          i32.gt_s
+          br_if 1
         end
+        i32.const 0
+        local.get $value
+        i32.sub
+        i32.const 1
+        local.set $t0
         local.set $t1
       end
       local.get $t1

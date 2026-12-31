@@ -21,15 +21,12 @@
     i32.const 2
     i32.ne
     if
-      i32.const 1
-      if
     ;; 20 |         panic("wrong")
-        i32.const 281 ;; &"wrong"
-        i32.const 5
-        call $rt:panic_str
-        unreachable
+      i32.const 281 ;; &"wrong"
+      i32.const 5
+      call $rt:panic_str
+      unreachable
     ;; 19 |     if count != 2 || LIMIT != 16:
-      end
     end
   )
 )

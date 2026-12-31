@@ -121,83 +121,80 @@
     local.get $end
     local.get $start
     i32.lt_u
-    if (result i32)
-      i32.const 1
+    if
     else
       local.get $end
       local.get $text.1
-      i32.gt_u
-    end
-    if
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block (result i32)
-      local.get $start
+      i32.le_u
       if
-        local.get $start
-        local.get $text.1
-        i32.lt_u
-        if
-          local.get $text.0
-          local.get $start
-          i32.add
-          i32.load8_u $heap
-          i32.const 192
-          i32.and
-          i32.const 128
-          i32.eq
-          if
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $text.1
+              i32.lt_u
+              if
+                local.get $text.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $end
+            local.get $text.1
+            i32.lt_u
+            if
+              local.get $text.0
+              local.get $end
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $end
+            local.get $start
+            i32.sub
             i32.const 1
-    ;; (no span)
-            br 3
-    ;; 46 |     text.slice(start, end) == "a"
+            i32.eq
+            local.tee $text.1
+            local.get $text.0
+            local.get $start
+            i32.add
+            i32.const 16
+            local.get $start
+            local.get $end
+            i32.ne
+            select
+            i32.const 343 ;; &"a"
+            local.get $text.1
+            select
+            i32.load8_u $heap
+            i32.const 97
+            i32.eq
+            i32.and
+            return
           end
         end
-      end
-      local.get $end
-      local.get $text.1
-      i32.lt_u
-      if (result i32)
-        local.get $text.0
-        local.get $end
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-      else
         i32.const 0
+        call_indirect $table0 
+        unreachable
       end
     end
-    if
-      i32.const 1
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $end
-    local.get $start
-    i32.sub
     i32.const 1
-    i32.eq
-    local.tee $text.1
-    local.get $text.0
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $end
-    i32.ne
-    select
-    i32.const 343 ;; &"a"
-    local.get $text.1
-    select
-    i32.load8_u $heap
-    i32.const 97
-    i32.eq
-    i32.and
+    call_indirect $table0 
+    unreachable
   )
   (func $both_different (result i32)
     ;; 40 |     "ab" == "ba"

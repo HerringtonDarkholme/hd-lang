@@ -172,14 +172,11 @@
       local.tee $t6
       i32.load $heap offset=4
       if
-        i32.const 1
-        if
-          local.get $t6
-          i32.load $heap
-          local.get $t6
-          i32.load $heap offset=4
-          call $free_room
-        end
+        local.get $t6
+        i32.load $heap
+        local.get $t6
+        i32.load $heap offset=4
+        call $free_room
       end
     ;; 16 |     disk := $.use(Disk)
     end
@@ -283,16 +280,13 @@
       local.tee $t6
       i32.load $heap offset=4
       if
-        i32.const 1
-        if
-          local.get $t6
-          i32.load $heap
-          local.get $t6
-          i32.load $heap offset=4
-          i32.const 4
-          i32.mul
-          call $free_room
-        end
+        local.get $t6
+        i32.load $heap
+        local.get $t6
+        i32.load $heap offset=4
+        i32.const 4
+        i32.mul
+        call $free_room
       end
     end
     i32.const 0

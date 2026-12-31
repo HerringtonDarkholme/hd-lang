@@ -101,7 +101,9 @@ impl Build:
         for k in 0..self.f.next.len():
             let (yes, no) = self.f.next[k]
             self.f.next[k] = (self.block_of(yes), self.block_of(no))
-        self.f.clear_unset()
+        # Every `Set` is one of [`Build.set`].
+        if self.held.len() < self.f.vars.len() || self.held.any(fn(h): h._1 == 0):
+            self.f.clear_unset()
 
     ## The block of `label`, once it has one.
     pub fn block_of(&self, label: u32) -> u32:

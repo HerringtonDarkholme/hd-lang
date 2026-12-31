@@ -63,8 +63,8 @@ fn closure_bang!(key: string) -> usize:
 >   retain string (stored)
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/closure_bang
 >   release string (cancelled)
 >   release counted reference (last use)
@@ -86,8 +86,8 @@ fn stored!(key: string) -> usize:
 >   retain string (stored)
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/stored
 >   release string (cancelled)
 >   release counted reference (last use)

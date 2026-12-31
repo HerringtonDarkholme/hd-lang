@@ -4,9 +4,9 @@ app/main/caller
   retain counted reference (stored)
   release counted reference (last use)
   release string (last use)
+  retain counted reference (stored)
   release counted reference (last use)
   release string (last use)
-  retain counted reference (stored)
 app/main/caller
   release counted reference (last use)
   release counted reference (last use)

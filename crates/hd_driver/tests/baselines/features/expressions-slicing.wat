@@ -119,7 +119,7 @@
       call_indirect $table0 
       unreachable
     end
-    block (result i32)
+    block
       local.get $s.1
       i32.const 1
       i32.gt_u
@@ -130,84 +130,79 @@
         i32.and
         i32.const 128
         i32.eq
+        br_if 1
+      end
+      block
+        local.get $s.1
+        i32.const 3
+        i32.gt_u
         if
-          i32.const 1
-    ;; (no span)
-          br 2
-    ;; 8 |     s.slice(1, 3)
+          local.get $s.0
+          i32.load8_u $heap offset=3
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.eq
+          br_if 1
         end
-      end
-      local.get $s.1
-      i32.const 3
-      i32.gt_u
-      if (result i32)
         local.get $s.0
-        i32.load8_u $heap offset=3
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-      else
-        i32.const 0
+        i32.const 1
+        i32.add
+        i32.const 16
+        i32.const 1
+        select
+        local.tee $s.0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $s.0
+          call $retain
+        end
+        local.get $s.0
+        i32.const 2
+        return
       end
     end
-    if
-      i32.const 1
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $s.0
     i32.const 1
-    i32.add
-    i32.const 16
-    i32.const 1
-    select
-    local.tee $s.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $s.0
-      call $retain
-    end
-    local.get $s.0
-    i32.const 2
+    call_indirect $table0 
+    unreachable
   )
   (func $str_slice_len (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32)
     ;; 11 |     s.slice(0, n).len()
     local.get $n
     i32.const 0
     i32.lt_u
-    if (result i32)
-      i32.const 1
+    if
     else
       local.get $n
       local.get $s.1
-      i32.gt_u
-    end
-    if
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $n
-    local.get $s.1
-    i32.lt_u
-    if
-      local.get $s.0
-      local.get $n
-      i32.add
-      i32.load8_u $heap
-      i32.const 192
-      i32.and
-      i32.const 128
-      i32.eq
+      i32.le_u
       if
-        i32.const 1
-        call_indirect $table0 
-        unreachable
+        local.get $n
+        local.get $s.1
+        i32.lt_u
+        if
+          local.get $s.0
+          local.get $n
+          i32.add
+          i32.load8_u $heap
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.eq
+          if
+            i32.const 1
+            call_indirect $table0 
+            unreachable
+          end
+        end
+        local.get $n
+        return
       end
     end
-    local.get $n
+    i32.const 0
+    call_indirect $table0 
+    unreachable
   )
   (func $list_slice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32)
     ;; 14 |     xs.slice(1, xs.len())

@@ -5,11 +5,11 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
+  (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "take" (func $take (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -18,7 +18,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $moved_cell'1 (param $frame i32) (param $early i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t7 i32) (local $t8 i32) (local $t5 i32) (local $t6 i32) (local $other'1 i32) (local $other'2 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t9 i32) (local $t10 i32) (local $t11 i64)
+  (func $moved_cell'1 (param $frame i32) (param $early i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t8 i32) (local $t9 i32) (local $t6 i32) (local $t7 i32) (local $other'1 i32) (local $t5 i32) (local $other'2 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t10 i32) (local $t11 i32) (local $t12 i64)
     ;; 34 |     value := Token { id: 1 }
     global.get $stack
     global.get $stack_limit
@@ -39,100 +39,104 @@
         block
           block
             block
-              local.get $frame
-              local.set $t1
-              local.get $frame
-              if
-                local.get $t1
-                i32.const 24
-                i32.add
-                local.set $t2
+              block
                 local.get $frame
-                i32.load $heap offset=12
-                local.tee $t3
-                i32.const 128
-                i32.and
-                local.set $t4
+                local.set $t1
                 local.get $frame
-                local.get $t3
-                i32.const 128
-                i32.or
-                i32.store $heap offset=12
-                local.get $frame
-                i32.load $heap offset=8
                 if
                   local.get $t1
-                  i32.load $heap offset=8
-                  local.set $early
-                  local.get $t1
+                  i32.const 24
+                  i32.add
+                  local.set $t2
+                  local.get $frame
                   i32.load $heap offset=12
-                  i32.const 8
+                  local.tee $t3
+                  i32.const 128
                   i32.and
-                  br_if 3
-    ;; 36 |     other := relayed!(Token { id: 2 })
-                  local.get $t1
-                  i32.load $heap offset=16
-                  local.tee $early
-                  i32.const 0
-                  call $relayed
-                  local.set $t3
-                  local.set $other'1
+                  local.set $t4
+                  local.get $frame
                   local.get $t3
-                  local.set $t5
-                  br 2
-    ;; 34 |     value := Token { id: 1 }
-                end
-              else
-                local.get $t0
-                local.set $t2
-              end
-              local.get $frame
-              if
-                local.get $frame
-                i32.load $heap offset=24
-                local.set $early
-              else
-              end
-              local.get $t2
-              local.get $t6
-              i32.store $heap offset=8
-              local.get $t2
-              local.get $early
-              i32.store $heap
-              i32.const 12
-              i32.const 1
-              call $rt:new/class-2
-              local.set $t6
-              local.get $t2
-              local.get $t6
-              i32.store $heap offset=8
-              local.get $t6
-              i32.const 1
-              i32.store $heap
-              local.get $t6
-              i32.const 1
-              i32.store $heap offset=4
-              local.get $t6
-              i32.const 1
-              i32.store $heap offset=8
-    ;; 35 |     _ := read(&value)
-              local.get $t6
-              call $read
-              drop
+                  i32.const 128
+                  i32.or
+                  i32.store $heap offset=12
+                  local.get $frame
+                  i32.load $heap offset=8
+                  if
+                    local.get $t1
+                    i32.load $heap offset=8
+                    local.set $early
+                    local.get $t1
+                    i32.load $heap offset=12
+                    i32.const 8
+                    i32.and
+                    br_if 3
     ;; 36 |     other := relayed!(Token { id: 2 })
-              i32.const 0
-              local.set $early
-              i32.const 0
-              i32.const 2
-              call $relayed
-              local.set $t3
-              local.set $other'1
-              local.get $t3
-              local.set $t5
-            end
-            local.get $t5
-            if
-              local.get $t5
+                    local.get $t1
+                    i32.load $heap offset=16
+                    local.tee $t5
+                    i32.const 0
+                    call $relayed
+                    local.set $t3
+                    local.set $other'1
+                    local.get $t3
+                    local.set $t6
+                    local.get $t3
+                    br_if 2
+                    br 5
+    ;; 34 |     value := Token { id: 1 }
+                  end
+                else
+                  local.get $t0
+                  local.set $t2
+                end
+                local.get $frame
+                if
+                  local.get $frame
+                  i32.load $heap offset=24
+                  local.set $early
+                else
+                end
+                local.get $t2
+                local.get $t7
+                i32.store $heap offset=8
+                local.get $t2
+                local.get $early
+                i32.store $heap
+                i32.const 12
+                i32.const 1
+                call $rt:new/class-2
+                local.set $t7
+                local.get $t2
+                local.get $t7
+                i32.store $heap offset=8
+                local.get $t7
+                i32.const 1
+                i32.store $heap
+                local.get $t7
+                i32.const 1
+                i32.store $heap offset=4
+                local.get $t7
+                i32.const 1
+                i32.store $heap offset=8
+    ;; 35 |     _ := read(&value)
+                local.get $t7
+                call $read
+                drop
+    ;; 36 |     other := relayed!(Token { id: 2 })
+                i32.const 0
+                local.set $t5
+                i32.const 0
+                i32.const 2
+                call $relayed
+                local.set $t3
+                local.set $other'1
+                local.get $t3
+                local.set $t6
+                local.get $t3
+                i32.eqz
+                br_if 3
+              end
+              local.get $t6
               i32.load $heap offset=12
               i32.const 8
               i32.and
@@ -141,26 +145,28 @@
               local.set $early
               local.get $t3
               i32.eqz
-              br_if 2
+              br_if 1
     ;; 34 |     value := Token { id: 1 }
-              local.get $t1
-              i32.eqz
-              if
-                call $rt:frame
-                local.set $t1
-                i32.const 1
-                local.set $t7
+              block
                 local.get $t1
-                i32.const 128
-                i32.store $heap offset=12
-              end
-              local.get $t7
-              if
+                if
+                  local.get $t8
+                  i32.eqz
+                  br_if 1
+                else
+                  call $rt:frame
+                  local.set $t1
+                  i32.const 1
+                  local.set $t8
+                  local.get $t1
+                  i32.const 128
+                  i32.store $heap offset=12
+                end
                 i32.const 0
-                local.set $t7
+                local.set $t8
               end
               local.get $t1
-              local.get $t5
+              local.get $t6
               i32.store $heap offset=16
               local.get $t1
               local.get $t1
@@ -168,171 +174,169 @@
               i32.const 24
               i32.or
               i32.store $heap offset=12
+            end
     ;; 36 |     other := relayed!(Token { id: 2 })
+            local.get $t1
+            call $rt:cancel_child
+            local.set $t3
+            local.get $t1
+            i32.load $heap offset=16
+            local.set $t6
+            local.get $t3
+            if
+              i32.const 1
+              local.set $early
             else
-              local.get $early
-              local.tee $t3
+              local.get $t6
               if
                 local.get $t1
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $t3
+                local.get $t6
                 call $rt:release_ref
               end
               i32.const 1
-              local.set $t5
-    ;; 37 |     _ := read(&value)
-              local.get $t2
-              i32.load $heap offset=8
-              local.tee $t6
-              call $read
-              drop
-    ;; 38 |     if early:
-              local.get $t2
-              i32.load $heap
-              local.tee $early
-              if
-    ;; 39 |         return take(value)
-                local.get $t6
-                i32.const 0
-                i32.store $heap offset=4
-                local.get $t6
-                i32.const 0
-                i32.store $heap offset=8
-                local.get $t6
-                i32.load $heap
-                local.set $other'2
-                local.get $t6
-                i32.const 0
-                i32.store $heap
-                local.get $other'2
-                call $take
-                local.set $other'2
+              local.set $t9
+              br 3
     ;; 34 |     value := Token { id: 1 }
-                local.get $t5
-                i32.eqz
-                br_if 4
-                local.get $other'1
-                call $rt:release_spilled
-                br 4
-    ;; 38 |     if early:
-              else
-                local.get $t2
-                i32.load $heap offset=8
-                call $rt:release_known
-                i32.const 0
-                local.set $t6
-                local.get $t2
-                i32.const 0
-                i32.store $heap offset=8
-    ;; 40 |     other.id
-                local.get $other'1
-                local.set $other'2
-    ;; 34 |     value := Token { id: 1 }
-                local.get $t5
-                if
-                  local.get $other'1
-                  call $rt:release_spilled
-                  i32.const 0
-                  local.set $other'1
-                end
-                i32.const 0
-                local.set $t5
-                br 5
-              end
             end
           end
-    ;; 36 |     other := relayed!(Token { id: 2 })
-          local.get $t1
-          call $rt:cancel_child
-          local.set $t3
-          local.get $t1
-          i32.load $heap offset=16
-          local.set $t5
-          local.get $t3
-          if
-            i32.const 1
-            local.set $early
-          else
-            local.get $t5
+          block
+            local.get $t1
             if
+              local.get $t8
+              i32.eqz
+              br_if 1
+            else
+              call $rt:frame
+              local.set $t1
+              i32.const 1
+              local.set $t8
               local.get $t1
-              i32.const 0
-              i32.store $heap offset=16
-              local.get $t5
-              call $rt:release_ref
+              i32.const 128
+              i32.store $heap offset=12
             end
-            i32.const 1
+            i32.const 0
             local.set $t8
-            br 2
-    ;; 34 |     value := Token { id: 1 }
           end
-        end
-        local.get $t1
-        i32.eqz
-        if
-          call $rt:frame
-          local.set $t1
-          i32.const 1
-          local.set $t7
+          local.get $frame
+          i32.eqz
+          if
+            local.get $t1
+            i32.const 24
+            i32.add
+            local.get $t2
+            local.set $t10
+            local.tee $t11
+            local.get $t10
+            i64.load $heap align=1
+            local.set $t12
+            local.get $t10
+            i32.load $heap offset=8 align=1
+            i32.store $heap offset=8 align=1
+            local.get $t11
+            local.get $t12
+            i64.store $heap align=1
+          end
           local.get $t1
-          i32.const 128
+          local.get $t6
+          i32.store $heap offset=16
+          local.get $t1
+          local.get $early
+          i32.store $heap offset=8
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const -129
+          i32.and
+          local.get $t4
+          i32.or
           i32.store $heap offset=12
+          i32.const 0
+          local.get $t1
+          local.get $t0
+          i32.const 16
+          i32.add
+          global.set $stack
+          return
+    ;; 36 |     other := relayed!(Token { id: 2 })
         end
-        local.get $t7
+        local.get $t5
+        local.tee $t3
         if
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=16
+          local.get $t3
+          call $rt:release_ref
+        end
+        i32.const 1
+        local.set $frame
+    ;; 37 |     _ := read(&value)
+        local.get $t2
+        i32.load $heap offset=8
+        local.tee $t7
+        call $read
+        drop
+    ;; 38 |     if early:
+        local.get $t2
+        i32.load $heap
+        local.tee $early
+        if
+    ;; 39 |         return take(value)
+          local.get $t7
+          i32.const 0
+          i32.store $heap offset=4
+          local.get $t7
+          i32.const 0
+          i32.store $heap offset=8
+          local.get $t7
+          i32.load $heap
+          local.set $other'2
+          local.get $t7
+          i32.const 0
+          i32.store $heap
+          local.get $other'2
+          call $take
+          local.set $other'2
+    ;; 34 |     value := Token { id: 1 }
+          local.get $frame
+          if
+            local.get $other'1
+            call $rt:release_spilled
+    ;; 38 |     if early:
+          end
+        else
+          local.get $t2
+          i32.load $heap offset=8
+          call $rt:release_known
           i32.const 0
           local.set $t7
-        end
-        local.get $frame
-        i32.eqz
-        if
-          local.get $t1
-          i32.const 24
-          i32.add
           local.get $t2
-          local.set $t9
-          local.tee $t10
-          local.get $t9
-          i64.load $heap align=1
-          local.set $t11
-          local.get $t9
-          i32.load $heap offset=8 align=1
-          i32.store $heap offset=8 align=1
-          local.get $t10
-          local.get $t11
-          i64.store $heap align=1
+          i32.const 0
+          i32.store $heap offset=8
+    ;; 40 |     other.id
+          local.get $other'1
+          local.set $other'2
+    ;; 34 |     value := Token { id: 1 }
+          local.get $frame
+          if
+            local.get $other'1
+            call $rt:release_spilled
+            i32.const 0
+            local.set $other'1
+          end
+          i32.const 0
+          local.set $frame
+          br 2
         end
-        local.get $t1
-        local.get $t5
-        i32.store $heap offset=16
-        local.get $t1
-        local.get $early
-        i32.store $heap offset=8
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t4
-        i32.or
-        i32.store $heap offset=12
-        i32.const 0
-        local.get $t1
-        local.get $t0
-        i32.const 16
-        i32.add
-        global.set $stack
-        return
       end
       local.get $t2
       i32.load $heap offset=8
-      local.tee $t6
+      local.tee $t7
       call $rt:release_known
     end
-    local.get $other'2
-    local.set $t3
-    local.get $t8
+    local.get $t9
     if
       local.get $t1
       local.get $t1
@@ -364,7 +368,7 @@
     end
     local.get $t1
     if
-      local.get $t7
+      local.get $t8
       if
         local.get $t1
         call $rt:free_frame
@@ -385,7 +389,7 @@
         i32.store $heap offset=12
       end
     end
-    local.get $t3
+    local.get $other'2
     i32.const 0
     local.get $t0
     i32.const 16

@@ -473,7 +473,7 @@
     local.get $t0
     local.get $t3
   )
-  (func $"impl Duration.from_secs_f64" (param $t1 f64) (result i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t0 i32) (local $t8 i32) (local $t2 i64) (local $t3 i64) (local $t4 i64) (local $t9 i64) (local $t10 i64)
+  (func $"impl Duration.from_secs_f64" (param $t1 f64) (result i64) (local $t6 i32) (local $t7 i32) (local $t0 i32) (local $t5 i32) (local $t8 i32) (local $t2 i64) (local $t3 i64) (local $t4 i64) (local $t9 i64) (local $t10 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -515,17 +515,13 @@
       local.get $t4
       i64.const 0
       i64.ne
-      local.set $t5
+      if
+        i32.const 3418 ;; &"Duration::from_secs_f64 with NaN"
+        i32.const 32
+        call $rt:panic_str
+        unreachable
+      end
     else
-      i32.const 0
-      local.set $t5
-    end
-    local.get $t5
-    if
-      i32.const 3418 ;; &"Duration::from_secs_f64 with NaN"
-      i32.const 32
-      call $rt:panic_str
-      unreachable
     end
     local.get $t2
     i64.const 63
@@ -536,58 +532,54 @@
       local.get $t2
       i64.const -9223372036854775808
       i64.ne
-      local.set $t5
-    else
-      i32.const 0
-      local.set $t5
-    end
-    local.get $t5
-    if
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"impl Display for f64.to_string"
-      local.set $t0
-      local.tee $t5
-      local.set $t6
-      local.get $t0
-      local.set $t7
-      local.get $t5
-      call $retain
-      local.get $t5
-      local.get $t0
-      call $"impl StringBuilder.text_width"
-      local.tee $t0
-      i32.const -48
-      i32.gt_u
       if
-        call $rt:panic'1
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"impl Display for f64.to_string"
+        local.set $t0
+        local.tee $t5
+        local.set $t6
+        local.get $t0
+        local.set $t7
+        local.get $t5
+        call $retain
+        local.get $t5
+        local.get $t0
+        call $"impl StringBuilder.text_width"
+        local.tee $t0
+        i32.const -48
+        i32.gt_u
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        i32.const 47
+        local.get $t0
+        i32.add
+        call $"impl StringBuilder.value_new"
+        local.set $t5
+        local.tee $t0
+        call $retain
+        local.get $t0
+        local.get $t5
+        call $"impl StringBuilder.value_at"
+        local.tee $t8
+        i32.const 0
+        i32.const 3450 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 47
+        call $"impl StringBuilder.room_text"
+        local.get $t8
+        i32.const 47
+        local.get $t6
+        local.get $t7
+        call $"impl StringBuilder.room_text"
+        local.get $t0
+        local.get $t5
+        call $rt:panic_str
         unreachable
       end
-      i32.const 47
-      local.get $t0
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t5
-      local.tee $t0
-      call $retain
-      local.get $t0
-      local.get $t5
-      call $"impl StringBuilder.value_at"
-      local.tee $t8
-      i32.const 0
-      i32.const 3450 ;; &"Duration::from_secs_f64 with a negative value: "
-      i32.const 47
-      call $"impl StringBuilder.room_text"
-      local.get $t8
-      i32.const 47
-      local.get $t6
-      local.get $t7
-      call $"impl StringBuilder.room_text"
-      local.get $t0
-      local.get $t5
-      call $rt:panic_str
-      unreachable
+    else
     end
     local.get $t3
     i64.const 2047
@@ -695,49 +687,56 @@
       call $rt:panic'1
       unreachable
     end
-    i64.const 9223372036854775807
-    local.set $t10
-    local.get $t2
-    i64.const 0
-    i64.ge_s
-    if
+    block
+      i64.const 9223372036854775807
+      local.set $t10
       local.get $t2
-      i64.const 63
+      i64.const 0
       i64.ge_s
       if
-        i32.const 1
-        local.set $t5
-      else
-        local.get $t4
-        i64.const 0
-        i64.ne
-        local.set $t5
-      end
-      local.get $t5
-      if
-        i32.const 1
-        local.set $t5
-      else
-        local.get $t3
-        local.set $t9
-        local.get $t2
-        i64.const 64
-        i64.ge_u
-        if
-          call $rt:panic'3
-          unreachable
+        block
+          local.get $t2
+          i64.const 63
+          i64.ge_s
+          if
+          else
+            local.get $t4
+            i64.eqz
+            if
+              local.get $t3
+              local.set $t9
+              local.get $t2
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t9
+              local.get $t10
+              local.get $t2
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shr_u
+              i64.gt_u
+              br_if 2
+              local.get $t2
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t3
+              local.get $t2
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shl
+              local.set $t9
+              br 4
+            end
+          end
         end
-        local.get $t9
-        local.get $t10
-        local.get $t2
-        i32.wrap_i64
-        i64.extend_i32_u
-        i64.shr_u
-        i64.gt_u
-        local.set $t5
-      end
-      local.get $t5
-      if
         local.get $t0
         i32.const 8
         i32.add
@@ -785,338 +784,325 @@
         local.get $t0
         call $rt:panic_with
         unreachable
-      end
-      local.get $t2
-      i64.const 64
-      i64.ge_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t3
-      local.get $t2
-      i32.wrap_i64
-      i64.extend_i32_u
-      i64.shl
-      local.set $t9
-    else
-      local.get $t2
-      i64.const -9223372036854775807
-      i64.lt_s
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      i64.const 0
-      local.get $t2
-      i64.sub
-      local.tee $t2
-      i64.const 128
-      i64.ge_u
-      if
-        i64.const 0
-        local.set $t9
       else
         local.get $t2
-        i64.const 64
-        i64.gt_u
+        i64.const -9223372036854775807
+        i64.lt_s
         if
-          local.get $t2
-          i64.const 64
-          i64.lt_u
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $t2
-          i64.const 64
-          i64.sub
-          local.tee $t9
-          local.set $t2
-          local.get $t9
-          i64.const 64
-          i64.ge_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t4
-          local.get $t9
-          i32.wrap_i64
-          i64.extend_i32_u
-          i64.shr_u
+          call $rt:panic'1
+          unreachable
+        end
+        i64.const 0
+        local.get $t2
+        i64.sub
+        local.tee $t2
+        i64.const 128
+        i64.ge_u
+        if
+          i64.const 0
           local.set $t9
+        else
           local.get $t2
           i64.const 64
-          i64.ge_u
+          i64.gt_u
           if
-            call $rt:panic'3
-            unreachable
-          end
-          i64.const 1
-          local.get $t2
-          i32.wrap_i64
-          i64.extend_i32_u
-          i64.shl
-          local.tee $t10
-          i64.const 1
-          i64.lt_u
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $t4
-          local.get $t10
-          i64.const 1
-          i64.sub
-          i64.and
-          local.set $t4
-          local.get $t2
-          i64.const 1
-          i64.lt_u
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $t2
-          i64.const 1
-          i64.sub
-          local.tee $t2
-          i64.const 64
-          i64.ge_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          i64.const 1
-          local.get $t2
-          i32.wrap_i64
-          i64.extend_i32_u
-          i64.shl
-          local.set $t2
-          local.get $t2
-          local.get $t4
-          i64.lt_u
-          if
-            i32.const 1
-            local.set $t8
-          else
+            local.get $t2
+            i64.const 64
+            i64.lt_u
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $t2
+            i64.const 64
+            i64.sub
+            local.tee $t9
+            local.set $t2
+            local.get $t9
+            i64.const 64
+            i64.ge_u
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            local.get $t4
+            local.get $t9
+            i32.wrap_i64
+            i64.extend_i32_u
+            i64.shr_u
+            local.set $t9
+            local.get $t2
+            i64.const 64
+            i64.ge_u
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            i64.const 1
+            local.get $t2
+            i32.wrap_i64
+            i64.extend_i32_u
+            i64.shl
+            local.tee $t10
+            i64.const 1
+            i64.lt_u
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $t4
+            local.get $t10
+            i64.const 1
+            i64.sub
+            i64.and
+            local.set $t4
+            local.get $t2
+            i64.const 1
+            i64.lt_u
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $t2
+            i64.const 1
+            i64.sub
+            local.tee $t2
+            i64.const 64
+            i64.ge_u
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            i64.const 1
+            local.get $t2
+            i32.wrap_i64
+            i64.extend_i32_u
+            i64.shl
+            local.set $t2
+            local.get $t2
+            local.get $t4
+            i64.lt_u
+            if
+              i32.const 1
+              local.set $t8
+            else
+              local.get $t4
+              local.get $t2
+              i64.eq
+              if
+                local.get $t3
+                i64.const 0
+                i64.gt_u
+                local.set $t8
+              else
+                i32.const 0
+                local.set $t8
+              end
+            end
             local.get $t4
             local.get $t2
             i64.eq
             if
               local.get $t3
-              i64.const 0
-              i64.gt_u
-              local.set $t8
+              i64.eqz
+              local.set $t5
             else
               i32.const 0
-              local.set $t8
+              local.set $t5
             end
-          end
-          local.get $t4
-          local.get $t2
-          i64.eq
-          if
-            local.get $t3
-            i64.eqz
-            local.set $t5
-          else
-            i32.const 0
-            local.set $t5
-          end
-          local.get $t9
-          local.get $t8
-          local.get $t5
-          call $rounded_duration
-          local.set $t9
-        else
-          local.get $t2
-          i64.const 64
-          i64.ne
-          if
-            local.get $t2
-            i64.const 64
-            i64.gt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            i64.const 64
-            local.get $t2
-            i64.sub
-            local.tee $t9
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t4
-            local.get $t10
             local.get $t9
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shr_u
-            i64.gt_u
+            local.get $t8
+            local.get $t5
+            call $rounded_duration
+            local.set $t9
+          else
+            local.get $t2
+            i64.const 64
+            i64.ne
             if
-              local.get $t0
-              i32.const 8
-              i32.add
-              call $"impl Display for f64.to_string"
-              local.set $t0
-              local.tee $t8
-              local.set $t6
-              local.get $t0
-              local.set $t7
-              local.get $t8
-              call $retain
-              local.get $t8
-              local.get $t0
-              call $"impl StringBuilder.text_width"
-              local.tee $t0
-              i32.const -36
-              i32.gt_u
+              local.get $t2
+              i64.const 64
+              i64.gt_u
               if
                 call $rt:panic'1
                 unreachable
               end
-              i32.const 35
+              i64.const 64
+              local.get $t2
+              i64.sub
+              local.tee $t9
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t4
+              local.get $t10
+              local.get $t9
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shr_u
+              i64.gt_u
+              if
+                local.get $t0
+                i32.const 8
+                i32.add
+                call $"impl Display for f64.to_string"
+                local.set $t0
+                local.tee $t8
+                local.set $t6
+                local.get $t0
+                local.set $t7
+                local.get $t8
+                call $retain
+                local.get $t8
+                local.get $t0
+                call $"impl StringBuilder.text_width"
+                local.tee $t0
+                i32.const -36
+                i32.gt_u
+                if
+                  call $rt:panic'1
+                  unreachable
+                end
+                i32.const 35
+                local.get $t0
+                i32.add
+                call $"impl StringBuilder.value_new"
+                local.set $t8
+                local.tee $t5
+                call $retain
+                local.get $t5
+                local.get $t8
+                call $"impl StringBuilder.value_at"
+                local.tee $t0
+                i32.const 0
+                i32.const 3543 ;; &"Duration::from_secs_f64 overflows: "
+                i32.const 35
+                call $"impl StringBuilder.room_text"
+                local.get $t0
+                i32.const 35
+                local.get $t6
+                local.get $t7
+                call $"impl StringBuilder.room_text"
+                i32.const 2620 ;; &"integer-overflow"
+                i32.const 16
+                local.get $t5
+                local.get $t8
+                call $rt:panic_with
+                unreachable
+              end
+              local.get $t2
+              i64.const 64
+              i64.gt_u
+              if
+                call $rt:panic'1
+                unreachable
+              end
+              i64.const 64
+              local.get $t2
+              i64.sub
+              local.tee $t9
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t4
+              local.get $t9
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shl
+              local.set $t4
+              local.get $t2
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t4
+              local.get $t3
+              local.get $t2
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shr_u
+              i64.or
+              local.set $t4
+              local.get $t2
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              i64.const 1
+              local.get $t2
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shl
+              local.tee $t9
+              i64.const 1
+              i64.lt_u
+              if
+                call $rt:panic'1
+                unreachable
+              end
+              local.get $t3
+              local.get $t9
+              i64.const 1
+              i64.sub
+              i64.and
+              local.set $t3
+              local.get $t2
+              i64.const 1
+              i64.lt_u
+              if
+                call $rt:panic'1
+                unreachable
+              end
+              local.get $t2
+              i64.const 1
+              i64.sub
+              local.tee $t9
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              i64.const 1
+              local.get $t9
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shl
+              local.set $t9
+              local.get $t4
+              local.get $t9
+              local.get $t3
+              i64.lt_u
+              local.get $t3
+              local.get $t9
+              i64.eq
+              call $rounded_duration
               local.get $t0
-              i32.add
-              call $"impl StringBuilder.value_new"
-              local.set $t8
-              local.tee $t5
-              call $retain
-              local.get $t5
-              local.get $t8
-              call $"impl StringBuilder.value_at"
-              local.tee $t0
-              i32.const 0
-              i32.const 3543 ;; &"Duration::from_secs_f64 overflows: "
-              i32.const 35
-              call $"impl StringBuilder.room_text"
-              local.get $t0
-              i32.const 35
-              local.get $t6
-              local.get $t7
-              call $"impl StringBuilder.room_text"
-              i32.const 2620 ;; &"integer-overflow"
               i32.const 16
-              local.get $t5
-              local.get $t8
-              call $rt:panic_with
-              unreachable
+              i32.add
+              global.set $stack
+              return
             end
-            local.get $t2
-            i64.const 64
+            local.get $t4
+            local.get $t3
+            i64.const -9223372036854775808
             i64.gt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            i64.const 64
-            local.get $t2
-            i64.sub
-            local.tee $t9
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t4
-            local.get $t9
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shl
-            local.set $t4
-            local.get $t2
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t4
             local.get $t3
-            local.get $t2
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shr_u
-            i64.or
-            local.set $t4
-            local.get $t2
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            i64.const 1
-            local.get $t2
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shl
-            local.tee $t9
-            i64.const 1
-            i64.lt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            local.get $t3
-            local.get $t9
-            i64.const 1
-            i64.sub
-            i64.and
-            local.set $t3
-            local.get $t2
-            i64.const 1
-            i64.lt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            local.get $t2
-            i64.const 1
-            i64.sub
-            local.tee $t9
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            i64.const 1
-            local.get $t9
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shl
-            local.set $t9
-            local.get $t4
-            local.get $t9
-            local.get $t3
-            i64.lt_u
-            local.get $t3
-            local.get $t9
+            i64.const -9223372036854775808
             i64.eq
             call $rounded_duration
-            local.get $t0
-            i32.const 16
-            i32.add
-            global.set $stack
-            return
+            local.set $t9
           end
-          local.get $t4
-          local.get $t3
-          i64.const -9223372036854775808
-          i64.gt_u
-          local.get $t3
-          i64.const -9223372036854775808
-          i64.eq
-          call $rounded_duration
-          local.set $t9
         end
       end
     end
@@ -1795,7 +1781,7 @@
     local.get $t0
     local.get $t3
   )
-  (func $"impl Duration.from_secs_f64" (param $t1 f64) (result i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t0 i32) (local $t8 i32) (local $t2 i64) (local $t3 i64) (local $t4 i64) (local $t9 i64) (local $t10 i64)
+  (func $"impl Duration.from_secs_f64" (param $t1 f64) (result i64) (local $t6 i32) (local $t7 i32) (local $t0 i32) (local $t5 i32) (local $t8 i32) (local $t2 i64) (local $t3 i64) (local $t4 i64) (local $t9 i64) (local $t10 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1837,17 +1823,13 @@
       local.get $t4
       i64.const 0
       i64.ne
-      local.set $t5
+      if
+        i32.const 3850 ;; &"Duration::from_secs_f64 with NaN"
+        i32.const 32
+        call $rt:panic_str
+        unreachable
+      end
     else
-      i32.const 0
-      local.set $t5
-    end
-    local.get $t5
-    if
-      i32.const 3850 ;; &"Duration::from_secs_f64 with NaN"
-      i32.const 32
-      call $rt:panic_str
-      unreachable
     end
     local.get $t2
     i64.const 63
@@ -1858,58 +1840,54 @@
       local.get $t2
       i64.const -9223372036854775808
       i64.ne
-      local.set $t5
-    else
-      i32.const 0
-      local.set $t5
-    end
-    local.get $t5
-    if
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"impl Display for f64.to_string"
-      local.set $t0
-      local.tee $t5
-      local.set $t6
-      local.get $t0
-      local.set $t7
-      local.get $t5
-      call $retain
-      local.get $t5
-      local.get $t0
-      call $"impl StringBuilder.text_width"
-      local.tee $t0
-      i32.const -48
-      i32.gt_u
       if
-        call $rt:panic'1
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"impl Display for f64.to_string"
+        local.set $t0
+        local.tee $t5
+        local.set $t6
+        local.get $t0
+        local.set $t7
+        local.get $t5
+        call $retain
+        local.get $t5
+        local.get $t0
+        call $"impl StringBuilder.text_width"
+        local.tee $t0
+        i32.const -48
+        i32.gt_u
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        i32.const 47
+        local.get $t0
+        i32.add
+        call $"impl StringBuilder.value_new"
+        local.set $t5
+        local.tee $t0
+        call $retain
+        local.get $t0
+        local.get $t5
+        call $"impl StringBuilder.value_at"
+        local.tee $t8
+        i32.const 0
+        i32.const 3882 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 47
+        call $"impl StringBuilder.room_text"
+        local.get $t8
+        i32.const 47
+        local.get $t6
+        local.get $t7
+        call $"impl StringBuilder.room_text"
+        local.get $t0
+        local.get $t5
+        call $rt:panic_str
         unreachable
       end
-      i32.const 47
-      local.get $t0
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t5
-      local.tee $t0
-      call $retain
-      local.get $t0
-      local.get $t5
-      call $"impl StringBuilder.value_at"
-      local.tee $t8
-      i32.const 0
-      i32.const 3882 ;; &"Duration::from_secs_f64 with a negative value: "
-      i32.const 47
-      call $"impl StringBuilder.room_text"
-      local.get $t8
-      i32.const 47
-      local.get $t6
-      local.get $t7
-      call $"impl StringBuilder.room_text"
-      local.get $t0
-      local.get $t5
-      call $rt:panic_str
-      unreachable
+    else
     end
     local.get $t3
     i64.const 2047
@@ -2017,49 +1995,56 @@
       call $rt:panic'1
       unreachable
     end
-    i64.const 9223372036854775807
-    local.set $t10
-    local.get $t2
-    i64.const 0
-    i64.ge_s
-    if
+    block
+      i64.const 9223372036854775807
+      local.set $t10
       local.get $t2
-      i64.const 63
+      i64.const 0
       i64.ge_s
       if
-        i32.const 1
-        local.set $t5
-      else
-        local.get $t4
-        i64.const 0
-        i64.ne
-        local.set $t5
-      end
-      local.get $t5
-      if
-        i32.const 1
-        local.set $t5
-      else
-        local.get $t3
-        local.set $t9
-        local.get $t2
-        i64.const 64
-        i64.ge_u
-        if
-          call $rt:panic'3
-          unreachable
+        block
+          local.get $t2
+          i64.const 63
+          i64.ge_s
+          if
+          else
+            local.get $t4
+            i64.eqz
+            if
+              local.get $t3
+              local.set $t9
+              local.get $t2
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t9
+              local.get $t10
+              local.get $t2
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shr_u
+              i64.gt_u
+              br_if 2
+              local.get $t2
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t3
+              local.get $t2
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shl
+              local.set $t9
+              br 4
+            end
+          end
         end
-        local.get $t9
-        local.get $t10
-        local.get $t2
-        i32.wrap_i64
-        i64.extend_i32_u
-        i64.shr_u
-        i64.gt_u
-        local.set $t5
-      end
-      local.get $t5
-      if
         local.get $t0
         i32.const 8
         i32.add
@@ -2107,338 +2092,325 @@
         local.get $t0
         call $rt:panic_with
         unreachable
-      end
-      local.get $t2
-      i64.const 64
-      i64.ge_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $t3
-      local.get $t2
-      i32.wrap_i64
-      i64.extend_i32_u
-      i64.shl
-      local.set $t9
-    else
-      local.get $t2
-      i64.const -9223372036854775807
-      i64.lt_s
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      i64.const 0
-      local.get $t2
-      i64.sub
-      local.tee $t2
-      i64.const 128
-      i64.ge_u
-      if
-        i64.const 0
-        local.set $t9
       else
         local.get $t2
-        i64.const 64
-        i64.gt_u
+        i64.const -9223372036854775807
+        i64.lt_s
         if
-          local.get $t2
-          i64.const 64
-          i64.lt_u
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $t2
-          i64.const 64
-          i64.sub
-          local.tee $t9
-          local.set $t2
-          local.get $t9
-          i64.const 64
-          i64.ge_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $t4
-          local.get $t9
-          i32.wrap_i64
-          i64.extend_i32_u
-          i64.shr_u
+          call $rt:panic'1
+          unreachable
+        end
+        i64.const 0
+        local.get $t2
+        i64.sub
+        local.tee $t2
+        i64.const 128
+        i64.ge_u
+        if
+          i64.const 0
           local.set $t9
+        else
           local.get $t2
           i64.const 64
-          i64.ge_u
+          i64.gt_u
           if
-            call $rt:panic'3
-            unreachable
-          end
-          i64.const 1
-          local.get $t2
-          i32.wrap_i64
-          i64.extend_i32_u
-          i64.shl
-          local.tee $t10
-          i64.const 1
-          i64.lt_u
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $t4
-          local.get $t10
-          i64.const 1
-          i64.sub
-          i64.and
-          local.set $t4
-          local.get $t2
-          i64.const 1
-          i64.lt_u
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $t2
-          i64.const 1
-          i64.sub
-          local.tee $t2
-          i64.const 64
-          i64.ge_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          i64.const 1
-          local.get $t2
-          i32.wrap_i64
-          i64.extend_i32_u
-          i64.shl
-          local.set $t2
-          local.get $t2
-          local.get $t4
-          i64.lt_u
-          if
-            i32.const 1
-            local.set $t8
-          else
+            local.get $t2
+            i64.const 64
+            i64.lt_u
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $t2
+            i64.const 64
+            i64.sub
+            local.tee $t9
+            local.set $t2
+            local.get $t9
+            i64.const 64
+            i64.ge_u
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            local.get $t4
+            local.get $t9
+            i32.wrap_i64
+            i64.extend_i32_u
+            i64.shr_u
+            local.set $t9
+            local.get $t2
+            i64.const 64
+            i64.ge_u
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            i64.const 1
+            local.get $t2
+            i32.wrap_i64
+            i64.extend_i32_u
+            i64.shl
+            local.tee $t10
+            i64.const 1
+            i64.lt_u
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $t4
+            local.get $t10
+            i64.const 1
+            i64.sub
+            i64.and
+            local.set $t4
+            local.get $t2
+            i64.const 1
+            i64.lt_u
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $t2
+            i64.const 1
+            i64.sub
+            local.tee $t2
+            i64.const 64
+            i64.ge_u
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            i64.const 1
+            local.get $t2
+            i32.wrap_i64
+            i64.extend_i32_u
+            i64.shl
+            local.set $t2
+            local.get $t2
+            local.get $t4
+            i64.lt_u
+            if
+              i32.const 1
+              local.set $t8
+            else
+              local.get $t4
+              local.get $t2
+              i64.eq
+              if
+                local.get $t3
+                i64.const 0
+                i64.gt_u
+                local.set $t8
+              else
+                i32.const 0
+                local.set $t8
+              end
+            end
             local.get $t4
             local.get $t2
             i64.eq
             if
               local.get $t3
-              i64.const 0
-              i64.gt_u
-              local.set $t8
+              i64.eqz
+              local.set $t5
             else
               i32.const 0
-              local.set $t8
+              local.set $t5
             end
-          end
-          local.get $t4
-          local.get $t2
-          i64.eq
-          if
-            local.get $t3
-            i64.eqz
-            local.set $t5
-          else
-            i32.const 0
-            local.set $t5
-          end
-          local.get $t9
-          local.get $t8
-          local.get $t5
-          call $rounded_duration
-          local.set $t9
-        else
-          local.get $t2
-          i64.const 64
-          i64.ne
-          if
-            local.get $t2
-            i64.const 64
-            i64.gt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            i64.const 64
-            local.get $t2
-            i64.sub
-            local.tee $t9
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t4
-            local.get $t10
             local.get $t9
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shr_u
-            i64.gt_u
+            local.get $t8
+            local.get $t5
+            call $rounded_duration
+            local.set $t9
+          else
+            local.get $t2
+            i64.const 64
+            i64.ne
             if
-              local.get $t0
-              i32.const 8
-              i32.add
-              call $"impl Display for f64.to_string"
-              local.set $t0
-              local.tee $t8
-              local.set $t6
-              local.get $t0
-              local.set $t7
-              local.get $t8
-              call $retain
-              local.get $t8
-              local.get $t0
-              call $"impl StringBuilder.text_width"
-              local.tee $t0
-              i32.const -36
-              i32.gt_u
+              local.get $t2
+              i64.const 64
+              i64.gt_u
               if
                 call $rt:panic'1
                 unreachable
               end
-              i32.const 35
+              i64.const 64
+              local.get $t2
+              i64.sub
+              local.tee $t9
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t4
+              local.get $t10
+              local.get $t9
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shr_u
+              i64.gt_u
+              if
+                local.get $t0
+                i32.const 8
+                i32.add
+                call $"impl Display for f64.to_string"
+                local.set $t0
+                local.tee $t8
+                local.set $t6
+                local.get $t0
+                local.set $t7
+                local.get $t8
+                call $retain
+                local.get $t8
+                local.get $t0
+                call $"impl StringBuilder.text_width"
+                local.tee $t0
+                i32.const -36
+                i32.gt_u
+                if
+                  call $rt:panic'1
+                  unreachable
+                end
+                i32.const 35
+                local.get $t0
+                i32.add
+                call $"impl StringBuilder.value_new"
+                local.set $t8
+                local.tee $t5
+                call $retain
+                local.get $t5
+                local.get $t8
+                call $"impl StringBuilder.value_at"
+                local.tee $t0
+                i32.const 0
+                i32.const 3975 ;; &"Duration::from_secs_f64 overflows: "
+                i32.const 35
+                call $"impl StringBuilder.room_text"
+                local.get $t0
+                i32.const 35
+                local.get $t6
+                local.get $t7
+                call $"impl StringBuilder.room_text"
+                i32.const 2620 ;; &"integer-overflow"
+                i32.const 16
+                local.get $t5
+                local.get $t8
+                call $rt:panic_with
+                unreachable
+              end
+              local.get $t2
+              i64.const 64
+              i64.gt_u
+              if
+                call $rt:panic'1
+                unreachable
+              end
+              i64.const 64
+              local.get $t2
+              i64.sub
+              local.tee $t9
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t4
+              local.get $t9
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shl
+              local.set $t4
+              local.get $t2
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t4
+              local.get $t3
+              local.get $t2
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shr_u
+              i64.or
+              local.set $t4
+              local.get $t2
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              i64.const 1
+              local.get $t2
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shl
+              local.tee $t9
+              i64.const 1
+              i64.lt_u
+              if
+                call $rt:panic'1
+                unreachable
+              end
+              local.get $t3
+              local.get $t9
+              i64.const 1
+              i64.sub
+              i64.and
+              local.set $t3
+              local.get $t2
+              i64.const 1
+              i64.lt_u
+              if
+                call $rt:panic'1
+                unreachable
+              end
+              local.get $t2
+              i64.const 1
+              i64.sub
+              local.tee $t9
+              i64.const 64
+              i64.ge_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              i64.const 1
+              local.get $t9
+              i32.wrap_i64
+              i64.extend_i32_u
+              i64.shl
+              local.set $t9
+              local.get $t4
+              local.get $t9
+              local.get $t3
+              i64.lt_u
+              local.get $t3
+              local.get $t9
+              i64.eq
+              call $rounded_duration
               local.get $t0
-              i32.add
-              call $"impl StringBuilder.value_new"
-              local.set $t8
-              local.tee $t5
-              call $retain
-              local.get $t5
-              local.get $t8
-              call $"impl StringBuilder.value_at"
-              local.tee $t0
-              i32.const 0
-              i32.const 3975 ;; &"Duration::from_secs_f64 overflows: "
-              i32.const 35
-              call $"impl StringBuilder.room_text"
-              local.get $t0
-              i32.const 35
-              local.get $t6
-              local.get $t7
-              call $"impl StringBuilder.room_text"
-              i32.const 2620 ;; &"integer-overflow"
               i32.const 16
-              local.get $t5
-              local.get $t8
-              call $rt:panic_with
-              unreachable
+              i32.add
+              global.set $stack
+              return
             end
-            local.get $t2
-            i64.const 64
+            local.get $t4
+            local.get $t3
+            i64.const -9223372036854775808
             i64.gt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            i64.const 64
-            local.get $t2
-            i64.sub
-            local.tee $t9
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t4
-            local.get $t9
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shl
-            local.set $t4
-            local.get $t2
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t4
             local.get $t3
-            local.get $t2
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shr_u
-            i64.or
-            local.set $t4
-            local.get $t2
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            i64.const 1
-            local.get $t2
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shl
-            local.tee $t9
-            i64.const 1
-            i64.lt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            local.get $t3
-            local.get $t9
-            i64.const 1
-            i64.sub
-            i64.and
-            local.set $t3
-            local.get $t2
-            i64.const 1
-            i64.lt_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            local.get $t2
-            i64.const 1
-            i64.sub
-            local.tee $t9
-            i64.const 64
-            i64.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            i64.const 1
-            local.get $t9
-            i32.wrap_i64
-            i64.extend_i32_u
-            i64.shl
-            local.set $t9
-            local.get $t4
-            local.get $t9
-            local.get $t3
-            i64.lt_u
-            local.get $t3
-            local.get $t9
+            i64.const -9223372036854775808
             i64.eq
             call $rounded_duration
-            local.get $t0
-            i32.const 16
-            i32.add
-            global.set $stack
-            return
+            local.set $t9
           end
-          local.get $t4
-          local.get $t3
-          i64.const -9223372036854775808
-          i64.gt_u
-          local.get $t3
-          i64.const -9223372036854775808
-          i64.eq
-          call $rounded_duration
-          local.set $t9
         end
       end
     end
@@ -2969,25 +2941,23 @@
         i64.lt_s
         br_if 1
       end
-      block
-        local.get $t0
-        i64.const 0
-        i64.lt_s
-        if
-          local.get $t4
-          i64.const 9223372036854775807
-          local.get $t0
-          i64.add
-          i64.gt_s
-          br_if 1
-        end
-        i32.const 1
+      local.get $t0
+      i64.const 0
+      i64.lt_s
+      if
         local.get $t4
+        i64.const 9223372036854775807
         local.get $t0
-        i64.sub
-        local.get $t2
-        return
+        i64.add
+        i64.gt_s
+        br_if 1
       end
+      i32.const 1
+      local.get $t4
+      local.get $t0
+      i64.sub
+      local.get $t2
+      return
     end
     i32.const 0
     i64.const 0
@@ -3136,39 +3106,35 @@
     i64.const 0
     i64.ge_s
     if
-      local.get $t3
-      i64.const 63
-      i64.ge_s
-      if (result i32)
-        i32.const 1
-      else
-        local.get $t10
-        i64.const 0
-        i64.ne
-      end
-      if (result i32)
-        i32.const 1
-      else
-        local.get $t9
-        i64.const 9223372036854775807
+      block
         local.get $t3
         i64.const 63
-        i64.and
-        i32.wrap_i64
-        i64.extend_i32_u
-        i64.shr_u
-        i64.gt_u
-      end
-      i32.eqz
-      if
-        local.get $t9
-        local.get $t3
-        i64.const 63
-        i64.and
-        i32.wrap_i64
-        i64.extend_i32_u
-        i64.shl
-        return
+        i64.ge_s
+        if
+        else
+          local.get $t10
+          i64.eqz
+          if
+            local.get $t9
+            i64.const 9223372036854775807
+            local.get $t3
+            i64.const 63
+            i64.and
+            i32.wrap_i64
+            i64.extend_i32_u
+            i64.shr_u
+            i64.gt_u
+            br_if 2
+            local.get $t9
+            local.get $t3
+            i64.const 63
+            i64.and
+            i32.wrap_i64
+            i64.extend_i32_u
+            i64.shl
+            return
+          end
+        end
       end
       local.get $t0
       call $f64_text
@@ -3305,31 +3271,29 @@
       local.get $t1
       i64.const 9223372036854775807
       i64.gt_u
-      if (result i32)
-        i32.const 1
+      if
       else
-        local.get $t1
-        i64.const 9223372036854775807
-        i64.eq
-        if (result i32)
+        block
+          local.get $t1
+          i64.const 9223372036854775807
+          i64.eq
+          if
+            local.get $t4
+            br_if 1
+          end
           local.get $t4
-        else
-          i32.const 0
+          if (result i64)
+            local.get $t1
+            i64.const 1
+            i64.add
+          else
+            local.get $t1
+          end
+          return
         end
       end
-      if
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $t4
-      if (result i64)
-        local.get $t1
-        i64.const 1
-        i64.add
-      else
-        local.get $t1
-      end
-      return
+      call $rt:panic'4
+      unreachable
     end
     local.get $t3
     i64.const 64
@@ -3360,31 +3324,29 @@
       local.get $t10
       i64.const 9223372036854775807
       i64.gt_u
-      if (result i32)
-        i32.const 1
+      if
       else
-        local.get $t10
-        i64.const 9223372036854775807
-        i64.eq
-        if (result i32)
+        block
+          local.get $t10
+          i64.const 9223372036854775807
+          i64.eq
+          if
+            local.get $t4
+            br_if 1
+          end
           local.get $t4
-        else
-          i32.const 0
+          if (result i64)
+            local.get $t10
+            i64.const 1
+            i64.add
+          else
+            local.get $t10
+          end
+          return
         end
       end
-      if
-        call $rt:panic'4
-        unreachable
-      end
-      local.get $t4
-      if (result i64)
-        local.get $t10
-        i64.const 1
-        i64.add
-      else
-        local.get $t10
-      end
-      return
+      call $rt:panic'4
+      unreachable
     end
     local.get $t10
     i64.const 9223372036854775807
@@ -3503,30 +3465,29 @@
     local.get $t1
     i64.const 9223372036854775807
     i64.gt_u
-    if (result i32)
-      i32.const 1
+    if
     else
-      local.get $t1
-      i64.const 9223372036854775807
-      i64.eq
-      if (result i32)
+      block
+        local.get $t1
+        i64.const 9223372036854775807
+        i64.eq
+        if
+          local.get $t4
+          br_if 1
+        end
         local.get $t4
-      else
-        i32.const 0
+        if (result i64)
+          local.get $t1
+          i64.const 1
+          i64.add
+        else
+          local.get $t1
+        end
+        return
       end
     end
-    if
-      call $rt:panic'4
-      unreachable
-    end
-    local.get $t4
-    if (result i64)
-      local.get $t1
-      i64.const 1
-      i64.add
-    else
-      local.get $t1
-    end
+    call $rt:panic'4
+    unreachable
   )
   (func $moved (param $point.seconds i64) (param $point.nanos i32) (param $delay i64) (result i64 i32) (local $t0 i32) (local $t1 i64)
     ;; 13 |     point.checked_add(delay).unwrap().checked_sub(delay).unwrap()

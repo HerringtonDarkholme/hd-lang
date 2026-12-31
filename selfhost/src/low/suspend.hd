@@ -40,6 +40,7 @@ use pkg.low.loan
 use pkg.low.lower.{At, Lower, Shape}
 use pkg.low.own
 use pkg.low.provider
+use pkg.low.thread
 use pkg.tir.body.{REF_LENT, is_const}
 use pkg.tir.count.{
     AT_EXIT,
@@ -326,7 +327,9 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
         stores: fr.stores,
         size: fr.size,
     }
-    out := over(&f, &mut k)
+    # Its blocks have the numbers that they were made with until here.
+    let mut out = over(&f, &mut k)
+    thread.run(&mut out)
     l.program.frame_size(k.size)
     .Ok(out)
 

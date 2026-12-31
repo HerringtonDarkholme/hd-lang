@@ -10,9 +10,9 @@ fn sized!(u: List[i32]) -> usize $ Clock:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > std/rt_tests.stage_case/sized
 >   release counted reference (cancelled)
 >   release counted reference (last use)

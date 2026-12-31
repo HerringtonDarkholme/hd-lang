@@ -6,11 +6,14 @@
       block
         block
           block
-            ;; ...
+            block
+              ;; ...
     ;; 17 |     let mut tally = Tally { n: 0 }
-            local.get $t0
-            i64.const 0
-            i64.store $heap offset=16
+              local.get $t0
+              i64.const 0
+              i64.store $heap offset=16
+              ;; ...
+            end
             ;; ...
           end
           ;; ...

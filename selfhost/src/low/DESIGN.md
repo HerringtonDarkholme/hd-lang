@@ -54,7 +54,8 @@ Wasm.
 - `low/func.hd` is the IR with its builder and its verifier. `low/lower.hd` makes
   it from TIR, with a file each for intrinsics, strings, variants, counts and
   drops, cells and references. `low/tail.hd` makes loops of calls of the function
-  itself. `low/stored.hd` is a function's bytes. None of them knows a backend.
+  itself, and `low/thread.hd` makes `if a or b` two branches with no value between.
+  `low/stored.hd` is a function's bytes. None of them knows a backend.
 - `low/suspend.hd` is a function that waits, `low/drive.hd` what drives one, and
   `low/frame.hd` finds what such a function keeps in its frame.
 - `qbe/low.hd` writes QBE's input from it.

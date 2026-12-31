@@ -42,47 +42,43 @@
           br 2
         end
       end
-      block
+      local.get $t0
+      i32.const 97
+      i32.ge_u
+      if
         local.get $t0
-        i32.const 97
-        i32.ge_u
+        i32.const 122
+        i32.le_u
         if
           local.get $t0
-          i32.const 122
-          i32.le_u
-          if
-            local.get $t0
-            i32.const 71
-            i32.sub
-            local.set $t0
-            br 2
-          end
-        end
-        block
-          local.get $t0
-          i32.const 48
-          i32.ge_u
-          if
-            local.get $t0
-            i32.const 57
-            i32.le_u
-            if
-              local.get $t0
-              i32.const 4
-              i32.add
-              local.set $t0
-              br 2
-            end
-          end
-          i32.const 62
-          i32.const 63
-          local.get $t0
-          i32.const 43
-          i32.eq
-          select
+          i32.const 71
+          i32.sub
           local.set $t0
+          br 2
         end
       end
+      local.get $t0
+      i32.const 48
+      i32.ge_u
+      if
+        local.get $t0
+        i32.const 57
+        i32.le_u
+        if
+          local.get $t0
+          i32.const 4
+          i32.add
+          local.set $t0
+          br 2
+        end
+      end
+      i32.const 62
+      i32.const 63
+      local.get $t0
+      i32.const 43
+      i32.eq
+      select
+      local.set $t0
     end
     local.get $t1
     i32.const 1
@@ -114,47 +110,43 @@
           br 2
         end
       end
-      block
+      local.get $t2
+      i32.const 97
+      i32.ge_u
+      if
         local.get $t2
-        i32.const 97
-        i32.ge_u
+        i32.const 122
+        i32.le_u
         if
           local.get $t2
-          i32.const 122
-          i32.le_u
-          if
-            local.get $t2
-            i32.const 71
-            i32.sub
-            local.set $t2
-            br 2
-          end
-        end
-        block
-          local.get $t2
-          i32.const 48
-          i32.ge_u
-          if
-            local.get $t2
-            i32.const 57
-            i32.le_u
-            if
-              local.get $t2
-              i32.const 4
-              i32.add
-              local.set $t2
-              br 2
-            end
-          end
-          i32.const 62
-          i32.const 63
-          local.get $t2
-          i32.const 43
-          i32.eq
-          select
+          i32.const 71
+          i32.sub
           local.set $t2
+          br 2
         end
       end
+      local.get $t2
+      i32.const 48
+      i32.ge_u
+      if
+        local.get $t2
+        i32.const 57
+        i32.le_u
+        if
+          local.get $t2
+          i32.const 4
+          i32.add
+          local.set $t2
+          br 2
+        end
+      end
+      i32.const 62
+      i32.const 63
+      local.get $t2
+      i32.const 43
+      i32.eq
+      select
+      local.set $t2
     end
     local.get $t1
     i32.const 2
@@ -186,47 +178,43 @@
           br 2
         end
       end
-      block
+      local.get $t3
+      i32.const 97
+      i32.ge_u
+      if
         local.get $t3
-        i32.const 97
-        i32.ge_u
+        i32.const 122
+        i32.le_u
         if
           local.get $t3
-          i32.const 122
-          i32.le_u
-          if
-            local.get $t3
-            i32.const 71
-            i32.sub
-            local.set $t3
-            br 2
-          end
-        end
-        block
-          local.get $t3
-          i32.const 48
-          i32.ge_u
-          if
-            local.get $t3
-            i32.const 57
-            i32.le_u
-            if
-              local.get $t3
-              i32.const 4
-              i32.add
-              local.set $t3
-              br 2
-            end
-          end
-          i32.const 62
-          i32.const 63
-          local.get $t3
-          i32.const 43
-          i32.eq
-          select
+          i32.const 71
+          i32.sub
           local.set $t3
+          br 2
         end
       end
+      local.get $t3
+      i32.const 48
+      i32.ge_u
+      if
+        local.get $t3
+        i32.const 57
+        i32.le_u
+        if
+          local.get $t3
+          i32.const 4
+          i32.add
+          local.set $t3
+          br 2
+        end
+      end
+      i32.const 62
+      i32.const 63
+      local.get $t3
+      i32.const 43
+      i32.eq
+      select
+      local.set $t3
     end
     local.get $t1
     i32.const 3
@@ -258,47 +246,43 @@
           br 2
         end
       end
-      block
+      local.get $t1
+      i32.const 97
+      i32.ge_u
+      if
         local.get $t1
-        i32.const 97
-        i32.ge_u
+        i32.const 122
+        i32.le_u
         if
           local.get $t1
-          i32.const 122
-          i32.le_u
-          if
-            local.get $t1
-            i32.const 71
-            i32.sub
-            local.set $t1
-            br 2
-          end
-        end
-        block
-          local.get $t1
-          i32.const 48
-          i32.ge_u
-          if
-            local.get $t1
-            i32.const 57
-            i32.le_u
-            if
-              local.get $t1
-              i32.const 4
-              i32.add
-              local.set $t1
-              br 2
-            end
-          end
-          i32.const 62
-          i32.const 63
-          local.get $t1
-          i32.const 43
-          i32.eq
-          select
+          i32.const 71
+          i32.sub
           local.set $t1
+          br 2
         end
       end
+      local.get $t1
+      i32.const 48
+      i32.ge_u
+      if
+        local.get $t1
+        i32.const 57
+        i32.le_u
+        if
+          local.get $t1
+          i32.const 4
+          i32.add
+          local.set $t1
+          br 2
+        end
+      end
+      i32.const 62
+      i32.const 63
+      local.get $t1
+      i32.const 43
+      i32.eq
+      select
+      local.set $t1
     end
     local.get $t0
     i32.const 18

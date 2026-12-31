@@ -23,56 +23,53 @@
       local.set $t0
     end
     block
-      i64.const 9223372036854775807
-      i64.const -1
-      i64.gt_u
-      local.set $upper
-      local.get $t0
-      if
-        local.get $upper
+      block
+        i64.const 9223372036854775807
+        i64.const -1
+        i64.gt_u
+        local.set $upper
+        local.get $t0
         if
-          local.get $value
-          i64.const 0
-          i64.lt_s
+          local.get $upper
           if
+            local.get $value
+            i64.const 0
+            i64.lt_s
+            if
+            else
+              local.get $value
+              i64.const -1
+              i64.le_s
+              br_if 3
+            end
             i32.const 1
-            local.set $upper
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i64.const 0
+            i64.lt_s
+            if
+              i32.const 1
+              local.set $t0
+              i64.const 0
+              local.set $t1
+              br 4
+            end
+          end
+        else
+          local.get $upper
+          if
             local.get $value
             i64.const -1
             i64.gt_s
-            local.set $upper
-          end
-          local.get $upper
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i64.const 0
-          i64.lt_s
-          if
-            i32.const 1
-            local.set $t0
-            i64.const 0
-            local.set $t1
-            br 3
-          end
-        end
-      else
-        local.get $upper
-        if
-          local.get $value
-          i64.const -1
-          i64.gt_s
-          if
-            i32.const 1
-            local.set $t0
-            i64.const 0
-            local.set $t1
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i64.const 0
+              local.set $t1
+              br 4
+            end
           end
         end
       end
@@ -109,61 +106,58 @@
       local.set $t0
     end
     block
-      i64.const 9223372036854775807
-      i32.const 127
-      i64.extend_i32_s
-      i64.gt_u
-      local.set $upper
-      local.get $t0
-      if
-        local.get $upper
+      block
+        i64.const 9223372036854775807
+        i32.const 127
+        i64.extend_i32_s
+        i64.gt_u
+        local.set $upper
+        local.get $t0
         if
-          local.get $value
-          i32.const -128
-          i64.extend_i32_s
-          i64.lt_s
+          local.get $upper
           if
+            local.get $value
+            i32.const -128
+            i64.extend_i32_s
+            i64.lt_s
+            if
+            else
+              local.get $value
+              i32.const 127
+              i64.extend_i32_s
+              i64.le_s
+              br_if 3
+            end
             i32.const 1
-            local.set $upper
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i32.const -128
+            i64.extend_i32_s
+            i64.lt_s
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 4
+            end
+          end
+        else
+          local.get $upper
+          if
             local.get $value
             i32.const 127
             i64.extend_i32_s
             i64.gt_s
-            local.set $upper
-          end
-          local.get $upper
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i32.const -128
-          i64.extend_i32_s
-          i64.lt_s
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            br 3
-          end
-        end
-      else
-        local.get $upper
-        if
-          local.get $value
-          i32.const 127
-          i64.extend_i32_s
-          i64.gt_s
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 4
+            end
           end
         end
       end
@@ -200,61 +194,58 @@
       local.set $t0
     end
     block
-      i64.const -1
-      i32.const -1
-      i64.extend_i32_u
-      i64.gt_u
-      local.set $upper
-      local.get $t0
-      if
-        local.get $upper
+      block
+        i64.const -1
+        i32.const -1
+        i64.extend_i32_u
+        i64.gt_u
+        local.set $upper
+        local.get $t0
         if
-          local.get $value
-          i32.const 0
-          i64.extend_i32_u
-          i64.lt_u
+          local.get $upper
           if
+            local.get $value
+            i32.const 0
+            i64.extend_i32_u
+            i64.lt_u
+            if
+            else
+              local.get $value
+              i32.const -1
+              i64.extend_i32_u
+              i64.le_u
+              br_if 3
+            end
             i32.const 1
-            local.set $upper
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i32.const 0
+            i64.extend_i32_u
+            i64.lt_u
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 4
+            end
+          end
+        else
+          local.get $upper
+          if
             local.get $value
             i32.const -1
             i64.extend_i32_u
             i64.gt_u
-            local.set $upper
-          end
-          local.get $upper
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i32.const 0
-          i64.extend_i32_u
-          i64.lt_u
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            br 3
-          end
-        end
-      else
-        local.get $upper
-        if
-          local.get $value
-          i32.const -1
-          i64.extend_i32_u
-          i64.gt_u
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 4
+            end
           end
         end
       end
@@ -290,61 +281,58 @@
       local.set $t0
     end
     block
-      i64.const 9223372036854775807
-      i32.const 2147483647
-      i64.extend_i32_s
-      i64.gt_u
-      local.set $t1
-      local.get $t0
-      if
-        local.get $t1
+      block
+        i64.const 9223372036854775807
+        i32.const 2147483647
+        i64.extend_i32_s
+        i64.gt_u
+        local.set $t1
+        local.get $t0
         if
-          local.get $value
-          i32.const -2147483648
-          i64.extend_i32_s
-          i64.lt_s
+          local.get $t1
           if
+            local.get $value
+            i32.const -2147483648
+            i64.extend_i32_s
+            i64.lt_s
+            if
+            else
+              local.get $value
+              i32.const 2147483647
+              i64.extend_i32_s
+              i64.le_s
+              br_if 3
+            end
             i32.const 1
-            local.set $t1
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i32.const -2147483648
+            i64.extend_i32_s
+            i64.lt_s
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t2
+              br 4
+            end
+          end
+        else
+          local.get $t1
+          if
             local.get $value
             i32.const 2147483647
             i64.extend_i32_s
             i64.gt_s
-            local.set $t1
-          end
-          local.get $t1
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i32.const -2147483648
-          i64.extend_i32_s
-          i64.lt_s
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t2
-            br 3
-          end
-        end
-      else
-        local.get $t1
-        if
-          local.get $value
-          i32.const 2147483647
-          i64.extend_i32_s
-          i64.gt_s
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t2
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t2
+              br 4
+            end
           end
         end
       end
@@ -379,56 +367,53 @@
       local.set $t0
     end
     block
-      i64.const -1
-      i64.const 9223372036854775807
-      i64.gt_u
-      local.set $upper
-      local.get $t0
-      if
-        local.get $upper
+      block
+        i64.const -1
+        i64.const 9223372036854775807
+        i64.gt_u
+        local.set $upper
+        local.get $t0
         if
-          local.get $value
-          i64.const -9223372036854775808
-          i64.lt_u
+          local.get $upper
           if
+            local.get $value
+            i64.const -9223372036854775808
+            i64.lt_u
+            if
+            else
+              local.get $value
+              i64.const 9223372036854775807
+              i64.le_u
+              br_if 3
+            end
             i32.const 1
-            local.set $upper
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i64.const -9223372036854775808
+            i64.lt_u
+            if
+              i32.const 1
+              local.set $t0
+              i64.const 0
+              local.set $t1
+              br 4
+            end
+          end
+        else
+          local.get $upper
+          if
             local.get $value
             i64.const 9223372036854775807
             i64.gt_u
-            local.set $upper
-          end
-          local.get $upper
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i64.const -9223372036854775808
-          i64.lt_u
-          if
-            i32.const 1
-            local.set $t0
-            i64.const 0
-            local.set $t1
-            br 3
-          end
-        end
-      else
-        local.get $upper
-        if
-          local.get $value
-          i64.const 9223372036854775807
-          i64.gt_u
-          if
-            i32.const 1
-            local.set $t0
-            i64.const 0
-            local.set $t1
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i64.const 0
+              local.set $t1
+              br 4
+            end
           end
         end
       end
@@ -470,56 +455,53 @@
       local.set $t0
     end
     block
-      i64.const 9223372036854775807
-      i64.const -1
-      i64.gt_u
-      local.set $upper
-      local.get $t0
-      if
-        local.get $upper
+      block
+        i64.const 9223372036854775807
+        i64.const -1
+        i64.gt_u
+        local.set $upper
+        local.get $t0
         if
-          local.get $value
-          i64.const 0
-          i64.lt_s
+          local.get $upper
           if
+            local.get $value
+            i64.const 0
+            i64.lt_s
+            if
+            else
+              local.get $value
+              i64.const -1
+              i64.le_s
+              br_if 3
+            end
             i32.const 1
-            local.set $upper
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i64.const 0
+            i64.lt_s
+            if
+              i32.const 1
+              local.set $t0
+              i64.const 0
+              local.set $t1
+              br 4
+            end
+          end
+        else
+          local.get $upper
+          if
             local.get $value
             i64.const -1
             i64.gt_s
-            local.set $upper
-          end
-          local.get $upper
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i64.const 0
-          i64.lt_s
-          if
-            i32.const 1
-            local.set $t0
-            i64.const 0
-            local.set $t1
-            br 3
-          end
-        end
-      else
-        local.get $upper
-        if
-          local.get $value
-          i64.const -1
-          i64.gt_s
-          if
-            i32.const 1
-            local.set $t0
-            i64.const 0
-            local.set $t1
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i64.const 0
+              local.set $t1
+              br 4
+            end
           end
         end
       end
@@ -556,61 +538,58 @@
       local.set $t0
     end
     block
-      i64.const 9223372036854775807
-      i32.const 127
-      i64.extend_i32_s
-      i64.gt_u
-      local.set $upper
-      local.get $t0
-      if
-        local.get $upper
+      block
+        i64.const 9223372036854775807
+        i32.const 127
+        i64.extend_i32_s
+        i64.gt_u
+        local.set $upper
+        local.get $t0
         if
-          local.get $value
-          i32.const -128
-          i64.extend_i32_s
-          i64.lt_s
+          local.get $upper
           if
+            local.get $value
+            i32.const -128
+            i64.extend_i32_s
+            i64.lt_s
+            if
+            else
+              local.get $value
+              i32.const 127
+              i64.extend_i32_s
+              i64.le_s
+              br_if 3
+            end
             i32.const 1
-            local.set $upper
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i32.const -128
+            i64.extend_i32_s
+            i64.lt_s
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 4
+            end
+          end
+        else
+          local.get $upper
+          if
             local.get $value
             i32.const 127
             i64.extend_i32_s
             i64.gt_s
-            local.set $upper
-          end
-          local.get $upper
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i32.const -128
-          i64.extend_i32_s
-          i64.lt_s
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            br 3
-          end
-        end
-      else
-        local.get $upper
-        if
-          local.get $value
-          i32.const 127
-          i64.extend_i32_s
-          i64.gt_s
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 4
+            end
           end
         end
       end
@@ -647,61 +626,58 @@
       local.set $t0
     end
     block
-      i64.const -1
-      i32.const -1
-      i64.extend_i32_u
-      i64.gt_u
-      local.set $upper
-      local.get $t0
-      if
-        local.get $upper
+      block
+        i64.const -1
+        i32.const -1
+        i64.extend_i32_u
+        i64.gt_u
+        local.set $upper
+        local.get $t0
         if
-          local.get $value
-          i32.const 0
-          i64.extend_i32_u
-          i64.lt_u
+          local.get $upper
           if
+            local.get $value
+            i32.const 0
+            i64.extend_i32_u
+            i64.lt_u
+            if
+            else
+              local.get $value
+              i32.const -1
+              i64.extend_i32_u
+              i64.le_u
+              br_if 3
+            end
             i32.const 1
-            local.set $upper
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i32.const 0
+            i64.extend_i32_u
+            i64.lt_u
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 4
+            end
+          end
+        else
+          local.get $upper
+          if
             local.get $value
             i32.const -1
             i64.extend_i32_u
             i64.gt_u
-            local.set $upper
-          end
-          local.get $upper
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i32.const 0
-          i64.extend_i32_u
-          i64.lt_u
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            br 3
-          end
-        end
-      else
-        local.get $upper
-        if
-          local.get $value
-          i32.const -1
-          i64.extend_i32_u
-          i64.gt_u
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 4
+            end
           end
         end
       end
@@ -737,61 +713,58 @@
       local.set $t0
     end
     block
-      i64.const 9223372036854775807
-      i32.const 2147483647
-      i64.extend_i32_s
-      i64.gt_u
-      local.set $t1
-      local.get $t0
-      if
-        local.get $t1
+      block
+        i64.const 9223372036854775807
+        i32.const 2147483647
+        i64.extend_i32_s
+        i64.gt_u
+        local.set $t1
+        local.get $t0
         if
-          local.get $value
-          i32.const -2147483648
-          i64.extend_i32_s
-          i64.lt_s
+          local.get $t1
           if
+            local.get $value
+            i32.const -2147483648
+            i64.extend_i32_s
+            i64.lt_s
+            if
+            else
+              local.get $value
+              i32.const 2147483647
+              i64.extend_i32_s
+              i64.le_s
+              br_if 3
+            end
             i32.const 1
-            local.set $t1
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i32.const -2147483648
+            i64.extend_i32_s
+            i64.lt_s
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t2
+              br 4
+            end
+          end
+        else
+          local.get $t1
+          if
             local.get $value
             i32.const 2147483647
             i64.extend_i32_s
             i64.gt_s
-            local.set $t1
-          end
-          local.get $t1
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i32.const -2147483648
-          i64.extend_i32_s
-          i64.lt_s
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t2
-            br 3
-          end
-        end
-      else
-        local.get $t1
-        if
-          local.get $value
-          i32.const 2147483647
-          i64.extend_i32_s
-          i64.gt_s
-          if
-            i32.const 1
-            local.set $t0
-            i32.const 0
-            local.set $t2
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i32.const 0
+              local.set $t2
+              br 4
+            end
           end
         end
       end
@@ -826,56 +799,53 @@
       local.set $t0
     end
     block
-      i64.const -1
-      i64.const 9223372036854775807
-      i64.gt_u
-      local.set $upper
-      local.get $t0
-      if
-        local.get $upper
+      block
+        i64.const -1
+        i64.const 9223372036854775807
+        i64.gt_u
+        local.set $upper
+        local.get $t0
         if
-          local.get $value
-          i64.const -9223372036854775808
-          i64.lt_u
+          local.get $upper
           if
+            local.get $value
+            i64.const -9223372036854775808
+            i64.lt_u
+            if
+            else
+              local.get $value
+              i64.const 9223372036854775807
+              i64.le_u
+              br_if 3
+            end
             i32.const 1
-            local.set $upper
+            local.set $t0
+            br 3
           else
+            local.get $value
+            i64.const -9223372036854775808
+            i64.lt_u
+            if
+              i32.const 1
+              local.set $t0
+              i64.const 0
+              local.set $t1
+              br 4
+            end
+          end
+        else
+          local.get $upper
+          if
             local.get $value
             i64.const 9223372036854775807
             i64.gt_u
-            local.set $upper
-          end
-          local.get $upper
-          if
-            i32.const 1
-            local.set $t0
-            br 3
-          end
-        else
-          local.get $value
-          i64.const -9223372036854775808
-          i64.lt_u
-          if
-            i32.const 1
-            local.set $t0
-            i64.const 0
-            local.set $t1
-            br 3
-          end
-        end
-      else
-        local.get $upper
-        if
-          local.get $value
-          i64.const 9223372036854775807
-          i64.gt_u
-          if
-            i32.const 1
-            local.set $t0
-            i64.const 0
-            local.set $t1
-            br 3
+            if
+              i32.const 1
+              local.set $t0
+              i64.const 0
+              local.set $t1
+              br 4
+            end
           end
         end
       end
@@ -910,29 +880,30 @@
     local.get $t0
     local.get $t1
   )
-  (func $narrow (param $value i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $narrow (param $value i64) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 8 |     i8::try_from(value)
-    local.get $value
-    i64.const -128
-    i64.lt_s
-    if (result i32)
-      i32.const 1
-    else
+    block
       local.get $value
-      i64.const 127
-      i64.gt_s
-    end
-    if
+      i64.const -128
+      i64.lt_s
+      if
+      else
+        local.get $value
+        i64.const 127
+        i64.le_s
+        if
+          local.get $value
+          i32.wrap_i64
+          i32.extend8_s
+          local.set $t0
+          br 2
+        end
+      end
       i32.const 1
-      local.set $t0
-    else
-      local.get $value
-      i32.wrap_i64
-      i32.extend8_s
       local.set $t1
     end
-    local.get $t0
     local.get $t1
+    local.get $t0
   )
   (func $target_width (param $value i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 17 |     usize::try_from(value)
@@ -965,27 +936,28 @@
     local.get $t0
     local.get $t1
   )
-  (func $through_bound (param $value i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $through_bound (param $value i64) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 23 |     generic::[i64, i32](value)
-    local.get $value
-    i64.const -2147483648
-    i64.lt_s
-    if (result i32)
-      i32.const 1
-    else
+    block
       local.get $value
-      i64.const 2147483647
-      i64.gt_s
-    end
-    if
+      i64.const -2147483648
+      i64.lt_s
+      if
+      else
+        local.get $value
+        i64.const 2147483647
+        i64.le_s
+        if
+          local.get $value
+          i32.wrap_i64
+          local.set $t0
+          br 2
+        end
+      end
       i32.const 1
-      local.set $t0
-    else
-      local.get $value
-      i32.wrap_i64
       local.set $t1
     end
-    local.get $t0
     local.get $t1
+    local.get $t0
   )
 )

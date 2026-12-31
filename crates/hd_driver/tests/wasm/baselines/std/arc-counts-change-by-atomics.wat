@@ -13,32 +13,31 @@
     i32.load $heap
     local.tee $t1
     i32.eqz
-    if (result i32)
-      i32.const 1
+    if
     else
       local.get $t1
       i32.const 1
       i32.atomic.rmw.sub
       i32.const 1
-      i32.ne
-    end
-    if
-      return
-    end
-    atomic.fence
-    local.get $t0
-    i32.load $heap
-    local.tee $t0
-    i32.const 4
-    i32.add
-    i32.const 1
-    i32.atomic.rmw.sub
-    i32.const 1
-    i32.eq
-    if
-      atomic.fence
-      local.get $t0
-      call $free_block
+      i32.eq
+      if
+        atomic.fence
+        local.get $t0
+        i32.load $heap
+        local.tee $t0
+        i32.const 4
+        i32.add
+        i32.const 1
+        i32.atomic.rmw.sub
+        i32.const 1
+        i32.eq
+        if
+          atomic.fence
+          local.get $t0
+          call $free_block
+        end
+        return
+      end
     end
   )
   (func $clone_count (param $arc i32) (result i32) (local $t0 i32)

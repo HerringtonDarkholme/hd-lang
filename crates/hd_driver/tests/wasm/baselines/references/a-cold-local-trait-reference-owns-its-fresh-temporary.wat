@@ -7,25 +7,28 @@
       block
         block
           block
-            ;; ...
-            if
+            block
               ;; ...
               if
                 ;; ...
-              else
-                ;; ...
+                if
+                  ;; ...
+                else
+                  ;; ...
     ;; 36 |     let base: &dyn Base = child
+                end
               end
+              local.get $t0
+              i32.load $heap offset=4
+              local.set $t1
+              local.get $t2
+              local.get $t3
+              i32.store $heap offset=16
+              local.get $t2
+              local.get $t1
+              i32.store $heap offset=20
+              ;; ...
             end
-            local.get $t0
-            i32.load $heap offset=4
-            local.set $t1
-            local.get $t2
-            local.get $t3
-            i32.store $heap offset=16
-            local.get $t2
-            local.get $t1
-            i32.store $heap offset=20
             ;; ...
           end
           ;; ...

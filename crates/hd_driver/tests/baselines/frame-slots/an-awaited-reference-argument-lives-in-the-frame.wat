@@ -13,201 +13,207 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $caller'1 (param $frame i32) (param $n i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t4 i32) (local $t6 i32) (local $repeated.1'1 i32) (local $run.0 i32) (local $run.1 i32) (local $repeated.1'2 i32) (local $repeated.0 i32) (local $t3 i32) (local $t5 i32) (local $t1 i32)
+  (func $caller'1 (param $frame i32) (param $n i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $repeated.0'2 i32) (local $run.1 i32) (local $repeated.1 i32) (local $repeated.0'1 i32) (local $t4 i32) (local $t7 i32) (local $t1 i32) (local $t2 i32)
     ;; 16 |     let text = "x".repeat(n)
     block
       block
         block
           block
-            local.get $frame
-            local.set $t0
-            local.get $frame
-            if
-              local.get $t0
-              i32.const 24
-              i32.add
-              local.set $t1
+            block
               local.get $frame
-              i32.load $heap offset=12
-              local.tee $repeated.1'1
-              i32.const 128
-              i32.and
+              local.set $t0
+              local.get $frame
+              if
+                local.get $t0
+                i32.const 24
+                i32.add
+                local.set $t1
+                local.get $frame
+                i32.load $heap offset=12
+                local.tee $t2
+                i32.const 128
+                i32.and
+                local.set $t3
+                local.get $frame
+                local.get $t2
+                i32.const 128
+                i32.or
+                i32.store $heap offset=12
+                local.get $frame
+                i32.load $heap offset=8
+                if
+                  local.get $t0
+                  i32.load $heap offset=12
+                  i32.const 8
+                  i32.and
+                  br_if 3
+    ;; 17 |     size!(&text)
+                  local.get $t0
+                  i32.load $heap offset=16
+                  local.tee $t4
+                  i32.const 0
+                  i32.const 0
+                  i32.const 0
+                  call $size
+                  local.set $t2
+                  local.set $repeated.0'1
+                  local.get $t2
+                  local.set $repeated.0'2
+                  local.get $t2
+                  br_if 2
+                  br 5
+    ;; 16 |     let text = "x".repeat(n)
+                end
+              else
+                call $rt:frame
+                local.tee $t0
+                i32.const 1
+                local.set $t5
+                i32.const 128
+                i32.store $heap offset=12
+                local.get $t0
+                i32.const 24
+                i32.add
+                local.set $t1
+              end
+              local.get $t1
               local.set $t2
               local.get $frame
-              local.get $repeated.1'1
-              i32.const 128
-              i32.or
-              i32.store $heap offset=12
-              local.get $frame
-              i32.load $heap offset=8
               if
-                local.get $t0
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                br_if 3
-    ;; 17 |     size!(&text)
-                local.get $t0
-                i32.load $heap offset=16
-                local.tee $t3
-                i32.const 0
-                i32.const 0
-                i32.const 0
-                call $size
-                local.set $repeated.1'1
-                local.set $repeated.0
-                br 2
-    ;; 16 |     let text = "x".repeat(n)
+                local.get $frame
+                i32.load $heap offset=24
+                local.set $n
+                local.get $frame
+                i32.load $heap offset=28
+                local.set $provider0
+                local.get $frame
+                i32.load $heap offset=32
+                local.set $provider0.vtable
               end
-            else
-              call $rt:frame
-              local.tee $t0
-              i32.const 1
-              local.set $t4
-              i32.const 128
-              i32.store $heap offset=12
-              local.get $t0
-              i32.const 24
-              i32.add
-              local.set $t1
-            end
-            local.get $t1
-            local.set $repeated.1'1
-            local.get $frame
-            if
-              local.get $frame
-              i32.load $heap offset=24
-              local.set $n
-              local.get $frame
-              i32.load $heap offset=28
-              local.set $provider0
-              local.get $frame
-              i32.load $heap offset=32
-              local.set $provider0.vtable
-            end
-            local.get $repeated.1'1
-            i32.const 0
-            i32.store $heap offset=32
-            local.get $repeated.1'1
-            local.get $n
-            i32.store $heap
-            local.get $repeated.1'1
-            local.get $provider0
-            i32.store $heap offset=4
-            local.get $repeated.1'1
-            local.get $provider0.vtable
-            i32.store $heap offset=8
-            i32.const 16 ;; &""
-            local.set $frame
-            i32.const 512 ;; &"x"
-            local.set $run.0
-            i32.const 1
-            local.set $run.1
-            loop
+              local.get $t2
+              i32.const 0
+              i32.store $heap offset=32
+              local.get $t2
               local.get $n
-              if
+              i32.store $heap
+              local.get $t2
+              local.get $provider0
+              i32.store $heap offset=4
+              local.get $t2
+              local.get $provider0.vtable
+              i32.store $heap offset=8
+              i32.const 16 ;; &""
+              local.set $repeated.0'1
+              i32.const 512 ;; &"x"
+              local.set $frame
+              i32.const 1
+              local.set $run.1
+              loop
                 local.get $n
-                i32.const 1
-                i32.and
-                i32.const 1
-                i32.eq
                 if
+                  local.get $n
+                  i32.const 1
+                  i32.and
+                  i32.const 1
+                  i32.eq
+                  if
+                    local.get $repeated.0'1
+                    local.get $repeated.1
+                    local.get $frame
+                    local.get $run.1
+                    call $str_append
+                    local.set $repeated.0'2
+                    local.set $repeated.0'1
+                    local.get $repeated.0'2
+                    local.set $repeated.1
+                  end
+                  local.get $n
+                  i32.const 1
+                  i32.shr_u
+                  local.tee $n
+                  i32.const 0
+                  i32.le_u
+                  br_if 1
                   local.get $frame
-                  local.get $repeated.1'2
-                  local.get $run.0
+                  local.get $run.1
+                  local.get $frame
                   local.get $run.1
                   call $str_append
-                  local.set $repeated.0
+                  local.set $repeated.0'2
                   local.set $frame
-                  local.get $repeated.0
-                  local.set $repeated.1'2
+                  local.get $repeated.0'2
+                  local.set $run.1
+                  br 1
                 end
-                local.get $n
-                i32.const 1
-                i32.shr_u
-                local.tee $n
-                i32.const 0
-                i32.le_u
-                br_if 1
-                local.get $run.0
-                local.get $run.1
-                local.get $run.0
-                local.get $run.1
-                call $str_append
-                local.set $repeated.0
-                local.set $run.0
-                local.get $repeated.0
-                local.set $run.1
-                br 1
               end
-            end
-            local.get $run.0
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $run.0
-              call $rt:release_ref
-            end
-            local.get $repeated.1'1
-            i64.const 0
-            i64.store $heap offset=16
-            local.get $repeated.1'1
-            i32.const 1
-            i32.store $heap offset=32
-            local.get $repeated.1'1
-            local.get $frame
-            i32.store $heap offset=24
-            local.get $repeated.1'1
-            local.get $repeated.1'2
-            i32.store $heap offset=28
+              local.get $frame
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $frame
+                call $rt:release_ref
+              end
+              local.get $t2
+              i64.const 0
+              i64.store $heap offset=16
+              local.get $t2
+              i32.const 1
+              i32.store $heap offset=32
+              local.get $t2
+              local.get $repeated.0'1
+              i32.store $heap offset=24
+              local.get $t2
+              local.get $repeated.1
+              i32.store $heap offset=28
     ;; 17 |     size!(&text)
-            i32.const 0
-            local.get $repeated.1'1
-            i32.const 24
-            i32.add
-            local.get $provider0
-            local.get $provider0.vtable
-            call $size
-            local.set $repeated.1'1
-            local.set $repeated.0
-          end
-          local.get $repeated.1'1
-          if
-            local.get $repeated.1'1
+              i32.const 0
+              local.get $t2
+              i32.const 24
+              i32.add
+              local.get $provider0
+              local.get $provider0.vtable
+              call $size
+              local.set $repeated.0'2
+              local.set $repeated.0'1
+              local.get $repeated.0'2
+              i32.eqz
+              br_if 3
+            end
+            local.get $repeated.0'2
             i32.load $heap offset=12
             i32.const 8
             i32.and
             i32.const 1
-            local.set $frame
+            local.set $t4
             i32.eqz
-            br_if 2
+            br_if 1
     ;; 16 |     let text = "x".repeat(n)
-            local.get $t0
-            i32.eqz
-            if
-              call $rt:frame
-              local.tee $t0
-              i32.const 1
-              local.set $t4
-              i32.const 128
-              i32.store $heap offset=12
-            end
-            local.get $t4
-            if
+            block
+              local.get $t0
+              if
+                local.get $t5
+                i32.eqz
+                br_if 1
+              else
+                call $rt:frame
+                local.tee $t0
+                i32.const 128
+                i32.store $heap offset=12
+              end
               local.get $t1
               i32.load $heap offset=4
-              local.tee $t4
+              local.tee $t5
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $t4
+                local.get $t5
                 call $retain
               end
               i32.const 0
-              local.set $t4
+              local.set $t5
             end
             local.get $t0
-            local.get $repeated.1'1
+            local.get $repeated.0'2
             i32.store $heap offset=16
             local.get $t0
             local.get $t0
@@ -215,125 +221,123 @@
             i32.const 24
             i32.or
             i32.store $heap offset=12
+          end
     ;; 17 |     size!(&text)
+          local.get $t0
+          call $rt:cancel_child
+          local.get $t0
+          i32.load $heap offset=16
+          local.set $repeated.0'2
+          if
+            i32.const 1
+            local.set $t4
           else
-            local.get $t3
-            local.tee $repeated.1'1
+            local.get $repeated.0'2
             if
               local.get $t0
               i32.const 0
               i32.store $heap offset=16
-              local.get $repeated.1'1
+              local.get $repeated.0'2
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $repeated.1'1
+                local.get $repeated.0'2
                 call $rt:release_ref
               end
             end
-    ;; 16 |     let text = "x".repeat(n)
             local.get $t1
+            local.tee $repeated.0'2
             i32.load $heap offset=32
             if
-              local.get $t1
+              local.get $repeated.0'2
               i32.load $heap offset=24
-              local.tee $t5
+              local.tee $t4
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $t5
+                local.get $t4
                 call $rt:release_ref
               end
             end
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=32
-            local.get $repeated.0
-            local.set $t5
+            i32.const 1
+            local.set $t6
             br 3
+    ;; 16 |     let text = "x".repeat(n)
           end
         end
-    ;; 17 |     size!(&text)
-        local.get $t0
-        call $rt:cancel_child
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $repeated.1'1
-        if
-          i32.const 1
-          local.set $frame
-        else
-          local.get $repeated.1'1
+        block
+          local.get $t0
           if
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=16
-            local.get $repeated.1'1
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $repeated.1'1
-              call $rt:release_ref
-            end
+            local.get $t5
+            i32.eqz
+            br_if 1
+          else
+            call $rt:frame
+            local.tee $t0
+            i32.const 128
+            i32.store $heap offset=12
           end
           local.get $t1
-          i32.load $heap offset=32
+          i32.load $heap offset=4
+          local.tee $t5
+          global.get $heap_floor
+          i32.ge_u
           if
-            local.get $t1
-            i32.load $heap offset=24
-            local.tee $frame
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $frame
-              call $rt:release_ref
-            end
+            local.get $t5
+            call $retain
           end
-          i32.const 1
-          local.set $t6
-          br 2
-    ;; 16 |     let text = "x".repeat(n)
         end
-      end
-      local.get $t0
-      i32.eqz
-      if
-        call $rt:frame
-        local.tee $t0
-        i32.const 1
-        local.set $t4
-        i32.const 128
+        local.get $t0
+        local.get $repeated.0'2
+        i32.store $heap offset=16
+        local.get $t0
+        local.get $t4
+        i32.store $heap offset=8
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=12
+        i32.const -129
+        i32.and
+        local.get $t3
+        i32.or
         i32.store $heap offset=12
+        i32.const 0
+        local.get $t0
+        return
+    ;; 17 |     size!(&text)
       end
       local.get $t4
       if
-        local.get $t1
-        i32.load $heap offset=4
-        local.tee $t4
+        local.get $t0
+        i32.const 0
+        i32.store $heap offset=16
+        local.get $t4
         global.get $heap_floor
         i32.ge_u
         if
           local.get $t4
-          call $retain
+          call $rt:release_ref
         end
       end
-      local.get $t0
-      local.get $repeated.1'1
-      i32.store $heap offset=16
-      local.get $t0
-      local.get $frame
-      i32.store $heap offset=8
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
+      local.get $repeated.0'1
+      local.set $t7
+    ;; 16 |     let text = "x".repeat(n)
+      local.get $t1
+      i32.load $heap offset=32
+      if
+        local.get $t1
+        i32.load $heap offset=24
+        local.tee $frame
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $frame
+          call $rt:release_ref
+        end
+      end
+      local.get $t1
       i32.const 0
-      local.get $t0
-      return
+      i32.store $heap offset=32
     end
     local.get $t6
     if
@@ -354,7 +358,7 @@
       i32.load $heap offset=12
       i32.const -129
       i32.and
-      local.get $t2
+      local.get $t3
       i32.or
       i32.store $heap offset=12
       i32.const 0
@@ -363,7 +367,7 @@
     end
     local.get $t0
     if
-      local.get $t4
+      local.get $t5
       if
         local.get $t0
         i32.const 8
@@ -381,12 +385,12 @@
         i32.load $heap offset=12
         i32.const -129
         i32.and
-        local.get $t2
+        local.get $t3
         i32.or
         i32.store $heap offset=12
       end
     end
-    local.get $t5
+    local.get $t7
     i32.const 0
   )
   (func $caller.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)

@@ -95,7 +95,7 @@
       i32.const 0
     end
   )
-  (func $lookup (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $k.name.0 i32) (param $k.name.1 i32) (param $k.n i32) (result i32) (local $t1 i32) (local $found i32) (local $t3 i32) (local $t4 i32) (local $g i32) (local $at i32) (local $entry i32) (local $t0 i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $v i64) (local $t2 i32)
+  (func $lookup (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $k.name.0 i32) (param $k.name.1 i32) (param $k.n i32) (result i32) (local $t1 i32) (local $found i32) (local $t5 i32) (local $t6 i32) (local $g i32) (local $at i32) (local $entry i32) (local $t0 i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $t2 i64) (local $t3 i64) (local $t4 i32)
     ;; 21 |     match m.get(&k):
     global.get $stack
     global.get $stack_limit
@@ -193,7 +193,7 @@
           local.get $self.low
           i64.const 4294967295
           i64.and
-          local.set $ly
+          local.set $t2
           local.get $self.accumulator
           i64.const 32
           i64.shr_u
@@ -202,24 +202,24 @@
           i64.const 32
           i64.shr_u
           local.set $self.low
-          local.get $ly
+          local.get $t2
           i64.mul
           local.get $self.high
           local.get $self.low
           i64.mul
           i64.xor
-          local.set $v
+          local.set $t3
           local.get $self.accumulator
           local.get $self.low
           i64.mul
           local.get $self.high
-          local.get $ly
+          local.get $t2
           i64.mul
           i64.xor
-          local.get $v
+          local.get $t3
           i64.const 32
           i64.shr_u
-          local.get $v
+          local.get $t3
           i64.const 32
           i64.shl
           i64.or
@@ -252,10 +252,10 @@
               local.tee $self.low
               local.get $self.accumulator
               i64.xor
-              local.tee $v
+              local.tee $t3
               i64.const 72340172838076673
               i64.sub
-              local.get $v
+              local.get $t3
               i64.const -1
               i64.xor
               i64.and
@@ -265,13 +265,13 @@
               local.get $at
               i32.const 8
               i32.add
-              local.set $t2
+              local.set $t4
               loop
                 local.get $self.high
                 i64.const 0
                 i64.ne
                 if
-                  local.get $t2
+                  local.get $t4
                   local.get $self.high
                   i64.ctz
                   i32.wrap_i64
@@ -334,17 +334,17 @@
             end
           end
           i32.const 1
-          local.set $t3
+          local.set $t5
           local.get $entry
-          local.set $t4
+          local.set $t6
           br 2
         end
       end
     end
-    local.get $t3
+    local.get $t5
     if (result i32)
       local.get $m.slots.ptr
-      local.get $t4
+      local.get $t6
       i32.const 24
       i32.mul
       i32.add
@@ -395,7 +395,7 @@
     i32.add
     global.set $stack
   )
-  (func $tuple_key (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $s.0 i32) (param $s.1 i32) (result i32) (local $found i32) (local $t2 i32) (local $t3 i32) (local $hash i32) (local $g i32) (local $at i32) (local $entry i32) (local $t4 i32) (local $t0 i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $v i64) (local $t1 i32)
+  (func $tuple_key (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (param $s.0 i32) (param $s.1 i32) (result i32) (local $found i32) (local $t4 i32) (local $t5 i32) (local $hash i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t0 i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $t1 i64) (local $t2 i64) (local $t3 i32)
     ;; 26 |     m.get(&(s, 1)).copied().unwrap_or(0)
     global.get $stack
     global.get $stack_limit
@@ -491,7 +491,7 @@
           local.get $self.low
           i64.const 4294967295
           i64.and
-          local.set $ly
+          local.set $t1
           local.get $self.accumulator
           i64.const 32
           i64.shr_u
@@ -500,24 +500,24 @@
           i64.const 32
           i64.shr_u
           local.set $self.low
-          local.get $ly
+          local.get $t1
           i64.mul
           local.get $self.high
           local.get $self.low
           i64.mul
           i64.xor
-          local.set $v
+          local.set $t2
           local.get $self.accumulator
           local.get $self.low
           i64.mul
           local.get $self.high
-          local.get $ly
+          local.get $t1
           i64.mul
           i64.xor
-          local.get $v
+          local.get $t2
           i64.const 32
           i64.shr_u
-          local.get $v
+          local.get $t2
           i64.const 32
           i64.shl
           i64.or
@@ -550,10 +550,10 @@
               local.tee $self.low
               local.get $self.accumulator
               i64.xor
-              local.tee $v
+              local.tee $t2
               i64.const 72340172838076673
               i64.sub
-              local.get $v
+              local.get $t2
               i64.const -1
               i64.xor
               i64.and
@@ -563,13 +563,13 @@
               local.get $at
               i32.const 8
               i32.add
-              local.set $t1
+              local.set $t3
               loop
                 local.get $self.high
                 i64.const 0
                 i64.ne
                 if
-                  local.get $t1
+                  local.get $t3
                   local.get $self.high
                   i64.ctz
                   i32.wrap_i64
@@ -632,17 +632,17 @@
             end
           end
           i32.const 1
-          local.set $t2
+          local.set $t4
           local.get $entry
-          local.set $t3
+          local.set $t5
           br 2
         end
       end
     end
-    local.get $t2
+    local.get $t4
     if (result i32)
       local.get $m.slots.ptr
-      local.get $t3
+      local.get $t5
       i32.const 20
       i32.mul
       i32.add
@@ -664,12 +664,12 @@
       local.get $s.0
       i32.load $heap
       i32.const 1
-      local.set $t4
+      local.set $t6
     else
       i32.const 0
     end
     local.set $s.0
-    local.get $t4
+    local.get $t6
     if (result i32)
       local.get $s.0
     else

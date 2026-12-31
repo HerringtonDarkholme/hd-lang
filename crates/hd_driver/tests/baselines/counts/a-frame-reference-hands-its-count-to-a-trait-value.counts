@@ -20,9 +20,9 @@ pub fn main!() -> void $ Console + Clock:
 > app/main/main
 >   retain counted reference (stored)
 >   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 >   release string (last use)
->   retain counted reference (stored)
->   retain counted reference (stored)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -35,9 +35,9 @@ pub fn main!() -> void $ Console + Clock:
 >   release app.main.Meter (last use)
         sleep!(ms(1))
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release app.main.Meter (cancelled)
 >   release *mut app.main.Counter (last use)
+>   release counted reference (last use)
         $.use(Meter).record()
     println("${counter.n}")
 >   release *mut app.main.Counter (last use)

@@ -265,16 +265,17 @@
       local.get $t14
       i32.load $heap
       local.set $t13
-      loop
-        local.get $t17
-        local.get $t16
-        i32.lt_u
-        if
-          local.get $t0
-          i32.load $heap offset=16
-          i32.const 64
+      block
+        loop
+          local.get $t17
+          local.get $t16
           i32.lt_u
           if
+            local.get $t0
+            i32.load $heap offset=16
+            i32.const 64
+            i32.ge_u
+            br_if 2
             local.get $t13
             local.get $t17
             i32.add
@@ -308,7 +309,7 @@
             i32.const 1
             i32.add
             local.set $t17
-            br 2
+            br 1
           end
         end
       end

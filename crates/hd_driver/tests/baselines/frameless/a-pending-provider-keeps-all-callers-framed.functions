@@ -485,7 +485,6 @@ rt:panic#1
 rt:frame#1
 rt:release_ref
 rt:cancel_child
-rt:free_frame
 rt:panic#2
 rt:cancel_enter
 rt:cancel_check

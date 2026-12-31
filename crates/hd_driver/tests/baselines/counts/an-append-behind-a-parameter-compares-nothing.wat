@@ -23,85 +23,83 @@
     local.get $start
     local.get $stop
     i32.gt_u
-    if (result i32)
-      i32.const 1
+    if
     else
       local.get $stop
       local.get $size
-      i32.gt_u
-    end
-    if
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    block (result i32)
-      local.get $start
+      i32.le_u
       if
-        local.get $start
-        local.get $size
-        i32.lt_u
-        if
-          local.get $self.0
-          local.get $start
-          i32.add
-          i32.load8_u $heap
-          i32.const 192
-          i32.and
-          i32.const 128
-          i32.eq
-          if
-            i32.const 1
-    ;; (no span)
-            br 3
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $size
+              i32.lt_u
+              if
+                local.get $self.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                i32.const 192
+                i32.and
+                i32.const 128
+                i32.ne
+                br_if 2
+                br 3
+              end
+            end
+          end
+          block
+            local.get $stop
+            local.get $size
+            i32.lt_u
+            if
+              local.get $self.0
+              local.get $stop
+              i32.add
+              i32.load8_u $heap
+              i32.const 192
+              i32.and
+              i32.const 128
+              i32.eq
+              br_if 1
+            end
+            local.get $page
+            local.get $t0
+            local.get $t1
+            local.get $self.0
+            local.get $start
+            i32.add
+            i32.const 16
+            local.get $start
+            local.get $stop
+            i32.ne
+            select
+            local.get $stop
+            local.get $start
+            i32.sub
+            call $str_append
+            local.set $start
+            i32.store $heap offset=8
+            local.get $page
+            local.get $start
+            i32.store $heap offset=12
+    ;; 16 |     page.from = stop
+            local.get $page
+            local.get $stop
+            i32.store $heap offset=16
     ;; 15 |     page.text += page.input.slice(page.from, stop)
+            return
           end
         end
-      end
-      local.get $stop
-      local.get $size
-      i32.lt_u
-      if (result i32)
-        local.get $self.0
-        local.get $stop
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-      else
         i32.const 0
+        call_indirect $table0 
+        unreachable
       end
     end
-    if
-      i32.const 1
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $page
-    local.get $t0
-    local.get $t1
-    local.get $self.0
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $stop
-    i32.ne
-    select
-    local.get $stop
-    local.get $start
-    i32.sub
-    call $str_append
-    local.set $start
-    i32.store $heap offset=8
-    local.get $page
-    local.get $start
-    i32.store $heap offset=12
-    ;; 16 |     page.from = stop
-    local.get $page
-    local.get $stop
-    i32.store $heap offset=16
+    i32.const 1
+    call_indirect $table0 
+    unreachable
   )
 )

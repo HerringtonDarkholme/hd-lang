@@ -42,6 +42,7 @@ use pkg.low.suspend
 use pkg.low.suspend.Machine
 use pkg.low.tag_map
 use pkg.low.tail
+use pkg.low.thread
 use pkg.low.text
 use pkg.low.variant
 use pkg.low.vector
@@ -470,7 +471,9 @@ pub fn lower(
     l.start()?
     l.work_on(b.sub_root[usize(shape.sub)])?
     l.ways_out()?
-    l.finish()
+    let mut f = l.finish()?
+    thread.run(&mut f)
+    .Ok(f)
 
 # Whether an instruction of tag `t` gives what one of its blocks does.
 fn gives_from_blocks(t: u8) -> bool:

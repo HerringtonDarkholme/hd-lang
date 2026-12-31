@@ -4,58 +4,49 @@
   (func $"impl Counter for Fixed.count" (param $frame i32) (param $self i32) (param $n'1 i64) (result i32 i32 i64 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $n'2 i64) (local $t1 i64)
     ;; ...
     block
-      block
-        block
-          ;; ...
-          if
-            ;; ...
-          else
-            ;; ...
-            if
-              ;; ...
+      ;; ...
+      if
+        ;; ...
     ;; 32 |         match checked(n)?:
-            end
-            local.get $t0
-            i64.load $heap offset=8
-            local.tee $n'1
-            local.set $n'2
-            local.get $n'1
-            i64.const 0
-            i64.lt_s
-            br_if 3
-            local.get $n'2
-            local.set $t1
-            local.get $n'2
+      end
+      local.get $t0
+      i64.load $heap offset=8
+      local.tee $n'1
+      local.set $n'2
+      local.get $n'1
+      i64.const 0
+      i64.lt_s
+      if
+      else
+        local.get $n'2
     ;; 33 |             7 => return .Ok(self.base)
-            i64.const 7
-            i64.eq
-            if
-              local.get $t0
-              i32.load $heap
-              i64.load $heap
-              local.tee $t1
-              i32.const 3
-              local.set $t2
-              i32.wrap_i64
-              i32.const 255
-              i32.and
-              local.set $t3
-              br 4
+        i64.const 7
+        i64.eq
+        if (result i64)
+          local.get $t0
+          i32.load $heap
+          i64.load $heap
+          local.tee $t1
+          i32.const 3
+          local.set $t2
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          local.set $t3
+          local.get $t1
     ;; 32 |         match checked(n)?:
-            else
-              local.get $t1
-              local.get $t0
-              i32.const 0
-              i32.store $heap
-              ;; ...
-              i32.const 1
-              ;; ...
-            end
-          end
+        else
+          local.get $n'2
+          local.get $t0
+          i32.const 0
+          i32.store $heap
+          ;; ...
+          i32.const 1
+          ;; ...
+          local.get $n'2
         end
         ;; ...
       end
-      ;; ...
     end
     ;; ...
   )

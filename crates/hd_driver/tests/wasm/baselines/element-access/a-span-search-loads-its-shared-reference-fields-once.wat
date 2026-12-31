@@ -183,34 +183,34 @@
                       i32.add
                       local.set $t11
                     end
-                    loop
-                      local.get $t11
-                      local.get $t2
-                      i32.lt_u
-                      if
+                    block
+                      loop
                         local.get $t11
-                        local.get $t0
-                        i32.load $heap offset=8
-                        i32.ge_u
+                        local.get $t2
+                        i32.lt_u
                         if
-                          call $rt:panic
-                          unreachable
-                        end
-                        local.get $t0
-                        i32.load $heap
-                        local.get $t11
-                        i32.add
-                        i32.load8_u $heap
-                        local.get $t8
-                        i32.load8_u $heap
-                        i32.eq
-                        i32.eqz
-                        if
+                          local.get $t11
+                          local.get $t0
+                          i32.load $heap offset=8
+                          i32.ge_u
+                          if
+                            call $rt:panic
+                            unreachable
+                          end
+                          local.get $t0
+                          i32.load $heap
+                          local.get $t11
+                          i32.add
+                          i32.load8_u $heap
+                          local.get $t8
+                          i32.load8_u $heap
+                          i32.eq
+                          br_if 2
                           local.get $t11
                           i32.const 1
                           i32.add
                           local.set $t11
-                          br 2
+                          br 1
                         end
                       end
                     end

@@ -22,8 +22,8 @@ fn pause!() -> string $ Clock:
 > app/main/pause
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/pause
 >   release string (cancelled)
 > app/main/pause
@@ -35,11 +35,11 @@ fn holds!() -> usize $ Clock:
 > app/main/holds
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release string (last use)
->   release string (last use)
->   release counted reference (last use)
 >   release string (cancelled)
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
 > app/main/holds
 >   retain counted reference (stored)
 

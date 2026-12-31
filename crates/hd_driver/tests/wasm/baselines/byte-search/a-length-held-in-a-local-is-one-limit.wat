@@ -9,27 +9,28 @@
     i32.add
     local.set $start
     ;; 14 |     while end < size && text[end] & 192 == 128:
-    loop
-      local.get $start
-      local.get $text.1
-      i32.lt_u
-      if
-        local.get $text.0
+    block
+      loop
         local.get $start
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
+        local.get $text.1
+        i32.lt_u
         if
+          local.get $text.0
+          local.get $start
+          i32.add
+          i32.load8_u $heap
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.ne
+          br_if 2
     ;; 15 |         end += 1
           local.get $start
           i32.const 1
           i32.add
           local.set $start
     ;; 14 |     while end < size && text[end] & 192 == 128:
-          br 2
+          br 1
         end
       end
     ;; 12 |     let end = start + 1
@@ -46,27 +47,28 @@
     local.get $text.1
     local.set $size
     ;; 27 |     while end < size && text[end] & 192 == 128:
-    loop
-      local.get $start
-      local.get $size
-      i32.lt_u
-      if
-        local.get $text.1
+    block
+      loop
         local.get $start
-        i32.le_u
+        local.get $size
+        i32.lt_u
         if
-          call $rt:panic
-          unreachable
-        end
-        local.get $text.0
-        local.get $start
-        i32.add
-        i32.load8_u $heap
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        if
+          local.get $text.1
+          local.get $start
+          i32.le_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $text.0
+          local.get $start
+          i32.add
+          i32.load8_u $heap
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.ne
+          br_if 2
     ;; 28 |         end += 1
           local.get $start
           i32.const 1
@@ -75,12 +77,12 @@
     ;; 29 |         if end == 8:
           i32.const 8
           i32.ne
-          br_if 2
+          br_if 1
     ;; 30 |             size = cut
           local.get $cut
           local.set $size
     ;; 29 |         if end == 8:
-          br 2
+          br 1
     ;; 27 |     while end < size && text[end] & 192 == 128:
         end
       end

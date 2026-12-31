@@ -1164,19 +1164,20 @@
     local.get $to
     i32.load $heap offset=8
     local.set $t1
-    loop
-      local.get $t0
-      local.get $a
-      i32.sub
-      i32.const 16
-      i32.ge_u
-      if
-        local.get $t1
-        local.get $b
+    block
+      loop
+        local.get $t0
+        local.get $a
         i32.sub
         i32.const 16
         i32.ge_u
         if
+          local.get $t1
+          local.get $b
+          i32.sub
+          i32.const 16
+          i32.lt_u
+          br_if 2
     ;; 33 |         Simd::[u8, 16]::load(from, a).store(to, b)
           local.get $to
           i32.load $heap
@@ -1199,7 +1200,7 @@
           i32.add
           local.set $b
     ;; 32 |     while from.len() - a >= 16 && to.len() - b >= 16:
-          br 2
+          br 1
         end
       end
     ;; 31 |     let (a, b) = (0usize, 0usize)

@@ -229,19 +229,21 @@
       if
         i32.const 1
         local.set $file.1
-        local.get $t1
-        i32.eqz
-        if
-          call $rt:frame
-          local.set $t1
-          i32.const 1
-          local.set $t5
+        block
           local.get $t1
-          i32.const 128
-          i32.store $heap offset=12
-        end
-        local.get $t5
-        if
+          if
+            local.get $t5
+            i32.eqz
+            br_if 1
+          else
+            call $rt:frame
+            local.set $t1
+            i32.const 1
+            local.set $t5
+            local.get $t1
+            i32.const 128
+            i32.store $heap offset=12
+          end
           i32.const 0
           local.set $t5
         end

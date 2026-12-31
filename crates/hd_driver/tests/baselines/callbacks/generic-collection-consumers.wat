@@ -50,37 +50,37 @@
         local.set $t4
         local.get $t2
         local.set $t5
-        loop
-          local.get $t5
-          local.get $t1
-          i32.gt_u
-          if
-            local.get $t4
-            i32.load $heap
-            local.tee $t6
-            local.get $t0
+        block
+          loop
             local.get $t5
-            i32.const 1
-            i32.sub
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.tee $t7
-            i32.gt_s
-            i32.const 1
-            i32.add
-            local.get $t6
-            local.get $t7
-            i32.lt_s
-            i32.sub
-            i32.eqz
+            local.get $t1
+            i32.gt_u
             if
+              local.get $t4
+              i32.load $heap
+              local.tee $t6
+              local.get $t0
+              local.get $t5
+              i32.const 1
+              i32.sub
+              i32.const 4
+              i32.mul
+              i32.add
+              i32.load $heap
+              local.tee $t7
+              i32.gt_s
+              i32.const 1
+              i32.add
+              local.get $t6
+              local.get $t7
+              i32.lt_s
+              i32.sub
+              br_if 2
               local.get $t5
               i32.const 1
               i32.sub
               local.set $t5
-              br 2
+              br 1
             end
           end
         end

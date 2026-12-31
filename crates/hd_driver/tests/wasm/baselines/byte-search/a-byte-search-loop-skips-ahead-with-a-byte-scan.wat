@@ -63,25 +63,26 @@
         local.set $from
       end
     end
-    loop
-      local.get $from
-      local.get $s.1
-      i32.lt_u
-      if
-        local.get $s.0
+    block
+      loop
         local.get $from
-        i32.add
-        i32.load8_u $heap
-        i32.const 58
-        i32.ne
+        local.get $s.1
+        i32.lt_u
         if
+          local.get $s.0
+          local.get $from
+          i32.add
+          i32.load8_u $heap
+          i32.const 58
+          i32.eq
+          br_if 2
     ;; 27 |         i += 1
           local.get $from
           i32.const 1
           i32.add
           local.set $from
     ;; 26 |     while i < s.len() && s[i] != 58:
-          br 2
+          br 1
         end
       end
     ;; 25 |     let i = from
@@ -427,25 +428,26 @@
         end
       end
     end
-    loop
-      local.get $i
-      local.get $t3
-      i32.lt_u
-      if
-        local.get $t2
+    block
+      loop
         local.get $i
-        i32.add
-        i32.load8_u $heap
-        i32.const 10
-        i32.ne
+        local.get $t3
+        i32.lt_u
         if
+          local.get $t2
+          local.get $i
+          i32.add
+          i32.load8_u $heap
+          i32.const 10
+          i32.eq
+          br_if 2
     ;; 12 |         i += 1
           local.get $i
           i32.const 1
           i32.add
           local.set $i
     ;; 11 |     while i < n && xs[i] != 10:
-          br 2
+          br 1
         end
       end
     end
@@ -536,37 +538,41 @@
         local.set $i
       end
     end
-    loop
-      local.get $i
-      local.get $t1
-      i32.lt_u
-      if
-        local.get $t2
-        local.get $i
-        i32.add
-        i32.load8_u $heap
-        i32.const 10
-        i32.ne
-        if
-          local.get $t2
-          local.get $i
-          i32.add
-          i32.load8_u $heap
-          i32.const 13
-          i32.ne
-          if
-            local.get $t2
+    block
+      block
+        block
+          loop
             local.get $i
-            i32.add
-            i32.load8_u $heap
+            local.get $t1
+            i32.lt_u
             if
+              local.get $t2
+              local.get $i
+              i32.add
+              i32.load8_u $heap
+              i32.const 10
+              i32.eq
+              br_if 2
+              local.get $t2
+              local.get $i
+              i32.add
+              i32.load8_u $heap
+              i32.const 13
+              i32.eq
+              br_if 3
+              local.get $t2
+              local.get $i
+              i32.add
+              i32.load8_u $heap
+              i32.eqz
+              br_if 4
     ;; 33 |         i += 1
               local.get $i
               i32.const 1
               i32.add
               local.set $i
     ;; 32 |     while i < xs.len() && xs[i] != 10 && xs[i] != 13 && xs[i] != 0:
-              br 4
+              br 1
             end
           end
         end

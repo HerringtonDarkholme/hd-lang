@@ -260,13 +260,12 @@
             local.set $sum
     ;; 36 |         for i in 0..n:
             br 1
-    ;; 34 |     let sum = +0
+    ;; 35 |     if xs.len() > 0 && ys.len() > 0:
           end
         end
-    ;; 35 |     if xs.len() > 0 && ys.len() > 0:
       end
-    end
     ;; 34 |     let sum = +0
+    end
     local.get $sum
   )
   (func $list_changed (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $mask i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $size i32)

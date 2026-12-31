@@ -26,9 +26,12 @@
     local.tee $t0
     global.set $stack
     ;; ...
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
+    block
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=72
+      ;; ...
+    end
     ;; ...
     local.get $t0
     i64.const 0
@@ -245,9 +248,12 @@
     local.tee $t0
     global.set $stack
     ;; ...
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
+    block
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=72
+      ;; ...
+    end
     ;; ...
     local.get $t0
     i64.const 0

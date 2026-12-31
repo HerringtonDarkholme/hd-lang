@@ -101,40 +101,35 @@
           i64.gt_u
           br_if 1
         end
-        block (result i64)
-          local.get $t0
-          i64.const 0
-          i64.lt_u
-          if
-            local.get $t1
-            i64.const 0
-            local.get $t0
-            i64.sub
-            i64.lt_u
-            if
-              i64.const 0
-              br 2
-            end
-          end
+        local.get $t0
+        i64.const 0
+        i64.lt_u
+        if
           local.get $t1
+          i64.const 0
           local.get $t0
-          i64.add
-          i32.const 1
-          local.set $t2
+          i64.sub
+          i64.lt_u
+          br_if 1
         end
+        local.get $t1
+        local.get $t0
+        i64.add
+        i32.const 1
+        local.set $t2
         local.set $t3
       end
       local.get $t3
     else
-      i64.const 0
-      local.get $t0
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-      local.set $t0
       block
+        i64.const 0
+        local.get $t0
+        i64.const 1
+        i64.add
+        i64.sub
+        i64.const 1
+        i64.add
+        local.set $t0
         local.get $t0
         i64.const 0
         i64.gt_u
@@ -144,27 +139,22 @@
           i64.lt_u
           br_if 1
         end
-        block (result i64)
-          local.get $t0
-          i64.const 0
-          i64.lt_u
-          if
-            local.get $t1
-            i64.const -1
-            local.get $t0
-            i64.add
-            i64.gt_u
-            if
-              i64.const 0
-              br 2
-            end
-          end
+        local.get $t0
+        i64.const 0
+        i64.lt_u
+        if
           local.get $t1
+          i64.const -1
           local.get $t0
-          i64.sub
-          i32.const 1
-          local.set $t2
+          i64.add
+          i64.gt_u
+          br_if 1
         end
+        local.get $t1
+        local.get $t0
+        i64.sub
+        i32.const 1
+        local.set $t2
         local.set $t4
       end
       local.get $t4
@@ -300,40 +290,35 @@
           i64.gt_u
           br_if 1
         end
-        block (result i64)
-          local.get $t0
-          i64.const 0
-          i64.lt_u
-          if
-            local.get $t1
-            i64.const 0
-            local.get $t0
-            i64.sub
-            i64.lt_u
-            if
-              i64.const 0
-              br 2
-            end
-          end
+        local.get $t0
+        i64.const 0
+        i64.lt_u
+        if
           local.get $t1
+          i64.const 0
           local.get $t0
-          i64.add
-          i32.const 1
-          local.set $t2
+          i64.sub
+          i64.lt_u
+          br_if 1
         end
+        local.get $t1
+        local.get $t0
+        i64.add
+        i32.const 1
+        local.set $t2
         local.set $t3
       end
       local.get $t3
     else
-      i64.const 0
-      local.get $t0
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-      local.set $t0
       block
+        i64.const 0
+        local.get $t0
+        i64.const 1
+        i64.add
+        i64.sub
+        i64.const 1
+        i64.add
+        local.set $t0
         local.get $t0
         i64.const 0
         i64.gt_u
@@ -343,27 +328,22 @@
           i64.lt_u
           br_if 1
         end
-        block (result i64)
-          local.get $t0
-          i64.const 0
-          i64.lt_u
-          if
-            local.get $t1
-            i64.const -1
-            local.get $t0
-            i64.add
-            i64.gt_u
-            if
-              i64.const 0
-              br 2
-            end
-          end
+        local.get $t0
+        i64.const 0
+        i64.lt_u
+        if
           local.get $t1
+          i64.const -1
           local.get $t0
-          i64.sub
-          i32.const 1
-          local.set $t2
+          i64.add
+          i64.gt_u
+          br_if 1
         end
+        local.get $t1
+        local.get $t0
+        i64.sub
+        i32.const 1
+        local.set $t2
         local.set $t4
       end
       local.get $t4

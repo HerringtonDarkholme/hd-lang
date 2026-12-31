@@ -69,7 +69,7 @@
     i32.add
     global.set $stack
   )
-  (func $change (param $counts i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $found i32) (local $current i32) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $at i32) (local $other.0 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $low i64) (local $m i64) (local $hy i64) (local $lx i64) (local $ly i64) (local $t1 i32)
+  (func $change (param $counts i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $found i32) (local $current i32) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $at i32) (local $other.0 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $low i64) (local $m i64) (local $t3 i64) (local $t2 i64) (local $t1 i64) (local $t4 i32)
     ;; 26 |     counts[key] = 10
     global.get $stack
     global.get $stack_limit
@@ -238,34 +238,34 @@
           local.set $hasher.low
           i64.const -4563226453097033507
           i64.xor
-          local.tee $ly
+          local.tee $t1
           local.get $hasher.low
           i64.const 4294967295
           i64.and
-          local.set $lx
+          local.set $t2
           i64.const 4294967295
           i64.and
-          local.set $hy
+          local.set $t3
           local.get $hasher.low
           i64.const 32
           i64.shr_u
           local.tee $hasher.low
-          local.get $ly
+          local.get $t1
           i64.const 32
           i64.shr_u
-          local.set $ly
-          local.get $hy
+          local.set $t1
+          local.get $t3
           i64.mul
-          local.get $lx
-          local.get $ly
+          local.get $t2
+          local.get $t1
           i64.mul
           i64.xor
           local.set $hasher.accumulator
           local.get $hasher.low
-          local.get $ly
+          local.get $t1
           i64.mul
-          local.get $lx
-          local.get $hy
+          local.get $t2
+          local.get $t3
           i64.mul
           i64.xor
           local.get $hasher.accumulator
@@ -352,34 +352,34 @@
       local.get $hasher.high
       i64.const -4563226453097033507
       i64.xor
-      local.set $hy
+      local.set $t3
       i64.const 4294967295
       i64.and
-      local.set $lx
-      local.get $hy
+      local.set $t2
+      local.get $t3
       i64.const 4294967295
       i64.and
-      local.set $ly
+      local.set $t1
       local.get $hasher.accumulator
       i64.const 32
       i64.shr_u
       local.tee $hasher.accumulator
-      local.get $hy
+      local.get $t3
       i64.const 32
       i64.shr_u
-      local.set $hy
-      local.get $ly
+      local.set $t3
+      local.get $t1
       i64.mul
-      local.get $lx
-      local.get $hy
+      local.get $t2
+      local.get $t3
       i64.mul
       i64.xor
       local.set $hasher.low
       local.get $hasher.accumulator
-      local.get $hy
+      local.get $t3
       i64.mul
-      local.get $lx
-      local.get $ly
+      local.get $t2
+      local.get $t1
       i64.mul
       i64.xor
       local.get $hasher.low
@@ -432,7 +432,7 @@
             local.get $at
             i32.const 8
             i32.add
-            local.set $t1
+            local.set $t4
             loop
               local.get $m
               i64.const 0
@@ -440,7 +440,7 @@
               if
                 local.get $counts
                 i32.load $heap
-                local.get $t1
+                local.get $t4
                 local.get $m
                 i64.ctz
                 i32.wrap_i64
@@ -669,7 +669,7 @@
     i32.add
     global.set $stack
   )
-  (func $changed_between (param $counts i32) (param $word.0 i32) (param $word.1 i32) (param $other.0 i32) (param $other.1 i32) (local $found'1 i32) (local $text.0'2 i32) (local $at'2 i32) (local $current'1 i32) (local $text.0'1 i32) (local $current'2 i32) (local $at'1 i32) (local $t1 i32) (local $entry i32) (local $found'2 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high'1 i64) (local $low'1 i64) (local $ctrl'3 i64) (local $hasher.high'2 i64) (local $low'2 i64) (local $hasher.high'3 i64) (local $low'3 i64) (local $ctrl'2 i64) (local $lx i64) (local $ctrl'1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $changed_between (param $counts i32) (param $word.0 i32) (param $word.1 i32) (param $other.0 i32) (param $other.1 i32) (local $found'1 i32) (local $text.0'2 i32) (local $at'2 i32) (local $current'1 i32) (local $text.0'1 i32) (local $current'2 i32) (local $at'1 i32) (local $t2 i32) (local $entry i32) (local $found'2 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high'1 i64) (local $low'1 i64) (local $ctrl'3 i64) (local $hasher.high'2 i64) (local $low'2 i64) (local $hasher.high'3 i64) (local $low'3 i64) (local $ctrl'2 i64) (local $t1 i64) (local $ctrl'1 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 18 |     seen := counts.get(&word).copied().unwrap_or(0)
     global.get $stack
     global.get $stack_limit
@@ -839,7 +839,7 @@
               local.get $hasher.low
               i64.const 4294967295
               i64.and
-              local.set $lx
+              local.set $t1
               i64.const 4294967295
               i64.and
               local.set $ctrl'2
@@ -853,7 +853,7 @@
               local.set $ctrl'1
               local.get $ctrl'2
               i64.mul
-              local.get $lx
+              local.get $t1
               local.get $ctrl'1
               i64.mul
               i64.xor
@@ -861,7 +861,7 @@
               local.get $hasher.low
               local.get $ctrl'1
               i64.mul
-              local.get $lx
+              local.get $t1
               local.get $ctrl'2
               i64.mul
               i64.xor
@@ -952,7 +952,7 @@
           local.set $ctrl'2
           i64.const 4294967295
           i64.and
-          local.set $lx
+          local.set $t1
           local.get $ctrl'2
           i64.const 4294967295
           i64.and
@@ -967,7 +967,7 @@
           local.set $ctrl'2
           local.get $ctrl'1
           i64.mul
-          local.get $lx
+          local.get $t1
           local.get $ctrl'2
           i64.mul
           i64.xor
@@ -975,7 +975,7 @@
           local.get $hasher.accumulator
           local.get $ctrl'2
           i64.mul
-          local.get $lx
+          local.get $t1
           local.get $ctrl'1
           i64.mul
           i64.xor
@@ -1027,17 +1027,17 @@
               local.set $hasher.low
               local.get $counts
               i32.load $heap
-              local.set $t1
+              local.set $t2
               local.get $at'1
               i32.const 8
               i32.add
-              local.set $t2
+              local.set $t3
               loop
                 local.get $hasher.low
                 i64.const 0
                 i64.ne
                 if
-                  local.get $t2
+                  local.get $t3
                   local.get $hasher.low
                   i64.ctz
                   i32.wrap_i64
@@ -1048,7 +1048,7 @@
                   i32.add
                   i32.load $heap
                   local.set $entry
-                  local.get $t1
+                  local.get $t2
                   local.get $entry
                   i32.const 24
                   i32.mul
@@ -1321,7 +1321,7 @@
           local.get $hasher.accumulator
           i64.const 4294967295
           i64.and
-          local.set $lx
+          local.set $t1
           i64.const 4294967295
           i64.and
           local.set $ctrl'1
@@ -1335,7 +1335,7 @@
           local.set $ctrl'2
           local.get $ctrl'1
           i64.mul
-          local.get $lx
+          local.get $t1
           local.get $ctrl'2
           i64.mul
           i64.xor
@@ -1343,7 +1343,7 @@
           local.get $hasher.accumulator
           local.get $ctrl'2
           i64.mul
-          local.get $lx
+          local.get $t1
           local.get $ctrl'1
           i64.mul
           i64.xor
@@ -1433,7 +1433,7 @@
       local.set $ctrl'1
       i64.const 4294967295
       i64.and
-      local.set $lx
+      local.set $t1
       local.get $ctrl'1
       i64.const 4294967295
       i64.and
@@ -1448,7 +1448,7 @@
       local.set $ctrl'1
       local.get $ctrl'2
       i64.mul
-      local.get $lx
+      local.get $t1
       local.get $ctrl'1
       i64.mul
       i64.xor
@@ -1456,7 +1456,7 @@
       local.get $hasher.low
       local.get $ctrl'1
       i64.mul
-      local.get $lx
+      local.get $t1
       local.get $ctrl'2
       i64.mul
       i64.xor
@@ -1510,7 +1510,7 @@
             local.get $at'2
             i32.const 8
             i32.add
-            local.set $t3
+            local.set $t4
             loop
               local.get $hasher.accumulator
               i64.const 0
@@ -1518,7 +1518,7 @@
               if
                 local.get $counts
                 i32.load $heap
-                local.get $t3
+                local.get $t4
                 local.get $hasher.accumulator
                 i64.ctz
                 i32.wrap_i64
@@ -1860,7 +1860,7 @@
           local.get $hasher.low
           i64.const 4294967295
           i64.and
-          local.set $lx
+          local.set $t1
           i64.const 4294967295
           i64.and
           local.set $ctrl'2
@@ -1874,7 +1874,7 @@
           local.set $ctrl'1
           local.get $ctrl'2
           i64.mul
-          local.get $lx
+          local.get $t1
           local.get $ctrl'1
           i64.mul
           i64.xor
@@ -1882,7 +1882,7 @@
           local.get $hasher.low
           local.get $ctrl'1
           i64.mul
-          local.get $lx
+          local.get $t1
           local.get $ctrl'2
           i64.mul
           i64.xor
@@ -1972,7 +1972,7 @@
       local.set $ctrl'2
       i64.const 4294967295
       i64.and
-      local.set $lx
+      local.set $t1
       local.get $ctrl'2
       i64.const 4294967295
       i64.and
@@ -1987,7 +1987,7 @@
       local.set $ctrl'2
       local.get $ctrl'1
       i64.mul
-      local.get $lx
+      local.get $t1
       local.get $ctrl'2
       i64.mul
       i64.xor
@@ -1995,7 +1995,7 @@
       local.get $hasher.accumulator
       local.get $ctrl'2
       i64.mul
-      local.get $lx
+      local.get $t1
       local.get $ctrl'1
       i64.mul
       i64.xor
@@ -2049,7 +2049,7 @@
             local.get $current'1
             i32.const 8
             i32.add
-            local.set $t4
+            local.set $t5
             loop
               local.get $hasher.high'2
               i64.const 0
@@ -2057,7 +2057,7 @@
               if
                 local.get $counts
                 i32.load $heap
-                local.get $t4
+                local.get $t5
                 local.get $hasher.high'2
                 i64.ctz
                 i32.wrap_i64
@@ -2229,7 +2229,7 @@
     i32.add
     global.set $stack
   )
-  (func $tally_match (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $at'1 i32) (local $found'2 i32) (local $hasher.bits'2 i32) (local $text.1'2 i32) (local $current i32) (local $hasher.bits'1 i32) (local $text.0'1 i32) (local $text.1'1 i32) (local $at'2 i32) (local $t1 i32) (local $entry i32) (local $text.0'2 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high'1 i64) (local $low'1 i64) (local $ctrl'2 i64) (local $hasher.high'2 i64) (local $low'2 i64) (local $ctrl'1 i64) (local $lx i64) (local $hy i64) (local $found'1 i32) (local $t2 i32) (local $t3 i32)
+  (func $tally_match (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $at'1 i32) (local $found'2 i32) (local $hasher.bits'2 i32) (local $text.1'2 i32) (local $current i32) (local $hasher.bits'1 i32) (local $text.0'1 i32) (local $text.1'1 i32) (local $at'2 i32) (local $t3 i32) (local $entry i32) (local $text.0'2 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high'1 i64) (local $low'1 i64) (local $ctrl'2 i64) (local $hasher.high'2 i64) (local $low'2 i64) (local $ctrl'1 i64) (local $t2 i64) (local $t1 i64) (local $found'1 i32) (local $t4 i32) (local $t5 i32)
     ;; 10 |     counts[word] = match counts.get(&word).copied():
     global.get $stack
     global.get $stack_limit
@@ -2410,11 +2410,11 @@
               local.set $hasher.low
               i64.const -4563226453097033507
               i64.xor
-              local.tee $hy
+              local.tee $t1
               local.get $hasher.low
               i64.const 4294967295
               i64.and
-              local.set $lx
+              local.set $t2
               i64.const 4294967295
               i64.and
               local.set $ctrl'1
@@ -2422,21 +2422,21 @@
               i64.const 32
               i64.shr_u
               local.tee $hasher.low
-              local.get $hy
+              local.get $t1
               i64.const 32
               i64.shr_u
-              local.set $hy
+              local.set $t1
               local.get $ctrl'1
               i64.mul
-              local.get $lx
-              local.get $hy
+              local.get $t2
+              local.get $t1
               i64.mul
               i64.xor
               local.set $hasher.accumulator
               local.get $hasher.low
-              local.get $hy
+              local.get $t1
               i64.mul
-              local.get $lx
+              local.get $t2
               local.get $ctrl'1
               i64.mul
               i64.xor
@@ -2527,11 +2527,11 @@
           local.set $ctrl'1
           i64.const 4294967295
           i64.and
-          local.set $lx
+          local.set $t2
           local.get $ctrl'1
           i64.const 4294967295
           i64.and
-          local.set $hy
+          local.set $t1
           local.get $hasher.accumulator
           i64.const 32
           i64.shr_u
@@ -2540,9 +2540,9 @@
           i64.const 32
           i64.shr_u
           local.set $ctrl'1
-          local.get $hy
+          local.get $t1
           i64.mul
-          local.get $lx
+          local.get $t2
           local.get $ctrl'1
           i64.mul
           i64.xor
@@ -2550,8 +2550,8 @@
           local.get $hasher.accumulator
           local.get $ctrl'1
           i64.mul
-          local.get $lx
-          local.get $hy
+          local.get $t2
+          local.get $t1
           i64.mul
           i64.xor
           local.get $hasher.low
@@ -2602,17 +2602,17 @@
               local.set $hasher.low
               local.get $counts
               i32.load $heap
-              local.set $t1
+              local.set $t3
               local.get $at'2
               i32.const 8
               i32.add
-              local.set $t2
+              local.set $t4
               loop
                 local.get $hasher.low
                 i64.const 0
                 i64.ne
                 if
-                  local.get $t2
+                  local.get $t4
                   local.get $hasher.low
                   i64.ctz
                   i32.wrap_i64
@@ -2623,7 +2623,7 @@
                   i32.add
                   i32.load $heap
                   local.set $entry
-                  local.get $t1
+                  local.get $t3
                   local.get $entry
                   i32.const 24
                   i32.mul
@@ -2912,10 +2912,10 @@
           local.get $hasher.accumulator
           i64.const 4294967295
           i64.and
-          local.set $lx
+          local.set $t2
           i64.const 4294967295
           i64.and
-          local.set $hy
+          local.set $t1
           local.get $hasher.accumulator
           i64.const 32
           i64.shr_u
@@ -2924,9 +2924,9 @@
           i64.const 32
           i64.shr_u
           local.set $ctrl'1
-          local.get $hy
+          local.get $t1
           i64.mul
-          local.get $lx
+          local.get $t2
           local.get $ctrl'1
           i64.mul
           i64.xor
@@ -2934,8 +2934,8 @@
           local.get $hasher.accumulator
           local.get $ctrl'1
           i64.mul
-          local.get $lx
-          local.get $hy
+          local.get $t2
+          local.get $t1
           i64.mul
           i64.xor
           local.get $hasher.low
@@ -3021,11 +3021,11 @@
       local.get $hasher.high'2
       i64.const -4563226453097033507
       i64.xor
-      local.set $hy
+      local.set $t1
       i64.const 4294967295
       i64.and
-      local.set $lx
-      local.get $hy
+      local.set $t2
+      local.get $t1
       i64.const 4294967295
       i64.and
       local.set $ctrl'1
@@ -3033,21 +3033,21 @@
       i64.const 32
       i64.shr_u
       local.tee $hasher.low
-      local.get $hy
+      local.get $t1
       i64.const 32
       i64.shr_u
-      local.set $hy
+      local.set $t1
       local.get $ctrl'1
       i64.mul
-      local.get $lx
-      local.get $hy
+      local.get $t2
+      local.get $t1
       i64.mul
       i64.xor
       local.set $hasher.accumulator
       local.get $hasher.low
-      local.get $hy
+      local.get $t1
       i64.mul
-      local.get $lx
+      local.get $t2
       local.get $ctrl'1
       i64.mul
       i64.xor
@@ -3101,7 +3101,7 @@
             local.get $at'1
             i32.const 8
             i32.add
-            local.set $t3
+            local.set $t5
             loop
               local.get $hasher.high'2
               i64.const 0
@@ -3109,7 +3109,7 @@
               if
                 local.get $counts
                 i32.load $heap
-                local.get $t3
+                local.get $t5
                 local.get $hasher.high'2
                 i64.ctz
                 i32.wrap_i64
@@ -3330,7 +3330,7 @@
     i32.add
     global.set $stack
   )
-  (func $tally (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $at'1 i32) (local $found'2 i32) (local $hasher.bits'2 i32) (local $text.1'2 i32) (local $current i32) (local $hasher.bits'1 i32) (local $text.0'1 i32) (local $text.1'1 i32) (local $at'2 i32) (local $t1 i32) (local $entry i32) (local $text.0'2 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high'1 i64) (local $low'1 i64) (local $ctrl'2 i64) (local $hasher.high'2 i64) (local $low'2 i64) (local $ctrl'1 i64) (local $lx i64) (local $hy i64) (local $found'1 i32) (local $t2 i32) (local $t3 i32)
+  (func $tally (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $at'1 i32) (local $found'2 i32) (local $hasher.bits'2 i32) (local $text.1'2 i32) (local $current i32) (local $hasher.bits'1 i32) (local $text.0'1 i32) (local $text.1'1 i32) (local $at'2 i32) (local $t3 i32) (local $entry i32) (local $text.0'2 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high'1 i64) (local $low'1 i64) (local $ctrl'2 i64) (local $hasher.high'2 i64) (local $low'2 i64) (local $ctrl'1 i64) (local $t2 i64) (local $t1 i64) (local $found'1 i32) (local $t4 i32) (local $t5 i32)
     ;; 7 |     counts[word] = counts.get(&word).copied().unwrap_or(0) + 1
     global.get $stack
     global.get $stack_limit
@@ -3511,11 +3511,11 @@
               local.set $hasher.low
               i64.const -4563226453097033507
               i64.xor
-              local.tee $hy
+              local.tee $t1
               local.get $hasher.low
               i64.const 4294967295
               i64.and
-              local.set $lx
+              local.set $t2
               i64.const 4294967295
               i64.and
               local.set $ctrl'1
@@ -3523,21 +3523,21 @@
               i64.const 32
               i64.shr_u
               local.tee $hasher.low
-              local.get $hy
+              local.get $t1
               i64.const 32
               i64.shr_u
-              local.set $hy
+              local.set $t1
               local.get $ctrl'1
               i64.mul
-              local.get $lx
-              local.get $hy
+              local.get $t2
+              local.get $t1
               i64.mul
               i64.xor
               local.set $hasher.accumulator
               local.get $hasher.low
-              local.get $hy
+              local.get $t1
               i64.mul
-              local.get $lx
+              local.get $t2
               local.get $ctrl'1
               i64.mul
               i64.xor
@@ -3628,11 +3628,11 @@
           local.set $ctrl'1
           i64.const 4294967295
           i64.and
-          local.set $lx
+          local.set $t2
           local.get $ctrl'1
           i64.const 4294967295
           i64.and
-          local.set $hy
+          local.set $t1
           local.get $hasher.accumulator
           i64.const 32
           i64.shr_u
@@ -3641,9 +3641,9 @@
           i64.const 32
           i64.shr_u
           local.set $ctrl'1
-          local.get $hy
+          local.get $t1
           i64.mul
-          local.get $lx
+          local.get $t2
           local.get $ctrl'1
           i64.mul
           i64.xor
@@ -3651,8 +3651,8 @@
           local.get $hasher.accumulator
           local.get $ctrl'1
           i64.mul
-          local.get $lx
-          local.get $hy
+          local.get $t2
+          local.get $t1
           i64.mul
           i64.xor
           local.get $hasher.low
@@ -3703,17 +3703,17 @@
               local.set $hasher.low
               local.get $counts
               i32.load $heap
-              local.set $t1
+              local.set $t3
               local.get $at'2
               i32.const 8
               i32.add
-              local.set $t2
+              local.set $t4
               loop
                 local.get $hasher.low
                 i64.const 0
                 i64.ne
                 if
-                  local.get $t2
+                  local.get $t4
                   local.get $hasher.low
                   i64.ctz
                   i32.wrap_i64
@@ -3724,7 +3724,7 @@
                   i32.add
                   i32.load $heap
                   local.set $entry
-                  local.get $t1
+                  local.get $t3
                   local.get $entry
                   i32.const 24
                   i32.mul
@@ -4011,10 +4011,10 @@
           local.get $hasher.accumulator
           i64.const 4294967295
           i64.and
-          local.set $lx
+          local.set $t2
           i64.const 4294967295
           i64.and
-          local.set $hy
+          local.set $t1
           local.get $hasher.accumulator
           i64.const 32
           i64.shr_u
@@ -4023,9 +4023,9 @@
           i64.const 32
           i64.shr_u
           local.set $ctrl'1
-          local.get $hy
+          local.get $t1
           i64.mul
-          local.get $lx
+          local.get $t2
           local.get $ctrl'1
           i64.mul
           i64.xor
@@ -4033,8 +4033,8 @@
           local.get $hasher.accumulator
           local.get $ctrl'1
           i64.mul
-          local.get $lx
-          local.get $hy
+          local.get $t2
+          local.get $t1
           i64.mul
           i64.xor
           local.get $hasher.low
@@ -4120,11 +4120,11 @@
       local.get $hasher.high'2
       i64.const -4563226453097033507
       i64.xor
-      local.set $hy
+      local.set $t1
       i64.const 4294967295
       i64.and
-      local.set $lx
-      local.get $hy
+      local.set $t2
+      local.get $t1
       i64.const 4294967295
       i64.and
       local.set $ctrl'1
@@ -4132,21 +4132,21 @@
       i64.const 32
       i64.shr_u
       local.tee $hasher.low
-      local.get $hy
+      local.get $t1
       i64.const 32
       i64.shr_u
-      local.set $hy
+      local.set $t1
       local.get $ctrl'1
       i64.mul
-      local.get $lx
-      local.get $hy
+      local.get $t2
+      local.get $t1
       i64.mul
       i64.xor
       local.set $hasher.accumulator
       local.get $hasher.low
-      local.get $hy
+      local.get $t1
       i64.mul
-      local.get $lx
+      local.get $t2
       local.get $ctrl'1
       i64.mul
       i64.xor
@@ -4200,7 +4200,7 @@
             local.get $at'1
             i32.const 8
             i32.add
-            local.set $t3
+            local.set $t5
             loop
               local.get $hasher.high'2
               i64.const 0
@@ -4208,7 +4208,7 @@
               if
                 local.get $counts
                 i32.load $heap
-                local.get $t3
+                local.get $t5
                 local.get $hasher.high'2
                 i64.ctz
                 i32.wrap_i64

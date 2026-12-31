@@ -54,108 +54,111 @@
     local.get $self
     i32.load $heap
     local.set $t1
-    loop
-      local.get $self
-      i32.load $heap offset=12
-      local.tee $t2
-      local.get $t0
-      i32.lt_u
-      if
-        local.get $t1
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.tee $point
-        i32.const 32
-        i32.le_s
+    block
+      loop
+        local.get $self
+        i32.load $heap offset=12
+        local.tee $t2
+        local.get $t0
+        i32.lt_u
         if
-          local.get $point
+          local.get $t1
+          local.get $t2
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.tee $point
           i32.const 32
-          i32.eq
-          if (result i32)
-            i32.const 1
-          else
-            local.get $point
-            i32.const 9
-            i32.ge_s
-            if (result i32)
-              local.get $point
-              i32.const 13
-              i32.le_s
-            else
-              i32.const 0
-            end
-          end
-          local.set $point
-        else
-          local.get $point
-          i32.const 8192
-          i32.lt_s
+          i32.le_s
           if
             local.get $point
-            i32.const 133
+            i32.const 32
             i32.eq
             if (result i32)
               i32.const 1
             else
               local.get $point
-              i32.const 160
-              i32.eq
-            end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $point
-              i32.const 5760
-              i32.eq
+              i32.const 9
+              i32.ge_s
+              if (result i32)
+                local.get $point
+                i32.const 13
+                i32.le_s
+              else
+                i32.const 0
+              end
             end
             local.set $point
           else
             local.get $point
-            i32.const 8202
-            i32.le_s
-            if (result i32)
-              i32.const 1
+            i32.const 8192
+            i32.lt_s
+            if
+              block
+                local.get $point
+                i32.const 133
+                i32.eq
+                if
+                else
+                  local.get $point
+                  i32.const 160
+                  i32.ne
+                  if
+                    local.get $point
+                    i32.const 5760
+                    i32.eq
+                    local.set $point
+                    br 2
+                  end
+                end
+                i32.const 1
+                local.set $point
+              end
             else
-              local.get $point
-              i32.const 8232
-              i32.eq
+              block
+                block
+                  block
+                    block
+                      local.get $point
+                      i32.const 8202
+                      i32.le_s
+                      if
+                      else
+                        local.get $point
+                        i32.const 8232
+                        i32.ne
+                        if
+                          local.get $point
+                          i32.const 8233
+                          i32.eq
+                          br_if 2
+                          local.get $point
+                          i32.const 8239
+                          i32.eq
+                          br_if 3
+                          local.get $point
+                          i32.const 8287
+                          i32.eq
+                          br_if 4
+                          local.get $point
+                          i32.const 12288
+                          i32.eq
+                          local.set $point
+                          br 5
+                        end
+                      end
+                    end
+                  end
+                end
+                i32.const 1
+                local.set $point
+              end
             end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $point
-              i32.const 8233
-              i32.eq
-            end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $point
-              i32.const 8239
-              i32.eq
-            end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $point
-              i32.const 8287
-              i32.eq
-            end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $point
-              i32.const 12288
-              i32.eq
-            end
-            local.set $point
           end
-        end
-        local.get $point
-        if
+          local.get $point
+          i32.eqz
+          br_if 2
     ;; 17 |             self.at += 1
           local.get $self
           local.get $t2
@@ -163,7 +166,7 @@
           i32.add
           i32.store $heap offset=12
     ;; 16 |         while self.at < self.chars.len() && self.chars[self.at].is_whitespace():
-          br 2
+          br 1
         end
       end
     end

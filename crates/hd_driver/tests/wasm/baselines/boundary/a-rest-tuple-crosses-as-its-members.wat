@@ -6,7 +6,8 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
-  (import "fixture" "release_value[(i32, List[string]...)]" (func $"release_value[(i32, List[string]...)]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
@@ -155,7 +156,22 @@
     local.get $t4
     i32.store $heap offset=12
     local.get $t0
-    call $"release_value[(i32, List[string]...)]"
+    i32.const 4
+    i32.add
+    local.tee $t5
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t5
+    local.tee $t6
+    i32.load $heap offset=4
+    if
+      local.get $t6
+      i32.load $heap
+      local.get $t6
+      i32.load $heap offset=4
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $t14
     local.get $t13
     local.get $t12
@@ -275,11 +291,8 @@
     local.get $t10
     i32.eqz
     if
-      i32.const 1
-      if
-        i32.const 4
-        local.set $t11
-      end
+      i32.const 4
+      local.set $t11
     end
     local.get $t11
     local.get $t10

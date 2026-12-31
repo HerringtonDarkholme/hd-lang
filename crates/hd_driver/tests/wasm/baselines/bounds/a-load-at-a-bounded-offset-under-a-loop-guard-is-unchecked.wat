@@ -149,7 +149,7 @@
     end
     local.get $hits
   )
-  (func $guarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (param $j i32) (result i32) (local $at i32) (local $hits i32) (local $next i32)
+  (func $guarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (param $j i32) (result i32) (local $at i32) (local $hits i32) (local $t0 i32)
     ;; 15 |     if k < 32 && j < 32:
     local.get $k
     i32.const 32
@@ -171,7 +171,7 @@
             local.get $at
             i32.const 16
             i32.add
-            local.set $next
+            local.set $t0
     ;; 18 |             hits += (pair(text, at + k) & pair(text, at + j)).count()
             local.get $hits
             local.get $text.0
@@ -200,7 +200,7 @@
             i32.add
     ;; 19 |             hits += (pair(text, next + k) & pair(text, next + j)).count()
             local.get $text.0
-            local.get $next
+            local.get $t0
             local.get $k
             i32.add
             i32.add
@@ -209,7 +209,7 @@
             i8x16.splat
             i8x16.eq
             local.get $text.0
-            local.get $next
+            local.get $t0
             local.get $j
             i32.add
             i32.add
@@ -231,13 +231,12 @@
             local.set $at
     ;; 16 |         while text.len() - at >= 64:
             br 1
-    ;; 14 |     let (at, hits) = (0usize, 0usize)
+    ;; 15 |     if k < 32 && j < 32:
           end
         end
-    ;; 15 |     if k < 32 && j < 32:
       end
-    end
     ;; 14 |     let (at, hits) = (0usize, 0usize)
+    end
     local.get $hits
   )
 )

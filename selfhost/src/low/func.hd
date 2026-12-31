@@ -431,6 +431,49 @@ impl Func:
     pub fn follow_block(&mut self, b: usize) -> void:
         self.here = self.from.get(usize(self.blocks[b]))
 
+    ## Adds instruction `i` of `f`, whose values `moved` has by their numbers there.
+    pub fn copy(&mut self, f: &Func, i: usize, moved: &List[u32]) -> u32:
+        v := self.add(f.op[i], f.ty[i], &[], imm=f.imm[i], size=f.size[i])
+        self.known[usize(v)] = f.known[i]
+        let (from, end) = f.operands(i)
+        for k in from..end:
+            self.args.push(moved[usize(f.args[k])])
+        v
+
+    ## Takes away block `b` and those after it.
+    pub fn cut(&mut self, b: usize) -> void:
+        if b == self.blocks.len():
+            return
+        n := usize(self.blocks[b])
+        self.args.truncate(self.operands(n)._0)
+        self.op.truncate(n)
+        self.ty.truncate(n)
+        self.first.truncate(n)
+        self.imm.truncate(n)
+        self.size.truncate(n)
+        self.known.truncate(n)
+        self.from.truncate(n)
+        self.blocks.truncate(b)
+        self.next.truncate(b)
+
+    ## A function like `f` with nothing in it yet, and room for as much.
+    pub fn like(f: &Func) -> Func:
+        n := f.op.len()
+        Func {
+            params: f.params.clone(),
+            results: f.results.clone(),
+            vars: f.vars.clone(),
+            op: List::with_capacity(n),
+            ty: List::with_capacity(n),
+            first: List::with_capacity(n),
+            imm: List::with_capacity(n),
+            size: List::with_capacity(n),
+            known: List::with_capacity(n),
+            args: List::with_capacity(f.args.len()),
+            blocks: List::with_capacity(f.blocks.len()),
+            next: List::with_capacity(f.next.len()),
+        }
+
     pub fn number(&mut self, ty: Ty, bits: u64) -> u32:
         self.add(.Const, .Some(ty), &[], imm=bits)
 

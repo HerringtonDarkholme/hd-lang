@@ -130,14 +130,11 @@
     local.tee $t8
     i32.load $heap offset=4
     if
-      i32.const 1
-      if
-        local.get $t8
-        i32.load $heap
-        local.get $t8
-        i32.load $heap offset=4
-        call $free_room
-      end
+      local.get $t8
+      i32.load $heap
+      local.get $t8
+      i32.load $heap offset=4
+      call $free_room
     end
     local.get $t6
     local.get $t5
@@ -262,10 +259,7 @@
     i32.eqz
     if
       i32.const 1
-      if
-        i32.const 1
-        local.set $t6
-      end
+      local.set $t6
     end
     local.get $t6
     local.get $t5

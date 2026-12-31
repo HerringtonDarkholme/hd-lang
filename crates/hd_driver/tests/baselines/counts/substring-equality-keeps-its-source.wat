@@ -23,109 +23,99 @@
     local.get $start
     i32.lt_u
     if
-      i32.const 1
-      local.set $text.0
     else
       local.get $end
       local.get $size
-      i32.gt_u
-      local.set $text.0
-    end
-    local.get $text.0
-    if
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $start
-    if
-      local.get $start
-      local.get $size
-      i32.lt_u
-      local.set $text.0
-    else
-      i32.const 0
-      local.set $text.0
-    end
-    local.get $text.0
-    if
-      local.get $text.1
-      local.set $text.0
-      local.get $self.1
-      local.get $start
       i32.le_u
       if
-        call $rt:panic'1
+        block
+          block
+            local.get $start
+            if
+              local.get $start
+              local.get $size
+              i32.lt_u
+              if
+                local.get $text.1
+                local.set $text.0
+                local.get $self.1
+                local.get $start
+                i32.le_u
+                if
+                  call $rt:panic'1
+                  unreachable
+                end
+                local.get $text.0
+                local.get $start
+                i32.add
+                i32.load8_u $heap
+                call $continuation_byte
+                i32.eqz
+                br_if 2
+                br 3
+              end
+            else
+            end
+          end
+          local.get $end
+          local.get $size
+          i32.lt_u
+          if
+            local.get $self.1
+            local.get $end
+            i32.le_u
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $text.1
+            local.get $end
+            i32.add
+            i32.load8_u $heap
+            call $continuation_byte
+            local.set $text.0
+          else
+            i32.const 0
+            local.set $text.0
+          end
+          local.get $text.0
+          i32.eqz
+          if
+            local.get $start
+            local.get $end
+            i32.gt_u
+            local.get $self.1
+            local.get $end
+            i32.lt_u
+            i32.or
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $text.1
+            local.get $start
+            i32.add
+            i32.const 16
+            local.get $start
+            local.get $end
+            i32.ne
+            select
+            local.get $end
+            local.get $start
+            i32.sub
+            local.get $needle.0
+            local.get $needle.1
+            call $str_eq
+            ;; ...
+          end
+        end
+        i32.const 0
+        call_indirect $table0 
         unreachable
       end
-      local.get $text.0
-      local.get $start
-      i32.add
-      i32.load8_u $heap
-      call $continuation_byte
-      local.set $text.0
-    else
-      i32.const 0
-      local.set $text.0
     end
-    local.get $text.0
-    if
-      i32.const 1
-      local.set $text.0
-    else
-      local.get $end
-      local.get $size
-      i32.lt_u
-      if
-        local.get $self.1
-        local.get $end
-        i32.le_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $text.1
-        local.get $end
-        i32.add
-        i32.load8_u $heap
-        call $continuation_byte
-        local.set $text.0
-      else
-        i32.const 0
-        local.set $text.0
-      end
-    end
-    local.get $text.0
-    if
-      i32.const 1
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $start
-    local.get $end
-    i32.gt_u
-    local.get $self.1
-    local.get $end
-    i32.lt_u
-    i32.or
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $text.1
-    local.get $start
-    i32.add
-    i32.const 16
-    local.get $start
-    local.get $end
-    i32.ne
-    select
-    local.get $end
-    local.get $start
-    i32.sub
-    local.get $needle.0
-    local.get $needle.1
-    call $str_eq
-    ;; ...
+    i32.const 1
+    call_indirect $table0 
+    unreachable
   )
 )

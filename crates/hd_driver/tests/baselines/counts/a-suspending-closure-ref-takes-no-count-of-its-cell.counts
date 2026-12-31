@@ -35,8 +35,8 @@ fn local!() -> i64:
     run := fn!() -> i64:
 > app/main/local
 >   retain counted reference (stored)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/local
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -70,9 +70,9 @@ fn shared!() -> i64:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/shared
 >   release counted reference (cancelled)
 >   release counted reference (last use)
@@ -100,8 +100,8 @@ fn copied!() -> i64:
 > app/main/copied
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/copied
 >   release counted reference (last use)
 >   release counted reference (last use)

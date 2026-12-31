@@ -9,8 +9,8 @@ fn read!() -> i32 $ Clock:
 > app/main/read
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/read
 >   retain counted reference (stored)
     7

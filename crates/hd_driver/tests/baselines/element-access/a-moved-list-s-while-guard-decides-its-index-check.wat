@@ -489,107 +489,103 @@
           i32.add
           call $"impl[T] List[T].len[u8]"
           i32.lt_u
-          local.set $size
-        else
-          i32.const 0
-          local.set $size
-        end
-        local.get $size
-        if
+          if
     ;; 18 |             out.push(bytes[at + 1] + bytes[at + 2])
-          local.get $at
-          local.tee $size
-          i32.const -2
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t0
-          i32.const 32
-          i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-          i32.load8_u $heap
-          local.set $byte
-          local.get $at
-          i32.const -3
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $byte
-          local.get $t0
-          i32.const 32
-          i32.add
-          local.get $at
-          i32.const 2
-          i32.add
-          call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-          i32.load8_u $heap
-          i32.add
-          local.tee $byte
-          i32.const 256
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.set $text
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"impl[T] List[T].len[u8]"
-          local.tee $size
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"impl string.len"
-          i32.ge_u
-          if
+            local.get $at
+            local.tee $size
+            i32.const -2
+            i32.gt_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $t0
+            i32.const 32
+            i32.add
+            local.get $size
+            i32.const 1
+            i32.add
+            call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
+            i32.load8_u $heap
+            local.set $byte
+            local.get $at
+            i32.const -3
+            i32.gt_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $byte
+            local.get $t0
+            i32.const 32
+            i32.add
+            local.get $at
+            i32.const 2
+            i32.add
+            call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
+            i32.load8_u $heap
+            i32.add
+            local.tee $byte
+            i32.const 256
+            i32.ge_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $t0
+            i32.const 8
+            i32.add
+            local.set $text
+            local.get $t0
+            i32.const 8
+            i32.add
+            call $"impl[T] List[T].len[u8]"
+            local.tee $size
+            local.get $t0
+            i32.const 8
+            i32.add
+            call $"impl string.len"
+            i32.ge_u
+            if
+              local.get $text
+              i32.const 0
+              call_indirect $table0 (param i32)
+            end
             local.get $text
+            local.get $size
+            call $"impl[T] Buffer[T].at[u8]"
+            local.get $byte
+            i32.store8 $heap
+            local.get $size
+            i32.const -2
+            i32.gt_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $text
+            local.get $size
+            i32.const 1
+            i32.add
+            i32.store $heap offset=8
             i32.const 0
-            call_indirect $table0 (param i32)
-          end
-          local.get $text
-          local.get $size
-          call $"impl[T] Buffer[T].at[u8]"
-          local.get $byte
-          i32.store8 $heap
-          local.get $size
-          i32.const -2
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $text
-          local.get $size
-          i32.const 1
-          i32.add
-          i32.store $heap offset=8
-          i32.const 0
-          local.set $text
+            local.set $text
     ;; 19 |             at += 3
-          local.get $at
-          i32.const -4
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $at
-          i32.const 3
-          i32.add
-          local.set $at
+            local.get $at
+            i32.const -4
+            i32.gt_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $at
+            i32.const 3
+            i32.add
+            local.set $at
     ;; 17 |         if byte == 37 && at + 2 < bytes.len():
-          br 2
+            br 3
+          end
+        else
     ;; 21 |             out.push(byte)
         end
         local.get $t0
@@ -1160,107 +1156,103 @@
           i32.add
           call $"impl[T] List[T].len[u8]"
           i32.lt_u
-          local.set $size
-        else
-          i32.const 0
-          local.set $size
-        end
-        local.get $size
-        if
+          if
     ;; 18 |             out.push(bytes[at + 1] + bytes[at + 2])
-          local.get $at
-          local.tee $size
-          i32.const -2
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t0
-          i32.const 32
-          i32.add
-          local.get $size
-          i32.const 1
-          i32.add
-          call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-          i32.load8_u $heap
-          local.set $byte
-          local.get $at
-          i32.const -3
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $byte
-          local.get $t0
-          i32.const 32
-          i32.add
-          local.get $at
-          i32.const 2
-          i32.add
-          call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-          i32.load8_u $heap
-          i32.add
-          local.tee $byte
-          i32.const 256
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.set $text
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"impl[T] List[T].len[u8]"
-          local.tee $size
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"impl string.len"
-          i32.ge_u
-          if
+            local.get $at
+            local.tee $size
+            i32.const -2
+            i32.gt_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $t0
+            i32.const 32
+            i32.add
+            local.get $size
+            i32.const 1
+            i32.add
+            call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
+            i32.load8_u $heap
+            local.set $byte
+            local.get $at
+            i32.const -3
+            i32.gt_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $byte
+            local.get $t0
+            i32.const 32
+            i32.add
+            local.get $at
+            i32.const 2
+            i32.add
+            call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
+            i32.load8_u $heap
+            i32.add
+            local.tee $byte
+            i32.const 256
+            i32.ge_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $t0
+            i32.const 8
+            i32.add
+            local.set $text
+            local.get $t0
+            i32.const 8
+            i32.add
+            call $"impl[T] List[T].len[u8]"
+            local.tee $size
+            local.get $t0
+            i32.const 8
+            i32.add
+            call $"impl string.len"
+            i32.ge_u
+            if
+              local.get $text
+              i32.const 0
+              call_indirect $table0 (param i32)
+            end
             local.get $text
+            local.get $size
+            call $"impl[T] Buffer[T].at[u8]"
+            local.get $byte
+            i32.store8 $heap
+            local.get $size
+            i32.const -2
+            i32.gt_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $text
+            local.get $size
+            i32.const 1
+            i32.add
+            i32.store $heap offset=8
             i32.const 0
-            call_indirect $table0 (param i32)
-          end
-          local.get $text
-          local.get $size
-          call $"impl[T] Buffer[T].at[u8]"
-          local.get $byte
-          i32.store8 $heap
-          local.get $size
-          i32.const -2
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $text
-          local.get $size
-          i32.const 1
-          i32.add
-          i32.store $heap offset=8
-          i32.const 0
-          local.set $text
+            local.set $text
     ;; 19 |             at += 3
-          local.get $at
-          i32.const -4
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $at
-          i32.const 3
-          i32.add
-          local.set $at
+            local.get $at
+            i32.const -4
+            i32.gt_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $at
+            i32.const 3
+            i32.add
+            local.set $at
     ;; 17 |         if byte == 37 && at + 2 < bytes.len():
-          br 2
+            br 3
+          end
+        else
     ;; 21 |             out.push(byte)
         end
         local.get $t0
@@ -1818,8 +1810,8 @@
     ;; 17 |         if byte == 37 && at + 2 < bytes.len():
             br 3
           end
-        end
     ;; 21 |             out.push(byte)
+        end
         local.get $out.len
         local.get $out.buffer.capacity
         i32.ge_u
@@ -2000,8 +1992,8 @@
     ;; 17 |         if byte == 37 && at + 2 < bytes.len():
             br 3
           end
-        end
     ;; 21 |             out.push(byte)
+        end
         local.get $out.len
         local.get $out.buffer.capacity
         i32.ge_u
@@ -2199,8 +2191,8 @@
     ;; 17 |         if byte == 37 && at + 2 < bytes.len():
             br 3
           end
-        end
     ;; 21 |             out.push(byte)
+        end
         local.get $out.len
         local.get $out.buffer.capacity
         i32.ge_u
@@ -2766,8 +2758,8 @@
     ;; 17 |         if byte == 37 && at + 2 < bytes.len():
             br 3
           end
-        end
     ;; 21 |             out.push(byte)
+        end
         local.get $out.len
         local.get $out.buffer.capacity'2
         i32.ge_u

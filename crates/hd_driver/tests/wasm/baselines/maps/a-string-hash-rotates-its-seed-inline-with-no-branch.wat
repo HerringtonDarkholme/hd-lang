@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $has (param $names i32) (param $name.0 i32) (param $name.1 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $gmask i32) (local $total i32) (local $next i32) (local $t0 i32) (local $value i64) (local $high i64) (local $accumulator i64) (local $low'2 i64) (local $low'3 i64) (local $m i64) (local $low'1 i64) (local $ly i64) (local $v i64) (local $t2 i32)
+  (func $has (param $names i32) (param $name.0 i32) (param $name.1 i32) (result i32) (local $t1 i32) (local $t5 i32) (local $gmask i32) (local $total i32) (local $next i32) (local $t0 i32) (local $value i64) (local $high i64) (local $accumulator i64) (local $low'2 i64) (local $low'3 i64) (local $m i64) (local $low'1 i64) (local $t2 i64) (local $t3 i64) (local $t4 i32)
     ;; 8 |     names.contains_key(&name)
     global.get $stack
     global.get $stack_limit
@@ -169,7 +169,7 @@
           local.set $accumulator
           i64.const 4294967295
           i64.and
-          local.set $ly
+          local.set $t2
           local.get $low'1
           i64.const 32
           i64.shr_u
@@ -178,24 +178,24 @@
           i64.const 32
           i64.shr_u
           local.set $high
-          local.get $ly
+          local.get $t2
           i64.mul
           local.get $accumulator
           local.get $high
           i64.mul
           i64.xor
-          local.set $v
+          local.set $t3
           local.get $low'1
           local.get $high
           i64.mul
           local.get $accumulator
-          local.get $ly
+          local.get $t2
           i64.mul
           i64.xor
-          local.get $v
+          local.get $t3
           i64.const 32
           i64.shr_u
-          local.get $v
+          local.get $t3
           i64.const 32
           i64.shl
           i64.or
@@ -396,34 +396,34 @@
               local.get $low'2
               local.get $low'1
               i64.xor
-              local.set $v
+              local.set $t3
               i64.const -4563226453097033507
               i64.xor
-              local.tee $ly
-              local.get $v
+              local.tee $t2
+              local.get $t3
               i64.const 4294967295
               i64.and
               local.set $accumulator
               i64.const 4294967295
               i64.and
               local.set $high
-              local.get $v
+              local.get $t3
               i64.const 32
               i64.shr_u
-              local.tee $v
-              local.get $ly
+              local.tee $t3
+              local.get $t2
               i64.const 32
               i64.shr_u
-              local.set $ly
+              local.set $t2
               local.get $high
               i64.mul
               local.get $accumulator
-              local.get $ly
+              local.get $t2
               i64.mul
               i64.xor
               local.set $low'1
-              local.get $v
-              local.get $ly
+              local.get $t3
+              local.get $t2
               i64.mul
               local.get $accumulator
               local.get $high
@@ -524,7 +524,7 @@
           local.get $high
           i64.const 4294967295
           i64.and
-          local.set $ly
+          local.set $t2
           local.get $low'1
           i64.const 32
           i64.shr_u
@@ -533,24 +533,24 @@
           i64.const 32
           i64.shr_u
           local.set $high
-          local.get $ly
+          local.get $t2
           i64.mul
           local.get $accumulator
           local.get $high
           i64.mul
           i64.xor
-          local.set $v
+          local.set $t3
           local.get $low'1
           local.get $high
           i64.mul
           local.get $accumulator
-          local.get $ly
+          local.get $t2
           i64.mul
           i64.xor
-          local.get $v
+          local.get $t3
           i64.const 32
           i64.shr_u
-          local.get $v
+          local.get $t3
           i64.const 32
           i64.shl
           i64.or
@@ -583,10 +583,10 @@
               local.tee $low'3
               local.get $low'2
               i64.xor
-              local.tee $v
+              local.tee $t3
               i64.const 72340172838076673
               i64.sub
-              local.get $v
+              local.get $t3
               i64.const -1
               i64.xor
               i64.and
@@ -596,14 +596,14 @@
               local.get $names
               i32.const 8
               i32.add
-              local.set $t2
+              local.set $t4
               loop
                 local.get $m
                 i64.const 0
                 i64.ne
                 if
                   local.get $name.1
-                  local.get $t2
+                  local.get $t4
                   local.get $m
                   i64.ctz
                   i32.wrap_i64
@@ -677,12 +677,12 @@
             end
           end
           i32.const 1
-          local.set $t3
+          local.set $t5
           br 2
         end
       end
     end
-    local.get $t3
+    local.get $t5
     i32.const 0
     i32.ne
     local.set $names

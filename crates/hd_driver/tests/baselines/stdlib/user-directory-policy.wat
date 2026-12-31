@@ -1323,60 +1323,60 @@
         call $"impl string.is_empty"
         i32.eqz
         if
-          local.get $t0
-          i32.load $heap offset=8
-          local.set $provider0
-          local.get $t0
-          i32.load $heap offset=12
-          local.set $t3
-          local.get $t4
-          if
-            local.get $provider0
-            call $retain
-            local.get $provider0
-            local.get $t3
-            call $std/path_windows_internal/is_absolute
-            local.set $t4
-          else
-            local.get $provider0
-            call $retain
-            local.get $provider0
-            local.get $t3
-            call $std/path_posix_internal/is_absolute
-            local.set $t4
-          end
-          local.get $t4
-          i32.eqz
-          if
-            local.get $t1
-            local.set $t5
-            local.get $t2
-            local.set $t6
-            i32.const 0
-            local.set $t1
-            i32.const 0
-            local.set $t2
-            local.get $provider0.vtable
-            if
-              local.get $provider0.vtable
-              call $rt:release_ref
-            end
-            i32.const 3
-            local.get $t5
-            local.get $t6
-            i32.const 975 ;; &"expected an absolute directory"
-            i32.const 30
+          block
             local.get $t0
-            i32.const 16
-            i32.add
-            global.set $stack
-            return
+            i32.load $heap offset=8
+            local.set $provider0
+            local.get $t0
+            i32.load $heap offset=12
+            local.set $t3
+            local.get $t4
+            if
+              local.get $provider0
+              call $retain
+              local.get $provider0
+              local.get $t3
+              call $std/path_windows_internal/is_absolute
+              i32.eqz
+              br_if 1
+            else
+              local.get $provider0
+              call $retain
+              local.get $provider0
+              local.get $t3
+              call $std/path_posix_internal/is_absolute
+              i32.eqz
+              br_if 1
+            end
+            local.get $provider0
+            call $retain
+            i32.const 5
+            local.set $t4
+            br 3
           end
-          local.get $provider0
-          call $retain
-          i32.const 5
+          local.get $t1
           local.set $t4
-          br 2
+          local.get $t2
+          local.set $provider0
+          i32.const 0
+          local.set $t1
+          i32.const 0
+          local.set $t2
+          local.get $provider0.vtable
+          if
+            local.get $provider0.vtable
+            call $rt:release_ref
+          end
+          i32.const 3
+          local.get $t4
+          local.get $provider0
+          i32.const 975 ;; &"expected an absolute directory"
+          i32.const 30
+          local.get $t0
+          i32.const 16
+          i32.add
+          global.set $stack
+          return
         end
       end
       i32.const 5
@@ -2420,28 +2420,30 @@
       if
         local.get $provider0
         if
-          local.get $provider0.vtable
-          local.set $t2
-          local.get $provider0
-          local.set $t3
-          local.get $t4
-          if (result i32)
-            local.get $t2
-            local.get $t3
-            call $prefix
-            drop
-            drop
-            local.set $t4
-            if (result i32)
+          block
+            local.get $provider0.vtable
+            local.set $t2
+            local.get $provider0
+            local.set $t3
+            local.get $t4
+            if
+              local.get $t2
+              local.get $t3
+              call $prefix
+              drop
+              drop
+              local.set $t4
+              i32.eqz
+              br_if 1
               local.get $t4
+              i32.eqz
+              br_if 1
             else
-              i32.const 0
-            end
-          else
-            local.get $t3
-            i32.const 1
-            i32.ge_u
-            if (result i32)
+              local.get $t3
+              i32.const 1
+              i32.ge_u
+              i32.eqz
+              br_if 1
               local.get $t3
               i32.const 1
               i32.lt_u
@@ -2459,47 +2461,44 @@
               call $bytes_mismatch
               i32.const 1
               i32.eq
-            else
-              i32.const 0
+              i32.eqz
+              br_if 1
             end
+            local.get $t2
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $t2
+              call $retain
+            else
+              call $skipped_test
+            end
+            i32.const 5
+            local.set $t4
+            br 3
           end
-          i32.eqz
+          local.get $provider0.vtable
           if
             local.get $provider0.vtable
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $provider0.vtable
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $provider0.vtable
-                call $rt:release_ref
-              else
-                call $skipped_test
-              end
+              call $rt:release_ref
+            else
+              call $skipped_test
             end
-            i32.const 3
-            local.get $t0
-            local.get $t1
-            i32.const 728 ;; &"expected an absolute directory"
-            i32.const 30
-            return
           end
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t2
-            call $retain
-          else
-            call $skipped_test
-          end
-          i32.const 5
-          local.set $t0
-          br 2
+          i32.const 3
+          local.get $t0
+          local.get $t1
+          i32.const 728 ;; &"expected an absolute directory"
+          i32.const 30
+          return
         end
       end
       i32.const 5
-      local.set $t0
+      local.set $t4
     end
     local.get $provider0.vtable
     if
@@ -2513,7 +2512,7 @@
         call $skipped_test
       end
     end
-    local.get $t0
+    local.get $t4
     local.get $t2
     local.get $t3
     i32.const 0

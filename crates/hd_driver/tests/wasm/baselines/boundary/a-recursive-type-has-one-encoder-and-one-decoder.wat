@@ -348,11 +348,8 @@
     local.get $t12
     i32.eqz
     if
-      i32.const 1
-      if
-        i32.const 4
-        local.set $t13
-      end
+      i32.const 4
+      local.set $t13
     end
     local.get $t13
     local.get $t12

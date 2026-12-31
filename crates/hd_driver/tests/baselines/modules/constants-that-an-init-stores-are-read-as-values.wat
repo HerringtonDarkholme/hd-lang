@@ -37,47 +37,34 @@
   )
   (func $main (local $t0 i32)
     ;; 42 |     if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
-    call $wide
-    i32.eqz
-    if
-      i32.const 1
-      local.set $t0
-    else
-      call $name
-      local.set $t0
-      call $rt:release_ref
-      local.get $t0
-      i32.eqz
-      local.set $t0
-    end
-    local.get $t0
-    if
-      i32.const 1
-      local.set $t0
-    else
-      call $area
-      f64.const 0x1p-1
-      f64.eq
-      local.set $t0
-    end
-    local.get $t0
-    if
-      i32.const 1
-      local.set $t0
-    else
-      i32.const 16 ;; &NONE
-      call $"impl[T] T?.is_some[string]"
-      local.set $t0
-    end
-    local.get $t0
-    if
+    block
+      block
+        call $wide
+        i32.eqz
+        if
+        else
+          call $name
+          local.set $t0
+          call $rt:release_ref
+          local.get $t0
+          if
+            call $area
+            f64.const 0x1p-1
+            f64.eq
+            br_if 2
+            i32.const 16 ;; &NONE
+            call $"impl[T] T?.is_some[string]"
+            br_if 3
+            return
+          end
+        end
+      end
     ;; 43 |         panic("bad")
-      i32.const 289 ;; &"bad"
-      i32.const 3
-      call $rt:panic_str
-      unreachable
-    ;; 42 |     if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
     end
+    i32.const 289 ;; &"bad"
+    i32.const 3
+    call $rt:panic_str
+    unreachable
   )
   (func $init.init (local $t0 i32)
     ;; 20 | let NONE: string? = .None
@@ -147,44 +134,38 @@
   )
   (func $main (local $t0 i32) (local $t1 i32)
     ;; 42 |     if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
-    call $wide
-    i32.eqz
-    if (result i32)
-      i32.const 1
-    else
-      call $name
-      local.set $t0
-      local.tee $t1
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t1
-        call $rt:release_ref
+    block
+      block
+        call $wide
+        i32.eqz
+        if
+        else
+          call $name
+          local.set $t0
+          local.tee $t1
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $t1
+            call $rt:release_ref
+          end
+          local.get $t0
+          if
+            call $area
+            f64.const 0x1p-1
+            f64.eq
+            br_if 2
+            i32.const 16 ;; &NONE
+            i32.load $heap
+            br_if 3
+            return
+          end
+        end
       end
-      local.get $t0
-      i32.eqz
-    end
-    if (result i32)
-      i32.const 1
-    else
-      call $area
-      f64.const 0x1p-1
-      f64.eq
-    end
-    if (result i32)
-      i32.const 1
-    else
-      i32.const 16 ;; &NONE
-      i32.load $heap
-      i32.const 0
-      i32.ne
-    end
-    if
     ;; 43 |         panic("bad")
-      call $rt:panic
-      unreachable
-    ;; 42 |     if wide() == 0 || name() == "" || area() == 0.5 || NONE.is_some():
     end
+    call $rt:panic
+    unreachable
   )
   (func $init.init
     ;; 20 | let NONE: string? = .None

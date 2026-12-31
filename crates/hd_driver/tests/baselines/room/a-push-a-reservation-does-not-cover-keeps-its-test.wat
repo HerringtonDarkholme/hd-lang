@@ -666,28 +666,31 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $a
-    local.get $n
-    i64.ge_s
-    if
-    else
-      local.get $n
+    block
       local.get $a
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      local.get $n
+      i64.lt_s
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        local.get $a
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1

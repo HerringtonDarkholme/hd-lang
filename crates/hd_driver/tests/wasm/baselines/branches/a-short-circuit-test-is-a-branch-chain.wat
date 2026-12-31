@@ -4,30 +4,27 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $if_or (param $a i32) (param $b i32) (param $c i32) (result i32)
     ;; 45 |     if a > 0 || b > 0 || c > 0:
-    local.get $a
-    i32.const 0
-    i32.gt_s
-    if (result i32)
-      i32.const 1
-    else
-      local.get $b
+    block
+      local.get $a
       i32.const 0
       i32.gt_s
-    end
-    if (result i32)
-      i32.const 1
-    else
-      local.get $c
-      i32.const 0
-      i32.gt_s
-    end
-    if
+      if
+      else
+        local.get $b
+        i32.const 0
+        i32.le_s
+        if
+          local.get $c
+          i32.const 0
+          i32.gt_s
+          br_if 2
+          i32.const 2
+          return
+        end
+      end
     ;; 46 |         return 1
-      i32.const 1
-      return
-    ;; 45 |     if a > 0 || b > 0 || c > 0:
     end
-    i32.const 2
+    i32.const 1
   )
   (func $while_or (param $xs i32) (param $n i32) (result i32) (local $t0 i32) (local $key i32)
     ;; 17 |     while i == 0 || xs[i - 1] != 7:
@@ -41,8 +38,7 @@
       loop
         local.get $n
         i32.eqz
-        if (result i32)
-          i32.const 1
+        if
         else
           local.get $n
           i32.const 1
@@ -61,11 +57,10 @@
           i32.add
           i32.load $heap
           i32.const 7
-          i32.ne
-        end
-        i32.eqz
-        br_if 1
+          i32.eq
+          br_if 2
     ;; 18 |         if i == 0:
+        end
         local.get $n
         if
     ;; 20 |         i -= 1
@@ -86,27 +81,23 @@
   )
   (func $mixed (param $a i32) (param $b i32) (param $c i32) (result i32) (local $r i32)
     ;; 59 |     if (a > 0 && b > 0) || c > 0:
-    block (result i32)
-      local.get $a
-      i32.const 0
-      i32.gt_s
-      if
-        local.get $b
+    block
+      block
+        local.get $a
         i32.const 0
         i32.gt_s
         if
-          i32.const 1
-    ;; (no span)
-          br 2
-    ;; 59 |     if (a > 0 && b > 0) || c > 0:
+          local.get $b
+          i32.const 0
+          i32.gt_s
+          br_if 1
         end
-      end
-      local.get $c
-      i32.const 0
-      i32.gt_s
-    end
-    if
+        local.get $c
+        i32.const 0
+        i32.le_s
+        br_if 1
     ;; 60 |         r = 1
+      end
       i32.const 1
       local.set $r
     ;; 61 |     r + 5
@@ -115,26 +106,25 @@
     i32.const 5
     i32.add
   )
-  (func $stored (param $a i32) (param $b i32) (param $c i32) (result i32)
+  (func $stored (param $a i32) (param $b i32) (param $c i32) (result i32) (local $x i32)
     ;; 64 |     x := a > 0 && b > 0 && c > 0
-    local.get $a
-    i32.const 0
-    i32.gt_s
-    if (result i32)
-      local.get $b
+    block
+      local.get $a
       i32.const 0
       i32.gt_s
-    else
-      i32.const 0
+      if
+        local.get $b
+        i32.const 0
+        i32.gt_s
+        if
+          local.get $c
+          i32.const 0
+          i32.gt_s
+          local.set $x
+          br 2
+        end
+      end
     end
-    if (result i32)
-      local.get $c
-      i32.const 0
-      i32.gt_s
-    else
-      i32.const 0
-    end
-    local.set $c
     ;; 65 |     y := a > 0 || b > 0
     local.get $a
     i32.const 0
@@ -148,7 +138,7 @@
     end
     local.set $a
     ;; 66 |     if x:
-    local.get $c
+    local.get $x
     if
     ;; 67 |         return 1
       i32.const 1
@@ -166,45 +156,51 @@
   )
   (func $if_else_or (param $a i32) (param $b i32) (result i32)
     ;; 51 |     if a > 0 || b > 0:
-    local.get $a
-    i32.const 0
-    i32.gt_s
-    if (result i32)
-      i32.const 1
-    else
-      local.get $b
+    block
+      local.get $a
       i32.const 0
       i32.gt_s
-    end
-    if (result i32)
+      if
+      else
+        local.get $b
+        i32.const 0
+        i32.le_s
+        if
+    ;; 54 |         r = b * 5
+          local.get $b
+          i32.const 5
+          i32.mul
+          local.set $b
+    ;; 51 |     if a > 0 || b > 0:
+          br 2
     ;; 52 |         r = a * 3
+        end
+      end
       local.get $a
       i32.const 3
       i32.mul
-    ;; 54 |         r = b * 5
-    else
-      local.get $b
-      i32.const 5
-      i32.mul
+      local.set $b
     ;; 55 |     r + a
     end
+    local.get $b
     local.get $a
     i32.add
   )
   (func $if_and (param $a i32) (param $b i32) (param $c i32) (result i32)
     ;; 40 |     if a > 0 && b > 0 && c > 0:
-    local.get $a
-    i32.const 0
-    i32.gt_s
-    if
-      local.get $b
+    block
+      local.get $a
       i32.const 0
       i32.gt_s
       if
-        local.get $c
+        local.get $b
         i32.const 0
         i32.gt_s
         if
+          local.get $c
+          i32.const 0
+          i32.le_s
+          br_if 2
     ;; 41 |         return 1
           i32.const 1
           return
@@ -216,8 +212,8 @@
   )
   (func $break_and (param $a i32) (param $b i32) (result i32) (local $n i32)
     ;; 26 |         if a > n && b > n:
-    loop
-      block
+    block
+      loop
         local.get $a
         local.get $n
         i32.gt_s
@@ -225,18 +221,17 @@
           local.get $b
           local.get $n
           i32.gt_s
-          br_if 1
-        end
+          br_if 2
     ;; 28 |         n += 1
+        end
         local.get $n
         i32.const 1
         i32.add
         local.set $n
     ;; 25 |     while true:
-        br 1
-    ;; 26 |         if a > n && b > n:
-      end
+        br 0
     ;; 24 |     let n: i32 = 0
+      end
     end
     local.get $n
   )
@@ -248,35 +243,36 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    loop
-      local.get $n
-      if
+    block
+      loop
         local.get $n
-        i32.const 1
-        i32.sub
-        local.tee $key
-        local.get $t0
-        i32.ge_u
         if
-          call $rt:panic
-          unreachable
-        end
-        local.get $xs
-        local.get $key
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.const 7
-        i32.ne
-        if
+          local.get $n
+          i32.const 1
+          i32.sub
+          local.tee $key
+          local.get $t0
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $xs
+          local.get $key
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.const 7
+          i32.eq
+          br_if 2
     ;; 12 |         i -= 1
           local.get $n
           i32.const 1
           i32.sub
           local.set $n
     ;; 11 |     while i > 0 && xs[i - 1] != 7:
-          br 2
+          br 1
         end
       end
     ;; 10 |     let i: usize = n
@@ -285,28 +281,27 @@
   )
   (func $break_or (param $a i32) (param $b i32) (result i32) (local $n i32)
     ;; 34 |         if a < n || b < n:
-    loop
-      local.get $a
-      local.get $n
-      i32.lt_s
-      if (result i32)
-        i32.const 1
-      else
-        local.get $b
+    block
+      loop
+        local.get $a
         local.get $n
-        i32.lt_s
-      end
-      i32.eqz
-      if
+        i32.ge_s
+        if
+          local.get $b
+          local.get $n
+          i32.lt_s
+          br_if 2
     ;; 36 |         n += 1
-        local.get $n
-        i32.const 1
-        i32.add
-        local.set $n
+          local.get $n
+          i32.const 1
+          i32.add
+          local.set $n
     ;; 33 |     while true:
-        br 1
-    ;; 32 |     let n: i32 = 0
+          br 1
+    ;; 34 |         if a < n || b < n:
+        end
       end
+    ;; 32 |     let n: i32 = 0
     end
     local.get $n
   )

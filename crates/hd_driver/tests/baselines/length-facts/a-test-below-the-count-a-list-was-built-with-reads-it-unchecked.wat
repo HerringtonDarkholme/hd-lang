@@ -30,29 +30,32 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.get $n
-    i32.ge_u
-    if
-    else
+    block
+      i32.const 0
       local.get $n
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $n
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -644,7 +647,7 @@
     i32.add
     global.set $stack
   )
-  (func $drained (param $posts.buffer.ptr i32) (param $posts.buffer.capacity i32) (param $posts.len i32) (result i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $s i32) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $c i32) (local $jumps i64) (local $t6 v128) (local $t7 v128) (local $t9 v128)
+  (func $drained (param $posts.buffer.ptr i32) (param $posts.buffer.capacity i32) (param $posts.len i32) (result i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $s i32) (local $t9 i32) (local $t0 i32) (local $t2 i32) (local $t6 i32) (local $jumps i64) (local $t7 v128) (local $t8 v128) (local $t10 v128)
     ;; 30 |     n := posts.len()
     global.get $stack
     global.get $stack_limit
@@ -660,30 +663,33 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    block
     ;; 31 |     let mut counts = [for _ in 0..n => 1]
-    i32.const 0
-    local.get $posts.len
-    i32.ge_u
-    if
-    else
+      i32.const 0
       local.get $posts.len
-      i64.extend_i32_u
-      i64.const 0
-      i64.sub
-      i64.const 1
-      i64.sub
-      local.tee $jumps
-      i64.const 4294967295
-      i64.ge_u
+      i32.lt_u
       if
-        i32.const -1
-        local.set $t1
-      else
-        local.get $jumps
-        i32.wrap_i64
-        i32.const 1
-        i32.add
-        local.set $t1
+        local.get $posts.len
+        i64.extend_i32_u
+        i64.const 0
+        i64.sub
+        i64.const 1
+        i64.sub
+        local.tee $jumps
+        i64.const 4294967295
+        i64.ge_u
+        if
+          i32.const -1
+          local.set $t1
+          br 2
+        else
+          local.get $jumps
+          i32.wrap_i64
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 2
+        end
       end
     end
     local.get $t1
@@ -795,14 +801,14 @@
       select
       i32.const 0
       i32.sub
-      local.tee $c
+      local.tee $t6
       i32.const 16
       i32.ge_u
       if
-        local.get $c
+        local.get $t6
         local.get $t2
         local.get $t2
-        local.get $c
+        local.get $t6
         i32.gt_u
         select
         local.set $t2
@@ -814,14 +820,14 @@
         select
         i32.const 0
         i32.sub
-        local.tee $c
+        local.tee $t6
         i32.const 16
         i32.ge_u
         if
-          local.get $c
+          local.get $t6
           local.get $t2
           local.get $t2
-          local.get $c
+          local.get $t6
           i32.gt_u
           select
           local.set $t2
@@ -833,51 +839,51 @@
           select
           i32.const 0
           i32.sub
-          local.tee $c
+          local.tee $t6
           i32.const 16
           i32.ge_u
           if
-            local.get $c
+            local.get $t6
             local.get $t2
             local.get $t2
-            local.get $c
+            local.get $t6
             i32.gt_u
             select
             local.set $s
             v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-            local.set $t6
-            v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
             local.set $t7
+            v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+            local.set $t8
             loop
               local.get $t3
-              local.get $t8
+              local.get $t9
               i32.const 4
               i32.mul
               i32.add
               v128.load $heap
               local.get $posts.buffer.ptr
-              local.get $t8
+              local.get $t9
               i32.const 4
               i32.mul
               i32.add
               v128.load $heap
               i32x4.add
-              local.set $t9
+              local.set $t10
               local.get $t3
-              local.get $t8
+              local.get $t9
               i32.const 4
               i32.mul
               i32.add
-              local.get $t7
-              v128.store $heap
               local.get $t8
+              v128.store $heap
+              local.get $t9
               i32.const 4
               i32.add
-              local.set $t8
-              local.get $t6
-              local.get $t9
+              local.set $t9
+              local.get $t7
+              local.get $t10
               i32x4.add
-              local.set $t6
+              local.set $t7
               local.get $s
               i32.const 4
               i32.sub
@@ -886,15 +892,15 @@
               i32.ge_u
               br_if 0
             end
-            local.get $t6
-            local.get $t6
+            local.get $t7
+            local.get $t7
             v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
             i8x16.swizzle
             i32x4.add
-            local.set $t9
+            local.set $t10
             i32.const 0
-            local.get $t9
-            local.get $t9
+            local.get $t10
+            local.get $t10
             v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
             i8x16.swizzle
             i32x4.add
@@ -906,15 +912,15 @@
       end
     end
     loop
-      local.get $t8
+      local.get $t9
       local.get $t4
       i32.lt_u
       if
-        local.get $t8
+        local.get $t9
         local.tee $t2
         i32.const 1
         i32.add
-        local.set $t8
+        local.set $t9
     ;; 34 |         c := counts[j]
         local.get $t3
         local.get $t2
@@ -922,7 +928,7 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $c
+        local.set $t6
     ;; 35 |         counts[j] = 0
         local.get $t3
         local.get $t2
@@ -940,7 +946,7 @@
           unreachable
         end
         local.get $s
-        local.get $c
+        local.get $t6
         local.get $posts.buffer.ptr
         local.get $t2
         i32.const 4
@@ -954,7 +960,7 @@
         br 1
       end
     end
-    local.get $t8
+    local.get $t9
     local.get $posts.len
     i32.lt_u
     if

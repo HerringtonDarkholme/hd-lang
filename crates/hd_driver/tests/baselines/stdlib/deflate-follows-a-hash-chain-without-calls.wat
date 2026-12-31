@@ -319,26 +319,27 @@
                 local.set $t17
                 br 1
               end
-              loop
-                local.get $t17
-                local.get $t14
-                i32.lt_u
-                if
-                  local.get $t15
+              block
+                loop
                   local.get $t17
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t16
-                  local.get $t17
-                  i32.add
-                  i32.load8_u $heap
-                  i32.eq
+                  local.get $t14
+                  i32.lt_u
                   if
+                    local.get $t15
+                    local.get $t17
+                    i32.add
+                    i32.load8_u $heap
+                    local.get $t16
+                    local.get $t17
+                    i32.add
+                    i32.load8_u $heap
+                    i32.ne
+                    br_if 2
                     local.get $t17
                     i32.const 1
                     i32.add
                     local.set $t17
-                    br 2
+                    br 1
                   end
                 end
               end
@@ -399,16 +400,11 @@
         i32.add
         i32.load $heap
         local.set $t13
-        i32.eqz
-        if (result i32)
-          i32.const 1
-        else
+        if
           local.get $t13
           local.get $t7
           i32.le_u
-        end
-        i32.eqz
-        if
+          br_if 2
           local.get $t13
           i32.const 1
           i32.sub

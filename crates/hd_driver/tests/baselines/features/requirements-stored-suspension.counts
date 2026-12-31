@@ -41,8 +41,8 @@ fn tagged!() -> usize $ Tag:
 > app/main/tagged
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/tagged
 >   release counted reference (last use)
 >   release counted reference (last use)

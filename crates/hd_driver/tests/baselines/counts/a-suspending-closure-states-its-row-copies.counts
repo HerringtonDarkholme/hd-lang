@@ -9,8 +9,8 @@ fn make() -> (fn!() -> void $ Clock):
 > app/main/make
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 > app/main/make
 >   release counted reference (last use)
 >   release counted reference (last use)

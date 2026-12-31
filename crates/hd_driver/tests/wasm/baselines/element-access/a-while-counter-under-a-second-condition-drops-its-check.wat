@@ -9,15 +9,16 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    loop
-      local.get $i
-      local.get $t0
-      i32.lt_u
-      if
-        local.get $s
-        i64.const 100
-        i64.lt_s
+    block
+      loop
+        local.get $i
+        local.get $t0
+        i32.lt_u
         if
+          local.get $s
+          i64.const 100
+          i64.ge_s
+          br_if 2
     ;; 10 |         s = s + xs[i]
           local.get $s
           local.get $xs
@@ -34,7 +35,7 @@
           i32.add
           local.set $i
     ;; 9 |     while i < xs.len() && s < 100:
-          br 2
+          br 1
         end
       end
     end

@@ -160,16 +160,13 @@
     local.tee $t14
     i32.load $heap offset=4
     if
-      i32.const 1
-      if
-        local.get $t14
-        i32.load $heap
-        local.get $t14
-        i32.load $heap offset=4
-        i32.const 16
-        i32.mul
-        call $free_room
-      end
+      local.get $t14
+      i32.load $heap
+      local.get $t14
+      i32.load $heap offset=4
+      i32.const 16
+      i32.mul
+      call $free_room
     end
     local.get $t12
     local.get $t11

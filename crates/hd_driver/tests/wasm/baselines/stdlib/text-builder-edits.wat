@@ -36,30 +36,29 @@
     i32.load $heap
     local.tee $t3
     local.set $t4
-    loop
-      local.get $t2
-      if
+    block
+      loop
+        local.get $t2
+        i32.const 0
+        i32.le_u
+        br_if 1
         local.get $t4
         local.get $t2
         i32.add
         i32.load8_u $heap
         local.tee $t5
         i32.const 128
-        i32.lt_u
-        if (result i32)
-          i32.const 1
-        else
+        i32.ge_u
+        if
           local.get $t5
           i32.const 192
           i32.ge_u
-        end
-        i32.eqz
-        if
+          br_if 2
           local.get $t2
           i32.const 1
           i32.sub
           local.set $t2
-          br 2
+          br 1
         end
       end
     end

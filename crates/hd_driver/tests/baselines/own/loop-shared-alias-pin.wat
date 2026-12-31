@@ -275,28 +275,29 @@
       end
       i32.const 0
       local.set $t1
-    end
-    local.get $t1
-    if
+    else
       local.get $t1
-      i32.load $heap
-      local.tee $t2
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
       if
         local.get $t1
-        call $loan_unshare
-      else
-        local.get $t1
-        local.get $t2
-        i32.const 65536
-        i32.sub
-        i32.store $heap
+        i32.load $heap
+        local.tee $t2
+        i32.const 2031616
+        i32.and
+        i32.const 2031616
+        i32.eq
+        if
+          local.get $t1
+          call $loan_unshare
+        else
+          local.get $t1
+          local.get $t2
+          i32.const 65536
+          i32.sub
+          i32.store $heap
+        end
+        i32.const 0
+        local.set $t1
       end
-      i32.const 0
-      local.set $t1
     end
     local.get $t1
     if

@@ -18,8 +18,8 @@ fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
 > app/main/two
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 >   release counted reference (by design)
 >   release counted reference (by design)
 > app/main/two
@@ -80,8 +80,8 @@ fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
 > app/main/two
 >   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   retain counted reference (stored)
+>   release counted reference (last use)
 >   release counted reference (by design)
 >   release counted reference (by design)
 > app/main/two

@@ -312,52 +312,53 @@
                       local.get $t15
                       i32.ge_u
                       br_if 8
-                      local.get $t12
-                      i32.const 8
-                      i32.add
-                      local.get $t9
-                      i32.le_u
-                      if
-                        local.get $t10
-                        local.get $t1
+                      block
                         local.get $t12
+                        i32.const 8
                         i32.add
-                        i64.load $heap
-                        local.get $t11
-                        i64.const 63
-                        i64.and
-                        i32.wrap_i64
-                        i64.extend_i32_u
-                        i64.shl
-                        i64.or
-                        local.set $t10
-                        i64.const 63
-                        local.get $t11
-                        i64.sub
-                        i64.const 3
-                        i64.shr_u
-                        local.set $t16
-                        local.get $t12
-                        local.get $t16
-                        i32.wrap_i64
-                        i32.add
-                        local.set $t12
-                        local.get $t11
-                        local.get $t16
-                        i64.const 3
-                        i64.shl
-                        i64.add
-                        local.set $t11
-                      else
-                        loop
+                        local.get $t9
+                        i32.le_u
+                        if
+                          local.get $t10
+                          local.get $t1
+                          local.get $t12
+                          i32.add
+                          i64.load $heap
                           local.get $t11
-                          i64.const 56
-                          i64.lt_u
-                          if
-                            local.get $t12
-                            local.get $t9
-                            i32.lt_u
+                          i64.const 63
+                          i64.and
+                          i32.wrap_i64
+                          i64.extend_i32_u
+                          i64.shl
+                          i64.or
+                          local.set $t10
+                          i64.const 63
+                          local.get $t11
+                          i64.sub
+                          i64.const 3
+                          i64.shr_u
+                          local.set $t16
+                          local.get $t12
+                          local.get $t16
+                          i32.wrap_i64
+                          i32.add
+                          local.set $t12
+                          local.get $t11
+                          local.get $t16
+                          i64.const 3
+                          i64.shl
+                          i64.add
+                          local.set $t11
+                        else
+                          loop
+                            local.get $t11
+                            i64.const 56
+                            i64.lt_u
                             if
+                              local.get $t12
+                              local.get $t9
+                              i32.ge_u
+                              br_if 3
                               local.get $t10
                               local.get $t1
                               local.get $t12
@@ -380,7 +381,7 @@
                               i64.const 8
                               i64.add
                               local.set $t11
-                              br 2
+                              br 1
                             end
                           end
                         end
@@ -673,32 +674,32 @@
                         local.get $t13
                         i32.gt_u
                         br_if 8
-                        local.get $t20
-                        local.get $t19
-                        local.get $t21
-                        i64.add
-                        i64.add
-                        local.set $t20
-                        local.get $t10
-                        local.get $t20
-                        i64.const 63
-                        i64.and
-                        i32.wrap_i64
-                        i64.extend_i32_u
-                        i64.shr_u
-                        local.set $t10
-                        local.get $t11
-                        local.get $t20
-                        i64.sub
-                        local.set $t11
-                        local.get $t2
-                        local.get $t13
-                        i32.add
-                        local.tee $t22
-                        local.get $t18
-                        i32.sub
-                        local.set $t23
                         block
+                          local.get $t20
+                          local.get $t19
+                          local.get $t21
+                          i64.add
+                          i64.add
+                          local.set $t20
+                          local.get $t10
+                          local.get $t20
+                          i64.const 63
+                          i64.and
+                          i32.wrap_i64
+                          i64.extend_i32_u
+                          i64.shr_u
+                          local.set $t10
+                          local.get $t11
+                          local.get $t20
+                          i64.sub
+                          local.set $t11
+                          local.get $t2
+                          local.get $t13
+                          i32.add
+                          local.tee $t22
+                          local.get $t18
+                          i32.sub
+                          local.set $t23
                           local.get $t18
                           local.get $t17
                           i32.ge_u

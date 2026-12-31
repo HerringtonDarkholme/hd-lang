@@ -25,6 +25,7 @@ pub use self.{
     table,
     tail,
     text,
+    thread,
     variant,
     vector,
     wasm,

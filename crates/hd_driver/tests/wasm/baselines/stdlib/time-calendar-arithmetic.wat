@@ -27,17 +27,17 @@
     i32.const 3
     i32.eq
     if
-      local.get $t0
-      i64.extend_i32_s
-      i64.const 12
-      i64.mul
-      local.get $t1
-      i64.extend_i32_u
-      i64.add
-      i64.const 1
-      i64.sub
-      local.set $t14
       block
+        local.get $t0
+        i64.extend_i32_s
+        i64.const 12
+        i64.mul
+        local.get $t1
+        i64.extend_i32_u
+        i64.add
+        i64.const 1
+        i64.sub
+        local.set $t14
         local.get $t15
         i64.const 0
         i64.gt_s
@@ -49,27 +49,22 @@
           i64.gt_s
           br_if 1
         end
-        block (result i64)
-          local.get $t15
-          i64.const 0
-          i64.lt_s
-          if
-            local.get $t14
-            i64.const -9223372036854775808
-            local.get $t15
-            i64.sub
-            i64.lt_s
-            if
-              i64.const 0
-              br 2
-            end
-          end
+        local.get $t15
+        i64.const 0
+        i64.lt_s
+        if
           local.get $t14
+          i64.const -9223372036854775808
           local.get $t15
-          i64.add
-          i32.const 1
-          local.set $t16
+          i64.sub
+          i64.lt_s
+          br_if 1
         end
+        local.get $t14
+        local.get $t15
+        i64.add
+        i32.const 1
+        local.set $t16
         local.set $t17
       end
       i32.const 1
@@ -135,125 +130,124 @@
         local.tee $t17
         i64.const -2147483648
         i64.lt_s
-        if (result i32)
-          i32.const 1
+        if
         else
           local.get $t17
           i64.const 2147483647
-          i64.gt_s
-        end
-        i32.eqz
-        if
-          local.get $t15
-          i64.const 12
-          i64.rem_s
-          local.tee $t15
-          i64.const 0
-          i64.lt_s
-          if (result i64)
+          i64.le_s
+          if
             local.get $t15
             i64.const 12
-            i64.add
-          else
-            local.get $t15
-          end
-          i64.const 1
-          i64.add
-          local.set $t15
-          local.get $t15
-          i64.const 2
-          i64.eq
-          if
-            local.get $t17
-            i64.const 4
             i64.rem_s
-            i64.eqz
-            if (result i32)
-              local.get $t17
-              i64.const 100
-              i64.rem_s
-              i64.const 0
-              i64.ne
-              if (result i32)
-                i32.const 1
-              else
+            local.tee $t15
+            i64.const 0
+            i64.lt_s
+            if (result i64)
+              local.get $t15
+              i64.const 12
+              i64.add
+            else
+              local.get $t15
+            end
+            local.set $t15
+            block
+              local.get $t15
+              i64.const 1
+              i64.add
+              local.set $t15
+              local.get $t15
+              i64.const 2
+              i64.eq
+              if
                 local.get $t17
-                i64.const 400
+                i64.const 4
                 i64.rem_s
                 i64.eqz
+                if (result i32)
+                  local.get $t17
+                  i64.const 100
+                  i64.rem_s
+                  i64.const 0
+                  i64.ne
+                  if (result i32)
+                    i32.const 1
+                  else
+                    local.get $t17
+                    i64.const 400
+                    i64.rem_s
+                    i64.eqz
+                  end
+                else
+                  i32.const 0
+                end
+                local.set $t0
+                i64.const 29
+                i64.const 28
+                local.get $t0
+                select
+                local.set $t19
+              else
+                block
+                  block
+                    local.get $t15
+                    i64.const 4
+                    i64.eq
+                    if
+                    else
+                      local.get $t15
+                      i64.const 6
+                      i64.ne
+                      if
+                        local.get $t15
+                        i64.const 9
+                        i64.eq
+                        br_if 2
+                        local.get $t15
+                        i64.const 11
+                        i64.eq
+                        br_if 3
+                        i64.const 31
+                        local.set $t19
+                        br 5
+                      end
+                    end
+                  end
+                end
+                i64.const 30
+                local.set $t19
               end
-            else
-              i32.const 0
             end
-            local.set $t0
-            i64.const 29
-            i64.const 28
-            local.get $t0
-            select
-            local.set $t19
-          else
-            local.get $t15
-            i64.const 4
-            i64.eq
-            if (result i32)
-              i32.const 1
-            else
-              local.get $t15
-              i64.const 6
-              i64.eq
-            end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $t15
-              i64.const 9
-              i64.eq
-            end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $t15
-              i64.const 11
-              i64.eq
-            end
-            if
-              i64.const 30
-              local.set $t19
-            else
-              i64.const 31
-              local.set $t19
-            end
-          end
-          local.get $t19
-          local.get $t2
-          i64.extend_i32_u
-          i64.lt_s
-          if (result i64)
             local.get $t19
-          else
             local.get $t2
             i64.extend_i32_u
+            i64.lt_s
+            if (result i64)
+              local.get $t19
+            else
+              local.get $t2
+              i64.extend_i32_u
+            end
+            local.set $t19
+            i32.const 0
+            local.get $t8
+            local.get $t9
+            local.get $t17
+            i32.wrap_i64
+            local.get $t6
+            local.get $t7
+            local.get $t15
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            local.get $t19
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            local.get $t3
+            local.get $t4
+            local.get $t5
+            return
           end
-          local.set $t19
-          i32.const 0
-          local.get $t8
-          local.get $t9
-          local.get $t17
-          i32.wrap_i64
-          local.get $t6
-          local.get $t7
-          local.get $t15
-          i32.wrap_i64
-          i32.const 255
-          i32.and
-          local.get $t19
-          i32.wrap_i64
-          i32.const 255
-          i32.and
-          local.get $t3
-          local.get $t4
-          local.get $t5
-          return
         end
         i32.const 1
         local.tee $t1
@@ -633,37 +627,37 @@
         i64.add
       end
       local.set $t14
-      local.get $t17
-      i64.const 146097
-      i64.mul
-      local.get $t15
-      i64.const 365
-      i64.mul
-      i64.add
-      local.get $t15
-      i64.const 4
-      i64.div_s
-      i64.add
-      local.get $t15
-      i64.const 100
-      i64.div_s
-      i64.sub
-      i64.const 153
-      local.get $t14
-      i64.mul
-      i64.const 2
-      i64.add
-      i64.const 5
-      i64.div_s
-      local.get $t16
-      i64.add
-      i64.const 1
-      i64.sub
-      i64.add
-      i64.const 719468
-      i64.sub
-      local.set $t14
       block
+        local.get $t17
+        i64.const 146097
+        i64.mul
+        local.get $t15
+        i64.const 365
+        i64.mul
+        i64.add
+        local.get $t15
+        i64.const 4
+        i64.div_s
+        i64.add
+        local.get $t15
+        i64.const 100
+        i64.div_s
+        i64.sub
+        i64.const 153
+        local.get $t14
+        i64.mul
+        i64.const 2
+        i64.add
+        i64.const 5
+        i64.div_s
+        local.get $t16
+        i64.add
+        i64.const 1
+        i64.sub
+        i64.add
+        i64.const 719468
+        i64.sub
+        local.set $t14
         local.get $t18
         i64.const 0
         i64.gt_s
@@ -675,27 +669,22 @@
           i64.gt_s
           br_if 1
         end
-        block (result i64)
-          local.get $t18
-          i64.const 0
-          i64.lt_s
-          if
-            local.get $t14
-            i64.const -9223372036854775808
-            local.get $t18
-            i64.sub
-            i64.lt_s
-            if
-              i64.const 0
-              br 2
-            end
-          end
+        local.get $t18
+        i64.const 0
+        i64.lt_s
+        if
           local.get $t14
+          i64.const -9223372036854775808
           local.get $t18
-          i64.add
-          i32.const 1
-          local.set $t19
+          i64.sub
+          i64.lt_s
+          br_if 1
         end
+        local.get $t14
+        local.get $t18
+        i64.add
+        i32.const 1
+        local.set $t19
         local.set $t20
       end
       i32.const 1
@@ -749,36 +738,34 @@
         local.get $t22
         i64.const -784353015833
         i64.lt_s
-        if (result i32)
-          i32.const 1
+        if
         else
           local.get $t22
           i64.const 784351576776
-          i64.gt_s
-        end
-        i32.eqz
-        if
-          local.get $t22
-          call $civil_from_days
-          local.set $t0
-          local.set $t27
-          local.set $t28
-          i32.const 0
-          local.get $t8
-          local.get $t9
-          local.get $t28
-          local.get $t6
-          local.get $t7
-          local.get $t27
-          i32.const 255
-          i32.and
-          local.get $t0
-          i32.const 255
-          i32.and
-          local.get $t3
-          local.get $t4
-          local.get $t5
-          return
+          i64.le_s
+          if
+            local.get $t22
+            call $civil_from_days
+            local.set $t0
+            local.set $t27
+            local.set $t28
+            i32.const 0
+            local.get $t8
+            local.get $t9
+            local.get $t28
+            local.get $t6
+            local.get $t7
+            local.get $t27
+            i32.const 255
+            i32.and
+            local.get $t0
+            i32.const 255
+            i32.and
+            local.get $t3
+            local.get $t4
+            local.get $t5
+            return
+          end
         end
         i32.const 1
         local.tee $t1
@@ -847,17 +834,17 @@
     i32.const 3
     i32.eq
     if
-      local.get $t0
-      i64.extend_i32_s
-      i64.const 12
-      i64.mul
-      local.get $t1
-      i64.extend_i32_u
-      i64.add
-      i64.const 1
-      i64.sub
-      local.set $t14
       block
+        local.get $t0
+        i64.extend_i32_s
+        i64.const 12
+        i64.mul
+        local.get $t1
+        i64.extend_i32_u
+        i64.add
+        i64.const 1
+        i64.sub
+        local.set $t14
         local.get $t15
         i64.const 0
         i64.gt_s
@@ -869,27 +856,22 @@
           i64.gt_s
           br_if 1
         end
-        block (result i64)
-          local.get $t15
-          i64.const 0
-          i64.lt_s
-          if
-            local.get $t14
-            i64.const -9223372036854775808
-            local.get $t15
-            i64.sub
-            i64.lt_s
-            if
-              i64.const 0
-              br 2
-            end
-          end
+        local.get $t15
+        i64.const 0
+        i64.lt_s
+        if
           local.get $t14
+          i64.const -9223372036854775808
           local.get $t15
-          i64.add
-          i32.const 1
-          local.set $t16
+          i64.sub
+          i64.lt_s
+          br_if 1
         end
+        local.get $t14
+        local.get $t15
+        i64.add
+        i32.const 1
+        local.set $t16
         local.set $t17
       end
       i32.const 1
@@ -955,125 +937,124 @@
         local.tee $t17
         i64.const -2147483648
         i64.lt_s
-        if (result i32)
-          i32.const 1
+        if
         else
           local.get $t17
           i64.const 2147483647
-          i64.gt_s
-        end
-        i32.eqz
-        if
-          local.get $t15
-          i64.const 12
-          i64.rem_s
-          local.tee $t15
-          i64.const 0
-          i64.lt_s
-          if (result i64)
+          i64.le_s
+          if
             local.get $t15
             i64.const 12
-            i64.add
-          else
-            local.get $t15
-          end
-          i64.const 1
-          i64.add
-          local.set $t15
-          local.get $t15
-          i64.const 2
-          i64.eq
-          if
-            local.get $t17
-            i64.const 4
             i64.rem_s
-            i64.eqz
-            if (result i32)
-              local.get $t17
-              i64.const 100
-              i64.rem_s
-              i64.const 0
-              i64.ne
-              if (result i32)
-                i32.const 1
-              else
+            local.tee $t15
+            i64.const 0
+            i64.lt_s
+            if (result i64)
+              local.get $t15
+              i64.const 12
+              i64.add
+            else
+              local.get $t15
+            end
+            local.set $t15
+            block
+              local.get $t15
+              i64.const 1
+              i64.add
+              local.set $t15
+              local.get $t15
+              i64.const 2
+              i64.eq
+              if
                 local.get $t17
-                i64.const 400
+                i64.const 4
                 i64.rem_s
                 i64.eqz
+                if (result i32)
+                  local.get $t17
+                  i64.const 100
+                  i64.rem_s
+                  i64.const 0
+                  i64.ne
+                  if (result i32)
+                    i32.const 1
+                  else
+                    local.get $t17
+                    i64.const 400
+                    i64.rem_s
+                    i64.eqz
+                  end
+                else
+                  i32.const 0
+                end
+                local.set $t0
+                i64.const 29
+                i64.const 28
+                local.get $t0
+                select
+                local.set $t19
+              else
+                block
+                  block
+                    local.get $t15
+                    i64.const 4
+                    i64.eq
+                    if
+                    else
+                      local.get $t15
+                      i64.const 6
+                      i64.ne
+                      if
+                        local.get $t15
+                        i64.const 9
+                        i64.eq
+                        br_if 2
+                        local.get $t15
+                        i64.const 11
+                        i64.eq
+                        br_if 3
+                        i64.const 31
+                        local.set $t19
+                        br 5
+                      end
+                    end
+                  end
+                end
+                i64.const 30
+                local.set $t19
               end
-            else
-              i32.const 0
             end
-            local.set $t0
-            i64.const 29
-            i64.const 28
-            local.get $t0
-            select
-            local.set $t19
-          else
-            local.get $t15
-            i64.const 4
-            i64.eq
-            if (result i32)
-              i32.const 1
-            else
-              local.get $t15
-              i64.const 6
-              i64.eq
-            end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $t15
-              i64.const 9
-              i64.eq
-            end
-            if (result i32)
-              i32.const 1
-            else
-              local.get $t15
-              i64.const 11
-              i64.eq
-            end
-            if
-              i64.const 30
-              local.set $t19
-            else
-              i64.const 31
-              local.set $t19
-            end
-          end
-          local.get $t19
-          local.get $t2
-          i64.extend_i32_u
-          i64.lt_s
-          if (result i64)
             local.get $t19
-          else
             local.get $t2
             i64.extend_i32_u
+            i64.lt_s
+            if (result i64)
+              local.get $t19
+            else
+              local.get $t2
+              i64.extend_i32_u
+            end
+            local.set $t19
+            i32.const 0
+            local.get $t8
+            local.get $t9
+            local.get $t17
+            i32.wrap_i64
+            local.get $t6
+            local.get $t7
+            local.get $t15
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            local.get $t19
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            local.get $t3
+            local.get $t4
+            local.get $t5
+            return
           end
-          local.set $t19
-          i32.const 0
-          local.get $t8
-          local.get $t9
-          local.get $t17
-          i32.wrap_i64
-          local.get $t6
-          local.get $t7
-          local.get $t15
-          i32.wrap_i64
-          i32.const 255
-          i32.and
-          local.get $t19
-          i32.wrap_i64
-          i32.const 255
-          i32.and
-          local.get $t3
-          local.get $t4
-          local.get $t5
-          return
         end
         i32.const 1
         local.tee $t1
@@ -1453,37 +1434,37 @@
         i64.add
       end
       local.set $t14
-      local.get $t17
-      i64.const 146097
-      i64.mul
-      local.get $t15
-      i64.const 365
-      i64.mul
-      i64.add
-      local.get $t15
-      i64.const 4
-      i64.div_s
-      i64.add
-      local.get $t15
-      i64.const 100
-      i64.div_s
-      i64.sub
-      i64.const 153
-      local.get $t14
-      i64.mul
-      i64.const 2
-      i64.add
-      i64.const 5
-      i64.div_s
-      local.get $t16
-      i64.add
-      i64.const 1
-      i64.sub
-      i64.add
-      i64.const 719468
-      i64.sub
-      local.set $t14
       block
+        local.get $t17
+        i64.const 146097
+        i64.mul
+        local.get $t15
+        i64.const 365
+        i64.mul
+        i64.add
+        local.get $t15
+        i64.const 4
+        i64.div_s
+        i64.add
+        local.get $t15
+        i64.const 100
+        i64.div_s
+        i64.sub
+        i64.const 153
+        local.get $t14
+        i64.mul
+        i64.const 2
+        i64.add
+        i64.const 5
+        i64.div_s
+        local.get $t16
+        i64.add
+        i64.const 1
+        i64.sub
+        i64.add
+        i64.const 719468
+        i64.sub
+        local.set $t14
         local.get $t18
         i64.const 0
         i64.gt_s
@@ -1495,27 +1476,22 @@
           i64.gt_s
           br_if 1
         end
-        block (result i64)
-          local.get $t18
-          i64.const 0
-          i64.lt_s
-          if
-            local.get $t14
-            i64.const -9223372036854775808
-            local.get $t18
-            i64.sub
-            i64.lt_s
-            if
-              i64.const 0
-              br 2
-            end
-          end
+        local.get $t18
+        i64.const 0
+        i64.lt_s
+        if
           local.get $t14
+          i64.const -9223372036854775808
           local.get $t18
-          i64.add
-          i32.const 1
-          local.set $t19
+          i64.sub
+          i64.lt_s
+          br_if 1
         end
+        local.get $t14
+        local.get $t18
+        i64.add
+        i32.const 1
+        local.set $t19
         local.set $t20
       end
       i32.const 1
@@ -1569,36 +1545,34 @@
         local.get $t22
         i64.const -784353015833
         i64.lt_s
-        if (result i32)
-          i32.const 1
+        if
         else
           local.get $t22
           i64.const 784351576776
-          i64.gt_s
-        end
-        i32.eqz
-        if
-          local.get $t22
-          call $civil_from_days
-          local.set $t0
-          local.set $t27
-          local.set $t28
-          i32.const 0
-          local.get $t8
-          local.get $t9
-          local.get $t28
-          local.get $t6
-          local.get $t7
-          local.get $t27
-          i32.const 255
-          i32.and
-          local.get $t0
-          i32.const 255
-          i32.and
-          local.get $t3
-          local.get $t4
-          local.get $t5
-          return
+          i64.le_s
+          if
+            local.get $t22
+            call $civil_from_days
+            local.set $t0
+            local.set $t27
+            local.set $t28
+            i32.const 0
+            local.get $t8
+            local.get $t9
+            local.get $t28
+            local.get $t6
+            local.get $t7
+            local.get $t27
+            i32.const 255
+            i32.and
+            local.get $t0
+            i32.const 255
+            i32.and
+            local.get $t3
+            local.get $t4
+            local.get $t5
+            return
+          end
         end
         i32.const 1
         local.tee $t1

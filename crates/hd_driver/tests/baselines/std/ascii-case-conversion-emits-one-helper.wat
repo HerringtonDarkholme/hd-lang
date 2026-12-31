@@ -202,12 +202,12 @@
     i32.const 255
     i32.and
     local.set $t2
-    loop
-      local.get $t5
-      local.get $t0
-      i32.lt_u
-      if
-        block
+    block
+      loop
+        local.get $t5
+        local.get $t0
+        i32.lt_u
+        if
           local.get $t1
           local.get $t5
           i32.add
@@ -219,13 +219,13 @@
             local.get $t6
             local.get $t2
             i32.le_u
-            br_if 1
+            br_if 3
           end
           local.get $t5
           i32.const 1
           i32.add
           local.set $t5
-          br 2
+          br 1
         end
       end
     end
