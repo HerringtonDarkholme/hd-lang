@@ -42,6 +42,13 @@ body, unit, loan facts or link, so each test still makes those itself. A
 test in `hd_testkit/src/stdlib.rs` compares it with what an empty store
 gets, entry by entry.
 
+A run of the stage cases or of conformance that names its cases
+(`HD_STAGE_ONLY`, `HD_CONFORMANCE_ONLY`) keeps what it compiled there too, in
+the store that `hd` has (`hd_cache::packed`). A key holds the compiler, its
+stages and std, and each engine has a folder, so a changed one finds nothing.
+No link of a program is kept. A run of a whole suite and every run on CI start
+empty (`hd_testkit/src/suite.rs`).
+
 ### 8.3 Differential And Conformance Testing
 
 - **Portable conformance suite.** `crates/hd_driver/tests/conformance.rs`

@@ -238,13 +238,20 @@ impl Stages {
         }
     }
 
-    /// The stages that every build of `hd` holds. Each keeps its image in the
+    /// The stages that every build of `hd` holds, and the one that keeps the
+    /// compile cache. Each keeps its image in the
     /// folder `dir`, which the processes of a checkout's tests share.
     #[must_use]
     pub fn kept_in(dir: &'static Path) -> Stages {
         Stages::kept(
             dir,
-            &[Program::Driver, Program::Front, Program::Opt, Program::Code],
+            &[
+                Program::Driver,
+                Program::Front,
+                Program::Opt,
+                Program::Code,
+                Program::Cache,
+            ],
             |_| (),
         )
     }
