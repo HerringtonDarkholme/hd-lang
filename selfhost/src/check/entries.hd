@@ -17,6 +17,7 @@ use pkg.graph.hosts.named
 use pkg.graph.project.TASK
 use pkg.resolve.world.{Questions, Store}
 use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.collections.Set
 
 # A module with test cases or another entry point.
 struct Entries:
@@ -35,11 +36,14 @@ fn read_entries(r: &mut Reader, live: *mut dyn Questions) -> List[Entries]:
         out.push(Entries { module, cases, needs })
     out
 
-# The test cases that a run asks for.
-struct Filter:
-    # The module they are in, and a part of their names.
-    module: string?
-    name: string?
+## The test cases that a run asks for.
+pub struct Filter:
+    ## The modules they are in, and a part of their names.
+    pub modules: List[string]? = .None
+    pub name: string? = .None
+    ## Whether the run links them. One that does not has only their list, which
+    ## `hd test --affected` chooses from before it links anything.
+    pub link: bool = true
 
 impl Filter:
     # Whether it takes `case`. A row name `name[i]` takes the whole `it_each`,
@@ -80,18 +84,37 @@ impl Numbers:
     fn count(&self, program: usize) -> u32:
         self.counts.get(program).unwrap_or(0xFFFF_FFFF)
 
-## The plan of a test run. `asked` has the module and the part of a name that
-## the run is narrowed to, each a text or none; a count and how many cases each
+pub fn write_filter(w: &mut Writer, filter: &Filter) -> void:
+    w.u8(if filter.modules.is_some(): 1 else: 0)
+    for modules in filter.modules.as_ref():
+        w.len(modules.len())
+        for module in modules:
+            w.str(*module)
+    write_text(filter.name, w)
+    w.u8(if filter.link: 1 else: 0)
+
+pub fn read_filter(r: &mut Reader) -> Filter:
+    let modules: List[string]? = if r.u8() == 0:
+        .None
+    else:
+        .Some([for _ in 0..r.count() => r.str()])
+    name := read_text(r)
+    Filter { modules, name, link: r.u8() == 1 }
+
+## The plan of a test run. `asked` has what the run is narrowed to
+## ([`write_filter`]); a count and how many cases each
 ## program runs; and the modules, each with where the lines of its file start.
 ##
 ## The answer is a count, and for each case its module's place, its line, its
 ## name, its registration function, its item, its `ignore` and its
-## `expect_panic`, whether it runs and as which number after which module's
+## `expect_panic`, whether it runs, which none does in a run that links nothing,
+## and as which number after which module's
 ## initialization, and its program.
 pub fn planned(asked: List[u8], live: *mut dyn Questions) -> List[u8]:
     project := live.project()
     let mut r = reader(asked)
-    filter := Filter { module: read_text(&mut r), name: read_text(&mut r) }
+    filter := read_filter(&mut r)
+    within := filter.modules.as_ref().map(fn(all): all.iter().copied().collect::[Set[string]]())
     counts := [for _ in 0..r.count() => r.u32()]
     newlines := [for _ in 0..r.count() => [for _ in 0..r.count() => r.u32()]]
     found := read_entries(&mut r, live)
@@ -101,7 +124,7 @@ pub fn planned(asked: List[u8], live: *mut dyn Questions) -> List[u8]:
     let count: usize = 0
     for (k, of) in found.iter().enumerate():
         path := project.modules[of.module].path
-        if filter.module.is_some_and(fn(m): m != path):
+        if within.as_ref().is_some_and(fn(all): !all.contains(&path)):
             continue
         for case in &of.cases:
             if !filter.takes(case):
@@ -114,7 +137,7 @@ pub fn planned(asked: List[u8], live: *mut dyn Questions) -> List[u8]:
             rows.str(case.item)
             write_text(case.ignore, &mut rows)
             write_text(case.expect_panic, &mut rows)
-            if case.ignore.is_some():
+            if case.ignore.is_some() || !filter.link:
                 rows.u8(0)
             else:
                 let (number, init) = numbers.number(of.module)
@@ -280,11 +303,15 @@ tests:
         w.bytes.clone()
 
     # Each case of the plan: its name, its line, its numbers and its program.
-    fn plan(module: string?, name: string?, counts: List[u32]) -> List[string]:
+    fn plan(
+        modules: List[string]?,
+        name: string?,
+        counts: List[u32],
+        link: bool = true,
+    ) -> List[string]:
         cases := [("one", "it", false), ("two", "it", true), ("each", "it_each", false)]
         let mut w = writer()
-        write_text(module, &mut w)
-        write_text(name, &mut w)
+        write_filter(&mut w, &Filter { modules, name, link })
         w.len(counts.len())
         for count in counts:
             w.u32(count)
@@ -328,10 +355,19 @@ tests:
         )
 
     it("takes the cases of a module and those that a name is part of (cli.test.filter)"):
-        assert_equal(plan(.Some("app.b"), .Some("n"), []), ["1:1 one 0 0 0"])
+        assert_equal(plan(.Some(["app.b"]), .Some("n"), []), ["1:1 one 0 0 0"])
         # A row's name takes the call whose rows it is of.
-        assert_equal(plan(.Some("app.a"), .Some("each[3]"), []), ["0:3 each 0 0 0"])
+        assert_equal(plan(.Some(["app.a"]), .Some("each[3]"), []), ["0:3 each 0 0 0"])
         assert_equal(plan(.None, .Some("one[3]"), []), [])
+        both := plan(.Some(["app.b", "app.a"]), .None, [])
+        assert_equal(both, plan(.None, .None, []))
+        assert_equal(plan(.Some([]), .None, []), [])
+
+    it("lists the cases of a run that links none"):
+        assert_equal(
+            plan(.Some(["app.b"]), .None, [], link=false),
+            ["1:1 one - 0", "1:2 two - 0", "1:3 each - 0"],
+        )
 
     # Each need that is not `granted`: its place and whose it is; and then the
     # module and the names of each need of a test case.

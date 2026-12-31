@@ -144,7 +144,7 @@ fn made(b: u64 = 2, failed: bool = false) -> Made:
             case("src/b.hd", "b", 6, 1),
             case("tests/t.hd", "t", 7, 1),
         ],
-        needs: [("tests/t.hd", ["Http"]), ("src/a.hd", ["Env"])],
+        needs: [("tests/t.hd", ["Http"]), ("tests/t.hd", ["Process"]), ("src/a.hd", ["Env"])],
         modules: [Program { name: "" }, Program { name: "", needs }],
     }
     if failed:
@@ -193,6 +193,8 @@ fn ran!(
     made: Made,
     of: Unit = unit(),
     filter: string? = .None,
+    only: List[string]? = .None,
+    link: bool = true,
     kept: *mut Map[Hash128, List[u8]] = box({}),
     there: bool = true,
     on: (*mut MemoryFs)? = .None,
@@ -216,10 +218,11 @@ fn ran!(
                 for bytes in kept.get(&key):
                     w.blob(bytes)
             "keep" =>
-                _ := (r.count(), r.hash())
-                key := r.hash()
-                _ := (r.u8(), r.u8(), r.u64())
-                kept[key] = r.blob()
+                for _ in 0..r.count():
+                    _ := r.hash()
+                    key := r.hash()
+                    _ := (r.u8(), r.u8(), r.u64())
+                    kept[key] = r.blob()
             "test kept" =>
                 w.u8(if there: 1 else: 0)
             "flags" =>
@@ -230,6 +233,11 @@ fn ran!(
                     w.u8(flags)
             "test programs" =>
                 _ := (r.u64(), r.str(), text(&mut r), text(&mut r))
+                if r.u8() == 1:
+                    for _ in 0..r.count():
+                        wanted.push("only ${r.str()}")
+                if r.u8() == 0:
+                    wanted.push("no link")
                 # The engine, and the three flags of the build.
                 _ := (r.u8(), r.u8(), r.u8())
                 let mut r = reader(r.blob())
@@ -252,7 +260,7 @@ fn ran!(
         FsRead=files,
         Launcher=box(FakeLauncher { compiled: compiler }),
     ):
-        let (reports, plan) = plan!(&of, &Selection { filter }, "/bin/hd").unwrap()
+        let (reports, plan) = plan!(&of, &Selection { filter, only, link }, "/bin/hd").unwrap()
         Did { reports, plan, jobs: jobs.clone(), wanted: wanted.clone() }
 
 fn shown(case: &Case) -> string:
@@ -301,7 +309,7 @@ it("each case is where its source is, with what it reads"):
         ],
     )
     assert_equal([for p in &plan.programs => p.name], ["", "", "lib/a.hd", "lib/b.hd", "lib/b.hd"])
-    assert_equal(&plan.programs[0].rows, &[("Http", "tests/t.hd")])
+    assert_equal(&plan.programs[0].rows, &[("Http", "tests/t.hd"), ("Process", "tests/t.hd")])
     assert_equal((plan.sources.len(), plan.sources[0]), (5, "lib/a.hd"))
     let mut docs = Docs::new()
     assert_equal(docs.of(&plan, 3).unwrap().path, "tests/\$doc1.hd")
@@ -368,3 +376,41 @@ it("a plan that an earlier run kept is taken as it is"):
     assert_equal(ran!(made(), kept=kept, on=.Some(files)).jobs.len(), 5)
     # Another filter is another build.
     assert_equal(ran!(made(), kept=kept, filter=.Some("[0]")).jobs[1], "flags")
+
+# What the fingerprints of `plan` are made of.
+fn said(plan: &Plan) -> List[string]:
+    [for r in &plan.records => "${r.id} ${r.file} ${debug(&r.sources)} ${r.whole} ${r.cases.hex()}"]
+
+it("a list of the cases links nothing, and says of each test program what its build says"):
+    kept := box({})
+    let mut listed = made()
+    for program in &mut listed.programs:
+        program.modules = [Program { name: "" }]
+        for case in &mut program.cases:
+            case.exports = .None
+            case.program = 0
+    list := ran!(listed, kept=kept, link=false)
+    # Its programs, which do not run, are not kept.
+    assert_equal(list.jobs, ["found", "flags", "test programs", "keep"])
+    assert_equal(list.wanted[0], "no link")
+    built := ran!(made(), kept=kept)
+    assert_equal(built.jobs.len(), 5)
+    assert_equal(said(&list.plan.unwrap()), said(&built.plan.unwrap()))
+    # Neither takes the other's place, and a build is a list too.
+    assert_equal(ran!(made(), kept=kept, link=false).jobs, ["found"])
+    of_build := box({})
+    _ := ran!(made(), kept=of_build)
+    assert_equal(ran!(made(), kept=of_build, link=false).jobs, ["found"])
+
+it("a build of chosen files is another build"):
+    kept := box({})
+    _ := ran!(made(), kept=kept)
+    did := ran!(made(), kept=kept, only=.Some(["src/a.hd"]))
+    assert_equal(did.jobs, ["found", "flags", "test programs", "test keep", "keep"])
+    assert_equal(did.wanted[0], "only src/a.hd")
+    assert_equal(ran!(made(), kept=kept, only=.Some(["src/b.hd"])).jobs.len(), 5)
+    assert_equal(ran!(made(), kept=kept, only=.Some(["src/a.hd"])).jobs, ["found", "test kept"])
+    # What was chosen is no list of all.
+    apart := box({})
+    _ := ran!(made(), kept=apart, only=.Some(["src/a.hd"]))
+    assert_equal(ran!(made(), kept=apart, link=false).jobs.len(), 4)
