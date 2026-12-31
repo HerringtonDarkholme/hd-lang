@@ -109,7 +109,7 @@
     i32.add
     global.set $stack
   )
-  (func $init.init (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
+  (func $init.init (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -126,50 +126,63 @@
     local.tee $t0
     global.set $stack
     block
-      local.get $t0
     ;; 4 | let top_values = [1.5, 2.5, 3.5]
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[f64]"
       local.set $t1
       local.set $t2
+      local.set $t3
     ;; (no span)
       local.get $t0
       i64.const 0
       i64.store $heap
-      i32.store $heap offset=8
-    ;; 4 | let top_values = [1.5, 2.5, 3.5]
-      local.get $t0
-      local.get $t2
-      i32.store $heap offset=12
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=16
       local.get $t0
       i32.const 8
       i32.add
+      local.set $t4
+    ;; 4 | let top_values = [1.5, 2.5, 3.5]
+      local.get $t4
+      local.get $t3
+      i32.store $heap
+      local.get $t4
+      local.get $t2
+      i32.store $heap offset=4
+      local.get $t4
+      local.get $t1
+      i32.store $heap offset=8
+      local.get $t4
+      local.set $t1
+      local.get $t1
       f64.const 0x1.8p+0
       call $"push_in_room[f64]"
-      local.get $t0
-      i32.const 8
-      i32.add
+      i32.const 0
+      local.set $t1
+      local.get $t4
+      local.set $t1
+      local.get $t1
       f64.const 0x1.4p+1
       call $"push_in_room[f64]"
-      local.get $t0
-      i32.const 8
-      i32.add
+      i32.const 0
+      local.set $t1
+      local.get $t4
+      local.set $t1
+      local.get $t1
       f64.const 0x1.cp+1
       call $"push_in_room[f64]"
-      local.get $t0
-      i32.load $heap offset=8
+      i32.const 0
       local.set $t1
-      local.get $t0
-      i32.load $heap offset=12
+      local.get $t4
+      i32.load $heap
+      local.set $t1
+      local.get $t4
+      i32.load $heap offset=4
       local.set $t2
-      local.get $t0
-      i32.load $heap offset=16
+      local.get $t4
+      i32.load $heap offset=8
       local.set $t3
       i32.const 16 ;; &top_values
-      local.tee $t4
+      local.set $t4
+      local.get $t4
       local.get $t1
       i32.store $heap
       local.get $t4

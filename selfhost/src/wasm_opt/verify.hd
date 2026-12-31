@@ -32,7 +32,7 @@ pub struct Check:
 impl Check:
     ## Checks function `f` as `step` left it.
     pub fn after(&mut self, step: &string, f: &Func, env: &Env) -> void:
-        if !self.on || self.failed.is_some() || f.raw.is_some():
+        if !self.on || self.failed.is_some():
             return
         match check(f, env, self.width, self.jumps):
             .Ok(_) => pass

@@ -29,6 +29,8 @@ use pkg.low.program.{
     LIMITS_ROW,
     MEMORIES,
     NONE,
+    REFERS,
+    REFER_ROW,
     SIGNATURES,
     SIGNATURE_ROW,
     TABLE,
@@ -36,6 +38,7 @@ use pkg.low.program.{
     Program,
     TEXT,
     WIDE,
+    number_of,
     program_at,
 }
 use pkg.qbe.wasm.Bytes
@@ -63,6 +66,9 @@ pub struct Code:
     pub to: usize
     ## What its locations count from.
     pub place: u32
+    ## Of a function in the low-level IR, where the rows of what it names are, and
+    ## how many.
+    pub names: (usize, usize)?
 
 pub struct Module:
     pub types: List[*Signature]
@@ -84,19 +90,6 @@ pub struct Module:
     pub counts: List[f64]
     pub imported_functions: usize
     pub imported_globals: usize
-
-## The number that a call through a table compares, which the runtime gives the
-## functions of its own too (`crates/hd_engine/src/types.rs`): FNV-1a, below
-## 2^31 so that an instruction can hold it, and never 0, an empty place's.
-pub fn number_of(params: &List[u8], results: &List[u8]) -> u32:
-    let hash: u32 = 0x811C9DC5
-    for ty in params:
-        hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
-    # A zero between the two.
-    hash = hash.wrapping_mul(0x01000193)
-    for ty in results:
-        hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
-    if hash >> 1 == 0: 1 else: hash >> 1
 
 pub fn signature(params: List[u8], results: List[u8]) -> *Signature:
     number := number_of(&params, &results)
@@ -123,6 +116,13 @@ fn constant(op: u32, bits: u64) -> i64?:
         0x41 => .Some(i64(i32(bits & 0xFFFF_FFFF)))
         0x42..=0x44 => .Some(i64(bits))
         _ => .None
+
+impl Code:
+    ## How many places its locations can have.
+    pub fn span(&self) -> u32:
+        match self.names:
+            .Some((_, count)) => u32(count) + 1
+            .None => u32(self.to - self.from)
 
 impl Module:
     ## How often the code of the count `site` ran, and 0 if there is none.
@@ -160,10 +160,17 @@ pub fn read_module(r: &mut Bytes) -> Module:
         imported[usize(word(r))] += 1
     functions := [for _ in 0..table(r, of, FUNCTIONS, 1) => usize(word(r))]
     let mut bodies: List[Code] = []
+    let (names, _) = of.part(REFERS)
     for _ in 0..table(r, of, CODES, CODE_ROW):
         from := code + usize(word(r))
         to := from + usize(word(r))
-        bodies.push(Code { from, to, place: word(r) })
+        place := word(r)
+        count := word(r)
+        let own: (usize, usize)? = .None
+        if count != NONE:
+            own = .Some((names, usize(count)))
+            names += 4 * REFER_ROW * usize(count)
+        bodies.push(Code { from, to, place, names: own })
     let mut tables: List[Table] = []
     for k in 0..table(r, of, TABLES, LIMITS_ROW):
         bounded := word(r) & BOUNDED != 0
@@ -232,7 +239,7 @@ tests:
         of.row(IMPORTS, &[0, 0, 0, 0, FUNCTION])
         of.row(IMPORTS, &[0, 0, 0, 0, TABLE])
         of.row(FUNCTIONS, &[0, 0])
-        of.row(CODES, &[2, 3, 77])
+        of.row(CODES, &[2, 3, 77, NONE])
         # An import that may grow, one that its owner may lengthen, and one of
         # the program's alone.
         for flags in [0u32, 0, 0]:

@@ -282,17 +282,14 @@ interface Kinds {
   /** `1` for each parameter that holds only constants. */
   fixed: string;
   data: [string, string][];
-  /** The globals that always hold one number. */
-  constants: Map<string, string>;
 }
 const kindsOf = (text: string): Kinds => {
-  const [names, globals, fixed, data, held] = text.split("|");
+  const [names, globals, fixed, data] = text.split("|");
   return {
     names: roles(names),
     globals: roles(globals),
     fixed,
     data: pairs(data),
-    constants: new Map(pairs(held)),
   };
 };
 
@@ -486,7 +483,7 @@ class World {
     }
     for (const [name, role] of this.kinds.globals) {
       const id = Number(name);
-      if (role === "g" && !this.kinds.constants.has(name) && (mix(hash, 50 + id) & 7) === 0) {
+      if (role === "g" && (mix(hash, 50 + id) & 7) === 0) {
         this.global(name).value = value(this.classOf(name), mix(hash, 90 + id));
       }
     }
@@ -524,12 +521,8 @@ class World {
       t: TRACING && (this.seed & 3) === 0 ? 1 : 0,
     };
     const isWide = this.classOf(name) === "i64";
-    const constant = this.kinds.constants.get(name);
-    let first: Value =
+    const first: Value =
       places[role] ?? value(this.classOf(name), mix(this.seed, 500 + Number(name)));
-    if (constant !== undefined) {
-      first = BigInt.asIntN(isWide ? 64 : 32, BigInt(constant));
-    }
     this.global(name).value = isWide ? BigInt(first) : Number(first);
   }
 

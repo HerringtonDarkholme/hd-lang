@@ -11,7 +11,6 @@ use wasmparser::{
     BinaryReader, FuncToValidate, FuncValidatorAllocations, FunctionBody, ValidatorResources,
 };
 
-use super::LOW;
 use super::meta::bad;
 use super::units::{Asks, Unit};
 use crate::{
@@ -27,10 +26,8 @@ pub struct Part {
     pub checks: Vec<(FuncToValidate<ValidatorResources>, Range<usize>)>,
 }
 
-/// A module and the parts of its functions, which threads take one by one.
+/// The parts of a program's functions, which threads take one by one.
 pub struct Work {
-    /// The program (`Program`).
-    pub program: Vec<u8>,
     /// What the stage takes of the engine's options.
     pub choices: u8,
     /// Where the instance's part of the heap ends.
@@ -75,15 +72,10 @@ struct Parts {
 }
 
 impl Part {
-    /// Checks its functions, but for those in hd's low-level IR where `linked`
-    /// says that hd's own link wrote the module: elsewhere such a body is Wasm
-    /// that does not validate.
-    pub fn validate(self, wasm: &[u8], linked: bool) -> Result<()> {
+    /// Checks its functions.
+    pub fn validate(self, wasm: &[u8]) -> Result<()> {
         let mut allocations = FuncValidatorAllocations::default();
         for (check, body) in self.checks {
-            if linked && wasm[body.clone()].starts_with(&LOW) {
-                continue;
-            }
             let mut validator = check.into_validator(allocations);
             let start = body.start as u64;
             let body = FunctionBody::new(BinaryReader::new(&wasm[body], start));
@@ -96,10 +88,10 @@ impl Part {
 
 impl Work {
     /// The job that starts an instance.
-    fn module(&self) -> Vec<u8> {
+    fn module(&self, program: &[u8]) -> Vec<u8> {
         let mut job = vec![b'm', self.choices];
         job.extend(self.end.to_le_bytes());
-        job.extend(&self.program);
+        job.extend(program);
         job
     }
 
@@ -115,12 +107,12 @@ impl Work {
         job
     }
 
-    /// Translates and compiles parts until none is left. Any number of threads
-    /// may.
-    pub fn run(self: &Arc<Work>, asks: Asks) {
+    /// Translates and compiles parts of `program` (`Program`) until none is left. Any
+    /// number of threads may.
+    pub fn run(self: &Arc<Work>, program: &[u8], asks: Asks) {
         // Another thread may have taken the last one.
         if self.taken.load(Ordering::Relaxed) <= self.parts.len()
-            && let Err(error) = self.serve(asks)
+            && let Err(error) = self.serve(program, asks)
         {
             self.taken.store(usize::MAX / 2, Ordering::Relaxed);
             let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
@@ -128,13 +120,13 @@ impl Work {
         }
     }
 
-    fn serve(self: &Arc<Work>, asks: Asks) -> Result<()> {
+    fn serve(self: &Arc<Work>, program: &[u8], asks: Asks) -> Result<()> {
         let parts = Parts {
             work: Arc::clone(self),
             now: None,
             asks,
         };
-        talk(self.module(), To::Parts(parts))?;
+        talk(self.module(program), To::Parts(parts))?;
         Ok(())
     }
 }

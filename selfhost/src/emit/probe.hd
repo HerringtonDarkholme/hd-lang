@@ -2,24 +2,24 @@
 ## `bin/emit_steps.hd`. Each shape is one block of `n` instructions, or one
 ## record of `n` words, that the emitter asks about once for each of them; or `n`
 ## closures, or captures of one, that the link's passes make environments of; or an
-## init of `n` constants, whose stores all go.
+## init of `n` constants, whose stores all go but one.
+use std.collections.Set
+
 use pkg.emit.decide
 use pkg.emit.drive.{block_on_of, closed_before}
 use pkg.emit.emitter.{Em, em_of_body}
 use pkg.emit.request.{Call, CallKind, Inst, Target}
-use pkg.emit.unit.{Func, Packed}
 use pkg.inline.price.RowCost
-use pkg.low.func.Func as Code
 use pkg.memory.borrows.Convention
 use pkg.memory.lent.Links
 use pkg.memory.passes
 use pkg.program.cost.{Lowered, ONE, Size, Sizes}
 use pkg.tir.body.{Body, CAP_COPY, Callee, ELABORATED, KIND_FN, Place, READ_MOVE}
+use pkg.tir.init_values.{stored, without}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, I32, NEVER, NO_DEPS, STRING, TyData, VOID}
-use pkg.wasm_opt.low_inits.{closed, without}
 
 # The body that `rows` fills the one block of.
 fn body(rows: fn(&mut TirBuilder) -> void) -> Body:
@@ -140,7 +140,7 @@ fn emitted(em: &mut Em) -> Result[usize, string]:
     main := em.instance(Inst::of_body("main", 0, VOID), .None)?.main
     .Ok(
         match &main.packed:
-            .Some(code) => code.bytes.len()
+            .Some(code) => code.bytes().len()
             .None => main.body.len()
     )
 
@@ -175,22 +175,20 @@ fn priced(b: &Body) -> usize:
         sum += costs.row(b, i, true)
     sum
 
-# An init in the low-level IR that stores `n` constants, and the names left in it when
-# all but the last go, if `on`.
+# What is left of an init that stores `n` constants once all but one are read as
+# they are, or its statements alone.
 fn constants(n: usize, on: bool) -> usize:
-    let mut c = Code {}
-    _ := c.block()
-    for k in 0..n:
-        v := c.number(.I32, u64(k))
-        _ := c.add(.SetNamed, .None, &[v], imm=u64(k))
-    _ := c.add(.Return, .None, &[])
-    let mut f = Func {
-        body: [for k in 0..n => .GlobalSet(u32(k))],
-        packed: .Some(Packed { bytes: closed(&c, 0), head: 1, locals: 0 }),
-    }
+    let mut b = body(fn(t):
+        for k in 0..n:
+            at := t.place(&Place { root: .Global(u32(k), u32(STRING)), proj: [] })
+            text := t.const_str("text $k")
+            _ := t.emit(tag.STORE, at, text, VOID, u32(k))
+    )
     if on:
-        without(&mut f, &[for k in 0..n - 1 => k])
-    f.body.len()
+        known := [for v in stored(&b) if v.binding != 0 => v.binding].into_iter()
+            .collect::[Set[u32]]()
+        without(&mut b, fn(def): known.contains(&def))
+    b.record(b.a[usize(b.sub_root[0])]).len()
 
 ## What the emitter wrote or found in the body of `shape` and size `n`; with
 ## `on` off, the size of the body alone.

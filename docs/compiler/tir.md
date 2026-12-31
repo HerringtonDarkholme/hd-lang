@@ -458,7 +458,8 @@ A binding whose initializer is a constant expression is
 constant-initialized (`module.init.constant`): the init body lists it in
 `const_inits` with its value, the backend gives it that value before any
 statement runs (`docs/compiler/wasm.md` §15.4), and no order below
-needs it.
+needs it. A statement that stores another constant stays in the body; collection
+reads it there (`pkg.tir.init_values`).
 
 Definite initialization of top-level bindings follows transitive read sets
 through function bodies

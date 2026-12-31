@@ -11,7 +11,6 @@ use pkg.wasm_opt.count_tests
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
-use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.symbol
 use pkg.wasm_opt.locals
 use pkg.wasm_opt.minmax
@@ -81,7 +80,7 @@ fn whole(l: &mut Link, settings: Settings) -> void:
         vtables: l.vtables.clone(),
         objects: [for k in 0..l.vtables.len() => u32(k)],
         records: tables.records(l.records.next),
-        inits: Inits { keys: l.inits.keys.clone(), starts: l.inits.starts.clone() },
+        inits: l.inits.clone(),
     }
     for t in &l.types():
         m.types.push(t.as_ref().map(fn(t): (t.params.clone(), t.results.clone())))
@@ -111,7 +110,6 @@ fn whole(l: &mut Link, settings: Settings) -> void:
             .None => l.dropped[k] = true
     l.fixed = [for sym in &l.syms => if usize(*sym) < m.fixed.len(): m.fixed[*sym].clone() else: []]
     l.quiet = m.quiet
-    l.folded = m.folded
     l.records = m.records
     l.jumps = true
 

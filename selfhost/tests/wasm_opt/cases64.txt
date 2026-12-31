@@ -77,11 +77,11 @@ jump-used I 0 I get 0; jump 3; i64 1; I64Add
 jump-self II 0 I get 0; i64 15; I64And; i64 0; I64Ne; If result 1; get 0; i64 15; I64And; i64 1; I64Sub; get 1; i64 3; I64Mul; jump @jump-self; Else; get 1; End
 jump-sum I I I get 0; i64 31; I64And; tee 1; i64 0; I64Ne; If result 1; get 1; call 1; get 1; i64 1; I64Sub; jump @jump-sum; get 1; I64Add; Else; i64 7; End
 jump-local I II I get 1; i64 0; I64Ne; If; call 0; Unreachable; End; get 0; i64 7; I64And; tee 2; i64 0; I64Ne; If; i64 3; set 1; get 2; i64 1; I64Sub; jump @jump-local; Return; End; get 2; i64 5; I64Add
-# Bindings that an init stores once: optimize
+# Inits, one of which stores bindings: optimize
 init-both 0 I 0 static 3 4; set 0; global.get 4; release.any 7; get 0; global.set 4; i32 12; global.set 5
 init-kept 0 0 0 i64 1; call 1
 start I 0 i call @init-both; call @init-kept; get 0; call @helper; Drop; get 0; call 1; global.get 5
-helper I 0 I get 0; global.get 4; I32Load 0 2 0; I64ExtendI32U; I64Add; global.get 6; I64ExtendI32U; I64Add
+helper I 0 I get 0; global.get 4; I32Load 0 2 0; I64ExtendI32U; I64Add
 # Calls of what does nothing: quiet; parameters that hold only constants:
 # static-counts, optimize
 drop-nothing I I 0 get 0; set 1

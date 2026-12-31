@@ -11,9 +11,9 @@ use pkg.emit.rt.helper
 use pkg.emit.rt.program.Program
 use pkg.emit.runtime.{Checked, Hooks, Report, Runtime}
 use pkg.emit.sym.{Global, Helper, Sym}
-use pkg.emit.unit.{LOCAL, LOW, Unit}
+use pkg.emit.unit.{LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
-use pkg.low.stored.restored
+use pkg.low.stored.opened
 
 ## A function the test provides: its name and signature.
 pub struct Given:
@@ -303,7 +303,7 @@ pub fn unlowered(p: &Program, roots: &List[(string, Helper)]) -> (usize, string?
             continue
         unit := helper(&h, &p)
         wrong := match &unit.main.packed:
-            .Some(code) if code.bytes[usize(code.head)] == LOW => verified(&code.bytes)
+            .Some(.Low(code)) => opened(code)._0.verify()
             _ => .Some("it is still in Wasm")
         match wrong:
             .Some(why) => return (seen.len(), .Some("${Sym.Helper(h).text()}: $why"))
@@ -313,15 +313,6 @@ pub fn unlowered(p: &Program, roots: &List[(string, Helper)]) -> (usize, string?
                 .Helper(next) => left.push(next.clone())
                 _ => pass
     (seen.len(), .None)
-
-fn verified(bytes: &List[u8]) -> string?:
-    # How many bytes follow, and the names of its stack.
-    let at: usize = 2
-    for _ in 0..2:
-        while bytes[at] >= 0x80:
-            at += 1
-        at += 1
-    restored(bytes, at).verify()
 
 ## The module of `roots`, each exported by its name, over program `p`. Every
 ## global is exported by its name in a listing, the heap as `heap`, the

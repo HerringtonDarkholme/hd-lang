@@ -21,11 +21,16 @@ let FUNCTION_NAMES: u8 = 1
 ## A function has its name of `names`, or else that of the module's sections
 ## ([`function_names`]), or else an import's module and field (`rt:panic`), or
 ## else its index. What the module's `name` section says of anything else stays.
+##
+## A native build has no functions' types: hd's link gives its functions to the
+## engine in a section of their own (`pkg.link.image`), and it names each of them.
+## So its functions are those up to the last with a name.
 pub fn name_section(
     sections: &List[Section],
     names: &List[(u32, string)],
 ) -> Result[List[u8], string]:
     let mut functions: List[string] = []
+    counted := sections.iter().any(fn(section): section._0 == FUNCTIONS)
     for (id, bytes) in sections:
         if id == IMPORTS:
             for import in imports(bytes)?:
@@ -57,9 +62,9 @@ pub fn name_section(
             if !r.ok():
                 return .Err(CUT)
     for (index, name) in function_names(sections)?:
-        rename(&mut functions, usize(index), name)
+        rename(&mut functions, counted, usize(index), name)
     for (index, name) in names:
-        rename(&mut functions, usize(index), name)
+        rename(&mut functions, counted, usize(index), name)
     .Ok(section(&functions, kept.bytes))
 
 # How an engine's profile, a JSON text, names a function that it has no name
@@ -90,8 +95,10 @@ pub fn name_profile(profile: string, names: &Map[u32, string]) -> string:
                 out.push(part)
     out.build()
 
-# A function index past the module's names nothing.
-fn rename(functions: &mut List[string], index: usize, name: string) -> void:
+# A function index past the module's names nothing, if the module says how many it has.
+fn rename(functions: &mut List[string], counted: bool, index: usize, name: string) -> void:
+    while !counted && functions.len() <= index:
+        functions.push("func${functions.len()}")
     if index < functions.len():
         functions[index] = name
 
@@ -159,6 +166,11 @@ tests:
     it("a module without names gets them"):
         made := name_section(&[(FUNCTIONS, [1, 0])], &[]).unwrap()
         assert_equal(read(made), ("func0", []))
+
+    it("a native build has the functions that are named"):
+        native := [for section in module() if section._0 != FUNCTIONS => section]
+        made := name_section(&native, &[(3, "origin")]).unwrap()
+        assert_equal(read(made), ("rt:panic own func2 origin", local()))
 
     it("a profile has the names of the functions, and else its own text"):
         for (told, named) in [
