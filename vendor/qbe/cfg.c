@@ -914,7 +914,9 @@ endas(Fn *fn, Blk *p, Blk *b, char *kind)
  * A test that ifconvert() can turn into a conditional move stays.
  *
  * cost: a block is read three times, and at most MaxWay instructions more
- * for each block that ends in a jump: its way is no longer than that.
+ * for each block that ends in a jump: its way is no longer than that.  Without
+ * a bound, n arms that each set a constant in front of n tests of it would read
+ * and copy n * n of them.  A way past it still ends in the test it had.
  *
  * requires rpo pred use, before ssa; breaks them */
 int
