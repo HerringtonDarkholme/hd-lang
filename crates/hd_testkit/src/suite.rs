@@ -121,6 +121,7 @@ fn start() -> Result<Running, String> {
 fn folder(all: &Path, engine: Hash128) -> PathBuf {
     let own = all.join(format!("suites-{:032x}", engine.0));
     if !own.is_dir() {
+        // cost: one listing of a few files, only when the engine is a new one.
         for old in std::fs::read_dir(all).into_iter().flatten().flatten() {
             if old.file_name().to_string_lossy().starts_with("suites-") && old.path() != own {
                 let _ = std::fs::remove_dir_all(old.path());
