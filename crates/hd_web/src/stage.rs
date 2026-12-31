@@ -47,7 +47,11 @@ pub fn install(page: Page) -> Result<(), String> {
     selfhost::install(
         Arc::new(page),
         key,
-        &[(Ported::Opt, key), (Ported::Code, key)],
+        &[
+            (Ported::Driver, key),
+            (Ported::Opt, key),
+            (Ported::Code, key),
+        ],
     )
 }
 
@@ -103,11 +107,11 @@ impl StageRunner for Page {
         self.resident(settings)
     }
 
-    /// Of the `lex` stage, what the page uses: its reports, and the programs of
-    /// a test run.
+    /// Of the `driver` stage, what the page uses: top-level compilation,
+    /// diagnostic reports, and the programs of a test run.
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
         match program {
-            Program::Lex => Ok(Box::new(Texts(*self))),
+            Program::Driver => Ok(Box::new(Texts(*self))),
             _ => Err(absent(program.name())),
         }
     }

@@ -701,8 +701,8 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   lock and one try-lock per store; for the last run, the pack tables and
   the copy of the group's packs, whose size the burst bounds.
 - **Why claims cannot deadlock.** A claim is held from a miss to the put of
-  the same entry. Every place `hd_driver` misses a claimed kind, and what
-  it reads while it holds the claim (`crates/hd_driver/src/front/`):
+  the same entry. Every place the front half misses a claimed kind, and what
+  it reads while it holds the claim (`selfhost/src/front/coordinator.hd`):
   - `parses` (`parse`): it parses one module's text and reads no entry.
   - The start of the loop (`graph`, each built set's unit rows): it claims its
     sets in key order before it adds any task, so it holds only sets

@@ -166,7 +166,7 @@ in parallel, as they are checked.
 format diagnostics and JSON summaries directly in `hd`
 (`selfhost/src/diag/render.hd`). After `hd` hands off a user program to the
 engine (`asked/run.rs`), `Reporter` formats any final error or `--format json`
-summary through the shared `lex` stage (`selfhost/src/bin/lex_stage.hd`, which
+summary through the shared `driver` stage (`selfhost/src/bin/driver_stage.hd`, which
 also serves `frame_lines`, `name_functions`, and `name_profile`), so a normal
 text run with no error never starts it, and every diagnostic and summary shares
 one wording. When the stage cannot run, the messages go to standard error

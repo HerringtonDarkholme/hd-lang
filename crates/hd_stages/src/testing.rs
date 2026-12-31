@@ -1,10 +1,10 @@
 //! The stages in a test process, each in a Node process (`node` on PATH)
-//! which its first job starts: the `lex` stage for `hd_base::syntax::names`,
-//! the front, optimizer and code stages for the driver
-//! (`hd_driver::selfhost::embedded`, which runs them in process when it is
-//! built with `native`), the host bindings' generators, the ABI model's program,
-//! the one that prints a body and the runners of the stage cases and of the
-//! conformance suite.
+//! which its first job starts: the `driver` stage for `hd_driver` and
+//! `hd_base::syntax::names`, the front, optimizer and code stages for the
+//! driver (`hd_driver::selfhost::embedded`, which runs them in process when it
+//! is built with `native`), the host bindings' generators, the ABI model's
+//! program, the one that prints a body and the runners of the stage cases and
+//! of the conformance suite.
 //!
 //! Each stage is verified against `hd-stages.manifest` (`StageDir::dev`) and
 //! copied once to an immutable hash-named file in `$TMPDIR/hd-test-stages/`,
@@ -28,6 +28,7 @@ use crate::{Front, Program, StageDir, StageRunner, Texts};
 /// The runner of the driver's stages, and each one's manifest digest.
 pub struct Embedded {
     pub runner: Arc<dyn StageRunner>,
+    pub driver: Hash128,
     pub front: Hash128,
     pub opt: Hash128,
     pub code: Hash128,
@@ -44,6 +45,7 @@ impl Embedded {
         let hash = |p: Program| dir.hash(p).unwrap_or_else(|why| panic!("{why}"));
         Embedded {
             runner,
+            driver: hash(Program::Driver),
             front: hash(Program::Front),
             opt: hash(Program::Opt),
             code: hash(Program::Code),
@@ -84,8 +86,8 @@ fn start(programs: &[Program]) -> Result<NodeStages, String> {
     Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
 }
 
-/// The stages that every build of the driver runs, on Node, and the `lex`
-/// stage, which finds its modules.
+/// The stages that every build of the driver runs, on Node, including the
+/// `driver` stage.
 ///
 /// # Panics
 /// The stage's file cannot be read or written.
@@ -93,7 +95,7 @@ fn start(programs: &[Program]) -> Result<NodeStages, String> {
 pub fn embedded() -> &'static Embedded {
     static STAGES: OnceLock<Embedded> = OnceLock::new();
     STAGES.get_or_init(|| {
-        let runner = start(&[Program::Front, Program::Opt, Program::Code, Program::Lex])
+        let runner = start(&[Program::Driver, Program::Front, Program::Opt, Program::Code])
             .unwrap_or_else(|why| panic!("{why}"));
         Embedded::on(Arc::new(runner))
     })
@@ -145,15 +147,14 @@ pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, 
     Ok((0..count).map(|_| (text(), text())).collect())
 }
 
-/// The text of the body whose wire form is `body`
-/// (`selfhost/src/bin/tir_view_stage.hd`). `fields` answers what the program
-/// asks: the names and types of the fields that the text wants.
+/// A fresh `tir_view` stage instance (`selfhost/src/bin/tir_view_stage.hd`)
+/// invoked by `DriverHost` via `OP_STAGE_CALL` for `Host::render_tir`.
 ///
 /// # Errors
-/// The body or an answer does not read.
-pub fn tir_view(body: Vec<u8>, fields: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<String, String> {
+/// The stage failed to start.
+pub fn tir_view_instance() -> Result<Box<dyn Front>, String> {
     static STAGE: Runner = Runner(Program::TirView, OnceLock::new());
-    String::from_utf8(STAGE.run(body, fields)?).map_err(|e| e.to_string())
+    STAGE.tool()
 }
 
 /// The runner of the stage cases (`selfhost/src/bin/cases_stage.hd`).
@@ -211,11 +212,11 @@ pub fn editor(
 }
 
 static TEXTS: Texts = Texts::new(|| {
-    static STAGE: Runner = Runner(Program::Lex, OnceLock::new());
+    static STAGE: Runner = Runner(Program::Driver, OnceLock::new());
     STAGE.tool()
 });
 
-/// Gives `hd_base::syntax` the `lex` stage, in a test whose subject calls it.
+/// Gives `hd_base::syntax` the `driver` stage, in a test whose subject calls it.
 pub fn install_lexer() {
     hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
@@ -240,19 +241,19 @@ mod tests {
         let cache_dir = root.join("cache");
         StageDir::dev()
             .expect("checkout stages")
-            .copy_to(&stage_dir, &[Program::Lex], "")
-            .expect("copy lex stage");
+            .copy_to(&stage_dir, &[Program::Driver], "")
+            .expect("copy driver stage");
         let opened = StageDir::open(&stage_dir, None, "test").expect("open stage dir");
-        let copied = written_in(&opened, &cache_dir, Program::Lex).expect("copy verified stage");
+        let copied = written_in(&opened, &cache_dir, Program::Driver).expect("copy verified stage");
         // Overwrite the source stage file before Node ever starts.
-        std::fs::write(stage_dir.join("lex.wasm"), b"not wasm").expect("replace lex.wasm");
+        std::fs::write(stage_dir.join("driver.wasm"), b"not wasm").expect("replace driver.wasm");
         let stages = NodeStages::new(
-            &[(Program::Lex, copied.as_path())],
+            &[(Program::Driver, copied.as_path())],
             &cache_dir,
             OsStr::new("node"),
             |_| (),
         );
-        let mut tool = stages.tool(Program::Lex).expect("start lex on Node");
+        let mut tool = stages.tool(Program::Driver).expect("start driver on Node");
         let mut job = vec![0u8; 16];
         job.push(b'r');
         let [answer, ..] = tool

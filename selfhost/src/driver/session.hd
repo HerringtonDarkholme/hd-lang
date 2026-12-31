@@ -1,0 +1,556 @@
+## REPL session state carried across incremental builds (`pkg.driver.session`;
+## #3384), replacing `crates/hd_driver/src/session.rs` and `wasm::Session`.
+##
+## Each build appends one opaque binary delta blob to Rust's `Session`:
+## `[header_len: u32, header_bytes..., payload_bytes...]`.
+## Reading a session reads ONLY each delta's small index header via
+## `OP_BLOB_READ(blob, 0, READ_LEN_PREFIXED)`; raw `iface`/`header`/`check`
+## sections stay untouched in `BlobArena` and are zero-copy split via
+## `OP_BLOB_SPLIT` only for the inputs the new REPL input actually reaches.
+##
+## Cost: O(reached inputs) section splits and O(sum of delta headers) index load;
+## zero raw section bytes copy through Wasm on `encode_delta` (`OP_BLOB_GATHER`).
+use std.collections.Set
+use pkg.driver.host.{DriverHost, Peeked}
+use pkg.driver.protocol.{GATHER_BLOB, OP_BLOB_GATHER, PIECE_BLOB, PIECE_LEN_INLINE}
+use pkg.hash.xxh3.{Hash128, hash_order}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+let NO_ROWS: List[u8] = [0u8, 0, 0, 0]
+
+## One REPL input's metadata and byte offsets inside its delta blob.
+@derive(Clone)
+pub struct InputMeta:
+    pub number: u32
+    pub delta_blob: u32
+    pub data_start: usize
+    pub lib: bool
+    pub deps: List[u32]
+    pub providers: List[string]
+    pub scope: List[string]
+    pub has_entries: bool
+    pub deep: Hash128
+    pub loose: bool
+    pub digest: List[u8]
+    pub iface_off: usize
+    pub iface_len: usize
+    pub broken_off: usize
+    pub broken_len: usize
+    pub header_off: usize
+    pub header_len: usize
+    pub check_off: usize
+    pub check_len: usize
+
+## Zero-copy split sections for one reached kept REPL input.
+pub struct KeptInput:
+    pub deep: Hash128
+    pub loose: bool
+    pub digest: List[u8]
+    pub iface_secs: List[Peeked]
+    pub broken_blob: u32
+    pub header_secs: List[Peeked]
+    pub check_secs: List[Peeked]
+
+## Merged in-memory index across all session delta blobs.
+pub struct SessionIndex:
+    pub inputs: Map[u32, InputMeta]
+    pub sorted_nums: List[u32]
+    pub names: Map[string, List[u32]]
+    pub impls: List[u32]
+    pub linked_form: List[u8]
+    pub linked_inits: List[Hash128]
+
+fn write_u32s(w: &mut Writer, xs: &List[u32]) -> void:
+    w.len(xs.len())
+    for x in xs:
+        w.u32(*x)
+
+fn write_strs(w: &mut Writer, xs: &List[string]) -> void:
+    w.len(xs.len())
+    for s in xs:
+        w.str(*s)
+
+fn read_u32s(r: &mut Reader) -> List[u32]:
+    [for _ in 0..r.count() => r.u32()]
+
+fn read_strs(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn dedup_u32s(xs: &mut List[u32]) -> void:
+    xs.sort()
+    let mut out: List[u32] = []
+    for x in &*xs:
+        if out.is_empty() || out[out.len() - 1] != *x:
+            out.push(*x)
+    *xs = out
+
+fn dedup_hashes(xs: &mut List[Hash128]) -> void:
+    xs.sort_by(fn(a: &Hash128, b: &Hash128) -> Ordering: hash_order(a, b))
+    let mut out: List[Hash128] = []
+    for x in &*xs:
+        if out.is_empty() || out[out.len() - 1] != *x:
+            out.push(*x)
+    *xs = out
+
+## Loads the merged `SessionIndex` by reading ONLY the length-prefixed index
+## header of each delta blob in `delta_blobs`.
+pub fn load_session(host: &DriverHost, delta_blobs: &List[u32]) -> SessionIndex:
+    let mut inputs: Map[u32, InputMeta] = {}
+    let mut names: Map[string, List[u32]] = {}
+    let mut impls: List[u32] = []
+    let mut linked_form: List[u8] = []
+    let mut linked_inits: List[Hash128] = []
+    for delta_blob in delta_blobs:
+        if *delta_blob == 0:
+            continue
+        header := host.blob_read_prefixed(*delta_blob, 0)
+        if header.is_empty():
+            continue
+        data_start := 4 + header.len()
+        let mut r = reader(header)
+        form := r.blob()
+        if !form.is_empty():
+            linked_form = form
+        for _ in 0..r.count():
+            linked_inits.push(r.hash())
+        for _ in 0..r.count():
+            impls.push(r.u32())
+        for _ in 0..r.count():
+            name := r.str()
+            nums := read_u32s(&mut r)
+            let mut list = names.get(&name).map(fn(x): x.clone()).unwrap_or([])
+            list.extend(nums)
+            names[name] = list
+        for _ in 0..r.count():
+            number := r.u32()
+            lib := r.u8() != 0
+            deps := read_u32s(&mut r)
+            providers := read_strs(&mut r)
+            scope := read_strs(&mut r)
+            has_entries := r.u8() != 0
+            let mut deep = Hash128 { lo: 0, hi: 0 }
+            let mut loose = false
+            let mut digest: List[u8] = []
+            let mut iface_off: usize = 0
+            let mut iface_len: usize = 0
+            let mut broken_off: usize = 0
+            let mut broken_len: usize = 0
+            let mut header_off: usize = 0
+            let mut header_len: usize = 0
+            let mut check_off: usize = 0
+            let mut check_len: usize = 0
+            if has_entries:
+                deep = r.hash()
+                loose = r.u8() != 0
+                digest = r.blob()
+                iface_off = usize(r.u32())
+                iface_len = usize(r.u32())
+                broken_off = usize(r.u32())
+                broken_len = usize(r.u32())
+                header_off = usize(r.u32())
+                header_len = usize(r.u32())
+                check_off = usize(r.u32())
+                check_len = usize(r.u32())
+            inputs[number] = InputMeta {
+                number,
+                delta_blob: *delta_blob,
+                data_start,
+                lib,
+                deps,
+                providers,
+                scope,
+                has_entries,
+                deep,
+                loose,
+                digest,
+                iface_off,
+                iface_len,
+                broken_off,
+                broken_len,
+                header_off,
+                header_len,
+                check_off,
+                check_len,
+            }
+    let mut sorted_nums: List[u32] = [for (n, _) in &inputs => *n]
+    sorted_nums.sort()
+    let name_keys: List[string] = [for (k, _) in &names => *k]
+    for k in &name_keys:
+        let mut list = names[k].clone()
+        dedup_u32s(&mut list)
+        names[*k] = list
+    dedup_u32s(&mut impls)
+    dedup_hashes(&mut linked_inits)
+    SessionIndex { inputs, sorted_nums, names, impls, linked_form, linked_inits }
+
+## Reads only `(linked_form, linked_inits)` across `delta_blobs` for `opt_stage`.
+pub fn read_linked(host: &DriverHost, delta_blobs: &List[u32]) -> (List[u8], List[Hash128]):
+    let mut linked_form: List[u8] = []
+    let mut linked_inits: List[Hash128] = []
+    for delta_blob in delta_blobs:
+        if *delta_blob == 0:
+            continue
+        header := host.blob_read_prefixed(*delta_blob, 0)
+        if header.is_empty():
+            continue
+        let mut r = reader(header)
+        form := r.blob()
+        if !form.is_empty():
+            linked_form = form
+        for _ in 0..r.count():
+            linked_inits.push(r.hash())
+    dedup_hashes(&mut linked_inits)
+    (linked_form, linked_inits)
+
+impl SessionIndex:
+    pub fn binds(&self, name: string) -> List[u8]:
+        let mut w = writer()
+        match self.names.get(&name):
+            .Some(nums) => write_u32s(&mut w, nums)
+            .None => w.len(0)
+        w.bytes
+
+    pub fn held(&self, nums: &List[u32]) -> List[u8]:
+        let mut w = writer()
+        for n in nums:
+            match self.inputs.get(n):
+                .Some(meta) =>
+                    w.u8(1)
+                    w.u8(if meta.lib: 1 else: 0)
+                    write_strs(&mut w, &meta.providers)
+                .None => w.u8(0)
+        w.bytes
+
+    pub fn before(&self, n: u32) -> List[u8]:
+        let mut lo: usize = 0
+        let mut hi: usize = self.sorted_nums.len()
+        while lo < hi:
+            mid := lo + (hi - lo) / 2
+            if self.sorted_nums[mid] < n:
+                lo = mid + 1
+            else:
+                hi = mid
+        let mut w = writer()
+        if lo == 0:
+            w.u8(0)
+            return w.bytes
+        prev := self.sorted_nums[lo - 1]
+        match self.inputs.get(&prev):
+            .Some(meta) =>
+                w.u8(1)
+                w.u32(prev)
+                w.u8(if meta.lib: 1 else: 0)
+            .None => w.u8(0)
+        w.bytes
+
+    pub fn implements_bytes(&self) -> List[u8]:
+        let mut w = writer()
+        write_u32s(&mut w, &self.impls)
+        w.bytes
+
+    pub fn needs(&self, nums: &List[u32]) -> List[u8]:
+        let mut w = writer()
+        for n in nums:
+            match self.inputs.get(n):
+                .Some(meta) => write_u32s(&mut w, &meta.deps)
+                .None => w.len(0)
+        w.bytes
+
+    pub fn lines(&self, n: u32, failed: &List[u32]) -> List[u8]:
+        let mut bad: Set[u32] = Set::new()
+        for f in failed:
+            _ := bad.insert(*f)
+        let mut out = ""
+        for num in &self.sorted_nums:
+            if *num >= n:
+                break
+            if bad.contains(num):
+                continue
+            for meta in self.inputs.get(num):
+                for name in &meta.scope:
+                    out = "$out$name\n"
+        out.to_utf8()
+
+    ## Splits `iface`, `broken`, `header`, `check` sections zero-copy from the
+    ## input's delta blob in ONE batched `OP_BLOB_SPLIT` RPC.
+    pub fn kept_input(&self, host: &DriverHost, n: u32) -> KeptInput?:
+        meta := self.inputs.get(&n)?
+        if !meta.has_entries:
+            return .None
+        let mut specs: List[(u32, usize, usize, u16)] = [
+            (meta.delta_blob, meta.data_start + meta.iface_off, meta.iface_len, u16(0x0002)),
+            (meta.delta_blob, meta.data_start + meta.header_off, meta.header_len, u16(0x0001)),
+            (meta.delta_blob, meta.data_start + meta.check_off, meta.check_len, u16(0x0053)),
+        ]
+        if meta.broken_len > 0:
+            specs.push(
+                (meta.delta_blob, meta.data_start + meta.broken_off, meta.broken_len, u16(0)),
+            )
+        splits := host.split_rows(&specs)
+        iface_secs := splits.get(0).and_then(fn(x): x.clone())?
+        header_secs := splits.get(1).and_then(fn(x): x.clone())?
+        check_secs := splits.get(2).and_then(fn(x): x.clone())?
+        broken_blob := if meta.broken_len > 0:
+            bsecs := splits.get(3).and_then(fn(x): x.clone())?
+            bsecs.get(0).map_or(u32(0), fn(s): s.id)
+        else:
+            0u32
+        .Some(
+            KeptInput {
+                deep: meta.deep,
+                loose: meta.loose,
+                digest: meta.digest.clone(),
+                iface_secs,
+                broken_blob,
+                header_secs,
+                check_secs,
+            },
+        )
+
+## Built REPL input handles produced by `front_stage`.
+@derive(Clone)
+pub struct BuiltInput:
+    pub unit: usize?
+    pub header_blob: u32
+    pub module: usize?
+
+## Per-unit interface handles from `FrontDone`.
+@derive(Clone)
+pub struct FrontIfaceRef:
+    pub deep: Hash128
+    pub loose: bool
+    pub blobs: List[u32]
+    pub broken_blob: u32
+
+## Per-module check handles from `FrontDone`.
+@derive(Clone)
+pub struct FrontCheckRef:
+    pub whole: bool
+    pub found: u8
+    pub blobs: List[u32]
+
+## Decoded leaf row from `selfhost/src/check/leaves.hd`.
+struct LeafRow:
+    number: u32
+    lib: bool
+    deps: List[u32]
+    providers: List[string]
+    scope: List[string]
+    names: List[string]
+    has_impl: bool
+
+## Validates `leaves_bytes` (`selfhost/src/check/leaves.hd`) without touching
+## `BlobArena`. Returns `false` if truncated or malformed.
+pub fn validate_leaves(leaves_bytes: &List[u8]) -> bool:
+    parse_leaves(leaves_bytes).is_some()
+
+fn parse_leaves(leaves_bytes: &List[u8]) -> List[LeafRow]?:
+    let mut r = reader(leaves_bytes.clone())
+    let mut rows: List[LeafRow] = []
+    for _ in 0..r.count():
+        number := r.u32()
+        lib := r.u8() != 0
+        deps := read_u32s(&mut r)
+        providers := read_strs(&mut r)
+        scope := read_strs(&mut r)
+        names := read_strs(&mut r)
+        has_impl := r.u8() != 0
+        rows.push(LeafRow { number, lib, deps, providers, scope, names, has_impl })
+    if r.ok() && r.at_end(): .Some(rows) else: .None
+
+## Encodes one opaque session delta blob directly in `BlobArena` via
+## `OP_BLOB_GATHER(GATHER_BLOB)` (zero section byte copies through Wasm).
+pub fn encode_delta(
+    host: &DriverHost,
+    leaves_bytes: &List[u8],
+    built: &Map[u32, BuiltInput],
+    ifaces: &List[FrontIfaceRef?],
+    checks: &List[FrontCheckRef?],
+    linked_form: &List[u8],
+    linked_inits: &List[Hash128],
+) -> u32?:
+    rows := parse_leaves(leaves_bytes)?
+    let mut names_map: Map[string, List[u32]] = {}
+    let mut impls: List[u32] = []
+    let mut payload_pieces: List[(u8, u32, List[u8])] = []
+    let mut payload_off: usize = 0
+    let mut temp_blobs: List[u32] = []
+
+    let mut header_inputs = writer()
+    header_inputs.len(rows.len())
+    for row in &rows:
+        for name in &row.names:
+            let mut list = names_map.get(name).map(fn(x): x.clone()).unwrap_or([])
+            list.push(row.number)
+            names_map[*name] = list
+        if row.has_impl:
+            impls.push(row.number)
+        header_inputs.u32(row.number)
+        header_inputs.u8(if row.lib: 1 else: 0)
+        write_u32s(&mut header_inputs, &row.deps)
+        write_strs(&mut header_inputs, &row.providers)
+        write_strs(&mut header_inputs, &row.scope)
+
+        let mut wrote_entries = false
+        for b in built.get(&row.number):
+            let (.Some(u), .Some(m)) = (b.unit, b.module) else:
+                continue
+            let (.Some(iface), .Some(check)) = (
+                ifaces.get(u).and_then(fn(x): x.clone()),
+                checks.get(m).and_then(fn(x): x.clone())
+            ) else:
+                continue
+            if iface.blobs.len() < 8:
+                continue
+            wrote_entries = true
+            digest := host.blob_read(iface.blobs[7])
+            let (iface_packed, iface_len) = host.blob_pack(&iface.blobs)
+            if iface_packed != 0:
+                temp_blobs.push(iface_packed)
+            iface_off := payload_off
+            payload_pieces.push((PIECE_BLOB, iface_packed, []))
+            payload_off += iface_len
+
+            let mut broken_off: usize = 0
+            let mut broken_len: usize = 0
+            if iface.broken_blob != 0:
+                let (bp, bl) = host.blob_pack(&[iface.broken_blob])
+                if bp != 0:
+                    temp_blobs.push(bp)
+                broken_off = payload_off
+                broken_len = bl
+                payload_pieces.push((PIECE_BLOB, bp, []))
+                payload_off += bl
+
+            header_off := payload_off
+            let mut header_len: usize = 0
+            if b.header_blob == 0:
+                header_len = 4 + NO_ROWS.len()
+                payload_pieces.push((PIECE_LEN_INLINE, 0, NO_ROWS.clone()))
+                payload_off += header_len
+            else:
+                let (hp, hl) = host.blob_pack(&[b.header_blob])
+                if hp != 0:
+                    temp_blobs.push(hp)
+                header_len = hl
+                payload_pieces.push((PIECE_BLOB, hp, []))
+                payload_off += hl
+
+            let (check_packed, check_len) = host.blob_pack(&check.blobs)
+            if check_packed != 0:
+                temp_blobs.push(check_packed)
+            check_off := payload_off
+            payload_pieces.push((PIECE_BLOB, check_packed, []))
+            payload_off += check_len
+
+            header_inputs.u8(1)
+            header_inputs.hash(iface.deep)
+            header_inputs.u8(if iface.loose: 1 else: 0)
+            header_inputs.blob(&digest)
+            header_inputs.len(iface_off)
+            header_inputs.len(iface_len)
+            header_inputs.len(broken_off)
+            header_inputs.len(broken_len)
+            header_inputs.len(header_off)
+            header_inputs.len(header_len)
+            header_inputs.len(check_off)
+            header_inputs.len(check_len)
+        if !wrote_entries:
+            header_inputs.u8(0)
+
+    let mut header = writer()
+    header.blob(linked_form)
+    header.len(linked_inits.len())
+    for h in linked_inits:
+        header.hash(*h)
+    write_u32s(&mut header, &impls)
+    let mut name_keys: List[string] = [for (k, _) in &names_map => *k]
+    name_keys.sort()
+    header.len(name_keys.len())
+    for k in &name_keys:
+        header.str(*k)
+        write_u32s(&mut header, &names_map[k])
+    header.append(header_inputs.bytes)
+
+    let mut gw = writer()
+    gw.u8(OP_BLOB_GATHER)
+    gw.u8(GATHER_BLOB)
+    gw.u8(0)
+    gw.len(1 + payload_pieces.len())
+    gw.u8(PIECE_LEN_INLINE)
+    gw.blob(&header.bytes)
+    for (tag, bid, inline_bytes) in &payload_pieces:
+        gw.u8(tag)
+        if tag == PIECE_BLOB:
+            gw.u32(bid)
+        else:
+            gw.blob(inline_bytes)
+    let mut gr = reader(host.call(&gw.bytes))
+    delta_blob := if gr.at_end(): 0u32 else: gr.u32()
+    host.blob_free(&temp_blobs)
+    .Some(delta_blob)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("rejects truncated leaves blobs"):
+        assert(!validate_leaves(&[1u8, 0, 0, 0, 0xFF]))
+        assert(validate_leaves(&[0u8, 0, 0, 0]))
+
+    it("answers before, binds, and lines queries in ascending order"):
+        let idx = SessionIndex {
+            inputs: {
+                1u32: InputMeta {
+                    number: 1,
+                    delta_blob: 1,
+                    data_start: 0,
+                    lib: true,
+                    deps: [],
+                    providers: ["p1"],
+                    scope: ["a", "b"],
+                    has_entries: false,
+                    deep: Hash128 { lo: 0, hi: 0 },
+                    loose: false,
+                    digest: [],
+                    iface_off: 0,
+                    iface_len: 0,
+                    broken_off: 0,
+                    broken_len: 0,
+                    header_off: 0,
+                    header_len: 0,
+                    check_off: 0,
+                    check_len: 0,
+                },
+                3u32: InputMeta {
+                    number: 3,
+                    delta_blob: 2,
+                    data_start: 0,
+                    lib: false,
+                    deps: [1],
+                    providers: [],
+                    scope: ["c"],
+                    has_entries: false,
+                    deep: Hash128 { lo: 0, hi: 0 },
+                    loose: false,
+                    digest: [],
+                    iface_off: 0,
+                    iface_len: 0,
+                    broken_off: 0,
+                    broken_len: 0,
+                    header_off: 0,
+                    header_len: 0,
+                    check_off: 0,
+                    check_len: 0,
+                },
+            },
+            sorted_nums: [1, 3],
+            names: { "a": [1], "c": [3] },
+            impls: [1],
+            linked_form: [],
+            linked_inits: [],
+        }
+        let mut r = reader(idx.before(3))
+        assert_equal((r.u8(), r.u32(), r.u8()), (1u8, 1u32, 1u8))
+        let mut r0 = reader(idx.before(1))
+        assert_equal(r0.u8(), 0u8)
+        assert_equal(string::from_utf8_lossy(idx.lines(4, &[3])), "a\nb\n")

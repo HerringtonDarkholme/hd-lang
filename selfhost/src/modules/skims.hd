@@ -101,8 +101,8 @@ impl Skim:
     pub fn public_main(&self) -> bool:
         self.main.is_some_and(fn(m): m._2)
 
-    ## What the compiler reads of it, as a blob (read in
-    ## `crates/hd_driver/src/front/wire.rs`), empty when it kept that. Cost: one copy.
+    ## What the driver reads of it, as a blob (read in
+    ## `crates/hd_driver/src/lib.rs`), empty when it kept that. Cost: one copy.
     pub fn write(&self, w: &mut Writer) -> void:
         let (at, n) = self.told
         if n == 0:

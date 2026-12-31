@@ -311,9 +311,10 @@ checks that the columns are there and that the rows and the skim read. No Rust r
 gives the bytes that a node covers. Columns that fail a check are a stage
 bug, reported as an internal error. Cost: O(column bytes).
 
-A text that no file's parse covers, as a signature, is lexed by the `lex`
-stage (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
+A text that no file's parse covers, as a signature, is lexed by the `driver`
+stage (`selfhost/src/bin/driver_stage.hd`), one instance per process that takes
 each text as a job (`hd_stages::Texts`) and gives the names in it. The same
-stage finds a build's modules and reads the include lines and the doc tests of
-source files, one job for all of a command's files. The command's
-other texts, such as diagnostics and a package's names, are jobs of it too.
+stage orchestrates compilation (`selfhost/src/driver/run.hd`), finds a build's
+modules, and reads the include lines and the doc tests of source files, one job
+for all of a command's files. The command's other texts, such as diagnostics and
+a package's names, are jobs of it too.

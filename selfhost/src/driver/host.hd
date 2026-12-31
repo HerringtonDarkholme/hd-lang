@@ -31,7 +31,6 @@ use pkg.driver.protocol.{
     OP_CLAIM,
     OP_CLAIM_EVICT,
     OP_CLAIM_FINISH,
-    OP_EXT,
     OP_HKV_GET,
     OP_HKV_PUT,
     OP_KV_APPEND,
@@ -76,6 +75,8 @@ use pkg.driver.protocol.{
     SRC_MOD_BYTES,
     SRC_MOD_META,
     SRC_SET_PATH,
+    STAGE_LEAF,
+    STAGE_POOL,
 }
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
@@ -806,18 +807,38 @@ impl DriverHost:
         .Some((r.u32(), usize(r.u32())))
 
     ## Runs a synchronous nested call on stage `slot` with raw `payload`,
-    ## storing its output straight into `BlobArena` (`RESULT_BLOBS`).
-    pub fn stage_call_blobs(&self, slot: u8, payload: &List[u8]) -> (u32, usize)?:
+    ## storing its output straight into `BlobArena` (`RESULT_BLOBS`),
+    ## optionally running inside the host's parallel map pool (`STAGE_POOL`).
+    pub fn stage_call_blobs(
+        &self,
+        slot: u8,
+        payload: &List[u8],
+        use_pool: bool = false,
+    ) -> (u32, usize)?:
         let mut w = writer()
         w.u8(OP_STAGE_CALL)
         w.u8(slot)
-        w.u8(RESULT_BLOBS)
+        w.u8(if use_pool: RESULT_BLOBS | STAGE_POOL else: RESULT_BLOBS)
         w.u8(JOB_RAW)
         w.blob(payload)
         let mut r = reader(self.call(&w.bytes))
         if r.at_end() || r.u8() == 0:
             return .None
         .Some((r.u32(), usize(r.u32())))
+
+    ## Runs a synchronous leaf job on a warm instance of stage `slot`
+    ## (`RESULT_BYTES | STAGE_LEAF`), returning its raw answer bytes.
+    pub fn stage_call_leaf(&self, slot: u8, payload: &List[u8]) -> List[u8]?:
+        let mut w = writer()
+        w.u8(OP_STAGE_CALL)
+        w.u8(slot)
+        w.u8(RESULT_BYTES | STAGE_LEAF)
+        w.u8(JOB_RAW)
+        w.blob(payload)
+        reply := self.call(&w.bytes)
+        if reply.is_empty() || reply[0] == 0:
+            return .None
+        .Some(reply.slice(1, reply.len()))
 
     ## Runs a synchronous nested call on stage `slot` from `blob_id` (`JOB_BLOB`),
     ## storing its output straight into `BlobArena` (`RESULT_BLOBS`).
@@ -1006,18 +1027,6 @@ impl DriverHost:
         w.str(stage_name)
         w.str(msg)
         self.send(&w.bytes)
-
-    ## Calls the domain extension (`OP_EXT`) with `sub` and empty body.
-    pub fn ext_sub(&self, sub: u8) -> List[u8]:
-        self.call(&[OP_EXT, sub])
-
-    ## Calls the domain extension (`OP_EXT`) with `sub` and `body`.
-    pub fn ext_call(&self, sub: u8, body: &List[u8]) -> List[u8]:
-        let mut w = writer()
-        w.u8(OP_EXT)
-        w.u8(sub)
-        w.raw(body)
-        self.call(&w.bytes)
 
     ## Gathers bytes from host blobs (`OP_BLOB_GATHER` with `GATHER_BYTES`).
     pub fn gather_bytes(&self, count: usize, pieces_bytes: List[u8]) -> List[u8]:

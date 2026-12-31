@@ -1,9 +1,10 @@
 # The stages of the playground's compiler (`crates/hd_web`): the front stage
 # that `hd` runs (`front_stage.hd`), with the chain limit of a browser's
 # stack, the optimizer (`opt_stage.hd`), and the emitter with the linker
-# (`code_stage.hd`), for dev builds alone, and of the `lex` stage
-# (`lex_stage.hd`) what puts a run's reports in order, what finds the
-# programs of a test run, and the playground's wire/editor jobs (`pkg.lsp.page`).
+# (`code_stage.hd`), for dev builds alone, and of the `driver` stage
+# (`driver_stage.hd`) what drives a run, puts a run's reports in order, finds
+# the programs of a test run, and runs the playground's wire/editor jobs
+# (`pkg.lsp.page`).
 # One module holds them, since the page downloads them all, and they share the
 # parser, the types, the TIR and std. The first job of an instance names the
 # one it does for the rest of its life.
@@ -13,7 +14,8 @@
 # polls the instance, which does the job and suspends for the next. What a
 # job asks is answered in its call, as in `hd`.
 use pkg.diag.settled.settled
-use pkg.front.new_front
+use pkg.driver.run.run_driver
+use pkg.front.stage.new_front
 use pkg.host.{Compiler, Page}
 use pkg.link.host.link_chunk
 use pkg.lsp.page.answer_page
@@ -28,11 +30,12 @@ let FRONT: u8 = 1
 let CODE: u8 = 2
 ## The optimizer's settings follow.
 let OPT: u8 = 3
-## What the `lex` and web/editor stages do for a page.
+## What the `driver` and web/editor stages do for a page.
 let TEXTS: u8 = 4
 
-## The last byte of a `TEXTS` job, which says what the job is (`lex_stage.hd`,
+## The last byte of a `TEXTS` job, which says what the job is (`driver_stage.hd`,
 ## `crates/hd_web/src/stage.rs`).
+let DRIVER: u8 = 0x64
 let MODULES: u8 = 0x6D
 let REPORTS: u8 = 0x72
 let WEB: u8 = 0x77
@@ -92,6 +95,7 @@ fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
         let mut job = $.use(Page).next!()
         answer := match job.pop():
             .None => return
+            .Some(what) if what == DRIVER => run_driver(compiler, job)
             .Some(what) if what == MODULES =>
                 answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
             .Some(what) if what == REPORTS =>

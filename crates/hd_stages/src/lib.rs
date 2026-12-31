@@ -49,9 +49,10 @@ pub enum Program {
     Opt,
     /// The emitter and the linker, an instance per request of a link.
     Code,
-    /// What finds a build's modules and reads names and documentation, an
-    /// instance per process ([`Texts`]).
-    Lex,
+    /// The unified driver and text-tool stage (`selfhost/src/bin/driver_stage.hd`):
+    /// top-level compilation orchestration (`pkg.driver.run`), module discovery,
+    /// diagnostics ordering/rendering, and source frame placement ([`Texts`]).
+    Driver,
     /// The program that does the page's editor's jobs for the tests of
     /// `hd_web` ([`testing`]).
     Edit,
@@ -90,7 +91,7 @@ impl Program {
         Program::Front,
         Program::Hd,
         Program::HostAbi,
-        Program::Lex,
+        Program::Driver,
         Program::Opt,
     ];
 
@@ -133,7 +134,7 @@ impl Program {
             Program::Front => "front",
             Program::Opt => "opt",
             Program::Code => "code",
-            Program::Lex => "lex",
+            Program::Driver => "driver",
             Program::Edit => "edit",
             Program::HostAbi => "host_abi",
             Program::Cache => "cache",
@@ -441,17 +442,20 @@ mod tests {
         std::fs::create_dir_all(script.parent().expect("a folder")).unwrap();
         std::fs::copy(repo.join("scripts/build-stages.sh"), script).unwrap();
         std::fs::write(root.join("selfhost/STAGE0"), "0.0.16\n").unwrap();
-        std::fs::write(root.join("selfhost/STAGES"), "lex: src/lex.hd\n").unwrap();
-        std::fs::write(root.join("selfhost/src/lex.hd"), "one\n").unwrap();
-        std::fs::write(root.join("target/stages/lex.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        std::fs::write(root.join("selfhost/STAGES"), "driver: src/driver.hd\n").unwrap();
+        std::fs::write(root.join("selfhost/src/driver.hd"), "one\n").unwrap();
+        std::fs::write(root.join("target/stages/driver.wasm"), b"\0asm\x01\0\0\0").unwrap();
         std::fs::write(
-            root.join("target/stages/lex.inputs"),
-            "== STAGE0\n0.0.16\n== src/lex.hd\none\n",
+            root.join("target/stages/driver.inputs"),
+            "== STAGE0\n0.0.16\n== src/driver.hd\none\n",
         )
         .unwrap();
         std::fs::write(
             root.join("target/stages/hd-stages.manifest"),
-            format_manifest("", &[("lex.wasm".to_owned(), hash128(b"\0asm\x01\0\0\0"))]),
+            format_manifest(
+                "",
+                &[("driver.wasm".to_owned(), hash128(b"\0asm\x01\0\0\0"))],
+            ),
         )
         .unwrap();
 
@@ -469,11 +473,11 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&ok.stderr)
         );
-        std::fs::write(root.join("selfhost/src/lex.hd"), "two\n").unwrap();
+        std::fs::write(root.join("selfhost/src/driver.hd"), "two\n").unwrap();
         let stale = check();
         assert!(!stale.status.success());
         let stderr = String::from_utf8_lossy(&stale.stderr);
-        assert!(stderr.contains("lex.wasm"), "{stderr}");
+        assert!(stderr.contains("driver.wasm"), "{stderr}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

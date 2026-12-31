@@ -1,5 +1,5 @@
-## The jobs of the `lex` stage (`src/bin/lex_stage.hd`) about the files of one
-## package, which a tool asks before it builds any: `crates/hd_driver/src/front.rs`
+## The jobs of the `driver` stage (`src/bin/driver_stage.hd`) about the files of one
+## package, which a tool asks before it builds any: `crates/hd_driver/src/lib.rs`
 ## is the other side. A build asks the front stage (`pkg.graph.open`).
 ##
 ## A job is one byte that says what it asks, then the package

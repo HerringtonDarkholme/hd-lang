@@ -30,12 +30,6 @@ impl<'a> SourceState<'a> {
         }
     }
 
-    pub(crate) fn from_texts(texts: Texts<'a>) -> Self {
-        let s = Self::new(Vec::new(), Vec::new());
-        let _ = s.texts.set(texts);
-        s
-    }
-
     pub(crate) fn changed(&self) -> Option<&str> {
         self.texts.get().and_then(Texts::changed)
     }
