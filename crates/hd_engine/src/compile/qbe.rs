@@ -278,10 +278,19 @@ mod tests {
     }
 
     /// Exercises `filldom` (bounded CHK + iterative Lengauer-Tarjan fallback)
-    /// and `phiins` (Sreedhar & Gao `IDFCalculator`) on deep CFGs (12,000+
-    /// blocks, proving no native recursion), irreducible loops, many
-    /// live-across-block variables (`live-strings`), chained diamonds
-    /// (`if-values`), and staircase merges (`dispatch`).
+    /// and `phiins` (Sreedhar & Gao `IDFCalculator`) on:
+    /// 1. A 12,002-block deep diamond chain (proves iterative traversal with
+    ///    zero native recursion).
+    /// 2. Deterministic work-count linearity (`work(4n) <= 5.5 * work(n)`
+    ///    under `--features testing` via `QBE_COUNT_WORK` / `qbe_ssa_work`,
+    ///    whereas quadratic `inter` / `fillfron` / per-variable backward
+    ///    liveness walks grow ~16x) across all four Cause B shapes:
+    ///    - `live-strings`, `if-values`, and `dispatch` (end-to-end native
+    ///      scale is also gated by Lane 4's `live-strings`, `if-values`, and
+    ///      `dispatch-on-strings` rows in `tools/src/metrics_scale_builds.hd`),
+    ///    - `multidef-long` (`n` variables defined in both arms of a branch
+    ///      and live across `n` downstream blocks before use — exercises
+    ///      Tier 2 budgeted `IDFCalculator` and has no dedicated Lane 4 row).
     #[test]
     fn idf_and_deep_cfg_compile_cleanly() -> Result<()> {
         use std::fmt::Write as _;
@@ -293,21 +302,120 @@ mod tests {
                 len: usize,
                 obj: *mut Obj,
             ) -> c_int;
+            #[cfg(feature = "testing")]
+            fn qbe_ssa_work(out: *mut u64);
         }
 
-        let compile_il = |target: &CStr, il: &str| -> Result<usize> {
+        let compile_il = |target: &CStr, il: &str| -> Result<(usize, [u64; 2])> {
             DONE.with(|_| ());
             let cstr = std::ffi::CString::new(il).expect("IL has no NUL");
             let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
-            // SAFETY: `cstr` is NUL-terminated with length `il.len()`.
+            #[cfg(feature = "testing")]
+            let mut work = [0u64; 2];
+            #[cfg(not(feature = "testing"))]
+            let work = [0u64; 2];
+            // SAFETY: `cstr` is NUL-terminated with length `il.len()`, and
+            // under `testing` `qbe_ssa_work` reads and resets this thread's
+            // work counters.
             let obj = unsafe {
+                #[cfg(feature = "testing")]
+                qbe_ssa_work(work.as_mut_ptr());
                 if qbe_compile(target.as_ptr(), cstr.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
                     let why = CStr::from_ptr(qbe_error()).to_string_lossy();
                     return Err(Error::msg(format!("QBE refused IL: {why}")));
                 }
+                #[cfg(feature = "testing")]
+                qbe_ssa_work(work.as_mut_ptr());
                 obj.assume_init()
             };
-            Ok(obj.size[TEXT as usize] as usize)
+            Ok((obj.size[TEXT as usize] as usize, work))
+        };
+
+        let gen_live = |n: usize| {
+            let mut il = String::from("export function w $live(w %p) {\n@start\n");
+            for i in 0..n {
+                let _ = writeln!(il, "\t%s{i} =w copy 0");
+            }
+            il.push_str("\tjmp @d0\n");
+            for i in 0..n {
+                let _ = writeln!(
+                    il,
+                    "@d{i}\n\t%s{i} =w call $mk(w {i})\n\t%c{i} =w ceqw %s{i}, 0\n\tjnz %c{i}, @trap, @d{}",
+                    i + 1
+                );
+            }
+            let _ = writeln!(il, "@d{n}\n\t%tot =w copy 0\n\tjmp @u0");
+            for i in 0..n {
+                let _ = writeln!(
+                    il,
+                    "@u{i}\n\t%l{i} =w add %s{i}, 1\n\t%tot =w add %tot, %l{i}\n\t%ov{i} =w csltw %tot, 0\n\tjnz %ov{i}, @trap, @u{}",
+                    i + 1
+                );
+            }
+            let _ = writeln!(il, "@u{n}\n\tret %tot\n@trap\n\thlt\n}}");
+            il
+        };
+
+        let gen_if_values = |n: usize| {
+            let mut il =
+                String::from("export function w $ifv(w %p) {\n@start\n\t%t =w copy 1\n\tjmp @h0\n");
+            for i in 0..n {
+                let _ = writeln!(
+                    il,
+                    "@h{i}\n\t%c{i} =w csgtw %t, 0\n\tjnz %c{i}, @t{i}, @e{i}\n@t{i}\n\t%v{i} =w add %t, 1\n\t%ov{i} =w ceqw %v{i}, 0\n\tjnz %ov{i}, @trap, @t{i}_ok\n@t{i}_ok\n\t%r{i} =w copy %v{i}\n\tjmp @j{i}\n@e{i}\n\t%r{i} =w copy 0\n\tjmp @j{i}\n@j{i}\n\t%t =w copy %r{i}\n\tjmp @h{}",
+                    i + 1
+                );
+            }
+            let _ = writeln!(il, "@h{n}\n\tret %t\n@trap\n\thlt\n}}");
+            il
+        };
+
+        let gen_dispatch = |n: usize| {
+            let mut il = String::from(
+                "export function w $disp(w %x) {\n@start\n\t%res =w copy 0\n\tjmp @c0\n",
+            );
+            for i in 0..n {
+                let _ = writeln!(
+                    il,
+                    "@c{i}\n\t%k{i} =w call $eq(w %x, w {i})\n\tjnz %k{i}, @a{i}, @c{}\n@a{i}\n\t%res =w copy {}\n\tjmp @merge",
+                    i + 1,
+                    i % 7
+                );
+            }
+            let _ = writeln!(
+                il,
+                "@c{n}\n\t%res =w copy {n}\n\tjmp @merge\n@merge\n\t%out =w call $sink(w %res)\n\tret %out\n}}"
+            );
+            il
+        };
+
+        let gen_multidef_long = |n: usize| {
+            let mut il = String::from("export function w $md(w %c) {\n@start\n");
+            for i in 0..n {
+                let _ = writeln!(il, "\t%v{i} =w copy 0");
+            }
+            il.push_str("\tjnz %c, @ta, @tb\n@ta\n");
+            for i in 0..n {
+                let _ = writeln!(il, "\t%v{i} =w add %c, {i}");
+            }
+            il.push_str("\tjmp @m0\n@tb\n");
+            for i in 0..n {
+                let _ = writeln!(il, "\t%v{i} =w sub %c, {i}");
+            }
+            il.push_str("\tjmp @m0\n");
+            for i in 0..n {
+                let _ = writeln!(
+                    il,
+                    "@m{i}\n\t%z{i} =w call $side(w {i})\n\tjnz %z{i}, @trap, @m{}",
+                    i + 1
+                );
+            }
+            let _ = writeln!(il, "@m{n}\n\t%s =w copy 0");
+            for i in 0..n {
+                let _ = writeln!(il, "\t%s =w add %s, %v{i}");
+            }
+            il.push_str("\tret %s\n@trap\n\thlt\n}\n");
+            il
         };
 
         // 1. Deep diamond chain (12,002 blocks) — exercises iterative DFS/dominators.
@@ -324,52 +432,43 @@ mod tests {
         }
         let _ = writeln!(deep, "@b{n_deep}\n\tret %t\n}}");
 
-        // 2. Many live variables with entry zero-init + shared trap (live-strings shape).
-        let mut live = String::from("export function w $live(w %p) {\n@start\n");
-        let n_live = 500usize;
-        for i in 0..n_live {
-            let _ = writeln!(live, "\t%s{i} =w copy 0");
-        }
-        live.push_str("\tjmp @d0\n");
-        for i in 0..n_live {
-            let _ = writeln!(
-                live,
-                "@d{i}\n\t%s{i} =w call $mk(w {i})\n\t%c{i} =w ceqw %s{i}, 0\n\tjnz %c{i}, @trap, @d{}",
-                i + 1
-            );
-        }
-        let _ = writeln!(live, "@d{n_live}\n\t%tot =w copy 0\n\tjmp @u0");
-        for i in 0..n_live {
-            let _ = writeln!(
-                live,
-                "@u{i}\n\t%l{i} =w add %s{i}, 1\n\t%tot =w add %tot, %l{i}\n\t%ov{i} =w csltw %tot, 0\n\tjnz %ov{i}, @trap, @u{}",
-                i + 1
-            );
-        }
-        let _ = writeln!(live, "@u{n_live}\n\tret %tot\n@trap\n\thlt\n}}");
-
-        // 3. Staircase dispatch merging into one block (triggers Lengauer-Tarjan).
-        let mut disp =
-            String::from("export function w $disp(w %x) {\n@start\n\t%res =w copy 0\n\tjmp @c0\n");
-        let n_disp = 500usize;
-        for i in 0..n_disp {
-            let _ = writeln!(
-                disp,
-                "@c{i}\n\t%k{i} =w call $eq(w %x, w {i})\n\tjnz %k{i}, @a{i}, @c{}\n@a{i}\n\t%res =w copy {}\n\tjmp @merge",
-                i + 1,
-                i % 7
-            );
-        }
-        let _ = writeln!(
-            disp,
-            "@c{n_disp}\n\t%res =w copy {n_disp}\n\tjmp @merge\n@merge\n\t%out =w call $sink(w %res)\n\tret %out\n}}"
-        );
-
         for target in [c"amd64_sysv", c"arm64_apple"] {
-            for il in [&deep, &live, &disp] {
-                let bytes = compile_il(target, il)?;
-                assert!(bytes > 0);
+            let (bytes, _) = compile_il(target, &deep)?;
+            assert!(bytes > 0);
+        }
+
+        // 2. Work-count linearity gate on all four Cause B shapes at n=250 vs 4n=1000.
+        let shapes: [(&str, &dyn Fn(usize) -> String); 4] = [
+            ("live-strings", &gen_live),
+            ("if-values", &gen_if_values),
+            ("dispatch", &gen_dispatch),
+            ("multidef-long", &gen_multidef_long),
+        ];
+        for (name, make) in shapes {
+            let small_il = make(250);
+            let large_il = make(1000);
+            let (small_bytes, small_work) = compile_il(c"arm64_apple", &small_il)?;
+            let (large_bytes, large_work) = compile_il(c"arm64_apple", &large_il)?;
+            assert!(small_bytes > 0 && large_bytes > 0);
+            #[cfg(feature = "testing")]
+            {
+                let [small_dom, small_phi] = small_work;
+                let [large_dom, large_phi] = large_work;
+                assert!(
+                    small_dom > 0 && small_phi > 0,
+                    "{name}: expected non-zero work counts, got dom={small_dom} phi={small_phi}"
+                );
+                assert!(
+                    large_dom * 2 <= small_dom * 11,
+                    "{name}: filldom work is superlinear ({small_dom} -> {large_dom})"
+                );
+                assert!(
+                    large_phi * 2 <= small_phi * 11,
+                    "{name}: phiins work is superlinear ({small_phi} -> {large_phi})"
+                );
             }
+            #[cfg(not(feature = "testing"))]
+            let _ = (name, small_work, large_work);
         }
         Ok(())
     }

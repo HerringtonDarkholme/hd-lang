@@ -53,6 +53,9 @@ fn main() {
     if std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_none() {
         build.define("NDEBUG", None);
     }
+    if std::env::var_os("CARGO_FEATURE_TESTING").is_some() {
+        build.define("QBE_COUNT_WORK", None);
+    }
     let out = std::env::var_os("OUT_DIR").expect("cargo sets it");
     // The Makefile's `config.h` names the default target, which the engine
     // always passes.

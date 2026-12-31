@@ -9,6 +9,9 @@ repository.workspace = true
 include = ["/src/**", "/build.rs", "/qbe/**", "/qbe.files"]
 description = "hd's own engine for WebAssembly: a module to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
 
+[features]
+testing = []
+
 [dependencies]
 fxprof-processed-profile = "0.8.1"
 hd_base = { workspace = true }
