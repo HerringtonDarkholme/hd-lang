@@ -270,3 +270,129 @@ mod rta_devirt_cache_tests {
         assert_eq!(String::from_utf8_lossy(&ran2.stdout), "15\n21\n");
     }
 }
+
+mod cold_attr_cache_tests {
+    use super::*;
+
+    /// A native caller's stored unit records `COLD` on calls to `@cold`
+    /// callees (`emit/direct.hd`). Adding `@cold` to a callee in another
+    /// module must change the callee's declaration fingerprint so a warm
+    /// rebuild on the same store under `HD_VERIFY` (`verify_tir`) re-emits
+    /// the untouched caller's unit and matches a cold build byte-for-byte.
+    #[test]
+    fn adding_cold_to_callee_re_emits_native_caller_unit() {
+        let store = hd_testkit::warm_std_store();
+        let packages = Packages {
+            target: EngineTarget::Native,
+            level: OptLevel::Optimized,
+            build_profile: BuildProfile::Release,
+            verify_tir: true,
+            cache_verification: CacheVerification::Always,
+            ..Packages::default()
+        };
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let main_src = concat!(
+            "use std.meta.inline\n",
+            "use pkg.helper.helper\n\n",
+            "@inline(.Never)\n",
+            "fn caller(n: i64) -> i64:\n",
+            "    helper(n, 0) + 1\n\n",
+            "pub fn main() -> void $ Console:\n",
+            "    println(\"${caller(10)}\")\n",
+        );
+        let helper_plain = concat!(
+            "use std.meta.cold\n\n",
+            "pub fn helper(n: i64, acc: i64) -> i64:\n",
+            "    if n <= 0:\n",
+            "        return acc\n",
+            "    helper(n - 1, acc + n)\n",
+        );
+        let helper_cold = concat!(
+            "use std.meta.cold\n\n",
+            "@cold\n",
+            "pub fn helper(n: i64, acc: i64) -> i64:\n",
+            "    if n <= 0:\n",
+            "        return acc\n",
+            "    helper(n - 1, acc + n)\n",
+        );
+
+        let mut files = MemorySources::default();
+        files.insert("src/helper.hd", helper_plain);
+        files.insert("src/main.hd", main_src);
+
+        let first = build_packages(
+            &hd_testkit::serial_host(&files, &store),
+            "app",
+            &packages,
+            &goal,
+        );
+        assert!(!first.diags.has_errors(), "{}", first.render());
+        let first_wasm = first.wasm.expect("first native build succeeds");
+        assert!(
+            first
+                .counters
+                .units_emitted
+                .iter()
+                .any(|u| u == "app/main/caller"),
+            "initial build emits caller: {:?}",
+            first.counters.units_emitted
+        );
+
+        // Unchanged warm rebuild reuses the caller's stored unit.
+        let again = build_packages(
+            &hd_testkit::serial_host(&files, &store),
+            "app",
+            &packages,
+            &goal,
+        );
+        assert!(!again.diags.has_errors(), "{}", again.render());
+        assert!(
+            !again
+                .counters
+                .units_emitted
+                .iter()
+                .any(|u| u == "app/main/caller"),
+            "unchanged warm rebuild must reuse caller's stored unit: {:?}",
+            again.counters.units_emitted
+        );
+
+        // Add `@cold` to `helper` only; `main.hd` stays untouched.
+        files.insert("src/helper.hd", helper_cold);
+        let second = build_packages(
+            &hd_testkit::serial_host(&files, &store),
+            "app",
+            &packages,
+            &goal,
+        );
+        assert!(!second.diags.has_errors(), "{}", second.render());
+        let second_wasm = second.wasm.expect("warm rebuild after @cold succeeds");
+        assert!(
+            second
+                .counters
+                .units_emitted
+                .iter()
+                .any(|u| u == "app/main/caller"),
+            "adding @cold to callee must re-emit caller's stored unit: {:?}",
+            second.counters.units_emitted
+        );
+        assert!(
+            second_wasm != first_wasm,
+            "adding @cold to callee must change the emitted native call"
+        );
+
+        let fresh_store = hd_testkit::warm_std_store();
+        let cold = build_packages(
+            &hd_testkit::serial_host(&files, &fresh_store),
+            "app",
+            &packages,
+            &goal,
+        );
+        assert!(!cold.diags.has_errors(), "{}", cold.render());
+        assert!(
+            second_wasm == cold.wasm.expect("cold build succeeds"),
+            "warm rebuild after @cold must match a cold build byte-for-byte"
+        );
+    }
+}
