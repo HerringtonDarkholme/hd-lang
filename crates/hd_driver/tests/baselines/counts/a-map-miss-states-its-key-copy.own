@@ -11,7 +11,6 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   local $6 value: &mut i32 [read assigned]
 >   local $7 self: &mut Map[string, i32] [read]
 >   local $8 key: string [read captured]
->   local $9 value: i32 [read]
 >   local $11 gmask: usize [:= read assigned]
 >   local $12 base: usize [:= read assigned]
 >   local $13 hash: usize [:= read assigned]
@@ -35,7 +34,6 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   local $43 self: FoldHasher [read]
 >   local $44 x: u64 [read]
 >   local $45 y: u64 [read]
->   local $46 mask: u64 [:= read assigned]
 >   local $47 lx: u64 [:= read assigned]
 >   local $48 ly: u64 [:= read assigned]
 >   local $49 hx: u64 [:= read assigned]
@@ -61,7 +59,6 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   local $74 next: usize [read assigned mutated]
 >   local $75 x: u64 [read]
 >   local $76 y: u64 [read]
->   local $77 mask: u64 [:= read assigned]
 >   local $78 lx: u64 [:= read assigned]
 >   local $79 ly: u64 [:= read assigned]
 >   local $80 hx: u64 [:= read assigned]
@@ -77,7 +74,6 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   local $90 low: u64 [:= read assigned]
 >   local $92 value: u64 [read]
 >   local $94 value: u64 [read]
->   local $95 width: usize [read]
 >   local $96 h: FoldHasher [read assigned]
 >   local $97 low: u64 [read assigned mutated]
 >   local $98 high: u64 [read assigned mutated]
@@ -87,7 +83,6 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   local $102 next: usize [read assigned mutated]
 >   local $103 x: u64 [read]
 >   local $104 y: u64 [read]
->   local $105 mask: u64 [:= read assigned]
 >   local $106 lx: u64 [:= read assigned]
 >   local $107 ly: u64 [:= read assigned]
 >   local $108 hx: u64 [:= read assigned]
@@ -112,7 +107,7 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %8 = Store [$7] %4 : ()
 >   %9 = Box #8 #0 : ()
 >   %10 = Store [$8] %5 : ()
->   %11 = Store [$9] 0:i32 : ()
+>   %11 = Block - : ()
 >   %12 = Block - : ()
 >   %13 = Read copy [*$7 .used] : usize
 >   %14 = Read copy [*$7 .entry_capacity] : usize
@@ -169,7 +164,7 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %65 = Block - : ()
 >   %66 = Read copy [$92] : u64
 >   %67 = Store [$94] %66 : ()
->   %68 = Store [$95] 64:usize : ()
+>   %68 = Block - : ()
 >   %69 = Read copy [$42] : FoldHasher
 >   %70 = Store [$96] %69 : ()
 >   %71 = Read copy [$96 .low] : u64
@@ -181,8 +176,8 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %77 = Read copy [$96 .bits] : usize
 >   %78 = Store [$100] %77 : ()
 >   %79 = Read copy [$100] : usize
->   %80 = Read copy [$95] : usize
->   %81 = Prim Add wraps [%79 %80] : usize
+>   %80 = Block - : ()
+>   %81 = Prim Add wraps [%79 64:usize] : usize
 >   %82 = Store [$101] %81 : ()
 >   %83 = Read copy [$101] : usize
 >   %84 = Store [$102] %83 : ()
@@ -235,14 +230,14 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %131 = Prim BitXor [%127 %130] : u64
 >   %132 = Store [$103] %126 : ()
 >   %133 = Store [$104] %131 : ()
->   %134 = Store [$105] 4294967295:u64 : ()
+>   %134 = Block - : ()
 >   %135 = Read copy [$103] : u64
->   %136 = Read copy [$105] : u64
->   %137 = Prim BitAnd [%135 %136] : u64
+>   %136 = Block - : ()
+>   %137 = Prim BitAnd [%135 4294967295:u64] : u64
 >   %138 = Store [$106] %137 : ()
 >   %139 = Read copy [$104] : u64
->   %140 = Read copy [$105] : u64
->   %141 = Prim BitAnd [%139 %140] : u64
+>   %140 = Block - : ()
+>   %141 = Prim BitAnd [%139 4294967295:u64] : u64
 >   %142 = Store [$107] %141 : ()
 >   %143 = Read copy [$103] : u64
 >   %144 = Prim Shr proven [%143 32:u32] : u64
@@ -459,14 +454,14 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %355 = Prim BitXor [%351 %354] : u64
 >   %356 = Store [$75] %350 : ()
 >   %357 = Store [$76] %355 : ()
->   %358 = Store [$77] 4294967295:u64 : ()
+>   %358 = Block - : ()
 >   %359 = Read copy [$75] : u64
->   %360 = Read copy [$77] : u64
->   %361 = Prim BitAnd [%359 %360] : u64
+>   %360 = Block - : ()
+>   %361 = Prim BitAnd [%359 4294967295:u64] : u64
 >   %362 = Store [$78] %361 : ()
 >   %363 = Read copy [$76] : u64
->   %364 = Read copy [$77] : u64
->   %365 = Prim BitAnd [%363 %364] : u64
+>   %364 = Block - : ()
+>   %365 = Prim BitAnd [%363 4294967295:u64] : u64
 >   %366 = Store [$79] %365 : ()
 >   %367 = Read copy [$75] : u64
 >   %368 = Prim Shr proven [%367 32:u32] : u64
@@ -577,14 +572,14 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %473 = Prim BitXor [%469 %472] : u64
 >   %474 = Store [$44] %468 : ()
 >   %475 = Store [$45] %473 : ()
->   %476 = Store [$46] 4294967295:u64 : ()
+>   %476 = Block - : ()
 >   %477 = Read copy [$44] : u64
->   %478 = Read copy [$46] : u64
->   %479 = Prim BitAnd [%477 %478] : u64
+>   %478 = Block - : ()
+>   %479 = Prim BitAnd [%477 4294967295:u64] : u64
 >   %480 = Store [$47] %479 : ()
 >   %481 = Read copy [$45] : u64
->   %482 = Read copy [$46] : u64
->   %483 = Prim BitAnd [%481 %482] : u64
+>   %482 = Block - : ()
+>   %483 = Prim BitAnd [%481 4294967295:u64] : u64
 >   %484 = Store [$48] %483 : ()
 >   %485 = Read copy [$44] : u64
 >   %486 = Prim Shr proven [%485 32:u32] : u64
@@ -802,8 +797,8 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %714 = Read copy [$13] : usize
 >   %715 = Read move [$8] : string
 >   %716 = Intrinsic Empty [] : ()
->   %717 = Read copy [$9] : i32
->   %718 = NewVariant #1 [%714 %715 %717] : MapSlot[string, i32]
+>   %717 = Block - : ()
+>   %718 = NewVariant #1 [%714 %715 0:i32] : MapSlot[string, i32]
 >   %719 = Store [ptr %713] %718 : ()
 >   %720 = Release %719 Operation #3 : ()
 >   %721 = Read copy [$26] : usize
@@ -894,7 +889,6 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   local $6 value: &mut i32 [read assigned]
 >   local $7 self: &mut Map[usize, i32] [read]
 >   local $8 key: usize [read captured]
->   local $9 value: i32 [read]
 >   local $11 gmask: usize [:= read assigned]
 >   local $12 base: usize [:= read assigned]
 >   local $13 hash: usize [:= read assigned]
@@ -916,7 +910,6 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   local $38 self: FoldHasher [read]
 >   local $39 x: u64 [read]
 >   local $40 y: u64 [read]
->   local $41 mask: u64 [:= read assigned]
 >   local $42 lx: u64 [:= read assigned]
 >   local $43 ly: u64 [:= read assigned]
 >   local $44 hx: u64 [:= read assigned]
@@ -931,9 +924,7 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   local $59 value: u64 [read]
 >   local $61 h: FoldHasher [read assigned]
 >   local $62 low: u64 [read assigned mutated]
->   local $63 high: u64 [read assigned mutated]
 >   local $64 accumulator: u64 [read assigned mutated]
->   local $65 bits: usize [:= read assigned]
 >   local $67 next: usize [read assigned mutated]
 >   local $82 index: usize [read]
 >   local $84 $load: Ptr[MapSlot[usize, i32]] [read assigned]
@@ -947,7 +938,7 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %7 = Block - : ()
 >   %8 = Store [$7] %5 : ()
 >   %9 = Store [$8] %6 : ()
->   %10 = Store [$9] 0:i32 : ()
+>   %10 = Block - : ()
 >   %11 = Block - : ()
 >   %12 = Read copy [*$7 .used] : usize
 >   %13 = Read copy [*$7 .entry_capacity] : usize
@@ -1005,11 +996,11 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %65 = Block - : ()
 >   %66 = Store [$62] 0:u64 : ()
 >   %67 = Block - : ()
->   %68 = Store [$63] 0:u64 : ()
+>   %68 = Block - : ()
 >   %69 = Read copy [$61 .accumulator] : u64
 >   %70 = Store [$64] %69 : ()
 >   %71 = Block - : ()
->   %72 = Store [$65] 0:usize : ()
+>   %72 = Block - : ()
 >   %73 = Block - : ()
 >   %74 = Block - : ()
 >   %75 = Coerce 32:usize [Identity -] : usize
@@ -1020,8 +1011,8 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %80 = Block - : ()
 >   %81 = Read copy [$62] : u64
 >   %82 = Read copy [$59] : u64
->   %83 = Read copy [$65] : usize
->   %84 = Prim Shl wraps [%82 %83] : u64
+>   %83 = Block - : ()
+>   %84 = Prim Shl proven [%82 0:usize] : u64
 >   %85 = Prim BitOr [%81 %84] : u64
 >   %86 = Store [$62] %85 : ()
 >   %87 = Block - : ()
@@ -1039,9 +1030,9 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %189 = If 1:bool [%108 %188] : ()
 >   %190 = Read copy [$64] : u64
 >   %191 = Read copy [$62] : u64
->   %192 = Read copy [$63] : u64
+>   %192 = Block - : ()
 >   %193 = Read copy [$67] : usize
->   %194 = NewStruct [%190 %191 %192 %193] : FoldHasher
+>   %194 = NewStruct [%190 %191 0:u64 %193] : FoldHasher
 >   %195 = Store [$37] %194 : ()
 >   %196 = Break L9 - : never
 >   %197 = Block - : ()
@@ -1071,14 +1062,14 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %221 = Prim BitXor [%217 %220] : u64
 >   %222 = Store [$39] %216 : ()
 >   %223 = Store [$40] %221 : ()
->   %224 = Store [$41] 4294967295:u64 : ()
+>   %224 = Block - : ()
 >   %225 = Read copy [$39] : u64
->   %226 = Read copy [$41] : u64
->   %227 = Prim BitAnd [%225 %226] : u64
+>   %226 = Block - : ()
+>   %227 = Prim BitAnd [%225 4294967295:u64] : u64
 >   %228 = Store [$42] %227 : ()
 >   %229 = Read copy [$40] : u64
->   %230 = Read copy [$41] : u64
->   %231 = Prim BitAnd [%229 %230] : u64
+>   %230 = Block - : ()
+>   %231 = Prim BitAnd [%229 4294967295:u64] : u64
 >   %232 = Store [$43] %231 : ()
 >   %233 = Read copy [$39] : u64
 >   %234 = Prim Shr proven [%233 32:u32] : u64
@@ -1267,8 +1258,8 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 >   %433 = Scope %432 [] : Ptr[MapSlot[usize, i32]]
 >   %434 = Read copy [$13] : usize
 >   %435 = Read copy [$8] : usize
->   %436 = Read copy [$9] : i32
->   %437 = NewVariant #1 [%434 %435 %436] : MapSlot[usize, i32]
+>   %436 = Block - : ()
+>   %437 = NewVariant #1 [%434 %435 0:i32] : MapSlot[usize, i32]
 >   %438 = Store [ptr %433] %437 : ()
 >   %439 = Read copy [$26] : usize
 >   %440 = Prim Add wraps [%439 1:usize] : usize

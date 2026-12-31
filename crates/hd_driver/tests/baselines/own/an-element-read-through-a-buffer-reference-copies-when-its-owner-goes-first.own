@@ -19,16 +19,15 @@ fn kept(xs: *mut List[*mut Item]) -> i32:
 >   local $3 self: *List[*mut Item] [read]
 >   local $5 key: usize [:= read assigned]
 >   local $7 index: usize [read]
->   local $9 self: usize [read]
 >   %0 = Read borrow [$0] : *mut List[*mut Item]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Coerce %0 [Weaken -] : *List[*mut Item]
 >   %3 = Store [$3] %2 : ()
 >   %4 = Block - : ()
 >   %5 = Block - : ()
->   %6 = Store [$9] 1:usize : ()
->   %7 = Read copy [$9] : usize
->   %8 = Break L3 %7 : never
+>   %6 = Block - : ()
+>   %7 = Block - : ()
+>   %8 = Break L3 1:usize : never
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
 >   %11 = Store [$5] %10 : ()
@@ -96,25 +95,20 @@ pub fn main() -> void $ Console:
 >   local $12 index: usize [read]
 >   local $14 item: *mut Item [read]
 >   local $16 index: usize [read]
->   local $18 capacity: usize [read]
->   local $19 capacity: usize [read]
 >   local $24 block: usize [:= read assigned]
 >   local $25 self: *List[*mut Item] [read]
 >   local $27 key: usize [:= read assigned]
 >   local $29 index: usize [read]
->   local $31 self: usize [read]
 >   local $33 item: *mut Item [read]
 >   local $35 index: usize [read]
 >   local $37 item: *mut Item [read]
 >   local $39 index: usize [read]
->   local $41 capacity: usize [read]
->   local $42 capacity: usize [read]
 >   local $47 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$41] 2:usize : ()
->   %3 = Read copy [$41] : usize
->   %4 = Store [$42] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -157,8 +151,8 @@ pub fn main() -> void $ Console:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[*mut Item]
->   %51 = Read copy [$42] : usize
->   %52 = NewStruct [%50 %51] : Buffer[*mut Item]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 2:usize] : Buffer[*mut Item]
 >   %53 = Break L17 %52 : never
 >   %54 = Block - : Buffer[*mut Item]
 >   %55 = Scope %54 [] : Buffer[*mut Item]
@@ -236,9 +230,9 @@ pub fn main() -> void $ Console:
 >   %122 = Store [$25] %121 : ()
 >   %123 = Block - : ()
 >   %124 = Block - : ()
->   %125 = Store [$31] 1:usize : ()
->   %126 = Read copy [$31] : usize
->   %127 = Break L10 %126 : never
+>   %125 = Block - : ()
+>   %126 = Block - : ()
+>   %127 = Break L10 1:usize : never
 >   %128 = Block - : usize
 >   %129 = Scope %128 [] : usize
 >   %130 = Store [$27] %129 : ()
@@ -277,9 +271,9 @@ pub fn main() -> void $ Console:
     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
 >   %163 = Block - : ()
 >   %164 = Block - : ()
->   %165 = Store [$18] 2:usize : ()
->   %166 = Read copy [$18] : usize
->   %167 = Store [$19] %166 : ()
+>   %165 = Block - : ()
+>   %166 = Block - : ()
+>   %167 = Block - : ()
 >   %168 = Block - : ()
 >   %170 = Block - : ()
 >   %171 = Block - : ()
@@ -322,8 +316,8 @@ pub fn main() -> void $ Console:
 >   %211 = Block - : usize
 >   %212 = Scope %211 [] : usize
 >   %213 = NewStruct [%212] : Ptr[*mut Item]
->   %214 = Read copy [$19] : usize
->   %215 = NewStruct [%213 %214] : Buffer[*mut Item]
+>   %214 = Block - : ()
+>   %215 = NewStruct [%213 2:usize] : Buffer[*mut Item]
 >   %216 = Break L5 %215 : never
 >   %217 = Block - : Buffer[*mut Item]
 >   %218 = Scope %217 [] : Buffer[*mut Item]

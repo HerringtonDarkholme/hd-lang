@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $scalar_value (param $slot i32) (result i32)
     ;; 58 |     match slot:
     block
@@ -392,10 +391,7 @@
         local.get $value
         return
       end
-      i32.const 373 ;; &"value"
-      i32.const 5
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'1
       unreachable
     end
     unreachable

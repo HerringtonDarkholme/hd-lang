@@ -46,14 +46,13 @@ fn name_of(m: &Member, frames: &List[Frame]) -> string:
 >   local $3 container: Facts [read captured]
 >   local $10 key: usize [:= read assigned]
 >   local $12 index: usize [read]
->   local $14 self: usize [read]
 >   %0 = Read borrow [$0] : &Member
 >   %1 = Block - : ()
 >   %2 = Block - : ()
 >   %3 = Block - : ()
->   %4 = Store [$14] 0:usize : ()
->   %5 = Read copy [$14] : usize
->   %6 = Break L7 %5 : never
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Break L7 0:usize : never
 >   %7 = Block - : usize
 >   %8 = Scope %7 [] : usize
 >   %9 = Store [$10] %8 : ()

@@ -76,7 +76,6 @@ pub fn checked(s: Shape) -> Result[i64, i64]:
 >   local $0 s: Shape [param read captured]
 >   local $1 self: Shape [read]
 >   local $2 r: i64 [read assigned]
->   local $5 $payload: i64 [read assigned]
 >   %0 = Read copy [$0] : Shape
 >   %1 = Intrinsic TagMap [%0 1:u64 0:u64 1:u64 1:u64 0:u64] : bool
 >   %2 = Break L1 %1 : never
@@ -85,7 +84,7 @@ pub fn checked(s: Shape) -> Result[i64, i64]:
 >   %5 = Break L3 - : never
 >   %6 = Block - : never
 >   %7 = If %4 [%6 -] : ()
->   %8 = Store [$5] 18446744073709551614:i64 : ()
+>   %8 = Block - : ()
 >   %9 = Break L2 - : never
 >   %10 = Block - : never
 >   %11 = Scope %10 [] : never
@@ -96,8 +95,8 @@ pub fn checked(s: Shape) -> Result[i64, i64]:
 >   %16 = Break L3 - : never
 >   %17 = Block - : ()
 >   %18 = Scope %17 [] : ()
->   %19 = Read copy [$5] : i64
->   %20 = NewVariant #1 [%19] : Result[i64, i64]
+>   %19 = Block - : ()
+>   %20 = NewVariant #1 [18446744073709551614:i64] : Result[i64, i64]
 >   %21 = Return %20 : never
 >   %22 = Block - : never
 >   %23 = Scope %22 [] : never
@@ -133,7 +132,6 @@ pub fn changed(start: Shape, other: Shape) -> Result[i64, i64]:
 >   local $2 s: Shape [read assigned mutated captured]
 >   local $3 self: Shape [read]
 >   local $4 r: i64 [read assigned]
->   local $7 $payload: i64 [read assigned]
 >   %0 = Read copy [$0] : Shape
 >   %1 = Store [$2] %0 : ()
 >   %51 = Block %50 : Result[i64, i64]
@@ -146,7 +144,7 @@ pub fn changed(start: Shape, other: Shape) -> Result[i64, i64]:
 >   %7 = Break L3 - : never
 >   %8 = Block - : never
 >   %9 = If %6 [%8 -] : ()
->   %10 = Store [$7] 18446744073709551614:i64 : ()
+>   %10 = Block - : ()
 >   %11 = Break L2 - : never
 >   %12 = Block - : never
 >   %13 = Scope %12 [] : never
@@ -157,8 +155,8 @@ pub fn changed(start: Shape, other: Shape) -> Result[i64, i64]:
 >   %18 = Break L3 - : never
 >   %19 = Block - : ()
 >   %20 = Scope %19 [] : ()
->   %21 = Read copy [$7] : i64
->   %22 = NewVariant #1 [%21] : Result[i64, i64]
+>   %21 = Block - : ()
+>   %22 = NewVariant #1 [18446744073709551614:i64] : Result[i64, i64]
 >   %23 = Return %22 : never
 >   %24 = Block - : never
 >   %25 = Scope %24 [] : never

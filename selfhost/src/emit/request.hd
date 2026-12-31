@@ -80,6 +80,8 @@ pub let INIT: u32 = 256
 ## Its held poll flags the frame active.
 pub let HELD_ACTIVE: u32 = 1024
 pub let GIVES: u32 = 2048
+## Its calls stay (`@inline(.Never)` or `@cold`).
+pub let NO_INLINE: u32 = 4096
 
 ## An instance some call names, once per link.
 pub struct Callee:
@@ -549,6 +551,7 @@ impl Reached:
             (works, WORKER),
             (works && gives && !cyclic, GIVES),
             (self.linking.inits.contains(&of.key), INIT),
+            (self.build.item(item).never_inline(), NO_INLINE),
         ]:
             if on:
                 out = out | bit

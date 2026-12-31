@@ -12,7 +12,7 @@ use pkg.emit.literals.some_bytes
 use pkg.emit.sym.{Helper, Sym}
 use pkg.low.count.count
 use pkg.low.empty.vacate
-use pkg.low.func.{Op, Ty}
+use pkg.low.func.{Func, Op, Ty}
 use pkg.low.loan
 use pkg.low.lower.{At, Lower}
 use pkg.low.own
@@ -176,14 +176,21 @@ pub fn slice(l: &mut Lower, args: &List[u32], checked: bool) -> Result[List[u32]
     let (from, len) = view(l, args[0])?
     let (lo, hi) = (l.one(args[1])?, l.one(args[2])?)
     if checked:
-        reversed := l.two(.LessU, .I32, hi, lo)
-        past := l.two(.LessU, .I32, len, hi)
-        out := l.two(.Or, .I32, reversed, past)
+        out := outside(&mut l.f, lo, hi, len)
         l.stop_if(out, "index-out-of-bounds: string slice out of bounds")
     there := l.two(.Add, ty, from, lo)
     none := empty_text(l)
     some := l.two(.Unequal, .I32, lo, hi)
     .Ok([l.f.add(.Select, .Some(ty), &[some, there, none]), l.two(.Sub, ty, hi, lo)])
+
+# Whether `lo..hi` is no part of a text of `len` bytes. No end is before the start
+# of the text, so a slice from there has one test.
+fn outside(f: &mut Func, lo: u32, hi: u32, len: u32) -> u32:
+    past := f.add(.LessU, .Some(.I32), &[len, hi])
+    if f.op[usize(lo)] == Op.Const && f.imm[usize(lo)] == 0:
+        return past
+    reversed := f.add(.LessU, .Some(.I32), &[hi, lo])
+    f.add(.Or, .Some(.I32), &[reversed, past])
 
 ## The string of the `args[last]` bytes that `args[0]` holds, `args[1]` past its
 ## start when there are three, whose allocation moves into it.
@@ -280,3 +287,18 @@ pub fn equal(l: &mut Lower, i: u32, args: &List[u32]) -> Result[u32, string]:
         same := l.two(.Equal, .I32, words[j + 1], n)
         all = l.two(.And, .I32, all, same)
     .Ok(all)
+
+tests:
+    use std.testing.assert_equal
+
+    it("a slice from the start of a text has one test"):
+        for (from, n) in [(0u64, 1usize), (1, 2)]:
+            let mut f = Func { params: [.I32, .I32], results: [.I32] }
+            _ := f.block()
+            lo := f.number(.I32, from)
+            hi := f.add(.Param, .Some(.I32), &[], imm=0)
+            len := f.add(.Param, .Some(.I32), &[], imm=1)
+            out := outside(&mut f, lo, hi, len)
+            _ := f.add(.Return, .None, &[out])
+            assert_equal(f.verify(), .None)
+            assert_equal((from, f.op.iter().filter(fn(o): *o == .LessU).count()), (from, n))

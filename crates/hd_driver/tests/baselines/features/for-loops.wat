@@ -48,7 +48,7 @@
     ;; 17 |     n
     local.get $n
   )
-  (func $keep_each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32)
+  (func $keep_each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32)
     ;; 24 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -100,7 +100,7 @@
         i32.eqz
         br_if 1
     ;; 26 |         out.push(x)
-        local.get $capacity
+        local.get $out.buffer.capacity
         local.get $out.len
         i32.le_u
         if
@@ -108,7 +108,7 @@
           local.get $alignment
           i32.store $heap offset=24
           local.get $t0
-          local.get $capacity
+          local.get $out.buffer.capacity
           i32.store $heap offset=28
           local.get $t0
           i32.const 24
@@ -119,7 +119,7 @@
           i32.load $heap offset=24
           local.get $t0
           i32.load $heap offset=28
-          local.set $capacity
+          local.set $out.buffer.capacity
           local.set $alignment
         end
         local.get $alignment
@@ -151,7 +151,7 @@
     call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 27 |     out
     local.get $alignment
-    local.get $capacity
+    local.get $out.buffer.capacity
     local.get $out.len
     ;; 24 |     let mut out: List[string] = []
     local.get $t0

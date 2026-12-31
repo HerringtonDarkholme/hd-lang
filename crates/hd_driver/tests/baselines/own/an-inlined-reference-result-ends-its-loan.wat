@@ -245,12 +245,12 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
@@ -261,7 +261,7 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        call $rt:panic
+        call $rt:panic'1
         unreachable
       end
       local.get $p
@@ -278,10 +278,7 @@
         br_if 0
         br 1
       end
-      i32.const 547 ;; &"slot"
-      i32.const 4
-      i32.const 2
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $p

@@ -416,7 +416,7 @@
     i32.add
     global.set $stack
   )
-  (func $pairs (param $alignment i32) (param $t1 i32) (param $t2 i32) (param $front'1 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t0 i32) (local $capacity i32) (local $t5 i32) (local $front'2 i32) (local $item.0.1 i32) (local $item.0.0 i32) (local $item.1.0 i32) (local $t6 i32)
+  (func $pairs (param $alignment i32) (param $t1 i32) (param $t2 i32) (param $front'1 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $front'2 i32) (local $item.0.1 i32) (local $item.0.0 i32) (local $item.1.0 i32) (local $t7 i32)
     ;; 13 |     [for x in &xs for y in &ys if x.len() == y.len() => (*x, *y)]
     global.get $stack
     global.get $stack_limit
@@ -537,15 +537,15 @@
                         local.get $item.1.0
                         call $retain
                       end
-                      local.get $capacity
                       local.get $t5
+                      local.get $t6
                       i32.le_u
                       if
                         local.get $t0
                         local.get $alignment
                         i32.store $heap offset=48
                         local.get $t0
-                        local.get $capacity
+                        local.get $t5
                         i32.store $heap offset=52
                         local.get $t0
                         i32.const 48
@@ -556,30 +556,30 @@
                         i32.load $heap offset=48
                         local.get $t0
                         i32.load $heap offset=52
-                        local.set $capacity
+                        local.set $t5
                         local.set $alignment
                       end
                       local.get $alignment
-                      local.get $t5
+                      local.get $t6
                       i32.const 16
                       i32.mul
                       i32.add
-                      local.tee $t6
+                      local.tee $t7
                       local.get $item.0.0
                       i32.store $heap
-                      local.get $t6
+                      local.get $t7
                       local.get $item.0.1
                       i32.store $heap offset=4
-                      local.get $t6
+                      local.get $t7
                       local.get $item.1.0
                       i32.store $heap offset=8
-                      local.get $t6
+                      local.get $t7
                       local.get $front'2
                       i32.store $heap offset=12
-                      local.get $t5
+                      local.get $t6
                       i32.const 1
                       i32.add
-                      local.set $t5
+                      local.set $t6
                     end
                     br 1
                   end
@@ -608,8 +608,8 @@
     local.get $t1
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $alignment
-    local.get $capacity
     local.get $t5
+    local.get $t6
     local.get $t0
     i32.const 56
     i32.add

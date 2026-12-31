@@ -53,7 +53,6 @@ pub fn main() -> void $ Console:
 >   release string (last use)
 >   release Map[string, i64] (last use)
 >   release string (last use)
->   release string (last use)
     seen := rename("hi")
     println("${seen.get(&"hi").copied().unwrap_or(-1)} ${seen.get(&"hi!").copied().unwrap_or(-1)}")
 >   retain string (second owner)
@@ -61,5 +60,4 @@ pub fn main() -> void $ Console:
 >   retain string (second owner)
 >   release string (last use)
 >   release Map[string, i64] (last use)
->   release string (last use)
 >   release string (last use)

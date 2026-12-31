@@ -214,7 +214,6 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   local $34 self: FoldHasher [read]
 >   local $35 x: u64 [read]
 >   local $36 y: u64 [read]
->   local $37 mask: u64 [:= read assigned]
 >   local $38 lx: u64 [:= read assigned]
 >   local $39 ly: u64 [:= read assigned]
 >   local $40 hx: u64 [:= read assigned]
@@ -240,7 +239,6 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   local $65 next: usize [read assigned mutated]
 >   local $66 x: u64 [read]
 >   local $67 y: u64 [read]
->   local $68 mask: u64 [:= read assigned]
 >   local $69 lx: u64 [:= read assigned]
 >   local $70 ly: u64 [:= read assigned]
 >   local $71 hx: u64 [:= read assigned]
@@ -256,7 +254,6 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   local $81 low: u64 [:= read assigned]
 >   local $83 value: u64 [read]
 >   local $85 value: u64 [read]
->   local $86 width: usize [read]
 >   local $87 h: FoldHasher [read assigned]
 >   local $88 low: u64 [read assigned mutated]
 >   local $89 high: u64 [read assigned mutated]
@@ -266,7 +263,6 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   local $93 next: usize [read assigned mutated]
 >   local $94 x: u64 [read]
 >   local $95 y: u64 [read]
->   local $96 mask: u64 [:= read assigned]
 >   local $97 lx: u64 [:= read assigned]
 >   local $98 ly: u64 [:= read assigned]
 >   local $99 hx: u64 [:= read assigned]
@@ -338,7 +334,7 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %56 = Block - : ()
 >   %57 = Read copy [$83] : u64
 >   %58 = Store [$85] %57 : ()
->   %59 = Store [$86] 64:usize : ()
+>   %59 = Block - : ()
 >   %60 = Read copy [$33] : FoldHasher
 >   %61 = Store [$87] %60 : ()
 >   %62 = Read copy [$87 .low] : u64
@@ -350,8 +346,8 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %68 = Read copy [$87 .bits] : usize
 >   %69 = Store [$91] %68 : ()
 >   %70 = Read copy [$91] : usize
->   %71 = Read copy [$86] : usize
->   %72 = Prim Add wraps [%70 %71] : usize
+>   %71 = Block - : ()
+>   %72 = Prim Add wraps [%70 64:usize] : usize
 >   %73 = Store [$92] %72 : ()
 >   %74 = Read copy [$92] : usize
 >   %75 = Store [$93] %74 : ()
@@ -404,14 +400,14 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %122 = Prim BitXor [%118 %121] : u64
 >   %123 = Store [$94] %117 : ()
 >   %124 = Store [$95] %122 : ()
->   %125 = Store [$96] 4294967295:u64 : ()
+>   %125 = Block - : ()
 >   %126 = Read copy [$94] : u64
->   %127 = Read copy [$96] : u64
->   %128 = Prim BitAnd [%126 %127] : u64
+>   %127 = Block - : ()
+>   %128 = Prim BitAnd [%126 4294967295:u64] : u64
 >   %129 = Store [$97] %128 : ()
 >   %130 = Read copy [$95] : u64
->   %131 = Read copy [$96] : u64
->   %132 = Prim BitAnd [%130 %131] : u64
+>   %131 = Block - : ()
+>   %132 = Prim BitAnd [%130 4294967295:u64] : u64
 >   %133 = Store [$98] %132 : ()
 >   %134 = Read copy [$94] : u64
 >   %135 = Prim Shr proven [%134 32:u32] : u64
@@ -628,14 +624,14 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %346 = Prim BitXor [%342 %345] : u64
 >   %347 = Store [$66] %341 : ()
 >   %348 = Store [$67] %346 : ()
->   %349 = Store [$68] 4294967295:u64 : ()
+>   %349 = Block - : ()
 >   %350 = Read copy [$66] : u64
->   %351 = Read copy [$68] : u64
->   %352 = Prim BitAnd [%350 %351] : u64
+>   %351 = Block - : ()
+>   %352 = Prim BitAnd [%350 4294967295:u64] : u64
 >   %353 = Store [$69] %352 : ()
 >   %354 = Read copy [$67] : u64
->   %355 = Read copy [$68] : u64
->   %356 = Prim BitAnd [%354 %355] : u64
+>   %355 = Block - : ()
+>   %356 = Prim BitAnd [%354 4294967295:u64] : u64
 >   %357 = Store [$70] %356 : ()
 >   %358 = Read copy [$66] : u64
 >   %359 = Prim Shr proven [%358 32:u32] : u64
@@ -746,14 +742,14 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %464 = Prim BitXor [%460 %463] : u64
 >   %465 = Store [$35] %459 : ()
 >   %466 = Store [$36] %464 : ()
->   %467 = Store [$37] 4294967295:u64 : ()
+>   %467 = Block - : ()
 >   %468 = Read copy [$35] : u64
->   %469 = Read copy [$37] : u64
->   %470 = Prim BitAnd [%468 %469] : u64
+>   %469 = Block - : ()
+>   %470 = Prim BitAnd [%468 4294967295:u64] : u64
 >   %471 = Store [$38] %470 : ()
 >   %472 = Read copy [$36] : u64
->   %473 = Read copy [$37] : u64
->   %474 = Prim BitAnd [%472 %473] : u64
+>   %473 = Block - : ()
+>   %474 = Prim BitAnd [%472 4294967295:u64] : u64
 >   %475 = Store [$39] %474 : ()
 >   %476 = Read copy [$35] : u64
 >   %477 = Prim Shr proven [%476 32:u32] : u64
@@ -1047,7 +1043,6 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $42 self: FoldHasher [read]
 >   local $43 x: u64 [read]
 >   local $44 y: u64 [read]
->   local $45 mask: u64 [:= read assigned]
 >   local $46 lx: u64 [:= read assigned]
 >   local $47 ly: u64 [:= read assigned]
 >   local $48 hx: u64 [:= read assigned]
@@ -1073,7 +1068,6 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $73 next: usize [read assigned mutated]
 >   local $74 x: u64 [read]
 >   local $75 y: u64 [read]
->   local $76 mask: u64 [:= read assigned]
 >   local $77 lx: u64 [:= read assigned]
 >   local $78 ly: u64 [:= read assigned]
 >   local $79 hx: u64 [:= read assigned]
@@ -1089,7 +1083,6 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $89 low: u64 [:= read assigned]
 >   local $91 value: u64 [read]
 >   local $93 value: u64 [read]
->   local $94 width: usize [read]
 >   local $95 h: FoldHasher [read assigned]
 >   local $96 low: u64 [read assigned mutated]
 >   local $97 high: u64 [read assigned mutated]
@@ -1099,7 +1092,6 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $101 next: usize [read assigned mutated]
 >   local $102 x: u64 [read]
 >   local $103 y: u64 [read]
->   local $104 mask: u64 [:= read assigned]
 >   local $105 lx: u64 [:= read assigned]
 >   local $106 ly: u64 [:= read assigned]
 >   local $107 hx: u64 [:= read assigned]
@@ -1178,7 +1170,7 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %63 = Block - : ()
 >   %64 = Read copy [$91] : u64
 >   %65 = Store [$93] %64 : ()
->   %66 = Store [$94] 64:usize : ()
+>   %66 = Block - : ()
 >   %67 = Read copy [$41] : FoldHasher
 >   %68 = Store [$95] %67 : ()
 >   %69 = Read copy [$95 .low] : u64
@@ -1190,8 +1182,8 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %75 = Read copy [$95 .bits] : usize
 >   %76 = Store [$99] %75 : ()
 >   %77 = Read copy [$99] : usize
->   %78 = Read copy [$94] : usize
->   %79 = Prim Add wraps [%77 %78] : usize
+>   %78 = Block - : ()
+>   %79 = Prim Add wraps [%77 64:usize] : usize
 >   %80 = Store [$100] %79 : ()
 >   %81 = Read copy [$100] : usize
 >   %82 = Store [$101] %81 : ()
@@ -1244,14 +1236,14 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %129 = Prim BitXor [%125 %128] : u64
 >   %130 = Store [$102] %124 : ()
 >   %131 = Store [$103] %129 : ()
->   %132 = Store [$104] 4294967295:u64 : ()
+>   %132 = Block - : ()
 >   %133 = Read copy [$102] : u64
->   %134 = Read copy [$104] : u64
->   %135 = Prim BitAnd [%133 %134] : u64
+>   %134 = Block - : ()
+>   %135 = Prim BitAnd [%133 4294967295:u64] : u64
 >   %136 = Store [$105] %135 : ()
 >   %137 = Read copy [$103] : u64
->   %138 = Read copy [$104] : u64
->   %139 = Prim BitAnd [%137 %138] : u64
+>   %138 = Block - : ()
+>   %139 = Prim BitAnd [%137 4294967295:u64] : u64
 >   %140 = Store [$106] %139 : ()
 >   %141 = Read copy [$102] : u64
 >   %142 = Prim Shr proven [%141 32:u32] : u64
@@ -1468,14 +1460,14 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %353 = Prim BitXor [%349 %352] : u64
 >   %354 = Store [$74] %348 : ()
 >   %355 = Store [$75] %353 : ()
->   %356 = Store [$76] 4294967295:u64 : ()
+>   %356 = Block - : ()
 >   %357 = Read copy [$74] : u64
->   %358 = Read copy [$76] : u64
->   %359 = Prim BitAnd [%357 %358] : u64
+>   %358 = Block - : ()
+>   %359 = Prim BitAnd [%357 4294967295:u64] : u64
 >   %360 = Store [$77] %359 : ()
 >   %361 = Read copy [$75] : u64
->   %362 = Read copy [$76] : u64
->   %363 = Prim BitAnd [%361 %362] : u64
+>   %362 = Block - : ()
+>   %363 = Prim BitAnd [%361 4294967295:u64] : u64
 >   %364 = Store [$78] %363 : ()
 >   %365 = Read copy [$74] : u64
 >   %366 = Prim Shr proven [%365 32:u32] : u64
@@ -1586,14 +1578,14 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   %471 = Prim BitXor [%467 %470] : u64
 >   %472 = Store [$43] %466 : ()
 >   %473 = Store [$44] %471 : ()
->   %474 = Store [$45] 4294967295:u64 : ()
+>   %474 = Block - : ()
 >   %475 = Read copy [$43] : u64
->   %476 = Read copy [$45] : u64
->   %477 = Prim BitAnd [%475 %476] : u64
+>   %476 = Block - : ()
+>   %477 = Prim BitAnd [%475 4294967295:u64] : u64
 >   %478 = Store [$46] %477 : ()
 >   %479 = Read copy [$44] : u64
->   %480 = Read copy [$45] : u64
->   %481 = Prim BitAnd [%479 %480] : u64
+>   %480 = Block - : ()
+>   %481 = Prim BitAnd [%479 4294967295:u64] : u64
 >   %482 = Store [$47] %481 : ()
 >   %483 = Read copy [$43] : u64
 >   %484 = Prim Shr proven [%483 32:u32] : u64
