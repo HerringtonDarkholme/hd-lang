@@ -309,30 +309,35 @@ impl Rebuild:
     fn touches(&self, x: u32) -> bool:
         self.front.contains_key(&x) || self.gone.contains_key(&x) || self.moved.contains_key(&x)
 
-    # What a list that had `x` has in its place.
-    fn members(&self, x: u32, list: &mut List[u32]) -> void:
-        match self.instead.get(&x):
-            .Some(old) =>
-                for y in old.clone():
-                    self.members(y, list)
-            .None => pass
-        match self.front.get(&x):
-            .Some(new) =>
-                for (y, listed) in new:
-                    if listed:
-                        self.members(y, list)
-            .None => pass
-        if !self.gone.contains_key(&x) && !self.moved.contains_key(&x):
-            list.push(x)
-
-    fn ordered(&self, x: u32, order: &mut List[u32]) -> void:
-        match self.front.get(&x):
-            .Some(new) =>
-                for (y, _) in new:
-                    self.ordered(y, order)
-            .None => pass
-        if !self.gone.contains_key(&x):
-            order.push(x)
+    # What stands where `x` did, in front of it and in place of it, and so on
+    # for each: those that a list has, or all in the body's order.
+    fn unfold(&self, x: u32, listed: bool, out: &mut List[u32]) -> void:
+        # An instruction, and whether what stands in front of it is done.
+        let mut work = [(x, false)]
+        while true:
+            let .Some((y, done)) = work.pop() else:
+                return
+            if done:
+                out.push(y)
+                continue
+            if !(self.gone.contains_key(&y) || listed && self.moved.contains_key(&y)):
+                work.push((y, true))
+            let mut before: List[u32] = []
+            if listed:
+                match self.instead.get(&y):
+                    .Some(old) => before.extend(old.clone())
+                    .None => pass
+            match self.front.get(&y):
+                .Some(new) =>
+                    for (z, lists) in new:
+                        if lists || !listed:
+                            before.push(z)
+                .None => pass
+            # The last goes in first.
+            while true:
+                let .Some(z) = before.pop() else:
+                    break
+                work.push((z, false))
 
     ## Puts `b`, of `n` instructions before the new ones, in order.
     pub fn finish(self, b: &mut Body, n: usize) -> Result[void, string]:
@@ -348,11 +353,11 @@ impl Rebuild:
             if touched:
                 let mut list: List[u32] = []
                 for x in old:
-                    self.members(x, &mut list)
+                    self.unfold(x, true, &mut list)
                 b.a[i] = push_record(b, &list)
         let mut order: List[u32] = []
         for i in 0..n:
-            self.ordered(word(i), &mut order)
+            self.unfold(word(i), false, &mut order)
         _ := reorder(b, &order)?
         .Ok(())
 
@@ -980,10 +985,9 @@ impl Pass:
     # way to it.
     fn two_way(&mut self, b: &mut Body, m: usize) -> void:
         blocks := b.record(b.b[m])
-        let mut seen: List[bool] = List::filled(blocks.len(), false)
-        if self.branches(b, blocks[0], &blocks, &mut seen).is_none():
+        if !self.branches(b, blocks[0], &blocks):
             return
-        let (v, yes, no) = self.nested(b, m, blocks[0], &blocks)
+        let (v, yes, no) = self.nested(b, m, &blocks)
         self.out.instead[blocks[0]] = self.beside(b, blocks[0])
         self.out.gone[blocks[0]] = true
         b.tags[m] = IF
@@ -1009,58 +1013,76 @@ impl Pass:
                 return .None
         .Some(usize(x))
 
-    # Whether what `blk` runs is one arm, or a branch between two such blocks.
-    fn branches(&self, b: &Body, blk: u32, arms: &List[u32], seen: &mut List[bool]) -> void?:
-        i := self.last(b, blk)?
-        if b.tags[i] == TO_ARM:
-            k := usize(b.a[i]) + 1
-            if b.record_len(b.a[usize(blk)]) != 1 || k >= arms.len() || seen[k]:
-                return .None
-            seen[k] = true
-            return .Some(())
-        r := b.record(b.b[i])
-        if b.tags[i] != SWITCH_INT || r.len() != 3 || b.value_ty(b.a[i]) != .Some(u32(BOOL)):
-            return .None
-        if b.int_case(r[0]) != 0:
-            return .None
-        self.branches(b, r[1], arms, seen)?
-        self.branches(b, r[2], arms, seen)
+    # Whether what decision block `root` runs is one arm, or a branch between
+    # two such blocks, each arm having one way to it.
+    fn branches(&self, b: &Body, root: u32, arms: &List[u32]) -> bool:
+        let mut seen: List[bool] = List::filled(arms.len(), false)
+        let mut work = [root]
+        while true:
+            let .Some(blk) = work.pop() else:
+                return true
+            let .Some(i) = self.last(b, blk) else:
+                return false
+            if b.tags[i] == TO_ARM:
+                k := usize(b.a[i]) + 1
+                if b.record_len(b.a[usize(blk)]) != 1 || k >= arms.len() || seen[k]:
+                    return false
+                seen[k] = true
+                continue
+            r := b.record(b.b[i])
+            if b.tags[i] != SWITCH_INT || r.len() != 3 || b.value_ty(b.a[i]) != .Some(u32(BOOL)):
+                return false
+            if b.int_case(r[0]) != 0:
+                return false
+            work.extend([r[2], r[1]])
+        true
 
     # What decision block `blk` lists beside its blocks.
     fn beside(&self, b: &Body, blk: u32) -> List[u32]:
         [for x in b.record(b.a[usize(blk)]) if b.tags[usize(x)] != BLOCK => x]
 
-    # The condition of the switch that `blk` ends with, and its two sides as
-    # blocks of match `m`'s type.
-    fn nested(&mut self, b: &mut Body, m: usize, blk: u32, arms: &List[u32]) -> (u32, u32, u32):
-        i := usize(b.record(b.a[usize(blk)]).last().unwrap())
-        r := b.record(b.b[i])
-        self.out.gone[word(i)] = true
-        no := self.side(b, m, r[1], arms)
-        yes := self.side(b, m, r[2], arms)
-        (b.a[i], yes, no)
-
-    fn side(&mut self, b: &mut Body, m: usize, blk: u32, arms: &List[u32]) -> u32:
-        self.out.gone[blk] = true
-        i := usize(b.record(b.a[usize(blk)]).last().unwrap())
-        if b.tags[i] == TO_ARM:
-            self.out.gone[word(i)] = true
-            return arms[usize(b.a[i]) + 1]
-        let (v, yes, no) = self.nested(b, m, blk, arms)
+    # The condition of the switch that match `m`'s decision ends with, and its
+    # two sides as blocks of the match's type: an arm, or a block with an `if`
+    # between two sides.
+    fn nested(&mut self, b: &mut Body, m: usize, arms: &List[u32]) -> (u32, u32, u32):
         ty := b.ty[m]
-        sides := push_record(b, &[yes, no])
-        s := add_inst(b, word(m), IF, (v, sides), ty)
-        let mut list: List[u32] = []
-        for x in self.beside(b, blk):
-            self.out.members(x, &mut list)
-        list.extend([yes, no, s])
-        members := push_record(b, &list)
-        d := add_inst(b, word(m), BLOCK, (members, if ty == VOID || ty == NEVER: NONE else: s), ty)
-        for x in list:
-            self.out.moved[x] = true
-        self.out.add(word(m), s, false)
-        self.out.add(word(m), d, true)
-        d
+        root := arms[0]
+        # A decision block, and whether its sides are made, on top of `sides`.
+        let mut work = [(root, false)]
+        let mut sides: List[u32] = []
+        while true:
+            let .Some((blk, made)) = work.pop() else:
+                break
+            i := usize(b.record(b.a[usize(blk)]).last().unwrap())
+            if !made:
+                self.out.gone[blk] = true
+                self.out.gone[word(i)] = true
+                if b.tags[i] == TO_ARM:
+                    sides.push(arms[usize(b.a[i]) + 1])
+                    continue
+                r := b.record(b.b[i])
+                work.extend([(blk, true), (r[2], false), (r[1], false)])
+                continue
+            if blk == root:
+                break
+            yes := sides.pop().unwrap()
+            no := sides.pop().unwrap()
+            pair := push_record(b, &[yes, no])
+            s := add_inst(b, word(m), IF, (b.a[i], pair), ty)
+            let mut list: List[u32] = []
+            for x in self.beside(b, blk):
+                self.out.unfold(x, true, &mut list)
+            list.extend([yes, no, s])
+            members := push_record(b, &list)
+            valued := ty != VOID && ty != NEVER
+            d := add_inst(b, word(m), BLOCK, (members, if valued: s else: NONE), ty)
+            for x in list:
+                self.out.moved[x] = true
+            self.out.add(word(m), s, false)
+            self.out.add(word(m), d, true)
+            sides.push(d)
+        i := usize(b.record(b.a[usize(root)]).last().unwrap())
+        (b.a[i], sides[1], sides[0])
 
     # The tests of whether two floats have an order, `ordered`.
     fn partial(
@@ -1440,6 +1462,39 @@ tests:
                 b.emit(SWITCH_TAG, v, list, u32(BOOL), 0)
             )
             assert_equal(after(&mut b), (ops, 0))
+
+    it("takes a decision of any depth"):
+        # `match` on `n` comparisons, one after the other.
+        let n: u32 = 4000
+        let mut b = body_of(u32(I32), u32(I32), fn(b, x, y, _c):
+            outcomes := [for _ in 0..n => made(b, CMP, x, y)]
+            let mut marks: List[usize] = []
+            let mut arms: List[u32] = []
+            for _ in 0..n:
+                marks.push(b.open_block())
+            mark := b.open_block()
+            _ := b.emit(TO_ARM, n, NONE, NEVER, 0)
+            let rest = b.close_block(mark, NONE, NEVER, 0)
+            for j in 0..n:
+                k := n - 1 - j
+                m := b.open_block()
+                _ := b.emit(TO_ARM, k, NONE, NEVER, 0)
+                yes := b.close_block(m, NONE, NEVER, 0)
+                cases := b.record(&[0, yes, rest])
+                _ := b.emit(SWITCH_TAG, outcomes[usize(k)], cases, NEVER, 0)
+                rest = b.close_block(marks.pop().unwrap(), NONE, NEVER, 0)
+            arms.push(rest)
+            for k in 0..=n:
+                v := b.const_value(u32(I32), u64(k))
+                arms.push(arm(b, v, u32(I32)))
+            blocks := b.record(&arms)
+            zero := b.const_value(u32(I32), 0)
+            b.emit(MATCH, zero, blocks, u32(I32), 0)
+        )
+        let (ops, calls) = after(&mut b)
+        assert_equal((ops.len(), calls), (usize(n), 0))
+        assert(!b.tags.contains(&MATCH))
+        assert_equal(b.tags.iter().filter(fn(t): *t == IF).count(), usize(n))
 
     it("visits each instruction and operand a few times, however many"):
         let mut last: usize = 0
