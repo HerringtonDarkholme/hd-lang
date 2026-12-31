@@ -108,6 +108,14 @@ accompany the first kept instruction. Layouts belong to their declarations.
 Diagnostics without a per-view source attribution follow the source.
 The renderer builds once per view, rather than once per source line.
 
+The builds of a test run share one store. A case takes std's owned bodies
+and compiled units from it, makes only those of its own code, and prepares
+for the `own` view only the bodies that the view shows, so a case costs
+its own size and not std's. The view of a body doesn't depend on whether
+the build made it or took it. A case that is a module of std
+(`# @build: std`) shares no body, because it changes the package that
+the stored ones belong to.
+
 An optional `# subject` immediately before a statement/item narrows the
 dump to it and the lines indented deeper after it (including an `else` at
 its own depth). A caret comment `#^^^^` below code selects columns of the

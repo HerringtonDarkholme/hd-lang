@@ -23,6 +23,7 @@ use std.collections.Set
 use std.mem.replace
 
 use pkg.driver.protocol.{JOB_HOLES, MIXED_BLOB, MIXED_INLINE, READ_LEN_PREFIXED}
+use pkg.driver.slots.matches_tir_pat
 use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.stable.{Stable, ZERO, stable}
 use pkg.hash.xxh3.{Hash128, xxh3_128, xxh3_128_prefix}
@@ -487,6 +488,18 @@ enum Reached:
     Owned(facts_names: List[Hash128], facts_lists: List[u8])
     ProbeMiss(unkeyed: bool)
 
+## What the `own` view shows of an owned body besides its code. It is read
+## from the program for each body shown, made now or stored, so that a view
+## doesn't depend on what the store holds.
+pub struct ViewFacts:
+    ## The generic local functions that the instance is the code of, each
+    ## shown on its own; empty for an item's own body.
+    pub lifted: List[u32] = []
+    ## The arguments that calls keep, as (call, argument).
+    pub kept: List[(u32, u32)] = []
+    ## The syntax node of each instruction.
+    pub syn: List[u32] = []
+
 ## Long-lived coordinator state for one back-half build session.
 pub struct Coordinator:
     pub host: *mut dyn Asker
@@ -504,15 +517,17 @@ pub struct Coordinator:
     probed: Set[Hash128] = Set::new()
     inlined: Map[Hash128, InlinedEntry] = {}
     summaries: Map[Hash128, SummaryEntry] = {}
-    lifted: Map[Hash128, List[u32]] = {}
     rendered: Set[Hash128] = Set::new()
+    # The bodies that the `own` view shows, and whether each asked item is one.
+    view: List[string] = []
+    shown: Map[u32, bool] = {}
     # Non-std declaration sections `(replaces, sec, items_blob, blen)` for lazy
     # deep-hash fingerprinting (`EntryKind::Decls`).
     decls_sections: List[(bool, u32, u32, usize)] = []
     decls_ready: bool = false
     decls_bytes: List[u8] = []
     decl_rows: usize = 0
-    render_meta: (fn(List[u8]) -> (List[(u32, u32)], List[u32]))? = .None
+    view_facts: (fn(List[u8], List[u8]) -> ViewFacts)? = .None
     # Which stored names can still be read.
     whole: WholeNames
     verifier: Verifier
@@ -905,28 +920,45 @@ impl Coordinator:
     fn keep_failed(&mut self, id: Hash128, stop: List[u8]) -> void:
         self.owned[id] = OwnedEntry { stop }
 
-    # Renders `own` view text for `id` (and lifted sub-bodies if generic) when
-    # `render_tir` is enabled.
-    fn maybe_render(&mut self, id: Hash128, def: u32, generic: bool) -> void:
+    # Whether the `own` view shows item `def`. A build owns some hundred bodies
+    # of std for each that a case shows, so this is asked before any work for
+    # the view.
+    #
+    # Cost: a match of its path, once an item.
+    fn shows(&mut self, def: u32) -> bool:
         if !verifies() || !self.settings.render_tir:
+            return false
+        match self.shown.get(&def).copied():
+            .Some(known) => known
+            .None =>
+                found := matches_tir_pat(&self.view, self.paths.display(def))
+                self.shown[def] = found
+                found
+
+    # Renders `own` view text for `id` (and lifted sub-bodies if generic) when
+    # the view shows `def`.
+    fn maybe_render(&mut self, id: Hash128, def: u32, generic: bool) -> void:
+        if !self.shows(def):
             return
         let .Some(entry) = self.owned.get(&id) else:
             return
         let .Some(body) = &entry.body else:
             return
         blob := body.blob
+        if !generic && !self.rendered.insert(id):
+            return
         view := match self.summaries.get(&id):
             .Some(s) if s.has_rest => string::from_utf8(s.view.clone()).unwrap_or("")
             _ => ""
-        if !generic:
-            if !self.rendered.insert(id):
-                return
-            self.send_render(def, 0, blob, view)
+        let mut node = writer()
+        let .Some(ask) = self.view_facts else:
             return
-        let .Some(subs) = self.lifted.get(&id).map(fn(s): s.clone()) else:
+        if !self.store_ids(&[id], &mut node):
             return
+        facts := ask(node.bytes, self.fetch_blob(blob))
+        subs := if generic: facts.lifted.clone() else: [0u32]
         for k in subs:
-            self.send_render(def, k, blob, view)
+            self.send_render(def, k, blob, view, &facts)
 
     fn free_blobs(&mut self, ids: &List[u32]) -> void:
         let mut live: List[u32] = [for id in ids if *id != 0 && *id != NONE => *id]
@@ -940,21 +972,25 @@ impl Coordinator:
         let mut host = self.host
         _ := host.ask("blob_free", &req.bytes)
 
-    fn send_render(&mut self, def: u32, sub: u32, blob: u32, summary_view: string) -> void:
-        let (kept, syn): (List[(u32, u32)], List[u32]) = match self.render_meta:
-            .Some(meta_fn) => meta_fn(self.fetch_blob(blob))
-            .None => ([], [])
+    fn send_render(
+        &mut self,
+        def: u32,
+        sub: u32,
+        blob: u32,
+        summary_view: string,
+        facts: &ViewFacts,
+    ) -> void:
         let mut req = writer()
         req.str(self.paths.display(def))
         req.u32(sub)
         req.u32(blob)
         req.str(summary_view)
-        req.len(kept.len())
-        for (call, arg) in &kept:
+        req.len(facts.kept.len())
+        for (call, arg) in &facts.kept:
             req.u32(call)
             req.u32(arg)
-        req.len(syn.len())
-        req.words(&syn)
+        req.len(facts.syn.len())
+        req.words(&facts.syn)
         let mut host = self.host
         _ := host.ask("render_own", &req.bytes)
 
@@ -1112,9 +1148,6 @@ impl Coordinator:
             blob := r.u32()
             hash := r.hash()
             let own_key: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
-            lifted := [for _ in 0..r.count() => r.u32()]
-            if verifies() && !lifted.is_empty() && self.settings.render_tir:
-                self.lifted[id] = lifted
             let .Some((names, lists)) = self.read_facts_from(r) else:
                 return .Elsewhere
             return .Made(InlinedEntry { blob, hash, from_store: false }, names, lists, own_key)
@@ -1132,9 +1165,6 @@ impl Coordinator:
             else:
                 .None
             self.keep_owned_from(id, def, generic, body, excl, r)
-            lifted := [for _ in 0..r.count() => r.u32()]
-            if verifies() && !lifted.is_empty() && self.settings.render_tir:
-                self.lifted[id] = lifted
             let .Some((names, lists)) = self.read_facts_from(r) else:
                 return .Elsewhere
             return .Owned(names, lists)
@@ -1544,7 +1574,7 @@ impl Coordinator:
         run_collect: fn(*mut dyn Asker, List[u8]) -> List[u8],
         run_layouts: fn(List[u8]) -> List[u8],
         run_price: fn(List[u8]) -> List[u8],
-        run_render_meta: fn(List[u8]) -> (List[(u32, u32)], List[u32]),
+        run_view_facts: fn(List[u8], List[u8]) -> ViewFacts,
     ) -> List[u8]:
         let .Some(req) = read_build_request(r) else:
             return Coordinator::finish_stop(
@@ -1556,7 +1586,8 @@ impl Coordinator:
                 (SPAN_NONE, 0, 0, []),
             )
         let mut c = this
-        c.render_meta = .Some(run_render_meta)
+        c.view_facts = .Some(run_view_facts)
+        c.view = req.render_tir.clone()
         let mut pub_host = this.host
         _ := pub_host.ask("set_program", &encode_program_table(&req.program))
         c.decls_sections = req.decls_sections.clone()
@@ -2827,7 +2858,7 @@ impl Coordinator:
             else:
                 Coordinator::walk_nodes(this, &[id])
         c.maybe_render(id, def, generic)
-        if verifies() && generic && this.settings.render_tir:
+        if verifies() && generic && c.shows(def):
             # The view shows a generic item by its own body, whatever its
             # instances are: the names of its locals are read there.
             plain := c.plain_node(def)
