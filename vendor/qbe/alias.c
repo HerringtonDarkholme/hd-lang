@@ -127,7 +127,7 @@ escapes(Ref r, Fn *fn)
 	return !astack(a->type) || a->slot->type == AEsc;
 }
 
-static void
+static inline void
 esc(Ref r, Fn *fn)
 {
 	Alias *a;
@@ -194,30 +194,58 @@ fillalias(Fn *fn)
 				assert(rtype(i->to) == RTmp);
 				a = &fn->tmp[i->to.val].alias;
 				assert(a->type == ABot);
-				if (Oalloc <= i->op && i->op <= Oalloc1) {
-					a->type = ALoc;
-					a->slot = a;
-					a->u.loc.sz = -1;
-					if (rtype(i->arg[0]) == RCon) {
-						c = &fn->con[i->arg[0].val];
-						x = c->bits.i;
-						if (c->type == CBits)
-						if (0 <= x && x <= NBit)
-							a->u.loc.sz = x;
-					}
-				} else {
-					a->type = AUnk;
-					a->slot = 0;
-				}
+				a->type = AUnk;
 				a->base = i->to.val;
 				a->offset = 0;
-				a->heap = i->op == Oheap ? HBase : HNone;
+				a->slot = 0;
+				a->heap = HNone;
 			}
-			if (i->op == Ocopy) {
+			switch (i->op) {
+			case Oloadsb: case Oloadub: case Oloadsh: case Oloaduh:
+			case Oloadsw: case Oloaduw: case Oload:
+				continue;
+			case Ostoreb: case Ostoreh: case Ostorew: case Ostorel:
+			case Ostores: case Ostored: case Ostorev:
+				esc(i->arg[0], fn);
+				store(i->arg[1], storesz(i), fn);
+				continue;
+			case Ostorevh: case Ostorevw:
+				esc(i->arg[0], fn);
+				esc(i->arg[1], fn);
+				store(i->arg[1], storesz(i), fn);
+				continue;
+			case Oalloc4: case Oalloc8: case Oalloc16:
+				a->type = ALoc;
+				a->slot = a;
+				a->u.loc.sz = -1;
+				if (rtype(i->arg[0]) == RCon) {
+					c = &fn->con[i->arg[0].val];
+					x = c->bits.i;
+					if (c->type == CBits)
+					if (0 <= x && x <= NBit)
+						a->u.loc.sz = x;
+				}
+				continue;
+			case Oheap:
+				a->heap = HBase;
+				continue;
+			case Oblit0:
+				++i;
+				assert(i->op == Oblit1);
+				assert(rtype(i->arg[0]) == RInt);
+				sz = abs(rsval(i->arg[0]));
+				store((i-1)->arg[1], sz, fn);
+				continue;
+			case Oargc:
+				esc(i->arg[0], fn);
+				continue;
+			case Ocopy:
 				assert(a);
 				getalias(a, i->arg[0], fn);
-			}
-			if (i->op == Oextuw && rtype(i->arg[0]) == RTmp) {
+				break;
+			case Oextuw:
+				if (rtype(i->arg[0]) != RTmp)
+					break;
 				/* the same word gives the same address,
 				 * whoever extends it */
 				getalias(&a0, i->arg[0], fn);
@@ -226,8 +254,10 @@ fillalias(Fn *fn)
 					a->base = a0.base;
 					a->heap = HPos;
 				}
-			}
-			if (i->op == Oadd && i->cls == Kl) {
+				break;
+			case Oadd:
+				if (i->cls != Kl)
+					break;
 				getalias(&a0, i->arg[0], fn);
 				getalias(&a1, i->arg[1], fn);
 				if (a0.type == ACon) {
@@ -240,24 +270,15 @@ fillalias(Fn *fn)
 				}
 				else if (!heapsum(a, &a0, &a1))
 					heapsum(a, &a1, &a0);
+				break;
+			default:
+				break;
 			}
-			if (req(i->to, R) || a->type == AUnk)
-			if (i->op != Oblit0) {
-				if (!isload(i->op))
-					esc(i->arg[0], fn);
-				if (!isstore(i->op))
-				if (i->op != Oargc)
-					esc(i->arg[1], fn);
+			/* a slot whose address went into something else */
+			if (!a || a->type == AUnk) {
+				esc(i->arg[0], fn);
+				esc(i->arg[1], fn);
 			}
-			if (i->op == Oblit0) {
-				++i;
-				assert(i->op == Oblit1);
-				assert(rtype(i->arg[0]) == RInt);
-				sz = abs(rsval(i->arg[0]));
-				store((i-1)->arg[1], sz, fn);
-			}
-			if (isstore(i->op) || isvstore(i->op))
-				store(i->arg[1], storesz(i), fn);
 		}
 		if (b->jmp.type != Jretc)
 			esc(b->jmp.arg, fn);

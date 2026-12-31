@@ -149,7 +149,12 @@ enum {
 
 static inline int req(Ref a, Ref b)
 {
-	return a.type == b.type && a.val == b.val;
+	uint32_t x, y;
+
+	/* the two fields at once, which not every compiler does */
+	memcpy(&x, &a, sizeof x);
+	memcpy(&y, &b, sizeof y);
+	return x == y;
 }
 
 static inline int rtype(Ref r)
@@ -893,6 +898,7 @@ void dumpts(BSet *, Tmp *, FILE *);
 void runmatch(uchar *, Num *, Ref, Ref *);
 void bsinit(BSet *, uint);
 MAKESURE(NBit_is_64, NBit == 64);
+MAKESURE(ref_is_a_word, sizeof(Ref) == sizeof(uint32_t)); /* req() */
 
 static inline uint
 bs_popcnt(bits b)
