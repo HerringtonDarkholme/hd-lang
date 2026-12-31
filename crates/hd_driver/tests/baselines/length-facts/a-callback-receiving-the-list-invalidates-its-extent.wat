@@ -424,37 +424,143 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_changed (param $n i32) (result i32) (local $t1 i32) (local $capacity i32) (local $t2 i32) (local $t0 i32) (local $sum i32) (local $t3 i32)
+  (func $probe_changed (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $sum i32) (local $t6 i32) (local $t3 i32) (local $t4 i32) (local $t5 v128)
     ;; ...
     ;; 15 |     for i in 0..n:
     local.get $n
     local.get $t0
     i32.load $heap offset=16
-    local.set $t1
+    local.tee $t1
+    local.set $capacity'1
     local.get $t0
     i32.load $heap offset=8
-    local.set $capacity
     local.tee $t2
+    local.set $capacity'2
+    local.tee $alignment
     local.get $t1
     i32.ge_u
     if
       local.get $t1
-      local.set $t2
+      local.set $alignment
+    end
+    i32.const 0
+    local.get $n
+    i32.lt_u
+    local.set $t1
+    local.get $n
+    i32.const 0
+    local.get $t1
+    select
+    i32.const 0
+    i32.sub
+    local.tee $t1
+    i32.const 16
+    i32.ge_u
+    if
+      i32.const 0
+      local.get $alignment
+      i32.lt_u
+      local.set $t3
+      local.get $alignment
+      i32.const 0
+      local.get $t3
+      select
+      i32.const 0
+      i32.sub
+      local.tee $t3
+      i32.const 16
+      i32.ge_u
+      if
+        local.get $t3
+        local.get $t1
+        i32.lt_u
+        local.set $t4
+        local.get $t3
+        local.get $t1
+        local.get $t4
+        select
+        local.set $t1
+        i32.const 0
+        local.get $capacity'1
+        i32.lt_u
+        local.set $t3
+        local.get $capacity'1
+        i32.const 0
+        local.get $t3
+        select
+        i32.const 0
+        i32.sub
+        local.tee $capacity'1
+        i32.const 16
+        i32.ge_u
+        if
+          local.get $capacity'1
+          local.get $t1
+          i32.lt_u
+          local.set $sum
+          local.get $capacity'1
+          local.get $t1
+          local.get $sum
+          select
+          local.set $sum
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t5
+          block
+            loop
+              local.get $t5
+              local.get $t2
+              local.get $t6
+              i32.const 4
+              i32.mul
+              i32.add
+              v128.load $heap
+              local.get $t6
+              i32.const 4
+              i32.add
+              local.set $t6
+              i32x4.add
+              local.set $t5
+              local.get $sum
+              i32.const 4
+              i32.sub
+              local.tee $t1
+              local.set $sum
+              local.get $t1
+              i32.const 4
+              i32.lt_u
+              br_if 1
+              br 0
+            end
+          end
+          local.get $t5
+          local.get $t5
+          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+          i8x16.swizzle
+          i32x4.add
+          local.tee $t5
+          local.get $t5
+          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+          i8x16.swizzle
+          i32x4.add
+          i32x4.extract_lane 0
+          local.set $sum
+        end
+      end
     end
     block
       loop
-        local.get $t3
-        local.get $t2
+        local.get $t6
+        local.get $alignment
         i32.ge_u
         br_if 1
-        local.get $t3
+        local.get $t6
         local.tee $t1
         i32.const 1
         i32.add
-        local.set $t3
+        local.set $t6
     ;; 16 |         sum += xs[i]
         local.get $sum
-        local.get $capacity
+        local.get $capacity'2
         local.get $t1
         i32.const 4
         i32.mul
@@ -466,7 +572,7 @@
         br 0
       end
     end
-    local.get $t3
+    local.get $t6
     local.get $n
     i32.lt_u
     if

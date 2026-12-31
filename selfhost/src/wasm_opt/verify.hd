@@ -152,7 +152,7 @@ fn step(f: &Func, s: &mut Stack, i: &Ins, env: &Env, jumps: bool) -> Result[void
     else if c == op.UNREACHABLE:
         s.leaves()
     else:
-        let .Some((pops, pushes)) = effect(i, env) else:
+        let .Some((pops, pushes)) = stack(i, env) else:
             # An instance that is defined later: its frame's heights are not
             # known from here.
             s.leaves()
@@ -165,11 +165,6 @@ fn step(f: &Func, s: &mut Stack, i: &Ins, env: &Env, jumps: bool) -> Result[void
         else:
             s.height += pushes
     .Ok(())
-
-# `stack`, and a vector instruction's effect too, which the passes do not read.
-fn effect(i: &Ins, env: &Env) -> (usize, usize)?:
-    f := facts(i)
-    if f.opaque(): f.pops_pushes() else: stack(i, env)
 
 fn is_jump(i: &Ins) -> bool:
     match i:

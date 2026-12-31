@@ -2,80 +2,59 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $mutated (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $hits i32) (local $at'1 i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128)
+  (func $mutated (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $at i32) (local $hits i32) (local $t0 i32)
     ;; 36 |     let (at, hits, k) = (0usize, 0usize, from)
-    block
-      block
-        br 0
-      end
-      br 0
-    end
-    ;; 37 |     if k < 32:
     local.get $from
+    ;; 37 |     if k < 32:
     i32.const 32
     i32.lt_u
     if
     ;; 38 |         while text.len() - at >= 64:
       block
         loop
-          block
-            br 0
-          end
           local.get $text.1
-          local.get $at'1
+          local.get $at
           i32.sub
           i32.const 64
           i32.ge_u
           i32.eqz
           br_if 1
     ;; 39 |             hits += pair(text, at + k).count()
-          local.get $at'1
+          local.get $at
           local.get $from
           i32.add
-          local.set $at'2
-          block
-            local.get $at'2
-            local.get $text.1
-            i32.gt_u
-            i32.const 16
-            local.get $text.1
-            local.get $at'2
-            i32.sub
-            i32.gt_u
-            i32.or
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $text.0
-            local.get $at'2
-            i32.add
-            v128.load $heap align=1
-            local.set $t0
-            i32.const 10
-            i8x16.splat
-            local.set $t1
-            local.get $t0
-            local.get $t1
-            i8x16.eq
-            local.set $t0
-            br 0
-          end
+          local.tee $t0
+          local.get $text.1
+          i32.gt_u
+          i32.const 16
+          local.get $text.1
           local.get $t0
+          i32.sub
+          i32.gt_u
+          i32.or
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $hits
+          local.get $text.0
+          local.get $t0
+          i32.add
+          v128.load $heap align=1
+          i32.const 10
+          i8x16.splat
+          i8x16.eq
           i8x16.bitmask
           i64.extend_i32_u
           i64.popcnt
           i32.wrap_i64
-          local.set $at'2
-          local.get $hits
-          local.get $at'2
           i32.add
           local.set $hits
     ;; 40 |             at += 16
-          local.get $at'1
+          local.get $at
           i32.const 16
           i32.add
-          local.set $at'1
+          local.set $at
     ;; 41 |             k += 16
           local.get $from
           i32.const 16
@@ -90,7 +69,7 @@
     ;; 42 |     hits
     local.get $hits
   )
-  (func $pair (param $text.0 i32) (param $text.1 i32) (param $at i32) (result v128) (local $t0 v128) (local $t1 v128)
+  (func $pair (param $text.0 i32) (param $text.1 i32) (param $at i32) (result v128)
     ;; 24 |     Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10))
     local.get $at
     local.get $text.1
@@ -109,22 +88,11 @@
     local.get $at
     i32.add
     v128.load $heap align=1
-    local.set $t0
     i32.const 10
     i8x16.splat
-    local.set $t1
-    local.get $t0
-    local.get $t1
     i8x16.eq
   )
-  (func $unguarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (result i32) (local $hits i32) (local $at'1 i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128)
-    ;; 27 |     let (at, hits) = (0usize, 0usize)
-    block
-      block
-        br 0
-      end
-      br 0
-    end
+  (func $unguarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (result i32) (local $at i32) (local $hits i32) (local $t0 i32)
     ;; 28 |     if k < 32:
     local.get $k
     i32.const 32
@@ -138,64 +106,49 @@
     ;; 30 |     while text.len() - at >= 64:
     block
       loop
-        block
-          br 0
-        end
         local.get $text.1
-        local.get $at'1
+        local.get $at
         i32.sub
         i32.const 64
         i32.ge_u
         i32.eqz
         br_if 1
     ;; 31 |         hits += pair(text, at + k).count()
-        local.get $at'1
+        local.get $at
         local.get $k
         i32.add
-        local.set $at'2
-        block
-          local.get $at'2
-          local.get $text.1
-          i32.gt_u
-          i32.const 16
-          local.get $text.1
-          local.get $at'2
-          i32.sub
-          i32.gt_u
-          i32.or
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $text.0
-          local.get $at'2
-          i32.add
-          v128.load $heap align=1
-          local.set $t0
-          i32.const 10
-          i8x16.splat
-          local.set $t1
-          local.get $t0
-          local.get $t1
-          i8x16.eq
-          local.set $t0
-          br 0
-        end
+        local.tee $t0
+        local.get $text.1
+        i32.gt_u
+        i32.const 16
+        local.get $text.1
         local.get $t0
+        i32.sub
+        i32.gt_u
+        i32.or
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $hits
+        local.get $text.0
+        local.get $t0
+        i32.add
+        v128.load $heap align=1
+        i32.const 10
+        i8x16.splat
+        i8x16.eq
         i8x16.bitmask
         i64.extend_i32_u
         i64.popcnt
         i32.wrap_i64
-        local.set $at'2
-        local.get $hits
-        local.get $at'2
         i32.add
         local.set $hits
     ;; 32 |         at += 16
-        local.get $at'1
+        local.get $at
         i32.const 16
         i32.add
-        local.set $at'1
+        local.set $at
     ;; 30 |     while text.len() - at >= 64:
         br 0
       end
@@ -203,14 +156,7 @@
     ;; 33 |     hits
     local.get $hits
   )
-  (func $guarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (param $j i32) (result i32) (local $hits i32) (local $at'1 i32) (local $next i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128) (local $t2 v128)
-    ;; 14 |     let (at, hits) = (0usize, 0usize)
-    block
-      block
-        br 0
-      end
-      br 0
-    end
+  (func $guarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (param $j i32) (result i32) (local $at i32) (local $hits i32) (local $next i32) (local $t0 v128) (local $t1 v128)
     ;; 15 |     if k < 32 && j < 32:
     local.get $k
     i32.const 32
@@ -223,128 +169,81 @@
     ;; 16 |         while text.len() - at >= 64:
         block
           loop
-            block
-              br 0
-            end
             local.get $text.1
-            local.get $at'1
+            local.get $at
             i32.sub
             i32.const 64
             i32.ge_u
             i32.eqz
             br_if 1
+    ;; 19 |             hits += (pair(text, next + k) & pair(text, next + j)).count()
+            local.get $text.0
     ;; 17 |             next := at + 16
-            local.get $at'1
+            local.get $at
             i32.const 16
             i32.add
-            local.set $next
+            local.tee $next
     ;; 18 |             hits += (pair(text, at + k) & pair(text, at + j)).count()
-            local.get $at'1
+            local.get $hits
+            local.get $text.0
+            local.get $at
             local.get $k
             i32.add
-            local.set $at'2
-            block
-              local.get $text.0
-              local.get $at'2
-              i32.add
-              v128.load $heap align=1
-              local.set $t0
-              i32.const 10
-              i8x16.splat
-              local.set $t1
-              local.get $t0
-              local.get $t1
-              i8x16.eq
-              local.set $t0
-              br 0
-            end
-            local.get $at'1
+            i32.add
+            v128.load $heap align=1
+            i32.const 10
+            i8x16.splat
+            i8x16.eq
+            local.get $text.0
+            local.get $at
             local.get $j
             i32.add
-            local.set $at'2
-            block
-              local.get $text.0
-              local.get $at'2
-              i32.add
-              v128.load $heap align=1
-              local.set $t1
-              i32.const 10
-              i8x16.splat
-              local.set $t2
-              local.get $t1
-              local.get $t2
-              i8x16.eq
-              local.set $t1
-              br 0
-            end
-            local.get $t0
-            local.get $t1
+            i32.add
+            v128.load $heap align=1
+            i32.const 10
+            i8x16.splat
+            i8x16.eq
             v128.and
             i8x16.bitmask
             i64.extend_i32_u
             i64.popcnt
             i32.wrap_i64
-            local.set $at'2
-            local.get $hits
-            local.get $at'2
             i32.add
     ;; 19 |             hits += (pair(text, next + k) & pair(text, next + j)).count()
             local.set $hits
-            local.get $next
             local.get $k
             i32.add
-            local.set $at'2
-            block
-              local.get $text.0
-              local.get $at'2
-              i32.add
-              v128.load $heap align=1
-              local.set $t0
-              i32.const 10
-              i8x16.splat
-              local.set $t1
-              local.get $t0
-              local.get $t1
-              i8x16.eq
-              local.set $t0
-              br 0
-            end
+            i32.add
+            v128.load $heap align=1
+            i32.const 10
+            i8x16.splat
+            i8x16.eq
+            local.set $t0
+            local.get $text.0
             local.get $next
             local.get $j
             i32.add
-            local.set $next
-            block
-              local.get $text.0
-              local.get $next
-              i32.add
-              v128.load $heap align=1
-              local.set $t1
-              i32.const 10
-              i8x16.splat
-              local.set $t2
-              local.get $t1
-              local.get $t2
-              i8x16.eq
-              local.set $t1
-              br 0
-            end
+            i32.add
+            v128.load $heap align=1
+            local.set $t1
+            local.get $hits
             local.get $t0
             local.get $t1
+            i32.const 10
+            i8x16.splat
+            i8x16.eq
             v128.and
             i8x16.bitmask
             i64.extend_i32_u
             i64.popcnt
             i32.wrap_i64
-            local.set $next
-            local.get $hits
-            local.get $next
             i32.add
             local.set $hits
     ;; 20 |             at += 32
-            local.get $at'1
+            local.get $at
             i32.const 32
             i32.add
-            local.set $at'1
+            local.set $at
     ;; 16 |         while text.len() - at >= 64:
             br 0
           end

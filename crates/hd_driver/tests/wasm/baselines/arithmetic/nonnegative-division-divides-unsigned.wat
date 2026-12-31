@@ -172,7 +172,7 @@
     ;; 48 |     total
     local.get $total
   )
-  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $front i32)
+  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 v128) (local $t3 v128)
     ;; 36 |     for x in xs:
     local.get $xs
     i32.load $heap
@@ -180,13 +180,66 @@
     i32.load $heap offset=8
     local.set $xs
     local.set $t0
+    local.get $xs
+    i32.const 0
+    i32.sub
+    local.tee $t1
+    i32.const 16
+    i32.ge_u
+    if
+      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+      local.set $t2
+      v128.const i32x4 0x000000ff 0x000000ff 0x000000ff 0x000000ff
+      local.set $t3
+      block
+        loop
+          local.get $t2
+          local.get $t0
+          v128.load $heap
+          local.get $t3
+          v128.and
+          local.get $xs
+          i32.const 4
+          i32.sub
+          local.set $xs
+          local.get $t0
+          i32.const 16
+          i32.add
+          local.set $t0
+          i32x4.add
+          local.set $t2
+          local.get $t1
+          i32.const 4
+          i32.sub
+          local.tee $total
+          local.set $t1
+          local.get $total
+          i32.const 4
+          i32.lt_u
+          br_if 1
+          br 0
+        end
+      end
+      local.get $t2
+      local.get $t2
+      v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+      i8x16.swizzle
+      i32x4.add
+      local.tee $t2
+      local.get $t2
+      v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+      i8x16.swizzle
+      i32x4.add
+      i32x4.extract_lane 0
+      local.set $total
+    end
     block
       loop
         local.get $xs
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $front
+        local.tee $t1
         i32.const 4
         i32.add
         local.set $t0
@@ -196,7 +249,7 @@
         local.set $xs
     ;; 37 |         total = total + (x & 255)
         local.get $total
-        local.get $front
+        local.get $t1
         i32.load $heap
         i32.const 255
         i32.and
@@ -385,7 +438,7 @@
     ;; 48 |     total
     local.get $total
   )
-  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $front i32)
+  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 v128) (local $t3 v128)
     ;; 36 |     for x in xs:
     local.get $xs
     i32.load $heap
@@ -393,13 +446,66 @@
     i32.load $heap offset=8
     local.set $xs
     local.set $t0
+    local.get $xs
+    i32.const 0
+    i32.sub
+    local.tee $t1
+    i32.const 16
+    i32.ge_u
+    if
+      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+      local.set $t2
+      v128.const i32x4 0x000000ff 0x000000ff 0x000000ff 0x000000ff
+      local.set $t3
+      block
+        loop
+          local.get $t2
+          local.get $t0
+          v128.load $heap
+          local.get $t3
+          v128.and
+          local.get $xs
+          i32.const 4
+          i32.sub
+          local.set $xs
+          local.get $t0
+          i32.const 16
+          i32.add
+          local.set $t0
+          i32x4.add
+          local.set $t2
+          local.get $t1
+          i32.const 4
+          i32.sub
+          local.tee $total
+          local.set $t1
+          local.get $total
+          i32.const 4
+          i32.lt_u
+          br_if 1
+          br 0
+        end
+      end
+      local.get $t2
+      local.get $t2
+      v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+      i8x16.swizzle
+      i32x4.add
+      local.tee $t2
+      local.get $t2
+      v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+      i8x16.swizzle
+      i32x4.add
+      i32x4.extract_lane 0
+      local.set $total
+    end
     block
       loop
         local.get $xs
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $front
+        local.tee $t1
         i32.const 4
         i32.add
         local.set $t0
@@ -409,7 +515,7 @@
         local.set $xs
     ;; 37 |         total = total + (x & 255)
         local.get $total
-        local.get $front
+        local.get $t1
         i32.load $heap
         i32.const 255
         i32.and

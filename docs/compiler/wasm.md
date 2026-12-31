@@ -813,10 +813,7 @@ String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
   when it holds ASCII alone, else with two. `rt:str_eq` (equal lengths, then
   no mismatch before the end) and std's `string_order` (the bytes at the
   mismatch decide, else the lengths) use `bytes_mismatch`. A release loop of any
-  source that only steps an index over bytes until one is in a constant set
-  or equals an invariant byte gets the same 16-byte test in place, before
-  its backedge, while 16 bytes remain below its limits; fewer, and its
-  exits, stay the loop's own (`opt::byte_search`).
+  source over bytes or numbers is run by vectors on TIR ([optimizer.md](optimizer.md)).
 - **Host primitives.** Float text, `to_fixed`, `lower`, `upper`, float
   parsing and the snapshot hook are `hd:prim` imports. A string argument goes into the exchange buffer at 0, its
   length the parameter; a string result comes back there in the host
@@ -2339,9 +2336,8 @@ references, and open values.
   table what an instruction does: its pops and pushes, the locals,
   globals and memory it reads and writes, whether it may trap or calls,
   and its control, as Binaryen's `EffectAnalyzer` and Cranelift's opcode
-  flags do. Two named policies stand in it. A load or store never traps,
-  since emitted code only reads what it holds or checked. A SIMD128
-  instruction has no stack effect for the straight-line rules, though the verifier reads the whole table: taking them in those rules made code slower on `native`.
+  flags do. One named policy stands in it: a load or store never traps, since
+  emitted code only reads what it holds or checked.
 - **One operand index** (`opt::operands`). A forward scan of a
   body records, per position, where the operand on top starts and
   whether a stretch keeps the stack level (`Starts`); another records

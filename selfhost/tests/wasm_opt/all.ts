@@ -24,7 +24,6 @@ const GROUPS: { flags: string[]; passes: string[] }[] = [
       "static-counts",
       "quiet",
       "buried-drops",
-      "byte-searches",
       "minmax",
       "shrink-frame",
       "loop-bases",

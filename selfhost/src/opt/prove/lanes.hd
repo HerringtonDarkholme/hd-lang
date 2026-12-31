@@ -1,0 +1,1179 @@
+## A loop's trip read as a function of its number: what each value is on trip
+## `t`, so that `pkg.opt.prove.vectorize` can run sixteen trips, or two, at once.
+## As LLVM's `LoopVectorizationLegality` with its `RecurrenceDescriptor`s and
+## `LoopAccessAnalysis`, on one walk of the trip.
+##
+## Every value of the trip is one of: the same on each trip; a number that a
+## step moves; a sum over the trips; an element that a list or a text has at such
+## a number; or a pure function of elements, lane by lane. What a trip leaves
+## behind is numbers, sums and stored elements alone. All ways out are tests of a
+## number against a bound, or of elements.
+##
+## So the trips of a chunk may run at once when no bound ends the loop among
+## them and no element does. That reads no element that the loop would not
+## check or read, up to the bound: a list that a way out by element is a part of
+## has its room ([`Reader.in_room`]), and a text's length is a bound of its own.
+##
+## A store runs after all loads of its chunk. [`Reader.orders`] says that no load
+## would have seen it: another list's elements are apart from it
+## (`pkg.opt.prove.writes`), and of its own list a trip loads only what no
+## earlier trip stored.
+##
+## An operation that may panic ends the reading: a division, or a sum in a build
+## that checks it and has no proof that it is exact.
+##
+## Cost: one walk of a loop's own instructions, and one of the body for all loops
+## that fit; each store is compared with each load of its loop.
+use pkg.opt.prove.facts.Facts
+use pkg.opt.prove.kept.{Kept, key_of}
+use pkg.opt.prove.memory.{is_pure, only_computes}
+use pkg.opt.prove.trip.Trip
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    L_PARAM,
+    PROJ_FIELD,
+    PROJ_KIND,
+    READ_BORROW,
+    READ_COPY,
+    is_const,
+    word,
+}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    CONTINUE,
+    COPY_STRUCT,
+    DROP,
+    EXACT,
+    FLAG_CLEAR,
+    FLAG_SET,
+    IF,
+    INTRINSIC,
+    IN_RANGE,
+    IS,
+    I_STR_INDEX,
+    LOAN_CLOSE,
+    LOAN_END,
+    LOOP,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OR,
+    PRIM,
+    P_ADD,
+    P_AND,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_CONV,
+    P_DIV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MUL,
+    P_NE,
+    P_NEG,
+    P_NOT,
+    P_OR,
+    P_POW,
+    P_REM,
+    P_SELECT,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+    PRIM_OP,
+    READ,
+    REF,
+    REF_IDENTITY,
+    RETURN,
+    SCOPE,
+    STORE,
+    UNREACHABLE,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{
+    BOOL,
+    CHAR,
+    F32,
+    F64,
+    I16,
+    I32,
+    I64,
+    I8,
+    NEVER,
+    U16,
+    U32,
+    U64,
+    U8,
+    USIZE,
+    VOID,
+    is_integer,
+}
+
+## What a value is on trip `t`.
+@derive(Eq)
+pub enum Val:
+    Any
+    ## Value `v`, on every trip.
+    Same(v: u32)
+    ## What carried variable `var` had when the trip began, and `k` more.
+    At(var: u32, k: u64)
+    ## The same, and lanes `node` more by `op`: a sum over the trips, or what
+    ## `&`, `|` or `^` makes of them.
+    Sum(var: u32, op: u32, node: u32)
+    ## Lane `t` of a node.
+    Lanes(node: u32)
+    ## The address of stream `stream`.
+    Address(stream: u32)
+    ## Whether trip `t` is inside limit `of`, or outside.
+    Inside(of: u32, holds: bool)
+    ## Row `k` of [`Reader.joined`].
+    Joined(k: u32)
+
+## A vector value, by the operation that makes it.
+@derive(Eq, Hash)
+pub enum Node:
+    ## Value `v`, the same in each lane.
+    Splat(v: u32)
+    ## A number.
+    Number(bits: u64)
+    ## The elements at a stream's address.
+    Load(stream: u32)
+    ## `Prim` `op` lane by lane; an operand it lacks is `NONE`.
+    Op(op: u32, x: u32, y: u32, z: u32)
+
+## A local, or a field of one, that a trip gives the next.
+pub struct Carried:
+    pub place: u32
+    pub local: u32
+    pub ty: u32
+    ## Its value where a trip ends: a step, or a sum.
+    pub end: Val
+    ## The call that steps a pointer.
+    pub call: u32 = NONE
+    ## Whether the loop begins with it at 0.
+    pub fresh: bool = false
+
+## Where the trips read or write: element `k` past variable `var`, of what
+## `base` points to, or of the pointer that `var` is where `base` is `NONE`.
+@derive(Eq, Hash)
+pub struct Stream:
+    pub base: u32
+    pub var: u32
+    pub k: u64
+    ## Whether `base` is a text.
+    pub text: bool
+
+## A bound: the trips go on while `var + k < bound`, or until it is `bound`.
+@derive(Eq, Hash)
+pub struct Limit:
+    pub var: u32
+    pub k: u64
+    pub bound: u32
+    pub until: bool
+
+pub struct Write:
+    pub stream: u32
+    pub node: u32
+    pub at: u32
+
+## All that a trip does.
+pub struct Reader:
+    pub l: u32
+    pub first: u32
+    pub nodes: List[Node] = []
+    ## Per node its lane's type, and whether it is a mask of such lanes.
+    pub node_ty: List[(u8, bool)] = []
+    ids: Map[(Node, u8, bool), u32] = {}
+    pub vars: List[Carried] = []
+    pub streams: List[Stream] = []
+    stream_ids: Map[Stream, u32] = {}
+    ## Per stream, a call that offsets a pointer of its type, if it has a base.
+    pub offsets: List[u32] = []
+    ## Each load's stream and instruction.
+    pub loads: List[(u32, u32)] = []
+    # Whether a trip may skip a load.
+    skips: bool = false
+    # Whether a byte of a text is read with a check.
+    checked: bool = false
+    pub writes: List[Write] = []
+    pub limits: List[Limit] = []
+    limit_ids: Map[Limit, u32] = {}
+    ## The mask of the lanes whose trip leaves the loop, or `NONE`.
+    pub exit: u32 = NONE
+    # Two truths, and whether both must hold or one.
+    joined: List[(Val, Val, bool)] = []
+    # Per instruction from `first` on, what it gives.
+    vals: List[Val]
+    # What each local, or field of one, holds by now; and the first store of
+    # each on every trip, by local.
+    now: Map[(u32, u32), Val] = {}
+    set_at: Map[u32, u32] = {}
+    # The first read of each place that no trip changes.
+    reads: Map[(u32, List[u32]), u32] = {}
+    carried: Map[(u32, u32), u32] = {}
+    # The places that the trip stores into, and per local whether that is all of
+    # it, a field, or both (3).
+    stored: Map[(u32, u32), bool] = {}
+    ways: Map[u32, u32] = {}
+    # Per block, the mask that runs it: `NONE` where each trip does, `BAD` where
+    # none says.
+    under: List[u32]
+    # Per part of a condition, whether the trip leaves the loop where that comes
+    # out true, and where false.
+    left: Map[u32, (bool, bool)] = {}
+
+pub let ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+# Under a condition that is no mask.
+let BAD: u32 = 0xFFFF_FFFE
+
+# Not looked at yet.
+let UNKNOWN: u32 = 0xFFFF_FFFD
+
+## The lane type that a value of type `ty` has in a vector, if one.
+pub fn lane_of(p: &Facts, ty: u32) -> u8?:
+    if ty == u32(USIZE):
+        return .Some(if p.cx.usize_bits() == 64: U64 else: U32)
+    if ty == u32(CHAR):
+        return .Some(U32)
+    if ty == u32(BOOL):
+        return .Some(U8)
+    for t in [U8, I8, U16, I16, U32, I32, U64, I64, F32, F64]:
+        if ty == u32(t):
+            return .Some(t)
+    .None
+
+pub fn width(lane: u8) -> u32:
+    if lane == U8 || lane == I8:
+        1
+    else if lane == U16 || lane == I16:
+        2
+    else if lane == U64 || lane == I64 || lane == F64:
+        8
+    else:
+        4
+
+fn float(lane: u8) -> bool:
+    lane == F32 || lane == F64
+
+fn number_ty(ty: u32) -> bool:
+    ty < 256 && is_integer(u8(ty))
+
+# `x op y` as `y op' x`.
+fn mirrored(op: u32) -> u32:
+    if op == P_LT:
+        P_GT
+    else if op == P_GT:
+        P_LT
+    else if op == P_LE:
+        P_GE
+    else if op == P_GE:
+        P_LE
+    else:
+        op
+
+fn fitting() -> List[bool]:
+    let mut out: List[bool] = List::filled(256, false)
+    for t in [
+        AND,
+        BLOCK,
+        BREAK,
+        COERCE,
+        CONTINUE,
+        COPY_STRUCT,
+        DROP,
+        FLAG_CLEAR,
+        FLAG_SET,
+        IF,
+        INTRINSIC,
+        IS,
+        LOAN_CLOSE,
+        LOAN_END,
+        NEW_STRUCT,
+        NEW_TUPLE,
+        NEW_VARIANT,
+        OR,
+        PRIM,
+        READ,
+        REF,
+        REF_IDENTITY,
+        RETURN,
+        SCOPE,
+        STORE,
+        UNREACHABLE,
+    ]:
+        out[usize(t)] = true
+    out
+
+let FITS: List[bool] = fitting()
+
+# Whether the kind of instruction `x` is one that a trip of lanes can have.
+fn fits(p: &Facts, x: u32) -> bool:
+    b := &p.b
+    i := usize(x)
+    if b.tags[i] != CALL:
+        return FITS[usize(b.tags[i])]
+    b.ty[i] == NEVER || b.chosen_method(i).is_some() || p.intrinsic(x) != ""
+
+## Whether each instruction of `rows`, those of loop `t`, that a trip runs is of a
+## kind that lanes have: most loops do something else.
+pub fn may_read(p: &Facts, t: &Trip, rows: &List[u32]) -> bool:
+    p.scan(rows.len())
+    for x in rows:
+        if t.goes_on(*x) && !fits(p, *x):
+            return false
+    true
+
+## Loop `t`, of instructions `rows`, as lanes. `.None` when it does more than its
+## trips could at once.
+pub fn read(p: &Facts, stores: &mut Kept, t: &Trip, rows: &List[u32]) -> Reader?:
+    p.scan(3 * rows.len())
+    size := usize(t.l - t.first) + 1
+    let mut r = Reader {
+        l: t.l,
+        first: t.first,
+        vals: List::filled(size, Val.Any),
+        under: List::filled(size, UNKNOWN),
+    }
+    for x in rows:
+        if p.b.tags[usize(*x)] == STORE && t.goes_on(*x):
+            match key_of(&p.b, p.b.a[usize(*x)]):
+                .Some(key) =>
+                    r.stored[key] = true
+                    r.ways[key._0] = (
+                        r.ways.get(&key._0).copied().unwrap_or(0)
+                        | (if key._1 == NONE: 1u32 else: 2u32)
+                    )
+                .None => pass
+    r.parts(p, t, rows)
+    # What a jump goes over runs on no trip.
+    let mut past: u32 = 0
+    for x in rows:
+        if *x < past || !t.goes_on(*x):
+            continue
+        if !r.row(p, stores, t, *x, &mut past):
+            return .None
+    if r.limits.is_empty() || !r.ends(p, stores) || !r.orders(p, stores):
+        return .None
+    for limit in &r.limits:
+        c := &mut r.vars[usize(limit.var)]
+        match key_of(&p.b, c.place):
+            .Some(key) =>
+                begun := stores.front(p, key, t.first, t.l)
+                c.fresh = begun != NONE && p.const_usize(p.source(begun)) == .Some(0)
+            .None => pass
+    .Some(r)
+
+impl Reader:
+    fn node(&mut self, n: Node, ty: u8, mask: bool) -> u32:
+        match self.ids.get(&(n, ty, mask)):
+            .Some(id) => return *id
+            .None => pass
+        id := word(self.nodes.len())
+        self.nodes.push(n)
+        self.node_ty.push((ty, mask))
+        self.ids[(n, ty, mask)] = id
+        id
+
+    fn op(&mut self, op: u32, args: (u32, u32, u32), ty: u8, mask: bool) -> u32:
+        self.node(.Op(op, args._0, args._1, args._2), ty, mask)
+
+    fn number(&mut self, ty: u8, bits: u64) -> u32:
+        self.node(.Number(bits), ty, false)
+
+    # Mask `m` with lanes of `ty`'s width.
+    fn mask_as(&mut self, m: u32, ty: u8) -> u32:
+        if width(self.node_ty[usize(m)]._0) == width(ty):
+            return m
+        self.op(P_CONV, (m, NONE, NONE), ty, true)
+
+    fn both(&mut self, x: u32, y: u32, op: u32) -> u32:
+        ty := self.node_ty[usize(x)]._0
+        self.op(op, (x, self.mask_as(y, ty), NONE), ty, true)
+
+    fn not(&mut self, m: u32) -> u32:
+        ty := self.node_ty[usize(m)]._0
+        match self.nodes[usize(m)]:
+            .Op(op, x, y, z) if op == P_EQ || op == P_NE =>
+                return self.op(if op == P_EQ: P_NE else: P_EQ, (x, y, z), ty, true)
+            _ => pass
+        self.op(P_NOT, (m, NONE, NONE), ty, true)
+
+    fn stream(&mut self, s: Stream, call: u32) -> u32:
+        match self.stream_ids.get(&s):
+            .Some(id) => return *id
+            .None => pass
+        id := word(self.streams.len())
+        self.stream_ids[s] = id
+        self.streams.push(s)
+        self.offsets.push(call)
+        id
+
+    fn limit(&mut self, limit: Limit) -> u32:
+        match self.limit_ids.get(&limit):
+            .Some(id) => return *id
+            .None => pass
+        id := word(self.limits.len())
+        self.limits.push(limit)
+        self.limit_ids[limit] = id
+        id
+
+    ## What the loop's value `v` is on every trip: a value from before the loop,
+    ## or an instruction to repeat in front of it. `v` itself if it is none.
+    pub fn same(&self, p: &Facts, v: u32) -> u32:
+        match self.val(p, v):
+            .Same(x) => x
+            _ => v
+
+    # What `v` is by now.
+    fn val(&self, p: &Facts, v: u32) -> Val:
+        if is_const(v):
+            return if v == NONE: .Any else: .Same(v)
+        if v >= self.first:
+            return if v < self.l: self.vals[usize(v - self.first)] else: .Any
+        # A value from before the loop.
+        if p.dominates(v, self.l): .Same(v) else: .Any
+
+    # `v` as lanes of the type `ty`.
+    fn lanes(&mut self, p: &Facts, v: Val, ty: u32) -> u32?:
+        lane := lane_of(p, ty)?
+        match v:
+            .Lanes(n) =>
+                let (_, mask) = self.node_ty[usize(n)]
+                if mask && ty != u32(BOOL): .None else: .Some(n)
+            .Same(v) if ty != u32(BOOL) =>
+                match p.b.const_of(v):
+                    .Some((_, bits)) if !float(lane) => .Some(self.number(lane, bits))
+                    _ => .Some(self.node(.Splat(v), lane, false))
+            _ => .None
+
+    # What operation `op` puts to variable `var` to have `v`.
+    fn grown(&mut self, p: &Facts, v: Val, var: u32, op: u32) -> u32?:
+        lane := lane_of(p, self.vars[usize(var)].ty)?
+        match v:
+            .At(of, k) if of == var && (op == P_ADD || k == 0) =>
+                .Some(self.number(lane, if op == P_BIT_AND: ONES else: k))
+            .Sum(of, by, node) if of == var && by == op => .Some(node)
+            _ => .None
+
+    # The mask that runs block `blk`.
+    fn runs(&mut self, p: &Facts, t: &Trip, blk: u32) -> u32:
+        b := &p.b
+        let mut path: List[u32] = []
+        let at = blk
+        let found = BAD
+        while true:
+            known := self.under[usize(at - self.first)]
+            if known != UNKNOWN:
+                found = known
+                break
+            path.push(at)
+            if at == b.a[usize(self.l)]:
+                found = NONE
+                break
+            owner := p.topo.owner[usize(at)]
+            up := if owner == NONE: NONE else: p.topo.blk[usize(owner)]
+            if up == NONE:
+                break
+            at = up
+        p.scan(path.len())
+        while !path.is_empty():
+            at = path.pop().unwrap_or(NONE)
+            if at != b.a[usize(self.l)]:
+                found = self.arm(p, t, at, found)
+            self.under[usize(at - self.first)] = found
+        found
+
+    # Reads where the parts of a condition lead, from the whole to its parts.
+    fn parts(&mut self, p: &Facts, t: &Trip, rows: &List[u32]) -> void:
+        b := &p.b
+        let k = rows.len()
+        while k > 0:
+            k -= 1
+            x := rows[k]
+            i := usize(x)
+            tag := b.tags[i]
+            if tag == IF:
+                cond := b.a[i]
+                if !is_const(cond) && (b.tags[usize(cond)] == AND || b.tags[usize(cond)] == OR):
+                    arms := b.record(b.b[i])
+                    self.left[cond] = (!t.arm_on(x, arms[0]), !t.arm_on(x, arms[1]))
+            else if tag == AND || tag == OR:
+                match self.left.get(&x).copied():
+                    .Some((yes, no)) =>
+                        # One side alone makes an `&&` false, and an `||` true.
+                        side := if tag == AND: (false, no) else: (yes, false)
+                        self.left[b.a[i]] = side
+                        self.left[b.b[usize(b.b[i])]] = side
+                    .None => pass
+
+    # The mask of block `at`, whose owner runs under mask `above`.
+    fn arm(&mut self, p: &Facts, t: &Trip, at: u32, above: u32) -> u32:
+        b := &p.b
+        owner := p.topo.owner[usize(at)]
+        tag := b.tags[usize(owner)]
+        if above == BAD || tag == SCOPE:
+            return above
+        if tag == AND || tag == OR:
+            # The right side runs where the left one leaves it open. A trip that
+            # leaves by the left one is behind the last that counts.
+            side := self.val(p, b.a[usize(owner)])
+            let (yes, no) = self.left.get(&owner).copied().unwrap_or((false, false))
+            if (if tag == AND: no else: yes) && side != .Any:
+                return above
+            return match side:
+                .Inside(_, holds) if holds == (tag == AND) => above
+                .Lanes(m) if self.node_ty[usize(m)]._1 =>
+                    mine := if tag == AND: m else: self.not(m)
+                    if above == NONE: mine else: self.both(above, mine, P_BIT_AND)
+                _ => BAD
+        if tag != IF:
+            return BAD
+        arms := b.record(b.b[usize(owner)])
+        yes := arms[0] == at
+        if !t.arm_on(owner, if yes: arms[1] else: arms[0]):
+            return above
+        let .Lanes(m) = self.val(p, b.a[usize(owner)]) else:
+            return BAD
+        if !self.node_ty[usize(m)]._1:
+            return BAD
+        mine := if yes: m else: self.not(m)
+        if above == NONE: mine else: self.both(above, mine, P_BIT_AND)
+
+    # Takes in instruction `x`. Whether trips can run it at once.
+    fn row(&mut self, p: &Facts, stores: &mut Kept, t: &Trip, x: u32, past: &mut u32) -> bool:
+        b := &p.b
+        i := usize(x)
+        tag := b.tags[i]
+        if tag == BLOCK:
+            return true
+        # A way out, or a panic.
+        leaves := tag == BREAK || tag == CONTINUE || tag == RETURN
+        if leaves && !t.jumps_on(p, x):
+            return true
+        if tag == UNREACHABLE || (tag == CALL && b.ty[i] == NEVER):
+            return true
+        under := self.runs(p, t, p.topo.blk[i])
+        if tag == BREAK || tag == CONTINUE:
+            to := b.label_inst[usize(b.a[i])]
+            if tag == CONTINUE || to >= self.l:
+                *past = self.l
+                return under == NONE
+            # A jump that only some trips take is one to the end of the arm.
+            if p.b.tags[usize(to)] != BLOCK || self.runs(p, t, to) != under:
+                return false
+            *past = to
+            if b.b[i] != NONE && p.sets.breaks[usize(to)] == 1:
+                self.vals[usize(to - self.first)] = self.val(p, b.b[i])
+            return true
+        if tag == IF:
+            return self.branch(p, t, x, under)
+        if tag == STORE:
+            return self.store(p, x, under)
+        let v: Val = .Any
+        loads := self.loads.len()
+        if tag == READ:
+            if b.b[i] != READ_COPY && b.b[i] != READ_BORROW && lane_of(p, b.ty[i]).is_none():
+                return false
+            v = self.read(p, stores, x)
+        else if tag == SCOPE:
+            if b.record_len(b.b[i]) != 0:
+                return false
+            blk := b.a[i]
+            v = self.val(p, blk)
+            if v == .Any:
+                v = self.val(p, b.b[usize(blk)])
+        else if tag == PRIM:
+            match self.prim(p, x, b.a[i] & PRIM_OP, &b.record(b.b[i])):
+                .Some(found) => v = found
+                .None => return false
+        else if tag == CALL:
+            match self.call(p, x):
+                .Some(found) => v = found
+                .None => return false
+        else if tag == INTRINSIC:
+            if b.a[i] & ~IN_RANGE != I_STR_INDEX:
+                return false
+            args := b.record(b.b[i])
+            v = self.text(p, args[0], args[1], x)
+            # A byte whose check no proof cleared may panic.
+            if b.a[i] & IN_RANGE == 0:
+                self.checked = true
+            if v == .Any:
+                return false
+        else if tag == AND || tag == OR:
+            blk := usize(b.b[i])
+            v = self.join(self.val(p, b.a[i]), self.val(p, b.b[blk]), tag == AND)
+        else if tag == COERCE:
+            if !b.same_value_coercion(i):
+                return false
+            v = self.val(p, b.a[i])
+        else if tag == REF_IDENTITY:
+            v = self.val(p, b.a[i])
+        else if tag == DROP:
+            return match view(b, b.a[i]).local():
+                .Some(l) => !p.cx.release_effect(b.local_ty[usize(l)])
+                .None => false
+        self.skips = self.skips || (under != NONE && self.loads.len() > loads)
+        if v != .Any:
+            self.vals[usize(x - self.first)] = v
+        true
+
+    # `x` as the test of a way out, or as one that picks what a trip does.
+    fn branch(&mut self, p: &Facts, t: &Trip, x: u32, under: u32) -> bool:
+        b := &p.b
+        arms := b.record(b.b[usize(x)])
+        if arms.len() != 2:
+            return false
+        let (yes, no) = (t.arm_on(x, arms[0]), t.arm_on(x, arms[1]))
+        cond := self.val(p, b.a[usize(x)])
+        if yes && no:
+            match cond:
+                .Lanes(m) if self.node_ty[usize(m)]._1 && arms[1] != NONE =>
+                    let (a, z) = (b.b[usize(arms[0])], b.b[usize(arms[1])])
+                    if a != NONE && z != NONE:
+                        v := self.picked(p, m, self.val(p, a), self.val(p, z), b.ty[usize(x)])
+                        if v != .Any:
+                            self.vals[usize(x - self.first)] = v
+                _ => pass
+            return true
+        if !yes && !no:
+            return false
+        match cond:
+            .Same(v) =>
+                match b.const_of(v):
+                    .Some((_, bits)) => return (bits != 0) == yes
+                    .None => return false
+            _ => pass
+        under == NONE && self.stays(cond, yes)
+
+    # Notes that the trips go on where truth `cond` comes out `holds`.
+    fn stays(&mut self, cond: Val, holds: bool) -> bool:
+        let mut work: List[(Val, bool)] = [(cond, holds)]
+        while true:
+            let .Some((c, on)) = work.pop() else:
+                return true
+            match c:
+                .Inside(_, inside) if inside == on => pass
+                .Lanes(m) if self.node_ty[usize(m)]._1 =>
+                    if !self.rare(m, !on):
+                        return false
+                    away := if on: self.not(m) else: m
+                    self.exit = if self.exit == NONE:
+                        away
+                    else:
+                        self.both(self.exit, away, P_BIT_OR)
+                .Joined(k) =>
+                    let (a, z, all) = self.joined[usize(k)]
+                    if all != on:
+                        return false
+                    work.push((z, on))
+                    work.push((a, on))
+                _ => return false
+        false
+
+    # Whether mask `m` comes out `holds` in few lanes, so that a loop which
+    # leaves there runs long: two numbers are seldom equal, and what compares two
+    # lists or texts expects them to be. A loop over the digits of a number, or a
+    # few spaces, ends before it would gain. As the integer rules of LLVM's
+    # `BranchProbabilityInfo`.
+    fn rare(&self, m: u32, holds: bool) -> bool:
+        let mut work: List[(u32, bool)] = [(m, holds)]
+        let mut seen: Map[(u32, bool), bool] = {}
+        while true:
+            let .Some((n, on)) = work.pop() else:
+                return true
+            if seen.contains_key(&(n, on)):
+                continue
+            seen[(n, on)] = true
+            match self.nodes[usize(n)]:
+                .Op(op, x, y, _) =>
+                    if op == P_NOT:
+                        work.push((x, !on))
+                    else if op == P_CONV:
+                        work.push((x, on))
+                    else if op == (if on: P_BIT_OR else: P_BIT_AND):
+                        work.push((x, on))
+                        work.push((y, on))
+                    else if op == P_BIT_AND || op == P_BIT_OR:
+                        # Either is enough.
+                        if !self.rare_one(x, on) && !self.rare_one(y, on):
+                            return false
+                    else if !self.rare_one(n, on):
+                        return false
+                _ => return false
+        false
+
+    # [`rare`] of one comparison.
+    fn rare_one(&self, m: u32, holds: bool) -> bool:
+        let .Op(op, x, y, _) = self.nodes[usize(m)] else:
+            return false
+        if op != P_EQ && op != P_NE:
+            return false
+        let (a, z) = (self.loaded(x), self.loaded(y))
+        if (op == P_EQ) == holds: a || z else: a && z
+
+    # Whether node `n` is an element as it is, or widened.
+    fn loaded(&self, n: u32) -> bool:
+        match self.nodes[usize(n)]:
+            .Load(_) => true
+            .Op(op, x, _, _) => op == P_CONV && self.loaded(x)
+            _ => false
+
+    # `a && z`, or `a || z`.
+    fn join(&mut self, a: Val, z: Val, all: bool) -> Val:
+        match (a, z):
+            (.Lanes(m), .Lanes(n)) if self.node_ty[usize(m)]._1 && self.node_ty[usize(n)]._1 =>
+                .Lanes(self.both(m, n, if all: P_BIT_AND else: P_BIT_OR))
+            # A value that is the same on each trip may be what lets the other
+            # side read its element.
+            (.Any, _) => .Any
+            (_, .Any) => .Any
+            (.Same(_), _) => .Any
+            (_, .Same(_)) => .Any
+            _ =>
+                self.joined.push((a, z, all))
+                .Joined(word(self.joined.len() - 1))
+
+    # Whether the trip stores both all of local `l` and a field of it.
+    fn both_ways(&self, l: u32) -> bool:
+        self.ways.get(&l).copied() == .Some(3)
+
+    fn var(&mut self, p: &Facts, x: u32, key: (u32, u32), ty: u32) -> Val:
+        match self.carried.get(&key):
+            .Some(var) => return .At(*var, 0)
+            .None => pass
+        l := key._0
+        k := usize(l)
+        if (
+            !p.plain_index_local(x, k)
+            || (p.sets.empty_count(k) != 0 && p.sets.emptied(&p.b, k, self.first, self.l, &[]))
+            || self.both_ways(l)
+        ):
+            return .Any
+        var := word(self.vars.len())
+        self.carried[key] = var
+        self.vars.push(Carried { place: p.b.a[usize(x)], local: l, ty, end: .At(var, 0) })
+        .At(var, 0)
+
+    fn read(&mut self, p: &Facts, stores: &mut Kept, x: u32) -> Val:
+        b := &p.b
+        i := usize(x)
+        w := b.a[i]
+        v := view(b, w)
+        at := self.target(p, w)
+        if at != .Any:
+            return self.load(p, at, x)
+        match v.root:
+            .Local(l) =>
+                key := key_of(b, w)
+                match key:
+                    .Some(key) if self.stored.contains_key(&key) =>
+                        if self.both_ways(key._0):
+                            return .Any
+                        return match self.now.get(&key):
+                            .Some(known) => *known
+                            .None => self.var(p, x, key, b.ty[i])
+                    _ => pass
+                if !stores.keeps(p, w, self.first, self.l):
+                    return .Any
+                .Same(*self.reads.get_or_insert((l, b.extra.slice(v.from, v.to)), x))
+            .Global(_, _) =>
+                if v.whole(): .Same(x) else: .Any
+            .Value(at) if v.whole() => self.val(p, at)
+            _ => .Any
+
+    # The address that place `w` is all of the target of.
+    fn target(&self, p: &Facts, w: u32) -> Val:
+        v := view(&p.b, w)
+        match v.root:
+            .Ptr(at) if v.whole() => self.val(p, at)
+            .Value(at) if v.to - v.from == 1 && v.first_is_deref(&p.b) => self.val(p, at)
+            .Local(l) if v.to - v.from == 1 && v.first_is_deref(&p.b) =>
+                if self.both_ways(l): .Any else: self.now.get(&(l, NONE)).copied().unwrap_or(.Any)
+            _ => .Any
+
+    # The stream that address `v` is of.
+    fn stream_at(&mut self, p: &Facts, v: Val) -> u32?:
+        match v:
+            .Address(stream) => .Some(stream)
+            .At(var, k) if !number_ty(self.vars[usize(var)].ty) =>
+                .Some(self.stream(Stream { base: NONE, var, k, text: false }, NONE))
+            _ => .None
+
+    # The element that `x` loads from address `at`.
+    fn load(&mut self, p: &Facts, at: Val, x: u32) -> Val:
+        ty := p.b.ty[usize(x)]
+        let .Some(lane) = lane_of(p, ty) else:
+            return .Any
+        let .Some(stream) = self.stream_at(p, at) else:
+            return .Any
+        self.loads.push((stream, x))
+        n := self.node(.Load(stream), lane, false)
+        if ty != u32(BOOL):
+            return .Lanes(n)
+        zero := self.number(lane, 0)
+        .Lanes(self.op(P_NE, (n, zero, NONE), lane, true))
+
+    # Byte `at` of text `s`, which `x` loads.
+    fn text(&mut self, p: &Facts, s: u32, at: u32, x: u32) -> Val:
+        match (self.val(p, s), self.val(p, at)):
+            (.Same(base), .At(var, k)) if self.vars[usize(var)].ty == u32(USIZE) =>
+                stream := self.stream(Stream { base, var, k, text: true }, x)
+                self.loads.push((stream, x))
+                .Lanes(self.node(.Load(stream), U8, false))
+            _ => .Any
+
+    fn call(&mut self, p: &Facts, x: u32) -> Val?:
+        b := &p.b
+        args := b.call_args(usize(x))
+        match p.cx.applied(b, usize(x)):
+            .Some(op) => return self.prim(p, x, op, &args)
+            .None => pass
+        name := p.intrinsic(x)
+        match name:
+            "ptr_offset" => .Some(self.offset(p, x, args[0], args[1]))
+            "bytes_at" => .Some(self.text(p, args[0], args[1], x))
+            "ptr_ref" => .Some(self.val(p, args[0]))
+            "ptr_mut" => .Some(self.val(p, args[0]))
+            "int_wrapping_add" => self.lane_op(p, x, P_ADD, &args)
+            "int_wrapping_sub" => self.lane_op(p, x, P_SUB, &args)
+            "int_wrapping_mul" => self.lane_op(p, x, P_MUL, &args)
+            # What memory holds may be another trip's.
+            _ if is_pure(name) && !name.starts_with("mem_") => .Some(self.repeated(p, x, &args))
+            _ => .None
+
+    # `x` as one value on each trip, if its operands `args` are.
+    fn repeated(&self, p: &Facts, x: u32, args: &List[u32]) -> Val:
+        for v in args:
+            match self.val(p, *v):
+                .Same(_) => pass
+                _ => return .Any
+        .Same(x)
+
+    fn offset(&mut self, p: &Facts, x: u32, from: u32, by: u32) -> Val:
+        match (self.val(p, from), self.val(p, by)):
+            (.Same(room), .At(var, k)) if self.vars[usize(var)].ty == u32(USIZE) =>
+                # Two reads of a pointer are one stream.
+                made := p.source(room)
+                base := if made < self.first && p.dominates(made, self.l): made else: room
+                .Address(self.stream(Stream { base, var, k, text: false }, x))
+            (.Same(_), .Same(_)) => .Same(x)
+            (.At(var, k), .Same(n)) =>
+                match p.const_usize(p.source(n)):
+                    .Some(more) =>
+                        self.vars[usize(var)].call = x
+                        .At(var, k.wrapping_add(more))
+                    .None => .Any
+            _ => .Any
+
+    # Operation `op` of instruction `x` on `args`; `.None` if it may panic.
+    fn prim(&mut self, p: &Facts, x: u32, op: u32, args: &List[u32]) -> Val?:
+        b := &p.b
+        i := usize(x)
+        divides := op == P_DIV || op == P_REM || op == P_POW
+        fails := if b.tags[i] == PRIM: !only_computes(b, i) else: divides
+        if fails:
+            return .None
+        exact := b.tags[i] == PRIM && b.a[i] & EXACT != 0
+        sums := op == P_ADD || op == P_SUB || op == P_MUL || op == P_NEG
+        if sums && !exact && number_ty(b.ty[i]) && p.cx.checked_arithmetic(b):
+            return .None
+        self.lane_op(p, x, op, args)
+
+    fn lane_op(&mut self, p: &Facts, x: u32, op: u32, args: &List[u32]) -> Val?:
+        b := &p.b
+        ty := b.ty[usize(x)]
+        v := self.repeated(p, x, args)
+        if v != .Any || args.is_empty() || args.len() > 2:
+            return .Some(v)
+        from := p.ty_of(args[0])
+        let a = self.val(p, args[0])
+        let z: Val = if args.len() == 2: self.val(p, args[1]) else: .Any
+        if op >= P_EQ && op <= P_GE:
+            return .Some(self.compare(p, op, a, z, from))
+        if op == P_NOT && ty == u32(BOOL):
+            return .Some(
+                match a:
+                    .Lanes(m) if self.node_ty[usize(m)]._1 => .Lanes(self.not(m))
+                    .Inside(of, holds) => .Inside(of, !holds)
+                    _ => .Any
+            )
+        if op == P_AND || op == P_OR:
+            return .Some(self.join(a, z, op == P_AND))
+        if op == P_CONV:
+            return .Some(self.widen(p, a, from, ty))
+        bits := op == P_BIT_AND || op == P_BIT_OR || op == P_BIT_XOR
+        if op == P_ADD || op == P_SUB || bits:
+            match self.moved(p, op, a, z, args, ty):
+                .Some(found) => return .Some(found)
+                .None => pass
+        let .Some(lane) = lane_of(p, ty) else:
+            return .Some(.Any)
+        if op == P_SHL || op == P_SHR:
+            return .Some(
+                match (a, p.b.const_of(p.source(args[1]))):
+                    (.Lanes(n), .Some((_, by))) if by < u64(8 * width(lane)) =>
+                        .Lanes(self.op(op, (n, u32(by), NONE), lane, false))
+                    _ => .Any
+            )
+        plain := (
+            op == P_ADD
+            || op == P_SUB
+            || (op == P_MUL && (float(lane) || width(lane) < 8))
+            || (op == P_DIV && float(lane))
+        )
+        if !plain && !(bits && ty != u32(BOOL)) && !(op == P_NEG && float(lane)):
+            return .Some(.Any)
+        let .Some(m) = self.lanes(p, a, ty) else:
+            return .Some(.Any)
+        if args.len() == 1:
+            return .Some(.Lanes(self.op(op, (m, NONE, NONE), lane, false)))
+        let .Some(n) = self.lanes(p, z, ty) else:
+            return .Some(.Any)
+        .Some(.Lanes(self.op(op, (m, n, NONE), lane, false)))
+
+    # `a op z` where one is a carried number.
+    fn moved(&mut self, p: &Facts, op: u32, a: Val, z: Val, args: &List[u32], ty: u32) -> Val?:
+        if !number_ty(ty):
+            return .None
+        let (var, was, by, k) = match (a, z):
+            (.At(var, _), _) => (var, a, z, args[1])
+            (.Sum(var, _, _), _) => (var, a, z, args[1])
+            (_, .At(var, _)) if op != P_SUB => (var, z, a, args[0])
+            (_, .Sum(var, _, _)) if op != P_SUB => (var, z, a, args[0])
+            _ => return .None
+        gives := if op == P_SUB: P_ADD else: op
+        match (was, p.b.const_of(p.source(k))):
+            (.At(_, had), .Some((_, n))) if gives == P_ADD =>
+                return .Some(
+                    .At(var, if op == P_ADD: had.wrapping_add(n) else: had.wrapping_sub(n))
+                )
+            _ => pass
+        lane := lane_of(p, ty)?
+        more := self.lanes(p, by, ty)?
+        had := self.grown(p, was, var, gives)?
+        fresh := was == .At(var, 0) && op != P_SUB
+        .Some(.Sum(var, gives, if fresh: more else: self.op(op, (had, more, NONE), lane, false)))
+
+    # A conversion that keeps every value.
+    fn widen(&mut self, p: &Facts, a: Val, from: u32, to: u32) -> Val:
+        let (.Some(x), .Some(y)) = (lane_of(p, from), lane_of(p, to)) else:
+            return .Any
+        if float(x) || float(y) || !number_ty(from) || !number_ty(to):
+            return .Any
+        signed := x == I8 || x == I16 || x == I32 || x == I64
+        same := x == y
+        grows := width(x) < width(y) && (!signed || y == I16 || y == I32 || y == I64)
+        match a:
+            .Lanes(n) if same => .Lanes(n)
+            .Lanes(n) if grows => .Lanes(self.op(P_CONV, (n, NONE, NONE), y, false))
+            _ => .Any
+
+    fn compare(&mut self, p: &Facts, op: u32, a: Val, z: Val, ty: u32) -> Val:
+        match (a, z):
+            (.At(var, k), .Same(bound)) => return self.against(p, op, var, k, bound)
+            (.Same(bound), .At(var, k)) => return self.against(p, mirrored(op), var, k, bound)
+            _ => pass
+        let (.Some(x), .Some(y)) = (self.lanes(p, a, ty), self.lanes(p, z, ty)) else:
+            return .Any
+        let (lane, mask) = self.node_ty[usize(x)]
+        if mask || self.node_ty[usize(y)]._1:
+            return .Any
+        .Lanes(self.op(op, (x, y, NONE), lane, true))
+
+    # Variable `var + k` against a bound.
+    fn against(&mut self, p: &Facts, op: u32, var: u32, k: u64, bound: u32) -> Val:
+        ty := self.vars[usize(var)].ty
+        if ty != u32(USIZE):
+            return .Any
+        # No number is below 0.
+        some := (op == P_GT || op == P_LE) && p.const_usize(p.source(bound)) == .Some(0)
+        until := op == P_EQ || op == P_NE || some
+        if !until && op != P_LT && op != P_GE:
+            return .Any
+        limit := self.limit(Limit { var, k, bound, until })
+        .Inside(limit, op == P_LT || op == P_NE || op == P_GT)
+
+    fn store(&mut self, p: &Facts, x: u32, under: u32) -> bool:
+        b := &p.b
+        i := usize(x)
+        v := self.val(p, b.b[i])
+        match key_of(b, b.a[i]):
+            .Some(key) => return self.set(p, x, key, v, under)
+            .None => pass
+        let .Some(stream) = self.stream_at(p, self.target(p, b.a[i])) else:
+            return false
+        let ty = p.ty_of(b.b[i])
+        let node = match (v, ty == u32(BOOL)):
+            (.Lanes(m), true) =>
+                one := self.number(U8, 1)
+                zero := self.number(U8, 0)
+                self.op(P_SELECT, (self.mask_as(m, U8), one, zero), U8, false)
+            (.Same(c), true) =>
+                match b.const_of(c):
+                    .Some((_, bits)) => self.number(U8, bits)
+                    .None => return false
+            _ =>
+                match self.lanes(p, v, ty):
+                    .Some(n) => n
+                    .None => return false
+        if under != NONE:
+            return false
+        self.writes.push(Write { stream, node, at: x })
+        true
+
+    # Local place `key` is `v` from store `x` on, on the trips that `under` runs.
+    # Whether it is known what the others have there.
+    fn set(&mut self, p: &Facts, x: u32, key: (u32, u32), v: Val, under: u32) -> bool:
+        if under == NONE:
+            if !self.set_at.contains_key(&key._0) && !self.carried.contains_key(&key):
+                self.set_at[key._0] = x
+            self.now[key] = v
+            return true
+        ty := p.ty_of(p.b.b[usize(x)])
+        was := match self.now.get(&key):
+            .Some(known) => *known
+            .None =>
+                begun := self.var(p, x, key, ty)
+                if begun == .Any:
+                    return false
+                begun
+        self.now[key] = if under == BAD: .Any else: self.picked(p, under, v, was, ty)
+        true
+
+    # `yes` in the lanes that `mask` has, and `no` in the others.
+    fn picked(&mut self, p: &Facts, mask: u32, yes: Val, no: Val, ty: u32) -> Val:
+        if yes == no:
+            return yes
+        let .Some(lane) = lane_of(p, ty) else:
+            return .Any
+        let (var, op) = match (yes, no):
+            (.Sum(var, op, _), _) => (var, op)
+            (_, .Sum(var, op, _)) => (var, op)
+            (_, .At(var, _)) => (var, P_ADD)
+            _ => (NONE, NONE)
+        if var != NONE && !number_ty(ty):
+            return .Any
+        x := if var == NONE: self.lanes(p, yes, ty) else: self.grown(p, yes, var, op)
+        y := if var == NONE: self.lanes(p, no, ty) else: self.grown(p, no, var, op)
+        let (.Some(m), .Some(n)) = (x, y) else:
+            return .Any
+        if self.node_ty[usize(m)]._1 || self.node_ty[usize(n)]._1:
+            return .Any
+        all := self.op(P_SELECT, (self.mask_as(mask, lane), m, n), lane, false)
+        if var != NONE: .Sum(var, op, all) else: .Lanes(all)
+
+    # Whether what the trips leave behind is numbers and sums, and no more.
+    fn ends(&mut self, p: &Facts, stores: &mut Kept) -> bool:
+        for (key, v) in &self.now:
+            match self.carried.get(key):
+                .Some(var) =>
+                    fits := match v:
+                        .At(of, _) => of == *var
+                        .Sum(of, _, _) => of == *var
+                        _ => false
+                    if !fits:
+                        return false
+                    self.vars[usize(*var)].end = *v
+                # A field alone may be read where all of its local is.
+                .None =>
+                    if key._1 != NONE:
+                        return false
+        for limit in &self.limits:
+            if !self.steps_by_one(limit.var):
+                match self.vars[usize(limit.var)].end:
+                    .At(_, k) if limit.until && k.wrapping_add(1) == 0 => pass
+                    _ => return false
+        for s in &self.streams:
+            if !self.steps_by_one(s.var):
+                return false
+        # Any other local lives inside one trip: all that names it comes after
+        # its first store there, in the loop.
+        for (l, at) in &self.set_at:
+            if p.b.local_flags[usize(*l)] & L_PARAM != 0:
+                return false
+            if !self.vars.any(fn(c): c.local == *l):
+                let (first, last) = stores.named(p, *l)
+                if first < *at || last > self.l:
+                    return false
+        true
+
+    fn steps_by_one(&self, var: u32) -> bool:
+        self.vars[usize(var)].end == .At(var, 1)
+
+    # Whether each stream has a room that it cannot leave before a bound, and no
+    # load would have seen a store of an earlier trip.
+    fn orders(&mut self, p: &Facts, stores: &mut Kept) -> bool:
+        if self.writes.is_empty() && self.exit == NONE && !self.skips && !self.checked:
+            return true
+        for s in &self.streams:
+            if s.text && !self.in_text(p, stores, s):
+                return false
+        let mut rooms: List[u32] = []
+        for s in &self.streams:
+            rooms.push(if s.text: NONE else: self.room(p, stores, s))
+        if self.exit != NONE || self.skips:
+            for k in 0..self.streams.len():
+                if !self.streams[k].text && rooms[k] == NONE:
+                    return false
+        p.scan(self.writes.len() * (self.loads.len() + self.writes.len()))
+        for w in &self.writes:
+            into := self.streams[usize(w.stream)]
+            for (stream, at) in &self.loads:
+                from := self.streams[usize(stream)]
+                if from.text:
+                    continue
+                if from.base == into.base && from.var == into.var:
+                    ahead := from.k.wrapping_sub(into.k)
+                    if ahead > ONES / 2 || (ahead == 0 && at > w.at):
+                        return false
+                else if !self.apart(p, stores, rooms[usize(stream)], rooms[usize(w.stream)]):
+                    return false
+            for other in &self.writes:
+                to := self.streams[usize(other.stream)]
+                if to.base == into.base && to.var == into.var:
+                    if to.k != into.k:
+                        return false
+                else if !self.apart(p, stores, rooms[usize(other.stream)], rooms[usize(w.stream)]):
+                    return false
+        true
+
+    # The buffer that stream `s` is in, by the key of what holds it.
+    fn room(&self, p: &Facts, stores: &mut Kept, s: &Stream) -> u32:
+        let from = s.base
+        if from == NONE:
+            # The pointer that the loop began with.
+            let .Some(key) = key_of(&p.b, self.vars[usize(s.var)].place) else:
+                return NONE
+            from = stores.front(p, key, self.first, self.l)
+            if from == NONE:
+                return NONE
+        stores.room(p, from, self.l).unwrap_or(NONE)
+
+    # Whether a bound of the loop keeps text stream `s` within its text: a way
+    # out by element, or a test, may have kept the loop from a byte that a chunk
+    # reads.
+    fn in_text(&self, p: &Facts, stores: &mut Kept, s: &Stream) -> bool:
+        text := stores.origin(p, s.base)
+        for limit in &self.limits:
+            if limit.var != s.var || limit.k.wrapping_sub(s.k) > ONES / 2:
+                continue
+            let (len, whole) = stores.origin(p, limit.bound)
+            if whole || is_const(len) || p.intrinsic(len) != "bytes_len":
+                continue
+            if stores.origin(p, p.b.call_args(usize(len))[0]) == text:
+                return true
+        false
+
+    fn apart(&self, p: &Facts, stores: &mut Kept, x: u32, y: u32) -> bool:
+        x != NONE && y != NONE && stores.apart(p, x, y, self.l)

@@ -5,7 +5,7 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $sum i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $t2 i32)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $sum i32) (local $t4 i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $t2 v128) (local $t3 i32) (local $t5 i32)
     ;; 9 |     xs := [1, 2, 3]
     i32.const 20
     call $alloc
@@ -37,32 +37,127 @@
       local.get $value
       local.set $provider1.vtable
     end
+    i32.const 3
+    i32.const 0
+    i32.const 1
+    select
+    i32.const 0
+    i32.sub
+    local.tee $value
+    i32.const 16
+    i32.ge_u
+    if
+      i32.const 0
+      local.get $provider1.vtable
+      i32.lt_u
+      local.set $t0
+      local.get $provider1.vtable
+      i32.const 0
+      local.get $t0
+      select
+      i32.const 0
+      i32.sub
+      local.tee $t0
+      i32.const 16
+      i32.ge_u
+      if
+        local.get $t0
+        local.get $value
+        i32.lt_u
+        local.set $t1
+        local.get $t0
+        local.get $value
+        local.get $t1
+        select
+        local.set $value
+        i32.const 3
+        i32.const 0
+        i32.const 1
+        select
+        i32.const 0
+        i32.sub
+        local.tee $t0
+        i32.const 16
+        i32.ge_u
+        if
+          local.get $t0
+          local.get $value
+          i32.lt_u
+          local.set $sum
+          local.get $t0
+          local.get $value
+          local.get $sum
+          select
+          local.set $sum
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t2
+          block
+            i32.const 0
+            local.set $t3
+            loop
+              local.get $t2
+              local.get $provider1
+              local.get $t4
+              local.get $sum
+              local.get $t3
+              i32.const 1
+              i32.shl
+              i32.const 1
+              i32.or
+              local.tee $t3
+              call $main'2
+              local.set $t5
+              local.set $sum
+              local.set $value
+              local.set $t2
+              local.set $t4
+              local.get $t5
+              i32.eqz
+              br_if 0
+            end
+            br 0
+          end
+          local.get $t2
+          local.get $t2
+          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+          i8x16.swizzle
+          i32x4.add
+          local.tee $t2
+          local.get $t2
+          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+          i8x16.swizzle
+          i32x4.add
+          i32x4.extract_lane 0
+          local.set $sum
+        end
+      end
+    end
     block
       i32.const 0
-      local.set $t0
+      local.set $t3
       loop
-        local.get $t1
+        local.get $t4
         local.get $provider1.vtable
         local.get $sum
         local.get $provider1
-        local.get $t0
+        local.get $t3
         i32.const 1
         i32.shl
         i32.const 1
         i32.or
-        local.tee $t0
-        call $main'2
-        local.set $t2
+        local.tee $t3
+        call $main'3
+        local.set $t5
         local.set $sum
-        local.set $t1
+        local.set $t4
         local.set $value
-        local.get $t2
+        local.get $t5
         i32.eqz
         br_if 0
       end
       br 0
     end
-    local.get $t1
+    local.get $t4
     i32.const 3
     i32.lt_u
     if
@@ -87,7 +182,50 @@
     local.get $provider0.vtable
     call $"println[string]"
   )
-  (func $main'2 (param $t0 i32) (param $provider1.vtable i32) (param $sum i32) (param $provider1 i32) (param $t1 i32) (result i32 i32 i32 i32) (local $value i32)
+  (func $main'2 (param $t0 v128) (param $provider1 i32) (param $t1 i32) (param $sum i32) (param $t2 i32) (result i32 v128 i32 i32 i32) (local $value i32)
+    block
+      loop
+        block
+    ;; 12 |     for i in 0..n:
+          local.get $t0
+          local.get $provider1
+          local.get $t1
+          i32.const 4
+          i32.mul
+          i32.add
+          v128.load $heap
+          local.get $t1
+          i32.const 4
+          i32.add
+          local.set $t1
+          i32x4.add
+          local.set $t0
+          local.get $sum
+          i32.const 4
+          i32.sub
+          local.tee $value
+          local.set $sum
+          local.get $value
+          i32.const 4
+          i32.lt_u
+          br_if 2
+          br 0
+        end
+    ;; (no span)
+        local.get $t2
+        i32.const 1
+        i32.sub
+        local.tee $t2
+        br_if 0
+      end
+    end
+    local.get $t1
+    local.get $t0
+    local.get $value
+    local.get $sum
+    local.get $t2
+  )
+  (func $main'3 (param $t0 i32) (param $provider1.vtable i32) (param $sum i32) (param $provider1 i32) (param $t1 i32) (result i32 i32 i32 i32) (local $value i32)
     block
       loop
         block

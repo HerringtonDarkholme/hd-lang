@@ -40,6 +40,16 @@ pub trait Cx:
     ## The lane count of vector or mask type `t`.
     fn vector_lanes(&self, t: u32) -> u32?:
         .None
+    ## The `std.simd` vector of `n` lanes of primitive `lane`, or its mask;
+    ## `NONE` in a program without the module.
+    fn vector_ty(&self, lane: u8, n: u32, mask: bool) -> u32:
+        NONE
+    ## `Option[usize]`, or `NONE`.
+    fn some_index_ty(&self) -> u32:
+        NONE
+    ## The operator that call `i` applies to values of a primitive type.
+    fn applied(&self, b: &Body, i: usize) -> u32?:
+        .None
     ## Whether place word `w` names a `Buffer`'s room pointer.
     fn room_pointer(&self, b: &Body, w: u32) -> bool:
         false

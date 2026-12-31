@@ -51,14 +51,61 @@
     ;; 36 |     total
     local.get $total
   )
-  (func $field_strict (param $items i32) (result i32) (local $state i32) (local $total i32) (local $t0 i32) (local $key i32)
+  (func $field_strict (param $items i32) (result i32) (local $state i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 v128)
     ;; 14 |     while state.index < items.len():
     local.get $items
     i32.load $heap offset=8
-    local.set $t0
+    local.tee $t0
     local.get $items
     i32.load $heap
-    local.set $items
+    local.tee $items
+    local.set $t1
+    local.tee $t2
+    i32.const 16
+    i32.ge_u
+    if
+      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+      local.set $t3
+      block
+        loop
+          local.get $t3
+          local.get $items
+          local.get $state
+          i32.const 4
+          i32.mul
+          i32.add
+          v128.load $heap
+          local.get $state
+          i32.const 4
+          i32.add
+          local.set $state
+          i32x4.add
+          local.set $t3
+          local.get $t2
+          i32.const 4
+          i32.sub
+          local.tee $total
+          local.set $t2
+          local.get $total
+          i32.const 4
+          i32.lt_u
+          br_if 1
+          br 0
+        end
+      end
+      local.get $t3
+      local.get $t3
+      v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+      i8x16.swizzle
+      i32x4.add
+      local.tee $t3
+      local.get $t3
+      v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+      i8x16.swizzle
+      i32x4.add
+      i32x4.extract_lane 0
+      local.set $total
+    end
     block
       loop
         local.get $state
@@ -74,10 +121,10 @@
         i32.add
         local.set $state
     ;; 17 |         total += items[index]
-        local.set $key
+        local.set $items
         local.get $total
+        local.get $t1
         local.get $items
-        local.get $key
         i32.const 4
         i32.mul
         i32.add
@@ -137,14 +184,65 @@
     ;; 45 |     total
     local.get $total
   )
-  (func $local_strict (param $items i32) (result i32) (local $index i32) (local $total i32) (local $t0 i32) (local $key i32)
+  (func $local_strict (param $items i32) (result i32) (local $index i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 v128) (local $t4 v128)
     ;; 23 |     while index < items.len():
     local.get $items
     i32.load $heap offset=8
-    local.set $t0
+    local.tee $t0
     local.get $items
     i32.load $heap
-    local.set $items
+    local.tee $items
+    local.set $t1
+    local.tee $t2
+    i32.const 16
+    i32.ge_u
+    if
+      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+      local.set $t3
+      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+      local.set $t4
+      block
+        loop
+          local.get $t3
+          local.get $t4
+          local.get $items
+          local.get $index
+          i32.const 4
+          i32.mul
+          i32.add
+          v128.load $heap
+          i32x4.sub
+          local.get $index
+          i32.const 4
+          i32.add
+          local.set $index
+          i32x4.add
+          local.set $t3
+          local.get $t2
+          i32.const 4
+          i32.sub
+          local.tee $total
+          local.set $t2
+          local.get $total
+          i32.const 4
+          i32.lt_u
+          br_if 1
+          br 0
+        end
+      end
+      local.get $t3
+      local.get $t3
+      v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+      i8x16.swizzle
+      i32x4.add
+      local.tee $t3
+      local.get $t3
+      v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+      i8x16.swizzle
+      i32x4.add
+      i32x4.extract_lane 0
+      local.set $total
+    end
     block
       loop
         local.get $index
@@ -160,10 +258,10 @@
         i32.add
         local.set $index
     ;; 26 |         total -= items[current]
-        local.set $key
+        local.set $items
         local.get $total
+        local.get $t1
         local.get $items
-        local.get $key
         i32.const 4
         i32.mul
         i32.add

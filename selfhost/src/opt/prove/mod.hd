@@ -4,6 +4,7 @@ pub use self.{
     fill,
     load_reuse,
     kept,
+    lanes,
     loop_loads,
     memory,
     narrow,
@@ -16,4 +17,5 @@ pub use self.{
     table,
     trip,
     trips,
+    vectorize,
 }

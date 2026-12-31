@@ -52,6 +52,8 @@ pub struct Trip:
     pub l: u32
     body: u32
     pub first: u32
+    # How many transfers leave the loop.
+    exits: u32 = 0
     # Per block, the ways from its end; then those from its start, once the walk
     # has gone through it.
     after: List[u8]
@@ -67,6 +69,10 @@ pub struct Trip:
 ## result, with another way out than one, with no next trip, or with something
 ## that a copy cannot hold twice. A panic is no way out.
 pub fn trip(p: &Facts, l: u32, rows: &List[u32]) -> Trip?:
+    any_trip(p, l, rows).filter(fn(t): t.exits == 1)
+
+## [`trip`] of a loop with any number of ways out.
+pub fn any_trip(p: &Facts, l: u32, rows: &List[u32]) -> Trip?:
     b := &p.b
     body := b.a[usize(l)]
     if b.b[usize(l)] != NONE || b.ty[usize(l)] != VOID || b.b[usize(body)] != NONE:
@@ -98,6 +104,20 @@ impl Trip:
     pub fn goes_on(&self, x: u32) -> bool:
         self.next[self.slot(x)] & ON != 0
 
+    ## Whether the next trip may follow from transfer `x`.
+    pub fn jumps_on(&self, p: &Facts, x: u32) -> bool:
+        i := usize(x)
+        if p.b.tags[i] == RETURN:
+            return false
+        to := p.b.label_inst[usize(p.b.a[i])]
+        if to == self.l:
+            return p.b.tags[i] == CONTINUE
+        to >= self.first && to < self.l && self.after[self.slot(to)] & ON != 0
+
+    ## Whether the next trip may follow from arm `arm` of `x`, which may be `NONE`.
+    pub fn arm_on(&self, x: u32, arm: u32) -> bool:
+        if arm == NONE: self.goes_on(x) else: self.ways[self.slot(arm)] & ON != 0
+
     ## Whether the loop may be left right after instruction `x`, or from the start
     ## of block `x`.
     pub fn leaves(&self, p: &Facts, x: u32) -> bool:
@@ -108,11 +128,9 @@ impl Trip:
         usize(x - self.first)
 
     # Fills `after`, `ways` and `next`, from the end of the loop to its start.
-    # Whether the loop has one way out, a next trip, and nothing that a copy
-    # cannot hold twice.
+    # Whether the loop has a next trip, and nothing that a copy cannot hold twice.
     fn leads(&mut self, p: &Facts, rows: &List[u32]) -> bool:
         b := &p.b
-        let exits: u32 = 0
         # The instructions that run a block the walk is in.
         let mut open: List[u32] = []
         let n = rows.len()
@@ -144,7 +162,7 @@ impl Trip:
                     if to == self.l && tag == CONTINUE:
                         self.ways[at] = ON
                     else if to < self.first || to >= self.l:
-                        exits += 1
+                        self.exits += 1
                         self.ways[at] = OUT
                     else:
                         self.ways[at] = self.after[self.slot(to)]
@@ -158,7 +176,7 @@ impl Trip:
             while !open.is_empty() && p.topo.first[usize(open[open.len() - 1])] == x:
                 self.close(p, open[open.len() - 1])
                 _ := open.pop()
-        exits == 1 && self.ways[self.slot(self.body)] & ON != 0
+        self.ways[self.slot(self.body)] & ON != 0
 
     # The ways from the start of `x`, whose blocks the walk has gone through.
     fn close(&mut self, p: &Facts, x: u32) -> void:

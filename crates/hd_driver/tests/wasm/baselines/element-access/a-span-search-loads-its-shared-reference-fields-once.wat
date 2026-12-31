@@ -12,7 +12,7 @@
     local.get $needle.end
     return_call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
   )
-  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t18 i32) (local $t17 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t16 i32) (local $t15 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 v128) (local $t14 i32)
+  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t17 i32) (local $t16 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t15 i32) (local $t13 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t14 i32)
     block
     ;; (no span)
       local.get $t0
@@ -217,71 +217,6 @@
               i32.const 1
               i32.add
               local.set $t10
-              block
-                local.get $t2
-                local.set $t11
-                local.get $t10
-                local.get $t11
-                i32.ge_u
-                br_if 0
-                local.get $t0
-                i32.load $heap offset=8
-                local.set $t12
-                local.get $t10
-                local.get $t12
-                i32.ge_u
-                br_if 0
-                local.get $t12
-                local.get $t11
-                local.get $t12
-                local.get $t11
-                i32.lt_u
-                select
-                local.set $t11
-                local.get $t7
-                i32.load8_u $heap
-                local.tee $t12
-                i32.const 255
-                i32.gt_u
-                br_if 0
-                local.get $t12
-                i8x16.splat
-                local.set $t13
-                local.get $t0
-                i32.load $heap
-                local.set $t12
-                block
-                  loop
-                    local.get $t11
-                    local.get $t10
-                    i32.sub
-                    i32.const 16
-                    i32.lt_u
-                    br_if 1
-                    local.get $t12
-                    local.get $t10
-                    i32.add
-                    v128.load $heap align=1
-                    local.get $t13
-                    i8x16.eq
-                    i8x16.bitmask
-                    local.tee $t14
-                    if
-                      local.get $t10
-                      local.get $t14
-                      i32.ctz
-                      i32.add
-                      local.set $t10
-                      br 5
-                    end
-                    local.get $t10
-                    i32.const 16
-                    i32.add
-                    local.set $t10
-                    br 0
-                  end
-                end
-              end
               br 0
             end
           end
@@ -352,7 +287,7 @@
               local.set $t11
               br 3
             else
-              local.get $t15
+              local.get $t13
               i32.eqz
               if
                 local.get $t6
@@ -360,24 +295,24 @@
                 local.get $t3
                 call $"borders[u8]"
                 local.set $t12
+                local.set $t13
                 local.set $t14
-                local.set $t15
                 local.get $t9
                 if
-                  local.get $t16
+                  local.get $t15
                   if
                     local.get $t8
-                    local.get $t16
+                    local.get $t15
                     i32.const 4
                     i32.mul
                     call $free_room
                   end
                 end
-                local.get $t15
                 local.get $t14
+                local.get $t13
                 local.get $t12
+                local.set $t13
                 local.set $t15
-                local.set $t16
                 local.set $t8
                 i32.const 1
                 local.set $t9
@@ -386,7 +321,7 @@
               i32.const 1
               i32.sub
               local.tee $t11
-              local.get $t15
+              local.get $t13
               i32.ge_u
               if
                 call $rt:panic
@@ -413,8 +348,8 @@
           i32.sub
           local.get $t1
           i32.sub
+          local.set $t16
           local.set $t17
-          local.set $t18
           br 2
         end
         br 0
@@ -422,16 +357,16 @@
     end
     local.get $t9
     if
-      local.get $t16
+      local.get $t15
       if
         local.get $t8
-        local.get $t16
+        local.get $t15
         i32.const 4
         i32.mul
         call $free_room
       end
     end
-    local.get $t18
     local.get $t17
+    local.get $t16
   )
 )
