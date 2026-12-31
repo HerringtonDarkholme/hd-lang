@@ -225,6 +225,9 @@ pub fn link_loans(
         for c in all:
             if !c.stored:
                 constant.insert(c.binding)
+    # The init that stores each. Another module's stores it too where a function that
+    # does is copied into it, and then neither value is the binding's for good.
+    let mut starter: Map[u32, usize] = {}
     for k in 0..table.len():
         let .Body(sub) = table.sub[k] else:
             continue
@@ -240,7 +243,9 @@ pub fn link_loans(
         # the binding exists (`ref.excl.alias.global`).
         starts := inits.contains(&table.key[k])
         for g in &shared.globals:
-            again := !starts || constant.contains(&g.def)
+            let again = !starts || constant.contains(&g.def)
+            if starts && g.how & STORED != 0:
+                again = again || *starter.get_or_insert(g.def, k) != k
             if g.how & WRITTEN != 0 || g.how & STORED != 0 && again:
                 _ := written.insert(g.def)
     let mut addressed: List[List[(u32, u32)]] = List::filled(table.len(), [])
@@ -544,30 +549,34 @@ tests:
     it("a binding is an object where some body but its init writes it"):
         # What the second body does to the binding that the first refers to:
         # a store of the whole, as an init and not, one in place, and an init's
-        # that is not the constant that the binding starts with.
-        for (how, object) in [(0, false), (1, false), (2, true), (3, true), (4, true)]:
+        # that is not the constant that the binding starts with; and that of two inits.
+        for (how, object) in [(0, false), (1, false), (2, true), (3, true), (4, true), (5, true)]:
             let mut c = case()
             global := PlaceRoot.Global(40, c.types.cell)
             let mut d = draft()
             place := d.b.place(&Place { root: global, proj: [.Field(0)] })
             _ := d.b.emit(REF, place, 0, c.types.cell_shared, 1)
             c.add(d.body(), {})
-            let mut d = draft()
-            if how > 0:
-                one := number(&mut d)
-                proj := if how == 3: [Proj.Field(0)] else: []
-                at := d.b.place(&Place { root: global, proj })
-                _ := d.b.emit(STORE, at, one, NOTHING, 1)
-            c.add(d.body(), {})
+            others := if how == 5: 2 else: 1
+            for _ in 0..others:
+                let mut d = draft()
+                if how > 0:
+                    one := number(&mut d)
+                    proj := if how == 3: [Proj.Field(0)] else: []
+                    at := d.b.place(&Place { root: global, proj })
+                    _ := d.b.emit(STORE, at, one, NOTHING, 1)
+                c.add(d.body(), {})
             if how == 1 || how == 4:
                 c.collected.inits = [key(1)]
+            else if how == 5:
+                c.collected.inits = [key(1), key(2)]
             cell := c.types.cell
             if how == 4:
                 start := Constant { several: true, binding: 40, ty: cell, words: [] }
                 c.collected.constants = { 1: [start] }
             found := c.linked()
             assert_equal(found.written.contains(&40), object)
-            assert_equal(found.addressed, [[(40, cell)], []])
+            assert_equal(found.addressed, [[(40, cell)], List::filled(others, [])...])
 
     it("a program that threads read, or that goes on, gives its bindings addresses"):
         for (open, threads) in [(false, false), (false, true), (true, false)]:
