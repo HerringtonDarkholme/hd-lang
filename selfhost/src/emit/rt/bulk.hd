@@ -1,212 +1,168 @@
 ## `rt:memory_copy` and `rt:memory_fill`: copies and fills of a length known
 ## only when they run.
 ##
-## A length from 1 to 31 takes scalar loads and stores, as an engine calls
+## A length from 1 to 31 takes loads and stores of 1 to 16 bytes, as an engine calls
 ## out for the bulk instructions; any other takes those. A class of `w` to
 ## `2w - 1` bytes is its first `w` and its last `w`, which overlap, as in
 ## glibc's `memcpy`. Every load precedes every store, so a source may overlap
 ## its destination, and the piece that ends last is stored first, so a trap
 ## leaves the memory unwritten.
 ##
-## Cost: at most three length tests and eight pieces.
+## Cost: at most three length tests and six accesses.
 use pkg.emit.code.{HEAP, I32, I64}
-use pkg.emit.op
-use pkg.emit.op.mem
 use pkg.emit.rt.program.Program
-use pkg.emit.rt.write.Asm
 use pkg.emit.unit.Unit
+use pkg.low.func.Ty
+use pkg.low.lanes.SPLAT
+use pkg.low.runtime.Rt
 
-## The parameters, then the bases of the destination's and the source's
-## last pieces.
-let DEST: u32 = 0
-let SOURCE: u32 = 1
-let LENGTH: u32 = 2
-let DEST_TAIL: u32 = 3
-let SOURCE_TAIL: u32 = 4
-
-## The classes: a length of `2^k` to `2^(k + 1) - 1` bytes, below this `k`.
+## A length of `2^CLASSES` bytes or more takes the bulk instruction.
 let CLASSES: u32 = 5
 
-## A copy between two memories, or a fill of `to` when `copying` is false:
-## the memories, and the classes of their addresses and of a length, which
-## is the narrower of the two.
+## One end of a copy or a fill: its memory, its first address, and the variable
+## of the first address of its last bytes.
+struct End:
+    memory: u32
+    first: u32
+    last: u32
+
+## What a copy reads or a fill writes: its source, or the byte.
+enum What:
+    Copy(from: End)
+    Fill(byte: u32)
+
 struct Bulk:
-    from: u32
-    to: u32
-    copying: bool
-    source: u8
-    dest: u8
-    length: u8
+    to: End
+    what: What
+    ## The number of bytes, of the narrower of the two addresses' types.
+    n: u32
+    ## One less.
+    less: u32
 
 pub fn bulk(p: &Program, from: u32, to: u32, copying: bool) -> Unit:
     source := index(p, from)
     dest := index(p, to)
     length := if source == I64 && dest == I64: I64 else: I32
-    b := Bulk { from, to, copying, source, dest, length }
     kind := if copying: "copy" else: "fill"
     second := if copying: source else: I32
-    let mut f = p.func("rt:memory_$kind/$from/$to", [dest, second, length], [])
-    _ := f.local(dest)
-    _ := f.local(source)
-    # Lengths of 0, whose bounds the instruction checks, and of 32 and more.
-    f.get(LENGTH)
-    const_of(&mut f, length, 1)
-    f.on(length, op.I32_SUB)
-    const_of(&mut f, length, (1u32 << CLASSES) - 1)
-    f.on(length, op.I32_GE_U)
-    f.then()
-    f.get(DEST)
-    f.get(SOURCE)
-    f.get(LENGTH)
-    if copying:
-        f.copy(from, to)
+    let mut b = p.build("rt:memory_$kind/$from/$to", [dest, second, length], [])
+    let (first, given, n) = (b.param(0), b.param(1), b.param(2))
+    let what: What = if copying:
+        .Copy(End { memory: from, first: given, last: b.var_(b.ty(given)) })
     else:
-        f.fill(to)
-    f.give()
-    f.end()
-    f.get(LENGTH)
-    const_of(&mut f, length, 4)
-    f.on(length, op.I32_GE_U)
-    f.then()
-    tails(&mut f, &b)
-    f.get(LENGTH)
-    const_of(&mut f, length, 8)
-    f.on(length, op.I32_GE_U)
-    f.then()
-    f.get(LENGTH)
-    const_of(&mut f, length, 16)
-    f.on(length, op.I32_GE_U)
-    f.then()
-    pieces(&mut f, &b, 16)
-    f.otherwise()
-    pieces(&mut f, &b, 8)
-    f.end()
-    f.otherwise()
-    pieces(&mut f, &b, 4)
-    f.end()
-    f.otherwise()
-    tiny(&mut f, &b)
-    f.end()
-    f.finish()
+        .Fill(given)
+    less := b.with(.Sub, n, 1)
+    x := Bulk { to: End { memory: to, first, last: b.var_(b.ty(first)) }, what, n, less }
+    # Lengths of 0, whose bounds the instruction checks, and of 32 and more.
+    long := b.with(.LessU, less, (1u64 << CLASSES) - 1)
+    small := b.label()
+    b.leave(long, small)
+    at := place(&mut b, to, first)
+    match &x.what:
+        .Copy(of) =>
+            from_ := place(&mut b, of.memory, given)
+            b.move_(at, from_, n)
+        .Fill(byte) => b.fill(at, byte, n)
+    b.give(&[])
+    b.place(small)
+    few := b.label()
+    b.leave(b.with(.LessU, n, 4), few)
+    tails(&mut b, &x)
+    let (four, eight) = (b.label(), b.label())
+    b.leave(b.with(.LessU, n, 8), four)
+    b.leave(b.with(.LessU, n, 16), eight)
+    pieces(&mut b, &x, .V128)
+    b.place(eight)
+    pieces(&mut b, &x, .I64)
+    b.place(four)
+    pieces(&mut b, &x, .I32)
+    b.place(few)
+    tiny(&mut b, &x)
+    b.finish()
 
 ## The class of an address in `memory`.
 fn index(p: &Program, memory: u32) -> u8:
     if memory == HEAP && p.memory64: I64 else: I32
 
-fn const_of(f: &mut Asm, v: u8, k: u32) -> void:
-    f.int(v == I64, u64(k))
+## The address `at` in `memory`.
+fn place(b: &mut Rt, memory: u32, at: u32) -> u32:
+    if memory == HEAP: b.address(at) else: b.exchange(at)
 
-## The length on the stack as an offset of an address of class `v`.
-fn offset(f: &mut Asm, b: &Bulk, v: u8) -> void:
-    if v != b.length:
-        f.op(op.I64_EXTEND_I32_U)
+## `n`, a length, as an offset of address `at`.
+fn offset(b: &mut Rt, n: u32, at: u32) -> u32:
+    if b.ty(n) == b.ty(at): n else: b.long_of(n)
 
-## The bases of the last `w` bytes, `w` the length's highest bit: each
-## address plus `n - w`, which is `n` without that bit. A wrapped source has
-## its first `w` bytes past the memory's end, which traps before a store; a
-## wrapped destination traps here.
-fn tails(f: &mut Asm, b: &Bulk) -> void:
-    rest := f.local(b.length)
-    f.get(LENGTH)
-    if b.length == I64:
-        f.i64(0x7FFF_FFFF_FFFF_FFFF)
-        f.get(LENGTH)
-        f.op(op.I64_CLZ)
-    else:
-        f.i32(0x7FFF_FFFF)
-        f.get(LENGTH)
-        f.op(op.I32_CLZ)
-    f.on(b.length, op.I32_SHR_U)
-    f.on(b.length, op.I32_AND)
-    f.set(rest)
-    if b.copying:
-        f.get(SOURCE)
-        f.get(rest)
-        offset(f, b, b.source)
-        f.on(b.source, op.I32_ADD)
-        f.set(SOURCE_TAIL)
-    f.get(DEST)
-    f.get(rest)
-    offset(f, b, b.dest)
-    f.on(b.dest, op.I32_ADD)
-    f.tee(DEST_TAIL)
-    f.get(DEST)
-    f.on(b.dest, op.I32_LT_U)
-    f.then()
-    f.trap()
-    f.end()
+## Sets the first address of an end's last bytes to `by` bytes past its first.
+fn last(b: &mut Rt, of: &End, by: u32) -> void:
+    by := offset(b, by, of.first)
+    b.set(of.last, b.pair(.Add, of.first, by))
 
-## The first and the last `w` bytes, in pieces of 8 or 4. The loaded pieces
-## wait on the stack, each over its destination.
-fn pieces(f: &mut Asm, b: &Bulk, w: u32) -> void:
-    wide := w >= 8
-    let size: u32 = if wide: 8 else: 4
-    value := f.local(if wide: I64 else: I32)
-    if !b.copying:
-        f.get(SOURCE)
-        f.with_i32(op.I32_AND, 255)
-        if wide:
-            f.op(op.I64_EXTEND_I32_U)
-            f.i64(0x0101_0101_0101_0101)
-            f.op(op.I64_MUL)
-        else:
-            f.with_i32(op.I32_MUL, 0x0101_0101)
-        f.set(value)
-    n := w / size
-    for (to, from) in &[(DEST, SOURCE), (DEST_TAIL, SOURCE_TAIL)]:
-        for k in 0..n:
-            f.get(to)
-            if b.copying:
-                f.get(from)
-                f.put(mem(if wide: op.I64_LOAD else: op.I32_LOAD, u64(k * size), 0, b.from))
+## Stops at an end that wraps, whose last bytes are then before its first.
+fn wraps(b: &mut Rt, of: &End) -> void:
+    on := b.pair(.LessU, b.get(of.last), of.first)
+    after := b.then(on)
+    b.stop()
+    b.place(after)
+
+## The ends' last `w` bytes, `w` the length's highest bit: each address plus
+## `n - w`, which is `n` without that bit. A wrapped source has its first `w`
+## bytes past the memory's end, which traps before a store; a wrapped
+## destination traps here.
+fn tails(b: &mut Rt, x: &Bulk) -> void:
+    all := if b.ty(x.n) == .I64: b.long(0x7FFF_FFFF_FFFF_FFFF) else: b.number(0x7FFF_FFFF)
+    zeros := b.one(.LeadingZeros, x.n)
+    by := if b.ty(zeros) == .I64: b.narrow(zeros) else: zeros
+    rest := b.pair(.And, b.pair(.ShrU, all, by), x.n)
+    match &x.what:
+        .Copy(from) => last(b, &from, rest)
+        .Fill(_) => pass
+    last(b, &x.to, rest)
+    wraps(b, &x.to)
+
+## Copies or sets the first and the last bytes, as many each as a value of type
+## `ty` has, and returns.
+fn pieces(b: &mut Rt, x: &Bulk, ty: Ty) -> void:
+    let (first, last) = match &x.what:
+        .Copy(from) => (piece(b, &from, false, ty), piece(b, &from, true, ty))
+        .Fill(byte) =>
+            all := if ty == .V128:
+                b.f.add(.Vector, .Some(ty), &[byte], imm=u64(SPLAT))
             else:
-                f.get(value)
-    for _ in 0u32..2:
-        for k in 0..n:
-            at := u64((n - 1 - k) * size)
-            f.put(mem(if wide: op.I64_STORE else: op.I32_STORE, at, 0, b.to))
+                one := b.with(.And, byte, 255)
+                b.with(.Mul, if ty == .I64: b.long_of(one) else: one, 0x0101_0101_0101_0101)
+            (all, all)
+    for (v, at) in [(last, start(b, &x.to, true)), (first, x.to.first)]:
+        b.store(place(b, x.to.memory, at), 0, v)
+    b.give(&[])
+
+fn piece(b: &mut Rt, from: &End, last: bool, ty: Ty) -> u32:
+    b.load(ty, place(b, from.memory, start(b, from, last)), 0)
+
+fn start(b: &mut Rt, of: &End, last: bool) -> u32:
+    if last: b.get(of.last) else: of.first
 
 ## 1 to 3 bytes with no branch on which: bytes 0, `n / 2` and `n - 1`, which
 ## may be one. A first byte in bounds says nothing of the last in a memory of
 ## 4 GiB, so both ends are checked for a wrap.
-fn tiny(f: &mut Asm, b: &Bulk) -> void:
-    last(f, b, DEST, DEST_TAIL, b.dest)
-    if b.copying:
-        last(f, b, SOURCE, SOURCE_TAIL, b.source)
-    for k in 0u32..3:
-        if k == 1:
-            middle(f, b, DEST, b.dest)
-        else:
-            f.get(if k == 0: DEST else: DEST_TAIL)
-        if !b.copying:
-            f.get(SOURCE)
-        else:
-            if k == 1:
-                middle(f, b, SOURCE, b.source)
-            else:
-                f.get(if k == 0: SOURCE else: SOURCE_TAIL)
-            f.put(mem(op.I32_LOAD8_U, 0, 0, b.from))
-    for _ in 0u32..3:
-        f.put(mem(op.I32_STORE8, 0, 0, b.to))
+fn tiny(b: &mut Rt, x: &Bulk) -> void:
+    last(b, &x.to, x.less)
+    wraps(b, &x.to)
+    let mut read: List[u32] = []
+    match &x.what:
+        .Copy(from) =>
+            last(b, &from, x.less)
+            wraps(b, &from)
+            for k in 0u32..3:
+                at := place(b, from.memory, byte_at(b, x, &from, k))
+                read.push(b.load_small(.I32, at, 0, 1))
+        .Fill(byte) => read = [byte, byte, byte]
+    for k in [2u32, 1, 0]:
+        at := place(b, x.to.memory, byte_at(b, x, &x.to, k))
+        b.store_small(at, 0, read[usize(k)], 1)
 
-fn last(f: &mut Asm, b: &Bulk, base: u32, tail: u32, v: u8) -> void:
-    f.get(base)
-    f.get(LENGTH)
-    const_of(f, b.length, 1)
-    f.on(b.length, op.I32_SUB)
-    offset(f, b, v)
-    f.on(v, op.I32_ADD)
-    f.tee(tail)
-    f.get(base)
-    f.on(v, op.I32_LT_U)
-    f.then()
-    f.trap()
-    f.end()
-
-fn middle(f: &mut Asm, b: &Bulk, base: u32, v: u8) -> void:
-    f.get(base)
-    f.get(LENGTH)
-    const_of(f, b.length, 1)
-    f.on(b.length, op.I32_SHR_U)
-    offset(f, b, v)
-    f.on(v, op.I32_ADD)
+## The address of the first, the middle or the last byte of an end.
+fn byte_at(b: &mut Rt, x: &Bulk, of: &End, k: u32) -> u32:
+    if k == 1:
+        half := offset(b, b.with(.ShrU, x.n, 1), of.first)
+        return b.pair(.Add, of.first, half)
+    start(b, of, k == 2)

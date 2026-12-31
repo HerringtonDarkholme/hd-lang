@@ -3,11 +3,10 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32??, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32??, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[i32??]" (func $"impl[T] List[T].len[i32??]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[i32??]" (func $"impl[T] Buffer[T].capacity[i32??]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32??]" (func $"impl[T] List[T].reserve_for[i32??]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[i32??]" (func $"impl[T] Buffer[T].at[i32??]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $wrap (param $x i32) (result i32 i32)
     ;; 19 |     .Some(.Some(x))
     i32.const 1
@@ -150,10 +149,10 @@
           i32.le_u
           if
             local.get $slot
-            local.get $size
             i32.const 1
-            call $collection_capacity_sum
-            call $"impl[T] List[T].reserve_for[i32??]"
+            call_indirect $table0 (param i32)
+            i32.const 0
+            local.set $t0
           end
           local.get $slot
           local.get $size

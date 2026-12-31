@@ -99,16 +99,16 @@ fn roots(p: &Program) -> List[(string, Helper)]:
                 RootProvider { ...plain.clone(), key: 1, supers: [] },
                 RootProvider { ...wrapped.clone(), key: 2, supers: [] },
             ],
-            0,
+            [],
             .None,
             [(key(35), true)],
-            .None,
+            false,
             .Some([plain, wrapped]),
             0,
         ),
     )
     cases := [for k in 0..CASES => with_parts(
-        .EntryPoll(key(1000 + k), [], 0, .None, [], .None, .None, 0),
+        .EntryPoll(key(1000 + k), [], [], .None, [], false, .None, 0),
     )]
     inits := [for k in 0..CASES => [(key(1000 + k), k % 2 == 1)]]
     graph := TestGraph {
@@ -270,9 +270,9 @@ fn program(checked: bool) -> Program:
         const_inits: [ConstInit { key: key(51), val: I32, bits: 7, reset: true }],
     }
 
-pub fn main() -> ExitCode $ Console:
+fn programs() -> List[(string, Program)]:
     wide := StoredBinding { vals: [I64, I64], counted: .Address(0, false), slot: .None }
-    programs := [
+    [
         ("wasm32", program(false)),
         (
             "wasm64",
@@ -294,7 +294,29 @@ pub fn main() -> ExitCode $ Console:
         ("threads", Program { ...program(false), threads: true, wakers: true, cancellable: true }),
         ("checked", program(true)),
     ]
-    for (name, p) in &programs:
+
+pub fn main() -> ExitCode $ Console:
+    for (name, p) in &programs():
         if !show(&name, build(p)):
             return ExitCode(1)
     ExitCode(0)
+
+tests:
+    use pkg.emit.rt.probe.unlowered
+    use std.testing.{assert, assert_equal}
+
+    it("native gets each function of the runtime in the low-level IR, well formed"):
+        for (name, p) in programs():
+            let mut all = roots(&p)
+            for h in [
+                Helper.ReleaseDrain,
+                .FreeClassLoaded,
+                .AllocClass(2, 32),
+                .CycleTrace,
+                .CycleRelease,
+                .CycleFree,
+            ]:
+                all.push(("", h))
+            let (looked, wrong) = unlowered(&p, &all)
+            assert_equal((name, wrong), (name.clone(), .None))
+            assert(looked > 25)

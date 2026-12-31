@@ -1,0 +1,20 @@
+# @dump: counts
+# @build: release
+# expected: no count for the callback that the loop reads from the list: the
+# text that another list made is no address into a room, so the call that takes
+# it changes no list
+
+fn width(text: string) -> usize:
+    text.len()
+
+fn twice(text: string) -> usize:
+    text.len() * 2
+
+pub fn total(n: usize) -> usize:
+    text := ["shared", " payload"].join("")
+    callbacks := [width, twice]
+    let sum: usize = 0
+    for i in 0..n:
+        sum += callbacks[i % 2](text)
+        #      ^^^^^^^^^^^^^^^^^^^^^^
+    sum

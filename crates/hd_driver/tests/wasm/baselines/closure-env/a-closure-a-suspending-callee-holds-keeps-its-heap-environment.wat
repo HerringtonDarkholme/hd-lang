@@ -20,44 +20,30 @@
     end
     local.get $t0
   )
-  (func $suspended.poll (param $t0 i32) (result i32 i64) (local $t2 i32) (local $t1 i32)
+  (func $suspended.poll (param $t0 i32) (result i32 i64) (local $t1 i32)
     ;; 11 |     later!(fn() -> i64: i64(label.len()))
-    local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      local.tee $t1
-      i32.const 128
-      i32.and
-      local.set $t2
-      local.get $t1
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-    end
     local.get $t0
     call $rt:poll_check
     if
       i32.const 0
       i64.const 0
-      local.get $t0
-      if
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
       return
     end
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
     i32.const 1
+    i32.or
+    i32.store $heap offset=12
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
+    i32.and
+    local.set $t1
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 128
     i32.or
     i32.store $heap offset=12
     i32.const 1
@@ -79,16 +65,13 @@
     i32.or
     i32.store $heap offset=12
     local.get $t0
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const -129
+    i32.and
+    local.get $t1
+    i32.or
+    i32.store $heap offset=12
   )
   (func $suspended.drop (param $t0 i32)
     ;; 11 |     later!(fn() -> i64: i64(label.len()))

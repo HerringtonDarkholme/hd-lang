@@ -280,6 +280,12 @@ struct Op {
 	uint pinned:1;    /* GCM pinned op? */
 };
 
+/* Ins.imm of a load */
+enum {
+	LoadBit = 1, /* of a byte that is 0 or 1 */
+	LoadFree = 2, /* need not trap if unused */
+};
+
 struct Ins {
 	uint op:11;
 	uint cls:3;
@@ -301,6 +307,7 @@ struct Phi {
 enum {
 	ApartCopy = 1, /* imm of a copy whose ends should not share a register */
 	TailCall = 2,  /* in the imm of a call: see tailcall() */
+	MoveCall = 4,  /* the same: see movebytes() */
 };
 
 enum {
@@ -357,6 +364,7 @@ struct Blk {
 	float weight; /* how often it ran, compared with the function's others,
 	               * or -1 if unknown */
 	char cold; /* seldom runs: laid out last */
+	char never; /* hlt: no way leads here */
 	char frame; /* amd64: see lateframe() */
 	char hascall;
 	char loopcall;       /* header of a loop with a call */
@@ -1073,6 +1081,7 @@ void simpljmp(Fn *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
 int threadjmp(Fn *);
+int threadvars(Fn *);
 
 /* mem.c */
 int promote(Fn *);
@@ -1102,6 +1111,7 @@ int narrowpars(Fn *fn);
 int narrow_ext32_uses(Fn *fn);
 Ref copyref(Fn *, Blk *, Ins *);
 Ref phicopyref(Fn *, Blk *, Phi *);
+int isw1(Fn *, Ref);
 
 /* fold.c */
 int foldint(Con *, int, int, Con *, Con *);
@@ -1120,6 +1130,7 @@ void gcm(Fn *);
 
 /* hd.c */
 int anylane(Fn *);
+int movebytes(Fn *);
 int hdopt(Fn *);
 void splitpaths(Fn *);
 void hdlayout(Fn *);

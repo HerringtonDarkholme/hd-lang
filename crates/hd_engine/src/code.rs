@@ -258,7 +258,11 @@ impl Module {
         let store = store.map(|store| Units {
             store,
             engine: engine.compatibility(),
-            module: Sha256::digest(wasm).into(),
+            // A module that one engine takes, another may refuse.
+            module: Sha256::new_with_prefix([engine.0.config.options.linked.into()])
+                .chain_update(wasm)
+                .finalize()
+                .into(),
         });
         let made = compile::compile(wasm, engine.0.config.options, store)?;
         Module::of_code(engine, made)
@@ -270,9 +274,9 @@ impl Module {
         engine: &Engine,
         program: &[u8],
         places: Box<[i32]>,
-        parts: &[&[u8]],
+        parts: &[Vec<u32>],
     ) -> Result<Module> {
-        let rest = Program::of(program)?.without_code()?;
+        let rest = program.to_vec();
         let meta = Meta::read(Program::of(&rest)?)?;
         let layout =
             Layout::new(&meta, places, 0).ok_or_else(|| Error::msg("the places are cut"))?;

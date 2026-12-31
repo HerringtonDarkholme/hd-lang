@@ -59,5 +59,6 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   retain app.main.Field [name.0] (stored)
 >   release List[app.main.Field] (last use)
+>   release std.rt.memory.Buffer[app.main.Field] (last use)
     println(apply(weight, f))
     println(pinned())

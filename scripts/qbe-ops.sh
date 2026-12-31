@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Writes selfhost/src/qbe/ops.hd, the numbers of QBE's operations, from
-# vendor/qbe. Run it after a change of vendor/qbe/ops.h: until then QBE refuses
+# vendor/qbe, and the numbers in selfhost/src/qbe/rows.hd of the names beside
+# them. Run it after a change of vendor/qbe/ops.h: until then QBE refuses
 # what the compiler gives it.
 #
 # cost: one build of QBE in a new folder, about ten seconds.
@@ -23,3 +24,22 @@ make -C "$work" qbe >/dev/null 2>&1 || { echo "qbe-ops.sh: QBE does not build" >
   }
   { print "pub let " toupper($2) ": u32 = " $1 }
 ' > "$root/selfhost/src/qbe/ops.hd"
+
+rows="$root/selfhost/src/qbe/rows.hd"
+awk '
+  FILENAME != ARGV[2] { if ($1 " " $2 == "pub let") { sub(":", "", $3); of[$3] = $6 }; next }
+  FNR == 1 {
+    split("ONE TWO SWAP SHIFT NEGATE NOT", names); for (k in names) of[names[k]] = (k - 1) * 2 ^ 24
+    split("I32 I64 F32 F64 V128", types); for (k in types) of[types[k]] = (128 - k) * 2 ^ 16
+  }
+  /^    0x[0-9A-F]+, # / {
+    sum = 0
+    for (k = 3; k <= NF; k++) {
+      if ($k !~ /^[0-9]+$/ && !($k in of)) { print "qbe-ops.sh: no operation " $k > "/dev/stderr"; exit 1 }
+      sum += $k ~ /^[0-9]+$/ ? $k : of[$k]
+    }
+    sub(/0x[0-9A-F]+/, sprintf("0x%07X", sum))
+  }
+  { print }
+' "$root/selfhost/src/qbe/ops.hd" "$rows" > "$work/rows.hd"
+cp "$work/rows.hd" "$rows"

@@ -8,7 +8,7 @@
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*P]" (param i32 i32)))
+  (import "fixture" "push_in_room[*P]" (func $"push_in_room[*P]" (param i32 i32)))
   (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
@@ -224,7 +224,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 940 ;; &"b"
+      i32.const 892 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $at
@@ -548,7 +548,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 941 ;; &"f"
+      i32.const 893 ;; &"f"
       i32.const 1
       local.set $ctx
       local.set $t0
@@ -640,7 +640,7 @@
       local.get $t4
       local.get $change.1
       i32.store $heap offset=8
-      i32.const 942 ;; &"a"
+      i32.const 894 ;; &"a"
       i32.const 1
       local.set $change.1
       local.set $change.0
@@ -672,7 +672,7 @@
       local.set $t3
       local.get $t4
       local.get $change.1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[*P]"
+      call $"push_in_room[*P]"
       i32.const 0
       local.set $change.1
       local.get $t4
@@ -912,7 +912,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 943 ;; &"e"
+      i32.const 895 ;; &"e"
       i32.const 1
       local.set $change.1
       local.set $h

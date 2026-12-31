@@ -14,6 +14,8 @@ use pkg.hash.stable.ZERO
 use pkg.opt.cleanup.{Cleaner, Cleanup}
 use pkg.opt.clone_copy
 use pkg.opt.fact_specialize
+use pkg.opt.list_literal
+use pkg.opt.list_literal.Builders
 use pkg.opt.fact_specialize.Facts
 use pkg.opt.pipeline.{F_RELEASE_PROOFS, pipeline}
 use pkg.opt.prove.cx.{Cx, Plain}
@@ -33,6 +35,9 @@ pub struct Stage[S]:
     pub facts: Facts[S]
     ## `Clone.clone`, whose builtin call on a `Copy` type is a read.
     pub clone: u32
+    ## What a list literal is made by, and the type of a list of facts.
+    pub literals: Builders
+    pub fact_list: u32?
 
 ## What [`Stage.before_inline`] did, which the later steps read.
 pub struct Before:
@@ -70,6 +75,7 @@ impl[S < Sources] Stage[S]:
         if gates.runs_on(CLONE_COPY_WALK, if walked: H_WALK_COPIED else: 0):
             again := clone_copy.run(b, self.clone)
             clone_read = clone_read || again
+        list_literal.run(&*pool, b, &self.literals, self.fact_list)
         .Ok(Before { hash: found, copied: copied || walked, decided: found != hash, clone_read })
 
     ## Folds what the inliner decided and cleans the final instance; `hash`

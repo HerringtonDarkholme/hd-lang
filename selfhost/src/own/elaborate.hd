@@ -55,6 +55,7 @@ use pkg.own.scopes.{Span, place}
 use pkg.own.shape.{consumers, tracked}
 use pkg.own.starts
 use pkg.own.storage.declarations
+use pkg.tir.captures.captured
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -938,11 +939,10 @@ fn frame_drops(
     exit: &List[ExitSet],
     spans: &mut List[Span],
 ) -> Result[List[(u32, u32)], string]:
-    let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
-    for l in &b.cap_local:
-        captured[usize(*l)] = true
+    subs := cold.sub_bodies(b, cx)
+    captures := if subs.is_empty(): Set::new() else: captured(b)
     let mut out: List[(u32, u32)] = []
-    for s in &cold.sub_bodies(b, cx):
+    for s in &subs:
         root := b.sub_root[usize(*s)]
         e.syn = b.syn.get(usize(root)).unwrap_or(NONE)
         # A frame holds a count of every parameter.
@@ -950,7 +950,10 @@ fn frame_drops(
         first := word(b.len())
         for (w, count) in &exit[usize(*s)]:
             l := local_of(w)
-            if count == NONE && (b.local_flags[l] & L_PARAM != 0 || captured[l]):
+            # What the body makes itself, and one of its closures captures, is not
+            # there yet.
+            held := b.local_flags[l] & L_PARAM != 0 || captures.contains(&(*s, word(l)))
+            if count == NONE && held:
                 e.release(b, w, R_CANCELLED, false)?
         if !e.out.is_empty():
             rows := e.take_out()

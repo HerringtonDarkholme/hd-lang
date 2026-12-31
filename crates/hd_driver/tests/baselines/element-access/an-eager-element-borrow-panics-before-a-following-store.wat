@@ -282,7 +282,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64)
     ;; 19 |     before := inspect(&items[at])
     local.get $at
@@ -326,7 +326,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64)
     ;; 19 |     before := inspect(&items[at])
     local.get $at

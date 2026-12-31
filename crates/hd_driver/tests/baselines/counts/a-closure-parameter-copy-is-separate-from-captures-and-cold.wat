@@ -3,11 +3,11 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "release_value[(string, string)]" (func $"release_value[(string, string)]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $plain (param $captured.0 i32) (param $captured.1 i32) (result i32) (local $t0 i32)
@@ -88,22 +88,19 @@
     if
       local.get $frame
       i32.load $heap offset=24
-      local.set $env
-      local.get $frame
-      i32.load $heap offset=28
       local.set $value.0
       local.get $frame
-      i32.load $heap offset=32
+      i32.load $heap offset=28
       local.set $value.1
       local.get $frame
-      i32.load $heap offset=36
-      local.set $ctx
-      local.get $frame
-      i32.load $heap offset=40
+      i32.load $heap offset=32
       local.set $captured.0
       local.get $frame
-      i32.load $heap offset=44
+      i32.load $heap offset=36
       local.set $captured.1
+      local.get $frame
+      i32.load $heap offset=40
+      local.set $ctx
       local.get $frame
       i32.load $heap offset=8
       local.set $env
@@ -200,7 +197,7 @@
       i32.store $heap offset=12
     end
   )
-  (func $cold_capture#1.poll (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $cold_capture#1.poll (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
     local.get $t0
     call $rt:poll_check
@@ -236,77 +233,25 @@
     i32.and
     i32.store $heap offset=12
     local.get $t1
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      local.get $t2
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
       return
     end
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    return
-  )
-  (func $cold_capture#1.cancel (param $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
-    ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
-    call $rt:cancel_enter
-    local.set $t0
-    block
-      local.get $t1
-      call $rt:cancel_check
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.load $heap offset=8
-      i32.eqz
-      br_if 0
-      local.get $t1
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 16
-      i32.or
-      i32.store $heap offset=12
-      local.get $t1
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      call $cold_capture#1'1
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      local.get $t2
-      i32.eqz
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const -17
-        i32.and
-        i32.store $heap offset=12
-        local.get $t6
-        local.get $t5
-        local.get $t4
-        local.get $t3
-        call $"release_value[(string, string)]"
-      end
-    end
-    local.get $t1
     local.get $t0
-    call $rt:cancel_leave
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t5
+    local.get $t4
+    local.get $t3
+    local.get $t2
   )
   (func $cold_capture#1.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
@@ -317,15 +262,15 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=40
+      i32.load $heap offset=32
       local.get $t0
-      i32.load $heap offset=44
+      i32.load $heap offset=36
       local.set $t1
       local.get $t0
-      i32.load $heap offset=28
+      i32.load $heap offset=24
       local.set $t2
       local.get $t0
-      i32.load $heap offset=32
+      i32.load $heap offset=28
       local.set $t1
       call $rt:release_ref
       i32.const 0
@@ -340,41 +285,86 @@
       local.set $t1
     end
     local.get $t0
-    i32.load $heap offset=36
+    i32.load $heap offset=40
     call $rt:release_ref
   )
-  (func $cold_capture#1'2 (param $t2 i32) (param $t1 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
+  (func $cold_capture#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+    ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
+    call $rt:cancel_enter
+    local.set $t0
+    local.get $t1
+    call $rt:cancel_check
+    if
+      local.get $t1
+      i32.load $heap offset=8
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 16
+        i32.or
+        i32.store $heap offset=12
+        local.get $t1
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        call $cold_capture#1'1
+        local.set $t2
+        local.set $t3
+        local.set $t4
+        local.set $t5
+        local.set $t6
+        local.get $t2
+        i32.eqz
+        if
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const -17
+          i32.and
+          i32.store $heap offset=12
+          local.get $t6
+          local.get $t5
+          local.get $t4
+          local.get $t3
+          call $"release_value[(string, string)]"
+        end
+      end
+    end
+    local.get $t1
+    local.get $t0
+    call $rt:cancel_leave
+  )
+  (func $cold_capture#1'2 (param $t3 i32) (param $t1 i32) (param $t4 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
     call $rt:frame
     local.tee $t0
     local.get $t1
     call $retain
     local.get $t2
+    call $retain
+    local.get $t2
+    i32.store $heap offset=40
+    local.get $t3
+    i32.load $heap offset=4
+    local.tee $t2
+    local.get $t3
+    i32.load $heap offset=8
+    local.set $t3
+    call $retain
+    local.get $t0
+    local.get $t1
     i32.store $heap offset=24
     local.get $t0
-    local.get $t1
+    local.get $t4
     i32.store $heap offset=28
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=32
     local.get $t0
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=36
-    local.get $t4
-    call $retain
-    local.get $t2
-    i32.load $heap offset=4
-    local.tee $t1
-    local.get $t2
-    i32.load $heap offset=8
-    local.set $t2
-    call $retain
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=40
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=44
     local.get $t0
   )
 )

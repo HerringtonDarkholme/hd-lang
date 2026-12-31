@@ -32,7 +32,7 @@ give it. `hd_host::EngineConfig` holds these settings.
 - **Input.** The engine checks a Wasm file, and its stage makes a linked program
   of it (`selfhost/src/low/program.hd`): tables whose rows have a fixed width,
   then the code. The translation to QBE's input and the engine read the same
-  tables, and a `.cwasm` keeps them without the code.
+  tables, and a `.native` image keeps them without the code.
 - **Parallel compilation.** Single-program CLI runs and a package's
   single test-module compile use the `--jobs` budget. Conformance and
   fixture pools compile serially within each module, since their callers

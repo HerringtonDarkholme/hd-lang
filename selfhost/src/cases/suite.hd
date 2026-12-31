@@ -16,10 +16,11 @@ pub trait Suite:
     fn write!(&mut self, path: string, text: string) -> Result[void, string]
     fn remove!(&mut self, path: string) -> Result[void, string]
     fn built!(&mut self, goal: Goal, build: Build, program: Program) -> Result[Built, string]
-    ## The code of a `Goal.Emit` build that has a module, with that of the
-    ## functions `asked`.
+    ## The code of a `Goal.Emit` or `Goal.Wasm` build that has a module, with that
+    ## of the functions `asked`. Only `Goal.Wasm` has their text.
     fn module!(
         &mut self,
+        goal: Goal,
         build: Build,
         program: Program,
         asked: List[Asked],

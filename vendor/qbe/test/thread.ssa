@@ -1,0 +1,111 @@
+# conditions that a jump joins, their opposites, and bytes known to be 0 or 1
+
+# a && b, whose value goes through a variable
+export
+function w $both(w %a, w %b) {
+@start
+	%c =w cnew %a, 0
+	jnz %c, @right, @no
+@right
+	%t =w cugtw %b, 7
+	jmp @join
+@no
+	%t =w copy 0
+@join
+	jnz %t, @yes, @not
+@yes
+	ret 10
+@not
+	ret 20
+}
+
+# the opposite of each kind of comparison, and twice
+export
+function w $not(l %x, l %y, d %d, d %e) {
+@start
+	%a =w csltl %x, %y
+	%a1 =w xor %a, 1
+	%b =w ceql %x, %y
+	%b1 =w ceqw %b, 0
+	%c =w cltd %d, %e
+	%c1 =w xor %c, 1
+	%e0 =w ceqd %d, %e
+	%e1 =w xor %e0, 1
+	%f =w cod %d, %e
+	%f1 =w xor %f, 1
+	%f2 =w xor %f1, 1
+	%r =w shl %a1, 1
+	%r =w or %r, %b1
+	%r =w shl %r, 1
+	%r =w or %r, %c1
+	%r =w shl %r, 1
+	%r =w or %r, %e1
+	%r =w shl %r, 1
+	%r =w or %r, %f1
+	%r =w shl %r, 1
+	%r =w or %r, %f2
+	ret %r
+}
+
+# a jump on the opposite of a comparison of floats, which no number fails
+export
+function w $less(d %d, d %e) {
+@start
+	%c =w cltd %d, %e
+	%n =w ceqw %c, 0
+	jnz %n, @no, @yes
+@yes
+	ret 1
+@no
+	ret 0
+}
+
+# 1 and 0 for a condition that may be another number, and for its opposite
+export
+function w $truth(w %x, l %p) {
+@start
+	jnz %x, @a, @b
+@a
+	%t =w copy 1
+	jmp @c
+@b
+	%t =w copy 0
+@c
+	jnz %x, @d, @e
+@d
+	%u =w copy 0
+	jmp @f
+@e
+	%u =w copy 1
+@f
+	%v =w loadub %p, 1
+	jnz %v, @g, @h
+@g
+	%w =w copy 1
+	jmp @i
+@h
+	%w =w copy 0
+@i
+	%r =w mul %t, 100
+	%s =w mul %u, 10
+	%r =w add %r, %s
+	%r =w add %r, %w
+	ret %r
+}
+
+# >>> driver
+# #include <math.h>
+# extern int both(int, int), not(long, long, double, double);
+# extern int less(double, double), truth(int, char *);
+# int main() {
+# 	char b[2] = {0, 1};
+# 	if (both(0, 9) != 20 || both(5, 9) != 10 || both(5, 7) != 20) return 1;
+# 	if (not(1, 2, 1, 2) != 025) return 2;
+# 	if (not(2, 2, 2, 2) != 051) return 3;
+# 	if (not(3, 2, 2, 1) != 075) return 4;
+# 	if (not(3, 2, NAN, 1) != 076) return 5;
+# 	if (less(1, 2) != 1 || less(2, 1) != 0 || less(NAN, 1) != 0) return 6;
+# 	if (truth(0, b) != 10 || truth(256, b+1) != 101) return 7;
+# 	return 0;
+# }
+# <<<

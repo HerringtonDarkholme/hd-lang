@@ -8,7 +8,6 @@
 use pkg.emit.code.HEAP
 use pkg.emit.count.count_address
 use pkg.emit.emitter.Em
-use pkg.emit.layout.Cx
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own.{again, because, operation_reason}

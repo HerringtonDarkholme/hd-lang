@@ -106,12 +106,12 @@ pub fn truncate(f: &mut Func, to: u8, signed: bool) -> void:
     f.il.label(wrong)
     no_integer(f, a)
     f.il.label(fine)
-    far := f.one(I64, if narrow: ops.STOUIS else: ops.DTOUIS, a.arg)
+    value := f.temporary()
+    f.il.one(value, I64, if narrow: ops.STOUIS else: ops.DTOUIS, a.arg)
     f.il.jump(end)
     f.il.label(fast)
+    f.il.one(value, I64, ops.COPY, x)
     f.il.label(end)
-    value := f.temporary()
-    f.il.phi(value, I64, (fine, far), (fast, x))
     f.push(to, .Tmp(value))
 
 # Stops for the float `a`, which has no integer: it is too large, or no number.

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]" (param i32 i32)))
+  (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[i32]" (func $"impl[T] Drop for List[T].drop[i32]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
@@ -73,12 +73,12 @@
       i32.store $heap offset=8
       local.get $t4
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $big
       local.get $t4
       i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $big
       local.get $t4
@@ -139,7 +139,7 @@
       i32.store $heap offset=8
       local.get $t5
       i32.const 3
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $big
       local.get $t5
@@ -432,7 +432,7 @@
       call $write_unsigned_sized
       local.get $t17
       local.get $t3
-      i32.const 608 ;; &" "
+      i32.const 556 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2
@@ -482,7 +482,7 @@
       call $write_unsigned_sized
       local.get $t17
       local.get $t4
-      i32.const 608 ;; &" "
+      i32.const 556 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2

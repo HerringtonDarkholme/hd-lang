@@ -20,16 +20,13 @@
     local.get $t1
     i64.extend_i32_u
     call $rt:leb_put
-    local.set $t0
-    local.get $t0
   )
   (func $rt:dec (param $t0 i32) (result i32 i32) (local $t1 i64)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
     local.set $t0
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     i64.const 1114111
     i64.gt_u
     local.get $t1

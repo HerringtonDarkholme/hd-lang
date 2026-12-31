@@ -8,14 +8,14 @@
 ## (`pkg.mono.unit_facts`), and each declaration that these name, by its
 ## fingerprint, with the place and the value of a binding. So adding or
 ## changing a declaration that no unit reaches emits none again, and another
-## value of a constant emits the units that name it alone; another engine, which
-## has wide arithmetic or not, those that multiply by it. The other instances
-## whose rows the emission read are its reads, each with its content then.
+## value of a constant emits the units that name it alone. The other instances
+## whose rows the emission read are its reads, each with its content then. The
+## native engine's units hold other code than another's (`pkg.emit.direct`), as
+## rustc's objects do for each target, so the two share none.
 ##
 ## Cost: one hash for each distinct declaration, type, call target, body and
 ## instance that a unit's key or a read names, over the direct parts of each:
 ## a type's digest holds its parts' digests, not a list of all it reaches.
-use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.mono.file.{Named, ProgramFile}
 use pkg.mono.keys.{Canons, canons}
@@ -52,10 +52,6 @@ pub struct Keys:
     # The place and the value of each binding among them
     # (`pkg.mono.unit_facts.UnitFacts.bindings`).
     places: List[Hash128?]
-    # Whether the engine has wide arithmetic, and the instances found so far
-    # whose code is another then.
-    wide: bool
-    widening: Set[u32] = Set::new()
     bodies: *List[BodyFacts]
     # Each instance's body, by row, or `NONE`; and the row of each instance
     # that the link has.
@@ -64,9 +60,8 @@ pub struct Keys:
     canons: Canons
     defs: Map[u32, Hash128] = {}
     types: Map[u32, Hash128] = {}
-    # The digest of each call target, and whether wide arithmetic makes its code
-    # another.
-    targets: List[(Hash128, bool)?]
+    # The digest of each call target.
+    targets: List[Hash128?]
     body_hashes: List[Hash128?]
     contents: List[Content]
     ## The hashes made, for the counted test.
@@ -80,15 +75,15 @@ enum Content:
 
 ## The keys of a link of the instances `rows` of `file`, whose bodies are
 ## `bodies`, by `body_of`: one for each row of the file, or `NONE`. `run` is
-## what the compiler says of its settings, `wide` whether the engine has wide
-## arithmetic, `decls` the fingerprints of the program's declarations, and
+## what the compiler says of its settings, `native` whether the units are the
+## native engine's, `decls` the fingerprints of the program's declarations, and
 ## `named` the paths that the bodies name.
 pub fn keys(
     pool: *mut Pool,
     paths: *mut Paths,
     file: *mut ProgramFile,
     run: Hash128,
-    wide: bool,
+    native: bool,
     decls: Map[Hash128, Hash128],
     named: &List[Hash128],
     bodies: *List[BodyFacts],
@@ -100,8 +95,9 @@ pub fn keys(
     for row in rows:
         at[file.key_of(*row)] = *row
     places := file.places()
-    let mut h = stable("emit-unit-link-v6")
+    let mut h = stable("emit-unit-link-v7")
     h.hash(run)
+    h.u8(if native: 1 else: 0)
     h.hash(file.program_hash())
     Keys {
         pool,
@@ -111,7 +107,6 @@ pub fn keys(
         places: [for path in named => places.get(path).copied()],
         named: [for path in named => decls.get(path).copied().unwrap_or(ZERO)],
         decls,
-        wide,
         body_hashes: List::filled(bodies.len(), .None),
         bodies,
         targets: List::filled(file.target_count(), .None),
@@ -203,9 +198,8 @@ impl Keys:
 
     # What a caller's code reads of call target `row` that the instance's
     # digest does not hold: the declarations of its item, its arguments, its
-    # result and its receiver, whose layouts it reads. And whether wide
-    # arithmetic makes the code there another.
-    fn target(&mut self, row: u32) -> (Hash128, bool)?:
+    # result and its receiver, whose layouts it reads.
+    fn target(&mut self, row: u32) -> Hash128?:
         match self.targets[usize(row)]:
             .Some(known) => return .Some(known)
             .None => pass
@@ -217,7 +211,7 @@ impl Keys:
         self.list(&mut h, to.args)
         h.hash(self.ty(to.ret))
         h.hash(self.ty(to.receiver))
-        made := (h.finish(), to.widens)
+        made := h.finish()
         self.targets[usize(row)] = .Some(made)
         .Some(made)
 
@@ -271,10 +265,7 @@ impl Keys:
             h.hash(self.ty(*t))
         # In the order of its instructions, which the digest holds.
         for to in &of.targets:
-            let (digest, widens) = self.target(*to)?
-            h.hash(digest)
-            if widens:
-                _ := self.widening.insert(row)
+            h.hash(self.target(*to)?)
         .Some(h.finish())
 
     # The content of the instance keyed `key`; for a key that the link has no
@@ -308,8 +299,6 @@ impl Keys:
                 match self.places[usize(*name)]:
                     .Some(place) => h.hash(place)
                     .None => pass
-        if self.widening.contains(&row):
-            h.u8(if self.wide: 1 else: 0)
         .Some(h.finish())
 
     ## The key of the unit of the count shim keyed `shim`, of type `t`. The
@@ -351,21 +340,19 @@ tests:
     # The keys of `chain(n)`, whose functions run two bodies in turn, the
     # second of which names `app/main/helper`. `edits` are the declarations
     # whose fingerprints are not their first ones.
-    # With `widening`, that function multiplies by wide arithmetic, which the
-    # engine has where `wide` says so.
+    # They are the native engine's where `native` says so.
     fn of_chain(
         n: usize,
         edits: &List[string],
         run: u64,
         bodies: List[Hash128?],
-        widening: usize? = .None,
-        wide: bool = false,
+        native: bool = false,
         decided: fn(*mut Paths) -> Whole = fn(_p): Whole {},
         entry: Entry = .Fixture([key(0)]),
     ) -> Keys:
         let (pool, paths) = (box(new_pool()), box(Paths::new()))
         found := decided(paths)
-        file := box(chain(n, pool, paths, widening, found, entry))
+        file := box(chain(n, pool, paths, found, entry))
         let mut decls: Map[Hash128, Hash128] = {}
         let mut names = paths
         let mut fresh: u64 = 1000
@@ -387,7 +374,7 @@ tests:
         }]
         body_of := [for k in 0..n => if k + 1 == n: NONE else: u32(k % 2)]
         rows := [for k in 0..n => u32(k)]
-        keys(pool, paths, file, hash(run), wide, decls, &named, box(facts), &rows, body_of)
+        keys(pool, paths, file, hash(run), native, decls, &named, box(facts), &rows, body_of)
 
     fn plain(edits: &List[string]) -> List[Hash128?]:
         let mut of = of_chain(6, edits, 1, [.Some(hash(1)), .Some(hash(2))])
@@ -471,19 +458,15 @@ tests:
             [for row in 0u32..6 => of.unit(row)]
         assert_equal(changed(&tests_of([[key(0)]]), &tests_of([[key(0)], [key(4), key(5)]])), [0])
 
-    it("another engine changes the key of what multiplies by wide arithmetic alone"):
+    it("the native engine's units are its own, and what they read is the same"):
         let bodies: List[Hash128?] = [.Some(hash(1)), .Some(hash(2))]
-        let cases: List[usize?] = [.None, .Some(2), .Some(5)]
-        for widening in cases:
-            let mut narrow = of_chain(6, &[], 1, bodies.clone(), widening=widening)
-            let mut wide = of_chain(6, &[], 1, bodies.clone(), widening=widening, wide=true)
-            before := [for row in 0u32..6 => narrow.unit(row)]
-            assert(before.all(fn(k): k.is_some()))
-            differ := changed(&before, &[for row in 0u32..6 => wide.unit(row)])
-            assert_equal(differ, [for k in widening => k])
-            # What a unit that calls it read of it is the same.
-            for row in 0u32..6:
-                assert(wide.fresh(&key(u64(row)), narrow.content(row).unwrap()))
+        let mut other = of_chain(6, &[], 1, bodies.clone())
+        let mut native = of_chain(6, &[], 1, bodies, native=true)
+        before := [for row in 0u32..6 => other.unit(row)]
+        assert(before.all(fn(k): k.is_some()))
+        assert_equal(changed(&before, &[for row in 0u32..6 => native.unit(row)]).len(), 6)
+        for row in 0u32..6:
+            assert(native.fresh(&key(u64(row)), other.content(row).unwrap()))
 
     it("a body with no stored form leaves its functions without a key"):
         let mut of = of_chain(6, &[], 1, [.Some(hash(1)), .None])

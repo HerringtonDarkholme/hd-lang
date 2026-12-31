@@ -87,21 +87,23 @@ fn rest_collect(a: string, b: string, c: string) -> (string, List[string]...):
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
 >   local $2 c: string [param read]
->   local $3 $ref: List[string] [read assigned captured captured-assigned]
->   local $9 capacity: usize [read]
->   local $10 capacity: usize [read]
->   local $15 block: usize [:= read assigned]
->   %0 = Retain %93 Entry local $0 #0 : ()
->   %1 = Retain %93 Entry local $1 #0 : ()
->   %2 = Retain %93 Entry local $2 #0 : ()
+>   local $3 $ref: List[string] [read assigned mutated]
+>   local $7 index: usize [read]
+>   local $11 index: usize [read]
+>   local $13 capacity: usize [read]
+>   local $14 capacity: usize [read]
+>   local $19 block: usize [:= read assigned]
+>   %0 = Retain %110 Entry local $0 #0 : ()
+>   %1 = Retain %110 Entry local $1 #0 : ()
+>   %2 = Retain %110 Entry local $2 #0 : ()
     (a, b, c)
 >   %3 = Read move [$0] : string
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = Block - : ()
 >   %6 = Block - : ()
->   %7 = Store [$9] 2:usize : ()
->   %8 = Read copy [$9] : usize
->   %9 = Store [$10] %8 : ()
+>   %7 = Store [$13] 2:usize : ()
+>   %8 = Read copy [$13] : usize
+>   %9 = Store [$14] %8 : ()
 >   %10 = Block - : ()
 >   %12 = Block - : ()
 >   %13 = Block - : ()
@@ -132,59 +134,75 @@ fn rest_collect(a: string, b: string, c: string) -> (string, List[string]...):
 >   %41 = Block - : ()
 >   %42 = Coerce 24:usize [Identity -] : usize
 >   %43 = Call std/rt.alloc/alloc[] (%42) : usize
->   %44 = Store [$15] %43 : ()
->   %45 = Read copy [$15] : usize
+>   %44 = Store [$19] %43 : ()
+>   %45 = Read copy [$19] : usize
 >   %46 = Call std/rt.memory/store_u32[] (%45, 1:u32) : ()
->   %47 = Read copy [$15] : usize
+>   %47 = Read copy [$19] : usize
 >   %48 = Prim Add wraps [%47 4:usize] : usize
 >   %49 = Call std/rt.memory/store_u32[] (%48, 0:u32) : ()
->   %50 = Read copy [$15] : usize
+>   %50 = Read copy [$19] : usize
 >   %51 = Prim Add wraps [%50 8:usize] : usize
->   %52 = Break L2 %51 : never
+>   %52 = Break L4 %51 : never
 >   %53 = Block - : usize
 >   %54 = Scope %53 [] : usize
 >   %55 = NewStruct [%54] : Ptr[string]
->   %56 = Read copy [$10] : usize
+>   %56 = Read copy [$14] : usize
 >   %57 = NewStruct [%55 %56] : Buffer[string]
->   %58 = Break L3 %57 : never
+>   %58 = Break L5 %57 : never
 >   %59 = Block - : Buffer[string]
 >   %60 = Scope %59 [] : Buffer[string]
 >   %61 = NewStruct [%60 0:usize] : List[string]
->   %62 = Break L4 %61 : never
+>   %62 = Break L6 %61 : never
 >   %63 = Block - : List[string]
 >   %64 = Scope %63 [] : List[string]
->   %65 = Break L5 %64 : never
+>   %65 = Break L7 %64 : never
 >   %66 = Block - : List[string]
 >   %67 = Scope %66 [] : List[string]
->   %68 = Box #3 #0 : ()
->   %69 = Store [$3] %67 : ()
->   %70 = Ref mut local frame [$3] : &mut List[string]
->   %71 = Read borrow [%70] : &mut List[string]
->   %72 = Coerce %71 [Identity -] : &mut List[string]
->   %73 = Read move [$1] : string
->   %74 = Intrinsic Empty [] : ()
->   %75 = Call std/collections.list/impl[T] List[T].push[string] (%72, %73) : ()
->   %76 = Break L1 - : never
->   %77 = Block - : ()
->   %78 = Scope %77 [] : ()
->   %79 = LoanEnd [%70] : ()
->   %80 = Ref mut local frame [$3] : &mut List[string]
->   %81 = Read borrow [%80] : &mut List[string]
->   %82 = Coerce %81 [Identity -] : &mut List[string]
->   %83 = Read move [$2] : string
->   %84 = Intrinsic Empty [] : ()
->   %85 = Call std/collections.list/impl[T] List[T].push[string] (%82, %83) : ()
->   %86 = Break L0 - : never
->   %87 = Block - : ()
->   %88 = Scope %87 [] : ()
->   %89 = LoanEnd [%80] : ()
->   %90 = Read move [$3] : List[string]
->   %91 = Intrinsic Empty [] : ()
->   %92 = NewTuple %90 [%3] : (string, List[string]...)
->   %93 = Block %92 : (string, List[string]...)
+>   %68 = Store [$3] %67 : ()
+>   %69 = Block - : ()
+>   %70 = Read copy [$3 .len] : usize
+>   %71 = Store [$11] %70 : ()
+>   %72 = Read copy [$3 .buffer .ptr] : Ptr[string]
+>   %73 = Read copy [$11] : usize
+>   %74 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%72, %73) : Ptr[string]
+>   %75 = Break L2 %74 : never
+>   %76 = Block - : Ptr[string]
+>   %77 = Scope %76 [] : Ptr[string]
+>   %78 = Read move [$1] : string
+>   %79 = Intrinsic Empty [] : ()
+>   %80 = Store [ptr %77] %78 : ()
+>   %81 = Release %80 Operation #3 : ()
+>   %82 = Read copy [$3 .len] : usize
+>   %83 = Prim Add wraps [%82 1:usize] : usize
+>   %84 = Store [$3 .len] %83 : ()
+>   %85 = Break L3 - : never
+>   %86 = Block - : ()
+>   %87 = Scope %86 [] : ()
+>   %88 = Block - : ()
+>   %89 = Read copy [$3 .len] : usize
+>   %90 = Store [$7] %89 : ()
+>   %91 = Read copy [$3 .buffer .ptr] : Ptr[string]
+>   %92 = Read copy [$7] : usize
+>   %93 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%91, %92) : Ptr[string]
+>   %94 = Break L0 %93 : never
+>   %95 = Block - : Ptr[string]
+>   %96 = Scope %95 [] : Ptr[string]
+>   %97 = Read move [$2] : string
+>   %98 = Intrinsic Empty [] : ()
+>   %99 = Store [ptr %96] %97 : ()
+>   %100 = Release %99 Operation #3 : ()
+>   %101 = Read copy [$3 .len] : usize
+>   %102 = Prim Add wraps [%101 1:usize] : usize
+>   %103 = Store [$3 .len] %102 : ()
+>   %104 = Break L1 - : never
+>   %105 = Block - : ()
+>   %106 = Scope %105 [] : ()
+>   %107 = Read move [$3] : List[string]
+>   %108 = Intrinsic Empty [] : ()
+>   %109 = NewTuple %107 [%3] : (string, List[string]...)
+>   %110 = Block %109 : (string, List[string]...)
 >   exit sub 0 drops [$0 $1 $2]
->   storage sub 0: $3 slot
->   summary kept [$0 $1 $2] writes
+>   summary kept [$0 $1 $2]
 
 fn rest_spread(a: string, xs: List[string]) -> (string, List[string]...):
 > app/main/rest_spread

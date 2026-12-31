@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
@@ -12,15 +12,14 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[i32]" (func $"impl[T] Buffer[T].capacity[i32]" (param i32) (result i32)))
-  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $alias_push (local $t3 i32) (local $t1 i32) (local $b i32) (local $a i32) (local $t2 i32) (local $t0 i32) (local $t4 i32) (local $self i32) (local $c i32) (local $size i32) (local $t6 i32) (local $t5 i32)
     ;; 5 |     a := box([+1, 2])
     global.get $stack
@@ -60,12 +59,12 @@
       i32.store $heap offset=8
       local.get $t2
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $a
       local.get $t2
       i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $a
       local.get $t2
@@ -272,10 +271,20 @@
                   i32.le_u
                   if
                     local.get $self
-                    local.get $size
+                    i32.const 4
+                    i32.sub
+                    i32.load $heap
+                    i32.const 4128768
+                    i32.and
+                    if
+                      call $rt:panic'4
+                      unreachable
+                    end
+                    local.get $self
                     i32.const 1
-                    call $collection_capacity_sum
-                    call $"impl[T] List[T].reserve_for[i32]"
+                    call_indirect $table0 (param i32)
+                    i32.const 0
+                    local.set $t5
                   end
                   local.get $self
                   local.get $size
@@ -290,7 +299,7 @@
                   i32.const -2
                   i32.gt_u
                   if
-                    call $rt:panic'4
+                    call $rt:panic'5
                     unreachable
                   end
                   local.get $size
@@ -303,7 +312,7 @@
                   i32.const 4128768
                   i32.and
                   if
-                    call $rt:panic'5
+                    call $rt:panic'4
                     unreachable
                   end
                   local.set $c

@@ -729,6 +729,166 @@ phi_append(Phi *p, Blk *bp, Ref arg)
 	p->narg++;
 }
 
+/* what is known of temporaries at a place of a walk over blocks */
+typedef struct {
+	uint *gen;  /* con is of this walk if it is cur */
+	uint *set;  /* set by this walk if it is cur */
+	uint cur;
+	Con *con;
+} Known;
+
+static int
+knownref(Fn *fn, Known *k, Ref r, Con *c)
+{
+	if (rtype(r) == RCon && fn->con[r.val].type == CBits) {
+		*c = fn->con[r.val];
+		return 1;
+	}
+	if (rtype(r) != RTmp || k->gen[r.val] != k->cur)
+		return 0;
+	*c = k->con[r.val];
+	return 1;
+}
+
+static void
+knownins(Fn *fn, Known *k, Ins *i)
+{
+	Con c0, c1, c;
+
+	if (rtype(i->to) != RTmp)
+		return;
+	k->gen[i->to.val] = 0;
+	k->set[i->to.val] = k->cur;
+	if (!is_pure_int_op(i) || !knownref(fn, k, i->arg[0], &c0))
+		return;
+	c1 = (Con){.type = CBits};
+	if (!req(i->arg[1], R) && !knownref(fn, k, i->arg[1], &c1))
+		return;
+	c = c0;
+	if (i->op != Ocopy)
+	if (foldint(&c, i->op, KWIDE(i->cls), &c0, &c1) || c.type != CBits)
+		return;
+	k->gen[i->to.val] = k->cur;
+	k->con[i->to.val] = c;
+}
+
+/* does ifconvert() take b for one side of an if */
+static int
+isarm(Blk *b)
+{
+	Ins *i;
+	uint n;
+
+	n = 0;
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (is_pure_int_op(i))
+			n += i->op != Ocopy;
+		else if (i->op != Onop && i->op != Odbgloc)
+			return 0;
+	return b->npred == 1 && n <= 3;
+}
+
+/* A block that tests what the blocks before it have set, as the value of
+ * `a && b` or the tag of a result, goes to the end of each that knows the
+ * answer, which then jumps to where the test does.  If the block does
+ * nothing but test, it goes to all of them, but for the two arms of an if
+ * that ifconvert() can do without if they still meet here.  LLVM's
+ * JumpThreading does this to SSA form, where values need new phis.  Here
+ * ssa() has yet to run, so a copy of an instruction only sets its variable
+ * once more.  It leaves alone what has phis already.
+ *
+ * A block that only returns goes to the end of each that jumps to it, so
+ * that a way through the function which needs no frame ends without one, as
+ * in LLVM's TailDuplicator.
+ *
+ * A loop's first block stays: an entry past it would be a second one.  The
+ * successors of a block are done before it, so what was threaded is not
+ * looked at again.
+ *
+ * cost: a block that ends in a jump is read once, and a test of at most
+ * MaxThread instructions once for each block before it.
+ *
+ * requires rpo pred use, before ssa; breaks them */
+int
+threadvars(Fn *fn)
+{
+	enum { MaxThread = 24, MaxWork = 8 };
+	Known k;
+	Blk *b, *p;
+	Ins *i;
+	Con c;
+	uint n, a, work;
+	int known, changed, own, ret;
+	Ref r;
+
+	changed = 0;
+	k.gen = 0;
+	k.cur = 0;
+	for (n=fn->nblk; n-->1;) {
+		b = fn->rpo[n];
+		ret = isret(b->jmp.type);
+		if (!ret && (b->jmp.type != Jjnz || b->s1 == b->s2
+		|| b->s1->phi || b->s2->phi))
+			continue;
+		if (b->phi || b->nins > MaxThread)
+			continue;
+		for (a=0; a<b->npred; a++)
+			if (b->pred[a]->id >= b->id)
+				break;
+		if (a < b->npred)
+			continue;
+		work = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (rtype(i->to) == RTmp && fn->tmp[i->to.val].phi)
+				break;
+			else if (i->op == Onop || i->op == Odbgloc || i->op == Ocopy)
+				continue;
+			else if (++work > MaxWork
+			|| !(is_pure_int_op(i) || (ret && i->op == Oretval)))
+				break;
+		if (i < &b->ins[b->nins])
+			continue;
+		if (!k.gen) {
+			k.gen = alloc(fn->ntmp * sizeof k.gen[0]);
+			k.set = alloc(fn->ntmp * sizeof k.set[0]);
+			k.con = alloc(fn->ntmp * sizeof k.con[0]);
+		}
+		for (a=0; a<b->npred; a++) {
+			p = b->pred[a];
+			if (p->jmp.type != Jjmp)
+				continue;
+			k.cur++;
+			for (i=p->ins; i<&p->ins[p->nins]; i++)
+				knownins(fn, &k, i);
+			own = work == 0;
+			if (own && !ret && b->npred == 2 && isarm(p)) {
+				r = b->jmp.arg;
+				for (i=&b->ins[b->nins]; i-->b->ins;)
+					if (i->op == Ocopy && req(i->to, r))
+						r = i->arg[0];
+				own = rtype(r) == RTmp && k.set[r.val] == k.cur;
+			}
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				knownins(fn, &k, i);
+			known = !ret && knownref(fn, &k, b->jmp.arg, &c);
+			if (!known && !ret && !own)
+				continue;
+			addbins(&p->ins, &p->nins, b);
+			if (known) {
+				p->s1 = (uint32_t)c.bits.i ? b->s1 : b->s2;
+			} else {
+				p->jmp = b->jmp;
+				p->s1 = b->s1;
+				p->s2 = b->s2;
+			}
+			if (b->weight > 0 && p->weight > 0)
+				b->weight = p->weight < b->weight ? b->weight - p->weight : 0;
+			changed = 1;
+		}
+	}
+	return changed;
+}
+
 static int
 dom_by_single_pred_succ(Blk *b, Blk *x)
 {

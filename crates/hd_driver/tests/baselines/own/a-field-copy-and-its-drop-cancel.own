@@ -10,10 +10,10 @@ app/main/both
   %6 = Read move [$0 .right] : string
   %7 = Intrinsic Empty [] : ()
   %8 = Ref mut local frame [$1] : &mut List[string]
-  %9 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%8, %4) : ()
+  %9 = Call std/collections.list/push_in_room[string] (%8, %4) : ()
   %10 = LoanEnd [%8] : ()
   %11 = Ref mut local frame [$1] : &mut List[string]
-  %12 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%11, %6) : ()
+  %12 = Call std/collections.list/push_in_room[string] (%11, %6) : ()
   %13 = LoanEnd [%11] : ()
   %14 = Read move [$1] : List[string]
   %15 = Intrinsic Empty [] : ()

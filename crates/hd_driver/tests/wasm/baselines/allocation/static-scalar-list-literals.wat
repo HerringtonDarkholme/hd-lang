@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[f64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[f64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[f64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]" (param i32 f64)))
+  (import "fixture" "push_in_room[f64]" (func $"push_in_room[f64]" (param i32 f64)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[f64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[f64, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[f64]]" (func $"release_value[List[f64]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -47,17 +47,17 @@
       i32.store $heap offset=8
       local.get $t4
       f64.const 0x1.8p+0
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
+      call $"push_in_room[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
       f64.const 0x1.4p+1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
+      call $"push_in_room[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
       f64.const 0x1.cp+1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
+      call $"push_in_room[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
@@ -148,17 +148,17 @@
       i32.const 8
       i32.add
       f64.const 0x1.8p+0
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
+      call $"push_in_room[f64]"
       local.get $t0
       i32.const 8
       i32.add
       f64.const 0x1.4p+1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
+      call $"push_in_room[f64]"
       local.get $t0
       i32.const 8
       i32.add
       f64.const 0x1.cp+1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
+      call $"push_in_room[f64]"
       local.get $t0
       i32.load $heap offset=8
       local.set $t1

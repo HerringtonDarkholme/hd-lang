@@ -16,7 +16,9 @@ use std.cmp.max
 use pkg.emit.code.{F32, F64, HEAP, I32, I64, V128, vector_load, vector_store}
 use pkg.emit.op
 use pkg.emit.op.mem
-use pkg.emit.sym.{Global, Sym}
+pub use pkg.emit.passing.{Type, WIDTH, counts, lowered, wide}
+use pkg.emit.passing.{Frame, Slots, frame_of, slots}
+use pkg.emit.sym.{Global, Import, Sym}
 use pkg.emit.unit.{Func, Ins, Site}
 use pkg.link.linker.Linker
 use pkg.wasm_opt.coalesce.renumber
@@ -41,11 +43,6 @@ use pkg.wasm_opt.ins.{
     writes_local,
 }
 
-## The most parameters, and the most results, that pass as Wasm values. V8
-## refuses a type of more than 1,000 of either, and any bound up to
-## that is right.
-pub let WIDTH: usize = 64
-
 ## The most locals that a function keeps as Wasm's: V8 refuses more.
 pub let MAX_LOCALS: usize = 50_000
 
@@ -54,59 +51,8 @@ pub let MAX_LOCALS: usize = 50_000
 pub let STACK_PAGES: u32 = 128
 let EXHAUSTED: string = "stack-exhausted: the call stack ran out; check for recursion that never ends"
 
-pub type Type = (List[u8], List[u8])
-
-## Whether a signature passes through the local stack.
-pub fn wide(params: &List[u8], results: &List[u8]) -> bool:
-    counts(u32(params.len()), u32(results.len()))
-
-## The same of so many of them.
-pub fn counts(params: u32, results: u32) -> bool:
-    usize(max(params, results)) > WIDTH
-
-# Where a frame holds each value: 8 bytes apiece, or 16 for a vector.
-struct Slots:
-    classes: List[u8] = []
-    offsets: List[u32] = []
-    bytes: u64 = 0
-    align: u32 = 8
-
-fn slots(classes: &List[u8]) -> Slots:
-    let mut out = Slots { classes: classes.clone() }
-    for v in classes:
-        let size: u32 = if *v == V128: 16 else: 8
-        out.align = max(out.align, size)
-        out.bytes = round_up(out.bytes, size)
-        # Only a frame that fits, of far less than 4 GiB, reads its offsets.
-        out.offsets.push(u32(out.bytes & 0xFFFF_FFFF))
-        out.bytes += u64(size)
-    out.bytes = round_up(out.bytes, out.align)
-    out
-
-fn round_up(n: u64, to: u32) -> u64:
-    (n + u64(to) - 1) / u64(to) * u64(to)
-
-# The frame of a wide signature: the parameters and the results share it, each
-# only when they do not pass as Wasm values.
-struct Frame:
-    params: Slots
-    results: Slots
-    bytes: u64
-    align: u32
-
-fn frame_of(params: &List[u8], results: &List[u8]) -> Frame:
-    p := if params.len() > WIDTH: slots(params) else: slots(&[])
-    r := if results.len() > WIDTH: slots(results) else: slots(&[])
-    Frame { bytes: max(p.bytes, r.bytes), align: max(p.align, r.align), params: p, results: r }
-
 fn fits(bytes: u64) -> bool:
     bytes <= u64(STACK_PAGES) << 16
-
-## The signature that a wide one becomes, on addresses of class `address`.
-pub fn lowered(params: &List[u8], results: &List[u8], address: u8) -> Type:
-    let mut p: List[u8] = if params.len() > WIDTH: [] else: params.clone()
-    p.push(address)
-    (p, if results.len() > WIDTH: [] else: results.clone())
 
 ## The tables that number what a frame's code names, and say what each call
 ## takes and gives: the program's, or one unit's.
@@ -150,10 +96,7 @@ impl['a] Frames for Linked['a]:
             .Some(.Some(of)) => return .Ok(.Some(of.clone()))
             _ => pass
         match &self.l.m.names[to]:
-            .Import(i) if wide(&i.params, &i.results) =>
-                .Err(
-                    "the import `${i.module}/${i.name}` has too many parameters or results for a host",
-                )
+            .Import(i) if wide(&i.params, &i.results) => .Err(imported(i))
             _ => .Ok(.None)
 
     fn signature(&self, sig: u32) -> Type:
@@ -180,7 +123,7 @@ pub fn run(l: &mut Linker) -> Result[void, string]:
         types.push(type_)
     for (name, id) in &l.exports:
         if types[id].is_some():
-            return .Err("the export `$name` has too many parameters or results for a host")
+            return .Err(exported(&name))
     any = any || l.m.signatures.any(fn(s): wide(&s._0, &s._1))
     if !any:
         return .Ok(())
@@ -195,6 +138,39 @@ pub fn run(l: &mut Linker) -> Result[void, string]:
         l.m.funcs[k] = .Some(f)
         done?
     .Ok(())
+
+## What a link for the native engine does instead: its functions, all in the
+## low-level IR, are lowered but for their type (`pkg.low.wide`), by which the
+## others call them.
+##
+## Cost: each function's type, and one step for each name in its code.
+pub fn types(l: &mut Linker) -> Result[void, string]:
+    for (name, id) in &l.exports:
+        match &l.m.funcs[id]:
+            .Some(f) if wide(&f.params, &f.results) => return .Err(exported(&name))
+            _ => pass
+    address := if l.p.memory64: I64 else: I32
+    for k in 0..l.m.funcs.len():
+        let .Some(f) = &mut l.m.funcs[k] else:
+            continue
+        if !f.is_low():
+            return .Err("ruled out: `${f.name}` is not in the low-level IR")
+        for i in &f.body:
+            match i:
+                .Call(to, _) =>
+                    match &l.m.names[to]:
+                        .Import(i) if wide(&i.params, &i.results) => return .Err(imported(i))
+                        _ => pass
+                _ => pass
+        if wide(&f.params, &f.results):
+            (f.params, f.results) = lowered(&f.params, &f.results, address)
+    .Ok(())
+
+fn exported(name: &string) -> string:
+    "the export `$name` has too many parameters or results for a host"
+
+fn imported(i: &Import) -> string:
+    "the import `${i.module}/${i.name}` has too many parameters or results for a host"
 
 fn function(
     l: &mut Linker,
@@ -569,6 +545,7 @@ tests:
     use pkg.emit.rt.probe.key
     use pkg.emit.tables.TOOLCHAIN
     use pkg.link.probe.{body, made}
+    use pkg.low.runtime.{For, new_rt}
     use pkg.wasm_opt.case.{case, fill}
     use std.testing.{assert, assert_equal}
 
@@ -610,6 +587,34 @@ tests:
         match run(&mut l):
             .Ok(_) => assert(false)
             .Err(why) => assert(why.starts_with("the export `main`"))
+
+    it("a native link only gives a wide function its lowered type"):
+        # `main`, which calls a function of `width` parameters: another one, or the
+        # host's.
+        given := fn(width: usize, hosts: bool) -> Result[List[u8], string]:
+            wide := List::filled(width, I32)
+            let to: Sym = if hosts:
+                .Import(Import { module: "test", name: "seen", params: wide.clone(), results: [] })
+            else:
+                .Inst(key(1))
+            let mut l = made(&[(0, 0, ""), (0, 0, "")])
+            let mut b = new_rt("main", &[], &[], For { native: true, retains: key(9) })
+            args := [for k in 0..width => b.number(u32(k))]
+            _ := b.call(to, &args, &[])
+            l.merge(0, b.finish(), &[], TOOLCHAIN)
+            l.merge(
+                1,
+                new_rt("f", &wide, &[], For { native: true, retains: key(9) }).finish(),
+                &[],
+                TOOLCHAIN,
+            )
+            types(&mut l)?
+            .Ok(l.func(1).unwrap().params.clone())
+        assert(types(&mut made(&[(0, 0, "")])).unwrap_err().starts_with("ruled out"))
+        assert_equal(given(3, false).unwrap(), [I32, I32, I32])
+        assert_equal(given(70, false).unwrap(), [I32])
+        assert_equal(given(3, true).unwrap().len(), 3)
+        assert(given(70, true).unwrap_err().starts_with("the import `test/seen`"))
 
     it("a function of too many locals keeps them in a frame it gives back"):
         let mut l = made(&[(1, 0, "")])

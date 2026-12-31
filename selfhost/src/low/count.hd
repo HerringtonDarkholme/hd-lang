@@ -1,0 +1,36 @@
+## Counts of a body's values in the low-level IR, by [`one`](pkg.low.counted).
+##
+## Cost: O(1) for a count, but for the values that a shim takes.
+use pkg.emit.type_counts.ALL
+use pkg.low.counted.{Lies, one}
+use pkg.low.lower.{At, Lower}
+use pkg.types.intern.NONE
+
+pub use pkg.low.counted.{address, unless_null}
+
+## One more count (`retain`) or one less of the `t` value at `at`. `starts` says
+## that each address it counts is the start of its allocation.
+pub fn count(l: &mut Lower, t: u32, at: &At, retain: bool, starts: bool) -> Result[void, string]:
+    portion(l, t, ALL, at, retain, starts)
+
+## [`count`] of portion `of` of what the value counts.
+pub fn portion(
+    l: &mut Lower,
+    t: u32,
+    of: u8,
+    at: &At,
+    retain: bool,
+    starts: bool,
+) -> Result[void, string]:
+    way := l.program.way(t, of, retain)?
+    l.counted = t
+    match (&way, at):
+        (.None, _) => pass
+        (_, .Mem(a, off)) =>
+            m := l.mem(t)?
+            one(l, &way, &.Mem(a, off, &m.leaves), retain, starts)
+        _ =>
+            vs := l.load(at, t)?
+            one(l, &way, &.Values(&vs), retain, starts)
+    l.counted = NONE
+    .Ok(())

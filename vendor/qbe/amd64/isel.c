@@ -479,8 +479,17 @@ addoff(Sum *s, int64_t v, int k)
 	return 1;
 }
 
+/* r can be a register of an address: a symbol and a stack slot have none
+ * until fixarg() gives them one. */
+static int
+inreg(Ref r, Fn *fn)
+{
+	return rtype(r) == RTmp && fn->tmp[r.val].slot == -1;
+}
+
 /* Peels constant additions and one scaled index into s without splitting
- * into two non-constant addends; returns 0 if no slot remains. */
+ * into two non-constant addends; returns 0 if r has no register or no
+ * place in s is left. */
 static int
 addpart1(Sum *s, Ref r, int k, Blk *b, Fn *fn, int allow_split)
 {
@@ -492,15 +501,15 @@ addpart1(Sum *s, Ref r, int k, Blk *b, Fn *fn, int allow_split)
 	for (;;) {
 		if (isconbits(fn, r, &v))
 			return addoff(s, v, k);
-		if (rtype(r) != RTmp || fn->tmp[r.val].slot != -1)
-			break;
+		if (!inreg(r, fn))
+			return 0;
 		i = soledef(r, b, fn);
 		if (!i || i->cls != k)
 			break;
 		s0 = *s;
 		c = rtype(i->arg[0]) == RCon;
 		if ((i->op == Omul || (i->op == Oshl && !c)) && req(s->a.index, R)
-		&& rtype(i->arg[c]) == RTmp && fn->tmp[i->arg[c].val].slot == -1
+		&& inreg(i->arg[c], fn)
 		&& isconbits(fn, i->arg[!c], &v)) {
 			odd = 1;
 			sh = v;
@@ -515,14 +524,14 @@ addpart1(Sum *s, Ref r, int k, Blk *b, Fn *fn, int allow_split)
 		}
 		if (i->op == Oadd) {
 			if (isconbits(fn, i->arg[0], &v)) {
-				if (addoff(s, v, k)) {
+				if (inreg(i->arg[1], fn) && addoff(s, v, k)) {
 					s->n++;
 					r = i->arg[1];
 					continue;
 				}
 				*s = s0;
 			} else if (isconbits(fn, i->arg[1], &v)) {
-				if (addoff(s, v, k)) {
+				if (inreg(i->arg[0], fn) && addoff(s, v, k)) {
 					s->n++;
 					r = i->arg[0];
 					continue;

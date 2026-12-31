@@ -98,6 +98,7 @@ impl Run {
         let _code = engine::code_cache();
         let config = EngineConfig {
             compilation_jobs: jobs,
+            linked: true,
             ..EngineConfig::default()
         };
         let engine = TestEngine::new(config)?;

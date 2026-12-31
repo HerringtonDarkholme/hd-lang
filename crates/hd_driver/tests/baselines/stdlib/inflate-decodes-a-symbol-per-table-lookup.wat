@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
   (import "fixture" "decompress" (func $decompress (param i32 i32 i32 i32 i32) (result i32 i32 i32 i64 i32)))
   (import "fixture" "debug[&std.compress.CompressError]" (func $"debug[&std.compress.CompressError]" (param i32) (result i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -16,20 +15,20 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $text.0 i32) (local $t1 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t0 i64)
+  (import "fixture" "table0" (table $table0 12 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t1 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t0 i64) (local $text.0 i32)
     ;; 16 |     let stream: List[u8] = [
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $text.0
     global.set $stack
@@ -41,154 +40,107 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $text.0
     local.get $block
     i32.const 8
     i32.add
-    local.get $text.0
-    i64.const 0
-    i64.store $heap
-    i32.store $heap offset=8
-    local.get $text.0
-    i32.const 21
-    i32.store $heap offset=12
-    local.get $text.0
-    i32.const 0
-    i32.store $heap offset=16
+    local.tee $block
     ;; 17 |         0x0c,
-    local.get $text.0
-    i32.const 8
-    i32.add
     i32.const 12
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap
     ;; 18 |         0xc2,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 194
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=1
     ;; 19 |         0x01,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 1
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=2
     ;; 20 |         0x0d,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 13
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=3
     ;; 21 |         0x00,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 0
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=4
     ;; 22 |         0x00,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 0
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=5
     ;; 23 |         0x00,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 0
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=6
     ;; 24 |         0x82,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 130
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=7
     ;; 25 |         0xb0,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 176
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=8
     ;; 26 |         0xac,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 172
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=9
     ;; 27 |         0x4a,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 74
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=10
     ;; 28 |         0xff,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 255
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=11
     ;; 29 |         0x0e,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 14
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=12
     ;; 30 |         0xb0,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 176
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=13
     ;; 31 |         0x7d,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 125
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=14
     ;; 32 |         0x27,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 39
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=15
     ;; 33 |         0x06,
-    local.get $text.0
-    i32.const 8
-    i32.add
+    local.get $block
     i32.const 6
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap offset=16
     ;; 34 |         0x00,
-    local.get $text.0
-    i32.const 8
+    local.get $block
+    i32.const 17
     i32.add
     i32.const 0
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap
     ;; 35 |         0x00,
-    local.get $text.0
-    i32.const 8
+    local.get $block
+    i32.const 18
     i32.add
     i32.const 0
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap
     ;; 36 |         0xff,
-    local.get $text.0
-    i32.const 8
+    local.get $block
+    i32.const 19
     i32.add
     i32.const 255
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap
     ;; 37 |         0xff,
-    local.get $text.0
-    i32.const 8
+    local.get $block
+    i32.const 20
     i32.add
     i32.const 255
-    call $"impl[T] List[T].push[u8]"
+    i32.store8 $heap
     ;; 16 |     let stream: List[u8] = [
-    local.get $text.0
-    i32.load $heap offset=8
-    local.get $text.0
-    i32.load $heap offset=12
-    local.get $text.0
-    i32.load $heap offset=16
+    local.get $block
+    ;; 37 |         0xff,
+    i32.const 21
     ;; 39 |     println(decompress(stream, .Deflate, 100).unwrap().len())
+    i32.const 21
     i32.const 0
     i32.const 100
     call $decompress
@@ -199,7 +151,7 @@
     local.set $t1
     local.get $text.0
     i64.const 0
-    i64.store $heap offset=24
+    i64.store $heap
     block
       local.get $t1
       i32.const 6
@@ -207,15 +159,15 @@
       br_if 0
       local.get $text.0
       local.get $t1
-      i32.store $heap offset=32
+      i32.store $heap offset=8
       local.get $text.0
       local.get $value.buffer.ptr
-      i32.store $heap offset=36
+      i32.store $heap offset=12
       local.get $text.0
       local.get $t0
-      i64.store $heap offset=40
+      i64.store $heap offset=16
       local.get $text.0
-      i32.const 32
+      i32.const 8
       i32.add
       call $"debug[&std.compress.CompressError]"
       local.set $block
@@ -265,7 +217,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $text.0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
     return_call $"println[usize]"

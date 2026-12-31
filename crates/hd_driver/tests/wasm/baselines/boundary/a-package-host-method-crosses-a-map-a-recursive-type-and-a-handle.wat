@@ -13,7 +13,7 @@
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Tree]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Tree]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "push_in_room[Tree]" (func $"push_in_room[Tree]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -257,7 +257,7 @@
       local.get $t4
       local.get $t3
       local.get $t1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[Tree]"
+      call $"push_in_room[Tree]"
       i32.const 0
       local.set $t1
       local.get $t5

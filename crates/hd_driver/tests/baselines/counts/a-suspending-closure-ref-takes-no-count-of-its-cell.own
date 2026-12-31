@@ -132,11 +132,11 @@ fn shared!() -> i64:
 >   %19 = Closure #1 : closure fn!() -> ()
 >   %20 = Retain %19 Operation captures #0 : ()
 >   %21 = Store [$1] %19 : ()
->   %48 = Intrinsic ParamOwned [0:i32] : bool
->   %49 = Drop [$0] : ()
->   %50 = Block - : ()
->   %51 = If %48 [%50 -] : ()
->   %52 = Block - : ()
+>   %43 = Intrinsic ParamOwned [0:i32] : bool
+>   %44 = Drop [$0] : ()
+>   %45 = Block - : ()
+>   %46 = If %43 [%45 -] : ()
+>   %47 = Block - : ()
     run!()
 >   %22 = Read move [$1] : closure fn!() -> ()
 >   %23 = Intrinsic Empty [] : ()
@@ -155,9 +155,8 @@ fn shared!() -> i64:
 >   storage sub 1: $0 cell
 >   summary none
 >   cancel %12 releases [%10 %2147483648 %4294967295]
->   cancel %18 releases [%4 %48]
+>   cancel %18 releases [%4 %43]
 >   cancel %25 releases [%22 %24 %2147483648 %4294967295]
->   cancel %33 releases [%4 %43]
 
 fn copied!() -> i64:
     tally := Tally { n: 0 }
@@ -185,11 +184,11 @@ fn copied!() -> i64:
 >   %15 = Closure #1 : closure fn!() -> i64
 >   %16 = Drop [$0] : ()
 >   %17 = Store [$1] %15 : ()
->   %42 = Intrinsic ParamOwned [0:i32] : bool
->   %43 = Drop [$0] : ()
->   %44 = Block - : ()
->   %45 = If %42 [%44 -] : ()
->   %46 = Block - : ()
+>   %37 = Intrinsic ParamOwned [0:i32] : bool
+>   %38 = Drop [$0] : ()
+>   %39 = Block - : ()
+>   %40 = If %37 [%39 -] : ()
+>   %41 = Block - : ()
     run!()
 >   %18 = Read move [$1] : closure fn!() -> i64
 >   %19 = Intrinsic Empty [] : ()
@@ -203,9 +202,8 @@ fn copied!() -> i64:
 >   exit sub 1 drops [$0]
 >   summary none
 >   cancel %9 releases [%7 %2147483648 %4294967295]
->   cancel %14 releases [%4 %42]
+>   cancel %14 releases [%4 %37]
 >   cancel %21 releases [%18 %20 %2147483648 %4294967295]
->   cancel %27 releases [%4 %37]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).

@@ -383,7 +383,7 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $probe (param $p i32) (param $alias i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 26 |     for round in 0..2:
     block
@@ -582,7 +582,7 @@
       end
     end
     local.get $alias
-    i32.const 758 ;; &"after the loop"
+    i32.const 682 ;; &"after the loop"
     i32.const 14
     call $"impl[T] List[T].push[string]"
   )

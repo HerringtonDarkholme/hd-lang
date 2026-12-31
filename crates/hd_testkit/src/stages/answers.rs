@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::builds::STD_CASE;
 use super::builds::{self, Goal};
-use super::{Build, Program, node_host, spans};
+use super::{Build, Native, Program, node_host, spans};
 
 /// A build, but for its code and its bodies.
 #[derive(Serialize)]
@@ -228,17 +228,24 @@ fn place(of: &hd_driver::Place) -> Place<'_> {
     }
 }
 
-/// The code of `p` built as `at`, with that of the functions `asked`, as JSON.
+/// The code of `p` built as `at` for `goal`, with that of the functions `asked`,
+/// as JSON. Only [`Goal::Wasm`] has the text of each instruction.
 ///
 /// # Panics
 /// The build has no module.
-pub(super) fn module(p: &Program, at: Build, asked: &[Asked]) -> Vec<u8> {
-    let built = builds::build(Goal::Emit, p, at);
-    let printed = Printed::of(built.wasm.as_deref().expect("a build with a module"));
+pub(super) fn module(goal: Goal, p: &Program, at: Build, asked: &[Asked]) -> Vec<u8> {
+    let built = builds::build(goal, p, at);
+    let printed = match goal {
+        Goal::Wasm => Printed::of(built.wasm.as_deref().expect("a build with a module")),
+        _ => Printed::default(),
+    };
     let spans = case_spans(p, at, &built);
     let code = |one: &Asked| {
         let f = &built.instruction_origins[one.place];
-        let start = printed.bodies[&f.index];
+        let start = match goal {
+            Goal::Wasm => printed.bodies[&f.index],
+            _ => 0,
+        };
         let from = |origin: Option<u32>| spans.span(f.item.as_deref()?, origin?);
         let instructions = f.instructions.iter().map(|i| {
             let line = printed.lines.get(&(start + u64::from(i.offset)));
@@ -293,14 +300,24 @@ pub(super) fn bodies(goal: Goal, p: &Program, at: Build) -> Vec<u8> {
 const LIMIT: Duration = Duration::from_mins(1);
 
 /// What the program of `p` built as `at` for `goal` does on the shared Node
-/// host, or its test cases `chosen` ([`node_host::run_tests`]), as JSON.
+/// host, or on `native` when it is made for that engine, or its test cases
+/// `chosen` do ([`node_host::run_tests`]), as JSON.
 ///
 /// # Panics
 /// The build has no module.
-pub(super) fn ran(goal: Goal, p: &Program, at: Build, chosen: Option<&str>) -> Vec<u8> {
+pub(super) fn ran(
+    goal: Goal,
+    p: &Program,
+    at: Build,
+    native: Native,
+    chosen: Option<&str>,
+) -> Vec<u8> {
     let built = builds::build(goal, p, at);
     let wasm = built.wasm.as_deref().expect("a build with a module");
     let ran = match chosen {
+        // Its functions may be in the form that only hd's own engine reads
+        // (`pkg.emit.direct`).
+        _ if at.target == hd_driver::EngineTarget::Native => native(wasm, chosen),
         Some(tests) => node_host::run_tests(wasm, tests, LIMIT),
         None => node_host::run(wasm, &[], LIMIT),
     };
@@ -333,6 +350,7 @@ fn json(value: &impl Serialize) -> Vec<u8> {
 }
 
 /// The printed lines of a module by the bytes that they print.
+#[derive(Default)]
 struct Printed {
     lines: BTreeMap<u64, String>,
     /// Where each body starts, by its function's index.

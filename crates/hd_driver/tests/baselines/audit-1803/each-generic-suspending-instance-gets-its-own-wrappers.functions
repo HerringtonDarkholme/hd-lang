@@ -55,10 +55,10 @@ rt:panic#0
 rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
-rt:frame#0
 rt:panic#1
 rt:poll_check
 rt:cancel_leave
+rt:frame#0
 rt:frame_ensure#1
 rt:frame#1
 rt:panic#2

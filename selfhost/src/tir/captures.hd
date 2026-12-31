@@ -108,6 +108,18 @@ pub fn settle_captures(b: &mut Body) -> void:
         kept := flags & ~(L_CAPTURED | L_CAPTURED_ASSIGNED)
         b.local_flags[l] = if flags & L_CAPTURED_ASSIGNED != 0: kept | L_MUTATED else: kept
 
+## Each local that a closure captures, after the closure's sub-body. Cost: the
+## instructions and the capture rows of each closure.
+pub fn captured(b: &Body) -> Set[(u32, u32)]:
+    let mut out: Set[(u32, u32)] = Set::new()
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            rec := usize(b.b[i]) + 1
+            start := usize(b.extra[rec])
+            for k in start..start + usize(b.extra[rec + 1]):
+                _ := out.insert((b.a[i], b.cap_local[k]))
+    out
+
 ## The locals whose own storage something besides their scalar uses may
 ## reach: like [`exposure_routes`], but a borrow through a reference that
 ## a local holds addresses its referent, not the local.

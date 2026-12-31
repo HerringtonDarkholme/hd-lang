@@ -2,14 +2,13 @@
 (module
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $scalar (param $size i32) (result i32)
     ;; 27 |     run(fn() -> i32: size + 1)
     local.get $size
@@ -35,9 +34,7 @@
     local.get $block
     local.get $size
     i32.store $heap offset=4
-    ;; 24 |     run(fn() -> usize: items.len())
     i32.const 2
-    ;; 23 |     items := [size, size]
     local.tee $size
     if
       local.get $block
@@ -57,7 +54,7 @@
     i32.const 48
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -86,22 +83,11 @@
     local.get $items.buffer.ptr
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $items.buffer.ptr
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
       local.get $t0
       i32.const 8
       i32.add
-      local.get $items.buffer.ptr
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[i32]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $t0
     i32.load $heap offset=8
@@ -138,14 +124,10 @@
     i32.store $heap offset=32
     ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $t0
-    ;; 18 |     copy := kept.clone()
     local.get $items.buffer.capacity
-    ;; 19 |     n := run(fn() -> usize: copy.len())
     i32.store $heap offset=36
     local.get $t0
-    ;; 18 |     copy := kept.clone()
     local.get $items.buffer.ptr
-    ;; 19 |     n := run(fn() -> usize: copy.len())
     i32.store $heap offset=40
     local.get $t0
     i32.load $heap offset=32
