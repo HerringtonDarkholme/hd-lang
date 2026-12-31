@@ -394,7 +394,7 @@ fn in_terminal!(at: &Place, script: string) -> void $ Env + FsRead + FsWrite + P
 # A child in a terminal can read the inherited standard input and `/dev/tty`,
 # and its parent gets the terminal back.
 it("hands its terminal to a child and takes it back", timeout=5minutes):
-    unix()
+    unix("the script opens a Unix terminal")
     at := single!("process_status_terminal")
     # The script waits a few seconds: a cold compile is no part of that.
     exits(&at.hd!(["check", "main.hd"]), 0)
@@ -403,7 +403,7 @@ it("hands its terminal to a child and takes it back", timeout=5minutes):
 # The console asks each real stream, that of a Node worker too, and sees a
 # resize without reading the input or making a terminal.
 it("reads the size of the terminal of each stream", timeout=5minutes):
-    unix()
+    unix("the script opens a Unix terminal")
     at := single!("console_sizes")
     # The script waits 5 seconds for each report. The compile comes first, so
     # that a busy machine's cold one is no part of a wait.

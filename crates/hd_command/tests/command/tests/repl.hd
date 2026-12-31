@@ -494,7 +494,7 @@ it("calls a saved provider in later inputs, waiting or not"):
 # the input that computes or waits, whose `defer` runs when it waited, and at
 # the prompt drops the lines typed so far.
 it("stops an input on Ctrl-C and goes on"):
-    unix()
+    unix("`script` makes a Unix terminal")
     native()
     let mut hd = terminal!(&outside!("stop"))
     _ := hd.enter!("use std.time.{sleep, minutes}")
@@ -516,10 +516,7 @@ it("stops an input on Ctrl-C and goes on"):
     _ := hd.enter!("", prompt="...     ")
     _ := hd.enter!("nap!()")
     _ := hd.until!("on\n")
-    # The input is past its line and waits: one that still computed would be
-    # stopped.
-    sleep!(500ms)
-    hd.press!("\u{3}")
+    hd.cancel!()
     ended := hd.enter!("log")
     assert(ended.ends_with("cancelled\nnote: repl#7 was cancelled, $skipped"), ended)
     assert_equal(hd.enter!(":reload"), "[] : List[string]\n")
@@ -532,7 +529,7 @@ it("stops an input on Ctrl-C and goes on"):
 # Tab offers the names that an input at the prompt may say, and after a dot the
 # receiver's, also where brackets are still open (`grammar.recovery.unclosed`).
 it("completes the names of the session at Tab"):
-    unix()
+    unix("`script` makes a Unix terminal")
     native()
     at := shop!(
         [
@@ -577,7 +574,7 @@ it("completes the names of the session at Tab"):
     _ := hd.finish!()
 
 it("colors a line and recalls the one before it"):
-    unix()
+    unix("`script` makes a Unix terminal")
     native()
     let mut hd = terminal!(&outside!("colors"), color=true)
     _ := hd.until!("hd> ")

@@ -19,7 +19,7 @@ fn text!(name: string) -> string $ FsRead:
 fn app!(
     files: List[(string, string)],
 ) -> Server $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
-    unix()
+    unix("the client writes the URI of a Unix path")
     at := place!("app", [("hd.toml", manifest("app"))])
     # cost: one write per file.
     for (file, name) in files:

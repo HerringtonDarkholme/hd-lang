@@ -12,7 +12,7 @@ use std.time.minutes
 # A package with a FIFO in its root and one in `src/`, one named like a
 # source, one in `tests/`.
 fn pipes!() -> Place $ FsRead + FsWrite + Process + Sys + TestRunner:
-    unix()
+    unix("a named pipe is a file only on Unix")
     pipes := place!(
         "pipes",
         [

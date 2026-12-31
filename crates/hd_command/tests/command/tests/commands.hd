@@ -37,7 +37,7 @@ it("runs any command and reads any fact without a scope", timeout=2minutes):
     part!("open", ["--cap", "Process=true", "--cap", "Sys=true"])
 
 it("keeps a sibling running while a command or a pipe waits", timeout=4minutes):
-    unix()
+    unix("the commands are those of a shell, and one reads a named pipe")
     part!("unix")
     # With a limit, Node runs the program in a process that `hd` watches.
     part!("unix", ["--time-limit", "60s"])

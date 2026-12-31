@@ -1,8 +1,12 @@
+use std.fs.{FsRead, read_text}
+use std.path.Path
 use std.process.ExitCode
+use std.task.join
 use std.time.{Clock, ms, sleep}
 
-pub fn main!() -> ExitCode $ Console + Clock:
+# A stop finds the sleep in flight, or its end recorded, and the read unended.
+pub fn main!() -> ExitCode $ Console + Clock + FsRead:
     println("charge")
-    sleep!(ms(6000))
+    _ := join!(sleep(ms(1000)), read_text(Path("go")))
     println("remind")
     ExitCode(7)
