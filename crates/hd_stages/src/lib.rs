@@ -160,6 +160,16 @@ impl Program {
 
 /// Atomically writes `bytes` to `path` via a unique sibling file and rename.
 pub fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    publish_inner(path, bytes, false)
+}
+
+/// Atomically writes executable `bytes` to `path` via a unique sibling file,
+/// setting execute bits before rename while respecting the process `umask`.
+pub fn publish_executable(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    publish_inner(path, bytes, true)
+}
+
+fn publish_inner(path: &Path, bytes: &[u8], executable: bool) -> Result<(), String> {
     use std::io::Write as _;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -172,7 +182,22 @@ pub fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .write(true)
         .create_new(true)
         .open(&temp)
-        .and_then(|mut f| f.write_all(bytes))
+        .and_then(|mut f| {
+            f.write_all(bytes)?;
+            if executable {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    // Derive execute bits from the kernel's umask-filtered read
+                    // bits on the newly created file (0o666 & !umask -> add +x
+                    // only where +r was permitted), avoiding a racy umask(2).
+                    let mode = f.metadata()?.permissions().mode();
+                    let exec_mode = mode | ((mode & 0o444) >> 2);
+                    f.set_permissions(std::fs::Permissions::from_mode(exec_mode))?;
+                }
+            }
+            Ok(())
+        })
         .and_then(|()| std::fs::rename(&temp, path));
     if res.is_err() {
         let _ = std::fs::remove_file(&temp);
@@ -424,6 +449,17 @@ mod tests {
                 .unwrap_err()
                 .contains("does not match its manifest")
         );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let plain = root.join("plain.bin");
+            let exec = root.join("exec.bin");
+            publish(&plain, b"abc").unwrap();
+            publish_executable(&exec, b"abc").unwrap();
+            let plain_mode = std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777;
+            let exec_mode = std::fs::metadata(&exec).unwrap().permissions().mode() & 0o777;
+            assert_eq!(exec_mode, plain_mode | ((plain_mode & 0o444) >> 2));
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -75,20 +75,31 @@ pub fn pack!(
     windows := target.contains("windows")
     binary := if windows: "hd.exe" else: "hd"
     runtime_binary := if windows: "hd-runtime.exe" else: "hd-runtime"
+    runtime_min := if windows: "hd-runtime-min.exe" else: "hd-runtime-min"
     binary_input := binary_source.unwrap_or(root.join("target/$target/dist/$binary"))
     copy!(binary_input, bundle.join(binary)).map_err(fn(error): ToolError.Host("$error"))?
     create_dir_all!(bundle.join("lib")).map_err(fn(error): ToolError.Host("$error"))?
-    let mut runtime_input: Path? = .None
-    for candidate in [
+    let mut candidates: List[Path] = [
+        root.join("target/$target/runtime/$runtime_min"),
+        root.join("target/runtime/$runtime_min"),
         root.join("target/$target/runtime/$runtime_binary"),
         root.join("target/runtime/$runtime_binary"),
-    ]:
-        if stat!(candidate).ok().flatten().is_some():
-            runtime_input = .Some(candidate)
+    ]
+    for parent in binary_input.parent():
+        candidates.push(parent.join(runtime_binary))
+    let mut runtime_input: Path? = .None
+    for candidate in &candidates:
+        if stat!(*candidate).ok().flatten().is_some():
+            runtime_input = .Some(*candidate)
             break
-    for runtime_src in runtime_input:
-        copy!(runtime_src, bundle.join("lib/$runtime_binary"))
-            .map_err(fn(error): ToolError.Host("$error"))?
+    let .Some(runtime_src) = runtime_input else:
+        return .Err(
+            .Host(
+                "missing standalone runtime stub ($runtime_min or $runtime_binary) beside $binary_input or in target/runtime/",
+            ),
+        )
+    copy!(runtime_src, bundle.join("lib/$runtime_binary"))
+        .map_err(fn(error): ToolError.Host("$error"))?
     _ := command!(
         root,
         "bash",
@@ -131,9 +142,7 @@ pub fn pack!(
     else:
         "tar"
     options := if windows: ["-a", "-cf"] else: ["-czf"]
-    let mut archive_entries = [binary, ".node-version", "lib/std", "lib/stages"]
-    if stat!(bundle.join("lib/$runtime_binary")).ok().flatten().is_some():
-        archive_entries.push("lib/$runtime_binary")
+    archive_entries := [binary, ".node-version", "lib/std", "lib/stages", "lib/$runtime_binary"]
     # Fixed child count; copying, archiving and hashing are linear in SDK bytes.
     _ := command!(
         root,

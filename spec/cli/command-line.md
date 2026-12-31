@@ -693,13 +693,15 @@ hd test src/billing.hd    # the tests of module billing
 11. r[cli.build.library-only.no-artifact] A whole-package `hd build` of a package with no executable checks the package and writes no executable artifact.
 12. r[cli.build.library-only.cache] It still writes the package's interface and its entries in the [compiled cache](#compiled-cache), so a dependent's next command reuses them.
 13. r[cli.build.artifact.profile-directory] PROFILE is `release` with `--release`, and `debug` otherwise.
-14. r[cli.build.artifact.native] On `native`, `hd build` (both debug and `--release`) writes a standalone executable with no extension (`.exe` on Windows), bundling the runtime stub, the compiled `.native` image, the package's resolved capability grants, and the lazy panic line-table formatter. Passing `--format native` writes a bare `.native` image instead.
-15. r[cli.build.artifact.portable] A Node build, or a build with `--format wasm`, writes a portable `.wasm` module.
-16. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
-17. r[cli.run.native-release] A release `hd run` on `native` reuses the corresponding native build artifact when its sources, manifest and compiler settings are unchanged.
-18. r[cli.build.depth-error] `hd build`, `hd run`, `hd test`, and `hd FILE` report the one error that only building a program finds: the [instantiation limit](../lang/04-type-system.md#r-types.generic.instantiation-depth.error)'s `instantiation-too-deep`.
-19. r[cli.check.no-depth-error] `hd check` builds no program, so it does not report the instantiation limit. It does report a [generic call cycle](../lang/04-type-system.md#r-types.generic.polymorphic-recursion) that grows. A package that `hd check` accepts may still fail `hd build`.
-20. r[cli.build.facts-at-run-time] Checking or building a program evaluates no fact. A fact's panic is the runtime panic `fact-evaluation-failed` of the running program that reads it.
+14. r[cli.build.artifact.native] On `native`, `hd build` writes a standalone executable with no extension (`.exe` on Windows) for both debug and `--release`. It bundles the runtime stub, the compiled `.native` image, the resolved grants, and the lazy panic formatter. Passing `--format native` writes a bare `.native` image instead.
+15. r[cli.build.standalone.path-scopes] Relative filesystem grants baked into a standalone executable resolve against the source package directory at build time, as [`cli.install.path-scopes`](#r-cli.install.path-scopes) does. Copying or moving the executable keeps those resolved scopes.
+16. r[cli.build.standalone.host] A standalone executable cannot bundle package-owned JavaScript `@host` providers. `hd build` refuses them and suggests `--format wasm`, `--format native`, or a C provider. C-bound `@host` providers resolve their shared libraries at build time.
+17. r[cli.build.artifact.portable] A Node build, or a build with `--format wasm`, writes a portable `.wasm` module.
+18. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
+19. r[cli.run.native-release] A release `hd run` on `native` reuses the built standalone executable or bare `.native` image when sources, manifest and settings match.
+20. r[cli.build.depth-error] `hd build`, `hd run`, `hd test`, and `hd FILE` report the one error that only building a program finds: the [instantiation limit](../lang/04-type-system.md#r-types.generic.instantiation-depth.error)'s `instantiation-too-deep`.
+21. r[cli.check.no-depth-error] `hd check` builds no program, so it does not report the instantiation limit. It does report a [generic call cycle](../lang/04-type-system.md#r-types.generic.polymorphic-recursion) that grows. A package that `hd check` accepts may still fail `hd build`.
+22. r[cli.build.facts-at-run-time] Checking or building a program evaluates no fact. A fact's panic is the runtime panic `fact-evaluation-failed` of the running program that reads it.
 
 ```sh
 hd check     # 0: checking compiles no instantiation

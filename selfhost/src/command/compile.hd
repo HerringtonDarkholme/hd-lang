@@ -581,23 +581,30 @@ pub fn native!(module: u64, epochs: bool, path: string) -> Result[void, string] 
     asked!(w, fn(_r): ())
 
 ## Packages `module` into a standalone native executable at `path`, baking
-## `program`, `limits` and `consent`; the module's number then means the
-## embedded image.
+## `program`, `config_key`, `limits`, `consent`, optional precomputed
+## `cli.cap.total.refuse` refusal message, and resolved C-provider libraries;
+## the module's number then means the embedded image.
 pub fn executable!(
     module: u64,
     epochs: bool,
     path: string,
     program: string,
+    config_key: Hash128,
     limits: &Limits,
     consent: &Consent,
+    denied_message: string?,
+    libraries: &List[Library],
 ) -> Result[void, string] $ Launcher:
     let mut w = job("executable")
     w.u64(module)
     w.u8(if epochs: 1 else: 0)
     w.str(path)
     w.str(program)
+    w.hash(config_key)
     limits.write(&mut w)
     consent.write(&mut w)
+    put_text(&mut w, denied_message)
+    put_libraries(&mut w, libraries)
     asked!(w, fn(_r): ())
 
 ## What a file that should hold a module of `hd build` holds.

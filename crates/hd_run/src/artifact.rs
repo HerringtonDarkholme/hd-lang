@@ -129,19 +129,7 @@ fn read_range(file: &mut File, start: u64, len: u64) -> Result<Vec<u8>, String> 
     Ok(buf)
 }
 
-fn read_tail_in(
-    file: &mut File,
-    base_offset: u64,
-    len: u64,
-) -> Result<(u64, Hash128, u64, u64), String> {
-    let tail_offset = len
-        .checked_sub(TAIL as u64)
-        .and_then(|rel| base_offset.checked_add(rel))
-        .ok_or("not an hd native artifact")?;
-    file.seek(SeekFrom::Start(tail_offset))
-        .map_err(|_| "not an hd native artifact")?;
-    let mut tail = [0; TAIL];
-    file.read_exact(&mut tail).map_err(|e| e.to_string())?;
+fn parse_tail(tail: &[u8; TAIL], len: u64) -> Result<(u64, Hash128, u64, u64), String> {
     if OLD_MAGICS.iter().any(|magic| tail[32..] == *magic) {
         return Err("an older hd made this native artifact".into());
     }
@@ -164,16 +152,69 @@ fn read_tail_in(
     let total = startup_len
         .checked_add(cold_len)
         .ok_or("native metadata size overflows")?;
-    let rel_start = (len - TAIL as u64)
-        .checked_sub(total)
+    let rel_start = len
+        .checked_sub(TAIL as u64)
+        .and_then(|end| end.checked_sub(total))
         .ok_or("native metadata extends before the image")?;
     if rel_start == 0 {
         return Err("native artifact has no code image".into());
     }
+    Ok((rel_start, key, startup_len, cold_len))
+}
+
+fn read_tail_in(
+    file: &mut File,
+    base_offset: u64,
+    len: u64,
+) -> Result<(u64, Hash128, u64, u64), String> {
+    let tail_offset = len
+        .checked_sub(TAIL as u64)
+        .and_then(|rel| base_offset.checked_add(rel))
+        .ok_or("not an hd native artifact")?;
+    file.seek(SeekFrom::Start(tail_offset))
+        .map_err(|_| "not an hd native artifact")?;
+    let mut tail = [0; TAIL];
+    file.read_exact(&mut tail).map_err(|e| e.to_string())?;
+    let (rel_start, key, startup_len, cold_len) = parse_tail(&tail, len)?;
     let start = base_offset
         .checked_add(rel_start)
         .ok_or("native metadata offset overflows")?;
     Ok((start, key, startup_len, cold_len))
+}
+
+/// Borrowed slices of an in-memory `HDNATIV2` image (`code`, `startup`, `cold`).
+#[derive(Clone, Copy, Debug)]
+pub struct NativeParts<'a> {
+    pub code: &'a [u8],
+    pub startup: &'a [u8],
+    pub cold: &'a [u8],
+    pub key: Hash128,
+}
+
+/// Parses an in-memory `HDNATIV2` image using the canonical 40-byte tail reader.
+///
+/// cost: O(1) bounds validation, zero copies.
+pub fn parse_bytes(bytes: &[u8]) -> Result<NativeParts<'_>, String> {
+    if bytes.len() < TAIL {
+        return Err("not an hd native artifact".into());
+    }
+    let tail: &[u8; TAIL] = bytes[bytes.len() - TAIL..]
+        .try_into()
+        .map_err(|_| "not an hd native artifact")?;
+    let (rel_start, key, startup_len, cold_len) = parse_tail(tail, bytes.len() as u64)?;
+    let code_end = usize::try_from(rel_start).map_err(|e| e.to_string())?;
+    let startup_end = code_end
+        .checked_add(usize::try_from(startup_len).map_err(|e| e.to_string())?)
+        .ok_or("native metadata size overflows")?;
+    let cold_end = startup_end
+        .checked_add(usize::try_from(cold_len).map_err(|e| e.to_string())?)
+        .ok_or("native metadata size overflows")?;
+    Ok(NativeParts {
+        code: &bytes[..code_end],
+        startup: &bytes[code_end..startup_end],
+        cold: &bytes[startup_end..cold_end],
+        key,
+    })
 }
 
 /// Adds the split Wasm metadata projection (startup sections, then cold

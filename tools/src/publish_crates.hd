@@ -298,6 +298,34 @@ pub fn main() -> void \$ Console:
     compiled := work.join("cache/native/stages")
     if stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some():
         return .Err(.Host("a first run made images in $compiled that cargo install did not make"))
+    pkg_dir := elsewhere.join("standalone-pkg")
+    create_dir_all!(pkg_dir.join("src")).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        pkg_dir.join("hd.toml"),
+        "[package]\nname = \"standalone-smoke\"\n\n[capabilities]\nConsole = true\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(pkg_dir.join("src/main.hd"), source)
+        .map_err(fn(error): ToolError.Host("$error"))?
+    built := execute!(pkg_dir, [string(hd), "build", "--release"], run_env.clone())?
+    if built.status != .Some(0):
+        return .Err(
+            .Host(
+                "the installed hd failed to build a standalone executable: ${built.stderr}${built.stdout}",
+            ),
+        )
+    exe_name := if string(hd).ends_with(".exe"):
+        "standalone-smoke.exe"
+    else:
+        "standalone-smoke"
+    standalone := pkg_dir.join("build/release/$exe_name")
+    ran_exe := execute!(elsewhere, [string(standalone)], [("PATH", .Some(""))])?
+    if ran_exe.status != .Some(0) || ran_exe.stdout != "true\n":
+        return .Err(
+            .Host(
+                "the built standalone executable did not run without hd: ${ran_exe.stderr}${ran_exe.stdout}",
+            ),
+        )
     marker := "## Quote text for literal use in a regular expression."
     if (
         string::from_utf8_lossy(read_bytes!(hd).map_err(fn(error): ToolError.Host("$error"))?)

@@ -81,7 +81,7 @@ pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
 }
 
 /// Locates the prebuilt `hd-runtime` stub binary beside `hd`, via `HD_RUNTIME`,
-/// or in a checkout's `target/runtime/`.
+/// or in a checkout's `target/{runtime,dist,release,debug}/`.
 fn runtime_stub() -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().ok();
     let exe_dir = exe.as_deref().and_then(std::path::Path::parent);
@@ -91,21 +91,23 @@ fn runtime_stub() -> Result<std::path::PathBuf, String> {
     if let Some(dev_stages) = hd_stages::DEV_STAGES_DIR
         && let Some(target_dir) = std::path::Path::new(dev_stages).parent()
     {
-        let name = if cfg!(windows) {
-            "hd-runtime.exe"
+        let names: [&str; 2] = if cfg!(windows) {
+            ["hd-runtime.exe", "hd-runtime-min.exe"]
         } else {
-            "hd-runtime"
+            ["hd-runtime", "hd-runtime-min"]
         };
         for profile in ["runtime", "dist", "release", "debug"] {
-            let candidate = target_dir.join(profile).join(name);
-            if candidate.is_file() {
-                return Ok(candidate);
+            for name in names {
+                let candidate = target_dir.join(profile).join(name);
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
             }
         }
     }
     Err(
         "cannot find hd-runtime stub for standalone executable; install a complete hd release, \
-         build it with `cargo build --profile runtime -p hd_host --no-default-features --features runtime-bin --bin hd-runtime`, \
+         build it with `cargo build -p hd_command --features native --bin hd-runtime`, \
          or set HD_RUNTIME"
             .to_owned(),
     )
@@ -121,11 +123,10 @@ pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0u128, |d| d.as_nanos());
-    let mut h = hd_base::StableHasher::new("standalone-stub-v1");
+    let mut h = hd_base::StableHasher::new("standalone-stub-v2");
     h.hash(crate::selfhost::stage_hash(hd_stages::Program::Frames)?);
     h.u64(meta.len());
-    h.u64(mtime as u64);
-    h.u64((mtime >> 64) as u64);
+    h.bytes(&mtime.to_le_bytes());
     Ok(h.finish())
 }
 
@@ -136,14 +137,32 @@ pub(crate) fn open_standalone(path: &std::path::Path) -> Result<hd_run::artifact
         .map_err(|e| e.to_string())
 }
 
+/// Opens the embedded native image and its baked `(config_key, stub_key)` from
+/// an existing standalone executable for `hd build` freshness checking.
+pub(crate) fn open_standalone_keys(
+    path: &std::path::Path,
+) -> Result<(hd_run::artifact::Native, hd_base::Hash128, hd_base::Hash128), String> {
+    let embedded = host::standalone::open_embedded(path).map_err(|e| e.to_string())?;
+    Ok((
+        embedded.native,
+        embedded.config.config_key,
+        embedded.config.stub_key,
+    ))
+}
+
 /// Packages `native_bytes` with the prebuilt `hd-runtime` stub, baked grants,
-/// and the lazily-loaded `frames` panic line-table stage image.
+/// C-provider libraries, precomputed `cli.cap.total.refuse` message, and the
+/// lazily-loaded `frames` panic line-table stage image.
 pub(crate) fn package_standalone(
     native_bytes: &[u8],
     program: String,
     grants: hd_run::Grants,
+    config_key: hd_base::Hash128,
+    denied_message: Option<String>,
+    c: &[crate::node::CLibrary],
 ) -> Result<Vec<u8>, String> {
     let stub_path = runtime_stub()?;
+    let stub_key = standalone_key()?;
     let stub_bytes =
         std::fs::read(&stub_path).map_err(|e| format!("{}: {e}", stub_path.display()))?;
     let frames_path = crate::selfhost::stage_image(hd_stages::Program::Frames)?.file()?;
@@ -153,9 +172,19 @@ pub(crate) fn package_standalone(
         program,
         grants,
         wall_ms: None,
-        frames_image: Some(frames_bytes),
+        config_key,
+        stub_key,
+        denied_message,
+        c_libraries: libraries(c),
     };
-    host::standalone::package(&stub_bytes, native_bytes, &config)
+    let stub_cache = crate::cache_root().join("native");
+    host::standalone::package_cached(
+        &stub_bytes,
+        native_bytes,
+        &config,
+        Some(&frames_bytes),
+        Some(&stub_cache),
+    )
 }
 
 /// A build's release image (#2826): each function that the last build of

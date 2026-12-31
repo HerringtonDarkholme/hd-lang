@@ -566,8 +566,19 @@ impl Compiler:
                 epochs := flag(&mut r, "epochs")
                 path := r.str()
                 program := r.str()
+                _ := r.hash()
                 lim := limits(&mut r)
-                " $module$epochs $path $program$lim"
+                denied_msg := if r.u8() == 1: " denied=${r.str()}" else: ""
+                let mut libs: List[string] = []
+                for _ in 0..r.count():
+                    _ := r.str()
+                    name := r.str()
+                    _ := r.str()
+                    _ := r.str()
+                    _ := r.str()
+                    libs.push(name)
+                c_part := if libs.is_empty(): "" else: " c=${libs.join(",")}"
+                " $module$epochs $path $program$lim$denied_msg$c_part"
             "prebuilt" =>
                 path := r.str()
                 image := r.u8() == 1

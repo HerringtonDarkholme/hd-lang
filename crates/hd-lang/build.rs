@@ -33,6 +33,9 @@ const STAGES_MANIFEST: &str = "hd-stages.manifest";
 fn main() {
     println!("cargo::rerun-if-env-changed=HD_HOME");
     println!("cargo::rerun-if-env-changed=HOME");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo::rustc-link-arg-bin=hd-runtime=-Wl,-headerpad,0x100");
+    }
     if std::env::var("PROFILE").as_deref() != Ok("release") {
         return;
     }

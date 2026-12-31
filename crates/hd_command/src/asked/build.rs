@@ -309,30 +309,44 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         program.only_program(entry);
     }
     program.c_tables = c_tables;
-    // The key of the image: the module's, the native compiler's settings, and
-    // for standalone executables the baked grants and runtime stub identity.
-    let is_exe = native.is_some_and(|(_, ck)| ck.is_some());
+    // The key of the embedded or standalone native code image depends only on
+    // the compiled module and engine settings so `hd run --release` can reuse
+    // the code image inside `build/release/NAME[.exe]` (`cli.run.native-release`).
+    // For `hd build`, `config_key` and `stub_key` are checked separately on the
+    // embedded `StandaloneConfig`.
+    let config_key = native.and_then(|(_, ck)| ck);
     let key = match native.zip(place) {
-        Some(((epochs, config_key), place)) => {
+        Some(((epochs, _), place)) => {
             let mut key = hd_base::StableHasher::new("native-image");
             key.hash(place.key());
             key.hash(engine::in_process::native_key(epochs)?);
-            if let Some(config_key) = config_key {
-                key.hash(config_key);
-                key.hash(engine::in_process::standalone_key()?);
-            }
             Some(key.finish())
         }
         None => None,
     };
-    let there = image.zip(key).and_then(|(path, key)| {
-        let opened = if is_exe {
-            engine::in_process::open_standalone(&path).ok()
-        } else {
-            Native::open(&path).ok()
-        };
-        opened.filter(|image| image.key == key)
-    });
+    let there = match image.zip(key) {
+        Some((path, key)) => {
+            if let Some(want_cfg) = config_key {
+                let want_stub = engine::in_process::standalone_key()?;
+                engine::in_process::open_standalone_keys(&path)
+                    .ok()
+                    .filter(|(img, cfg, stub)| {
+                        img.key == key && *cfg == want_cfg && *stub == want_stub
+                    })
+                    .map(|(img, _, _)| img)
+            } else {
+                Native::open(&path)
+                    .ok()
+                    .filter(|img| img.key == key)
+                    .or_else(|| {
+                        engine::in_process::open_standalone(&path)
+                            .ok()
+                            .filter(|img| img.key == key)
+                    })
+            }
+        }
+        None => None,
+    };
     let mut out = Writer::default();
     if let Some(there) = there {
         out.bytes.extend(encode(&[]));
@@ -471,13 +485,17 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// Compiles a module to a standalone native executable at `path`, embedding
-/// the prebuilt `hd-runtime` stub, baked grants, and lazy panic line-table
-/// stage (`frames`). The module's number then names the embedded image.
+/// the prebuilt `hd-runtime` stub, baked grants, C-provider libraries,
+/// precomputed `cli.cap.total.refuse` message, and lazy panic line-table stage
+/// (`frames`). The module's number then names the embedded image.
 pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let (at, epochs) = (number(r), flag(r));
     let path = PathBuf::from(r.str());
     let program = r.str().to_owned();
+    let config_key = r.hash();
     let grants = super::run::grants(r);
+    let denied_message = text(r).map(str::to_owned);
+    let c = super::run::libraries(r);
     whole(r)?;
     let module = kept().take(at)?;
     let real = path.parent().zip(path.file_name());
@@ -486,14 +504,15 @@ pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let native_bytes =
         engine::in_process::precompile_reusing(&module.wasm, artifact, epochs, module.linked)
             .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
-    let exe_bytes = engine::in_process::package_standalone(&native_bytes, program, grants)?;
-    crate::publish(&path, &exe_bytes)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-    }
+    let exe_bytes = engine::in_process::package_standalone(
+        &native_bytes,
+        program,
+        grants,
+        config_key,
+        denied_message,
+        &c,
+    )?;
+    hd_stages::publish_executable(&path, &exe_bytes)?;
     let native = engine::in_process::open_standalone(&path)?;
     if let Some(slot) = kept().modules.get_mut(at) {
         *slot = Some(Module::native(native));

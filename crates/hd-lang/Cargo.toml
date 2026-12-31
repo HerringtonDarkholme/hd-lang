@@ -20,8 +20,13 @@ categories = ["compilers", "command-line-utilities"]
 name = "hd"
 path = "src/main.rs"
 
+[[bin]]
+name = "hd-runtime"
+path = "src/bin/hd_runtime.rs"
+
 [dependencies]
 hd_command = { workspace = true, features = ["dist"] }
+hd_host = { workspace = true }
 # Only for `build.rs`: published crates pass their std and stage dirs as `DEP_*`.
 hd_driver = { workspace = true }
 hd_stages = { workspace = true }

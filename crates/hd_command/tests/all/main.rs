@@ -318,6 +318,164 @@ fn hd_jobs_one_runs_a_ten_thousand_call_chain_in_check_fmt_and_repl() {
     );
 }
 
+#[cfg(feature = "native")]
+#[test]
+fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
+    let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "standalone-e2e");
+    let pkg = scratch.join("pkg");
+    let elsewhere = scratch.join("elsewhere");
+    let outside = scratch.join("outside.txt");
+    std::fs::create_dir_all(pkg.join("src")).expect("src");
+    std::fs::create_dir_all(pkg.join("data")).expect("data");
+    std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+    std::fs::write(pkg.join("data/msg.txt"), "from-pkg-data").expect("msg");
+    std::fs::write(&outside, "secret").expect("outside");
+    std::fs::write(
+        pkg.join("hd.toml"),
+        "[package]\nname = \"demo\"\n\n[capabilities]\nArgs = true\nConsole = true\nFsRead = [\"data/\"]\n",
+    )
+    .expect("hd.toml");
+    std::fs::write(
+        pkg.join("src/main.hd"),
+        r#"use std.cli.Args
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+pub fn main!() -> void $ Args + Console + FsRead:
+    args := $.use(Args).list()
+    target := args.get(0).unwrap_or("")
+    match read_text!(Path(target)):
+        .Ok(text) => println("OK:$text")
+        .Err(.NotGranted(_)) => println("NOT_GRANTED")
+        .Err(e) => println("ERR:$e")
+"#,
+    )
+    .expect("main.hd");
+
+    let cache = scratch.join("cache");
+    let run_hd = |cwd: &std::path::Path, args: &[&str]| {
+        hd_cmd(cwd, &cache).args(args).output().expect("run hd")
+    };
+
+    // 1. `hd build --release --engine native` writes standalone executable.
+    let built = run_hd(&pkg, &["build", "--release", "--engine", "native"]);
+    assert!(
+        built.status.success(),
+        "hd build failed:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let exe_name = if cfg!(windows) { "demo.exe" } else { "demo" };
+    let exe = pkg.join("build/release").join(exe_name);
+    assert!(exe.is_file(), "missing standalone exe at {}", exe.display());
+
+    // 2. Copying the standalone exe to another folder preserves its build-time
+    //    resolved `FsRead = ["data/"]` scope (`cli.build.standalone.path-scopes`).
+    let copied = elsewhere.join(exe_name);
+    std::fs::copy(&exe, &copied).expect("copy standalone exe");
+    let msg_path = pkg.join("data/msg.txt");
+    let ok = std::process::Command::new(&copied)
+        .current_dir(&elsewhere)
+        .arg(&msg_path)
+        .output()
+        .expect("run copied exe ok");
+    assert_eq!(ok.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&ok.stdout), "OK:from-pkg-data\n");
+
+    let denied = std::process::Command::new(&copied)
+        .current_dir(&elsewhere)
+        .arg(&outside)
+        .output()
+        .expect("run copied exe denied");
+    assert_eq!(denied.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&denied.stdout), "NOT_GRANTED\n");
+
+    // 3. `hd run --release --engine native` reuses the standalone exe without
+    //    writing a separate `demo.native` (`cli.run.native-release`).
+    let ran = run_hd(
+        &pkg,
+        &[
+            "run",
+            "--release",
+            "--engine",
+            "native",
+            "--",
+            &msg_path.to_string_lossy(),
+        ],
+    );
+    assert!(
+        ran.status.success(),
+        "hd run --release failed:\n{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "OK:from-pkg-data\n");
+    assert!(
+        !pkg.join("build/release/demo.native").exists(),
+        "hd run --release must reuse build/release/{exe_name} instead of writing demo.native"
+    );
+
+    // 4. Total deny (`Env = false` in hd.toml) is computed by `denied.hd` at
+    //    build time and refused at standalone startup with status 101.
+    let deny_pkg = scratch.join("deny-pkg");
+    std::fs::create_dir_all(deny_pkg.join("src")).expect("src");
+    std::fs::write(
+        deny_pkg.join("hd.toml"),
+        "[package]\nname = \"denied\"\n\n[capabilities]\nConsole = true\nEnv = false\n",
+    )
+    .expect("hd.toml");
+    std::fs::write(
+        deny_pkg.join("src/main.hd"),
+        "use std.host.Env\n\npub fn main() -> void $ Console + Env:\n    println($.use(Env).get(\"HOME\").unwrap_or(\"none\"))\n",
+    )
+    .expect("main.hd");
+    let deny_built = run_hd(&deny_pkg, &["build", "--release", "--engine", "native"]);
+    assert!(
+        deny_built.status.success(),
+        "deny build failed:\n{}",
+        String::from_utf8_lossy(&deny_built.stderr)
+    );
+    let deny_exe = deny_pkg.join("build/release").join(if cfg!(windows) {
+        "denied.exe"
+    } else {
+        "denied"
+    });
+    let deny_ran = std::process::Command::new(&deny_exe)
+        .output()
+        .expect("run denied exe");
+    assert_eq!(deny_ran.status.code(), Some(101));
+    let deny_err = String::from_utf8_lossy(&deny_ran.stderr);
+    assert!(
+        deny_err.contains("denied-capability") && deny_err.contains("Env"),
+        "expected denied-capability Env message, got:\n{deny_err}"
+    );
+
+    // 5. A package with a JS-only `@host` trait is refused at `hd build` for
+    //    standalone native output (`cli.build.standalone.host`).
+    let js_pkg = scratch.join("js-host-pkg");
+    std::fs::create_dir_all(js_pkg.join("src")).expect("src");
+    std::fs::write(
+        js_pkg.join("hd.toml"),
+        "[package]\nname = \"jshost\"\n\n[host]\n\"main.Server\" = \"provider.ts\"\n\n[capabilities]\nConsole = true\n\"pkg.main.Server\" = true\n",
+    )
+    .expect("hd.toml");
+    std::fs::write(
+        js_pkg.join("provider.ts"),
+        "export default { read() { return 7; }, async wait() { return 8; } };\n",
+    )
+    .expect("provider.ts");
+    std::fs::write(
+        js_pkg.join("src/main.hd"),
+        include_str!("../command/programs/native_companion/main.hd"),
+    )
+    .expect("main.hd");
+    let js_built = run_hd(&js_pkg, &["build", "--release", "--engine", "native"]);
+    assert_eq!(js_built.status.code(), Some(101));
+    let js_err = String::from_utf8_lossy(&js_built.stderr);
+    assert!(
+        js_err.contains("JavaScript provider") && js_err.contains("--format wasm"),
+        "expected JS-only host refusal, got:\n{js_err}"
+    );
+}
+
 mod in_hd;
 #[cfg(feature = "native")]
 mod native_companion;

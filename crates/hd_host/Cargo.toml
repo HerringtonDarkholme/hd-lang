@@ -16,14 +16,14 @@ test = false
 
 [features]
 default = ["compiler"]
-compiler = ["hd_engine/compiler", "dep:hd_cache", "hd_run/durable-files", "hd_run/serde"]
+compiler = ["hd_engine/compiler", "dep:hd_cache", "dep:sha2", "hd_run/durable-files", "hd_run/serde"]
 runtime-bin = []
 # What `tests/unit` reaches inside the engine and its test hooks; the
 # dev-dependency on itself below turns it on.
 testing = ["compiler"]
 
 [[bin]]
-name = "hd-runtime"
+name = "hd-runtime-min"
 path = "src/bin/hd_runtime.rs"
 required-features = ["runtime-bin"]
 
@@ -65,6 +65,7 @@ tokio = { version = "=1.53.2", default-features = false, features = [
     "time",
 ] }
 hd_engine = { workspace = true, default-features = false }
+sha2 = { version = "0.10", default-features = false, optional = true }
 
 [lints]
 workspace = true

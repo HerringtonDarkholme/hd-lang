@@ -89,19 +89,21 @@ fn build_frames_image() -> Vec<u8> {
 
 fn find_runtime_stub() -> PathBuf {
     let root = workspace_root();
-    let name = if cfg!(windows) {
-        "hd-runtime.exe"
+    let names: [&str; 2] = if cfg!(windows) {
+        ["hd-runtime.exe", "hd-runtime-min.exe"]
     } else {
-        "hd-runtime"
+        ["hd-runtime", "hd-runtime-min"]
     };
     for profile in ["runtime", "dist", "release", "debug"] {
-        let p = root.join("target").join(profile).join(name);
-        if p.is_file() {
-            return p;
+        for name in names {
+            let p = root.join("target").join(profile).join(name);
+            if p.is_file() {
+                return p;
+            }
         }
     }
     panic!(
-        "hd-runtime binary not found under {}/target/{{runtime,dist,release,debug}}/{name}; build with `cargo build --profile runtime -p hd_host --no-default-features --features runtime-bin --bin hd-runtime`",
+        "hd-runtime binary not found under {}/target/{{runtime,dist,release,debug}}/; build with `cargo build -p hd_command --features native --bin hd-runtime`",
         root.display()
     );
 }
@@ -125,23 +127,31 @@ fn elf_and_pe_package_roundtrip_and_refuse_corruption() {
         program: "demo".into(),
         grants,
         wall_ms: Some(5000),
-        frames_image: Some(vec![1, 2, 3, 4]),
+        config_key: Hash128(0xAA),
+        stub_key: Hash128(0xBB),
+        denied_message: None,
+        c_libraries: Vec::new(),
     };
+    let fake_frames = vec![1, 2, 3, 4];
 
     for (label, stub) in [
         ("elf", b"\x7fELFstub-bytes-padding-test".to_vec()),
         ("pe", b"MZstub-bytes-padding-test".to_vec()),
     ] {
-        let packed = package(&stub, &native_bytes, &config).expect("package");
+        let packed = package(&stub, &native_bytes, &config, Some(&fake_frames)).expect("package");
         let path = tmp.path().join(format!("app-{label}"));
         std::fs::write(&path, &packed).expect("write");
 
-        // Round-trip open checks 64 KiB alignment and exact config fidelity.
+        // Round-trip open checks 64 KiB alignment, config fidelity, and lazy frames read.
         let opened = open_embedded(&path).expect("open embedded");
         assert_eq!(opened.native.offset() % 65_536, 0, "{label} alignment");
         assert_eq!(opened.native.len(), native_bytes.len() as u64);
         assert_eq!(opened.native.key, Hash128(42));
         assert_eq!(opened.config, config);
+        assert_eq!(
+            opened.read_frames().expect("lazy frames read"),
+            Some(fake_frames.clone())
+        );
 
         // Cut file (< 48B trailer) is refused as corrupted.
         let cut_tiny = tmp.path().join(format!("cut-tiny-{label}"));
@@ -179,7 +189,8 @@ fn elf_and_pe_package_roundtrip_and_refuse_corruption() {
 
         // Corrupted HDNATIV2 tail magic inside payload is refused.
         let mut bad_tail = packed.clone();
-        let tail_end = opened.native.offset() as usize + native_bytes.len();
+        let tail_end =
+            usize::try_from(opened.native.offset()).expect("offset") + native_bytes.len();
         bad_tail[tail_end - 1] ^= 0xFF;
         let bad_tail_path = tmp.path().join(format!("bad-tail-{label}"));
         std::fs::write(&bad_tail_path, &bad_tail).expect("write");
@@ -206,9 +217,12 @@ fn engine_version_mismatch_is_refused_with_clear_message() {
         program: "ver-test".into(),
         grants: Grants::default(),
         wall_ms: None,
-        frames_image: None,
+        config_key: Hash128(0),
+        stub_key: Hash128(0),
+        denied_message: None,
+        c_libraries: Vec::new(),
     };
-    let packed = package(stub, &native_bytes, &config).expect("package");
+    let packed = package(stub, &native_bytes, &config, None).expect("package");
     let path = tmp.path().join("ver-test");
     std::fs::write(&path, &packed).expect("write");
 
@@ -290,9 +304,13 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
         program: "my-standalone".into(),
         grants,
         wall_ms: None,
-        frames_image: Some(frames_bytes),
+        config_key: Hash128(1),
+        stub_key: Hash128(2),
+        denied_message: None,
+        c_libraries: Vec::new(),
     };
-    let packed = package(&stub_bytes, &native_bytes, &config).expect("package standalone exe");
+    let packed = package(&stub_bytes, &native_bytes, &config, Some(&frames_bytes))
+        .expect("package standalone exe");
     let exe_name = if cfg!(windows) {
         "my-standalone.exe"
     } else {
@@ -418,14 +436,21 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
     assert_eq!(env_denied.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&env_denied.stdout), "ENV:NONE\n");
 
-    // Baked total deny (Env = Deny) refuses startup with exit 101 before main runs.
+    // Baked total deny (precomputed by `denied.hd` at build time) refuses startup
+    // with exit 101 before main runs.
     let deny_cfg = StandaloneConfig {
         program: "denied-app".into(),
         grants: Grants::with_limits(vec![("Env".into(), Limit::Deny)]),
         wall_ms: None,
-        frames_image: None,
+        config_key: Hash128(3),
+        stub_key: Hash128(2),
+        denied_message: Some(
+            "error: denied-capability: the program needs Env, which `Env = false` in hd.toml denies, so it does not start"
+                .into(),
+        ),
+        c_libraries: Vec::new(),
     };
-    let deny_packed = package(&stub_bytes, &native_bytes, &deny_cfg).expect("package denied");
+    let deny_packed = package(&stub_bytes, &native_bytes, &deny_cfg, None).expect("package denied");
     let deny_path = tmp.path().join(format!("denied-{exe_name}"));
     std::fs::write(&deny_path, &deny_packed).expect("write denied");
     #[cfg(unix)]
@@ -445,6 +470,22 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
         String::from_utf8_lossy(&deny_out.stderr)
     );
 
+    // An unpackaged/stripped runtime stub NEVER executes argv[1] as machine code.
+    let bare_native = tmp.path().join("payload.native");
+    std::fs::write(&bare_native, &native_bytes).expect("write bare native");
+    let bare_out = Command::new(&stub_path)
+        .arg(&bare_native)
+        .output()
+        .expect("run bare stub");
+    assert_eq!(
+        bare_out.status.code(),
+        Some(101),
+        "bare/stripped stub must refuse to execute argv[1]: stdout={} stderr={}",
+        String::from_utf8_lossy(&bare_out.stdout),
+        String::from_utf8_lossy(&bare_out.stderr),
+    );
+    assert!(bare_out.stdout.is_empty());
+
     // Truncated Mach-O / native standalone binary is refused by open_embedded.
     let trunc = tmp.path().join("truncated-exe");
     std::fs::write(&trunc, &packed[..packed.len() - 4096]).expect("write trunc");
@@ -460,13 +501,13 @@ fn host_panic_unwinds_drop_guards_and_returns_internal() {
     // unwind `Drop` guards (foreground terminal pgrp, child process groups,
     // temp dirs), and report `RunEnd::Internal` (exit 101 in `hd-runtime`)
     // instead of aborting with SIGABRT (134).
-    let dropped = Arc::new(AtomicBool::new(false));
     struct Guard(Arc<AtomicBool>);
     impl Drop for Guard {
         fn drop(&mut self) {
             self.0.store(true, Ordering::SeqCst);
         }
     }
+    let dropped = Arc::new(AtomicBool::new(false));
     let marker = Arc::clone(&dropped);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let _guard = Guard(marker);

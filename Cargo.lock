@@ -487,6 +487,7 @@ version = "0.0.16"
 dependencies = [
  "hd_command",
  "hd_driver",
+ "hd_host",
  "hd_stages",
  "hd_stages_code",
 ]
@@ -630,6 +631,7 @@ dependencies = [
  "rayon",
  "rustix",
  "rustls",
+ "sha2",
  "socket2",
  "tempfile",
  "tokio",

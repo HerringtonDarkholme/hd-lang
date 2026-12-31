@@ -11,6 +11,7 @@ use pkg.command.compile.{
     Features,
     How,
     Image,
+    Library,
     Module,
     Subject,
     executable,
@@ -19,13 +20,14 @@ use pkg.command.compile.{
     package,
     write,
 }
+use pkg.command.denied.{Needs, denied}
 use pkg.command.engine.{Engine, for_module}
 use pkg.command.keep.{Kept, keep, kept_reports, one, reports_bytes}
 use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, load, no_package, worked_on}
 use pkg.command.options.{BuildFormat, Options, options}
 use pkg.command.places.here
-use pkg.command.providers.Consent
+use pkg.command.providers.{Consent, Home, Hosts, select}
 use pkg.command.report.{HD_FAILURE, Reporter, fail}
 use pkg.deps.machine.Machine
 use pkg.deps.place.file_in
@@ -75,6 +77,9 @@ pub struct Wanted:
     ## Capability grants from the package manifest, baked into standalone
     ## native executables.
     pub grants: List[(string, Grant)] = []
+    ## Package homes used to resolve C-provider shared libraries for standalone
+    ## executables that import C-bound `@host` traits.
+    pub homes: List[Home] = []
 
 ## The end of a command that `why` stopped.
 fn stopped(reporter: &mut Reporter, why: string) -> u8 $ Console:
@@ -146,6 +151,15 @@ pub fn artifact!(
     else:
         "${wanted.name}.wasm"
     out := "${directory.join(file_name)}"
+    # `hd run --release` reuses a built standalone executable when no bare
+    # `.native` image is present (`cli.run.native-release`), whereas
+    # `hd build --format native` checks only `NAME.native`.
+    there := if wanted.runs && bare_native && !is_file!(Path(out)):
+        exe_file := if windows: "${wanted.name}.exe" else: wanted.name
+        exe_path := directory.join(exe_file)
+        if is_file!(exe_path): "$exe_path" else: out
+    else:
+        out
     let mut baked: (Limits, Consent, Hash128)? = .None
     if exe:
         lim := unless_failed(limits!(&wanted.grants, wanted.root, &[], wanted.root), reporter)?
@@ -159,7 +173,7 @@ pub fn artifact!(
         features: if !image: Features.Portable else if wanted.runs && !options.engine.named: Features.Chosen else: Features.Own,
         c_tables: wanted.c_tables,
         image: if image:
-            .Some(Image { epochs: wanted.epochs, there: .Some(out), config_key })
+            .Some(Image { epochs: wanted.epochs, there: .Some(there), config_key })
         else:
             .None
     }
@@ -177,12 +191,65 @@ pub fn artifact!(
     let mut built = unless_reported(&reports, built, reporter)?
     if image && !runs_here(wanted, options, &built):
         return .Ok(built)
+    # Validate standalone constraints and resolve C providers before writing
+    # any companion or output files so a refused build leaves `build/` clean.
+    let mut standalone_refusal: string? = .None
+    let mut standalone_c_libs: List[Library] = []
+    match &baked:
+        .Some((_, consent, _)) =>
+            needs := Needs {
+                host: built.needs.clone(),
+                packages: [for i in &built.contract.interfaces if !i.handle => i.selectors.clone()],
+            }
+            standalone_refusal = denied(&needs, &wanted.grants, "hd.toml", &[])
+                .map(fn(found): "error: denied-capability: ${found.report("the program").message}")
+            # Standalone executables have no JavaScript host runtime: refuse
+            # packages that require a JS-only `@host` trait, and resolve C
+            # providers for C-bound `@host` traits.
+            for interface in &built.contract.interfaces:
+                bound := built.tables.any(fn(table): table.module == interface.module)
+                if !interface.handle && !bound:
+                    identity := &interface.identity
+                    at := "${identity.package}.${identity.trait_path}"
+                    return .Err(
+                        stopped(
+                            reporter,
+                            "standalone native executable cannot bundle package-owned JavaScript provider $at; use `--format wasm` or `--format native`, or add a C provider",
+                        ),
+                    )
+                if !interface.handle && standalone_refusal.is_none():
+                    match consent.of(interface):
+                        .Ok(_) => ()
+                        .Err(report) => standalone_refusal = .Some("error: ${report.message}")
+            if standalone_refusal.is_none() && !built.contract.interfaces.is_empty():
+                homes := Hosts.Packages(wanted.homes.clone())
+                selected := match select!(
+                    .Native,
+                    &built.contract,
+                    &built.tables,
+                    &homes,
+                    consent,
+                ):
+                    .Ok(selected) => selected
+                    .Err(report) => return .Err(reporter.stop(&[report]))
+                standalone_c_libs = selected.libraries
+        .None => ()
     written := write_all!(directory, wanted.name, engine, &built)
     unless_failed(written, reporter)?
     match &baked:
-        .Some((lim, consent, _)) =>
+        .Some((lim, consent, cfg_key)) =>
             unless_failed(
-                executable!(built.number, wanted.epochs, out, wanted.name, lim, consent),
+                executable!(
+                    built.number,
+                    wanted.epochs,
+                    out,
+                    wanted.name,
+                    cfg_key,
+                    lim,
+                    consent,
+                    standalone_refusal,
+                    &standalone_c_libs,
+                ),
                 reporter,
             )?
             built.image = true
@@ -297,6 +364,7 @@ fn package_!(
             root: found.files.directory,
             name: executable.name,
             grants: program.capabilities.clone(),
+            homes: found.homes.clone(),
         }
         built := artifact!(&wanted, options, reporter)?
         checked = checked || built.c_tables.is_some()
@@ -381,6 +449,7 @@ fn file!(
             name: full.file_stem().unwrap_or(""),
             files: true,
             grants: package.program.capabilities.clone(),
+            homes: package.homes.clone(),
         }
         _ := artifact!(&wanted, options, reporter)?
     .Ok(())
@@ -495,9 +564,14 @@ tests:
         assert_equal(world.run!(run, "--release --engine native"), (0, "", ""))
         assert_equal(world.compiler.lines().len(), 2)
         world.compiler.with_trait()
+        # A standalone native executable cannot bundle a JS-only `@host` trait.
+        let (code, _, err) = world.run!(run, "--release --engine native")
+        assert_equal(code, 101)
+        assert(err.contains("cannot bundle package-owned JavaScript provider"), err)
+        _ := world.compiler.lines()
         for (jobs, before) in [(4, ""), (2, "shop.host.mjs shop.host.rs")]:
             # The first time the companions are missing.
-            assert_equal(world.run!(run, "--release --engine native"), (0, "", ""))
+            assert_equal(world.run!(run, "--release --engine native --format native"), (0, "", ""))
             assert_equal((world.compiler.lines().len(), before), (jobs, before))
             for name in ["shop.host.mjs", "shop.host.rs"]:
                 assert(!world.text!("/work/build/release/$name").starts_with("no /"))
@@ -510,10 +584,10 @@ tests:
             assert_equal(world.run!(run, line), (0, "", ""))
             world.files!("/work/build/debug")
         at := "/work/build/debug/shop"
-        assert_equal(built!("--engine native"), "$at $at.host.mjs $at.host.rs $at.wat")
-        assert_equal(built!("--engine node"), "$at $at.host.mjs $at.wasm $at.wat")
+        assert_equal(built!("--engine native --format native"), "$at.host.mjs $at.host.rs $at.native $at.wat")
+        assert_equal(built!("--engine node"), "$at.host.mjs $at.native $at.wasm $at.wat")
         world.compiler.contract = Contract {}
-        assert_equal(built!(""), "$at $at.wasm $at.wat")
+        assert_equal(built!(""), "$at.native $at.wasm $at.wat")
 
     it("the C header is written of the build's tables, or of a check's"):
         let headers: List[string] = []

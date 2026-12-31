@@ -11,7 +11,7 @@ use pkg.{UNTRIED, Place, exits, native, place, prints, program, tested, unix}
 use std.encoding.json.{Json, encode_pretty, parse}
 use std.fs.{FsRead, FsWrite, read_bytes, read_text, rename, stat, write_bytes, write_text}
 use std.host.{Env, Sys}
-use std.process.Process
+use std.process.{Command, Process}
 use std.testing.TestRunner
 use std.time.minutes
 
@@ -82,6 +82,18 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     # The same module prebuilt, on a named engine.
     prebuilt := at.hd!(["build/debug/probe_app.wasm", "--engine", "native"])
     assert_equal(prebuilt.stdout, ran.stdout, prebuilt.stderr)
+    # A standalone executable resolves and binds its C provider library directly.
+    exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
+    exe_name := if $.use(Sys).os().is_ok_and(fn(os): os == "windows"):
+        "probe_app.exe"
+    else:
+        "probe_app"
+    assert(at.has!("build/release/$exe_name"), "missing standalone build/release/$exe_name")
+    standalone := at.through!("${at.root.join("build/release/$exe_name")}", [])
+        .run!()
+        .unwrap()
+    exits(&standalone, 0)
+    assert_equal((standalone.stdout, standalone.stderr), (ran.stdout, ran.stderr))
     # A Wasm64 module's addresses, lengths and `usize`s are 64-bit
     # (`cli.target.engines`).
     wide := at.hd!(["run", "--target", "wasm64"])

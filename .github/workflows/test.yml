@@ -421,7 +421,7 @@ jobs:
           set -euo pipefail
           mkdir -p target/tools
           cargo --config .github/cargo-tests.toml test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
-          cp target/release/hd target/release/examples/count_ops target/tools/
+          cp target/release/hd target/release/hd-runtime target/release/examples/count_ops target/tools/
           echo "$PWD/target/release" >> "$GITHUB_PATH"
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,
