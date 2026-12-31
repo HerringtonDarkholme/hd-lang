@@ -1,0 +1,196 @@
+## The last link of a program: what each of its modules was linked from, so that
+## a build whose collected program is the same takes the module and starts no
+## linker (#3384).
+##
+## A program's key holds each module's content, so it changes with a body that
+## the program imports and does not run. The collected program does not, and
+## all that the link reads beside it is what collection's own reads were made
+## of. So an input holds:
+## - the link's job: its settings and flags, each body by its hash, the paths
+##   that the bodies name, and the deep hash of each declaration
+##   (`pkg.program.declared`);
+## - the program's tables (`pkg.mono.file`);
+## - what the packages say of the program, and the checked body of each item
+##   that it runs, or that a release build walked: what a callee does and what
+##   it lends are worked out from those.
+##
+## The entry is the program's, not its content's: the next link replaces it, and
+## it names the `link` entry that has the modules, which stay stored once.
+##
+## Precedent: the early cutoff of a constructive trace (Mokhov, Mitchell and
+## Peyton Jones, "Build Systems a la Carte", 2018), as Bazel and Shake have it: a
+## step whose inputs came out the same is not run again.
+##
+## Cost: one hash of the job and the tables, and of a row for each item; two
+## questions for the entry and the modules, and one small write a link.
+use pkg.hash.stable.{hash_set, stable}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.program.asker.Asker
+use pkg.program.build_run.BuildRequest
+use pkg.program.protocol.KIND_LINKED
+use pkg.types.intern.Paths
+use pkg.types.wire.{reader, writer}
+
+## The last link of the program that `req` builds.
+pub struct LastLink:
+    host: *mut dyn Asker
+    key: Hash128
+    # The `link` entry that it wrote, and what each module is linked from.
+    link: Hash128
+    from: List[Hash128]
+
+## Reads what the store has of the last link; nothing equals one that it has
+## not.
+pub fn last_link(host: *mut dyn Asker, req: &BuildRequest) -> LastLink:
+    let mut h = stable("last-link-v1")
+    h.hash(req.toolchain)
+    h.hash(req.gates_key)
+    h.hash(req.decided_package)
+    h.hash(req.decided_settings)
+    h.str(req.package)
+    h.str(req.goal_debug)
+    key := h.finish()
+    let mut ask = writer()
+    ask.u8(KIND_LINKED)
+    ask.u8(0)
+    ask.len(1)
+    ask.hash(key)
+    let mut host = host
+    let mut r = reader(host.ask("cache_get", &ask.bytes))
+    if r.u8() == 0:
+        return LastLink { host, key, link: key, from: [] }
+    let mut entry = reader(r.blob())
+    link := entry.hash()
+    from := [for _ in 0..entry.count() => entry.hash()]
+    LastLink { host, key, link, from: if entry.ok(): from else: [] }
+
+impl LastLink:
+    ## The module of each of `inputs` that the last link made from the same, by
+    ## its blob and length, or 0 for none. The caller frees them.
+    pub fn modules(&mut self, inputs: &List[Hash128]) -> List[(u32, usize)]:
+        let mut out: List[(u32, usize)] = List::filled(inputs.len(), (0, 0))
+        same := [for k in 0..inputs.len() => self.from.get(k) == .Some(inputs[k])]
+        if !same.contains(&true):
+            return out
+        let mut ask = writer()
+        ask.hash(self.link)
+        let mut r = reader(self.host.ask("cache_get_link", &ask.bytes))
+        if r.u8() == 0:
+            return out
+        # The entry of a run of tests starts with how many each module has.
+        sections := [for _ in 0..r.count() => (r.u32(), usize(r.u32()))]
+        reads := sections.len() >= self.from.len()
+        first := if reads: sections.len() - self.from.len() else: 0
+        let mut others: List[u32] = []
+        for (n, (blob, len)) in sections.into_iter().enumerate():
+            if reads && n >= first && same.get(n - first) == .Some(true):
+                out[n - first] = (blob, len)
+            else:
+                others.push(blob)
+        let mut free = writer()
+        free.len(others.len())
+        free.words(&others)
+        _ := self.host.ask("blob_free", &free.bytes)
+        out
+
+    ## Keeps that the link stored under `link` is made from `inputs`.
+    pub fn keep(&mut self, link: Hash128, inputs: &List[Hash128]) -> void:
+        let mut entry = writer()
+        entry.hash(link)
+        entry.len(inputs.len())
+        for one in inputs:
+            entry.hash(*one)
+        let mut put = writer()
+        put.u8(KIND_LINKED)
+        put.len(1)
+        put.hash(self.key)
+        put.len(1)
+        put.blob(&entry.bytes)
+        _ := self.host.ask("cache_put", &put.bytes)
+
+## What the link of the program `file` reads, whose job but for it is `job` and
+## which runs the checked bodies of `items`.
+pub fn input_of(
+    host: *mut dyn Asker,
+    paths: &Paths,
+    job: &List[u8],
+    file: &List[u8],
+    items: &List[u32],
+) -> Hash128:
+    let mut host = host
+    let mut h = stable("link-input-v1")
+    h.hash(xxh3_128(job))
+    h.hash(xxh3_128(file))
+    # What a question about no type and no item starts with.
+    let mut none = writer()
+    for _ in 0..3:
+        none.u32(0)
+    for kind in ["start", "c_hosts"]:
+        h.hash(xxh3_128(&host.ask(kind, &none.bytes)))
+    let mut ask = writer()
+    ask.len(items.len())
+    for def in items:
+        ask.hash(paths.hash(*def))
+        ask.hash(paths.hash(paths.def_module(*def)))
+    let mut r = reader(host.ask("sources", &ask.bytes))
+    let mut rows: List[Hash128] = List::with_capacity(items.len())
+    for def in items:
+        let mut row = writer()
+        row.hash(paths.hash(*def))
+        flags := r.u8()
+        row.u8(flags)
+        if flags & 1 != 0:
+            row.hash(r.hash())
+            if flags & 16 != 0:
+                row.hash(r.hash())
+        rows.push(xxh3_128(&row.bytes))
+    hash_set(&mut h, &rows)
+    h.finish()
+
+tests:
+    use std.testing.assert_equal
+
+    # A store with one last link, whose modules are the blobs 1, 2 and so on after
+    # `before` others.
+    struct Stored:
+        from: List[Hash128]
+        before: usize
+        freed: *mut List[u32]
+
+    impl Asker for Stored:
+        fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+            let mut w = writer()
+            if kind == "cache_get_link":
+                w.u8(1)
+                w.len(self.before + self.from.len())
+                for _ in 0..self.before:
+                    w.u32(90)
+                    w.u32(4)
+                for k in 0..self.from.len():
+                    w.u32(u32(k) + 1)
+                    w.u32(7)
+            else if kind == "blob_free":
+                let mut r = reader(request.clone())
+                let mut freed = self.freed
+                *freed = [for _ in 0..r.count() => r.u32()]
+            w.bytes
+
+    fn input(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 0 }
+
+    it("gives the modules that are linked from the same, and frees the others"):
+        from := [input(1), input(2), input(3)]
+        for before in [0usize, 1]:
+            freed := box([])
+            host := box(Stored { from: from.clone(), before, freed })
+            let mut last = LastLink { host, key: input(9), link: input(8), from: from.clone() }
+            found := last.modules(&[input(1), input(5), input(3), input(4)])
+            assert_equal(found, [(1, 7), (0, 0), (3, 7), (0, 0)])
+            assert_equal(freed.clone(), if before == 1: [90, 2] else: [2])
+
+    it("gives none where the store has other modules than the link had"):
+        freed := box([])
+        host := box(Stored { from: [input(1)], before: 0, freed })
+        let mut last = LastLink { host, key: input(9), link: input(8), from: [input(1), input(2)] }
+        assert_equal(last.modules(&[input(1)]), [(0, 0)])
+        assert_equal(freed.clone(), [1])

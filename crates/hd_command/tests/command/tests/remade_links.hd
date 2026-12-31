@@ -1,8 +1,9 @@
 ## A build after an edit takes the program that the last build collected where each
 ## question of that collection still has its answer (`crates/hd_driver/src/recollect.rs`),
 ## and a debug build patches the module of the last link where the program names what it
-## did (`selfhost/src/link/patch.hd`) (#3384). Each module is a clean build's, whether
-## it does or not.
+## did (`selfhost/src/link/patch.hd`) (#3384). One whose program came out the same is
+## not linked again (`selfhost/src/program/last_link.hd`). Each module is a clean
+## build's, whether it does or not.
 use pkg.{native, program}
 use pkg.remade.edited
 use pkg.report.verifies
@@ -41,6 +42,37 @@ it("collects nothing for an edit of a constant at any size", timeout=10minutes):
             assert_equal(cold.count("collected_again"), 0)
             made := at.edit!([("main", functions(n, 2))])
             assert_equal((made.count("collected_again"), made.count("collected_bodies")), (1, 0))
+
+# The module `parts` of a program that runs `area` of it, and not `idle`: `area` calls
+# `side`, which the optimizer copies into it.
+let PARTS: string = "use pkg.sizes.SIDE\n\npub struct Part:\n    pub name: string\n    wide: i32\n\nfn side(p: &Part) -> i32:\n    p.wide + SIDE\n\npub fn area(of: List[i32]) -> i32:\n    parts := [for k in of => Part { name: \"part \$k\", wide: k }]\n    let sum = 0\n    for p in &parts:\n        sum += side(p) * i32(p.name.len())\n    sum\n\npub fn idle(p: &Part) -> string:\n    \"idle \${p.name}\"\n"
+
+it("links nothing for an edit of what the program does not run", timeout=20minutes):
+    main := "use pkg.parts.area\n\npub fn main() -> void \$ Console:\n    println(\"\${area([1, 2, 3])}\")\n"
+    sizes := "pub let SIDE: i32 = 2\n\npub fn unread(k: i32) -> i32:\n    k * 3\n"
+    for args in [[], RELEASE.clone()]:
+        let mut at = edited!(args.clone(), name="unrun-${args.len()}")
+        assert_equal(at.build!([("main", main), ("parts", PARTS), ("sizes", sizes)]).links, 1)
+        # Each edit is one more, so no build has the key of an earlier one.
+        let (parts, sizes) = (PARTS, sizes)
+        for (from, to, links) in [
+            ("idle \${", "at rest: \${", 0usize),
+            ("    \"at rest", "    # A comment.\n    let k = 1\n    k += 1\n    \"at rest", 0),
+            ("k * 3", "k * 3 + SIDE", 0),
+            ("p.wide + SIDE", "p.wide - SIDE", 1),
+            ("k += 1", "k += 2", 0),
+            ("SIDE: i32 = 2", "SIDE: i32 = 5", 1),
+            ("* i32(p.name.len())", "* i32(p.name.len() + 1)", 1),
+            ("wide: i32", "wide: i32\n    pub more: i32 = 0", 1),
+            ("k += 2", "k += 3", 0),
+        ]:
+            if parts.contains(from):
+                parts = with(parts, from, to)
+            else:
+                sizes = with(sizes, from, to)
+            made := at.edit!([("parts", parts), ("sizes", sizes)])
+            if !verifies():
+                assert_equal(made.links, links, "$to: ${args.join(" ")}")
 
 let PAIRS: string = "    pairs := [(Point { x: 1, y: 2 }, Held { value: 7 })]\n"
 

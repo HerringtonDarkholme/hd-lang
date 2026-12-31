@@ -45,6 +45,7 @@ use pkg.program.build_run.{
     resolve_span,
 }
 use pkg.program.declared.deep_hashes
+use pkg.program.last_link.{LastLink, input_of, last_link}
 use pkg.program.protocol.{
     BUILD_OK,
     BUILD_REFUSED,
@@ -1788,8 +1789,9 @@ impl Coordinator:
         let mut host = this.host
         let mut any_stores = false
         let mut chunk_stores: List[bool] = List::with_capacity(chunks.len())
-        let mut file_blobs: List[u32] = List::with_capacity(chunks.len())
-        let mut code_jobs: List[(List[u8], u32, u32)] = List::with_capacity(chunks.len())
+        let mut heads: List[(List[u8], bool)] = List::with_capacity(chunks.len())
+        # What each chunk's link reads, where all of them say it.
+        let mut inputs: List[Hash128] = []
         for (k, chunk) in chunks.iter_mut().enumerate():
             flags := link_flags(&req, chunk.providers, this.settings.verify_hits)
             stores := flags & LINK_STORES != 0
@@ -1800,7 +1802,6 @@ impl Coordinator:
                 any_stores = true
                 c.ensure_decls()
                 if !this.own_error.is_empty():
-                    c.free_blobs(&file_blobs)
                     err := replace(&mut c.own_error, "")
                     return Coordinator::finish_stop(
                         this,
@@ -1856,12 +1857,34 @@ impl Coordinator:
                 &body_paths,
                 &this.decls_bytes,
             )
+            if req.stored_link && stores && body_paths.iter().all(fn(p): !p.is_empty()):
+                items := this.items_run(chunk)
+                inputs.push(input_of(this.host, &*this.paths, &job_head, &chunk.file, &items))
+            heads.push((job_head, needs_crew))
+
+        # A chunk whose link would read what the last one read has its module.
+        let mut last: LastLink? = .None
+        let mut linked: List[(u32, usize)] = List::filled(chunks.len(), (0, 0))
+        if inputs.len() == chunks.len():
+            let mut before = last_link(this.host, &req)
+            linked = before.modules(&inputs)
+            last = .Some(before)
+        audits := verifies() && this.settings.verify_hits
+        let mut file_blobs: List[u32] = List::filled(chunks.len(), 0)
+        let mut code_jobs: List[(List[u8], u32, u32)] = List::with_capacity(chunks.len())
+        let mut links: List[usize] = List::with_capacity(chunks.len())
+        for (k, chunk) in chunks.iter_mut().enumerate():
+            if linked[k]._0 != 0 && !audits:
+                continue
+            let (job_head, needs_crew) = replace(&mut heads[k], ([], false))
+            stores := chunk_stores[k]
+            links.push(k)
             # Upload `chunk.file` once to `BlobArena` and drop the coordinator's
             # Wasm copy immediately; `code_stage` splices it via `JOB_HOLES`.
             chunk_file := replace(&mut chunk.file, [])
             let mut fr = reader(host.ask("blob_put_raw", &chunk_file))
             file_blob := fr.u32()
-            file_blobs.push(file_blob)
+            file_blobs[k] = file_blob
             let mut cmeta = writer()
             cmeta.u8((if stores: 1u8 else: 0u8) | (if req.trace_on: 2u8 else: 0u8))
             cmeta.u8(if needs_crew: 1 else: 0)
@@ -1891,18 +1914,20 @@ impl Coordinator:
         # Release dead `decls_bytes` and idle `opt` workers before starting `code`.
         c.decls_bytes = []
         _ := host.ask("stage_end", &[SLOT_OPT])
-        let mut scfg = writer()
-        scfg.u8(SLOT_CODE)
-        scfg.len(0)
-        _ := host.ask("stage_config", &scfg.bytes)
-
-        let mut tb = writer()
-        tb.str("Link")
-        tb.str("Link")
-        _ := host.ask("task_begin", &tb.bytes)
-        let mut wasm_blobs: List[u32] = List::with_capacity(code_jobs.len())
+        if !code_jobs.is_empty():
+            let mut scfg = writer()
+            scfg.u8(SLOT_CODE)
+            scfg.len(0)
+            _ := host.ask("stage_config", &scfg.bytes)
+            let mut tb = writer()
+            tb.str("Link")
+            tb.str("Link")
+            _ := host.ask("task_begin", &tb.bytes)
+        let mut made: List[(u32, usize)] = List::with_capacity(code_jobs.len())
         let mut link_ok = true
-        if code_jobs.len() == 1:
+        if code_jobs.is_empty():
+            pass
+        else if code_jobs.len() == 1:
             let (base, file_at, file_blob) = code_jobs.pop().unwrap()
             let mut call_req = writer()
             call_req.u8(SLOT_CODE)
@@ -1913,8 +1938,7 @@ impl Coordinator:
             if cr.at_end() || cr.u8() == 0:
                 link_ok = false
             else:
-                wasm_blobs.push(cr.u32())
-                _ := cr.u32()
+                made.push((cr.u32(), usize(cr.u32())))
         else:
             let mut par_req = writer()
             par_req.u8(SLOT_CODE)
@@ -1932,12 +1956,22 @@ impl Coordinator:
                 link_ok = false
             else:
                 for _ in 0..pr.count():
-                    wasm_blobs.push(pr.u32())
-                    _ := pr.u32()
-        _ := host.ask("task_end", &[])
-        _ := host.ask("stage_end", &[SLOT_CODE])
+                    made.push((pr.u32(), usize(pr.u32())))
+        if !links.is_empty():
+            _ := host.ask("task_end", &[])
+            _ := host.ask("stage_end", &[SLOT_CODE])
 
-        if !link_ok || wasm_blobs.len() != chunks.len():
+        link_ok = link_ok && made.len() == links.len()
+        if link_ok && audits && !Coordinator::same_modules(this, &linked, &made):
+            c.note_error("a stored module differs from linking the same program again")
+            link_ok = false
+        if link_ok:
+            for (k, one) in links.iter().zip(&made):
+                c.free_blobs(&[linked[*k]._0].filter(fn(b): b != 0))
+                linked[*k] = *one
+        let mut wasm_blobs: List[u32] = [for (blob, _) in &linked if blob != 0 => blob]
+        if !link_ok:
+            wasm_blobs.extend([for (blob, _) in &made => blob])
             # Free any `file_blobs` whose chunk never ran `link_chunk`.
             let mut unfreed_files: List[u32] = []
             for (k, fb) in file_blobs.iter().enumerate():
@@ -1948,11 +1982,12 @@ impl Coordinator:
                     unfreed_files.push(*fb)
             c.free_blobs(&unfreed_files)
             c.free_blobs(&wasm_blobs)
+            told := replace(&mut c.own_error, "")
             return Coordinator::finish_stop(
                 this,
                 STOP_LINK_BUG,
                 "",
-                "the `code` stage failed",
+                if told.is_empty(): "the `code` stage failed" else: told,
                 (SPAN_NONE, 0, 0, []),
                 (SPAN_NONE, 0, 0, []),
             )
@@ -1978,7 +2013,7 @@ impl Coordinator:
         let mut total_units_reused: usize = 0
         let mut total_shims_emitted: usize = 0
         let mut total_link_bodies: usize = 0
-        for k in 0..chunks.len():
+        for k in links:
             let mut mreq = writer()
             mreq.u8(NS_LINK_RESULT)
             mreq.u32(u32(k))
@@ -2167,6 +2202,9 @@ impl Coordinator:
                 lp.u8(MIXED_BLOB)
                 lp.u32(wasm_blobs[0])
             _ := host.ask("cache_put_link", &lp.bytes)
+            match &mut last:
+                .Some(last) => last.keep(req.prog_key, &inputs)
+                .None => pass
 
         let mut out = writer()
         out.u8(BUILD_OK)
@@ -2212,6 +2250,44 @@ impl Coordinator:
         let counters = replace(&mut c.counters, Counters {})
         counters.write(&mut out)
         out.bytes
+
+    # The items whose checked bodies the link of `chunk` reads something of: in a
+    # release build those that the walk came to, for a body that the inliner
+    # copied is in no instance, and says what its callers do.
+    fn items_run(&self, chunk: &DecodedCollected) -> List[u32]:
+        let mut seen: Set[u32] = Set::new()
+        let mut out: List[u32] = []
+        for at in &chunk.instances:
+            if seen.insert(at.item):
+                out.push(at.item)
+        if self.settings.whole:
+            for id in self.owned.keys():
+                def := self.node_meta(*id)._0
+                if def != NONE && seen.insert(def):
+                    out.push(def)
+        out
+
+    # Whether each module of `kept` has the bytes of the one of `made`, each a blob
+    # and its length: 0 for none.
+    fn same_modules(
+        this: *mut Coordinator,
+        kept: &List[(u32, usize)],
+        made: &List[(u32, usize)],
+    ) -> bool:
+        let mut ask = writer()
+        pairs := [for (a, b) in kept.iter().zip(made) if a._0 != 0 => [*a, *b]]
+        ask.len(2 * pairs.len())
+        for pair in &pairs:
+            for (blob, len) in pair:
+                ask.u32(blob)
+                ask.u32(0)
+                ask.len(len)
+        let mut host = this.host
+        let mut r = reader(host.ask("blobs_hash", &ask.bytes))
+        let same = true
+        for _ in &pairs:
+            same = (r.hash() == r.hash()) && same
+        same
 
     fn collect_and_decode(
         this: *mut Coordinator,

@@ -6,7 +6,7 @@
 use pkg.{Place, checkout, exits, has_native, manifest, native, place, std_lines, unix}
 use pkg.cached.{Kept, linked}
 use pkg.checked.own_name
-use pkg.report.names
+use pkg.report.{names, verifies}
 use pkg.wasm.functions
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
@@ -195,6 +195,15 @@ fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunne
         )
         again := run!()
         assert_equal((again.stdout, links!()), (ran.stdout, 0), "a second run links nothing")
+        # The chunks without the edited case are the last run's.
+        let mut edited = split_suite()[0]
+        edited._1 = edited._1.replacen("f0(+0), +0 *", "f0(+1), +1 *", 1)
+        at.write!([edited])
+        assert_equal(
+            (run!().stdout, links!()),
+            (ran.stdout, if verifies(): first else: 1),
+            "an edit links its chunk again",
+        )
 
 it("reports a suite split into chunks as one program on Node"):
     split!("node")

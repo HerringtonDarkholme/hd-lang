@@ -1009,6 +1009,11 @@ thread (`selfhost/src/link/program.hd`), and links them into one module.
 The `link` entry is keyed by `prog_key` (§11.3). Link is serial per
 program and linear in output size.
 
+`prog_key` changes with every body of the program's modules, and the
+collected program only with those that it runs. So a build whose link would
+read what the program's last one read takes that module and starts no linker
+(`selfhost/src/program/last_link.hd`).
+
 ### 13.11 Function References Become Adapters
 
 Check builds an `ItemRef` node for a function used as a value

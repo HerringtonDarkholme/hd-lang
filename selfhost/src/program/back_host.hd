@@ -48,6 +48,7 @@ use pkg.program.protocol.{
     KIND_DEEP,
     KIND_EFFECTS,
     KIND_LINK,
+    KIND_LINKED,
     KIND_OWNED,
     NS_BODIES_DECODED,
     NS_BODY_DECLS,
@@ -1632,8 +1633,8 @@ impl BackHost:
         keys := [for _ in 0..c.count(req) => c.hash(req)]
         if !c.ok() || !c.at_end():
             return []
-        if kind == KIND_EFFECTS || kind == KIND_DECLS:
-            want := if kind == KIND_DECLS: 1usize else: 3usize
+        if kind == KIND_EFFECTS || kind == KIND_DECLS || kind == KIND_LINKED:
+            want := if kind == KIND_EFFECTS: 3usize else: 1usize
             found := self.host.cache_get_batch_inline(
                 kind,
                 &keys,
@@ -2102,7 +2103,12 @@ impl BackHost:
             if c.ok() && c.at_end():
                 self.host.cache_put_batch(KIND_OWNED, PUT_MIXED, &batch.bytes)
             return []
-        if kind == KIND_EFFECTS || kind == KIND_COLLECTED || kind == KIND_DECLS:
+        if (
+            kind == KIND_EFFECTS
+            || kind == KIND_COLLECTED
+            || kind == KIND_DECLS
+            || kind == KIND_LINKED
+        ):
             let mut batch = writer()
             batch.len(count)
             for _ in 0..count:
@@ -2991,6 +2997,15 @@ impl BackHost:
             return []
         if kind == "task_end":
             return if self.host.task_end(): [1] else: []
+        if kind == "cache_get_link":
+            let mut c = cursor_of(req)
+            return self.host.cache_get_masked(
+                KIND_LINK,
+                &[c.hash(req)],
+                0u16,
+                parallel=false,
+                count=false,
+            )
         if kind == "cache_put_link":
             self.host.cache_put_batch(KIND_LINK, PUT_MIXED, req)
             return []
