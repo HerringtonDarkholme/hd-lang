@@ -25,9 +25,10 @@ use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.stable.{ZERO, hash_order, stable}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.program.asker.Asker
+use pkg.tir.wire.body_path_hashes
 use pkg.types.bytes_out.bytes_out
 use pkg.types.intern.{KINDS, NONE, Paths}
-use pkg.types.wire.{reader, writer}
+use pkg.types.wire.{Cursor, reader, writer}
 
 ## Read kinds, in wire order (`hd_driver::testing::ReadKind`).
 pub let R_MEMORY: u8 = 0
@@ -50,9 +51,6 @@ pub let R_SHARED: u8 = 255
 
 ## Bytes per recorded read row: 1-byte kind, 16-byte id, 16-byte answer.
 pub let ROW: usize = 33
-
-## Wire offset of the tables at the start of a stored TIR body (`HEADER`).
-let BODY_HEADER: usize = 8
 
 # Slot states in `FactTable`.
 let ST_EMPTY: u8 = 0
@@ -377,24 +375,17 @@ pub fn child_hash_slice(
     out.bytes(bytes, start, start + len)
     xxh3_128(&out.done())
 
-## Reads the stable path hashes from wire tables starting at `offset` in `bytes`
-## without cloning `bytes` or allocating segment strings (`Tables::read_path_hashes`).
-## Returns `.None` if malformed.
-pub fn path_hashes_at(bytes: &List[u8], offset: usize) -> List[Hash128]?:
-    total := bytes.len()
-    if offset + 4 > total:
-        return .None
-    count := usize(u32_at(bytes, offset))
-    let mut pos = offset + 4
+## Reads the stable path hashes from wire tables at `(bytes, c)` without cloning
+## `bytes` or allocating segment strings (`Tables::read_path_hashes`). Returns
+## `.None` if malformed.
+pub fn read_path_hashes(bytes: &List[u8], c: &mut Cursor) -> List[Hash128]?:
+    count := c.count(bytes)
     let mut out: List[Hash128] = List::with_capacity(count)
     for _ in 0..count:
-        if pos + 9 > total:
-            return .None
-        parent := u32_at(bytes, pos)
-        kind := bytes[pos + 4]
-        seg_len := usize(u32_at(bytes, pos + 5))
-        pos += 9
-        if kind >= KINDS || pos + seg_len > total:
+        parent := c.u32(bytes)
+        kind := c.u8(bytes)
+        let (s_at, s_len) = c.blob_span(bytes)
+        if kind >= KINDS || !c.ok():
             return .None
         parent_hash := if parent == NONE:
             ZERO
@@ -402,14 +393,23 @@ pub fn path_hashes_at(bytes: &List[u8], offset: usize) -> List[Hash128]?:
             let .Some(h) = out.get(usize(parent)) else:
                 return .None
             h
-        out.push(child_hash_slice(parent_hash, kind, bytes, pos, seg_len))
-        pos += seg_len
-    .Some(out)
+        out.push(child_hash_slice(parent_hash, kind, bytes, s_at, s_len))
+    if c.ok(): .Some(out) else: .None
 
-## Reads the stable path hashes from a wire body's tables (after its 8-byte
-## header).
+## Skips the symbols and types sections of a wire `Tables` block at `(bytes, c)`.
+pub fn skip_syms_and_tys(bytes: &List[u8], c: &mut Cursor) -> bool:
+    for _ in 0..c.count(bytes):
+        c.skip_blob(bytes)
+    for _ in 0..c.count(bytes):
+        _ := c.u8(bytes)
+        words := c.count(bytes)
+        c.skip(words * 4)
+    c.ok()
+
+## Reads the precomputed sorted unique path hashes directly from a stored wire
+## body's index trailer without touching `Tables` or hashing any name.
 pub fn path_hashes_of_wire(wire: &List[u8]) -> List[Hash128]?:
-    path_hashes_at(wire, BODY_HEADER)
+    body_path_hashes(wire)
 
 ## Whether `def` lies in the `std` package.
 pub fn is_std_path(paths: &Paths, def: u32) -> bool:

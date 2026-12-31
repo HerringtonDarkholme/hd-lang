@@ -28,7 +28,7 @@ fn outline_bytes(bytes: &[u8]) -> Option<&[u8]> {
             b.get(at..at.checked_add(4)?)?.try_into().ok()?,
         ))
     };
-    let block_at = 8usize.checked_add(word(bytes, 4)? as usize)?;
+    let block_at = 16usize.checked_add(word(bytes, 4)? as usize)?;
     let block = bytes.get(block_at..)?;
     let words = word(block, 12)? as usize;
     let end = block_at

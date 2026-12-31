@@ -107,7 +107,7 @@ fn stored_body_nodes(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
             bytes.get(at..at.checked_add(4)?)?.try_into().ok()?,
         ))
     };
-    let block = 8usize.checked_add(word(4)? as usize)?;
+    let block = 16usize.checked_add(word(4)? as usize)?;
     let at = block.checked_add(word(block + 8)? as usize)?;
     let is_packed = *bytes.get(block)? == 0;
     let mut r = Reader::new(bytes.get(at..)?);

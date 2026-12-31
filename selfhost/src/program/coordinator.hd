@@ -85,17 +85,29 @@ use pkg.program.red_green.{
     Verifier,
     hash_section,
     is_std_path,
-    path_hashes_at,
     path_hashes_of_wire,
     prefetch,
+    read_path_hashes,
     verifier,
 }
 use pkg.program.settings.Settings
 use pkg.program.walk.walk
+use pkg.tir.wire.read_index_paths
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, new_pool}
-use pkg.types.wire.{Reader, WholeNames, Writer, reader, table_writer, whole_names, writer}
+use pkg.types.wire.{
+    Cursor,
+    Reader,
+    WholeNames,
+    Writer,
+    cursor,
+    cursor_of,
+    reader,
+    table_writer,
+    whole_names,
+    writer,
+}
 
 # Modes of a `REACH` worker job.
 pub let REACH_DEV: u8 = 0
@@ -260,74 +272,6 @@ fn hash_asks_span(
 
 fn hash_asks(h: &mut Stable, scratch: &mut BytesOut, scans: &List[u8]) -> void:
     hash_asks_span(h, scratch, scans, 0, scans.len())
-
-# Zero-copy wire cursor over a borrowed `&List[u8]` slice `[from..end)`.
-struct Cursor:
-    pos: usize
-    end: usize
-    bad: bool = false
-
-fn cursor(from: usize, end: usize) -> Cursor:
-    Cursor { pos: from, end }
-
-fn cursor_of(bytes: &List[u8]) -> Cursor:
-    Cursor { pos: 0, end: bytes.len() }
-
-impl Cursor:
-    fn take(&mut self, n: usize) -> usize?:
-        if n > self.end - self.pos:
-            self.bad = true
-            self.pos = self.end
-            return .None
-        at := self.pos
-        self.pos += n
-        .Some(at)
-
-    fn skip(&mut self, n: usize) -> void:
-        _ := self.take(n)
-
-    fn u8(&mut self, b: &List[u8]) -> u8:
-        match self.take(1):
-            .Some(at) => b[at]
-            .None => 0
-
-    fn u32(&mut self, b: &List[u8]) -> u32:
-        match self.take(4):
-            .Some(at) => u32_at(b, at)
-            .None => 0
-
-    fn u64(&mut self, b: &List[u8]) -> u64:
-        match self.take(8):
-            .Some(at) => u64_at(b, at)
-            .None => 0
-
-    fn count(&mut self, b: &List[u8]) -> usize:
-        usize(self.u32(b))
-
-    fn hash(&mut self, b: &List[u8]) -> Hash128:
-        lo := self.u64(b)
-        hi := self.u64(b)
-        Hash128 { lo, hi }
-
-    fn blob_span(&mut self, b: &List[u8]) -> (usize, usize):
-        n := self.count(b)
-        match self.take(n):
-            .Some(at) => (at, n)
-            .None => (0, 0)
-
-    fn skip_blob(&mut self, b: &List[u8]) -> void:
-        n := self.count(b)
-        _ := self.take(n)
-
-    fn blob(&mut self, b: &List[u8]) -> List[u8]:
-        let (at, n) = self.blob_span(b)
-        if n == 0: [] else: byte_slice(b, at, at + n)
-
-    fn ok(&self) -> bool:
-        !self.bad
-
-    fn at_end(&self) -> bool:
-        self.pos >= self.end
 
 # True when one complete `(kind, q_bytes, expected)` step fits in `buf[at..end)`.
 fn step_fits(buf: &List[u8], at: usize, end: usize) -> bool:
@@ -2875,10 +2819,13 @@ impl Coordinator:
             return .Some(body_ref)
         if self.settings.verify:
             self.counters.elaborated_verified += 1
-        let mut named = path_hashes_of_wire(tables_prefix)?
+        let mut tc = cursor_of(tables_prefix)
+        let mut named = read_index_paths(tables_prefix, &mut tc)?
         named.extend(path_hashes_of_wire(wire)?)
         match self.nodes.get(&id):
-            .Some(row) if !row.args.is_empty() => named.extend(path_hashes_at(&row.args, 0)?)
+            .Some(row) if !row.args.is_empty() =>
+                let mut ac = cursor_of(&row.args)
+                named.extend(read_path_hashes(&row.args, &mut ac)?)
             _ => pass
         let own_paths = if self.settings.package_is_std || !is_std_path(&*self.paths, def):
             [self.paths.hash(def)]
