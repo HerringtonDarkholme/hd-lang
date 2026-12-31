@@ -77,6 +77,13 @@ opt-level = 1
 lto = "off"
 debug = "line-tables-only"
 
+# With them, wasmparser's validator checks itself on each instruction, that it
+# popped and pushed what the instruction's arity says, and makes an error's text
+# before it looks. That was a third of the processor time of making a stage's
+# image after an edit. It checks the module without them too.
+[profile.dev.package.wasmparser]
+debug-assertions = false
+
 # The shipped `hd` binary: `cargo build --profile dist -p hd_command --features dist`, written
 # to target/dist/hd (the metrics workflow measures it). Stripped, ThinLTO,
 # one codegen unit, as cargo-dist's `dist` profile.
