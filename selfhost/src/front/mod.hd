@@ -3,4 +3,4 @@
 ##
 ## Kept as a pure submodule re-export so lightweight stages (`driver_stage`)
 ## can import `pkg.front.protocol` without pulling in `pkg.check`.
-pub use self.{coordinator, driver, jobs, protocol, stage, worker}
+pub use self.{coordinator, done, driver, jobs, protocol, stage, worker}

@@ -17,7 +17,7 @@ use std.collections.{Map, Set}
 use std.text.StringBuilder
 use pkg.diag.record.{Place, Report, read_reports, write_reports}
 use pkg.diag.render.push_quoted
-use pkg.diag.rows.{read_row, write_row}
+use pkg.diag.rows.write_row
 use pkg.diag.settled.settled
 use pkg.driver.host.{DriverHost, RunSet}
 use pkg.driver.run.{
@@ -28,6 +28,7 @@ use pkg.driver.run.{
     BACK_STOP,
     BACK_TIR_ONLY,
     DRIVER_OK,
+    DriverReq,
     F_HAS_QUERY,
     F_HAS_SESSION,
     F_SESSION_LINKED,
@@ -47,8 +48,10 @@ use pkg.driver.run.{
     STOP_KIND_BUG,
     STOP_KIND_LIMIT,
     STOP_KIND_UNSUPPORTED,
-    run_driver,
+    SetInfo,
+    run_request,
 }
+use pkg.front.done.{FrontWant, read_front_done}
 use pkg.hash.stable.stable
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
@@ -835,6 +838,13 @@ fn mem_entries(files: &List[(string, string)]) -> List[(string, Hash128)]:
     entries.sort_by_key(fn(e: &(string, Hash128)): e._0)
     entries
 
+fn module_index(modules: &List[string]) -> Map[string, usize]:
+    let mut index: Map[string, usize] = Map::new()
+    for (m, name) in modules.iter().enumerate():
+        if !index.contains_key(name):
+            _ := index.insert(*name, m)
+    index
+
 fn run_ide_hover(
     compiler: *mut dyn Compiler,
     host: &DriverHost,
@@ -845,16 +855,17 @@ fn run_ide_hover(
     std_pkg_wire := host.blob_read(env.std_listing_blob)
     root_entries := mem_entries(files)
     _ := host.run_begin(&[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)], &[])
-    req := encode_driver_req(env, &std_pkg_wire, spec, &[], &root_entries)
-    done_bytes := run_driver(compiler, req)
+    req := build_driver_req(env, &std_pkg_wire, spec, [], &root_entries)
+    done_bytes := run_request(compiler, req)
     out := decode_build_outcome(host, &done_bytes, true, false)
     let mut shown: string? = .None
     if !out.stopped:
+        mod_idx := module_index(&out.modules)
         for (of, _) in read_reference(out.editor):
             for found in of:
                 let mut source: string? = .None
                 for d in found.declared.as_ref():
-                    source = read_module_text(host, &out.modules, d.module)
+                    source = read_module_text(host, &mod_idx, d.module)
                 shown = .Some(hover(&found, source))
     _ := host.run_end(&[])
     (encode_optional_field("hover", shown), out.stopped)
@@ -870,8 +881,8 @@ fn run_ide_complete(
     std_pkg_wire := host.blob_read(env.std_listing_blob)
     root_entries := mem_entries(files)
     _ := host.run_begin(&[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)], &[])
-    req := encode_driver_req(env, &std_pkg_wire, spec, &[], &root_entries)
-    done_bytes := run_driver(compiler, req)
+    req := build_driver_req(env, &std_pkg_wire, spec, [], &root_entries)
+    done_bytes := run_request(compiler, req)
     out := decode_build_outcome(host, &done_bytes, true, false)
     if out.stopped:
         _ := host.run_end(&[])
@@ -882,19 +893,19 @@ fn run_ide_complete(
 
     # Save compact resolve state: std modules store only their file path (read
     # lazily from set 0 on resolve); user modules store their text.
+    mod_idx := module_index(&out.modules)
     let mut seen: Set[string] = Set::new()
     let mut saved_mods: List[(string, bool, string)] = []
     for c in &found:
         for src in c.source.as_ref():
             if seen.insert(src.module):
-                for (m, mod_name) in out.modules.iter().enumerate():
-                    if *mod_name == src.module:
-                        if out.mod_packages.get(m).unwrap_or(0) == 1:
-                            saved_mods.push((src.module, true, out.files[m]))
-                        else:
-                            text := string::from_utf8_lossy(host.src_read_mod(m))
-                            saved_mods.push((src.module, false, text))
-                        break
+                for m_ref in mod_idx.get(&src.module):
+                    m := *m_ref
+                    if out.mod_packages.get(m).unwrap_or(0) == 1:
+                        saved_mods.push((src.module, true, out.files[m]))
+                    else:
+                        text := string::from_utf8_lossy(host.src_read_mod(m))
+                        saved_mods.push((src.module, false, text))
 
     _ := host.run_end(&[])
 
@@ -909,12 +920,10 @@ fn run_ide_complete(
         sw.str(val)
     (json, sw.bytes, false)
 
-fn read_module_text(host: &DriverHost, modules: &List[string], target: string) -> string?:
-    for (m, name) in modules.iter().enumerate():
-        if *name == target:
-            raw := host.src_read_mod(m)
-            return string::from_utf8(raw).ok()
-    .None
+fn read_module_text(host: &DriverHost, mod_idx: &Map[string, usize], target: string) -> string?:
+    match mod_idx.get(&target):
+        .Some(m) => string::from_utf8(host.src_read_mod(*m)).ok()
+        .None => .None
 
 fn offers_json(completion: u32, found: &List[Candidate]) -> string:
     out := StringBuilder::new()
@@ -950,7 +959,7 @@ fn kind_name(kind: u8) -> string:
     else:
         "item"
 
-# ---- Scoped in-process `run_driver` execution ----
+# ---- Scoped in-process `run_request` execution ----
 
 fn run_scoped_build(
     compiler: *mut dyn Compiler,
@@ -966,8 +975,8 @@ fn run_scoped_build(
         &[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)],
         &spec.session_deltas,
     )
-    req := encode_driver_req(env, &std_pkg_wire, spec, &child_deltas, &root_entries)
-    done_bytes := run_driver(compiler, req)
+    req := build_driver_req(env, &std_pkg_wire, spec, child_deltas, &root_entries)
+    done_bytes := run_request(compiler, req)
     let mut out = decode_build_outcome(
         host,
         &done_bytes,
@@ -992,13 +1001,18 @@ fn run_scoped_build(
         .None => 0
     out
 
-fn encode_driver_req(
+fn set_info(id: Hash128?, identity: string) -> SetInfo:
+    let mut fb = stable("unnamed-source-set")
+    fb.str(identity)
+    SetInfo { id, fallback_id: fb.finish() }
+
+fn build_driver_req(
     env: &WebEnv,
     std_pkg_wire: &List[u8],
     spec: &BuildSpec,
-    session_deltas: &List[u32],
+    session_deltas: List[u32],
     root_entries: &List[(string, Hash128)],
-) -> List[u8]:
+) -> DriverReq:
     ident := package_ident(spec.package)
 
     let mut open_w = writer()
@@ -1038,83 +1052,31 @@ fn encode_driver_req(
     if spec.query.is_some():
         flags |= F_HAS_QUERY
 
-    let mut w = writer()
-    w.hash(env.toolchain)
-    w.hash(env.std_hash)
-    w.str(spec.package)
-    w.str(ident)
-    w.u32(2)
-    w.str(ident)
-    w.str("std")
-    w.u8(spec.goal_kind)
-    w.str(goal_debug)
-    w.str(about_desc)
-    if spec.goal_kind == REQ_GOAL_PROGRAM:
-        w.str(spec.entry)
-    else if spec.goal_kind == REQ_GOAL_TESTS:
-        write_opt_str(&mut w, spec.test_module)
-        w.u8(0)
-    else if spec.goal_kind == REQ_GOAL_REPL_INPUT:
-        w.u32(spec.repl_input)
-        match spec.repl_from:
-            .Some(from) =>
-                w.u8(1)
-                w.u32(from)
-            .None => w.u8(0)
-        w.len(spec.repl_failed.len())
-        for f in &spec.repl_failed:
-            w.u32(*f)
-        write_opt_str(&mut w, spec.repl_text)
-    w.u32(flags)
-    # forget_reads = 0 (u16), max_workers = 1, order = Priority (1).
-    w.u8(0)
-    w.u8(0)
-    w.u32(1)
-    w.u8(1)
-    # Browser WasmFeatures: all false / 0.
-    for _ in 0..6:
-        w.u8(0)
-    w.blob(&open_w.bytes)
-    # Two sets: root (0) and std (1).
-    w.u32(2)
-    write_set_info(&mut w, .None, spec.package)
-    write_set_info(&mut w, if env.std_has_id: .Some(env.std_id) else: .None, "std")
-    # profile = None, body_fuel = None.
-    w.u8(0)
-    w.u8(0)
-    # check_roots
-    match &spec.check_roots:
-        .Some(rs) =>
-            w.u8(1)
-            w.len(rs.len())
-            for r in rs:
-                w.str(*r)
-        .None => w.u8(0)
-    # query
-    for (ask, offset, file) in spec.query:
-        w.u8(ask)
-        w.u32(offset)
-        w.str(file)
-    # render_tir = [], test_chunks = None.
-    w.u32(0)
-    w.u8(0)
-    # session_deltas
-    w.len(session_deltas.len())
-    for d in session_deltas:
-        w.u32(*d)
-    w.bytes
-
-fn write_set_info(w: &mut Writer, id: Hash128?, identity: string) -> void:
-    match id:
-        .Some(h) =>
-            w.u8(1)
-            w.hash(h)
-        .None => w.u8(0)
-    let mut fb = stable("unnamed-source-set")
-    fb.str(identity)
-    w.hash(fb.finish())
-    w.u8(0)
-    w.u8(0)
+    DriverReq {
+        toolchain: env.toolchain,
+        std_hash: env.std_hash,
+        package: spec.package,
+        package_ident: ident,
+        pkg_idents: [ident, "std"],
+        goal_kind: spec.goal_kind,
+        goal_debug,
+        about_goal_desc: about_desc,
+        entry: spec.entry,
+        test_module: spec.test_module,
+        repl_input: spec.repl_input,
+        repl_from: spec.repl_from,
+        repl_failed: spec.repl_failed.clone(),
+        repl_text: spec.repl_text,
+        flags,
+        open_packages_wire: open_w.bytes,
+        sets: [
+            set_info(.None, spec.package),
+            set_info(if env.std_has_id: .Some(env.std_id) else: .None, "std")
+        ],
+        check_roots: spec.check_roots.clone(),
+        query: spec.query,
+        session_deltas,
+    }
 
 fn format_goal_debug(spec: &BuildSpec) -> string:
     if spec.goal_kind == REQ_GOAL_PROGRAM:
@@ -1160,7 +1122,57 @@ fn decode_build_outcome(
     front_blob := r.u32()
     front_bytes := host.blob_read(front_blob)
     host.blob_free(&[front_blob])
-    let .Some(mut f) = decode_front(front_bytes) else:
+    let .Some(mut f) = read_front_done(
+        front_bytes,
+        FrontWant {
+            diags: true,
+            modules: true,
+            shown_roots: true,
+            editor: true,
+            test_plan: true,
+            modules_checked: true,
+        },
+    ) else:
+        host.abort("UnitGraph", "the front coordinator's result does not read")
+        return empty
+    nowhere := Span { file: usize(NONE), lo: 0, hi: 0 }
+    for what in f.bug:
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: nowhere,
+                message: "internal-error: the compiler hit a bug in stage unit-iface ($what); please report it",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+    for u in &f.unsupported:
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: Span { file: u.module, lo: u.lo, hi: u.hi },
+                message: "stage body: ${u.what} is not supported",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+    if !f.poison.is_empty():
+        f.diags.push(
+            Diag {
+                code: "unsupported",
+                span: nowhere,
+                message: "internal-error: the compiler hit a bug in stage module-finish (TIR verifier: invariant 3: poison in `${f.poison}`, in a program without errors); please report it",
+                fixes: [],
+                severity: .Error,
+                labels: [],
+            },
+        )
+    files := [for m in &f.modules => m.shown]
+    modules := [for m in &f.modules => m.path]
+    mod_packages := [for m in &f.modules => m.package]
+    let .Some(cases) = decode_test_plan(&f.test_plan_blob, &files) else:
         host.abort("UnitGraph", "the front coordinator's result does not read")
         return empty
 
@@ -1229,7 +1241,7 @@ fn decode_build_outcome(
     let reports = if ide_only || f.diags.is_empty():
         []
     else:
-        settle_rows(&f.files, &f.modules, &f.shown_roots, &f.diags, fn(req):
+        settle_rows(&files, &modules, &f.shown_roots, &f.diags, fn(req):
             s := string::from_utf8_lossy(req.clone())
             match s.strip_prefix("text ").and_then(fn(n): n.parse::[usize]().ok()):
                 .Some(m) => DriverHost { compiler }.src_read_mod(m)
@@ -1247,211 +1259,20 @@ fn decode_build_outcome(
             delta_blob = 0
         host.blob_free(&to_free)
 
-    wasm_len := if need_wasm_len && wasm_blob != 0: u32(host.blob_read(wasm_blob).len()) else: 0u32
+    wasm_len := if need_wasm_len && wasm_blob != 0: host.blob_len(wasm_blob) else: 0u32
     BuildOutcome {
         reports,
         wasm_blob,
         wasm_len,
         delta_blob,
-        cases: f.cases,
-        editor: f.editor,
-        modules: f.modules,
-        files: f.files,
-        mod_packages: f.mod_packages,
+        cases,
+        editor: f.editor.unwrap_or([]),
+        modules,
+        files,
+        mod_packages,
         modules_checked: f.modules_checked,
         stopped: false,
     }
-
-struct DecodedFront:
-    diags: List[Diag]
-    files: List[string]
-    modules: List[string]
-    mod_packages: List[u32]
-    shown_roots: List[ShownRoot]
-    editor: List[u8]
-    cases: List[PlannedCase]
-    modules_checked: List[string]
-
-fn decode_front(bytes: List[u8]) -> DecodedFront?:
-    let mut r = reader(bytes)
-    _ := r.u8()
-    go_on := r.u8() != 0
-    need_pos := r.u8() != 0
-    _ := r.u8()
-    has_tir := r.u8() != 0
-    _ := r.u8()
-    full_back := go_on || has_tir
-    _ := r.hash()
-    _ := r.hash()
-    _ := r.u64()
-    _ := r.u8()
-    _ := r.hash()
-
-    bug := read_opt_str(&mut r)
-    let mut unsup: List[(usize, u32, u32, string)] = []
-    for _ in 0..r.count():
-        unsup.push((usize(r.u32()), r.u32(), r.u32(), r.str()))
-    poison := r.str()
-
-    let mut diags = read_diag_buf(&mut r)
-    # Skip `analysis_diags`.
-    for _ in 0..r.count():
-        r.skip_blob()
-
-    nowhere := Span { file: usize(NONE), lo: 0, hi: 0 }
-    for what in bug:
-        diags.push(
-            Diag {
-                code: "unsupported",
-                span: nowhere,
-                message: "internal-error: the compiler hit a bug in stage unit-iface ($what); please report it",
-                fixes: [],
-                severity: .Error,
-                labels: [],
-            },
-        )
-    for (m, lo, hi, what) in &unsup:
-        diags.push(
-            Diag {
-                code: "unsupported",
-                span: Span { file: m, lo, hi },
-                message: "stage body: $what is not supported",
-                fixes: [],
-                severity: .Error,
-                labels: [],
-            },
-        )
-    if !poison.is_empty():
-        diags.push(
-            Diag {
-                code: "unsupported",
-                span: nowhere,
-                message: "internal-error: the compiler hit a bug in stage module-finish (TIR verifier: invariant 3: poison in `$poison`, in a program without errors); please report it",
-                fixes: [],
-                severity: .Error,
-                labels: [],
-            },
-        )
-
-    # Skip `roots`.
-    for _ in 0..r.count():
-        _ := r.str()
-
-    n_mods := r.count()
-    let mut files: List[string] = List::with_capacity(n_mods)
-    let mut modules: List[string] = List::with_capacity(n_mods)
-    let mut mod_packages: List[u32] = List::with_capacity(n_mods)
-    for _ in 0..n_mods:
-        files.push(r.str())
-        modules.push(r.str())
-        mod_packages.push(r.u32())
-        _ := r.u32()
-        _ := r.hash()
-        _ := r.u8()
-        for _ in 0..r.count():
-            _ := r.u32()
-        if go_on:
-            for _ in 0..r.count():
-                _ := r.u32()
-            for _ in 0..r.count():
-                _ := r.u32()
-        if need_pos:
-            _ := r.str()
-            r.skip_blob()
-
-    # Skip `units`.
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.u32()
-
-    let mut shown_roots: List[ShownRoot] = []
-    for _ in 0..r.count():
-        shown_roots.push(ShownRoot { root: r.str(), ident: r.str(), key: read_opt_str(&mut r) })
-
-    # Skip `ifaces` and `checks` (unkept blobs freed on `OP_RUN_END`).
-    for _ in 0..r.count():
-        if r.u8() == 0:
-            continue
-        if full_back:
-            _ := r.hash()
-            _ := r.u8()
-            for _ in 0..10:
-                _ := r.u32()
-        else:
-            _ := r.u32()
-    for _ in 0..r.count():
-        if r.u8() == 0:
-            continue
-        _ := r.u8()
-        _ := r.u8()
-        for _ in 0..r.count():
-            _ := r.u32()
-        if full_back:
-            _ := r.u32()
-
-    # Skip init_runs, repl_sorted, leaves_blob, built_map, ungranted, case_needs, host_owners.
-    for _ in 0..r.count():
-        _ := r.u32()
-        r.skip_blob()
-    for _ in 0..r.count():
-        _ := r.u32()
-        _ := r.u32()
-        _ := r.u8()
-    r.skip_blob()
-    for _ in 0..r.count():
-        for _ in 0..4:
-            _ := r.u32()
-    r.skip_blob()
-    for _ in 0..r.count():
-        _ := r.u32()
-        for _ in 0..r.count():
-            _ := r.str()
-    r.skip_blob()
-
-    editor := if r.u8() != 0: r.blob() else: []
-    # Skip doc_pages, scopes.
-    for _ in 0..r.count():
-        _ := r.str()
-    for _ in 0..r.count():
-        _ := r.str()
-        r.skip_blob()
-    tp := r.blob()
-    cases := decode_test_plan(&tp, &files)?
-    # Skip tir_render.
-    for _ in 0..r.count():
-        for _ in 0..4:
-            _ := r.u32()
-
-    modules_checked := [for _ in 0..r.count() => r.str()]
-    # Skip remaining counters (ifaces_built, parsed, check_keys, deep_hashes, parts).
-    for _ in 0..r.count():
-        _ := r.str()
-    for _ in 0..r.count():
-        _ := r.str()
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.hash()
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.hash()
-    _ := r.u32()
-    _ := r.u32()
-    _ := r.u32()
-
-    if !r.ok() || !r.at_end():
-        return .None
-    .Some(
-        DecodedFront {
-            diags,
-            files,
-            modules,
-            mod_packages,
-            shown_roots,
-            editor,
-            cases,
-            modules_checked,
-        },
-    )
 
 fn decode_test_plan(bytes: &List[u8], files: &List[string]) -> List[PlannedCase]?:
     if bytes.is_empty():
@@ -1471,13 +1292,6 @@ fn decode_test_plan(bytes: &List[u8], files: &List[string]) -> List[PlannedCase]
         file := files.get(m).unwrap_or("")
         out.push(PlannedCase { program: 0, file, line, name, kind, ignore, expect_panic, run })
     if r.ok() && r.at_end(): .Some(out) else: .None
-
-fn read_diag_buf(r: &mut Reader) -> List[Diag]:
-    let mut out: List[Diag] = []
-    for _ in 0..r.count():
-        let mut rr = reader(r.blob())
-        out.push(read_row(&mut rr))
-    out
 
 fn settle_rows(
     names: &List[string],

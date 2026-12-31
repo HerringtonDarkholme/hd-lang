@@ -315,6 +315,9 @@ impl BlobArena {
         }
         let blob = self.get(id)?;
         let bytes = blob.as_bytes();
+        if len == op::READ_LEN {
+            return Ok(u32_of(bytes.len()).to_le_bytes().to_vec());
+        }
         let slice = match len {
             op::READ_ALL => bytes.get(off..),
             op::READ_LEN_PREFIXED => bytes.get(off..off.saturating_add(4)).and_then(|h| {

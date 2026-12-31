@@ -212,13 +212,15 @@ host_protocol_ops! {
     u32 {
         READ_ALL = u32::MAX,
         READ_LEN_PREFIXED = u32::MAX - 1,
+        READ_LEN = u32::MAX - 2,
     }
 }
 
 /// Per-job RAII state so cache misses and KV claims release cleanly on exit,
-/// abort, or trap.
-#[derive(Default)]
+/// abort, or trap. Holds the run active for this job so host requests read it
+/// directly with zero locking or refcount traffic.
 pub(crate) struct JobCtx<'s> {
+    pub(crate) run: Arc<RunState<'s>>,
     pub(crate) task_kind: String,
     pub(crate) name: String,
     _span: Option<hd_base::trace::Span>,
@@ -230,15 +232,35 @@ pub(crate) struct JobCtx<'s> {
     pub(crate) failed: Option<NotImplemented>,
 }
 
-impl JobCtx<'_> {
-    pub(crate) fn named(task_kind: String, name: String, started: u64, depth: u8) -> Self {
+impl<'s> JobCtx<'s> {
+    pub(crate) fn with_run(run: Arc<RunState<'s>>, depth: u8) -> Self {
+        Self {
+            run,
+            task_kind: String::new(),
+            name: String::new(),
+            _span: None,
+            spans: Vec::new(),
+            started: 0,
+            depth,
+            claims: Vec::new(),
+            owed: Vec::new(),
+            failed: None,
+        }
+    }
+
+    pub(crate) fn named(
+        run: Arc<RunState<'s>>,
+        task_kind: String,
+        name: String,
+        started: u64,
+        depth: u8,
+    ) -> Self {
         Self {
             task_kind,
             _span: Some(hd_base::trace::span("task", || name.clone())),
             started,
-            depth,
             name,
-            ..Self::default()
+            ..Self::with_run(run, depth)
         }
     }
 }
@@ -434,12 +456,6 @@ impl<'a> DriverHost<'a> {
         }
     }
 
-    pub(crate) fn active_run(&self) -> Arc<RunState<'a>> {
-        rlock(&self.runs)
-            .last()
-            .map_or_else(|| Arc::clone(&self.root_run), Arc::clone)
-    }
-
     pub(crate) fn changed(&self) -> Option<&str> {
         self.changed_err
             .get()
@@ -447,10 +463,10 @@ impl<'a> DriverHost<'a> {
             .or_else(|| self.root_run.sources.changed())
     }
 
-    pub(crate) fn should_stop(&self) -> bool {
+    pub(crate) fn should_stop_in(&self, run: &RunState<'a>) -> bool {
         self.host.std.has_read_errors()
             || self.changed().is_some()
-            || self.active_run().sources.changed().is_some()
+            || run.sources.changed().is_some()
             || self.aborted.load(Ordering::Acquire)
     }
 
@@ -511,7 +527,7 @@ impl<'a> DriverHost<'a> {
             self.record_stop(bug.stage, bug);
             return None;
         }
-        ans.filter(|_| !self.should_stop())
+        ans.filter(|_| !self.should_stop_in(&job.run))
     }
 
     /// Runs `start` on slot 0's coordinator stage instance inside a thread scope
@@ -521,7 +537,7 @@ impl<'a> DriverHost<'a> {
             let stage = (self.stage_of)("");
             NotImplemented::bug(stage, format!("the stage: {why}"))
         })?;
-        self.run_coord_nested(&session, 0, true, start)
+        self.run_coord_nested(&session, Arc::clone(&self.root_run), 0, true, start)
     }
 
     /// Runs `start` in a nested coordinator frame at `depth` against a fresh
@@ -529,6 +545,7 @@ impl<'a> DriverHost<'a> {
     pub(crate) fn run_coord_nested(
         &self,
         session: &selfhost::Session,
+        run: Arc<RunState<'a>>,
         depth: u8,
         allow_pool: bool,
         start: Vec<u8>,
@@ -543,17 +560,17 @@ impl<'a> DriverHost<'a> {
                     own: RefCell::new(None),
                     depth,
                 };
-                let res = self.run_coord_in(&coord_session, start, &coord);
+                let res = self.run_coord_in(&coord_session, run, start, &coord);
                 coord.pool.into_inner().finish();
                 res
             })
         } else {
-            self.run_coord_serial(&coord_session, depth, start)
+            self.run_coord_serial(&coord_session, run, depth, start)
         };
         #[cfg(not(feature = "threads"))]
         let res = {
             let _ = allow_pool;
-            self.run_coord_serial(&coord_session, depth, start)
+            self.run_coord_serial(&coord_session, run, depth, start)
         };
         coord_session.end();
         res
@@ -562,6 +579,7 @@ impl<'a> DriverHost<'a> {
     fn run_coord_serial(
         &self,
         stages: &selfhost::Session,
+        run: Arc<RunState<'a>>,
         depth: u8,
         start: Vec<u8>,
     ) -> Result<Vec<u8>, NotImplemented> {
@@ -571,29 +589,32 @@ impl<'a> DriverHost<'a> {
             own: RefCell::new(None),
             depth,
         };
-        self.run_coord_in(stages, start, &coord)
+        self.run_coord_in(stages, run, start, &coord)
     }
 
     fn run_coord_in<'s, 'scope>(
         &'s self,
         stages: &selfhost::Session,
+        run: Arc<RunState<'a>>,
         start: Vec<u8>,
         coord: &CoordCtx<'s, 'a, 'scope>,
     ) -> Result<Vec<u8>, NotImplemented> {
         let base_runs = rlock(&self.runs).len();
         let stage_label = stages.label();
         let _span = hd_base::trace::span("phase", || "coordinator".to_owned());
-        let (mut inst, mut rest) = (stages.hold()?, JobCtx::default());
-        rest.depth = coord.depth;
+        let (mut inst, mut rest) = (stages.hold()?, JobCtx::with_run(run, coord.depth));
         let res = hd_cache::task(|| {
             inst.does(
                 start,
                 &mut |req| {
-                    let is_lifecycle = req.first() == Some(&op::OP_RUNTIME)
+                    let is_lifecycle = matches!(
+                        req.first().copied(),
+                        Some(op::OP_RUN_BEGIN | op::OP_RUN_END)
+                    ) || (req.first() == Some(&op::OP_RUNTIME)
                         && matches!(
                             req.get(1).copied(),
                             Some(op::RT_TASK_BEGIN | op::RT_TASK_END)
-                        );
+                        ));
                     if is_lifecycle {
                         return self.serve_or_abort(Some(coord), &mut rest, stage_label, req);
                     }
@@ -672,19 +693,18 @@ impl<'a> DriverHost<'a> {
         #[cfg(feature = "testing")]
         call_spy::note(opcode);
         let need_coord = || format!("coordinator-only request opcode {opcode} outside coordinator");
-        let run = self.active_run();
         match opcode {
-            op::OP_BLOB_PUT => run.blobs.op_put(&mut r),
-            op::OP_BLOB_READ => run.blobs.op_read(&mut r),
-            op::OP_BLOB_GATHER => run.blobs.op_gather(&mut r),
-            op::OP_BLOB_SPLIT => run.blobs.op_split(&mut r),
-            op::OP_BLOB_FREE => run.blobs.op_free(&mut r),
-            op::OP_BLOB_HASH => run.blobs.op_hash(&mut r),
-            op::OP_BLOB_SCAN => run.blobs.op_scan(&mut r),
+            op::OP_BLOB_PUT => job.run.blobs.op_put(&mut r),
+            op::OP_BLOB_READ => job.run.blobs.op_read(&mut r),
+            op::OP_BLOB_GATHER => job.run.blobs.op_gather(&mut r),
+            op::OP_BLOB_SPLIT => job.run.blobs.op_split(&mut r),
+            op::OP_BLOB_FREE => job.run.blobs.op_free(&mut r),
+            op::OP_BLOB_HASH => job.run.blobs.op_hash(&mut r),
+            op::OP_BLOB_SCAN => job.run.blobs.op_scan(&mut r),
             op::OP_CACHE_GET => cache::op_get(
                 self.host.store,
                 self.toolchain,
-                &run.blobs,
+                &job.run.blobs,
                 Some(&self.counters),
                 &mut job.owed,
                 &mut r,
@@ -692,28 +712,33 @@ impl<'a> DriverHost<'a> {
             op::OP_CACHE_PUT => cache::op_put(
                 self.host.store,
                 self.toolchain,
-                &run.blobs,
-                self.should_stop(),
+                &job.run.blobs,
+                self.should_stop_in(&job.run),
                 &mut r,
             ),
             op::OP_CACHE_ABANDON => cache::op_abandon(self.host.store, &mut r),
-            op::OP_KV_GET => run.kv.op_get(&mut r),
-            op::OP_KV_PUT => run.kv.op_put(&mut r),
-            op::OP_KV_APPEND => run.kv.op_append(&mut r),
-            op::OP_KV_TAIL => run.kv.op_tail(&mut r),
-            op::OP_HKV_GET => run.kv.op_hget(&mut r),
-            op::OP_HKV_PUT => run.kv.op_hput(&mut r),
-            op::OP_KV_SLOT => run.kv.op_slot(&mut r),
-            op::OP_CLAIM => run.kv.op_claim(&mut job.claims, &mut r),
-            op::OP_CLAIM_FINISH => KvBoard::op_claim_finish(&run.blobs, &mut job.claims, &mut r),
-            op::OP_CLAIM_EVICT => run.kv.op_claim_evict(&mut r),
+            op::OP_KV_GET => job.run.kv.op_get(&mut r),
+            op::OP_KV_PUT => job.run.kv.op_put(&mut r),
+            op::OP_KV_APPEND => job.run.kv.op_append(&mut r),
+            op::OP_KV_TAIL => job.run.kv.op_tail(&mut r),
+            op::OP_HKV_GET => job.run.kv.op_hget(&mut r),
+            op::OP_HKV_PUT => job.run.kv.op_hput(&mut r),
+            op::OP_KV_SLOT => job.run.kv.op_slot(&mut r),
+            op::OP_CLAIM => job.run.kv.op_claim(&mut job.claims, &mut r),
+            op::OP_CLAIM_FINISH => {
+                KvBoard::op_claim_finish(&job.run.blobs, &mut job.claims, &mut r)
+            }
+            op::OP_CLAIM_EVICT => job.run.kv.op_claim_evict(&mut r),
             op::OP_SRC_BIND => {
                 let _ = coord.ok_or_else(need_coord)?;
-                run.sources.op_bind(&run.text_blobs, &mut r)
+                job.run.sources.op_bind(&job.run.text_blobs, &mut r)
             }
-            op::OP_SRC_LIST => run.sources.op_list(&mut r),
-            op::OP_SRC_READ => run.sources.op_read(&run.blobs, &run.text_blobs, &mut r),
-            op::OP_SRC_STATUS if r.at_end() => Ok(if self.should_stop() {
+            op::OP_SRC_LIST => job.run.sources.op_list(&mut r),
+            op::OP_SRC_READ => job
+                .run
+                .sources
+                .op_read(&job.run.blobs, &job.run.text_blobs, &mut r),
+            op::OP_SRC_STATUS if r.at_end() => Ok(if self.should_stop_in(&job.run) {
                 vec![1]
             } else {
                 Vec::new()
@@ -721,11 +746,13 @@ impl<'a> DriverHost<'a> {
             op::OP_SRC_STATUS => Err("a malformed OP_SRC_STATUS request".to_owned()),
             op::OP_PAR_MAP => {
                 let co = coord.ok_or_else(need_coord)?;
-                pool::op_par_map(self, co, &mut r)
+                pool::op_par_map(self, co, &job.run, &mut r)
             }
             op::OP_POOL_START => {
                 let co = coord.ok_or_else(need_coord)?;
-                co.pool.borrow_mut().op_start(co.scope, co.depth, &mut r)
+                co.pool
+                    .borrow_mut()
+                    .op_start(co.scope, &job.run, co.depth, &mut r)
             }
             op::OP_POOL_SEND => coord.ok_or_else(need_coord)?.pool.borrow().op_send(&mut r),
             op::OP_POOL_WAIT => coord.ok_or_else(need_coord)?.pool.borrow().op_wait(&mut r),
@@ -752,9 +779,9 @@ impl<'a> DriverHost<'a> {
                 self.keep.end_slot(slot);
                 Ok(Vec::new())
             }
-            op::OP_RUN_BEGIN => self.op_run_begin(coord.ok_or_else(need_coord)?, &run, &mut r),
-            op::OP_RUN_END => self.op_run_end(coord.ok_or_else(need_coord)?, &mut r),
-            op::OP_STAGE_CALL => self.op_stage_call(coord, &run, job.depth, &mut r),
+            op::OP_RUN_BEGIN => self.op_run_begin(coord.ok_or_else(need_coord)?, job, &mut r),
+            op::OP_RUN_END => self.op_run_end(coord.ok_or_else(need_coord)?, job, &mut r),
+            op::OP_STAGE_CALL => self.op_stage_call(coord, &job.run, job.depth, &mut r),
             op::OP_RUNTIME => self.op_runtime(coord, job, &mut r),
             other => Err(format!("an unknown host request opcode {other}")),
         }
@@ -763,18 +790,18 @@ impl<'a> DriverHost<'a> {
     fn op_run_begin(
         &self,
         coord: &CoordCtx<'_, 'a, '_>,
-        parent: &RunState<'a>,
+        job: &mut JobCtx<'a>,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, String> {
         if coord.pool.borrow().is_active() {
             return Err("OP_RUN_BEGIN called while a worker pool is active".to_owned());
         }
-        let sources = parent.sources.child_for_run(r)?;
+        let sources = job.run.sources.child_for_run(r)?;
         let shared_ids: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
         if !r.ok() || !r.at_end() {
             return Err("a malformed OP_RUN_BEGIN request".to_owned());
         }
-        let shared = parent.blobs.get_many(&shared_ids)?;
+        let shared = job.run.blobs.get_many(&shared_ids)?;
         let child = Arc::new(RunState {
             blobs: Arc::new(BlobArena::default()),
             kv: KvBoard::default(),
@@ -788,13 +815,19 @@ impl<'a> DriverHost<'a> {
                 "OP_RUN_BEGIN nesting depth limit ({MAX_RUN_DEPTH}) exceeded"
             ));
         }
-        g.push(child);
+        g.push(Arc::clone(&child));
+        drop(g);
+        if let Some(own) = coord.own.borrow_mut().as_mut() {
+            own.run = Arc::clone(&child);
+        }
+        job.run = child;
         Ok(encode_u32s(&child_ids))
     }
 
     fn op_run_end(
         &self,
         coord: &CoordCtx<'_, 'a, '_>,
+        job: &mut JobCtx<'a>,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, String> {
         let keep_ids: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
@@ -816,6 +849,10 @@ impl<'a> DriverHost<'a> {
                 .map_or_else(|| Arc::clone(&self.root_run), Arc::clone);
             (ended, kept, parent)
         };
+        if let Some(own) = coord.own.borrow_mut().as_mut() {
+            own.run = Arc::clone(&parent);
+        }
+        job.run = Arc::clone(&parent);
         if let Some(ended) = ended {
             if let Some(why) = ended.sources.changed() {
                 let _ = self.changed_err.set(why.to_owned());
@@ -828,7 +865,7 @@ impl<'a> DriverHost<'a> {
     fn op_stage_call<'s>(
         &'s self,
         coord: Option<&CoordCtx<'s, 'a, '_>>,
-        run: &RunState<'a>,
+        run: &Arc<RunState<'a>>,
         job_depth: u8,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, String> {
@@ -866,10 +903,7 @@ impl<'a> DriverHost<'a> {
                     return Ok(vec![0]);
                 }
             };
-            let mut leaf_job = JobCtx {
-                depth: depth + 1,
-                ..JobCtx::default()
-            };
+            let mut leaf_job = JobCtx::with_run(Arc::clone(run), depth + 1);
             let default_stage = (self.stage_of)("");
             let Some(bytes) = self.run_stage_job(
                 &mut held,
@@ -883,7 +917,7 @@ impl<'a> DriverHost<'a> {
             };
             bytes
         } else {
-            let run = || self.run_coord_nested(&session, depth + 1, true, payload);
+            let run = || self.run_coord_nested(&session, Arc::clone(run), depth + 1, true, payload);
             #[cfg(feature = "threads")]
             let res = if use_pool && self.host.executor.threads() > 1 {
                 crate::sched::pool::run(self.host.executor.threads(), |_| run())
@@ -903,7 +937,7 @@ impl<'a> DriverHost<'a> {
                 }
             }
         };
-        if self.should_stop() {
+        if self.should_stop_in(run) {
             return Ok(vec![0]);
         }
         if result_mode & op::RESULT_BLOBS != op::RESULT_BYTES {
@@ -924,7 +958,7 @@ impl<'a> DriverHost<'a> {
     fn op_runtime<'s>(
         &'s self,
         coord: Option<&CoordCtx<'s, 'a, '_>>,
-        job: &mut JobCtx<'_>,
+        job: &mut JobCtx<'a>,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, String> {
         match r.u8() {
@@ -953,6 +987,7 @@ impl<'a> DriverHost<'a> {
                     return Err("an empty task kind in RT_TASK_BEGIN".to_owned());
                 }
                 *co.own.borrow_mut() = Some(JobCtx::named(
+                    Arc::clone(&job.run),
                     task_kind,
                     name,
                     self.host.clock.now_ns(),
@@ -971,7 +1006,7 @@ impl<'a> DriverHost<'a> {
                         self.record_stop(bug.stage, bug);
                         return false;
                     }
-                    if self.should_stop() {
+                    if self.should_stop_in(&j.run) {
                         return false;
                     }
                     self.count_task(&j.task_kind, j.started);
@@ -1112,25 +1147,20 @@ impl<'a> TestHost<'a> {
         let driver = DriverHost::new(host, Hash128(1), keep, Vec::new(), Vec::new(), |_| {
             Stage::UnitGraph
         });
-        Self {
-            driver,
-            job: JobCtx::default(),
-        }
+        let job = JobCtx::with_run(Arc::clone(&driver.root_run), 0);
+        Self { driver, job }
     }
 
     /// Pushes `bytes` directly into the active `BlobArena` so tests can inspect
     /// `Arc::strong_count` across `OP_BLOB_FREE`.
     #[must_use]
     pub fn push_arc(&self, bytes: Arc<[u8]>) -> u32 {
-        self.driver
-            .active_run()
-            .blobs
-            .push(crate::CacheSection::whole(bytes))
+        self.job.run.blobs.push(crate::CacheSection::whole(bytes))
     }
 
     /// Reads raw bytes of `id` directly from the active `BlobArena`.
     pub fn blob_bytes(&self, id: u32) -> Result<Vec<u8>, String> {
-        Ok(self.driver.active_run().blobs.get(id)?.as_bytes().to_vec())
+        Ok(self.job.run.blobs.get(id)?.as_bytes().to_vec())
     }
 
     /// Number of currently live non-empty blobs in the root `BlobArena`.
@@ -1175,7 +1205,7 @@ impl<'a> TestHost<'a> {
         let session = self.driver.keep.slot_session(slot)?;
         let res = self
             .driver
-            .run_coord_nested(&session, 0, true, start)
+            .run_coord_nested(&session, Arc::clone(&self.driver.root_run), 0, true, start)
             .map_err(|e| e.what);
         if let Some((_, bug)) = lock(&self.driver.stage_stop).take() {
             return Err(bug.what);
@@ -1186,6 +1216,6 @@ impl<'a> TestHost<'a> {
     /// Drops the current `JobCtx` (releasing any unfinished `Owed` / `ClaimGuard`
     /// RAII guards) and replaces it with a fresh one.
     pub fn reset_job(&mut self) {
-        self.job = JobCtx::default();
+        self.job = JobCtx::with_run(Arc::clone(&self.job.run), 0);
     }
 }

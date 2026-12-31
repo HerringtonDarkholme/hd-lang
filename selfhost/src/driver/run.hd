@@ -31,6 +31,7 @@ use pkg.driver.session.{
     validate_leaves,
 }
 use pkg.driver.slots.{NS_OWN_TEXT, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW, matches_tir_pat}
+use pkg.front.done.{FRONT_HEADER_LEN, FrontMod, FrontWant, read_front_done, read_front_header}
 use pkg.front.protocol.{
     FOUND_DECLARATION,
     FOUND_NODE,
@@ -131,9 +132,6 @@ pub let F_NATIVE_TARGET: u32 = 1 << 25
 pub let F_OPTIMIZED: u32 = 1 << 26
 pub let F_RENDER_TIR: u32 = 1 << 27
 
-# `FrontDone` fixed-width fast-path header length in bytes.
-let FRONT_HEADER_LEN: usize = 63
-
 # `DriverDone` top-level status tags.
 pub let DRIVER_STOPPED: u8 = 0
 pub let DRIVER_OK: u8 = 1
@@ -157,47 +155,47 @@ pub let STOP_KIND_BUG: u8 = 0
 pub let STOP_KIND_UNSUPPORTED: u8 = 1
 pub let STOP_KIND_LIMIT: u8 = 2
 
-struct SetInfo:
-    id: Hash128?
-    fallback_id: Hash128
-    fetched: bool
-    partial: bool
+pub struct SetInfo:
+    pub id: Hash128? = .None
+    pub fallback_id: Hash128 = ZERO
+    pub fetched: bool = false
+    pub partial: bool = false
 
-struct DriverReq:
-    toolchain: Hash128
-    std_hash: Hash128
-    package: string
-    package_ident: string
-    pkg_idents: List[string]
-    goal_kind: u8
-    goal_debug: string
-    about_goal_desc: string
-    entry: string
-    test_module: string?
-    test_filter: string?
-    scenario_hold: (string, bool)?
-    fixture_modules: List[string]
-    repl_input: u32
-    repl_from: u32?
-    repl_failed: List[u32]
-    repl_text: string?
-    flags: u32
-    forget_reads: u16
-    max_workers: u32
-    order: u8
-    order_seed: u64
-    features_native: List[bool]
-    features_bits: List[u8]
-    open_packages_wire: List[u8]
-    sets: List[SetInfo]
-    profile: List[string]?
-    body_fuel: u64?
-    check_roots: List[string]?
-    query: (u8, u32, string)?
-    render_tir: List[string]
-    test_chunks: (u64, u64)?
-    grants: List[List[string]]
-    session_deltas: List[u32]
+pub struct DriverReq:
+    pub toolchain: Hash128 = ZERO
+    pub std_hash: Hash128 = ZERO
+    pub package: string = ""
+    pub package_ident: string = ""
+    pub pkg_idents: List[string] = []
+    pub goal_kind: u8 = REQ_GOAL_ANALYZE
+    pub goal_debug: string = ""
+    pub about_goal_desc: string = ""
+    pub entry: string = ""
+    pub test_module: string? = .None
+    pub test_filter: string? = .None
+    pub scenario_hold: (string, bool)? = .None
+    pub fixture_modules: List[string] = []
+    pub repl_input: u32 = 0
+    pub repl_from: u32? = .None
+    pub repl_failed: List[u32] = []
+    pub repl_text: string? = .None
+    pub flags: u32 = 0
+    pub forget_reads: u16 = 0
+    pub max_workers: u32 = 1
+    pub order: u8 = 1
+    pub order_seed: u64 = 0
+    pub features_native: List[bool] = [false, false, false]
+    pub features_bits: List[u8] = [0, 0, 0]
+    pub open_packages_wire: List[u8] = []
+    pub sets: List[SetInfo] = []
+    pub profile: List[string]? = .None
+    pub body_fuel: u64? = .None
+    pub check_roots: List[string]? = .None
+    pub query: (u8, u32, string)? = .None
+    pub render_tir: List[string] = []
+    pub test_chunks: (u64, u64)? = .None
+    pub grants: List[List[string]] = []
+    pub session_deltas: List[u32] = []
 
 impl DriverReq:
     fn has(&self, bit: u32) -> bool:
@@ -687,14 +685,6 @@ fn try_cached_link(
 
 # Parsed back-half fields from `FrontDone` (only decoded on Link cache miss or
 # when `has_tir` is true).
-struct FrontMod:
-    path: string
-    package: u32
-    unit: u32
-    flags: u8
-    test_uses: List[u32]
-    deps: List[u32]
-
 struct FrontUnit:
     modules: List[u32]
 
@@ -726,172 +716,50 @@ struct ParsedFront:
     test_cases: List[(string, string, u32)]
     tir_render: List[(usize, u32, u32, u32)]
 
-fn skip_diag_buf(r: &mut Reader) -> void:
-    for _ in 0..r.count():
-        r.skip_blob()
-
 fn read_front_for_back(bytes: List[u8]) -> ParsedFront?:
-    let mut r = reader(bytes)
-    _ := r.u8()
-    go_on := r.u8() != 0
-    need_pos := r.u8() != 0
-    _ := r.u8()
-    has_tir := r.u8() != 0
-    _ := r.u8()
-    decided_pkg := r.hash()
-    decided_settings := r.hash()
-    build_id := r.u64()
-    has_pkey := r.u8() != 0
-    raw_pkey := r.hash()
-    let pkey: Hash128? = if has_pkey: .Some(raw_pkey) else: .None
-    _ := read_opt_str(&mut r)
-    for _ in 0..r.count():
-        _ := r.u32()
-        _ := r.u32()
-        _ := r.u32()
-        _ := r.str()
-    _ := r.str()
-    skip_diag_buf(&mut r)
-    skip_diag_buf(&mut r)
-
-    roots := [for _ in 0..r.count() => r.str()]
-    n_mods := r.count()
-    let mut modules: List[FrontMod] = List::with_capacity(n_mods)
+    done := read_front_done(bytes, FrontWant { back: true, test_plan: true })?
     let mut mod_by_path: Map[string, u32] = {}
-    for m in 0..n_mods:
-        _ := r.str()
-        path := r.str()
-        package := r.u32()
-        unit := r.u32()
-        _ := r.hash()
-        flags := r.u8()
-        # Skip `uses`.
-        for _ in 0..r.count():
-            _ := r.u32()
-        let (test_uses, deps) = if go_on:
-            ([for _ in 0..r.count() => r.u32()], [for _ in 0..r.count() => r.u32()])
-        else:
-            ([], [])
-        if need_pos:
-            _ := r.str()
-            r.skip_blob()
-        if !mod_by_path.contains_key(&path):
-            mod_by_path[path] = u32(m)
-        modules.push(FrontMod { path, package, unit, flags, test_uses, deps })
-    n_units := r.count()
+    for (m, mod_info) in done.modules.iter().enumerate():
+        if !mod_by_path.contains_key(&mod_info.path):
+            mod_by_path[mod_info.path] = u32(m)
+    n_units := done.units.len()
     let mut units: List[FrontUnit] = [for _ in 0..n_units => FrontUnit { modules: [] }]
-    for _ in 0..n_units:
-        _ := r.str()
-        _ := r.u32()
-    for (m, mod_info) in modules.iter().enumerate():
+    for (m, mod_info) in done.modules.iter().enumerate():
         u := usize(mod_info.unit)
         if u >= n_units:
             return .None
         units[u].modules.push(u32(m))
-    # Skip `shown_roots`.
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.str()
-        _ := read_opt_str(&mut r)
-
-    full_back := go_on || has_tir
-    let mut ifaces: List[FrontIfaceRef?] = []
-    let mut iface_items_len: List[u32] = []
-    for _ in 0..r.count():
-        if r.u8() == 0:
-            ifaces.push(.None)
-            iface_items_len.push(0)
-        else if full_back:
-            deep := r.hash()
-            loose := r.u8() != 0
-            blobs := [for _ in 0..8 => r.u32()]
-            items_len := r.u32()
-            broken_blob := r.u32()
-            ifaces.push(.Some(FrontIfaceRef { deep, loose, blobs, broken_blob }))
-            iface_items_len.push(items_len)
-        else:
-            b0 := r.u32()
-            ifaces.push(
-                .Some(FrontIfaceRef { deep: ZERO, loose: false, blobs: [b0], broken_blob: 0 }),
-            )
-            iface_items_len.push(0)
-
-    let mut checks: List[FrontCheckRef?] = []
-    let mut check_items_len: List[u32] = []
-    for _ in 0..r.count():
-        if r.u8() == 0:
-            checks.push(.None)
-            check_items_len.push(0)
-        else:
-            whole := r.u8() != 0
-            found := r.u8()
-            blobs := [for _ in 0..r.count() => r.u32()]
-            items_len := if full_back: r.u32() else: 0u32
-            checks.push(.Some(FrontCheckRef { whole, found, blobs }))
-            check_items_len.push(items_len)
-
     let mut init_runs: List[List[List[InitRunRow]]] = [for _ in 0..n_units => []]
-    for _ in 0..r.count():
-        u := usize(r.u32())
-        runs_blob := r.blob()
+    for (u_raw, runs_blob) in done.init_runs:
+        u := usize(u_raw)
         if u < n_units:
             init_runs[u] = decode_init_runs(runs_blob)?
-
-    repl_sorted := [for _ in 0..r.count() => (r.u32(), r.u32(), r.u8() != 0)]
-    leaves_blob := r.blob()
     let mut built_map: Map[u32, BuiltInput] = {}
-    for _ in 0..r.count():
-        n := r.u32()
-        u := r.u32()
-        hb := r.u32()
-        m := r.u32()
-        built_map[n] = BuiltInput {
-            unit: if u == NONE: .None else: .Some(usize(u)),
-            header_blob: hb,
-            module: if m == NONE: .None else: .Some(usize(m))
-        }
-
-    # Skip ungranted + case_needs.
-    r.skip_blob()
-    for _ in 0..r.count():
-        _ := r.u32()
-        for _ in 0..r.count():
-            _ := r.str()
-    host_owners := r.blob()
-    if r.u8() != 0:
-        r.skip_blob()
-    for _ in 0..r.count():
-        _ := r.str()
-    for _ in 0..r.count():
-        _ := r.str()
-        r.skip_blob()
-    tp_blob := r.blob()
-    test_cases := decode_running_test_cases(&tp_blob, &modules)?
-    tir_render := [for _ in 0..r.count() => (usize(r.u32()), r.u32(), r.u32(), r.u32())]
-    if !r.ok():
-        return .None
+    for (n, b) in done.repl_built:
+        built_map[n] = b
+    test_cases := decode_running_test_cases(&done.test_plan_blob, &done.modules)?
     .Some(
         ParsedFront {
-            go_on,
-            decided_pkg,
-            decided_settings,
-            build_id,
-            pkey,
-            roots,
-            modules,
+            go_on: done.header.go_on,
+            decided_pkg: done.header.decided_pkg,
+            decided_settings: done.header.decided_settings,
+            build_id: done.header.build_id,
+            pkey: done.header.pkey,
+            roots: done.roots,
+            modules: done.modules,
             mod_by_path,
             units,
-            ifaces,
-            iface_items_len,
-            checks,
-            check_items_len,
+            ifaces: done.ifaces,
+            iface_items_len: done.iface_items_len,
+            checks: done.checks,
+            check_items_len: done.check_items_len,
             init_runs,
-            repl_sorted,
-            leaves_blob,
+            repl_sorted: done.repl_sorted,
+            leaves_blob: done.leaves_blob,
             built_map,
-            host_owners,
+            host_owners: done.host_owners,
             test_cases,
-            tir_render,
+            tir_render: done.tir_render,
         },
     )
 
@@ -1324,13 +1192,17 @@ fn encode_build_request(
         w.len(0)
     w.bytes
 
-## Top-level entry point called by `driver_stage.hd` and `page_stage.hd` for
-## every `hd_driver::build_packages` / `package_hosts` run.
+## Top-level entry point called by `driver_stage.hd` for binary driver jobs.
 pub fn run_driver(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
-    host := DriverHost { compiler }
     let .Some(req) = read_req(job) else:
-        host.abort("UnitGraph", "the driver request does not read")
+        DriverHost { compiler }.abort("UnitGraph", "the driver request does not read")
         return [DRIVER_STOPPED]
+    run_request(compiler, req)
+
+## Runs a decoded [`DriverReq`] directly in-process (used by `driver_stage` and
+## `page_stage` without serializing the request through bytes).
+pub fn run_request(compiler: *mut dyn Compiler, req: DriverReq) -> List[u8]:
+    host := DriverHost { compiler }
     gates := compute_gates(&req)
     trace_on := req.has(F_TRACE_ON)
 
@@ -1348,21 +1220,14 @@ pub fn run_driver(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
 
     # Fast path: read ONLY the 63-byte fixed header of `FrontDone`.
     hdr := host.blob_read_slice(front_blob, 0, FRONT_HEADER_LEN)
-    if hdr.len() < FRONT_HEADER_LEN:
+    let .Some(fh) = read_front_header(hdr) else:
         host.abort("UnitGraph", "the front coordinator's result does not read")
         return [DRIVER_STOPPED]
-    let mut hr = reader(hdr)
-    _ := hr.u8()
-    go_on := hr.u8() != 0
-    _ := hr.u8()
-    _ := hr.u8()
-    has_tir := hr.u8() != 0
-    has_running_tests := hr.u8() != 0
-    _ := hr.hash()
-    _ := hr.hash()
-    _ := hr.u64()
-    has_pkey := hr.u8() != 0
-    pkey := hr.hash()
+    go_on := fh.go_on
+    has_tir := fh.has_tir
+    has_running_tests := fh.has_running_tests
+    has_pkey := fh.pkey.is_some()
+    pkey := fh.pkey.unwrap_or(ZERO)
 
     # Fast path A: front-only run (`hd check`, errors, query, metadata_only, empty tests).
     if !has_tir && (!go_on || (req.goal_kind == REQ_GOAL_TESTS && !has_running_tests)):

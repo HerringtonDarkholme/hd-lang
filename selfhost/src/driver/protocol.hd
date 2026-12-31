@@ -120,3 +120,4 @@ pub let STAGE_POOL: u8 = 8
 # `OP_BLOB_READ` length sentinels.
 pub let READ_ALL: u32 = 0xFFFF_FFFF
 pub let READ_LEN_PREFIXED: u32 = 0xFFFF_FFFE
+pub let READ_LEN: u32 = 0xFFFF_FFFD

@@ -16,7 +16,7 @@ use hd_base::NotImplemented;
 use hd_base::wire::{Reader, Writer};
 
 use super::blobs::BlobArena;
-use super::{CoordCtx, DriverHost, JobCtx, MAX_STAGE_DEPTH, op};
+use super::{CoordCtx, DriverHost, JobCtx, MAX_STAGE_DEPTH, RunState, op};
 use crate::{CacheSection, Executor, u32_of};
 
 /// One blob slice spliced into a [`JobSpec`] base buffer at byte offset `at`.
@@ -202,9 +202,10 @@ fn par_items<T: Sync, R: Send>(
 /// Fans out jobs across `slot`'s stage instances, splicing `JobSpec` holes on
 /// worker threads and returning either inline blobs (`RESULT_BYTES`) or
 /// `BlobArena` handles (`RESULT_BLOBS`, allocating `Arc`s on worker threads).
-pub(crate) fn op_par_map(
-    driver: &DriverHost<'_>,
-    coord: &CoordCtx<'_, '_, '_>,
+pub(crate) fn op_par_map<'s, 'a>(
+    driver: &'s DriverHost<'a>,
+    coord: &CoordCtx<'s, 'a, '_>,
+    run: &Arc<RunState<'a>>,
     r: &mut Reader<'_>,
 ) -> Result<Vec<u8>, String> {
     let (slot, result_mode) = (r.u8(), r.u8());
@@ -231,10 +232,10 @@ pub(crate) fn op_par_map(
     let default_stage = (driver.stage_of)("");
     let next_depth = coord.depth + 1;
     let run_one = |spec: &JobSpec<'_>| -> Option<Vec<u8>> {
-        if driver.should_stop() {
+        if driver.should_stop_in(run) {
             return None;
         }
-        let payload = match spec.materialize(&driver.active_run().blobs) {
+        let payload = match spec.materialize(&run.blobs) {
             Ok(p) => p,
             Err(why) => {
                 driver.record_stop(
@@ -248,8 +249,14 @@ pub(crate) fn op_par_map(
             }
         };
         if par_coord {
-            return match driver.run_coord_nested(&session, next_depth, false, payload) {
-                Ok(b) if !driver.should_stop() => Some(b),
+            return match driver.run_coord_nested(
+                &session,
+                Arc::clone(run),
+                next_depth,
+                false,
+                payload,
+            ) {
+                Ok(b) if !driver.should_stop_in(run) => Some(b),
                 Ok(_) => None,
                 Err(e) => {
                     driver.record_stop(e.stage, e);
@@ -264,10 +271,7 @@ pub(crate) fn op_par_map(
                 return None;
             }
         };
-        let mut job = JobCtx {
-            depth: next_depth,
-            ..JobCtx::default()
-        };
+        let mut job = JobCtx::with_run(Arc::clone(run), next_depth);
         driver.run_stage_job(
             &mut held,
             &mut job,
@@ -287,7 +291,7 @@ pub(crate) fn op_par_map(
                 let sec = (!bytes.is_empty()).then(|| CacheSection::whole(Arc::from(bytes)));
                 Some((sec, len))
             });
-        if driver.should_stop() || built.iter().any(Option::is_none) {
+        if driver.should_stop_in(run) || built.iter().any(Option::is_none) {
             return Ok(vec![0]);
         }
         let mut sections = Vec::with_capacity(built.len());
@@ -296,7 +300,7 @@ pub(crate) fn op_par_map(
             sections.push(sec);
             lens.push(len);
         }
-        let ids = driver.active_run().blobs.push_many(sections);
+        let ids = run.blobs.push_many(sections);
         let mut w = Writer {
             bytes: Vec::with_capacity(5 + ids.len() * 8),
         };
@@ -310,7 +314,7 @@ pub(crate) fn op_par_map(
     }
 
     let results: Vec<Option<Vec<u8>>> = par_items(driver.host.executor, &specs, run_one);
-    if driver.should_stop() || results.iter().any(Option::is_none) {
+    if driver.should_stop_in(run) || results.iter().any(Option::is_none) {
         return Ok(vec![0]);
     }
     let cap: usize = 5 + results
@@ -337,7 +341,7 @@ mod threaded {
     use hd_base::NotImplemented;
     use hd_base::wire::{Reader, Writer};
 
-    use super::{DriverHost, JobCtx, JobSpecOwned, read_job_spec};
+    use super::{DriverHost, JobCtx, JobSpecOwned, RunState, read_job_spec};
     use crate::{lock, selfhost, u32_of};
 
     struct Mail {
@@ -447,6 +451,7 @@ mod threaded {
         pub(crate) fn op_start(
             &mut self,
             scope: Option<&'scope Scope<'scope, 's>>,
+            run: &Arc<RunState<'a>>,
             depth: u8,
             r: &mut Reader<'_>,
         ) -> Result<Vec<u8>, String> {
@@ -469,11 +474,16 @@ mod threaded {
                     if super::FRONT_SPAWN_LIMIT.get().is_some_and(|lim| w >= lim) {
                         break;
                     }
-                    let (d, b, s) = (self.driver, Arc::clone(&board), Arc::clone(&session));
+                    let (d, b, s, rs) = (
+                        self.driver,
+                        Arc::clone(&board),
+                        Arc::clone(&session),
+                        Arc::clone(run),
+                    );
                     match std::thread::Builder::new()
                         .name(format!("hd-worker-{w}"))
                         .stack_size(crate::sched::pool::WORKER_STACK)
-                        .spawn_scoped(scope, move || worker_loop(d, &b, &s, w, depth))
+                        .spawn_scoped(scope, move || worker_loop(d, &b, &s, &rs, w, depth))
                     {
                         Ok(h) => handles.push(h),
                         Err(_) => break,
@@ -573,10 +583,11 @@ mod threaded {
         }
     }
 
-    fn worker_loop(
-        driver: &DriverHost<'_>,
+    fn worker_loop<'a>(
+        driver: &DriverHost<'a>,
         board: &PoolBoard,
         session: &selfhost::Session,
+        run_state: &Arc<RunState<'a>>,
         worker: usize,
         depth: u8,
     ) {
@@ -586,7 +597,7 @@ mod threaded {
             let default_stage = (driver.stage_of)("");
             while let Some(mail) = board.next(worker) {
                 let stage = (driver.stage_of)(&mail.task_kind);
-                let payload = match mail.spec.materialize(&driver.active_run().blobs) {
+                let payload = match mail.spec.materialize(&run_state.blobs) {
                     Ok(p) => p,
                     Err(why) => {
                         driver.record_stop(
@@ -612,8 +623,13 @@ mod threaded {
                 }
                 let ans = inst.as_mut().and_then(|held| {
                     let started = driver.host.clock.now_ns();
-                    let mut job =
-                        JobCtx::named(mail.task_kind.clone(), mail.name.clone(), started, depth);
+                    let mut job = JobCtx::named(
+                        Arc::clone(run_state),
+                        mail.task_kind.clone(),
+                        mail.name.clone(),
+                        started,
+                        depth,
+                    );
                     let res = driver.run_stage_job(
                         held,
                         &mut job,
@@ -640,10 +656,11 @@ mod threaded {
 #[cfg(not(feature = "threads"))]
 mod serial {
     use std::marker::PhantomData;
+    use std::sync::Arc;
 
     use hd_base::wire::{Reader, Writer};
 
-    use super::{DriverHost, read_job_spec};
+    use super::{DriverHost, RunState, read_job_spec};
 
     pub(crate) struct PoolBoard;
     impl PoolBoard {
@@ -672,6 +689,7 @@ mod serial {
         pub(crate) fn op_start(
             &mut self,
             _: Option<&'scope ()>,
+            _run: &Arc<RunState<'a>>,
             _depth: u8,
             r: &mut Reader<'_>,
         ) -> Result<Vec<u8>, String> {

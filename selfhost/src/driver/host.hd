@@ -61,6 +61,7 @@ use pkg.driver.protocol.{
     PUT_INLINE,
     PUT_KEEP_BLOBS,
     READ_ALL,
+    READ_LEN,
     READ_LEN_PREFIXED,
     RESULT_BLOBS,
     RESULT_BYTES,
@@ -176,6 +177,18 @@ impl DriverHost:
         w.u32(0)
         w.u32(READ_ALL)
         self.call(&w.bytes)
+
+    ## Returns the byte length of `blob_id` without copying its contents.
+    pub fn blob_len(&self, blob_id: u32) -> u32:
+        if blob_id == 0:
+            return 0
+        let mut w = writer()
+        w.u8(OP_BLOB_READ)
+        w.u32(blob_id)
+        w.u32(0)
+        w.u32(READ_LEN)
+        let mut r = reader(self.call(&w.bytes))
+        r.u32()
 
     ## Reads one u32-length-prefixed payload starting at `off` in `blob_id`.
     pub fn blob_read_prefixed(&self, blob_id: u32, off: usize) -> List[u8]:
