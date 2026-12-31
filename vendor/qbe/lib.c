@@ -1,6 +1,7 @@
 /* What main.c and the library share, and the library's calls. */
 #include "all.h"
 #include "config.h"
+#include <math.h>
 #include <setjmp.h>
 #include <stdarg.h>
 
@@ -251,15 +252,27 @@ libdat(Dat *d)
 		freeall();
 }
 
+static THREAD uint32_t libseed, librnd;
+
 static void
 libfn(Fn *fn)
 {
+	Blk *b;
+
+	if (libseed) {
+		fn->apart = T.obj;
+		for (b=fn->start; b; b=b->link) {
+			librnd = librnd * 1103515245u + libseed;
+			b->weight = librnd >> 30
+				? ldexp(librnd >> 20 & 1023, librnd >> 16 & 15) : 0;
+		}
+	}
 	compile(fn, 0);
 }
 
 static int
 libcompile(const char *target, const char *il, const uint32_t *w, size_t n,
-	QbeObj *obj)
+	uint32_t seed, QbeObj *obj)
 {
 	jmp_buf env;
 	Target **t;
@@ -284,6 +297,7 @@ libcompile(const char *target, const char *il, const uint32_t *w, size_t n,
 	}
 	if (setjmp(env)) {
 		trap = 0;
+		libseed = 0;
 		freeall();
 		utilreset();
 		copyfree();
@@ -294,6 +308,8 @@ libcompile(const char *target, const char *il, const uint32_t *w, size_t n,
 		return 1;
 	}
 	trap = &env;
+	libseed = seed;
+	librnd = 1;
 	objmode = 1;
 	objstart();
 	if (w) {
@@ -303,6 +319,7 @@ libcompile(const char *target, const char *il, const uint32_t *w, size_t n,
 		parse((char *)il, "il", libdbgfile, libdat, libfn);
 	objemitfin();
 	objend(obj);
+	libseed = 0;
 	trap = 0;
 	return 0;
 }
@@ -311,14 +328,22 @@ int
 qbe_compile(const char *target, const char *il, size_t len, QbeObj *obj)
 {
 	assert(il[len] == 0);
-	return libcompile(target, il, 0, len, obj);
+	return libcompile(target, il, 0, len, 0, obj);
+}
+
+int
+qbe_compile_seeded(const char *target, const char *il, size_t len,
+	uint32_t seed, QbeObj *obj)
+{
+	assert(il[len] == 0);
+	return libcompile(target, il, 0, len, seed, obj);
 }
 
 int
 qbe_compile_words(const char *target, const uint32_t *il, size_t n,
 	QbeObj *obj)
 {
-	return libcompile(target, 0, il, n, obj);
+	return libcompile(target, 0, il, n, 0, obj);
 }
 
 const char *

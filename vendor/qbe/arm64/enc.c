@@ -270,7 +270,7 @@ e_fmov_reg(int cls, uint32_t vd, uint32_t vn)
 }
 
 static void
-e_sp_adj(int is_sub, uint64_t n)
+e_sp_adj_reg(int is_sub, uint64_t n, uint32_t scr)
 {
 	uint32_t op = is_sub ? 0xd1000000u : 0x91000000u;
 
@@ -284,10 +284,16 @@ e_sp_adj(int is_sub, uint64_t n)
 		if (n & 0xfff)
 			w32(op | ((uint32_t)(n & 0xfff) << 10) | (REG_SP << 5) | REG_SP);
 	} else {
-		e_mov_imm(1, REG_IP0, n);
-		/* add/sub sp, sp, x16 (uxtx) */
-		w32((is_sub ? 0xcb206000u : 0x8b206000u) | (REG_IP0 << 16) | (REG_SP << 5) | REG_SP);
+		e_mov_imm(1, scr, n);
+		/* add/sub sp, sp, scr (uxtx), preserves NZCV flags */
+		w32((is_sub ? 0xcb206000u : 0x8b206000u) | (scr << 16) | (REG_SP << 5) | REG_SP);
 	}
+}
+
+static void
+e_sp_adj(int is_sub, uint64_t n)
+{
+	e_sp_adj_reg(is_sub, n, REG_IP0);
 }
 
 static void
@@ -561,7 +567,7 @@ e_prologue(const Enc *e)
 		w32(0xa9800000u | (((uint32_t)imm7 & 0x7fu) << 15)
 			| (REG_LR << 10) | (REG_SP << 5) | REG_FP);
 	} else {
-		e_sp_adj(1, e->frame);
+		e_sp_adj_reg(1, e->frame, REG_IP1);
 		/* stp x29, x30, [sp, #-16]! */
 		w32(0xa9bf7bfdu);
 	}
@@ -577,6 +583,49 @@ e_trapframe(void)
 	w32(0xa9bf7bfdu); /* stp x29, x30, [sp, #-16]! */
 	e_mov_reg(1, REG_FP, REG_SP);
 	codeframed(1);
+}
+
+/* Kept-call block frame (FrKeep): allocates x29/x30 plus local/spill slots
+ * (4*f = gpr_off - 16), saving no callee-saved registers and leaving all
+ * allocatable registers (including x16/IP0) and NZCV flags intact. */
+static void
+e_keepstart(const Enc *e)
+{
+	uint64_t kframe = e->gpr_off - 16;
+	uint64_t o = kframe + 16;
+
+	if (o <= 512) {
+		/* stp x29, x30, [sp, #-o]! */
+		int64_t imm7 = -(int64_t)(o >> 3);
+		w32(0xa9800000u | (((uint32_t)imm7 & 0x7fu) << 15)
+			| (REG_LR << 10) | (REG_SP << 5) | REG_FP);
+	} else {
+		e_sp_adj_reg(1, kframe, REG_IP1);
+		/* stp x29, x30, [sp, #-16]! */
+		w32(0xa9bf7bfdu);
+	}
+	e_mov_reg(1, REG_FP, REG_SP); /* mov x29, sp */
+	codeframed(1);
+}
+
+/* Undoes e_keepstart before the block's terminator, preserving NZCV flags
+ * and all allocatable registers (non-S add/ldp never touch flags). */
+static void
+e_keepend(const Enc *e)
+{
+	uint64_t kframe = e->gpr_off - 16;
+	uint64_t o = kframe + 16;
+
+	if (o <= 504) {
+		/* ldp x29, x30, [sp], #o */
+		uint32_t imm7 = (uint32_t)(o >> 3);
+		w32(0xa8c00000u | (imm7 << 15) | (REG_LR << 10) | (REG_SP << 5) | REG_FP);
+	} else {
+		/* ldp x29, x30, [sp], #16 */
+		w32(0xa8c17bfdu);
+		e_sp_adj_reg(0, kframe, REG_IP1);
+	}
+	codeframed(0);
 }
 
 static void
@@ -1813,11 +1862,13 @@ e_ins(Ins *i, const Enc *e)
 
 /* Jump table dispatch using obj.c's ADRP21 + ADD12 + relative 32-bit offsets. */
 static void
-e_jtbl(Blk *b, const Enc *e)
+e_jtbl(Blk *b, const Enc *e, int preloaded)
 {
 	uint32_t idx;
 
-	if (rtype(b->jmp.arg) == RSlot) {
+	if (preloaded) {
+		idx = REG_IP0;
+	} else if (rtype(b->jmp.arg) == RSlot) {
 		e_ldst(Oload, Kw, REG_IP0, b->jmp.arg, e);
 		idx = REG_IP0;
 	} else {
@@ -1897,6 +1948,7 @@ arm64_encfn(Fn *fn)
 			uint p;
 			for (p = 0; p < b->npred; p++)
 				if (b->pred[p]->id >= b->id && !apart
+				&& !b->pred[p]->cold
 				&& (b->weight < 0 || 4 * b->pred[p]->weight >= b->weight))
 					break;
 			if (p != b->npred)
@@ -1905,18 +1957,30 @@ arm64_encfn(Fn *fn)
 		}
 
 		if (fn->late) {
-			if (b->frame == FrMake || b->frame == FrTrap
+			if (b->frame == FrMake || b->frame == FrTrap || b->frame == FrKeep
 			|| framed != (b->frame == FrOwn))
 				codeframed(b->frame == FrOwn);
 			framed = b->frame != FrNone;
-			if (b->frame == FrMake)
+			switch (b->frame) {
+			case FrNone:
+			case FrOwn:
+				break;
+			case FrMake:
 				e_prologue(&e);
-			else if (b->frame == FrTrap)
+				break;
+			case FrTrap:
 				e_trapframe();
+				break;
+			case FrKeep:
+				e_keepstart(&e);
+				break;
+			default:
+				die("arm64 enc: unhandled frame %d", b->frame);
+			}
 		}
 
 		Ins *last_cmp = (!lbl && b->npred == 1 && b->pred[0] == prev_blk
-			&& !(fn->late && (b->frame == FrMake || b->frame == FrTrap)))
+			&& !(fn->late && (b->frame == FrMake || b->frame == FrTrap || b->frame == FrKeep)))
 			? carry_cmp : 0;
 		carry_cmp = 0;
 		prev_blk = b;
@@ -2173,6 +2237,8 @@ arm64_encfn(Fn *fn)
 
 			if (i == tail)
 				break;
+			if (i->op == Ocall && !framed)
+				die("arm64 enc: call without frame in %s", fn->name);
 			if (arm64_iscmp(i->op)) {
 				if (last_cmp && arm64_samecmp(fn, last_cmp, i))
 					continue;
@@ -2187,18 +2253,28 @@ arm64_encfn(Fn *fn)
 				mov64 = arm64_gpcopy(i) ? i : 0;
 		}
 
+		int jtbl_preloaded = 0;
+		if (fn->late && b->frame == FrKeep) {
+			if (b->jmp.type == Jjtbl && rtype(b->jmp.arg) == RSlot) {
+				e_ldst(Oload, Kw, REG_IP0, b->jmp.arg, &e);
+				jtbl_preloaded = 1;
+			}
+			e_keepend(&e);
+			framed = 0;
+		}
+
 		lbl = 1;
 		switch (b->jmp.type) {
 		case Jhlt:
 			w32(TRAP_UNREACHABLE); /* udf #TRAP_UNREACHABLE */
 			break;
 		case Jret0:
-			if (!(fn->late && b->frame == FrNone))
+			if (!(fn->late && (b->frame == FrNone || b->frame == FrKeep)))
 				e_epilogue(&e);
 			w32(0xd65f03c0u); /* ret */
 			break;
 		case Jtail:
-			e_tail(tail, !(fn->late && b->frame == FrNone), &e);
+			e_tail(tail, !(fn->late && (b->frame == FrNone || b->frame == FrKeep)), &e);
 			break;
 		case Jjmp:
 			if (b->s1 != next)
@@ -2210,7 +2286,7 @@ arm64_encfn(Fn *fn)
 			}
 			break;
 		case Jjtbl:
-			e_jtbl(b, &e);
+			e_jtbl(b, &e, jtbl_preloaded);
 			break;
 		default: {
 			int c = b->jmp.type - Jjf;
