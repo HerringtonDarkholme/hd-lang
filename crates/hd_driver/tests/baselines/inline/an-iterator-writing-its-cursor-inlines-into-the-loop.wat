@@ -317,7 +317,7 @@
       end
     end
     local.get $t23
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       local.get $t23
@@ -729,7 +729,7 @@
   (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $s i32) (local $t1 i32) (local $t0 v128) (local $x i32)
     ;; 17 |     for x in xs:
     local.get $xs.len
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       local.get $xs.len

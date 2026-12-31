@@ -50,7 +50,7 @@
       local.get $header
       i32.sub
       local.tee $t0
-      i32.const 16
+      i32.const 4
       i32.ge_u
       if
         local.get $header
@@ -64,7 +64,7 @@
         local.get $header
         i32.sub
         local.tee $t1
-        i32.const 16
+        i32.const 4
         i32.ge_u
         if
           local.get $t1

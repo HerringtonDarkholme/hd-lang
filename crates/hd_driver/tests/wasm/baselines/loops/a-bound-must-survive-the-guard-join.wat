@@ -54,11 +54,11 @@
       local.set $t3
     end
     local.get $stop
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       local.get $t3
-      i32.const 16
+      i32.const 4
       i32.ge_u
       if
         local.get $t3
@@ -71,7 +71,7 @@
         select
         local.set $t0
         local.get $t1
-        i32.const 16
+        i32.const 4
         i32.ge_u
         if
           local.get $t1

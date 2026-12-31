@@ -494,7 +494,7 @@
     i32.const 0
     i32.sub
     local.tee $t1
-    i32.const 16
+    i32.const 2
     i32.ge_u
     if
       v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
@@ -774,7 +774,7 @@
     i32.const 0
     i32.sub
     local.tee $t1
-    i32.const 16
+    i32.const 2
     i32.ge_u
     if
       i32.const 0
@@ -788,7 +788,7 @@
       i32.const 0
       i32.sub
       local.tee $value'1
-      i32.const 16
+      i32.const 2
       i32.ge_u
       if
         local.get $value'1
@@ -811,7 +811,7 @@
         i32.const 0
         i32.sub
         local.tee $value'1
-        i32.const 16
+        i32.const 2
         i32.ge_u
         if
           local.get $value'1
@@ -1063,7 +1063,7 @@
     i32.const 0
     i32.sub
     local.tee $t3
-    i32.const 16
+    i32.const 2
     i32.ge_u
     if
       v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
@@ -1153,7 +1153,7 @@
     i32.const 0
     i32.sub
     local.tee $t2
-    i32.const 16
+    i32.const 2
     i32.ge_u
     if
       i32.const 0
@@ -1167,7 +1167,7 @@
       i32.const 0
       i32.sub
       local.tee $t7
-      i32.const 16
+      i32.const 2
       i32.ge_u
       if
         local.get $t7
@@ -1190,7 +1190,7 @@
         i32.const 0
         i32.sub
         local.tee $value'1
-        i32.const 16
+        i32.const 2
         i32.ge_u
         if
           local.get $value'1
@@ -1450,7 +1450,7 @@
     i32.const 0
     i32.sub
     local.tee $t1
-    i32.const 16
+    i32.const 2
     i32.ge_u
     if
       i32.const 0
@@ -1464,7 +1464,7 @@
       i32.const 0
       i32.sub
       local.tee $value'1
-      i32.const 16
+      i32.const 2
       i32.ge_u
       if
         local.get $value'1
@@ -1487,7 +1487,7 @@
         i32.const 0
         i32.sub
         local.tee $value'1
-        i32.const 16
+        i32.const 2
         i32.ge_u
         if
           local.get $value'1

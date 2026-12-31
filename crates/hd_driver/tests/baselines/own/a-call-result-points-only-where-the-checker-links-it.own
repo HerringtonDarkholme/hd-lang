@@ -403,7 +403,7 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
 >   %80 = Store [$5] %79 : ()
 >   %81 = Read copy [$5 .end] : usize
 >   %82 = Read copy [$5 .buffer .ptr] : Ptr[i32]
->   %83 = Prim Ge [%81 16:usize] : bool
+>   %83 = Prim Ge [%81 4:usize] : bool
 >   %84 = Store [$39] %81 : ()
 >   %85 = Vector const [0:i32 0:i32 0:i32 0:i32] : Simd[i32, 4]
 >   %86 = Store [$40] %85 : ()

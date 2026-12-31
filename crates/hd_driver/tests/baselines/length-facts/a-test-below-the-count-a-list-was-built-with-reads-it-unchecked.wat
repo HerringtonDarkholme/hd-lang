@@ -536,11 +536,11 @@
       local.set $t1
     end
     local.get $n
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       local.get $t1
-      i32.const 16
+      i32.const 4
       i32.ge_u
       if
         local.get $t1
@@ -553,7 +553,7 @@
         select
         local.set $value
         local.get $xs.len
-        i32.const 16
+        i32.const 4
         i32.ge_u
         if
           local.get $xs.len
@@ -1419,7 +1419,7 @@
     i32.const 0
     i32.sub
     local.tee $value
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       i32.const 0
@@ -1433,7 +1433,7 @@
       i32.const 0
       i32.sub
       local.tee $t3
-      i32.const 16
+      i32.const 4
       i32.ge_u
       if
         local.get $t3
@@ -1456,7 +1456,7 @@
         i32.const 0
         i32.sub
         local.tee $t3
-        i32.const 16
+        i32.const 4
         i32.ge_u
         if
           local.get $t3
@@ -1647,7 +1647,7 @@
     i32.const 0
     i32.sub
     local.tee $size
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       i32.const 0
@@ -1661,7 +1661,7 @@
       i32.const 0
       i32.sub
       local.tee $t2
-      i32.const 16
+      i32.const 4
       i32.ge_u
       if
         local.get $t2
@@ -1684,7 +1684,7 @@
         i32.const 0
         i32.sub
         local.tee $t2
-        i32.const 16
+        i32.const 4
         i32.ge_u
         if
           local.get $t2
@@ -1837,7 +1837,7 @@
     i32.const 0
     i32.sub
     local.tee $value
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       i32.const 0
@@ -1851,7 +1851,7 @@
       i32.const 0
       i32.sub
       local.tee $t1
-      i32.const 16
+      i32.const 4
       i32.ge_u
       if
         local.get $t1
@@ -1870,7 +1870,7 @@
         i32.const 0
         i32.sub
         local.tee $t1
-        i32.const 16
+        i32.const 4
         i32.ge_u
         if
           local.get $t1

@@ -5,7 +5,7 @@
     ;; ...
     ;; 13 |     while i < xs.len():
     local.get $xs.len
-    i32.const 16
+    i32.const 2
     i32.ge_u
     if
       local.get $xs.len

@@ -61,7 +61,7 @@
     local.tee $items
     local.set $t1
     local.tee $t2
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
@@ -194,7 +194,7 @@
     local.tee $items
     local.set $t1
     local.tee $t2
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000

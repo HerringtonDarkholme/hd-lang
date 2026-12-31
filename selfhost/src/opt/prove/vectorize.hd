@@ -253,8 +253,9 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
     put_before(&mut p.b, n, &mut before)?
     .Ok(true)
 
-# How many trips make up for asking how many there are, and for a chunk that
-# loads what the program just stored one by one.
+# How many trips a loop that stores needs for a vector loop. It gains the least
+# by a trip, and pays the most for the first ones: a chunk that loads what the
+# program just stored one by one waits for those stores.
 let ENOUGH: u64 = 16
 
 # The instructions to go in front of loop `f`: all in their order, and the
@@ -388,7 +389,7 @@ impl['a] Code['a]:
         for x in &f.ahead:
             self.repeat(*x)
         n := self.number(u32(USIZE), u64(self.f.lanes))
-        enough := self.number(u32(USIZE), ENOUGH)
+        enough := if r.writes.is_empty(): n else: self.number(u32(USIZE), ENOUGH)
         # Each bound is asked for only behind one that leaves a chunk: a short
         # loop, by its first, which is its own, goes on as it was.
         let mut left = NONE

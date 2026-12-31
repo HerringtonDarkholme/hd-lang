@@ -25,7 +25,7 @@
     local.get $t4
     i32.sub
     local.tee $t5
-    i32.const 16
+    i32.const 4
     i32.ge_u
     if
       local.get $t4
@@ -39,7 +39,7 @@
       local.get $t4
       i32.sub
       local.tee $t0
-      i32.const 16
+      i32.const 4
       i32.ge_u
       if
         local.get $t0
@@ -211,7 +211,7 @@
             local.get $t4
             i32.sub
             local.tee $t5
-            i32.const 16
+            i32.const 4
             i32.ge_u
             if
               local.get $t4
@@ -225,7 +225,7 @@
               local.get $t4
               i32.sub
               local.tee $t4
-              i32.const 16
+              i32.const 4
               i32.ge_u
               if
                 local.get $t4
