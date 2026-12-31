@@ -1,0 +1,328 @@
+# LICM load hoisting in GCM: loop-invariant loads with no aliasing writes
+# hoist out of natural loops (using alias.c), respecting trap safety and
+# target register-pressure bounds.
+
+# 1. Loop-invariant load in a guarded loop with no aliasing writes:
+#    hoists into a split preheader; safe even when n == 0 and p == 0.
+export
+function w $hoist_basic(w %n, l %p) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%v =w loadsw %p
+	%s1 =w add %s, %v
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 2. Aliasing store in the loop blocks hoisting: must observe updated value.
+export
+function w $no_hoist_store(w %n, l %p) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%v =w loadsw %p
+	%s1 =w add %s, %v
+	%v1 =w add %v, 1
+	storew %v1, %p
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 3. Call in the loop blocks hoisting of escaping/unknown address.
+export
+function w $no_hoist_call(w %n, l %p) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%v =w loadsw %p
+	%s1 =w add %s, %v
+	call $bump(l %p)
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 4. Non-escaping local stack slot (ALoc) hoists across a call in the loop.
+#    Initialized via blit so promote/loadopt leave the ALoc load for GCM LICM.
+export
+function w $hoist_aloc_call(w %n, l %src, l %other) {
+@start
+	%slot =l alloc8 16
+	blit %src, %slot, 16
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%p4 =l add %slot, 4
+	%v =w loadsw %p4
+	%s1 =w add %s, %v
+	call $bump(l %other)
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 5. Potentially-trapping load behind an in-loop null guard must NOT hoist.
+export
+function w $no_hoist_guarded(w %n, l %p) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @skip %i1
+	%s =w phi @start 0, @skip %s1
+	%nz =w cnel %p, 0
+	jnz %nz, @deref, @skip
+@deref
+	%v =w loadsw %p
+	%s2 =w add %s, %v
+	jmp @skip
+@skip
+	%s1 =w phi @loop %s, @deref %s2
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 6a. Nested loops, no aliasing writes: load hoists out of both inner and outer.
+export
+function w $hoist_nested_both(w %n, w %m, l %p) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @outer, @exit
+@outer
+	%i =w phi @start 0, @outer_end %i1
+	%s =w phi @start 0, @outer_end %s1
+	jmp @inner
+@inner
+	%j =w phi @outer 0, @inner %j1
+	%s0 =w phi @outer %s, @inner %s1
+	%v =w loadsw %p
+	%s1 =w add %s0, %v
+	%j1 =w add %j, 1
+	%cm =w csltw %j1, %m
+	jnz %cm, @inner, @outer_end
+@outer_end
+	%i1 =w add %i, 1
+	%cn =w csltw %i1, %n
+	jnz %cn, @outer, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 6b. Nested loops where outer loop stores to %p after inner: hoists out of
+#     inner ONLY (stays inside outer so it observes each outer store).
+export
+function w $hoist_nested_inner_only(w %n, w %m, l %p) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @outer, @exit
+@outer
+	%i =w phi @start 0, @outer_end %i1
+	%s =w phi @start 0, @outer_end %s1
+	jmp @inner
+@inner
+	%j =w phi @outer 0, @inner %j1
+	%s0 =w phi @outer %s, @inner %s1
+	%v =w loadsw %p
+	%s1 =w add %s0, %v
+	%j1 =w add %j, 1
+	%cm =w csltw %j1, %m
+	jnz %cm, @inner, @outer_end
+@outer_end
+	%i1 =w add %i, 1
+	storew %i1, %p
+	%cn =w csltw %i1, %n
+	jnz %cn, @outer, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 7. Chained loop-invariant loads (%p = loadl %pp; %v = loadsw %p) both hoist.
+export
+function w $hoist_chained(w %n, l %pp) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%p =l loadl %pp
+	%v =w loadsw %p
+	%s1 =w add %s, %v
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 8. Register-pressure bound: loop with many live-through values and many
+#    invariant loads stays correct without unbounded hoisting into spills.
+export
+function w $hoist_pressure(w %n, l %base, l %vals) {
+@start
+	%q1 =l add %vals, 4
+	%q2 =l add %vals, 8
+	%q3 =l add %vals, 12
+	%q4 =l add %vals, 16
+	%q5 =l add %vals, 20
+	%q6 =l add %vals, 24
+	%q7 =l add %vals, 28
+	%q8 =l add %vals, 32
+	%q9 =l add %vals, 36
+	%q10 =l add %vals, 40
+	%q11 =l add %vals, 44
+	%a0 =w loadsw %vals
+	%a1 =w loadsw %q1
+	%a2 =w loadsw %q2
+	%a3 =w loadsw %q3
+	%a4 =w loadsw %q4
+	%a5 =w loadsw %q5
+	%a6 =w loadsw %q6
+	%a7 =w loadsw %q7
+	%a8 =w loadsw %q8
+	%a9 =w loadsw %q9
+	%a10 =w loadsw %q10
+	%a11 =w loadsw %q11
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%p0 =l add %base, 0
+	%p1 =l add %base, 4
+	%p2 =l add %base, 8
+	%p3 =l add %base, 12
+	%p4 =l add %base, 16
+	%p5 =l add %base, 20
+	%p6 =l add %base, 24
+	%p7 =l add %base, 28
+	%p8 =l add %base, 32
+	%p9 =l add %base, 36
+	%p10 =l add %base, 40
+	%p11 =l add %base, 44
+	%v0 =w loadsw %p0
+	%v1 =w loadsw %p1
+	%v2 =w loadsw %p2
+	%v3 =w loadsw %p3
+	%v4 =w loadsw %p4
+	%v5 =w loadsw %p5
+	%v6 =w loadsw %p6
+	%v7 =w loadsw %p7
+	%v8 =w loadsw %p8
+	%v9 =w loadsw %p9
+	%v10 =w loadsw %p10
+	%v11 =w loadsw %p11
+	%t0 =w add %v0, %a0
+	%t1 =w add %v1, %a1
+	%t2 =w add %v2, %a2
+	%t3 =w add %v3, %a3
+	%t4 =w add %v4, %a4
+	%t5 =w add %v5, %a5
+	%t6 =w add %v6, %a6
+	%t7 =w add %v7, %a7
+	%t8 =w add %v8, %a8
+	%t9 =w add %v9, %a9
+	%t10 =w add %v10, %a10
+	%t11 =w add %v11, %a11
+	%u0 =w add %t0, %t1
+	%u1 =w add %t2, %t3
+	%u2 =w add %t4, %t5
+	%u3 =w add %t6, %t7
+	%u4 =w add %t8, %t9
+	%u5 =w add %t10, %t11
+	%w0 =w add %u0, %u1
+	%w1 =w add %u2, %u3
+	%w2 =w add %u4, %u5
+	%w3 =w add %w0, %w1
+	%w4 =w add %w3, %w2
+	%s1 =w add %s, %w4
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# >>> driver
+# extern int hoist_basic(int, int *);
+# extern int no_hoist_store(int, int *);
+# extern int no_hoist_call(int, int *);
+# extern int hoist_aloc_call(int, int *, int *);
+# extern int no_hoist_guarded(int, int *);
+# extern int hoist_nested_both(int, int, int *);
+# extern int hoist_nested_inner_only(int, int, int *);
+# extern int hoist_chained(int, int **);
+# extern int hoist_pressure(int, int *, int *);
+# void bump(int *p) { *p += 1; }
+# int main(void) {
+# 	int x = 7, y = 10, z = 0;
+# 	int *px = &x;
+# 	int src[4] = {5, 11, 13, 17};
+# 	int arr[12] = {1,2,3,4,5,6,7,8,9,10,11,12};
+# 	int vals[12] = {1,1,1,1,1,1,1,1,1,1,1,1};
+# 	if (hoist_basic(0, 0) != 0) return 1;
+# 	if (hoist_basic(5, &x) != 35) return 2;
+# 	x = 1;
+# 	if (no_hoist_store(4, &x) != 10 || x != 5) return 3;
+# 	y = 10;
+# 	if (no_hoist_call(4, &y) != 46 || y != 14) return 4;
+# 	z = 0;
+# 	if (hoist_aloc_call(4, src, &z) != 44 || z != 4) return 5;
+# 	if (no_hoist_guarded(5, 0) != 0) return 6;
+# 	x = 3;
+# 	if (no_hoist_guarded(5, &x) != 15) return 7;
+# 	x = 6;
+# 	if (hoist_nested_both(0, 4, 0) != 0) return 8;
+# 	if (hoist_nested_both(3, 4, &x) != 72) return 9;
+# 	x = 10;
+# 	if (hoist_nested_inner_only(4, 3, &x) != 48 || x != 4) return 10;
+# 	x = 9;
+# 	if (hoist_chained(0, 0) != 0) return 11;
+# 	if (hoist_chained(5, &px) != 45) return 12;
+# 	if (hoist_pressure(3, arr, vals) != 270) return 13;
+# 	return 0;
+# }
+# <<<

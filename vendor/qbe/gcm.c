@@ -915,6 +915,723 @@ localcse(Fn *fn, int ntmp0)
 	}
 }
 
+/* LLVM-style LICM load hoisting inside GCM.
+ *
+ * Uses Tarjan's reverse-RPO union-find natural-loop forest (O((V+E) a(V))),
+ * alias.c (escapes/alias) for per-loop memory write summaries propagated
+ * bottom-up, precise trap safety (in-bounds stack allocs or unconditional
+ * loop-entry prefix with order-preserving hoisting), and a target-aware
+ * register-pressure bound (virtual-tree live-through count + header phis vs
+ * allocatable/callee-save register budget with headroom). */
+enum {
+	MaxLoopWrites = 32,
+	LicmLiftLog = 16,
+};
+
+typedef struct {
+	Ref addr;
+	int sz;
+} LicmWrite;
+
+typedef struct {
+	uchar clob_all;
+	uchar clob_esc;
+	uchar has_call;
+	uint nw;
+	LicmWrite w[MaxLoopWrites];
+} LoopMem;
+
+static uint
+licm_uf_find(uint *uf, uint x)
+{
+	uint r = x, n;
+
+	while (uf[r] != r)
+		r = uf[r];
+	while (uf[x] != r) {
+		n = uf[x];
+		uf[x] = r;
+		x = n;
+	}
+	return r;
+}
+
+static inline int
+licm_in_loop(const uint *lpre_ord, const uint *lpost_ord, uint anc, uint desc)
+{
+	return anc != NOBID && desc != NOBID
+		&& lpre_ord[anc] <= lpre_ord[desc]
+		&& lpost_ord[desc] <= lpost_ord[anc];
+}
+
+static uint
+licm_loop_lca(uint a, uint b, const uint *lpar,
+	const uint *lpre_ord, const uint *lpost_ord,
+	const uint *lidx, const uint *lup, uint logd)
+{
+	if (a == NOBID || b == NOBID)
+		return NOBID;
+	if (licm_in_loop(lpre_ord, lpost_ord, a, b))
+		return a;
+	if (licm_in_loop(lpre_ord, lpost_ord, b, a))
+		return b;
+	if (!lup) {
+		while (a != NOBID && !licm_in_loop(lpre_ord, lpost_ord, a, b))
+			a = lpar[a];
+		return a;
+	}
+	for (uint k = logd; k-- > 0;) {
+		uint p = lup[lidx[a] * logd + k];
+		if (p != NOBID && !licm_in_loop(lpre_ord, lpost_ord, p, b))
+			a = p;
+	}
+	return lpar[a];
+}
+
+static void
+licm_add_write(LoopMem *m, Ref addr, int sz)
+{
+	uint k;
+
+	if (m->clob_all)
+		return;
+	for (k = 0; k < m->nw; k++)
+		if (req(m->w[k].addr, addr) && m->w[k].sz == sz)
+			return;
+	if (m->nw >= MaxLoopWrites) {
+		m->clob_all = 1;
+		return;
+	}
+	m->w[m->nw++] = (LicmWrite){addr, sz};
+}
+
+static int
+licm_may_write(Fn *fn, const LoopMem *m, Ins *ld)
+{
+	int sz, off;
+	uint k;
+
+	if (m->clob_all)
+		return 1;
+	if (m->clob_esc && escapes(ld->arg[0], fn))
+		return 1;
+	if (m->nw == 0)
+		return 0;
+	sz = loadsz(ld);
+	for (k = 0; k < m->nw; k++)
+		if (alias(ld->arg[0], 0, sz, m->w[k].addr, m->w[k].sz, &off, fn) != NoAlias)
+			return 1;
+	return 0;
+}
+
+static int
+licm_cannot_trap(Fn *fn, Ins *i)
+{
+	Alias a;
+	int sz;
+
+	if (rtype(i->arg[0]) != RTmp)
+		return 0;
+	getalias(&a, i->arg[0], fn);
+	if (!astack(a.type) || !a.slot)
+		return 0;
+	sz = loadsz(i);
+	return a.slot->u.loc.sz >= 0
+		&& a.offset >= 0
+		&& a.offset <= a.slot->u.loc.sz
+		&& sz <= a.slot->u.loc.sz - a.offset;
+}
+
+typedef struct {
+	uint h;
+	uint ord;
+} LoopUse;
+
+#define LICM_USE_LT(a, b) ((a).ord < (b).ord)
+DEF_INTROSORT(licm_sort_uses, LoopUse, LICM_USE_LT)
+#undef LICM_USE_LT
+
+static int
+licm_hoist_loads(Fn *fn)
+{
+	uint nblk = fn->nblk;
+	uint *uf, *lhdr, *lpar, *lpre, *lidx, *ldepth, *mark, *wl, *body;
+	uint *lchild, *lsib, *lpre_ord, *lpost_ord, *lup;
+	uint *eff_bid, *guar_blk, *hoist_loop;
+	uchar *was_hoisted;
+	LoopMem *lmem;
+	int (*live_in)[2], (*diff)[2], (*limit)[2], (*hoisted_reg)[2];
+	uint (*hoisted_cnt)[2], (*max_cnt)[2];
+	uint h, n, p, bid, nloops, max_depth, logd, nhoisted, irred_budget;
+	int cfg_changed;
+	Blk *b, **loop_target;
+	Phi *phi;
+	Ins *i;
+
+	if (nblk == 0)
+		return 0;
+
+	/* 1. Natural-loop forest via reverse-RPO + union-find (O((V+E) a(V))). */
+	uf = alloc(nblk * sizeof uf[0]);
+	lhdr = alloc(nblk * sizeof lhdr[0]);
+	lpar = alloc(nblk * sizeof lpar[0]);
+	lpre = alloc(nblk * sizeof lpre[0]);
+	lidx = alloc(nblk * sizeof lidx[0]);
+	ldepth = alloc(nblk * sizeof ldepth[0]);
+	mark = alloc(nblk * sizeof mark[0]);
+	wl = alloc(nblk * sizeof wl[0]);
+	body = alloc(nblk * sizeof body[0]);
+	for (n = 0; n < nblk; n++) {
+		uf[n] = n;
+		lhdr[n] = NOBID;
+		lpar[n] = NOBID;
+		lpre[n] = NOBID;
+		lidx[n] = NOBID;
+		mark[n] = NOBID;
+	}
+	nloops = 0;
+	irred_budget = nblk * 4;
+	for (h = nblk; h-- > 0;) {
+		Blk *hb = fn->rpo[h];
+		uint nback = 0, nout = 0, out_pred = NOBID;
+		for (p = 0; p < hb->npred; p++) {
+			Blk *pb = hb->pred[p];
+			if (dom(hb, pb))
+				nback++;
+			else {
+				nout++;
+				out_pred = pb->id;
+			}
+		}
+		if (nback == 0)
+			continue;
+		uint nwl = 0, body_n = 0;
+		int irred = 0;
+		mark[h] = h;
+		for (p = 0; p < hb->npred; p++) {
+			Blk *pb = hb->pred[p];
+			if (!dom(hb, pb))
+				continue;
+			uint r = licm_uf_find(uf, pb->id);
+			if (r != h && mark[r] != h) {
+				mark[r] = h;
+				wl[nwl++] = r;
+			}
+		}
+		while (nwl > 0) {
+			uint u = wl[--nwl];
+			if (!dom(hb, fn->rpo[u])) {
+				irred = 1;
+				break;
+			}
+			body[body_n++] = u;
+			Blk *ub = fn->rpo[u];
+			for (p = 0; p < ub->npred; p++) {
+				uint r = licm_uf_find(uf, ub->pred[p]->id);
+				if (r == h || mark[r] == h)
+					continue;
+				if (!dom(hb, fn->rpo[r])) {
+					irred = 1;
+					break;
+				}
+				mark[r] = h;
+				wl[nwl++] = r;
+			}
+			if (irred)
+				break;
+		}
+		if (irred) {
+			if (irred_budget <= body_n)
+				return 0;
+			irred_budget -= body_n;
+			continue;
+		}
+		lidx[h] = nloops++;
+		lhdr[h] = h;
+		lpre[h] = (nout == 1) ? out_pred : NOBID;
+		for (uint k = 0; k < body_n; k++) {
+			uint u = body[k];
+			if (lidx[u] != NOBID)
+				lpar[u] = h;
+			else
+				lhdr[u] = h;
+			uf[u] = h;
+		}
+	}
+	if (nloops == 0)
+		return 0;
+
+	/* Euler tour + depths (+ optional binary lifting for deep loop trees). */
+	lchild = alloc(nblk * sizeof lchild[0]);
+	lsib = alloc(nblk * sizeof lsib[0]);
+	lpre_ord = alloc(nblk * sizeof lpre_ord[0]);
+	lpost_ord = alloc(nblk * sizeof lpost_ord[0]);
+	for (n = 0; n < nblk; n++) {
+		lchild[n] = NOBID;
+		lsib[n] = NOBID;
+	}
+	max_depth = 0;
+	for (h = 0; h < nblk; h++) {
+		if (lidx[h] == NOBID)
+			continue;
+		ldepth[h] = (lpar[h] == NOBID) ? 1 : ldepth[lpar[h]] + 1;
+		if (ldepth[h] > max_depth)
+			max_depth = ldepth[h];
+		if (lpar[h] != NOBID) {
+			lsib[h] = lchild[lpar[h]];
+			lchild[lpar[h]] = h;
+		}
+	}
+	{
+		uint *stk = wl;
+		uint *nxt = body;
+		uint ord = 0;
+		for (h = 0; h < nblk; h++) {
+			if (lidx[h] == NOBID || lpar[h] != NOBID)
+				continue;
+			uint top = 0;
+			stk[top] = h;
+			nxt[top] = lchild[h];
+			lpre_ord[h] = ord++;
+			top++;
+			while (top > 0) {
+				uint c = nxt[top - 1];
+				if (c != NOBID) {
+					nxt[top - 1] = lsib[c];
+					stk[top] = c;
+					nxt[top] = lchild[c];
+					lpre_ord[c] = ord++;
+					top++;
+				} else {
+					lpost_ord[stk[--top]] = ord++;
+				}
+			}
+		}
+	}
+	lup = 0;
+	logd = 0;
+	if (max_depth > 8) {
+		while ((1u << logd) <= max_depth && logd < LicmLiftLog)
+			logd++;
+		lup = alloc((size_t)nloops * logd * sizeof lup[0]);
+		for (h = 0; h < nblk; h++) {
+			if (lidx[h] == NOBID)
+				continue;
+			uint li = lidx[h];
+			lup[li * logd + 0] = lpar[h];
+			for (uint k = 1; k < logd; k++) {
+				uint mid = lup[li * logd + (k - 1)];
+				lup[li * logd + k] = (mid != NOBID)
+					? lup[lidx[mid] * logd + (k - 1)] : NOBID;
+			}
+		}
+	}
+
+	/* 2. Memory write summaries via alias.c (on valid post-GCM SSA),
+	 *    propagated bottom-up through the loop forest. */
+	filluse(fn);
+	fillalias(fn);
+	lmem = alloc(nloops * sizeof lmem[0]);
+	for (bid = 0; bid < nblk; bid++) {
+		h = lhdr[bid];
+		if (h == NOBID)
+			continue;
+		LoopMem *m = &lmem[lidx[h]];
+		b = fn->rpo[bid];
+		for (i = b->ins; i < &b->ins[b->nins]; i++) {
+			if (i->op == Onop)
+				continue;
+			if (isstore(i->op))
+				licm_add_write(m, i->arg[1], storesz(i));
+			else if (i->op == Oblit0) {
+				assert(i + 1 < &b->ins[b->nins] && (i + 1)->op == Oblit1);
+				licm_add_write(m, i->arg[1], abs(rsval((i + 1)->arg[0])));
+				i++;
+			} else if (i->op == Ocall) {
+				m->clob_esc = 1;
+				m->has_call = 1;
+			} else if (isatom(i->op) || isvstore(i->op) || isvload(i->op))
+				m->clob_esc = 1;
+			else if (i->op == Ovaarg || i->op == Ovastart)
+				m->clob_all = 1;
+		}
+	}
+	for (h = nblk; h-- > 0;) {
+		if (lidx[h] == NOBID || lpar[h] == NOBID)
+			continue;
+		LoopMem *cm = &lmem[lidx[h]];
+		LoopMem *pm = &lmem[lidx[lpar[h]]];
+		pm->has_call |= cm->has_call;
+		pm->clob_esc |= cm->clob_esc;
+		pm->clob_all |= cm->clob_all;
+		if (!pm->clob_all)
+			for (uint k = 0; k < cm->nw; k++)
+				licm_add_write(pm, cm->w[k].addr, cm->w[k].sz);
+	}
+
+	/* 3. Register-pressure estimate per loop: live phis + virtual-tree
+	 *    live-through count against target allocatable/callee-save budget. */
+	live_in = alloc(nloops * sizeof live_in[0]);
+	diff = alloc(nloops * sizeof diff[0]);
+	limit = alloc(nloops * sizeof limit[0]);
+	hoisted_reg = alloc(nloops * sizeof hoisted_reg[0]);
+	hoisted_cnt = alloc(nloops * sizeof hoisted_cnt[0]);
+	max_cnt = alloc(nloops * sizeof max_cnt[0]);
+
+	for (h = 0; h < nblk; h++) {
+		if (lidx[h] == NOBID)
+			continue;
+		uint li = lidx[h];
+		for (phi = fn->rpo[h]->phi; phi; phi = phi->link)
+			live_in[li][KBASE(phi->cls)]++;
+	}
+	{
+		LoopUse *ubuf = vnew(0, sizeof ubuf[0], PHeap);
+		for (int t = Tmp0; t < fn->ntmp; t++) {
+			Tmp *tp = &fn->tmp[t];
+			if (tp->nuse == 0 || tp->ndef == 0)
+				continue;
+			if (T.hreg && tp->def && tp->def->op == Oheap)
+				continue;
+			uint def_h = lhdr[tp->bid];
+			int k = KBASE(tp->cls);
+			uint nu = 0, last_uh = NOBID;
+			for (uint ui = 0; ui < tp->nuse; ui++) {
+				Use *u = &tp->use[ui];
+				if (u->type == UPhi) {
+					Phi *up = u->u.phi;
+					for (uint a = 0; a < up->narg; a++) {
+						if (!req(up->arg[a], TMP(t)))
+							continue;
+						uint uh = lhdr[up->blk[a]->id];
+						if (uh == NOBID || uh == last_uh
+						|| licm_in_loop(lpre_ord, lpost_ord, uh, def_h))
+							continue;
+						vgrow(&ubuf, nu + 1);
+						ubuf[nu++] = (LoopUse){uh, lpre_ord[uh]};
+						last_uh = uh;
+					}
+				} else {
+					uint uh = lhdr[u->bid];
+					if (uh == NOBID || uh == last_uh
+					|| licm_in_loop(lpre_ord, lpost_ord, uh, def_h))
+						continue;
+					vgrow(&ubuf, nu + 1);
+					ubuf[nu++] = (LoopUse){uh, lpre_ord[uh]};
+					last_uh = uh;
+				}
+			}
+			if (nu == 0)
+				continue;
+			if (nu > 1)
+				licm_sort_uses(ubuf, nu);
+			uint prev_h = NOBID;
+			for (uint j = 0; j < nu; j++) {
+				uint uh = ubuf[j].h;
+				if (uh == prev_h)
+					continue;
+				uint stop = licm_loop_lca(def_h, uh, lpar,
+					lpre_ord, lpost_ord, lidx, lup, logd);
+				uint cut = stop;
+				if (prev_h != NOBID) {
+					uint c = licm_loop_lca(prev_h, uh, lpar,
+						lpre_ord, lpost_ord, lidx, lup, logd);
+					if (c != NOBID && (cut == NOBID || ldepth[c] > ldepth[cut]))
+						cut = c;
+				}
+				diff[lidx[uh]][k]++;
+				if (cut != NOBID)
+					diff[lidx[cut]][k]--;
+				prev_h = uh;
+			}
+		}
+		vfree(ubuf);
+	}
+	for (h = nblk; h-- > 0;) {
+		if (lidx[h] == NOBID)
+			continue;
+		uint li = lidx[h];
+		live_in[li][0] += diff[li][0];
+		live_in[li][1] += diff[li][1];
+		if (lpar[h] != NOBID) {
+			uint pli = lidx[lpar[h]];
+			diff[pli][0] += diff[li][0];
+			diff[pli][1] += diff[li][1];
+		}
+		int avail[2], head;
+		if (lmem[li].has_call) {
+			avail[0] = T.ngpr - T.nrglob - T.nrsave[0];
+			avail[1] = T.nfpr - T.nrsave[1];
+			head = 2;
+		} else {
+			avail[0] = T.ngpr - T.nrglob;
+			avail[1] = T.nfpr;
+			head = 4;
+		}
+		for (int k = 0; k < 2; k++) {
+			limit[li][k] = avail[k] > head ? avail[k] - head : 0;
+			max_cnt[li][k] = avail[k] > 0 ? (uint)avail[k] : 0;
+		}
+	}
+
+	/* 4. Single forward RPO walk: hoist invariant, alias-free, trap-safe
+	 *    loads (and pure ops that become invariant because of them) within
+	 *    register-pressure bounds. */
+	eff_bid = alloc(fn->ntmp * sizeof eff_bid[0]);
+	hoist_loop = alloc(fn->ntmp * sizeof hoist_loop[0]);
+	was_hoisted = alloc(fn->ntmp * sizeof was_hoisted[0]);
+	for (int t = 0; t < fn->ntmp; t++) {
+		eff_bid[t] = fn->tmp[t].bid;
+		hoist_loop[t] = NOBID;
+	}
+	guar_blk = alloc(nblk * sizeof guar_blk[0]);
+	for (n = 0; n < nblk; n++)
+		guar_blk[n] = NOBID;
+
+	nhoisted = 0;
+	for (bid = 0; bid < nblk; bid++) {
+		b = fn->rpo[bid];
+		uint cur_guar = guar_blk[bid];
+		if (lidx[bid] != NOBID && cur_guar == NOBID)
+			cur_guar = bid;
+
+		for (i = b->ins; i < &b->ins[b->nins]; i++) {
+			if (i->op == Onop || i->op == Odbgloc)
+				continue;
+
+			if (!pinned_fn(fn, i)) {
+				if (rtype(i->to) == RTmp && !isreg(i->to)
+				&& lhdr[bid] != NOBID
+				&& !isreg(i->arg[0]) && !isreg(i->arg[1])) {
+					uint b0 = rtype(i->arg[0]) == RTmp ? eff_bid[i->arg[0].val] : 0;
+					uint b1 = rtype(i->arg[1]) == RTmp ? eff_bid[i->arg[1].val] : 0;
+					if (fn->rpo[b0]->depth < fn->rpo[b1]->depth)
+						b0 = b1;
+					eff_bid[i->to.val] = b0;
+					int dep_hoisted =
+						(rtype(i->arg[0]) == RTmp && was_hoisted[i->arg[0].val])
+						|| (rtype(i->arg[1]) == RTmp && was_hoisted[i->arg[1].val]);
+					if (dep_hoisted) {
+						uint best_h = NOBID;
+						int k = KBASE(i->cls);
+						int net = 1;
+						if ((rtype(i->arg[0]) == RTmp && fn->tmp[i->arg[0].val].nuse == 1
+						     && KBASE(fn->tmp[i->arg[0].val].cls) == k)
+						|| (rtype(i->arg[1]) == RTmp && fn->tmp[i->arg[1].val].nuse == 1
+						    && KBASE(fn->tmp[i->arg[1].val].cls) == k))
+							net = 0;
+						for (h = lhdr[bid]; h != NOBID; h = lpar[h]) {
+							uint li = lidx[h];
+							if (licm_in_loop(lpre_ord, lpost_ord, h, lhdr[b0]))
+								break;
+							uint pre = lpre[h];
+							if (pre == NOBID)
+								break;
+							Blk *pb = fn->rpo[pre];
+							if (pb->jmp.type != Jjmp
+							&& !(pb->jmp.type == Jjnz && pb->s1 != pb->s2))
+								break;
+							if (hoisted_cnt[li][k] >= max_cnt[li][k])
+								break;
+							if (net > 0 && live_in[li][k] + hoisted_reg[li][k] >= limit[li][k])
+								break;
+							if (!(lidx[pre] != NOBID && pb->nins == 0
+							      && pb->jmp.type == Jjmp && pb->s1 == fn->rpo[h]))
+								best_h = h;
+						}
+						if (best_h != NOBID) {
+							hoist_loop[i->to.val] = best_h;
+							eff_bid[i->to.val] = lpre[best_h];
+							was_hoisted[i->to.val] = 1;
+							nhoisted++;
+							for (h = lhdr[bid]; ; h = lpar[h]) {
+								uint li = lidx[h];
+								hoisted_cnt[li][k]++;
+								hoisted_reg[li][k] += net;
+								if (h == best_h)
+									break;
+							}
+						}
+					}
+				}
+				continue;
+			}
+
+			if (isload(i->op) && rtype(i->to) == RTmp && !isreg(i->to)
+			&& lhdr[bid] != NOBID && !isreg(i->arg[0])
+			&& (rtype(i->arg[0]) == RTmp
+			    || (rtype(i->arg[0]) == RCon && fn->con[i->arg[0].val].type != CUndef))) {
+				int no_trap = licm_cannot_trap(fn, i);
+				uint a_bid = rtype(i->arg[0]) == RTmp ? eff_bid[i->arg[0].val] : 0;
+				uint best_h = NOBID;
+				int k = KBASE(i->cls);
+				int net = 1;
+				if (k == 0 && rtype(i->arg[0]) == RTmp
+				&& fn->tmp[i->arg[0].val].nuse == 1
+				&& !(T.hreg && fn->tmp[i->arg[0].val].def
+				     && fn->tmp[i->arg[0].val].def->op == Oheap))
+					net = 0;
+
+				for (h = lhdr[bid]; h != NOBID; h = lpar[h]) {
+					uint li = lidx[h];
+					if (licm_in_loop(lpre_ord, lpost_ord, h, lhdr[a_bid]))
+						break;
+					uint pre = lpre[h];
+					if (pre == NOBID)
+						break;
+					Blk *pb = fn->rpo[pre];
+					if (pb->jmp.type != Jjmp
+					&& !(pb->jmp.type == Jjnz && pb->s1 != pb->s2))
+						break;
+					if (!no_trap
+					&& (cur_guar == NOBID
+					    || !licm_in_loop(lpre_ord, lpost_ord, cur_guar, h)))
+						break;
+					if (licm_may_write(fn, &lmem[li], i))
+						break;
+					if (hoisted_cnt[li][k] >= max_cnt[li][k])
+						break;
+					if (net > 0 && live_in[li][k] + hoisted_reg[li][k] >= limit[li][k])
+						break;
+					/* Avoid splitting an empty outer-loop header coalesced with
+					 * this inner loop header: placing hoisted loads there forces
+					 * alignment NOPs inside the enclosing loop on every outer
+					 * iteration (still allow climbing past it to an outer loop). */
+					if (!(lidx[pre] != NOBID && pb->nins == 0
+					      && pb->jmp.type == Jjmp && pb->s1 == fn->rpo[h]))
+						best_h = h;
+				}
+				if (best_h != NOBID) {
+					hoist_loop[i->to.val] = best_h;
+					eff_bid[i->to.val] = lpre[best_h];
+					was_hoisted[i->to.val] = 1;
+					nhoisted++;
+					for (h = lhdr[bid]; ; h = lpar[h]) {
+						uint li = lidx[h];
+						hoisted_cnt[li][k]++;
+						hoisted_reg[li][k] += net;
+						if (h == best_h)
+							break;
+					}
+					if (!no_trap && cur_guar != NOBID
+					&& ldepth[cur_guar] < ldepth[best_h])
+						cur_guar = best_h;
+				} else if (!no_trap)
+					cur_guar = NOBID;
+				continue;
+			}
+
+			if (!isalloc(i->op) && !ispar(i->op))
+				cur_guar = NOBID;
+		}
+
+		if (cur_guar != NOBID && b->jmp.type == Jjmp && b->s1 && b->s1 != b) {
+			uint sid = b->s1->id;
+			if (sid > bid && licm_in_loop(lpre_ord, lpost_ord, cur_guar, lhdr[sid])
+			&& (b->s1->npred == 1 || (lidx[sid] != NOBID && lpre[sid] == bid)))
+				guar_blk[sid] = cur_guar;
+		}
+	}
+
+	if (nhoisted == 0)
+		return 0;
+
+	/* Pull along any loop-internal pure address/operand chain (such as
+	 * sink()-cloned address adds) needed by hoisted instructions in one
+	 * reverse-RPO pass (O(I)). */
+	for (bid = nblk; bid-- > 0;) {
+		b = fn->rpo[bid];
+		for (i = &b->ins[b->nins]; i-- > b->ins;) {
+			if (rtype(i->to) != RTmp)
+				continue;
+			uint th = hoist_loop[i->to.val];
+			if (th == NOBID)
+				continue;
+			for (int m = 0; m < 2; m++) {
+				Ref arg = i->arg[m];
+				if (rtype(arg) != RTmp || isreg(arg))
+					continue;
+				int at = arg.val;
+				uint ab = fn->tmp[at].bid;
+				if (!licm_in_loop(lpre_ord, lpost_ord, th, lhdr[ab]))
+					continue;
+				uint ah = hoist_loop[at];
+				if (ah == NOBID || ldepth[th] < ldepth[ah]) {
+					assert(fn->tmp[at].def && !pinned_fn(fn, fn->tmp[at].def));
+					hoist_loop[at] = th;
+				}
+			}
+		}
+	}
+
+	/* 5. Materialize dedicated preheaders on demand and move hoisted
+	 *    instructions in RPO program order to the end of their target
+	 *    preheader (after any stores already there). */
+	loop_target = alloc(nblk * sizeof loop_target[0]);
+	cfg_changed = 0;
+	for (int t = 0; t < fn->ntmp; t++) {
+		h = hoist_loop[t];
+		if (h == NOBID || loop_target[h])
+			continue;
+		Blk *hb = fn->rpo[h];
+		Blk *pb = fn->rpo[lpre[h]];
+		if (pb->jmp.type == Jjmp && pb->s1 == hb)
+			loop_target[h] = pb;
+		else {
+			Blk *ph = newblk();
+			ph->name = strf(PFn, "licm.%u", h);
+			ph->jmp.type = Jjmp;
+			ph->s1 = hb;
+			ph->s2 = 0;
+			if (pb->weight >= 0 && hb->weight >= 0)
+				ph->weight = pb->weight < hb->weight ? pb->weight : hb->weight;
+			if (pb->s1 == hb)
+				pb->s1 = ph;
+			else {
+				assert(pb->s2 == hb);
+				pb->s2 = ph;
+			}
+			for (phi = hb->phi; phi; phi = phi->link)
+				for (uint a = 0; a < phi->narg; a++)
+					if (phi->blk[a] == pb)
+						phi->blk[a] = ph;
+			ph->link = pb->link;
+			pb->link = ph;
+			loop_target[h] = ph;
+			cfg_changed = 1;
+		}
+	}
+	for (bid = 0; bid < nblk; bid++) {
+		b = fn->rpo[bid];
+		for (i = b->ins; i < &b->ins[b->nins]; i++) {
+			if (rtype(i->to) != RTmp)
+				continue;
+			h = hoist_loop[i->to.val];
+			if (h == NOBID)
+				continue;
+			Blk *dst = loop_target[h];
+			addins(&dst->ins, &dst->nins, i);
+			*i = (Ins){.op = Onop};
+		}
+	}
+	if (cfg_changed) {
+		fillcfg(fn);
+		filldom(fn);
+		fillloop(fn);
+	}
+	for (b = fn->start; b; b = b->link) {
+		for (phi = b->phi; phi; phi = phi->link)
+			if (rtype(phi->to) == RTmp)
+				fn->tmp[phi->to.val].bid = b->id;
+		for (i = b->ins; i < &b->ins[b->nins]; i++)
+			if (i->op != Onop && rtype(i->to) == RTmp) {
+				fn->tmp[i->to.val].def = i;
+				fn->tmp[i->to.val].bid = b->id;
+			}
+	}
+	return 1;
+}
+
 /* requires use dom
  * maintains rpo pred dom
  * breaks use
@@ -925,12 +1642,13 @@ gcm(Fn *fn)
 	Tmp *t;
 	Phi *p, **pp, **phidef, **phiwl;
 	uint bid, n, nphi, nphiwl, pi;
+	int has_loop;
 
 	EarlyFrame *estk;
 	LateFrame *lstk;
 
 	filldepth(fn);
-	fillloop(fn);
+	has_loop = fillloop(fn);
 	fillouter(fn);
 
 	for (t=fn->tmp; t<&fn->tmp[fn->ntmp]; t++) {
@@ -980,6 +1698,14 @@ gcm(Fn *fn)
 	elimsunk(fn);
 	schedblk(fn);
 	localcse(fn, ntmp0);
+	if (has_loop && licm_hoist_loads(fn)) {
+		int ntmp1 = fn->ntmp;
+		curi = &insb[NIns];
+		sink(fn);
+		elimsunk(fn);
+		schedblk(fn);
+		localcse(fn, ntmp1);
+	}
 	for (Blk *b = fn->start; b; b = b->link)
 		groupconverts(b);
 	
