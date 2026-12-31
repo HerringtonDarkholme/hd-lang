@@ -31,40 +31,17 @@
     i32.const 11
     i32.eq
     if
-      block
-        local.get $t2
-        i32.eqz
-        br_if 0
+      local.get $t2
+      if
         local.get $t2
         i32.const 8
         i32.sub
-        local.tee $t1
         i32.load $heap
-        local.tee $t3
-        i32.const 1
-        i32.gt_u
         global.get $tracing
-        i32.eqz
-        i32.and
-        local.get $t1
-        i32.load $heap offset=4
-        i32.const -1073741824
-        i32.ge_s
-        i32.and
+        i32.or
         if
-          local.get $t1
-          local.get $t3
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t3
-          global.get $tracing
-          i32.or
-          if
-            local.get $t2
-            call $rt:release_known
-          end
+          local.get $t2
+          call $rt:release_known
         end
       end
       local.get $t0
@@ -85,50 +62,27 @@
           i32.const 8
           i32.const 0
           call $rt:new/class-1
-          local.tee $t2
+          local.tee $t3
           i32.const 34
           i32.store $heap
-          local.get $t2
+          local.get $t3
           local.get $t4
           i32.wrap_i64
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
+          local.get $t3
           call $"impl MemoryOpenState #4.edit"
-          block
-            local.get $t2
-            i32.eqz
-            br_if 0
-            local.get $t2
+          local.get $t3
+          if
+            local.get $t3
             i32.const 8
             i32.sub
-            local.tee $t1
             i32.load $heap
-            local.tee $t3
-            i32.const 1
-            i32.gt_u
             global.get $tracing
-            i32.eqz
-            i32.and
-            local.get $t1
-            i32.load $heap offset=4
-            i32.const -1073741824
-            i32.ge_s
-            i32.and
+            i32.or
             if
-              local.get $t1
               local.get $t3
-              i32.const 1
-              i32.sub
-              i32.store $heap
-            else
-              local.get $t3
-              global.get $tracing
-              i32.or
-              if
-                local.get $t2
-                call $rt:release_known
-              end
+              call $rt:release_known
             end
           end
           return

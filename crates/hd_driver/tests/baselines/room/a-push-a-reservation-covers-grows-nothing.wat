@@ -5,6 +5,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve[i64]" (func $"impl[T] List[T].reserve[i64]" (param i32 i32)))
   (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[usize]" (func $"impl[T < Debug] Debug for List[T].debug[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -260,7 +261,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t4 i32) (local $out'1 i32) (local $t5 i32) (local $offset'4 i32) (local $t0 i32) (local $out'2 i32) (local $offset'1 i32) (local $offset'3 i32) (local $offset'5 i32) (local $result.1'1 i32) (local $offset'6 i32) (local $offset'7 i32) (local $offset'8 i32) (local $offset'9 i32) (local $offset'10 i32) (local $result.1'2 i32) (local $t1 i32) (local $t2 i32) (local $offset'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $out'1 i32) (local $t3 i32) (local $offset'4 i32) (local $offset'3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $out'2 i32) (local $offset'1 i32) (local $offset'2 i32) (local $offset'5 i32) (local $result.1'1 i32) (local $offset'6 i32) (local $offset'7 i32) (local $offset'8 i32) (local $offset'9 i32) (local $offset'10 i32) (local $result.1'2 i32)
     ;; 35 |     xs := listed([1, 2, 3])
     global.get $stack
     global.get $stack_limit
@@ -408,24 +409,15 @@
     i32.const 1
     i32.store $heap offset=84
     local.get $out'1
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $out'1
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.eqz
-      br_if 0
-      local.get $t2
-      local.get $offset'2
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $out'1
+        call $retain_known
+      end
     end
     local.get $t0
     i32.const 176
@@ -438,34 +430,17 @@
     call $"impl[T < Display] List[T].join[string]"
     local.set $out'2
     local.get $out'1
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $out'1
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.const 1
-      i32.gt_u
       if
-        local.get $t2
-        local.get $offset'2
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $offset'2
-        if
-          local.get $t1
-          call $rt:release_known
-        end
+        local.get $out'1
+        call $rt:release_known
       end
     end
-    local.tee $t3
+    local.tee $t1
     local.get $t0
     i32.const 176
     i32.add
@@ -475,14 +450,14 @@
     call $signed
     local.set $offset'1
     local.set $out'1
-    local.set $offset'3
+    local.set $offset'2
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     i64.const 0
     i64.store $heap offset=144
     ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
     local.get $t0
-    local.get $offset'3
+    local.get $offset'2
     i32.store $heap offset=152
     local.get $t0
     local.get $out'1
@@ -563,24 +538,15 @@
     i32.const 1
     i32.store $heap offset=84
     local.get $offset'1
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $offset'1
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.eqz
-      br_if 0
-      local.get $t2
-      local.get $offset'2
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $offset'1
+        call $retain_known
+      end
     end
     local.get $t0
     i32.const 152
@@ -593,34 +559,17 @@
     call $"impl[T < Display] List[T].join[string]"
     local.set $out'1
     local.get $offset'1
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $offset'1
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.const 1
-      i32.gt_u
       if
-        local.get $t2
-        local.get $offset'2
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $offset'2
-        if
-          local.get $t1
-          call $rt:release_known
-        end
+        local.get $offset'1
+        call $rt:release_known
       end
     end
-    local.set $t4
+    local.set $t2
     local.get $t0
     i32.const 152
     i32.add
@@ -628,156 +577,130 @@
     i32.const -2
     i32.const 2
     call $offset
-    local.set $offset'3
+    local.set $offset'2
     local.set $offset'1
-    local.set $offset'4
+    local.set $offset'3
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     i64.const 0
     i64.store $heap offset=120
     ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
     local.get $t0
-    local.get $offset'4
+    local.get $offset'3
     i32.store $heap offset=128
     local.get $t0
     local.get $offset'1
     i32.store $heap offset=132
     local.get $t0
-    local.get $offset'3
+    local.get $offset'2
     i32.store $heap offset=136
     i32.const 88
     i32.const 1
     call $rt:new/class-6
-    local.tee $offset'3
+    local.tee $offset'2
     i32.const 4
     i32.store $heap
-    local.get $offset'3
+    local.get $offset'2
     i32.const 0
     i32.store $heap offset=4
-    local.get $offset'3
+    local.get $offset'2
     i32.const 0
     i32.store $heap offset=8
-    local.get $offset'3
+    local.get $offset'2
     i32.const 0
     i32.store8 $heap offset=28
-    local.get $offset'3
+    local.get $offset'2
     i32.const 0
     i32.store8 $heap offset=29
-    local.get $offset'3
+    local.get $offset'2
     i32.const 0
     i32.store $heap offset=12
-    local.get $offset'3
+    local.get $offset'2
     i32.const 4
     i32.store $heap offset=16
-    local.get $offset'3
+    local.get $offset'2
     i32.const 0
     i32.store $heap offset=20
-    local.get $offset'3
+    local.get $offset'2
     i32.const 0
     i32.store $heap offset=24
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=32
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=36
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=40
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=44
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=48
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=52
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=56
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=60
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=64
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=68
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=72
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=76
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=80
-    local.get $offset'3
+    local.get $offset'2
     i32.const 1
     i32.store $heap offset=84
-    local.get $offset'3
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    local.get $offset'2
+    if
+      local.get $offset'2
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.eqz
-      br_if 0
-      local.get $t2
-      local.get $offset'2
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $offset'2
+        call $retain_known
+      end
     end
     local.get $t0
     i32.const 128
     i32.add
-    local.get $offset'3
+    local.get $offset'2
     call $"impl[T < Debug] Debug for List[T].debug[i32]"
-    local.get $offset'3
+    local.get $offset'2
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $offset'1
-    local.get $offset'3
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    local.get $offset'2
+    if
+      local.get $offset'2
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.const 1
-      i32.gt_u
       if
-        local.get $t2
         local.get $offset'2
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $offset'2
-        if
-          local.get $t1
-          call $rt:release_known
-        end
+        call $rt:release_known
       end
     end
-    local.set $t1
+    local.set $t3
     local.get $offset'1
-    local.set $t2
+    local.set $offset'4
     local.get $t0
     i32.const 128
     i32.add
@@ -785,14 +708,14 @@
     local.tee $offset'1
     i32.const 1
     i32.add
-    local.tee $offset'4
+    local.tee $offset'3
     local.get $out'1
     i32.add
-    local.tee $offset'3
+    local.tee $offset'2
     i32.const 1
     i32.add
     local.tee $offset'5
-    local.get $t2
+    local.get $offset'4
     i32.add
     local.set $result.1'1
     local.get $out'2
@@ -800,11 +723,11 @@
     i32.const 0
     call $text_after
     local.tee $out'2
-    local.get $t3
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t3
+      local.get $t1
       call $rt:release_ref
     end
     local.get $offset'1
@@ -812,34 +735,34 @@
     i32.const 32
     i32.store8 $heap
     local.get $out'2
-    local.get $offset'4
+    local.get $offset'3
     i32.add
-    local.get $t4
+    local.get $t2
     local.get $out'1
     call $rt:memory_copy/0/0
-    local.get $t4
+    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $t2
       call $rt:release_ref
     end
     local.get $out'2
-    local.get $offset'3
+    local.get $offset'2
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $out'2
     local.get $offset'5
     i32.add
-    local.get $t1
-    local.get $t2
+    local.get $t3
+    local.get $offset'4
     call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $t3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t3
       call $rt:release_ref
     end
     local.get $out'2
@@ -948,24 +871,15 @@
     i32.const 1
     i32.store $heap offset=84
     local.get $out'2
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $out'2
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.eqz
-      br_if 0
-      local.get $t2
-      local.get $offset'2
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $out'2
+        call $retain_known
+      end
     end
     local.get $t0
     i32.const 104
@@ -978,31 +892,14 @@
     call $"impl[T < Display] List[T].join[string]"
     local.set $result.1'1
     local.get $out'2
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $out'2
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.const 1
-      i32.gt_u
       if
-        local.get $t2
-        local.get $offset'2
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $offset'2
-        if
-          local.get $t1
-          call $rt:release_known
-        end
+        local.get $out'2
+        call $rt:release_known
       end
     end
     local.tee $out'1
@@ -1015,14 +912,14 @@
     call $signed
     local.set $offset'5
     local.set $out'2
-    local.set $offset'3
+    local.set $offset'2
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     i64.const 0
     i64.store $heap offset=72
     ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
     local.get $t0
-    local.get $offset'3
+    local.get $offset'2
     i32.store $heap offset=80
     local.get $t0
     local.get $out'2
@@ -1103,24 +1000,15 @@
     i32.const 1
     i32.store $heap offset=84
     local.get $offset'5
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $offset'5
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.eqz
-      br_if 0
-      local.get $t2
-      local.get $offset'2
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $offset'5
+        call $retain_known
+      end
     end
     local.get $t0
     i32.const 80
@@ -1133,34 +1021,17 @@
     call $"impl[T < Display] List[T].join[string]"
     local.set $out'2
     local.get $offset'5
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $offset'5
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.const 1
-      i32.gt_u
       if
-        local.get $t2
-        local.get $offset'2
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $offset'2
-        if
-          local.get $t1
-          call $rt:release_known
-        end
+        local.get $offset'5
+        call $rt:release_known
       end
     end
-    local.set $t3
+    local.set $t1
     local.get $t0
     i32.const 80
     i32.add
@@ -1169,14 +1040,14 @@
     i32.const 8
     i32.add
     call $"debug[&List[i64]]"
-    local.set $offset'3
-    local.set $t4
+    local.set $offset'2
+    local.set $t2
     local.get $t0
     i32.const 8
     i32.add
     call $mapped
     local.set $offset'5
-    local.set $offset'4
+    local.set $offset'3
     local.set $offset'1
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
@@ -1187,7 +1058,7 @@
     local.get $offset'1
     i32.store $heap offset=56
     local.get $t0
-    local.get $offset'4
+    local.get $offset'3
     i32.store $heap offset=60
     local.get $t0
     local.get $offset'5
@@ -1265,24 +1136,15 @@
     i32.const 1
     i32.store $heap offset=84
     local.get $offset'5
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $offset'5
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.eqz
-      br_if 0
-      local.get $t2
-      local.get $offset'2
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $offset'5
+        call $retain_known
+      end
     end
     local.get $t0
     i32.const 56
@@ -1293,36 +1155,19 @@
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
-    local.set $offset'4
+    local.set $offset'3
     local.get $offset'5
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $offset'5
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.const 1
-      i32.gt_u
       if
-        local.get $t2
-        local.get $offset'2
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $offset'2
-        if
-          local.get $t1
-          call $rt:release_known
-        end
+        local.get $offset'5
+        call $rt:release_known
       end
     end
-    local.set $t5
+    local.set $t3
     local.get $t0
     i32.const 56
     i32.add
@@ -1331,14 +1176,14 @@
     call $sized
     local.set $offset'1
     local.set $offset'5
-    local.set $offset'2
+    local.set $offset'4
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
     local.get $t0
-    local.get $offset'2
+    local.get $offset'4
     i32.store $heap offset=32
     local.get $t0
     local.get $offset'5
@@ -1419,24 +1264,15 @@
     i32.const 1
     i32.store $heap offset=84
     local.get $offset'1
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $offset'1
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.eqz
-      br_if 0
-      local.get $t2
-      local.get $offset'2
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $offset'1
+        call $retain_known
+      end
     end
     local.get $t0
     i32.const 32
@@ -1449,36 +1285,19 @@
     call $"impl[T < Display] List[T].join[string]"
     local.set $offset'5
     local.get $offset'1
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
+    if
+      local.get $offset'1
       i32.const 8
       i32.sub
-      local.tee $t2
       i32.load $heap
-      local.tee $offset'2
-      i32.const 1
-      i32.gt_u
       if
-        local.get $t2
-        local.get $offset'2
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $offset'2
-        if
-          local.get $t1
-          call $rt:release_known
-        end
+        local.get $offset'1
+        call $rt:release_known
       end
     end
-    local.set $t1
+    local.set $t4
     local.get $offset'5
-    local.set $t2
+    local.set $t5
     local.get $t0
     i32.const 32
     i32.add
@@ -1486,26 +1305,26 @@
     local.tee $offset'5
     i32.const 1
     i32.add
-    local.tee $offset'2
+    local.tee $offset'4
     local.get $out'2
     i32.add
     local.tee $offset'1
     i32.const 1
     i32.add
     local.tee $offset'6
-    local.get $offset'3
+    local.get $offset'2
     i32.add
     local.tee $offset'7
     i32.const 1
     i32.add
     local.tee $offset'8
-    local.get $offset'4
+    local.get $offset'3
     i32.add
     local.tee $offset'9
     i32.const 1
     i32.add
     local.tee $offset'10
-    local.get $t2
+    local.get $t5
     i32.add
     local.set $result.1'2
     local.get $result.1'1
@@ -1525,16 +1344,16 @@
     i32.const 32
     i32.store8 $heap
     local.get $result.1'1
-    local.get $offset'2
+    local.get $offset'4
     i32.add
-    local.get $t3
+    local.get $t1
     local.get $out'2
     call $rt:memory_copy/0/0
-    local.get $t3
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t3
+      local.get $t1
       call $rt:release_ref
     end
     local.get $result.1'1
@@ -1545,14 +1364,14 @@
     local.get $result.1'1
     local.get $offset'6
     i32.add
-    local.get $t4
-    local.get $offset'3
+    local.get $t2
+    local.get $offset'2
     call $rt:memory_copy/0/0
-    local.get $t4
+    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $t2
       call $rt:release_ref
     end
     local.get $result.1'1
@@ -1563,14 +1382,14 @@
     local.get $result.1'1
     local.get $offset'8
     i32.add
-    local.get $t5
-    local.get $offset'4
+    local.get $t3
+    local.get $offset'3
     call $rt:memory_copy/0/0
-    local.get $t5
+    local.get $t3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t5
+      local.get $t3
       call $rt:release_ref
     end
     local.get $result.1'1
@@ -1581,14 +1400,14 @@
     local.get $result.1'1
     local.get $offset'10
     i32.add
-    local.get $t1
-    local.get $t2
+    local.get $t4
+    local.get $t5
     call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $t4
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t4
       call $rt:release_ref
     end
     local.get $t0

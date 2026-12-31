@@ -37,7 +37,6 @@ use pkg.emit.once as onces
 use pkg.emit.request.{
     Adapts,
     CHECKED,
-    DOUBLE_ADD,
     INIT,
     Inst,
     Link,
@@ -461,7 +460,7 @@ impl Em:
             if !self.link.on(ORIGINS) && !self.link.on(OPEN_WORLD):
                 self.steps += pack.unit(self, &mut unit)?
         else if !init && optimizes():
-            self.steps += clean.unit(self, &mut unit, self.link.on(DOUBLE_ADD))?
+            self.steps += clean.unit(self, &mut unit)?
         .Ok(unit)
 
     ## Starts a unit whose code is no body's.

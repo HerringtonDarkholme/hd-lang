@@ -24,14 +24,14 @@ use pkg.wasm_opt.ends.is_small
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.locals
 
-## Runs the passes on each function of `unit` whose callees are all known;
-## `double` is what [`alone.run`] takes. Gives the steps it took.
-pub fn unit(em: &mut Em, unit: &mut Unit, double: bool) -> Result[u64, string]:
+## Runs the passes on each function of `unit` whose callees are all known; gives
+## the steps it took.
+pub fn unit(em: &mut Em, unit: &mut Unit) -> Result[u64, string]:
     env := environment(em, unit)?
     let steps: usize = 0
     for (_, f) in &mut unit.defines:
-        steps += cleaned(f, &env, double)
-    steps += cleaned(&mut unit.main, &env, double)
+        steps += cleaned(f, &env)
+    steps += cleaned(&mut unit.main, &env)
     .Ok(u64(steps))
 
 # Whether what each callee of `f` pops and pushes is known.
@@ -45,12 +45,12 @@ fn knows(f: &Func, env: &Env) -> bool:
             return false
     true
 
-fn cleaned(f: &mut Func, env: &Env, double: bool) -> usize:
+fn cleaned(f: &mut Func, env: &Env) -> usize:
     if !knows(f, env):
         return f.body.len()
     was := f.body.len()
     f.note_before_opt()
-    alone.run(f, env, double)
+    alone.run(f, env)
     f.cleaned = true
     was
 
@@ -312,7 +312,7 @@ tests:
         let (of, em) = made(.Inst(number(3)))
         let (mut of, mut em) = (of, em)
         was := of.main.body.len()
-        assert_equal(unit(&mut em, &mut of, true).unwrap(), u64(was))
+        assert_equal(unit(&mut em, &mut of).unwrap(), u64(was))
         assert(of.main.cleaned)
         assert_equal((was, of.main.body.len()), (4, 2))
 
@@ -321,8 +321,8 @@ tests:
         let (mut of, mut em) = (of, em)
         let mut mapped = of.clone()
         mapped.main.origins = .Some([.Some(1), .Some(2), .Some(3), .Some(4)])
-        _ := unit(&mut em, &mut of, true).unwrap()
-        _ := unit(&mut em, &mut mapped, true).unwrap()
+        _ := unit(&mut em, &mut of).unwrap()
+        _ := unit(&mut em, &mut mapped).unwrap()
         assert(mapped.main.body == of.main.body)
         assert_equal(mapped.main.origins_before_opt, [.Some(1), .Some(2), .Some(3), .Some(4)])
         assert_equal(mapped.main.origins.unwrap().len(), of.main.body.len())
@@ -330,7 +330,7 @@ tests:
     it("one that calls what the request says too little of is left to the link"):
         let (of, em) = made(.Inst(number(99)))
         let (mut of, mut em) = (of, em)
-        _ := unit(&mut em, &mut of, true).unwrap()
+        _ := unit(&mut em, &mut of).unwrap()
         assert(!of.main.cleaned)
         assert_equal(of.main.body.len(), 4)
 

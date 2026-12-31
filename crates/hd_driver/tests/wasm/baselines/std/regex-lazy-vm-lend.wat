@@ -5,6 +5,7 @@
   (import "fixture" "impl Regex.take" (func $"impl Regex.take" (param i32 i32 i32 i32 i64) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
@@ -69,40 +70,17 @@
       local.get $t3
       i32.store $heap offset=84
       if
-        block
-          local.get $t2
-          i32.eqz
-          br_if 0
+        local.get $t2
+        if
           local.get $t2
           i32.const 8
           i32.sub
-          local.tee $t4
           i32.load $heap
-          local.tee $t3
-          i32.const 1
-          i32.gt_u
           global.get $tracing
-          i32.eqz
-          i32.and
-          local.get $t4
-          i32.load $heap offset=4
-          i32.const -1073741824
-          i32.ge_s
-          i32.and
+          i32.or
           if
-            local.get $t4
-            local.get $t3
-            i32.const 1
-            i32.sub
-            i32.store $heap
-          else
-            local.get $t3
-            global.get $tracing
-            i32.or
-            if
-              local.get $t2
-              call $rt:release_known
-            end
+            local.get $t2
+            call $rt:release_known
           end
         end
       end
@@ -131,24 +109,15 @@
       local.tee $t5
       if
         local.get $t5
-        local.set $t2
-        block
-          local.get $t2
-          i32.eqz
-          br_if 0
-          local.get $t2
+        if
+          local.get $t5
           i32.const 8
           i32.sub
-          local.tee $t4
           i32.load $heap
-          local.tee $t3
-          i32.eqz
-          br_if 0
-          local.get $t4
-          local.get $t3
-          i32.const 1
-          i32.add
-          i32.store $heap
+          if
+            local.get $t5
+            call $retain_known
+          end
         end
         local.get $t5
         i32.const 0
@@ -169,85 +138,37 @@
           call $rt:release_ref
         end
         local.get $t5
-        local.set $t2
-        block
-          local.get $t2
-          i32.eqz
-          br_if 0
-          local.get $t2
+        if
+          local.get $t5
           i32.const 8
           i32.sub
-          local.tee $t4
           i32.load $heap
-          local.tee $t3
-          i32.const 1
-          i32.gt_u
           global.get $tracing
-          i32.eqz
-          i32.and
-          local.get $t4
-          i32.load $heap offset=4
-          i32.const -1073741824
-          i32.ge_s
-          i32.and
+          i32.or
           if
-            local.get $t4
-            local.get $t3
-            i32.const 1
-            i32.sub
-            i32.store $heap
-          else
-            local.get $t3
-            global.get $tracing
-            i32.or
-            if
-              local.get $t2
-              call $rt:release_known
-            end
+            local.get $t5
+            call $rt:release_known
           end
         end
       end
       local.get $t0
       i32.load $heap offset=84
-      local.tee $t2
+      local.tee $t5
       local.get $t0
       i32.const 0
       i32.store $heap offset=84
       if
-        block
-          local.get $t2
-          i32.eqz
-          br_if 0
-          local.get $t2
+        local.get $t5
+        if
+          local.get $t5
           i32.const 8
           i32.sub
-          local.tee $t4
           i32.load $heap
-          local.tee $t3
-          i32.const 1
-          i32.gt_u
           global.get $tracing
-          i32.eqz
-          i32.and
-          local.get $t4
-          i32.load $heap offset=4
-          i32.const -1073741824
-          i32.ge_s
-          i32.and
+          i32.or
           if
-            local.get $t4
-            local.get $t3
-            i32.const 1
-            i32.sub
-            i32.store $heap
-          else
-            local.get $t3
-            global.get $tracing
-            i32.or
-            if
-              local.get $t2
-              call $rt:release_known
-            end
+            local.get $t5
+            call $rt:release_known
           end
         end
       end
@@ -294,24 +215,16 @@
       local.get $t2
       i32.load $heap
       local.set $t4
-      local.set $t5
-      block
-        local.get $t5
-        i32.eqz
-        br_if 0
+      local.tee $t5
+      if
         local.get $t5
         i32.const 8
         i32.sub
-        local.tee $t5
         i32.load $heap
-        local.tee $t6
-        i32.eqz
-        br_if 0
-        local.get $t5
-        local.get $t6
-        i32.const 1
-        i32.add
-        i32.store $heap
+        if
+          local.get $t5
+          call $retain_known
+        end
       end
       local.get $t4
       local.get $t3

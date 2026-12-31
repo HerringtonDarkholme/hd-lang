@@ -4,6 +4,7 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -295,7 +296,7 @@
     i64.add
     i64.store $heap
   )
-  (func $"impl Node.walk'2" (param $self i32) (local $left i32) (local $right i32) (local $t4 i32) (local $t5 i32) (local $t2 i32) (local $t3 i32) (local $t6 i64) (local $t0 i32) (local $t1 i32)
+  (func $"impl Node.walk'2" (param $self i32) (local $left i32) (local $right i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t2 i32) (local $t3 i32) (local $t6 i64)
     ;; 16 |         let .Some(left) = self.left else:
     local.get $self
     i32.load $heap offset=8
@@ -311,24 +312,15 @@
     ;; 16 |         let .Some(left) = self.left else:
     end
     local.get $left
-    local.set $right
-    block
-      local.get $right
-      i32.eqz
-      br_if 0
-      local.get $right
+    if
+      local.get $left
       i32.const 8
       i32.sub
-      local.tee $t0
       i32.load $heap
-      local.tee $t1
-      i32.eqz
-      br_if 0
-      local.get $t0
-      local.get $t1
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $left
+        call $retain_known
+      end
     end
     ;; 19 |         let .Some(right) = self.right else: return
     local.get $self
@@ -337,62 +329,30 @@
     i32.eqz
     if
       local.get $left
-      local.set $right
-      block
-        local.get $right
-        i32.eqz
-        br_if 0
-        local.get $right
+      if
+        local.get $left
         i32.const 8
         i32.sub
-        local.tee $t0
         i32.load $heap
-        local.tee $t1
-        i32.const 1
-        i32.gt_u
         global.get $tracing
-        i32.eqz
-        i32.and
-        local.get $t0
-        i32.load $heap offset=4
-        i32.const -1073741824
-        i32.ge_s
-        i32.and
+        i32.or
         if
-          local.get $t0
-          local.get $t1
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t1
-          global.get $tracing
-          i32.or
-          if
-            local.get $right
-            call $rt:release_known
-          end
+          local.get $left
+          call $rt:release_known
         end
       end
       return
     end
-    block
-      local.get $right
-      i32.eqz
-      br_if 0
+    local.get $right
+    if
       local.get $right
       i32.const 8
       i32.sub
-      local.tee $t0
       i32.load $heap
-      local.tee $t1
-      i32.eqz
-      br_if 0
-      local.get $t0
-      local.get $t1
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $right
+        call $retain_known
+      end
     end
     ;; 20 |         left.walk()
     local.get $left
@@ -490,7 +450,7 @@
         local.set $t2
         local.get $t1
         i32.load $heap
-        local.tee $t0
+        local.tee $t4
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -500,7 +460,7 @@
           call $loan_unshare
         else
           local.get $t1
-          local.get $t0
+          local.get $t4
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -511,7 +471,7 @@
     local.get $right
     i32.const 4
     i32.sub
-    local.tee $t0
+    local.tee $t4
     i32.load $heap
     i32.const 2097152
     i32.and
@@ -519,11 +479,11 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $t0
-    local.set $t1
+    local.get $t4
+    local.set $t0
     i32.const 65536
-    local.set $t4
-    local.get $t0
+    local.set $t1
+    local.get $t4
     i32.load $heap
     local.tee $t3
     i32.const 2031616
@@ -531,18 +491,18 @@
     i32.const 2031616
     i32.eq
     if
-      local.get $t0
+      local.get $t4
       call $loan_share
     else
-      local.get $t0
+      local.get $t4
       local.get $t3
       i32.const 65536
       i32.add
       i32.store $heap
     end
-    local.get $t1
+    local.get $t0
     if
-      local.get $t1
+      local.get $t0
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -552,27 +512,27 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t1
+      local.get $t0
       i32.load $heap
-      local.tee $t4
+      local.tee $t1
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t1
+        local.get $t0
         call $loan_unshare
       else
+        local.get $t0
         local.get $t1
-        local.get $t4
         i32.const 65536
         i32.sub
         i32.store $heap
       end
       i32.const 2097152
-      local.set $t4
-      local.get $t1
-      local.get $t1
+      local.set $t1
+      local.get $t0
+      local.get $t0
       i32.load $heap
       i32.const 2097152
       i32.add
@@ -582,38 +542,38 @@
     end
     local.get $right
     call $"impl Node.walk'1"
-    local.get $t1
+    local.get $t0
     if
       local.get $t5
       if
-        local.get $t4
+        local.get $t1
         i32.const 2097152
         i32.sub
-        local.set $t4
-        local.get $t1
-        local.get $t1
+        local.set $t1
+        local.get $t0
+        local.get $t0
         i32.load $heap
         i32.const 2097152
         i32.sub
         i32.store $heap
       else
-        local.get $t4
+        local.get $t1
         i32.const 65536
         i32.sub
-        local.set $t4
-        local.get $t1
+        local.set $t1
+        local.get $t0
         i32.load $heap
-        local.tee $t0
+        local.tee $t4
         i32.const 2031616
         i32.and
         i32.const 2031616
         i32.eq
         if
-          local.get $t1
+          local.get $t0
           call $loan_unshare
         else
-          local.get $t1
           local.get $t0
+          local.get $t4
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -644,7 +604,7 @@
     i32.load $heap
     i32.const 2097152
     i32.and
-    local.get $t4
+    local.get $t1
     i32.const 2097152
     i32.and
     i32.ne
@@ -657,78 +617,30 @@
     local.get $right
     i64.load $heap
     i64.add
-    block
-      local.get $right
-      i32.eqz
-      br_if 0
+    local.get $right
+    if
       local.get $right
       i32.const 8
       i32.sub
-      local.tee $t0
       i32.load $heap
-      local.tee $t1
-      i32.const 1
-      i32.gt_u
       global.get $tracing
-      i32.eqz
-      i32.and
-      local.get $t0
-      i32.load $heap offset=4
-      i32.const -1073741824
-      i32.ge_s
-      i32.and
+      i32.or
       if
-        local.get $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t1
-        global.get $tracing
-        i32.or
-        if
-          local.get $right
-          call $rt:release_known
-        end
+        local.get $right
+        call $rt:release_known
       end
     end
     local.get $left
-    local.set $right
-    block
-      local.get $right
-      i32.eqz
-      br_if 0
-      local.get $right
+    if
+      local.get $left
       i32.const 8
       i32.sub
-      local.tee $t0
       i32.load $heap
-      local.tee $t1
-      i32.const 1
-      i32.gt_u
       global.get $tracing
-      i32.eqz
-      i32.and
-      local.get $t0
-      i32.load $heap offset=4
-      i32.const -1073741824
-      i32.ge_s
-      i32.and
+      i32.or
       if
-        local.get $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t1
-        global.get $tracing
-        i32.or
-        if
-          local.get $right
-          call $rt:release_known
-        end
+        local.get $left
+        call $rt:release_known
       end
     end
     i64.store $heap

@@ -94,10 +94,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
     module.verify(&mut l.m, &"emission")
     settings := Settings {
         open: input.open,
-        inline_counts: input.inline_counts,
         acyclic: l.p.acyclic,
         skipped,
-        double: input.double,
         reenters: input.reenters && !input.native && input.session.is_none() && !l.p.checked(),
         limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
         # These read every body after the passes.
@@ -470,23 +468,6 @@ tests:
             module := link(request([sum], 1, optimized)).unwrap().wasm
             code := sections(&module).find(fn(s): s._0 == "10").unwrap()._1
             assert_equal(code.slice(2, code.len()), body)
-
-    it("a count is a call, or its fast path where the engine asks for it"):
-        ran := fn(inline_counts: bool) -> string:
-            let mut input = request(
-                [unit("a", [.Helper(.ReleaseKnown)], [], "i32 8; I32Load 0 2 0; release #0")],
-                1,
-                true,
-            )
-            input.insts.push(Inst { key: key(6), row: 0, unit: unit("release", [], [], "") })
-            input.inline_counts = inline_counts
-            let mut l = linker(&mut input, &runtime(false))
-            _ := merge(&mut l, &mut input).unwrap()
-            l.exports.push(("a", 0))
-            optimize(&mut l, &Settings { inline_counts: input.inline_counts })
-            body(&l, 0)
-        assert(!ran(false).contains("I32Store"))
-        assert(ran(true).contains("I32Store"))
 
     it("the same input always gives the same bytes"):
         for optimized in [false, true]:

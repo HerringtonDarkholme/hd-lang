@@ -360,6 +360,7 @@
 )
 == @build: std native release
 (module
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -375,29 +376,20 @@
   (import "fixture" "binding'4" (global $binding'4 (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 8 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value i32) (local $result.1 i32) (local $remaining i64) (local $result.0 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value i32) (local $result.0 i32) (local $result.1 i32) (local $remaining i64)
     ;; 19 |     let value = make()
     call $make
     local.tee $value
     ;; 20 |     value.next = .Some(value)
-    local.set $result.1
-    block
-      local.get $result.1
-      i32.eqz
-      br_if 0
-      local.get $result.1
+    if
+      local.get $value
       i32.const 8
       i32.sub
-      local.tee $result.0
       i32.load $heap
-      local.tee $t0
-      i32.eqz
-      br_if 0
-      local.get $result.0
-      local.get $t0
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $value
+        call $retain_known
+      end
     end
     local.get $value
     i32.load $heap
@@ -406,79 +398,31 @@
     local.get $value
     i32.store $heap
     if
-      block
-        local.get $result.1
-        i32.eqz
-        br_if 0
+      local.get $result.1
+      if
         local.get $result.1
         i32.const 8
         i32.sub
-        local.tee $result.0
         i32.load $heap
-        local.tee $t0
-        i32.const 1
-        i32.gt_u
-        global.get $tracing
-        i32.eqz
-        i32.and
-        local.get $result.0
-        i32.load $heap offset=4
-        i32.const -1073741824
-        i32.ge_s
-        i32.and
-        if
-          local.get $result.0
-          local.get $t0
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t0
-          global.get $tracing
-          i32.or
-          if
-            local.get $result.1
-            call $rt:release_known
-          end
-        end
-      end
-    end
-    local.get $value
-    local.set $result.1
-    block
-      local.get $result.1
-      i32.eqz
-      br_if 0
-      local.get $result.1
-      i32.const 8
-      i32.sub
-      local.tee $result.0
-      i32.load $heap
-      local.tee $t0
-      i32.const 1
-      i32.gt_u
-      global.get $tracing
-      i32.eqz
-      i32.and
-      local.get $result.0
-      i32.load $heap offset=4
-      i32.const -1073741824
-      i32.ge_s
-      i32.and
-      if
-        local.get $result.0
-        local.get $t0
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t0
         global.get $tracing
         i32.or
         if
           local.get $result.1
           call $rt:release_known
         end
+      end
+    end
+    local.get $value
+    if
+      local.get $value
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $value
+        call $rt:release_known
       end
     end
     ;; 21 |     println(copied("owned ${7}"))

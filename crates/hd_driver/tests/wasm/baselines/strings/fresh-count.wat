@@ -98,30 +98,15 @@
     local.get $name.0
     local.get $name.1
     call $rt:memory_copy/0/0
-    block
-      local.get $text.0
-      i32.eqz
-      br_if 0
+    local.get $text.0
+    if
       local.get $text.0
       i32.const 8
       i32.sub
-      local.tee $name.0
       i32.load $heap
-      local.tee $name.1
-      i32.const 1
-      i32.gt_u
       if
-        local.get $name.0
-        local.get $name.1
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $name.1
-        if
-          local.get $text.0
-          call $rt:release_known
-        end
+        local.get $text.0
+        call $rt:release_known
       end
     end
     local.get $text.1

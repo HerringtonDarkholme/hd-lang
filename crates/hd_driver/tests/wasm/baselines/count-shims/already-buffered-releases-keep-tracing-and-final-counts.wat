@@ -4,6 +4,7 @@
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[*mut Ring]" (func $"impl[T < Clone] List[T] #2.cloned[*mut Ring]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[*Ring]" (func $"impl[T] Drop for List[T].drop[*Ring]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[*Ring]" (func $"impl[T] Drop for Buffer[T].drop[*Ring]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -11,7 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $replace (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $replace (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32)
     ;; 12 |     let mut held = xs.clone()
     global.get $stack
     global.get $stack_limit
@@ -71,24 +72,15 @@
     i32.load $heap offset=8
     i32.load $heap
     local.tee $xs.buffer.ptr
-    local.set $xs.len
-    block
-      local.get $xs.len
-      i32.eqz
-      br_if 0
-      local.get $xs.len
+    if
+      local.get $xs.buffer.ptr
       i32.const 8
       i32.sub
-      local.tee $xs.len
       i32.load $heap
-      local.tee $t1
-      i32.eqz
-      br_if 0
-      local.get $xs.len
-      local.get $t1
-      i32.const 1
-      i32.add
-      i32.store $heap
+      if
+        local.get $xs.buffer.ptr
+        call $retain_known
+      end
     end
     local.get $xs.buffer.ptr
     i32.store $heap

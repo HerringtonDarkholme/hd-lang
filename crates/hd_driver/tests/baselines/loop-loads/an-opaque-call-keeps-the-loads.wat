@@ -91,30 +91,15 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    block
-      local.get $destination
-      i32.eqz
-      br_if 0
+    local.get $destination
+    if
       local.get $destination
       i32.const 8
       i32.sub
-      local.tee $provider0
       i32.load $heap
-      local.tee $provider0.vtable
-      i32.const 1
-      i32.gt_u
       if
-        local.get $provider0
-        local.get $provider0.vtable
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $provider0.vtable
-        if
-          local.get $destination
-          call $rt:release_known
-        end
+        local.get $destination
+        call $rt:release_known
       end
     end
   )

@@ -2365,18 +2365,6 @@ references, and open values.
   The runtime's own helpers keep plain calls:
   their fields mostly hold real counts, so the test costs more than it saves. It runs after `static_counts`, which sees the untested counts, and before `coalesce`. A
   checked build reports what it skips (`hd.skipped`).
-- **Inline fast paths** (`inline_counts` of `opt::counts`), in an
-  optimized build. Every `RetainKnown` and `ReleaseKnown` call becomes
-  inline code over `address - 8`. A retain
-  adds one unless the address is null or the count is 0 (static data). A
-  release takes one off when the count is above 1, the object is not
-  `CYCLIC` and `Tracing` is clear. Otherwise it calls `ReleaseKnown`,
-  which handles the last count, a cycle-capable object's `suspect`, and
-  `visit` while the collector traces. That call is also made for a count
-  of 0 while tracing, since a gray object's count can reach 0 in a mark.
-  An acyclic module (§23.28) drops both collector tests. Interior and
-  dynamically typed addresses keep their calls, and checked mode keeps every count a
-  call so that its runtime audits them.
 - **Direct retain calls** (`selfhost/src/link/leaves.hd`). The
   retain helpers `rt:retain_known` and `rt:retain_any`
   only forward to std's `retain_known` and `retain`. They stay distinct
@@ -2508,11 +2496,6 @@ store.
   arm that runs, which keeps every branch depth inside it, in the same
   linear walk that carries a literal a dominating write stored to a read
   of its local (`selfhost/src/wasm_opt/constant.hd`).
-  For the `native` pipeline (`flags::DOUBLE_ADD`), the same walk writes
-  a float times 2.0 of a local's value, on either side, as that value
-  plus itself, as LLVM's `DAGCombiner` does: exact in IEEE 754 for every
-  value, NaN included. V8's TurboFan already does it, and
-  Liftoff runs the add slower.
 - **No buffer cache.** Each access loads the list's header, buffer and
   length and checks the index; caching them in locals ran slower on V8.
 - **Checked by** `lang/types/collection-values/list-element-places.hd`, which writes a

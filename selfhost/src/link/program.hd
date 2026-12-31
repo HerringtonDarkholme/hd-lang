@@ -14,7 +14,6 @@ use pkg.emit.codec.{Coded, Out, new_in, new_out, read}
 use pkg.emit.emitter
 use pkg.emit.layout.too_large
 use pkg.emit.request.{
-    DOUBLE_ADD,
     MUL_DIVIDE,
     NATIVE as FOR_NATIVE,
     OPEN_WORLD,
@@ -39,14 +38,7 @@ use pkg.link.write.Linked
 use pkg.mono.bindings.held as held_of
 use pkg.mono.file.{ProgramFile, program_file}
 use pkg.opt.builds.{optimizes, verifies}
-use pkg.opt.pipeline.{
-    F_ARG_PROMOTE,
-    F_DOUBLE_ADD,
-    F_EMIT_OPTIMIZED,
-    F_INLINE_COUNTS,
-    F_MUL_DIVIDE,
-    F_REENTER,
-}
+use pkg.opt.pipeline.{F_ARG_PROMOTE, F_EMIT_OPTIMIZED, F_MUL_DIVIDE, F_REENTER}
 use pkg.program.asker.Asker
 use pkg.program.build.Build
 use pkg.program.settings.{Settings, read_settings}
@@ -112,7 +104,6 @@ impl Job:
             (self.has(F_EMIT_OPTIMIZED), OPTIMIZED),
             (self.has(F_ARG_PROMOTE), PROMOTE_ARGS),
             (self.has(F_MUL_DIVIDE), MUL_DIVIDE),
-            (self.has(F_DOUBLE_ADD), DOUBLE_ADD),
             (self.on(OPEN), OPEN_WORLD),
             (self.on(NATIVE), FOR_NATIVE),
             (self.on(TOOLS | AUDITS), ORIGINS),
@@ -350,8 +341,6 @@ fn prepared(
         memory64: job.settings.wasm64,
         native: job.on(NATIVE),
         optimized: job.has(F_EMIT_OPTIMIZED),
-        inline_counts: job.has(F_INLINE_COUNTS),
-        double: job.has(F_DOUBLE_ADD),
         reenters: job.has(F_REENTER),
         release: job.settings.release,
         threads: program.threads,

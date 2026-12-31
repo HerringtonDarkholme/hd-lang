@@ -32,8 +32,8 @@ const GROUPS: { flags: string[]; passes: string[] }[] = [
       "rotate",
     ],
   },
-  { flags: ["--counts", "1"], passes: ["inline-counts", "count-tests"] },
-  { flags: ["--counts", "1", "--tracing", "0"], passes: ["optimize", "optimize-calls"] },
+  { flags: ["--counts", "1"], passes: ["count-tests"] },
+  { flags: ["--counts", "1", "--tracing", "0"], passes: ["optimize"] },
 ];
 const FILES = ["cases.txt", "cases64.txt"];
 const here = import.meta.dirname;
