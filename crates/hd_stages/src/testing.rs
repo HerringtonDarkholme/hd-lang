@@ -43,7 +43,7 @@ impl Embedded {
     ///
     /// cost: one manifest lookup per stage.
     #[must_use]
-    pub fn on(runner: Arc<dyn StageRunner>, engine: Hash128) -> Embedded {
+    pub fn on(runner: Arc<dyn StageRunner>, engine: Result<Hash128, String>) -> Embedded {
         let dir = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
         let hash = |p: Program| dir.hash(p).unwrap_or_else(|why| panic!("{why}"));
         Embedded {
@@ -52,7 +52,7 @@ impl Embedded {
             front: hash(Program::Front),
             opt: hash(Program::Opt),
             code: hash(Program::Code),
-            engine,
+            engine: engine.unwrap_or_else(|why| panic!("{why}")),
         }
     }
 }
@@ -107,7 +107,7 @@ pub fn embedded() -> &'static Embedded {
             Program::Cache,
         ])
         .unwrap_or_else(|why| panic!("{why}"));
-        Embedded::on(Arc::new(runner), hd_base::hash128(b"node"))
+        Embedded::on(Arc::new(runner), Ok(hd_base::hash128(b"node")))
     })
 }
 

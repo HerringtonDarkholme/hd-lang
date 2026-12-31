@@ -172,8 +172,7 @@ pub fn embedded() -> &'static hd_stages::testing::Embedded {
         STAGES.get_or_init(|| {
             let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
             let stages = hd_stages_native::Stages::kept_in(dir.as_ref());
-            let engine = hd_host::stage_key(false).unwrap_or_else(|why| panic!("{why}"));
-            Embedded::on(Arc::new(stages), engine)
+            Embedded::on(Arc::new(stages), hd_host::stage_key(false))
         })
     }
     #[cfg(not(feature = "native"))]

@@ -1,35 +1,47 @@
 //! What the keys of a run's entries hold of the compiler.
 //!
-//! The stages run one after another, and each reads what those before it made:
+//! The rule: a key leaves out a stage only where all that the entry took from
+//! it is in the key by its content. The stages run one after another, and each
+//! reads what those before it made, so an entry has the toolchain key of the
+//! stage that made it and of all before it, and an edit of a stage keeps what
+//! those before it made. The keys, and the kinds of entry that have them:
 //!
-//! | Entries | Made by |
-//! | --- | --- |
-//! | parses, interfaces, checks, records of a source set | `driver`, `front` |
-//! | bodies after the ownership passes, their effects and declarations, collections | the same and `opt` |
-//! | units, what a link keeps, programs | the same and `code`: the whole compiler |
+//! | Key | Kinds | Made by | What the entry's own key holds of the stages before |
+//! | --- | --- | --- | --- |
+//! | `front` | `parse`, `check`, `lint`, `uses`, `graph`, `depfiles` | `front` | nothing is before; `driver` says what is asked |
+//! | `bodies` | `owned`, `effects` | `opt` | the hash of the checked body; std's declarations by name alone, so `front` |
+//! | | `decls` | `opt` | the hash of the modules' items |
+//! | | `deep` | `opt` | the row itself |
+//! | | `collected` | `opt` | a hash of each answer that it had, checked at each use |
+//! | `program` | `unit`, `linked` | `code` | the hash of each instance; what `opt` found of std by name alone, so `opt` |
+//! | | `link` | `code` | the hash of each module outside std, and none of std's |
 //!
-//! So an entry's key names the stages of its row, and an edit of a stage keeps
-//! what the stages before it made. A key never leaves out a stage whose answer
-//! it does not hold by its content: a body reads std's declarations by their
-//! names alone, so its key holds the stage that checked std.
+//! - `driver` is in each key: it decides which job a function is in and what
+//!   each stage is asked.
+//! - A stage's identity is the hash of its module's bytes. So an edit of a file
+//!   that several stages have, such as `tir/wire.hd`, changes each of them, and
+//!   an edit that gives the same module changes none. The forms that Rust reads
+//!   have the layout's number too (`hd_cache::LAYOUT_VERSION`).
+//! - `tir_view` stores nothing. `clpack` has the engine's own key
+//!   (`hd_host::code_cache`), and nothing writes `iface`.
 //!
 //! rustc and GHC put one version of the whole compiler in every key. They serve
 //! people who get a new compiler every few weeks. This one is edited all day,
-//! and the test after an edit of an ownership pass spent most of its time on
-//! checking std again. A released `hd` has all its stages from one build, so
-//! its keys change together, as one would.
+//! and the first test after an edit of an ownership pass checked std again. A
+//! released `hd` has all its stages from one build, so its keys change
+//! together, as one would.
 //!
-//! The Rust part is the same in each row but the last. The first two hold the
-//! sources of this crate and of what it depends on, the engine that runs the
-//! stages among them. A program's key holds every crate's, since the command
-//! keeps what it makes of a program under it.
+//! The Rust part of `front` and `bodies` is the sources of this crate and of
+//! what it depends on, the engine that runs the stages among them. That of
+//! `program` is every crate's, since the command keeps what it makes of a
+//! program under it.
 
 use hd_base::{Hash128, WasmTarget};
 use hd_cache::{EntryKind, toolchain_key};
 
 use crate::selfhost::{self, Until};
 
-/// The toolchain key of each row of the table above.
+/// The keys of the table above.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Toolchains {
     pub(crate) front: Hash128,

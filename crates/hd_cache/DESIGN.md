@@ -316,22 +316,13 @@ prog_key      = H("prog", toolchain_key, steps, goal and link settings, host con
   interfaces its key names. It cannot reach the file system or another
   module's source, so it cannot read an input its key misses.
 
-- **A toolchain key for each stage.** A run has three
-  (`crates/hd_driver/src/toolchains.rs`), and an entry's kind says which one
-  its key and its header hold:
-
-  | Key | Compiler id | Kinds |
-  | --- | --- | --- |
-  | `front` | the Rust that runs the stages; `driver`, `front` | `check`, `lint`, `uses`, `parse`, `graph`, `depfiles` |
-  | `bodies` | the same and `opt` | `owned`, `decls`, `effects`, `deep`, `collected` |
-  | `program` | every compiler crate; `driver`, `front`, `opt`, `code` | `unit`, `linked`, `link`, the stored answers of a command |
-
-  A stage's id is the hash of its module's bytes, so an edit that gives the
-  same module misses nothing. `driver` is in each, since it decides what the
-  others are asked. `opt` is in the key of a unit, whose key names std's
-  bodies and does not hold what `opt` made of them. `front` is in the key of
-  an owned body for the same reason: it names std's declarations. `tir_view`
-  stores nothing. `clpack` has the engine's key.
+- **A toolchain key for each stage.** A run has three toolchain keys: `front`,
+  `bodies` (what `opt` makes) and `program` (the whole compiler). An entry's
+  kind says which one its key and its header hold. Each names the stage that
+  made the entry and those before it, and leaves out a stage only where the
+  key holds by its content all that the entry took from it. The table of the
+  kinds is beside the code that makes the keys
+  (`crates/hd_driver/src/toolchains.rs`).
 
   rustc and GHC put one version of the whole compiler in every key, and their
   users change compilers every few weeks. This compiler is edited all day, and
