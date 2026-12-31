@@ -2185,9 +2185,9 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   `free_block`, `release_acyclic`, `release_known_acyclic`;
   `std.rt.checked`'s `free_acyclic`, `release_acyclic`,
   `release_known_acyclic`). `link/choices.hd` looks through what the exports
-  reach for a descriptor that `push_desc` of `emit/rt/object.hd` pushed with `CYCLIC`. When
-  there is none, it points the runtime at the
-  releases without hooks, and builds every helper again. `rt:new` then
+  reach for a descriptor with the flag `CYCLIC` (`any_cyclic`). When there is
+  none, it points the runtime at the releases without hooks, and builds every
+  helper again. `rt:new` then
   never collects, `rt:release_ref` has no
   `Tracing` check, and neither the entry's poll nor checked mode's
   shutdown collects. The init of `std.rt.cycle` is skipped too, unless

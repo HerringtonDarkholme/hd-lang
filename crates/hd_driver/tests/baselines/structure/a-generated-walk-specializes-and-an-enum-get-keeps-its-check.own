@@ -898,16 +898,14 @@ impl[S] Walker[S] for FormatWalker:
 >   local $4 self: *mut NullWriter [read]
 >   local $5 self: *mut NullWriter [read]
 >   local $7 v: &VariantInfo [read]
->   local $9 capacity: usize [read]
->   local $10 capacity: usize [read]
 >   local $13 alignment: usize [read]
 >   %0 = Read borrow [*$0 .out] : *mut NullWriter
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Block - : ()
 >   %3 = Block - : ()
->   %4 = Store [$9] 0:usize : ()
->   %5 = Read copy [$9] : usize
->   %6 = Store [$10] %5 : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
 >   %7 = Block - : ()
 >   %9 = Block - : ()
 >   %10 = Block - : ()
@@ -951,8 +949,8 @@ impl[S] Walker[S] for FormatWalker:
 >   %50 = Block - : usize
 >   %51 = Scope %50 [] : usize
 >   %52 = NewStruct [%51] : Ptr[*dyn Inspectable]
->   %53 = Read copy [$10] : usize
->   %54 = NewStruct [%52 %53] : Buffer[*dyn Inspectable]
+>   %53 = Block - : ()
+>   %54 = NewStruct [%52 0:usize] : Buffer[*dyn Inspectable]
 >   %55 = Break L4 %54 : never
 >   %56 = Block - : Buffer[*dyn Inspectable]
 >   %57 = Scope %56 [] : Buffer[*dyn Inspectable]

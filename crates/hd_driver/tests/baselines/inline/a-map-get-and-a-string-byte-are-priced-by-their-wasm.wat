@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.seed i64) (result i32) (local $total i32) (local $t0 i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $found_hash i32) (local $found i32) (local $fallback i32) (local $t1 i32)
+  (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.seed i64) (result i32) (local $total i32) (local $t0 i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $found_hash i32) (local $found i32) (local $t1 i32)
     ;; 10 |     for byte in text.bytes():
     block
       loop
@@ -277,7 +277,7 @@
             br_if 0
             br 1
           end
-          local.get $fallback
+          i32.const 0
           local.set $table.used
         end
         local.get $total

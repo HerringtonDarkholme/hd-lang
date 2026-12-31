@@ -148,11 +148,8 @@ fn listed() -> usize:
 >   local $2 fs: List[fn() -> ()] [read assigned]
 >   local $5 key: usize [:= read assigned]
 >   local $7 index: usize [read]
->   local $9 self: usize [read]
 >   local $11 item: fn() -> () [read]
 >   local $13 index: usize [read]
->   local $15 capacity: usize [read]
->   local $16 capacity: usize [read]
 >   local $21 block: usize [:= read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
@@ -162,9 +159,9 @@ fn listed() -> usize:
     let fs: List[fn() -> void] = [fn() -> void: n += 1]
 >   %2 = Block - : ()
 >   %3 = Block - : ()
->   %4 = Store [$15] 1:usize : ()
->   %5 = Read copy [$15] : usize
->   %6 = Store [$16] %5 : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
 >   %7 = Block - : ()
 >   %9 = Block - : ()
 >   %10 = Block - : ()
@@ -207,8 +204,8 @@ fn listed() -> usize:
 >   %50 = Block - : usize
 >   %51 = Scope %50 [] : usize
 >   %52 = NewStruct [%51] : Ptr[fn() -> ()]
->   %53 = Read copy [$16] : usize
->   %54 = NewStruct [%52 %53] : Buffer[fn() -> ()]
+>   %53 = Block - : ()
+>   %54 = NewStruct [%52 1:usize] : Buffer[fn() -> ()]
 >   %55 = Break L7 %54 : never
 >   %56 = Block - : Buffer[fn() -> ()]
 >   %57 = Scope %56 [] : Buffer[fn() -> ()]
@@ -255,9 +252,9 @@ fn listed() -> usize:
     fs[0]()
 >   %99 = Block - : ()
 >   %100 = Block - : ()
->   %101 = Store [$9] 0:usize : ()
->   %102 = Read copy [$9] : usize
->   %103 = Break L2 %102 : never
+>   %101 = Block - : ()
+>   %102 = Block - : ()
+>   %103 = Break L2 0:usize : never
 >   %104 = Block - : usize
 >   %105 = Scope %104 [] : usize
 >   %106 = Store [$5] %105 : ()

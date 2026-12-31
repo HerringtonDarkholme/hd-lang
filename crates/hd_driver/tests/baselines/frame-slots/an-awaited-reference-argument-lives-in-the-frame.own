@@ -2,71 +2,69 @@
 app/main/caller
   local $0 n: usize [param read]
   local $1 text: string [read assigned captured]
-  local $2 self: string [read]
   local $3 count: usize [read]
   local $4 repeated: string [read assigned mutated]
   local $5 run: string [read assigned mutated]
   local $6 remaining: usize [read assigned mutated]
-  %0 = Retain %56 Cold row #0 : ()
-  %1 = Retain %56 Materialize row #0 : ()
-  %2 = Release %56 FrameDrop row #2 : ()
-  %3 = Release %56 FrameDrop child #2 : ()
+  %0 = Retain %55 Cold row #0 : ()
+  %1 = Retain %55 Materialize row #0 : ()
+  %2 = Release %55 FrameDrop row #2 : ()
+  %3 = Release %55 FrameDrop child #2 : ()
   %4 = Read copy [$0] : usize
-  %5 = Store [$2] "x" : ()
+  %5 = Block - : ()
   %6 = Store [$3] %4 : ()
   %7 = Store [$4] "" : ()
-  %8 = Read move [$2] : string
-  %9 = Intrinsic Empty [] : ()
-  %10 = Store [$5] %8 : ()
-  %11 = Read copy [$3] : usize
-  %12 = Store [$6] %11 : ()
-  %13 = Read copy [$6] : usize
-  %14 = Prim Gt [%13 0:usize] : bool
-  %15 = Read copy [$6] : usize
-  %16 = Prim Rem proven [%15 2:usize] : usize
-  %17 = Prim Eq [%16 1:usize] : bool
-  %18 = Read borrow [$4] : string
-  %19 = Read borrow [$5] : string
-  %20 = Intrinsic StrConcat [%18 %19] : string
-  %21 = Release %20 Operation place left #3 : ()
-  %22 = Store [$4] %20 : ()
-  %23 = Block - : ()
-  %24 = If %17 [%23 -] : ()
-  %25 = Read copy [$6] : usize
-  %26 = Prim Div proven [%25 2:usize] : usize
-  %27 = Store [$6] %26 : ()
-  %28 = Read copy [$6] : usize
-  %29 = Prim Gt [%28 0:usize] : bool
+  %8 = Block - : ()
+  %9 = Store [$5] "x" : ()
+  %10 = Read copy [$3] : usize
+  %11 = Store [$6] %10 : ()
+  %12 = Read copy [$6] : usize
+  %13 = Prim Gt [%12 0:usize] : bool
+  %14 = Read copy [$6] : usize
+  %15 = Prim Rem proven [%14 2:usize] : usize
+  %16 = Prim Eq [%15 1:usize] : bool
+  %17 = Read borrow [$4] : string
+  %18 = Read borrow [$5] : string
+  %19 = Intrinsic StrConcat [%17 %18] : string
+  %20 = Release %19 Operation place left #3 : ()
+  %21 = Store [$4] %19 : ()
+  %22 = Block - : ()
+  %23 = If %16 [%22 -] : ()
+  %24 = Read copy [$6] : usize
+  %25 = Prim Div proven [%24 2:usize] : usize
+  %26 = Store [$6] %25 : ()
+  %27 = Read copy [$6] : usize
+  %28 = Prim Gt [%27 0:usize] : bool
+  %29 = Read borrow [$5] : string
   %30 = Read borrow [$5] : string
-  %31 = Read borrow [$5] : string
-  %32 = Intrinsic StrConcat [%30 %31] : string
-  %33 = Release %32 Operation place left #3 : ()
-  %34 = Store [$5] %32 : ()
-  %35 = Block - : ()
-  %36 = If %29 [%35 -] : ()
-  %37 = Block - : ()
-  %38 = Break L0 - : never
-  %39 = Block - : ()
-  %40 = If %14 [%37 %39] : ()
-  %41 = Block - : ()
-  %42 = Loop %41 - : ()
-  %43 = Drop [$5] : ()
-  %44 = Read move [$4] : string
-  %45 = Intrinsic Empty [] : ()
-  %46 = Break L1 %44 : never
-  %47 = Block - : string
-  %48 = Scope %47 [] : string
-  %49 = Box #1 #0 : ()
-  %50 = Store [$1] %48 : ()
-  %51 = Ref local [$1] : &string
-  %52 = Await app/main/size[] (%51) : usize
-  %53 = Release %52 Operation child #2 : ()
-  %54 = LoanEnd [%51] : ()
-  %55 = Drop [$1] : ()
-  %56 = Block %52 : usize
-  %58 = Drop [$1] : ()
-  %59 = Return - #2 : never
+  %31 = Intrinsic StrConcat [%29 %30] : string
+  %32 = Release %31 Operation place left #3 : ()
+  %33 = Store [$5] %31 : ()
+  %34 = Block - : ()
+  %35 = If %28 [%34 -] : ()
+  %36 = Block - : ()
+  %37 = Break L0 - : never
+  %38 = Block - : ()
+  %39 = If %13 [%36 %38] : ()
+  %40 = Block - : ()
+  %41 = Loop %40 - : ()
+  %42 = Drop [$5] : ()
+  %43 = Read move [$4] : string
+  %44 = Intrinsic Empty [] : ()
+  %45 = Break L1 %43 : never
+  %46 = Block - : string
+  %47 = Scope %46 [] : string
+  %48 = Box #1 #0 : ()
+  %49 = Store [$1] %47 : ()
+  %50 = Ref local [$1] : &string
+  %51 = Await app/main/size[] (%50) : usize
+  %52 = Release %51 Operation child #2 : ()
+  %53 = LoanEnd [%50] : ()
+  %54 = Drop [$1] : ()
+  %55 = Block %51 : usize
+  %57 = Drop [$1] : ()
+  %58 = Return - #2 : never
   exit sub 0 drops [$1]
   storage sub 0: $1 slot
   summary none
-  cancel %52 releases [%51 %2147483649 %4294967295]
+  cancel %51 releases [%50 %2147483649 %4294967295]

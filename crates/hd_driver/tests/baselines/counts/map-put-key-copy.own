@@ -40,7 +40,6 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   local $42 self: FoldHasher [read]
 >   local $43 x: u64 [read]
 >   local $44 y: u64 [read]
->   local $45 mask: u64 [:= read assigned]
 >   local $46 lx: u64 [:= read assigned]
 >   local $47 ly: u64 [:= read assigned]
 >   local $48 hx: u64 [:= read assigned]
@@ -66,7 +65,6 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   local $73 next: usize [read assigned mutated]
 >   local $74 x: u64 [read]
 >   local $75 y: u64 [read]
->   local $76 mask: u64 [:= read assigned]
 >   local $77 lx: u64 [:= read assigned]
 >   local $78 ly: u64 [:= read assigned]
 >   local $79 hx: u64 [:= read assigned]
@@ -82,7 +80,6 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   local $89 low: u64 [:= read assigned]
 >   local $91 value: u64 [read]
 >   local $93 value: u64 [read]
->   local $94 width: usize [read]
 >   local $95 h: FoldHasher [read assigned]
 >   local $96 low: u64 [read assigned mutated]
 >   local $97 high: u64 [read assigned mutated]
@@ -92,7 +89,6 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   local $101 next: usize [read assigned mutated]
 >   local $102 x: u64 [read]
 >   local $103 y: u64 [read]
->   local $104 mask: u64 [:= read assigned]
 >   local $105 lx: u64 [:= read assigned]
 >   local $106 ly: u64 [:= read assigned]
 >   local $107 hx: u64 [:= read assigned]
@@ -174,7 +170,7 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   %66 = Block - : ()
 >   %67 = Read copy [$91] : u64
 >   %68 = Store [$93] %67 : ()
->   %69 = Store [$94] 64:usize : ()
+>   %69 = Block - : ()
 >   %70 = Read copy [$41] : FoldHasher
 >   %71 = Store [$95] %70 : ()
 >   %72 = Read copy [$95 .low] : u64
@@ -186,8 +182,8 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   %78 = Read copy [$95 .bits] : usize
 >   %79 = Store [$99] %78 : ()
 >   %80 = Read copy [$99] : usize
->   %81 = Read copy [$94] : usize
->   %82 = Prim Add wraps [%80 %81] : usize
+>   %81 = Block - : ()
+>   %82 = Prim Add wraps [%80 64:usize] : usize
 >   %83 = Store [$100] %82 : ()
 >   %84 = Read copy [$100] : usize
 >   %85 = Store [$101] %84 : ()
@@ -240,14 +236,14 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   %132 = Prim BitXor [%128 %131] : u64
 >   %133 = Store [$102] %127 : ()
 >   %134 = Store [$103] %132 : ()
->   %135 = Store [$104] 4294967295:u64 : ()
+>   %135 = Block - : ()
 >   %136 = Read copy [$102] : u64
->   %137 = Read copy [$104] : u64
->   %138 = Prim BitAnd [%136 %137] : u64
+>   %137 = Block - : ()
+>   %138 = Prim BitAnd [%136 4294967295:u64] : u64
 >   %139 = Store [$105] %138 : ()
 >   %140 = Read copy [$103] : u64
->   %141 = Read copy [$104] : u64
->   %142 = Prim BitAnd [%140 %141] : u64
+>   %141 = Block - : ()
+>   %142 = Prim BitAnd [%140 4294967295:u64] : u64
 >   %143 = Store [$106] %142 : ()
 >   %144 = Read copy [$102] : u64
 >   %145 = Prim Shr proven [%144 32:u32] : u64
@@ -464,14 +460,14 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   %356 = Prim BitXor [%352 %355] : u64
 >   %357 = Store [$74] %351 : ()
 >   %358 = Store [$75] %356 : ()
->   %359 = Store [$76] 4294967295:u64 : ()
+>   %359 = Block - : ()
 >   %360 = Read copy [$74] : u64
->   %361 = Read copy [$76] : u64
->   %362 = Prim BitAnd [%360 %361] : u64
+>   %361 = Block - : ()
+>   %362 = Prim BitAnd [%360 4294967295:u64] : u64
 >   %363 = Store [$77] %362 : ()
 >   %364 = Read copy [$75] : u64
->   %365 = Read copy [$76] : u64
->   %366 = Prim BitAnd [%364 %365] : u64
+>   %365 = Block - : ()
+>   %366 = Prim BitAnd [%364 4294967295:u64] : u64
 >   %367 = Store [$78] %366 : ()
 >   %368 = Read copy [$74] : u64
 >   %369 = Prim Shr proven [%368 32:u32] : u64
@@ -582,14 +578,14 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   %474 = Prim BitXor [%470 %473] : u64
 >   %475 = Store [$43] %469 : ()
 >   %476 = Store [$44] %474 : ()
->   %477 = Store [$45] 4294967295:u64 : ()
+>   %477 = Block - : ()
 >   %478 = Read copy [$43] : u64
->   %479 = Read copy [$45] : u64
->   %480 = Prim BitAnd [%478 %479] : u64
+>   %479 = Block - : ()
+>   %480 = Prim BitAnd [%478 4294967295:u64] : u64
 >   %481 = Store [$46] %480 : ()
 >   %482 = Read copy [$44] : u64
->   %483 = Read copy [$45] : u64
->   %484 = Prim BitAnd [%482 %483] : u64
+>   %483 = Block - : ()
+>   %484 = Prim BitAnd [%482 4294967295:u64] : u64
 >   %485 = Store [$47] %484 : ()
 >   %486 = Read copy [$43] : u64
 >   %487 = Prim Shr proven [%486 32:u32] : u64

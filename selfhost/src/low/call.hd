@@ -12,7 +12,7 @@ use pkg.emit.signed.DynCall
 use pkg.low.count.{address, count}
 use pkg.low.drive
 use pkg.low.dynamic
-use pkg.low.func.{OWN, TAIL, Ty}
+use pkg.low.func.{COLD, OWN, TAIL, Ty}
 use pkg.low.intrinsic.{builtin, intrinsic}
 use pkg.low.lower.Lower
 use pkg.low.own
@@ -52,6 +52,8 @@ pub struct Callee:
     pub first: u64? = .None
     ## Whether it may not suspend.
     pub forbids: bool = false
+    ## Whether a call of it stays a call (`@cold` or `@inline(.Never)`).
+    pub cold: bool = false
 
 ## The operand that stands for the address 0 in what the runtime's function takes:
 ## the frame that a cold call has none of yet.
@@ -176,6 +178,10 @@ fn function(l: &mut Lower, i: u32, to: &Callee, given: &List[u32]) -> Result[voi
     called(l, i, .Function(to.symbol), &args, to.ret, to.gives)?
     if !l.open:
         return .Ok(())
+    if to.cold:
+        for k in usize(at)..l.f.op.len():
+            if l.f.op[k] == .Call:
+                l.note(k, COLD)
     if to.itself:
         for k in usize(at)..l.f.op.len():
             if l.f.known[k] & TAIL != 0:

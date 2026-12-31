@@ -78,7 +78,7 @@
     end
     i32.const 0
   )
-  (func $made (param $w i32) (result i32) (local $capacity i32) (local $alignment i32) (local $other.0 i32) (local $t0 i32)
+  (func $made (param $w i32) (result i32) (local $alignment i32) (local $other.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 34 |     match make(w):
     i32.const 1
     local.set $alignment
@@ -104,10 +104,10 @@
     ;; 35 |         .Some(p) if p.width > 3 => p.width
       local.get $w
     ;; 34 |     match make(w):
-      local.get $capacity
+      i32.const 0
       if
         local.get $alignment
-        local.get $capacity
+        local.get $t0
         call $free_room
       end
       return
@@ -119,17 +119,17 @@
         i32.eqz
         br_if 0
         local.get $w
-        local.get $capacity
+        i32.const 0
         if
           local.get $alignment
-          local.get $capacity
+          local.get $t0
           call $free_room
         end
-        local.set $t0
+        local.set $t1
         br 1
       end
     end
-    local.get $t0
+    local.get $t1
     i32.const 100
     i32.add
   )

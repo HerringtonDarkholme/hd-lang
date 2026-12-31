@@ -15,7 +15,6 @@ fn digest(value: usize) -> u64:
 >   local $4 self: FoldHasher [read]
 >   local $5 x: u64 [read]
 >   local $6 y: u64 [read]
->   local $7 mask: u64 [:= read assigned]
 >   local $8 lx: u64 [:= read assigned]
 >   local $9 ly: u64 [:= read assigned]
 >   local $10 hx: u64 [:= read assigned]
@@ -28,7 +27,6 @@ fn digest(value: usize) -> u64:
 >   local $20 value: usize [read]
 >   local $22 value: usize [read]
 >   local $24 value: u64 [read]
->   local $25 width: usize [read]
 >   local $26 h: FoldHasher [read assigned]
 >   local $27 low: u64 [read assigned mutated]
 >   local $28 high: u64 [read assigned mutated]
@@ -38,7 +36,6 @@ fn digest(value: usize) -> u64:
 >   local $32 next: usize [read assigned mutated]
 >   local $33 x: u64 [read]
 >   local $34 y: u64 [read]
->   local $35 mask: u64 [:= read assigned]
 >   local $36 lx: u64 [:= read assigned]
 >   local $37 ly: u64 [:= read assigned]
 >   local $38 hx: u64 [:= read assigned]
@@ -69,7 +66,7 @@ fn digest(value: usize) -> u64:
 >   %18 = Read copy [$22] : usize
 >   %19 = Prim Conv [%18] : u64
 >   %20 = Store [$24] %19 : ()
->   %21 = Store [$25] 32:usize : ()
+>   %21 = Block - : ()
 >   %22 = Read copy [$2 .state] : FoldHasher
 >   %23 = Store [$26] %22 : ()
 >   %24 = Read copy [$26 .low] : u64
@@ -81,8 +78,8 @@ fn digest(value: usize) -> u64:
 >   %30 = Read copy [$26 .bits] : usize
 >   %31 = Store [$30] %30 : ()
 >   %32 = Read copy [$30] : usize
->   %33 = Read copy [$25] : usize
->   %34 = Prim Add wraps [%32 %33] : usize
+>   %33 = Block - : ()
+>   %34 = Prim Add wraps [%32 32:usize] : usize
 >   %35 = Store [$31] %34 : ()
 >   %36 = Read copy [$31] : usize
 >   %37 = Store [$32] %36 : ()
@@ -135,14 +132,14 @@ fn digest(value: usize) -> u64:
 >   %84 = Prim BitXor [%80 %83] : u64
 >   %85 = Store [$33] %79 : ()
 >   %86 = Store [$34] %84 : ()
->   %87 = Store [$35] 4294967295:u64 : ()
+>   %87 = Block - : ()
 >   %88 = Read copy [$33] : u64
->   %89 = Read copy [$35] : u64
->   %90 = Prim BitAnd [%88 %89] : u64
+>   %89 = Block - : ()
+>   %90 = Prim BitAnd [%88 4294967295:u64] : u64
 >   %91 = Store [$36] %90 : ()
 >   %92 = Read copy [$34] : u64
->   %93 = Read copy [$35] : u64
->   %94 = Prim BitAnd [%92 %93] : u64
+>   %93 = Block - : ()
+>   %94 = Prim BitAnd [%92 4294967295:u64] : u64
 >   %95 = Store [$37] %94 : ()
 >   %96 = Read copy [$33] : u64
 >   %97 = Prim Shr proven [%96 32:u32] : u64
@@ -235,14 +232,14 @@ fn digest(value: usize) -> u64:
 >   %184 = Prim BitXor [%180 %183] : u64
 >   %185 = Store [$5] %179 : ()
 >   %186 = Store [$6] %184 : ()
->   %187 = Store [$7] 4294967295:u64 : ()
+>   %187 = Block - : ()
 >   %188 = Read copy [$5] : u64
->   %189 = Read copy [$7] : u64
->   %190 = Prim BitAnd [%188 %189] : u64
+>   %189 = Block - : ()
+>   %190 = Prim BitAnd [%188 4294967295:u64] : u64
 >   %191 = Store [$8] %190 : ()
 >   %192 = Read copy [$6] : u64
->   %193 = Read copy [$7] : u64
->   %194 = Prim BitAnd [%192 %193] : u64
+>   %193 = Block - : ()
+>   %194 = Prim BitAnd [%192 4294967295:u64] : u64
 >   %195 = Store [$9] %194 : ()
 >   %196 = Read copy [$5] : u64
 >   %197 = Prim Shr proven [%196 32:u32] : u64

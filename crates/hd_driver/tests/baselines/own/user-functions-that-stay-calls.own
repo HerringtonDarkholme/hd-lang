@@ -3,7 +3,6 @@ app/main/calls
   local $0 xs: List[i64] [param read]
   local $6 key: usize [:= read assigned]
   local $8 index: usize [read]
-  local $10 self: usize [read]
   %0 = Block - : ()
   %1 = Block - : ()
   %2 = Block - : ()
@@ -38,9 +37,9 @@ app/main/calls
   %49 = Block - : ()
   %50 = Block - : ()
   %51 = Block - : ()
-  %52 = Store [$10] 0:usize : ()
-  %53 = Read copy [$10] : usize
-  %54 = Break L3 %53 : never
+  %52 = Block - : ()
+  %53 = Block - : ()
+  %54 = Break L3 0:usize : never
   %55 = Block - : usize
   %56 = Scope %55 [] : usize
   %57 = Store [$6] %56 : ()

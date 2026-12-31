@@ -93,10 +93,8 @@ fn call_receiver(xs: List[*mut Node], s: string) -> void:
 >   local $0 xs: List[*mut Node] [param read]
 >   local $1 s: string [param read]
 >   local $2 xs: List[*mut Node] [read]
->   local $5 at: usize [read]
 >   local $6 key: usize [:= read assigned]
 >   local $8 index: usize [read]
->   local $10 self: usize [read]
 >   %0 = Retain %49 Entry local $1 #0 : ()
     pick(xs, 0).name = s
 >   %1 = Read move [$0] : List[*mut Node]
@@ -104,11 +102,11 @@ fn call_receiver(xs: List[*mut Node], s: string) -> void:
 >   %3 = Store [$2] %1 : ()
 >   %4 = Block - : ()
 >   %5 = Block - : ()
->   %6 = Store [$5] 0:usize : ()
->   %7 = Read copy [$5] : usize
->   %8 = Store [$10] %7 : ()
->   %9 = Read copy [$10] : usize
->   %10 = Break L2 %9 : never
+>   %6 = Block - : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Block - : ()
+>   %10 = Break L2 0:usize : never
 >   %11 = Block - : usize
 >   %12 = Scope %11 [] : usize
 >   %13 = Store [$6] %12 : ()

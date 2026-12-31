@@ -132,24 +132,17 @@ pub fn main() -> void $ Console:
 >   local $1 $ref: List[i32] [read assigned mutated]
 >   local $4 key: usize [:= read assigned]
 >   local $6 index: usize [read]
->   local $8 self: usize [read]
 >   local $9 cells: List[i32] [read]
->   local $14 at: usize [read]
 >   local $15 key: usize [:= read assigned]
 >   local $17 index: usize [read]
->   local $19 self: usize [read]
->   local $21 item: i32 [read]
 >   local $23 index: usize [read]
->   local $25 item: i32 [read]
 >   local $27 index: usize [read]
->   local $29 capacity: usize [read]
->   local $30 capacity: usize [read]
 >   local $35 block: usize [:= read assigned]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
->   %2 = Store [$29] 2:usize : ()
->   %3 = Read copy [$29] : usize
->   %4 = Store [$30] %3 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
@@ -192,8 +185,8 @@ pub fn main() -> void $ Console:
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
 >   %50 = NewStruct [%49] : Ptr[i32]
->   %51 = Read copy [$30] : usize
->   %52 = NewStruct [%50 %51] : Buffer[i32]
+>   %51 = Block - : ()
+>   %52 = NewStruct [%50 2:usize] : Buffer[i32]
 >   %53 = Break L14 %52 : never
 >   %54 = Block - : Buffer[i32]
 >   %55 = Scope %54 [] : Buffer[i32]
@@ -205,7 +198,7 @@ pub fn main() -> void $ Console:
 >   %61 = Block - : List[i32]
 >   %62 = Scope %61 [] : List[i32]
 >   %63 = Store [$0] %62 : ()
->   %64 = Store [$25] 1:i32 : ()
+>   %64 = Block - : ()
 >   %65 = Block - : ()
 >   %66 = Read copy [$0 .len] : usize
 >   %67 = Store [$27] %66 : ()
@@ -215,7 +208,7 @@ pub fn main() -> void $ Console:
 >   %71 = Break L11 %70 : never
 >   %72 = Block - : Ptr[i32]
 >   %73 = Scope %72 [] : Ptr[i32]
->   %74 = Read copy [$25] : i32
+>   %74 = Block - : ()
 >   %75 = Store [ptr %73] 1:i32 : ()
 >   %76 = Read copy [$0 .len] : usize
 >   %77 = Prim Add wraps [%76 1:usize] : usize
@@ -223,7 +216,7 @@ pub fn main() -> void $ Console:
 >   %79 = Break L12 - : never
 >   %80 = Block - : ()
 >   %81 = Scope %80 [] : ()
->   %82 = Store [$21] 2:i32 : ()
+>   %82 = Block - : ()
 >   %83 = Block - : ()
 >   %84 = Read copy [$0 .len] : usize
 >   %85 = Store [$23] %84 : ()
@@ -233,7 +226,7 @@ pub fn main() -> void $ Console:
 >   %89 = Break L9 %88 : never
 >   %90 = Block - : Ptr[i32]
 >   %91 = Scope %90 [] : Ptr[i32]
->   %92 = Read copy [$21] : i32
+>   %92 = Block - : ()
 >   %93 = Store [ptr %91] 2:i32 : ()
 >   %94 = Read copy [$0 .len] : usize
 >   %95 = Prim Add wraps [%94 1:usize] : usize
@@ -248,11 +241,11 @@ pub fn main() -> void $ Console:
 >   %104 = Block - : ()
 >   %105 = Block - : ()
 >   %106 = Block - : ()
->   %107 = Store [$14] 1:usize : ()
->   %108 = Read copy [$14] : usize
->   %109 = Store [$19] %108 : ()
->   %110 = Read copy [$19] : usize
->   %111 = Break L6 %110 : never
+>   %107 = Block - : ()
+>   %108 = Block - : ()
+>   %109 = Block - : ()
+>   %110 = Block - : ()
+>   %111 = Break L6 1:usize : never
 >   %112 = Block - : usize
 >   %113 = Scope %112 [] : usize
 >   %114 = Store [$15] %113 : ()
@@ -292,9 +285,9 @@ pub fn main() -> void $ Console:
 >   %148 = Store [$1] %147 : ()
 >   %149 = Block - : ()
 >   %150 = Block - : ()
->   %151 = Store [$8] 1:usize : ()
->   %152 = Read copy [$8] : usize
->   %153 = Break L2 %152 : never
+>   %151 = Block - : ()
+>   %152 = Block - : ()
+>   %153 = Break L2 1:usize : never
 >   %154 = Block - : usize
 >   %155 = Scope %154 [] : usize
 >   %156 = Store [$4] %155 : ()

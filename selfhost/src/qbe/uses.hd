@@ -13,6 +13,7 @@
 ## once, and its code would lie between code that runs.
 ##
 ## Cost: one pass over the code of the module, for each thread that compiles.
+use std.cmp.min
 use pkg.low.program.FUNCTION
 use pkg.low.stored.weighed
 use pkg.qbe.instruction.{next, starts}
@@ -82,6 +83,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         module.bodies.len(),
         Use { cost: 0, with: 0, caller: NOBODY, moved: false, site: 0, hot: 0 },
     )
+    let mut edges: List[List[u32]] = [for _ in 0..module.bodies.len() => []]
     counted := !module.counts.is_empty()
     let (site, started) = (0usize, 0.0)
     for k in 0..module.bodies.len():
@@ -94,7 +96,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         end := module.bodies[k].to
         match module.bodies[k].names:
             .Some(names) =>
-                own := direct(&mut uses, k, imported, r, names)
+                own := direct(&mut uses, &mut edges[k], k, imported, r, names)
                 (uses[k].cost, uses[k].with) = (own + 1, own + 1)
                 uses[k].hot = if ran > 0.0: own + 1 else: 0
                 continue
@@ -121,9 +123,37 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
                     u32(k)
                 else:
                     MORE
+                if callee != k && !is_last(r):
+                    edges[k].push(u32(callee))
         uses[k].cost = sum
         uses[k].with = sum
         uses[k].hot = hot
+    # Weigh each body by its size after folding calls to tiny callees whose
+    # inlined body costs less than the call overhead (3), in up to four
+    # bottom-up passes (O(V + E)). Each folded call still costs at least 1
+    # (`saving = min(4 - c, 2)`), so a chain of functions calling an empty one
+    # twice grows in cost instead of staying at 1. Cycles cannot fold because
+    # every function with a call starts with base cost >= 4.
+    base := [for u in &uses => u.cost]
+    for _ in 0..4:
+        prev := [for u in &uses => u.cost]
+        let changed = false
+        for k in 0..uses.len():
+            if edges[k].is_empty():
+                continue
+            let folded = base[k]
+            for callee in &edges[k]:
+                c := prev[usize(*callee)]
+                if c <= 3:
+                    saving := min(4 - c, 2)
+                    folded = if folded > saving: folded - saving else: 1
+            if folded != prev[k]:
+                uses[k].cost = folded
+                changed = true
+        if !changed:
+            break
+    for k in 0..uses.len():
+        uses[k].with = uses[k].cost
     for function in &module.named:
         if *function >= imported:
             uses[*function - imported].caller = MORE
@@ -145,6 +175,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
 # `rows._1` many, and gives its cost. Its code is at `r`'s place.
 fn direct(
     uses: &mut List[Use],
+    edges: &mut List[u32],
     k: usize,
     imported: usize,
     r: &mut Bytes,
@@ -160,13 +191,16 @@ fn direct(
         _ := r.fixed(4)
         called := kind == FUNCTION && function >= imported
         names.push(if called: u32(function - imported) else: NOBODY)
-    let mut caller = List::filled(names.len(), MORE)
+    let mut seen: List[u32] = List::filled(names.len(), 0)
     for name in calls:
-        caller[usize(name)] = u32(k)
+        seen[usize(name)] += 1
+        callee := names[usize(name)]
+        if callee != NOBODY && usize(callee) != k:
+            edges.push(callee)
     for (name, callee) in names.iter().enumerate():
         if *callee != NOBODY:
             of := &mut uses[usize(*callee)]
-            of.caller = if of.caller == NOBODY: caller[name] else: MORE
+            of.caller = if of.caller == NOBODY && seen[name] == 1: u32(k) else: MORE
     sum
 
 impl Uses:
@@ -191,3 +225,134 @@ impl Uses:
     ## it, and nowhere else.
     pub fn is_moved(&self, function: usize) -> bool:
         self.uses[function].moved
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.low.func.{COLD, Func}
+    use pkg.low.stored.closed
+    use pkg.qbe.module.{Code, Module}
+    use pkg.qbe.wasm.bytes_of
+    use pkg.types.bytes_out.bytes_out
+
+    fn direct_body(f: &Func, callees: &List[usize]) -> (List[u8], List[usize]):
+        (closed(f, 0), callees.clone())
+
+    fn module_of(entries: &List[(List[u8], List[usize])]) -> (Module, List[u8]):
+        let mut out = bytes_out(0)
+        let mut bodies: List[Code] = []
+        for (code, callees) in entries:
+            from := out.written()
+            out.bytes(code, 0, code.len())
+            to := out.written()
+            names_at := out.written()
+            for c in callees:
+                out.u32(FUNCTION)
+                out.u32(u32(*c))
+                out.u32(0)
+            bodies.push(Code { from, to, place: 0, names: .Some((names_at, callees.len())) })
+        (
+            Module {
+                types: [],
+                known: [],
+                functions: [],
+                tables: [],
+                memories: [],
+                globals: [],
+                bodies,
+                named: [],
+                counts: [],
+                imported_functions: 0,
+                imported_globals: 0,
+            },
+            out.done(),
+        )
+
+    it("folds the call cost of a tiny callee without raising MOST"):
+        # fn 0: leaf getter (0 ops -> cost 1)
+        let mut leaf = Func {}
+        _ := leaf.block()
+        g := leaf.add(.Named, .Some(.I32), &[], imm=0)
+        _ := leaf.add(.Return, .None, &[g])
+        # fn 1: helper with 13 ops + 1 call to leaf (raw cost 1 + 13 + 3 = 17,
+        # post-fold cost 15 <= MOST)
+        let mut helper = Func {}
+        _ := helper.block()
+        let v = helper.add(.Call, .Some(.I32), &[], imm=0)
+        for _ in 0..13:
+            v = helper.add(.Add, .Some(.I32), &[v, v])
+        _ := helper.add(.Return, .None, &[v])
+        # fn 2: two-hop wrapper calling helper (raw cost 4, not <= 3, so stays 4)
+        let mut wrap = Func {}
+        _ := wrap.block()
+        r := wrap.add(.Call, .Some(.I32), &[], imm=0)
+        _ := wrap.add(.Return, .None, &[r])
+        let (module, bytes) = module_of(
+            &[direct_body(&leaf, &[]), direct_body(&helper, &[0]), direct_body(&wrap, &[1])],
+        )
+        let mut r = bytes_of(bytes)
+        uses := uses_of(&module, &mut r)
+        assert_equal(uses.cost(0), 1)
+        assert_equal(uses.cost(1), 15)
+        assert(uses.cost(1) <= MOST)
+        assert_equal(uses.cost(2), 4)
+
+    it("folds a chain of tiny wrappers and keeps cycles at raw cost"):
+        # fn 0: leaf (cost 1)
+        let mut leaf = Func {}
+        _ := leaf.block()
+        g := leaf.add(.Named, .Some(.I32), &[], imm=0)
+        _ := leaf.add(.Return, .None, &[g])
+        # fn 1: calls leaf (raw 4 -> folded 2)
+        let mut mid = Func {}
+        _ := mid.block()
+        r1 := mid.add(.Call, .Some(.I32), &[], imm=0)
+        _ := mid.add(.Return, .None, &[r1])
+        # fn 2: calls mid (raw 4 -> folded 2)
+        let mut top = Func {}
+        _ := top.block()
+        r2 := top.add(.Call, .Some(.I32), &[], imm=0)
+        _ := top.add(.Return, .None, &[r2])
+        # fn 3 <-> fn 4: mutual recursion (raw 4 each -> stay 4)
+        let mut cyc_a = Func {}
+        _ := cyc_a.block()
+        ra := cyc_a.add(.Call, .Some(.I32), &[], imm=0)
+        _ := cyc_a.add(.Return, .None, &[ra])
+        let mut cyc_b = Func {}
+        _ := cyc_b.block()
+        rb := cyc_b.add(.Call, .Some(.I32), &[], imm=0)
+        _ := cyc_b.add(.Return, .None, &[rb])
+        let (module, bytes) = module_of(
+            &[
+                direct_body(&leaf, &[]),
+                direct_body(&mid, &[0]),
+                direct_body(&top, &[1]),
+                direct_body(&cyc_a, &[4]),
+                direct_body(&cyc_b, &[3]),
+            ],
+        )
+        let mut r = bytes_of(bytes)
+        uses := uses_of(&module, &mut r)
+        assert_equal((uses.cost(0), uses.cost(1), uses.cost(2)), (1, 2, 2))
+        assert_equal((uses.cost(3), uses.cost(4)), (4, 4))
+
+    it("does not move a single-caller target across a cold call"):
+        # fn 0: cold callee (cost 20, single caller via COLD call -> must not move)
+        let mut cold_fn = Func {}
+        _ := cold_fn.block()
+        let v = cold_fn.add(.Param, .Some(.I32), &[])
+        for _ in 0..19:
+            v = cold_fn.add(.Add, .Some(.I32), &[v, v])
+        _ := cold_fn.add(.Return, .None, &[v])
+        # fn 1: hot caller (cost 25) making a COLD call to fn 0
+        let mut caller = Func {}
+        _ := caller.block()
+        let x = caller.add(.Param, .Some(.I32), &[])
+        for _ in 0..21:
+            x = caller.add(.Add, .Some(.I32), &[x, x])
+        c := caller.add(.Call, .Some(.I32), &[x], imm=0)
+        caller.known[usize(c)] = COLD
+        _ := caller.add(.Return, .None, &[c])
+        let (module, bytes) = module_of(&[direct_body(&cold_fn, &[]), direct_body(&caller, &[0])])
+        let mut r = bytes_of(bytes)
+        uses := uses_of(&module, &mut r)
+        assert(!uses.is_moved(0))

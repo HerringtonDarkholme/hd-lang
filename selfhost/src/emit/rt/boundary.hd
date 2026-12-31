@@ -505,7 +505,7 @@ impl['a] Codec['a]:
                         continue
                     .None
                 .Cell(d) =>
-                    test := d.enc.is_of(u32(v))
+                    test := variant.is_of(&d, flat.positions.len(), u32(v))
                     if test == .Never:
                         continue
                     .Some(self.when(variant.holds(&mut self.f, cell, &test)))
@@ -560,7 +560,8 @@ impl['a] Codec['a]:
         item := self.call(.Inst(next), &[cursor], &[for l in &w.next.mem.leaves => class_ty(l.val)])
         match &w.next.disc:
             .Cell(d) =>
-                some := variant.holds(&mut self.f, item[usize(d.value)], &d.enc.is_of(w.some))
+                says := variant.is_of(&d, w.next.positions.len(), w.some)
+                some := variant.holds(&mut self.f, item[usize(d.value)], &says)
                 self.leave(self.is_zero(some), done)
             # ruled out: a cursor's answer has two variants with values to tell
             # them by, as its entry is two addresses.

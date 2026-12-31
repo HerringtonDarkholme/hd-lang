@@ -105,17 +105,15 @@ struct Record:
 >   local $1 $ref: *Mark [read assigned captured]
 >   local $2 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
 >   local $3 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
->   local $5 capacity: usize [read]
->   local $6 capacity: usize [read]
 >   local $11 block: usize [:= read assigned]
 >   %0 = Retain %87 CacheRead #0 : ()
 >   %1 = Retain %87 CacheWrite #0 : ()
 >   %3 = Box #0 #1 : ()
 >   %13 = Block - : ()
 >   %14 = Block - : ()
->   %15 = Store [$5] 1:usize : ()
->   %16 = Read copy [$5] : usize
->   %17 = Store [$6] %16 : ()
+>   %15 = Block - : ()
+>   %16 = Block - : ()
+>   %17 = Block - : ()
 >   %18 = Block - : ()
 >   %20 = Block - : ()
 >   %21 = Block - : ()
@@ -158,8 +156,8 @@ struct Record:
 >   %61 = Block - : usize
 >   %62 = Scope %61 [] : usize
 >   %63 = NewStruct [%62] : Ptr[*dyn Inspectable]
->   %64 = Read copy [$6] : usize
->   %65 = NewStruct [%63 %64] : Buffer[*dyn Inspectable]
+>   %64 = Block - : ()
+>   %65 = NewStruct [%63 1:usize] : Buffer[*dyn Inspectable]
 >   %66 = Break L1 %65 : never
 >   %67 = Block - : Buffer[*dyn Inspectable]
 >   %68 = Scope %67 [] : Buffer[*dyn Inspectable]

@@ -97,19 +97,18 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 >   local $1 log: &mut List[string] [param read]
 >   local $2 pending: Suspend[string] [read assigned]
 >   local $3 value: string [read assigned]
->   local $6 value: string [read]
 >   local $7 size: usize [:= read assigned]
 >   local $9 index: usize [read]
->   %0 = Retain %66 Entry local $0 #0 : ()
+>   %0 = Retain %65 Entry local $0 #0 : ()
     let pending: Suspend[string] = fetch(key)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Call app/main/fetch[] (%1) : Suspend[string]
 >   %4 = Store [$2] %3 : ()
->   %66 = Block %64 : usize
+>   %65 = Block %63 : usize
     log.push("constructed")
 >   %5 = Block - : ()
->   %6 = Store [$6] "constructed" : ()
+>   %6 = Block - : ()
 >   %7 = Block - : ()
 >   %8 = Block - : ()
 >   %9 = Read copy [*$1 .len] : usize
@@ -138,36 +137,35 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 >   %32 = Break L1 %31 : never
 >   %33 = Block - : Ptr[string]
 >   %34 = Scope %33 [] : Ptr[string]
->   %35 = Read move [$6] : string
->   %36 = Intrinsic Empty [] : ()
->   %37 = Store [ptr %34] %35 : ()
->   %38 = Release %37 Operation #3 : ()
->   %39 = Read copy [$7] : usize
->   %40 = Prim Add wraps [%39 1:usize] : usize
->   %41 = Store [*$1 .len] %40 : ()
->   %42 = Break L4 - : never
->   %43 = Block - : ()
->   %44 = Scope %43 [] : ()
+>   %35 = Block - : ()
+>   %36 = Store [ptr %34] "constructed" : ()
+>   %37 = Release %36 Operation #3 : ()
+>   %38 = Read copy [$7] : usize
+>   %39 = Prim Add wraps [%38 1:usize] : usize
+>   %40 = Store [*$1 .len] %39 : ()
+>   %41 = Break L4 - : never
+>   %42 = Block - : ()
+>   %43 = Scope %42 [] : ()
     match block_on(pending):
->   %45 = Read move [$2] : Suspend[string]
->   %46 = Intrinsic Empty [] : ()
->   %47 = Call std/task/block_on[string] (%45) : BlockOn[string]
->   %48 = Drop [%45] : ()
->   %63 = Block - : never
->   %64 = Match %47 [%63 %54 %55] : usize
->   %65 = Drop [%47] : ()
+>   %44 = Read move [$2] : Suspend[string]
+>   %45 = Intrinsic Empty [] : ()
+>   %46 = Call std/task/block_on[string] (%44) : BlockOn[string]
+>   %47 = Drop [%44] : ()
+>   %62 = Block - : never
+>   %63 = Match %46 [%62 %53 %54] : usize
+>   %64 = Drop [%46] : ()
         .Completed(value) => value.len()
->   %49 = Read borrow [$3] : string
->   %50 = Call std/core/bytes_len[] (%49) : usize
->   %51 = Break L0 %50 : never
->   %52 = Block - : usize
->   %53 = Scope %52 [] : usize
->   %54 = Block %53 : usize
->   %56 = Read borrow [%47 as #0 .0] : string
->   %57 = Store [$3] %56 : ()
->   %59 = Block - : never
->   %62 = SwitchTag %47 [#0 %59 %61] : never
+>   %48 = Read borrow [$3] : string
+>   %49 = Call std/core/bytes_len[] (%48) : usize
+>   %50 = Break L0 %49 : never
+>   %51 = Block - : usize
+>   %52 = Scope %51 [] : usize
+>   %53 = Block %52 : usize
+>   %55 = Read borrow [%46 as #0 .0] : string
+>   %56 = Store [$3] %55 : ()
+>   %58 = Block - : never
+>   %61 = SwitchTag %46 [#0 %58 %60] : never
         _ => 0
->   %55 = Block 0:usize : usize
+>   %54 = Block 0:usize : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0] writes

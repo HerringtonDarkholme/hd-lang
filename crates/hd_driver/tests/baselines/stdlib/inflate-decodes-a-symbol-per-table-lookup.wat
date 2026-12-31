@@ -50,88 +50,112 @@
     ;; 18 |         0xc2,
     local.get $block
     i32.const 194
+    ;; 17 |         0x0c,
     i32.store8 $heap offset=1
     ;; 19 |         0x01,
     local.get $block
     i32.const 1
+    ;; 18 |         0xc2,
     i32.store8 $heap offset=2
     ;; 20 |         0x0d,
     local.get $block
     i32.const 13
+    ;; 19 |         0x01,
     i32.store8 $heap offset=3
     ;; 21 |         0x00,
     local.get $block
     i32.const 0
+    ;; 20 |         0x0d,
     i32.store8 $heap offset=4
     ;; 22 |         0x00,
     local.get $block
     i32.const 0
+    ;; 21 |         0x00,
     i32.store8 $heap offset=5
     ;; 23 |         0x00,
     local.get $block
     i32.const 0
+    ;; 22 |         0x00,
     i32.store8 $heap offset=6
     ;; 24 |         0x82,
     local.get $block
     i32.const 130
+    ;; 23 |         0x00,
     i32.store8 $heap offset=7
     ;; 25 |         0xb0,
     local.get $block
     i32.const 176
+    ;; 24 |         0x82,
     i32.store8 $heap offset=8
     ;; 26 |         0xac,
     local.get $block
     i32.const 172
+    ;; 25 |         0xb0,
     i32.store8 $heap offset=9
     ;; 27 |         0x4a,
     local.get $block
     i32.const 74
+    ;; 26 |         0xac,
     i32.store8 $heap offset=10
     ;; 28 |         0xff,
     local.get $block
     i32.const 255
+    ;; 27 |         0x4a,
     i32.store8 $heap offset=11
     ;; 29 |         0x0e,
     local.get $block
     i32.const 14
+    ;; 28 |         0xff,
     i32.store8 $heap offset=12
     ;; 30 |         0xb0,
     local.get $block
     i32.const 176
+    ;; 29 |         0x0e,
     i32.store8 $heap offset=13
     ;; 31 |         0x7d,
     local.get $block
     i32.const 125
+    ;; 30 |         0xb0,
     i32.store8 $heap offset=14
     ;; 32 |         0x27,
     local.get $block
     i32.const 39
+    ;; 31 |         0x7d,
     i32.store8 $heap offset=15
     ;; 33 |         0x06,
     local.get $block
     i32.const 6
+    ;; 32 |         0x27,
     i32.store8 $heap offset=16
     ;; 34 |         0x00,
     local.get $block
+    ;; 33 |         0x06,
     i32.const 17
+    ;; 34 |         0x00,
     i32.add
     i32.const 0
     i32.store8 $heap
     ;; 35 |         0x00,
     local.get $block
+    ;; 34 |         0x00,
     i32.const 18
+    ;; 35 |         0x00,
     i32.add
     i32.const 0
     i32.store8 $heap
     ;; 36 |         0xff,
     local.get $block
+    ;; 35 |         0x00,
     i32.const 19
+    ;; 36 |         0xff,
     i32.add
     i32.const 255
     i32.store8 $heap
     ;; 37 |         0xff,
     local.get $block
+    ;; 36 |         0xff,
     i32.const 20
+    ;; 37 |         0xff,
     i32.add
     i32.const 255
     i32.store8 $heap

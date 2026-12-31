@@ -50,6 +50,14 @@ fn relative(f: &mut Func, v: u32, start: u32, count: u32, bytes: u8) -> u32:
         r = f.add(.And, .Some(.I32), &[r, ones])
     r
 
+## The test that cell `d` of an enum with `variants` variants holds variant `v`.
+## A direct tag of two variants holds only 0 or 1, so variant 1 is `tag != 0`,
+## which arm64 branches on with one `cbz`/`cbnz` and x86-64 with `test`.
+pub fn is_of(d: &Discr, variants: usize, v: u32) -> Is:
+    if variants == 2 && d.enc == .Direct && v == 1:
+        return .Outside(0, 1, u8(d.leaf.bytes))
+    d.enc.is_of(v)
+
 ## 1 if `says` holds for cell value `v`, else 0.
 pub fn holds(f: &mut Func, v: u32, says: &Is) -> u32:
     match says:
@@ -223,6 +231,21 @@ tests:
                     assert_equal(run(&says, u64(raw)), u64(variant))
                     for (v, test) in asked.iter().enumerate():
                         assert_equal(run(test, u64(raw)), if u32(v) == variant: 1 else: 0)
+
+    it("a two-variant direct tag tests variant 1 against zero, and three variants stay exact"):
+        direct := Discr {
+            leaf: Leaf { offset: 0, val: VAL_I32, bytes: 1, signed: false },
+            value: 0,
+            enc: .Direct,
+        }
+        two := asks(is_of(&direct, 2, 1))
+        assert(two.op.contains(&Op.Unequal))
+        assert(!two.op.contains(&Op.Equal))
+        assert_equal((run(&two, 0), run(&two, 1)), (0, 1))
+        three := asks(is_of(&direct, 3, 1))
+        assert(three.op.contains(&Op.Equal))
+        assert(!three.op.contains(&Op.Unequal))
+        assert_equal((run(&three, 0), run(&three, 1), run(&three, 2)), (0, 1, 0))
 
     it("a payload's bits in another variant's value come back as they were"):
         leaf := fn(offset: u32, val: u8, bytes: u32, signed: bool) -> Leaf:

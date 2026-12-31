@@ -1,0 +1,188 @@
+## A local that one store gives a constant is that constant: each read of it
+## takes the constant, and the local goes. As LLVM's `mem2reg` rewrites an
+## `alloca` of one store (`rewriteSingleStoreAlloca`), and rustc's MIR
+## `SingleUseConsts` a constant's binding. Inlining leaves such a local for each
+## literal that a call passes. The backends know a constant's bits where it is
+## used, a literal's length and bytes among them, and that it holds no count.
+##
+## Cost: two passes over the instructions and their operands, and one step for each
+## local along the locals that its value is read from: no fixpoint.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    Place,
+    READ_COPY,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.copy.local_words
+use pkg.tir.facts.{is_value, local_read}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.splice.vacate
+use pkg.tir.tag.{CALL, READ, REF, STORE}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{STRING, VOID}
+
+## Runs the pass over `b`; whether it changed anything.
+pub fn run(b: &mut Body) -> bool:
+    let mut work: usize = 0
+    counted(b, &mut work)
+
+## [`run`], adding the instructions, operands and locals that it visits to `work`.
+pub fn counted(b: &mut Body, work: &mut usize) -> bool:
+    n := b.len()
+    # How often each local is named but by a whole read, and what its whole store
+    # gives it. One that is named once so, by that store, is in no closure, and
+    # nothing else can write it.
+    let mut named: List[u32] = [for f in &b.local_flags => if *f & L_PARAM != 0: 1 else: 0]
+    let mut given: List[u32] = List::filled(named.len(), NONE)
+    for l in &b.cap_local:
+        named[usize(*l)] += 1
+    let any = false
+    for i in 0..n:
+        *work += 1
+        match local_read(b, i):
+            .Some(l) if b.ty[i] == b.local_ty[usize(l)] => continue
+            _ => pass
+        local_words(b, i, fn(l: u32): named[usize(l)] += 1)
+        if b.tags[i] == STORE && b.a[i] & BARE_LOCAL != 0:
+            given[usize(b.a[i] & ~BARE_LOCAL)] = b.b[i]
+            any = any || is_const(b.b[i])
+    if !any:
+        return false
+    # The constant that each local is, along the locals that it is read from.
+    let mut held: List[u32] = List::filled(named.len(), NONE)
+    let mut seen: List[bool] = List::filled(named.len(), false)
+    let mut path: List[usize] = []
+    for start in 0..named.len():
+        let l = start
+        let c = NONE
+        while true:
+            if seen[l]:
+                c = held[l]
+                break
+            *work += 1
+            seen[l] = true
+            v := given[l]
+            if named[l] != 1 || v == NONE || b.value_ty(v) != .Some(b.local_ty[l]):
+                break
+            path.push(l)
+            if is_const(v):
+                c = v
+                break
+            let .Some(from) = local_read(b, usize(v)) else:
+                break
+            l = usize(from)
+        while true:
+            let .Some(x) = path.pop() else:
+                break
+            held[x] = c
+    let mut gone: List[u32] = []
+    let mut ops: List[Operand] = []
+    # The constant that value `v` reads.
+    read := fn(b: &Body, v: u32) -> u32:
+        local_read(b, usize(v)).map_or(NONE, fn(l: u32): held[usize(l)])
+    b.held_args.retain(fn(r): is_const(r._1) || read(b, r._1) == NONE)
+    for i in 0..n:
+        slots(b, i, &mut ops)
+        *work += 1 + ops.len()
+        for op in &ops:
+            if !is_value(&op.slot) || op.value == NONE || is_const(op.value):
+                continue
+            c := read(b, op.value)
+            if c == NONE:
+                continue
+            match op.at:
+                .Data(k) =>
+                    if k == 0: b.a[i] = c else: b.b[i] = c
+                .Extra(at) => b.extra[at] = c
+        stored := b.tags[i] == STORE && b.a[i] & BARE_LOCAL != 0
+        if stored && held[usize(b.a[i] & ~BARE_LOCAL)] != NONE || read(b, word(i)) != NONE:
+            gone.push(word(i))
+    if gone.is_empty():
+        return false
+    vacate(b, &gone)
+    true
+
+tests:
+    fn text(b: &mut TirBuilder, l: u32) -> u32:
+        b.get(l, READ_COPY, u32(STRING), 0)
+
+    fn calls(b: &mut TirBuilder, v: u32) -> void:
+        _ := b.call(&.Item(7, 0), &[v], &.None, VOID, 0)
+
+    # A body of what `make` writes, with no parameters.
+    fn made(make: fn(&mut TirBuilder) -> void) -> Body:
+        let mut b = builder(1, 0)
+        block := b.open_block()
+        make(&mut b)
+        root := b.close_block(block, NONE, VOID, 0)
+        b.finish(root, &[], &[]).unwrap()
+
+    # Whether each call that takes a value takes a constant.
+    fn taken(b: &Body) -> List[bool]:
+        [for i in 0..b.len() if b.tags[i] == CALL && !b.call_args(i).is_empty() => is_const(
+            b.call_args(i)[0],
+        )]
+
+    it("gives a local's reads its constant through any chain, in linear work"):
+        let mut per: List[usize] = []
+        for n in [100usize, 400]:
+            let mut b = made(fn(b):
+                let of = b.const_str("text")
+                for _ in 0..n:
+                    l := b.local(u32(STRING), 0, L_READ | L_ASSIGNED, 0)
+                    b.set(l, of, 0)
+                    calls(b, text(b, l))
+                    of = text(b, l)
+            )
+            let mut work: usize = 0
+            assert(counted(&mut b, &mut work))
+            assert_equal(taken(&b), List::filled(n, true))
+            assert(!b.tags.contains(&READ) && !b.tags.contains(&STORE))
+            assert(verify_checked(&b).is_empty())
+            per.push(work)
+        assert(per[1] <= 4 * per[0] + 16)
+
+    it("reads a constant in an arm that comes before its store in the body"):
+        let mut b = made(fn(b):
+            l := b.local(u32(STRING), 0, L_READ | L_ASSIGNED, 0)
+            v := text(b, l)
+            b.set(l, b.const_str("text"), 0)
+            calls(b, v)
+        )
+        assert(run(&mut b))
+        assert_equal(taken(&b), [true])
+
+    it("keeps a local that something else names"):
+        for case in 0..5:
+            let mut b = made(fn(b):
+                l := b.local(
+                    u32(STRING),
+                    0,
+                    if case == 1: L_PARAM | L_READ else: L_READ | L_ASSIGNED,
+                    0,
+                )
+                let first = b.const_str("text")
+                # A value that is no constant.
+                if case == 2:
+                    first = b.call(&.Item(8, 0), &[], &.None, u32(STRING), 0)
+                b.set(l, first, 0)
+                # A second store, and an address, that may write it.
+                if case == 3:
+                    b.set(l, b.const_str("other"), 0)
+                if case == 4:
+                    at := b.place(&Place { root: .Local(l), proj: [] })
+                    r := b.emit(REF, at, REF_MUT, 9001, 0)
+                    calls(b, r)
+                calls(b, text(b, l))
+            )
+            assert_equal(run(&mut b), case == 0)
+            assert_equal(taken(&b).last(), .Some(case == 0))

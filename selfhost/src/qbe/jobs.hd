@@ -23,7 +23,7 @@
 ##
 ## Cost: one pass over the functions of a job, and one over the program for each
 ## thread that compiles, which has a copy of it.
-use std.testing.assert_equal
+use std.testing.{assert, assert_equal}
 use pkg.qbe.code.function
 use pkg.qbe.func.{Env, Func, new_func}
 use pkg.qbe.glue.glue
@@ -214,3 +214,66 @@ tests:
             ],
         )
         assert_equal(answer, .Err("no translation of the instruction 0xd0"))
+
+    # Total bodies written (each emitted function plus its inlined sites) in a
+    # `jobs::Open::answer` reply.
+    fn bodies_written(answer: &List[u8]) -> usize:
+        let mut r = bytes_of(answer.clone())
+        let total: usize = 0
+        while r.at < r.bytes.len():
+            # Header: WORDS, OPERATIONS, kind|flags, length (in words from kind).
+            _ := r.fixed(4)
+            _ := r.fixed(4)
+            _ := r.fixed(4)
+            length := usize(r.fixed(4))
+            r.at += (length - 2) * 4
+            # Trailer: body, places, symbols, sites, symbols..., 4*sites...
+            _ := r.fixed(4)
+            _ := r.fixed(4)
+            symbols := usize(r.fixed(4))
+            sites := usize(r.fixed(4))
+            r.at += (symbols + 4 * sites) * 4
+            total += 1 + sites
+        total
+
+    # Translates a chain of `n` void functions where `fn k` calls `fn (k + 1)`
+    # twice and `fn (n - 1)` is empty. Returns `(bodies_in_fn0, bodies_in_all)`.
+    fn double_chain_bodies(n: usize) -> (usize, usize):
+        let mut leaf = Code {}
+        _ := leaf.block()
+        _ := leaf.add(.Return, .None, &[])
+        let mut twice = Code {}
+        _ := twice.block()
+        _ := twice.add(.Call, .None, &[], imm=0)
+        _ := twice.add(.Call, .None, &[], imm=0)
+        _ := twice.add(.Return, .None, &[])
+        let mut of = making()
+        of.row(SIGNATURES, &[0, 0, 0, 0])
+        leaf_code := closed(&leaf, 0)
+        twice_code := closed(&twice, 0)
+        let place: u32 = 0
+        for k in 0..n:
+            of.row(FUNCTIONS, &[0])
+            if k + 1 < n:
+                at := of.bytes(CODE, &twice_code, 0, twice_code.len())
+                of.row(CODES, &[at, u32(twice_code.len()), place, 1])
+                of.row(REFERS, &[FUNCTION, u32(k + 1), 0])
+            else:
+                at := of.bytes(CODE, &leaf_code, 0, leaf_code.len())
+                of.row(CODES, &[at, u32(leaf_code.len()), place, 0])
+            place += 100
+        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        job.extend(of.done())
+        let mut opened = open(job)
+        first := opened.answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0]).unwrap()
+        all := opened.answer([0x66, 0, 0, 0, 0, u8(n), 0, 0, 0]).unwrap()
+        (bodies_written(&first), bodies_written(&all))
+
+    it("bounds bodies written in a chain of double callers of an empty function"):
+        let (top8, all8) = double_chain_bodies(8)
+        let (top16, all16) = double_chain_bodies(16)
+        # Folded calls still cost at least 1, so fn 0 stays constant rather
+        # than expanding 2^n, and total bodies across all functions grow linearly.
+        assert_equal(top8, top16)
+        assert(top8 <= 6)
+        assert_equal(all16 - all8, 8 * top8)

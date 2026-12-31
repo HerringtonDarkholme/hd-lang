@@ -60,30 +60,27 @@ fn or_default(o: string?) -> string:
     o.unwrap_or("none")
 > app/main/or_default
 >   local $0 o: string? [param read]
->   local $2 fallback: string [read]
 >   local $3 value: string [read assigned]
->   %0 = Store [$2] "none" : ()
+>   %0 = Block - : ()
 >   %1 = Read borrow [$0] : string?
 >   %2 = Read copy [$3] : string
 >   %3 = Retain %2 Value #0 : ()
 >   %4 = Block %2 : string
->   %5 = Read move [$2] : string
->   %6 = Intrinsic Empty [] : ()
->   %7 = Block %5 : string
->   %8 = Read borrow [%1 as #1 .0] : string
->   %9 = Store [$3] %8 : ()
->   %11 = Block - : never
->   %14 = SwitchTag %1 [#1 %11 %13] : never
->   %15 = Block - : never
->   %16 = Match %1 [%15 %4 %7] : string
->   %17 = Break L0 %16 : never
->   %18 = Block - : string
->   %19 = Scope %18 [] : string
->   %20 = Drop [$2] : ()
->   %21 = Intrinsic ParamOwned [0:i32] : bool
->   %22 = Drop [$0] : ()
->   %23 = Block - : ()
->   %24 = If %21 [%23 -] : ()
->   %25 = Release %26 Exit local $0 #2 : ()
->   %26 = Block %19 : string
+>   %5 = Block - : ()
+>   %6 = Block "none" : string
+>   %7 = Read borrow [%1 as #1 .0] : string
+>   %8 = Store [$3] %7 : ()
+>   %10 = Block - : never
+>   %13 = SwitchTag %1 [#1 %10 %12] : never
+>   %14 = Block - : never
+>   %15 = Match %1 [%14 %4 %6] : string
+>   %16 = Break L0 %15 : never
+>   %17 = Block - : string
+>   %18 = Scope %17 [] : string
+>   %19 = Intrinsic ParamOwned [0:i32] : bool
+>   %20 = Drop [$0] : ()
+>   %21 = Block - : ()
+>   %22 = If %19 [%21 -] : ()
+>   %23 = Release %24 Exit local $0 #2 : ()
+>   %24 = Block %18 : string
 >   summary kept [] borrows [$0]

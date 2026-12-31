@@ -86,7 +86,9 @@ a value in memory, which the caller keeps unchanged, and the last parameter for
 a result there. So either form calls the other.
 
 **The frame** is QBE's where only the function's own accesses name its bytes, and
-the program's stack, with its check, where a reference does.
+the program's stack, with its check, where a reference does. QBE decides again
+after the inlining, when a reference that a small callee took goes only to loads
+and stores (`vendor/qbe/slots.c`).
 
 ## A Function That Waits
 
