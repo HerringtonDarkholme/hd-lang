@@ -21,7 +21,8 @@ in each crate's `Cargo.toml`.
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_host/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_host` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_host/DESIGN.md) |
-| `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
+| `hd_qbe` | The vendored QBE as a C library, which `hd_engine` makes machine code with. A crate of its own, so that only an edit of QBE compiles it again | [Native Engine](#native-engine) |
+| `hd_engine` | hd's own engine for Wasm modules: machine code by QBE, and the runtime that runs it | [Native Engine](#native-engine) |
 | `hd_driver` | The host of a run, whose steps `selfhost/src/driver` decides: the sources, the bytes and the store (`host`) and the threads (`sched`); and what tests and tools read of a typed body (`tir`) and of the module (`wasm`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
@@ -63,7 +64,7 @@ Developer and test builds default to Node, also optimized builds with only the
 feature `native` and debug builds with all features. The cargo feature `native`
 of `hd_command` adds the engine (`--engine native`, `HD_ENGINE=native`). It is
 off by default, since a build of it compiles QBE and the compiler's stages.
-`hd_engine`, `hd_host` and `hd_stages_native` are outside the
+`hd_qbe`, `hd_engine`, `hd_host` and `hd_stages_native` are outside the
 workspace's `default-members`, so plain `cargo build`, `cargo test` and
 `cargo clippy` never compile them.
 
@@ -113,7 +114,7 @@ HD_CONFORMANCE_ENGINE=native cargo test --features native -p hd_driver --test co
 QBE ([`vendor/qbe`](../vendor/qbe/README.md)) makes the machine code. The
 engine runs on x86-64 Linux and Windows, on a CPU with SSE4.2, `popcnt`,
 `lzcnt` and `tzcnt`, and on arm64 macOS and Linux
-(`hd_engine/build.rs`). A build for another system stops with an error that
+(`hd_qbe/build.rs`). A build for another system stops with an error that
 says so; `hd` without the feature runs there on Node. The build compiles QBE,
 so it needs a C compiler.
 

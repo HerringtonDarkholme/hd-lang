@@ -117,6 +117,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex",
 ]
 
@@ -561,9 +563,9 @@ dependencies = [
 name = "hd_engine"
 version = "0.0.16"
 dependencies = [
- "cc",
  "fxprof-processed-profile",
  "hd_base",
+ "hd_qbe",
  "hd_testkit",
  "libc",
  "rayon",
@@ -668,6 +670,13 @@ dependencies = [
  "hd_base",
  "hd_testkit",
  "serde",
+]
+
+[[package]]
+name = "hd_qbe"
+version = "0.0.16"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -874,6 +883,16 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "jobserver"
+version = "0.1.36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
+]
 
 [[package]]
 name = "js-sys"

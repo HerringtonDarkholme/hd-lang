@@ -1,8 +1,8 @@
 [workspace]
-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_host", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_stages_native", "crates/hd_command", "crates/hd-lang"]
+members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_host", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_qbe", "crates/hd_engine", "crates/hd_stages_native", "crates/hd_command", "crates/hd-lang"]
 # hd's own engine compiles QBE and needs the stage that makes QBE's input, so
-# plain `cargo build`, `cargo test` and `cargo clippy` leave `hd_engine`,
-# `hd_host` and `hd_stages_native` out. `--workspace` or
+# plain `cargo build`, `cargo test` and `cargo clippy` leave `hd_qbe`,
+# `hd_engine`, `hd_host` and `hd_stages_native` out. `--workspace` or
 # `--features native` brings them in (see crates/README.md, "Native Engine").
 # `hd-lang`, the crate `cargo install hd-lang` builds, turns the engine on, so
 # it is left out too (crates/README.md, "Publishing").
@@ -30,6 +30,7 @@ hd_base = { path = "crates/hd_base", version = "=0.0.16" }
 hd_project = { path = "crates/hd_project", version = "=0.0.16" }
 hd_host_abi = { path = "crates/hd_host_abi", version = "=0.0.16" }
 hd_run = { path = "crates/hd_run", version = "=0.0.16" }
+hd_qbe = { path = "crates/hd_qbe", version = "=0.0.16" }
 hd_engine = { path = "crates/hd_engine", version = "=0.0.16" }
 hd_host = { path = "crates/hd_host", version = "=0.0.16" }
 hd_cache = { path = "crates/hd_cache", version = "=0.0.16" }

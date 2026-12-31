@@ -5,13 +5,14 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `tools/src/publish_crates.hd` stages `qbe/` and `qbe.files` into the package.
-include = ["/src/**", "/build.rs", "/qbe/**", "/qbe.files"]
+# `tools/src/publish_crates.hd` stages `qbe.files` into the package.
+include = ["/src/**", "/build.rs", "/qbe.files"]
 description = "hd's own engine for WebAssembly: a module to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dependencies]
 fxprof-processed-profile = "0.8.1"
 hd_base = { workspace = true }
+hd_qbe = { workspace = true }
 rayon = "1"
 serde_json = "1"
 sha2 = { version = "0.10", default-features = false }
@@ -33,9 +34,6 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }
-
-[build-dependencies]
-cc = "1"
 
 [dev-dependencies]
 # The pinned Node.

@@ -138,6 +138,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
     for path in [
         "vendor/qbe/util.c",
         "crates/hd_native/src/fault.rs",
+        "crates/hd_qbe/build.rs",
         "crates/hd_engine/src/os.rs",
     ]:
         assert_equal(change!(script, root, path).run, "true", reason=path)

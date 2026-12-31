@@ -182,6 +182,7 @@ impl Engine {
         // The code depends on the sources of the engine and of QBE, the host
         // target, and the page alignment baked into serialized images.
         env!("HD_ENGINE_SOURCES").hash(&mut hash);
+        hd_qbe::SOURCES.hash(&mut hash);
         std::env::consts::ARCH.hash(&mut hash);
         std::env::consts::OS.hash(&mut hash);
         crate::os::page_size().hash(&mut hash);

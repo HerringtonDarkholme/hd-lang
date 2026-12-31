@@ -2,38 +2,12 @@
 //! (`vendor/qbe/qbe.h`).
 #![allow(unsafe_code)]
 
-use std::ffi::{CStr, c_char, c_int};
+use std::ffi::CStr;
+
+pub use hd_qbe::Loc;
+use hd_qbe::{Obj, qbe_compile_words, qbe_done, qbe_error};
 
 use crate::{Error, Result};
-
-#[repr(C)]
-struct Sym {
-    name: *const c_char,
-    id: u32,
-    section: u32,
-    global: u32,
-    frame: u32,
-    offset: u64,
-    size: u64,
-}
-
-#[repr(C)]
-struct Rel {
-    offset: u64,
-    add: i64,
-    sym: u32,
-    section: u16,
-    kind: u16,
-}
-
-/// Code from an offset on, and the location in the Wasm that it is of, with
-/// [`FRAMED`].
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct Loc {
-    pub offset: u32,
-    pub wasm: u32,
-}
 
 /// A bit of [`Loc::wasm`], for code of a function that has made its frame.
 pub const FRAMED: u32 = 0x8000_0000;
@@ -76,38 +50,11 @@ impl Site {
     }
 }
 
-const SECTIONS: usize = 6;
 pub const UNDEFINED: u32 = 0;
 pub const TEXT: u32 = 1;
 pub const RODATA: u32 = 2;
 /// Code that seldom runs: blocks that end in a trap, or that never ran.
 pub const COLD: u32 = 5;
-
-#[repr(C)]
-struct Obj {
-    section: [*const u8; SECTIONS],
-    size: [u64; SECTIONS],
-    align: [u32; SECTIONS],
-    sym: *const Sym,
-    rel: *const Rel,
-    loc: *const Loc,
-    syms: usize,
-    rels: usize,
-    locs: usize,
-    cold_loc: *const Loc,
-    cold_locs: usize,
-}
-
-unsafe extern "C" {
-    fn qbe_compile_words(
-        target: *const c_char,
-        il: *const u32,
-        count: usize,
-        obj: *mut Obj,
-    ) -> c_int;
-    fn qbe_error() -> *const c_char;
-    fn qbe_done();
-}
 
 /// A symbol's number, and its place. One that is not global is a constant, or
 /// in [`COLD`] the part there of the function with this number.
@@ -240,6 +187,8 @@ unsafe fn slice<'a, T>(first: *const T, length: usize) -> &'a [T] {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::{c_char, c_int};
+
     use super::*;
 
     /// Compiles the full `qbe.files` compiler stage through QBE for every

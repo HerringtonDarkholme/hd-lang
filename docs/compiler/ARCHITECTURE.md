@@ -92,6 +92,8 @@ Services, driver and runtime:
 - `hd_run`: the engine-neutral embedding API, the poll and wake driver, the
   test runner core, the live-execution journal, and what a host and the
   engine of a durable run say to each other.
+- `hd_qbe`: the vendored QBE as a C library, which `hd_engine` makes machine
+  code with. Only an edit of QBE compiles it.
 - `hd_host`: the host of hd's own engine and its providers; outside the
   default members. [DESIGN.md](../../crates/hd_host/DESIGN.md)
 - `hd_stages_native`: the runner of `hd_stages`' programs on it, in

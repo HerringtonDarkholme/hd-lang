@@ -1,0 +1,17 @@
+[package]
+name = "hd_qbe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+# `tools/src/publish_crates.hd` stages `qbe/` into the package.
+include = ["/src/**", "/build.rs", "/qbe/**"]
+links = "hd_qbe"
+description = "The QBE that hd's engine makes machine code with, as a C library (hd compiler internals, no stable API; install `hd-lang`)"
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }
+
+[lints]
+workspace = true
