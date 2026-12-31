@@ -658,8 +658,7 @@ colorweb(Color *cs, int w, bits cls)
 				bits sf = first ? segfree(cs, &seg[s], cls, 0) : (seg[s].free & cls);
 				seg[s].free = sf;
 				if (sf) {
-					/* more than none where no run goes */
-					float lp = rpo[seg[s].blk]->freq + 1e-9f;
+					float lp = (float)rpo[seg[s].blk]->loop;
 					for (a=sf; a; a&=a-1)
 						cov[bs_firstbit(a)] += lp;
 					left = 1;
