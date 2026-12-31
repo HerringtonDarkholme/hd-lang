@@ -137,7 +137,7 @@ its providers and driver (`host/core.ts`) are written by hand.
 `Link` emits each instance from its owned body. The driver instantiates
 the instance from its item's checked body, runs the structure folds and
 the inliner at its type arguments, then the ownership passes, on that
-copy (`hd_driver/src/own.rs`; docs/compiler/tiering.md §2.2). Facts that
+copy (`selfhost/src/program/coordinator.hd`; docs/compiler/tiering.md §2.2). Facts that
 need later instructions (last uses, which values are live across a loop
 or a suspension point, where counts go) are decided over that body
 before emission. `selfhost/src/emit` then writes Wasm in one walk over it.

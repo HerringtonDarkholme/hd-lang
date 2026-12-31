@@ -14,13 +14,14 @@
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.mono.keys.{Canons, canons}
-use pkg.program.red_green.path_hashes_at
+use pkg.program.red_green.read_path_hashes
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool}
 use pkg.types.wire.{
     Deep,
     Reader,
     Writer,
+    cursor_of,
     learn_rows,
     read_sharing,
     reader,
@@ -134,7 +135,8 @@ impl Instances:
             if !seen.insert(id):
                 continue
             row := self.row(id, def, args)?
-            out.extend(path_hashes_at(&row.args, 0)?)
+            let mut c = cursor_of(&row.args)
+            out.extend(read_path_hashes(&row.args, &mut c)?)
         .Some(out)
 
     ## Whether the arguments of `node` have a wire form, so that it can be named.

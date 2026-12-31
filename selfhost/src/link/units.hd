@@ -12,11 +12,10 @@ use std.collections.Set
 use std.mem.replace
 use pkg.emit.codec.{Coded, In, new_in, new_out}
 use pkg.emit.unit.{ShimRequest, Unit, next_unit}
-use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.link.batch.{SHIM, batches}
 use pkg.link.host.{EMIT, GET, Host, KEEP, MADE, PUT, REQUEST}
 use pkg.link.keys.{BodyFacts, Keys}
-use pkg.hash.stable.hash_order
 use pkg.program.asker.Asker
 use pkg.program.red_green.{R_BODY, Verifier, prefetch, verifier}
 use pkg.types.intern.{NONE, Paths}

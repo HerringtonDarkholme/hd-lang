@@ -15,7 +15,7 @@ use std.mem.replace
 use std.ops.Fn
 use std.simd.Simd
 use pkg.hash.le.{u32_at, u64_at}
-use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.types.bytes_out.{byte_slice, bytes_out}
 use pkg.types.ids.Ids
 use pkg.types.intern.{KINDS, NONE, Paths}
@@ -44,127 +44,216 @@ use pkg.types.pool.{
 }
 use pkg.types.room.make_room
 
-## Reads little-endian fields and never panics (`hd_base::wire::Reader`): a
-## read past the end yields zeros and marks the reader bad, which the
-## caller checks once.
-pub struct Reader:
-    bytes: List[u8]
-    pos: usize
-    bad: bool
+## Zero-copy little-endian cursor over a borrowed `&List[u8]` slice `[pos..end)`.
+## Never panics: a read past `end` yields zeros and marks the cursor bad, which
+## the caller checks once. [`Reader`] owns a byte buffer and delegates every
+## read to `Cursor`.
+pub struct Cursor:
+    pub pos: usize
+    pub end: usize
+    pub bad: bool = false
 
-pub fn reader(bytes: List[u8]) -> Reader:
-    Reader { bytes, pos: 0, bad: false }
+pub fn cursor(from: usize, end: usize) -> Cursor:
+    Cursor { pos: from, end }
 
-impl Reader:
-    # The start of the next `n` bytes, moved past; past the end, marks the
-    # reader bad and gives `.None`.
+pub fn cursor_of(bytes: &List[u8]) -> Cursor:
+    Cursor { pos: 0, end: bytes.len() }
+
+impl Cursor:
     fn take(&mut self, n: usize) -> usize?:
-        if n > self.bytes.len() - self.pos:
+        if n > self.end - self.pos:
             self.bad = true
-            self.pos = self.bytes.len()
+            self.pos = self.end
             return .None
         at := self.pos
         self.pos += n
         .Some(at)
 
-    ## Moves past `n` bytes unread.
     pub fn skip(&mut self, n: usize) -> void:
         _ := self.take(n)
 
-    ## Moves to byte `at`, as good as new; past the end, the next read
-    ## marks the reader bad.
     pub fn seek(&mut self, at: usize) -> void:
-        self.pos = if at < self.bytes.len(): at else: self.bytes.len()
+        self.pos = if at < self.end: at else: self.end
         self.bad = false
 
-    pub fn u8(&mut self) -> u8:
+    pub fn u8(&mut self, b: &List[u8]) -> u8:
         match self.take(1):
-            .Some(at) => self.bytes[at]
+            .Some(at) => b[at]
             .None => 0
 
-    pub fn u32(&mut self) -> u32:
+    pub fn u32(&mut self, b: &List[u8]) -> u32:
         match self.take(4):
-            .Some(at) => u32_at(&self.bytes, at)
+            .Some(at) => u32_at(b, at)
             .None => 0
 
-    pub fn u64(&mut self) -> u64:
+    pub fn u64(&mut self, b: &List[u8]) -> u64:
         match self.take(8):
-            .Some(at) => u64_at(&self.bytes, at)
+            .Some(at) => u64_at(b, at)
             .None => 0
 
-    ## A number that [`Writer.small`] wrote.
-    pub fn small(&mut self) -> u64:
+    pub fn small(&mut self, b: &List[u8]) -> u64:
         let at = self.pos
-        if at >= self.bytes.len():
+        if at >= self.end:
             self.bad = true
             return 0
-        first := self.bytes[at]
+        first := b[at]
         if first < 0x80:
             self.pos = at + 1
             return u64(first)
         let v: u64 = 0
         let shift: u32 = 0
-        while at < self.bytes.len() && shift < 64:
-            b := self.bytes[at]
+        while at < self.end && shift < 64:
+            byte := b[at]
             at += 1
-            v |= u64(b & 0x7F) << shift
-            if b < 0x80:
+            v |= u64(byte & 0x7F) << shift
+            if byte < 0x80:
                 self.pos = at
                 return v
             shift += 7
         self.bad = true
-        self.pos = self.bytes.len()
+        self.pos = self.end
         0
 
-    pub fn hash(&mut self) -> Hash128:
-        lo := self.u64()
-        hi := self.u64()
+    pub fn hash(&mut self, b: &List[u8]) -> Hash128:
+        lo := self.u64(b)
+        hi := self.u64(b)
         Hash128 { lo, hi }
 
-    ## A length, then that many bytes, copied out.
-    pub fn blob(&mut self) -> List[u8]:
-        n := usize(self.u32())
-        self.raw(n)
-
-    ## The next `n` bytes, copied out sixteen at a time: the published std's
-    ## `List.slice` copies each element on its own.
-    pub fn raw(&mut self, n: usize) -> List[u8]:
+    pub fn raw(&mut self, b: &List[u8], n: usize) -> List[u8]:
         let .Some(at) = self.take(n) else:
             return []
-        byte_slice(&self.bytes, at, at + n)
+        byte_slice(b, at, at + n)
 
-    ## The next `n` words, each four bytes ([`Writer.words`]).
-    pub fn words(&mut self, n: usize) -> List[u32]:
+    pub fn blob_span(&mut self, b: &List[u8]) -> (usize, usize):
+        n := usize(self.u32(b))
+        match self.take(n):
+            .Some(at) => (at, n)
+            .None => (0, 0)
+
+    pub fn blob(&mut self, b: &List[u8]) -> List[u8]:
+        let (at, n) = self.blob_span(b)
+        if n == 0: [] else: byte_slice(b, at, at + n)
+
+    pub fn words(&mut self, b: &List[u8], n: usize) -> List[u32]:
         if n > self.left() / 4:
             self.bad = true
             return []
         let mut out: List[u32] = List::filled(n, 0)
         let k: usize = 0
         while n - k >= 4:
-            Simd::[u8, 16]::load(&self.bytes, self.pos + 4 * k)
-                .bitcast::[u32, 4]()
-                .store(&mut out, k)
+            Simd::[u8, 16]::load(b, self.pos + 4 * k).bitcast::[u32, 4]().store(&mut out, k)
             k += 4
         self.pos += 4 * k
         while k < n:
-            out[k] = self.u32()
+            out[k] = self.u32(b)
             k += 1
         out
+
+    pub fn skip_blob(&mut self, b: &List[u8]) -> void:
+        n := usize(self.u32(b))
+        self.skip(n)
+
+    pub fn str(&mut self, b: &List[u8]) -> string:
+        match string::from_utf8(self.blob(b)):
+            .Ok(text) => text
+            .Err(_) =>
+                self.bad = true
+                ""
+
+    pub fn text(&mut self, b: &List[u8]) -> (usize, usize):
+        n := usize(self.u32(b))
+        match self.take(n):
+            .Some(at) => (at, at + n)
+            .None => (0, 0)
+
+    pub fn str_eq(&mut self, b: &List[u8], expected: &List[u8]) -> bool:
+        let (from, to) = self.text(b)
+        !self.bad && bytes_eq(b, from, to, expected)
+
+    pub fn count(&mut self, b: &List[u8]) -> usize:
+        n := usize(self.u32(b))
+        if n > self.end - self.pos:
+            self.bad = true
+            return 0
+        n
+
+    pub fn ok(&self) -> bool:
+        !self.bad
+
+    pub fn at_end(&self) -> bool:
+        self.pos >= self.end
+
+    pub fn left(&self) -> usize:
+        self.end - self.pos
+
+    pub fn rest(&mut self, b: &List[u8]) -> List[u8]:
+        from := self.pos
+        self.pos = self.end
+        byte_slice(b, from, self.pos)
+
+    pub fn pos(&self) -> usize:
+        self.pos
+
+## Reads little-endian fields and never panics (`hd_base::wire::Reader`): owns
+## `bytes` and delegates every read to [`Cursor`].
+pub struct Reader:
+    bytes: List[u8]
+    cur: Cursor
+
+pub fn reader(bytes: List[u8]) -> Reader:
+    end := bytes.len()
+    Reader { bytes, cur: Cursor { pos: 0, end } }
+
+impl Reader:
+    ## Moves past `n` bytes unread.
+    pub fn skip(&mut self, n: usize) -> void:
+        self.cur.skip(n)
+
+    ## Moves to byte `at`, as good as new; past the end, the next read
+    ## marks the reader bad.
+    pub fn seek(&mut self, at: usize) -> void:
+        self.cur.seek(at)
+
+    pub fn u8(&mut self) -> u8:
+        self.cur.u8(&self.bytes)
+
+    pub fn u32(&mut self) -> u32:
+        self.cur.u32(&self.bytes)
+
+    pub fn u64(&mut self) -> u64:
+        self.cur.u64(&self.bytes)
+
+    ## A number that [`Writer.small`] wrote.
+    pub fn small(&mut self) -> u64:
+        self.cur.small(&self.bytes)
+
+    pub fn hash(&mut self) -> Hash128:
+        self.cur.hash(&self.bytes)
+
+    ## A length, then that many bytes, copied out.
+    pub fn blob(&mut self) -> List[u8]:
+        self.cur.blob(&self.bytes)
+
+    ## The next `n` bytes, copied out sixteen at a time: the published std's
+    ## `List.slice` copies each element on its own.
+    pub fn raw(&mut self, n: usize) -> List[u8]:
+        self.cur.raw(&self.bytes, n)
+
+    ## The next `n` words, each four bytes ([`Writer.words`]).
+    pub fn words(&mut self, n: usize) -> List[u32]:
+        self.cur.words(&self.bytes, n)
 
     ## The bytes that all reads are from and where the next `n` start, moved
     ## past, for a caller that only looks at them; `.None` past the end, as
     ## for any read. cost: nothing is copied.
     pub fn lend(&mut self, n: usize) -> (&List[u8], usize)?:
-        at := self.take(n)?
+        at := self.cur.take(n)?
         .Some((&self.bytes, at))
 
     ## A length-prefixed blob's `(offset, len)` inside the backing bytes,
     ## moved past without copying.
     pub fn blob_span(&mut self) -> (usize, usize):
-        n := usize(self.u32())
-        match self.take(n):
-            .Some(at) => (at, n)
-            .None => (0, 0)
+        self.cur.blob_span(&self.bytes)
 
     ## The backing byte buffer of this reader, for zero-copy span inspection.
     pub fn bytes_ref(&self) -> &List[u8]:
@@ -172,26 +261,21 @@ impl Reader:
 
     ## Gives the bytes away, for a reader that keeps places in them.
     pub fn give(&mut self) -> List[u8]:
+        self.cur = Cursor { pos: 0, end: 0 }
         replace(&mut self.bytes, [])
 
     ## Moves past a blob unread.
     pub fn skip_blob(&mut self) -> void:
-        n := usize(self.u32())
-        self.skip(n)
+        self.cur.skip_blob(&self.bytes)
 
     ## A blob that must be UTF-8; else the reader is bad and the text empty.
     pub fn str(&mut self) -> string:
-        match string::from_utf8(self.blob()):
-            .Ok(text) => text
-            .Err(_) =>
-                self.bad = true
-                ""
+        self.cur.str(&self.bytes)
 
     ## Whether the next length-prefixed string equals `expected`, without
     ## allocating a string; moves past the string either way.
     pub fn str_eq(&mut self, expected: &List[u8]) -> bool:
-        let (from, to) = self.text()
-        !self.bad && bytes_eq(&self.bytes, from, to, expected)
+        self.cur.str_eq(&self.bytes, expected)
 
     ## A copy of bytes `from..to` of the underlying buffer.
     pub fn slice_of(&self, from: usize, to: usize) -> List[u8]:
@@ -203,39 +287,30 @@ impl Reader:
 
     # Where the bytes of a text lie that [`Reader.str`] would read, unchecked.
     fn text(&mut self) -> (usize, usize):
-        n := usize(self.u32())
-        match self.take(n):
-            .Some(at) => (at, at + n)
-            .None => (0, 0)
+        self.cur.text(&self.bytes)
 
     ## A list length, capped by the bytes left, so a corrupt length cannot
     ## make the caller allocate without bound.
     pub fn count(&mut self) -> usize:
-        n := usize(self.u32())
-        if n > self.bytes.len() - self.pos:
-            self.bad = true
-            return 0
-        n
+        self.cur.count(&self.bytes)
 
     pub fn ok(&self) -> bool:
-        !self.bad
+        self.cur.ok()
 
     pub fn at_end(&self) -> bool:
-        self.pos == self.bytes.len()
+        self.cur.at_end()
 
     ## How many bytes are left.
     pub fn left(&self) -> usize:
-        self.bytes.len() - self.pos
+        self.cur.left()
 
     ## All that is left, unread.
     pub fn rest(&mut self) -> List[u8]:
-        from := self.pos
-        self.pos = self.bytes.len()
-        self.bytes.slice(from, self.pos)
+        self.cur.rest(&self.bytes)
 
     ## How many bytes have been read: where the next field starts.
     pub fn pos(&self) -> usize:
-        self.pos
+        self.cur.pos()
 
 ## Appends little-endian fields (`hd_base::wire::Writer`).
 pub struct Writer:
@@ -594,23 +669,28 @@ fn take_deep(deep: *mut Deep, hash: Hash128, pool: &mut Pool, paths: &mut Paths)
                 shared.rows[u] = DeepRow { hash: next, paths: t.paths }
     shared.at.get(&hash).copied()
 
+## The hashes that the tables at `(b, c)` name types by (`TAG_HASHED`); `.None`
+## when they are cut short.
+pub fn deep_hashes_named(b: &List[u8], c: &mut Cursor) -> List[Hash128]?:
+    for _ in 0..c.count(b):
+        c.skip(5)
+        _ := c.text(b)
+    for _ in 0..c.count(b):
+        _ := c.text(b)
+    let mut out: List[Hash128] = []
+    for _ in 0..c.count(b):
+        tag := c.u8(b)
+        n := c.count(b)
+        if tag == TAG_HASHED && n == 4:
+            out.push(c.hash(b))
+        else:
+            c.skip(4 * n)
+    if c.ok(): .Some(out) else: .None
+
 # The hashes that the tables which `r` starts at name types by; `.None` when
 # they are cut short.
 fn hashes_named(r: &mut Reader) -> List[Hash128]?:
-    for _ in 0..r.count():
-        r.skip(5)
-        _ := r.text()
-    for _ in 0..r.count():
-        _ := r.text()
-    let mut out: List[Hash128] = []
-    for _ in 0..r.count():
-        tag := r.u8()
-        n := r.count()
-        if tag == TAG_HASHED && n == 4:
-            out.push(r.hash())
-        else:
-            r.skip(4 * n)
-    if r.ok(): .Some(out) else: .None
+    deep_hashes_named(&r.bytes, &mut r.cur)
 
 ## Which stored names can be read. The store drops entries one by one, so what
 ## names a deep type may outlive the type's row, and is then as good as lost.
@@ -961,6 +1041,26 @@ impl TableWriter:
     ## Whether the tables name a deep type by its hash.
     pub fn names_deep(&self) -> bool:
         self.deep.is_some() && self.ty_rows.any(fn(r): r.tag == TAG_HASHED)
+
+    ## Distinct content hashes of every deep type (`TAG_HASHED`) named by these
+    ## tables, in sorted order (empty when no deep type was cut).
+    pub fn deep_roots(&self) -> List[Hash128]:
+        if self.deep.is_none():
+            return []
+        let mut out: List[Hash128] = []
+        for r in &self.ty_rows:
+            if r.tag == TAG_HASHED && r.end - r.start == 4:
+                out.push(
+                    Hash128 {
+                        lo: u64(self.ty_words[r.start]) | (u64(self.ty_words[r.start + 1]) << 32),
+                        hi: u64(self.ty_words[r.start + 2])
+                        | (u64(self.ty_words[r.start + 3]) << 32),
+                    },
+                )
+        if out.len() > 1:
+            out.sort_by(hash_order)
+            out.dedup()
+        out
 
     ## Names the deep types that the tables hold by hash, whose rows `deep` is
     ## given.
@@ -1437,16 +1537,16 @@ impl RowNames for Tables:
 pub fn row_places(r: &mut Reader) -> (List[u32], List[u32], List[u32]):
     let mut paths: List[u32] = []
     for _ in 0..r.count():
-        paths.push(u32(r.pos))
+        paths.push(u32(r.cur.pos))
         r.skip(5)
         r.skip_blob()
     let mut syms: List[u32] = []
     for _ in 0..r.count():
-        syms.push(u32(r.pos))
+        syms.push(u32(r.cur.pos))
         r.skip_blob()
     let mut tys: List[u32] = []
     for _ in 0..r.count():
-        tys.push(u32(r.pos))
+        tys.push(u32(r.cur.pos))
         r.skip(1)
         words := r.count()
         r.skip(4 * words)
@@ -1502,9 +1602,9 @@ fn bytes_eq(buf: &List[u8], from: usize, to: usize, expected: &List[u8]) -> bool
 
 # Moves `r` to row `row`, whose place is word `row` from `column` on.
 fn to_row(r: &mut Reader, base: usize, column: usize, row: u32) -> void:
-    r.pos = min(column + 4 * usize(row), r.bytes.len())
+    r.cur.pos = min(column + 4 * usize(row), r.cur.end)
     at := base + usize(r.u32())
-    r.pos = min(at, r.bytes.len())
+    r.cur.pos = min(at, r.cur.end)
 
 impl LazyTables:
     ## Whether symbol row `row` has UTF-8 bytes equal to `expected`, without
@@ -1512,13 +1612,13 @@ impl LazyTables:
     pub fn sym_eq(&self, r: &mut Reader, row: u32, expected: &List[u8]) -> bool:
         if usize(row) >= self.made.syms.len():
             return false
-        let (pos, bad) = (r.pos, r.bad)
-        r.bad = false
+        let (pos, bad) = (r.cur.pos, r.cur.bad)
+        r.cur.bad = false
         to_row(r, self.base, self.sym_at, row)
         let (from, to) = r.text()
-        matched := !r.bad && bytes_eq(&r.bytes, from, to, expected)
-        r.pos = pos
-        r.bad = bad
+        matched := !r.cur.bad && bytes_eq(&r.bytes, from, to, expected)
+        r.cur.pos = pos
+        r.cur.bad = bad
         matched
 
     ## The UTF-8 text of symbol row `row`, without interning it into `Paths`.
@@ -1526,13 +1626,13 @@ impl LazyTables:
     pub fn sym_text(&self, r: &mut Reader, row: u32) -> string?:
         if usize(row) >= self.made.syms.len():
             return .None
-        let (pos, bad) = (r.pos, r.bad)
-        r.bad = false
+        let (pos, bad) = (r.cur.pos, r.cur.bad)
+        r.cur.bad = false
         to_row(r, self.base, self.sym_at, row)
         text := r.str()
-        ok := !r.bad
-        r.pos = pos
-        r.bad = bad
+        ok := !r.cur.bad
+        r.cur.pos = pos
+        r.cur.bad = bad
         if ok: .Some(text) else: .None
 
     ## The definition of path row `row`, made in `paths` on demand. `r` stays
@@ -1541,11 +1641,11 @@ impl LazyTables:
         known := self.made.paths.get(usize(row))?
         if known != NONE:
             return .Some(known)
-        let (pos, bad) = (r.pos, r.bad)
-        r.bad = false
+        let (pos, bad) = (r.cur.pos, r.cur.bad)
+        r.cur.bad = false
         made := self.path(r, paths, row)
-        r.pos = pos
-        r.bad = bad
+        r.cur.pos = pos
+        r.cur.bad = bad
         made
 
     ## The symbol of symbol row `row`, made in `paths` on demand. `r` stays
@@ -1554,11 +1654,11 @@ impl LazyTables:
         known := self.made.syms.get(usize(row))?
         if known != NONE:
             return .Some(known)
-        let (pos, bad) = (r.pos, r.bad)
-        r.bad = false
+        let (pos, bad) = (r.cur.pos, r.cur.bad)
+        r.cur.bad = false
         made := self.symbol(r, paths, row)
-        r.pos = pos
-        r.bad = bad
+        r.cur.pos = pos
+        r.cur.bad = bad
         made
 
     ## The type, list or row of type row `row`, made in `pool`/`paths` on
@@ -1567,11 +1667,11 @@ impl LazyTables:
         known := self.made.rows.get(usize(row))?
         if known != NONE:
             return .Some(known)
-        let (pos, bad) = (r.pos, r.bad)
-        r.bad = false
+        let (pos, bad) = (r.cur.pos, r.cur.bad)
+        r.cur.bad = false
         made := self.row(r, pool, paths, row)
-        r.pos = pos
-        r.bad = bad
+        r.cur.pos = pos
+        r.cur.bad = bad
         made
 
     fn path(&mut self, r: &mut Reader, paths: &mut Paths, row: u32) -> u32?:
@@ -1594,7 +1694,7 @@ impl LazyTables:
             above := r.u32()
             kind := r.u8()
             let (from, to) = r.text()
-            if r.bad || kind >= KINDS:
+            if r.cur.bad || kind >= KINDS:
                 return .None
             parent := if above == NONE: NONE else: self.made.paths[usize(above)]
             seg := paths.symbols.intern_bytes(&r.bytes, from, to)?
@@ -1608,7 +1708,7 @@ impl LazyTables:
             return .Some(known)
         to_row(r, self.base, self.sym_at, row)
         let (from, to) = r.text()
-        if r.bad:
+        if r.cur.bad:
             return .None
         made := paths.symbols.intern_bytes(&r.bytes, from, to)?
         self.made.syms[usize(row)] = made
@@ -1632,7 +1732,7 @@ impl LazyTables:
             self.words.clear()
             for _ in 0..r.count():
                 self.words.push(r.u32())
-            if r.bad:
+            if r.cur.bad:
                 return .None
             self.defs.clear()
             self.parts.clear()
@@ -1957,7 +2057,7 @@ tests:
                 for _ in 0..2:
                     assert_equal(lazy.ty_in(&mut r, &mut pool, &mut paths, *at), .Some(*t))
                     # The reader stays where it was.
-                    assert_equal((r.pos, r.ok()), (0usize, true))
+                    assert_equal((r.pos(), r.ok()), (0usize, true))
                     counts.push(lazy.work)
                 assert_equal(lazy.sym_in(&mut r, &mut paths, last), .Some(symbol))
                 assert_equal(lazy.work, counts[counts.len() - 1] + 1)

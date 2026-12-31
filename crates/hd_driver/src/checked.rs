@@ -3,11 +3,28 @@
 
 use hd_base::BuildProfile;
 use hd_base::Hash128;
+use hd_base::StableHasher;
 use hd_base::wire::Reader;
 
 use crate::front::runs_in;
-use crate::own::module_path_hash;
 use crate::{Run, lock, tir_view};
+
+pub(crate) fn child_path_hash(parent: Hash128, kind: u8, seg: &str) -> Hash128 {
+    let mut h = StableHasher::new("path");
+    h.hash(parent);
+    h.u8(kind);
+    h.str(seg);
+    h.finish()
+}
+
+pub(crate) fn module_path_hash(module: &str) -> Hash128 {
+    let mut segs = module.split('.');
+    let mut h = child_path_hash(Hash128(0), 0, segs.next().unwrap_or(""));
+    for seg in segs {
+        h = child_path_hash(h, 1, seg);
+    }
+    h
+}
 
 impl Run<'_> {
     /// Keeps the rendered text of each body that the run asks for, of a module

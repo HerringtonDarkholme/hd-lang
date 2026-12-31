@@ -1,6 +1,6 @@
 ## Shared wire constants and small path helpers for the back half (`opt` +
-## `code` stages), mirrored verbatim in `crates/hd_driver/src/opt_answers.rs`
-## (`pub mod back_op`) and checked by `crates/hd_driver/tests/unit/back.rs`.
+## `code` stages), mirrored verbatim in `crates/hd_driver/src/back.rs`
+## (`pub mod op`) and checked by `crates/hd_driver/tests/unit/back.rs`.
 use pkg.hash.le.u32_at
 use pkg.types.intern.{HIDDEN, ITEM, MODULE, NONE, PACKAGE, Paths}
 
@@ -14,19 +14,37 @@ pub let JOB_FINGERPRINTS: u8 = 15
 pub let JOB_DEEP: u8 = 16
 pub let JOB_REACH: u8 = 18
 pub let JOB_COORDINATOR_BUILD: u8 = 22
+pub let JOB_BLOBS_PATHS: u8 = 23
 
-## `hd_cache::EntryKind` tags for back-half `cache_get` / `cache_put` / `cache_count`.
-pub let KIND_OWNED: u8 = 0
-pub let KIND_EFFECTS: u8 = 1
-pub let KIND_COLLECTED: u8 = 2
-pub let KIND_DECLS: u8 = 3
-pub let KIND_LINK: u8 = 4
+## Back-half `OP_EXT` sub-opcodes.
+pub let EXT_LINK_PROGRAMS: u8 = 0
+pub let EXT_TUPLE_PLANS: u8 = 1
+pub let EXT_RENDER_OWN: u8 = 2
 
-## `cache_get` flags bits.
-pub let CG_COUNTED_PAR: u8 = 1
-pub let CG_DEV_SUMMARY_BLOB: u8 = 2
-pub let CG_OMIT_FACTS: u8 = 4
-pub let CG_REL_SCANS_BLOB: u8 = 8
+## Back-half `KvBoard` namespaces.
+pub let NS_CONFIG: u8 = 0
+pub let NS_MOD_BODIES: u8 = 1
+pub let NS_BODY_FACTS: u8 = 2
+pub let NS_BODY_DECLS: u8 = 3
+pub let NS_DECLS: u8 = 4
+pub let NS_DEEP: u8 = 5
+pub let NS_EFFECTS: u8 = 6
+pub let NS_SUMMARIES: u8 = 7
+pub let NS_SUMMARY_HASHES: u8 = 8
+pub let NS_COPY_SLOTS: u8 = 9
+pub let NS_COPY_MADE: u8 = 10
+pub let NS_OWNED_ITEMS: u8 = 11
+pub let NS_BODIES_DECODED: u8 = 12
+pub let NS_GLOBAL_BODIES: u8 = 13
+pub let NS_MOD_META: u8 = 14
+
+## `hd_cache::EntryKind` discriminants (`EntryKind::* as u8`) for back-half cache ops.
+pub let KIND_LINK: u8 = 5
+pub let KIND_OWNED: u8 = 8
+pub let KIND_DECLS: u8 = 11
+pub let KIND_EFFECTS: u8 = 12
+pub let KIND_DEEP: u8 = 14
+pub let KIND_COLLECTED: u8 = 15
 
 ## Back-half build goal tags (`JOB_COORDINATOR_BUILD`).
 pub let GOAL_FIXTURE: u8 = 0

@@ -12,6 +12,7 @@
 ## - `syntax KEY`: standalone file columns (`hd_driver::selfhost::file`).
 ## - `report\n...`: lazy post-front span placement (`declaration` / `node`).
 ## - `goal plans ...`: lazy post-front tuple-template member plans.
+pub use self.{driver}
 use pkg.check.linted.Linter
 use pkg.check.reported.reported
 use pkg.check.together.words as judge_words

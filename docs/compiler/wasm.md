@@ -2956,7 +2956,7 @@ object files.
   settings; not the program's declarations), the few
   program-wide facts that any unit may read (threads, the runtime, the types
   whose objects the program writes), the instance's key and its content: its
-  body without node indices (`hd_driver::tir::body::tir_hash`), entry root, what
+  body without node indices (`pkg.tir.wire.tir_hash` / `OP_BLOB_HASH`), entry root, what
   it and its callees receive lent, and what collection found of it, which it
   hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
   stable names, the closures its types reach with what each captures, its
@@ -3186,7 +3186,7 @@ stored emits nothing and starts no other instance.
 
 - **The request** (`pkg.emit.request`) holds, of the asked instances, what the
   program's file has not: the build's settings, the bodies with their IDs as rows of the
-  request's tables (`hd_driver::tir::body::Body::put`),
+  request's tables (`selfhost/src/tir/wire.hd`),
   what their calls do, and which constants an initializer writes. Beside them
   is the program's file (`pkg.mono.file`), as collection wrote it: its call
   targets and instances, each behind an index of where its rows start, then

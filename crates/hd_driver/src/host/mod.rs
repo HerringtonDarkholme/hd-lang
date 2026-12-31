@@ -132,6 +132,11 @@ host_protocol_ops! {
         OP_POOL_END = 24,
         OP_RUNTIME = 25,
         OP_EXT = 26,
+        OP_BLOB_HASH = 27,
+        OP_BLOB_SCAN = 28,
+        OP_HKV_GET = 29,
+        OP_HKV_PUT = 30,
+        OP_KV_SLOT = 31,
         // `OP_BLOB_GATHER` output modes and piece tags.
         GATHER_BYTES = 0,
         GATHER_BLOB = 1,
@@ -148,10 +153,16 @@ host_protocol_ops! {
         CACHE_COUNT = 2,
         CACHE_PARALLEL = 4,
         CACHE_INLINE = 8,
+        CACHE_INLINE_MASK = 16,
         PUT_INLINE = 0,
         PUT_FROM_BLOBS = 1,
         PUT_FREE_BLOBS = 2,
         PUT_KEEP_BLOBS = 4,
+        PUT_BATCH = 8,
+        PUT_MIXED = 16,
+        // `OP_KV_SLOT` sub-opcodes.
+        SLOT_PUSH = 0,
+        SLOT_GET = 1,
         // `OP_CLAIM` / `OP_CLAIM_FINISH` tags.
         CLAIM_WON = 0,
         CLAIM_HIT = 1,
@@ -167,6 +178,7 @@ host_protocol_ops! {
         RT_TASK_BEGIN = 1,
         RT_TASK_END = 2,
         RT_ABORT = 3,
+        RT_CACHE_COUNT = 4,
     }
     u32 {
         READ_ALL = u32::MAX,
@@ -174,9 +186,9 @@ host_protocol_ops! {
     }
 }
 
-/// Optional domain extension handler for `OP_EXT` (e.g. lazy REPL `Session`).
+/// Optional stage-specific extension callback for `OP_EXT` (opaque to `DriverHost`).
 pub(crate) type ExtHandler<'a> =
-    dyn Fn(&BlobArena, &mut Reader<'_>) -> Result<Vec<u8>, String> + Send + Sync + 'a;
+    dyn Fn(&DriverHost<'a>, &mut Reader<'_>) -> Result<Vec<u8>, String> + Send + Sync + 'a;
 
 /// Per-job RAII state so cache misses and KV claims release cleanly on exit,
 /// abort, or trap.
@@ -208,16 +220,23 @@ impl JobCtx<'_> {
 /// all post-front jobs so `post_job` never allocates per module.
 pub(crate) struct HostKeep {
     pub(crate) stages: selfhost::Session,
-    pub(crate) blobs: BlobArena,
+    pub(crate) blobs: Arc<BlobArena>,
     pub(crate) kv: KvBoard,
     pub(crate) text_blobs: OnceLock<Box<[OnceLock<u32>]>>,
 }
 
 impl HostKeep {
     pub(crate) fn new(threads: usize) -> Self {
+        Self::with_blobs(
+            selfhost::Session::holding(threads),
+            Arc::new(BlobArena::default()),
+        )
+    }
+
+    pub(crate) fn with_blobs(stages: selfhost::Session, blobs: Arc<BlobArena>) -> Self {
         Self {
-            stages: selfhost::Session::holding(threads),
-            blobs: BlobArena::default(),
+            stages,
+            blobs,
             kv: KvBoard::default(),
             text_blobs: OnceLock::new(),
         }
@@ -234,14 +253,14 @@ impl HostKeep {
     /// Runs one post-coordinator stage job against this `HostKeep`'s blobs,
     /// KV board, and once-allocated `text_blobs`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn post_job<R>(
+    pub(crate) fn post_job<'a, R>(
         self: &Arc<Self>,
-        host: &Host<'_>,
+        host: &'a Host<'a>,
         toolchain: Hash128,
-        texts: &Texts<'_>,
+        texts: &Texts<'a>,
         stage_label: &'static str,
         stage_of: fn(&str) -> Stage,
-        ext: Option<Box<ExtHandler<'_>>>,
+        ext: Option<Box<ExtHandler<'a>>>,
         f: impl FnOnce(
             &mut selfhost::Held<'_>,
             &mut dyn FnMut(&[u8]) -> Vec<u8>,
@@ -407,29 +426,25 @@ impl<'a> DriverHost<'a> {
     /// Runs `start` on a coordinator stage instance inside a thread scope so
     /// `OP_POOL_START` can safely spawn borrowed worker threads with zero `unsafe`.
     pub(crate) fn run_coordinator(&self, start: Vec<u8>) -> Result<Vec<u8>, NotImplemented> {
-        let threads = self.host.executor.threads();
-        let looping = (threads > 1).then(|| selfhost::Session::holding(1));
-        let stages = looping.as_ref().unwrap_or(&self.keep.stages);
+        let coord_session = self.keep.stages.single();
         #[cfg(feature = "threads")]
-        let res = if threads > 1 {
+        let res = if self.host.executor.threads() > 1 {
             std::thread::scope(|scope| {
                 let coord = CoordCtx {
                     pool: RefCell::new(PoolGuard::new(self)),
                     scope: Some(scope),
                     own: RefCell::new(None),
                 };
-                let res = self.run_coord_in(stages, start, &coord);
+                let res = self.run_coord_in(&coord_session, start, &coord);
                 coord.pool.into_inner().finish();
                 res
             })
         } else {
-            self.run_coord_serial(stages, start)
+            self.run_coord_serial(&coord_session, start)
         };
         #[cfg(not(feature = "threads"))]
-        let res = self.run_coord_serial(stages, start);
-        if let Some(l) = &looping {
-            l.end();
-        }
+        let res = self.run_coord_serial(&coord_session, start);
+        coord_session.end();
         res
     }
 
@@ -545,6 +560,8 @@ impl<'a> DriverHost<'a> {
             op::OP_BLOB_GATHER => self.keep.blobs.op_gather(&mut r),
             op::OP_BLOB_SPLIT => self.keep.blobs.op_split(&mut r),
             op::OP_BLOB_FREE => self.keep.blobs.op_free(&mut r),
+            op::OP_BLOB_HASH => self.keep.blobs.op_hash(&mut r),
+            op::OP_BLOB_SCAN => self.keep.blobs.op_scan(&mut r),
             op::OP_CACHE_GET => cache::op_get(
                 self.host.store,
                 self.toolchain,
@@ -565,6 +582,9 @@ impl<'a> DriverHost<'a> {
             op::OP_KV_PUT => self.keep.kv.op_put(&mut r),
             op::OP_KV_APPEND => self.keep.kv.op_append(&mut r),
             op::OP_KV_TAIL => self.keep.kv.op_tail(&mut r),
+            op::OP_HKV_GET => self.keep.kv.op_hget(&mut r),
+            op::OP_HKV_PUT => self.keep.kv.op_hput(&mut r),
+            op::OP_KV_SLOT => self.keep.kv.op_slot(&mut r),
             op::OP_CLAIM => self.keep.kv.op_claim(&mut job.claims, &mut r),
             op::OP_CLAIM_FINISH => {
                 KvBoard::op_claim_finish(&self.keep.blobs, &mut job.claims, &mut r)
@@ -605,8 +625,7 @@ impl<'a> DriverHost<'a> {
                 .ext
                 .as_deref()
                 .ok_or_else(|| "OP_EXT with no extension handler installed".to_owned())?(
-                &self.keep.blobs,
-                &mut r,
+                self, &mut r,
             ),
             other => Err(format!("an unknown host request opcode {other}")),
         }
@@ -675,6 +694,29 @@ impl<'a> DriverHost<'a> {
                 }
                 let stage = (self.stage_of)(&stage_name);
                 self.record_stop(stage, NotImplemented::bug(stage, msg));
+                Ok(Vec::new())
+            }
+            op::RT_CACHE_COUNT => {
+                let (kind_tag, hits, misses) = (r.u8(), r.u32() as usize, r.u32() as usize);
+                if !r.ok() || !r.at_end() {
+                    return Err("a malformed RT_CACHE_COUNT request".to_owned());
+                }
+                let Some(&kind) = hd_cache::EntryKind::ALL.get(usize::from(kind_tag)) else {
+                    return Err(format!(
+                        "an unknown cache entry kind {kind_tag} in RT_CACHE_COUNT"
+                    ));
+                };
+                let total = hits + misses;
+                if total > 0 {
+                    add(Counter::EntryLookups, total as u64);
+                    let mut c = lock(&self.counters);
+                    if hits > 0 {
+                        *c.hits.entry(kind.as_str()).or_default() += hits;
+                    }
+                    if misses > 0 {
+                        *c.misses.entry(kind.as_str()).or_default() += misses;
+                    }
+                }
                 Ok(Vec::new())
             }
             other => Err(format!("an unknown OP_RUNTIME sub-opcode {other}")),

@@ -33,6 +33,7 @@ use pkg.program.facts.ItemFacts
 use pkg.program.freshness.Addresses
 use pkg.program.intrinsics.{action_of, lends_all, measures, reads_only}
 use pkg.program.memory.{write_transfer, write_writes}
+use pkg.program.protocol.KIND_EFFECTS
 use pkg.program.red_green.{Verifier, is_std_path, prefetch, verifier}
 use pkg.program.removal.{Calls, Removal, early_return}
 use pkg.program.stored.{Naming, Settings, effects_key, read_source}
@@ -516,9 +517,9 @@ impl Effects:
             return
         if keyed.is_empty():
             return
-        # EntryKind::Effects = 1, count_mode = 1 (lookup).
+        # `EntryKind::Effects` (`KIND_EFFECTS`), count_mode = 1 (lookup).
         let mut creq = writer()
-        creq.u8(1)
+        creq.u8(KIND_EFFECTS)
         creq.u8(1)
         creq.len(keys.len())
         for key in &keys:
@@ -588,7 +589,7 @@ impl Effects:
         let mut v = found.verifier
         let mut instances = self.build.instances
         let mut put = writer()
-        put.u8(1)
+        put.u8(KIND_EFFECTS)
         let mut entries: List[(u32, Hash128, List[u8], List[u8], List[u8])] = []
         for made in keeping:
             let (def, args) = found.nodes[made.node]
@@ -634,7 +635,7 @@ impl Effects:
             return
         if self.build.verify_hits:
             let mut f_req = writer()
-            f_req.u8(1)
+            f_req.u8(KIND_EFFECTS)
             f_req.u8(0)
             f_req.len(entries.len())
             for (_, key, _, _, _) in &entries:
