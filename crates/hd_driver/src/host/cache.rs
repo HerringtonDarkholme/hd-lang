@@ -16,6 +16,7 @@ use hd_cache::{CacheStore, EntryKind};
 
 use super::blobs::{Blob, BlobArena, write_sections};
 use super::op;
+use crate::toolchains::Toolchains;
 use crate::values::CachePlace;
 use crate::{CacheSection, Counters, lock};
 
@@ -84,7 +85,7 @@ fn write_masked_sections(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn op_get<'s>(
     store: &'s dyn CacheStore,
-    toolchain: Hash128,
+    toolchains: &Toolchains,
     blobs: &BlobArena,
     counters: Option<&Mutex<Box<Counters>>>,
     owed: &mut Vec<Owed<'s>>,
@@ -100,6 +101,7 @@ pub(crate) fn op_get<'s>(
     let inline_mask = flags & op::CACHE_INLINE_MASK != 0;
     let mut w = Writer::default();
     if kind_tag == op::CACHE_RAW {
+        let toolchain = toolchains.makes(EntryKind::Depfiles);
         let mut kept_ids = Vec::new();
         for key in keys {
             if let Some(sec) = CachePlace::new(toolchain, key, false).held(store) {
@@ -130,6 +132,7 @@ pub(crate) fn op_get<'s>(
         return Ok(w.bytes);
     }
     let kind = entry_kind(kind_tag)?;
+    let toolchain = toolchains.makes(kind);
     let (owe, count_lookups, parallel) = (
         flags & op::CACHE_OWE != 0,
         flags & op::CACHE_COUNT != 0,
@@ -246,7 +249,7 @@ pub(crate) fn op_get<'s>(
 /// `PUT_KEEP_BLOBS` is set.
 pub(crate) fn op_put(
     store: &dyn CacheStore,
-    toolchain: Hash128,
+    toolchains: &Toolchains,
     blobs: &BlobArena,
     should_stop: bool,
     r: &mut Reader<'_>,
@@ -276,6 +279,7 @@ pub(crate) fn op_put(
             }
         }
         let kind = entry_kind(kind_tag)?;
+        let toolchain = toolchains.makes(kind);
         let mixed = flags & op::PUT_MIXED != 0;
         let entry_count = r.count();
         let mut raw_entries: Vec<(Hash128, Vec<Sec<'_>>)> = Vec::with_capacity(entry_count);
@@ -380,6 +384,7 @@ pub(crate) fn op_put(
     }
 
     if kind_tag == op::CACHE_RAW {
+        let toolchain = toolchains.makes(EntryKind::Depfiles);
         if from_blobs {
             let first = ids.first().map(|&id| blobs.get(id)).transpose()?;
             if !should_stop {
@@ -398,6 +403,7 @@ pub(crate) fn op_put(
     }
 
     let kind = entry_kind(kind_tag)?;
+    let toolchain = toolchains.makes(kind);
     let put_entry = |slices: &[&[u8]]| {
         if should_stop {
             store.abandon(kind, &key);

@@ -707,7 +707,8 @@ impl Coordinator:
             hreq.len(blen)
         let mut host = self.host
         let mut hr = reader(host.ask("blobs_hash", &hreq.bytes))
-        let mut key = stable("program-declarations-v1")
+        let mut key = stable("program-declarations-v2")
+        key.hash(self.settings.shared_toolchain)
         key.len(self.decls_sections.len())
         for (replaces, _, _, _) in &self.decls_sections:
             key.u8(if replaces: 1 else: 0)

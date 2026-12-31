@@ -72,7 +72,8 @@ record and what is built; the others are `hd_cache`'s. The built keys:
 
 ```text
 toolchain_key = H("tc", compiler id, target ("wasm32" or "wasm64"), layout version, "xxh3-128",
-                  options: lowering mode and the std sources hash)
+                  options: lowering mode and the std sources hash);
+                one for each stage that stores what it makes (below)
 package key   = root: H("pkg", name), plus the traits of a non-default runtime profile;
                 a dependency: H("pkg", its identity); a dependency's module check
                 hashes both the root's key and its own
@@ -308,17 +309,42 @@ prog_key      = H("prog", toolchain_key, steps, goal and link settings, host con
   options (`--format`, `--max-errors`) are not in keys, since entries
   hold structured diagnostics and rendering happens at output.
 - **What changing an input reaches.** The std sources, the target, the
-  lowering mode and the entry layout version are in `toolchain_key`, so
-  changing any of them misses every entry.
+  lowering mode and the entry layout version are in every `toolchain_key`, so
+  changing any of them misses every entry. A change of the compiler misses
+  the entries of the stage that changed and of the stages after it.
 - **Hermetic by API.** A module's check receives its source and the
   interfaces its key names. It cannot reach the file system or another
   module's source, so it cannot read an input its key misses.
 
+- **A toolchain key for each stage.** A run has three
+  (`crates/hd_driver/src/toolchains.rs`), and an entry's kind says which one
+  its key and its header hold:
+
+  | Key | Compiler id | Kinds |
+  | --- | --- | --- |
+  | `front` | the Rust that runs the stages; `driver`, `front` | `check`, `lint`, `uses`, `parse`, `graph`, `depfiles` |
+  | `bodies` | the same and `opt` | `owned`, `decls`, `effects`, `deep`, `collected` |
+  | `program` | every compiler crate; `driver`, `front`, `opt`, `code` | `unit`, `linked`, `link`, the stored answers of a command |
+
+  A stage's id is the hash of its module's bytes, so an edit that gives the
+  same module misses nothing. `driver` is in each, since it decides what the
+  others are asked. `opt` is in the key of a unit, whose key names std's
+  bodies and does not hold what `opt` made of them. `front` is in the key of
+  an owned body for the same reason: it names std's declarations. `tir_view`
+  stores nothing. `clpack` has the engine's key.
+
+  rustc and GHC put one version of the whole compiler in every key, and their
+  users change compilers every few weeks. This compiler is edited all day, and
+  after an edit of `opt` or `code` the checks of std are still those that the
+  edited compiler would make. A released `hd` has its stages from one build,
+  so its three keys change together. The cost there is two more hashes of a
+  line for each run.
 - **The toolchain.** The compiler id includes the build id, so the host
   profile table and the semantic limits (body fuel, resolution depth and
   the rest of §4.15), all compiled in, are covered without fields of
   their own. No separate hashes are needed while no flag sets a
-  limit. The build id hashes the compiler crates' sources, the
+  limit. The build id hashes the compiler crates' sources (for `front` and
+  `bodies`, those of `hd_driver` and of the crates that it depends on), the
   workspace's `Cargo.toml` and `Cargo.lock`, the crate's enabled
   features, whether debug assertions run, the host target and the
   `rustc -vV` that built it, as rustc's tracked options do: two builds
@@ -999,17 +1025,19 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   as one with an error, removes none. A program that another directory still
   wanted is linked again from its units.
 - **A replaced compiler's entries go.** Every key holds the compiler's
-  build, so a rebuilt `hd` reads nothing that the last build wrote, and age
-  alone kept it for 30 days. `compilers/` has a file for each path that an
-  `hd` ran from, with the toolchains its last two builds published under;
-  std's hash is part of a build. The run that adds a third removes the
+  build up to the stage that made the entry, so a rebuilt `hd` reads nothing
+  that a replaced stage wrote, and age alone kept it for 30 days.
+  `compilers/` has a file for each path that an `hd` ran from, with the
+  toolchains its last two builds published or read under, so a build that
+  takes its checks from the one before keeps them; std's hash is part of a
+  build. The run that adds a third removes the
   packs of the oldest, and those of a path that is gone, unless the file of
   another path names the toolchain, as Nix keeps what a live root reaches.
   Two builds, so that switching back and forth between two versions hits.
   Cost: nothing for a run that publishes nothing, one small read for one
-  that does, and on a new build a read of `compilers/`, two entry headers per
-  tracked pack (each entry's of a pack under 8 MiB, which a merge may have
-  mixed), and the victims' eviction. Four builds of `hd` in turn, each
+  that does, and on a new build a read of `compilers/`, two entry headers of
+  each kind per tracked pack (each entry's of a pack under 8 MiB, which a
+  merge may have mixed), and the victims' eviction. Four builds of `hd` in turn, each
   building one executable of `selfhost/` from cold, leave 231, 452, 473 and
   483 MB: the packs of two builds, and an index whose pages wait for the
   next collection to fold.

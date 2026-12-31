@@ -242,6 +242,45 @@ fn a_command_keeps_the_programs_of_two_links() {
     assert_eq!([0, 1, 2, 3].map(there), [false, false, true, true]);
 }
 
+/// The third build of a compiler lets go of what the first one made, but not of
+/// the entries of a stage that all three share, though the first one wrote them.
+#[test]
+fn a_build_keeps_the_entries_of_the_stages_it_shares() {
+    let dir = scratch("a_build_keeps_the_entries_of_the_stages_it_shares");
+    let shared = Hash128(100);
+    let own = |build: usize| Hash128(build as u128);
+    let entry = |n, by| {
+        encode_entry(
+            EntryKind::Check,
+            1,
+            key(n),
+            by,
+            0,
+            &[(1, 1, &[7u8; 100][..])],
+        )
+    };
+    let run = |build: usize| {
+        let path = dir.to_str().expect("a path in UTF-8").to_owned();
+        let store = Store::new(Settings {
+            maker: Some((path, own(build))),
+            ..settings(&dir)
+        });
+        store.runs(&[shared, own(build)]);
+        if build == 1 {
+            store.put(EntryKind::Check, &key(0), &entry(0, shared));
+        }
+        store.put(EntryKind::Check, &key(build), &entry(build, own(build)));
+    };
+    for build in 1..=3 {
+        run(build);
+    }
+    let store = store(&dir);
+    let held: Vec<bool> = (0..=3)
+        .map(|n| store.get(EntryKind::Check, &key(n)).is_some())
+        .collect();
+    assert_eq!(held, [true, false, true, true]);
+}
+
 /// Threads put entries while others publish: the stage writes none that
 /// memory has let go, and the next command finds each.
 #[test]
