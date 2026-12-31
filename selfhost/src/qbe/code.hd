@@ -330,11 +330,15 @@ pub fn call(f: &mut Func, function: usize, tail: bool, stops: bool) -> Result[vo
         made(f, .Func(u32(function)), of, tail)
         return .Ok(())
     # The outermost call has all of `MOST`, and those in its place share it.
+    # A tiny callee (cost <= 3) cannot belong to any cycle (every cycle member
+    # keeps at least one non-folded call, so cost >= 4) and already had its
+    # folded body counted in the enclosing caller's post-fold cost.
     match f.left:
         .None =>
             f.left = .Some(MOST - cost)
             inline(f, function, of, tail)?
             f.left = .None
+        .Some(left) if cost <= 3 => inline(f, function, of, tail)?
         .Some(left) if cost <= left =>
             f.left = .Some(left - cost)
             inline(f, function, of, tail)?
