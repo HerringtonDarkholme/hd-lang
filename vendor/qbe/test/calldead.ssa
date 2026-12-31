@@ -1,0 +1,88 @@
+# Test arm64_reg_dead_after at Ocall:
+# 1. caller-saved reg NOT taken by call (i->to != u->to) -> dead (fuses to ubfx)
+# 2. caller-saved reg TAKEN by call -> stays live (must not drop masked value)
+# 3. callee-saved reg live across call -> stays live
+# 4. tail call (taken vs not taken) -> passed args stay live, unused caller-saved dies
+
+export function w $not_taken(w %a, w %x) {
+@start
+	%m =w and %x, 1040187392
+	%s =w shr %m, 25
+	%r =w call $sink3(w %a, w %x, w %s)
+	%t =w add %r, 1
+	ret %t
+}
+
+export function w $taken_by_call(w %a, w %x) {
+@start
+	%m =w and %x, 1040187392
+	%s =w shr %m, 25
+	%r =w call $sink4(w %a, w %x, w %s, w %m)
+	%t =w add %r, 1
+	ret %t
+}
+
+export function w $callee_saved(w %a, w %x) {
+@start
+	%m =w and %x, 1040187392
+	%s =w shr %m, 25
+	%r =w call $sink3(w %a, w %x, w %s)
+	%t =w add %r, %m
+	ret %t
+}
+
+export function $tail_not_taken(w %a, w %x) {
+@start
+	%m =w and %x, 1040187392
+	%s =w shr %m, 25
+	call $vsink3(w %a, w %x, w %s)
+	ret
+}
+
+export function $tail_taken(w %a, w %x) {
+@start
+	%m =w and %x, 1040187392
+	%s =w shr %m, 25
+	call $vsink4(w %a, w %x, w %s, w %m)
+	ret
+}
+
+# >>> driver
+# #include <stdint.h>
+# static uint32_t g;
+# uint32_t sink3(uint32_t a, uint32_t x, uint32_t s) {
+# 	return a * 3u + x * 5u + s * 7u;
+# }
+# uint32_t sink4(uint32_t a, uint32_t x, uint32_t s, uint32_t m) {
+# 	return a * 3u + x * 5u + s * 7u + (m ^ 0x12345678u);
+# }
+# void vsink3(uint32_t a, uint32_t x, uint32_t s) {
+# 	g = sink3(a, x, s);
+# }
+# void vsink4(uint32_t a, uint32_t x, uint32_t s, uint32_t m) {
+# 	g = sink4(a, x, s, m);
+# }
+# extern uint32_t not_taken(uint32_t, uint32_t);
+# extern uint32_t taken_by_call(uint32_t, uint32_t);
+# extern uint32_t callee_saved(uint32_t, uint32_t);
+# extern void tail_not_taken(uint32_t, uint32_t);
+# extern void tail_taken(uint32_t, uint32_t);
+# int main(void) {
+# 	static const uint32_t xs[] = {
+# 		0u, 0x02000000u, 0x3e000000u, 0x2a55aa55u, 0xffffffffu, 0x15abcdefu
+# 	};
+# 	for (unsigned i = 0; i < sizeof xs / sizeof xs[0]; i++) {
+# 		uint32_t a = 11u + i, x = xs[i];
+# 		uint32_t m = x & 0x3e000000u;
+# 		uint32_t s = m >> 25;
+# 		if (not_taken(a, x) != sink3(a, x, s) + 1u) return 1;
+# 		if (taken_by_call(a, x) != sink4(a, x, s, m) + 1u) return 2;
+# 		if (callee_saved(a, x) != sink3(a, x, s) + m) return 3;
+# 		tail_not_taken(a, x);
+# 		if (g != sink3(a, x, s)) return 4;
+# 		tail_taken(a, x);
+# 		if (g != sink4(a, x, s, m)) return 5;
+# 	}
+# 	return 0;
+# }
+# <<<

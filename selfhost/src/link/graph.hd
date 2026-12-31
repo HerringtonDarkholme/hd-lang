@@ -6,7 +6,7 @@
 ## Cost: a walk of the relocations, and a sort of each function's names. A
 ## question visits each thing once.
 use pkg.emit.codec.{Coded, In, Out, read}
-use pkg.emit.unit.{Func, Ins}
+use pkg.emit.unit.Ins
 use pkg.link.columns.{next_words, put_words}
 use pkg.wasm_opt.ins.{NONE, symbol}
 use pkg.wasm_opt.object.Object
@@ -43,13 +43,10 @@ pub struct Graph:
     ## What the module has whatever its code names.
     pub roots: List[u32] = []
 
-## What function `f` names, whose code is `o`, where the functions have the
+## What the function whose code is `o` names, where the functions have the
 ## numbers `index`, by symbol.
-pub fn named(f: &Func, o: &Object, index: &List[u32]) -> List[u32]:
+pub fn named(o: &Object, index: &List[u32]) -> List[u32]:
     let mut out: List[u32] = []
-    if f.raw.is_some():
-        for i in &f.body:
-            node(i, index, &mut out)
     for r in &o.relocs:
         node(&r.ins, index, &mut out)
     out.sort()
@@ -197,4 +194,4 @@ tests:
         object.pack(&mut f)
         code := f.packed.take().unwrap()
         o := object.patched(&f, code)
-        assert_equal(named(&f, &o, &[0, 7, 6, NONE]), [6, 7, slot(2)])
+        assert_equal(named(&o, &[0, 7, 6, NONE]), [6, 7, slot(2)])

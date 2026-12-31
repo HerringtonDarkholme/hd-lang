@@ -20,8 +20,9 @@ use pkg.hash.stable.stable
 use pkg.opt.static_data.statics.{Statics, for_loads}
 use pkg.tir.body.{Body, word}
 use pkg.tir.facts.params
-use pkg.tir.tag.CALL
+use pkg.tir.tag.{CALL, LOOP}
 use pkg.tir.topo.topology
+use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
 ## A call of a deferred reader: its callee's copy, and the parameters the
@@ -96,7 +97,10 @@ pub fn inline_readers[C < RowCost](
                 .Some(clean) => copy = clean
                 .None => pass
         if loop_of.is_empty():
-            loop_of = topology(b).loop_of
+            loop_of = if !b.tags.contains(&LOOP):
+                List::filled(b.len(), NONE)
+            else:
+                topology(b).loop_of
             cold = cold_rows(b)
             loans = loan_sites(b)
         threshold := p.site_threshold(&.Default, b, r.call, &loop_of, &cold)

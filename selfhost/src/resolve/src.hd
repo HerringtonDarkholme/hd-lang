@@ -2,6 +2,7 @@
 ## spans over the green tree, and the walks of the tree.
 ## A node is its preorder index; its descendants are the run of indices
 ## after it, so every walk here is a loop, never a recursion.
+use std.meta.inline
 use pkg.syntax.green.Direct
 use pkg.syntax.lexer.NONE
 use pkg.syntax.parser.{Parse, parse}
@@ -83,6 +84,7 @@ impl Src:
         self.text = text
 
     ## The node's kind.
+    @inline
     pub fn kind(&self, node: usize) -> u16:
         self.parse.tree.kind[node]
 
@@ -96,6 +98,7 @@ impl Src:
 
     ## One past the last node under `node`: its descendants are
     ## `node + 1` up to it.
+    @inline
     pub fn end(&self, node: usize) -> usize:
         self.parse.tree.end(node)
 
@@ -187,25 +190,40 @@ impl Src:
     ## The first direct identifier token.
     pub fn name(&self, node: usize) -> u32?:
         tree := &self.parse.tree
+        kinds := &self.parse.tokens.kind
         let mut walk = tree.direct(node)
         while true:
             t := tree.next_direct(&mut walk)
             if t == NONE:
                 return .None
-            if self.is_ident(t):
+            k := kinds[usize(t)]
+            if k == IDENT || k == RAW_IDENT:
                 return .Some(t)
+        .None
 
     ## The direct identifier tokens.
     pub fn idents(&self, node: usize) -> List[u32]:
-        let mut out = self.direct_tokens(node)
-        out.retain(fn(t): self.is_ident(*t))
+        tree := &self.parse.tree
+        kinds := &self.parse.tokens.kind
+        let mut out: List[u32] = []
+        let mut walk = tree.direct(node)
+        while true:
+            t := tree.next_direct(&mut walk)
+            if t == NONE:
+                break
+            k := kinds[usize(t)]
+            if k == IDENT || k == RAW_IDENT:
+                out.push(t)
         out
 
     ## Whether the token `t` is an identifier, plain or raw
     ## (`lex.raw.token`).
+    @inline
     pub fn is_ident(&self, t: u32) -> bool:
-        kind := self.tkind(t)
-        kind == .Some(IDENT) || kind == .Some(RAW_IDENT)
+        if t == NONE || usize(t) >= self.parse.tokens.kind.len():
+            return false
+        k := self.parse.tokens.kind[usize(t)]
+        k == IDENT || k == RAW_IDENT
 
     ## The first identifier token anywhere in the node (`Src::first_ident`).
     pub fn first_ident(&self, node: usize) -> u32?:

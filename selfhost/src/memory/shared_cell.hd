@@ -1,0 +1,666 @@
+## Matches on enums that share one cell. An enum nested in another's niche says its
+## variant in the cell that says the outer one's (`Option[Ordering]` is one byte),
+## so a match on the outer enum whose untagged variant only matches on the inner one
+## asks that cell twice. Here the two become one `SwitchInt` of the cell ([`CELL_OF`]),
+## with the reads of the inner enum in front of it: they name a part of what is there
+## whatever the variant is, and load nothing for a value in registers. A nest of any
+## depth is one switch, in which values that do the same name one block.
+##
+## rustc gets the same from its `SwitchInt` of a `Discriminant` and LLVM's `SimplifyCFG`,
+## which folds a switch on a value into the one that the value's other cases are in.
+##
+## Cost: linear in the body, in the variants of the enums, and in the instructions
+## of the arms that go.
+use std.collections.Set
+use std.mem.take
+use pkg.emit.facts.Facts
+use pkg.emit.layout.{Cx, Discr, Enc, Flat, Niche, VAL_I32}
+use pkg.memory.ways
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    READ_BORROW,
+    READ_BY_TAG,
+    READ_COPY,
+    READ_IN_PLACE,
+    READ_MOVE,
+    is_const,
+    word,
+}
+use pkg.tir.slots.{Operand, for_blocks, slots}
+use pkg.tir.splice.{add_inst, push_record, vacate}
+use pkg.tir.tag.{BLOCK, CELL_OF, READ, SWITCH_INT, SWITCH_TAG}
+use pkg.tir.topo.subs
+use pkg.types.intern.NONE
+use pkg.types.pool.U32
+
+# The switch that replaces some nested ones.
+struct Group:
+    cell: Discr
+    # The values that have a case, each with its block, and the block of every other
+    # one, `NONE` where the cell holds none.
+    cases: List[(u32, u32)] = []
+    rest: u32 = NONE
+    # The block of each constant that some arm gives.
+    gives: Map[(u32, u64), u32] = {}
+    # What the arms that go held besides their switches, in order, and what is no more:
+    # those arms and switches, and the arms whose constant an earlier one gives.
+    moved: List[u32] = []
+    gone: List[u32] = []
+
+# A level of the nest: the switch, the enum it decides on, that enum's offset in the
+# outermost one, and the arm that held it.
+struct Level:
+    at: u32
+    value: u32
+    off: u32
+    arm: u32
+
+struct Pass['a]:
+    cx: &'a mut Cx
+    b: &'a mut Body
+    f: &'a Facts
+    # For each block, what goes in front of its statements, by their places.
+    fronts: Map[u32, List[(u32, List[u32])]] = {}
+    gone: Map[u32, bool] = {}
+
+## Makes one switch of each such nest in `b`, whose facts are `f`. Whether there was
+## any: the facts are then those of another body. A nest in which its function may wait
+## stays, as a resume enters an arm by a test of its own.
+pub fn run(cx: &mut Cx, b: &mut Body, f: &Facts) -> Result[bool, string]:
+    if !b.tags.contains(&SWITCH_TAG):
+        return .Ok(false)
+    let mut found: List[u32] = []
+    for (i, t) in b.tags.iter().enumerate():
+        if *t == SWITCH_TAG && around(b, f, word(i)) != NONE:
+            found.push(word(i))
+    if found.is_empty():
+        return .Ok(false)
+    let mut p = Pass { cx, b, f }
+    let mut done: Set[u32] = Set::new()
+    let mut nest: List[u32] = []
+    for i in found:
+        # An outer switch before those in its arms.
+        let at = around(p.b, f, i)
+        while at != NONE && done.insert(at):
+            nest.push(at)
+            at = around(p.b, f, at)
+        while true:
+            let .Some(s) = nest.pop() else:
+                break
+            blk := f.blk[usize(s)]
+            if blk != NONE && !p.gone.contains_key(&blk):
+                p.join(s)?
+    p.finish()
+
+# The switch that switch `i` may be one with: `i` ends an arm of it, and asks a part
+# of a value. `NONE` for none, as for most.
+fn around(b: &Body, f: &Facts, i: u32) -> u32:
+    a := b.a[usize(i)]
+    blk := f.blk[usize(i)]
+    if is_const(a) || b.tags[usize(a)] != READ || b.a[usize(a)] & BARE_LOCAL != 0 || blk == NONE:
+        return NONE
+    outer := f.owner[usize(blk)]
+    if outer == NONE || b.tags[usize(outer)] != SWITCH_TAG:
+        return NONE
+    list := b.a[usize(blk)]
+    if b.record_at(list, b.record_len(list) - 1) == i: outer else: NONE
+
+# Whether instruction or block `x` of `b` holds a point where its function may wait.
+fn waits(b: &Body, sub: &List[u32], x: u32) -> bool:
+    b.suspends.get_ref(usize(sub[usize(x)])).is_some_and(fn(w): w.range(x).is_some())
+
+impl['a] Pass['a]:
+    # Joins switch `i` with those nested in it, if its enum's cell says more than
+    # its own variants.
+    fn join(&mut self, i: u32) -> Result[void, string]:
+        a := self.b.a[usize(i)]
+        let .Some(t) = self.b.value_ty(a) else:
+            return .Ok(())
+        let .Some(.Some(outer)) = self.cx.flat(t) else:
+            return .Ok(())
+        let .Cell(shared) = &outer.disc else:
+            return .Ok(())
+        # A tag of its own is in no other enum's cell.
+        if shared.enc == .Direct || shared.leaf.val != VAL_I32:
+            return .Ok(())
+        if !self.by_tag(a) && !self.cx.is_value(t):
+            return .Ok(())
+        let mut g = Group { cell: shared }
+        let level = Level { at: i, value: a, off: 0, arm: NONE }
+        while true:
+            flat := if level.at == i: outer else: self.laid(level.value)?
+            next := self.level(&mut g, &*flat, &level)?
+            match next:
+                .Some(n) =>
+                    if level.at == i && waits(self.b, &self.f.sub, i):
+                        return .Ok(())
+                    level = n
+                .None =>
+                    if level.at == i:
+                        return .Ok(())
+                    break
+        cell := add_inst(self.b, i, CELL_OF, (a, 0), u32(U32))
+        g.moved.push(cell)
+        let mut words: List[u32] = List::with_capacity(2 * g.cases.len() + 1)
+        for (raw, blk) in &g.cases:
+            words.push(word(self.b.consts.len()) | CONST_BIT)
+            self.b.consts.push((u32(U32), u64(raw)))
+            words.push(blk)
+        words.push(g.rest)
+        blk := self.f.blk[usize(i)]
+        self.fronts.get_or_insert(blk, []).push((self.f.pos[usize(i)], g.moved))
+        for x in &g.gone:
+            self.gone[*x] = true
+        self.b.tags[usize(i)] = SWITCH_INT
+        self.b.a[usize(i)] = cell
+        self.b.b[usize(i)] = push_record(self.b, &words)
+        .Ok(())
+
+    # The block that a value of arm `blk` selects in `g`: that of an earlier arm which
+    # gives the same constant, and `blk` goes, else its own.
+    fn target(&self, g: &mut Group, blk: u32) -> u32:
+        b := &*self.b
+        if !self.plain(blk) || b.record_len(b.a[usize(blk)]) != 0:
+            return blk
+        let .Some(c) = b.const_of(b.b[usize(blk)]) else:
+            return blk
+        first := *g.gives.get_or_insert(c, blk)
+        if first != blk:
+            g.gone.push(blk)
+        first
+
+    # Adds the cases of `of`, whose enum is laid out as `flat`, to `g`, and gives the
+    # switch nested in its untagged variant.
+    fn level(&mut self, g: &mut Group, flat: &Flat, of: &Level) -> Result[Level?, string]:
+        let .Cell(d) = &flat.disc else:
+            return .Err("a nested switch on no cell")
+        b := &*self.b
+        r := b.record(b.b[usize(of.at)])
+        let mut arms = List::filled(flat.positions.len(), r.last().unwrap_or(NONE))
+        for k in 0..r.len() / 2:
+            arms[usize(r[2 * k])] = r[2 * k + 1]
+        # Only an untagged variant's payload holds the cell.
+        next := match &d.enc:
+            .Niche(untagged, _, _, _, _) => self.nested(g, arms[usize(untagged)], of, untagged)?
+            .Direct => .None
+        if next.is_none() && of.arm == NONE:
+            return .Ok(.None)
+        for (v, blk) in arms.iter().enumerate():
+            if *blk == NONE:
+                continue
+            match d.enc.is_of(u32(v)):
+                .Never => pass
+                .Eq(raw) => g.cases.push((raw, self.target(g, *blk)))
+                .Null => g.cases.push((0, self.target(g, *blk)))
+                _ =>
+                    if next.is_none():
+                        g.rest = self.target(g, *blk)
+        .Ok(next)
+
+    # The layout of the enum that `v` is a value of.
+    fn laid(&mut self, v: u32) -> Result[*Flat, string]:
+        ways.flat_of(self.cx, self.b.value_ty(v).ok_or("a switch on no value")?)
+
+    # Whether value `v` is an enum read by its tag.
+    fn by_tag(&self, v: u32) -> bool:
+        !is_const(v) && self.b.tags[usize(v)] == READ && self.b.b[usize(v)] & READ_BY_TAG != 0
+
+    # Whether block `blk` may be a target of another switch: no label names it.
+    fn plain(&self, blk: u32) -> bool:
+        blk != NONE && self.b.tags[usize(blk)] == BLOCK && !self.f.labelled.contains_key(&blk)
+
+    # The switch in case block `blk` of untagged variant `k` of the enum of `of`, when
+    # the block only reads parts of that enum, counting nothing, and switches on one of
+    # them whose cell is the group's.
+    fn nested(&mut self, g: &mut Group, blk: u32, of: &Level, k: u32) -> Result[Level?, string]:
+        if !self.plain(blk):
+            return .Ok(.None)
+        b := &*self.b
+        items := b.record(b.a[usize(blk)])
+        let .Some(s) = items.last() else:
+            return .Ok(.None)
+        tail := b.b[usize(blk)]
+        if b.tags[usize(s)] != SWITCH_TAG || tail != NONE && tail != s || b.a[usize(s)] == of.value:
+            return .Ok(.None)
+        lazy := self.by_tag(of.value)
+        # Each value read so far, with its offset in the outermost enum.
+        let mut known: Map[u32, u32] = {}
+        known[of.value] = of.off
+        for r in &items:
+            if *r == s || b.tags[usize(*r)] == BLOCK:
+                continue
+            if b.tags[usize(*r)] != READ || lazy && known.len() > 1:
+                return .Ok(.None)
+            let .Some(p) = b.decode_place(b.a[usize(*r)]) else:
+                return .Ok(.None)
+            let .Value(base) = p.root else:
+                return .Ok(.None)
+            let .Some(at) = known.get(&base).copied() else:
+                return .Ok(.None)
+            let .Some(bt) = b.value_ty(base) else:
+                return .Ok(.None)
+            inner := match (p.proj.first(), p.proj.get(1)):
+                (.Some(.Variant(v)), .Some(.Field(x))) if p.proj.len() == 2 =>
+                    if base == of.value && v != k:
+                        return .Ok(.None)
+                    ways.flat_of(self.cx, bt)?.offsets[usize(v)][usize(x)]
+                (.Some(.Field(x)), .None) if !lazy => ways.step(self.cx, bt, x)?._1.offset
+                _ => return .Ok(.None)
+            rt := b.ty[usize(*r)]
+            mode := b.read_mode(usize(*r))
+            if (
+                !self.cx.is_value(rt)
+                || mode == READ_MOVE
+                || mode != READ_BORROW && self.cx.needs_drop(rt)
+                || lazy && !self.by_tag(*r)
+            ):
+                return .Ok(.None)
+            known[*r] = at + inner
+        value := b.a[usize(s)]
+        let .Some(at) = known.get(&value).copied() else:
+            return .Ok(.None)
+        flat := self.laid(value)?
+        let .Cell(d) = &flat.disc else:
+            return .Ok(.None)
+        if (
+            at + d.leaf.offset != g.cell.leaf.offset
+            || d.leaf.bytes != g.cell.leaf.bytes
+            || d.leaf.val != g.cell.leaf.val
+        ):
+            return .Ok(.None)
+        g.moved.extend(items.slice(0, items.len() - 1))
+        g.gone.push(blk)
+        g.gone.push(s)
+        .Ok(.Some(Level { at: s, value, off: at, arm: blk }))
+
+    # Writes the statements of each block that some joined switch stands in, without
+    # the arms that no switch runs now.
+    fn finish(&mut self) -> Result[bool, string]:
+        changed := !self.fronts.is_empty()
+        if !self.gone.is_empty():
+            vacate(self.b, &[for x in self.gone.keys() => *x])
+        for (blk, found) in take(&mut self.fronts):
+            let mut fronts = found
+            fronts.sort_by_key(fn(x): x._0)
+            old := self.b.record(self.b.a[usize(blk)])
+            let mut new: List[u32] = List::with_capacity(old.len())
+            let next: usize = 0
+            for k in 0..old.len():
+                if next < fronts.len() && usize(fronts[next]._0) == k:
+                    new.extend(fronts[next]._1.filter(fn(x): !self.gone.contains_key(x)))
+                    next += 1
+                if !self.gone.contains_key(&old[k]):
+                    new.push(old[k])
+            self.b.a[usize(blk)] = push_record(self.b, &new)
+        .Ok(changed)
+
+## What is wrong with the `CellOf`s of `b`, `.None` for nothing: each asks an enum in
+## whose niche another may lie, and a switch on one names values that this cell may
+## hold, each once and all of them unless it has a default, waits in no arm and runs
+## each alone, though several values may name one. Nothing but a switch asks a cell.
+pub fn check(cx: &mut Cx, b: &Body) -> string?:
+    if !b.tags.contains(&CELL_OF):
+        return .None
+    sub := if b.suspends.is_empty(): [] else: subs(b)
+    # The switch that runs each arm of one.
+    let mut runs: Map[u32, u32] = {}
+    let mut blocks: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] == CELL_OF:
+            match shared(cx, b, i):
+                .Ok(_) => pass
+                .Err(why) => return .Some("%$i $why")
+        if b.tags[i] != SWITCH_INT || is_const(b.a[i]) || b.tags[usize(b.a[i])] != CELL_OF:
+            continue
+        if !sub.is_empty() && waits(b, &sub, u32(i)):
+            return .Some("%$i switches on a cell where its function may wait")
+        let flat = match shared(cx, b, usize(b.a[i])):
+            .Ok(flat) => flat
+            .Err(why) => return .Some("%${b.a[i]} $why")
+        r := b.record(b.b[i])
+        let mut seen: Set[u64] = Set::new()
+        blocks.clear()
+        for_blocks(b, i, &mut blocks)
+        for blk in &blocks:
+            runs[*blk] = u32(i)
+        # The values that the cell may hold are those of the niche that is left.
+        let valid: Niche? = match (&flat.mem.niche, &flat.disc):
+            (.Some(n), .Cell(d)) if n.offset == d.leaf.offset => .Some(n.clone())
+            _ => .None
+        size := valid.map(fn(n): n.end.wrapping_sub(n.start) & n.max())
+        for k in 0..r.len() / 2:
+            let .Some((_, raw)) = b.const_of(r[2 * k]) else:
+                return .Some("%$i has a case of no constant")
+            if !seen.insert(raw):
+                return .Some("%$i names value $raw again")
+            match &valid:
+                .Some(n) if raw.wrapping_sub(n.start) & n.max() > size.unwrap_or(0) =>
+                    return .Some("%$i names value $raw, which its cell never holds")
+                _ => pass
+        if r.len() % 2 == 0 || r[r.len() - 1] == NONE:
+            if size.is_some_and(fn(n): u64(seen.len()) <= n):
+                return .Some("%$i leaves out a value that its cell may hold")
+    let mut words: List[Operand] = []
+    for i in 0..b.len():
+        slots(b, i, &mut words)
+        for w in &words:
+            if b.tags[i] != SWITCH_INT && w.slot.is_value() && !is_const(w.value):
+                if b.tags.get(usize(w.value)) == .Some(CELL_OF):
+                    return .Some("%$i asks the cell %${w.value}, which only a switch may")
+        blocks.clear()
+        for_blocks(b, i, &mut blocks)
+        for blk in &blocks:
+            match runs.get(blk):
+                .Some(at) if *at != u32(i) =>
+                    return .Some("%$i runs block %$blk, an arm of the switch %$at on a cell")
+                _ => pass
+    .None
+
+# The layout of the enum whose cell `CellOf` `i` reads, or why it can't.
+fn shared(cx: &mut Cx, b: &Body, i: usize) -> Result[*Flat, string]:
+    t := b.value_ty(b.a[i]).ok_or("reads the cell of no value")?
+    let .Some(.Some(flat)) = cx.flat(t) else:
+        return .Err("reads the cell of no enum")
+    match &flat.disc:
+        .Cell(d) if d.enc != .Direct && d.leaf.val == VAL_I32 => .Ok(flat)
+        .Cell(_) => .Err("reads a cell that no other enum shares")
+        .One(_) => .Err("reads the cell of an enum with none")
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.facts.facts
+    use pkg.emit.layout.{ENUM, new_cx, new_env}
+    use pkg.own.draft.{Draft, draft}
+    use pkg.tir.suspend.Waiting
+    use pkg.tir.tag.{CALL, IF, SCOPE}
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool}
+
+    # Enums that lie in each other: three plain variants, that or nothing, and that
+    # or nothing again; and an enum of one variant.
+    struct Types:
+        cx: Cx
+        plain: u32
+        maybe: u32
+        twice: u32
+        single: u32
+
+    fn types() -> Types:
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        let mut enums: List[u32] = []
+        for k in 0..4:
+            enums.push(cx.pool.intern_ty(&.Adt(.Declared(5 + u32(k)), EMPTY_LIST)))
+        let rows: List[List[List[u32]]] = [
+            [[], [], []],
+            [[], [enums[0]]],
+            [[], [enums[1]]],
+            [[u32(I32)]],
+        ]
+        for k in 0..4:
+            cx.env.add(enums[k], enums[k], ENUM, rows[k].clone(), [])
+        Types { cx, plain: enums[0], maybe: enums[1], twice: enums[2], single: enums[3] }
+
+    # A block of `code` whose value is `tail`.
+    fn arm(d: &mut Draft, ty: u32, code: fn(&mut Draft) -> u32) -> u32:
+        at := d.b.open_block()
+        tail := code(d)
+        d.b.close_block(at, tail, ty, 1)
+
+    # A block that calls function `f`, which no other block does.
+    fn work(d: &mut Draft, f: u32) -> u32:
+        arm(d, u32(VOID), fn(d: &mut Draft) -> u32:
+            _ := d.call(f, [], u32(VOID))
+            NONE
+        )
+
+    # A switch on `v` with `cases`, ending with the block of any other variant.
+    fn switch(d: &mut Draft, v: u32, cases: List[u32]) -> u32:
+        rec := d.b.record(&cases)
+        d.b.emit(SWITCH_TAG, v, rec, u32(VOID), 1)
+
+    # A switch on the `plain` that is variant 1 of `v`, after `more`.
+    fn inside(d: &mut Draft, plain: u32, v: u32, more: fn(&mut Draft) -> void) -> u32:
+        arm(d, u32(VOID), fn(d: &mut Draft) -> u32:
+            more(d)
+            x := d.of(v, [.Variant(1), .Field(0)], READ_COPY, plain)
+            let (a, b, c) = (work(d, 11), work(d, 12), work(d, 13))
+            _ := switch(d, x, [0, a, 1, b, 2, c])
+            NONE
+        )
+
+    # What is asked of `maybe`: nothing, or which `plain` it is, after `more`.
+    fn nested(t: &Types, more: fn(&mut Draft) -> void) -> Body:
+        let mut d = draft()
+        v := d.make(t.maybe)
+        none := work(&mut d, 10)
+        some := inside(&mut d, t.plain, v, more)
+        _ := switch(&mut d, v, [0, none, 1, some])
+        d.body()
+
+    fn joined(t: &mut Types, b: &mut Body) -> bool:
+        f := facts(b)
+        run(&mut t.cx, b, &f).expect("the pass")
+
+    # The one switch on a cell in `b`.
+    fn at(b: &Body) -> usize:
+        assert_equal(b.tags.iter().filter(fn(x): *x == SWITCH_INT).count(), 1)
+        i := b.tags.index_of(&SWITCH_INT).unwrap()
+        assert_equal(b.tags[usize(b.a[i])], CELL_OF)
+        i
+
+    # The cases of that switch: a value, and what `of` says of its block. The default
+    # is last, with no value.
+    fn cases(b: &Body, of: fn(&Body, u32) -> u32) -> List[(u64?, u32)]:
+        r := b.record(b.b[at(b)])
+        let mut out: List[(u64?, u32)] = []
+        for k in 0..r.len() / 2:
+            out.push((.Some(b.int_case(r[2 * k])), of(b, r[2 * k + 1])))
+        if r[r.len() - 1] != NONE:
+            out.push((.None, of(b, r[r.len() - 1])))
+        out
+
+    # The function that block `blk` calls first.
+    fn call(b: &Body, blk: u32) -> u32:
+        for x in b.record(b.a[usize(blk)]):
+            if b.tags[usize(x)] == CALL:
+                return b.record(b.a[usize(x)])[1]
+        NONE
+
+    # `b` with `words` as the cases of its switch.
+    fn with(b: &Body, words: &List[u32]) -> Body:
+        let mut out = b.clone()
+        out.b[at(b)] = push_record(&mut out, words)
+        out
+
+    it("makes one switch of a match in the one variant that has no value of its own"):
+        let mut t = types()
+        let mut b = nested(&t, fn(_d): pass)
+        assert(joined(&mut t, &mut b))
+        i := at(&b)
+        assert_equal(
+            cases(&b, call),
+            [(.Some(3), 10), (.Some(0), 11), (.Some(1), 12), (.Some(2), 13)],
+        )
+        assert_equal(check(&mut t.cx, &b), .None)
+        # The read of the inner enum and that of the cell stand in front of it, in its
+        # block, with every arm and without the one that went.
+        f := facts(&b)
+        root := b.sub_root[0]
+        read := b.tags.position(fn(x): *x == READ).unwrap()
+        cell := usize(b.a[i])
+        assert_equal([f.blk[read], f.blk[cell], f.blk[i]], [root, root, root])
+        assert(f.pos[read] < f.pos[cell] && f.pos[cell] < f.pos[i])
+        for x in cases(&b, fn(_b, blk): blk):
+            assert_equal((f.blk[usize(x._1)], f.owner[usize(x._1)]), (root, u32(i)))
+        listed := [for x in b.record(b.a[usize(root)]) if b.tags[usize(x)] == BLOCK => x]
+        assert_equal(listed.len(), 4)
+
+    it("joins a nest of any depth"):
+        let mut t = types()
+        let (plain, maybe) = (t.plain, t.maybe)
+        # Nothing, nothing in there, and which plain one: a value for each.
+        let mut d = draft()
+        v := d.make(t.twice)
+        none := work(&mut d, 9)
+        some := arm(&mut d, u32(VOID), fn(d: &mut Draft) -> u32:
+            x := d.of(v, [.Variant(1), .Field(0)], READ_COPY, maybe)
+            empty := work(d, 10)
+            full := inside(d, plain, x, fn(_d): pass)
+            _ := switch(d, x, [0, empty, 1, full])
+            NONE
+        )
+        _ := switch(&mut d, v, [0, none, 1, some])
+        let mut b = d.body()
+        assert(joined(&mut t, &mut b))
+        assert_equal(
+            cases(&b, call),
+            [(.Some(4), 9), (.Some(3), 10), (.Some(0), 11), (.Some(1), 12), (.Some(2), 13)],
+        )
+        assert_equal(check(&mut t.cx, &b), .None)
+
+    # A match that gives a constant for each of nothing, nothing in there and anything
+    # else, `gives` in this order.
+    fn valued(t: &Types, gives: List[u64]) -> Body:
+        let mut d = draft()
+        v := d.make(t.twice)
+        maybe := t.maybe
+        c := [for g in gives => d.b.const_value(u32(I32), g)]
+        none := arm(&mut d, u32(I32), fn(_d: &mut Draft) -> u32: c[0])
+        some := arm(&mut d, u32(I32), fn(d: &mut Draft) -> u32:
+            x := d.of(v, [.Variant(1), .Field(0)], READ_COPY, maybe)
+            empty := arm(d, u32(I32), fn(_d: &mut Draft) -> u32: c[1])
+            full := arm(d, u32(I32), fn(_d: &mut Draft) -> u32: c[2])
+            rec := d.b.record(&[0, empty, 1, full])
+            d.b.emit(SWITCH_TAG, x, rec, u32(I32), 1)
+        )
+        rec := d.b.record(&[0, none, 1, some])
+        d.eat(d.b.emit(SWITCH_TAG, v, rec, u32(I32), 1))
+        d.body()
+
+    it("names one block for the values that give one constant"):
+        let mut t = types()
+        # Each value's block, by its place among the blocks.
+        let rows: List[(List[u64], List[u32])] = [
+            ([1, 1, 2], [0, 0, 1]),
+            ([1, 2, 1], [0, 1, 0]),
+            ([1, 2, 2], [0, 1, 1]),
+            ([1, 2, 3], [0, 1, 2]),
+        ]
+        for (gives, want) in rows:
+            let mut b = valued(&t, gives.clone())
+            assert(joined(&mut t, &mut b))
+            blocks := cases(&b, fn(_b, blk): blk)
+            assert_equal([for x in &blocks => x._0], [.Some(4), .Some(3), .None])
+            let mut seen: List[u32] = []
+            for x in &blocks:
+                if !seen.contains(&x._1):
+                    seen.push(x._1)
+            assert_equal([for x in &blocks => u32(seen.index_of(&x._1).unwrap())], want)
+            assert_equal([for x in &blocks => b.int_case(b.b[usize(x._1)])], gives)
+            assert_equal(check(&mut t.cx, &b), .None)
+
+    it("names the block of a default for each value that has none of its own"):
+        let mut t = types()
+        # `x` has a case for the first of three, and `v` for one of three more.
+        cx := &mut t.cx
+        wide := cx.pool.intern_ty(&.Adt(.Declared(9), EMPTY_LIST))
+        cx.env.add(wide, wide, ENUM, [[t.plain], [], [], []], [])
+        plain := t.plain
+        let mut d = draft()
+        v := d.make(wide)
+        some := arm(&mut d, u32(VOID), fn(d: &mut Draft) -> u32:
+            x := d.of(v, [.Variant(0), .Field(0)], READ_COPY, plain)
+            let (first, rest) = (work(d, 1), work(d, 2))
+            rec := d.b.record(&[0, first, rest])
+            _ := d.b.emit(SWITCH_TAG, x, rec, u32(VOID), 1)
+            NONE
+        )
+        let (one, rest) = (work(&mut d, 3), work(&mut d, 4))
+        rec := d.b.record(&[0, some, 1, one, rest])
+        _ := d.b.emit(SWITCH_TAG, v, rec, u32(VOID), 1)
+        let mut b = d.body()
+        assert(joined(&mut t, &mut b))
+        assert_equal(
+            cases(&b, call),
+            [
+                (.Some(3), 3),
+                (.Some(4), 4),
+                (.Some(5), 4),
+                (.Some(0), 1),
+                (.Some(1), 2),
+                (.Some(2), 2),
+            ],
+        )
+        assert_equal(check(&mut t.cx, &b), .None)
+
+    it("leaves a match whose arm does more than ask again, or may wait"):
+        let mut t = types()
+        let mut left: List[(string, Body)] = [
+            ("a call before it", nested(&t, fn(d): d.b.call(&.Item(3, 0), &[], &.None, VOID, 1)))
+        ]
+        # A tag of its own, which no other enum shares.
+        let mut d = draft()
+        v := d.make(t.plain)
+        let (a, b) = (work(&mut d, 1), work(&mut d, 2))
+        _ := switch(&mut d, v, [0, a, b])
+        left.push(("a tag of its own", d.body()))
+        # The arm that asks again is a label's.
+        let mut b = nested(&t, fn(_d): pass)
+        rec := b.record(b.b[usize(b.sub_root[0]) - 1])
+        b.label_inst.push(rec[3])
+        left.push(("a labelled arm", b))
+        # Its function may wait in an arm.
+        b = nested(&t, fn(_d): pass)
+        outer := b.sub_root[0] - 1
+        b.suspends = [box(Waiting { ranges: { outer: (1, 1) } })]
+        left.push(("a wait", b))
+        for (why, b) in &mut left:
+            let words = b.extra.len()
+            assert(!joined(&mut t, b), why)
+            assert_equal(b.extra.len(), words, reason=why)
+
+    it("the verifier knows each way in which a switch on a cell can be wrong"):
+        let mut t = types()
+        let mut b = nested(&t, fn(_d): pass)
+        assert(joined(&mut t, &mut b))
+        i := at(&b)
+        r := b.record(b.b[i])
+        cell := usize(b.a[i])
+        value := b.a[cell]
+        let mut rows: List[(Body, string)] = []
+        for (ty, says) in [
+            (u32(I32), "%$cell reads the cell of no enum"),
+            (t.single, "%$cell reads the cell of an enum with none"),
+            (t.plain, "%$cell reads a cell that no other enum shares"),
+        ]:
+            let mut bad = b.clone()
+            bad.ty[usize(value)] = ty
+            rows.push((bad, says))
+        let mut bad = b.clone()
+        bad.a[cell] = NONE
+        rows.push((bad, "%$cell reads the cell of no value"))
+        bad = b.clone()
+        bad.suspends = [box(Waiting { ranges: { u32(i): (1, 1) } })]
+        rows.push((bad, "%$i switches on a cell where its function may wait"))
+        rows.push((with(&b, &[value, r[1], NONE]), "%$i has a case of no constant"))
+        # Another instruction asks the cell, and one runs an arm.
+        bad = b.clone()
+        other := add_inst(&mut bad, u32(i), IF, (u32(cell), NONE), u32(VOID))
+        rows.push((bad, "%$other asks the cell %$cell, which only a switch may"))
+        bad = b.clone()
+        more := add_inst(&mut bad, u32(i), SCOPE, (r[1], NONE), u32(VOID))
+        rows.push((bad, "%$more runs block %${r[1]}, an arm of the switch %$i on a cell"))
+        twice := [r[0], r[1], r[0], r[3], NONE]
+        rows.push((with(&b, &twice), "%$i names value 3 again"))
+        bad = b.clone()
+        bad.consts[usize(r[0] & ~CONST_BIT)] = (u32(U32), 4)
+        rows.push((bad, "%$i names value 4, which its cell never holds"))
+        let mut three = r.slice(0, 6)
+        three.push(NONE)
+        rows.push((with(&b, &three), "%$i leaves out a value that its cell may hold"))
+        three[6] = r[7]
+        rows.push((with(&b, &three), ""))
+        for (body, says) in &rows:
+            let want: string? = if says == "": .None else: .Some(says.clone())
+            assert_equal(check(&mut t.cx, body), want)

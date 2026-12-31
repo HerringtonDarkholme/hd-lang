@@ -4,7 +4,7 @@
   (import "fixture" "total" (func $total (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32) (local $t0 v128) (local $t1 i64) (local $t2 i64)
+  (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32) (local $t0 i64) (local $t1 i64)
     ;; 44 |     let local = vector
     local.get $args
     i32.load $heap
@@ -204,14 +204,12 @@
     local.get $args
     i32.load $heap offset=536
     local.set $d.15
+    local.get $vector
     ;; 45 |     local += Simd::[i32, 4]::splat(1)
     i32.const 1
     i32x4.splat
-    local.set $t0
-    local.get $vector
-    local.get $t0
     i32x4.add
-    local.set $vector
+    local.tee $vector
     ;; 46 |     total(a) + marker + local.lane(0) + local.lane(3) + total(b) + total(c) + total(d)
     local.get $a.0
     local.get $a.1
@@ -230,21 +228,14 @@
     local.get $a.14
     local.get $a.15
     call $total
-    local.set $a.0
-    local.get $a.0
     i64.extend_i32_s
-    local.set $t1
     local.get $marker
     i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -252,26 +243,22 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
     local.set $a.0
-    local.get $vector
     i32x4.extract_lane 0
-    local.set $a.1
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
+    local.set $t0
     i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
-    i64.add
     local.set $t1
+    local.get $t0
     local.get $t1
+    i64.add
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -279,26 +266,19 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
     local.get $vector
     i32x4.extract_lane 3
-    local.set $a.1
+    local.set $a.0
+    i64.extend_i32_s
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
-    i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -306,9 +286,8 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
     local.get $b.0
     local.get $b.1
     local.get $b.2
@@ -326,21 +305,15 @@
     local.get $b.14
     local.get $b.15
     call $total
-    local.set $a.1
+    local.set $a.0
+    i64.extend_i32_s
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
-    i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -348,9 +321,8 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
     local.get $c.0
     local.get $c.1
     local.get $c.2
@@ -368,21 +340,15 @@
     local.get $c.14
     local.get $c.15
     call $total
-    local.set $a.1
+    local.set $a.0
+    i64.extend_i32_s
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
-    i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -390,9 +356,8 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
     local.get $d.0
     local.get $d.1
     local.get $d.2
@@ -410,21 +375,15 @@
     local.get $d.14
     local.get $d.15
     call $total
-    local.set $a.1
+    local.set $a.0
+    i64.extend_i32_s
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
-    i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -432,11 +391,8 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
-    ;; 44 |     let local = vector
-    local.get $a.0
   )
 )
 == @build: checked
@@ -444,7 +400,7 @@
   (import "fixture" "total" (func $total (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32) (local $t0 v128) (local $t1 i64) (local $t2 i64)
+  (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32) (local $t0 i64) (local $t1 i64)
     ;; 44 |     let local = vector
     local.get $args
     i32.load $heap
@@ -644,14 +600,12 @@
     local.get $args
     i32.load $heap offset=536
     local.set $d.15
+    local.get $vector
     ;; 45 |     local += Simd::[i32, 4]::splat(1)
     i32.const 1
     i32x4.splat
-    local.set $t0
-    local.get $vector
-    local.get $t0
     i32x4.add
-    local.set $vector
+    local.tee $vector
     ;; 46 |     total(a) + marker + local.lane(0) + local.lane(3) + total(b) + total(c) + total(d)
     local.get $a.0
     local.get $a.1
@@ -670,21 +624,14 @@
     local.get $a.14
     local.get $a.15
     call $total
-    local.set $a.0
-    local.get $a.0
     i64.extend_i32_s
-    local.set $t1
     local.get $marker
     i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -692,26 +639,22 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
     local.set $a.0
-    local.get $vector
     i32x4.extract_lane 0
-    local.set $a.1
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
+    local.set $t0
     i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
-    i64.add
     local.set $t1
+    local.get $t0
     local.get $t1
+    i64.add
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -719,26 +662,19 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
     local.get $vector
     i32x4.extract_lane 3
-    local.set $a.1
+    local.set $a.0
+    i64.extend_i32_s
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
-    i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -746,9 +682,8 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
     local.get $b.0
     local.get $b.1
     local.get $b.2
@@ -766,21 +701,15 @@
     local.get $b.14
     local.get $b.15
     call $total
-    local.set $a.1
+    local.set $a.0
+    i64.extend_i32_s
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
-    i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -788,9 +717,8 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
     local.get $c.0
     local.get $c.1
     local.get $c.2
@@ -808,21 +736,15 @@
     local.get $c.14
     local.get $c.15
     call $total
-    local.set $a.1
+    local.set $a.0
+    i64.extend_i32_s
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
-    i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -830,9 +752,8 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
     local.get $d.0
     local.get $d.1
     local.get $d.2
@@ -850,21 +771,15 @@
     local.get $d.14
     local.get $d.15
     call $total
-    local.set $a.1
+    local.set $a.0
+    i64.extend_i32_s
     local.get $a.0
     i64.extend_i32_s
-    local.set $t1
-    local.get $a.1
-    i64.extend_i32_s
-    local.set $t2
-    local.get $t1
-    local.get $t2
     i64.add
-    local.set $t1
-    local.get $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -872,17 +787,14 @@
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
-    local.set $a.0
-    ;; 44 |     let local = vector
-    local.get $a.0
   )
 )
 == @build: release
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32) (local $t0 v128)
+  (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32)
     ;; 44 |     let local = vector
     local.get $args
     i32.load $heap
@@ -1082,192 +994,154 @@
     local.get $args
     i32.load $heap offset=536
     local.set $d.15
+    local.get $vector
     ;; 45 |     local += Simd::[i32, 4]::splat(1)
     i32.const 1
     i32x4.splat
-    local.set $t0
-    ;; 44 |     let local = vector
-    local.get $vector
-    ;; 45 |     local += Simd::[i32, 4]::splat(1)
-    local.get $t0
     i32x4.add
     local.set $vector
     ;; 46 |     total(a) + marker + local.lane(0) + local.lane(3) + total(b) + total(c) + total(d)
-    block
-      local.get $a.0
-      local.get $a.1
-      i32.add
-      local.get $a.2
-      i32.add
-      local.get $a.3
-      i32.add
-      local.get $a.4
-      i32.add
-      local.get $a.5
-      i32.add
-      local.get $a.6
-      i32.add
-      local.get $a.7
-      i32.add
-      local.get $a.8
-      i32.add
-      local.get $a.9
-      i32.add
-      local.get $a.10
-      i32.add
-      local.get $a.11
-      i32.add
-      local.get $a.12
-      i32.add
-      local.get $a.13
-      i32.add
-      local.get $a.14
-      i32.add
-      local.get $a.15
-      i32.add
-      local.set $a.0
-      br 0
-    end
     local.get $a.0
+    local.get $a.1
+    i32.add
+    local.get $a.2
+    i32.add
+    local.get $a.3
+    i32.add
+    local.get $a.4
+    i32.add
+    local.get $a.5
+    i32.add
+    local.get $a.6
+    i32.add
+    local.get $a.7
+    i32.add
+    local.get $a.8
+    i32.add
+    local.get $a.9
+    i32.add
+    local.get $a.10
+    i32.add
+    local.get $a.11
+    i32.add
+    local.get $a.12
+    i32.add
+    local.get $a.13
+    i32.add
+    local.get $a.14
+    i32.add
+    local.get $a.15
+    i32.add
     local.get $marker
     i32.add
-    local.set $a.0
     local.get $vector
     i32x4.extract_lane 0
-    local.set $a.1
-    local.get $a.0
-    local.get $a.1
     i32.add
-    local.set $a.0
     local.get $vector
     i32x4.extract_lane 3
-    local.set $a.1
-    local.get $a.0
-    local.get $a.1
     i32.add
-    local.set $a.0
-    block
-      local.get $b.0
-      local.get $b.1
-      i32.add
-      local.get $b.2
-      i32.add
-      local.get $b.3
-      i32.add
-      local.get $b.4
-      i32.add
-      local.get $b.5
-      i32.add
-      local.get $b.6
-      i32.add
-      local.get $b.7
-      i32.add
-      local.get $b.8
-      i32.add
-      local.get $b.9
-      i32.add
-      local.get $b.10
-      i32.add
-      local.get $b.11
-      i32.add
-      local.get $b.12
-      i32.add
-      local.get $b.13
-      i32.add
-      local.get $b.14
-      i32.add
-      local.get $b.15
-      i32.add
-      local.set $a.1
-      br 0
-    end
-    local.get $a.0
-    local.get $a.1
+    local.get $b.0
+    local.get $b.1
     i32.add
-    local.set $a.0
-    block
-      local.get $c.0
-      local.get $c.1
-      i32.add
-      local.get $c.2
-      i32.add
-      local.get $c.3
-      i32.add
-      local.get $c.4
-      i32.add
-      local.get $c.5
-      i32.add
-      local.get $c.6
-      i32.add
-      local.get $c.7
-      i32.add
-      local.get $c.8
-      i32.add
-      local.get $c.9
-      i32.add
-      local.get $c.10
-      i32.add
-      local.get $c.11
-      i32.add
-      local.get $c.12
-      i32.add
-      local.get $c.13
-      i32.add
-      local.get $c.14
-      i32.add
-      local.get $c.15
-      i32.add
-      local.set $a.1
-      br 0
-    end
-    local.get $a.0
-    local.get $a.1
+    local.get $b.2
     i32.add
-    local.set $a.0
-    block
-      local.get $d.0
-      local.get $d.1
-      i32.add
-      local.get $d.2
-      i32.add
-      local.get $d.3
-      i32.add
-      local.get $d.4
-      i32.add
-      local.get $d.5
-      i32.add
-      local.get $d.6
-      i32.add
-      local.get $d.7
-      i32.add
-      local.get $d.8
-      i32.add
-      local.get $d.9
-      i32.add
-      local.get $d.10
-      i32.add
-      local.get $d.11
-      i32.add
-      local.get $d.12
-      i32.add
-      local.get $d.13
-      i32.add
-      local.get $d.14
-      i32.add
-      local.get $d.15
-      i32.add
-      local.set $a.1
-      br 0
-    end
-    local.get $a.0
-    local.get $a.1
+    local.get $b.3
+    i32.add
+    local.get $b.4
+    i32.add
+    local.get $b.5
+    i32.add
+    local.get $b.6
+    i32.add
+    local.get $b.7
+    i32.add
+    local.get $b.8
+    i32.add
+    local.get $b.9
+    i32.add
+    local.get $b.10
+    i32.add
+    local.get $b.11
+    i32.add
+    local.get $b.12
+    i32.add
+    local.get $b.13
+    i32.add
+    local.get $b.14
+    i32.add
+    local.get $b.15
+    i32.add
+    i32.add
+    local.get $c.0
+    local.get $c.1
+    i32.add
+    local.get $c.2
+    i32.add
+    local.get $c.3
+    i32.add
+    local.get $c.4
+    i32.add
+    local.get $c.5
+    i32.add
+    local.get $c.6
+    i32.add
+    local.get $c.7
+    i32.add
+    local.get $c.8
+    i32.add
+    local.get $c.9
+    i32.add
+    local.get $c.10
+    i32.add
+    local.get $c.11
+    i32.add
+    local.get $c.12
+    i32.add
+    local.get $c.13
+    i32.add
+    local.get $c.14
+    i32.add
+    local.get $c.15
+    i32.add
+    i32.add
+    local.get $d.0
+    local.get $d.1
+    i32.add
+    local.get $d.2
+    i32.add
+    local.get $d.3
+    i32.add
+    local.get $d.4
+    i32.add
+    local.get $d.5
+    i32.add
+    local.get $d.6
+    i32.add
+    local.get $d.7
+    i32.add
+    local.get $d.8
+    i32.add
+    local.get $d.9
+    i32.add
+    local.get $d.10
+    i32.add
+    local.get $d.11
+    i32.add
+    local.get $d.12
+    i32.add
+    local.get $d.13
+    i32.add
+    local.get $d.14
+    i32.add
+    local.get $d.15
+    i32.add
     i32.add
   )
 )
 == @build: release checked
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32) (local $t0 v128)
+  (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32)
     ;; 44 |     let local = vector
     local.get $args
     i32.load $heap
@@ -1467,185 +1341,147 @@
     local.get $args
     i32.load $heap offset=536
     local.set $d.15
+    local.get $vector
     ;; 45 |     local += Simd::[i32, 4]::splat(1)
     i32.const 1
     i32x4.splat
-    local.set $t0
-    ;; 44 |     let local = vector
-    local.get $vector
-    ;; 45 |     local += Simd::[i32, 4]::splat(1)
-    local.get $t0
     i32x4.add
     local.set $vector
     ;; 46 |     total(a) + marker + local.lane(0) + local.lane(3) + total(b) + total(c) + total(d)
-    block
-      local.get $a.0
-      local.get $a.1
-      i32.add
-      local.get $a.2
-      i32.add
-      local.get $a.3
-      i32.add
-      local.get $a.4
-      i32.add
-      local.get $a.5
-      i32.add
-      local.get $a.6
-      i32.add
-      local.get $a.7
-      i32.add
-      local.get $a.8
-      i32.add
-      local.get $a.9
-      i32.add
-      local.get $a.10
-      i32.add
-      local.get $a.11
-      i32.add
-      local.get $a.12
-      i32.add
-      local.get $a.13
-      i32.add
-      local.get $a.14
-      i32.add
-      local.get $a.15
-      i32.add
-      local.set $a.0
-      br 0
-    end
     local.get $a.0
+    local.get $a.1
+    i32.add
+    local.get $a.2
+    i32.add
+    local.get $a.3
+    i32.add
+    local.get $a.4
+    i32.add
+    local.get $a.5
+    i32.add
+    local.get $a.6
+    i32.add
+    local.get $a.7
+    i32.add
+    local.get $a.8
+    i32.add
+    local.get $a.9
+    i32.add
+    local.get $a.10
+    i32.add
+    local.get $a.11
+    i32.add
+    local.get $a.12
+    i32.add
+    local.get $a.13
+    i32.add
+    local.get $a.14
+    i32.add
+    local.get $a.15
+    i32.add
     local.get $marker
     i32.add
-    local.set $a.0
     local.get $vector
     i32x4.extract_lane 0
-    local.set $a.1
-    local.get $a.0
-    local.get $a.1
     i32.add
-    local.set $a.0
     local.get $vector
     i32x4.extract_lane 3
-    local.set $a.1
-    local.get $a.0
-    local.get $a.1
     i32.add
-    local.set $a.0
-    block
-      local.get $b.0
-      local.get $b.1
-      i32.add
-      local.get $b.2
-      i32.add
-      local.get $b.3
-      i32.add
-      local.get $b.4
-      i32.add
-      local.get $b.5
-      i32.add
-      local.get $b.6
-      i32.add
-      local.get $b.7
-      i32.add
-      local.get $b.8
-      i32.add
-      local.get $b.9
-      i32.add
-      local.get $b.10
-      i32.add
-      local.get $b.11
-      i32.add
-      local.get $b.12
-      i32.add
-      local.get $b.13
-      i32.add
-      local.get $b.14
-      i32.add
-      local.get $b.15
-      i32.add
-      local.set $a.1
-      br 0
-    end
-    local.get $a.0
-    local.get $a.1
+    local.get $b.0
+    local.get $b.1
     i32.add
-    local.set $a.0
-    block
-      local.get $c.0
-      local.get $c.1
-      i32.add
-      local.get $c.2
-      i32.add
-      local.get $c.3
-      i32.add
-      local.get $c.4
-      i32.add
-      local.get $c.5
-      i32.add
-      local.get $c.6
-      i32.add
-      local.get $c.7
-      i32.add
-      local.get $c.8
-      i32.add
-      local.get $c.9
-      i32.add
-      local.get $c.10
-      i32.add
-      local.get $c.11
-      i32.add
-      local.get $c.12
-      i32.add
-      local.get $c.13
-      i32.add
-      local.get $c.14
-      i32.add
-      local.get $c.15
-      i32.add
-      local.set $a.1
-      br 0
-    end
-    local.get $a.0
-    local.get $a.1
+    local.get $b.2
     i32.add
-    local.set $a.0
-    block
-      local.get $d.0
-      local.get $d.1
-      i32.add
-      local.get $d.2
-      i32.add
-      local.get $d.3
-      i32.add
-      local.get $d.4
-      i32.add
-      local.get $d.5
-      i32.add
-      local.get $d.6
-      i32.add
-      local.get $d.7
-      i32.add
-      local.get $d.8
-      i32.add
-      local.get $d.9
-      i32.add
-      local.get $d.10
-      i32.add
-      local.get $d.11
-      i32.add
-      local.get $d.12
-      i32.add
-      local.get $d.13
-      i32.add
-      local.get $d.14
-      i32.add
-      local.get $d.15
-      i32.add
-      local.set $a.1
-      br 0
-    end
-    local.get $a.0
-    local.get $a.1
+    local.get $b.3
+    i32.add
+    local.get $b.4
+    i32.add
+    local.get $b.5
+    i32.add
+    local.get $b.6
+    i32.add
+    local.get $b.7
+    i32.add
+    local.get $b.8
+    i32.add
+    local.get $b.9
+    i32.add
+    local.get $b.10
+    i32.add
+    local.get $b.11
+    i32.add
+    local.get $b.12
+    i32.add
+    local.get $b.13
+    i32.add
+    local.get $b.14
+    i32.add
+    local.get $b.15
+    i32.add
+    i32.add
+    local.get $c.0
+    local.get $c.1
+    i32.add
+    local.get $c.2
+    i32.add
+    local.get $c.3
+    i32.add
+    local.get $c.4
+    i32.add
+    local.get $c.5
+    i32.add
+    local.get $c.6
+    i32.add
+    local.get $c.7
+    i32.add
+    local.get $c.8
+    i32.add
+    local.get $c.9
+    i32.add
+    local.get $c.10
+    i32.add
+    local.get $c.11
+    i32.add
+    local.get $c.12
+    i32.add
+    local.get $c.13
+    i32.add
+    local.get $c.14
+    i32.add
+    local.get $c.15
+    i32.add
+    i32.add
+    local.get $d.0
+    local.get $d.1
+    i32.add
+    local.get $d.2
+    i32.add
+    local.get $d.3
+    i32.add
+    local.get $d.4
+    i32.add
+    local.get $d.5
+    i32.add
+    local.get $d.6
+    i32.add
+    local.get $d.7
+    i32.add
+    local.get $d.8
+    i32.add
+    local.get $d.9
+    i32.add
+    local.get $d.10
+    i32.add
+    local.get $d.11
+    i32.add
+    local.get $d.12
+    i32.add
+    local.get $d.13
+    i32.add
+    local.get $d.14
+    i32.add
+    local.get $d.15
+    i32.add
     i32.add
   )
 )

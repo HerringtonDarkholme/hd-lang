@@ -163,19 +163,29 @@ impl Edits:
         # The new order: each edit before its anchor, in recording order.
         let mut order: List[u32] = List::with_capacity(b.len())
         let next: usize = 0
-        for i in 0..n:
-            while next < anchor.len() && usize(anchor[next]._0) == i:
+        if dead.is_empty():
+            for i in 0..n:
+                while next < anchor.len() && usize(anchor[next]._0) == i:
+                    order.push(word(n) + anchor[next]._1)
+                    next += 1
+                order.push(word(i))
+            while next < anchor.len():
+                order.push(word(n) + anchor[next]._1)
+                next += 1
+        else:
+            for i in 0..n:
+                while next < anchor.len() && usize(anchor[next]._0) == i:
+                    made := word(n) + anchor[next]._1
+                    if !dead[usize(made)]:
+                        order.push(made)
+                    next += 1
+                if !dead[i]:
+                    order.push(word(i))
+            while next < anchor.len():
                 made := word(n) + anchor[next]._1
                 if !dead[usize(made)]:
                     order.push(made)
                 next += 1
-            if !dead[i]:
-                order.push(word(i))
-        while next < anchor.len():
-            made := word(n) + anchor[next]._1
-            if !dead[usize(made)]:
-                order.push(made)
-            next += 1
         reorder(b, &order)
 
 # The lowest column position of an edit before each instruction: past the
@@ -214,10 +224,10 @@ fn pair_key(hi: u32, lo: u32) -> u64:
 # Begins come after their site and closes name a begin, so two passes in
 # order find them all.
 fn deleted(b: &Body, inserts: &List[Insert], removed: &mut List[u32]) -> List[bool]:
+    if removed.is_empty():
+        return []
     n := b.len()
     let mut dead: List[bool] = List::filled(n + inserts.len(), false)
-    if removed.is_empty():
-        return dead
     for x in &*removed:
         dead[usize(*x)] = true
     for tag in [LOAN_BEGIN, LOAN_CLOSE]:
@@ -301,12 +311,12 @@ fn relist(
                 if ed.block != *blk || (usize(ed.pos) != p && p < len):
                     break
                 made := word(n) + per_block[next]
-                if !dead[usize(made)]:
+                if dead.is_empty() || !dead[usize(made)]:
                     list.push(made)
                 next += 1
             if p < len:
                 m := b.extra[at + p]
-                if !dead[usize(m)]:
+                if dead.is_empty() || !dead[usize(m)]:
                     list.push(m)
         b.a[usize(*blk)] = push_record(b, &list)
 
@@ -361,13 +371,16 @@ pub fn reorder(b: &mut Body, order: &List[u32]) -> Result[List[u32], string]:
             b.a[c] = empty
             b.b[c] = NONE
             b.ty[c] = VOID
-    permute(&mut b.tags, order)
-    permute(&mut b.a, order)
-    permute(&mut b.b, order)
-    permute(&mut b.ty, order)
-    permute(&mut b.syn, order)
+    let same: usize = 0
+    while same < order.len() && usize(order[same]) == same:
+        same += 1
+    permute_from(&mut b.tags, order, same)
+    permute_from(&mut b.a, order, same)
+    permute_from(&mut b.b, order, same)
+    permute_from(&mut b.ty, order, same)
+    permute_from(&mut b.syn, order, same)
     if !b.anchors.is_empty():
-        permute(&mut b.anchors, order)
+        permute_from(&mut b.anchors, order, same)
     renumber(b, &new_of)?
     .Ok(new_of)
 
@@ -376,9 +389,24 @@ pub fn permute[T < Copy](v: &mut List[T], order: &List[u32]) -> void:
     let same: usize = 0
     while same < order.len() && usize(order[same]) == same:
         same += 1
+    permute_from(v, order, same)
+
+pub fn permute_from[T < Copy](v: &mut List[T], order: &List[u32], same: usize) -> void:
+    out_len := order.len()
+    if same == out_len:
+        v.truncate(same)
+        return
+    if same * 2 < out_len:
+        let mut out: List[T] = List::with_capacity(out_len)
+        for k in 0..same:
+            out.push(v[k])
+        for k in same..out_len:
+            out.push(v[usize(order[k])])
+        *v = out
+        return
     old := v.split_off(same)
-    v.reserve(order.len() - same)
-    for k in same..order.len():
+    v.reserve(out_len - same)
+    for k in same..out_len:
         v.push(old[usize(order[k]) - same])
 
 # Renumbers `b` in place: every operand word, a shared record's once, and
@@ -422,33 +450,45 @@ pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
     for k in 0..b.sub_root.len():
         b.sub_root[k] = moved(new_of, b.sub_root[k])
     # A renumbering keeps the instructions' order, so sorted rows stay so.
-    b.forwarded_reads = pairs(new_of, &b.forwarded_reads)
-    b.takes = pairs(new_of, &b.takes)
-    b.tail_calls = [for x in &b.tail_calls if moved(new_of, *x) != NONE => moved(new_of, *x)]
-    b.cancel = [for (at, blk) in &b.cancel => (moved(new_of, at), moved(new_of, blk))]
-    b.exit_tree = [for (sub, blk, up) in &b.exit_tree => (sub, moved(new_of, blk), up)]
-    b.exits = firsts(new_of, &b.exits)
-    b.exits.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
-    b.exit_empty = firsts(new_of, &b.exit_empty)
-    b.exit_empty.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
+    if !b.forwarded_reads.is_empty():
+        b.forwarded_reads = pairs(new_of, &b.forwarded_reads)
+    if !b.takes.is_empty():
+        b.takes = pairs(new_of, &b.takes)
+    if !b.tail_calls.is_empty():
+        b.tail_calls = [for x in &b.tail_calls if moved(new_of, *x) != NONE => moved(new_of, *x)]
+    if !b.cancel.is_empty():
+        b.cancel = [for (at, blk) in &b.cancel => (moved(new_of, at), moved(new_of, blk))]
+    if !b.exit_tree.is_empty():
+        b.exit_tree = [for (sub, blk, up) in &b.exit_tree => (sub, moved(new_of, blk), up)]
+    if !b.exits.is_empty():
+        b.exits = firsts(new_of, &b.exits)
+        b.exits.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
+    if !b.exit_empty.is_empty():
+        b.exit_empty = firsts(new_of, &b.exit_empty)
+        b.exit_empty.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
     # Only the last lowering writes these.
     if !b.text_tests.is_empty():
         b.text_tests = pairs(new_of, &b.text_tests)
     # Its words name rows by distance; the last pass finds them.
-    b.pointers = Pointers {}
+    if !b.pointers.words.is_empty():
+        b.pointers = Pointers {}
     # The side rows.
-    b.fallback = firsts(new_of, &b.fallback)
-    b.held_args = pairs(new_of, &b.held_args)
-    let mut borrowed: List[(u32, u32)] = []
-    for (parameter, argument) in &b.inlined.borrowed:
-        if is_const(argument):
-            borrowed.push((parameter, argument))
-        else if moved(new_of, argument) != NONE:
-            borrowed.push((parameter, moved(new_of, argument)))
-    b.inlined.borrowed = borrowed
-    b.loan_slots.retain(fn(s) -> bool: moved(new_of, s.call) != NONE)
-    for k in 0..b.loan_slots.len():
-        b.loan_slots[k].call = moved(new_of, b.loan_slots[k].call)
+    if !b.fallback.is_empty():
+        b.fallback = firsts(new_of, &b.fallback)
+    if !b.held_args.is_empty():
+        b.held_args = pairs(new_of, &b.held_args)
+    if !b.inlined.borrowed.is_empty():
+        let mut borrowed: List[(u32, u32)] = List::with_capacity(b.inlined.borrowed.len())
+        for (parameter, argument) in &b.inlined.borrowed:
+            if is_const(argument):
+                borrowed.push((parameter, argument))
+            else if moved(new_of, argument) != NONE:
+                borrowed.push((parameter, moved(new_of, argument)))
+        b.inlined.borrowed = borrowed
+    if !b.loan_slots.is_empty():
+        b.loan_slots.retain(fn(s) -> bool: moved(new_of, s.call) != NONE)
+        for k in 0..b.loan_slots.len():
+            b.loan_slots[k].call = moved(new_of, b.loan_slots[k].call)
     empty_rootless_subs(b)
     .Ok(())
 

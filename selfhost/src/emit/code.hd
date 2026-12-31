@@ -40,7 +40,9 @@ use pkg.emit.op.{
 use pkg.emit.layout.{Leaf, outermost}
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.sym.{DataAddr, Global, Helper, Reason, Sym}
+use pkg.hash.xxh3.Hash128
 use pkg.emit.unit.{
+    Kept,
     Address,
     Count,
     CountAction,
@@ -124,6 +126,9 @@ pub struct Code:
     object_at: Map[u32, u64]
     ## The static data of each string of the instance's body, by its index.
     literal_at: Map[u64, DataAddr]
+    ## The values of each binding that has them for good and that the unit's code
+    ## read (`pkg.emit.constant.known`).
+    pub known: Map[Hash128, Kept]
     ## The function being written.
     pub f: Func
 
@@ -135,6 +140,7 @@ pub fn new_code(name: string, params: List[u8], results: List[u8], memory64: boo
         signature_at: {},
         object_at: {},
         literal_at: {},
+        known: {},
         f: Func { name, params, results, memory64, reason: .Some(Reason.Conservative("entry")) },
     }
 

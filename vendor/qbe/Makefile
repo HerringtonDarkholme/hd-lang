@@ -4,7 +4,7 @@
 PREFIX = /usr/local
 BINDIR = $(PREFIX)/bin
 
-COMMOBJ  = main.o lib.o obj.o elf.o words.o util.o parse.o abi.o cfg.o mem.o ssa.o alias.o load.o \
+COMMOBJ  = main.o lib.o obj.o elf.o words.o util.o parse.o abi.o cfg.o slots.o mem.o ssa.o alias.o load.o \
            copy.o fold.o gvn.o gcm.o simpl.o div.o ifopt.o loop.o hd.o live.o split.o spill.o color.o rega.o \
            postopt.o emit.o
 AMD64OBJ = amd64/targ.o amd64/ret.o amd64/sysv.o amd64/isel.o amd64/vec.o amd64/emit.o amd64/enc.o amd64/winabi.o
@@ -66,13 +66,20 @@ uninstall:
 threads: $(OBJ) tools/threads.c
 	$(CC) $(CFLAGS) $(LDFLAGS) -o tools/threads tools/threads.c $(filter-out main.o,$(OBJ)) -lpthread
 
+# every instruction with every kind of operand, as a release of hd encodes it
+forms: tools/forms
+	tools/forms.py
+
+tools/forms: tools/forms.c $(SRCALL) all.h ops.h qbe.h amd64/all.h amd64/vec.h arm64/all.h
+	$(CC) $(CFLAGS) -w -O1 -DNDEBUG $(LDFLAGS) -o $@ tools/forms.c $(filter-out main.c lib.c,$(SRCALL))
+
 clean:
 	rm -f *.o */*.o qbe
 
 clean-gen: clean
 	rm -f config.h
 
-check: qbe
+check: qbe forms
 	tools/test.sh all
 
 check-x86_64: qbe
@@ -103,4 +110,4 @@ src:
 wc:
 	@wc -l $(SRCALL)
 
-.PHONY: clean clean-gen check check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall
+.PHONY: clean clean-gen forms check check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall

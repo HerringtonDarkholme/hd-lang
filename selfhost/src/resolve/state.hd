@@ -451,12 +451,16 @@ impl Unit:
                     self.near_item[near] = known
                     return known
                 .None => pass
-        let found = self.own.get(&d).copied().or_else(fn(): self.seeds.get(&d).copied())
+        let found: (*Item)? = match self.own.get(&d).copied():
+            .Some(it) => .Some(it)
+            .None => self.seeds.get(&d).copied()
         if found.is_none():
-            found = match self.iface_unit(d):
+            match self.iface_unit(d):
                 .Some(unit) =>
-                    self.store.units.get_mut(&unit).and_then(fn(i): i.item(d))
-                .None => .None
+                    match self.store.units.get_mut(&unit):
+                        .Some(i) => found = i.item(d)
+                        .None => pass
+                .None => pass
         if self.built:
             self.items[d] = found
             self.near_def[near] = d
@@ -686,17 +690,21 @@ impl Unit:
     ## `head`, each with its block. Cost: the candidates; the first ask of a
     ## head reads each of its methods once.
     pub fn inherent_named(&mut self, head: HeadKey, name: u32) -> List[(*Item, u32)]:
-        if !self.methods.contains_key(&head):
-            index := by_name(&self.inherent_of(head))
-            for (_, list) in &index:
-                self.work += list.len()
-            self.methods[head] = index
-        found := match self.methods.get(&head):
+        match self.methods.get(&head):
             .Some(index) =>
-                index.get(&name)
-                    .map(fn(l: &List[(*Item, u32)]) -> List[(*Item, u32)]: l.clone())
-                    .unwrap_or([])
+                found := match index.get(&name):
+                    .Some(l) => l.clone()
+                    .None => []
+                self.work += found.len()
+                return found
+            .None => pass
+        index := by_name(&self.inherent_of(head))
+        for (_, list) in &index:
+            self.work += list.len()
+        found := match index.get(&name):
+            .Some(l) => l.clone()
             .None => []
+        self.methods[head] = index
         self.work += found.len()
         found
 
@@ -767,7 +775,13 @@ impl Unit:
             .Some(k) => return .Some(k)
             .None => pass
         match self.item(d):
-            .Some(it) => item_kind(it)
+            .Some(it) =>
+                match item_kind(it):
+                    .Some(k) =>
+                        if self.built:
+                            self.r.kinds[d] = k
+                        .Some(k)
+                    .None => .None
             .None => .None
 
     ## How many lifetime parameters `d` declares.

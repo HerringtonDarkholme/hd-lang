@@ -3,7 +3,7 @@
 ## Cost: one pass over a function's bytes, and O(1) for each instruction, but
 ## for what a branch and a call take along.
 use std.cmp.max
-use pkg.qbe.module.Signature
+use pkg.qbe.module.{Code, Signature}
 use pkg.qbe.ops
 use pkg.qbe.arithmetic.{add_wide, divide, multiply_wide, truncate}
 use pkg.qbe.instruction.{ATOMIC, Instruction, VECTOR, next, starts}
@@ -25,9 +25,12 @@ use pkg.qbe.rows
 use pkg.qbe.uses.{MOST, is_last}
 use pkg.qbe.wasm.Bytes
 
-# The locals of the body at `r`'s place, after `params`.
-fn locals(r: &mut Bytes, params: &List[u8]) -> List[u8]:
+# The locals of the body `code`, which is at `r`'s place, after `params`. A
+# function in the low-level IR has no more.
+fn locals(r: &mut Bytes, code: &Code, params: &List[u8]) -> List[u8]:
     let mut types = params.clone()
+    if code.names.is_some():
+        return types
     for _ in 0..r.index():
         count := r.index()
         ty := r.u8()
@@ -49,11 +52,9 @@ pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
     f.weigh(f.ran)
     code := &env.module.bodies[own]
     f.r.at = code.from
-    start := u32(f.r.at)
     f.open(.Func(u32(index)), &of.params, &of.results)
-    f.open_locals(locals(&mut f.r, &of.params), of.params.len())
-    f.at = u32(f.r.at) - start
-    f.shift = 0u32.wrapping_sub(start)
+    f.open_locals(locals(&mut f.r, code, &of.params), of.params.len())
+    f.count_from(0, code)
     f.start = code.place
     # Whether code calls a function is known at its end, and one that calls
     # none can only run long in a loop. So the first block's check is written
@@ -66,7 +67,7 @@ pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
     let (first, ran) = (f.at, f.ran)
     if env.records:
         f.record()
-    body(f)?
+    body(f, code)?
     if env.epochs:
         f.label(check, ran)
         f.ran = ran
@@ -77,9 +78,20 @@ pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
     f.close()
     .Ok(())
 
-# Writes the instructions of a function up to its end.
-fn body(f: &mut Func) -> Result[void, string]:
+# Writes the instructions of `code`, a function at `f.r`'s place, up to its end.
+fn body(f: &mut Func, code: &Code) -> Result[void, string]:
     counts := f.env.counts
+    match code.names:
+        .Some(names) =>
+            direct(f, names)?
+            # Its last results are as good as an instruction.
+            if counts && !f.dead:
+                f.passed += 1
+                f.count()
+            f.next = f.ran
+            _ := f.end()
+            return .Ok(())
+        .None => pass
     while true:
         f.at = f.shift.wrapping_add(u32(f.r.at))
         i := next(&mut f.r)
@@ -120,11 +132,11 @@ fn inline(f: &mut Func, function: usize, of: *Signature, tail: bool) -> Result[v
     f.site = f.env.uses.site(own)
     f.scale = 1.0
     f.scale = f.ran / f.count_of(f.site).max(1.0)
-    f.enter_inlined(of, locals(&mut f.r, &of.params), tail)
+    f.enter_inlined(of, locals(&mut f.r, code, &of.params), tail)
     f.apart(function, code)
     if f.env.records:
         f.record()
-    done := body(f)
+    done := body(f, code)
     f.leave_inlined(outer)
     _ := f.path.pop()
     done
@@ -249,7 +261,6 @@ fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
             wait_or_wake(f, WAIT, i, at, [expected, timeout])
         0x403 => f.fence()
         0x410..=0x44E => atomic(f, i)
-        0xFF => direct(f, i)?
         0x200..=0x2FF => vector(f, i)?
         _ => return unknown(i)
     .Ok(())
@@ -318,6 +329,9 @@ pub fn call(f: &mut Func, function: usize, tail: bool, stops: bool) -> Result[vo
         f.call(callee, of)
         return .Ok(())
     own := function - env.module.imported_functions
+    if stops:
+        made(f, .Func(u32(function)), of, tail)
+        return .Ok(())
     if env.uses.is_moved(own):
         return inline(f, function, of, tail)
     if !env.module.counts.is_empty():
@@ -326,15 +340,19 @@ pub fn call(f: &mut Func, function: usize, tail: bool, stops: bool) -> Result[vo
         made(f, .Func(u32(function)), of, tail)
         return .Ok(())
     cost := env.uses.cost(own)
-    if cost > MOST || stops:
+    if cost > MOST:
         made(f, .Func(u32(function)), of, tail)
         return .Ok(())
     # The outermost call has all of `MOST`, and those in its place share it.
+    # A tiny callee (cost <= 3) cannot belong to any cycle (every cycle member
+    # keeps at least one non-folded call, so cost >= 4) and already had its
+    # folded body counted in the enclosing caller's post-fold cost.
     match f.left:
         .None =>
             f.left = .Some(MOST - cost)
             inline(f, function, of, tail)?
             f.left = .None
+        .Some(left) if cost <= 3 => inline(f, function, of, tail)?
         .Some(left) if cost <= left =>
             f.left = .Some(left - cost)
             inline(f, function, of, tail)?

@@ -44,9 +44,16 @@ though a later input's init carries its row. A checked teardown gives a written 
 test's re-init, except a runtime module's, whose bindings the count audit
 reads. A constant-initialized binding no function writes folds into its
 reads, and no statement of a module cycle waits on one.
-A runtime module's init is left out when its call does nothing: link reads
-a binding that only the init writes, with a constant, as that constant, so
-an init whose bindings no reached code writes ends empty.
+The other constants are values of a statement that stores a whole binding, which
+no other code writes and no reference refers to: a string, a number with a
+fraction, a struct, tuple or enum of constants, a conversion, or another such
+binding (`pkg.tir.init_values`). Collection finds them on the TIR and the
+program's file holds their words, so every function reads the constant, and the
+init's TIR loses the store before any code is made, as LLVM's `GlobalOpt` does
+for a global stored once. A session keeps the stores, as a later input may write.
+An init is left out when its call then does nothing. A binding that only code the
+link leaves out writes, as the collector's in a program without a cycle, is read
+as the value its global starts with (`pkg.link.inits`).
 Tests export numbered entry points. REPL histories export `hd.init.N` and
 `hd.poll.N` for each input. Programs use two memories: the heap, including
 frame storage (§23.29), and the exchange buffer. Linked REPL modules share
@@ -747,12 +754,12 @@ lowers their instructions.
   mask of the tags; more are `c + tag * d` or a shift of a 64-bit bitmap
   of the tags' values. A match of more values than that keeps its
   `br_table`.
-- **Nested matches on one cell** (rustc's `SwitchInt` on the
-  niche). An enum and the enums nested in its untagged payload share the
-  niche cell, so the decision's `SwitchTag`s on them are grouped: each
-  target gets the raw cell values that select it, targets whose code is
-  the same (a value switch's constant `else`s) are one, and the cell is
-  branched on once (`selfhost/src/emit/decide.hd`). A `br_table` on `cell - min`, as
+- **Nested matches on one cell** (rustc's `SwitchInt` of a `Discriminant`).
+  An enum and the enums nested in its untagged payload share the niche cell,
+  so in the link's copy of a body the decision's `SwitchTag`s on them are one
+  `SwitchInt` of that cell (`selfhost/src/memory/shared_cell.hd`). Values
+  whose code is the same (a value switch's constant `else`s) are its default.
+  The emitter (`selfhost/src/emit/decide.hd`) writes a `br_table` on `cell - min`, as
   LLVM lowers a dense switch to a jump table, where it is no larger than
   a compare chain; else the chain, the target most values select last.
   The three entries for `i32??` on value 0, `[Some(None), Some(Some x),
@@ -814,10 +821,7 @@ String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
   when it holds ASCII alone, else with two. `rt:str_eq` (equal lengths, then
   no mismatch before the end) and std's `string_order` (the bytes at the
   mismatch decide, else the lengths) use `bytes_mismatch`. A release loop of any
-  source that only steps an index over bytes until one is in a constant set
-  or equals an invariant byte gets the same 16-byte test in place, before
-  its backedge, while 16 bytes remain below its limits; fewer, and its
-  exits, stay the loop's own (`opt::byte_search`).
+  source over bytes or numbers is run by vectors on TIR ([optimizer.md](optimizer.md)).
 - **Host primitives.** Float text, `to_fixed`, `lower`, `upper`, float
   parsing and the snapshot hook are `hd:prim` imports. A string argument goes into the exchange buffer at 0, its
   length the parameter; a string result comes back there in the host
@@ -1109,8 +1113,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   - a top-level binding some reference refers to lives in a static slot
     of its layout instead of Wasm globals (`pkg.mono.bindings.slots`), whose
     address no count changes. A read of one that no code writes and that
-    starts with a constant of one value is that constant
-    (`Link.constants`), as LLVM's `GlobalOpt` reads one: before, one
+    starts with a constant of one value is that constant, as is a read of any
+    binding without a slot that has a constant for good (`Link.constants`), as LLVM's `GlobalOpt` reads one: before, one
     `xs.contains(&NONE)` made each read of `NONE` a load;
   - a local in a structure handle's body (kind `Handle`), which runs once
     per instance, lives in a static cell: a zero count word, then the
@@ -1614,9 +1618,6 @@ The allocator is `lib/std/rt/alloc.hd`.
     branch targets (`opt::blocks`, once before the last local cleanup
     and once at the end).
   The numbered list in the module doc of `selfhost/src/wasm_opt/mod.hd` is the full rule set.
-  Across functions, `opt::constants` reads a top-level binding as its
-  constant when an init stores that constant and nothing else writes
-  it, as the allocator's `PAGE` and tag constants.
 - **Arithmetic in `std.rt`.** The runtime modules' integer arithmetic
   wraps, as the release profile's does (`types.arith.release`): their
   values stay in range by construction, and only std may use them
@@ -2340,9 +2341,8 @@ references, and open values.
   table what an instruction does: its pops and pushes, the locals,
   globals and memory it reads and writes, whether it may trap or calls,
   and its control, as Binaryen's `EffectAnalyzer` and Cranelift's opcode
-  flags do. Two named policies stand in it. A load or store never traps,
-  since emitted code only reads what it holds or checked. A SIMD128
-  instruction has no stack effect for the straight-line rules, though the verifier reads the whole table: taking them in those rules made code slower on `native`.
+  flags do. One named policy stands in it: a load or store never traps, since
+  emitted code only reads what it holds or checked.
 - **One operand index** (`opt::operands`). A forward scan of a
   body records, per position, where the operand on top starts and
   whether a stretch keeps the stack level (`Starts`); another records
@@ -3312,8 +3312,8 @@ REPL input also get each function's map and the session's new tables.
    exports first reaches it.
 2. **Whole-program choices** (`choices.hd`, `inits.hd`): whether anything is
    cancelled, whether the module needs the collector (§23.28), each
-   descriptor's mask (§23.43), cold calls through the table, and which inits
-   only store a constant.
+   descriptor's mask (§23.43), cold calls through the table, which bindings no
+   code writes after all, and which inits do nothing.
 3. **Optimize** (`wasm_opt/module.hd`) in an optimized build. A dev build's
    functions shared their locals when they were emitted. The passes that read one function run in parts, on
    several instances at once (below).

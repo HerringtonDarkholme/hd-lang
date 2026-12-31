@@ -152,7 +152,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin7");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin8");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.

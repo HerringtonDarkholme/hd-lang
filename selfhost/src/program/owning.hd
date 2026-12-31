@@ -35,14 +35,19 @@ use pkg.tir.body.{
     PROJ_KIND,
     PROJ_VARIANT,
 }
+use pkg.tir.tag.P_EQ
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.program.effects.{Effects, effects}
+use pkg.program.facts.ItemFacts
 use pkg.program.memory.{read_fields, read_known, read_lends, read_mask, read_writes}
 use pkg.program.red_green.{R_EXCLUSIVE, R_FIELDS, R_LENT, R_MEMORY, hash_section, row}
 use pkg.program.types.{Types, pass_of}
 use pkg.types.pool.{BOOL, EMPTY_LIST, POISON, PRIMS, STRING, TyData, U32, USIZE, is_unsigned}
 use pkg.types.wire.{Reader, reader, writer}
+
+# `==` in the order of `hd_base::BuiltinOp`.
+let B_EQ: u8 = 12
 
 let SUSPENDS: u32 = 1
 let HAS_ROW: u32 = 2
@@ -466,6 +471,21 @@ impl Owning:
             return .Some(.None)
         .Some(.Some((given.get(k)?, suspends)))
 
+    # The method that `callee` runs on values of a primitive type.
+    fn builtin_method(&self, callee: &Callee) -> (*ItemFacts)?:
+        let .TraitMethod(trait_, method, on, args, choice, impl_) = callee else:
+            return .None
+        build := &self.build
+        if on >= u32(PRIMS):
+            base := build.types().strip(on)
+            match build.pool.get(base):
+                .Prim(_) => pass
+                _ => return .None
+        if choice == CHOICE_BUILTIN:
+            return .Some(build.item(method))
+        let (_, by) = build.forwarded(trait_, on, args, impl_)
+        .Some(build.item(build.impl_method(by, method)?))
+
 impl OwnCx for Owning:
     fn integer(&self, ty: u32) -> Integer?:
         let p = ty
@@ -483,18 +503,7 @@ impl OwnCx for Owning:
         self.job.checked
 
     fn operator(&self, callee: &Callee) -> u32?:
-        let .TraitMethod(trait_, method, on, args, choice, impl_) = callee else:
-            return .None
-        build := &self.build
-        if on >= u32(PRIMS):
-            base := build.types().strip(on)
-            match build.pool.get(base):
-                .Prim(_) => pass
-                _ => return .None
-        if choice == CHOICE_BUILTIN:
-            return build.item(method).operator
-        let (_, by) = build.forwarded(trait_, on, args, impl_)
-        build.item(build.impl_method(by, method)?).operator
+        self.builtin_method(callee)?.operator
 
     fn range_checked(&self, callee: &Callee) -> bool:
         calls := &self.kept.calls
@@ -878,6 +887,31 @@ impl Proof for Owning:
 
     fn room_pointer(&self, b: &Body, w: u32) -> bool:
         self.places.room_pointer(b, w)
+
+    fn vector_ty(&self, lane: u8, n: u32, mask: bool) -> u32:
+        vectors := &self.build.known.types.vectors
+        def := if mask: vectors.mask else: vectors.simd
+        if def == NONE || self.build.raw(vectors.simd).item.is_none():
+            return NONE
+        let mut pool = self.build.pool
+        count := pool.intern_ty(&.Const(.Int(USIZE, u64(n))))
+        args := pool.list(&[u32(lane), count])
+        pool.intern_ty(&.Adt(.Declared(def), args))
+
+    fn some_index_ty(&self) -> u32:
+        let mut pool = self.build.pool
+        args := pool.list(&[u32(USIZE)])
+        pool.intern_ty(&.Adt(.Declared(self.build.known.option), args))
+
+    fn applied(&self, b: &Body, i: usize) -> u32?:
+        item := self.builtin_method(&b.chosen_method(i)?)?
+        if item.operator.is_some():
+            return item.operator
+        # Its operands may be read through references, or have been by now.
+        for v in &b.call_args(i):
+            if b.value_ty(*v).is_none_or(fn(t): t >= u32(PRIMS)):
+                return .None
+        if item.builtin == .Some(B_EQ): .Some(P_EQ) else: .None
 
     fn checked_arithmetic(&self, _b: &Body) -> bool:
         self.job.checked

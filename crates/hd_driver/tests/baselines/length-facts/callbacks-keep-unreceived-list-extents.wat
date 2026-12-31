@@ -560,7 +560,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_range_sort (param $n i32) (result i32) (local $t1 i32) (local $capacity i32) (local $t3 i32) (local $t0 i32) (local $sum i32) (local $t2 i32)
+  (func $probe_range_sort (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $sum i32) (local $t4 i32) (local $t3 v128)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -593,24 +593,44 @@
     ;; 30 |         sum += xs[i]
     local.get $t0
     i32.load $heap offset=16
-    local.set $t1
+    local.tee $t1
+    local.set $capacity'1
     local.get $t0
     i32.load $heap offset=8
-    local.set $capacity
+    local.tee $t2
+    local.set $capacity'2
     ;; ...
+    if
+      ;; ...
+      if
+        ;; ...
+        if
+          ;; ...
+          v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+          i8x16.swizzle
+          i32x4.add
+          local.tee $t3
+          local.get $t3
+          v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+          i8x16.swizzle
+          i32x4.add
+          ;; ...
+        end
+      end
+    end
     block
       loop
-        local.get $t2
-        local.get $t3
+        local.get $t4
+        local.get $alignment
         i32.ge_u
         br_if 1
-        local.get $t2
+        local.get $t4
         local.tee $t1
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t4
         local.get $sum
-        local.get $capacity
+        local.get $capacity'2
         local.get $t1
         i32.const 4
         i32.mul

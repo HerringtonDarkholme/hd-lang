@@ -81,7 +81,18 @@ length, so `pkg.opt.prove.table` clears the checks of the vector loads and
 stores within the `K` items from it. `pkg.opt.prove.narrow` has a
 loop whose test is `i < n` run only to the least of `n` and the lengths that it
 checks `i` or `i + 1` against, with no check in it; where it ends below `n`, the
-check that failed panics. By the same facts, `pkg.opt.prove.decided` drops a
+check that failed panics. `pkg.opt.prove.vectorize` then puts a vector loop
+in front of an innermost loop over the elements of lists or the bytes of a
+text, for as long as 16 trips are left below every bound: a sum of integers, a
+count, a `&`, `|` or `^`, a search for an element, a comparison of two lists, or
+elements computed into another list. `pkg.opt.prove.lanes` reads one trip and
+refuses a loop whose trips could meet or panic: a stored element that a later
+trip reads, two lists that `pkg.opt.prove.writes` cannot tell apart, a store
+under a condition, a division, an unproven sum in a build that checks sums, a
+sum of floats, or a way out that is likely after a few trips. The loop itself
+stays as it was behind the vector loop and finishes the last trips, the one
+that finds its element and the one that panics, as LLVM's `LoopVectorize` keeps
+a scalar remainder. By the facts of `narrow`, `pkg.opt.prove.decided` drops a
 comparison that an earlier one of the same two values or places decides. Under the `F_SUMMARIES` flag the walk owns
 bodies callees first, in `pkg.program.walk`'s order, and records their
 release summaries ([§9](#9-release-summaries)); the inliner (`selfhost/src/inline`)

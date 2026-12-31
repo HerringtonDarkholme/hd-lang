@@ -48,7 +48,9 @@ it("names the functions of a profiled image, and no others"):
     root := shop!()
     plain := build!(&root, .None, ["--engine", "native"], "shop.native")
     named := build!(&root, .Some("perfmap"), ["--engine", "native"], "shop.native")
-    assert(named != plain, "a profiled image keeps its names")
+    # No position of a release names a function of the runtime.
+    names := fn(image: &List[u8]): string::from_utf8_lossy(image.clone()).contains("rt:panic_with")
+    assert_equal((names(&plain), names(&named)), (false, true))
     assert(
         build!(&root, .None, ["--engine", "native"], "shop.native") == plain,
         "a stored profiled image must not change a release",

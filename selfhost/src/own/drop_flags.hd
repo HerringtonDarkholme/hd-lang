@@ -32,6 +32,7 @@ use std.ops.{Fn, FnMut}
 use std.testing.{assert, assert_equal}
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.own.shape.{is_borrow, takes_counts}
+use pkg.own.shared.TopoCache
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -411,27 +412,39 @@ impl Flags:
             )
 
 # Whether a root's type may hold a hook, asked once per root.
+# Flat byte tables avoid hashing per root (`0` unknown, `1` no, `2` yes).
 struct Hooked:
     cx: *dyn OwnCx
-    known: Map[u32, bool] = {}
+    locals: List[u8]
+    values: List[u8]
 
 impl Hooked:
+    fn new(b: &Body, cx: *dyn OwnCx) -> Hooked:
+        Hooked { cx, locals: List::filled(b.local_ty.len(), 0), values: List::filled(b.len(), 0) }
+
+    fn get(&self, key: u32) -> u8:
+        if is_local(key): self.locals[local_of(key)] else: self.values[usize(key)]
+
+    fn set(&mut self, key: u32, yes: bool) -> bool:
+        mark := if yes: 2u8 else: 1u8
+        if is_local(key):
+            self.locals[local_of(key)] = mark
+        else:
+            self.values[usize(key)] = mark
+        yes
+
     fn holds(&mut self, b: &Body, key: u32) -> bool:
-        match self.known.get(&key).copied():
-            .Some(yes) => yes
-            .None =>
-                yes := self.cx.holds_drop(key_ty(b, key)) != .No
-                self.known[key] = yes
-                yes
+        mark := self.get(key)
+        if mark != 0:
+            return mark == 2
+        self.set(key, self.cx.holds_drop(key_ty(b, key)) != .No)
 
     # [`Hooked.holds`], or memory keeps it: which roots the table holds.
     fn admits(&mut self, b: &Body, cells: &List[bool], key: u32) -> bool:
-        match self.known.get(&key).copied():
-            .Some(yes) => yes
-            .None =>
-                yes := self.cx.holds_drop(key_ty(b, key)) != .No || self.in_memory(b, cells, key)
-                self.known[key] = yes
-                yes
+        mark := self.get(key)
+        if mark != 0:
+            return mark == 2
+        self.set(key, self.cx.holds_drop(key_ty(b, key)) != .No || self.in_memory(b, cells, key))
 
     # Whether local `key`, no cell, is kept by address and counts or holds
     # a hook: its slot is not zeroed, so its whole path keeps a flag.
@@ -444,8 +457,14 @@ impl Hooked:
 fn count_up(m: &mut Map[u32, u32], key: u32) -> void:
     m[key] = m.get(&key).copied().unwrap_or(0) + 1
 
-## Writes the drop flags of `b`'s locals and values as edits.
-pub fn run(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> void:
+## Writes the drop flags of `b`'s locals and values as edits, building `cache`
+## lazily only if a hooked root, slot, moved capture or cancel release needs it.
+pub fn run(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    cache: &mut TopoCache,
+    ed: &mut Edits,
+) -> Result[void, string]:
     let (cells, in_slot) = cells(b)
     let mut dropped: Map[u32, u32] = {}
     for (_, l) in &b.exit_drops:
@@ -453,7 +472,7 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> voi
     releases := cancel_releases(b)
     for (_, v) in &releases:
         count_up(&mut dropped, v)
-    let mut hooked = Hooked { cx }
+    let mut hooked = Hooked::new(b, cx)
     let mut paths = table(b, &cells, &dropped, &mut hooked)
     # A store that may find its local holding a value releases the old one,
     # but the local may be empty there, and a hook must not run on an empty
@@ -469,10 +488,45 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> voi
                         .Some(at) => paths.moved[usize(at)] = true
                         .None => pass
             .None => pass
-    consumed := takers(b, topo, &cells, &dropped, !releases.is_empty(), &mut hooked, &mut paths)
+    if (
+        !in_slot.contains(&true)
+        && !paths.moved.contains(&true)
+        && !b.cap_mode.contains(&CAP_MOVE)
+        && releases.is_empty()
+    ):
+        return .Ok(())
+    cache.ensure(b)?
+    finish_flags(
+        b,
+        cx,
+        &cache.topo,
+        &cells,
+        &in_slot,
+        &dropped,
+        !releases.is_empty(),
+        &mut hooked,
+        paths,
+        ed,
+    )
+    .Ok(())
+
+fn finish_flags(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    cells: &List[bool],
+    in_slot: &List[bool],
+    dropped: &Map[u32, u32],
+    cancels: bool,
+    hooked: &mut Hooked,
+    paths: MovePaths,
+    ed: &mut Edits,
+) -> void:
+    let mut paths = paths
+    consumed := takers(b, topo, cells, dropped, cancels, hooked, &mut paths)
     if !in_slot.contains(&true) && !paths.moved.contains(&true):
         return
-    _ := prune(b, &cells, &in_slot, &dropped, &mut paths)
+    _ := prune(b, cells, in_slot, dropped, &mut paths)
     flagged := paths.flagged()
     if !flagged.contains(&true):
         return
@@ -480,8 +534,8 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> voi
     for (i, at) in &consumed:
         let (blk, pos) = after(b, topo, usize(i))
         f.put(ed, blk, pos, FLAG_CLEAR, at, b.syn[usize(i)])
-    starts := entries(b, cx, &cells, &in_slot, &f, ed)
-    updates(b, topo, &cells, &f, ed)
+    starts := entries(b, cx, cells, in_slot, &f, ed)
+    updates(b, topo, cells, &f, ed)
     # A parameter's whole flag starts as whether this instance owns it, a
     # link-time fact the backend lowers to a constant.
     for (root, syn, l, at) in &starts:

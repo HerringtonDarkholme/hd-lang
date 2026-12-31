@@ -5,7 +5,7 @@
 ## operand is how far back its value is, so most take a byte, as in LLVM's bitcode.
 ##
 ## Cost: two passes over the instructions to write, and one to read.
-use pkg.low.func.{Func, Op, Ty}
+use pkg.low.func.{COLD, Func, Op, Ty}
 
 # The number of an operation, its place in `OPS`.
 fn number(op: Op) -> u8:
@@ -97,6 +97,7 @@ fn number(op: Op) -> u8:
         .AtomicWake => 84
         .LoadBit => 85
         .Exchange => 86
+        .Data => 87
 
 let OPS: List[Op] = [
     Op.Param,
@@ -186,6 +187,7 @@ let OPS: List[Op] = [
     Op.AtomicWake,
     Op.LoadBit,
     Op.Exchange,
+    Op.Data,
 ]
 
 let TYS: List[Ty] = [.I32, .I64, .F32, .F64, .V128, .Ptr]
@@ -244,6 +246,7 @@ fn cost(op: Op) -> u32:
         .Move => 3
         .Fill => 3
         .Grow => 3
+        .Data => 3
         # The program's stack may move.
         .Slot => 2
         _ => 1
@@ -255,7 +258,7 @@ fn weigh(out: &mut List[u8], f: &Func) -> void:
     let mut calls: List[u64] = []
     for i in 0..f.op.len():
         sum += cost(f.op[i])
-        if f.op[i] == .Call && f.op[i + 1] != .Stop:
+        if f.op[i] == .Call && f.op[i + 1] != .Stop && f.known[i] & COLD == 0:
             calls.push(f.imm[i])
     small(out, u64(sum))
     small(out, u64(calls.len()))
@@ -302,6 +305,21 @@ pub fn stored(f: &Func) -> List[u8]:
         if op == .Branch:
             small(&mut out, u64(no))
     out
+
+## What a unit and a program have of the function `f` (`pkg.low.program.CODE`):
+## the place past `stack` of whose names are the program's stack's, or 0 for one
+## that has no bytes there, and [`stored`].
+pub fn closed(f: &Func, stack: u64) -> List[u8]:
+    let mut out: List[u8] = []
+    small(&mut out, stack)
+    out.append(&mut stored(f))
+    out
+
+## The function that [`closed`] wrote, and its `stack`.
+pub fn opened(bytes: &List[u8]) -> (Func, u64):
+    let mut r = From { bytes, at: 0 }
+    stack := r.small()
+    (restored(bytes, r.at), stack)
 
 # The bytes and the place of the next.
 struct From['a]:
@@ -414,4 +432,13 @@ tests:
         _ := f.add(.Call, .None, &[], imm=7)
         _ := f.add(.Call, .None, &[], imm=8)
         _ := f.add(.Stop, .None, &[])
+        assert_equal(weighed(&stored(&f), 0), (6, [7]))
+
+    it("a cold call is none that its body replaces"):
+        let mut f = Func {}
+        _ := f.block()
+        _ := f.add(.Call, .None, &[], imm=7)
+        c := f.add(.Call, .None, &[], imm=9)
+        f.known[usize(c)] = COLD
+        _ := f.add(.Return, .None, &[])
         assert_equal(weighed(&stored(&f), 0), (6, [7]))

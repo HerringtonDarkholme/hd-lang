@@ -111,13 +111,7 @@ fn function(
 # Whether every step of a link that lowers something in `f` can run here: then
 # whether `f` calls a wide signature, and `.None` when one cannot.
 fn settled(f: &Func, env: &Env, called: &Called) -> bool?:
-    if (
-        !f.coalesced
-        || f.raw.is_some()
-        || read_whole(f, false)
-        || wide.wide(&f.params, &f.results)
-        || !bulk.alone(f)
-    ):
+    if !f.coalesced || read_whole(f, false) || wide.wide(&f.params, &f.results) || !bulk.alone(f):
         return .None
     let frames = false
     for i in &f.body:

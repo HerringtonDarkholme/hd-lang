@@ -303,7 +303,7 @@ pub fn run(f: &mut Func, records: &mut Records) -> bool:
         if code(i) == op.IF:
             any = true
             break
-    if f.raw.is_some() || !any:
+    if !any:
         return false
     s := structure(f)
     if !s.valid:

@@ -7,28 +7,23 @@
 ##
 ## Cost: each word of a constant once, from a work list, so its nesting
 ## takes no native depth.
-use pkg.emit.code.HEAP
+use pkg.emit.code.{ABSOLUTE, F32, HEAP, V128}
+use pkg.emit.discr.making
 use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.place.{memory, note_stored, write_leaf}
-use pkg.emit.request.Aggregate
+use pkg.emit.request.{Aggregate, Constant}
 use pkg.emit.sym.DataAddr
-use pkg.emit.unit.{Address, Static}
+use pkg.emit.unit.{Address, Kept, Piece, Static}
 use pkg.emit.layout.{HEADER, Leaf}
 use pkg.hash.xxh3.Hash128
+use pkg.tir.init_values.{TEXT, VARIANT}
 
-## The forms of a constant's words (`hd_driver::tir::const_value`).
+## The forms of a constant's words, but for [`TEXT`] and [`VARIANT`].
 let SCALAR: u32 = 0
 let LIST: u32 = 1
 let BOX: u32 = 2
 let FIELDS: u32 = 3
-
-## One value of a constant: bits, a static address, or the address of a
-## literal that the link places only if some function still pushes it.
-pub enum Piece:
-    Bits(bits: u64)
-    Addr(at: DataAddr)
-    Pending(at: DataAddr)
 
 ## A piece, and where it lies in its binding's or its object's bytes.
 pub type Placed = (Piece, Leaf)
@@ -65,6 +60,17 @@ impl Words:
         self.at += 1
         .Ok(w)
 
+    ## The next `n` bytes, four a word, the first the lowest.
+    fn bytes(&mut self, n: u32) -> Result[List[u8], string]:
+        let mut out: List[u8] = []
+        while out.len() < usize(n):
+            let w = self.next()?
+            for _ in 0..4:
+                if out.len() < usize(n):
+                    out.push(u8(w & 0xFF))
+                    w >>= 8
+        .Ok(out)
+
     ## Two words as one value's bits, the low word first.
     fn bits(&mut self) -> Result[u64, string]:
         low := self.next()?
@@ -90,6 +96,92 @@ pub fn aggregate(em: &mut Em, v: &Aggregate) -> Result[Set, string]:
         if m.is_block() || parts.len() != m.leaves.len():
             return .Err("a constant value of another layout")
     .Ok(Set { binding: v.binding, slot, parts, fresh })
+
+## The values of the binding `h`, a `t`, which has them for good; `.None` for one
+## that some code writes. Each function of the unit names one literal for it.
+pub fn known(em: &mut Em, h: Hash128, t: u32) -> Result[Kept?, string]:
+    let of = match em.link.constants.get(&h):
+        .None => return .Ok(.None)
+        .Some(.Bits(bits)) =>
+            one := em.classes_of(t)?.len() == 1
+            return .Ok(if one: .Some(.Parts(box([Piece.Bits(bits)]))) else: .None)
+        .Some(.Words(of)) => of.clone()
+    match em.code.known.get(&h).map(fn(k): k.clone()):
+        .Some(kept) =>
+            match &kept:
+                .At(at) => em.code.f.mark_static(at)
+                .Parts(parts) =>
+                    for p in &*parts:
+                        match p:
+                            .Addr(at) => em.code.f.mark_static(at)
+                            .Pending(at) => em.code.f.name_static(at)
+                            _ => pass
+            return .Ok(.Some(kept))
+        .None => pass
+    let .Some(v) = em.link.constant_of(&of) else:
+        return .Err("a constant value of no words")
+    let mut fresh: List[Fresh] = []
+    parts := pieces(em, &v, &mut fresh)?
+    kept := keep(em, t, &parts)?
+    em.code.known[h] = kept.clone()
+    .Ok(.Some(kept))
+
+# How code reads a `t` that is `parts`: each of its values, or where all of them are
+# in static data, when one is a vector, or an address with other bytes beside it. A
+# value of an enum may hold what several parts put there, or nothing.
+fn keep(em: &mut Em, t: u32, parts: &List[Placed]) -> Result[Kept, string]:
+    m := memory(em, t)?
+    let mut bytes: List[u8] = List::filled(usize(m.size), 0)
+    let mut at: Map[u32, usize] = {}
+    let mut relocs: List[(u32, DataAddr)] = []
+    let mut pending = false
+    for k in 0..parts.len():
+        let (part, leaf) = &parts[k]
+        at[leaf.offset] = k
+        match part:
+            .Bits(bits) =>
+                raw := if leaf.val == F32: u64(f32(f64::from_bits(bits)).to_bits()) else: bits
+                write_leaf(&mut bytes, 0, &leaf, raw)
+            .Addr(to) => relocs.push((leaf.offset, to))
+            .Pending(to) =>
+                pending = true
+                relocs.push((leaf.offset, to))
+    let mut out: List[Piece] = []
+    for leaf in &m.leaves:
+        same := at.get(&leaf.offset).copied()
+        match same:
+            .Some(k) if parts[k]._1.val == leaf.val && parts[k]._1.bytes == leaf.bytes =>
+                out.push(parts[k]._0.clone())
+                continue
+            _ => pass
+        end := leaf.offset + leaf.bytes
+        if leaf.val == V128 || relocs.any(fn(r): leaf.offset <= r._0 && r._0 < end):
+            if pending:
+                return .Err("a literal beside other bytes")
+            data := em.code.record(bytes, if m.align > 4: m.align else: 4, relocs)
+            em.code.f.mark_static(data)
+            return .Ok(.At(data))
+        out.push(.Bits(read_leaf(&bytes, leaf)))
+    .Ok(.Parts(box(out)))
+
+# The bits of `leaf` in `bytes`, as a constant of its class has them.
+fn read_leaf(bytes: &List[u8], leaf: &Leaf) -> u64:
+    let raw: u64 = 0
+    for k in 0..usize(leaf.bytes):
+        raw |= u64(bytes[usize(leaf.offset) + k]) << (8 * u32(k))
+    if leaf.val == F32:
+        return f64(f32::from_bits(u32(raw))).to_bits()
+    if leaf.signed && leaf.bytes < 4:
+        shift := 64 - 8 * leaf.bytes
+        return u64((i64(raw << shift) >> shift) & 0xFFFF_FFFF)
+    raw
+
+## Pushes value `k` of `parts`, whose class is `val`.
+pub fn push_known(em: &mut Em, parts: &List[Piece], k: usize, val: u8) -> Result[void, string]:
+    let .Some(p) = parts.get_ref(k) else:
+        return .Err("a constant value of another layout")
+    push(em, p, val)
+    .Ok(())
 
 ## Stores each of `values` in its binding, its globals or its memory.
 pub fn aggregates(em: &mut Em, values: &List[Aggregate]) -> Result[void, string]:
@@ -137,6 +229,19 @@ fn pieces(em: &mut Em, v: &Aggregate, fresh: &mut List[Fresh]) -> Result[List[Pl
                 tag := words.next()?
                 if tag == SCALAR:
                     out.push((.Bits(words.bits()?), only(em, t, off)?))
+                else if tag == TEXT:
+                    n := words.next()?
+                    bytes := words.bytes(n)?
+                    leaves := memory(em, t)?.leaves.clone()
+                    if leaves.len() != 2:
+                        return .Err("a constant string of another layout")
+                    text := em.code.string_data(bytes)
+                    start := if text.data == ABSOLUTE:
+                        Piece.Bits(u64(text.offset))
+                    else:
+                        .Addr(text)
+                    out.push((start, leaves[0].after(off)))
+                    out.push((.Bits(u64(n)), leaves[1].after(off)))
                 else if tag == LIST:
                     rows := list(em, t, home, v.reruns, &mut words, fresh)?
                     leaves := memory(em, t)?.leaves.clone()
@@ -161,6 +266,22 @@ fn pieces(em: &mut Em, v: &Aggregate, fresh: &mut List[Fresh]) -> Result[List[Pl
                     for k in 0..n:
                         f := n - 1 - k
                         left.push(.Value(tys[f], home, off + offs[f]))
+                else if tag == VARIANT:
+                    v_ := usize(words.next()?)
+                    n := usize(words.next()?)
+                    let .Some(.Some(flat)) = em.link.cx.flat(t) else:
+                        return .Err("a constant variant of no enum")
+                    match making(flat, v_).cell():
+                        .Some((cell, raw)) =>
+                            out.push((.Bits(u64(raw)), flat.mem.leaves[cell].after(off)))
+                        .None => pass
+                    let .Some(vs) = em.link.cx.variants(t) else:
+                        return .Err("a constant variant of no enum")
+                    if n != vs[v_].len():
+                        return .Err("a constant variant of fewer fields")
+                    for k in 0..n:
+                        f := n - 1 - k
+                        left.push(.Value(vs[v_][f], home, off + flat.offsets[v_][f]))
                 else:
                     return .Err("a constant value of no known form")
     .Ok(out)

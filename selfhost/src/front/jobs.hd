@@ -14,14 +14,13 @@ use pkg.check.plans.encode_plans
 use pkg.check.together.together
 use pkg.check.told.{Told, nothing_told}
 use pkg.diag.rows.write_row
+use pkg.driver.host.{DriverHost, Peeked}
 use pkg.front.protocol.{
     KIND_CHECK,
     KIND_LINT,
     KIND_PARSE,
     KIND_USES,
-    OP_PUBLISH_CHECK,
-    Peeked,
-    Rpc,
+    NS_CHECK_SLOTS,
     WORK_STAGE_BODIES,
 }
 use pkg.graph.project.{ANALYZE, PRINTED, Project}
@@ -162,9 +161,9 @@ impl UnitCache:
         m: usize,
         key: Hash128,
         live: *mut dyn Questions,
-        rpc: &Rpc,
+        host: &DriverHost,
     ) -> List[u8]:
-        if rpc.cache_get(KIND_PARSE, key, true).is_some():
+        if host.cache_get_inline(KIND_PARSE, key, true).is_some():
             let mut w = writer()
             w.u8(1)
             w.u8(0)
@@ -184,7 +183,9 @@ impl UnitCache:
             write_row(&row, &mut rows)
         clean := found.is_empty()
         if clean:
-            _ := rpc.cache_put_inline(KIND_PARSE, key, &[])
+            _ := host.cache_put_inline(KIND_PARSE, key, &[])
+        else:
+            host.cache_abandon(KIND_PARSE, key)
         let mut w = writer()
         w.u8(if clean: 1 else: 0)
         w.u8(1)
@@ -194,7 +195,7 @@ impl UnitCache:
     ## Executes `iface u`.
     ## First blob is `found` (`reads` + `digest`) so `front_stage.rs` `OutOfOrder`
     ## test hooks continue to inspect the same prefix.
-    pub fn exec_iface(&mut self, u: usize, live: *mut dyn Questions, rpc: &Rpc) -> List[u8]:
+    pub fn exec_iface(&mut self, u: usize, live: *mut dyn Questions, host: &DriverHost) -> List[u8]:
         project := live.project()
         modules := project.units[u].modules.clone()
         job := Job { goal: .Entry, unit: u, tested: false, modules }
@@ -206,7 +207,7 @@ impl UnitCache:
         entry.digest.write(&mut digest)
         sources := [for m in &unit.mods => m.src]
         uses := encode_diags(&sources, &built.use_diags)
-        let (iface_row_blob, iface_row_len, sec_blobs) = rpc.put_sections(
+        let (iface_row_blob, iface_row_len, sec_blobs) = host.put_sections(
             true,
             &[
                 &entry.blob,
@@ -219,11 +220,11 @@ impl UnitCache:
                 &digest.bytes,
             ],
         )
-        let (uses_row_blob, uses_row_len, uses_blobs) = rpc.put_sections(true, &[&uses])
+        let (uses_row_blob, uses_row_len, uses_blobs) = host.put_sections(true, &[&uses])
         broken_blob := if built.names.broken_names.is_empty():
             u32(0)
         else:
-            rpc.blob_put(&encode_names(&built.names.broken_names))
+            host.blob_put(&encode_names(&built.names.broken_names))
         self.store.add(unit.path, unit_iface(&unit, &built, &entry))
         for (k, m) in unit.mods.iter().enumerate():
             key := project.modules[project.module(m.path).expect("the run has the module")].key()
@@ -247,13 +248,13 @@ impl UnitCache:
         w.bytes
 
     ## Executes `uses u`.
-    pub fn exec_uses(&mut self, u: usize, live: *mut dyn Questions, rpc: &Rpc) -> List[u8]:
+    pub fn exec_uses(&mut self, u: usize, live: *mut dyn Questions, host: &DriverHost) -> List[u8]:
         modules := live.project().units[u].modules.clone()
         job := Job { goal: .Uses, unit: u, tested: false, modules }
         let mut unit = unit_of_job(live, &job)
         sources := [for m in &unit.mods => m.src]
         found := encode_diags(&sources, &bind_scopes(&mut unit, self.store, true).use_diags)
-        let (row_blob, row_len, blobs) = rpc.put_sections(true, &[&found])
+        let (row_blob, row_len, blobs) = host.put_sections(true, &[&found])
         let mut w = writer()
         w.len(row_len)
         w.u32(row_blob)
@@ -284,7 +285,7 @@ impl UnitCache:
         has_errors: fn() -> bool,
         begin_job: fn(&Job) -> (List[string], List[string]),
         live: *mut dyn Questions,
-        rpc: &Rpc,
+        host: &DriverHost,
     ) -> List[u8]:
         let (mut out, primary_errors) = self.exec_check_primary(
             m,
@@ -297,7 +298,7 @@ impl UnitCache:
             has_errors,
             begin_job,
             live,
-            rpc,
+            host,
         )
         let mut tail = writer()
         match prod:
@@ -311,7 +312,7 @@ impl UnitCache:
                     prod_has_err,
                     begin_job,
                     live,
-                    rpc,
+                    host,
                     &mut tail,
                 )
             .None => tail.u8(0)
@@ -330,7 +331,7 @@ impl UnitCache:
         has_errors: fn() -> bool,
         begin_job: fn(&Job) -> (List[string], List[string]),
         live: *mut dyn Questions,
-        rpc: &Rpc,
+        host: &DriverHost,
     ) -> (List[u8], bool):
         project := live.project()
         is_analyze := project.has(ANALYZE)
@@ -338,24 +339,24 @@ impl UnitCache:
         let mut lint_rows: List[u8] = []
         let mut uses_map: List[u8] = []
         if asked.lints && parses:
-            for ids in rpc.cache_get(KIND_LINT, lint_key(strict), true):
-                if !ids.is_empty():
-                    lint_rows = rpc.blob_read(ids[0])
+            for secs in host.cache_get_inline(KIND_LINT, lint_key(strict), true):
+                if !secs.is_empty():
+                    lint_rows = secs[0].clone()
                 asked.lints = false
         if asked.names && parses:
-            for ids in rpc.cache_get(KIND_USES, strict, true):
-                if !ids.is_empty():
-                    uses_map = rpc.blob_read(ids[0])
+            for secs in host.cache_get_inline(KIND_USES, strict, true):
+                if !secs.is_empty():
+                    uses_map = secs[0].clone()
                 asked.names = false
         let at = key
         is_root := project.modules[m].package == 0
         if parses && !asked.any():
             for (rec_blob, rec_off, row_len) in row:
-                for secs in rpc.split_row(rec_blob, rec_off, row_len, 0x0017):
+                for secs in host.split_row(rec_blob, rec_off, row_len, 0x0017):
                     for (found, flags, diags_count, content) in peek_kept_row(&secs, is_root):
                         sec_blobs := [for s in &secs => s.id]
                         if publish:
-                            publish_check_slots(rpc, m, sec_blobs[3], sec_blobs[5], 0)
+                            publish_check_slots(host, m, sec_blobs[3], sec_blobs[5], 0)
                         return (
                             write_check_hit(
                                 false,
@@ -373,7 +374,7 @@ impl UnitCache:
                         )
             for under in [key, strict]:
                 at = under
-                let .Some(secs) = rpc.cache_get_peek(KIND_CHECK, under, true, 0x0053) else:
+                let .Some(secs) = host.cache_get_peek(KIND_CHECK, under, true, 0x0053) else:
                     break
                 if secs.is_empty():
                     continue
@@ -387,12 +388,12 @@ impl UnitCache:
                 let mut row_len: usize = 0
                 if is_analyze && sec_blobs.len() >= 10:
                     kept_ids := [for i in &KEPT_SECTIONS => sec_blobs[*i]]
-                    let (rb, rl) = rpc.blob_pack(&kept_ids)
+                    let (rb, rl) = host.blob_pack(&kept_ids)
                     row_blob = rb
                     row_len = rl
                 if publish:
                     publish_check_slots(
-                        rpc,
+                        host,
                         m,
                         sec_blobs.get(5).unwrap_or(0),
                         sec_blobs.get(8).unwrap_or(0),
@@ -468,30 +469,31 @@ impl UnitCache:
         )
         under := if reports: strict else: at
         if keeps && under != at:
-            _ := rpc.cache_put_inline(KIND_CHECK, at, &[])
+            _ := host.cache_put_inline(KIND_CHECK, at, &[])
         for rows in given.findings.as_ref():
             lint_rows = rows.clone()
             if keeps:
-                _ := rpc.cache_put_inline(KIND_LINT, lint_key(strict), &[rows])
+                _ := host.cache_put_inline(KIND_LINT, lint_key(strict), &[rows])
         for map in given.told.as_ref():
             uses_map = map.clone()
             if keeps && asked.names:
-                _ := rpc.cache_put_inline(KIND_USES, strict, &[map])
+                _ := host.cache_put_inline(KIND_USES, strict, &[map])
         sec_refs := [for s in &given.sections => s]
         sec_blobs := if keeps:
-            rpc.cache_put_inline(KIND_CHECK, under, &sec_refs)
+            host.cache_put_inline(KIND_CHECK, under, &sec_refs, keep_blobs=true)
         else:
-            rpc.put_sections(false, &sec_refs)._2
+            host.cache_abandon(KIND_CHECK, under)
+            host.put_sections(false, &sec_refs)._2
         let mut row_blob: u32 = 0
         let mut row_len: usize = 0
         if is_analyze && keeps && sec_blobs.len() >= 10:
             kept_ids := [for i in &KEPT_SECTIONS => sec_blobs[*i]]
-            let (rb, rl) = rpc.blob_pack(&kept_ids)
+            let (rb, rl) = host.blob_pack(&kept_ids)
             row_blob = rb
             row_len = rl
         if publish:
             publish_check_slots(
-                rpc,
+                host,
                 m,
                 sec_blobs.get(5).unwrap_or(0),
                 sec_blobs.get(8).unwrap_or(0),
@@ -515,10 +517,10 @@ impl UnitCache:
         if project.modules[m].has(PRINTED):
             own_blob := sec_blobs.get(2).unwrap_or(0)
             let (b, f) = match given.whole.as_ref():
-                .Some((bodies_b, frames_b)) => (rpc.blob_put(bodies_b), rpc.blob_put(frames_b))
+                .Some((bodies_b, frames_b)) => (host.blob_put(bodies_b), host.blob_put(frames_b))
                 .None => (sec_blobs.get(3).unwrap_or(0), sec_blobs.get(7).unwrap_or(0))
             tir_info = .Some((own_blob, b, f))
-        rpc.work_add(WORK_STAGE_BODIES, u64(given.bodies))
+        host.work_add(WORK_STAGE_BODIES, u64(given.bodies))
         let mut w = writer()
         w.u8(CHECK_FRESH)
         w.u8(if hold_row: 0 else: 1)
@@ -559,24 +561,23 @@ impl UnitCache:
         has_errors: fn() -> bool,
         begin_job: fn(&Job) -> (List[string], List[string]),
         live: *mut dyn Questions,
-        rpc: &Rpc,
+        host: &DriverHost,
         w: &mut Writer,
     ) -> void:
         if parses:
-            for ids in rpc.cache_get(KIND_CHECK, prod_key(pk), true):
-                if !ids.is_empty() && ids[0] != 0:
+            for secs in host.cache_get_inline(KIND_CHECK, prod_key(pk), true):
+                if !secs.is_empty() && !secs[0].is_empty():
                     w.u8(0)
                     return
-                for s_ids in rpc.cache_get(KIND_CHECK, prod_key(ps), true):
-                    if !s_ids.is_empty() && s_ids[0] != 0:
-                        strict := rpc.blob_read(s_ids[0])
-                        if !strict.is_empty():
-                            w.u8(1)
-                            w.u8(if strict[0] != 0: 1 else: 0)
-                            diags := strict.slice(1, strict.len())
-                            w.blob(&diags)
-                            w.str("")
-                            return
+                for s_secs in host.cache_get_inline(KIND_CHECK, prod_key(ps), true):
+                    if !s_secs.is_empty() && !s_secs[0].is_empty():
+                        strict := &s_secs[0]
+                        w.u8(1)
+                        w.u8(if strict[0] != 0: 1 else: 0)
+                        diags := strict.slice(1, strict.len())
+                        w.blob(&diags)
+                        w.str("")
+                        return
         project := live.project()
         module := &project.modules[m]
         path := module.path
@@ -589,7 +590,7 @@ impl UnitCache:
             self.drop_settled(*p)
         self.let_go(&files)
         given := self.bodies(&job, live).remove(idx)
-        rpc.work_add(WORK_STAGE_BODIES, u64(given.bodies))
+        host.work_add(WORK_STAGE_BODIES, u64(given.bodies))
         if !given.errors && !given.open.is_empty():
             open := &given.open[0]
             w.u8(2)
@@ -623,12 +624,12 @@ impl UnitCache:
         )
         if keeps:
             if reports:
-                _ := rpc.cache_put_inline(KIND_CHECK, prod_key(pk), &[])
+                _ := host.cache_put_inline(KIND_CHECK, prod_key(pk), &[])
                 let mut payload: List[u8] = [if given.errors: 1 else: 0]
                 payload.extend(diags.clone())
-                _ := rpc.cache_put_inline(KIND_CHECK, prod_key(ps), &[&payload])
+                _ := host.cache_put_inline(KIND_CHECK, prod_key(ps), &[&payload])
             else:
-                _ := rpc.cache_put_inline(KIND_CHECK, prod_key(pk), &[&[0u8]])
+                _ := host.cache_put_inline(KIND_CHECK, prod_key(pk), &[&[0u8]])
         if has_rows(diags) || !poison.is_empty():
             w.u8(1)
             w.u8(if given.errors: 1 else: 0)
@@ -805,14 +806,21 @@ fn peek_flags(sections: &List[List[u8]], is_root: bool) -> u8:
         flags |= PEEK_C_TABLES
     flags
 
-pub fn publish_check_slots(rpc: &Rpc, m: usize, flow: u32, joint: u32, bindings: u32) -> void:
+pub fn encode_check_slots(flow: u32, joint: u32, bindings: u32) -> List[u8]:
     let mut w = writer()
-    w.u8(OP_PUBLISH_CHECK)
-    w.len(m)
     w.u32(flow)
     w.u32(joint)
     w.u32(bindings)
-    rpc.send(&w.bytes)
+    w.bytes
+
+pub fn publish_check_slots(
+    host: &DriverHost,
+    m: usize,
+    flow: u32,
+    joint: u32,
+    bindings: u32,
+) -> void:
+    host.kv_put(NS_CHECK_SLOTS, u32(m), &encode_check_slots(flow, joint, bindings))
 
 pub fn peek_whole_check(secs: &List[Peeked], is_root: bool) -> (u8, u8, u32, Hash128)?:
     peek_check_at(secs, 4, 6, 9, is_root)

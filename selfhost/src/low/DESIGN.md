@@ -48,9 +48,6 @@ depths, Wasm traps, table numbers, memory indices, an address width.
 2. **The Wasm backend lowers a body itself** (`emit/emitter.hd`), so there are two
    lowerings of a body, and a change of TIR's meaning has to reach both. Its end is
    that the Wasm backend, too, writes a body from `low`.
-3. **The link still puts a native program's functions in a Wasm file**, which
-   `qbe/wasm.hd` reads, for its types, tables, globals and data. The functions in it
-   are `low`'s bytes.
 
 `qbe/wasm.hd`, `qbe/func.hd` and `qbe/instruction.hd` compile a Wasm file as well:
 `hd FILE.wasm`, a durable run, and the compiler's own stages, which stage0 writes in
@@ -73,12 +70,15 @@ Wasm.
   They have no body, so `direct.made` gives them a builder over their unit, and
   `low/wasm.hd` writes the Wasm backend's of the same function.
 
-**In a unit and in a module** the function is an object file's: its bytes,
-which start with a byte that is no Wasm instruction, and after them one
-instruction for each thing it names (a call, a static address, a variable of the
-instance's). The link patches those as it does a packed Wasm function's, and
-adds no code to it. `qbe/code.hd` reads both and puts a small body of either
-kind in place of its calls (`qbe/uses.hd`). A call's place in a trace is that of
+**In a unit** the function is an object file's: its bytes, which start with a byte
+that is no Wasm instruction, and one instruction for each thing it names (a call, a
+static address, a variable of the instance's). The link adds no code to it.
+
+**The linked program** (`low/program.hd`) is what the link writes for the native
+engine (`link/image.hd`): tables, the bytes of each function, and beside them a row
+with the number of each thing that it names. `qbe/wasm.hd` makes the same of a Wasm
+file, so `qbe/code.hd` reads functions of both kinds, and puts a small body of
+either in place of its calls (`qbe/uses.hd`). A call's place in a trace is that of
 its name.
 
 **A call's ABI** is the Wasm emitter's worker: one value a leaf, a reference for

@@ -620,6 +620,111 @@ cmpbits(int c, int wide, uint64_t az, uint64_t ao, uint64_t au,
 	return au < bo ? !not : ao >= bu ? not : -1;
 }
 
+typedef struct {
+	Blk *b;
+	Ins *i; /* NULL for Jjnz */
+	Ref x;
+	uint m_val;
+	uint64_t mask;
+	uint64_t target;
+	uchar zero_cmp;
+	uchar narrow_kl;
+} NarrowCand;
+
+static int
+match_narrow_add(Fn *fn, Ins **defs, const uint64_t *zero, const uint64_t *one,
+	const Ref *repl, int nt, Ref m, int cmp_cls,
+	Ref *x_out, uint *m_val_out, uint64_t *mask_out,
+	uint64_t *d_out, int *kind_out, int *cls_out)
+{
+	Ins *mi, *si;
+	Ref src, x;
+	uint64_t cm, sm, mask, d, xz, xo;
+	int src_cls, kind;
+
+	m = resolve_repl(m, repl, nt);
+	if (rtype(m) != RTmp || m.val < Tmp0 || m.val >= (uint)nt)
+		return 0;
+	mi = defs[m.val];
+	if (!mi)
+		return 0;
+	cm = cls_mask(cmp_cls);
+	if (mi->op == Oextub || mi->op == Oextuh) {
+		mask = mi->op == Oextub ? 0xffULL : 0xffffULL;
+		src = mi->arg[0];
+		src_cls = Kw;
+	} else if (mi->op == Oand && mi->cls == cmp_cls) {
+		if (ref_cbits(fn, mi->arg[1], cm, &mask))
+			src = mi->arg[0];
+		else if (ref_cbits(fn, mi->arg[0], cm, &mask))
+			src = mi->arg[1];
+		else
+			return 0;
+		if (mask == 0 || mask == cm || (mask & (mask + 1ULL)) != 0)
+			return 0;
+		src_cls = cmp_cls;
+	} else {
+		return 0;
+	}
+	src = resolve_repl(src, repl, nt);
+	if (rtype(src) != RTmp || src.val < Tmp0 || src.val >= (uint)nt)
+		return 0;
+	si = defs[src.val];
+	if (!si || si->cls != src_cls)
+		return 0;
+	sm = cls_mask(src_cls);
+	if (si->op == Oadd) {
+		if (ref_cbits(fn, si->arg[1], sm, &d))
+			x = si->arg[0];
+		else if (ref_cbits(fn, si->arg[0], sm, &d))
+			x = si->arg[1];
+		else
+			return 0;
+		kind = 0; /* x + d */
+	} else if (si->op == Osub) {
+		if (ref_cbits(fn, si->arg[1], sm, &d)) {
+			x = si->arg[0];
+			kind = 1; /* x - d */
+		} else if (ref_cbits(fn, si->arg[0], sm, &d)) {
+			x = si->arg[1];
+			kind = 2; /* d - x */
+		} else {
+			return 0;
+		}
+	} else {
+		return 0;
+	}
+	x = resolve_repl(x, repl, nt);
+	if (rtype(x) != RTmp || x.val < Tmp0 || x.val >= (uint)nt)
+		return 0;
+	if (KBASE(fn->tmp[x.val].cls) != 0
+	|| (src_cls == Kl && fn->tmp[x.val].cls != Kl))
+		return 0;
+	get_kb(fn, x, src_cls, zero, one, &xz, &xo);
+	if (((~xz) & (~mask) & sm) != 0)
+		return 0;
+	*x_out = x;
+	*m_val_out = m.val;
+	*mask_out = mask;
+	*d_out = d;
+	*kind_out = kind;
+	*cls_out = src_cls;
+	return 1;
+}
+
+static uint64_t
+narrow_add_target(uint64_t k, uint64_t d, uint64_t mask, int kind)
+{
+	return (kind == 0 ? k - d : kind == 1 ? k + d : d - k) & mask;
+}
+
+static void
+mark_need(Ref r, uint64_t mask, uint64_t *need, int nt)
+{
+	if (rtype(r) == RTmp && r.val >= Tmp0 && r.val < (uint)nt)
+		need[r.val] |= mask;
+}
+
 /* Linear Known-Bits (Sub-pass 1, forward RPO) followed by Demanded-Bits
  * (Sub-pass 2, reverse RPO), then copy-replacement and reverse pure-int DCE.
  * Kept strictly sequential so the two passes cannot mutually eliminate
@@ -631,6 +736,7 @@ bitopt(Fn *fn, int *has_ext32_out)
 {
 	uint64_t *zero, *one, *umax, *demand;
 	unsigned char *visited;
+	Ins **defs;
 	Ref *repl;
 	uint *usecnt;
 	uint bi, n, k, w;
@@ -639,14 +745,16 @@ bitopt(Fn *fn, int *has_ext32_out)
 	Phi *p;
 	Ins *i;
 
-	int has_ext32 = 0, has_bit_cand = 0, has_surviving_bit = 0, has_ext_and = 0, has_small_ext = 0;
+	int has_ext32 = 0, has_bit_cand = 0, has_surviving_bit = 0;
+	int has_ext_and = 0, has_small_ext = 0, has_narrow_ext = 0, has_narrow_store = 0;
 	if (has_ext32_out)
 		*has_ext32_out = 0;
 	nt = fn->ntmp;
 	if (nt <= Tmp0 || fn->nblk == 0)
 		return 0;
 
-	/* Fast pre-scan: skip known bits without constant bitwise operands. */
+	/* Fast pre-scan: skip known bits without constant bitwise ops or
+	 * narrow ext + narrow store. */
 	for (bi = 0; bi < fn->nblk; bi++) {
 		b = fn->rpo[bi];
 		for (i = b->ins; i < &b->ins[b->nins]; i++) {
@@ -655,6 +763,11 @@ bitopt(Fn *fn, int *has_ext32_out)
 				if (rtype(i->to) == RTmp && i->to.val >= Tmp0
 				&& rtype(i->arg[0]) == RTmp && i->arg[0].val >= Tmp0)
 					has_ext32 = 1;
+			} else if ((op == Oextub || op == Oextuh)
+			&& rtype(i->to) == RTmp && i->to.val >= Tmp0) {
+				has_narrow_ext = 1;
+			} else if (op == Ostoreb || op == Ostoreh) {
+				has_narrow_store = 1;
 			} else if ((op == Oand || op == Oor || op == Oxor)
 			&& KBASE(i->cls) == 0 && rtype(i->to) == RTmp && i->to.val >= Tmp0
 			&& ((rtype(i->arg[1]) == RCon && fn->con[i->arg[1].val].type == CBits)
@@ -663,7 +776,7 @@ bitopt(Fn *fn, int *has_ext32_out)
 			}
 		}
 	}
-	if (!has_bit_cand) {
+	if (!has_bit_cand && !(has_narrow_ext && has_narrow_store)) {
 		if (has_ext32_out)
 			*has_ext32_out = has_ext32;
 		return 0;
@@ -673,6 +786,7 @@ bitopt(Fn *fn, int *has_ext32_out)
 	zero = alloc(nt * sizeof zero[0]);
 	one = alloc(nt * sizeof one[0]);
 	umax = alloc(nt * sizeof umax[0]);
+	defs = alloc(nt * sizeof defs[0]);
 	repl = alloc(nt * sizeof repl[0]);
 	visited = alloc(fn->nblk);
 	memset(umax, 0xff, (size_t)nt * sizeof *umax);
@@ -723,6 +837,7 @@ bitopt(Fn *fn, int *has_ext32_out)
 			if (rtype(i->to) != RTmp || i->to.val < Tmp0
 			|| KBASE(i->cls) != 0)
 				continue;
+			defs[i->to.val] = i;
 			k = i->cls;
 			m = cls_mask((int)k);
 			w = k == Kl ? 64u : 32u;
@@ -1083,8 +1198,164 @@ bitopt(Fn *fn, int *has_ext32_out)
 	}
 
 
+	/* Sub-pass 1b: collect eq/ne/jnz on a masked narrow add/sub of a
+	 * zero-extended value once into a candidate list, compute need[] only if
+	 * a candidate compares with 0, and rewrite in one pass over the list.
+	 * Also enable Sub-pass 2 for extub/extuh only when stored narrowly or
+	 * matched as a candidate. O(I + P + B). */
+	if (has_surviving_bit || (has_narrow_ext && has_narrow_store)) {
+		NarrowCand *cands = 0;
+		uint ncands = 0, ci;
+		int any_zero_cand = 0;
+
+		for (bi = 0; bi < fn->nblk; bi++) {
+			b = fn->rpo[bi];
+			for (i = b->ins; i < &b->ins[b->nins]; i++) {
+				int ck, scls, kind;
+				uint m_val;
+				uint64_t cm, kv, mask, d, target;
+				Ref m, x;
+
+				if (has_narrow_ext && !has_surviving_bit
+				&& (i->op == Ostoreb || i->op == Ostoreh)) {
+					Ref sv = resolve_repl(i->arg[0], repl, nt);
+					if (rtype(sv) == RTmp && sv.val >= Tmp0 && sv.val < (uint)nt
+					&& defs[sv.val]
+					&& (defs[sv.val]->op == Oextub || defs[sv.val]->op == Oextuh))
+						has_surviving_bit = 1;
+					continue;
+				}
+				if (i->op != Oceqw && i->op != Ocnew
+				&& i->op != Oceql && i->op != Ocnel)
+					continue;
+				ck = (i->op == Oceql || i->op == Ocnel) ? Kl : Kw;
+				cm = cls_mask(ck);
+				if (ref_cbits(fn, i->arg[1], cm, &kv))
+					m = i->arg[0];
+				else if (ref_cbits(fn, i->arg[0], cm, &kv))
+					m = i->arg[1];
+				else
+					continue;
+				if (!match_narrow_add(fn, defs, zero, one, repl, nt,
+					m, ck, &x, &m_val, &mask, &d, &kind, &scls))
+					continue;
+				if ((kv & (~mask) & cm) != 0)
+					continue;
+				target = narrow_add_target(kv, d, mask, kind);
+				if (!cands)
+					cands = vnew(0, sizeof cands[0], PHeap);
+				vgrow(&cands, ncands + 1);
+				cands[ncands++] = (NarrowCand){
+					.b = b, .i = i, .x = x, .m_val = m_val,
+					.mask = mask, .target = target,
+					.zero_cmp = (kv == 0 && target != 0),
+					.narrow_kl = (scls == Kw && ck == Kl),
+				};
+				if (kv == 0 && target != 0)
+					any_zero_cand = 1;
+			}
+			if (b->jmp.type == Jjnz) {
+				Ref x;
+				uint m_val;
+				uint64_t mask, d, target;
+				int kind, scls;
+				if (match_narrow_add(fn, defs, zero, one, repl, nt,
+					b->jmp.arg, Kw, &x, &m_val, &mask, &d, &kind, &scls)) {
+					target = narrow_add_target(0, d, mask, kind);
+					if (!cands)
+						cands = vnew(0, sizeof cands[0], PHeap);
+					vgrow(&cands, ncands + 1);
+					cands[ncands++] = (NarrowCand){
+						.b = b, .i = 0, .x = x, .m_val = m_val,
+						.mask = mask, .target = target,
+						.zero_cmp = (target != 0),
+					};
+					if (target != 0)
+						any_zero_cand = 1;
+				}
+			}
+		}
+
+		if (ncands > 0) {
+			uint64_t *need = 0;
+
+			if (any_zero_cand) {
+				need = alloc(nt * sizeof need[0]);
+				ci = 0;
+				for (bi = 0; bi < fn->nblk; bi++) {
+					b = fn->rpo[bi];
+					for (p = b->phi; p; p = p->link)
+						for (n = 0; n < p->narg; n++)
+							mark_need(resolve_repl(p->arg[n], repl, nt), ~0ULL, need, nt);
+					for (i = b->ins; i < &b->ins[b->nins]; i++) {
+						uint64_t cv;
+						if (ci < ncands && cands[ci].i == i) {
+							ci++;
+							continue;
+						}
+						if (i->op == Onop)
+							continue;
+						if (i->op == Ostoreb || i->op == Ostoreh) {
+							mark_need(resolve_repl(i->arg[0], repl, nt),
+								i->op == Ostoreb ? 0xffULL : 0xffffULL, need, nt);
+							mark_need(resolve_repl(i->arg[1], repl, nt), ~0ULL, need, nt);
+						} else if (i->op == Oextub || i->op == Oextuh) {
+							mark_need(resolve_repl(i->arg[0], repl, nt),
+								i->op == Oextub ? 0xffULL : 0xffffULL, need, nt);
+						} else if (i->op == Oand && KBASE(i->cls) == 0
+						&& ref_cbits(fn, i->arg[1], cls_mask(i->cls), &cv)) {
+							mark_need(resolve_repl(i->arg[0], repl, nt), cv, need, nt);
+						} else if (i->op == Oand && KBASE(i->cls) == 0
+						&& ref_cbits(fn, i->arg[0], cls_mask(i->cls), &cv)) {
+							mark_need(resolve_repl(i->arg[1], repl, nt), cv, need, nt);
+						} else {
+							mark_need(resolve_repl(i->arg[0], repl, nt), ~0ULL, need, nt);
+							mark_need(resolve_repl(i->arg[1], repl, nt), ~0ULL, need, nt);
+						}
+					}
+					if (ci < ncands && cands[ci].b == b && !cands[ci].i) {
+						ci++;
+					} else {
+						mark_need(resolve_repl(b->jmp.arg, repl, nt), ~0ULL, need, nt);
+					}
+				}
+			}
+
+			for (ci = 0; ci < ncands; ci++) {
+				NarrowCand *c = &cands[ci];
+				if (c->zero_cmp && (need[c->m_val] & ~c->mask) != 0)
+					continue;
+				if (c->i) {
+					if (c->narrow_kl)
+						c->i->op = (c->i->op == Oceql) ? Oceqw : Ocnew;
+					c->i->arg[0] = c->x;
+					c->i->arg[1] = getcon((int64_t)c->target, fn);
+				} else if (c->target == 0) {
+					c->b->jmp.arg = c->x;
+				} else {
+					Ref cr = newtmp("bit", Kw, fn);
+					Ins ci_ins = {.op = Ocnew, .cls = Kw, .to = cr,
+						.arg = {c->x, getcon((int64_t)c->target, fn)}};
+					addins(&c->b->ins, &c->b->nins, &ci_ins);
+					c->b->jmp.arg = cr;
+				}
+				changed = 1;
+				has_surviving_bit = 1;
+			}
+			vfree(cands);
+		}
+	}
+
 	/* Sub-pass 2: reverse-RPO Demanded-Bits fixpoint analysis and rewrite. */
-	demand = zero;
+	if (fn->ntmp > nt) {
+		Ref *nrepl = alloc(fn->ntmp * sizeof nrepl[0]);
+		memcpy(nrepl, repl, (size_t)nt * sizeof repl[0]);
+		repl = nrepl;
+		nt = fn->ntmp;
+		demand = alloc(nt * sizeof demand[0]);
+	} else {
+		demand = zero;
+	}
 	converged = 0;
 	if (has_surviving_bit) {
 	memset(demand, 0, (size_t)nt * sizeof *demand);
@@ -1244,6 +1515,20 @@ bitopt(Fn *fn, int *has_ext32_out)
 				if (rtype(i->to) != RTmp || i->to.val < Tmp0
 				|| KBASE(i->cls) != 0)
 					continue;
+				if (i->op == Oextub || i->op == Oextuh) {
+					m = cls_mask(i->cls);
+					cv = i->op == Oextub ? 0xffULL : 0xffffULL;
+					x = i->arg[0];
+					if (can_copy_ref(fn, i->cls, x)
+					&& ((demand[i->to.val] & m) & (~cv) & m) == 0) {
+						i->op = Ocopy;
+						i->arg[0] = x;
+						i->arg[1] = R;
+						repl[i->to.val] = x;
+						changed = 1;
+					}
+					continue;
+				}
 				if (i->op != Oand && i->op != Oor && i->op != Oxor)
 					continue;
 				m = cls_mask(i->cls);

@@ -13,14 +13,14 @@ use pkg.mono.instances.{SourceAt, source_decl, source_of}
 use pkg.mono.loans.Linked
 use pkg.mono.program.Collected
 use pkg.tir.body.Body
+use pkg.tir.init_values.{scalar, settled}
 use pkg.tir.tag.STORE
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use std.ops.FnMut
 
-## A binding of an init that starts with a constant. An init's own statements
-## do not store it.
-@derive(Eq, Debug)
+## A binding of an init that starts with a constant.
+@derive(Clone, Eq, Debug)
 pub struct Constant:
     pub binding: u32
     pub ty: u32
@@ -28,6 +28,13 @@ pub struct Constant:
     ## then `Body.const_words`'s, else its value's low and high half.
     pub several: bool
     pub words: List[u32]
+    ## Whether a statement of the init stores it, the only one of the init's that
+    ## does (`pkg.tir.init_values`), and not the program before the first one
+    ## (`module.init.constant`).
+    pub stored: bool = false
+    ## The bindings that the words of a stored one name, until [`lasting`] has put
+    ## their values there.
+    pub names: List[u32] = []
 
 ## A binding that lives in static data (`docs/compiler/wasm.md` §23.20): a
 ## reference to it is its address.
@@ -60,6 +67,68 @@ pub fn slots[F < FnMut(u32) -> (u32, u32)?](
             written := f.written.contains(&binding)
             all.push(Slot { binding, ty, size, align, written })
     .Ok(all)
+
+## Forgets each constant that a statement of an init stores and that is not its
+## binding's value for good: some other code writes the binding, or it has an
+## address, one of `slots`. The statement stays then.
+## Each that is left has the value of every binding that it names in place of it.
+##
+## Cost: two looks at each, and at the words of those that others name for each of
+## these.
+pub fn lasting(out: &mut Collected, f: &Linked, slots: &List[Slot], usize_bits: u32) -> void:
+    let mut placed: Set[u32] = Set::new()
+    for s in slots:
+        placed.insert(s.binding)
+    # The words of each that no code writes, as those that name it take them.
+    let mut found: Map[u32, List[u32]?] = {}
+    let mut asked: Map[u32, (List[u32], List[u32])] = {}
+    for (_, all) in &out.constants:
+        for c in all:
+            if f.written.contains(&c.binding):
+                continue
+            if c.stored:
+                if !out.all_slots && !placed.contains(&c.binding):
+                    asked[c.binding] = (c.words.clone(), c.names.clone())
+            else if c.several:
+                found[c.binding] = .Some(c.words.clone())
+            else:
+                found[c.binding] = .Some(scalar(&c.words))
+    let mut left = [for def in asked.keys() => *def]
+    # Those that wait for the ones that they name.
+    let mut entered: Set[u32] = Set::new()
+    while true:
+        let .Some(def) = left.pop() else:
+            break
+        if found.contains_key(&def):
+            continue
+        let (words, names) = &asked[&def]
+        let mut missing: List[u32] = []
+        for other in names:
+            if !found.contains_key(other) && asked.contains_key(other):
+                missing.push(*other)
+        if missing.is_empty():
+            value := settled(words, usize_bits, fn(k):
+                found.get(&names[usize(k)]).and_then(fn(w): w.clone())
+            )
+            found[def] = value
+        else if entered.insert(def):
+            left.push(def)
+            left.extend(missing)
+        else:
+            # It names itself through others.
+            found[def] = .None
+    for (_, all) in &mut out.constants:
+        let mut kept: List[Constant] = []
+        for c in &*all:
+            if !c.stored:
+                kept.push(c.clone())
+                continue
+            if !asked.contains_key(&c.binding):
+                continue
+            match found.get(&c.binding).and_then(fn(w): w.clone()):
+                .Some(words) => kept.push(Constant { ...c.clone(), words, names: [] })
+                .None => pass
+        *all = kept
 
 ## Where an init of `out` stores `binding`, or its declaration where none
 ## does; `body` gives an item's own body. Cost: the rows of the inits' bodies,
@@ -101,13 +170,15 @@ pub struct Started:
     ## Where those of several values are in the program's file.
     pub at: usize
 
-## A binding of several values that starts with a constant: its value's words
-## (`Body.const_words`), and whether some code writes it or a place in it.
+## A binding of several values that starts with a constant: whether some code writes
+## it or a place in it, and where the constant's words (`Body.const_words`) are in the
+## program's file.
+@derive(Clone)
 pub struct Several:
     pub key: Hash128
     pub ty: u32
     pub written: bool
-    pub words: List[u32]
+    pub at: usize
 
 ## The program's bindings of one link.
 pub struct Bindings:
@@ -207,6 +278,41 @@ tests:
         room := { 40: (40, 4) }
         found := slots(&out, &f, fn(t): room.get(&t).copied())
         assert_equal(found.unwrap_err(), (5, 50))
+
+    # What is left of the constants 1 to 5 that an init stores, by binding. The second
+    # names the first, and the last two each other.
+    fn left(written: List[u32], placed: List[u32], open: bool = false) -> List[(u32, List[u32])]:
+        let (mut out, f) = program([[]], written)
+        out.all_slots = open
+        stored := fn(binding: u32, words: List[u32], names: List[u32]) -> Constant:
+            Constant { binding, ty: 1, several: true, stored: true, words, names }
+        one := scalar(&[7, 0])
+        # The form that stands for the first name.
+        same := fn() -> List[u32]: [6, 0]
+        out.constants = {
+            0: [
+                Constant { binding: 9, ty: 1, several: false, words: [8, 0] },
+                stored(1, one, []),
+                stored(2, same(), [1]),
+                stored(3, same(), [9]),
+                stored(4, same(), [5]),
+                stored(5, same(), [4]),
+            ],
+        }
+        slots := [for b in placed => Slot { binding: b, ty: 1, size: 4, align: 4, written: false }]
+        lasting(&mut out, &f, &slots, 32)
+        [for c in &out.constants[&0] if c.stored => (c.binding, c.words.clone())]
+
+    it("a constant that an init stores lasts with the values that it names"):
+        assert_equal(left([], []), [(1, [0, 7, 0]), (2, [0, 7, 0]), (3, [0, 8, 0])])
+
+    it("one that other code writes does not last, nor does one that names it"):
+        assert_equal([for (b, _) in left([1], []) => b], [3])
+        assert_equal([for (b, _) in left([9], []) => b], [1, 2])
+
+    it("one with an address keeps its store, as does each of an open program"):
+        assert_equal([for (b, _) in left([], [2]) => b], [1, 3])
+        assert_equal(left([], [], open=true), [])
 
     it("a written binding follows a header, and each of a session's does"):
         plain := placed(1, 0, 1, false)

@@ -1,0 +1,605 @@
+## Typed RPC client (`DriverHost`) over the unified domain-agnostic host
+## boundary (`pkg.driver.protocol`, `crates/hd_driver/src/host/`).
+##
+## Used by coordinators and workers across compiler stages without coupling
+## Rust host primitives to any compiler domain type.
+use pkg.driver.protocol.{
+    CACHE_COUNT,
+    CACHE_INLINE,
+    CACHE_OWE,
+    CACHE_PARALLEL,
+    CACHE_RAW,
+    CLAIM_HIT,
+    CLAIM_PART_INLINE,
+    CLAIM_PART_LEN_BLOB,
+    GATHER_BLOB,
+    GATHER_BYTES,
+    OP_BLOB_FREE,
+    OP_BLOB_GATHER,
+    OP_BLOB_PUT,
+    OP_BLOB_READ,
+    OP_BLOB_SPLIT,
+    OP_CACHE_ABANDON,
+    OP_CACHE_GET,
+    OP_CACHE_PUT,
+    OP_CLAIM,
+    OP_CLAIM_EVICT,
+    OP_CLAIM_FINISH,
+    OP_EXT,
+    OP_KV_GET,
+    OP_KV_PUT,
+    OP_KV_TAIL,
+    OP_PAR_MAP,
+    OP_POOL_END,
+    OP_POOL_SEND,
+    OP_POOL_START,
+    OP_POOL_WAIT,
+    OP_RUNTIME,
+    OP_SRC_LIST,
+    OP_SRC_READ,
+    OP_SRC_STATUS,
+    PIECE_LEN_BLOB,
+    PUT_FREE_BLOBS,
+    PUT_FROM_BLOBS,
+    PUT_INLINE,
+    PUT_KEEP_BLOBS,
+    READ_ALL,
+    READ_LEN_PREFIXED,
+    RT_TASK_BEGIN,
+    RT_TASK_END,
+    RT_WORK_ADD,
+    SRC_MOD_BLOB_AND_BYTES,
+    SRC_MOD_BYTES,
+    SRC_MOD_META,
+    SRC_SET_PATH,
+}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Compiler
+use pkg.types.wire.{Reader, reader, writer}
+
+## One section returned by `OP_CACHE_GET` or `OP_BLOB_SPLIT` with optional head peek.
+pub struct Peeked:
+    pub id: u32
+    pub len: usize
+    pub nonzero: bool
+    pub head: List[u8]
+
+pub fn read_peeked(r: &mut Reader, peek_mask: u16) -> List[Peeked]:
+    n := r.count()
+    let mut out: List[Peeked] = []
+    for i in 0..n:
+        id := r.u32()
+        len := usize(r.u32())
+        let mut nonzero = false
+        let mut head: List[u8] = []
+        if i < 16 && ((peek_mask >> u16(i)) & 1) != 0:
+            nonzero = r.u8() != 0
+            head = r.blob()
+        out.push(Peeked { id, len, nonzero, head })
+    out
+
+## Binary RPC client over the `Compiler` host trait for `DriverHost`.
+pub struct DriverHost:
+    pub compiler: *mut dyn Compiler
+
+pub fn new_driver_host(compiler: *mut dyn Compiler) -> *mut DriverHost:
+    box(DriverHost { compiler })
+
+impl DriverHost:
+    ## Sends `req` and reads the host reply bytes.
+    pub fn call(&self, req: &List[u8]) -> List[u8]:
+        n := self.compiler.ask(req)
+        if n == 0:
+            return []
+        let mut into = List::filled(n, u8(0))
+        self.compiler.answer(&mut into)
+        into
+
+    ## Sends `req` and discards any empty reply.
+    pub fn send(&self, req: &List[u8]) -> void:
+        _ := self.compiler.ask(req)
+
+    ## Sends a 1-byte opcode request with no payload.
+    pub fn call_op(&self, op: u8) -> List[u8]:
+        self.call(&[op])
+
+    # ---- Blobs ----
+
+    ## Stores `bytes` in the host `BlobArena`; returns 0 for empty.
+    pub fn blob_put(&self, bytes: &List[u8]) -> u32:
+        if bytes.is_empty():
+            return 0
+        self.put_sections(false, &[bytes])._2[0]
+
+    ## Registers `sections` in the host `BlobArena` in one call; when
+    ## `pack_row` is true, also packs them as a length-prefixed row blob.
+    pub fn put_sections(
+        &self,
+        pack_row: bool,
+        sections: &List[&List[u8]],
+    ) -> (u32, usize, List[u32]):
+        let mut w = writer()
+        w.u8(OP_BLOB_PUT)
+        w.u8(if pack_row: 1 else: 0)
+        w.len(sections.len())
+        for s in sections:
+            w.blob(*s)
+        let mut r = reader(self.call(&w.bytes))
+        row_blob := r.u32()
+        row_len := usize(r.u32())
+        ids := [for _ in 0..r.count() => r.u32()]
+        (row_blob, row_len, ids)
+
+    ## Reads all bytes of `blob_id` from the host `BlobArena`.
+    pub fn blob_read(&self, blob_id: u32) -> List[u8]:
+        if blob_id == 0:
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_READ)
+        w.u32(blob_id)
+        w.u32(0)
+        w.u32(READ_ALL)
+        self.call(&w.bytes)
+
+    ## Reads one u32-length-prefixed payload starting at `off` in `blob_id`.
+    pub fn blob_read_prefixed(&self, blob_id: u32, off: usize) -> List[u8]:
+        if blob_id == 0:
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_READ)
+        w.u32(blob_id)
+        w.len(off)
+        w.u32(READ_LEN_PREFIXED)
+        self.call(&w.bytes)
+
+    ## Packs `blob_ids` into one length-prefixed row blob on the host.
+    pub fn blob_pack(&self, blob_ids: &List[u32]) -> (u32, usize):
+        let mut w = writer()
+        w.u8(OP_BLOB_GATHER)
+        w.u8(GATHER_BLOB)
+        w.u8(0)
+        w.len(blob_ids.len())
+        for id in blob_ids:
+            w.u8(PIECE_LEN_BLOB)
+            w.u32(*id)
+        let mut r = reader(self.call(&w.bytes))
+        (r.u32(), usize(r.u32()))
+
+    ## Batch-splits length-prefixed blobs for `specs` (`(rec_blob, off, len, mask)`).
+    pub fn split_rows(&self, specs: &List[(u32, usize, usize, u16)]) -> List[List[Peeked]?]:
+        if specs.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_SPLIT)
+        w.len(specs.len())
+        for (rec_blob, off, len, mask) in specs:
+            w.u32(rec_blob)
+            w.len(off)
+            w.len(len)
+            w.u16(mask)
+        let mut r = reader(self.call(&w.bytes))
+        let mut out: List[List[Peeked]?] = []
+        for (_, _, _, mask) in specs:
+            if r.at_end() || r.u8() == 0:
+                out.push(.None)
+            else:
+                out.push(.Some(read_peeked(&mut r, mask)))
+        out
+
+    ## Splits length-prefixed blobs in `blobs[rec][off..off+len]` into zero-copy
+    ## sub-sections, peeking heads of bits in `peek_mask`.
+    pub fn split_row(&self, rec_blob: u32, off: usize, len: usize, peek_mask: u16) -> List[Peeked]?:
+        res := self.split_rows(&[(rec_blob, off, len, peek_mask)])
+        res.get(0).and_then(fn(x): x.clone())
+
+    ## Drops backing allocations in `BlobArena` for `ids`.
+    pub fn blob_free(&self, ids: &List[u32]) -> void:
+        if ids.is_empty():
+            return
+        let mut w = writer()
+        w.u8(OP_BLOB_FREE)
+        w.len(ids.len())
+        for id in ids:
+            w.u32(*id)
+        self.send(&w.bytes)
+
+    # ---- Cache ----
+
+    ## Looks up `(kind, key)` in `CacheStore`, returning raw section bytes inline
+    ## without allocating `BlobArena` slots.
+    pub fn cache_get_inline(
+        &self,
+        kind: u8,
+        key: Hash128,
+        owe: bool,
+        count: bool = true,
+    ) -> List[List[u8]]?:
+        res := self.cache_get_batch_inline(kind, &[key], owe, parallel=false, count=count)
+        res.get(0).and_then(fn(x): x.clone())
+
+    ## Batch-looks up `(kind, keys)` in `CacheStore` (optionally in parallel via
+    ## `CACHE_PARALLEL`), returning raw section bytes inline.
+    pub fn cache_get_batch_inline(
+        &self,
+        kind: u8,
+        keys: &List[Hash128],
+        owe: bool,
+        parallel: bool = false,
+        count: bool = true,
+    ) -> List[List[List[u8]]?]:
+        if keys.is_empty():
+            return []
+        let mut flags = CACHE_INLINE
+        if owe:
+            flags |= CACHE_OWE
+        if count:
+            flags |= CACHE_COUNT
+        if parallel && keys.len() > 1:
+            flags |= CACHE_PARALLEL
+        let mut w = writer()
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(0)
+        w.len(keys.len())
+        for key in keys:
+            w.hash(*key)
+        let mut r = reader(self.call(&w.bytes))
+        let mut out: List[List[List[u8]]?] = []
+        for _ in 0..keys.len():
+            if r.at_end() || r.u8() == 0:
+                out.push(.None)
+            else:
+                out.push(.Some([for _ in 0..r.count() => r.blob()]))
+        out
+
+    ## Looks up `(kind, key)` in `CacheStore`, returning zero-copy `BlobId`s and
+    ## peeking heads of bits in `peek_mask`.
+    pub fn cache_get_peek(
+        &self,
+        kind: u8,
+        key: Hash128,
+        owe: bool,
+        peek_mask: u16,
+        count: bool = true,
+    ) -> List[Peeked]?:
+        let mut flags: u8 = 0
+        if owe:
+            flags |= CACHE_OWE
+        if count:
+            flags |= CACHE_COUNT
+        let mut w = writer()
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(peek_mask)
+        w.u32(1)
+        w.hash(key)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some(read_peeked(&mut r, peek_mask))
+
+    ## Looks up one raw `CachePlace` (`CACHE_RAW`) entry as a zero-copy `BlobId`.
+    pub fn cache_get_place(&self, key: Hash128) -> u32?:
+        let mut w = writer()
+        w.u8(OP_CACHE_GET)
+        w.u8(CACHE_RAW)
+        w.u8(0)
+        w.u16(0)
+        w.u32(1)
+        w.hash(key)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        secs := read_peeked(&mut r, 0)
+        secs.get(0).map(fn(s): s.id)
+
+    ## Looks up one raw `CachePlace` (`CACHE_RAW`) entry and returns its bytes
+    ## inline in 1 RPC without touching `BlobArena`.
+    pub fn cache_get_place_inline(&self, key: Hash128) -> List[u8]?:
+        let mut w = writer()
+        w.u8(OP_CACHE_GET)
+        w.u8(CACHE_RAW)
+        w.u8(CACHE_INLINE)
+        w.u16(0)
+        w.u32(1)
+        w.hash(key)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        if r.count() == 0:
+            return .Some([])
+        .Some(r.blob())
+
+    ## Writes `(kind, key)` with inline sections to `CacheStore`. When
+    ## `keep_blobs` is true, also registers sections in `BlobArena` and returns
+    ## their `BlobId`s; otherwise allocates zero `BlobArena` slots.
+    pub fn cache_put_inline(
+        &self,
+        kind: u8,
+        key: Hash128,
+        sections: &List[&List[u8]],
+        keep_blobs: bool = false,
+    ) -> List[u32]:
+        let mut w = writer()
+        w.u8(OP_CACHE_PUT)
+        w.u8(kind)
+        w.u8(if keep_blobs: PUT_INLINE | PUT_KEEP_BLOBS else: PUT_INLINE)
+        w.hash(key)
+        w.len(sections.len())
+        for s in sections:
+            w.blob(*s)
+        if !keep_blobs:
+            self.send(&w.bytes)
+            return []
+        let mut r = reader(self.call(&w.bytes))
+        [for _ in 0..r.count() => r.u32()]
+
+    ## Writes inline `bytes` to a raw `CachePlace` (`CACHE_RAW`).
+    pub fn cache_put_place_inline(&self, key: Hash128, bytes: &List[u8]) -> void:
+        let mut w = writer()
+        w.u8(OP_CACHE_PUT)
+        w.u8(CACHE_RAW)
+        w.u8(PUT_INLINE)
+        w.hash(key)
+        w.u32(1)
+        w.blob(bytes)
+        self.send(&w.bytes)
+
+    ## Writes `blob_id` to a raw `CachePlace` (`CACHE_RAW`), optionally freeing it.
+    pub fn cache_put_place_blob(&self, key: Hash128, blob_id: u32, free: bool) -> void:
+        let mut flags = PUT_FROM_BLOBS
+        if free:
+            flags |= PUT_FREE_BLOBS
+        let mut w = writer()
+        w.u8(OP_CACHE_PUT)
+        w.u8(CACHE_RAW)
+        w.u8(flags)
+        w.hash(key)
+        w.u32(1)
+        w.u32(blob_id)
+        self.send(&w.bytes)
+
+    ## Explicitly releases a claimed cache miss for `(kind, key)`.
+    pub fn cache_abandon(&self, kind: u8, key: Hash128) -> void:
+        let mut w = writer()
+        w.u8(OP_CACHE_ABANDON)
+        w.u8(kind)
+        w.hash(key)
+        self.send(&w.bytes)
+
+    # ---- KV & Claims ----
+
+    ## Reads `(ns, key)` from `KvBoard`; returns `.None` if absent.
+    pub fn kv_get(&self, ns: u8, key: u32) -> List[u8]?:
+        let mut w = writer()
+        w.u8(OP_KV_GET)
+        w.u8(ns)
+        w.u32(key)
+        reply := self.call(&w.bytes)
+        if reply.is_empty():
+            return .None
+        .Some(reply.slice(1, reply.len()))
+
+    ## Writes a single `(ns, key, val)` entry to `KvBoard`.
+    pub fn kv_put(&self, ns: u8, key: u32, val: &List[u8]) -> void:
+        let mut w = writer()
+        w.u8(OP_KV_PUT)
+        w.u32(1)
+        w.u8(ns)
+        w.u32(key)
+        w.blob(val)
+        self.send(&w.bytes)
+
+    ## Reads bytes appended to `ns` from `byte_offset` onward.
+    pub fn kv_tail(&self, ns: u8, byte_offset: usize) -> List[u8]:
+        let mut w = writer()
+        w.u8(OP_KV_TAIL)
+        w.u8(ns)
+        w.len(byte_offset)
+        self.call(&w.bytes)
+
+    ## Claims `(ns, key)` on `KvBoard`. On hit, atomically returns the assembled
+    ## claim bytes under the slot lock; returns `.None` when this caller won the
+    ## claim and must call `claim_finish*`.
+    pub fn claim(&self, ns: u8, key: u32) -> List[u8]?:
+        let mut w = writer()
+        w.u8(OP_CLAIM)
+        w.u8(ns)
+        w.u32(key)
+        reply := self.call(&w.bytes)
+        if reply.is_empty() || reply[0] != CLAIM_HIT:
+            return .None
+        .Some(reply.slice(1, reply.len()))
+
+    ## Finishes an active `(ns, key)` claim with one inline byte payload.
+    pub fn claim_finish(&self, ns: u8, key: u32, val: &List[u8]) -> void:
+        let mut w = writer()
+        w.u8(OP_CLAIM_FINISH)
+        w.u8(ns)
+        w.u32(key)
+        w.u32(1)
+        w.u8(CLAIM_PART_INLINE)
+        w.blob(val)
+        self.send(&w.bytes)
+
+    ## Finishes an active `(ns, key)` claim with `[len_prefixed(blob_id), inline]`,
+    ## sharing `blob_id`'s `Arc` zero-copy inside the claim slot.
+    pub fn claim_finish_blob_and_bytes(
+        &self,
+        ns: u8,
+        key: u32,
+        blob_id: u32,
+        tail: &List[u8],
+    ) -> void:
+        let mut w = writer()
+        w.u8(OP_CLAIM_FINISH)
+        w.u8(ns)
+        w.u32(key)
+        w.u32(2)
+        w.u8(CLAIM_PART_LEN_BLOB)
+        w.u32(blob_id)
+        w.u8(CLAIM_PART_INLINE)
+        w.blob(tail)
+        self.send(&w.bytes)
+
+    ## Evicts settled `Done` claims in `ns` for `keys` and drops their buffers.
+    pub fn claim_evict(&self, ns: u8, keys: &List[u32]) -> void:
+        if keys.is_empty():
+            return
+        let mut w = writer()
+        w.u8(OP_CLAIM_EVICT)
+        w.u8(ns)
+        w.len(keys.len())
+        for k in keys:
+            w.u32(*k)
+        self.send(&w.bytes)
+
+    # ---- Sources ----
+
+    ## Lists `(identity?, paths)` for source set `set_id`.
+    pub fn src_list_raw(&self, set_id: usize) -> List[u8]:
+        let mut w = writer()
+        w.u8(OP_SRC_LIST)
+        w.len(set_id)
+        self.call(&w.bytes)
+
+    ## Reads module `m`'s text as raw UTF-8 bytes.
+    pub fn src_read_mod(&self, m: usize) -> List[u8]:
+        let mut w = writer()
+        w.u8(OP_SRC_READ)
+        w.u8(SRC_MOD_BYTES)
+        w.len(m)
+        self.call(&w.bytes)
+
+    ## Reads module `m`'s `(blob_id, raw UTF-8 bytes)` in one call.
+    pub fn src_read_mod_blob(&self, m: usize) -> (u32, List[u8]):
+        let mut w = writer()
+        w.u8(OP_SRC_READ)
+        w.u8(SRC_MOD_BLOB_AND_BYTES)
+        w.len(m)
+        reply := self.call(&w.bytes)
+        if reply.len() < 4:
+            return (0, [])
+        id := u32(reply[0]) | (u32(reply[1]) << 8) | (u32(reply[2]) << 16) | (u32(reply[3]) << 24)
+        (id, reply.slice(4, reply.len()))
+
+    ## Reads `(set_id, path)` as raw bytes.
+    pub fn src_read_path(&self, set_id: usize, path: string) -> List[u8]:
+        let mut w = writer()
+        w.u8(OP_SRC_READ)
+        w.u8(SRC_SET_PATH)
+        w.len(set_id)
+        w.str(path)
+        self.call(&w.bytes)
+
+    ## Batch-checks precomputed source metadata for module indices `mods`.
+    pub fn src_mod_meta(&self, mods: &List[usize]) -> List[List[u8]?]:
+        let mut w = writer()
+        w.u8(OP_SRC_READ)
+        w.u8(SRC_MOD_META)
+        w.len(mods.len())
+        for m in mods:
+            w.len(*m)
+        let mut r = reader(self.call(&w.bytes))
+        let mut out: List[List[u8]?] = []
+        for _ in 0..r.count():
+            if r.u8() != 0:
+                out.push(.Some(r.blob()))
+            else:
+                out.push(.None)
+        out
+
+    ## Returns true if the host detected a source error or recorded abort.
+    pub fn stopped(&self) -> bool:
+        !self.call_op(OP_SRC_STATUS).is_empty()
+
+    # ---- Parallel Map & Worker Pool ----
+
+    ## Fans out `jobs` across stage instances in parallel, returning replies in
+    ## order or `.None` if aborted.
+    pub fn par_map(&self, jobs: &List[List[u8]]) -> List[List[u8]]?:
+        let mut w = writer()
+        w.u8(OP_PAR_MAP)
+        w.len(jobs.len())
+        for j in jobs:
+            w.blob(j)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some([for _ in 0..r.count() => r.blob()])
+
+    ## Starts up to `requested` persistent worker threads; returns started count.
+    pub fn pool_start(&self, requested: usize) -> usize:
+        if requested <= 1:
+            return 0
+        let mut w = writer()
+        w.u8(OP_POOL_START)
+        w.len(requested)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end(): 0 else: usize(r.u32())
+
+    ## Dispatches one job to persistent worker `worker`.
+    pub fn pool_send(
+        &self,
+        worker: usize,
+        key: usize,
+        task_kind: string,
+        name: string,
+        payload: &List[u8],
+    ) -> void:
+        let mut w = writer()
+        w.u8(OP_POOL_SEND)
+        w.len(worker)
+        w.len(key)
+        w.str(task_kind)
+        w.str(name)
+        w.blob(payload)
+        self.send(&w.bytes)
+
+    ## Waits for completed worker jobs; empty when stopped.
+    pub fn pool_wait(&self) -> List[u8]:
+        self.call_op(OP_POOL_WAIT)
+
+    ## Shuts down and joins the persistent worker pool.
+    pub fn pool_end(&self) -> void:
+        self.send(&[OP_POOL_END])
+
+    # ---- Runtime & Extension ----
+
+    ## Increments `hd_base::work::Counter::ALL[counter]`.
+    pub fn work_add(&self, counter: u8, delta: u64) -> void:
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_WORK_ADD)
+        w.u8(counter)
+        w.u64(delta)
+        self.send(&w.bytes)
+
+    ## Begins a traced/timed serial task scope on the coordinator.
+    pub fn task_begin(&self, task_kind: string, name: string) -> void:
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_TASK_BEGIN)
+        w.str(task_kind)
+        w.str(name)
+        self.send(&w.bytes)
+
+    ## Ends the current serial task scope; returns false if the run must stop.
+    pub fn task_end(&self) -> bool:
+        !self.call(&[OP_RUNTIME, RT_TASK_END]).is_empty()
+
+    ## Calls the domain extension (`OP_EXT`) with `sub` and empty body.
+    pub fn ext_sub(&self, sub: u8) -> List[u8]:
+        self.call(&[OP_EXT, sub])
+
+    ## Gathers bytes from host blobs (`OP_BLOB_GATHER` with `GATHER_BYTES`).
+    pub fn gather_bytes(&self, count: usize, pieces_bytes: List[u8]) -> List[u8]:
+        let mut w = writer()
+        w.u8(OP_BLOB_GATHER)
+        w.u8(GATHER_BYTES)
+        w.u8(0)
+        w.len(count)
+        w.append(pieces_bytes)
+        self.call(&w.bytes)

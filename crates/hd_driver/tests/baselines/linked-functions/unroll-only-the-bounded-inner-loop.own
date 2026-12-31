@@ -19,21 +19,21 @@ fn scan(rounds: usize) -> usize $ Console:
 >   local $1 total: usize [read assigned mutated]
 >   local $2 round: usize [read assigned mutated]
 >   %0 = Store [$1] 0:usize : ()
->   %61 = Block %60 : usize
+>   %60 = Block %59 : usize
     let round: usize = 0
 >   %1 = Store [$2] 0:usize : ()
     while round < rounds:
 >   %2 = Read copy [$2] : usize
 >   %3 = Read copy [$0] : usize
 >   %4 = Prim Lt [%2 %3] : bool
->   %55 = Break L0 - : never
->   %56 = Block - : ()
->   %57 = If %4 [%54 %56] : ()
->   %58 = Block - : ()
->   %59 = Loop %58 - : ()
+>   %54 = Break L0 - : never
+>   %55 = Block - : ()
+>   %56 = If %4 [%53 %55] : ()
+>   %57 = Block - : ()
+>   %58 = Loop %57 - : ()
         let left: usize = 2
 >   %5 = Block - : ()
->   %54 = Block - : ()
+>   %53 = Block - : ()
         while left != 0:
 >   %6 = Block - : ()
 >   %7 = Block - : ()
@@ -45,15 +45,10 @@ fn scan(rounds: usize) -> usize $ Console:
 >   %39 = Scope %38 [] : ()
 >   %40 = Block - : ()
 >   %41 = Scope %40 [] : ()
->   %42 = Block - : ()
->   %43 = Block - : ()
->   %44 = Break L1 - : never
->   %45 = Block - : ()
->   %46 = Scope %45 [] : ()
+>   %46 = Block - : ()
 >   %47 = Block - : ()
->   %48 = Scope %47 [] : ()
->   %49 = Block - : ()
->   %50 = Scope %49 [] : ()
+>   %48 = Block - : ()
+>   %49 = Scope %48 [] : ()
             if left > 2:
 >   %8 = Block - : ()
 >   %9 = Block - : ()
@@ -85,11 +80,11 @@ fn scan(rounds: usize) -> usize $ Console:
 >   %36 = Block - : ()
 >   %37 = Block - : ()
         round = round + 1
->   %51 = Read copy [$2] : usize
->   %52 = Prim Add wraps [%51 1:usize] : usize
->   %53 = Store [$2] %52 : ()
+>   %50 = Read copy [$2] : usize
+>   %51 = Prim Add wraps [%50 1:usize] : usize
+>   %52 = Store [$2] %51 : ()
     total
->   %60 = Read copy [$1] : usize
+>   %59 = Read copy [$1] : usize
 >   summary kept []
 
 @cold

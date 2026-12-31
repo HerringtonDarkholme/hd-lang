@@ -257,6 +257,36 @@ normins(Fn *fn, Ins *i)
 			i->arg[n] = i->arg[1-n];
 			break;
 		}
+	/* unsigned comparisons against 0 or 1 that are equivalent to == 0 or != 0:
+	 * lets arm64 emit cbz/cbnz, amd64 emit test (and reuse flags), and GVN
+	 * deduplicate them with equality against zero. */
+	if (INRANGE(i->op, Ocugew, Ocultw) || INRANGE(i->op, Ocugel, Ocultl)) {
+		int is64 = INRANGE(i->op, Ocugel, Ocultl);
+		int rel = i->op - (is64 ? Ocugel : Ocugew);
+		int to_eq = 0, to_ne = 0;
+		Ref x = R;
+
+		if (isconbits(fn, i->arg[1], &v)) {
+			x = i->arg[0];
+			if ((rel == 3 && v == 1) || (rel == 2 && v == 0))
+				to_eq = 1;
+			else if ((rel == 0 && v == 1) || (rel == 1 && v == 0))
+				to_ne = 1;
+		} else if (isconbits(fn, i->arg[0], &v)) {
+			x = i->arg[1];
+			if ((rel == 1 && v == 1) || (rel == 0 && v == 0))
+				to_eq = 1;
+			else if ((rel == 2 && v == 1) || (rel == 3 && v == 0))
+				to_ne = 1;
+		}
+		if (to_eq || to_ne) {
+			i->op = to_eq
+				? (is64 ? Oceql : Oceqw)
+				: (is64 ? Ocnel : Ocnew);
+			i->arg[0] = x;
+			i->arg[1] = getcon(0, fn);
+		}
+	}
 	/* order arg[0] <= arg[1] for
 	 * commutative ops, preferring
 	 * RTmp in arg[0] */
