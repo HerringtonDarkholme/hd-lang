@@ -48,6 +48,8 @@ use pkg.opt.steps.{
     SPECIALIZE,
     SROA,
     TAG_MAP,
+    THREE_WAY,
+    TOTAL_ORDER,
     UNROLL,
     gates,
     H_THREADED,
@@ -59,6 +61,8 @@ use pkg.opt.structures.env.Cx
 use pkg.opt.structures.fake.Nothing
 use pkg.opt.structures.specialize.drop_unread_records
 use pkg.opt.tag_map
+use pkg.opt.three_way
+use pkg.opt.three_way.Order
 use pkg.opt.types.Types
 use pkg.opt.unroll
 use pkg.own.full_copy.motion
@@ -118,6 +122,8 @@ pub trait Questions:
     fn fold_initializers(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128
     ## The name of the local that holds a constructor's payload.
     fn ctor_payload(&self) -> u32
+    ## What a call of `callee` that gives a `t` says of the order of two numbers.
+    fn order(&self, callee: &Callee, t: u32) -> Order?
 
 pub struct Cleaner:
     pub cx: Cx
@@ -427,9 +433,17 @@ impl Cleaner:
         )
         bits := self.usize_bits()
         let hash = self.prune_result_guards(b, first)?
+        ask := self.ask
+        order := fn(c: &Callee, t: u32) -> Order?: ask.order(c, t)
+        # What its fold sweeps after these two.
+        let ordered = false
+        if optimizes() && gates.runs_on(TOTAL_ORDER, base):
+            ordered = three_way.total(b, order)?
         if optimizes() && gates.runs_on(SROA, base):
             types := Known { ask: self.ask, cx: self.cx.clone(), pool: .Some(pool) }
             _ := split(b, &types, gates.knobs().cold_spill)?
+        if optimizes() && gates.runs_on(THREE_WAY, base):
+            ordered = three_way.run(b, order, bits)? || ordered
         types := Known { ask: self.ask, cx: self.cx.clone() }
         # A match on an inlined body's constructors jumps to its arms.
         if optimizes() && gates.runs_on(KNOWN_CTOR, base):
@@ -453,7 +467,7 @@ impl Cleaner:
                 writes := fn(c: &Callee) -> bool: ask.declared_write(c)
                 access := fn(c: &Callee) -> Check?: check(&cx, c)
                 known = known_variant.run(b, writes, access, bits)
-            known = known || expanded
+            known = known || expanded || ordered
             changed = self.fold(b, known, &mut values)
         else if gates.runs_on(SPECIALIZE, base):
             made := specialize(b, &[], self.cx.env.usize_bits())
@@ -551,6 +565,9 @@ struct Given:
     guards: List[u32] = []
 
 impl Questions for Given:
+    fn order(&self, _callee: &Callee, _t: u32) -> Order?:
+        .None
+
     fn holds_drop(&self, _t: u32) -> bool:
         false
 

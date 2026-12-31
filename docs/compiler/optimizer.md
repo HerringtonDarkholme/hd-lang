@@ -59,7 +59,11 @@ address, and deletes the bindings left unused, so the storage pass gives
 the local no slot and its fields are Wasm locals. After it, `known_ctor`
 (`pkg.opt.known_ctor`) sends an inlined body's enum constructors
 straight to the arms of the `match` that reads them (case of known
-constructor), so a `for` over a user iterator keeps no tag; and
+constructor), so a `for` over a user iterator keeps no tag;
+`pkg.opt.three_way` makes a comparison whose `Ordering` is only tested the
+comparisons that the tests ask for (LLVM's fold of `llvm.scmp` with a tested
+result), so the `a < b` of generic code, a call of `partial_cmp` and a test
+for `.Less`, is the machine's `a < b` for every later step; and
 `pkg.opt.prove.loop_loads` (in the optimizer stage, after the ownership passes) hoists a load through
 a reference out of a loop whose writes cannot reach it: any write leaves
 what a `&T` parameter refers to alone, and `pkg.opt.prove.writes` tells

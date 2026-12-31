@@ -118,72 +118,76 @@ pub let CLONE_COPY_WALK: usize = 9
 pub let INLINE: usize = 10
 ## Result guards no callee transfers through.
 pub let PRUNE_GUARDS: usize = 11
+## `partial_cmp` of a type whose every pair has an order as `.Some` of `cmp`.
+pub let TOTAL_ORDER: usize = 12
 ## Scalar replacement of an instance's inlined references.
-pub let SROA: usize = 12
+pub let SROA: usize = 13
+## Three-way comparisons that are only tested, as the comparisons asked for.
+pub let THREE_WAY: usize = 14
 ## Inlined constructors sent to the arms that match them.
-pub let KNOWN_CTOR: usize = 13
+pub let KNOWN_CTOR: usize = 15
 ## Loops unrolled.
-pub let UNROLL: usize = 14
+pub let UNROLL: usize = 16
 ## Tests a dominating test decides.
-pub let KNOWN_VARIANT: usize = 15
+pub let KNOWN_VARIANT: usize = 17
 ## The constant fold.
-pub let FOLD: usize = 16
+pub let FOLD: usize = 18
 ## The decisions generated calls made, without the full fold.
-pub let SPECIALIZE: usize = 17
+pub let SPECIALIZE: usize = 19
 ## What decided tests and folds left unread.
-pub let DISCARD_DEAD: usize = 18
+pub let DISCARD_DEAD: usize = 20
 ## Initializers an unrolled loop exposed.
-pub let FOLD_INITIALIZERS: usize = 19
+pub let FOLD_INITIALIZERS: usize = 21
 ## Whole copies forwarded, and the dead allocations they leave.
-pub let FORWARD_COPIES: usize = 20
+pub let FORWARD_COPIES: usize = 22
 ## The capture facts of what is left.
-pub let SETTLE_CAPTURES: usize = 21
+pub let SETTLE_CAPTURES: usize = 23
 ## A copied walk's unread handle records.
-pub let DROP_UNREAD_RECORDS: usize = 22
+pub let DROP_UNREAD_RECORDS: usize = 24
 ## Constant tag assignments.
-pub let TAG_MAP: usize = 23
+pub let TAG_MAP: usize = 25
 ## The void continuation graph.
-pub let CONTROL: usize = 24
+pub let CONTROL: usize = 26
 ## Scalar replacement of a derived copy at its site.
-pub let SITE_SROA: usize = 25
+pub let SITE_SROA: usize = 27
 ## A copy's constructors threaded at its site.
-pub let SITE_KNOWN_CTOR: usize = 26
+pub let SITE_KNOWN_CTOR: usize = 28
 ## The fold of what threading exposed.
-pub let SITE_FOLD: usize = 27
+pub let SITE_FOLD: usize = 29
 ## Places rooted across pure calls.
-pub let ROOT_PURE_CALLS: usize = 28
+pub let ROOT_PURE_CALLS: usize = 30
 ## The ownership passes.
-pub let OWN: usize = 29
+pub let OWN: usize = 31
 ## The census the later passes may only shrink.
-pub let CENSUS: usize = 30
+pub let CENSUS: usize = 32
 ## What the body's code says of its parameters.
-pub let SUMMARIZE: usize = 31
+pub let SUMMARIZE: usize = 33
 ## Bounds checks proved in range.
-pub let PROVE: usize = 32
+pub let PROVE: usize = 34
 ## Conditional updates and two-way values as selects.
-pub let SELECT: usize = 33
+pub let SELECT: usize = 35
 ## The owned verifier on the passes' output.
-pub let VERIFY_OWNED: usize = 34
+pub let VERIFY_OWNED: usize = 36
 ## The exit set as statements.
-pub let ELABORATE: usize = 35
+pub let ELABORATE: usize = 37
 ## Matches' decisions as the switches and tag maps a backend translates.
-pub let DECISIONS: usize = 36
+pub let DECISIONS: usize = 38
 ## Vector values legalized for the target.
-pub let SIMD_LEGALIZE: usize = 37
+pub let SIMD_LEGALIZE: usize = 39
 ## Each integer operation's mode, and each builtin operator's call as one.
-pub let MODES: usize = 38
+pub let MODES: usize = 40
 ## Calls lowered as tail calls.
-pub let TAIL_CALLS: usize = 39
+pub let TAIL_CALLS: usize = 41
 ## The owned verifier on the elaborated form.
-pub let VERIFY_ELABORATED: usize = 40
+pub let VERIFY_ELABORATED: usize = 42
 ## The body passes' plans (`pipeline.plan`).
-pub let PLAN: usize = 41
+pub let PLAN: usize = 43
 ## Fact lookups proved and folded.
-pub let FACT_PROOFS: usize = 42
+pub let FACT_PROOFS: usize = 44
 ## Small read-only reference arguments passed by value.
-pub let ARG_PROMOTE: usize = 43
+pub let ARG_PROMOTE: usize = 45
 ## Emission, with its optimized forms.
-pub let EMIT: usize = 44
+pub let EMIT: usize = 46
 
 ## Every step, in the order a body meets them.
 pub let STEPS: List[StepInfo] = [
@@ -224,11 +228,25 @@ pub let STEPS: List[StepInfo] = [
     },
     StepInfo { name: "PruneGuards", origin: O_CLEANUP, gate: [], reads: [], dirty: .Always },
     StepInfo {
+        name: "TotalOrder",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_CONST_FOLD)],
+        reads: [],
+        dirty: .Always,
+    },
+    StepInfo {
         name: "Sroa",
         origin: O_CLEANUP,
         gate: [.Flag(F_SROA)],
         reads: [],
         dirty: .All(H_INSTANCE | H_INLINED),
+    },
+    StepInfo {
+        name: "ThreeWay",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_CONST_FOLD)],
+        reads: [],
+        dirty: .Always,
     },
     StepInfo {
         name: "KnownCtor",

@@ -26,6 +26,7 @@ pub use self.{
     steps,
     structures,
     tag_map,
+    three_way,
     types,
     unroll,
     value_flow,

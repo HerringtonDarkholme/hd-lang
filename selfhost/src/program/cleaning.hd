@@ -8,13 +8,28 @@ use pkg.inline.initializers.fold_initializers
 use pkg.mono.lanes.Shape
 use pkg.program.passes.Layouts
 use pkg.opt.cleanup.Questions
+use pkg.opt.three_way.Order
 use pkg.program.build.Build
 use pkg.program.effects.Effects
-use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT}
+use pkg.tir.body.{
+    Body,
+    CHOICE_BUILTIN,
+    CHOICE_IMPL,
+    Callee,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+}
 use pkg.tir.tag.{READ, REF}
 use pkg.tir.topo.view
-use pkg.types.intern.NONE
-use pkg.types.pool.{Pool, TyData}
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.{F32, F64, Pool, TyData}
+
+# In the order of `hd_base::BuiltinOp`.
+let B_CMP: u8 = 13
+let B_PARTIAL_CMP: u8 = 14
 
 ## The stage's inliner, `.None` until the stage is whole: its passes ask the
 ## cleanup, which asks it.
@@ -103,6 +118,26 @@ impl Questions for Cleaning:
     fn ctor_payload(&self) -> u32:
         let mut paths = self.build.paths
         paths.symbols.intern("\$payload")
+
+    fn order(&self, callee: &Callee, t: u32) -> Order?:
+        let .TraitMethod(_, _, self_ty, targs, choice, _) = callee else:
+            return .None
+        def := self.build.operation(callee)?
+        op := self.build.item(def).builtin?
+        if op != B_CMP && op != B_PARTIAL_CMP || choice != CHOICE_BUILTIN && choice != CHOICE_IMPL:
+            return .None
+        partial := op == B_PARTIAL_CMP
+        float := self_ty == u32(F32) || self_ty == u32(F64)
+        let cmp = callee.clone()
+        if partial && !float:
+            let mut paths = self.build.paths
+            ord := paths.item("std", "cmp", "Ord")
+            method := paths.intern(ord, MEMBER, "cmp")
+            cmp = match self.build.choice(ord, self_ty, targs)?:
+                .Impl(by) => .TraitMethod(ord, method, self_ty, targs, CHOICE_IMPL, by)
+                .Builtin(by) => .TraitMethod(ord, method, self_ty, targs, CHOICE_BUILTIN, by)
+        ordering := if partial: self.build.part(t, 1, 0) else: t
+        .Some(Order { cmp, ordering, self_ty, partial, float })
 
 impl Cleaning:
     fn data(&self, t: u32) -> TyData:

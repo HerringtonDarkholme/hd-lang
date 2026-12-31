@@ -14,7 +14,6 @@ use pkg.emit.discr
 use pkg.emit.emitter.{Ctl, Em, Task}
 use pkg.emit.layout.{Discr, Enc, Is}
 use pkg.emit.op
-use pkg.emit.ordering
 use pkg.emit.place
 use pkg.emit.susp
 use pkg.memory.ways
@@ -113,8 +112,6 @@ pub fn holds(em: &mut Em, test: &Is) -> void:
 
 ## Pushes an `i32` that is nonzero exactly when enum value `a` is variant `v`.
 pub fn is_variant(em: &mut Em, a: u32, v: u32) -> Result[void, string]:
-    if ordering.test(em, a, v)?:
-        return .Ok(())
     flat := place.flat_of(em, em.ty_of(a))?
     match &flat.disc:
         .One(k) =>
@@ -378,8 +375,7 @@ fn tag_switch(em: &mut Em, i: u32, a: u32) -> Result[bool, string]:
     targets := if l.other == NONE: n else: n + 1
     if targets == 2:
         return two_arms(em, a, &l)
-    # A comparison's relations are bits, not a tag to index by.
-    if targets < 2 || em.b.relations_of(a).is_some():
+    if targets < 2:
         return .Ok(false)
     flat := place.flat_of(em, em.ty_of(a))?
     let .Cell(d) = &flat.disc else:
@@ -434,13 +430,12 @@ fn two_arms(em: &mut Em, a: u32, l: &Ladder) -> Result[bool, string]:
     flat := place.flat_of(em, em.ty_of(a))?
     # A cell of 0 for the case: the cell itself says the other one.
     let swap = false
-    if !em.b.relations_of(a).is_some():
-        match &flat.disc:
-            .Cell(d) =>
-                if d.enc.is_of(case) == .Eq(0):
-                    cell(em, a, &d)?
-                    swap = true
-            .One(_) => pass
+    match &flat.disc:
+        .Cell(d) =>
+            if d.enc.is_of(case) == .Eq(0):
+                cell(em, a, &d)?
+                swap = true
+        .One(_) => pass
     if !swap:
         is_variant(em, a, case)?
     em.code.op1(op.BR_IF, em.depth(.Arm(m, if swap: two else: one))?)

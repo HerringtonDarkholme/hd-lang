@@ -1,0 +1,1520 @@
+## A three-way comparison of two numbers whose outcome is only tested is the
+## comparisons that the tests ask for, and makes no `Ordering`. So `a < b` of
+## generic code, which calls `PartialOrd.partial_cmp` and tests for `Less`, is
+## the machine's `a < b`, and `match a.cmp(&b)` branches on `a < b` and then on
+## `a == b`. Every later step reads plain comparisons: a dominating one decides
+## another, the proofs learn a range, and a branch joins its compare. LLVM's
+## `InstCombine` rewrites `llvm.scmp` with a tested result the same way
+## (`foldICmpIntrinsicWithConstant`), and rustc compiles `PartialOrd::lt` of a
+## primitive to one `Lt`.
+##
+## Two steps, for scalar replacement takes an `Option` apart between them:
+##
+## - [`total`]: `partial_cmp` of a type whose every pair has an order is
+##   `.Some(cmp)`.
+## - [`run`]: each comparison, by where its outcome goes. The values and locals
+##   that pass an `Ordering` on are one class of a union-find, and the variants
+##   that the tests on a class ask for are its relations. A local lent only to
+##   be read (`==` takes both sides by reference) is still such a local.
+##   - **A test on the comparison itself** tests a `bool` made beside it.
+##   - **A class asked one relation** holds that `bool` in place of an
+##     `Ordering`, a constant outcome being a constant.
+##   - **A class asked several**, with one comparison as its only source,
+##     becomes one local a relation, stored at the comparison. With more
+##     sources each local of it becomes one a relation, unless a block's value
+##     passes the outcome on, for a value is one word: there it stays as made.
+##
+##   Two floats may have no order. `partial_cmp` of them then tests that both
+##   are numbers, and `if ordered: a < b else: false` is `a < b`, as `!(a > b)`
+##   under that test is `a <= b` (LLVM's `foldLogicOfFCmps`).
+##
+## Any other use of an outcome, a call that takes it or a field that keeps it,
+## leaves its class as it was.
+##
+## Cost: near linear in the body's instructions and operands, in one pass over
+## each and no fixpoint. A body that tests no outcome costs one pass over its
+## tags, and one that calls no comparison one more over its calls.
+use std.testing.{assert, assert_equal}
+use pkg.opt.known_ctor.mapping.mapped_bits
+use pkg.opt.known_variant.run.unreached_arms
+use pkg.tir.body.{
+    Body,
+    CONST_BIT,
+    Callee,
+    LoanSlot,
+    Place,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_VARIANT,
+    READ_COPY,
+    REF_LOCAL,
+    BARE_LOCAL,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.splice.{add_inst, push_record, reorder}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    C_IDENTITY,
+    GUARD,
+    IF,
+    INTRINSIC,
+    I_TAG_MAP,
+    LOOP,
+    MATCH,
+    NEW_VARIANT,
+    OPS_A,
+    OP_PLACE,
+    PRIM,
+    P_AND,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_NOT,
+    P_SELECT,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    WITH,
+}
+use pkg.tir.tag_map.{TagTest, at_record, preview}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.tir.verify.verify_checked
+use pkg.types.pool.{BOOL, EMPTY_LIST, F64, I32, NEVER, VOID}
+
+## What a call says of the order of two numbers.
+pub struct Order:
+    ## `Ord.cmp` of the two, where every pair has an order.
+    pub cmp: Callee
+    ## `Ordering`, and the type of the numbers.
+    pub ordering: u32
+    pub self_ty: u32
+    ## Whether the call gives an `Ordering?`, and whether some pairs have no
+    ## order.
+    pub partial: bool
+    pub float: bool
+
+# The relation of each variant of `Ordering`.
+let RELATIONS: List[u32] = [P_LT, P_EQ, P_GT]
+let VARIANTS: u32 = 3
+
+# Classes of values and locals, by union by size with path compression.
+struct Classes:
+    parent: List[u32]
+    size: List[u32]
+    # Whether something else than a test takes an outcome of the class.
+    blocked: List[bool]
+
+impl Classes:
+    fn of(n: usize) -> Classes:
+        Classes {
+            parent: [for i in 0..n => word(i)],
+            size: List::filled(n, 1),
+            blocked: List::filled(n, false),
+        }
+
+    fn find(&mut self, i: u32) -> u32:
+        let root = i
+        while self.parent[usize(root)] != root:
+            root = self.parent[usize(root)]
+        let at = i
+        while self.parent[usize(at)] != root:
+            next := self.parent[usize(at)]
+            self.parent[usize(at)] = root
+            at = next
+        root
+
+    fn union(&mut self, x: u32, y: u32) -> void:
+        let a = self.find(x)
+        let b = self.find(y)
+        if a == b:
+            return
+        if self.size[usize(a)] < self.size[usize(b)]:
+            c := a
+            a = b
+            b = c
+        self.parent[usize(b)] = a
+        self.size[usize(a)] += self.size[usize(b)]
+        self.blocked[usize(a)] = self.blocked[usize(a)] || self.blocked[usize(b)]
+
+    fn block(&mut self, i: u32) -> void:
+        root := self.find(i)
+        self.blocked[usize(root)] = true
+
+    # Value `from` becomes `to`'s, as a block's tail does.
+    fn link(&mut self, b: &Body, to: u32, from: u32) -> void:
+        if from == NONE:
+            return
+        # A constant has the ordinary form, which the whole class keeps.
+        if is_const(from):
+            self.block(to)
+        else if b.ty[usize(to)] == b.ty[usize(from)]:
+            self.union(to, from)
+        else if b.ty[usize(from)] != NEVER:
+            self.block(to)
+
+# Whether `t` gives a value of the blocks it runs.
+fn joins(t: u8) -> bool:
+    (
+        t == BLOCK
+        || t == SCOPE
+        || t == GUARD
+        || t == IF
+        || t == LOOP
+        || t == WITH
+        || t == MATCH
+        || t == SWITCH_TAG
+        || t == SWITCH_INT
+    )
+
+# Unites instruction `i` with the values it passes on.
+fn join(b: &Body, i: u32, classes: &mut Classes) -> void:
+    t := b.tags[usize(i)]
+    x := b.a[usize(i)]
+    w := b.b[usize(i)]
+    if t == BLOCK || t == LOOP || t == WITH:
+        classes.link(b, i, w)
+    else if t == BREAK:
+        match b.label_inst.get(usize(x)):
+            .Some(to) => classes.link(b, to, w)
+            .None => pass
+    else if t == SCOPE || t == GUARD || b.same_value_coercion(usize(i)):
+        classes.link(b, i, x)
+    else if t == IF || t == MATCH:
+        # A match's first block is its decision, not an arm.
+        r := b.record(w)
+        for k in (if t == MATCH: 1 else: 0)..r.len():
+            classes.link(b, i, r[k])
+    else if t == SWITCH_TAG || t == SWITCH_INT:
+        r := b.record(w)
+        for k in 0..r.len():
+            if k % 2 == 1 || k + 1 == r.len():
+                classes.link(b, i, r[k])
+
+# The one variant that a test of an `Ordering`'s tag asks for, and whether it
+# asks for the other two.
+fn relation(test: &TagTest) -> (u32, bool)?:
+    match test:
+        .Is(v) =>
+            if v < VARIANTS: .Some((v, false)) else: .None
+        .Below(k) =>
+            if k == 1: .Some((0, false)) else if k == 2: .Some((2, true)) else: .None
+        .From(k) =>
+            if k == 1: .Some((0, true)) else if k == 2: .Some((2, false)) else: .None
+        .Mask(m) =>
+            for v in 0..VARIANTS:
+                if m == u64(1) << v:
+                    return .Some((v, false))
+                if m == 7 ^ u64(1) << v:
+                    return .Some((v, true))
+            .None
+
+# The cases that `SwitchTag` `i` tests for, on one of `variants`, and the block
+# it runs otherwise: its default, or its last case where no variant is left.
+fn cases_of(b: &Body, i: usize, variants: u32) -> (List[(u32, u32)], u32):
+    r := b.record(b.b[i])
+    let mut cases = [for k in 0..r.len() / 2 => (r[2 * k], r[2 * k + 1])]
+    let other = if r.len() % 2 == 1: r[r.len() - 1] else: NONE
+    if other == NONE || cases.len() == usize(variants):
+        match cases.pop():
+            .Some((_, last)) => other = last
+            .None => pass
+    (cases, other)
+
+# The variants that instruction `i` asks of its operand `v`, by bit; `.None`
+# where it needs the tag itself.
+fn asks(b: &Body, i: usize, v: u32) -> u32?:
+    t := b.tags[i]
+    if t == SWITCH_TAG && b.a[i] == v:
+        let mask: u32 = 0
+        for (variant, _) in cases_of(b, i, VARIANTS)._0:
+            if variant >= VARIANTS:
+                return .None
+            mask |= u32(1) << variant
+        return .Some(mask)
+    if t == INTRINSIC && b.a[i] == I_TAG_MAP:
+        let (from, plan) = preview(b, b.b[i])?
+        let .Two(test, _, _) = plan else:
+            return .None
+        if from != v:
+            return .None
+        return .Some(u32(1) << relation(&test)?._0)
+    .None
+
+fn tests_a_tag(b: &Body, i: usize) -> bool:
+    b.tags[i] == SWITCH_TAG || b.tags[i] == INTRINSIC && b.a[i] == I_TAG_MAP
+
+# The types of the values whose variants `b` tests, ascending.
+fn tested_types(b: &Body) -> List[u32]:
+    let mut out: List[u32] = []
+    let last = NONE
+    for i in 0..b.len():
+        if !tests_a_tag(b, i):
+            continue
+        v := if b.tags[i] == SWITCH_TAG: b.a[i] else: b.record_first(b.b[i]).unwrap_or(NONE)
+        if v == NONE || is_const(v):
+            continue
+        ty := b.ty[usize(v)]
+        if ty != last:
+            out.push(ty)
+            last = ty
+    out.sort()
+    out.dedup()
+    out
+
+# What goes in front of an instruction, and what goes away. New instructions
+# have the numbers after the body's own, which its order needs put right once.
+struct Rebuild:
+    # In front of each: a new one, and whether its block lists it too.
+    front: Map[u32, List[(u32, bool)]] = {}
+    gone: Map[u32, bool] = {}
+    # The blocks that a new block lists in place of the one that did.
+    moved: Map[u32, bool] = {}
+    # What a list has in place of a block that is gone.
+    instead: Map[u32, List[u32]] = {}
+
+impl Rebuild:
+    fn add(&mut self, at: u32, new: u32, listed: bool) -> void:
+        list := self.front.get_or_insert(at, [])
+        list.push((new, listed))
+
+    # Takes away block `blk`, which no switch runs any more, with what it lists.
+    fn drop(&mut self, b: &Body, blk: u32) -> void:
+        self.gone[blk] = true
+        for x in b.record(b.a[usize(blk)]):
+            self.gone[x] = true
+            _ := self.front.remove(&x)
+
+    fn touches(&self, x: u32) -> bool:
+        self.front.contains_key(&x) || self.gone.contains_key(&x) || self.moved.contains_key(&x)
+
+    # What a list that had `x` has in its place.
+    fn members(&self, x: u32, list: &mut List[u32]) -> void:
+        match self.instead.get(&x):
+            .Some(old) =>
+                for y in old.clone():
+                    self.members(y, list)
+            .None => pass
+        match self.front.get(&x):
+            .Some(new) =>
+                for (y, listed) in new:
+                    if listed:
+                        self.members(y, list)
+            .None => pass
+        if !self.gone.contains_key(&x) && !self.moved.contains_key(&x):
+            list.push(x)
+
+    fn ordered(&self, x: u32, order: &mut List[u32]) -> void:
+        match self.front.get(&x):
+            .Some(new) =>
+                for (y, _) in new:
+                    self.ordered(y, order)
+            .None => pass
+        if !self.gone.contains_key(&x):
+            order.push(x)
+
+    # Puts `b`, of `n` instructions before the new ones, in order.
+    fn finish(self, b: &mut Body, n: usize) -> Result[void, string]:
+        if self.front.is_empty() && self.gone.is_empty():
+            return .Ok(())
+        for i in 0..n:
+            if b.tags[i] != BLOCK:
+                continue
+            old := b.record(b.a[i])
+            let touched = false
+            for x in &old:
+                touched = touched || self.touches(*x)
+            if touched:
+                let mut list: List[u32] = []
+                for x in old:
+                    self.members(x, &mut list)
+                b.a[i] = push_record(b, &list)
+        let mut order: List[u32] = []
+        for i in 0..n:
+            self.ordered(word(i), &mut order)
+        _ := reorder(b, &order)?
+        .Ok(())
+
+# Which places of a body hold an `Ordering` that this follows.
+struct Held:
+    # Per local: whether every use of it is a whole store, a whole read or a
+    # shared reference that is only read through.
+    plain: List[bool]
+    # Per value, and per local that one store alone fills: the local that the
+    # reference it holds is to, or `NONE`.
+    to: List[u32]
+    through: List[u32]
+    # Per local: how many stores fill it whole.
+    stores: List[u32]
+
+impl Held:
+    # The local that `Read` `i` reads the whole of, itself or through a
+    # reference, or `NONE`.
+    fn read(&self, b: &Body, i: usize) -> u32:
+        p := view(b, b.a[i])
+        if p.whole():
+            return p.local().unwrap_or(NONE)
+        if p.to - p.from != 1 || b.extra[p.from] != PROJ_DEREF:
+            return NONE
+        match p.root:
+            .Local(r) => self.through[usize(r)]
+            .Value(v) => self.to[usize(v)]
+            _ => NONE
+
+# What `b` holds of type `ordering`.
+fn held(b: &Body, ordering: u32) -> Held:
+    locals := b.local_ty.len()
+    fixed := L_PARAM | L_CAPTURED | L_CAPTURED_ASSIGNED
+    let mut plain: List[bool] = [for f in &b.local_flags => f & fixed == 0]
+    # The locals that captures name say so in no flag of every body.
+    for l in &b.cap_local:
+        plain[usize(*l)] = false
+    let mut stores: List[u32] = List::filled(locals, 0)
+    let mut lent: List[bool] = List::filled(locals, false)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if OPS_A[usize(tag)] != OP_PLACE:
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        k := usize(l)
+        if tag == STORE && p.whole():
+            stores[k] += 1
+        else if tag == REF && p.whole() && b.b[i] & ~REF_LOCAL == 0:
+            lent[k] = true
+        else if tag != READ || !p.whole() && (p.to - p.from != 1 || b.extra[p.from] != PROJ_DEREF):
+            plain[k] = false
+    let mut out = Held {
+        plain,
+        to: List::filled(b.len(), NONE),
+        through: List::filled(locals, NONE),
+        stores,
+    }
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == REF || tag == STORE || tag == READ:
+            p := view(b, b.a[i])
+            let .Some(l) = p.local() else:
+                continue
+            k := usize(l)
+            if !p.whole() || !out.plain[k]:
+                continue
+            if tag == REF:
+                if b.local_ty[k] == ordering:
+                    out.to[i] = l
+            else if tag == READ:
+                out.to[i] = out.through[k]
+            else if out.stores[k] == 1 && !lent[k] && !is_const(b.b[i]):
+                out.through[k] = out.to[usize(b.b[i])]
+        else if b.same_value_coercion(i) && !is_const(b.a[i]):
+            out.to[i] = out.to[usize(b.a[i])]
+    # A reference used in any other way, or read before its one store in the
+    # body's order, leaves its local as it was.
+    let mut words: List[Operand] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        slots(b, i, &mut words)
+        for w in &words:
+            if !w.slot.uses_value() || is_const(w.value) || usize(w.value) >= b.len():
+                continue
+            l := out.to[usize(w.value)]
+            if l == NONE:
+                continue
+            fine := if tag == READ:
+                out.read(b, i) == l
+            else if tag == STORE && b.b[i] == w.value:
+                p := view(b, b.a[i])
+                p.whole() && p.local().is_some_and(fn(r): out.through[usize(r)] == l)
+            else:
+                tag == MATCH && b.a[i] == w.value || out.to[i] == l && tag == COERCE
+            if !fine:
+                out.plain[usize(l)] = false
+        if tag == READ && out.to[i] == NONE:
+            p := view(b, b.a[i])
+            if p.whole() && p.local().is_some_and(fn(r): out.through[usize(r)] != NONE):
+                l := out.through[usize(p.local().unwrap())]
+                out.plain[usize(l)] = false
+    out
+
+# How an outcome that passes through values and locals is given on.
+# It stays an `Ordering`; its values and locals hold the one relation asked;
+# each local is one a relation; or nothing passes it on any more, as every test
+# reads a local that its one comparison fills, or there is no test.
+let AS_MADE: u8 = 0
+let ONE: u8 = 1
+let SPLIT: u8 = 2
+let NAMED: u8 = 3
+
+# A body's comparisons, and what is known of each and of each class.
+struct Pass:
+    # Each value that is an outcome of its own: `cmp`, or what `partial_cmp` of
+    # floats gives where it gives one; and the call whose arguments it is of.
+    made: Map[u32, u32] = {}
+    # Each such call of floats, and the type of the numbers of every call.
+    floats: Map[u32, bool] = {}
+    numbers: Map[u32, u32] = {}
+    ordering: u32 = NONE
+    # Per value and relation: the `bool` that says it.
+    says: Map[(u32, u32), u32] = {}
+    # Per local or stored class and relation: the local that holds it.
+    cells: Map[(u32, u32), u32] = {}
+    out: Rebuild = Rebuild {}
+
+fn constant(b: &mut Body, ty: u32, bits: u64) -> u32:
+    b.consts.push((ty, bits))
+    word(b.consts.len() - 1) | CONST_BIT
+
+# Makes instruction `i` the value `v`, or its opposite.
+fn becomes(b: &mut Body, i: usize, v: u32, not: bool) -> void:
+    b.ty[i] = u32(BOOL)
+    if not:
+        b.tags[i] = PRIM
+        b.a[i] = P_NOT
+        b.b[i] = push_record(b, &[v])
+    else:
+        b.tags[i] = COERCE
+        b.a[i] = v
+        b.b[i] = push_record(b, &[C_IDENTITY, NONE])
+
+fn relations(mask: u32) -> List[u32]:
+    [for k in 0..VARIANTS if mask >> k & 1 != 0 => k]
+
+# Whether `Read` `i` reads the outcome of `partial_cmp`'s result `p`.
+fn reads_payload(b: &Body, i: usize) -> u32?:
+    if b.tags[i] != READ:
+        return .None
+    p := view(b, b.a[i])
+    whole := p.to - p.from == 2
+    if !whole || b.extra[p.from] != PROJ_VARIANT | 1 || b.extra[p.from + 1] != PROJ_FIELD:
+        return .None
+    p.value()
+
+# Makes switch `i` run block `blk`, whatever the outcome.
+fn only(b: &mut Body, i: usize, blk: u32, decision: bool) -> void:
+    if decision:
+        unused := constant(b, u32(BOOL), 0)
+        b.tags[i] = SWITCH_INT
+        b.a[i] = unused
+        b.b[i] = push_record(b, &[blk])
+    else:
+        b.tags[i] = SCOPE
+        b.a[i] = blk
+        b.b[i] = push_record(b, &[])
+        if b.ty[usize(blk)] == NEVER:
+            b.ty[i] = NEVER
+
+# Leaves `SwitchTag` `i` the one block it runs on `.Some`, unless a value it
+# makes would then have no block to come from; whether it did.
+fn decide(b: &mut Body, i: usize, decision: bool) -> bool:
+    let (cases, other) = cases_of(b, i, 2)
+    blk := cases.find(fn(c: &(u32, u32)) -> bool: c._0 == 1).map(fn(c): c._1).unwrap_or(other)
+    if b.ty[usize(blk)] == NEVER && b.ty[i] != VOID && b.ty[i] != NEVER:
+        return false
+    only(b, i, blk, decision)
+    true
+
+# Gives each match on what is gone a constant in its place: only its decision
+# reads what it matches.
+fn unmatched(b: &mut Body, n: usize, out: &Rebuild) -> void:
+    for i in 0..n:
+        if b.tags[i] == MATCH && out.gone.contains_key(&b.a[i]):
+            b.a[i] = constant(b, u32(BOOL), 0)
+
+## Makes each `partial_cmp` of a type whose every pair has an order `.Some` of
+## its `cmp`; whether there was one. `order` says what a call that gives a type
+## says of the order of two numbers.
+pub fn total(b: &mut Body, order: fn(&Callee, u32) -> Order?) -> Result[bool, string]:
+    n := b.len()
+    let mut whole: Map[u32, u32] = {}
+    let mut out = Rebuild {}
+    for i in 0..n:
+        if b.tags[i] != CALL:
+            continue
+        ty := b.ty[i]
+        let .Some(o) = b.callee(i).and_then(fn(c: Callee) -> Order?: order(&c, ty)) else:
+            continue
+        if !o.partial || o.float:
+            continue
+        callee := push_record(b, &o.cmp.words())
+        c := add_inst(b, word(i), CALL, (callee, b.b[i]), o.ordering)
+        out.add(word(i), c, true)
+        b.tags[i] = NEW_VARIANT
+        b.a[i] = 1
+        b.b[i] = push_record(b, &[c])
+        whole[word(i)] = c
+    if whole.is_empty():
+        return .Ok(false)
+    # A test of it is decided, and what it holds is read from where it was made.
+    decisions := in_decisions(b, n)
+    let mut needed: Map[u32, bool] = {}
+    let mut matches: List[u32] = []
+    let mut words: List[Operand] = []
+    for i in 0..n:
+        slots(b, i, &mut words)
+        for w in &words:
+            let .Some(c) = whole.get(&w.value).copied() else:
+                continue
+            if !w.slot.uses_value() || b.tags[i] == MATCH && b.a[i] == w.value:
+                continue
+            if reads_payload(b, i) == .Some(w.value):
+                b.tags[i] = COERCE
+                b.a[i] = c
+                b.b[i] = push_record(b, &[C_IDENTITY, NONE])
+            else if b.tags[i] == SWITCH_TAG && decide(b, i, decisions[i] != NONE):
+                if decisions[i] != NONE:
+                    matches.push(decisions[i])
+            else:
+                needed[w.value] = true
+    matches.dedup()
+    let mut work: usize = 0
+    for m in &matches:
+        unreached_arms(b, *m, &mut work)
+    for (p, _) in whole.clone():
+        if !needed.contains_key(&p):
+            out.gone[p] = true
+    unmatched(b, n, &out)
+    b.loan_slots.retain(fn(r: &LoanSlot) -> bool: !whole.contains_key(&r.call))
+    out.finish(b, n)?
+    .Ok(true)
+
+## Makes each comparison whose outcome is only tested the relations asked of
+## it; whether there was one.
+pub fn run(
+    b: &mut Body,
+    order: fn(&Callee, u32) -> Order?,
+    usize_bits: u32,
+) -> Result[bool, string]:
+    let mut work: usize = 0
+    counted(b, order, usize_bits, &mut work)
+
+# [`run`], adding what it visits to `work`.
+fn counted(
+    b: &mut Body,
+    order: fn(&Callee, u32) -> Order?,
+    usize_bits: u32,
+    work: &mut usize,
+) -> Result[bool, string]:
+    tested := tested_types(b)
+    if tested.is_empty():
+        return .Ok(false)
+    n := b.len()
+    let mut p = Pass {}
+    for i in 0..n:
+        # Few calls give a type that is tested, so few callees are looked up.
+        if b.tags[i] != CALL || !tested.binary_search(&b.ty[i]).is_ok():
+            continue
+        ty := b.ty[i]
+        let .Some(o) = b.callee(i).and_then(fn(c: Callee) -> Order?: order(&c, ty)) else:
+            continue
+        at := word(i)
+        p.ordering = o.ordering
+        if o.partial:
+            p.floats[at] = true
+        else:
+            p.made[at] = at
+        p.numbers[at] = o.self_ty
+    if p.numbers.is_empty():
+        return .Ok(false)
+    if !p.floats.is_empty():
+        for i in 0..n:
+            match reads_payload(b, i):
+                .Some(of) =>
+                    if p.floats.contains_key(&of):
+                        p.made[word(i)] = of
+                .None => pass
+    *work += 2 * n
+    p.rewrite(b, usize_bits, work)
+    b.loan_slots.retain(fn(r: &LoanSlot) -> bool: b.tags[usize(r.call)] != PRIM)
+    p.out.finish(b, n)?
+    .Ok(true)
+
+impl Pass:
+    fn rewrite(&mut self, b: &mut Body, usize_bits: u32, work: &mut usize) -> void:
+        n := b.len()
+        ordering := self.ordering
+        places := held(b, ordering)
+        # The plain local of an `Ordering` that `l` is, as a node.
+        nodes := [for l in 0..b.local_ty.len() => if places.plain[l] && b.local_ty[l] == ordering:
+            word(n + l)
+        else:
+            NONE]
+        node := fn(l: u32) -> u32: nodes.get(usize(l)).unwrap_or(NONE)
+        let mut classes = Classes::of(n + b.local_ty.len())
+        # The comparison whose outcome each value is, or `NONE`, and whether it
+        # is read from a local that one store of it fills, which every read
+        # comes after, as a local is assigned before it is read.
+        let mut origin: List[u32] = List::filled(n, NONE)
+        let mut far: List[bool] = List::filled(n, false)
+        let mut filled: List[u32] = List::filled(b.local_ty.len(), NONE)
+        for i in 0..n:
+            tag := b.tags[i]
+            if self.made.contains_key(&word(i)):
+                origin[i] = word(i)
+            else if tag == STORE:
+                p := view(b, b.a[i])
+                to := if p.whole(): node(p.local().unwrap_or(NONE)) else: NONE
+                if to == NONE:
+                    continue
+                if is_const(b.b[i]):
+                    classes.block(to)
+                    continue
+                classes.union(to, b.b[i])
+                l := usize(to) - n
+                if places.stores[l] == 1:
+                    filled[l] = origin[usize(b.b[i])]
+            else if tag == READ:
+                from := if b.ty[i] == ordering: node(places.read(b, i)) else: NONE
+                if from != NONE:
+                    classes.union(word(i), from)
+                    origin[i] = filled[usize(from) - n]
+                    far[i] = true
+            else:
+                join(b, word(i), &mut classes)
+                if b.same_value_coercion(i) && !is_const(b.a[i]):
+                    origin[i] = origin[usize(b.a[i])]
+                    far[i] = far[usize(b.a[i])]
+        # What a body gives leaves it.
+        for r in &b.sub_root:
+            classes.block(*r)
+        root := [for i in 0..classes.parent.len() => classes.find(word(i))]
+        let mut blocked = classes.blocked
+        let mut masks: List[u32] = List::filled(root.len(), 0)
+        let mut sources: List[u32] = List::filled(root.len(), 0)
+        let mut outcomes: List[u32] = List::filled(root.len(), 0)
+        let mut joined: List[bool] = List::filled(root.len(), false)
+        # Per comparison: the relations that tests on it ask, and those of them
+        # that read it from a local.
+        let mut direct: Map[u32, u32] = {}
+        let mut stored: Map[u32, u32] = {}
+        # The calls of floats that something needs the value of.
+        let mut needed: Map[u32, bool] = {}
+        let mut asked: List[(u32, u32)] = []
+        let mut ordered: List[u32] = []
+        let mut words: List[Operand] = []
+        for i in 0..n:
+            tag := b.tags[i]
+            r := usize(root[i])
+            if b.ty[i] == ordering:
+                if self.made.contains_key(&word(i)):
+                    sources[r] += 1
+                else if tag == NEW_VARIANT && b.record_len(b.b[i]) == 0:
+                    outcomes[r] += 1
+                else if joins(tag):
+                    joined[r] = true
+                else if tag == READ:
+                    if node(places.read(b, i)) == NONE:
+                        blocked[r] = true
+                else if !b.same_value_coercion(i):
+                    blocked[r] = true
+            slots(b, i, &mut words)
+            *work += 1 + words.len()
+            for w in &words:
+                if !w.slot.uses_value() || is_const(w.value) || usize(w.value) >= n:
+                    continue
+                match w.slot:
+                    .Dropped => continue
+                    _ => pass
+                v := w.value
+                if self.floats.contains_key(&v):
+                    if tests_a_tag(b, i):
+                        ordered.push(word(i))
+                    else if !(tag == MATCH && b.a[i] == v || self.made.contains_key(&word(i))):
+                        needed[v] = true
+                    continue
+                if b.ty[usize(v)] != ordering || b.same_value_coercion(i):
+                    continue
+                if tag == MATCH && b.a[i] == v:
+                    continue
+                c := origin[usize(v)]
+                from := usize(root[usize(v)])
+                match asks(b, i, v):
+                    .Some(mask) =>
+                        asked.push((word(i), v))
+                        if c != NONE:
+                            direct[c] = direct.get(&c).copied().unwrap_or(0) | mask
+                            if far[usize(v)]:
+                                stored[c] = stored.get(&c).copied().unwrap_or(0) | mask
+                        else:
+                            masks[from] |= mask
+                        continue
+                    .None => pass
+                on := if tag == STORE:
+                    b.b[i] == v && usize(root[usize(filling(b, i, n))]) == from
+                else if tag == BREAK:
+                    b.label_inst.get(usize(b.a[i]))
+                        .is_some_and(fn(to): usize(root[usize(to)]) == from)
+                else:
+                    tag == BLOCK && r == from
+                if !on:
+                    blocked[from] = true
+        ways := [for r in 0..root.len() => if blocked[r] || sources[r] + outcomes[r] == 0:
+            AS_MADE
+        else if masks[r] == 0:
+            NAMED
+        else if masks[r].count_ones() == 1:
+            ONE
+        else if sources[r] == 1 && outcomes[r] == 0:
+            NAMED
+        else if !joined[r]:
+            SPLIT
+        else:
+            AS_MADE]
+        # The comparisons.
+        let mut all = [for (v, _) in self.made.clone() => v]
+        all.sort()
+        for v in all:
+            r := root[usize(v)]
+            way := ways[usize(r)]
+            passed := if way == AS_MADE: 0 else: masks[usize(r)]
+            mask := direct.get(&v).copied().unwrap_or(0) | passed
+            args := if mask == 0: NONE else: self.arguments(b, v)
+            for k in relations(mask):
+                p := add_inst(b, v, PRIM, (RELATIONS[usize(k)], args), u32(BOOL))
+                self.out.add(v, p, true)
+                self.says[(v, k)] = p
+            if way == NAMED:
+                self.keep(b, v, r, passed)
+            self.keep(b, v, v, stored.get(&v).copied().unwrap_or(0))
+            if way == ONE:
+                becomes(b, usize(v), self.says[&(v, passed.trailing_zeros())], false)
+            else if way != AS_MADE:
+                self.out.gone[v] = true
+        # The locals, whose first relation takes their place.
+        for l in 0..places.plain.len():
+            r := usize(root[n + l])
+            if node(word(l)) == NONE || ways[r] != ONE && ways[r] != SPLIT:
+                continue
+            let j: usize = 0
+            for k in relations(masks[r]):
+                if j == 0:
+                    self.cells[(word(n + l), k)] = word(l)
+                else:
+                    c := self.cell(b, word(n + l), k)
+                    b.local_name[usize(c)] = b.local_name[l]
+                j += 1
+        kept := [for l in 0..places.plain.len() => node(word(l)) == NONE || ways[
+            usize(root[n + l])
+        ] == AS_MADE]
+        # The values that pass an outcome on, in order, so each after what it
+        # is of.
+        for i in 0..n:
+            v := word(i)
+            tag := b.tags[i]
+            to := places.to[i]
+            if to != NONE && !kept[usize(to)]:
+                # A reference to a local whose every read is its own now.
+                self.out.gone[v] = true
+                continue
+            if tag == STORE:
+                self.store(b, i, n, &root, &ways, &masks, &places, &kept)
+                continue
+            if tag == BREAK:
+                from := b.b[i]
+                if from != NONE && !is_const(from) && ways[usize(root[usize(from)])] == NAMED:
+                    b.b[i] = NONE
+                continue
+            if b.ty[i] != ordering || self.made.contains_key(&v):
+                continue
+            r := usize(root[i])
+            way := ways[r]
+            if way == AS_MADE:
+                continue
+            ks := relations(masks[r])
+            if way == NAMED:
+                if joins(tag):
+                    b.ty[i] = VOID
+                    if tag == BLOCK:
+                        b.b[i] = NONE
+                else:
+                    self.out.gone[v] = true
+                continue
+            if tag == READ:
+                l := places.read(b, i)
+                let j: usize = 0
+                for k in ks.clone():
+                    at := self.cells[&(word(n) + l, k)] | BARE_LOCAL
+                    if j == 0:
+                        b.a[i] = at
+                        b.b[i] = READ_COPY
+                        self.says[(v, k)] = v
+                    else:
+                        x := add_inst(b, v, READ, (at, READ_COPY), u32(BOOL))
+                        self.out.add(v, x, true)
+                        self.says[(v, k)] = x
+                    j += 1
+                b.ty[i] = u32(BOOL)
+            else if tag == NEW_VARIANT:
+                for k in ks.clone():
+                    self.says[(v, k)] = constant(b, u32(BOOL), if b.a[i] == k: 1 else: 0)
+                if way == ONE:
+                    becomes(b, i, self.says[&(v, ks[0])], false)
+                else:
+                    self.out.gone[v] = true
+            else if way == ONE:
+                b.ty[i] = u32(BOOL)
+                self.says[(v, ks[0])] = v
+            else:
+                for k in ks.clone():
+                    self.says[(v, k)] = self.says[&(b.a[i], k)]
+                self.out.gone[v] = true
+        for l in 0..places.plain.len():
+            if !kept[l] && ways[usize(root[n + l])] != NAMED:
+                b.local_ty[l] = u32(BOOL)
+        # The tests.
+        decisions := in_decisions(b, n)
+        for (i, v) in &asked:
+            c := origin[usize(v)]
+            r := root[usize(v)]
+            way := ways[usize(r)]
+            if c == NONE && way == AS_MADE:
+                continue
+            # The local to read it from, or the value.
+            from := if c != NONE: c else if way == NAMED: r else: v
+            local := if c != NONE: far[usize(v)] else: way == NAMED
+            let mut values: List[u32] = [NONE, NONE, NONE]
+            for k in relations(asks(b, usize(i), v).unwrap_or(0)):
+                if local:
+                    at := self.cells[&(from, k)] | BARE_LOCAL
+                    values[usize(k)] = add_inst(b, i, READ, (at, READ_COPY), u32(BOOL))
+                    self.out.add(i, values[usize(k)], true)
+                else:
+                    values[usize(k)] = self.says[&(from, k)]
+            self.test(b, usize(i), &values, decisions[usize(i)] != NONE, usize_bits)
+        self.partial(b, &ordered, &needed, &decisions, usize_bits)
+        let mut matches = [for i in &asked if decisions[usize(i._0)] != NONE => decisions[
+            usize(i._0)
+        ]]
+        for i in &ordered:
+            if decisions[usize(*i)] != NONE:
+                matches.push(decisions[usize(*i)])
+        matches.sort()
+        matches.dedup()
+        for m in &matches:
+            self.two_way(b, usize(*m))
+        unmatched(b, n, &self.out)
+
+    # Stores relations `mask` of comparison `v` in the locals that hold those of
+    # `of`, where the comparison is.
+    fn keep(&mut self, b: &mut Body, v: u32, of: u32, mask: u32) -> void:
+        for k in relations(mask):
+            if of == v && self.cells.contains_key(&(of, k)):
+                continue
+            l := self.cell(b, of, k)
+            s := add_inst(b, v, STORE, (l | BARE_LOCAL, self.says[&(v, k)]), VOID)
+            self.out.add(v, s, true)
+
+    # The local that holds relation `k` of `of`: a class, or a local's node.
+    fn cell(&mut self, b: &mut Body, of: u32, k: u32) -> u32:
+        match self.cells.get(&(of, k)).copied():
+            .Some(l) => l
+            .None =>
+                l := word(b.local_ty.len())
+                b.local_ty.push(u32(BOOL))
+                b.local_name.push(0)
+                b.local_flags.push(L_READ | L_ASSIGNED)
+                b.local_syn.push(0)
+                self.cells[(of, k)] = l
+                l
+
+    # The record of the two numbers that comparison `v` is of, each read here
+    # where the call takes a reference to it.
+    fn arguments(&mut self, b: &mut Body, v: u32) -> u32:
+        call := self.made.get(&v).copied().unwrap_or(v)
+        ty := self.numbers[&call]
+        let mut args: List[u32] = []
+        for x in b.call_args(usize(call)):
+            if b.value_ty(x) == .Some(ty):
+                args.push(x)
+                continue
+            at := push_record(b, &[ROOT_VALUE, x, PROJ_DEREF])
+            r := add_inst(b, call, READ, (at, READ_COPY), ty)
+            self.out.add(call, r, true)
+            args.push(r)
+        push_record(b, &args)
+
+    # A store of an outcome, or of a reference to a local that holds one.
+    fn store(
+        &mut self,
+        b: &mut Body,
+        i: usize,
+        n: usize,
+        root: &List[u32],
+        ways: &List[u8],
+        masks: &List[u32],
+        places: &Held,
+        kept: &List[bool],
+    ) -> void:
+        v := b.b[i]
+        if v == NONE || is_const(v):
+            return
+        to := places.to[usize(v)]
+        if to != NONE:
+            if !kept[usize(to)]:
+                self.out.gone[word(i)] = true
+            return
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            return
+        if !p.whole() || kept[usize(l)]:
+            return
+        r := usize(root[n + usize(l)])
+        if ways[r] == NAMED:
+            self.out.gone[word(i)] = true
+            return
+        let j: usize = 0
+        for k in relations(masks[r]):
+            at := self.cells[&(word(n) + l, k)] | BARE_LOCAL
+            says := self.says[&(v, k)]
+            if j == 0:
+                b.a[i] = at
+                b.b[i] = says
+            else:
+                s := add_inst(b, word(i), STORE, (at, says), VOID)
+                self.out.add(word(i), s, true)
+            j += 1
+
+    # Test `i` of a tag as tests of its relations, `values` each one's `bool`.
+    fn test(
+        &mut self,
+        b: &mut Body,
+        i: usize,
+        values: &List[u32],
+        decision: bool,
+        usize_bits: u32,
+    ) -> void:
+        if b.tags[i] == INTRINSIC:
+            let .Some((_, .Two(how, yes, no))) = preview(b, b.b[i]) else:
+                return
+            let .Some((k, not)) = relation(&how) else:
+                return
+            let (x, y) = if not: (no, yes) else: (yes, no)
+            choose(b, i, values[usize(k)], x, y, usize_bits)
+            return
+        ty := b.ty[i]
+        let (mut cases, mut other) = cases_of(b, i, VARIANTS)
+        while cases.len() > 1:
+            let .Some((k, yes)) = cases.pop() else:
+                break
+            # The tests after the first are in a block of their own.
+            s := add_inst(b, word(i), IF, (NONE, NONE), ty)
+            branch(b, usize(s), values[usize(k)], yes, other, decision)
+            valued := ty != VOID && ty != NEVER
+            sides := if yes == other: [yes, s] else: [yes, other, s]
+            list := push_record(b, &sides)
+            d := add_inst(b, word(i), BLOCK, (list, if valued: s else: NONE), ty)
+            self.out.moved[yes] = true
+            self.out.moved[other] = true
+            self.out.add(word(i), s, false)
+            self.out.add(word(i), d, true)
+            other = d
+        let .Some((k, yes)) = cases.first() else:
+            only(b, i, other, decision)
+            return
+        v := values[usize(k)]
+        if !decision && ty == u32(BOOL):
+            match (says(b, yes), says(b, other)):
+                (.Some(x), .Some(y)) if x != y =>
+                    self.out.drop(b, yes)
+                    self.out.drop(b, other)
+                    becomes(b, i, v, y)
+                    return
+                _ => pass
+        branch(b, i, v, yes, other, decision)
+
+    # Makes match `m` the `if`s that its decision is, where each arm has one
+    # way to it.
+    fn two_way(&mut self, b: &mut Body, m: usize) -> void:
+        blocks := b.record(b.b[m])
+        let mut seen: List[bool] = List::filled(blocks.len(), false)
+        if self.branches(b, blocks[0], &blocks, &mut seen).is_none():
+            return
+        let (v, yes, no) = self.nested(b, m, blocks[0], &blocks)
+        self.out.instead[blocks[0]] = self.beside(b, blocks[0])
+        self.out.gone[blocks[0]] = true
+        b.tags[m] = IF
+        b.a[m] = v
+        b.b[m] = push_record(b, &[yes, no])
+        if b.ty[m] == u32(BOOL):
+            match (says(b, yes), says(b, no)):
+                (.Some(x), .Some(y)) if x != y =>
+                    self.out.drop(b, yes)
+                    self.out.drop(b, no)
+                    becomes(b, m, v, y)
+                _ => pass
+
+    # The last instruction that decision block `blk` lists, and whether each
+    # other one is a block or runs before it with no effect.
+    fn last(&self, b: &Body, blk: u32) -> usize?:
+        list := b.record(b.a[usize(blk)])
+        let .Some(x) = list.last() else:
+            return .None
+        for k in 0..list.len() - 1:
+            tag := b.tags[usize(list[k])]
+            if tag != BLOCK && tag != READ && tag != PRIM && tag != COERCE:
+                return .None
+        .Some(usize(x))
+
+    # Whether what `blk` runs is one arm, or a branch between two such blocks.
+    fn branches(&self, b: &Body, blk: u32, arms: &List[u32], seen: &mut List[bool]) -> void?:
+        i := self.last(b, blk)?
+        if b.tags[i] == TO_ARM:
+            k := usize(b.a[i]) + 1
+            if b.record_len(b.a[usize(blk)]) != 1 || k >= arms.len() || seen[k]:
+                return .None
+            seen[k] = true
+            return .Some(())
+        r := b.record(b.b[i])
+        if b.tags[i] != SWITCH_INT || r.len() != 3 || b.value_ty(b.a[i]) != .Some(u32(BOOL)):
+            return .None
+        if b.int_case(r[0]) != 0:
+            return .None
+        self.branches(b, r[1], arms, seen)?
+        self.branches(b, r[2], arms, seen)
+
+    # What decision block `blk` lists beside its blocks.
+    fn beside(&self, b: &Body, blk: u32) -> List[u32]:
+        [for x in b.record(b.a[usize(blk)]) if b.tags[usize(x)] != BLOCK => x]
+
+    # The condition of the switch that `blk` ends with, and its two sides as
+    # blocks of match `m`'s type.
+    fn nested(&mut self, b: &mut Body, m: usize, blk: u32, arms: &List[u32]) -> (u32, u32, u32):
+        i := usize(b.record(b.a[usize(blk)]).last().unwrap())
+        r := b.record(b.b[i])
+        self.out.gone[word(i)] = true
+        no := self.side(b, m, r[1], arms)
+        yes := self.side(b, m, r[2], arms)
+        (b.a[i], yes, no)
+
+    fn side(&mut self, b: &mut Body, m: usize, blk: u32, arms: &List[u32]) -> u32:
+        self.out.gone[blk] = true
+        i := usize(b.record(b.a[usize(blk)]).last().unwrap())
+        if b.tags[i] == TO_ARM:
+            self.out.gone[word(i)] = true
+            return arms[usize(b.a[i]) + 1]
+        let (v, yes, no) = self.nested(b, m, blk, arms)
+        ty := b.ty[m]
+        sides := push_record(b, &[yes, no])
+        s := add_inst(b, word(m), IF, (v, sides), ty)
+        let mut list: List[u32] = []
+        for x in self.beside(b, blk):
+            self.out.members(x, &mut list)
+        list.extend([yes, no, s])
+        members := push_record(b, &list)
+        d := add_inst(b, word(m), BLOCK, (members, if ty == VOID || ty == NEVER: NONE else: s), ty)
+        for x in list:
+            self.out.moved[x] = true
+        self.out.add(word(m), s, false)
+        self.out.add(word(m), d, true)
+        d
+
+    # The tests of whether two floats have an order, `ordered`.
+    fn partial(
+        &mut self,
+        b: &mut Body,
+        ordered: &List[u32],
+        needed: &Map[u32, bool],
+        decisions: &List[u32],
+        usize_bits: u32,
+    ) -> void:
+        if self.floats.is_empty():
+            return
+        # Each comparison with the call and the relation it is of.
+        let mut of: Map[u32, (u32, u32)] = {}
+        for ((v, k), says) in self.says.clone():
+            match self.made.get(&v).copied():
+                .Some(p) if self.floats.contains_key(&p) => of[says] = (p, k)
+                _ => pass
+        let mut kept = needed.clone()
+        for (v, p) in self.made.clone():
+            if self.floats.contains_key(&p) && !self.out.gone.contains_key(&v):
+                kept[p] = kept.contains_key(&p) || b.tags[usize(v)] == READ
+        let mut both: Map[u32, bool] = {}
+        for i in ordered.clone():
+            at := usize(i)
+            p := if b.tags[at] == SWITCH_TAG: b.a[at] else: b.record_first(b.b[at]).unwrap_or(NONE)
+            if kept.get(&p).copied().unwrap_or(false):
+                continue
+            both[p] = both.get(&p).copied().unwrap_or(false)
+            if b.tags[at] == INTRINSIC:
+                let (some, none) = (at_record(b, b.b[at], 1), at_record(b, b.b[at], 0))
+                choose(b, at, p, some.unwrap_or(0), none.unwrap_or(0), usize_bits)
+                both[p] = true
+                continue
+            let (cases, other) = cases_of(b, at, 2)
+            let (yes, no) = (other, other)
+            for (variant, blk) in &cases:
+                if variant == 1:
+                    yes = blk
+                else:
+                    no = blk
+            let found: u32? = if decisions[at] != NONE || says(b, no) != .Some(false):
+                .None
+            else:
+                self.leads(b, yes, p, &of)
+            match found:
+                .Some(op) =>
+                    self.out.drop(b, yes)
+                    self.out.drop(b, no)
+                    b.tags[at] = PRIM
+                    b.a[at] = op
+                    b.b[at] = self.arguments(b, p)
+                .None =>
+                    branch(b, at, p, yes, no, decisions[at] != NONE)
+                    both[p] = true
+        for (p, tested) in both:
+            if !tested:
+                self.out.gone[p] = true
+                continue
+            numbers := self.arguments(b, p)
+            args := b.record(numbers)
+            let mut same: List[u32] = []
+            for x in args:
+                pair := push_record(b, &[x, x])
+                e := add_inst(b, p, PRIM, (P_EQ, pair), u32(BOOL))
+                self.out.add(p, e, true)
+                same.push(e)
+            b.tags[usize(p)] = PRIM
+            b.a[usize(p)] = P_AND
+            b.b[usize(p)] = push_record(b, &same)
+            b.ty[usize(p)] = u32(BOOL)
+
+    # The comparison that block `blk` gives and is false for two floats that
+    # have no order, where it does nothing but compare those of `p`.
+    fn leads(&self, b: &Body, blk: u32, p: u32, of: &Map[u32, (u32, u32)]) -> u32?:
+        let at = b.b[usize(blk)]
+        let not = false
+        let mut chain: List[u32] = []
+        while at != NONE && !is_const(at):
+            chain.push(at)
+            match of.get(&at):
+                .Some((q, k)) =>
+                    if q != p:
+                        return .None
+                    for x in b.record(b.a[usize(blk)]):
+                        # A relation kept in a local is read elsewhere too.
+                        front := self.out.front.get(&x)
+                        if front.is_some_and(fn(l):
+                            l.iter().any(fn(y): b.tags[usize(y._0)] == STORE)
+                        ):
+                            return .None
+                        fine := (
+                            chain.contains(&x)
+                            || self.out.gone.contains_key(&x)
+                            || b.tags[usize(x)] == BLOCK && b.record_len(b.a[usize(x)]) == 0
+                        )
+                        if !fine:
+                            return .None
+                    if !not:
+                        return .Some(RELATIONS[usize(k)])
+                    # Not less is no more than, and no equality says `!=`.
+                    return if k == 0: .Some(P_GE) else if k == 2: .Some(P_LE) else: .None
+                .None => pass
+            if b.same_value_coercion(usize(at)):
+                at = b.a[usize(at)]
+            else if b.tags[usize(at)] == PRIM && b.a[usize(at)] == P_NOT:
+                not = !not
+                at = b.record_first(b.b[usize(at)])?
+            else:
+                return .None
+        .None
+
+# The node of the local that `Store` `i` fills whole, or `i` itself.
+fn filling(b: &Body, i: usize, n: usize) -> usize:
+    p := view(b, b.a[i])
+    match p.local():
+        .Some(l) if p.whole() => n + usize(l)
+        _ => i
+
+# Tag map `i` as a choice between `yes` and `no` by `v`.
+fn choose(b: &mut Body, i: usize, v: u32, yes: u64, no: u64, usize_bits: u32) -> void:
+    ty := b.ty[i]
+    if ty == u32(BOOL) && yes != no:
+        becomes(b, i, v, yes == 0)
+        return
+    x := constant(b, ty, mapped_bits(ty, yes, usize_bits).unwrap_or(yes))
+    y := constant(b, ty, mapped_bits(ty, no, usize_bits).unwrap_or(no))
+    b.tags[i] = PRIM
+    b.a[i] = P_SELECT
+    b.b[i] = push_record(b, &[v, x, y])
+
+# Makes `at` a branch on `v`. A match's decision is made of switches.
+fn branch(b: &mut Body, at: usize, v: u32, yes: u32, no: u32, decision: bool) -> void:
+    b.a[at] = v
+    if decision:
+        zero := constant(b, u32(BOOL), 0)
+        b.tags[at] = SWITCH_INT
+        b.b[at] = push_record(b, &[zero, no, yes])
+    else:
+        b.tags[at] = IF
+        b.b[at] = push_record(b, &[yes, no])
+
+# The `bool` that is all block `blk` makes.
+fn says(b: &Body, blk: u32) -> bool?:
+    if blk == NONE || b.tags[usize(blk)] != BLOCK || b.record_len(b.a[usize(blk)]) != 0:
+        return .None
+    let (ty, bits) = b.const_of(b.b[usize(blk)])?
+    if ty == u32(BOOL): .Some(bits != 0) else: .None
+
+# The match whose decision each of the first `n` instructions is a switch of,
+# or `NONE`.
+fn in_decisions(b: &Body, n: usize) -> List[u32]:
+    let mut out: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] != MATCH || b.record_len(b.b[i]) == 0:
+            continue
+        let mut work: List[u32] = [b.extra[usize(b.b[i]) + 1]]
+        while true:
+            let .Some(blk) = work.pop() else:
+                break
+            if blk == NONE || b.tags[usize(blk)] != BLOCK:
+                continue
+            for x in b.record(b.a[usize(blk)]):
+                if b.tags[usize(x)] == SWITCH_TAG:
+                    out[usize(x)] = word(i)
+                    r := b.record(b.b[usize(x)])
+                    for k in 0..r.len():
+                        if k % 2 == 1 || k + 1 == r.len():
+                            work.push(r[k])
+    out
+
+# Types that the tests stand for: `Ordering`, `Ordering?` and a reference.
+let ORDERING: u32 = 100
+let OPTION: u32 = 101
+let LOAN: u32 = 102
+
+# `Ord.cmp`, `PartialOrd.partial_cmp`, and that of two floats, as callees.
+let CMP: u32 = 1
+let PARTIAL: u32 = 2
+let FLOATS: u32 = 3
+let TAKES: u32 = 4
+
+fn answers(callee: &Callee, _t: u32) -> Order?:
+    let .Item(def, _) = callee else:
+        return .None
+    if def > FLOATS:
+        return .None
+    .Some(
+        Order {
+            cmp: .Item(CMP, EMPTY_LIST),
+            ordering: ORDERING,
+            self_ty: u32(if def == FLOATS: F64 else: I32),
+            partial: def != CMP,
+            float: def == FLOATS,
+        }
+    )
+
+# A body of parameters `p0`, `p1` and `p2`, `make` giving what it returns.
+fn body_of(number: u32, ty: u32, make: fn(&mut TirBuilder, u32, u32, u32) -> u32) -> Body:
+    let mut b = builder(1, 0)
+    let mut ps: List[u32] = []
+    for t in [number, number, u32(BOOL)]:
+        ps.push(b.local(t, 0, L_PARAM | L_READ, 0))
+    root := b.open_block()
+    x := b.get(ps[0], READ_COPY, number, 0)
+    y := b.get(ps[1], READ_COPY, number, 0)
+    c := b.get(ps[2], READ_COPY, u32(BOOL), 0)
+    result := make(&mut b, x, y, c)
+    block := b.close_block(root, result, ty, 0)
+    b.body.sub_params[0] = (0, 3)
+    b.finish(block, &[], &[]).unwrap()
+
+fn made(b: &mut TirBuilder, def: u32, x: u32, y: u32) -> u32:
+    b.call(&.Item(def, EMPTY_LIST), &[x, y], &.None, if def == CMP: ORDERING else: OPTION, 0)
+
+fn arm(b: &mut TirBuilder, value: u32, ty: u32) -> u32:
+    mark := b.open_block()
+    b.close_block(mark, value, ty, 0)
+
+# `match v` on `cases`, each a variant and what it gives, then the rest.
+fn pick(b: &mut TirBuilder, v: u32, cases: &List[(u32, u64)], rest: u64, ty: u32) -> u32:
+    let mut list: List[u32] = []
+    for (variant, bits) in cases:
+        k := b.const_value(ty, bits)
+        list.push(variant)
+        list.push(arm(b, k, ty))
+    k := b.const_value(ty, rest)
+    list.push(arm(b, k, ty))
+    record := b.record(&list)
+    b.emit(SWITCH_TAG, v, record, ty, 0)
+
+# The operations and the calls of `b` after both steps, which it must verify.
+fn after(b: &mut Body) -> (List[u32], usize):
+    _ := total(b, fn(c, t): answers(c, t)).unwrap()
+    _ := run(b, fn(c, t): answers(c, t), 64).unwrap()
+    # Which instruction a new one stands for, as the inliner leaves it too.
+    b.anchors.clear()
+    assert_equal([for e in verify_checked(b) => (e.invariant, e.what)], [])
+    ops := [for i in 0..b.len() if b.tags[i] == PRIM => b.a[i]]
+    (ops, b.tags.iter().filter(fn(t): *t == CALL).count())
+
+# `if c: x.cmp(y) else: y.cmp(x)`.
+fn joined(b: &mut TirBuilder, x: u32, y: u32, c: u32) -> u32:
+    let mut sides: List[u32] = []
+    for (p, q) in [(x, y), (y, x)]:
+        mark := b.open_block()
+        v := made(b, CMP, p, q)
+        sides.push(b.close_block(mark, v, ORDERING, 0))
+    list := b.record(&sides)
+    b.emit(IF, c, list, ORDERING, 0)
+
+tests:
+    it("makes a test of an outcome the comparison it asks for"):
+        for (variant, op) in [(0u32, P_LT), (1, P_EQ), (2, P_GT)]:
+            let mut b = body_of(u32(I32), u32(BOOL), fn(b, x, y, _c):
+                v := made(b, CMP, x, y)
+                pick(b, v, &[(variant, 1)], 0, u32(BOOL))
+            )
+            assert_equal(after(&mut b), ([op], 0))
+            assert(!b.tags.contains(&SWITCH_TAG))
+
+    it("asks at most two comparisons for three ways"):
+        let mut b = body_of(u32(I32), u32(I32), fn(b, x, y, _c):
+            v := made(b, CMP, x, y)
+            pick(b, v, &[(0, 5), (1, 6), (2, 7)], 8, u32(I32))
+        )
+        assert_equal(after(&mut b), ([P_LT, P_EQ], 0))
+        assert_equal(b.tags.iter().filter(fn(t): *t == IF).count(), 2)
+
+    it("makes a total `partial_cmp` its `cmp`"):
+        let mut b = body_of(u32(I32), u32(BOOL), fn(b, x, y, _c):
+            v := made(b, PARTIAL, x, y)
+            o := b.payload(v, 1, 0, READ_COPY, ORDERING, 0)
+            some := pick(b, o, &[(2, 0)], 1, u32(BOOL))
+            mark := b.open_block()
+            blk := b.close_block(mark, some, u32(BOOL), 0)
+            none := b.const_value(u32(BOOL), 0)
+            other := arm(b, none, u32(BOOL))
+            list := b.record(&[1, blk, other])
+            b.emit(SWITCH_TAG, v, list, u32(BOOL), 0)
+        )
+        assert_equal(after(&mut b), ([P_GT, P_NOT], 0))
+
+    it("keeps the `.Some` that something else takes"):
+        let mut b = body_of(u32(I32), OPTION, fn(b, x, y, _c): made(b, PARTIAL, x, y))
+        assert_equal(after(&mut b), ([], 1))
+        assert(b.tags.contains(&NEW_VARIANT))
+
+    it("keeps an outcome that the body gives or a call takes"):
+        let mut given = body_of(u32(I32), ORDERING, fn(b, x, y, _c): made(b, CMP, x, y))
+        assert_equal(after(&mut given), ([], 1))
+        # A test beside it asks for its own comparison.
+        let mut taken = body_of(u32(I32), u32(BOOL), fn(b, x, y, _c):
+            v := made(b, CMP, x, y)
+            _ := b.call(&.Item(TAKES, EMPTY_LIST), &[v], &.None, VOID, 0)
+            pick(b, v, &[(0, 1)], 0, u32(BOOL))
+        )
+        assert_equal(after(&mut taken), ([P_LT], 2))
+
+    it("passes one relation on in place of an outcome"):
+        let mut b = body_of(u32(I32), u32(BOOL), fn(b, x, y, c):
+            v := joined(b, x, y, c)
+            pick(b, v, &[(0, 1)], 0, u32(BOOL))
+        )
+        assert_equal(after(&mut b), ([P_LT, P_LT], 0))
+        assert(!b.ty.contains(&ORDERING))
+
+    it("leaves a value that passes several relations on"):
+        let mut b = body_of(u32(I32), u32(I32), fn(b, x, y, c):
+            v := joined(b, x, y, c)
+            pick(b, v, &[(0, 1), (1, 2)], 3, u32(I32))
+        )
+        assert_equal(after(&mut b), ([], 2))
+
+    it("splits a local that two comparisons fill"):
+        let mut b = body_of(u32(I32), u32(I32), fn(b, x, y, c):
+            l := b.local(ORDERING, 0, L_READ | L_ASSIGNED, 0)
+            v := made(b, CMP, x, y)
+            b.set(l, v, 0)
+            mark := b.open_block()
+            w := made(b, CMP, y, x)
+            b.set(l, w, 0)
+            yes := b.close_block(mark, NONE, VOID, 0)
+            no := arm(b, NONE, VOID)
+            sides := b.record(&[yes, no])
+            _ := b.emit(IF, c, sides, VOID, 0)
+            r := b.get(l, READ_COPY, ORDERING, 0)
+            pick(b, r, &[(0, 1), (1, 2)], 3, u32(I32))
+        )
+        assert_equal(after(&mut b), ([P_LT, P_EQ, P_LT, P_EQ], 0))
+        assert(!b.local_ty.contains(&ORDERING))
+
+    it("reads through a reference that is only read"):
+        for lent in [false, true]:
+            let mut b = body_of(u32(I32), u32(BOOL), fn(b, x, y, _c):
+                l := b.local(ORDERING, 0, L_READ | L_ASSIGNED, 0)
+                v := made(b, CMP, x, y)
+                b.set(l, v, 0)
+                place := b.place(&Place { root: .Local(l), proj: [] })
+                r := b.emit(REF, place, 0, LOAN, 0)
+                if lent:
+                    _ := b.call(&.Item(TAKES, EMPTY_LIST), &[r], &.None, VOID, 0)
+                through := b.place(&Place { root: .Value(r), proj: [.Deref] })
+                o := b.emit(READ, through, READ_COPY, ORDERING, 0)
+                pick(b, o, &[(1, 1)], 0, u32(BOOL))
+            )
+            assert_equal(after(&mut b), if lent: ([], 2) else: ([P_EQ], 0))
+
+    it("leaves a local that a closure may write"):
+        let mut b = body_of(u32(I32), u32(BOOL), fn(b, x, y, _c):
+            l := b.local(ORDERING, 0, L_READ | L_ASSIGNED | L_CAPTURED, 0)
+            v := made(b, CMP, x, y)
+            b.set(l, v, 0)
+            r := b.get(l, READ_COPY, ORDERING, 0)
+            pick(b, r, &[(1, 1)], 0, u32(BOOL))
+        )
+        assert_equal(after(&mut b), ([], 1))
+
+    it("gives floats that have no order neither side"):
+        # `<`, `<=`, and a `None` that is not the answer `false`.
+        for (variant, inside, none, ops) in [
+            (0u32, 1u64, 0u64, [P_LT]),
+            (2, 0, 0, [P_LE]),
+            (0, 0, 0, [P_GE]),
+            (0, 1, 1, [P_EQ, P_EQ, P_AND, P_LT]),
+            (1, 0, 0, [P_EQ, P_EQ, P_AND, P_EQ, P_NOT]),
+        ]:
+            let mut b = body_of(u32(F64), u32(BOOL), fn(b, x, y, _c):
+                v := made(b, FLOATS, x, y)
+                mark := b.open_block()
+                o := b.payload(v, 1, 0, READ_COPY, ORDERING, 0)
+                some := pick(b, o, &[(variant, inside)], 1 - inside, u32(BOOL))
+                yes := b.close_block(mark, some, u32(BOOL), 0)
+                k := b.const_value(u32(BOOL), none)
+                no := arm(b, k, u32(BOOL))
+                list := b.record(&[1, yes, no])
+                b.emit(SWITCH_TAG, v, list, u32(BOOL), 0)
+            )
+            assert_equal(after(&mut b), (ops, 0))
+
+    it("visits each instruction and operand a few times, however many"):
+        let mut last: usize = 0
+        for n in [100usize, 400]:
+            let mut b = body_of(u32(I32), VOID, fn(b, x, y, c):
+                for _ in 0..n:
+                    v := joined(b, x, y, c)
+                    _ := pick(b, v, &[(0, 1)], 0, u32(BOOL))
+                NONE
+            )
+            let mut work: usize = 0
+            assert_equal(counted(&mut b, fn(c, t): answers(c, t), 64, &mut work), .Ok(true))
+            assert(last == 0 || work <= 4 * last)
+            last = work

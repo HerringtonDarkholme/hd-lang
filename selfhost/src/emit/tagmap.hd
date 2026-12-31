@@ -8,7 +8,6 @@ use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.place
-use pkg.tir.relations.relation
 use pkg.tir.tag_map.{TagMap, TagTest, decode}
 
 let LOW32: u64 = 0xFFFF_FFFF
@@ -113,14 +112,6 @@ fn entry(em: &mut Em, s: u32, map: u64, w: u32) -> Result[void, string]:
 
 ## Pushes whether enum value `s` is in the set `test` names.
 fn holds(em: &mut Em, s: u32, test: &TagTest) -> Result[void, string]:
-    if em.b.relations_of(s).is_some():
-        match relation(test):
-            .Some((v, invert)) =>
-                decide.is_variant(em, s, v)?
-                if invert:
-                    em.code.op(op.I32_EQZ)
-                return .Ok(())
-            .None => pass
     match test:
         .Is(v) => return decide.is_variant(em, s, v)
         .Mask(m) =>

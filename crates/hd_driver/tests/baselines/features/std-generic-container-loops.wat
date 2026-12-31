@@ -308,26 +308,15 @@
           local.get $t0
           i64.load $heap
           i64.lt_s
-          local.set $t0
     ;; 24 |             if left + 1 < size:
-          block
-            block
-              block
-    ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
-                local.get $t0
-                br_if 0
-                br 1
-    ;; 24 |             if left + 1 < size:
-              end
+          if
     ;; 26 |                     .Less => larger = left + 1
-              local.get $left
-              i32.const 1
-              i32.add
+            local.get $left
+            i32.const 1
+            i32.add
     ;; 27 |                     _ => pass
-              local.set $larger
+            local.set $larger
     ;; 24 |             if left + 1 < size:
-              br 1
-            end
           end
     ;; 28 |             match value.cmp(&self.items[larger]):
         end
@@ -351,21 +340,9 @@
     ;; 30 |                 _ => break
         i64.load $heap
         i64.lt_s
-        local.set $left
     ;; 31 |             self.items[parent] = self.items[larger]
-        block
-          block
-            block
-              local.get $left
-              br_if 0
-              br 1
-            end
-            br 1
-          end
-    ;; (no span)
-          br 2
-    ;; 31 |             self.items[parent] = self.items[larger]
-        end
+        i32.eqz
+        br_if 1
         local.get $self'1
         i32.load $heap
         local.get $larger

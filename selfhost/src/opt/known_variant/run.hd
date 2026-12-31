@@ -167,10 +167,10 @@ pub fn counted(
         unreached_arms(b, *m, work)
     changed
 
-# Makes each arm of `match` `m` that no decision reaches any more hold an
-# `Unreachable`. A decision with a statement this does not follow keeps
-# every arm.
-fn unreached_arms(b: &mut Body, m: u32, count: &mut usize) -> void:
+## Makes each arm of `match` `m` that no decision reaches any more hold an
+## `Unreachable`. A decision with a statement this does not follow keeps
+## every arm.
+pub fn unreached_arms(b: &mut Body, m: u32, count: &mut usize) -> void:
     blocks := b.record(b.b[usize(m)])
     if blocks.is_empty():
         return
