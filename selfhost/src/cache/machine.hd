@@ -1,6 +1,6 @@
 ## The machine that the `cache` stage (`src/bin/cache_stage.hd`) works on:
 ## files, locks, the clock and random numbers, each asked of the compiler that
-## runs the stage. It decides nothing (`crates/hd_command/src/kept/machine.rs`).
+## runs the stage. It decides nothing (`crates/hd_cache/src/packed/machine.rs`).
 ##
 ## A question is a letter and what it is about, little-endian
 ## (`pkg.types.wire`); an open file or lock is a number. An answer starts with

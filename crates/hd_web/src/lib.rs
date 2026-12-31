@@ -13,7 +13,7 @@ use std::sync::Arc;
 use hd_base::diag::quote;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
-use hd_driver::{Counters, Host, StandardLibrary, WasmTarget, host, toolchain_for};
+use hd_driver::{Counters, Host, StandardLibrary, WasmTarget, host, toolchains_for};
 use hd_project::{MemorySources, SourceEntry, SourceSet};
 
 // Owner decision 2026-10-12 (`crates/hd_web/DESIGN.md` §6, Q1): the wasm exports
@@ -146,7 +146,7 @@ impl Session {
     }
 
     fn run_raw_web(&self, kind: u8, payload: &[u8]) -> host::RawDriverOut {
-        let tc = toolchain_for(WasmTarget::Wasm32, self.std.hash);
+        let tc = toolchains_for(WasmTarget::Wasm32, self.std.hash);
         let none = MemorySources::default();
         let host = Host::serial(&self.std, &none, &self.store);
         let empty: Arc<[u8]> = Arc::from(&[][..]);
@@ -175,7 +175,9 @@ impl Session {
             |ids| {
                 let mut w = Writer::default();
                 w.u8(kind);
-                w.hash(tc);
+                w.hash(tc.front);
+                w.hash(tc.bodies);
+                w.hash(tc.program);
                 w.hash(self.std.hash);
                 match std_id {
                     Some(id) => {

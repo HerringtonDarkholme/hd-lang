@@ -161,8 +161,20 @@ pub struct SetInfo:
     pub fetched: bool = false
     pub partial: bool = false
 
+# What a run's keys hold of the compiler, for each stage that stores what it
+# makes: the stage and those whose results it reads, and no later one, so an
+# edit of a stage keeps what the stages before it made
+# (`crates/hd_driver/src/toolchains.rs`).
+pub struct Toolchains:
+    # Of parses, interfaces and checks.
+    pub front: Hash128 = ZERO
+    # Of bodies after the ownership passes, and of collections.
+    pub bodies: Hash128 = ZERO
+    # Of units and programs: the whole compiler.
+    pub program: Hash128 = ZERO
+
 pub struct DriverReq:
-    pub toolchain: Hash128 = ZERO
+    pub toolchains: Toolchains = Toolchains {}
     pub std_hash: Hash128 = ZERO
     pub package: string = ""
     pub package_ident: string = ""
@@ -279,7 +291,7 @@ fn hash_run_settings(
     decided_settings: Hash128,
     k: &mut Stable,
 ) -> void:
-    k.hash(req.toolchain)
+    k.hash(req.toolchains.bodies)
     k.hash(gates.steps)
     k.hash(decided_pkg)
     k.hash(decided_settings)
@@ -306,7 +318,7 @@ fn encode_settings(
     program_hash := prog.finish()
 
     let mut tc = stable("stored-toolchain-v1")
-    tc.hash(req.toolchain)
+    tc.hash(req.toolchains.bodies)
     tc.hash(gates.steps)
     shared_toolchain := tc.finish()
 
@@ -364,7 +376,7 @@ fn write_u32s(w: &mut Writer, xs: &List[u32]) -> void:
 
 fn read_req(bytes: List[u8]) -> DriverReq?:
     let mut r = reader(bytes)
-    toolchain := r.hash()
+    toolchains := Toolchains { front: r.hash(), bodies: r.hash(), program: r.hash() }
     std_hash := r.hash()
     package := r.str()
     package_ident := r.str()
@@ -441,7 +453,7 @@ fn read_req(bytes: List[u8]) -> DriverReq?:
         return .None
     .Some(
         DriverReq {
-            toolchain,
+            toolchains,
             std_hash,
             package,
             package_ident,
@@ -559,7 +571,8 @@ fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
         write_strs(&mut about_w, &req.render_tir)
     else:
         about_w.len(0)
-    about_w.hash(req.toolchain)
+    about_w.hash(req.toolchains.front)
+    about_w.hash(req.toolchains.program)
     about_w.hash(features_key(&req.features_bits, gates.key))
     about_w.str(req.about_goal_desc)
     for s in &req.sets:
@@ -596,7 +609,7 @@ fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
 
     let mut w = writer()
     w.raw(&"graph run\n".to_utf8())
-    w.hash(req.toolchain)
+    w.hash(req.toolchains.front)
     w.hash(req.std_hash)
     w.len(req.sets.len())
     for s in &req.sets:
@@ -1041,7 +1054,7 @@ fn encode_build_request(
     for f in &req.features_native:
         w.u8(if *f: 1 else: 0)
     w.blob(link_settings)
-    w.hash(req.toolchain)
+    w.hash(req.toolchains.program)
     w.hash(gates.steps)
     w.hash(front.decided_pkg)
     w.hash(front.decided_settings)

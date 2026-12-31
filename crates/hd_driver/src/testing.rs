@@ -4,7 +4,7 @@
 //! that a test build compiles this library once, not again in test mode
 //! (`[lib] test = false`).
 
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hd_base::{NotImplemented, Stage};
@@ -14,6 +14,7 @@ pub use crate::host::op as host_op;
 pub use crate::host::pool::with_front_spawn_limit;
 pub use crate::host::{TestHost, with_host_call_counts};
 use crate::lock;
+use crate::selfhost::Until;
 
 /// What a red-green query asks (`selfhost/src/program/red_green.hd`).
 #[repr(u8)]
@@ -65,6 +66,7 @@ struct Armed {
     prices: AtomicBool,
     priced: Mutex<Vec<Price>>,
     forget: AtomicU16,
+    edited: AtomicU8,
 }
 
 thread_local! {
@@ -96,6 +98,32 @@ pub(crate) fn record_prices(prices: Vec<Price>) {
 pub fn forget_reads(kinds: &[ReadKind]) {
     let bits = kinds.iter().fold(0, |bits, &k| bits | 1u16 << (k as u8));
     ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
+}
+
+/// A stage as the keys of a run's entries tell it from the others
+/// (`crate::toolchains`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyedStage {
+    /// The driver or the front stage.
+    Front,
+    Opt,
+    Code,
+}
+
+/// Keys the next builds on this thread as another build of `stage` would be,
+/// or as this one for `None`.
+pub fn edit_stage(stage: Option<KeyedStage>) {
+    let tag = stage.map_or(0, |stage| stage as u8 + 1);
+    ARMED.with(|a| a.edited.store(tag, Ordering::Relaxed));
+}
+
+pub(crate) fn edited_stage() -> Option<Until> {
+    match ARMED.with(|a| a.edited.load(Ordering::Relaxed)) {
+        1 => Some(Until::Front),
+        2 => Some(Until::Opt),
+        3 => Some(Until::Code),
+        _ => None,
+    }
 }
 
 /// Verifies each body that the next builds on this thread take from the store.

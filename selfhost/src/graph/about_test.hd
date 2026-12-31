@@ -96,8 +96,8 @@ impl Case:
         w.u32(0)
         optional(&mut w, .Some("src/shop.hd"))
         w.len(0)
-        w.hash(xxh3_128(&[]))
-        w.hash(xxh3_128(&[]))
+        for _ in 0..3:
+            w.hash(xxh3_128(&[]))
         w.str("the goal")
         for p in 0..3u32:
             w.raw(&[0, 0])

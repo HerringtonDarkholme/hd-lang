@@ -49,6 +49,7 @@ use pkg.driver.run.{
     STOP_KIND_LIMIT,
     STOP_KIND_UNSUPPORTED,
     SetInfo,
+    Toolchains,
     run_request,
 }
 use pkg.front.done.{FrontWant, read_front_done}
@@ -114,7 +115,7 @@ pub let DELTA_DROP_PENDING: u8 = 4
 
 struct WebEnv:
     kind: u8
-    toolchain: Hash128
+    toolchains: Toolchains
     std_hash: Hash128
     std_has_id: bool
     std_id: Hash128
@@ -199,7 +200,7 @@ pub fn answer_web(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
 fn read_env(job: List[u8]) -> WebEnv?:
     let mut r = reader(job)
     kind := r.u8()
-    toolchain := r.hash()
+    toolchains := Toolchains { front: r.hash(), bodies: r.hash(), program: r.hash() }
     std_hash := r.hash()
     std_has_id := r.u8() != 0
     std_id := if std_has_id: r.hash() else: Hash128 { lo: 0, hi: 0 }
@@ -214,7 +215,7 @@ fn read_env(job: List[u8]) -> WebEnv?:
     .Some(
         WebEnv {
             kind,
-            toolchain,
+            toolchains,
             std_hash,
             std_has_id,
             std_id,
@@ -1053,7 +1054,7 @@ fn build_driver_req(
         flags |= F_HAS_QUERY
 
     DriverReq {
-        toolchain: env.toolchain,
+        toolchains: env.toolchains,
         std_hash: env.std_hash,
         package: spec.package,
         package_ident: ident,

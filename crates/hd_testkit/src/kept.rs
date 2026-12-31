@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 use hd_base::Hash128;
 
 /// The folder that holds them, which `cargo clean` removes.
-const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tests-kept");
+pub(crate) const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tests-kept");
 
 /// What `make` gives, from the file that an earlier process of this test
 /// binary wrote. The first process makes it, and those that start meanwhile

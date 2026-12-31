@@ -108,6 +108,10 @@ pub trait CacheStore: Sync {
     fn claims(&self, _kind: EntryKind, _key: &Hash128) -> bool {
         false
     }
+    /// A run starts that reads and writes entries of `toolchains`. A store
+    /// that lets go of what a replaced compiler made keeps those of a compiler
+    /// that still runs, whichever build wrote them.
+    fn runs(&self, _toolchains: &[Hash128]) {}
 }
 
 type Entries = Mutex<HashMap<(EntryKind, Hash128), Arc<[u8]>>>;
@@ -264,6 +268,9 @@ impl CacheStore for RecentRun<'_> {
     }
     fn claims(&self, kind: EntryKind, key: &Hash128) -> bool {
         self.inner.claims(kind, key)
+    }
+    fn runs(&self, toolchains: &[Hash128]) {
+        self.inner.runs(toolchains);
     }
 }
 

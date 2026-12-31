@@ -503,14 +503,16 @@ dependencies = [
 name = "hd_cache"
 version = "0.0.16"
 dependencies = [
+ "getrandom 0.4.3",
  "hd_base",
+ "hd_stages",
+ "hd_testkit",
 ]
 
 [[package]]
 name = "hd_command"
 version = "0.0.16"
 dependencies = [
- "getrandom 0.4.3",
  "hd_base",
  "hd_cache",
  "hd_command",

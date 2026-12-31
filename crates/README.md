@@ -267,13 +267,30 @@ and the generated host ABI files
 HD_BLESS=1 cargo test -p hd_driver --test stages
 ```
 
-`HD_STAGE_ONLY` runs only the stage cases whose path under `tests/cases/`
-starts with one of its comma-separated prefixes. A narrowed run checks and
-blesses only those cases' baselines.
+While you edit, name the cases that you work on, and run the stages in
+process with `native`:
 
 ```sh
-HD_STAGE_ONLY=own/,iteration/heap-pop-descends-to-leaf.hd cargo test -p hd_driver --test stages
+HD_STAGE_ONLY=own/,iteration/heap-pop-descends-to-leaf.hd \
+  cargo test -p hd_driver --features native --test stages
+HD_CONFORMANCE_ONLY=lang/references/matching-through-a-reference/ \
+  cargo test -p hd_driver --features native --test conformance \
+  specification_conformance_passes_except_known_failures -- --exact
 ```
+
+`HD_STAGE_ONLY` runs only the stage cases whose path in a suite's folder
+(`tests/cases/` for the first suite) starts with one of its comma-separated
+prefixes, and no other test of the file. It checks and blesses only those
+cases' baselines, and fails when no suite has such a case.
+`HD_CONFORMANCE_ONLY` takes the cases whose path or rule contains a part.
+
+Such a run keeps the parts that it compiled in `target/tests-kept`, so the next
+one starts with std checked. It finds a part only under the same compiler
+(every crate's sources and the driver, front, optimizer and code stages), the
+same std and the same engine sources, so an edit of any of these compiles std
+again. It links and runs each case again. A run of all cases, one with
+`HD_CONFORMANCE_DETERMINISM` and one with `CI` set start from nothing and keep
+nothing. To start from nothing yourself, set `CI=true` or delete the folder.
 
 The `checked-report` feature also audits dynamic retain/release pairs. Set
 `HD_COUNT_AUDIT_REPORT` to a JSONL file while running explicitly selected

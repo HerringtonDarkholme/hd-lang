@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLo
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::{Counter, add};
-use hd_base::{Hash128, NotImplemented, Stage};
+use hd_base::{NotImplemented, Stage};
 use hd_project::{SourceEntry, SourceSet};
 
 use blobs::BlobArena;
@@ -33,6 +33,7 @@ use kv::{ClaimGuard, KvBoard};
 use pool::{PoolBoard, PoolGuard};
 use sources::SourceState;
 
+use crate::toolchains::Toolchains;
 use crate::{CacheSection, Counters, Host, lock, selfhost, u32_of};
 
 /// Maximum synchronous cross-stage coordinator nesting depth (`OP_STAGE_CALL`
@@ -414,7 +415,7 @@ pub(crate) struct CoordCtx<'s, 'a, 'scope> {
 /// Unified per-run host serving coordinator and worker stages across all slots.
 pub(crate) struct DriverHost<'a> {
     pub(crate) host: &'a Host<'a>,
-    pub(crate) toolchain: Hash128,
+    pub(crate) toolchains: Toolchains,
     pub(crate) keep: Arc<HostKeep>,
     pub(crate) root_run: Arc<RunState<'a>>,
     runs: RwLock<Vec<Arc<RunState<'a>>>>,
@@ -429,7 +430,7 @@ pub(crate) struct DriverHost<'a> {
 impl<'a> DriverHost<'a> {
     pub(crate) fn new(
         host: &'a Host<'a>,
-        toolchain: Hash128,
+        toolchains: Toolchains,
         keep: Arc<HostKeep>,
         sets: Vec<&'a dyn SourceSet>,
         listed: Vec<Vec<SourceEntry>>,
@@ -443,7 +444,7 @@ impl<'a> DriverHost<'a> {
         });
         Self {
             host,
-            toolchain,
+            toolchains,
             keep,
             root_run,
             runs: RwLock::default(),
@@ -703,7 +704,7 @@ impl<'a> DriverHost<'a> {
             op::OP_BLOB_SCAN => job.run.blobs.op_scan(&mut r),
             op::OP_CACHE_GET => cache::op_get(
                 self.host.store,
-                self.toolchain,
+                &self.toolchains,
                 &job.run.blobs,
                 Some(&self.counters),
                 &mut job.owed,
@@ -711,7 +712,7 @@ impl<'a> DriverHost<'a> {
             ),
             op::OP_CACHE_PUT => cache::op_put(
                 self.host.store,
-                self.toolchain,
+                &self.toolchains,
                 &job.run.blobs,
                 self.should_stop_in(&job.run),
                 &mut r,
@@ -1096,12 +1097,13 @@ fn encode_u32s(ids: &[u32]) -> Vec<u8> {
 /// pre-registered `extra_blobs` in the root `BlobArena`.
 pub fn run_raw<'a>(
     host: &'a Host<'a>,
-    toolchain: Hash128,
+    toolchains: Toolchains,
     sets: Vec<&'a dyn SourceSet>,
     listed: Vec<Vec<SourceEntry>>,
     extra_blobs: &[Arc<[u8]>],
     build_req: impl FnOnce(&[u32]) -> Vec<u8>,
 ) -> RawDriverOut {
+    host.store.runs(&toolchains.all());
     let keep = HostKeep::standard(host.executor.threads().max(1));
     let extra_ids: Vec<u32> = extra_blobs
         .iter()
@@ -1110,7 +1112,7 @@ pub fn run_raw<'a>(
     let req = build_req(&extra_ids);
     let driver = DriverHost::new(
         host,
-        toolchain,
+        toolchains,
         Arc::clone(&keep),
         sets,
         listed,
@@ -1144,9 +1146,14 @@ impl<'a> TestHost<'a> {
     pub fn new(host: &'a Host<'a>) -> Self {
         let threads = host.executor.threads().max(1);
         let keep = Arc::new(HostKeep::new(selfhost::Session::holding(threads), threads));
-        let driver = DriverHost::new(host, Hash128(1), keep, Vec::new(), Vec::new(), |_| {
-            Stage::UnitGraph
-        });
+        let driver = DriverHost::new(
+            host,
+            Toolchains::one(hd_base::Hash128(1)),
+            keep,
+            Vec::new(),
+            Vec::new(),
+            |_| Stage::UnitGraph,
+        );
         let job = JobCtx::with_run(Arc::clone(&driver.root_run), 0);
         Self { driver, job }
     }
