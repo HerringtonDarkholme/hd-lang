@@ -132,13 +132,14 @@ pub(crate) fn finish(file: Option<std::ffi::OsString>) {
 /// a quadratic loop over the lines of the package's sources, hashing every
 /// pair, which the check must flag on any shape. It runs only with both
 /// `HD_WORK` and `HD_PLANT_QUADRATIC` set, so CI's one all-features build
-/// runs the scale check and its self-test.
+/// runs the scale check and its self-test. `HD_PLANT_QUADRATIC=native` plants
+/// one behind QBE's input instead (`hd_engine`'s `count.c`).
 #[cfg(feature = "plant-quadratic")]
 mod plant {
     use std::hash::{BuildHasher as _, Hash as _, Hasher as _};
 
     pub(super) fn run() {
-        if std::env::var_os("HD_PLANT_QUADRATIC").is_none() {
+        if std::env::var_os("HD_PLANT_QUADRATIC").is_none_or(|half| half == "native") {
             return;
         }
         let mut lines = Vec::new();

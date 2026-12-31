@@ -26,6 +26,9 @@ pub struct Part {
     pub checks: Vec<(FuncToValidate<ValidatorResources>, Range<usize>)>,
 }
 
+/// The bit of [`Work::choices`] for code that counts its instructions.
+pub const COUNTS: u8 = 2;
+
 /// The parts of a program's functions, which threads take one by one.
 pub struct Work {
     /// What the stage takes of the engine's options.
@@ -87,6 +90,12 @@ impl Part {
 }
 
 impl Work {
+    /// Whether what its compile does goes in the report (`HD_WORK`): not for a
+    /// module whose code counts, as that is a stage of the compiler itself.
+    fn is_reported(&self) -> bool {
+        self.choices & COUNTS == 0 && hd_base::work::on()
+    }
+
     /// The job that starts an instance.
     fn module(&self, program: &[u8]) -> Vec<u8> {
         let mut job = vec![b'm', self.choices];
@@ -135,6 +144,9 @@ impl Work {
 fn talk(job: Vec<u8>, to: To) -> Result<To> {
     let stage = stage()?;
     let mut store = Store::new(stage.module().engine(), Talk { job, to });
+    // The code counts whether it is reported or not.
+    let counts = store.set_fuel(u64::MAX).is_ok()
+        && !matches!(&store.data().to, To::Parts(parts) if !parts.work.is_reported());
     let instance = stage.instantiate(&mut store)?;
     instance
         .get_typed_func::<(), ()>(&mut store, "hd.init")?
@@ -142,6 +154,10 @@ fn talk(job: Vec<u8>, to: To) -> Result<To> {
     instance
         .get_typed_func::<i32, i32>(&mut store, "hd.poll")?
         .call(&mut store, 0)?;
+    if counts {
+        let ran = u64::MAX - store.get_fuel()?;
+        hd_base::work::add(hd_base::work::Counter::NativeFuel, ran);
+    }
     Ok(store.into_data().to)
 }
 
@@ -196,7 +212,7 @@ impl Talk {
                 .places = places;
             return Ok(());
         };
-        let units = parts.asks.units(&words(bytes))?;
+        let units = parts.asks.units(&words(bytes), parts.work.is_reported())?;
         let made = &mut *parts
             .work
             .made
@@ -281,10 +297,26 @@ fn module(engine: &Engine) -> Result<Module> {
 /// the words of its functions, in parts that threads share.
 type OwnWords = (&'static [u8], Vec<u32>, Vec<Vec<u32>>);
 
+/// The stage's files, or with `counts` those whose code counts what it runs.
+fn own_files(counts: bool) -> &'static [u8] {
+    #[cfg(counts_qbe)]
+    if counts {
+        return include_bytes!(env!("HD_QBE_COUNTED"));
+    }
+    let _ = counts;
+    include_bytes!(env!("HD_QBE_FILES"))
+}
+
+/// Whether the stage counts what it runs: `hd` reports its work, and this build
+/// has the words for it.
+fn counts() -> bool {
+    cfg!(counts_qbe) && hd_base::work::on()
+}
+
 /// cost: one pass over the stage's files.
 pub fn own_words() -> Result<OwnWords> {
     let cut = || Error::msg("its files are cut");
-    let mut rest: &[u8] = include_bytes!(env!("HD_QBE_FILES"));
+    let mut rest: &[u8] = own_files(counts());
     let mut next = || {
         let (length, after) = rest.split_first_chunk()?;
         let part;
@@ -321,6 +353,7 @@ fn compiled(engine: &Engine) -> Result<Module> {
 fn load() -> Result<InstancePre<Talk>> {
     let mut config = Config::new();
     config.max_wasm_stack(4 << 20);
+    config.consume_fuel(counts());
     let engine = Engine::new(&config)?;
     let module = module(&engine)?;
     let mut linker = Linker::new(&engine);

@@ -232,12 +232,28 @@ fn run_image_here(
             }
         }
     };
+    let run = || run_loaded(&engine, &module, setup, io, options);
+    // What a program does is no work of `hd`'s, whose own program is.
+    if options.of_hd {
+        run()
+    } else {
+        hd_base::work::uncounted(run)
+    }
+}
+
+fn run_loaded(
+    engine: &NativeEngine,
+    module: &crate::Module,
+    setup: &HostSetup,
+    io: HostIo,
+    options: &RunOptions<'_>,
+) -> Result<RunEnd, String> {
     let sampling = options
         .sample
-        .map(|sample| crate::sampling::Sampling::start(&engine, &module, &setup.program, sample))
+        .map(|sample| crate::sampling::Sampling::start(engine, module, &setup.program, sample))
         .transpose()?;
     let started = engine.instantiate_run(
-        &module,
+        module,
         setup,
         io,
         options,

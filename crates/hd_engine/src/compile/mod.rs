@@ -271,7 +271,7 @@ fn translated(
         };
         let work = Arc::new(Work {
             choices: u8::from(options.epochs)
-                | (u8::from(options.counts) << 1)
+                | if options.counts { translate::COUNTS } else { 0 }
                 | (u8::from(options.records) << 2),
             end,
             parts,
@@ -337,7 +337,7 @@ pub fn of_words(meta: &Meta, parts: &[Vec<u32>]) -> Result<Code> {
             .iter()
             .map(|part| {
                 let builder = std::thread::Builder::new().stack_size(STACK);
-                builder.spawn_scoped(scope, move || Asks::default().units(part))
+                builder.spawn_scoped(scope, move || Asks::default().units(part, false))
             })
             .collect::<std::io::Result<Vec<_>>>()?;
         let join = |thread: std::thread::ScopedJoinHandle<'_, _>| {

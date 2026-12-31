@@ -73,6 +73,22 @@ fn main() {
         let bad: Vec<_> = code.iter().filter(bad).collect();
         panic!("QBE does not compile: {bad:?}");
     }
+    // `hd` that counts its work (`HD_WORK`) for the scale check.
+    println!("cargo::rustc-check-cfg=cfg(counts_qbe)");
+    if std::env::var_os("CARGO_FEATURE_COUNT_QBE").is_some()
+        && os == "linux"
+        && std::env::var("HOST") == std::env::var("TARGET")
+    {
+        counted(&build, &code, manifest, Path::new(&out));
+        let words = held("qbe-counted.files", "../../target/stages/qbe-counted.files");
+        assert!(
+            words.is_file(),
+            "{} is missing; run: bash scripts/build-stages.sh",
+            words.display()
+        );
+        println!("cargo::rustc-env=HD_QBE_COUNTED={}", words.display());
+        println!("cargo::rustc-cfg=counts_qbe");
+    }
     // The stage that makes QBE's input, with that of itself.
     let made = held("qbe.files", "../../target/stages/qbe.files");
     assert!(
@@ -85,6 +101,63 @@ fn main() {
         "cargo::rustc-env=HD_ENGINE_SOURCES={:016x}",
         sources(&qbe, &made)
     );
+}
+
+/// Builds QBE a second time, as `libqbe_counted.a`, whose code counts the
+/// blocks that it runs (`src/compile/count.c`). The two copies have the same
+/// names, so this one is linked into one object, of which only the names that
+/// start with `qbe_counted` are left.
+///
+/// cost: about as long as the first copy takes.
+fn counted(build: &cc::Build, code: &[PathBuf], manifest: &Path, out: &Path) {
+    let own = manifest.join("src/compile/count.c");
+    println!("cargo::rerun-if-changed={}", own.display());
+    let folder = out.join("counted");
+    std::fs::create_dir_all(&folder).expect("OUT_DIR is writable");
+    let mut plain = build.clone();
+    // The C library's headers have bodies for some names, which call it past
+    // the ones that count.
+    plain.out_dir(&folder).flag("-U_FORTIFY_SOURCE");
+    let mut traced = plain.clone();
+    traced.flag("-fsanitize-coverage=trace-pc");
+    for name in [
+        "calloc",
+        "memcmp",
+        "memcpy",
+        "memmove",
+        "memset",
+        "realloc",
+        // Those that the engine calls.
+        "qbe_compile_words",
+        "qbe_done",
+        "qbe_error",
+    ] {
+        let to = format!("qbe_counted_{}", name.trim_start_matches("qbe_"));
+        traced.define(name, to.as_str());
+    }
+    let mut objects = traced.files(code).compile_intermediates();
+    objects.extend(plain.file(&own).compile_intermediates());
+    let whole = folder.join("whole.o");
+    let run = |command: &mut std::process::Command| {
+        let status = command.status();
+        assert!(
+            status.is_ok_and(|status| status.success()),
+            "cannot link the QBE that counts: {command:?}"
+        );
+    };
+    let compiler = plain.get_compiler();
+    run(std::process::Command::new(compiler.path())
+        .args(["-r", "-nostdlib", "-o"])
+        .arg(&whole)
+        .args(&objects));
+    let objcopy = std::env::var_os("OBJCOPY").unwrap_or_else(|| "objcopy".into());
+    run(std::process::Command::new(objcopy)
+        .args(["--wildcard", "--keep-global-symbol=qbe_counted*"])
+        .arg(&whole));
+    cc::Build::new()
+        .object(&whole)
+        .out_dir(&folder)
+        .compile("qbe_counted");
 }
 
 /// What code depends on: the sources of QBE and of this crate, and the stage

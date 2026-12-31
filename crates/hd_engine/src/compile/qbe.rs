@@ -109,6 +109,50 @@ unsafe extern "C" {
     fn qbe_done();
 }
 
+/// The copy of QBE that counts what it does (`count.c`).
+#[cfg(counts_qbe)]
+mod counted {
+    use std::ffi::{c_char, c_int};
+
+    use super::Obj;
+
+    unsafe extern "C" {
+        pub fn qbe_counted_compile_words(
+            target: *const c_char,
+            il: *const u32,
+            count: usize,
+            obj: *mut Obj,
+        ) -> c_int;
+        pub fn qbe_counted_error() -> *const c_char;
+        pub fn qbe_counted_done();
+        /// The blocks and the bytes since the thread's last call.
+        pub fn qbe_counted(out: *mut [u64; 2]);
+        /// A quadratic loop over the words, for the scale check's self-test.
+        pub fn qbe_counted_plant(il: *const u32, count: usize);
+    }
+}
+
+/// Reports what the QBE that counts did for `il`.
+#[cfg(counts_qbe)]
+fn report(il: &[u32]) {
+    use hd_base::work::{Counter, add};
+    // cost: one look at the environment, in a build that counts alone.
+    static PLANTED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        std::env::var_os("HD_PLANT_QUADRATIC").is_some_and(|half| half == "native")
+    });
+    let mut done = [0; 2];
+    // SAFETY: the words and their number are of one slice, and `done` has room
+    // for both counts.
+    unsafe {
+        if *PLANTED {
+            counted::qbe_counted_plant(il.as_ptr(), il.len());
+        }
+        counted::qbe_counted(&raw mut done);
+    }
+    add(Counter::QbeBlocks, done[0]);
+    add(Counter::QbeBytes, done[1]);
+}
+
 /// A symbol's number, and its place. One that is not global is a constant, or
 /// in [`COLD`] the part there of the function with this number.
 pub struct Symbol {
@@ -153,6 +197,11 @@ impl Drop for Done {
     fn drop(&mut self) {
         // SAFETY: no result of QBE outlives `compile`.
         unsafe { qbe_done() }
+        #[cfg(counts_qbe)]
+        // SAFETY: as above.
+        unsafe {
+            counted::qbe_counted_done();
+        }
     }
 }
 
@@ -160,19 +209,35 @@ thread_local! {
     static DONE: Done = const { Done };
 }
 
-/// Compiles the functions of `il` for the host target.
-pub fn compile(il: &[u32]) -> Result<Object> {
-    compile_for(crate::arch::QBE_TARGET, il)
+/// Compiles the functions of `il` for the host target. With `counts`, a build
+/// that has the QBE for it reports what that did.
+pub fn compile(il: &[u32], counts: bool) -> Result<Object> {
+    compile_for(crate::arch::QBE_TARGET, il, counts)
 }
 
 /// Compiles the functions of `il` for `target`.
-fn compile_for(target: &CStr, il: &[u32]) -> Result<Object> {
+fn compile_for(target: &CStr, il: &[u32], counts: bool) -> Result<Object> {
+    type Compile = unsafe extern "C" fn(*const c_char, *const u32, usize, *mut Obj) -> c_int;
+    type Why = unsafe extern "C" fn() -> *const c_char;
+    let (compile, why): (Compile, Why) = match counts {
+        #[cfg(counts_qbe)]
+        true => (
+            counted::qbe_counted_compile_words,
+            counted::qbe_counted_error,
+        ),
+        _ => (qbe_compile_words, qbe_error),
+    };
     DONE.with(|_| ());
     let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
     // SAFETY: the words and their number are of one slice, and QBE fills `obj` if it returns 0.
     let obj = unsafe {
-        if qbe_compile_words(target.as_ptr(), il.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
-            let why = CStr::from_ptr(qbe_error()).to_string_lossy();
+        let failed = compile(target.as_ptr(), il.as_ptr(), il.len(), obj.as_mut_ptr()) != 0;
+        #[cfg(counts_qbe)]
+        if counts {
+            report(il);
+        }
+        if failed {
+            let why = CStr::from_ptr(why()).to_string_lossy();
             return Err(Error::msg(format!("QBE refused a function: {why}")));
         }
         obj.assume_init()
@@ -265,7 +330,7 @@ mod tests {
         for target in [c"amd64_sysv", c"amd64_win", c"arm64", c"arm64_apple"] {
             let mut total_text = 0usize;
             for il in &func_ils {
-                let obj = compile_for(target, il)?;
+                let obj = compile_for(target, il, false)?;
                 total_text += obj.text.len();
             }
             assert!(

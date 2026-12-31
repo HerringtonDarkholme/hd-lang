@@ -5,11 +5,13 @@
 # engine (`crates/hd_engine`) has QBE make its code of these, and so needs no
 # other engine to start.
 #
-#     qbe-files OUT MODULE
+#     qbe-files OUT.files MODULE
 #
+# OUT-counted.files has the same for code that counts the instructions it runs,
+# which `hd` takes in place of the other when it reports its work (`HD_WORK`).
 # `scripts/build-stages.sh` runs it.
 #
-# Cost: one translation of the module.
+# Cost: two translations of the module.
 use std.cli.{Args, args}
 use std.console.eprintln
 use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
@@ -32,22 +34,26 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
         .Err(error) =>
             eprintln("qbe-files: ${values[1]}: $error")
             return ExitCode(1)
-    out := match files_of(&module):
-        .Ok(out) => out
-        .Err(error) =>
-            eprintln("qbe-files: ${values[1]}: $error")
+    name := values[0].strip_suffix(".files").unwrap_or(values[0])
+    # Code that never stops, and that counts nothing or its instructions.
+    for (file, choices) in [(values[0], u8(0)), ("$name-counted.files", u8(2))]:
+        out := match files_of(&module, choices):
+            .Ok(out) => out
+            .Err(error) =>
+                eprintln("qbe-files: ${values[1]}: $error")
+                return ExitCode(1)
+        if (failed := write_bytes!(Path(file), out).err()).is_some():
+            eprintln("qbe-files: $file: ${failed.expect("an error")}")
             return ExitCode(1)
-    match write_bytes!(Path(values[0]), out):
-        .Ok(_) => ExitCode(0)
-        .Err(error) =>
-            eprintln("qbe-files: ${values[0]}: $error")
-            ExitCode(1)
+    ExitCode(0)
 
-fn files_of(module: &List[u8]) -> Result[List[u8], string]:
+# `choices` are those of the job `m` (`pkg.qbe.jobs`).
+fn files_of(module: &List[u8], choices: u8) -> Result[List[u8], string]:
     made := program_of(module.clone())?
-    # Code that never stops and counts nothing, and the part of the heap at its end.
+    # The part of the heap is at its end.
     let mut job = List::filled(10, u8(0))
     job[0] = 0x6D
+    job[1] = choices
     job.extend(made.clone())
     let mut translation = open(job)
     let mut out: List[u8] = []

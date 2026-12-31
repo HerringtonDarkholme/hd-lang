@@ -15,7 +15,7 @@
 #                       atomically last after every `.wasm` is in place
 # and for a line with src/bin/NAME_files.hd, NAME.files in place of the module:
 # what that program writes of the files after `of`, or of the module if the
-# line has none.
+# line has none. That of `qbe` writes qbe-counted.files too, for `HD_WORK`.
 #
 # Up to four stages build at once, and no more than HD_JOBS or the cores. Each
 # gets half of those as its threads: the end of a build runs on one. Unasked,
@@ -79,6 +79,9 @@ build() {
     (cd "$root" && "$hd" --engine wasmtime "$built/$(basename "$files" .hd).wasm" -- \
       "target/stages/.$made" $(if [[ -f "$package.texts" ]]; then cat "$package.texts"; else echo "${module#"$root/"}"; fi))
     module="$out/.$made"
+    # What a program writes beside its file.
+    local beside="$out/.$name-counted.files"
+    [[ ! -f "$beside" ]] || mv "$beside" "$out/$name-counted.files"
   fi
   # Unchanged `.files` outputs keep their mtime so `hd_driver` and `hd_testkit`
   # build scripts do not rerun on unrelated `selfhost/` edits.

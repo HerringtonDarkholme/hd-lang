@@ -211,8 +211,8 @@ pub struct Asks(Option<(u64, Sender<Ask>)>);
 
 impl Asks {
     /// The code of an answer's functions, which QBE makes where the store has
-    /// none.
-    pub fn units(&self, answer: &[u32]) -> Result<Vec<Unit>> {
+    /// none, and reports with `counts`.
+    pub fn units(&self, answer: &[u32], counts: bool) -> Result<Vec<Unit>> {
         let functions =
             functions(answer).ok_or_else(|| Error::msg("the translation's answer is cut"))?;
         let mut keys = vec![Key::default(); functions.len()];
@@ -234,7 +234,7 @@ impl Asks {
             let object = if let Some(object) = found.and_then(|code| Object::read(&code)) {
                 object
             } else {
-                let object = qbe::compile(il)?;
+                let object = qbe::compile(il, counts)?;
                 if self.0.is_some() {
                     new.push((key, object.write()));
                 }

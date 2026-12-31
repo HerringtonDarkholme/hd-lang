@@ -4,7 +4,7 @@ use pkg.metrics_process.{HdCommand, excerpt}
 use pkg.metrics_capture.run as capture
 use pkg.metrics_files.{Catalog, manifest}
 use pkg.metrics_shapes.scale_package
-use pkg.metrics_scale_program.{How, Program, Says}
+use pkg.metrics_scale_program.{Program, Says}
 use pkg.metrics_scale_program.shape as checked
 use pkg.metrics_scale_checks.checks
 use pkg.metrics_scale_builds.builds
@@ -55,6 +55,11 @@ struct Run:
     bytes: usize
     # The package's bytes once `hd fmt` wrote it; 0 for another command.
     formatted: usize
+    # What `back_half!` counted after a build.
+    native: Map[string, f64]? = .None
+
+# What a row of the native half of a command adds to the command's name.
+let NATIVE: string = " (native)"
 
 # How much more `bytes` counts of the run `from + 1` than of `from`, each over
 # the first.
@@ -62,14 +67,25 @@ fn growth(runs: &List[Run], from: usize, bytes: fn(&Run) -> usize) -> f64:
     base := f64(bytes(&runs[0]))
     (f64(bytes(&runs[from + 1])) - base) / (f64(bytes(&runs[from])) - base)
 
-# The verdict on `command` from the run `from` to the next.
-fn judge_runs(shape: &Shape, command: string, runs: &List[Run], from: usize) -> Target:
-    label := "${shape.name} $command"
+# The counters of a row's runs: those of the command, or of its native half.
+fn counted(runs: &List[Run], native: bool) -> List[Map[string, f64]]:
+    [for run in runs => if native: run.native.clone().unwrap_or({}) else: run.counters.clone()]
+
+# The verdict on `command`, or its native half, from the run `from` to the next.
+fn judge_runs(
+    shape: &Shape,
+    command: string,
+    runs: &List[Run],
+    from: usize,
+    native: bool = false,
+) -> Target:
+    label := "${shape.name} $command${(if native: NATIVE else: "")}"
+    counters := counted(runs, native)
     judge_shape(
         label,
-        &runs[0].counters,
-        &runs[from].counters,
-        &runs[from + 1].counters,
+        &counters[0],
+        &counters[from],
+        &counters[from + 1],
         growth(runs, from, fn(run): run.bytes),
         known=known_issue(label),
         bounded=bounded_by(label),
@@ -78,6 +94,12 @@ fn judge_runs(shape: &Shape, command: string, runs: &List[Run], from: usize) -> 
         else:
             .None)
     )
+
+# The least growth of `counter` that is judged. What fills or copies whole
+# tables counts bytes: a megabyte of them is a few tables of a program of any
+# size.
+fn floor_of(counter: string) -> f64:
+    if ["alloc_bytes", "qbe_bytes"].contains(&counter): 1000000.0 else: 1000.0
 
 # `bytes` is the growth of the program's bytes from `small` to `large`,
 # which every counter is judged against. `copied`, for `hd fmt`, is the
@@ -110,7 +132,7 @@ pub fn judge_shape(
         texts := counter == "stage_copied_bytes" || counter == "stage_fuel"
         grown := if texts: copied.unwrap_or(bytes) else: bytes
         limit := (if counter == "alloc_bytes": 10.0 else: 5.0) * grown / 4.0
-        floor := if counter == "alloc_bytes": 1000000.0 else: 1000.0
+        floor := floor_of(counter)
         walk := if counter == "stage_fuel": WALK else: 0.0
         all.push(
             Growth {
@@ -131,9 +153,7 @@ pub fn judge_shape(
             .Equal)
     )
     bad := all.filter(fn(value): value.bad)
-    counted := all.filter(fn(value):
-        value.large >= (if value.counter == "alloc_bytes": 1000000.0 else: 1000.0)
-    )
+    counted := all.filter(fn(value): value.large >= floor_of(value.counter))
     shown := bad.first().or_else(fn(): counted.first())
     text := fn(value: Growth):
         "${value.counter} ${number_text(value.small)} → ${number_text(value.large)} (${(if value.ratio.is_finite(): fixed_two(value.ratio) else: "∞")}x, limit ${fixed_two(value.limit)}x)"
@@ -176,6 +196,51 @@ fn first_lines(out: string, err: string) -> string:
     text := Engine::new().expect("engine").trim(out + err)
     excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300)
 
+# The work report at `path`.
+fn report!(path: Path) -> Result[Map[string, f64], ToolError] $ FsRead:
+    decode::[Map[string, f64]](read_text!(path).map_err(fn(error): ToolError.Host("$error"))?)
+        .map_err(fn(error): ToolError.Host("$error"))
+
+# What `args` count, which make machine code of the package in `dir`, and what
+# they print. They run after a build for Node, with its cache: what the two have
+# in common, the checks above all, is not done again. So this is the work of the
+# halves that they do not share: the optimizer and the emitter for hd's engine
+# (`selfhost/src/low`), the stage that makes QBE's input (`selfhost/src/qbe`),
+# and QBE. `hd run` then runs the program, which counts nothing. One whose
+# numbers grow with it ends in a panic, which is as good as any end.
+fn back_half!(
+    hd: &HdCommand,
+    dir: Path,
+    cache: Path,
+    args: List[string],
+) -> Result[(Map[string, f64], string), ToolError] $ FsRead + Process + Clock:
+    work := dir.join("native.json")
+    result := capture!(
+        hd,
+        &args,
+        dir,
+        &[
+            ("HD_JOBS", .Some("1")),
+            ("HD_CACHE", .Some(string(cache))),
+            ("HD_WORK", .Some(string(work))),
+        ],
+        seconds=300,
+    )?
+    panicked := args[0] == "run" && result.stderr.starts_with("panic: ")
+    if result.timed_out || !(result.status == .Some(0) || panicked):
+        reason := if result.timed_out:
+            "timed out"
+        else:
+            "exit ${result.status.map(fn(code): "$code").unwrap_or("null")}"
+        said := first_lines(result.stdout, result.stderr)
+        return .Err(.Host("${args.join(" ")}: $reason: $said"))
+    let mut counters = report!(work)?
+    image := stat!(dir.join("build/release/scale.native"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    if (built := image).is_some():
+        counters["image_bytes"] = f64(built.expect("image").size)
+    .Ok((counters, result.stdout))
+
 fn measure!(
     root: Path,
     hd: &HdCommand,
@@ -184,6 +249,7 @@ fn measure!(
     command: string,
     k: usize,
     keep: bool,
+    native: bool,
 ) -> Result[Run, ToolError] $ FsRead + FsWrite + Process + Clock:
     using! dirs = Directories::new(keep)
     dir := dirs.create!("scale")?
@@ -212,10 +278,11 @@ fn measure!(
         else:
             "exit ${result.status.map(fn(code): "$code").unwrap_or("null")}"
         return .Err(.Host("$reason: ${first_lines(result.stdout, result.stderr)}"))
-    counters := decode::[Map[string, f64]](
-        read_text!(work).map_err(fn(error): ToolError.Host("$error"))?
-    )
-        .map_err(fn(error): ToolError.Host("$error"))?
+    counters := report!(work)?
+    let back: Map[string, f64]? = .None
+    if native:
+        let (counters, _) = back_half!(hd, dir, run_cache, ["run", "--engine", "native"])?
+        back = .Some(counters)
     let formatted: usize = 0
     if command == "fmt":
         # The size is that of the files on disk, not one the stage reports.
@@ -233,7 +300,7 @@ fn measure!(
             formatted += read_text!(dir.join(*path))
                 .map_err(fn(error): ToolError.Host("$error"))?
                 .len()
-    .Ok(Run { counters, bytes, formatted })
+    .Ok(Run { counters, bytes, formatted, native: back })
 
 # The counters of a shape's command that are superlinear today, and their
 # issue. The shape fails once they are linear, so the row goes with its cause.
@@ -265,6 +332,8 @@ struct Job:
     shape: Shape
     command: string
     times: usize
+    # Whether its native half counts too, which a build has.
+    native: bool
 
 fn label(shape: &Shape, command: string, times: usize) -> string:
     "${shape.name} $command $times"
@@ -282,7 +351,7 @@ fn jobs(shapes: &List[Shape]) -> List[Job]:
         for command in ["build", "check", "fmt"]:
             for shape in shapes:
                 if commands(shape).contains(&command):
-                    all.push(Job { shape: *shape, command, times })
+                    all.push(Job { shape: *shape, command, times, native: command == "build" })
     all
 
 # Runs `work`, `width` at a time; what each counted, by its label.
@@ -301,7 +370,7 @@ fn measured!(
         ToolError,
     ] $ FsRead + FsWrite + Process + Clock:
         k := job.times * job.shape.n
-        measure!(root, &*owned, cache, &job.shape, job.command, k, keep)
+        measure!(root, &*owned, cache, &job.shape, job.command, k, keep, job.native)
             .map_err(fn(error): ToolError.Host("k = $k: $error"))
     )
     let mut found: Map[string, Result[Run, ToolError]] = {}
@@ -318,14 +387,6 @@ let LEAST: usize = 2
 # grows hashes each again, as each smaller one does. A program of any size
 # pays it at most once.
 let WARM_TABLES: f64 = 28672.0
-
-fn command_name(how: How) -> string:
-    match how:
-        .Check => "check"
-        .Lint => "lint"
-        .Build => "build"
-        .Release => "build --release"
-        .Test => "test"
 
 # Whether `found` is what a program says at size `n`.
 fn is_said(says: &Says, n: usize, found: &List[Diagnostic]) -> bool:
@@ -345,13 +406,14 @@ fn is_said(says: &Says, n: usize, found: &List[Diagnostic]) -> bool:
 
 # What the measured command of `program` counts at size `n`, with the bytes of
 # the module it writes as `module_bytes`. The size `runs` also prints what it
-# should.
+# should. With `native` it counts the native half too.
 fn measure_program!(
     hd: &HdCommand,
     cache: Path,
     program: &Program,
     n: usize,
     keep: bool,
+    native: bool = true,
 ) -> Result[Run, ToolError] $ FsRead + FsWrite + Process + Clock:
     using! dirs = Directories::new(keep)
     dir := dirs.create!("scale")?
@@ -365,15 +427,9 @@ fn measure_program!(
         ("HD_JOBS", .Some("1")),
         ("HD_CACHE", .Some(string(run_cache))),
     ]
-    args := match program.how:
-        .Check => ["check"]
-        .Lint => ["lint"]
-        .Build => ["build", "--engine", "node"]
-        .Release => ["build", "--release", "--engine", "node"]
-        .Test => ["test", "--engine", "node"]
     result := capture!(
         hd,
-        &[args..., "--format", "json"],
+        &[program.how.args()..., "--format", "json"],
         dir,
         &[vars.clone()..., ("HD_WORK", .Some(string(work)))],
         seconds=300,
@@ -391,10 +447,7 @@ fn measure_program!(
         _ => false
     if !linted && !found.any(fn(item): item.severity == "error") && result.status != .Some(0):
         return .Err(.Host("failed: ${first_lines(result.stdout, result.stderr)}"))
-    let mut counters = decode::[Map[string, f64]](
-        read_text!(work).map_err(fn(error): ToolError.Host("$error"))?
-    )
-        .map_err(fn(error): ToolError.Host("$error"))?
+    let mut counters = report!(work)?
     profile := match program.how:
         .Release => "release"
         _ => "debug"
@@ -402,21 +455,39 @@ fn measure_program!(
         .map_err(fn(error): ToolError.Host("$error"))?
     if (built := module).is_some():
         counters["module_bytes"] = f64(built.expect("module").size)
+    let back: Map[string, f64]? = .None
+    let mut outputs: List[string] = []
+    refused := found.any(fn(item): item.severity == "error")
+    if native && !refused && (args := program.how.native_args()).is_some():
+        let (counters, output) = back_half!(hd, dir, run_cache, args.expect("arguments"))?
+        back = .Some(counters)
+        outputs.push(output)
     if n == program.large && (expected := program.prints).is_some():
-        ran := capture!(hd, &["run", "--engine", program.engine], dir, &vars, seconds=300)?
+        ran := capture!(hd, &["run", "--engine", "node"], dir, &vars, seconds=300)?
+        if ran.status != .Some(0):
+            return .Err(.Host("on Node: ${first_lines(ran.stdout, ran.stderr)}"))
+        outputs.push(ran.stdout)
         wanted := (*expected.expect("output"))(n)
-        if ran.status != .Some(0) || ran.stdout != wanted:
-            shown := first_lines(ran.stdout, ran.stderr)
-            return .Err(.Host("printed $shown, not ${excerpt(wanted, 100)}"))
-    .Ok(Run { counters, bytes, formatted: 0 })
+        for output in &outputs:
+            if *output != wanted:
+                shown := excerpt(*output, 300)
+                return .Err(.Host("printed $shown, not ${excerpt(wanted, 100)}"))
+    .Ok(Run { counters, bytes, formatted: 0, native: back })
 
 # The verdict on `program` from the size `from` to the size `to`.
-fn judge_program(program: &Program, runs: &List[(usize, Run)], from: usize) -> Target:
-    label := "${program.name} ${command_name(program.how)}"
+fn judge_program(
+    program: &Program,
+    runs: &List[(usize, Run)],
+    from: usize,
+    native: bool = false,
+) -> Target:
+    label := "${program.name} ${program.how.name()}${(if native: NATIVE else: "")}"
     let (small, one) = &runs[from]
     let (large, two) = &runs[from + 1]
-    let mut zero = if program.power == 0: {} else: runs[0]._1.counters.clone()
-    let mut after = two.counters.clone()
+    of := fn(run: &Run) -> Map[string, f64]:
+        if native: run.native.clone().unwrap_or({}) else: run.counters.clone()
+    let mut zero = if program.power == 0: {} else: of(&runs[0]._1)
+    let mut after = of(two)
     if (hashes := after.get(&"hashes").copied()).is_some():
         after["hashes"] = hashes.expect("hashes") - WARM_TABLES
     if program.power == 0:
@@ -430,47 +501,59 @@ fn judge_program(program: &Program, runs: &List[(usize, Run)], from: usize) -> T
     judge_shape(
         label,
         &zero,
-        &one.counters,
+        &of(one),
         &after,
         size ** f64(program.power),
         known=known_issue(label),
         bounded=bounded_by(label),
     )
 
+# The rows of `program`: its command's, and its native half's if it has one.
 fn program!(
     hd: &HdCommand,
     cache: Path,
     program: Program,
     keep: bool,
-) -> Target $ FsRead + FsWrite + Process + Clock:
-    label := "${program.name} ${command_name(program.how)}"
+) -> List[Target] $ FsRead + FsWrite + Process + Clock:
+    label := "${program.name} ${program.how.name()}"
     at_limit := program.small == program.large
     sizes := if at_limit: [program.large] else: [LEAST, program.small, program.large]
     let mut runs: List[(usize, Run)] = []
     for n in sizes:
-        match measure_program!(hd, cache, &program, n, keep):
+        # A program at a limit has one size, which no growth is judged by.
+        match measure_program!(hd, cache, &program, n, keep, native=!at_limit):
             .Ok(value) => runs.push((n, value))
-            .Err(error) => return failed("scale", label, "as expected", "n = $n: $error")
+            .Err(error) => return [failed("scale", label, "as expected", "n = $n: $error")]
     if at_limit:
-        return Target {
-            metric: "scale",
-            name: label,
-            value: "ok",
-            target: "as expected",
-            status: "pass",
-            note: .Some("n = ${program.large}"),
-        }
-    first := judge_program(&program, &runs, 1)
-    if first.status != "fail" || program.power == 0:
-        return first
-    # A table's one step does not come again (`shape!`).
-    # cost: one more run of a program that failed.
-    match measure_program!(hd, cache, &program, 4 * program.large, keep):
-        .Ok(value) =>
-            runs.push((4 * program.large, value))
-            next := judge_program(&program, &runs, 2)
-            if next.status == "pass": next else: first
-        .Err(_) => first
+        return [
+            Target {
+                metric: "scale",
+                name: label,
+                value: "ok",
+                target: "as expected",
+                status: "pass",
+                note: .Some("n = ${program.large}"),
+            },
+        ]
+    halves := if runs[0]._1.native.is_some(): [false, true] else: [false]
+    let mut rows = [for native in &halves => judge_program(&program, &runs, 1, native=*native)]
+    if program.power == 0 || !rows.any(fn(row): row.status == "fail"):
+        return rows
+    # A table's one step does not come again (`verdicts!`).
+    # cost: one more run for each half that failed, as long as there.
+    for (at, native) in halves.into_iter().enumerate():
+        if rows[at].status != "fail":
+            continue
+        n := (if native: 2 else: 4) * program.large
+        match measure_program!(hd, cache, &program, n, keep, native=native):
+            .Ok(value) =>
+                runs.push((n, value))
+                next := judge_program(&program, &runs, 2, native=native)
+                _ := runs.pop()
+                if next.status == "pass":
+                    rows[at] = next
+            .Err(_) => pass
+    rows
 
 # A row for each command of each shape. `found` holds every job of `jobs`.
 fn verdicts!(
@@ -485,7 +568,7 @@ fn verdicts!(
     let mut found = found
     let mut rows: List[Target] = []
     let mut again: List[Job] = []
-    # Those of `again`: the row of each, and its runs so far.
+    # Those of `again`: the row that failed, and its runs so far.
     let mut failures: List[(usize, List[Run])] = []
     for shape in shapes:
         for command in commands(shape):
@@ -508,24 +591,29 @@ fn verdicts!(
                     ),
                 )
                 continue
-            first := judge_runs(shape, command, &runs, 1)
-            if first.status == "fail" && shape.form == "repeat":
-                again.push(Job { shape: *shape, command, times: 16 })
-                failures.push((rows.len(), runs))
-            rows.push(first)
+            halves := if command == "build": [false, true] else: [false]
+            for native in halves:
+                first := judge_runs(shape, command, &runs, 1, native=native)
+                if first.status == "fail" && (native || shape.form == "repeat"):
+                    times := if !native: 16 else if shape.form == "repeat": 8 else: 2
+                    again.push(Job { shape: *shape, command, times, native })
+                    failures.push((rows.len(), runs.clone()))
+                rows.push(first)
     # A table that grows once between two sizes counts as much again in one
-    # step. The next size tells a step, which does not come again, from growth,
-    # which does.
-    # cost: one more run of a shape that failed.
+    # step. Another size tells a step, which does not come again, from growth,
+    # which does. That is the next size, of a native half half as long: what
+    # fails there costs the square of its size. A nest twice as deep is past the
+    # language's limit, so its size is the one between the two.
+    # cost: one more run for each row that failed.
     asked := again.map(fn(job): *job)
     let mut larger = measured!(root, hd, cache, again, width, keep)
     for (at, (row, held)) in failures.into_iter().enumerate():
         job := asked[at]
-        if (value := larger.remove(&label(&job.shape, job.command, 16))).is_some():
-            if (run := value.expect("the next size").ok()).is_some():
+        if (value := larger.remove(&label(&job.shape, job.command, job.times))).is_some():
+            if (run := value.expect("the other size").ok()).is_some():
                 let mut runs = held
-                runs.push(run.expect("its counters"))
-                next := judge_runs(&job.shape, job.command, &runs, 2)
+                runs.insert(if job.times == 2: 2 else: 3, run.expect("its counters"))
+                next := judge_runs(&job.shape, job.command, &runs, 2, native=job.native)
                 if next.status == "pass":
                     rows[row] = next
     rows
@@ -567,6 +655,23 @@ fn coverage!(root: Path, shapes: List[Shape]) -> Result[List[Target], ToolError]
         )
     .Ok(rows)
 
+# `"2/3"` as the second of three parts, (1, 3). Each part runs on a machine of
+# its own, and an empty text is the whole check.
+fn part_of(text: string) -> Result[(usize, usize), ToolError]:
+    if text == "":
+        return .Ok((0, 1))
+    if (halves := text.split_once("/")).is_some():
+        let (at, parts) = halves.expect("a slash")
+        match (at.parse::[usize](), parts.parse::[usize]()):
+            (.Ok(at), .Ok(parts)) if at > 0 && at <= parts => return .Ok((at - 1, parts))
+            _ => pass
+    .Err(.Host("HD_SCALE_PART is as `1/2`, not `$text`"))
+
+# Every item of `all` whose turn is part `at` of `parts`: what costs most is
+# spread, as neighbours are alike.
+fn part[T](all: List[T], at: usize, parts: usize) -> List[T]:
+    [for (i, item) in all.into_iter().enumerate() if i % parts == at => item]
+
 pub fn run!(
     root: Path,
     hd: &HdCommand,
@@ -578,6 +683,10 @@ pub fn run!(
         .map_err(fn(error): ToolError.Host("$error"))?
     let mut programs = checks()
     programs.extend(builds())
+    all := shapes.clone()
+    let (at, parts) = part_of(env("HD_SCALE_PART").unwrap_or(""))?
+    shapes = part(shapes, at, parts)
+    programs = part(programs, at, parts)
     if (names := env("HD_SCALE_SHAPES").filter(fn(value): !value.is_empty())).is_some():
         let mut wanted: Map[string, bool] = {}
         for name in names.expect("selection").split(","):
@@ -622,10 +731,13 @@ pub fn run!(
     ]
     plain := counted.clone()
     counted.push(("HD_WORK", .Some(string(warm.join("work.json")))))
+    let counts_qbe = false
     for (args, vars) in [
         (["check"], &counted),
-        (["build"], &counted),
-        (["build", "--release"], &counted),
+        (["build", "--engine", "node"], &counted),
+        (["build", "--release", "--engine", "node"], &counted),
+        (["run", "--engine", "native"], &counted),
+        (["build", "--release", "--engine", "native"], &counted),
         (["fmt", "--check"], &counted),
         (["fmt"], &plain),
     ]:
@@ -641,23 +753,49 @@ pub fn run!(
                     ),
                 ],
             )
+        blocks := report!(warm.join("work.json"))?.get(&"qbe_blocks").copied().unwrap_or(0.0)
+        counts_qbe = counts_qbe || blocks > 0.0
     found := measured!(root, hd, warm_cache, jobs(&shapes), width, keep)
     let mut rows = verdicts!(root, hd, warm_cache, &shapes, found, width, keep)
-    owned := box(hd.clone())
-    rows.extend(
-        map_join!(
-            programs,
-            width,
-            fn!(item: Program) -> Target $ FsRead + FsWrite + Process + Clock:
-                program!(&*owned, warm_cache, item, keep)
+    if !counts_qbe:
+        rows.push(
+            Target {
+                metric: "scale",
+                name: "QBE's own work",
+                value: "-",
+                target: "counted",
+                status: "n/a",
+                note: .Some("only an `hd` for Linux with the feature `count-qbe` counts it"),
+            },
         )
+    owned := box(hd.clone())
+    judged := map_join!(
+        programs,
+        width,
+        fn!(item: Program) -> List[Target] $ FsRead + FsWrite + Process + Clock:
+            program!(&*owned, warm_cache, item, keep)
     )
-    # A run of chosen programs alone has no shape to cover a kind.
-    if !shapes.is_empty():
+    for of_one in judged:
+        rows.extend(of_one)
+    # The kinds are what all shapes cover together, which the first part tells. A
+    # run of chosen programs alone has no shape to cover a kind.
+    if parts > 1 && at == 0:
+        shapes = all
+    if at == 0 && !shapes.is_empty():
         rows.extend(coverage!(root, shapes)?)
     .Ok(rows)
 
 tests:
+    it("the parts hold every item once"):
+        items := fn() -> List[usize]: [0, 1, 2, 3, 4]
+        assert_equal(part_of("").expect("the whole"), (0, 1))
+        assert_equal(part_of("2/2").expect("a part"), (1, 2))
+        assert(
+            [for text in ["0/2", "3/2", "1", "a/b"] => part_of(text).is_err()].all(fn(bad): *bad)
+        )
+        assert_equal(part(items(), 0, 1), items())
+        assert_equal([part(items(), 0, 2), part(items(), 1, 2)], [[0, 2, 4], [1, 3]])
+
     it("a stage's fuel may hold one walk of its freed blocks more"):
         let zero: Map[string, f64] = { "stage_fuel": 128000000.0 }
         judged := fn(small: f64, large: f64):

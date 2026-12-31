@@ -57,6 +57,12 @@ counters! {
     StageFuel = "stage_fuel",
     StageParses = "stage_parses",
     StageInterfaces = "stage_interfaces",
+    // A build for hd's own engine: the instructions of the stage that makes
+    // QBE's input, then the blocks that QBE's code runs and the bytes that it
+    // fills, copies and compares.
+    NativeFuel = "native_fuel",
+    QbeBlocks = "qbe_blocks",
+    QbeBytes = "qbe_bytes",
 }
 
 static ON: AtomicBool = AtomicBool::new(false);

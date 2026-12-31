@@ -179,6 +179,85 @@ ${each(n, fn(i): "    s$i := \"a$i\".trim()\n")}    total := ${joined(n, " + ", 
     println(total)
 """
 
+# `n` numbers that are all live at once, the first the last to be read: more
+# than any processor has registers for.
+fn live_numbers(n: usize) -> string:
+    """fn run(a: i32) -> i32:
+    v0 := a
+${each(n - 1, fn(i): "    v${i + 1} := v$i % 1000 * 3 + $i\n")}    let total = +0
+${back(n, fn(i): "    total = total % 1000 + v$i\n")}    total
+
+pub fn main() -> void \$ Console:
+    println(run(1))
+"""
+
+# `n` ways out of one function.
+fn early_returns(n: usize) -> string:
+    """fn run(a: i32, b: i32) -> i32:
+    let t = a
+${each(n, fn(i): "    t = t % 1000 + $i\n    if t == b:\n        return t * $i\n")}    t
+
+pub fn main() -> void \$ Console:
+    println(run(1, -1))
+"""
+
+# A match whose `n` arms each do work of their own, so that each has a block
+# that a table of `n` addresses leads to.
+fn table_of_blocks(n: usize) -> string:
+    """fn run(a: i32) -> i32:
+    let t = a
+    match a:
+${each(n, fn(i): "        $i => t = t * ${i % 7 + 2} + $i\n")}        _ => t = 0
+    t
+
+pub fn main() -> void \$ Console:
+    println(run(1) + run(${n - 1}) + run($n))
+"""
+
+# `n` calls of a function that no optimizer can put in their place, as it calls
+# itself, with an argument for each register that holds one and more, and what
+# they answer live until the end.
+fn calls_in_a_row(n: usize) -> string:
+    names := ["a", "b", "c", "d", "e", "f", "g", "h", "i"]
+    """fn step(${joined(9, ", ", fn(k): "${names[k]}: i32")}) -> i32:
+    if a > 1000: step(a / 2, c, d, e, f, g, h, i, b) else: a + b - c + d - e + f - g + h - i
+
+fn run(x: i32) -> i32:
+    r0 := x
+${each(n - 1, fn(i): "    r${i + 1} := step(r$i, $i, x, 1, r$i, 2, x, 3, $i)\n")}    let total = +0
+${each(n, fn(i): "    total = total % 1000 + r$i\n")}    total
+
+pub fn main() -> void \$ Console:
+    println(run(1))
+"""
+
+# `n` locals that a function writes through a reference, so that each has a
+# place in the frame, and is read again after all of them are written.
+fn cells(n: usize) -> string:
+    """fn bump(cell: &mut i32, by: i32) -> void:
+    if by > 1000:
+        bump(cell, by / 2)
+    *cell += by
+
+fn run(x: i32) -> i32:
+${each(n, fn(i): "    let mut c$i = x + $i\n")}${each(n, fn(i): "    bump(&mut c$i, $i)\n")}    let total = +0
+${each(n, fn(i): "    total = total % 1000 + c$i\n")}    total
+
+pub fn main() -> void \$ Console:
+    println(run(1))
+"""
+
+# Loops inside each other, `n` deep, each with a number of its own that the
+# loops inside it change. Each runs once.
+fn loops_in_loops(n: usize) -> string:
+    """fn run(x: i32) -> i32:
+    let total = x
+${each(n, fn(i): "${pad(i + 1)}let v$i = total + $i\n${pad(i + 1)}while v$i % 2 == total % 2 || total < v$i:\n${pad(i + 2)}total += v$i % 5 + 1\n")}${back(n, fn(i): "${pad(i + 2)}v$i = v$i % 7 - 100\n${pad(i + 2)}break\n")}    total
+
+pub fn main() -> void \$ Console:
+    println(run(1))
+"""
+
 # #2684, `n` temporaries, each with one part moved from and the rest dropped.
 fn partial_drops(n: usize) -> string:
     """struct P:
@@ -766,10 +845,7 @@ pub fn builds() -> List[Program]:
         build("copied-inputs-of-a-function-value", 7, 28, fn(n): function_inputs(n, 20)),
         build("copies-of-inputs", 5, 20, fn(n): function_inputs(31, n)),
         build("waits-with-results", 64, 256, waits_with_results),
-        Program {
-            ...printed("waits-in-a-row", 250, 1000, fn(n): waits(n, false, 0), line),
-            engine: "native",
-        },
+        printed("waits-in-a-row", 250, 1000, fn(n): waits(n, false, 0), line),
         build("waits-that-stay-live", 100, 400, fn(n): waits(n, true, 0)),
         build("waits-under-two-loops", 250, 1000, fn(n): waits(n, true, 2)),
         build("waits-under-twenty-loops", 250, 1000, fn(n): waits(n, true, 20)),
@@ -781,6 +857,14 @@ pub fn builds() -> List[Program]:
         build("else-if-past-live-values", 500, 2000, else_if_reads),
         build("live-strings", 2500, 10000, live_strings),
         build("partial-drops", 400, 1600, partial_drops),
+        # What is hard for a backend: registers, blocks, tables, calls, frames
+        # and loops.
+        build("live-numbers", 500, 2000, live_numbers),
+        build("early-returns", 500, 2000, early_returns),
+        build("table-of-blocks", 500, 2000, table_of_blocks),
+        build("calls-in-a-row", 500, 2000, calls_in_a_row),
+        build("cells", 500, 2000, cells),
+        build("loops-in-loops", 8, 32, loops_in_loops),
         printed(
             "if-values",
             250,

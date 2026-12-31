@@ -66,7 +66,9 @@ fn body(
     reuse: bool,
 ) -> Result<Attempt, String> {
     state.begin_body(row, ordinal);
-    let result = runner.run_body(state.clone(), reuse);
+    // What a test does is no work of `hd`'s, as what a program does: each test
+    // makes an instance of the whole program.
+    let result = hd_base::work::uncounted(|| runner.run_body(state.clone(), reuse));
     let draws = state.lock().body.clone();
     state.cleanup_body();
     Ok(Attempt {

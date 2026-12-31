@@ -427,7 +427,13 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   `crates/hd_native`.
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
   runs them on `hd_engine`. So does every other stage, such as the formatter: it is
-  small, and its command compiles it once.
+  small, and its command compiles it once. In a build with the feature
+  `count-qbe`, on Linux, the report also has the work of machine code for a
+  program: the instructions of the stage `qbe` (`native_fuel`), then the basic
+  blocks that QBE's own code runs (`qbe_blocks`) and the bytes that it fills
+  and copies (`qbe_bytes`). A second copy of QBE counts them, which the C
+  compiler instruments (`hd_engine/src/compile/count.c`), and takes about twice
+  the time. A shipped `hd` has one copy of QBE and no such count.
 
 So the first check of a small program by a new `hd` has no module to compile.
 

@@ -1095,12 +1095,20 @@ jobs:
   # The compiler's work as programs grow. Not in Checks, whose self-host tests
   # hold most of a runner's memory and cores: there it could only begin once
   # they ended.
+  # Three machines, each with every third shape: a build is counted for Node and
+  # for native, 548 rows, 356 s of 4 cores in all, the longest part 145 s
+  # (2026-12-31). Much of that is QBE's quadratic work on the shapes that fail
+  # (#3384), so two parts should do once it is linear.
   scale:
-    name: Checks (scale)
+    name: Checks (scale ${{ matrix.part }})
     needs: [dedupe, build, lint]
     if: contains(fromJSON(needs.dedupe.outputs.todo), 'checks')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/3', '2/3', '3/3']
     env:
       HD: hd
     steps:
@@ -1140,17 +1148,19 @@ jobs:
           # The `hd` comes from the test build, whose `--all-features` turns on
           # `dist`, and a dist `hd` runs programs on `native`. The scale check
           # measures the compiler's work, so it selects the Node engine: an
-          # engine in the same process counts its own work too.
+          # engine in the same process counts its own work too. The check itself
+          # asks for `native` where it counts that half.
           - name: Scale check
             if: ${{ !cancelled() }}
             env:
               HD_ENGINE: node
+              HD_SCALE_PART: ${{ matrix.part }}
             run: pnpm run metrics -- --hd target/tools/hd --only scale
 
           # Its self-test: the same `hd` with its planted quadratic loop turned
           # on. The check must fail, naming the counter that grew.
           - name: A planted quadratic loop fails the scale check
-            if: ${{ !cancelled() }}
+            if: ${{ !cancelled() && matrix.part == '1/3' }}
             shell: bash
             env:
               HD_ENGINE: node
@@ -1161,6 +1171,22 @@ jobs:
               cat planted.log
               test "$status" -eq 1
               grep -q "FAIL scale: fn-items check: .*hashes" planted.log
+
+          # The same with the loop beside QBE's C code, which the native half
+          # alone meets: it fails that row, and no row of the Node half.
+          - name: A planted quadratic loop fails the native scale check
+            if: ${{ !cancelled() && matrix.part == '2/3' }}
+            shell: bash
+            env:
+              HD_ENGINE: node
+            run: |
+              set -uo pipefail
+              status=0
+              HD_PLANT_QUADRATIC=native HD_SCALE_SHAPES=fn-items nice -n 19 pnpm run metrics -- --hd target/tools/hd --only scale > planted.log 2>&1 || status=$?
+              cat planted.log
+              test "$status" -eq 1
+              grep -q "FAIL scale: fn-items build (native): .*qbe_blocks" planted.log
+              grep -q "PASS scale: fn-items build: " planted.log
 
   # The web compiler and the site, beside Checks: in one job they made it the
   # last to end by 17 minutes (run 51882040404: 31 minutes, the next 14).

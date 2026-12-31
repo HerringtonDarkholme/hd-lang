@@ -18,6 +18,8 @@ test = false
 # What `tests/unit` reaches inside the engine and its test hooks; the
 # dev-dependency on itself below turns it on.
 testing = []
+# `hd_engine/count-qbe`.
+count-qbe = ["hd_engine/count-qbe"]
 
 [dependencies]
 tempfile = "=3.27.0"

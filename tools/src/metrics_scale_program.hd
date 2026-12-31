@@ -27,6 +27,35 @@ pub enum How:
     Release
     Test
 
+impl How:
+    ## The arguments of `hd` that are measured.
+    pub fn args(&self) -> List[string]:
+        match self:
+            .Check => ["check"]
+            .Lint => ["lint"]
+            .Build => ["build", "--engine", "node"]
+            .Release => ["build", "--release", "--engine", "node"]
+            .Test => ["test", "--engine", "node"]
+
+    ## Those that make machine code of the same program, which hd's own engine
+    ## runs. A debug build writes a module that has none: `hd run` makes it.
+    pub fn native_args(&self) -> List[string]?:
+        match self:
+            .Check => .None
+            .Lint => .None
+            .Build => .Some(["run", "--engine", "native"])
+            .Release => .Some(["build", "--release", "--engine", "native"])
+            .Test => .Some(["test", "--engine", "native"])
+
+    ## The command, in a row's name.
+    pub fn name(&self) -> string:
+        match self:
+            .Check => "check"
+            .Lint => "lint"
+            .Build => "build"
+            .Release => "build --release"
+            .Test => "test"
+
 ## The files of a package, by path.
 pub type Files = Map[string, string]
 
@@ -41,10 +70,9 @@ pub struct Program:
     ## The power of the size that the cost may grow with; 0 is a cost that
     ## stays, compared whole.
     pub power: usize = 1
-    ## What the built program prints at a size; `.None` does not run it.
+    ## What the built program prints at a size, on Node and on hd's own engine;
+    ## with `.None` nobody looks.
     pub prints: *(fn(usize) -> string)? = .None
-    ## The engine that runs it.
-    pub engine: string = "node"
 
 ## A program of one file.
 pub fn main_file(

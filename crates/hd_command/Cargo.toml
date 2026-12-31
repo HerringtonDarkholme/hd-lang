@@ -28,6 +28,9 @@ dist = ["native", "hd_stages_native/dist"]
 # package's source lines, run only with `HD_WORK` and `HD_PLANT_QUADRATIC` set, which the check
 # must flag (`src/work.rs`). Never in a shipped build.
 plant-quadratic = []
+# `HD_WORK` counts what QBE does too (`hd_engine/count-qbe`), on Linux. Never in
+# a shipped build.
+count-qbe = ["hd_host?/count-qbe"]
 
 [dependencies]
 hd_base = { workspace = true }
