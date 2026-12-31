@@ -42,8 +42,13 @@ pub trait Suite:
 ## The files below `folder`, by their paths: the names of a folder in byte
 ## order, and what is in a folder where its name is.
 ##
-## Cost: one question per folder, and a sort of its names.
-pub fn below!(folder: string) -> Result[List[string], string] $ Suite:
+## `enters` says of a folder below whether to look into it.
+##
+## Cost: one question per folder that it enters, and a sort of its names.
+pub fn below!(
+    folder: string,
+    enters: fn(string) -> bool = fn(_folder): true
+) -> Result[List[string], string] $ Suite:
     let mut files: List[string] = []
     let mut rest = [(folder, true)]
     while (next := rest.pop()).is_some():
@@ -51,6 +56,8 @@ pub fn below!(folder: string) -> Result[List[string], string] $ Suite:
             break
         if !is_folder:
             files.push(path)
+            continue
+        if path != folder && !enters(path):
             continue
         let mut names = $.use(Suite).list!(path)?.unwrap_or([])
         names.sort_by_key(fn(n): n._0)

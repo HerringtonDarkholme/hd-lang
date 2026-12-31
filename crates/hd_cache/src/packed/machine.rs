@@ -8,11 +8,10 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::{Waiting, read_locked};
+use crate::{EntryKind, LockFile};
 use hd_base::HashMap;
 use hd_base::wire::{Reader, Writer};
-use hd_cache::{EntryKind, LockFile};
-
-use super::{Waiting, read_locked};
 
 /// A file's writes are put together up to so many bytes.
 const BUFFER: usize = 256 << 10;

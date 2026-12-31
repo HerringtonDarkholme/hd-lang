@@ -11,7 +11,6 @@ mod asked;
 mod check_cmd;
 mod disk;
 mod engine;
-mod kept;
 mod launcher;
 #[cfg(all(test, feature = "native"))]
 mod lsp_job_tests;
@@ -53,6 +52,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use hd_cache::packed;
 use hd_driver::{BuildProfile, Clock, EngineTarget, Executor, Goal, Host, OptLevel, Output};
 
 /// `cli.exit.hd-failure`: `hd` itself failed, or rejected its command line.
@@ -111,7 +111,7 @@ static PUBLISHING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
 
 /// The stores of builds whose entries wait for the report to be printed
 /// ([`publish_last`]).
-static LAST: std::sync::Mutex<Vec<kept::Store>> = std::sync::Mutex::new(Vec::new());
+static LAST: std::sync::Mutex<Vec<packed::Store>> = std::sync::Mutex::new(Vec::new());
 
 pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -143,7 +143,7 @@ pub(crate) fn with_host<T>(
 /// Diagnostics printed before the build returned, so no entry reaches
 /// the store before them; a killed run loses only entries not yet
 /// published. Where no thread starts, the store publishes here.
-fn publish_behind(store: kept::Store) {
+fn publish_behind(store: packed::Store) {
     if let Ok(thread) = std::thread::Builder::new()
         .name("publish".to_owned())
         // cost: one thread per build that runs a program; it writes the
@@ -157,7 +157,7 @@ fn publish_behind(store: kept::Store) {
 /// Publishes `store`'s waiting entries when the program `hd` has printed the
 /// report of the build that made them: beside the user's program, before the
 /// next build, or at the command's end.
-fn publish_last(store: kept::Store) {
+fn publish_last(store: packed::Store) {
     lock(&LAST).push(store);
 }
 
@@ -165,7 +165,7 @@ fn publish_last(store: kept::Store) {
 /// [`publish_last`]: each reads what those before it made, before it is
 /// published. A command opens the cache once, unless what it made reached the
 /// disk beside the user's program ([`publish_beside`]).
-fn last_store() -> kept::Store {
+fn last_store() -> packed::Store {
     let last = lock(&LAST).pop();
     last.unwrap_or_else(|| {
         // What a job before made, this one reads from the disk.
@@ -289,13 +289,13 @@ fn cache_cap() -> String {
 /// counted (`hd_base::work::uncounted`): the run record's name hashes the
 /// working directory and the executable's path, whose reading allocates
 /// by the place, and two copies of one cache must count the same work.
-pub(crate) fn disk_store() -> kept::Store {
+pub(crate) fn disk_store() -> packed::Store {
     hd_base::work::uncounted(|| {
         // A path that is no text names no compiler: its builds' entries stay
         // until the cap takes them.
         let program = std::env::current_exe().ok();
         let program = program.as_deref().and_then(Path::to_str);
-        kept::Store::new(kept::Settings {
+        packed::Store::new(packed::Settings {
             root: cache_dir(),
             cap: cache_cap(),
             record: Some(run_record_name()),
@@ -344,7 +344,7 @@ pub(crate) fn native_code() -> hd_cache::LooseStore {
         .on_written(|root| {
             // A stage that does not start collects nothing, as the store that
             // it is of keeps nothing.
-            if kept::is_due(root, &cache_cap(), selfhost::start_cache) == Ok(true) {
+            if packed::is_due(root, &cache_cap(), selfhost::start_cache) == Ok(true) {
                 spawn_collection(root);
             }
         })

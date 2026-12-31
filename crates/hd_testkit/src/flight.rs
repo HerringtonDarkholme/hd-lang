@@ -107,6 +107,11 @@ impl<S: CacheStore> SingleFlight<S> {
         }
     }
 
+    /// The store below.
+    pub fn inner(&self) -> &S {
+        &self.inner
+    }
+
     fn lock(&self) -> MutexGuard<'_, Flights> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -209,6 +214,9 @@ impl<S: CacheStore> CacheStore for FlightRun<'_, S> {
     }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
         self.store.inner.touch(kind, key);
+    }
+    fn runs(&self, toolchains: &[Hash128]) {
+        self.store.inner.runs(toolchains);
     }
 }
 

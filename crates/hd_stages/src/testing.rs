@@ -32,15 +32,18 @@ pub struct Embedded {
     pub front: Hash128,
     pub opt: Hash128,
     pub code: Hash128,
+    /// What tells the engine that `runner` has from another: for `hd_engine` a
+    /// hash of its sources.
+    pub engine: Hash128,
 }
 
 impl Embedded {
-    /// The stages on `runner`. A key is its module's on every engine, since
-    /// the results are the same.
+    /// The stages on `runner`, whose engine is `engine`. A stage's key is its
+    /// module's on every engine, since the results are the same.
     ///
     /// cost: one manifest lookup per stage.
     #[must_use]
-    pub fn on(runner: Arc<dyn StageRunner>) -> Embedded {
+    pub fn on(runner: Arc<dyn StageRunner>, engine: Result<Hash128, String>) -> Embedded {
         let dir = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
         let hash = |p: Program| dir.hash(p).unwrap_or_else(|why| panic!("{why}"));
         Embedded {
@@ -49,6 +52,7 @@ impl Embedded {
             front: hash(Program::Front),
             opt: hash(Program::Opt),
             code: hash(Program::Code),
+            engine: engine.unwrap_or_else(|why| panic!("{why}")),
         }
     }
 }
@@ -87,7 +91,7 @@ fn start(programs: &[Program]) -> Result<NodeStages, String> {
 }
 
 /// The stages that every build of the driver runs, on Node, including the
-/// `driver` stage.
+/// `driver` stage, and the one that keeps the compile cache.
 ///
 /// # Panics
 /// The stage's file cannot be read or written.
@@ -95,10 +99,25 @@ fn start(programs: &[Program]) -> Result<NodeStages, String> {
 pub fn embedded() -> &'static Embedded {
     static STAGES: OnceLock<Embedded> = OnceLock::new();
     STAGES.get_or_init(|| {
-        let runner = start(&[Program::Driver, Program::Front, Program::Opt, Program::Code])
-            .unwrap_or_else(|why| panic!("{why}"));
-        Embedded::on(Arc::new(runner))
+        let runner = start(&[
+            Program::Driver,
+            Program::Front,
+            Program::Opt,
+            Program::Code,
+            Program::Cache,
+        ])
+        .unwrap_or_else(|why| panic!("{why}"));
+        Embedded::on(Arc::new(runner), Ok(hd_base::hash128(b"node")))
     })
+}
+
+/// The stage that keeps the compile cache, for `hd_cache`'s own tests.
+///
+/// # Errors
+/// The stage failed to start.
+pub fn cache() -> Result<crate::Answering, String> {
+    static STAGE: Runner = Runner(Program::Cache, OnceLock::new());
+    STAGE.tool().map(crate::answering)
 }
 
 /// The generators of the host bindings, on a Node process of their own.
