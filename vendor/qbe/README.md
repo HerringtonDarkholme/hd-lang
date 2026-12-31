@@ -7,7 +7,7 @@ From pion are the passes on SSA form (`cfg.c`, `copy.c`, `fold.c`, `gcm.c`, `gvn
 hd's are:
 
 - The library (`qbe.h`, `lib.c`), which several threads use at once: `obj.c`, `amd64/enc.c` and `arm64/enc.c` write machine code without an assembler, `elf.c` puts it into a file for `qbe -c`, and `words.c` reads the IL as 32-bit words. `make threads && tools/threads 4 FILE` measures it, with a file that `qbe -w` wrote. A pass takes its memory from `alloc()` and keeps its state in `THREAD` variables.
-- `color.c`, which chooses registers for a whole function before `rega.c` assigns them, after [regalloc2](https://github.com/bytecodealliance/regalloc2)'s bundles, and `split.c`, which keeps a loop variable and its next value in one register, after LLVM's loop strength reduction, and moves the stores of spilled values out of paths that do not need them.
+- `color.c`, which chooses registers for a whole function before `rega.c` assigns them, after [regalloc2](https://github.com/bytecodealliance/regalloc2)'s bundles, and gives a slot to a value that finds no register for all of a loop which only passes it by (`park`), after LLVM's region splitting, and `split.c`, which keeps a loop variable and its next value in one register, after LLVM's loop strength reduction, and moves the stores of spilled values out of paths that do not need them.
 - `hd.c`, and the operations that QBE does not have: vectors, atomics, several results and traps.
 - Sums and small products on x86-64 (`amd64/isel.c`): one `lea` instead of a multiplication and an addition.
 - One spill slot for the values that copies between slots join (`postopt.c`), so that a loop does not copy a value from slot to slot.

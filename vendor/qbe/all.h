@@ -449,8 +449,18 @@ struct Seg {
 	int aff;
 	float heat, cost;
 	bits free;
+	int at;      /* the first instruction to read it, or -1 */
+	char def;    /* its value is computed in the block */
 	char soft;   /* the last point only keeps it apart from a result */
 };
+
+/* an instruction to put into a block; see insertall() */
+typedef struct {
+	uint blk;     /* id */
+	int at;       /* before this instruction */
+	uint n;       /* in this order */
+	Ins i;
+} Add;
 
 struct Tmp {
 	/* what filluse() writes comes first, in one cache line */
@@ -1173,6 +1183,8 @@ void layout_cold_blocks(Fn *);
 void replicatedispatch(Fn *);
 int fuse_rotate(Fn *);
 void phisplit(Fn *);
+void putins(Add **, uint *, Blk *, int, Ins);
+void insertall(Fn *, Add *, uint, Blk **, uint);
 void fillfreq(Fn *);
 void placestores(Fn *);
 

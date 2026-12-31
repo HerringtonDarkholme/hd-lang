@@ -255,12 +255,6 @@ typedef struct {
 	int next;
 } Pred;
 
-typedef struct {
-	uint blk;     /* id */
-	int at;       /* before this instruction */
-	uint n;       /* in this order */
-	Ins i;
-} Add;
 
 /* which of the edges out of its block does a phi read over? */
 static uint
@@ -332,16 +326,16 @@ newedge(Blk *b, Blk *s)
 	return e;
 }
 
-static void
-insert(Add **add, uint *nadd, Blk *b, int at, Ins i)
+void
+putins(Add **add, uint *nadd, Blk *b, int at, Ins i)
 {
 	vgrow(add, ++*nadd);
 	(*add)[*nadd-1] = (Add){b->id, at, *nadd, i};
 }
 
 /* blocks from nold on are in nblk */
-static void
-insertall(Add *add, uint nadd, Blk **nblk, uint nold)
+void
+insertall(Fn *fn, Add *add, uint nadd, Blk **nblk, uint nold)
 {
 	Blk *b;
 	Ins *ni;
@@ -494,7 +488,7 @@ loopsplit(Fn *fn_)
 				continue; /* two phis read a */
 			seen[b->id] = v - var + 1;
 			if (v->move)
-				insert(&add, &nadd, b, b->nins, address(i->cls,
+				putins(&add, &nadd, b, b->nins, address(i->cls,
 					TMP(v->a), TMP(v->p), c));
 			for (e=0; e<2; e++) {
 				s = e ? b->s2 : b->s1;
@@ -513,7 +507,7 @@ loopsplit(Fn *fn_)
 					}
 					s = edge[2*b->id+e];
 				}
-				insert(&add, &nadd, s, 0, address(i->cls,
+				putins(&add, &nadd, s, 0, address(i->cls,
 					TMP(v->p), TMP(v->a), -c));
 			}
 		}
@@ -543,7 +537,7 @@ loopsplit(Fn *fn_)
 				if (v->rb != b || req(v->r, R)) {
 					v->rb = b;
 					v->r = newtmp("ph", v->cls, fn);
-					insert(&add, &nadd, b, k, address(
+					putins(&add, &nadd, b, k, address(
 						v->cls, v->r, TMP(v->p), v->c));
 					/* which may have moved fn->mem, where
 					 * rs points for an address */
@@ -554,7 +548,7 @@ loopsplit(Fn *fn_)
 			}
 		}
 
-	insertall(add, nadd, nblk, nold);
+	insertall(fn, add, nadd, nblk, nold);
 	for (n=0; nnew && n<2*(int)nold; n++) {
 		if (!edge[n])
 			continue;
@@ -961,14 +955,14 @@ placestores(Fn *fn_)
 			if (x->here && (int)x->pre > n) {
 				b = num[x->pre];
 				n = last[b->id];
-				insert(&add, &nadd, b, 0, *i);
+				putins(&add, &nadd, b, 0, *i);
 				if (x->end)
 					addlivein(b, t);
 			}
 		*i = (Ins){.op = Onop};
 	}
 	if (nadd)
-		insertall(add, nadd, 0, fn->nblk);
+		insertall(fn, add, nadd, 0, fn->nblk);
 	if (debug['S']) {
 		fprintf(stderr, "\n> After placing stores:\n");
 		printfn(fn, stderr);

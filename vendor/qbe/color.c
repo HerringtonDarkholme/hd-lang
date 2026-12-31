@@ -29,6 +29,7 @@ typedef struct Aff Aff;
 enum {
 	ChunkIns = 31,
 	NoReg = -1,
+	MemMoves = 2,  /* the moves that a load or a store counts for */
 };
 
 struct Web {
@@ -45,6 +46,9 @@ struct Web {
 	char k;      /* register class */
 	uchar soft;  /* any segment in this web has .soft */
 	uchar bsoft; /* any web in this bundle has .soft */
+	uchar apart; /* found no register for all its ranges */
+	float move;  /* what its changes of register cost */
+	float park;  /* what a slot in place of the registers costs */
 };
 
 struct Aff {
@@ -87,6 +91,7 @@ typedef struct {
 	float demand[Tmp0]; /* moves that each register could save */
 	float bw;      /* loop weight of the block being read */
 	bits used;     /* callee-saved registers chosen so far */
+	int apart;     /* some web is .apart */
 } Color;
 
 static inline int
@@ -101,7 +106,7 @@ newseg(Color *cs, int t, int hi)
 	uint n = cs->nseg;
 
 	vgrow(&cs->seg, n+1);
-	cs->seg[n] = (Seg){.t = t, .lo = hi, .hi = hi, .reg = NoReg, .web = n, .aff = -1};
+	cs->seg[n] = (Seg){.t = t, .lo = hi, .hi = hi, .reg = NoReg, .web = n, .aff = -1, .at = -1};
 	cs->open[t] = n;
 	cs->nseg = n + 1;
 	return (int)n;
@@ -146,6 +151,7 @@ use(Color *cs, Ref r, int p, int *hi)
 		s = newseg(cs, r.val, p);
 	cs->seg[s].heat = cs->bw;
 	cs->seg[s].cost += cs->bw;
+	cs->seg[s].at = p;
 	return s;
 }
 
@@ -169,6 +175,7 @@ def(Color *cs, int t, int p)
 	if (s == -1)
 		s = newseg(cs, t, p);
 	cs->seg[s].lo = p;
+	cs->seg[s].def = 1;
 	cs->seg[s].heat = cs->bw;
 	cs->seg[s].cost += cs->bw;
 	cs->open[t] = -1;
@@ -574,6 +581,8 @@ colorweb(Color *cs, int w, bits cls)
 	 * then go on with what is left; each round takes a register away.
 	 * Each round only occupies the removed register r, so seg[s].free
 	 * computed on round 0 stays exact when intersected with cls. */
+	cs->web[w].apart = 1;
+	cs->apart = 1;
 	first = 1;
 	do {
 		memset(cov, 0, sizeof cov);
@@ -583,7 +592,8 @@ colorweb(Color *cs, int w, bits cls)
 				bits sf = first ? segfree(cs, &seg[s], cls, 0) : (seg[s].free & cls);
 				seg[s].free = sf;
 				if (sf) {
-					float lp = (float)rpo[seg[s].blk]->loop;
+					/* more than none where no run goes */
+					float lp = rpo[seg[s].blk]->freq + 1e-9f;
 					for (a=sf; a; a&=a-1)
 						cov[bs_firstbit(a)] += lp;
 					left = 1;
@@ -640,6 +650,152 @@ colorbundle(Color *cs, int b)
 			colorweb(cs, w, cls);
 }
 
+/* what the edge from b to s costs the webs that found no register */
+static void
+edgecost(Color *cs, Blk *b, Blk *s)
+{
+	int *out = cs->open;
+	Seg *seg = cs->seg;
+	Web *web;
+	float f;
+	Phi *p;
+	int n, x, y;
+	uint a;
+
+	f = b->freq < s->freq ? b->freq : s->freq;
+	for (n=0; n<s->nlivein_t; n++) {
+		x = s->inseg[n];
+		y = out[s->livein_t[n]];
+		if (x != -1 && y != -1 && seg[x].reg != seg[y].reg)
+			cs->web[seg[x].web].move += f;
+	}
+	for (p=s->phi; p; p=p->link)
+		for (a=0; a<p->narg; a++)
+			if (p->blk[a] == b && rtype(p->arg[a]) == RTmp
+			&& (y = out[p->arg[a].val]) != -1) {
+				web = &cs->web[seg[y].web];
+				web->park += MemMoves * f;
+			}
+}
+
+static inline int
+parks(const Color *cs, int s)
+{
+	const Web *w;
+
+	if (s == -1)
+		return 0;
+	w = &cs->web[cs->seg[s].web];
+	return w->apart && w->move > w->park;
+}
+
+/* Gives a slot to each web that found no register for all its ranges and
+ * whose moves from one register to the next cost more than to store it once
+ * and load it where a block reads it. It is mostly a value that a hot loop
+ * only passes by, for a path that seldom runs or for what comes later.
+ * (LLVM's greedy allocator splits such a range around the loop.)
+ * Is linear, apart from sorting the new instructions. */
+static int
+park(Color *cs)
+{
+	static const int units[] = {1, 2, 1, 2, 4};
+	Fn *fn = cs->fn;
+	Seg *s;
+	Blk *b;
+	Phi *p;
+	Ins i;
+	Tmp *t;
+	Add *add;
+	uint n, a, x, nadd;
+	int k, m, cls;
+
+	for (x=0; x<cs->nseg; x++) {
+		s = &cs->seg[x];
+		if (s->def || s->at != -1)
+			cs->web[s->web].park += MemMoves * fn->rpo[s->blk]->freq;
+	}
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (k=0; k<b->nliveout_t; k++)
+			cs->open[b->liveout_t[k]] = (int)b->seg0 + k;
+		if (b->s1)
+			edgecost(cs, b, b->s1);
+		if (b->s2 && b->s2 != b->s1)
+			edgecost(cs, b, b->s2);
+		for (x=0; x<b->njtbl; x++)
+			if (firstto(b, x))
+				edgecost(cs, b, b->jtbl[x]);
+		for (k=0; k<b->nliveout_t; k++)
+			cs->open[b->liveout_t[k]] = -1;
+	}
+	add = vnew(0, sizeof add[0], PFn);
+	nadd = 0;
+	for (x=0; x<cs->nseg; x++) {
+		s = &cs->seg[x];
+		if (!parks(cs, x))
+			continue;
+		b = fn->rpo[s->blk];
+		t = &fn->tmp[s->t];
+		cls = t->cls;
+		if (t->slot == -1) {
+			fn->slot += -fn->slot & (units[cls] - 1);
+			t->slot = fn->slot;
+			fn->slot += units[cls];
+		}
+		if (s->def) {
+			k = s->lo == b->chunk * 64 ? 0
+				: ((s->lo >> 6) - b->chunk) * ChunkIns
+				+ (s->lo & 63) / 2 + 1;
+			/* a load from the slot itself stores nothing */
+			if (k && b->ins[k-1].op == Oload
+			&& req(b->ins[k-1].arg[0], SLOT(t->slot)))
+				continue;
+			while (k && k < (int)b->nins && regcpy(&b->ins[k-1])
+			&& regcpy(&b->ins[k]))
+				k++;
+			i = (Ins){.op = Ostorew + cls,
+				.arg = {TMP(s->t), SLOT(t->slot)}};
+			putins(&add, &nadd, b, k, i);
+		} else if (s->at != -1) {
+			k = ((s->at >> 6) - b->chunk) * ChunkIns + (s->at & 63) / 2;
+			if (k > (int)b->nins)
+				k = b->nins;
+			i = (Ins){.op = Oload, .cls = cls,
+				.to = TMP(s->t), .arg = {SLOT(t->slot)}};
+			putins(&add, &nadd, b, k, i);
+		}
+	}
+	if (!nadd)
+		return 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (k=0; k<b->nliveout_t; k++)
+			cs->open[b->liveout_t[k]] = (int)b->seg0 + k;
+		for (x=0; x<2+b->njtbl; x++) {
+			Blk *to = x == 0 ? b->s1 : x == 1 ? b->s2 : b->jtbl[x-2];
+			if (!to)
+				continue;
+			for (p=to->phi; p; p=p->link)
+				for (a=0; a<p->narg; a++)
+					if (p->blk[a] == b && rtype(p->arg[a]) == RTmp
+					&& parks(cs, cs->open[p->arg[a].val]))
+						p->arg[a] = SLOT(fn->tmp[p->arg[a].val].slot);
+		}
+		for (k=0; k<b->nliveout_t; k++)
+			cs->open[b->liveout_t[k]] = -1;
+		for (k=m=0; k<b->nliveout_t; k++)
+			if (!parks(cs, (int)b->seg0 + k))
+				b->liveout_t[m++] = b->liveout_t[k];
+		b->nliveout_t = m;
+		for (k=m=0; k<b->nlivein_t; k++)
+			if (!parks(cs, b->inseg[k]))
+				b->livein_t[m++] = b->livein_t[k];
+		b->nlivein_t = m;
+	}
+	insertall(fn, add, nadd, 0, fn->nblk);
+	return 1;
+}
+
 static inline int
 bkey_lt(BunKey a, BunKey b)
 {
@@ -665,9 +821,8 @@ pair_lt(Pair a, Pair b)
 DEF_INTROSORT(sort_bkeys, BunKey, bkey_lt)
 DEF_INTROSORT(sort_pairs, Pair, pair_lt)
 
-/* requires rpo, loops, spill() */
-void
-color(Fn *fn_)
+static int
+colorall(Fn *fn_, int again)
 {
 	Color cs;
 	Blk *b;
@@ -788,6 +943,12 @@ color(Fn *fn_)
 	for (a=0; a<nb; a++)
 		colorbundle(&cs, bkeys[a].id);
 	fn_->seg = cs.seg;
+	if (cs.apart && !again) {
+		for (a=0; a<fn_->ntmp; a++)
+			cs.open[a] = -1;
+		if (park(&cs))
+			return 1;
+	}
 
 	if (debug['R']) {
 		fprintf(stderr, "\n> Register wishes:\n");
@@ -802,4 +963,13 @@ color(Fn *fn_)
 					cs.seg[x].web, bfind(cs.web, cs.seg[x].web), cs.seg[x].reg);
 		}
 	}
+	return 0;
+}
+
+/* requires rpo, loops, freq, spill() */
+void
+color(Fn *fn)
+{
+	if (colorall(fn, 0))
+		colorall(fn, 1);
 }

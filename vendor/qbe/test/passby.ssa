@@ -1,0 +1,653 @@
+# Values that a loop only passes by, at each pressure around the number of
+# registers: those that find no register for the whole loop go to a slot
+# instead of changing register in each trip.
+
+export function l $by6(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	ret %f5
+}
+
+export function l $by7(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+	%a6 =l add %p, 48
+	%v6 =l loadl %a6
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	%e6 =l mul %f5, 31
+	%f6 =l xor %e6, %v6
+	ret %f6
+}
+
+export function l $by8(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+	%a6 =l add %p, 48
+	%v6 =l loadl %a6
+	%a7 =l add %p, 56
+	%v7 =l loadl %a7
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	%e6 =l mul %f5, 31
+	%f6 =l xor %e6, %v6
+	%e7 =l mul %f6, 31
+	%f7 =l xor %e7, %v7
+	ret %f7
+}
+
+export function l $by9(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+	%a6 =l add %p, 48
+	%v6 =l loadl %a6
+	%a7 =l add %p, 56
+	%v7 =l loadl %a7
+	%a8 =l add %p, 64
+	%v8 =l loadl %a8
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	%e6 =l mul %f5, 31
+	%f6 =l xor %e6, %v6
+	%e7 =l mul %f6, 31
+	%f7 =l xor %e7, %v7
+	%e8 =l mul %f7, 31
+	%f8 =l xor %e8, %v8
+	ret %f8
+}
+
+export function l $by10(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+	%a6 =l add %p, 48
+	%v6 =l loadl %a6
+	%a7 =l add %p, 56
+	%v7 =l loadl %a7
+	%a8 =l add %p, 64
+	%v8 =l loadl %a8
+	%a9 =l add %p, 72
+	%v9 =l loadl %a9
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	%e6 =l mul %f5, 31
+	%f6 =l xor %e6, %v6
+	%e7 =l mul %f6, 31
+	%f7 =l xor %e7, %v7
+	%e8 =l mul %f7, 31
+	%f8 =l xor %e8, %v8
+	%e9 =l mul %f8, 31
+	%f9 =l xor %e9, %v9
+	ret %f9
+}
+
+export function l $by11(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+	%a6 =l add %p, 48
+	%v6 =l loadl %a6
+	%a7 =l add %p, 56
+	%v7 =l loadl %a7
+	%a8 =l add %p, 64
+	%v8 =l loadl %a8
+	%a9 =l add %p, 72
+	%v9 =l loadl %a9
+	%a10 =l add %p, 80
+	%v10 =l loadl %a10
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	%e6 =l mul %f5, 31
+	%f6 =l xor %e6, %v6
+	%e7 =l mul %f6, 31
+	%f7 =l xor %e7, %v7
+	%e8 =l mul %f7, 31
+	%f8 =l xor %e8, %v8
+	%e9 =l mul %f8, 31
+	%f9 =l xor %e9, %v9
+	%e10 =l mul %f9, 31
+	%f10 =l xor %e10, %v10
+	ret %f10
+}
+
+export function l $by12(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+	%a6 =l add %p, 48
+	%v6 =l loadl %a6
+	%a7 =l add %p, 56
+	%v7 =l loadl %a7
+	%a8 =l add %p, 64
+	%v8 =l loadl %a8
+	%a9 =l add %p, 72
+	%v9 =l loadl %a9
+	%a10 =l add %p, 80
+	%v10 =l loadl %a10
+	%a11 =l add %p, 88
+	%v11 =l loadl %a11
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	%e6 =l mul %f5, 31
+	%f6 =l xor %e6, %v6
+	%e7 =l mul %f6, 31
+	%f7 =l xor %e7, %v7
+	%e8 =l mul %f7, 31
+	%f8 =l xor %e8, %v8
+	%e9 =l mul %f8, 31
+	%f9 =l xor %e9, %v9
+	%e10 =l mul %f9, 31
+	%f10 =l xor %e10, %v10
+	%e11 =l mul %f10, 31
+	%f11 =l xor %e11, %v11
+	ret %f11
+}
+
+export function l $by13(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+	%a6 =l add %p, 48
+	%v6 =l loadl %a6
+	%a7 =l add %p, 56
+	%v7 =l loadl %a7
+	%a8 =l add %p, 64
+	%v8 =l loadl %a8
+	%a9 =l add %p, 72
+	%v9 =l loadl %a9
+	%a10 =l add %p, 80
+	%v10 =l loadl %a10
+	%a11 =l add %p, 88
+	%v11 =l loadl %a11
+	%a12 =l add %p, 96
+	%v12 =l loadl %a12
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	%e6 =l mul %f5, 31
+	%f6 =l xor %e6, %v6
+	%e7 =l mul %f6, 31
+	%f7 =l xor %e7, %v7
+	%e8 =l mul %f7, 31
+	%f8 =l xor %e8, %v8
+	%e9 =l mul %f8, 31
+	%f9 =l xor %e9, %v9
+	%e10 =l mul %f9, 31
+	%f10 =l xor %e10, %v10
+	%e11 =l mul %f10, 31
+	%f11 =l xor %e11, %v11
+	%e12 =l mul %f11, 31
+	%f12 =l xor %e12, %v12
+	ret %f12
+}
+
+export function l $by14(l %p, l %m, w %c) {
+@start
+	%a0 =l add %p, 0
+	%v0 =l loadl %a0
+	%a1 =l add %p, 8
+	%v1 =l loadl %a1
+	%a2 =l add %p, 16
+	%v2 =l loadl %a2
+	%a3 =l add %p, 24
+	%v3 =l loadl %a3
+	%a4 =l add %p, 32
+	%v4 =l loadl %a4
+	%a5 =l add %p, 40
+	%v5 =l loadl %a5
+	%a6 =l add %p, 48
+	%v6 =l loadl %a6
+	%a7 =l add %p, 56
+	%v7 =l loadl %a7
+	%a8 =l add %p, 64
+	%v8 =l loadl %a8
+	%a9 =l add %p, 72
+	%v9 =l loadl %a9
+	%a10 =l add %p, 80
+	%v10 =l loadl %a10
+	%a11 =l add %p, 88
+	%v11 =l loadl %a11
+	%a12 =l add %p, 96
+	%v12 =l loadl %a12
+	%a13 =l add %p, 104
+	%v13 =l loadl %a13
+@loop
+	%i =l phi @start 0, @next %i1
+	%x =l phi @start 1, @next %x1
+	%s =l phi @start 0, @next %s1
+	%q =l udiv %x, %m
+	%r =l urem %x, %m
+	%t =l mul %q, 7
+	%h =l add %t, %r
+	%g =w and %i, 3
+	%x1 =l shl %h, %g
+	%k =w and %c, 1
+	jnz %k, @odd, @next
+@odd
+	%o =l add %x1, %v0
+	jmp @next
+@next
+	%w =l phi @loop %q, @odd %o
+	%s1 =l add %s, %w
+	%i1 =l add %i, 1
+	%d =w csltl %i1, 40
+	jnz %d, @loop, @end
+@end
+	%e0 =l mul %s1, 31
+	%f0 =l xor %e0, %v0
+	%e1 =l mul %f0, 31
+	%f1 =l xor %e1, %v1
+	%e2 =l mul %f1, 31
+	%f2 =l xor %e2, %v2
+	%e3 =l mul %f2, 31
+	%f3 =l xor %e3, %v3
+	%e4 =l mul %f3, 31
+	%f4 =l xor %e4, %v4
+	%e5 =l mul %f4, 31
+	%f5 =l xor %e5, %v5
+	%e6 =l mul %f5, 31
+	%f6 =l xor %e6, %v6
+	%e7 =l mul %f6, 31
+	%f7 =l xor %e7, %v7
+	%e8 =l mul %f7, 31
+	%f8 =l xor %e8, %v8
+	%e9 =l mul %f8, 31
+	%f9 =l xor %e9, %v9
+	%e10 =l mul %f9, 31
+	%f10 =l xor %e10, %v10
+	%e11 =l mul %f10, 31
+	%f11 =l xor %e11, %v11
+	%e12 =l mul %f11, 31
+	%f12 =l xor %e12, %v12
+	%e13 =l mul %f12, 31
+	%f13 =l xor %e13, %v13
+	ret %f13
+}
+
+# >>> driver
+# #include <stdio.h>
+# #include <stdint.h>
+# extern uint64_t by6(uint64_t *, uint64_t, int);
+# extern uint64_t by7(uint64_t *, uint64_t, int);
+# extern uint64_t by8(uint64_t *, uint64_t, int);
+# extern uint64_t by9(uint64_t *, uint64_t, int);
+# extern uint64_t by10(uint64_t *, uint64_t, int);
+# extern uint64_t by11(uint64_t *, uint64_t, int);
+# extern uint64_t by12(uint64_t *, uint64_t, int);
+# extern uint64_t by13(uint64_t *, uint64_t, int);
+# extern uint64_t by14(uint64_t *, uint64_t, int);
+# uint64_t v[14];
+# static uint64_t want(int n, uint64_t m, int c)
+# {
+# 	uint64_t x = 1, s = 0, q, r;
+# 	int i;
+# 	for (i=0; i<40; i++) {
+# 		q = x / m;
+# 		r = x % m;
+# 		x = (q * 7 + r) << (i & 3);
+# 		s += c & 1 ? x + v[0] : q;
+# 	}
+# 	for (i=0; i<n; i++)
+# 		s = (s * 31) ^ v[i];
+# 	return s;
+# }
+# int main()
+# {
+# 	uint64_t (*f[])(uint64_t *, uint64_t, int) = {
+# 		by6, by7, by8, by9, by10, by11, by12, by13, by14
+# 	};
+# 	int n, c, bad = 0;
+# 	for (n=0; n<14; n++)
+# 		v[n] = 0x9e3779b97f4a7c15u * (n + 1);
+# 	for (n=6; n<15; n++)
+# 		for (c=0; c<2; c++)
+# 			bad += f[n-6](v, 5, c) != want(n, 5, c);
+# 	printf("%d\n", bad);
+# 	return 0;
+# }
+# <<<
+
+# >>> output
+# 0
+# <<<
