@@ -1,0 +1,9 @@
+# @dump: low
+# @build: native
+# expected: `counter` makes a cell for `n` and an object that points at it, and moves its
+# one reference there, so it changes no count. The closure reads the cell once.
+fn counter(start: i64) -> fn() -> i64:
+    let n = start
+    fn() -> i64:
+        n = n.wrapping_add(1)
+        n
