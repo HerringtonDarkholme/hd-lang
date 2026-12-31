@@ -1,6 +1,27 @@
 #include "all.h"
 #include <stdarg.h>
 
+#ifdef QBE_COUNT_WORK
+static THREAD uint64_t qbe_phi_work;
+#define PHI_WORK() (qbe_phi_work++)
+#else
+#define PHI_WORK() ((void)0)
+#endif
+
+void
+qbe_ssa_work(uint64_t out[2])
+{
+#ifdef QBE_COUNT_WORK
+	out[0] = qbe_dom_work;
+	out[1] = qbe_phi_work;
+	qbe_dom_work = 0;
+	qbe_phi_work = 0;
+#else
+	out[0] = 0;
+	out[1] = 0;
+#endif
+}
+
 void
 adduse(Tmp *tmp, int ty, Blk *b, ...)
 {
@@ -379,10 +400,12 @@ idf_run(Fn *fn, IdfCtx *ctx, Blk **seeds, uint nseed,
 
 			if (budget && ++steps > budget)
 				return 0;
+			PHI_WORK();
 
 			nedge = 2 + (u->jmp.type == Jjtbl ? u->njtbl : 0);
 			for (k=0; k<nedge; k++) {
 				Blk *w = k == 0 ? u->s1 : k == 1 ? u->s2 : u->jtbl[k - 2];
+				PHI_WORK();
 				if (!w || w->idom == u)
 					continue;
 				if (!any_livein[w->id] || w->depth > root_level)
@@ -617,6 +640,7 @@ phiins(Fn *fn, Var *var, uint nvar)
 		max_post = 0;
 		for (n=0; n<v->nuse; n++) {
 			Blk *u = v->use[n];
+			PHI_WORK();
 			if (u->pre < min_pre)
 				min_pre = u->pre;
 			if (u->post > max_post)
@@ -849,6 +873,7 @@ phiins(Fn *fn, Var *var, uint nvar)
 		while (ntodo) {
 			b = todo[--ntodo];
 			for (n=0; n<b->npred; n++) {
+				PHI_WORK();
 				m = &mark[b->pred[n]->id];
 				m->liveout = x;
 				if (m->def == x || m->livein == x)

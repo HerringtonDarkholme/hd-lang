@@ -326,8 +326,9 @@ impl Session {
                     let mut sources = self.sources.clone();
                     sources.retain(|p| t.keep.iter().any(|k| k == p));
                     let goal = hd_driver::Goal::Tests {
-                        module: t.module,
+                        modules: t.module.map(|module| vec![module]),
                         filter: None,
+                        link: true,
                     };
                     (t.file, sources, goal)
                 })

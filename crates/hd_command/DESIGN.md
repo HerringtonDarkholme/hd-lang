@@ -95,7 +95,12 @@ dependency set, executables a test may start, and data files it may read
 (`cli.test.fingerprint`). A comment edit therefore reruns the affected
 tests.
 
-1. Check with test code as `hd test` does.
+1. Check with test code as `hd test` does, and list the cases without
+   linking any (`Goal::Tests` without `link`). What a fingerprint holds is
+   known then: the files that each group reaches, and, from the rows of its
+   cases, whether it reads the environment, reads files or starts a program.
+   The list is kept in the cache, so a run with nothing changed reads that
+   alone.
 2. Select each case group whose fingerprint differs from its record or
    has no record. A group that failed, or ran only partly under a filter,
    has no record, so it is selected until it passes in full.
