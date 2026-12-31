@@ -2,7 +2,7 @@
 (module
   ;; @helper std/collections.list/impl[T] List[T].binary_search: inlined or removed by this build
   (import "fixture" "heap" (memory $heap 1))
-  (func $run (param $xs i32) (param $x i32) (result i32) (local $left i32) (local $right i32) (local $middle i32) (local $t1 i32) (local $t0 i32)
+  (func $run (param $xs i32) (param $x i32) (result i32) (local $left i32) (local $right i32) (local $middle i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
     ;; 10 |     xs.binary_search(&x).is_ok()
     local.get $xs
     i32.load $heap offset=8
@@ -34,16 +34,11 @@
           local.set $t0
           local.get $x
           local.get $t0
-          i32.gt_u
-          local.get $t0
+          i32.lt_u
+          local.set $t1
           local.get $x
-          i32.eq
-          i32.const 1
-          i32.shl
-          i32.or
-          local.tee $t0
-          i32.const 1
-          i32.and
+          local.get $t0
+          i32.gt_u
           if
             local.get $middle
             i32.const 1
@@ -51,8 +46,7 @@
             local.set $left
             br 1
           end
-          local.get $t0
-          i32.eqz
+          local.get $t1
           if
             local.get $middle
             local.set $right
@@ -62,9 +56,9 @@
         br 1
       end
       i32.const 1
-      local.set $t1
+      local.set $t2
     end
-    local.get $t1
+    local.get $t2
     i32.eqz
   )
 )

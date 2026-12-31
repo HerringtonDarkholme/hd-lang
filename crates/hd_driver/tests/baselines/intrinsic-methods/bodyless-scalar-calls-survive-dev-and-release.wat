@@ -50,11 +50,23 @@
     ;; 12 |     match left.cmp(&right):
     local.get $t0
     i64.load $heap offset=24
+    local.set $left
     ;; 13 |         .Greater => right
     local.get $t0
     i64.load $heap offset=8
+    local.set $right
+    local.get $left
+    local.get $right
     i64.gt_s
+    i32.const 1
+    i32.add
+    local.get $left
+    local.get $right
+    i64.lt_s
+    i32.sub
     ;; 12 |     match left.cmp(&right):
+    i32.const 2
+    i32.eq
     if
     ;; 14 |         _ => left
       local.get $t0
@@ -503,14 +515,11 @@
     ;; 13 |         .Greater => right
     local.get $right
     local.get $left
+    local.get $right
+    local.get $left
     i64.lt_s
-    ;; 12 |     match left.cmp(&right):
-    if (result i64)
     ;; (no span)
-      local.get $right
-    else
-      local.get $left
-    end
+    select
   )
   (func $main (local $t0 i32) (local $t1 i32) (local $actual'2 i64) (local $actual'1 i64) (local $actual.1 f64)
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
@@ -722,18 +731,8 @@
     i32.add
     global.set $stack
   )
-  (func $"min_partial[f64]" (param $left f64) (param $right f64) (result i32 f64) (local $t1 i32) (local $t0 i32) (local $t2 f64)
+  (func $"min_partial[f64]" (param $left f64) (param $right f64) (result i32 f64) (local $t0 i32)
     ;; 19 |         .Some(.Greater) => .Some(right)
-    local.get $right
-    local.get $left
-    f64.lt
-    i32.const 1
-    i32.add
-    local.get $left
-    local.get $right
-    f64.lt
-    i32.sub
-    i32.const 3
     local.get $left
     local.get $left
     f64.eq
@@ -741,32 +740,26 @@
     local.get $right
     f64.eq
     i32.and
-    select
-    local.tee $t0
-    ;; 18 |     match left.partial_cmp(&right):
-    i32.const 2
-    i32.lt_u
-    if
-    ;; (no span)
-      i32.const 1
-      local.set $t1
+    if (result f64)
+      local.get $right
       local.get $left
-      local.set $t2
-    ;; 18 |     match left.partial_cmp(&right):
-    else
-      local.get $t0
-      i32.const 3
-      i32.lt_u
-      if
+      f64.lt
+      if (result f64)
     ;; (no span)
         i32.const 1
-        local.set $t1
+        local.set $t0
         local.get $right
-        local.set $t2
+      else
+        i32.const 1
+        local.set $t0
+        local.get $left
       end
+    else
+      f64.const 0x0p+0
     end
-    local.get $t1
-    local.get $t2
+    local.set $right
+    local.get $t0
+    local.get $right
   )
   (func $float_min (param $left f64) (param $right f64) (result i32 f64)
     ;; 27 |     min_partial(left, right)

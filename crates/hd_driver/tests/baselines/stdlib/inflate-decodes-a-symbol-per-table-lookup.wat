@@ -209,7 +209,7 @@
       local.set $t0
     end
     local.get $t0
-    i32.const 1192 ;; &"called `Result::unwrap()` on an `Err` value: "
+    i32.const 1236 ;; &"called `Result::unwrap()` on an `Err` value: "
     i32.const 45
     memory.copy $heap $heap
     local.get $t0

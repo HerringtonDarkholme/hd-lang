@@ -842,7 +842,7 @@
         i32.rem_u
         i32.eqz
         if (result i32)
-          i32.const 1028 ;; &"red"
+          i32.const 1072 ;; &"red"
           local.set $label.0
           i32.const 3
         else
@@ -851,7 +851,7 @@
           i32.and
           i32.eqz
           if (result i32)
-            i32.const 1031 ;; &"blue"
+            i32.const 1075 ;; &"blue"
             local.set $label.0
             i32.const 4
           else
@@ -1390,7 +1390,7 @@
         i32.rem_u
         i32.eqz
         if (result i32)
-          i32.const 1028 ;; &"red"
+          i32.const 1072 ;; &"red"
           local.set $label.0
           i32.const 3
         else
@@ -1399,11 +1399,11 @@
           i32.and
           i32.eqz
           if (result i32)
-            i32.const 1031 ;; &"blue"
+            i32.const 1075 ;; &"blue"
             local.set $label.0
             i32.const 4
           else
-            i32.const 1047 ;; &"green"
+            i32.const 1091 ;; &"green"
             local.set $label.0
             i32.const 5
           end

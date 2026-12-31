@@ -285,6 +285,7 @@
           i32.add
           i64.load $heap
           i64.lt_s
+    ;; 24 |             if left + 1 < size:
           if
     ;; 26 |                     .Less => larger = left + 1
             local.get $left

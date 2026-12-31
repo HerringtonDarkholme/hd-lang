@@ -351,7 +351,7 @@
     local.get $t2
     call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-    i32.const 4548 ;; &"0.0000000000025h"
+    i32.const 4572 ;; &"0.0000000000025h"
     i32.const 16 ;; &""
     call $parsed
     local.tee $start.seconds
@@ -516,7 +516,7 @@
       i64.const 0
       i64.ne
       if
-        i32.const 3418 ;; &"Duration::from_secs_f64 with NaN"
+        i32.const 3443 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
         call $rt:panic_str
         unreachable
@@ -566,7 +566,7 @@
         call $"impl StringBuilder.value_at"
         local.tee $t8
         i32.const 0
-        i32.const 3450 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 3475 ;; &"Duration::from_secs_f64 with a negative value: "
         i32.const 47
         call $"impl StringBuilder.room_text"
         local.get $t8
@@ -587,7 +587,7 @@
     if
       i32.const 2620 ;; &"integer-overflow"
       i32.const 16
-      i32.const 3497 ;; &"Duration::from_secs_f64 with an infinite value"
+      i32.const 3522 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
       call $rt:panic_with
       unreachable
@@ -770,7 +770,7 @@
         call $"impl StringBuilder.value_at"
         local.tee $t5
         i32.const 0
-        i32.const 3543 ;; &"Duration::from_secs_f64 overflows: "
+        i32.const 3568 ;; &"Duration::from_secs_f64 overflows: "
         i32.const 35
         call $"impl StringBuilder.room_text"
         local.get $t5
@@ -978,7 +978,7 @@
                 call $"impl StringBuilder.value_at"
                 local.tee $t0
                 i32.const 0
-                i32.const 3543 ;; &"Duration::from_secs_f64 overflows: "
+                i32.const 3568 ;; &"Duration::from_secs_f64 overflows: "
                 i32.const 35
                 call $"impl StringBuilder.room_text"
                 local.get $t0
@@ -1659,7 +1659,7 @@
     local.get $t2
     call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-    i32.const 5152 ;; &"0.0000000000025h"
+    i32.const 5176 ;; &"0.0000000000025h"
     i32.const 16 ;; &""
     call $parsed
     local.tee $start.seconds
@@ -1824,7 +1824,7 @@
       i64.const 0
       i64.ne
       if
-        i32.const 3850 ;; &"Duration::from_secs_f64 with NaN"
+        i32.const 3875 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
         call $rt:panic_str
         unreachable
@@ -1874,7 +1874,7 @@
         call $"impl StringBuilder.value_at"
         local.tee $t8
         i32.const 0
-        i32.const 3882 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 3907 ;; &"Duration::from_secs_f64 with a negative value: "
         i32.const 47
         call $"impl StringBuilder.room_text"
         local.get $t8
@@ -1895,7 +1895,7 @@
     if
       i32.const 2620 ;; &"integer-overflow"
       i32.const 16
-      i32.const 3929 ;; &"Duration::from_secs_f64 with an infinite value"
+      i32.const 3954 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
       call $rt:panic_with
       unreachable
@@ -2078,7 +2078,7 @@
         call $"impl StringBuilder.value_at"
         local.tee $t5
         i32.const 0
-        i32.const 3975 ;; &"Duration::from_secs_f64 overflows: "
+        i32.const 4000 ;; &"Duration::from_secs_f64 overflows: "
         i32.const 35
         call $"impl StringBuilder.room_text"
         local.get $t5
@@ -2286,7 +2286,7 @@
                 call $"impl StringBuilder.value_at"
                 local.tee $t0
                 i32.const 0
-                i32.const 3975 ;; &"Duration::from_secs_f64 overflows: "
+                i32.const 4000 ;; &"Duration::from_secs_f64 overflows: "
                 i32.const 35
                 call $"impl StringBuilder.room_text"
                 local.get $t0
@@ -2718,7 +2718,7 @@
       i32.eq
       if
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-        i32.const 1404 ;; &"0.0000000000025h"
+        i32.const 1444 ;; &"0.0000000000025h"
         i32.const 16 ;; &""
         call $parse_duration_text
         local.set $expected.nanos
@@ -2780,7 +2780,7 @@
           local.set $t1
         end
         local.get $t1
-        i32.const 1420 ;; &"called `Result::unwrap()` on an `Err` value: "
+        i32.const 1460 ;; &"called `Result::unwrap()` on an `Err` value: "
         i32.const 45
         memory.copy $heap $heap
         local.get $t1
@@ -2878,7 +2878,7 @@
       local.set $t2
     end
     local.get $t2
-    i32.const 1420 ;; &"called `Result::unwrap()` on an `Err` value: "
+    i32.const 1460 ;; &"called `Result::unwrap()` on an `Err` value: "
     i32.const 45
     memory.copy $heap $heap
     local.get $t2

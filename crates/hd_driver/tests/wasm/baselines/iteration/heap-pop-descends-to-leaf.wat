@@ -209,7 +209,7 @@
       i64.const 0
     end
   )
-  (func $"impl[T < Ord] Heap[T].pop_destination[i64]" (param $t0 i32) (param $t5 i64) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64)
+  (func $"impl[T < Ord] Heap[T].pop_destination[i64]" (param $t0 i32) (param $t3 i64) (result i32) (local $t1 i32) (local $t2 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=8
@@ -231,14 +231,13 @@
         i32.mul
         i32.const 1
         i32.add
-        local.set $t2
+        local.tee $t2
         local.get $t0
         local.get $t2
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
-        local.set $t3
         local.get $t0
         local.get $t2
         i32.const 1
@@ -247,18 +246,7 @@
         i32.mul
         i32.add
         i64.load $heap
-        local.set $t4
-        local.get $t2
-        local.get $t3
-        local.get $t4
-        i64.gt_s
-        i32.const 1
-        i32.add
-        local.get $t3
-        local.get $t4
         i64.lt_s
-        i32.sub
-        i32.eqz
         i32.add
         local.set $t2
         br 1
@@ -288,7 +276,7 @@
         i32.mul
         i32.add
         i64.load $heap
-        local.get $t5
+        local.get $t3
         i64.lt_s
         if
           local.get $t2

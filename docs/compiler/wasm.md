@@ -732,10 +732,11 @@ and `variant.hd` lower their instructions.
   `SwitchInt` before codegen. A chain of `SwitchTag`s on one value is one
   switch that names each variant once, a match that only picks a constant
   is a tag map, and a chain or run of `==` tests of one integer that a
-  table serves is a `SwitchInt` (`selfhost/src/opt/equal_chains.hd`). Two
-  side columns say what one instruction cannot: the relations asked of a
-  comparison that only decisions read (`Body.relations`), and the string
-  tests that share what they read (`Body.text_tests`).
+  table serves is a `SwitchInt` (`selfhost/src/opt/equal_chains.hd`). A
+  side column says what one instruction cannot: the string tests that share
+  what they read (`Body.text_tests`). A three-way comparison that is only
+  tested is plain comparisons long before that
+  (`selfhost/src/opt/three_way.hd`, `docs/compiler/optimizer.md` §1).
 - **Matches on enums.** A `SwitchTag` branches once on the tag: two targets that
   only go to arms are one `br_if`. A single window of fewer than four
   entries uses direct comparisons for its non-default entries, following

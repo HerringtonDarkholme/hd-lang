@@ -67,25 +67,25 @@
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 984 ;; &"aa"
+    i32.const 1008 ;; &"aa"
     i32.const 2
     call $"push_in_room[string]"
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 986 ;; &"ab"
+    i32.const 1010 ;; &"ab"
     i32.const 2
     call $"push_in_room[string]"
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 988 ;; &"bbb"
+    i32.const 1012 ;; &"bbb"
     i32.const 3
     call $"push_in_room[string]"
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 991 ;; &"cc"
+    i32.const 1015 ;; &"cc"
     i32.const 2
     call $"push_in_room[string]"
     local.get $t0
@@ -403,7 +403,7 @@
     local.get $t0
     i32.const 56
     i32.add
-    i32.const 993 ;; &"new"
+    i32.const 1017 ;; &"new"
     i32.const 3
     call $"push_in_room[string]"
     local.get $items
@@ -520,7 +520,7 @@
     end
     i32.const 0
     local.set $t6
-    i32.const 996 ;; &"empty"
+    i32.const 1020 ;; &"empty"
     i32.const 5
     local.get $t0
     i32.const 72
@@ -913,25 +913,25 @@
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 1588 ;; &"aa"
+    i32.const 1612 ;; &"aa"
     i32.const 2
     call $"push_in_room[string]"
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 1590 ;; &"ab"
+    i32.const 1614 ;; &"ab"
     i32.const 2
     call $"push_in_room[string]"
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 1592 ;; &"bbb"
+    i32.const 1616 ;; &"bbb"
     i32.const 3
     call $"push_in_room[string]"
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 1595 ;; &"cc"
+    i32.const 1619 ;; &"cc"
     i32.const 2
     call $"push_in_room[string]"
     local.get $t0
@@ -1249,7 +1249,7 @@
     local.get $t0
     i32.const 56
     i32.add
-    i32.const 1597 ;; &"new"
+    i32.const 1621 ;; &"new"
     i32.const 3
     call $"push_in_room[string]"
     local.get $items
@@ -1366,7 +1366,7 @@
     end
     i32.const 0
     local.set $t6
-    i32.const 1600 ;; &"empty"
+    i32.const 1624 ;; &"empty"
     i32.const 5
     local.get $t0
     i32.const 72
@@ -1750,7 +1750,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 992 ;; &"aa"
+    i32.const 1032 ;; &"aa"
     i32.store $heap
     local.get $t1
     i32.const 2
@@ -1759,7 +1759,7 @@
     i32.const 8
     i32.add
     local.tee $range.start
-    i32.const 994 ;; &"ab"
+    i32.const 1034 ;; &"ab"
     i32.store $heap
     local.get $range.start
     i32.const 2
@@ -1768,7 +1768,7 @@
     i32.const 16 ;; &""
     i32.add
     local.tee $range.start
-    i32.const 996 ;; &"bbb"
+    i32.const 1036 ;; &"bbb"
     i32.store $heap
     local.get $range.start
     i32.const 3
@@ -1777,7 +1777,7 @@
     i32.const 24
     i32.add
     local.tee $range.start
-    i32.const 999 ;; &"cc"
+    i32.const 1039 ;; &"cc"
     i32.store $heap
     local.get $range.start
     i32.const 2
@@ -2438,7 +2438,7 @@
     i32.const 8
     i32.add
     local.tee $removed.0
-    i32.const 1001 ;; &"new"
+    i32.const 1041 ;; &"new"
     i32.store $heap
     local.get $removed.0
     i32.const 3
@@ -2515,7 +2515,7 @@
     i32.const 8
     i32.add
     call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
-    i32.const 1004 ;; &"empty"
+    i32.const 1044 ;; &"empty"
     i32.const 5
     local.get $t0
     i32.const 48

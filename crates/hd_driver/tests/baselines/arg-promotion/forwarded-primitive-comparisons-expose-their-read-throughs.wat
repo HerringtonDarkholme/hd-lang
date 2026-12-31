@@ -11,33 +11,9 @@
     local.get $right
     i64.eq
   )
-  (func $callback_less#1 (param $env i32) (param $a i32) (param $b i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
-    ;; 37 |     evaluate(fn(a: &i64, b: &i64) -> Ordering: a.cmp(b), &left, &right)
-    local.get $a
-    i64.load $heap
-    local.tee $t0
-    local.get $b
-    i64.load $heap
-    local.tee $t1
-    i64.gt_s
-    i32.const 1
-    i32.add
-    local.get $t0
-    local.get $t1
-    i64.lt_s
-    i32.sub
-  )
   (func $forwarded (param $value i32) (result i32)
     ;; 41 |     value
     local.get $value
-  )
-  (func $"evaluate[callback_less#closure1]" (param $compare i32) (param $left i32) (param $right i32) (result i32)
-    ;; 21 |     match compare(left, right):
-    local.get $left
-    i64.load $heap
-    local.get $right
-    i64.load $heap
-    i64.lt_s
   )
   (func $float_partial (param $left f64) (param $right f64) (result i32)
     ;; 34 |     partial(&left, &right)
@@ -60,7 +36,7 @@
     i32.and
     select
   )
-  (func $callback_from_results (param $left i64) (param $right i64) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $callback_from_results (param $left i64) (param $right i64) (result i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -99,10 +75,10 @@
     i32.add
     call $forwarded
     ;; 46 |     evaluate(fn(x: &i64, y: &i64) -> Ordering: x.cmp(y), a, b)
-    local.set $t1
     i64.load $heap
-    local.get $t1
+    local.set $left
     i64.load $heap
+    local.get $left
     i64.lt_s
     ;; (no span)
     local.get $t0
@@ -123,33 +99,9 @@
     local.get $right
     i64.eq
   )
-  (func $callback_less#1 (param $env i32) (param $a i32) (param $b i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
-    ;; 37 |     evaluate(fn(a: &i64, b: &i64) -> Ordering: a.cmp(b), &left, &right)
-    local.get $a
-    i64.load $heap
-    local.tee $t0
-    local.get $b
-    i64.load $heap
-    local.tee $t1
-    i64.gt_s
-    i32.const 1
-    i32.add
-    local.get $t0
-    local.get $t1
-    i64.lt_s
-    i32.sub
-  )
   (func $forwarded (param $value i32) (result i32)
     ;; 41 |     value
     local.get $value
-  )
-  (func $"evaluate[callback_less#closure1]" (param $compare i32) (param $left i32) (param $right i32) (result i32)
-    ;; 21 |     match compare(left, right):
-    local.get $left
-    i64.load $heap
-    local.get $right
-    i64.load $heap
-    i64.lt_s
   )
   (func $float_partial (param $left f64) (param $right f64) (result i32)
     ;; 34 |     partial(&left, &right)
@@ -172,7 +124,7 @@
     i32.and
     select
   )
-  (func $callback_from_results (param $left i64) (param $right i64) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $callback_from_results (param $left i64) (param $right i64) (result i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -211,10 +163,10 @@
     i32.add
     call $forwarded
     ;; 46 |     evaluate(fn(x: &i64, y: &i64) -> Ordering: x.cmp(y), a, b)
-    local.set $t1
     i64.load $heap
-    local.get $t1
+    local.set $left
     i64.load $heap
+    local.get $left
     i64.lt_s
     ;; (no span)
     local.get $t0

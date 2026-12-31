@@ -28,7 +28,7 @@
     local.get $t0
     local.get $value.0
   )
-  (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
+  (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -58,7 +58,6 @@
             if
               local.get $t4
               i32.load $heap
-              local.tee $t6
               local.get $t0
               local.get $t5
               i32.const 1
@@ -67,14 +66,7 @@
               i32.mul
               i32.add
               i32.load $heap
-              local.tee $t7
-              i32.gt_s
-              i32.const 1
-              i32.add
-              local.get $t6
-              local.get $t7
-              i32.lt_s
-              i32.sub
+              i32.ge_s
               br_if 2
               local.get $t5
               i32.const 1

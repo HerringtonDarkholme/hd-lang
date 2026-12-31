@@ -5,33 +5,20 @@
     ;; 25 |         .Equal => equal
     local.get $a
     local.get $b
-    i32.lt_s
+    i32.eq
+    local.set $t0
     local.get $a
     local.get $b
-    i32.eq
-    i32.const 1
-    i32.shl
-    i32.or
-    local.tee $a
-    ;; 23 |     match a.cmp(&b):
-    i32.const 1
-    i32.and
-    if
+    i32.lt_s
+    if (result i32)
     ;; (no span)
       i32.const 1
-      local.set $t0
-    ;; 23 |     match a.cmp(&b):
     else
-      local.get $a
-      i32.const 1
-      i32.shr_u
-      if
-    ;; (no span)
-        local.get $equal
-        local.set $t0
-      end
+      local.get $equal
+      i32.const 0
+      local.get $t0
+      select
     end
-    local.get $t0
   )
   (func $loop_joined (param $a i32) (param $b i32) (param $reverse i32) (result i32)
     ;; 55 |     match result:
@@ -102,33 +89,20 @@
     ;; 25 |         .Equal => equal
     local.get $a
     local.get $b
-    i32.lt_s
+    i32.eq
+    local.set $t0
     local.get $a
     local.get $b
-    i32.eq
-    i32.const 1
-    i32.shl
-    i32.or
-    local.tee $a
-    ;; 23 |     match a.cmp(&b):
-    i32.const 1
-    i32.and
-    if
+    i32.lt_s
+    if (result i32)
     ;; (no span)
       i32.const 1
-      local.set $t0
-    ;; 23 |     match a.cmp(&b):
     else
-      local.get $a
-      i32.const 1
-      i32.shr_u
-      if
-    ;; (no span)
-        local.get $equal
-        local.set $t0
-      end
+      local.get $equal
+      i32.const 0
+      local.get $t0
+      select
     end
-    local.get $t0
   )
   (func $loop_joined (param $a i32) (param $b i32) (param $reverse i32) (result i32)
     ;; 55 |     match result:

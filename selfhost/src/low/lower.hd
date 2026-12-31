@@ -1646,20 +1646,6 @@ impl['a] Lower['a]:
             self.pick(v, to, other, .None)
             return .Ok(())
         to.sort_by_key(fn(c): c._0)
-        if self.b.relations_of(a).is_some():
-            # Three cases at most.
-            for (v, label) in &to:
-                if v == to[n - 1]._0 && other.is_none():
-                    self.jump(label)
-                    return .Ok(())
-                on := self.relates(a, u32(v))?.ok_or("a case of no comparison")?
-                next := self.label()
-                self.branch(on, label, next)
-                self.place(next)
-            match other:
-                .Some(label) => self.jump(label)
-                .None => pass
-            return .Ok(())
         flat := self.flat(self.b.value_ty(a).unwrap_or(NONE))?
         match &flat.disc:
             .One(k) =>
@@ -1683,25 +1669,6 @@ impl['a] Lower['a]:
                     self.at_most(v, count)
                 self.pick(v, to, other, .Some(count))
         .Ok(())
-
-    # 1 if comparison `a` gives variant `v` of an `Ordering`, else 0, when only
-    # decisions read it (`Body.relations`): it is then the one relation that they ask
-    # for, or two bits, for less and for equal.
-    pub fn relates(&mut self, a: u32, v: u32) -> Result[u32?, string]:
-        let .Some(asked) = self.b.relations_of(a) else:
-            return .Ok(.None)
-        on := self.one(a)?
-        if asked.count_ones() == 1:
-            return .Ok(.Some(on))
-        one := self.f.number(.I32, 1)
-        .Ok(
-            .Some(
-                match v:
-                    0 => self.two(.And, .I32, on, one)
-                    1 => self.two(.ShrU, .I32, on, one)
-                    _ => self.is_zero(on)
-            )
-        )
 
     # The label of the case that runs `block`, a new one for its first.
     fn arm(&mut self, block: u32, arms: &mut List[(u32, u32)], of: &mut Map[u32, u32]) -> u32:

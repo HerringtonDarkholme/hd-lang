@@ -9,19 +9,11 @@
     ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
       local.get $a
       local.get $b
-      i32.gt_s
-      i32.const 1
-      i32.add
-      local.get $a
-      local.get $b
       i32.lt_s
-      i32.sub
     ;; 27 |         _ => false
     else
-      i32.const 0
+      i32.const 1
     end
-    ;; (no span)
-    i32.eqz
   )
   (func $mixed (param $a i32) (param $b i32) (param $choose i32) (param $other i32) (result i32)
     ;; 22 |         _ => false
@@ -54,16 +46,6 @@
   )
   (func $floating (param $a f64) (param $b f64) (result i32)
     ;; 32 |         _ => false
-    local.get $b
-    local.get $a
-    f64.lt
-    i32.const 1
-    i32.add
-    local.get $a
-    local.get $b
-    f64.lt
-    i32.sub
-    i32.const 3
     local.get $a
     local.get $a
     f64.eq
@@ -71,9 +53,19 @@
     local.get $b
     f64.eq
     i32.and
-    select
     ;; 30 |     match a.partial_cmp(&b):
-    i32.eqz
+    if
+    ;; 31 |         .Some(.Less) => true
+      local.get $a
+      local.get $b
+      f64.lt
+      if
+    ;; (no span)
+        i32.const 1
+        return
+      end
+    end
+    i32.const 0
   )
 )
 == @build: native release
@@ -86,19 +78,11 @@
     ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
       local.get $a
       local.get $b
-      i32.gt_s
-      i32.const 1
-      i32.add
-      local.get $a
-      local.get $b
       i32.lt_s
-      i32.sub
     ;; 27 |         _ => false
     else
-      i32.const 0
+      i32.const 1
     end
-    ;; (no span)
-    i32.eqz
   )
   (func $mixed (param $a i32) (param $b i32) (param $choose i32) (param $other i32) (result i32)
     ;; 22 |         _ => false
@@ -131,16 +115,6 @@
   )
   (func $floating (param $a f64) (param $b f64) (result i32)
     ;; 32 |         _ => false
-    local.get $b
-    local.get $a
-    f64.lt
-    i32.const 1
-    i32.add
-    local.get $a
-    local.get $b
-    f64.lt
-    i32.sub
-    i32.const 3
     local.get $a
     local.get $a
     f64.eq
@@ -148,8 +122,18 @@
     local.get $b
     f64.eq
     i32.and
-    select
     ;; 30 |     match a.partial_cmp(&b):
-    i32.eqz
+    if
+    ;; 31 |         .Some(.Less) => true
+      local.get $a
+      local.get $b
+      f64.lt
+      if
+    ;; (no span)
+        i32.const 1
+        return
+      end
+    end
+    i32.const 0
   )
 )

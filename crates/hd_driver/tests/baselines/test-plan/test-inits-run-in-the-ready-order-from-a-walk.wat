@@ -66,25 +66,25 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1020 ;; &"a"
+    i32.const 1060 ;; &"a"
     i32.const 1
     call $"push_in_room[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1022 ;; &"b"
+    i32.const 1062 ;; &"b"
     i32.const 1
     call $"push_in_room[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1021 ;; &"c"
+    i32.const 1061 ;; &"c"
     i32.const 1
     call $"push_in_room[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1016 ;; &"main"
+    i32.const 1056 ;; &"main"
     i32.const 4
     call $"push_in_room[string]"
     local.get $t4
@@ -96,11 +96,11 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    i32.const 1023 ;; &"identity order among ready cycles"
+    i32.const 1063 ;; &"identity order among ready cycles"
     i32.const 33
     call $"check_equal[List[string]]"
     ;; 19 |         assert_equal("${b()}${c()}", "bca", reason="every module is in use")
-    i32.const 1022 ;; &"b"
+    i32.const 1062 ;; &"b"
     i32.const 1
     local.set $t2
     local.tee $t3
@@ -189,9 +189,9 @@
     call $"impl StringBuilder.room_text"
     local.get $t6
     local.get $t4
-    i32.const 1056 ;; &"bca"
+    i32.const 1096 ;; &"bca"
     i32.const 3
-    i32.const 1059 ;; &"every module is in use"
+    i32.const 1099 ;; &"every module is in use"
     i32.const 22
     call $"check_equal[string]"
     ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")

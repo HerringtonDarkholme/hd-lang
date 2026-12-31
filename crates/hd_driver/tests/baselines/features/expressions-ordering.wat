@@ -2,7 +2,6 @@
 (module
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]" (func $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < PartialOrd] PartialOrd for List[T].partial_cmp[string]" (func $"impl[T < PartialOrd] PartialOrd for List[T].partial_cmp[string]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
@@ -55,71 +54,52 @@
   )
   (func $tuple_gt (param $a.0.0 i32) (param $a.0.1 i32) (param $a.1 i64) (param $b.0.0 i32) (param $b.0.1 i32) (param $b.1 i64) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 12 |     a > b
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 48
-    i32.lt_u
+    i32.const 1
+    local.set $t0
+    local.get $a.0.0
+    local.get $a.0.1
+    local.get $b.0.0
+    local.get $b.0.1
+    call $string_order
+    local.tee $a.0.0
+    i32.const 1
+    i32.eq
     if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 48
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    block
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      local.get $a.0.0
-      i32.store $heap offset=8
-      local.get $t0
-      local.get $a.0.1
-      i32.store $heap offset=12
-      local.get $t0
       local.get $a.1
-      i64.store $heap offset=16
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=24
-      local.get $t0
-      local.get $b.0.0
-      i32.store $heap offset=32
-      local.get $t0
-      local.get $b.0.1
-      i32.store $heap offset=36
-      local.get $t0
       local.get $b.1
-      i64.store $heap offset=40
-      local.get $t0
-      i32.const 8
+      i64.gt_s
+      i32.const 1
       i32.add
-      local.get $t0
-      i32.const 32
-      i32.add
-      call $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]"
+      local.get $a.1
+      local.get $b.1
+      i64.lt_s
+      i32.sub
       local.tee $a.0.0
-      i32.const 2
-      i32.ge_u
+      i32.const 1
+      i32.eq
       if
+      else
         local.get $a.0.0
-        i32.const 3
-        i32.lt_u
-        if
-          i32.const 1
-          local.set $t1
-          br 2
-        end
+        local.set $t0
+      end
+    else
+      local.get $a.0.0
+      local.set $t0
+    end
+    local.get $t0
+    local.tee $a.0.0
+    i32.const 2
+    i32.ge_u
+    if
+      local.get $a.0.0
+      i32.const 3
+      i32.lt_u
+      if
+        i32.const 1
+        return
       end
     end
     local.get $t1
-    local.get $t0
-    i32.const 48
-    i32.add
-    global.set $stack
   )
   (func $list_le (param $a.buffer.ptr i32) (param $a.buffer.capacity i32) (param $a.len i32) (param $b.buffer.ptr i32) (param $b.buffer.capacity i32) (param $b.len i32) (result i32) (local $t0 i32)
     ;; 9 |     a <= b

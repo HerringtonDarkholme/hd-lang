@@ -225,19 +225,6 @@
           local.get $self'2
           local.get $self'1
           i32.store $heap offset=8
-          local.get $text.0
-          i32.const 1114112
-          local.get $text.0
-          i32.const 1114111
-          i32.le_u
-          local.get $text.0
-          i32.const 55296
-          i32.sub
-          i32.const 2047
-          i32.gt_u
-          i32.and
-          select
-          local.set $text.0
         end
       end
       i32.const 0
@@ -412,7 +399,7 @@
         local.get $text.0
         i32.add
         i32.load8_u $heap
-        local.tee $text.1
+        local.tee $text.0
         i32.const 128
         i32.lt_u
         if
@@ -422,19 +409,6 @@
           i32.const 1
           i32.add
           i32.store $heap offset=20
-          local.get $text.1
-          i32.const 1114112
-          local.get $text.1
-          i32.const 1114111
-          i32.le_u
-          local.get $text.1
-          i32.const 55296
-          i32.sub
-          i32.const 2047
-          i32.gt_u
-          i32.and
-          select
-          local.set $text.0
         else
           local.get $t0
           local.get $t0
@@ -443,23 +417,10 @@
           i32.load $heap offset=16
           local.get $t0
           i32.load $heap offset=20
-          local.get $text.1
+          local.get $text.0
           call $next_non_ascii
           local.set $text.0
           i32.store $heap offset=20
-          local.get $text.0
-          i32.const 1114112
-          local.get $text.0
-          i32.const 1114111
-          i32.le_u
-          local.get $text.0
-          i32.const 55296
-          i32.sub
-          i32.const 2047
-          i32.gt_u
-          i32.and
-          select
-          local.set $text.0
         end
       end
       local.get $text.0

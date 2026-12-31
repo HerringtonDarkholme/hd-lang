@@ -9,7 +9,7 @@
     local.get $t0
     local.get $t1
     local.get $t2
-    i32.const 796 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
+    i32.const 836 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
     i32.const 14
     call $"dbg[(List[string]...)]"
   )
@@ -18,22 +18,22 @@
     local.get $values.0.buffer.ptr
     local.get $values.0.buffer.capacity
     local.get $values.0.len
-    i32.const 810 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
+    i32.const 850 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
     i32.const 13
     call $"dbg[(List[string]...)]"
   )
   (func $function_value (param $values.0.buffer.ptr i32) (param $values.0.buffer.capacity i32) (param $values.0.len i32)
     ;; 9 |     show(values)
-    i32.const 768 ;; &vtable[function_value#1]
+    i32.const 808 ;; &vtable[function_value#1]
     local.get $values.0.buffer.ptr
     local.get $values.0.buffer.capacity
     local.get $values.0.len
     i32.const 0
-    i32.const 768 ;; &vtable[function_value#1]
+    i32.const 808 ;; &vtable[function_value#1]
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
-    i32.const 768 ;; &vtable[function_value#1]
+    i32.const 808 ;; &vtable[function_value#1]
     call $rt:release_known
   )
 )

@@ -50,7 +50,7 @@
     ;; 20 |     let back = xs.len()
     local.get $total
   )
-  (func $count_below (param $xs i32) (param $pivot i32) (result i32) (local $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i64) (local $t3 i64)
+  (func $count_below (param $xs i32) (param $pivot i32) (result i32) (local $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i64)
     ;; 15 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
@@ -79,16 +79,8 @@
         i32.mul
         i32.add
         i64.load $heap
-        local.tee $t3
-        local.get $t1
-        i64.gt_s
-        i32.const 1
-        i32.add
-        local.get $t3
         local.get $t1
         i64.lt_s
-        i32.sub
-        i32.eqz
         i32.add
         local.set $n
     ;; 15 |     for i in 0..xs.len():
