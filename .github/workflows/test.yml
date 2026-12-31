@@ -1118,18 +1118,9 @@ jobs:
           zstd -dc target/ci-common.tar.zst | tar -xf -
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
-      # The scale check and its self-test count the work of the stages, which
-      # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
-      - name: Make the stages' machine code that counts
-        id: counted
-        background: true
-        run: HD_STAGES="$PWD/target/stages" HD_WORK="$RUNNER_TEMP/images.json" target/tools/hd --stage-images target/tools/lib/stages
-
       - *pnpm
       - *node
       - *packages
-
-      - wait: [counted]
 
       # The build of 1,000 derived structs is the longest run, 30 s on one core
       # (4 cores, 2026-12-27), with a limit of 120 s.
@@ -1140,11 +1131,14 @@ jobs:
           # The `hd` comes from the test build, whose `--all-features` turns on
           # `dist`, and a dist `hd` runs programs on `native`. The scale check
           # measures the compiler's work, so it selects the Node engine: an
-          # engine in the same process counts its own work too.
+          # engine in the same process counts its own work too. `HD_WORK`
+          # compiles metered stage images from `.wasm` modules, so `HD_STAGES`
+          # points at `target/stages`.
           - name: Scale check
             if: ${{ !cancelled() }}
             env:
               HD_ENGINE: node
+              HD_STAGES: ${{ github.workspace }}/target/stages
             run: pnpm run metrics -- --hd target/tools/hd --only scale
 
           # Its self-test: the same `hd` with its planted quadratic loop turned
@@ -1154,6 +1148,7 @@ jobs:
             shell: bash
             env:
               HD_ENGINE: node
+              HD_STAGES: ${{ github.workspace }}/target/stages
             run: |
               set -uo pipefail
               status=0

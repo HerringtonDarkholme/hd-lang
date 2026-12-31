@@ -487,6 +487,7 @@ version = "0.0.16"
 dependencies = [
  "hd_command",
  "hd_driver",
+ "hd_native",
  "hd_stages",
  "hd_stages_code",
 ]

@@ -197,7 +197,10 @@ images (with no `.wasm` stage files) with `hd --stage-images DIR`,
 and the smoke test of the archive fails when a command made one. An image is for
 a level of processors, not for the machine that made it
 (`hd_host/src/precompiled.rs`, `FEATURES`), so its key is the same on a
-user's machine. `cargo install hd-lang` makes the
+user's machine. One without that level and a run under `HD_WORK` find no image
+of their key and compile metered or host-specific images from `.wasm` modules,
+so they need `HD_STAGES` pointing at a folder with the `.wasm` files (such as a
+checkout's `target/stages`). `cargo install hd-lang` makes the
 images in its build script and keeps them (and `hd-stages.manifest`, with no
 `.wasm` files on native host builds) in `$HD_HOME/stages/`
 (`crates/hd-lang/build.rs`).

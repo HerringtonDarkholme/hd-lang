@@ -326,6 +326,28 @@ fn hd_stage_images_ships_native_without_wasm() {
         !cache.join("native/stages").exists(),
         "hd compiled a stage image on the fly despite shipped lib/stages"
     );
+    // `HD_WORK` compiles metered stage images from `.wasm` modules, which
+    // shipped `lib/stages/` omits: it must refuse with a message naming
+    // `HD_STAGES` and `target/stages` (never "install a complete hd release").
+    let work_file = scratch.join("work.json");
+    let metered = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
+        .args(["check", &file.to_string_lossy()])
+        .env("HD_STAGES", &shipped)
+        .env("HD_CACHE", scratch.join("metered-cache"))
+        .env("HD_WORK", &work_file)
+        .output()
+        .expect("run hd with HD_WORK");
+    assert!(
+        !metered.status.success(),
+        "HD_WORK must fail when .wasm modules are absent"
+    );
+    let stderr = String::from_utf8_lossy(&metered.stderr);
+    assert!(stderr.contains("HD_STAGES"), "{stderr}");
+    assert!(stderr.contains("target/stages"), "{stderr}");
+    assert!(
+        !stderr.contains("install a complete hd release"),
+        "stale error message: {stderr}"
+    );
 }
 
 #[test]
