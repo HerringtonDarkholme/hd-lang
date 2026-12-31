@@ -66,13 +66,20 @@ uninstall:
 threads: $(OBJ) tools/threads.c
 	$(CC) $(CFLAGS) $(LDFLAGS) -o tools/threads tools/threads.c $(filter-out main.o,$(OBJ)) -lpthread
 
+# every instruction with every kind of operand, as a release of hd encodes it
+forms: tools/forms
+	tools/forms.py
+
+tools/forms: tools/forms.c $(SRCALL) all.h ops.h qbe.h amd64/all.h amd64/vec.h arm64/all.h
+	$(CC) $(CFLAGS) -w -O1 -DNDEBUG $(LDFLAGS) -o $@ tools/forms.c $(filter-out main.c lib.c,$(SRCALL))
+
 clean:
 	rm -f *.o */*.o qbe
 
 clean-gen: clean
 	rm -f config.h
 
-check: qbe
+check: qbe forms
 	tools/test.sh all
 
 check-x86_64: qbe
@@ -103,4 +110,4 @@ src:
 wc:
 	@wc -l $(SRCALL)
 
-.PHONY: clean clean-gen check check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall
+.PHONY: clean clean-gen forms check check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall

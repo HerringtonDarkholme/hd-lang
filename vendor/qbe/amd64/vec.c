@@ -1054,6 +1054,7 @@ amd64_emitvcon(Con *c, int r, FILE *f)
 static void
 move(int r0, int r1, FILE *f)
 {
+	must(INRANGE(r0, XMM0, XMM15) && INRANGE(r1, XMM0, XMM15));
 	if (objmode)
 		amd64_encvec(0, 0, 1, 0x28, r1, r0, 0, -1);
 	else
@@ -1061,6 +1062,13 @@ move(int r0, int r1, FILE *f)
 }
 
 /* the bytes of an instruction whose first argument is in place */
+/* is the r/m operand of the form a vector? */
+static int
+xmmrm(int form)
+{
+	return form != VInsG && form != VFromG && form != VToRm;
+}
+
 static void
 encvec(const Amd64Vec *v, Ins *i, int wide, Fn *fn)
 {
@@ -1070,8 +1078,9 @@ encvec(const Amd64Vec *v, Ins *i, int wide, Fn *fn)
 	};
 	Con *c;
 	Ref rm;
-	int reg, imm, sym;
+	int reg, imm, sym, pre, opc;
 
+	must(isreg(i->to));
 	reg = i->to.val;
 	imm = v->imm == NI ? -1 : v->imm == II ? (int)i->imm : (int)v->imm;
 	switch (v->form) {
@@ -1080,13 +1089,18 @@ encvec(const Amd64Vec *v, Ins *i, int wide, Fn *fn)
 			rm = i->arg[1];
 			break;
 		}
+		c = &fn->con[i->arg[1].val];
+		must(c->type == CBits
+			&& (uint64_t)c->bits.i < 8u << (i->op - Ovshl8) % 4);
 		imm = fn->con[i->arg[1].val].bits.i & 0xFF;
 		/* fall through */
 	case VBytes:
+		must(reg >= XMM0);
 		amd64_encvec(0x66, 0, v->map, v->opc2, XMM0 + v->ext,
 			reg, 0, imm);
 		return;
 	case VToRm:
+		must(isreg(i->arg[0]));
 		reg = i->arg[0].val;
 		rm = i->to;
 		break;
@@ -1097,14 +1111,22 @@ encvec(const Amd64Vec *v, Ins *i, int wide, Fn *fn)
 	default:
 		rm = i->arg[0];
 	}
+	must((reg >= XMM0) == (v->form != VToG));
 	sym = 0;
 	if (rtype(rm) == RCon) {
 		c = &fn->con[rm.val];
-		assert(c->type == CVec);
+		must(c->type == CVec && xmmrm(v->form));
 		sym = objconst(stashvec(c->bits.i, c->hi));
-	}
+	} else
+		must(isreg(rm) && ((int)rm.val >= XMM0) == xmmrm(v->form));
 	/* round has its class in the opcode */
-	amd64_encvec(v->map == 3 ? 0x66 : pfx[v->pfx][i->cls == Kv], wide, v->map, v->opc, reg,
+	pre = pfx[v->pfx][i->cls == Kv];
+	opc = v->opc;
+	if (v->map == 3 && v->pfx != P66) {
+		pre = 0x66;
+		opc += i->cls == Kv ? 0 : 2;
+	}
+	amd64_encvec(pre, wide, v->map, opc, reg,
 		rtype(rm) == RCon ? -1 : (int)rm.val, sym, imm);
 }
 
