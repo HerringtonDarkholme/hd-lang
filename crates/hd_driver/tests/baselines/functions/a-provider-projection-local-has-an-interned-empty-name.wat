@@ -24,7 +24,7 @@
     local.tee $provider0
     call $retain_known
     local.get $t0
-    call $rt:release_ref
+    call $rt:release_known
     local.get $value
     local.get $provider0
     local.get $provider0.vtable

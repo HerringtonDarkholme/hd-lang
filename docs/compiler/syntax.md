@@ -181,7 +181,7 @@ to the new one; a start that is never completed (`abandon`) makes no node.
   `nesting-too-deep` once, at the first link past it, and skips the rest
   of the chain into an `ERROR` node. Below it, check, fmt and build fit
   `hd_driver::sched::pool::WORKER_STACK`, which `hd` gives its command thread
-  too. The browser build (`chain_limit` in `selfhost/src/driver.hd`) limits a chain to
+  too. The browser build (`chain_limit` in `selfhost/src/front/driver.hd`) limits a chain to
   500 links: its frames live on the engine's fixed stack, about 1 MiB
   in V8. A type's `?`
   suffix builds the same left-deep tree in a loop, so `ty` counts its

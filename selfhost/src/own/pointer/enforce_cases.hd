@@ -2,12 +2,28 @@
 ## of its verifier.
 use std.ops.FnMut
 use pkg.own.draft.Draft
-use pkg.own.pointer.cases.{Facts, OBJECT, begin, close, field_of, found, function, read, write}
+use pkg.own.pointer.cases.{
+    Facts,
+    NUMBER,
+    OBJECT,
+    OTHER,
+    OTHER_POINTER,
+    UNIQUE,
+    begin,
+    close,
+    field_of,
+    found,
+    function,
+    read,
+    write,
+}
+use pkg.own.pointer.decide.WHOLE_STEP
 use pkg.own.pointer.enforce.{Answers, enforce}
 use pkg.tir.enforced.Enforced
 use pkg.own.pointer.found.Found
 use pkg.own.pointer.verify.verify_enforced
-use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, REF_MUT}
+use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, Place, READ_COPY, REF_MUT}
+use pkg.tir.tag.REF
 use pkg.tir.topo.topology
 use pkg.types.intern.NONE
 
@@ -18,7 +34,8 @@ pub struct Case:
 
 impl Case:
     pub fn plan(&self) -> Enforced:
-        enforce(&self.body, &*self.found, &self.answers, fn(_def): false)
+        topo := topology(&self.body)
+        enforce(&self.body, &topo, &*self.found, &self.answers, fn(_def): false)
 
     pub fn judged(&self, plan: &Enforced) -> List[string]:
         topo := topology(&self.body)
@@ -47,7 +64,7 @@ pub fn exclusive(waits: bool) -> Case:
         [(r, 0)]
     )
 
-## The same loan as a receiver's, shared until its call.
+## The same loan as a receiver's, shared until its call, since `q` may be `p`.
 pub fn two_phase(kept: bool) -> Case:
     case(true, fn(d, p, q):
         r := field_of(d, p, REF_MUT)
@@ -57,3 +74,35 @@ pub fn two_phase(kept: bool) -> Case:
         close(d, l, NONE)
         if kept: [(r, 0)] else: []
     )
+
+## A receiver's loan of `p.0` whose call has no other argument.
+pub fn receiver() -> Case:
+    case(true, fn(d, p, _q):
+        r := field_of(d, p, REF_MUT)
+        l := begin(d, r, 0)
+        _ := d.b.get(d.param(NUMBER), READ_COPY, NUMBER, 1)
+        _ := begin(d, r, LOAN_ACTIVATE)
+        close(d, l, NONE)
+        [(r, 0)]
+    )
+
+## A receiver's loan of the object that `p.1` points to, which is of another type:
+## of the pointer read `whole`, or of a field there, which holds `p` too.
+pub fn nested(whole: bool) -> Case:
+    let mut c = case(true, fn(d, p, _q):
+        r := if whole:
+            d.part(p, [.Deref, .Field(1)], READ_COPY, OTHER_POINTER)
+        else:
+            at := d.b.place(
+                &Place { root: .Local(p), proj: [.Deref, .Field(1), .Deref, .Field(0)] },
+            )
+            d.b.emit(REF, at, REF_MUT, UNIQUE, 1)
+        l := begin(d, r, 0)
+        _ := begin(d, r, LOAN_ACTIVATE)
+        close(d, l, NONE)
+        if whole: [(r, WHOLE_STEP)] else: [(r, 0), (r, 2)]
+    )
+    c.answers.lent = [(OTHER, true, false)]
+    if !whole:
+        c.answers.lent.push((OBJECT, false, false))
+    c

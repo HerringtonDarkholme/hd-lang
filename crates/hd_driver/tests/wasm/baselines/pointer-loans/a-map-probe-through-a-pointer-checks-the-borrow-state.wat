@@ -6,8 +6,6 @@
   (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i32]" (func $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i32]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -17,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (local $t7 i32) (local $t8 i32) (local $t4 i32) (local $t3 i32) (local $alias i32) (local $t2 i32) (local $stock i32) (local $t1 i64) (local $t5 i32) (local $t0 i32) (local $t6 i32)
+  (func $main (local $t7 i32) (local $t4 i32) (local $t3 i32) (local $alias i32) (local $t2 i32) (local $stock i32) (local $t1 i64) (local $t5 i32) (local $t0 i32) (local $t6 i32)
     ;; 11 |     stock := box::[Map[string, i32]]({ "apple": 3 })
     global.get $stack
     global.get $stack_limit
@@ -151,125 +149,54 @@
       i32.sub
       local.tee $alias
       i32.load $heap
-      i32.const 2097152
+      i32.const 4128768
       i32.and
       local.get $t6
-      i32.const 2097152
-      i32.and
       i32.ne
       if
-        call $rt:panic'2
+        local.get $alias
+        i32.load $heap
+        i32.const 2097152
+        i32.and
+        local.get $t6
+        i32.const 2097152
+        i32.and
+        i32.ne
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        call $rt:panic'3
         unreachable
       end
-      local.get $stock
       local.get $t7
       if
-        local.get $t8
-        if
-          local.get $t7
-          local.get $t7
-          i32.load $heap
-          i32.const 2097152
-          i32.sub
-          i32.store $heap
-          local.get $t6
-          i32.const 2097152
-          i32.sub
-          local.set $t6
-        else
-          local.get $t7
-          i32.load $heap
-          local.tee $t8
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $t7
-            call $loan_unshare
-          else
-            local.get $t7
-            local.get $t8
-            i32.const 65536
-            i32.sub
-            i32.store $heap
-          end
-          local.get $t6
-          i32.const 65536
-          i32.sub
-          local.set $t6
-        end
-        i32.const 0
-        local.set $t8
+        local.get $t7
+        local.get $t7
+        i32.load $heap
+        i32.const 2097152
+        i32.sub
+        i32.store $heap
+        local.get $t6
+        i32.const 2097152
+        i32.sub
+        local.set $t6
       end
       local.get $alias
       local.tee $t7
+      local.get $t7
       i32.load $heap
-      local.tee $alias
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t7
-        call $loan_share
-      else
-        local.get $t7
-        local.get $alias
-        i32.const 65536
-        i32.add
-        i32.store $heap
-      end
+      i32.const 2097152
+      i32.add
+      i32.store $heap
       local.get $t6
-      i32.const 65536
+      i32.const 2097152
       i32.add
       local.set $t6
       i32.const 904 ;; &bytes[8]
-      local.get $t7
-      if
-        local.get $t7
-        i32.load $heap
-        i32.const 4128768
-        i32.and
-        local.get $t6
-        i32.ne
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t7
-        i32.load $heap
-        local.tee $t8
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t7
-          call $loan_unshare
-        else
-          local.get $t7
-          local.get $t8
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t6
-        i32.const 65536
-        i32.sub
-        local.tee $t6
-        local.get $t7
-        local.get $t7
-        i32.load $heap
-        i32.const 2097152
-        i32.add
-        i32.store $heap
-        i32.const 2097152
-        i32.add
-        local.set $t6
-        i32.const 1
-        local.set $t8
-      end
+      local.set $alias
+      local.get $stock
+      local.get $alias
       call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i32]"
       i32.const 0
       local.set $alias
@@ -279,43 +206,16 @@
       call $insert
       local.get $t7
       if
-        local.get $t8
-        if
-          local.get $t7
-          local.get $t7
-          i32.load $heap
-          i32.const 2097152
-          i32.sub
-          i32.store $heap
-          local.get $t6
-          i32.const 2097152
-          i32.sub
-          local.set $t6
-        else
-          local.get $t7
-          i32.load $heap
-          local.tee $t8
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $t7
-            call $loan_unshare
-          else
-            local.get $t7
-            local.get $t8
-            i32.const 65536
-            i32.sub
-            i32.store $heap
-          end
-          local.get $t6
-          i32.const 65536
-          i32.sub
-          local.set $t6
-        end
-        i32.const 0
-        local.set $t8
+        local.get $t7
+        local.get $t7
+        i32.load $heap
+        i32.const 2097152
+        i32.sub
+        i32.store $heap
+        local.get $t6
+        i32.const 2097152
+        i32.sub
+        local.set $t6
         i32.const 0
         local.set $t7
       end

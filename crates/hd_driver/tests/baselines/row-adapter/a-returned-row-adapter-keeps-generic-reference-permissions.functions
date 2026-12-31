@@ -67,6 +67,7 @@ rt:dec#0
 rt:dec#1
 rt:panic#4
 rt:panic#5
+rt:entry_poll
 rt:collect
 rt:cycle_trace
 rt:cycle_release

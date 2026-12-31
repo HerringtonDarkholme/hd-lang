@@ -14,6 +14,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "crossing_number[fn((string)) -> string]" (func $"crossing_number[fn((string)) -> string]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl dyn Workers.run[u32]" (func $"impl dyn Workers.run[u32]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
@@ -738,11 +739,15 @@
                   local.get $t1
                   i32.load $heap offset=16
                   local.tee $t4
-                  global.get $heap_floor
-                  i32.ge_u
                   if
                     local.get $t4
-                    call $retain
+                    i32.const 8
+                    i32.sub
+                    i32.load $heap
+                    if
+                      local.get $t4
+                      call $retain_known
+                    end
                   end
                   local.get $t1
                   i32.const 4320 ;; &vtable[main#1]
@@ -884,11 +889,17 @@
                   local.get $t1
                   i32.load $heap offset=16
                   local.tee $t3
-                  global.get $heap_floor
-                  i32.ge_u
                   if
                     local.get $t3
-                    call $rt:release_ref
+                    i32.const 8
+                    i32.sub
+                    i32.load $heap
+                    global.get $tracing
+                    i32.or
+                    if
+                      local.get $t3
+                      call $rt:release_known
+                    end
                   end
                   local.get $t1
                   i32.const 0
@@ -903,11 +914,17 @@
                 local.get $t1
                 i32.load $heap offset=16
                 local.tee $provider0.vtable
-                global.get $heap_floor
-                i32.ge_u
                 if
                   local.get $provider0.vtable
-                  call $rt:release_ref
+                  i32.const 8
+                  i32.sub
+                  i32.load $heap
+                  global.get $tracing
+                  i32.or
+                  if
+                    local.get $provider0.vtable
+                    call $rt:release_known
+                  end
                 end
                 local.get $t1
                 i32.const 0
@@ -1098,11 +1115,17 @@
                 local.get $t1
                 i32.load $heap offset=40
                 local.tee $t6
-                global.get $heap_floor
-                i32.ge_u
                 if
                   local.get $t6
-                  call $rt:release_ref
+                  i32.const 8
+                  i32.sub
+                  i32.load $heap
+                  global.get $tracing
+                  i32.or
+                  if
+                    local.get $t6
+                    call $rt:release_known
+                  end
                 end
                 local.get $t1
                 i32.const 0
@@ -1117,11 +1140,17 @@
               local.get $t1
               i32.load $heap offset=40
               local.tee $provider0
-              global.get $heap_floor
-              i32.ge_u
               if
                 local.get $provider0
-                call $rt:release_ref
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $provider0
+                  call $rt:release_known
+                end
               end
               local.get $t1
               i32.const 0
@@ -1308,11 +1337,17 @@
             local.get $t1
             i32.load $heap offset=8
             local.tee $provider0
-            global.get $heap_floor
-            i32.ge_u
             if
               local.get $provider0
-              call $rt:release_ref
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              global.get $tracing
+              i32.or
+              if
+                local.get $provider0
+                call $rt:release_known
+              end
             end
           end
           local.get $t1

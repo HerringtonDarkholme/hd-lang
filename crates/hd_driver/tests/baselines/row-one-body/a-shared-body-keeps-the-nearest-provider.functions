@@ -103,6 +103,7 @@ rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:release_drain
+rt:root_start
 rt:panic#6
 rt:panic#7
 rt:panic#8

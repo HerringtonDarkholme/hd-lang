@@ -90,6 +90,7 @@ rt:fit
 rt:panic#5
 rt:panic#6
 rt:entry_poll
+rt:root_start
 rt:panic#7
 rt:alloc_class/4
 rt:alloc_class/3

@@ -99,6 +99,7 @@ rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:entry_poll
+rt:root_start
 rt:panic#8
 rt:new
 rt:panic#9

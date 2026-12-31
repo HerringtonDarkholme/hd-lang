@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:alloc_class/11" (func $rt:alloc_class/11 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -46,7 +46,24 @@
       i32.const 0
       local.set $t3
       local.get $t2
-      call $retain
+      local.tee $t5
+      i32.const 0
+      local.set $t6
+      if
+        local.get $t5
+        i32.const 8
+        i32.sub
+        local.tee $t5
+        i32.load $heap
+        local.tee $t6
+        if
+          local.get $t5
+          local.get $t6
+          i32.const 1
+          i32.add
+          i32.store $heap
+        end
+      end
       local.get $t2
       local.get $t1
       local.set $t2
@@ -78,7 +95,7 @@
         end
       end
       local.get $t3
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t3
       i32.const 0
@@ -333,9 +350,9 @@
 )
 == @build: checked program
 (module
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
@@ -352,7 +369,7 @@
     i32.load $heap
     call_indirect $table0 (param i32) (result i32 i32)
     drop
-    call $rt:release_ref
+    call $rt:release_known
   )
   (func $"host_provider[std.http.WireHttp]" (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t15 i32) (local $t14 i64) (local $t17 i32) (local $t16 i64) (local $t19 i32) (local $t18 i64) (local $t21 i32) (local $t20 i64)
     ;; (no span)
@@ -390,7 +407,7 @@
       i32.const 0
       local.set $t3
       local.get $t2
-      call $retain
+      call $rt:retain_known
       local.get $t2
       local.get $t1
       local.set $t2
@@ -405,7 +422,7 @@
       local.tee $t4
       call $rt:retain_known
       local.get $t3
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t3
       i32.const 0
@@ -619,14 +636,16 @@
 (module
   (import "fixture" "hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open" (func $hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open (result i32)))
   (import "fixture" "rt:dec" (func $rt:dec (param i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
   (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
@@ -637,11 +656,17 @@
     drop
     drop
     local.tee $provider0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $provider0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $provider0
+        call $rt:release_known
+      end
     end
   )
   (func $"host_provider[std.http.WireHttp]" (param $t1 i32) (param $t5 i32) (result i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
@@ -669,11 +694,15 @@
       call $rt:release_ref
     end
     local.tee $t2
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t2
-      call $retain
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t2
+        call $retain_known
+      end
     end
     local.get $t0
     i32.const 0
@@ -838,15 +867,17 @@
 == @build: release checked program
 (module
   (import "fixture" "rt:hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open" (func $rt:hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
@@ -854,11 +885,19 @@
     call $rt:hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open
     drop
     local.tee $provider0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $provider0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $provider0
+        call $rt:release_known
+      else
+        call $skipped_test
+      end
     else
       call $skipped_test
     end
@@ -890,11 +929,17 @@
       call $skipped_test
     end
     local.tee $t2
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t2
-      call $retain
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t2
+        call $rt:retain_known
+      else
+        call $skipped_test
+      end
     else
       call $skipped_test
     end
