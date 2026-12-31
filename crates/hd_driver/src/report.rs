@@ -9,7 +9,7 @@ use hd_base::Hash128;
 /// units it recomputed. Stage times come from the caller's clock.
 #[derive(Default, Debug, Clone)]
 pub struct Counters {
-    pub tasks: BTreeMap<&'static str, usize>,
+    pub tasks: BTreeMap<String, usize>,
     pub hits: BTreeMap<&'static str, usize>,
     pub misses: BTreeMap<&'static str, usize>,
     pub modules_checked: Vec<String>,
@@ -81,7 +81,7 @@ pub struct Counters {
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
     pub emitted: usize,
-    pub stage_ns: BTreeMap<&'static str, u64>,
+    pub stage_ns: BTreeMap<String, u64>,
     pub deep_hashes: BTreeMap<String, Hash128>,
     pub check_keys: BTreeMap<String, Hash128>,
     /// Per stage: the `graph` parts (`Coherence`, `InitOrder`,

@@ -249,7 +249,7 @@ impl Session {
                     Some(if b.header_blob == 0 {
                         NO_ROWS.to_vec()
                     } else {
-                        blobs.get(b.header_blob).to_vec()
+                        blobs.get(b.header_blob).ok()?.as_bytes().to_vec()
                     }),
                     b.module
                         .and_then(|m| checks.get(m)?.as_ref().map(|c| Arc::clone(&c.sections))),

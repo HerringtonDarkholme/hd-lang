@@ -325,6 +325,7 @@ pub(super) fn encode_start(
     let mut w = Writer::default();
     w.bytes.extend_from_slice(b"graph run\n");
     w.hash(toolchain);
+    w.hash(host.std.hash);
     w.len_of(sets);
     for s in sets {
         if let Some(id) = s.identity() {
@@ -481,50 +482,54 @@ pub(super) fn decode_front_done<'a>(
 
     let iface: Vec<Option<HeldIface>> = (0..r.count())
         .map(|_| {
-            (r.u8() != 0).then(|| {
-                if full_back {
-                    let (deep, loose) = (r.hash(), r.u8() != 0);
-                    let sections = (0..8).map(|_| keep.blobs.get(r.u32())).collect();
-                    let bid = r.u32();
-                    let broken = if bid == 0 {
-                        NO_ROWS.to_vec()
-                    } else {
-                        keep.blobs.get(bid).to_vec()
-                    };
-                    HeldIface {
-                        sections,
-                        broken,
-                        deep,
-                        loose,
-                    }
+            if r.u8() == 0 {
+                return Some(None);
+            }
+            if full_back {
+                let (deep, loose) = (r.hash(), r.u8() != 0);
+                let sections: Vec<CacheSection> = (0..8)
+                    .map(|_| keep.blobs.get_section(r.u32()).ok())
+                    .collect::<Option<_>>()?;
+                let bid = r.u32();
+                let broken = if bid == 0 {
+                    NO_ROWS.to_vec()
                 } else {
-                    HeldIface {
-                        sections: vec![keep.blobs.get(r.u32())],
-                        broken: Vec::new(),
-                        deep: Hash128(0),
-                        loose: false,
-                    }
-                }
-            })
+                    keep.blobs.get(bid).ok()?.as_bytes().to_vec()
+                };
+                Some(Some(HeldIface {
+                    sections,
+                    broken,
+                    deep,
+                    loose,
+                }))
+            } else {
+                Some(Some(HeldIface {
+                    sections: vec![keep.blobs.get_section(r.u32()).ok()?],
+                    broken: Vec::new(),
+                    deep: Hash128(0),
+                    loose: false,
+                }))
+            }
         })
-        .collect();
+        .collect::<Option<_>>()?;
     let check: Vec<Option<CheckOut>> = (0..r.count())
         .map(|_| {
-            (r.u8() != 0).then(|| {
-                let (whole, found) = (r.u8() != 0, r.u8());
-                let sections: Entry = r_u32s(&mut r)
-                    .into_iter()
-                    .map(|id| keep.blobs.get(id))
-                    .collect::<Vec<_>>()
-                    .into();
-                CheckOut {
-                    sections,
-                    whole,
-                    found,
-                }
-            })
+            if r.u8() == 0 {
+                return Some(None);
+            }
+            let (whole, found) = (r.u8() != 0, r.u8());
+            let sections: Entry = r_u32s(&mut r)
+                .into_iter()
+                .map(|id| keep.blobs.get_section(id).ok())
+                .collect::<Option<Vec<_>>>()?
+                .into();
+            Some(Some(CheckOut {
+                sections,
+                whole,
+                found,
+            }))
         })
-        .collect();
+        .collect::<Option<_>>()?;
 
     let mut init_runs = vec![Vec::new(); n_units];
     for _ in 0..r.count() {
@@ -592,14 +597,14 @@ pub(super) fn decode_front_done<'a>(
     };
     let tir_render: Vec<_> = (0..r.count())
         .map(|_| {
-            (
+            Some((
                 r.u32() as usize,
-                keep.blobs.get(r.u32()),
-                keep.blobs.get(r.u32()),
-                keep.blobs.get(r.u32()),
-            )
+                keep.blobs.get_section(r.u32()).ok()?,
+                keep.blobs.get_section(r.u32()).ok()?,
+                keep.blobs.get_section(r.u32()).ok()?,
+            ))
         })
-        .collect();
+        .collect::<Option<_>>()?;
 
     let mut counters = *std::mem::take(&mut *lock(&driver.counters));
     (
@@ -803,7 +808,16 @@ pub fn probe_corrupt_leaves(host: &Host<'_>) -> Option<(String, bool)> {
     use crate::host::HostKeep;
 
     let keep = Arc::new(HostKeep::new(1));
-    let driver = DriverHost::new(host, Hash128(1), keep, Vec::new(), Vec::new(), None);
+    let driver = DriverHost::new(
+        host,
+        Hash128(1),
+        keep,
+        Vec::new(),
+        Vec::new(),
+        "front",
+        super::stage_of,
+        None,
+    );
     let mut w = Writer::default();
     w.u8(0); // stopped
     w.u8(1); // go_on

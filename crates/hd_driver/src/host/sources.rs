@@ -1,25 +1,24 @@
-//! Domain-agnostic source-set access (`OP_SRC_*`) and process-wide std index
-//! cache (`OP_STD_INDEX_*`) for [`super::DriverHost`].
+//! Domain-agnostic source-set access (`OP_SRC_*`) for [`super::DriverHost`].
 //!
-//! All source sets (package sets followed by auxiliary sets such as host
-//! declaration trees) are addressed uniformly by `set_id: u32`. Module texts are
-//! read lazily through [`Texts`] and cached at most once per module as a `BlobId`.
+//! All source sets (package sets followed by auxiliary sets) are addressed
+//! uniformly by `set_id: u32`. Module texts are read lazily through [`Texts`]
+//! and shared zero-copy into [`BlobArena`] via `Blob::Text(Arc<str>)`, with
+//! the per-module `BlobId` slot table kept once per run on [`super::HostKeep`].
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
 use hd_project::{SourceEntry, SourceSet};
 
 use super::blobs::BlobArena;
 use super::op;
-use crate::{StandardLibrary, Texts};
+use crate::Texts;
 
-/// Per-run source sets, lazy module texts, and cached text `BlobId`s.
+/// Per-run borrowed source sets and lazy module texts.
 pub(crate) struct SourceState<'a> {
     sets: Vec<&'a dyn SourceSet>,
     listed: Vec<Vec<SourceEntry>>,
     pub(crate) texts: OnceLock<Texts<'a>>,
-    text_blobs: OnceLock<Vec<OnceLock<u32>>>,
 }
 
 impl<'a> SourceState<'a> {
@@ -28,15 +27,12 @@ impl<'a> SourceState<'a> {
             sets,
             listed,
             texts: OnceLock::new(),
-            text_blobs: OnceLock::new(),
         }
     }
 
     pub(crate) fn from_texts(texts: Texts<'a>) -> Self {
-        let n = texts.len();
         let s = Self::new(Vec::new(), Vec::new());
         let _ = s.texts.set(texts);
-        let _ = s.text_blobs.set((0..n).map(|_| OnceLock::new()).collect());
         s
     }
 
@@ -45,8 +41,13 @@ impl<'a> SourceState<'a> {
     }
 
     /// Serves `OP_SRC_BIND` (coordinator-only): binds module indices `0..n` to
-    /// `(set_id, entry_idx)` pairs in `self.listed`.
-    pub(crate) fn op_bind(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    /// `(set_id, entry_idx)` pairs in `self.listed` and initializes `text_blobs`
+    /// once on `HostKeep`.
+    pub(crate) fn op_bind(
+        &self,
+        text_blobs: &OnceLock<Box<[OnceLock<u32>]>>,
+        r: &mut Reader<'_>,
+    ) -> Result<Vec<u8>, String> {
         let sources: Vec<(u16, String)> = (0..r.count())
             .filter_map(|_| {
                 let (p, at) = (r.u32() as usize, r.u32() as usize);
@@ -61,9 +62,7 @@ impl<'a> SourceState<'a> {
         }
         let n = sources.len();
         let _ = self.texts.set(Texts::lazy(&sources, &self.sets));
-        let _ = self
-            .text_blobs
-            .set((0..n).map(|_| OnceLock::new()).collect());
+        let _ = text_blobs.set((0..n).map(|_| OnceLock::new()).collect());
         Ok(Vec::new())
     }
 
@@ -99,8 +98,14 @@ impl<'a> SourceState<'a> {
         Ok(w.bytes)
     }
 
-    /// Serves `OP_SRC_READ` (`SRC_MOD_BYTES`, `SRC_MOD_BLOB_AND_BYTES`, `SRC_SET_PATH`).
-    pub(crate) fn op_read(&self, blobs: &BlobArena, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    /// Serves `OP_SRC_READ` (`SRC_MOD_BYTES`, `SRC_MOD_BLOB_AND_BYTES`,
+    /// `SRC_SET_PATH`, `SRC_MOD_META`).
+    pub(crate) fn op_read(
+        &self,
+        blobs: &BlobArena,
+        text_blobs: &OnceLock<Box<[OnceLock<u32>]>>,
+        r: &mut Reader<'_>,
+    ) -> Result<Vec<u8>, String> {
         match r.u8() {
             op::SRC_MOD_BYTES => {
                 let m = r.u32() as usize;
@@ -110,7 +115,7 @@ impl<'a> SourceState<'a> {
                 Ok(self
                     .texts
                     .get()
-                    .and_then(|t| (m < t.len()).then(|| t[m].as_bytes().to_vec()))
+                    .and_then(|t| t.get(m).map(|s| s.as_bytes().to_vec()))
                     .unwrap_or_default())
             }
             op::SRC_MOD_BLOB_AND_BYTES => {
@@ -118,14 +123,17 @@ impl<'a> SourceState<'a> {
                 if !r.ok() || !r.at_end() {
                     return Err("a malformed OP_SRC_READ request".to_owned());
                 }
-                let Some((texts, tblobs)) = self.texts.get().zip(self.text_blobs.get()) else {
+                let Some(texts) = self.texts.get() else {
                     return Ok(vec![0; 4]);
                 };
-                if m >= texts.len() {
+                let Some(text) = texts.get(m) else {
                     return Ok(vec![0; 4]);
-                }
-                let bytes = texts[m].as_bytes();
-                let id = *tblobs[m].get_or_init(|| blobs.push_bytes(bytes));
+                };
+                let id = text_blobs.get().and_then(|slots| slots.get(m)).map_or_else(
+                    || blobs.push_text(Arc::clone(text)),
+                    |slot| *slot.get_or_init(|| blobs.push_text(Arc::clone(text))),
+                );
+                let bytes = text.as_bytes();
                 let mut out = Vec::with_capacity(4 + bytes.len());
                 out.extend_from_slice(&id.to_le_bytes());
                 out.extend_from_slice(bytes);
@@ -142,62 +150,30 @@ impl<'a> SourceState<'a> {
                     .and_then(|s| s.read(path))
                     .map_or_default(|b| b.to_vec()))
             }
+            op::SRC_MOD_META => {
+                let mods: Vec<usize> = (0..r.count()).map(|_| r.u32() as usize).collect();
+                if !r.ok() || !r.at_end() {
+                    return Err("a malformed OP_SRC_READ request".to_owned());
+                }
+                let Some(texts) = self.texts.get() else {
+                    return Ok(vec![0; 4]);
+                };
+                let mut w = Writer::default();
+                w.len_of(&mods);
+                for m in mods {
+                    let meta = texts.source_of(m).and_then(|(pkg, path)| {
+                        self.sets.get(usize::from(pkg))?.precomputed_skim(path)
+                    });
+                    if let Some(bytes) = meta {
+                        w.u8(1);
+                        w.blob(bytes);
+                    } else {
+                        w.u8(0);
+                    }
+                }
+                Ok(w.bytes)
+            }
             other => Err(format!("an unknown OP_SRC_READ mode {other}")),
         }
     }
-
-    /// Serves `OP_SRC_SKIM` (coordinator-only): batch precomputed skim lookup.
-    pub(crate) fn op_skim(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-        let mods: Vec<usize> = (0..r.count()).map(|_| r.u32() as usize).collect();
-        if !r.ok() || !r.at_end() {
-            return Err("a malformed OP_SRC_SKIM request".to_owned());
-        }
-        let Some(texts) = self.texts.get() else {
-            return Ok(vec![0; 4]);
-        };
-        let mut w = Writer::default();
-        w.len_of(&mods);
-        for m in mods {
-            let skim = texts
-                .source_of(m)
-                .and_then(|(pkg, path)| self.sets.get(usize::from(pkg))?.precomputed_skim(path));
-            if let Some(bytes) = skim {
-                w.u8(1);
-                w.blob(bytes);
-            } else {
-                w.u8(0);
-            }
-        }
-        Ok(w.bytes)
-    }
-}
-
-/// Serves `OP_STD_INDEX_GET`: `[std_hash: Hash128, bytes...]`.
-pub(crate) fn op_std_index_get(
-    std: &StandardLibrary,
-    r: &mut Reader<'_>,
-) -> Result<Vec<u8>, String> {
-    if !r.at_end() {
-        return Err("a malformed OP_STD_INDEX_GET request".to_owned());
-    }
-    let held = std.held_import_index().unwrap_or(&[]);
-    let mut w = Writer {
-        bytes: Vec::with_capacity(16 + held.len()),
-    };
-    w.hash(std.hash);
-    w.bytes.extend_from_slice(held);
-    Ok(w.bytes)
-}
-
-/// Serves `OP_STD_INDEX_PUT`: stores `bytes` in the process-wide std index.
-pub(crate) fn op_std_index_put(
-    std: &StandardLibrary,
-    r: &mut Reader<'_>,
-) -> Result<Vec<u8>, String> {
-    let bytes = r.blob();
-    if !r.ok() || !r.at_end() {
-        return Err("a malformed OP_STD_INDEX_PUT request".to_owned());
-    }
-    std.keep_import_index(bytes.into());
-    Ok(Vec::new())
 }

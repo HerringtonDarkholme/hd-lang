@@ -33,6 +33,22 @@ pub let NS_SETTLED: u8 = 5
 pub let NS_PARSE: u8 = 6
 pub let NS_STD_INDEX: u8 = 7
 
+# Front `EntryKind` discriminants (`hd_cache::EntryKind::* as u8`).
+pub let KIND_CHECK: u8 = 1
+pub let KIND_GRAPH: u8 = 2
+pub let KIND_PARSE: u8 = 6
+pub let KIND_LINT: u8 = 7
+pub let KIND_USES: u8 = 10
+
+# Front `hd_base::work::Counter` indices (`Counter::ALL` order).
+pub let WORK_DISCOVERED_FILES: u8 = 4
+pub let WORK_LEXED_BYTES: u8 = 5
+pub let WORK_STAGE_JOBS: u8 = 9
+pub let WORK_STAGE_IFACES: u8 = 10
+pub let WORK_STAGE_BODIES: u8 = 14
+pub let WORK_STAGE_PARSES: u8 = 18
+pub let WORK_STAGE_INTERFACES: u8 = 19
+
 # Run configuration bits passed in `encode_start`.
 pub let RUN_METADATA_ONLY: u32 = 1
 pub let RUN_WANTS_POSITIONS: u32 = 2

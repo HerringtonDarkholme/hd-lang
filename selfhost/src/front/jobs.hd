@@ -15,8 +15,14 @@ use pkg.check.together.together
 use pkg.check.told.{Told, nothing_told}
 use pkg.diag.rows.write_row
 use pkg.driver.host.{DriverHost, Peeked}
-use pkg.driver.protocol.{KIND_CHECK, KIND_LINT, KIND_PARSE, KIND_USES, WORK_STAGE_BODIES}
-use pkg.front.protocol.NS_CHECK_SLOTS
+use pkg.front.protocol.{
+    KIND_CHECK,
+    KIND_LINT,
+    KIND_PARSE,
+    KIND_USES,
+    NS_CHECK_SLOTS,
+    WORK_STAGE_BODIES,
+}
 use pkg.graph.project.{ANALYZE, PRINTED, Project}
 use pkg.graph.together.{ERRORS, REPORTS}
 use pkg.hash.xxh3.Hash128
@@ -157,7 +163,7 @@ impl UnitCache:
         live: *mut dyn Questions,
         host: &DriverHost,
     ) -> List[u8]:
-        if host.cache_get(KIND_PARSE, key, true).is_some():
+        if host.cache_get_inline(KIND_PARSE, key, true).is_some():
             let mut w = writer()
             w.u8(1)
             w.u8(0)
@@ -333,14 +339,14 @@ impl UnitCache:
         let mut lint_rows: List[u8] = []
         let mut uses_map: List[u8] = []
         if asked.lints && parses:
-            for ids in host.cache_get(KIND_LINT, lint_key(strict), true):
-                if !ids.is_empty():
-                    lint_rows = host.blob_read(ids[0])
+            for secs in host.cache_get_inline(KIND_LINT, lint_key(strict), true):
+                if !secs.is_empty():
+                    lint_rows = secs[0].clone()
                 asked.lints = false
         if asked.names && parses:
-            for ids in host.cache_get(KIND_USES, strict, true):
-                if !ids.is_empty():
-                    uses_map = host.blob_read(ids[0])
+            for secs in host.cache_get_inline(KIND_USES, strict, true):
+                if !secs.is_empty():
+                    uses_map = secs[0].clone()
                 asked.names = false
         let at = key
         is_root := project.modules[m].package == 0
@@ -474,7 +480,7 @@ impl UnitCache:
                 _ := host.cache_put_inline(KIND_USES, strict, &[map])
         sec_refs := [for s in &given.sections => s]
         sec_blobs := if keeps:
-            host.cache_put_inline(KIND_CHECK, under, &sec_refs)
+            host.cache_put_inline(KIND_CHECK, under, &sec_refs, keep_blobs=true)
         else:
             host.cache_abandon(KIND_CHECK, under)
             host.put_sections(false, &sec_refs)._2
@@ -559,20 +565,19 @@ impl UnitCache:
         w: &mut Writer,
     ) -> void:
         if parses:
-            for ids in host.cache_get(KIND_CHECK, prod_key(pk), true):
-                if !ids.is_empty() && ids[0] != 0:
+            for secs in host.cache_get_inline(KIND_CHECK, prod_key(pk), true):
+                if !secs.is_empty() && !secs[0].is_empty():
                     w.u8(0)
                     return
-                for s_ids in host.cache_get(KIND_CHECK, prod_key(ps), true):
-                    if !s_ids.is_empty() && s_ids[0] != 0:
-                        strict := host.blob_read(s_ids[0])
-                        if !strict.is_empty():
-                            w.u8(1)
-                            w.u8(if strict[0] != 0: 1 else: 0)
-                            diags := strict.slice(1, strict.len())
-                            w.blob(&diags)
-                            w.str("")
-                            return
+                for s_secs in host.cache_get_inline(KIND_CHECK, prod_key(ps), true):
+                    if !s_secs.is_empty() && !s_secs[0].is_empty():
+                        strict := &s_secs[0]
+                        w.u8(1)
+                        w.u8(if strict[0] != 0: 1 else: 0)
+                        diags := strict.slice(1, strict.len())
+                        w.blob(&diags)
+                        w.str("")
+                        return
         project := live.project()
         module := &project.modules[m]
         path := module.path

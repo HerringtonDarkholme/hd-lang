@@ -1,12 +1,12 @@
 //! Unified, domain-agnostic `DriverHost` boundary (#3384, Pieces 15–17).
 //!
 //! Provides opaque binary services to self-hosted compiler coordinators and
-//! workers without referencing any compiler domain type (`TIR`, `Iface`,
-//! `Body`, `Diag`, `Skim`):
+//! workers without referencing any compiler domain type, entry kind, task kind,
+//! or work counter name:
 //! - [`blobs`]: zero-copy [`BlobArena`] (`put`, `read`, `gather`, `split`, `free`)
-//! - [`cache`]: [`hd_cache::CacheStore`] access with `par_map` and RAII `Owed` claims
-//! - [`kv`]: namespace-keyed shared board, append logs, and RAII condvar claims
-//! - [`sources`]: uniform `set_id`-indexed source sets, lazy `Texts`, and std index
+//! - [`cache`]: [`hd_cache::CacheStore`] access indexed by `EntryKind::ALL`
+//! - [`kv`]: namespace-keyed shared board, append logs, and atomic RAII claims
+//! - [`sources`]: uniform `set_id`-indexed source sets and zero-copy `Texts`
 //! - [`pool`]: `OP_PAR_MAP` fan-out and persistent affinity worker pool (`OP_POOL_*`)
 //!
 //! Every constant in [`op`] mirrors `selfhost/src/driver/protocol.hd` verbatim
@@ -20,7 +20,7 @@ pub(crate) mod sources;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use hd_base::wire::Reader;
 use hd_base::work::{Counter, add};
@@ -34,6 +34,44 @@ use pool::{PoolBoard, PoolGuard};
 use sources::SourceState;
 
 use crate::{Counters, Host, Texts, lock, selfhost};
+
+#[cfg(feature = "testing")]
+mod call_spy {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static COUNTS: RefCell<Option<[usize; 32]>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn note(opcode: u8) {
+        COUNTS.with(|c| {
+            if let Some(arr) = c.borrow_mut().as_mut()
+                && let Some(slot) = arr.get_mut(usize::from(opcode))
+            {
+                *slot += 1;
+            }
+        });
+    }
+
+    /// Runs `f` while counting `DriverHost` requests served on this thread by
+    /// opcode (`0..32`), returning `(result, counts)`.
+    pub fn with_host_call_counts<R>(f: impl FnOnce() -> R) -> (R, [usize; 32]) {
+        struct Reset(Option<[usize; 32]>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                COUNTS.with(|c| *c.borrow_mut() = self.0.take());
+            }
+        }
+        let prev = COUNTS.with(|c| c.borrow_mut().replace([0; 32]));
+        let _reset = Reset(prev);
+        let res = f();
+        let counts = COUNTS.with(|c| c.borrow().unwrap_or([0; 32]));
+        (res, counts)
+    }
+}
+
+#[cfg(feature = "testing")]
+pub use call_spy::with_host_call_counts;
 
 pub(crate) fn rlock<T>(l: &RwLock<T>) -> RwLockReadGuard<'_, T> {
     l.read().unwrap_or_else(PoisonError::into_inner)
@@ -67,7 +105,7 @@ macro_rules! host_protocol_ops {
 
 host_protocol_ops! {
     u8 {
-        // Request opcodes (1..=29, disjoint from ASCII text commands `>= 0x20`).
+        // Request opcodes (1..=26, disjoint from ASCII text commands `>= 0x20`).
         OP_BLOB_PUT = 1,
         OP_BLOB_READ = 2,
         OP_BLOB_GATHER = 3,
@@ -86,17 +124,14 @@ host_protocol_ops! {
         OP_SRC_BIND = 16,
         OP_SRC_LIST = 17,
         OP_SRC_READ = 18,
-        OP_SRC_SKIM = 19,
-        OP_SRC_STATUS = 20,
-        OP_STD_INDEX_GET = 21,
-        OP_STD_INDEX_PUT = 22,
-        OP_PAR_MAP = 23,
-        OP_POOL_START = 24,
-        OP_POOL_SEND = 25,
-        OP_POOL_WAIT = 26,
-        OP_POOL_END = 27,
-        OP_RUNTIME = 28,
-        OP_EXT = 29,
+        OP_SRC_STATUS = 19,
+        OP_PAR_MAP = 20,
+        OP_POOL_START = 21,
+        OP_POOL_SEND = 22,
+        OP_POOL_WAIT = 23,
+        OP_POOL_END = 24,
+        OP_RUNTIME = 25,
+        OP_EXT = 26,
         // `OP_BLOB_GATHER` output modes and piece tags.
         GATHER_BYTES = 0,
         GATHER_BLOB = 1,
@@ -107,72 +142,35 @@ host_protocol_ops! {
         PIECE_LEN_BLOB = 3,
         PIECE_SLICE = 4,
         PIECE_BLOB_EQ = 5,
-        // `OP_CACHE_*` entry kinds and flag bits.
-        KIND_PARSE = 0,
-        KIND_CHECK = 1,
-        KIND_LINT = 2,
-        KIND_USES = 3,
-        KIND_GRAPH = 4,
-        KIND_PLACE = 5,
+        // `OP_CACHE_*` raw-place sentinel and flag bits.
+        CACHE_RAW = 255,
         CACHE_OWE = 1,
         CACHE_COUNT = 2,
         CACHE_PARALLEL = 4,
+        CACHE_INLINE = 8,
         PUT_INLINE = 0,
         PUT_FROM_BLOBS = 1,
         PUT_FREE_BLOBS = 2,
-        // `OP_CLAIM` result tags and `OP_SRC_READ` modes.
+        PUT_KEEP_BLOBS = 4,
+        // `OP_CLAIM` / `OP_CLAIM_FINISH` tags.
         CLAIM_WON = 0,
         CLAIM_HIT = 1,
+        CLAIM_PART_INLINE = 0,
+        CLAIM_PART_LEN_BLOB = 1,
+        // `OP_SRC_READ` modes.
         SRC_MOD_BYTES = 0,
         SRC_MOD_BLOB_AND_BYTES = 1,
         SRC_SET_PATH = 2,
-        // `OP_RUNTIME` sub-opcodes, work counter tags, and task tags.
+        SRC_MOD_META = 3,
+        // `OP_RUNTIME` sub-opcodes.
         RT_WORK_ADD = 0,
         RT_TASK_BEGIN = 1,
         RT_TASK_END = 2,
         RT_ABORT = 3,
-        WORK_DISCOVERED_FILES = 0,
-        WORK_STAGE_JOBS = 1,
-        WORK_STAGE_PARSES = 2,
-        WORK_STAGE_IFACES = 3,
-        WORK_STAGE_INTERFACES = 4,
-        WORK_STAGE_BODIES = 5,
-        WORK_LEXED_BYTES = 6,
-        TASK_PARSE = 0,
-        TASK_UNIT_IFACE = 1,
-        TASK_HEADER_CHECK = 2,
-        TASK_MODULE_PREP = 3,
-        TASK_TOGETHER = 4,
-        TASK_UNIT_GRAPH = 5,
     }
     u32 {
         READ_ALL = u32::MAX,
         READ_LEN_PREFIXED = u32::MAX - 1,
-    }
-}
-
-fn work_counter(tag: u8) -> Option<Counter> {
-    match tag {
-        op::WORK_DISCOVERED_FILES => Some(Counter::DiscoveredFiles),
-        op::WORK_STAGE_JOBS => Some(Counter::StageJobs),
-        op::WORK_STAGE_PARSES => Some(Counter::StageParses),
-        op::WORK_STAGE_IFACES => Some(Counter::StageIfaces),
-        op::WORK_STAGE_INTERFACES => Some(Counter::StageInterfaces),
-        op::WORK_STAGE_BODIES => Some(Counter::StageBodies),
-        op::WORK_LEXED_BYTES => Some(Counter::LexedBytes),
-        _ => None,
-    }
-}
-
-pub(crate) fn task_meta(tag: u8) -> Result<(&'static str, Stage), String> {
-    match tag {
-        op::TASK_PARSE => Ok(("Parse", Stage::Parse)),
-        op::TASK_UNIT_IFACE => Ok(("UnitIface", Stage::UnitIface)),
-        op::TASK_HEADER_CHECK => Ok(("HeaderCheck", Stage::HeaderCheck)),
-        op::TASK_MODULE_PREP => Ok(("ModulePrep", Stage::Body)),
-        op::TASK_TOGETHER => Ok(("Together", Stage::PackageResult)),
-        op::TASK_UNIT_GRAPH => Ok(("UnitGraph", Stage::UnitGraph)),
-        other => Err(format!("an unknown task kind tag {other}")),
     }
 }
 
@@ -184,7 +182,7 @@ pub(crate) type ExtHandler<'a> =
 /// abort, or trap.
 #[derive(Default)]
 pub(crate) struct JobCtx<'s> {
-    pub(crate) task_kind: u8,
+    pub(crate) task_kind: String,
     pub(crate) name: String,
     _span: Option<hd_base::trace::Span>,
     pub(crate) started: u64,
@@ -194,7 +192,7 @@ pub(crate) struct JobCtx<'s> {
 }
 
 impl JobCtx<'_> {
-    pub(crate) fn named(task_kind: u8, name: String, started: u64) -> Self {
+    pub(crate) fn named(task_kind: String, name: String, started: u64) -> Self {
         Self {
             task_kind,
             _span: Some(hd_base::trace::span("task", || name.clone())),
@@ -206,10 +204,13 @@ impl JobCtx<'_> {
 }
 
 /// Lifetime-free host resources kept on `Run` for lazy post-front calls.
+/// `text_blobs` is allocated once per run in `OP_SRC_BIND` and reused across
+/// all post-front jobs so `post_job` never allocates per module.
 pub(crate) struct HostKeep {
     pub(crate) stages: selfhost::Session,
     pub(crate) blobs: BlobArena,
     pub(crate) kv: KvBoard,
+    pub(crate) text_blobs: OnceLock<Box<[OnceLock<u32>]>>,
 }
 
 impl HostKeep {
@@ -218,6 +219,7 @@ impl HostKeep {
             stages: selfhost::Session::holding(threads),
             blobs: BlobArena::default(),
             kv: KvBoard::default(),
+            text_blobs: OnceLock::new(),
         }
     }
 
@@ -229,13 +231,16 @@ impl HostKeep {
         self.stages.ended_by(e)
     }
 
-    /// Runs one post-coordinator stage job against this `HostKeep`'s blobs and
-    /// KV board (`template_plans`, `declaration_slot`, `node`).
+    /// Runs one post-coordinator stage job against this `HostKeep`'s blobs,
+    /// KV board, and once-allocated `text_blobs`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn post_job<R>(
         self: &Arc<Self>,
         host: &Host<'_>,
         toolchain: Hash128,
         texts: &Texts<'_>,
+        stage_label: &'static str,
+        stage_of: fn(&str) -> Stage,
         ext: Option<Box<ExtHandler<'_>>>,
         f: impl FnOnce(
             &mut selfhost::Held<'_>,
@@ -247,6 +252,8 @@ impl HostKeep {
             toolchain,
             Arc::clone(self),
             SourceState::from_texts(texts.clone()),
+            stage_label,
+            stage_of,
             ext,
         );
         let (mut inst, mut job) = (self.stages.hold()?, JobCtx::default());
@@ -274,6 +281,8 @@ pub(crate) struct DriverHost<'a> {
     pub(crate) toolchain: Hash128,
     pub(crate) keep: Arc<HostKeep>,
     pub(crate) sources: SourceState<'a>,
+    pub(crate) stage_label: &'static str,
+    pub(crate) stage_of: fn(&str) -> Stage,
     ext: Option<Box<ExtHandler<'a>>>,
     pub(crate) stage_stop: Mutex<Option<(Stage, NotImplemented)>>,
     aborted: AtomicBool,
@@ -282,15 +291,26 @@ pub(crate) struct DriverHost<'a> {
 }
 
 impl<'a> DriverHost<'a> {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         host: &'a Host<'a>,
         toolchain: Hash128,
         keep: Arc<HostKeep>,
         sets: Vec<&'a dyn SourceSet>,
         listed: Vec<Vec<SourceEntry>>,
+        stage_label: &'static str,
+        stage_of: fn(&str) -> Stage,
         ext: Option<Box<ExtHandler<'a>>>,
     ) -> Self {
-        Self::with_sources(host, toolchain, keep, SourceState::new(sets, listed), ext)
+        Self::with_sources(
+            host,
+            toolchain,
+            keep,
+            SourceState::new(sets, listed),
+            stage_label,
+            stage_of,
+            ext,
+        )
     }
 
     fn with_sources(
@@ -298,6 +318,8 @@ impl<'a> DriverHost<'a> {
         toolchain: Hash128,
         keep: Arc<HostKeep>,
         sources: SourceState<'a>,
+        stage_label: &'static str,
+        stage_of: fn(&str) -> Stage,
         ext: Option<Box<ExtHandler<'a>>>,
     ) -> Self {
         Self {
@@ -305,6 +327,8 @@ impl<'a> DriverHost<'a> {
             toolchain,
             keep,
             sources,
+            stage_label,
+            stage_of,
             ext,
             stage_stop: Mutex::default(),
             aborted: AtomicBool::new(false),
@@ -329,10 +353,19 @@ impl<'a> DriverHost<'a> {
         }
     }
 
-    pub(crate) fn count_task(&self, kind: &'static str, started: u64) {
+    pub(crate) fn count_task(&self, kind: &str, started: u64) {
+        let elapsed = self.host.clock.now_ns().saturating_sub(started);
         let mut c = lock(&self.counters);
-        *c.tasks.entry(kind).or_default() += 1;
-        *c.stage_ns.entry(kind).or_default() += self.host.clock.now_ns().saturating_sub(started);
+        if let Some(n) = c.tasks.get_mut(kind) {
+            *n += 1;
+        } else {
+            c.tasks.insert(kind.to_owned(), 1);
+        }
+        if let Some(ns) = c.stage_ns.get_mut(kind) {
+            *ns += elapsed;
+        } else {
+            c.stage_ns.insert(kind.to_owned(), elapsed);
+        }
     }
 
     /// Runs one worker or `OP_PAR_MAP` job on `held`, recording any host/stage
@@ -350,7 +383,10 @@ impl<'a> DriverHost<'a> {
                 payload,
                 &mut |req| self.serve_or_abort(None, job, req),
                 |why| {
-                    NotImplemented::bug(stage, format!("the front stage failed on {label}: {why}"))
+                    NotImplemented::bug(
+                        stage,
+                        format!("the {} stage failed on {label}: {why}", self.stage_label),
+                    )
                 },
             )
         });
@@ -416,7 +452,7 @@ impl<'a> DriverHost<'a> {
         start: Vec<u8>,
         coord: &CoordCtx<'s, 'a, 'scope>,
     ) -> Result<Vec<u8>, NotImplemented> {
-        let _span = hd_base::trace::span("phase", || "graph".to_owned());
+        let _span = hd_base::trace::span("phase", || "coordinator".to_owned());
         let (mut inst, mut rest) = (stages.hold()?, JobCtx::default());
         let res = hd_cache::task(|| {
             inst.does(
@@ -437,15 +473,15 @@ impl<'a> DriverHost<'a> {
                 |why| {
                     let cur = coord.own.borrow();
                     let (stage, name) = match cur.as_ref() {
-                        Some(j) => (
-                            task_meta(j.task_kind).map_or(Stage::UnitGraph, |(_, s)| s),
-                            j.name.as_str(),
-                        ),
-                        None => (Stage::UnitGraph, "graph"),
+                        Some(j) => ((self.stage_of)(&j.task_kind), j.name.as_str()),
+                        None => ((self.stage_of)(""), "coordinator"),
                     };
                     NotImplemented::bug(
                         stage,
-                        format!("the front stage failed on the job `{name}`: {why}"),
+                        format!(
+                            "the {} stage failed on the job `{name}`: {why}",
+                            self.stage_label
+                        ),
                     )
                 },
             )
@@ -475,8 +511,11 @@ impl<'a> DriverHost<'a> {
         match self.serve(coord, job, req) {
             Ok(bytes) => bytes,
             Err(what) => {
-                let bug =
-                    NotImplemented::bug(Stage::UnitGraph, format!("the front stage sent {what}"));
+                let stage = (self.stage_of)("");
+                let bug = NotImplemented::bug(
+                    stage,
+                    format!("the {} stage sent {what}", self.stage_label),
+                );
                 job.failed.get_or_insert_with(|| bug.clone());
                 self.record_stop(bug.stage, bug);
                 Vec::new()
@@ -497,6 +536,8 @@ impl<'a> DriverHost<'a> {
         }
         let mut r = Reader::new(req);
         let opcode = r.u8();
+        #[cfg(feature = "testing")]
+        call_spy::note(opcode);
         let need_coord = || format!("coordinator-only request opcode {opcode} outside coordinator");
         match opcode {
             op::OP_BLOB_PUT => self.keep.blobs.op_put(&mut r),
@@ -525,17 +566,18 @@ impl<'a> DriverHost<'a> {
             op::OP_KV_APPEND => self.keep.kv.op_append(&mut r),
             op::OP_KV_TAIL => self.keep.kv.op_tail(&mut r),
             op::OP_CLAIM => self.keep.kv.op_claim(&mut job.claims, &mut r),
-            op::OP_CLAIM_FINISH => KvBoard::op_claim_finish(&mut job.claims, &mut r),
+            op::OP_CLAIM_FINISH => {
+                KvBoard::op_claim_finish(&self.keep.blobs, &mut job.claims, &mut r)
+            }
             op::OP_CLAIM_EVICT => self.keep.kv.op_claim_evict(&mut r),
             op::OP_SRC_BIND => {
                 let _ = coord.ok_or_else(need_coord)?;
-                self.sources.op_bind(&mut r)
+                self.sources.op_bind(&self.keep.text_blobs, &mut r)
             }
             op::OP_SRC_LIST => self.sources.op_list(&mut r),
-            op::OP_SRC_READ => self.sources.op_read(&self.keep.blobs, &mut r),
-            op::OP_SRC_SKIM => {
-                let _ = coord.ok_or_else(need_coord)?;
-                self.sources.op_skim(&mut r)
+            op::OP_SRC_READ => {
+                self.sources
+                    .op_read(&self.keep.blobs, &self.keep.text_blobs, &mut r)
             }
             op::OP_SRC_STATUS if r.at_end() => Ok(if self.should_stop() {
                 vec![1]
@@ -543,8 +585,6 @@ impl<'a> DriverHost<'a> {
                 Vec::new()
             }),
             op::OP_SRC_STATUS => Err("a malformed OP_SRC_STATUS request".to_owned()),
-            op::OP_STD_INDEX_GET => sources::op_std_index_get(self.host.std, &mut r),
-            op::OP_STD_INDEX_PUT => sources::op_std_index_put(self.host.std, &mut r),
             op::OP_PAR_MAP => {
                 let _ = coord.ok_or_else(need_coord)?;
                 pool::op_par_map(self, &mut r)
@@ -579,12 +619,15 @@ impl<'a> DriverHost<'a> {
     ) -> Result<Vec<u8>, String> {
         match r.u8() {
             op::RT_WORK_ADD => {
-                let (tag, delta) = (r.u8(), r.u64());
+                let (idx, delta) = (r.u8(), r.u64());
                 if !r.ok() || !r.at_end() {
                     return Err("a malformed RT_WORK_ADD request".to_owned());
                 }
-                let counter = work_counter(tag)
-                    .ok_or_else(|| format!("an unknown work counter {tag} in RT_WORK_ADD"))?;
+                let Some(&counter) = Counter::ALL.get(usize::from(idx)) else {
+                    return Err(format!(
+                        "an out-of-range work counter index {idx} in RT_WORK_ADD"
+                    ));
+                };
                 add(counter, delta);
                 Ok(Vec::new())
             }
@@ -592,11 +635,13 @@ impl<'a> DriverHost<'a> {
                 let co = coord.ok_or_else(|| {
                     "coordinator-only RT_TASK_BEGIN outside coordinator".to_owned()
                 })?;
-                let (task_kind, name) = (r.u8(), r.str().to_owned());
+                let (task_kind, name) = (r.str().to_owned(), r.str().to_owned());
                 if !r.ok() || !r.at_end() {
                     return Err("a malformed RT_TASK_BEGIN request".to_owned());
                 }
-                task_meta(task_kind)?;
+                if task_kind.is_empty() {
+                    return Err("an empty task kind in RT_TASK_BEGIN".to_owned());
+                }
                 *co.own.borrow_mut() =
                     Some(JobCtx::named(task_kind, name, self.host.clock.now_ns()));
                 Ok(Vec::new())
@@ -615,24 +660,81 @@ impl<'a> DriverHost<'a> {
                     if self.should_stop() {
                         return false;
                     }
-                    if let Ok((kind_name, _)) = task_meta(j.task_kind) {
-                        self.count_task(kind_name, j.started);
-                    }
+                    self.count_task(&j.task_kind, j.started);
                     true
                 });
                 Ok(if ok { vec![1] } else { Vec::new() })
             }
             op::RT_ABORT => {
-                let (task_kind, msg) = (r.u8(), r.str().to_owned());
+                let (stage_name, msg) = (r.str().to_owned(), r.str().to_owned());
                 if !r.ok() || !r.at_end() {
                     return Err("a malformed RT_ABORT request".to_owned());
                 }
-                let (_, stage) = task_meta(task_kind)?;
+                if stage_name.is_empty() {
+                    return Err("an empty stage name in RT_ABORT".to_owned());
+                }
+                let stage = (self.stage_of)(&stage_name);
                 self.record_stop(stage, NotImplemented::bug(stage, msg));
                 Ok(Vec::new())
             }
             other => Err(format!("an unknown OP_RUNTIME sub-opcode {other}")),
         }
+    }
+}
+
+/// Thin test-only harness exposing `DriverHost` RPC dispatch to `tests/unit/`
+/// so all assertions live in integration tests rather than `src/`.
+#[cfg(feature = "testing")]
+pub struct TestHost<'a> {
+    driver: DriverHost<'a>,
+    job: JobCtx<'a>,
+}
+
+#[cfg(feature = "testing")]
+impl<'a> TestHost<'a> {
+    #[must_use]
+    pub fn new(host: &'a Host<'a>) -> Self {
+        let keep = Arc::new(HostKeep::new(1));
+        let driver = DriverHost::new(
+            host,
+            Hash128(1),
+            keep,
+            Vec::new(),
+            Vec::new(),
+            "test",
+            |_| Stage::UnitGraph,
+            None,
+        );
+        Self {
+            driver,
+            job: JobCtx::default(),
+        }
+    }
+
+    /// Pushes `bytes` directly into `BlobArena` so tests can inspect
+    /// `Arc::strong_count` across `OP_BLOB_FREE`.
+    #[must_use]
+    pub fn push_arc(&self, bytes: Arc<[u8]>) -> u32 {
+        self.driver
+            .keep
+            .blobs
+            .push(crate::CacheSection::whole(bytes))
+    }
+
+    /// Reads raw bytes of `id` directly from `BlobArena`.
+    pub fn blob_bytes(&self, id: u32) -> Result<Vec<u8>, String> {
+        Ok(self.driver.keep.blobs.get(id)?.as_bytes().to_vec())
+    }
+
+    /// Serves one raw request on the current job context.
+    pub fn serve(&mut self, req: &[u8]) -> Result<Vec<u8>, String> {
+        self.driver.serve(None, &mut self.job, req)
+    }
+
+    /// Drops the current `JobCtx` (releasing any unfinished `Owed` / `ClaimGuard`
+    /// RAII guards) and replaces it with a fresh one.
+    pub fn reset_job(&mut self) {
+        self.job = JobCtx::default();
     }
 }
 
@@ -643,10 +745,21 @@ pub(crate) fn probe_request<'a>(
     host: &'a Host<'a>,
     req: &[u8],
     with_coord: bool,
+    stage_label: &'static str,
+    stage_of: fn(&str) -> Stage,
     ext: Option<Box<ExtHandler<'a>>>,
 ) -> (Option<String>, bool) {
     let keep = Arc::new(HostKeep::new(1));
-    let driver = DriverHost::new(host, Hash128(1), keep, Vec::new(), Vec::new(), ext);
+    let driver = DriverHost::new(
+        host,
+        Hash128(1),
+        keep,
+        Vec::new(),
+        Vec::new(),
+        stage_label,
+        stage_of,
+        ext,
+    );
     let coord = CoordCtx {
         pool: RefCell::new(PoolGuard::new(&driver)),
         scope: None,
@@ -660,90 +773,4 @@ pub(crate) fn probe_request<'a>(
         .as_ref()
         .map(|(_, stop)| stop.what.clone());
     (bug, !status.is_empty())
-}
-
-/// Test-only probe verifying `OP_BLOB_FREE`, `GATHER_BLOB_IF_CHANGED`, and
-/// `ClaimGuard` RAII reset on `JobCtx` drop.
-#[cfg(feature = "testing")]
-pub fn probe_host_primitives(host: &Host<'_>) {
-    use hd_base::wire::Writer;
-
-    let keep = Arc::new(HostKeep::new(1));
-    let driver = DriverHost::new(
-        host,
-        Hash128(1),
-        Arc::clone(&keep),
-        Vec::new(),
-        Vec::new(),
-        None,
-    );
-    let mut job = JobCtx::default();
-
-    // 1. OP_BLOB_FREE drops backing Arc.
-    let backing: Arc<[u8]> = Arc::from(&b"hello world"[..]);
-    let id = keep
-        .blobs
-        .push(crate::CacheSection::whole(Arc::clone(&backing)));
-    assert_eq!(Arc::strong_count(&backing), 2);
-    let mut free = Writer::default();
-    free.u8(op::OP_BLOB_FREE);
-    free.u32(1);
-    free.u32(id);
-    assert!(driver.serve(None, &mut job, &free.bytes).is_ok());
-    assert_eq!(Arc::strong_count(&backing), 1);
-
-    // 2. OP_BLOB_GATHER unchanged vs changed.
-    let (old_id, same_id, diff_id) = (
-        keep.blobs.push_bytes(b"abcdef"),
-        keep.blobs.push_bytes(b"cd"),
-        keep.blobs.push_bytes(b"XY"),
-    );
-    let gather = |piece_id: u32| {
-        let mut w = Writer::default();
-        w.u8(op::OP_BLOB_GATHER);
-        w.u8(op::GATHER_BLOB_IF_CHANGED);
-        w.u8(0);
-        w.u32(1);
-        w.u8(op::PIECE_BLOB_EQ);
-        w.u32(piece_id);
-        w.u32(old_id);
-        w.u32(2);
-        w.u32(2);
-        w.bytes
-    };
-    assert_eq!(
-        driver.serve(None, &mut job, &gather(same_id)).unwrap(),
-        [0; 9]
-    );
-    let changed = driver.serve(None, &mut job, &gather(diff_id)).unwrap();
-    let mut cr = Reader::new(&changed);
-    let (new_id, new_len, did_change) = (cr.u32(), cr.u32(), cr.u8());
-    assert!(new_id != 0 && new_len == 2 && did_change == 1 && &*keep.blobs.get(new_id) == b"XY");
-
-    // 3. ClaimGuard RAII resets unfinished claim on JobCtx drop.
-    let mut claim = Writer::default();
-    claim.u8(op::OP_CLAIM);
-    claim.u8(7);
-    claim.u32(42);
-    {
-        let mut doomed = JobCtx::default();
-        assert_eq!(
-            driver.serve(None, &mut doomed, &claim.bytes).unwrap(),
-            [op::CLAIM_WON]
-        );
-    }
-    assert_eq!(
-        driver.serve(None, &mut job, &claim.bytes).unwrap(),
-        [op::CLAIM_WON]
-    );
-    let mut finish = Writer::default();
-    finish.u8(op::OP_CLAIM_FINISH);
-    finish.u8(7);
-    finish.u32(42);
-    finish.blob(b"done");
-    assert!(driver.serve(None, &mut job, &finish.bytes).is_ok());
-    assert_eq!(
-        driver.serve(None, &mut job, &claim.bytes).unwrap(),
-        b"\x01done"
-    );
 }

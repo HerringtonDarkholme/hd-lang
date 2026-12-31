@@ -130,6 +130,34 @@ front_protocol_ops! {
         NS_PARSE = 6,
         #[cfg(feature = "testing")]
         NS_STD_INDEX = 7,
+
+        // Front `EntryKind` discriminants (`hd_cache::EntryKind::* as u8`).
+        #[cfg(feature = "testing")]
+        KIND_CHECK = hd_cache::EntryKind::Check as u8,
+        #[cfg(feature = "testing")]
+        KIND_GRAPH = hd_cache::EntryKind::Graph as u8,
+        #[cfg(feature = "testing")]
+        KIND_PARSE = hd_cache::EntryKind::Parse as u8,
+        #[cfg(feature = "testing")]
+        KIND_LINT = hd_cache::EntryKind::Lint as u8,
+        #[cfg(feature = "testing")]
+        KIND_USES = hd_cache::EntryKind::Uses as u8,
+
+        // Front `hd_base::work::Counter` indices (`Counter::* as u8`).
+        #[cfg(feature = "testing")]
+        WORK_DISCOVERED_FILES = hd_base::work::Counter::DiscoveredFiles as u8,
+        #[cfg(feature = "testing")]
+        WORK_LEXED_BYTES = hd_base::work::Counter::LexedBytes as u8,
+        #[cfg(feature = "testing")]
+        WORK_STAGE_JOBS = hd_base::work::Counter::StageJobs as u8,
+        #[cfg(feature = "testing")]
+        WORK_STAGE_IFACES = hd_base::work::Counter::StageIfaces as u8,
+        #[cfg(feature = "testing")]
+        WORK_STAGE_BODIES = hd_base::work::Counter::StageBodies as u8,
+        #[cfg(feature = "testing")]
+        WORK_STAGE_PARSES = hd_base::work::Counter::StageParses as u8,
+        #[cfg(feature = "testing")]
+        WORK_STAGE_INTERFACES = hd_base::work::Counter::StageInterfaces as u8,
     }
     u32 {
         // Run configuration bits passed in `encode_start`.
@@ -259,6 +287,17 @@ pub(crate) struct FrontOut<'a> {
     pub(crate) back: Option<FrontBack>,
 }
 
+pub(crate) fn stage_of(kind: &str) -> Stage {
+    match kind {
+        "Parse" => Stage::Parse,
+        "UnitIface" => Stage::UnitIface,
+        "HeaderCheck" => Stage::HeaderCheck,
+        "ModulePrep" | "Body" => Stage::Body,
+        "Together" | "PackageResult" => Stage::PackageResult,
+        _ => Stage::UnitGraph,
+    }
+}
+
 /// Runs the entire front half in one coordinator call over [`DriverHost`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run<'a>(
@@ -300,7 +339,16 @@ pub(crate) fn run<'a>(
         gates,
         threads,
     );
-    let driver = DriverHost::new(host, toolchain, keep, all_sets, listed, Some(ext));
+    let driver = DriverHost::new(
+        host,
+        toolchain,
+        keep,
+        all_sets,
+        listed,
+        "front",
+        stage_of,
+        Some(ext),
+    );
     let started = host.clock.now_ns();
     let answer = {
         let _tasks = hd_base::trace::span("phase", || "tasks".to_owned());
@@ -517,12 +565,15 @@ impl Run<'_> {
     pub(crate) fn template_plans(&self, m: usize) -> Plans {
         let module = &self.table.modules[m];
         let job = format!("goal plans {} 0 {m}", module.unit.idx()).into_bytes();
-        let given =
-            self.front
-                .keep
-                .post_job(self.host, self.toolchain, &self.texts, None, |i, s| {
-                    i.plans(&module.path, job, s)
-                });
+        let given = self.front.keep.post_job(
+            self.host,
+            self.toolchain,
+            &self.texts,
+            "front",
+            stage_of,
+            None,
+            |i, s| i.plans(&module.path, job, s),
+        );
         self.stage(Stage::Body, given)
             .map_or_default(|p| p.into_iter().collect())
     }
@@ -542,17 +593,22 @@ impl Run<'_> {
         job.u8(what);
         job.u32(u32_of(at));
         job.blob(bytes);
-        let ans = self
-            .front
-            .keep
-            .post_job(self.host, self.toolchain, &self.texts, None, |i, s| {
+        let ans = self.front.keep.post_job(
+            self.host,
+            self.toolchain,
+            &self.texts,
+            "front",
+            stage_of,
+            None,
+            |i, s| {
                 i.does(job.bytes, s, |why| {
                     NotImplemented::bug(
                         Stage::PackageResult,
                         format!("the front stage failed on the job `report`: {why}"),
                     )
                 })
-            });
+            },
+        );
         let ans = self.stage(Stage::PackageResult, ans)?;
         let mut r = Reader::new(&ans);
         let placed = DiagBuf::read(&mut r);
@@ -568,10 +624,19 @@ impl Run<'_> {
         placed.rows().next().map(|row| row.primary)
     }
 
-    pub(crate) fn count_task(&self, kind: &'static str, started: u64) {
+    pub(crate) fn count_task(&self, kind: &str, started: u64) {
+        let elapsed = self.host.clock.now_ns().saturating_sub(started);
         let mut c = lock(&self.counters);
-        *c.tasks.entry(kind).or_default() += 1;
-        *c.stage_ns.entry(kind).or_default() += self.host.clock.now_ns().saturating_sub(started);
+        if let Some(n) = c.tasks.get_mut(kind) {
+            *n += 1;
+        } else {
+            c.tasks.insert(kind.to_owned(), 1);
+        }
+        if let Some(ns) = c.stage_ns.get_mut(kind) {
+            *ns += elapsed;
+        } else {
+            c.stage_ns.insert(kind.to_owned(), elapsed);
+        }
     }
 }
 
@@ -624,5 +689,5 @@ pub fn probe_front_request(
                 .map_err(|sub| format!("an unknown OP_EXT session sub-opcode {sub}"))
         },
     );
-    crate::host::probe_request(host, req, with_coord, Some(ext))
+    crate::host::probe_request(host, req, with_coord, "front", stage_of, Some(ext))
 }

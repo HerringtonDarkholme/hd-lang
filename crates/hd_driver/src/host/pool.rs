@@ -7,10 +7,9 @@
 //! stage instance warm inside `std::thread::scope` with zero `unsafe`; dropping
 //! [`PoolGuard`] signals shutdown and wakes all workers so an abort never hangs.
 
-use hd_base::Stage;
 use hd_base::wire::{Reader, Writer};
 
-use super::{DriverHost, JobCtx, task_meta};
+use super::{DriverHost, JobCtx};
 use crate::Executor;
 
 #[cfg(all(feature = "threads", feature = "testing"))]
@@ -62,6 +61,7 @@ pub(crate) fn op_par_map(driver: &DriverHost<'_>, r: &mut Reader<'_>) -> Result<
     if !r.ok() || !r.at_end() {
         return Err("a malformed OP_PAR_MAP request".to_owned());
     }
+    let default_stage = (driver.stage_of)("");
     let results: Vec<Option<Vec<u8>>> = par_items(driver.host.executor, &jobs, |payload| {
         if driver.should_stop() {
             return None;
@@ -69,7 +69,7 @@ pub(crate) fn op_par_map(driver: &DriverHost<'_>, r: &mut Reader<'_>) -> Result<
         let mut held = match driver.keep.stages.hold() {
             Ok(h) => h,
             Err(e) => {
-                driver.record_stop(Stage::UnitGraph, e);
+                driver.record_stop(default_stage, e);
                 return None;
             }
         };
@@ -78,7 +78,7 @@ pub(crate) fn op_par_map(driver: &DriverHost<'_>, r: &mut Reader<'_>) -> Result<
             &mut held,
             &mut job,
             payload.to_vec(),
-            Stage::Parse,
+            default_stage,
             "a parallel job",
         )
     });
@@ -106,15 +106,14 @@ mod threaded {
     use std::sync::{Arc, Condvar, Mutex, PoisonError};
     use std::thread::{Scope, ScopedJoinHandle};
 
-    use hd_base::Stage;
     use hd_base::wire::{Reader, Writer};
 
-    use super::{DriverHost, JobCtx, task_meta};
+    use super::{DriverHost, JobCtx};
     use crate::{lock, u32_of};
 
     struct Mail {
         key: u32,
-        task_kind: u8,
+        task_kind: String,
         name: String,
         payload: Vec<u8>,
     }
@@ -237,7 +236,7 @@ mod threaded {
                     }
                     let (d, b) = (self.driver, Arc::clone(&board));
                     match std::thread::Builder::new()
-                        .name(format!("hd-front-{w}"))
+                        .name(format!("hd-worker-{w}"))
                         .stack_size(crate::sched::pool::WORKER_STACK)
                         .spawn_scoped(scope, move || worker_loop(d, &b, w))
                     {
@@ -265,14 +264,16 @@ mod threaded {
             let (w, key, task_kind, name, payload) = (
                 r.u32() as usize,
                 r.u32(),
-                r.u8(),
+                r.str().to_owned(),
                 r.str().to_owned(),
                 r.blob().to_vec(),
             );
             if !r.ok() || !r.at_end() {
                 return Err("a malformed OP_POOL_SEND request".to_owned());
             }
-            task_meta(task_kind)?;
+            if task_kind.is_empty() {
+                return Err("an empty task kind in OP_POOL_SEND".to_owned());
+            }
             let Some(board) = &self.board else {
                 return Err(format!("an out-of-range worker index {w} in OP_POOL_SEND"));
             };
@@ -340,14 +341,14 @@ mod threaded {
     fn worker_loop(driver: &DriverHost<'_>, board: &PoolBoard, worker: usize) {
         let run = std::panic::AssertUnwindSafe(|| {
             let mut inst = None;
+            let default_stage = (driver.stage_of)("");
             while let Some(mail) = board.next(worker) {
-                let (kind_name, stage) =
-                    task_meta(mail.task_kind).unwrap_or(("UnitGraph", Stage::UnitGraph));
+                let stage = (driver.stage_of)(&mail.task_kind);
                 if inst.is_none() {
                     match driver.keep.stages.hold() {
                         Ok(h) => inst = Some(h),
                         Err(e) => {
-                            driver.record_stop(Stage::UnitGraph, e);
+                            driver.record_stop(default_stage, e);
                             board.answer(mail.key, None);
                             return;
                         }
@@ -355,7 +356,7 @@ mod threaded {
                 }
                 let ans = inst.as_mut().and_then(|held| {
                     let started = driver.host.clock.now_ns();
-                    let mut job = JobCtx::named(mail.task_kind, mail.name.clone(), started);
+                    let mut job = JobCtx::named(mail.task_kind.clone(), mail.name.clone(), started);
                     let res = driver.run_stage_job(
                         held,
                         &mut job,
@@ -364,7 +365,7 @@ mod threaded {
                         &format!("the job `{}`", mail.name),
                     );
                     if res.is_some() {
-                        driver.count_task(kind_name, started);
+                        driver.count_task(&mail.task_kind, started);
                     }
                     res
                 });
@@ -384,7 +385,7 @@ mod serial {
 
     use hd_base::wire::{Reader, Writer};
 
-    use super::{DriverHost, task_meta};
+    use super::DriverHost;
 
     pub(crate) struct PoolBoard;
     impl PoolBoard {
@@ -413,11 +414,13 @@ mod serial {
         }
 
         pub(crate) fn op_send(&self, r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-            let (w, _, kind, _, _) = (r.u32(), r.u32(), r.u8(), r.str(), r.blob());
+            let (w, _, kind, _, _) = (r.u32(), r.u32(), r.str(), r.str(), r.blob());
             if !r.ok() || !r.at_end() {
                 return Err("a malformed OP_POOL_SEND request".to_owned());
             }
-            task_meta(kind)?;
+            if kind.is_empty() {
+                return Err("an empty task kind in OP_POOL_SEND".to_owned());
+            }
             Err(format!("an out-of-range worker index {w} in OP_POOL_SEND"))
         }
 

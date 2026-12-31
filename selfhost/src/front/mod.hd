@@ -16,9 +16,9 @@ use pkg.check.linted.Linter
 use pkg.check.reported.reported
 use pkg.check.together.words as judge_words
 use pkg.driver.host.{DriverHost, new_driver_host}
-use pkg.driver.protocol.WORK_STAGE_IFACES
 use pkg.front.coordinator.run_coordinator
 use pkg.front.jobs.{UnitCache, new_unit_cache}
+use pkg.front.protocol.WORK_STAGE_IFACES
 use pkg.front.worker.{WorkerDriver, new_worker_driver}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler

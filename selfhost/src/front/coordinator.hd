@@ -26,10 +26,9 @@ use pkg.check.reported.reported
 use pkg.check.together.words as judge_words
 use pkg.diag.rows.write_rows
 use pkg.driver.{Files, new_files}
-use pkg.driver.host.{DriverHost, read_peeked}
+use pkg.driver.host.{DriverHost, Peeked, read_peeked}
 use pkg.driver.protocol.{
     GATHER_BLOB_IF_CHANGED,
-    KIND_GRAPH,
     OP_BLOB_GATHER,
     OP_EXT,
     OP_KV_APPEND,
@@ -39,16 +38,6 @@ use pkg.driver.protocol.{
     PIECE_BLOB_EQ,
     PIECE_LEN_INLINE,
     PIECE_SLICE,
-    TASK_HEADER_CHECK,
-    TASK_MODULE_PREP,
-    TASK_PARSE,
-    TASK_TOGETHER,
-    TASK_UNIT_IFACE,
-    WORK_DISCOVERED_FILES,
-    WORK_LEXED_BYTES,
-    WORK_STAGE_IFACES,
-    WORK_STAGE_JOBS,
-    WORK_STAGE_PARSES,
 }
 use pkg.front.jobs.{
     CHECK_FRESH,
@@ -64,6 +53,7 @@ use pkg.front.jobs.{
     peek_whole_check,
 }
 use pkg.front.protocol.{
+    KIND_GRAPH,
     NS_CHECK_SLOTS,
     NS_ERRORS,
     NS_IFACE,
@@ -71,6 +61,7 @@ use pkg.front.protocol.{
     NS_PARSE,
     NS_PROJECT,
     NS_SETTLED,
+    NS_STD_INDEX,
     ORDER_ASKED,
     ORDER_RANK,
     RUN_C_TABLES,
@@ -92,6 +83,11 @@ use pkg.front.protocol.{
     SESS_KEPT_INPUT,
     SESS_LINES,
     SESS_NEEDS,
+    WORK_DISCOVERED_FILES,
+    WORK_LEXED_BYTES,
+    WORK_STAGE_IFACES,
+    WORK_STAGE_JOBS,
+    WORK_STAGE_PARSES,
 }
 use pkg.front.worker.{
     IfaceMeta,
@@ -389,14 +385,26 @@ impl State:
         if self.evict_parse.is_empty():
             return
         keys := replace(&mut self.evict_parse, [])
-        evicted := self.host.claim_evict(NS_PARSE, &keys)
+        self.host.claim_evict(NS_PARSE, &keys)
+
+    fn free_temp_rows(&mut self) -> void:
         let mut free_ids: List[u32] = []
-        for maybe in &evicted:
-            for val in maybe.as_ref():
-                if val.len() >= 8:
-                    cols_blob := le_u32(val, 4)
-                    if cols_blob != 0:
-                        free_ids.push(cols_blob)
+        for i in 0..self.made_check_row.len():
+            if self.made_check_row[i] != 0:
+                free_ids.push(self.made_check_row[i])
+                self.made_check_row[i] = 0
+        for i in 0..self.made_iface_row.len():
+            if self.made_iface_row[i] != 0:
+                free_ids.push(self.made_iface_row[i])
+                self.made_iface_row[i] = 0
+        for i in 0..self.made_header_row.len():
+            if self.made_header_row[i] != 0:
+                free_ids.push(self.made_header_row[i])
+                self.made_header_row[i] = 0
+        for i in 0..self.records.len():
+            for rec in replace(&mut self.records[i], .None):
+                if rec.blob != 0:
+                    free_ids.push(rec.blob)
         self.host.blob_free(&free_ids)
 
     fn flush_publish(&mut self) -> void:
@@ -462,7 +470,7 @@ struct CoordStore:
 
 impl Store for CoordStore:
     fn claim(&mut self, key: Hash128) -> bool:
-        self.state.host.cache_get(KIND_GRAPH, key, true).is_none()
+        self.state.host.cache_get_inline(KIND_GRAPH, key, true).is_none()
 
     fn record(&mut self, set: usize, key: Hash128) -> List[u8]:
         let .Some(blob) = self.state.host.cache_get_place(key) else:
@@ -699,7 +707,7 @@ impl Questions for CoordQuestions:
 
     fn held_index(&mut self) -> (*ImportIndex)?:
         if self.index.is_none():
-            let (found, h) = fetch_std_index(self.state.host)
+            let (found, h) = fetch_std_index(self.state.host, .Some(self.std_hash))
             self.std_hash = h
             self.index = found
         self.index
@@ -720,6 +728,7 @@ pub fn run_coordinator(
     let mut r = reader(job)
     r.seek(head_len)
     toolchain := r.hash()
+    std_hash := r.hash()
     let mut set_ids: List[Hash128?] = []
     for _ in 0..r.count():
         if r.u8() != 0:
@@ -764,7 +773,7 @@ pub fn run_coordinator(
     let mut serial_files: List[(*File)?] = []
     let mut given_skims: List[List[u8]?] = []
     while opening_run.go_on(given_skims):
-        pre := host.src_skim(&opening_run.wanted)
+        pre := host.src_mod_meta(&opening_run.wanted)
         given_skims = []
         let mut to_parse: List[(usize, usize)] = []
         for (i, m) in opening_run.wanted.iter().enumerate():
@@ -908,11 +917,22 @@ pub fn run_coordinator(
             given.kept.push(Kept { unit: u, deep, digest })
 
     if publish_shared:
-        host.kv_put(NS_PROJECT, 0, &write_project(project))
+        let mut std_w = writer()
+        std_w.hash(std_hash)
+        let mut req = writer()
+        req.u8(OP_KV_PUT)
+        req.u32(2)
+        req.u8(NS_PROJECT)
+        req.u32(0)
+        req.blob(&write_project(project))
+        req.u8(NS_STD_INDEX)
+        req.u32(0)
+        req.blob(&std_w.bytes)
+        host.send(&req.bytes)
 
     # Phase 3: Run the front-half graph loop.
     coord_store := box(CoordStore { state })
-    let coord_q = box(CoordQuestions { state, files })
+    let coord_q = box(CoordQuestions { state, files, std_hash })
     let mut graph_run = new_run(box(given), coord_store)
     let mut turns = new_turns(if workers == 0: 1 else: workers, order)
     let mut jobs: List[Do] = []
@@ -925,7 +945,26 @@ pub fn run_coordinator(
         if state.stopped():
             stopped = true
             return
-        for next in todo:
+        # Batch all stored interface/header row splits in this round into one
+        # `OP_BLOB_SPLIT` RPC so host calls follow rounds rather than units.
+        let mut split_specs: List[(u32, usize, usize, u16)] = []
+        let mut split_for: Map[usize, usize] = {}
+        for (idx, step) in todo.iter().enumerate():
+            match step:
+                .Take(u, .Stored(at, len), _, _) =>
+                    set := state.project.units[u].package * 2 + 1
+                    for rec in state.records[set].as_ref():
+                        split_for[idx] = split_specs.len()
+                        split_specs.push((rec.blob, rec.data_start + at, len, 0x0002))
+                .Report(u, .Stored(at, len)) =>
+                    if len != EMPTY_HEADER_LEN || state.has(RUN_IS_REPL):
+                        set := state.project.units[u].package * 2 + 1
+                        for rec in state.records[set].as_ref():
+                            split_for[idx] = split_specs.len()
+                            split_specs.push((rec.blob, rec.data_start + at, len, 0x0001))
+                _ => pass
+        pre_splits := host.split_rows(&split_specs)
+        for (idx, next) in todo.into_iter().enumerate():
             match next:
                 .Parse(m, rank) =>
                     parses[m] = turns.add(rank, NONE)
@@ -951,7 +990,9 @@ pub fn run_coordinator(
                     _ := turns.add(0, NONE)
                     jobs.push(next)
                 .Finish(_) => pass
-                _ => handle_step(state, cache, coord_q, publish_shared, next)
+                _ =>
+                    let split = split_for.get(&idx).and_then(fn(s): pre_splits[*s].clone())
+                    handle_step(state, cache, coord_q, publish_shared, next, split)
 
     follow(graph_run.start(), cache)
 
@@ -1005,6 +1046,7 @@ pub fn run_coordinator(
     if workers > 0:
         host.pool_end()
         state.flush_evict()
+    state.free_temp_rows()
 
     # Phase 4: Skim records and post-loop stages (all in-process!).
     let mut depfiles_hit: u8 = 0
@@ -1159,6 +1201,7 @@ fn handle_step(
     coord_q: *mut CoordQuestions,
     publish: bool,
     next: Do,
+    pre_split: List[Peeked]?,
 ) -> void:
     match next:
         .About(modules, parsed, build_id) =>
@@ -1172,19 +1215,8 @@ fn handle_step(
             let mut broken_blob: u32 = 0
             let mut has_diags = false
             match from:
-                .Stored(at, len) =>
-                    set := state.project.units[u].package * 2 + 1
-                    let .Some(rec) = state.records[set].as_ref() else:
-                        state.bug = .Some(
-                            "the front stage failed on unit ${state.project.units[u].path}: its interface entry does not read",
-                        )
-                        return
-                    let .Some(secs) = state.host.split_row(
-                        rec.blob,
-                        rec.data_start + at,
-                        len,
-                        0x0002,
-                    ) else:
+                .Stored(_, _) =>
+                    let .Some(secs) = pre_split else:
                         state.bug = .Some(
                             "the front stage failed on unit ${state.project.units[u].path}: its interface entry does not read",
                         )
@@ -1227,22 +1259,11 @@ fn handle_step(
             state.ifaces[u] = .None
         .Report(u, from) =>
             match from:
-                .Stored(at, len) =>
+                .Stored(_, len) =>
                     # Fast path: 8-byte stored header row is always empty (`NOTHING`).
                     if len == EMPTY_HEADER_LEN && !state.has(RUN_IS_REPL):
                         return
-                    set := state.project.units[u].package * 2 + 1
-                    let .Some(rec) = state.records[set].as_ref() else:
-                        state.bug = .Some(
-                            "the front stage failed on unit ${state.project.units[u].path}: its use diagnostics do not read",
-                        )
-                        return
-                    let .Some(secs) = state.host.split_row(
-                        rec.blob,
-                        rec.data_start + at,
-                        len,
-                        0x0001,
-                    ) else:
+                    let .Some(secs) = pre_split else:
                         state.bug = .Some(
                             "the front stage failed on unit ${state.project.units[u].path}: its use diagnostics do not read",
                         )
@@ -1266,7 +1287,7 @@ fn handle_step(
         .NoCheck(m) => state.checks[m] = .None
         .Runs(u, runs) => state.init_runs[u] = runs
         .Write(set, index, bytes, changed) =>
-            let .Some(rec) = state.records[set].as_ref() else:
+            let .Some(rec) = replace(&mut state.records[set], .None) else:
                 return
             let mut w = writer()
             w.u8(OP_BLOB_GATHER)
@@ -1275,6 +1296,9 @@ fn handle_step(
             w.len(1 + bytes.len())
             w.u8(PIECE_LEN_INLINE)
             w.blob(&index)
+            let mut free_ids: List[u32] = []
+            if rec.blob != 0:
+                free_ids.push(rec.blob)
             for b in &bytes:
                 match b:
                     .Stored(at, len) =>
@@ -1284,11 +1308,19 @@ fn handle_step(
                         w.len(len)
                     .Made(kind, of, _, old) =>
                         made_blob := if kind == CHECK:
-                            state.made_check_row[of]
+                            id := state.made_check_row[of]
+                            state.made_check_row[of] = 0
+                            id
                         else if kind == INTERFACE:
-                            state.made_iface_row[of]
+                            id := state.made_iface_row[of]
+                            state.made_iface_row[of] = 0
+                            id
                         else:
-                            state.made_header_row[of]
+                            id := state.made_header_row[of]
+                            state.made_header_row[of] = 0
+                            id
+                        if made_blob != 0:
+                            free_ids.push(made_blob)
                         match old:
                             .Some((at, len)) =>
                                 w.u8(PIECE_BLOB_EQ)
@@ -1300,13 +1332,13 @@ fn handle_step(
                                 w.u8(PIECE_BLOB)
                                 w.u32(made_blob)
             let mut gr = reader(state.host.call(&w.bytes))
-            if gr.at_end():
-                return
-            gathered_blob := gr.u32()
-            _ := gr.u32()
-            did_change := gr.u8() != 0
-            if did_change && gathered_blob != 0:
-                state.host.cache_put_place_blob(rec.key, gathered_blob, true)
+            if !gr.at_end():
+                gathered_blob := gr.u32()
+                _ := gr.u32()
+                did_change := gr.u8() != 0
+                if did_change && gathered_blob != 0:
+                    state.host.cache_put_place_blob(rec.key, gathered_blob, true)
+            state.host.blob_free(&free_ids)
         .Release(key) => _ := state.host.cache_put_inline(KIND_GRAPH, key, &[])
         .Settled(u) =>
             if !state.has(RUN_DOC_SCOPES):
@@ -1378,16 +1410,16 @@ fn run_job_in_process(
             cache.exec_together(&words, coord_q)
         _ => panic("not a job")
 
-# Encodes a loop job's task kind, trace name, and worker line.
-fn job_wire(state: &State, graph_run: &Run, job: &Do) -> (u8, string, string):
+# Encodes a loop job's task kind name, trace name, and worker line.
+fn job_wire(state: &State, graph_run: &Run, job: &Do) -> (string, string, string):
     g := graph_run.given
     match job:
         .Parse(m, _) =>
             key := parse_key(g.toolchain, g.modules[m].source)
-            (TASK_PARSE, "Parse ${g.modules[m].path}", "parse $m ${key.hex()}")
-        .Build(u, _) => (TASK_UNIT_IFACE, "UnitIface ${g.units[u].path}", "iface $u")
-        .Uses(u, _) => (TASK_HEADER_CHECK, "HeaderCheck ${g.units[u].path}", "uses $u")
-        .Paths(u, _) => (TASK_HEADER_CHECK, "HeaderCheck ${g.units[u].path}", "paths $u")
+            ("Parse", "Parse ${g.modules[m].path}", "parse $m ${key.hex()}")
+        .Build(u, _) => ("UnitIface", "UnitIface ${g.units[u].path}", "iface $u")
+        .Uses(u, _) => ("HeaderCheck", "HeaderCheck ${g.units[u].path}", "uses $u")
+        .Paths(u, _) => ("HeaderCheck", "HeaderCheck ${g.units[u].path}", "paths $u")
         .Check(m, key, strict, row, prod, _) =>
             parses := if graph_run.is_clean(m): 1 else: 0
             wants := if state.has(RUN_WANTS_POSITIONS): 1 else: 0
@@ -1402,8 +1434,8 @@ fn job_wire(state: &State, graph_run: &Run, job: &Do) -> (u8, string, string):
                 .None => base
             for (pk, ps) in prod:
                 line = "$line prod ${pk.hex()} ${ps.hex()}"
-            (TASK_MODULE_PREP, "ModulePrep ${g.modules[m].path}", line)
-        .Judge(_, line) => (TASK_TOGETHER, "Together", line)
+            ("ModulePrep", "ModulePrep ${g.modules[m].path}", line)
+        .Judge(_, line) => ("Together", "Together", line)
         _ => panic("not a job")
 
 # Applies a completed worker/in-process job answer to `State` and returns `Ended`.
@@ -1561,11 +1593,7 @@ fn answer_open(
                 return []
             let .Some(id) = set_ids.get(p).and_then(fn(x): x) else:
                 return []
-            let .Some(blob) = host.cache_get_place(skim_key(toolchain, id)) else:
-                return []
-            bytes := host.blob_read(blob)
-            host.blob_free(&[blob])
-            bytes
+            host.cache_get_place_inline(skim_key(toolchain, id)).unwrap_or([])
         "text" =>
             let .Some(m) = of.parse::[usize]().ok() else:
                 return []
@@ -1784,16 +1812,29 @@ fn run_scopes(
         && state.clean[m] != .Some(false)
         && state.ifaces[module.unit].is_some()
     ) => (m, module.unit, module.path)]
-    let mut out: List[(string, List[u8])] = []
-    for (m, unit_id, mod_path) in targets:
+    # Batch-fetch all doc-scope cache keys in one parallel `OP_CACHE_GET` call.
+    let mut keys: List[Hash128?] = []
+    let mut lookup_keys: List[Hash128] = []
+    let mut lookup_slot: List[usize?] = []
+    for (m, _, _) in &targets:
         key := match lang:
             .Some(lh) => doc_scope_key(state, m, lh, &mut deeps)
             .None => .None
-        let cached: List[u8]? = match key:
+        keys.push(key)
+        match key:
             .Some(k) =>
-                match host.cache_get(KIND_GRAPH, k, true):
-                    .Some(ids) =>
-                        .Some(if ids.is_empty(): [] else: host.blob_read(ids[0]))
+                lookup_slot.push(.Some(lookup_keys.len()))
+                lookup_keys.push(k)
+            .None => lookup_slot.push(.None)
+    batch := host.cache_get_batch_inline(KIND_GRAPH, &lookup_keys, true, parallel=true)
+    let mut out: List[(string, List[u8])] = []
+    for (i, (m, unit_id, mod_path)) in targets.into_iter().enumerate():
+        key := keys[i]
+        let cached: List[u8]? = match lookup_slot[i]:
+            .Some(slot) =>
+                match batch.get(slot).and_then(fn(x): x.clone()):
+                    .Some(secs) =>
+                        .Some(if secs.is_empty(): [] else: secs[0].clone())
                     .None => .None
             .None => .None
         names := match cached:

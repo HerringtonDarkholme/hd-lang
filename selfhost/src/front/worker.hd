@@ -7,17 +7,9 @@
 ## `syntax`).
 use pkg.driver.{Files, Gone, new_files}
 use pkg.driver.host.DriverHost
-use pkg.driver.protocol.{
-    KIND_GRAPH,
-    OP_EXT,
-    PIECE_BLOB,
-    PIECE_INLINE,
-    PIECE_LEN_BLOB,
-    WORK_LEXED_BYTES,
-    WORK_STAGE_INTERFACES,
-    WORK_STAGE_PARSES,
-}
+use pkg.driver.protocol.{OP_EXT, PIECE_BLOB, PIECE_INLINE, PIECE_LEN_BLOB}
 use pkg.front.protocol.{
+    KIND_GRAPH,
     NS_CHECK_SLOTS,
     NS_ERRORS,
     NS_IFACE,
@@ -27,6 +19,9 @@ use pkg.front.protocol.{
     NS_SETTLED,
     NS_STD_INDEX,
     SESS_LINES,
+    WORK_LEXED_BYTES,
+    WORK_STAGE_INTERFACES,
+    WORK_STAGE_PARSES,
 }
 use pkg.graph.project.{NONE, PUBLISHED, Project, TEST, USABLE, read_project}
 use pkg.hash.xxh3.Hash128
@@ -119,29 +114,20 @@ pub fn gather_anchors_bytes(host: &DriverHost, blob: u32, anchors: u32) -> List[
     pieces.u32(anchors)
     host.gather_bytes(2, pieces.bytes)
 
-## Parses or fetches a shared module parse via `OP_CLAIM(NS_PARSE, m)` +
-## `OP_BLOB_GATHER`. Used by parallel workers and coordinator when `workers > 0`.
+## Parses or fetches a shared module parse atomically via `OP_CLAIM(NS_PARSE, m)`.
+## On hit, the host returns assembled `[len_prefixed(text), cols]` directly under
+## the claim slot lock (zero race with `OP_CLAIM_EVICT`). On miss, parses and
+## commits `[CLAIM_PART_LEN_BLOB(text_blob), CLAIM_PART_INLINE(cols)]` without
+## allocating a `BlobArena` slot for columns.
 pub fn load_shared_file(host: &DriverHost, m: usize, chain_limit: u32) -> *File:
     match host.claim(NS_PARSE, u32(m)):
-        .Some(val) =>
-            let mut r = reader(val)
-            text_blob := r.u32()
-            cols_blob := r.u32()
-            let mut pieces = writer()
-            pieces.u8(PIECE_LEN_BLOB)
-            pieces.u32(text_blob)
-            pieces.u8(PIECE_BLOB)
-            pieces.u32(cols_blob)
-            box(File::read(host.gather_bytes(2, pieces.bytes)))
+        .Some(bytes) => box(File::read(bytes))
         .None =>
             let (text_blob, text_bytes) = host.src_read_mod_blob(m)
             text_len := text_bytes.len()
             file := box(File::new(text_bytes, chain_limit))
-            cols_blob := host.blob_put(&file.columns())
-            let mut val = writer()
-            val.u32(text_blob)
-            val.u32(cols_blob)
-            host.claim_finish(NS_PARSE, u32(m), &val.bytes)
+            cols := file.columns()
+            host.claim_finish_blob_and_bytes(NS_PARSE, u32(m), text_blob, &cols)
             host.work_add(WORK_STAGE_PARSES, 1)
             host.work_add(WORK_LEXED_BYTES, u64(text_len))
             file
@@ -151,36 +137,39 @@ pub fn std_index_key(std_hash: Hash128) -> Hash128:
     k.hash(std_hash)
     finish(&k)
 
-## Fetches std's import index via process cache + `OP_CLAIM(NS_STD_INDEX)` +
-## `CacheStore`. If `.None` is returned, this caller owns the active claim and
-## must call `store_std_index` once built.
-pub fn fetch_std_index(host: &DriverHost) -> ((*ImportIndex)?, Hash128):
-    let (std_hash, held) = host.std_index_get()
-    if !held.is_empty():
-        return (.Some(box(read_index(string::from_utf8_lossy(held)))), std_hash)
+## Fetches std's import index via `OP_CACHE_GET(KIND_GRAPH, key, CACHE_INLINE)`
+## + `OP_CLAIM(NS_STD_INDEX, 0)` using `std_hash` published under `(NS_PROJECT, 1)`.
+## If `.None` is returned, this caller owns the active claim and must call
+## `store_std_index` once built.
+pub fn fetch_std_index(host: &DriverHost, known_hash: Hash128?) -> ((*ImportIndex)?, Hash128):
+    std_hash := match known_hash:
+        .Some(h) => h
+        .None =>
+            match host.kv_get(NS_STD_INDEX, 0):
+                .Some(b) if b.len() >= 16 => reader(b).hash()
+                _ => Hash128 { lo: 0, hi: 0 }
+    key := std_index_key(std_hash)
+    for secs in host.cache_get_inline(KIND_GRAPH, key, false, count=false):
+        if !secs.is_empty() && !secs[0].is_empty():
+            return (.Some(box(read_index(string::from_utf8_lossy(secs[0].clone())))), std_hash)
     match host.claim(NS_STD_INDEX, 0):
         .Some(bytes) =>
             if !bytes.is_empty():
                 return (.Some(box(read_index(string::from_utf8_lossy(bytes)))), std_hash)
             (.None, std_hash)
         .None =>
-            let (_, held2) = host.std_index_get()
-            if !held2.is_empty():
-                host.claim_finish(NS_STD_INDEX, 0, &held2)
-                return (.Some(box(read_index(string::from_utf8_lossy(held2)))), std_hash)
-            key := std_index_key(std_hash)
-            for ids in host.cache_get(KIND_GRAPH, key, false, count=false):
-                bytes := if ids.is_empty(): [] else: host.blob_read(ids[0])
-                if !bytes.is_empty():
-                    host.std_index_put(&bytes)
-                    host.claim_finish(NS_STD_INDEX, 0, &bytes)
-                    return (.Some(box(read_index(string::from_utf8_lossy(bytes)))), std_hash)
+            for secs in host.cache_get_inline(KIND_GRAPH, key, false, count=false):
+                if !secs.is_empty() && !secs[0].is_empty():
+                    host.claim_finish(NS_STD_INDEX, 0, &secs[0])
+                    return (
+                        .Some(box(read_index(string::from_utf8_lossy(secs[0].clone())))),
+                        std_hash,
+                    )
             (.None, std_hash)
 
-## Publishes a newly built std import index and releases `NS_STD_INDEX`.
+## Publishes a newly built std import index to `CacheStore` and releases `NS_STD_INDEX`.
 pub fn store_std_index(host: &DriverHost, std_hash: Hash128, index: *ImportIndex) -> void:
     bytes := index.rows().to_utf8()
-    host.std_index_put(&bytes)
     _ := host.cache_put_inline(KIND_GRAPH, std_index_key(std_hash), &[&bytes])
     host.claim_finish(NS_STD_INDEX, 0, &bytes)
 
@@ -219,18 +208,13 @@ impl WorkerDriver:
     ## under `NS_PARSE` so later jobs reuse the parse without re-lexing.
     pub fn skim_module(&self, m: usize) -> List[u8]:
         match self.host.claim(NS_PARSE, u32(m)):
-            .Some(_) =>
-                text := self.host.src_read_mod(m)
-                File::new(text, self.chain_limit).skim_bytes()
+            .Some(bytes) => File::read(bytes).skim_bytes()
             .None =>
                 let (text_blob, text_bytes) = self.host.src_read_mod_blob(m)
                 text_len := text_bytes.len()
                 file := File::new(text_bytes, self.chain_limit)
-                cols_blob := self.host.blob_put(&file.columns())
-                let mut val = writer()
-                val.u32(text_blob)
-                val.u32(cols_blob)
-                self.host.claim_finish(NS_PARSE, u32(m), &val.bytes)
+                cols := file.columns()
+                self.host.claim_finish_blob_and_bytes(NS_PARSE, u32(m), text_blob, &cols)
                 self.host.work_add(WORK_STAGE_PARSES, 1)
                 self.host.work_add(WORK_LEXED_BYTES, u64(text_len))
                 file.skim_bytes()
@@ -421,7 +405,7 @@ impl Questions for WorkerDriver:
 
     fn held_index(&mut self) -> (*ImportIndex)?:
         if self.index.is_none():
-            let (found, h) = fetch_std_index(self.host)
+            let (found, h) = fetch_std_index(self.host, .None)
             self.std_hash = h
             self.index = found
         self.index

@@ -161,7 +161,7 @@ impl Done {
         if request.starts_with(&[
             host_op::OP_RUNTIME,
             host_op::RT_WORK_ADD,
-            host_op::WORK_STAGE_PARSES,
+            front_op::WORK_STAGE_PARSES,
         ]) {
             self.parses += 1;
         } else if request.starts_with(b"source ") {
@@ -171,7 +171,7 @@ impl Done {
             self.interfaces += usize::from(request.starts_with(&[
                 host_op::OP_RUNTIME,
                 host_op::RT_WORK_ADD,
-                host_op::WORK_STAGE_INTERFACES,
+                front_op::WORK_STAGE_INTERFACES,
             ]));
         }
         self.project |= request.starts_with(&[host_op::OP_KV_GET, front_op::NS_PROJECT]);
@@ -231,8 +231,8 @@ impl BuggyFront {
             let answer = serve(request);
             if alone && request.starts_with(&[host_op::OP_RUNTIME, host_op::RT_TASK_BEGIN]) {
                 let mut rr = Reader::new(&request[2..]);
-                let (task_kind, name) = (rr.u8(), rr.str());
-                let job_label = if task_kind == host_op::TASK_UNIT_IFACE {
+                let (task_kind, name) = (rr.str(), rr.str());
+                let job_label = if task_kind == "UnitIface" {
                     format!("iface {name}")
                 } else {
                     name.to_owned()
@@ -252,7 +252,7 @@ impl BuggyFront {
                 && request.starts_with(&[
                     host_op::OP_RUNTIME,
                     host_op::RT_WORK_ADD,
-                    host_op::WORK_STAGE_PARSES,
+                    front_op::WORK_STAGE_PARSES,
                 ])
             {
                 opening_parses += 1;

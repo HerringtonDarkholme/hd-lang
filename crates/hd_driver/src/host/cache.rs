@@ -1,18 +1,20 @@
 //! Domain-agnostic cache store operations (`OP_CACHE_GET`, `OP_CACHE_PUT`,
 //! `OP_CACHE_ABANDON`) over [`hd_cache::CacheStore`] and [`BlobArena`].
 //!
-//! Batches parallel `sched::par_map` lookups, registers zero-copy `CacheSection`
-//! handles in [`BlobArena`], tracks claimed misses via RAII [`Owed`] guards, and
-//! supports zero-copy puts directly from [`BlobArena`] (`PUT_FROM_BLOBS`).
+//! Entry kinds are addressed directly by [`EntryKind::ALL`] discriminant index
+//! (plus [`op::CACHE_RAW`] for raw chunked `CachePlace` entries), so adding a
+//! new entry kind requires zero changes here. Supports batched parallel
+//! `sched::par_map` lookups, zero-copy `BlobArena` handles or `CACHE_INLINE`
+//! byte replies, RAII [`Owed`] miss guards, and zero-copy puts from `BlobArena`.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::{Counter, add};
 use hd_cache::{CacheStore, EntryKind};
 
-use super::blobs::{BlobArena, write_sections};
+use super::blobs::{Blob, BlobArena, write_sections};
 use super::op;
 use crate::values::CachePlace;
 use crate::{CacheSection, Counters, lock};
@@ -33,17 +35,21 @@ impl Drop for Owed<'_> {
 }
 
 fn entry_kind(tag: u8) -> Result<EntryKind, String> {
-    match tag {
-        op::KIND_PARSE => Ok(EntryKind::Parse),
-        op::KIND_CHECK => Ok(EntryKind::Check),
-        op::KIND_LINT => Ok(EntryKind::Lint),
-        op::KIND_USES => Ok(EntryKind::Uses),
-        op::KIND_GRAPH => Ok(EntryKind::Graph),
-        other => Err(format!("an unknown cache entry kind {other}")),
+    EntryKind::ALL
+        .get(usize::from(tag))
+        .copied()
+        .ok_or_else(|| format!("an unknown cache entry kind {tag}"))
+}
+
+fn write_inline_sections(w: &mut Writer, sections: &[CacheSection]) {
+    w.len_of(sections);
+    for s in sections {
+        w.blob(s);
     }
 }
 
-/// Serves `OP_CACHE_GET` for either `EntryKind` (`0..=4`) or `KIND_PLACE` (`5`).
+/// Serves `OP_CACHE_GET` for any `EntryKind` (`0..EntryKind::ALL.len()`) or
+/// `CACHE_RAW` (`0xFF`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn op_get<'s>(
     store: &'s dyn CacheStore,
@@ -59,12 +65,17 @@ pub(crate) fn op_get<'s>(
     if !r.ok() || !r.at_end() {
         return Err("a malformed OP_CACHE_GET request".to_owned());
     }
+    let inline = flags & op::CACHE_INLINE != 0;
     let mut w = Writer::default();
-    if kind_tag == op::KIND_PLACE {
+    if kind_tag == op::CACHE_RAW {
         for key in keys {
             if let Some(sec) = CachePlace::new(toolchain, key, false).held(store) {
                 w.u8(1);
-                write_sections(&mut w, blobs, [sec], mask);
+                if inline {
+                    write_inline_sections(&mut w, &[sec]);
+                } else {
+                    write_sections(&mut w, blobs, [sec], mask);
+                }
             } else {
                 w.u8(0);
             }
@@ -93,7 +104,11 @@ pub(crate) fn op_get<'s>(
         if let Some(secs) = secs {
             hits += 1;
             w.u8(1);
-            write_sections(&mut w, blobs, secs, mask);
+            if inline {
+                write_inline_sections(&mut w, &secs);
+            } else {
+                write_sections(&mut w, blobs, secs, mask);
+            }
         } else {
             misses += 1;
             if owe {
@@ -119,8 +134,9 @@ pub(crate) fn op_get<'s>(
     Ok(w.bytes)
 }
 
-/// Serves `OP_CACHE_PUT` for either `EntryKind` (`0..=4`) or `KIND_PLACE` (`5`),
-/// accepting inline payloads or zero-copy `BlobId`s.
+/// Serves `OP_CACHE_PUT` for any `EntryKind` or `CACHE_RAW`, accepting inline
+/// payloads or zero-copy `BlobId`s. Only registers inline payloads in
+/// `BlobArena` when `PUT_KEEP_BLOBS` is set.
 pub(crate) fn op_put(
     store: &dyn CacheStore,
     toolchain: Hash128,
@@ -131,6 +147,7 @@ pub(crate) fn op_put(
     let (kind_tag, flags, key, count) = (r.u8(), r.u8(), r.hash(), r.count());
     let from_blobs = flags & op::PUT_FROM_BLOBS != op::PUT_INLINE;
     let free_blobs = flags & op::PUT_FREE_BLOBS != 0;
+    let keep_blobs = flags & op::PUT_KEEP_BLOBS != 0;
     let (ids, inline): (Vec<u32>, Vec<&[u8]>) = if from_blobs {
         ((0..count).map(|_| r.u32()).collect(), Vec::new())
     } else {
@@ -140,18 +157,20 @@ pub(crate) fn op_put(
         return Err("a malformed OP_CACHE_PUT request".to_owned());
     }
 
-    if kind_tag == op::KIND_PLACE {
-        if !should_stop {
-            if from_blobs {
-                let sec = ids.first().map(|&id| blobs.get(id));
-                CachePlace::new(toolchain, key, false).write(store, sec.as_deref().unwrap_or(&[]));
-            } else {
+    if kind_tag == op::CACHE_RAW {
+        if from_blobs {
+            let first = ids.first().map(|&id| blobs.get(id)).transpose()?;
+            if !should_stop {
                 CachePlace::new(toolchain, key, false)
-                    .write(store, inline.first().copied().unwrap_or(&[]));
+                    .write(store, first.as_ref().map_or(&[], Blob::as_bytes));
             }
-        }
-        if from_blobs && free_blobs {
-            blobs.free(&ids);
+            drop(first);
+            if free_blobs {
+                blobs.free(&ids)?;
+            }
+        } else if !should_stop {
+            CachePlace::new(toolchain, key, false)
+                .write(store, inline.first().copied().unwrap_or(&[]));
         }
         return Ok(Vec::new());
     }
@@ -174,20 +193,33 @@ pub(crate) fn op_put(
         }
     };
     if from_blobs {
-        let secs: Vec<CacheSection> = ids.iter().map(|&id| blobs.get(id)).collect();
-        let slices: Vec<&[u8]> = secs.iter().map(|s| &**s).collect();
+        let held: Vec<Blob> = ids
+            .iter()
+            .map(|&id| blobs.get(id))
+            .collect::<Result<_, _>>()?;
+        let slices: Vec<&[u8]> = held.iter().map(Blob::as_bytes).collect();
         put_entry(&slices);
+        drop(held);
         if free_blobs {
-            blobs.free(&ids);
+            blobs.free(&ids)?;
         }
         return Ok(Vec::new());
     }
 
     put_entry(&inline);
+    if !keep_blobs {
+        return Ok(Vec::new());
+    }
+    // Allocate Arcs before locking `blobs`.
+    let secs: Vec<Option<CacheSection>> = inline
+        .iter()
+        .map(|&b| (!b.is_empty()).then(|| CacheSection::whole(Arc::from(b))))
+        .collect();
+    let out_ids = blobs.push_many(secs);
     let mut w = Writer::default();
-    w.len_of(&inline);
-    for b in inline {
-        w.u32(blobs.push_bytes(b));
+    w.len_of(&out_ids);
+    for id in out_ids {
+        w.u32(id);
     }
     Ok(w.bytes)
 }
