@@ -178,15 +178,6 @@ impl BlobArena {
         Self::push_locked(&mut g, Blob::Text(text))
     }
 
-    pub(crate) fn push_bytes(&self, bytes: &[u8]) -> u32 {
-        if bytes.is_empty() {
-            return 0;
-        }
-        // Allocate before taking `wlock`.
-        let sec = CacheSection::whole(Arc::from(bytes));
-        self.push(sec)
-    }
-
     pub(crate) fn push_owned(&self, bytes: Vec<u8>) -> u32 {
         if bytes.is_empty() {
             return 0;

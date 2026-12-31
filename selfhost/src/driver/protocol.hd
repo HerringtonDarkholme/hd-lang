@@ -35,7 +35,6 @@ pub let OP_POOL_SEND: u8 = 22
 pub let OP_POOL_WAIT: u8 = 23
 pub let OP_POOL_END: u8 = 24
 pub let OP_RUNTIME: u8 = 25
-pub let OP_EXT: u8 = 26
 pub let OP_BLOB_HASH: u8 = 27
 pub let OP_BLOB_SCAN: u8 = 28
 pub let OP_HKV_GET: u8 = 29
@@ -109,6 +108,8 @@ pub let JOB_HOLES: u8 = 2
 pub let RESULT_BYTES: u8 = 0
 pub let RESULT_BLOBS: u8 = 1
 pub let PAR_COORD: u8 = 2
+pub let STAGE_LEAF: u8 = 4
+pub let STAGE_POOL: u8 = 8
 
 # `OP_BLOB_READ` length sentinels.
 pub let READ_ALL: u32 = 0xFFFF_FFFF

@@ -1,0 +1,19 @@
+## Opaque stage-slot numbers and cross-stage `KvBoard` namespaces shared by
+## `driver_stage`, `front_stage`, `opt_stage`, `code_stage`, and `tir_view_stage`
+## over one unified `DriverHost` (`crates/hd_driver/src/host/`; #3384).
+##
+## `crates/hd_driver/src/host/` stays 100% domain-agnostic; `lib.rs` binds
+## these slot numbers to stage factories and the selfhost stages agree on them
+## here.
+
+# Stage slots (`OP_STAGE_CONFIG`, `OP_STAGE_CALL`, `OP_STAGE_END`, `OP_PAR_MAP`, `OP_POOL_START`).
+pub let SLOT_DRIVER: u8 = 0
+pub let SLOT_FRONT: u8 = 1
+pub let SLOT_OPT: u8 = 2
+pub let SLOT_CODE: u8 = 3
+pub let SLOT_TIR_VIEW: u8 = 4
+
+# Cross-stage `KvBoard` namespaces (disjoint from front `0..=7` and back `32..=49`).
+pub let NS_SESSION_LINES: u8 = 8
+pub let NS_TUPLE_PLANS: u8 = 50
+pub let NS_OWN_TEXT: u8 = 51

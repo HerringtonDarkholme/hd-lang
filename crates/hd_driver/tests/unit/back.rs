@@ -17,9 +17,11 @@ use std::sync::Arc;
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore, EntryKind, MemoryStore, decode_entry, encode_entry};
-use hd_driver::testing::{TestHost, back_op, host_op, with_host_blob_bytes, with_host_call_counts};
+use hd_driver::testing::{TestHost, host_op, with_host_blob_bytes, with_host_call_counts};
 use hd_driver::{Executor, Goal, Host, Packages, build_packages};
 use hd_project::MemorySources;
+
+const KIND_OWNED: u8 = 9;
 
 fn parse_int(raw: &str) -> u32 {
     let clean: String = raw.chars().filter(|&c| c != '_').collect();
@@ -75,79 +77,65 @@ fn parse_lets(src: &str, only_pub: bool) -> Lets<'_> {
     Lets { u8s, u32s }
 }
 
-/// Every `pub let` constant in `selfhost/src/program/protocol.hd` matches
-/// `hd_driver::back::op` in name, type, value, and order, and matches
-/// `selfhost/src/link/host.hd`, `selfhost/src/link/program.hd`, and
-/// `selfhost/src/emit/request.hd` for shared link constants.
+/// Every `pub let` constant in `selfhost/src/program/protocol.hd` is unique
+/// within its namespace and matches `selfhost/src/link/program.hd`,
+/// `selfhost/src/emit/request.hd`, and `selfhost/src/driver/slots.hd`.
 #[test]
 fn protocol_constants_match_selfhost_back_protocol_hd() {
     let protocol_src = include_str!("../../../../selfhost/src/program/protocol.hd");
     let protocol = parse_lets(protocol_src, true);
-    assert_eq!(
-        protocol.u8s.as_slice(),
-        back_op::ALL_U8,
-        "selfhost/src/program/protocol.hd and hd_driver::back::op u8 constants drifted"
-    );
-    assert_eq!(
-        protocol.u32s.as_slice(),
-        back_op::ALL_U32,
-        "selfhost/src/program/protocol.hd and hd_driver::back::op u32 constants drifted"
-    );
 
     // No duplicate values within each u8 namespace.
     for prefix in [
-        "JOB_", "EXT_", "SLOT_", "CODE_", "NS_", "KIND_", "WORK_", "GOAL_", "BUILD_", "STOP_",
-        "SPAN_", "WHY_",
+        "JOB_", "SLOT_", "CODE_", "NS_", "KIND_", "WORK_", "GOAL_", "BUILD_", "STOP_", "SPAN_",
+        "WHY_",
     ] {
         let mut seen = BTreeSet::new();
-        for &(name, val) in back_op::ALL_U8 {
+        for &(name, val) in &protocol.u8s {
             if name.starts_with(prefix) {
                 assert!(
                     seen.insert(val),
-                    "duplicate back_op value {val} in namespace {prefix} ({name})"
+                    "duplicate protocol.hd value {val} in namespace {prefix} ({name})"
                 );
             }
         }
         assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
     }
 
+    let find_u32 = |lets: &Lets<'_>, want: &str, file: &str| {
+        lets.u32s
+            .iter()
+            .find(|&&(n, _)| n == want)
+            .map_or_else(|| panic!("missing `{want}` in {file}"), |&(_, v)| v)
+    };
     // Cross-check `LINK_JOB_VERSION` and `LINK_*` flags against `selfhost/src/link/program.hd`.
     let link_prog_src = include_str!("../../../../selfhost/src/link/program.hd");
     let link_prog = parse_lets(link_prog_src, false);
-    let find_prog = |want: &str| {
-        link_prog
-            .u32s
-            .iter()
-            .find(|&&(n, _)| n == want)
-            .map_or_else(
-                || panic!("missing `{want}` in selfhost/src/link/program.hd"),
-                |&(_, v)| v,
-            )
-    };
-    assert_eq!(find_prog("VERSION"), back_op::LINK_JOB_VERSION);
+    assert_eq!(
+        find_u32(&link_prog, "VERSION", "link/program.hd"),
+        find_u32(&protocol, "LINK_JOB_VERSION", "program/protocol.hd")
+    );
     let emit_request = parse_lets(
         include_str!("../../../../selfhost/src/emit/request.hd"),
         false,
     );
-    assert!(
-        emit_request
-            .u32s
-            .contains(&("VERSION", back_op::LINK_REQUEST_VERSION)),
-        "selfhost/src/emit/request.hd `VERSION` is not back_op::LINK_REQUEST_VERSION"
+    assert_eq!(
+        find_u32(&emit_request, "VERSION", "emit/request.hd"),
+        find_u32(&protocol, "LINK_REQUEST_VERSION", "program/protocol.hd")
     );
-    for (hd_name, rust_val) in [
-        ("OPEN", back_op::LINK_OPEN),
-        ("TOOLS", back_op::LINK_TOOLS),
-        ("AUDITS", back_op::LINK_AUDITS),
-        ("INPUT", back_op::LINK_INPUT),
-        ("NATIVE", back_op::LINK_NATIVE),
-        ("STORES", back_op::LINK_STORES),
-        ("COMPARES", back_op::LINK_COMPARES),
+    for (hd_name, proto_name) in [
+        ("OPEN", "LINK_OPEN"),
+        ("TOOLS", "LINK_TOOLS"),
+        ("AUDITS", "LINK_AUDITS"),
+        ("INPUT", "LINK_INPUT"),
+        ("NATIVE", "LINK_NATIVE"),
+        ("STORES", "LINK_STORES"),
+        ("COMPARES", "LINK_COMPARES"),
     ] {
         assert_eq!(
-            find_prog(hd_name),
-            rust_val,
-            "selfhost/src/link/program.hd `{hd_name}` drifted from back_op"
+            find_u32(&link_prog, hd_name, "link/program.hd"),
+            find_u32(&protocol, proto_name, "program/protocol.hd"),
+            "selfhost/src/link/program.hd `{hd_name}` drifted from `{proto_name}`"
         );
     }
 }
@@ -219,7 +207,7 @@ fn back_host_primitives_work_and_reject_freed_blobs() {
     let key = Hash128(0xABCD_1234);
     let mut cput = Writer::default();
     cput.u8(host_op::OP_CACHE_PUT);
-    cput.u8(back_op::KIND_OWNED);
+    cput.u8(KIND_OWNED);
     cput.u8(host_op::PUT_BATCH | host_op::PUT_MIXED);
     cput.u32(1);
     cput.hash(key);
@@ -234,7 +222,7 @@ fn back_host_primitives_work_and_reject_freed_blobs() {
 
     let mut cget = Writer::default();
     cget.u8(host_op::OP_CACHE_GET);
-    cget.u8(back_op::KIND_OWNED);
+    cget.u8(KIND_OWNED);
     cget.u8(host_op::CACHE_INLINE_MASK);
     cget.u8(3);
     cget.u8(0);
@@ -329,7 +317,7 @@ fn back_host_primitives_work_and_reject_freed_blobs() {
     let mut cc = Writer::default();
     cc.u8(host_op::OP_RUNTIME);
     cc.u8(host_op::RT_CACHE_COUNT);
-    cc.u8(back_op::KIND_OWNED);
+    cc.u8(KIND_OWNED);
     cc.u32(3);
     cc.u32(2);
     th.serve(&cc.bytes).expect("RT_CACHE_COUNT");

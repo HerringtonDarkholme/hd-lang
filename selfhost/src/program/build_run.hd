@@ -229,6 +229,7 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
     for _ in 0..r.count():
         inputs.push((r.u32(), r.u32()))
     fixture_paths := [for _ in 0..r.count() => r.str()]
+    render_tir_pats := if !r.at_end(): [for _ in 0..r.count() => r.str()] else: []
     if !r.ok() || !r.at_end():
         return .None
 
@@ -250,6 +251,7 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
         mod_rows,
         unit_rows,
         init_steps,
+        render_tir_pats,
     )
     let mut decls_sections: List[(bool, u32, u32, usize)] = []
     let mut all_sections: List[u32] = []

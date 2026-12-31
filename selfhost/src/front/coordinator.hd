@@ -26,11 +26,10 @@ use pkg.check.reported.reported
 use pkg.check.together.words as judge_words
 use pkg.diag.rows.write_rows
 use pkg.front.driver.{Files, new_files}
-use pkg.driver.host.{DriverHost, Peeked, read_peeked}
+use pkg.driver.host.{DriverHost, Peeked}
 use pkg.driver.protocol.{
     GATHER_BLOB_IF_CHANGED,
     OP_BLOB_GATHER,
-    OP_EXT,
     OP_KV_APPEND,
     OP_KV_PUT,
     OP_SRC_BIND,
@@ -39,6 +38,8 @@ use pkg.driver.protocol.{
     PIECE_LEN_INLINE,
     PIECE_SLICE,
 }
+use pkg.driver.session.{SessionIndex, load_session}
+use pkg.driver.slots.{NS_SESSION_LINES, SLOT_FRONT}
 use pkg.front.jobs.{
     CHECK_FRESH,
     CHECK_STOPPED,
@@ -76,13 +77,6 @@ use pkg.front.protocol.{
     RUN_RENDER_TIR,
     RUN_TESTS_GOAL,
     RUN_WANTS_POSITIONS,
-    SESS_BEFORE,
-    SESS_BINDS,
-    SESS_HELD,
-    SESS_IMPLEMENTS,
-    SESS_KEPT_INPUT,
-    SESS_LINES,
-    SESS_NEEDS,
     WORK_DISCOVERED_FILES,
     WORK_LEXED_BYTES,
     WORK_STAGE_IFACES,
@@ -156,6 +150,7 @@ struct RecHandle:
 # Unit interface held as zero-copy host `BlobId` handles.
 struct HeldIface:
     blobs: List[u32]
+    items_len: u32
     broken_blob: u32
     deep: Hash128
     loose: bool
@@ -165,6 +160,7 @@ struct HeldCheck:
     whole: bool
     found: u8
     blobs: List[u32]
+    items_len: u32
 
 # Built REPL input entries collected for `leaves`.
 struct ReplBuilt:
@@ -203,6 +199,7 @@ struct State:
     made_header_row: List[u32]
     # Per-unit built section blobs (until `Do.Take` / `Do.Report` consumes them).
     built_iface_blobs: List[List[u32]]
+    built_iface_items_len: List[u32]
     built_broken_blob: List[u32]
     built_iface_has_diags: List[bool]
     built_header_blob: List[u32]
@@ -250,6 +247,7 @@ struct State:
     repl_last: u32 = 0
     repl_failed: List[u32] = []
     repl_built: Map[u32, ReplBuilt] = {}
+    session: (*SessionIndex)? = .None
     # Batched KV / parse-eviction updates flushed before worker dispatch.
     kv_put_count: usize = 0
     kv_put_buf: Writer = writer()
@@ -509,7 +507,7 @@ impl Store for CoordStore:
         self.state.clean[m] = .Some(true)
         if diags_count > 0:
             self.state.add_unplaced_blob(FOUND_CHECK, m, blobs[0], found & ERRORS != 0)
-        self.state.checks[m] = .Some(HeldCheck { whole: false, found, blobs })
+        self.state.checks[m] = .Some(HeldCheck { whole: false, found, blobs, items_len: 0 })
         self.state.record_check_flags(m, flags)
         .Some(found)
 
@@ -658,21 +656,17 @@ impl Questions for CoordQuestions:
                     return []
                 self.state.host.src_read_path(n_pkgs + p, path)
             "binds" =>
-                let mut w = writer()
-                w.u8(OP_EXT)
-                w.u8(SESS_BINDS)
-                w.str(key)
-                self.state.host.call(&w.bytes)
+                match self.state.session:
+                    .Some(s) => s.binds(key)
+                    .None => [0u8, 0, 0, 0]
             "session" =>
                 let .Some(m) = self.state.project.module(key) else:
                     return []
                 let .Some(n) = self.state.project.input_of(m) else:
                     return []
-                let mut w = writer()
-                w.u8(OP_EXT)
-                w.u8(SESS_LINES)
-                w.u32(n)
-                self.state.host.call(&w.bytes)
+                match self.state.session:
+                    .Some(s) => s.lines(n, &self.state.repl_failed)
+                    .None => []
             _ => []
 
     fn place(&mut self, module: string) -> *Place:
@@ -759,11 +753,17 @@ pub fn run_coordinator(
         repl_first = r.u32()
         repl_last = r.u32()
         repl_failed = [for _ in 0..r.count() => r.u32()]
+    session_deltas := if !r.at_end(): [for _ in 0..r.count() => r.u32()] else: []
+    let session_idx: (*SessionIndex)? = if run_flags & RUN_HAS_SESSION != 0:
+        .Some(box(load_session(host, &session_deltas)))
+    else:
+        .None
 
-    workers := host.pool_start(max_workers)
+    workers := host.pool_start(max_workers, SLOT_FRONT)
 
     # Phase 1: Open packages & discover module graph (in-process).
-    open_ask := fn(asked: string) -> List[u8]: answer_open(host, toolchain, &set_ids, asked)
+    open_ask := fn(asked: string) -> List[u8]:
+        answer_open(host, toolchain, &set_ids, session_idx, asked)
     let mut opening_run = opening(open_blob, 0, open_ask).expect("the packages of a run read")
     let mut places_req = writer()
     places_req.u8(OP_SRC_BIND)
@@ -785,7 +785,7 @@ pub fn run_coordinator(
         if !to_parse.is_empty():
             if workers > 0:
                 par_jobs := [for (_, m) in &to_parse => "skim $m".to_utf8()]
-                match host.par_map(&par_jobs):
+                match host.par_map(&par_jobs, SLOT_FRONT):
                     .Some(results) =>
                         for (idx, (slot, _)) in to_parse.iter().enumerate():
                             if idx < results.len() && !results[idx].is_empty():
@@ -830,6 +830,7 @@ pub fn run_coordinator(
             made_iface_row: List::filled(n_units, u32(0)),
             made_header_row: List::filled(n_units, u32(0)),
             built_iface_blobs: [for _ in 0..n_units => []],
+            built_iface_items_len: List::filled(n_units, u32(0)),
             built_broken_blob: List::filled(n_units, u32(0)),
             built_iface_has_diags: List::filled(n_units, false),
             built_header_blob: List::filled(n_units, u32(0)),
@@ -845,76 +846,93 @@ pub fn run_coordinator(
             repl_first,
             repl_last,
             repl_failed,
+            session: session_idx,
         },
     )
 
     publish_shared := workers > 0 || state.has(RUN_PROGRAM_GOAL)
 
+    # Publish REPL completion lines for workers (`NS_SESSION_LINES`) if needed.
+    if publish_shared && state.has(RUN_IS_REPL) && state.has(RUN_HAS_QUERY):
+        for s in session_idx:
+            for inp in &opened.session.inputs:
+                if inp.number >= repl_first && inp.number <= repl_last:
+                    lines_bytes := s.lines(inp.number, &state.repl_failed)
+                    if !lines_bytes.is_empty():
+                        host.kv_put(NS_SESSION_LINES, inp.number, &lines_bytes)
+
     # Load kept REPL session inputs (O(reached inputs), never O(total session)).
     if state.has(RUN_IS_REPL) && state.has(RUN_HAS_SESSION):
-        for inp in &opened.session.inputs:
-            if inp.number >= repl_first && inp.number <= repl_last:
-                continue
-            let mut req = writer()
-            req.u8(OP_EXT)
-            req.u8(SESS_KEPT_INPUT)
-            req.u32(inp.number)
-            let mut kr = reader(host.call(&req.bytes))
-            if kr.at_end() || kr.u8() == 0:
-                continue
-            deep := kr.hash()
-            loose := kr.u8() != 0
-            iface_secs := read_peeked(&mut kr, 0x0002)
-            iface_blobs := [for s in &iface_secs => s.id]
-            broken_blob := kr.u32()
-            digest := kr.blob()
-            iface_has_diags := (
-                iface_secs.len() > 1
-                && iface_secs[1].head.len() >= 4
-                && le_u32(&iface_secs[1].head, 0) > 0
-            )
-            header_secs := read_peeked(&mut kr, 0x0001)
-            header_blob := header_secs.get(0).map_or(u32(0), fn(s): s.id)
-            header_has_diags := (
-                !header_secs.is_empty()
-                && header_secs[0].head.len() >= 4
-                && le_u32(&header_secs[0].head, 0) > 0
-            )
-            check_secs := read_peeked(&mut kr, 0x0053)
-            let .Some((check_found, check_flags, check_diags_count, _)) = peek_whole_check(
-                &check_secs,
-                true,
-            ) else:
-                continue
-            check_blobs := [for s in &check_secs => s.id]
-            m := inp.module
-            u := project.modules[m].unit
-            iface := HeldIface { blobs: iface_blobs, broken_blob, deep, loose }
-            if publish_shared:
-                state.publish_iface(u, &iface)
-            if iface_has_diags:
-                state.add_unplaced_blob(FOUND_UNIT, u, iface.blobs[1], true)
-            state.deep_hashes.push((project.units[u].path, deep))
-            if loose:
-                state.loose.push(u)
-            state.ifaces[u] = .Some(iface)
-            if header_has_diags:
-                state.add_unplaced_blob(FOUND_UNIT, u, header_blob, true)
-            if check_diags_count > 0:
-                state.add_unplaced_blob(FOUND_CHECK, m, check_blobs[0], check_found & ERRORS != 0)
-            if publish_shared:
-                state.publish_check(
-                    m,
-                    check_blobs.get(5).unwrap_or(0),
-                    check_blobs.get(8).unwrap_or(0),
-                    check_blobs.get(10).unwrap_or(0),
+        for s in session_idx:
+            for inp in &opened.session.inputs:
+                if inp.number >= repl_first && inp.number <= repl_last:
+                    continue
+                let .Some(kept) = s.kept_input(host, inp.number) else:
+                    continue
+                iface_blobs := [for sec in &kept.iface_secs => sec.id]
+                iface_items_len := kept.iface_secs.get(0).map_or(u32(0), fn(sec): u32(sec.len))
+                iface_has_diags := (
+                    kept.iface_secs.len() > 1
+                    && kept.iface_secs[1].head.len() >= 4
+                    && le_u32(&kept.iface_secs[1].head, 0) > 0
                 )
-            state.checks[m] = .Some(
-                HeldCheck { whole: true, found: check_found, blobs: check_blobs },
-            )
-            state.record_check_flags(m, check_flags)
-            state.kept_unit[u] = true
-            given.kept.push(Kept { unit: u, deep, digest })
+                header_blob := kept.header_secs.get(0).map_or(u32(0), fn(sec): sec.id)
+                header_has_diags := (
+                    !kept.header_secs.is_empty()
+                    && kept.header_secs[0].head.len() >= 4
+                    && le_u32(&kept.header_secs[0].head, 0) > 0
+                )
+                let .Some((check_found, check_flags, check_diags_count, _)) = peek_whole_check(
+                    &kept.check_secs,
+                    true,
+                ) else:
+                    continue
+                check_blobs := [for sec in &kept.check_secs => sec.id]
+                check_items_len := kept.check_secs.get(2).map_or(u32(0), fn(sec): u32(sec.len))
+                m := inp.module
+                u := project.modules[m].unit
+                iface := HeldIface {
+                    blobs: iface_blobs,
+                    items_len: iface_items_len,
+                    broken_blob: kept.broken_blob,
+                    deep: kept.deep,
+                    loose: kept.loose,
+                }
+                if publish_shared:
+                    state.publish_iface(u, &iface)
+                if iface_has_diags:
+                    state.add_unplaced_blob(FOUND_UNIT, u, iface.blobs[1], true)
+                state.deep_hashes.push((project.units[u].path, kept.deep))
+                if kept.loose:
+                    state.loose.push(u)
+                state.ifaces[u] = .Some(iface)
+                if header_has_diags:
+                    state.add_unplaced_blob(FOUND_UNIT, u, header_blob, true)
+                if check_diags_count > 0:
+                    state.add_unplaced_blob(
+                        FOUND_CHECK,
+                        m,
+                        check_blobs[0],
+                        check_found & ERRORS != 0,
+                    )
+                if publish_shared:
+                    state.publish_check(
+                        m,
+                        check_blobs.get(5).unwrap_or(0),
+                        check_blobs.get(8).unwrap_or(0),
+                        check_blobs.get(10).unwrap_or(0),
+                    )
+                state.checks[m] = .Some(
+                    HeldCheck {
+                        whole: true,
+                        found: check_found,
+                        blobs: check_blobs,
+                        items_len: check_items_len,
+                    },
+                )
+                state.record_check_flags(m, check_flags)
+                state.kept_unit[u] = true
+                given.kept.push(Kept { unit: u, deep: kept.deep, digest: kept.digest })
 
     if publish_shared:
         let mut std_w = writer()
@@ -1212,6 +1230,7 @@ fn handle_step(
             state.build_id = build_id
         .Take(u, from, deep, loose) =>
             let mut blobs: List[u32] = []
+            let mut items_len: u32 = 0
             let mut broken_blob: u32 = 0
             let mut has_diags = false
             match from:
@@ -1227,23 +1246,37 @@ fn handle_step(
                         )
                         return
                     has_diags = secs[1].head.len() >= 4 && le_u32(&secs[1].head, 0) > 0
+                    items_len = u32(secs[0].len)
                     blobs = [for s in &secs => s.id]
                     if publish:
                         state.publish_iface(
                             u,
-                            &HeldIface { blobs: blobs.clone(), broken_blob: 0, deep, loose },
+                            &HeldIface {
+                                blobs: blobs.clone(),
+                                items_len,
+                                broken_blob: 0,
+                                deep,
+                                loose,
+                            },
                         )
                 .Built =>
                     blobs = replace(&mut state.built_iface_blobs[u], [])
+                    items_len = state.built_iface_items_len[u]
                     broken_blob = state.built_broken_blob[u]
                     has_diags = state.built_iface_has_diags[u]
                     state.ifaces_built.push(state.project.units[u].path)
                     if publish:
                         state.publish_iface(
                             u,
-                            &HeldIface { blobs: blobs.clone(), broken_blob, deep, loose },
+                            &HeldIface {
+                                blobs: blobs.clone(),
+                                items_len,
+                                broken_blob,
+                                deep,
+                                loose,
+                            },
                         )
-            iface := HeldIface { blobs, broken_blob, deep, loose }
+            iface := HeldIface { blobs, items_len, broken_blob, deep, loose }
             if has_diags:
                 state.add_unplaced_blob(FOUND_UNIT, u, iface.blobs[1], true)
             state.deep_hashes.push((state.project.units[u].path, deep))
@@ -1461,6 +1494,7 @@ fn apply_job_answer(state: *mut State, job: &Do, answer: List[u8]) -> Ended:
             state.made_header_row[u] = r.u32()
             state.built_header_blob[u] = r.u32()
             state.built_broken_blob[u] = r.u32()
+            state.built_iface_items_len[u] = r.u32()
             state.built_iface_has_diags[u] = r.u8() != 0
             state.built_header_has_diags[u] = r.u8() != 0
             .Built(u, found, iface_row_len, uses_row_len)
@@ -1500,6 +1534,7 @@ fn apply_job_answer(state: *mut State, job: &Do, answer: List[u8]) -> Ended:
             row_len := usize(r.u32())
             sec_count := r.count()
             let blobs = if whole: [for _ in 0..sec_count => r.u32()] else: spread_kept_blobs(&mut r)
+            items_len := r.u32()
             lint_rows := r.blob()
             uses_map := r.blob()
             if tag == CHECK_FRESH:
@@ -1522,7 +1557,7 @@ fn apply_job_answer(state: *mut State, job: &Do, answer: List[u8]) -> Ended:
                 found |= ERRORS
             if row_blob != 0:
                 state.made_check_row[m] = row_blob
-            state.checks[m] = .Some(HeldCheck { whole, found, blobs })
+            state.checks[m] = .Some(HeldCheck { whole, found, blobs, items_len })
             state.record_check_flags(m, flags)
             if whole:
                 state.record_repl_check(m)
@@ -1584,6 +1619,7 @@ fn answer_open(
     host: &DriverHost,
     toolchain: Hash128,
     set_ids: &List[Hash128?],
+    session: (*SessionIndex)?,
     asked: string,
 ) -> List[u8]:
     let (what, of) = asked.split_once(" ").unwrap_or((asked, ""))
@@ -1599,36 +1635,37 @@ fn answer_open(
                 return []
             host.src_read_mod(m)
         "binds" =>
-            let mut w = writer()
-            w.u8(OP_EXT)
-            w.u8(SESS_BINDS)
-            w.str(of)
-            host.call(&w.bytes)
-        "held" => session_u32_list(host, SESS_HELD, of)
+            match session:
+                .Some(s) => s.binds(of)
+                .None => [0u8, 0, 0, 0]
+        "held" =>
+            nums := parse_u32_words(of)
+            match session:
+                .Some(s) => s.held(&nums)
+                .None => List::filled(nums.len(), u8(0))
         "before" =>
             let .Some(n) = of.parse::[u32]().ok() else:
                 return []
-            let mut w = writer()
-            w.u8(OP_EXT)
-            w.u8(SESS_BEFORE)
-            w.u32(n)
-            host.call(&w.bytes)
-        "implements" => host.ext_sub(SESS_IMPLEMENTS)
-        "needs" => session_u32_list(host, SESS_NEEDS, of)
+            match session:
+                .Some(s) => s.before(n)
+                .None => [0u8]
+        "implements" =>
+            match session:
+                .Some(s) => s.implements_bytes()
+                .None => [0u8, 0, 0, 0]
+        "needs" =>
+            nums := parse_u32_words(of)
+            match session:
+                .Some(s) => s.needs(&nums)
+                .None => List::filled(nums.len() * 4, u8(0))
         _ => []
 
-fn session_u32_list(host: &DriverHost, sub: u8, of: string) -> List[u8]:
+fn parse_u32_words(of: string) -> List[u32]:
     let mut nums: List[u32] = []
     for word in of.split(" "):
         for n in word.parse::[u32]().ok():
             nums.push(n)
-    let mut w = writer()
-    w.u8(OP_EXT)
-    w.u8(sub)
-    w.len(nums.len())
-    for n in &nums:
-        w.u32(*n)
-    host.call(&w.bytes)
+    nums
 
 fn parse_key(toolchain: Hash128, source: Hash128) -> Hash128:
     let mut k = tagged("parse")
@@ -2024,12 +2061,14 @@ fn write_front_done(
     opened := state.opened
     t := &opened.table
     need_pos := go_on || state.has(RUN_WANTS_POSITIONS)
+    has_running_tests := test_plan_has_running(test_plan_bytes)
     let mut w = writer()
     w.u8(if stopped: 1 else: 0)
     w.u8(if go_on: 1 else: 0)
     w.u8(if need_pos: 1 else: 0)
     w.u8(depfiles_hit)
     w.u8(if !state.tir_render.is_empty(): 1 else: 0)
+    w.u8(if has_running_tests: 1 else: 0)
     w.hash(opened.known.keys.package)
     w.hash(opened.known.keys.dependencies)
     w.u64(state.build_id)
@@ -2037,7 +2076,9 @@ fn write_front_done(
         .Some(k) =>
             w.u8(1)
             w.hash(k)
-        .None => w.u8(0)
+        .None =>
+            w.u8(0)
+            w.hash(Hash128 { lo: 0, hi: 0 })
     # Bug, unsupported stops, poison.
     write_opt_str(&mut w, state.bug)
     w.len(unsupported.len())
@@ -2120,6 +2161,7 @@ fn write_front_done(
                     w.u8(if h.loose: 1 else: 0)
                     for id in &h.blobs:
                         w.u32(*id)
+                    w.u32(h.items_len)
                     w.u32(h.broken_blob)
                 else:
                     w.u32(h.blobs[0])
@@ -2135,6 +2177,8 @@ fn write_front_done(
                 w.len(c.blobs.len())
                 for id in &c.blobs:
                     w.u32(*id)
+                if full_back:
+                    w.u32(c.items_len)
             _ => w.u8(0)
     # Module-cycle init runs (only non-empty units).
     let mut non_empty_runs: List[usize] = [for (u, bytes) in state.init_runs.iter()
@@ -2218,6 +2262,23 @@ fn write_front_done(
     w.len(state.computed_order)
     w.len(state.computed_coherence)
     w.bytes
+
+fn test_plan_has_running(bytes: &List[u8]) -> bool:
+    if bytes.is_empty():
+        return false
+    let mut r = reader(bytes.clone())
+    for _ in 0..r.count():
+        _ := r.u32()
+        _ := r.u32()
+        _ := r.str()
+        _ := r.str()
+        _ := r.str()
+        _ := read_opt_str(&mut r)
+        _ := read_opt_str(&mut r)
+        if r.u8() == 1:
+            return true
+        _ := r.u32()
+    false
 
 fn write_strs(w: &mut Writer, items: &List[string]) -> void:
     w.len(items.len())

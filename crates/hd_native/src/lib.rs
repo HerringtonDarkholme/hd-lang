@@ -100,7 +100,7 @@ impl Made {
             Program::Cache => Some(Made::Cache),
             // Each runs for a command or a test of its own.
             Program::Durable
-            | Program::Lex
+            | Program::Driver
             | Program::Edit
             | Program::AbiModel
             | Program::TirView

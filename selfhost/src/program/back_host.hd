@@ -33,16 +33,16 @@ use pkg.driver.protocol.{
     OP_PAR_MAP,
     PUT_INLINE,
     PUT_MIXED,
+    READ_ALL,
     READ_LEN_PREFIXED,
     RESULT_BYTES,
 }
+use pkg.driver.slots.{NS_OWN_TEXT, NS_TUPLE_PLANS, SLOT_FRONT, SLOT_TIR_VIEW}
 use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.program.protocol.{
-    EXT_RENDER_OWN,
-    EXT_TUPLE_PLANS,
     KIND_COLLECTED,
     KIND_DECLS,
     KIND_DEEP,
@@ -370,6 +370,7 @@ pub struct ProgramTable:
     pub checked_sec: Map[u32, u32]
     pub iface_sec: Map[u32, u32]
     pub init_steps: List[InitStepRow]
+    pub render_tir_pats: List[string]
 
 # Tiny fixed-size build metadata (`NS_CONFIG[CFG_META]`), read once per worker
 # instead of decoding the full `ProgramTable`.
@@ -480,6 +481,7 @@ pub fn build_program_table(
     modules: List[ModTableRow],
     units: List[UnitTableRow],
     init_steps: List[InitStepRow],
+    render_tir_pats: List[string] = [],
 ) -> ProgramTable:
     let mut mod_by_hash: Map[Hash128, u32] = {}
     let mut by_module: Map[Hash128, u32] = {}
@@ -559,6 +561,7 @@ pub fn build_program_table(
         checked_sec,
         iface_sec,
         init_steps,
+        render_tir_pats,
     }
 
 pub fn encode_program_table(p: &ProgramTable) -> List[u8]:
@@ -618,6 +621,9 @@ pub fn encode_program_table(p: &ProgramTable) -> List[u8]:
         w.u32(s.start)
         w.u32(s.insts_start)
         w.u32(s.insts_end)
+    w.len(p.render_tir_pats.len())
+    for pat in &p.render_tir_pats:
+        w.str(*pat)
     w.bytes
 
 fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
@@ -679,6 +685,7 @@ fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
                 insts_end: c.u32(bytes),
             },
         )
+    render_tir_pats := if !c.at_end(): [for _ in 0..c.count(bytes) => c.str(bytes)] else: []
     if !c.ok() || !c.at_end():
         return .None
     .Some(
@@ -697,6 +704,7 @@ fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
             modules,
             units,
             init_steps,
+            render_tir_pats,
         ),
     )
 
@@ -915,6 +923,8 @@ pub struct BackHost:
     link_instances: List[u32] = []
     link_read_sent: Set[u32] = Set::new()
     link_outlines: Map[u32, List[u8]] = {}
+    plans_cache: Map[u32, Map[Hash128, List[u8]]] = {}
+    rendered_own: Set[string] = Set::new()
 
 pub fn new_back_host(host: DriverHost) -> *mut BackHost:
     box(BackHost { host })
@@ -3174,16 +3184,8 @@ impl BackHost:
                 w.str(*mp)
             return w.bytes
         if verifies() && kind == "render_own":
-            let mut w = writer()
-            w.raw(req)
-            match self.program():
-                .Some(p) =>
-                    w.len(p.by_module.len())
-                    for (mh, sec_idx) in &p.by_module:
-                        w.hash(*mh)
-                        w.u32(p.sections[usize(*sec_idx)].items_blob)
-                .None => w.len(0)
-            return self.host.ext_call(EXT_RENDER_OWN, &w.bytes)
+            self.handle_render_own(req, &mut c)
+            return []
         if kind == "section":
             self.ensure_sec_blobs()
             sec_idx := usize(c.u32(req))
@@ -3258,43 +3260,7 @@ impl BackHost:
         if kind == "impls":
             return self.handle_impls(req, &mut c)
         if kind == "plans":
-            n := c.count(req)
-            let mut raw_pairs: List[(Hash128, Hash128)] = List::with_capacity(n)
-            let mut mod_hashes: List[Hash128] = List::with_capacity(n)
-            for _ in 0..n:
-                th := c.hash(req)
-                mh := c.hash(req)
-                raw_pairs.push((th, mh))
-                mod_hashes.push(mh)
-            self.resolve_mod_metas(&mod_hashes)
-            let mut resolved: List[u32?] = List::with_capacity(n)
-            let mut ext_pairs: List[(Hash128, u32)] = []
-            for (th, mh) in &raw_pairs:
-                match self.mod_meta_cache.get(&mh).and_then(fn(x): x.clone()):
-                    .Some(mm) =>
-                        resolved.push(.Some(mm.mod_idx))
-                        ext_pairs.push((th, mm.mod_idx))
-                    .None => resolved.push(.None)
-            let mut ext_w = writer()
-            ext_w.len(ext_pairs.len())
-            for (th, m_idx) in &ext_pairs:
-                ext_w.hash(th)
-                ext_w.u32(m_idx)
-            let mut er = if !ext_pairs.is_empty():
-                reader(self.host.ext_call(EXT_TUPLE_PLANS, &ext_w.bytes))
-            else:
-                reader([])
-            let mut w = writer()
-            for slot in &resolved:
-                match slot:
-                    .Some(_) =>
-                        if !er.at_end() && er.u8() != 0:
-                            w.u8(1)
-                            w.take_blob(er.blob())
-                        else:
-                            w.u8(0)
-                    .None => w.u8(0)
-            return w.bytes
+            return self.handle_plans(req, &mut c)
         if kind == "c_owned":
             let .Some(hashes) = read_path_hashes(req, &mut c) else:
                 return [0, 0, 0, 0, 0, 0, 0, 0]
@@ -3344,6 +3310,144 @@ impl BackHost:
             return w.bytes
         self.host.abort("Collect", "an unknown back-half host request `$kind`")
         []
+
+    # Fetches and caches per-module tuple-template member plans directly from
+    # `SLOT_FRONT` (`goal plans <unit> 0 <mod>`), deduplicated across workers
+    # via `OP_CLAIM(NS_TUPLE_PLANS, mod_idx)` (zero `OP_EXT`).
+    fn handle_plans(&mut self, req: &List[u8], c: &mut Cursor) -> List[u8]:
+        n := c.count(req)
+        let mut raw_pairs: List[(Hash128, Hash128)] = List::with_capacity(n)
+        let mut mod_hashes: List[Hash128] = List::with_capacity(n)
+        for _ in 0..n:
+            th := c.hash(req)
+            mh := c.hash(req)
+            raw_pairs.push((th, mh))
+            mod_hashes.push(mh)
+        self.resolve_mod_metas(&mod_hashes)
+        let mut w = writer()
+        for (th, mh) in &raw_pairs:
+            let .Some(mm) = self.mod_meta_cache.get(&mh).and_then(fn(x): x.clone()) else:
+                w.u8(0)
+                continue
+            self.ensure_mod_plans(mm.mod_idx, mm.unit)
+            match self.plans_cache.get(&mm.mod_idx).and_then(fn(pm): pm.get(&th)):
+                .Some(plan) =>
+                    w.u8(1)
+                    w.blob(plan)
+                .None => w.u8(0)
+        w.bytes
+
+    fn ensure_mod_plans(&mut self, mod_idx: u32, unit_idx: u32) -> void:
+        if self.plans_cache.contains_key(&mod_idx):
+            return
+        bytes := match self.host.claim(NS_TUPLE_PLANS, mod_idx):
+            .Some(hit) => hit
+            .None =>
+                job := "goal plans $unit_idx 0 $mod_idx".to_utf8()
+                ans := self.host.stage_call_leaf(SLOT_FRONT, &job).unwrap_or([])
+                encoded := repack_plans(&ans)
+                self.host.claim_finish(NS_TUPLE_PLANS, mod_idx, &encoded)
+                encoded
+        self.plans_cache[mod_idx] = decode_plans_map(bytes)
+
+    # Renders an owned body directly via `SLOT_TIR_VIEW` and appends the
+    # `(path, text, syn)` record to `NS_OWN_TEXT` (test-only; guarded by
+    # `verifies()` so `page.wasm` dead-code-eliminates it).
+    fn handle_render_own(&mut self, req: &List[u8], c: &mut Cursor) -> void:
+        item := c.str(req)
+        sub := c.u32(req)
+        blob_id := c.u32(req)
+        summary_view := c.str(req)
+        kept := [for _ in 0..c.count(req) => (c.u32(req), c.u32(req))]
+        syn := [for _ in 0..c.count(req) => c.u32(req)]
+        if !c.ok():
+            return
+        let .Some(p) = self.program() else:
+            return
+        if !matches_tir_pat(&p.render_tir_pats, item):
+            return
+        path := if sub == 0: item else: "$item#$sub"
+        if !self.rendered_own.insert(path):
+            return
+        let mut tv = writer()
+        tv.u8(NS_DEEP)
+        tv.u8(KIND_DEEP)
+        tv.len(p.by_module.len())
+        for (mh, sec_idx) in &p.by_module:
+            tv.hash(*mh)
+            tv.u32(p.sections[usize(*sec_idx)].items_blob)
+        tv.u32(blob_id)
+        tv.u32(0)
+        tv.u32(READ_ALL)
+        tv.u8(0)
+        tv.len(kept.len())
+        for (call_i, val_i) in &kept:
+            tv.u32(call_i)
+            tv.u32(val_i)
+        let mut text = match self.host.stage_call_leaf(SLOT_TIR_VIEW, &tv.bytes):
+            .Some(ans) => string::from_utf8_lossy(ans)
+            .None => "no view of this body: stage failed\n"
+        text = "$text$summary_view"
+        let mut rec = writer()
+        rec.str(path)
+        rec.str(text)
+        rec.len(syn.len())
+        rec.words(&syn)
+        self.host.kv_append(NS_OWN_TEXT, &rec.bytes)
+
+fn matches_tir_pat(pats: &List[string], path: string) -> bool:
+    for p in pats:
+        if p.ends_with("*"):
+            prefix := p.slice(0, p.len() - 1)
+            if path.starts_with(prefix):
+                return true
+        else if *p == path:
+            return true
+    false
+
+# Decodes `front_stage`'s `goal plans` reply (path table + `(def_row, blob)*`)
+# into a flat `(template_hash, plan_blob)*` table for `NS_TUPLE_PLANS`.
+fn repack_plans(answer: &List[u8]) -> List[u8]:
+    if answer.is_empty():
+        return [0u8, 0, 0, 0]
+    let mut r = reader(answer.clone())
+    count := r.count()
+    let mut hashes: List[Hash128] = List::with_capacity(count)
+    for _ in 0..count:
+        parent := r.u32()
+        kind := r.u8()
+        seg := r.str()
+        if kind >= 8:
+            return [0u8, 0, 0, 0]
+        ph := if parent == NONE: ZERO else: hashes.get(usize(parent)).unwrap_or(ZERO)
+        hashes.push(child_path_hash(ph, kind, seg))
+    for _ in 0..r.count():
+        r.skip_blob()
+    for _ in 0..r.count():
+        _ := r.u8()
+        words := r.count()
+        r.skip(words * 4)
+    n_plans := r.count()
+    let mut out = writer()
+    out.len(n_plans)
+    for _ in 0..n_plans:
+        idx := usize(r.u32())
+        blob := r.blob()
+        h := hashes.get(idx).unwrap_or(ZERO)
+        out.hash(h)
+        out.take_blob(blob)
+    if r.ok() && r.at_end(): out.bytes else: [0u8, 0, 0, 0]
+
+fn decode_plans_map(bytes: List[u8]) -> Map[Hash128, List[u8]]:
+    let mut out: Map[Hash128, List[u8]] = {}
+    if bytes.len() < 4:
+        return out
+    let mut r = reader(bytes)
+    for _ in 0..r.count():
+        h := r.hash()
+        plan := r.blob()
+        out[h] = plan
+    out
 
 tests:
     use std.testing.{assert, assert_equal}

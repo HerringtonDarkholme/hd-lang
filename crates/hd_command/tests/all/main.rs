@@ -128,7 +128,7 @@ fn released() -> Option<hd_testkit::Scratch> {
     let stages = hd_stages::StageDir::dev().expect("checkout stages");
     let version = env!("CARGO_PKG_VERSION");
     (stages.copy_to(&dir, &hd_stages::Program::RUN, version)).expect("the programs");
-    copy_images(&dir, |program| program != "lex");
+    copy_images(&dir, |program| program != "driver");
     Some(dir)
 }
 

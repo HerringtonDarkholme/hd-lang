@@ -1,6 +1,5 @@
 ## Shared wire constants and small path helpers for the back half (`opt` +
-## `code` stages), mirrored verbatim in `crates/hd_driver/src/back.rs`
-## (`pub mod op`) and checked by `crates/hd_driver/tests/unit/back.rs`.
+## `code` stages; #3384).
 use pkg.hash.le.u32_at
 use pkg.types.intern.{HIDDEN, ITEM, MODULE, NONE, PACKAGE, Paths}
 
@@ -16,13 +15,9 @@ pub let JOB_REACH: u8 = 18
 pub let JOB_COORDINATOR_BUILD: u8 = 22
 pub let JOB_BLOBS_PATHS: u8 = 23
 
-## Back-half `OP_EXT` sub-opcodes.
-pub let EXT_TUPLE_PLANS: u8 = 0
-pub let EXT_RENDER_OWN: u8 = 1
-
-## Back-half opaque stage slots (`OP_STAGE_CONFIG` / `OP_STAGE_CALL` / `OP_STAGE_END`).
-pub let SLOT_OPT: u8 = 0
-pub let SLOT_CODE: u8 = 1
+## Back-half opaque stage slots (`pkg.driver.slots`).
+pub let SLOT_OPT: u8 = 2
+pub let SLOT_CODE: u8 = 3
 
 ## Code-stage job tags (trailing byte of `code_stage` payloads).
 pub let CODE_LINK: u8 = 1
@@ -31,25 +26,25 @@ pub let CODE_PART: u8 = 3
 ## High-bit flag on a code-stage job tag enabling `HD_TRACE` spans on workers.
 pub let CODE_TRACE: u8 = 0x80
 
-## Back-half `KvBoard` namespaces.
-pub let NS_CONFIG: u8 = 0
-pub let NS_MOD_BODIES: u8 = 1
-pub let NS_BODY_FACTS: u8 = 2
-pub let NS_BODY_DECLS: u8 = 3
-pub let NS_DECLS: u8 = 4
-pub let NS_DEEP: u8 = 5
-pub let NS_EFFECTS: u8 = 6
-pub let NS_SUMMARIES: u8 = 7
-pub let NS_SUMMARY_HASHES: u8 = 8
-pub let NS_COPY_SLOTS: u8 = 9
-pub let NS_COPY_MADE: u8 = 10
-pub let NS_OWNED_ITEMS: u8 = 11
-pub let NS_BODIES_DECODED: u8 = 12
-pub let NS_GLOBAL_BODIES: u8 = 13
-pub let NS_MOD_META: u8 = 14
-pub let NS_LINK_CHUNK: u8 = 15
-pub let NS_LINK_RESULT: u8 = 16
-pub let NS_LINK_DECODED: u8 = 17
+## Back-half `KvBoard` namespaces (disjoint from front `0..=8`).
+pub let NS_CONFIG: u8 = 32
+pub let NS_MOD_BODIES: u8 = 33
+pub let NS_BODY_FACTS: u8 = 34
+pub let NS_BODY_DECLS: u8 = 35
+pub let NS_DECLS: u8 = 36
+pub let NS_DEEP: u8 = 37
+pub let NS_EFFECTS: u8 = 38
+pub let NS_SUMMARIES: u8 = 39
+pub let NS_SUMMARY_HASHES: u8 = 40
+pub let NS_COPY_SLOTS: u8 = 41
+pub let NS_COPY_MADE: u8 = 42
+pub let NS_OWNED_ITEMS: u8 = 43
+pub let NS_BODIES_DECODED: u8 = 44
+pub let NS_GLOBAL_BODIES: u8 = 45
+pub let NS_MOD_META: u8 = 46
+pub let NS_LINK_CHUNK: u8 = 47
+pub let NS_LINK_RESULT: u8 = 48
+pub let NS_LINK_DECODED: u8 = 49
 
 ## `hd_cache::EntryKind` discriminants (`EntryKind::* as u8`) for back-half cache ops.
 pub let KIND_LINK: u8 = 5

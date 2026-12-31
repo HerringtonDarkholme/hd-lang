@@ -13,6 +13,7 @@
 # polls the instance, which does the job and suspends for the next. What a
 # job asks is answered in its call, as in `hd`.
 use pkg.diag.settled.settled
+use pkg.driver.run.run_driver
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
 use pkg.link.host.link_chunk
@@ -31,8 +32,9 @@ let OPT: u8 = 3
 ## What the `lex` and web/editor stages do for a page.
 let TEXTS: u8 = 4
 
-## The last byte of a `TEXTS` job, which says what the job is (`lex_stage.hd`,
+## The last byte of a `TEXTS` job, which says what the job is (`driver_stage.hd`,
 ## `crates/hd_web/src/stage.rs`).
+let DRIVER: u8 = 0x64
 let MODULES: u8 = 0x6D
 let REPORTS: u8 = 0x72
 let WEB: u8 = 0x77
@@ -92,6 +94,7 @@ fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
         let mut job = $.use(Page).next!()
         answer := match job.pop():
             .None => return
+            .Some(what) if what == DRIVER => run_driver(compiler, job)
             .Some(what) if what == MODULES =>
                 answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
             .Some(what) if what == REPORTS =>
