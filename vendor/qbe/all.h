@@ -1148,6 +1148,7 @@ int ifconvert(Fn *fn);
 /* div.c */
 int isdivcon(Fn *, Ins *);
 void divcon(Fn *, Ins *, Ins **, uint *);
+int remtests(Fn *);
 
 /* simpl.c */
 void simpl(Fn *);

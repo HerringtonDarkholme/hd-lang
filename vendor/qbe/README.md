@@ -20,6 +20,7 @@ hd's are:
 - A jump that leaves for a cold block for one of several reasons, as a bounds check does, is a jump for each (`splitjumps` in `hd.c`).
 - "Is a lane not 0?" asks for a bit of the vector (`anylane` in `hd.c`).
 - On arm64, division by a constant multiplies (`arm64_legal`, by `div.c`), a vector shift holds a count that is constant, and a conditional jump to a cold block goes to a stub behind the function's hot part (`relax` in `obj.c`), so that it takes no jump when it stays.
+- Whether a constant divides (`remtests` in `div.c`): a remainder that is only compared with 0 is a test of bits for a power of two, and else one multiplication and a comparison, as in LLVM and Go.
 - What `alias.c` knows of hd's heap: its globals, below the heap's address, are apart from what a word reaches above it, and one word gives one address, whoever extends it.
 - Constant hoisting (`arm64/isel.c`, `amd64/isel.c`): both targets precompute each block's outermost dominating block in one `O(V)` RPO pass (`outer[]`) and sort loop blocks with `qsort` (`O(V log V + I)`).
 - Same-block local CSE after GCM (`localcse` in `gcm.c`), guarded to skip `sink()`-cloned address temps so addressing-mode folding is preserved while hoisted duplicates in the same block are merged in `O(I + P)`. It is a trade: the first result lives on to the uses of the second.

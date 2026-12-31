@@ -134,6 +134,8 @@ compile(Fn *fn, FILE *outf)
 	}
 	if (coalesce(fn))
 		filluse(fn);
+	if (remtests(fn))
+		filluse(fn);
 	n = anylane(fn);
 	if (T.legal && T.legal(fn))
 		n = 1;
