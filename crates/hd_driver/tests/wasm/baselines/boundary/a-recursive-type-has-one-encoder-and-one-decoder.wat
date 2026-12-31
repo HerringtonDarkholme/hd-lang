@@ -232,8 +232,6 @@
       local.set $t2
     end
     local.get $t1
-    i32.const 1
-    i32.eq
     if
       local.get $t2
       local.get $t3

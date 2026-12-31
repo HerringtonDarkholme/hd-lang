@@ -17,7 +17,7 @@
 use std.cmp.max
 use pkg.low.lanes.{CONST, SHUFFLE}
 use pkg.low.program.{FUNCTION, HELD, NUMBER, SIGNATURE}
-use pkg.low.func.{COLD, EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.func.{COLD, EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, STAYS, TAIL, Ty}
 use pkg.low.stored.restored
 use pkg.qbe.code.{call, call_at, vector}
 use pkg.qbe.func.{Func, Value}
@@ -450,17 +450,14 @@ impl['a] Body['a]:
                 self.take(f, height)
             .Call =>
                 f.at = self.first + u32(imm)
-                seldom := code.known[i] & COLD != 0
-                if seldom:
+                if code.known[i] & COLD != 0:
                     f.seldom()
                 self.push(f, from, to)
                 height := f.stack.len() - count
-                # A panic's call is one, not its body, and so is one that seldom runs.
-                stops := match code.op[i + 1]:
-                    .Stop => true
-                    _ => false
+                # The call of a panic stays one, and so does one that seldom runs.
+                stops := code.op[i + 1] == .Stop || code.known[i] & (COLD | STAYS) != 0
                 last := code.known[i] & TAIL != 0 && self.size == NO_VALUE
-                call(f, self.function(imm), last, stops || seldom)?
+                call(f, self.function(imm), last, stops)?
                 self.take(f, height)
             .CallValue =>
                 let .Type(of, table) = self.names[usize(imm)] else:

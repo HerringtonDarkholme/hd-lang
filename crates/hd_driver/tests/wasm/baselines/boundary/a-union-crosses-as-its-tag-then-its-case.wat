@@ -138,8 +138,6 @@
       call $rt:memory_copy/0/1
     end
     local.get $t1
-    i32.const 1
-    i32.eq
     if
       local.get $t2
       local.get $t5
