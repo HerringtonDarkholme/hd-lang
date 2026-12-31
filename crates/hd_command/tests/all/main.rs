@@ -272,6 +272,62 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
     );
 }
 
+#[cfg(feature = "native")]
+#[test]
+fn hd_stage_images_ships_native_without_wasm() {
+    let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "stage-images-no-wasm");
+    let shipped = scratch.join("shipped");
+    // Reuse the suite's prebuilt `.native` images so `hd --stage-images` only
+    // verifies them and writes `hd-stages.manifest` (no redundant 5s compile).
+    copy_images(&shipped, |_| true);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
+        .args(["--stage-images", &shipped.to_string_lossy()])
+        .output()
+        .expect("run hd --stage-images");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(shipped.join(hd_stages::MANIFEST).is_file());
+    let mut native_count = 0usize;
+    for entry in std::fs::read_dir(&shipped).expect("read shipped dir") {
+        let name = entry.expect("entry").file_name();
+        let name = name.to_string_lossy();
+        assert!(
+            !name.ends_with(".wasm"),
+            "shipped dir must hold no .wasm: {name}"
+        );
+        if name.ends_with(".native") {
+            native_count += 1;
+        }
+    }
+    assert!(native_count > 0, "expected .native stage images");
+    let file = scratch.join("hello.hd");
+    std::fs::write(
+        &file,
+        "pub fn main() -> void $ Console:\n    println(\"ok\")\n",
+    )
+    .expect("write");
+    let cache = scratch.join("fresh-cache");
+    let ran = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
+        .args(["--engine", "native", &file.to_string_lossy()])
+        .env("HD_STAGES", &shipped)
+        .env("HD_CACHE", &cache)
+        .output()
+        .expect("run hd");
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "ok\n");
+    assert!(
+        !cache.join("native/stages").exists(),
+        "hd compiled a stage image on the fly despite shipped lib/stages"
+    );
+}
+
 #[test]
 fn hd_jobs_one_runs_a_ten_thousand_call_chain_in_check_fmt_and_repl() {
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "ten-thousand-call-chain");

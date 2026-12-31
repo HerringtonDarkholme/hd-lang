@@ -361,6 +361,26 @@ impl StageDir {
         Ok(bytes)
     }
 
+    /// Writes a versioned `hd-stages.manifest` for `programs` into `dest`
+    /// without copying `.wasm` files (for shipped native installations whose
+    /// stages run from `hd_native` or prebuilt `.native` images).
+    pub fn write_manifest(
+        &self,
+        dest: &Path,
+        programs: &[Program],
+        version: &str,
+    ) -> Result<(), String> {
+        std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        let mut entries = Vec::with_capacity(programs.len());
+        for &program in programs {
+            entries.push((program.file_name(), self.hash(program)?));
+        }
+        publish(
+            &dest.join(MANIFEST),
+            format_manifest(version, &entries).as_bytes(),
+        )
+    }
+
     /// Copies `programs` into `dest` atomically, writing `hd-stages.manifest` last.
     pub fn copy_to(&self, dest: &Path, programs: &[Program], version: &str) -> Result<(), String> {
         std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
@@ -412,6 +432,13 @@ mod tests {
         std::fs::write(root.join(MANIFEST), format_manifest("", &entries)).unwrap();
         let opened = StageDir::open(&root, None, "r").unwrap();
         assert_eq!(opened.read(Program::Front).unwrap(), wasm);
+        let manifest_only = root.join("manifest-only");
+        opened
+            .write_manifest(&manifest_only, &[Program::Front], "0.0.1")
+            .unwrap();
+        let shipped = StageDir::open(&manifest_only, Some("0.0.1"), "r").unwrap();
+        assert_eq!(shipped.hash(Program::Front).unwrap(), hash128(wasm));
+        assert!(!manifest_only.join("front.wasm").exists());
         std::fs::write(root.join("front.wasm"), b"\0asm\x02\0\0\0").unwrap();
         assert!(
             opened

@@ -89,46 +89,68 @@ fn install_stages(home: &Path) -> Result<(), String> {
         .find_map(|l| l.strip_prefix("digest "))
         .filter(|h| h.len() == 32)
         .ok_or_else(|| format!("invalid packaged {STAGES_MANIFEST}"))?;
-    let dirs = [Some(&primary), secondary.as_ref()];
-    let pairs = manifest
-        .lines()
-        .skip(2)
-        .filter_map(|l| l.split_once(' '))
-        .take_while(|(n, _)| *n != "digest")
-        .map(|(name, _)| {
-            let src = dirs
-                .into_iter()
-                .flatten()
-                .map(|d| d.join(name))
-                .find(|p| p.is_file())
-                .ok_or_else(|| format!("packaged stage `{name}` is missing"))?;
-            Ok((src, PathBuf::from(name)))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
     let dest = home.join("stages").join(digest);
     // A deleted or edited stage tree reruns this script so `--force` restores it.
     println!("cargo::rerun-if-changed={}", dest.display());
-    place(&pairs, STAGES_MANIFEST, manifest.as_bytes(), &dest).map_err(|e| {
-        format!(
-            "cannot install stages to {}: {e}; set HD_HOME",
-            dest.display()
-        )
-    })?;
     #[cfg(feature = "images")]
-    if std::env::var_os("HOST") == std::env::var_os("TARGET") {
-        use hd_stages_native::{Program, StageDir};
-        let jobs = std::env::var("NUM_JOBS")
-            .ok()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(1);
-        let programs = Program::RUN
-            .into_iter()
-            .filter(|p| !Program::TRANSLATED.contains(p));
-        let stages = StageDir::open(&dest, Some(env!("CARGO_PKG_VERSION")), "reinstall hd-lang")?;
-        // A deleted image reruns this script, as a std file does.
-        for file in hd_stages_native::write_images(&stages, &dest, programs, jobs)? {
-            println!("cargo::rerun-if-changed={}", file.display());
+    let prebuild = std::env::var_os("HOST") == std::env::var_os("TARGET")
+        && std::env::var("HD_NATIVE_STAGES").as_deref() != Ok("0");
+    #[cfg(not(feature = "images"))]
+    let prebuild = false;
+    if prebuild {
+        // Native host install: ship only `hd-stages.manifest` and the prebuilt
+        // `.native` images (no `.wasm` stage files). `hd_native` holds the five
+        // translated stages and `write_images` reads the remaining `.wasm`
+        // modules directly from `primary`.
+        place(&[], STAGES_MANIFEST, manifest.as_bytes(), &dest).map_err(|e| {
+            format!(
+                "cannot install stages to {}: {e}; set HD_HOME",
+                dest.display()
+            )
+        })?;
+        #[cfg(feature = "images")]
+        {
+            use hd_stages_native::{Program, StageDir};
+            let jobs = std::env::var("NUM_JOBS")
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(1);
+            let programs = Program::RUN
+                .into_iter()
+                .filter(|p| !Program::TRANSLATED.contains(p));
+            let stages = StageDir::open(
+                &primary,
+                Some(env!("CARGO_PKG_VERSION")),
+                "reinstall hd-lang",
+            )?;
+            // A deleted image reruns this script, as a std file does.
+            for file in hd_stages_native::write_images(&stages, &dest, programs, jobs)? {
+                println!("cargo::rerun-if-changed={}", file.display());
+            }
         }
+    } else {
+        let dirs = [Some(&primary), secondary.as_ref()];
+        let pairs = manifest
+            .lines()
+            .skip(2)
+            .filter_map(|l| l.split_once(' '))
+            .take_while(|(n, _)| *n != "digest")
+            .map(|(name, _)| {
+                let src = dirs
+                    .into_iter()
+                    .flatten()
+                    .map(|d| d.join(name))
+                    .find(|p| p.is_file())
+                    .ok_or_else(|| format!("packaged stage `{name}` is missing"))?;
+                Ok((src, PathBuf::from(name)))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        place(&pairs, STAGES_MANIFEST, manifest.as_bytes(), &dest).map_err(|e| {
+            format!(
+                "cannot install stages to {}: {e}; set HD_HOME",
+                dest.display()
+            )
+        })?;
     }
     println!("cargo::rustc-env=HD_INSTALLED_STAGES={}", dest.display());
     Ok(())
