@@ -1,5 +1,12 @@
 #include "all.h"
 
+#ifndef NDEBUG
+THREAD uint64_t qbe_dom_work;
+#define DOM_WORK() (qbe_dom_work++)
+#else
+#define DOM_WORK() ((void)0)
+#endif
+
 Blk *
 newblk(void)
 {
@@ -166,11 +173,13 @@ lt_compress(uint v, uint *ancestor, uint *label, uint *semi, uint *stk)
 	n = 0;
 	a = ancestor[v];
 	while (ancestor[a] != 0) {
+		DOM_WORK();
 		stk[n++] = v;
 		v = a;
 		a = ancestor[a];
 	}
 	while (n > 0) {
+		DOM_WORK();
 		u = stk[--n];
 		au = ancestor[u];
 		if (semi[label[au]] < semi[label[u]])
@@ -182,6 +191,7 @@ lt_compress(uint v, uint *ancestor, uint *label, uint *semi, uint *stk)
 static uint
 lt_eval(uint v, uint *ancestor, uint *label, uint *semi, uint *stk)
 {
+	DOM_WORK();
 	if (ancestor[v] == 0)
 		return label[v];
 	lt_compress(v, ancestor, label, semi, stk);
@@ -409,6 +419,7 @@ filldom(Fn *fn)
 							b2 = bt;
 						}
 						while (b1->id > b2->id) {
+							DOM_WORK();
 							if (budget == 0) {
 								fallback = 1;
 								goto DoneCHK;
