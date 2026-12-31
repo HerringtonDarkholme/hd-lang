@@ -127,7 +127,7 @@ impl PackPool {
         let Ok(bytes) = machine::read_exact_at(&pack.file, len_usize, offset) else {
             return PackRead::Miss;
         };
-        if hd_cache::is_whole(&bytes) {
+        if crate::is_whole(&bytes) {
             PackRead::Hit(bytes)
         } else {
             PackRead::Miss

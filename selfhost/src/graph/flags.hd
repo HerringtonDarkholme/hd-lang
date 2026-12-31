@@ -9,8 +9,6 @@ pub let ANALYZE: u32 = 1
 pub let INTERFACES: u32 = 2
 ## Checked bodies are verified.
 pub let VERIFY: u32 = 4
-## The run is a fixture's.
-pub let FIXTURE: u32 = 8
 ## The root package's modules are checked with their tests.
 pub let TESTS: u32 = 16
 ## The run is of one entry, whose reach is all it checks.

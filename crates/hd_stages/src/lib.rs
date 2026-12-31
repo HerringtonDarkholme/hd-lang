@@ -34,7 +34,7 @@ mod texts;
 // For its modules, which published `cargo install` builds install from `stages/`.
 use hd_stages_code as _;
 
-pub use runner::{COLUMNS, Front, StageRunner, UnitColumns};
+pub use runner::{Answering, COLUMNS, Front, StageRunner, UnitColumns, answering};
 pub use texts::Texts;
 
 /// The text manifest listing each stage `.wasm` file and its xxh3-128 hash.
@@ -60,7 +60,7 @@ pub enum Program {
     /// one. No stage of a build either.
     HostAbi,
     /// One command's use of the compile cache, an instance per command
-    /// (`crates/hd_command/src/kept.rs`).
+    /// (`crates/hd_cache/src/packed.rs`).
     Cache,
     /// The engine of a durable run, an instance per run ([`durable`]). No
     /// stage of a build.

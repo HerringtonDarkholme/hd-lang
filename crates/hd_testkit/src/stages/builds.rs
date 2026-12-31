@@ -20,10 +20,11 @@ pub(super) const STD_CASE: &str = "rt_tests/stage_case.hd";
 const STD_CASE_MODULE: &str = "rt_tests.stage_case";
 
 /// The store every view of a test run shares, so that std is prepared once per
-/// build setting instead of once per view.
-fn shared_store() -> &'static hd_cache::MemoryStore {
-    static STORE: std::sync::OnceLock<hd_cache::MemoryStore> = std::sync::OnceLock::new();
-    STORE.get_or_init(hd_cache::MemoryStore::default)
+/// build setting instead of once per view. Each build has a
+/// [run](crate::SingleFlight::run) of it.
+pub(super) fn shared_store() -> &'static crate::SuiteStore {
+    static STORE: std::sync::OnceLock<crate::SuiteStore> = std::sync::OnceLock::new();
+    STORE.get_or_init(crate::suite_store)
 }
 
 /// What a program is built for (`Goal` of `selfhost/src/cases/build.hd`).
@@ -110,7 +111,8 @@ fn packaged(p: &Program, at: Build, origins: bool, goal: &hd_driver::Goal) -> Ou
     if at.std {
         packages.std_leaf = Some(p.std_module.as_deref().unwrap_or(STD_CASE));
     }
-    let host = crate::serial_host(&*sources, shared_store());
+    let store = shared_store().run();
+    let host = crate::serial_host(&*sources, &store);
     build_packages(&host, package, &packages, goal)
 }
 
@@ -123,9 +125,10 @@ pub(super) fn forget() {
 /// session (`Packages::inputs_from`).
 fn checked(p: &Program) -> Output {
     let src = p.sources();
+    let store = shared_store().run();
     let host = Host {
         render_tir: &["app/*"],
-        ..crate::serial_host(&src, shared_store())
+        ..crate::serial_host(&src, &store)
     };
     let session = p.repl.map(|_| hd_driver::Session::linked());
     let packages = Packages {
@@ -165,9 +168,10 @@ fn emit(p: &Program, at: Build, features: Option<HostTargets<WasmFeatures>>) -> 
     } else {
         ("app", &["app/*"])
     };
+    let store = shared_store().run();
     let host = Host {
         render_tir,
-        ..crate::serial_host(&*sources, shared_store())
+        ..crate::serial_host(&*sources, &store)
     };
     let host_packages = host_packages(p, package);
     let run = |session: Option<&hd_driver::Session>, goal: &hd_driver::Goal| {
@@ -354,6 +358,54 @@ mod tests {
                     "case {n}"
                 );
             }
+        }
+    }
+
+    /// A stage case's build takes std's units from the store and emits only
+    /// its own, and prepares only its own bodies for the `own` view.
+    #[test]
+    fn a_case_emits_only_its_own_units() {
+        let program = |n: usize| {
+            let text = include_str!("programs/stored_std.hd").replace("42", &n.to_string());
+            Program::new(&text).expect("a case")
+        };
+        for at in [false, true].map(|release| Build {
+            release,
+            ..Build::default()
+        }) {
+            make(Goal::Emit, &program(500), at);
+            let built = make(Goal::Emit, &program(501), at);
+            let counted = &built.counters;
+            assert!(counted.units_reused > 0);
+            let emitted = &counted.units_emitted;
+            assert!(
+                emitted.iter().all(|unit| unit.contains("app")),
+                "{emitted:?}"
+            );
+            let shown = &built.own_text;
+            assert!(
+                shown.keys().all(|name| name.starts_with("app/")),
+                "{shown:?}"
+            );
+        }
+    }
+
+    /// The `own` view of a body is the same whether the build made the body or
+    /// took it from the store: here a generic local function, which is shown
+    /// apart from its item.
+    #[test]
+    fn a_stored_body_is_shown_as_a_made_one() {
+        let program = Program::new(include_str!("programs/generic_local.hd")).expect("a case");
+        let shown = |built: &hd_driver::Output| format!("{:?}", built.own_text);
+        for at in [false, true].map(|release| Build {
+            release,
+            ..Build::default()
+        }) {
+            let made = make(Goal::Emit, &program, at);
+            let stored = make(Goal::Emit, &program, at);
+            assert!(stored.counters.hit("owned") > made.counters.hit("owned"));
+            assert!(made.own_text.keys().any(|name| name.contains('#')));
+            assert_eq!(shown(&made), shown(&stored));
         }
     }
 }

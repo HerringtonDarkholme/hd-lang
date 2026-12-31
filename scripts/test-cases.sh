@@ -30,14 +30,18 @@ case "$1" in
   stages)
     stages+=(cases tir_view)
     export HD_STAGE_ONLY="$2"
+    set -- "$1"
     ;;
   conformance)
     stages+=(conformance)
     export HD_CONFORMANCE_ONLY="$2"
+    # Its two std suites read the variable too, and fail when it names none
+    # of their modules.
+    set -- "$1" -- --exact specification_conformance_passes_except_known_failures
     ;;
   *) usage ;;
 esac
 cd -- "${BASH_SOURCE[0]%/*}/.."
 bash scripts/build-stages.sh "${stages[@]}"
 # As CI has them, the stages run as machine code in the test's process.
-exec cargo test -q -p hd_driver --features native --test "$1"
+exec cargo test -q -p hd_driver --features native --test "$@"

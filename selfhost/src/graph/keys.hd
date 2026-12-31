@@ -33,7 +33,6 @@ use pkg.graph.given.{
     DERIVES,
     ENTERED,
     ENTRY,
-    FIXTURE,
     Given,
     HAS_TESTS,
     NONE,
@@ -574,7 +573,6 @@ impl Keys:
             && (module.has(TEST) || module.has(HAS_TESTS))
         )
         k.u8(if tested: 1 else: 0)
-        k.u8(if g.has(FIXTURE): 1 else: 0)
         let entry_flags: u32 = (module.flags & ENTRY) | (if entered: ENTERED else: 0)
         k.u32(entry_flags)
         match g.fuel:

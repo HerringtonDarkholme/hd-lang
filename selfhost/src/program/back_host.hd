@@ -37,7 +37,7 @@ use pkg.driver.protocol.{
     READ_LEN_PREFIXED,
     RESULT_BYTES,
 }
-use pkg.driver.slots.{NS_OWN_TEXT, NS_TUPLE_PLANS, SLOT_FRONT, SLOT_TIR_VIEW, matches_tir_pat}
+use pkg.driver.slots.{NS_OWN_TEXT, NS_TUPLE_PLANS, SLOT_FRONT, SLOT_TIR_VIEW}
 use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
@@ -371,7 +371,6 @@ pub struct ProgramTable:
     pub checked_sec: Map[u32, u32]
     pub iface_sec: Map[u32, u32]
     pub init_steps: List[InitStepRow]
-    pub render_tir_pats: List[string]
 
 # Tiny fixed-size build metadata (`NS_CONFIG[CFG_META]`), read once per worker
 # instead of decoding the full `ProgramTable`.
@@ -482,7 +481,6 @@ pub fn build_program_table(
     modules: List[ModTableRow],
     units: List[UnitTableRow],
     init_steps: List[InitStepRow],
-    render_tir_pats: List[string] = [],
 ) -> ProgramTable:
     let mut mod_by_hash: Map[Hash128, u32] = {}
     let mut by_module: Map[Hash128, u32] = {}
@@ -562,7 +560,6 @@ pub fn build_program_table(
         checked_sec,
         iface_sec,
         init_steps,
-        render_tir_pats,
     }
 
 pub fn encode_program_table(p: &ProgramTable) -> List[u8]:
@@ -622,9 +619,6 @@ pub fn encode_program_table(p: &ProgramTable) -> List[u8]:
         w.u32(s.start)
         w.u32(s.insts_start)
         w.u32(s.insts_end)
-    w.len(p.render_tir_pats.len())
-    for pat in &p.render_tir_pats:
-        w.str(*pat)
     w.bytes
 
 fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
@@ -686,7 +680,6 @@ fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
                 insts_end: c.u32(bytes),
             },
         )
-    render_tir_pats := if !c.at_end(): [for _ in 0..c.count(bytes) => c.str(bytes)] else: []
     if !c.ok() || !c.at_end():
         return .None
     .Some(
@@ -705,7 +698,6 @@ fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
             modules,
             units,
             init_steps,
-            render_tir_pats,
         ),
     )
 
@@ -2374,7 +2366,6 @@ impl BackHost:
         if !need_tir.is_empty():
             self.batch_tir_hashes(&need_tir)
         let mut w = writer()
-        views := m.render_tir
         for ((def_h, _), loc_opt) in pairs.into_iter().zip(locs):
             entry := self.is_entry_root(def_h)
             let .Some(loc) = loc_opt else:
@@ -2388,6 +2379,10 @@ impl BackHost:
                 continue
             is_std := loc.mod_flags & 1 != 0
             is_fetched := loc.mod_flags & 2 != 0
+            # What a view shows of a body is in its bytes and not in its hash.
+            # No view of another package's build shows one of std's, so that is
+            # the one that every build stores.
+            views := m.render_tir && (!is_std || m.package_is_std)
             bits := (
                 1u8
                 | (if is_std: 2u8 else: 0u8)
@@ -3371,7 +3366,8 @@ impl BackHost:
                 encoded
         self.plans_cache[mod_idx] = decode_plans_map(bytes)
 
-    # Renders an owned body directly via `SLOT_TIR_VIEW` and appends the
+    # Renders an owned body, one that the view shows (`Coordinator.shows`),
+    # directly via `SLOT_TIR_VIEW` and appends the
     # `(path, text, syn)` record to `NS_OWN_TEXT` (test-only; guarded by
     # `verifies()` so `page.wasm` dead-code-eliminates it).
     fn handle_render_own(&mut self, req: &List[u8], c: &mut Cursor) -> void:
@@ -3384,8 +3380,6 @@ impl BackHost:
         if !c.ok():
             return
         let .Some(p) = self.program() else:
-            return
-        if !matches_tir_pat(&p.render_tir_pats, item):
             return
         path := if sub == 0: item else: "$item#$sub"
         if !self.rendered_own.insert(path):

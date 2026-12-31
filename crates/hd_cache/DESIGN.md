@@ -379,7 +379,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
 - **The store is an hd program.** `selfhost/src/cache/` decides every
   read, write, claim, merge and collection. `hd` runs it as the `cache`
   stage and does its file calls, locks and sleeps
-  (`crates/hd_command/src/kept.rs`, `kept/machine.rs`). One instance serves
+  (`crates/hd_cache/src/packed.rs`, `packed/machine.rs`). One instance serves
   the threads of a command: a thread holds it for a job, never while it
   waits for another run, and reads an entry's bytes from its pack with the
   instance let go. Rust keeps only what makes a file safe to run: the
@@ -911,7 +911,7 @@ It works as follows.
   A renamed unit is new paths. Directory modification times would
   spare the listing of an unchanged directory, but not the `stat` of
   each file that an edit needs, so the listing stays.
-- **Kept answers** (`hd_command::kept`). What a job makes of a program is
+- **Kept answers** (`hd_command::asked`). What a job makes of a program is
   a function of the program and of the job's own settings, so the job keeps
   its answer in one `depfiles` entry whose key (`disk::Program::key`) is the
   hash of all of them: the toolchain and the target, the entry, each file of

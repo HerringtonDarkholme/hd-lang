@@ -42,6 +42,13 @@ body, unit, loan facts or link, so each test still makes those itself. A
 test in `hd_testkit/src/stdlib.rs` compares it with what an empty store
 gets, entry by entry.
 
+A run of the stage cases or of conformance that names its cases
+(`HD_STAGE_ONLY`, `HD_CONFORMANCE_ONLY`) keeps what it compiled there too, in
+the store that `hd` has (`hd_cache::packed`). A key holds the compiler, its
+stages and std, and each engine has a folder, so a changed one finds nothing.
+No link of a program is kept. A run of a whole suite and every run on CI start
+empty (`hd_testkit/src/suite.rs`).
+
 ### 8.3 Differential And Conformance Testing
 
 - **Portable conformance suite.** `crates/hd_driver/tests/conformance.rs`
@@ -107,6 +114,14 @@ operation belongs to its starting line; locals and function headings
 accompany the first kept instruction. Layouts belong to their declarations.
 Diagnostics without a per-view source attribution follow the source.
 The renderer builds once per view, rather than once per source line.
+
+The builds of a test run share one store. A case takes std's owned bodies
+and compiled units from it, makes only those of its own code, and prepares
+for the `own` view only the bodies that the view shows, so a case costs
+its own size and not std's. The view of a body doesn't depend on whether
+the build made it or took it. A case that is a module of std
+(`# @build: std`) shares no body, because it changes the package that
+the stored ones belong to.
 
 An optional `# subject` immediately before a statement/item narrows the
 dump to it and the lines indented deeper after it (including an `else` at
