@@ -318,13 +318,18 @@ impl Run<'_> {
     }
 
     /// What every package body's, instance's and unit's key holds besides the
-    /// unit itself: the toolchain, the passes, and the root package's key and
-    /// settings.
+    /// unit itself: the toolchain, the passes, the root package's key and
+    /// settings, and the function that a scenario holds, whose body no caller
+    /// copies there and any may in the ordinary program.
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
         k.hash(self.gates.steps);
         k.hash(self.decided.package);
         k.hash(self.decided.settings);
+        if let Some(held) = self.scenario_hold_hash {
+            k.str("held");
+            k.hash(held);
+        }
     }
 
     /// The digest of the declarations checked body `lazy`'s stored tables
