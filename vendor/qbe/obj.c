@@ -507,9 +507,13 @@ relax(uint len[2])
 				adr[f->blk] = a;
 			if (f->type == FAlign)
 				a += f->pad = looppad(f, a);
-			else if (f->type == FJpad)
+			else if (f->type == FJpad) {
 				a += f->pad = jumppad(f, a);
-			else
+				/* a jump to here goes past the pad */
+				if (f > frag && f[-1].type == FLbl
+				&& f[-1].pos == f->pos)
+					adr[f[-1].blk] = a;
+			} else
 				a += fraglen(f);
 		}
 		chg = 0;

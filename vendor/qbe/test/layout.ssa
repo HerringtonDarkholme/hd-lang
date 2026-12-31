@@ -1,5 +1,5 @@
 # in an object, a loop takes one jump a trip, wherever its ways out are, and does
-# not run its padding
+# not run its padding; nor does a jump lead to any
 
 export
 function w $find(l %p, w %n, w %x) {
@@ -116,11 +116,150 @@ function l $kept(l %p, w %n, l %x) {
 	ret %s
 }
 
+# each test in the loop is where a jump leads to, and so is the padding of some
+export
+function w $joins(l %p, w %n) {
+@start
+@head
+	%i =w phi @start 0, @j12 %i1
+	%s =w phi @start 0, @j12 %s12
+	%i1 =w add %i, 1
+	%s0 =w add %s, %i
+	%c0 =w and %s0, 1
+	jnz %c0, @b0, @j1
+@b0
+	%q0 =l add %p, 0
+	%v0 =w loadub %q0
+	%u0 =w mul %s0, 1003
+	%t0 =w add %u0, %v0
+@j1
+	%s1 =w phi @head %s0, @b0 %t0
+	%c1 =w and %s1, 2
+	jnz %c1, @b1, @j2
+@b1
+	%q1 =l add %p, 1
+	%v1 =w loadub %q1
+	%u1 =w mul %s1, 3
+	%x1 =w xor %u1, 77
+	%t1 =w add %x1, %v1
+@j2
+	%s2 =w phi @j1 %s1, @b1 %t1
+	%c2 =w and %s2, 4
+	jnz %c2, @b2, @j3
+@b2
+	%q2 =l add %p, 2
+	%v2 =w loadub %q2
+	%u2 =w mul %s2, 3
+	%t2 =w add %u2, %v2
+@j3
+	%s3 =w phi @j2 %s2, @b2 %t2
+	%c3 =w and %s3, 8
+	jnz %c3, @b3, @j4
+@b3
+	%q3 =l add %p, 3
+	%v3 =w loadub %q3
+	%u3 =w mul %s3, 1003
+	%t3 =w add %u3, %v3
+@j4
+	%s4 =w phi @j3 %s3, @b3 %t3
+	%c4 =w and %s4, 16
+	jnz %c4, @b4, @j5
+@b4
+	%q4 =l add %p, 4
+	%v4 =w loadub %q4
+	%u4 =w mul %s4, 3
+	%t4 =w add %u4, %v4
+@j5
+	%s5 =w phi @j4 %s4, @b4 %t4
+	%c5 =w and %s5, 32
+	jnz %c5, @b5, @j6
+@b5
+	%q5 =l add %p, 5
+	%v5 =w loadub %q5
+	%u5 =w mul %s5, 3
+	%x5 =w xor %u5, 77
+	%t5 =w add %x5, %v5
+@j6
+	%s6 =w phi @j5 %s5, @b5 %t5
+	%c6 =w and %s6, 1
+	jnz %c6, @b6, @j7
+@b6
+	%q6 =l add %p, 6
+	%v6 =w loadub %q6
+	%u6 =w mul %s6, 1003
+	%t6 =w add %u6, %v6
+@j7
+	%s7 =w phi @j6 %s6, @b6 %t6
+	%c7 =w and %s7, 2
+	jnz %c7, @b7, @j8
+@b7
+	%q7 =l add %p, 7
+	%v7 =w loadub %q7
+	%u7 =w mul %s7, 3
+	%t7 =w add %u7, %v7
+@j8
+	%s8 =w phi @j7 %s7, @b7 %t7
+	%c8 =w and %s8, 4
+	jnz %c8, @b8, @j9
+@b8
+	%q8 =l add %p, 8
+	%v8 =w loadub %q8
+	%u8 =w mul %s8, 3
+	%t8 =w add %u8, %v8
+@j9
+	%s9 =w phi @j8 %s8, @b8 %t8
+	%c9 =w and %s9, 8
+	jnz %c9, @b9, @j10
+@b9
+	%q9 =l add %p, 9
+	%v9 =w loadub %q9
+	%u9 =w mul %s9, 1003
+	%x9 =w xor %u9, 77
+	%t9 =w add %x9, %v9
+@j10
+	%s10 =w phi @j9 %s9, @b9 %t9
+	%c10 =w and %s10, 16
+	jnz %c10, @b10, @j11
+@b10
+	%q10 =l add %p, 10
+	%v10 =w loadub %q10
+	%u10 =w mul %s10, 3
+	%t10 =w add %u10, %v10
+@j11
+	%s11 =w phi @j10 %s10, @b10 %t10
+	%c11 =w and %s11, 32
+	jnz %c11, @b11, @j12
+@b11
+	%q11 =l add %p, 11
+	%v11 =w loadub %q11
+	%u11 =w mul %s11, 3
+	%t11 =w add %u11, %v11
+@j12
+	%s12 =w phi @j11 %s11, @b11 %t11
+	%d =w cultw %i1, %n
+	jnz %d, @head, @end
+@end
+	ret %s12
+}
+
 # >>> driver
 # #include <assert.h>
 # extern unsigned find(unsigned char *, unsigned, unsigned);
 # extern unsigned most(unsigned char *, unsigned), pair(unsigned char *, unsigned);
 # extern long kept(long *, unsigned, long);
+# extern unsigned joins(unsigned char *, unsigned);
+# static unsigned joined(unsigned char *d, unsigned n) {
+# 	unsigned i = 0, s = 0, k, u;
+# 	do {
+# 		s += i;
+# 		for (k=0; k<12; k++)
+# 			if (s & 1 << k % 6) {
+# 				u = s * (k % 3 ? 3 : 1003);
+# 				s = (k % 4 == 1 ? u ^ 77 : u) + d[k];
+# 			}
+# 	} while (++i < n);
+# 	return s;
+# }
 # #if defined(OBJ) && defined(__x86_64__)
 # /* the jumps that are always taken, and the padding, in the innermost loop of f:
 #  * from where the last short branch back goes to, up to that branch */
@@ -138,9 +277,21 @@ function l $kept(l %p, w %n, l %x) {
 # 		n += p[0] == 0xeb || (p[0] == 0x0f && p[1] == 0x1f);
 # 	return n;
 # }
+# /* the short branches of f that lead to padding */
+# static int padded(unsigned char *f, unsigned char *e) {
+# 	unsigned char *p, *to;
+# 	int n = 0;
+# 	for (p=f; p<e; p++) {
+# 		to = p + 2 + (signed char)p[1];
+# 		if (p[0] >= 0x72 && p[0] <= 0x7f && to > f && to < e)
+# 			n += (to[0] == 0x0f && to[1] == 0x1f) || to[0] == 0x90
+# 				|| (to[0] == 0x66 && to[1] == 0x90);
+# 	}
+# 	return n;
+# }
 # #endif
 # int main(void) {
-# 	unsigned char d[] = {4, 9, 1, 7, 5, 9, 2, 8};
+# 	unsigned char d[] = {4, 9, 1, 7, 5, 9, 2, 8, 3, 6, 0, 11};
 # 	long v[] = {4, 7, 9, 2, -3, 90};
 # 	assert(find(d, 8, 7) == 3 && find(d, 8, 4) == 0 && find(d, 8, 3) == 1000);
 # 	assert(find(d, 0, 4) == 1000);
@@ -148,10 +299,12 @@ function l $kept(l %p, w %n, l %x) {
 # 	assert(most(d, 9) == 26 * 64 + 4);
 # 	assert(pair(d, 8) == 5 * 16 + 1 && pair(d, 5) == 1000 && pair(d, 0) == 1000);
 # 	assert(kept(v, 6, 50) == 7 + 9 + 2 - 3 && kept(v, 0, 50) == 0);
+# 	assert(joins(d, 1) == joined(d, 1) && joins(d, 99) == joined(d, 99));
 # #if defined(OBJ) && defined(__x86_64__)
 # 	unsigned char *f[] = {(void *)find, (void *)most, (void *)pair};
 # 	for (int k=0; k<3; k++)
 # 		assert(waste(f[k], k < 2 ? f[k+1] : f[k] + 78) == 0);
+# 	assert(padded((void *)joins, (unsigned char *)joins + 280) == 0);
 # #endif
 # 	return 0;
 # }

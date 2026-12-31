@@ -57,7 +57,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Variables on hd's own stack (`slots.c`) | `slots` | `slots` |
 | Moving addresses (`loopaddrs`) | `loopaddr` | `loopaddr` |
 | The address of a field (`fieldaddrs`) | `heap` | `heap` |
-| The place of a loop and of its jumps (`looppad`, `jumppad`) | `loopjump` | - x86-64's alone |
+| The place of a loop and of its jumps (`looppad`, `jumppad`) | `loopjump`, `layout` | - x86-64's alone |
 | What a constant jump decides (`livephis`) | `deadphi` | `deadphi` |
 | Compile-time speedups | - they change no code; hd's benchmarks measure them | the same |
 | The bounds test of a table (`jtguard`) | `cold`, `jtbl` | - x86-64's alone |
