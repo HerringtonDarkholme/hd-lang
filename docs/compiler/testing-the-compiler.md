@@ -194,9 +194,9 @@ A case that passes on one engine and fails on the other is a bug with
 its own issue, and its row names that engine.
 
 CI runs the runtime conformance cases on Node and `native`, in the dev
-and the optimized pipeline each, and on Node with the checked runtime
-too. It does not run that suite in Firefox or a browser JSPI
-configuration.
+and the optimized pipeline each and in dev with the checked runtime, and
+on Node in optimized with it too. It does not run that suite in Firefox
+or a browser JSPI configuration.
 
 ### 21.3 Module Checks
 
