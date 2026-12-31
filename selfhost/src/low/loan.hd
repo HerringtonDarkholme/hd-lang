@@ -8,7 +8,7 @@
 use pkg.emit.layout.HEADER
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.low.cell
-use pkg.low.func.{NO_VALUE, Ty}
+use pkg.low.func.{NO_VALUE, SELDOM, Ty}
 use pkg.low.lower.Lower
 use pkg.tir.body.{LOAN_TRANSFER, is_const}
 use pkg.tir.count.{AT_OPERATION, PART_PLACE, STORE_CHECKS}
@@ -65,6 +65,15 @@ fn only_if(l: &mut Lower, on: u32) -> u32:
     l.place(go)
     after
 
+# The code that follows is for where `on` is not 0, which is seldom. Gives the
+# label where the rest goes on.
+fn unless(l: &mut Lower, on: u32) -> u32:
+    let (rare, after) = (l.label(), l.label())
+    l.branch(on, rare, after)
+    l.note(l.f.op.len() - 1, SELDOM)
+    l.place(rare)
+    after
+
 # Accesses.
 
 ## Before instruction `i`: the checks of the objects that it crosses.
@@ -109,13 +118,24 @@ fn crossing(l: &mut Lower, i: u32, k: usize, c: &Crossing) -> Result[void, strin
     if mask == 0:
         return .Ok(())
     after := if erased: only_if(l, l.nonzero(header)) else: NONE
-    bad := conflict(l, header, mask, c.key, 0)?
+    let bad = conflict(l, header, mask, c.key, 0)?
+    let sound = NONE
+    if c.activation != NONE:
+        # Which loan it met says whether the read of the receiver stops, or the
+        # call would have.
+        sound = unless(l, bad)
+        bad = conflict(l, header, EXCLUSIVE, c.key, 0)?
     name := l.program.printed(c.object)
     done := if c.writes: "written" else: "read"
     l.stop_if(
         bad,
         "borrow-conflict: a `$name` a live reference borrows was $done through another `*T`",
     )
+    if c.activation != NONE:
+        stop := l.label()
+        l.stops.push((stop, WRITTEN_AS_SELF, c.activation))
+        l.jump(stop)
+        l.place(sound)
     if erased:
         l.place(after)
     .Ok(())
@@ -320,8 +340,7 @@ fn activate(l: &mut Lower, a: &Activation) -> Result[void, string]:
     bad := conflict(l, at, STATE, key, if held: SHARED else: 0)?
     l.stop_if(bad, WRITTEN_AS_SELF)
     if held:
-        add(l, at, key, SHARED, false)?
-        add(l, at, key, EXCLUSIVE, true)?
+        upgrade(l, at, key)?
         one := l.f.number(.I32, 1)
         l.set(l.lent.active[usize(a.hold)], one)
     l.place(after)
@@ -423,6 +442,24 @@ fn add(l: &mut Lower, header: u32, k: u32, delta: u32, takes: bool) -> Result[vo
     l.place(after)
     .Ok(())
 
+# Makes the shared loan of the object at `header` through key `k` an exclusive one,
+# after a check that found no other. An exact count may stand for more shared loans
+# than the state counts itself.
+fn upgrade(l: &mut Lower, header: u32, k: u32) -> Result[void, string]:
+    if k != NONE && l.lent.plan.keys[usize(k)].exact:
+        add(l, header, k, SHARED, false)?
+        return add(l, header, k, EXCLUSIVE, true)
+    by := l.f.number(.I32, u64(EXCLUSIVE - SHARED))
+    if k != NONE:
+        set_own(l, k, l.two(.Add, .I32, own(l, k)?, by))?
+    now := state(l, header)
+    set_state(l, header, l.two(.Add, .I32, now, by))
+    .Ok(())
+
+fn set_state(l: &mut Lower, header: u32, to: u32) -> void:
+    at := l.address(header)
+    _ := l.f.add(.Store, .None, &[at, to], size=4)
+
 # Adds `delta` to the state at `header`, or takes it off. A shared loan goes
 # through `std.rt.loan` once the count in the descriptor is full.
 fn add_state(l: &mut Lower, header: u32, delta: u32, takes: bool) -> void:
@@ -440,8 +477,6 @@ fn add_state(l: &mut Lower, header: u32, delta: u32, takes: bool) -> void:
         l.jump(after)
         l.place(no)
     by := l.f.number(.I32, u64(delta))
-    new := l.two(if takes: .Add else: .Sub, .I32, now, by)
-    to := l.address(header)
-    _ := l.f.add(.Store, .None, &[to, new], size=4)
+    set_state(l, header, l.two(if takes: .Add else: .Sub, .I32, now, by))
     if after != NONE:
         l.place(after)

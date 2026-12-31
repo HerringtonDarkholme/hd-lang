@@ -5,9 +5,10 @@
 ## Used by parallel worker instances (`workers > 0`), `OP_PAR_MAP` skim jobs,
 ## and post-front lazy requests (`template_plans`, `declaration`, `node`,
 ## `syntax`).
-use pkg.driver.{Files, Gone, new_files}
+use pkg.front.driver.{Files, Gone, new_files}
 use pkg.driver.host.DriverHost
-use pkg.driver.protocol.{OP_EXT, PIECE_BLOB, PIECE_INLINE, PIECE_LEN_BLOB}
+use pkg.driver.protocol.{PIECE_BLOB, PIECE_INLINE, PIECE_LEN_BLOB}
+use pkg.driver.slots.NS_SESSION_LINES
 use pkg.front.protocol.{
     KIND_GRAPH,
     NS_CHECK_SLOTS,
@@ -18,7 +19,6 @@ use pkg.front.protocol.{
     NS_PROJECT,
     NS_SETTLED,
     NS_STD_INDEX,
-    SESS_LINES,
     WORK_LEXED_BYTES,
     WORK_STAGE_INTERFACES,
     WORK_STAGE_PARSES,
@@ -366,11 +366,7 @@ impl Questions for WorkerDriver:
                     return []
                 let .Some(n) = self.project().input_of(m) else:
                     return []
-                let mut w = writer()
-                w.u8(OP_EXT)
-                w.u8(SESS_LINES)
-                w.u32(n)
-                self.host.call(&w.bytes)
+                self.host.kv_get(NS_SESSION_LINES, n).unwrap_or([])
             _ => []
 
     fn place(&mut self, module: string) -> *Place:

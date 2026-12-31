@@ -1,0 +1,128 @@
+# more values than amd64 has registers without %rbp, in a function without a
+# call and in one with stack slots and calls, whose stack arguments have a
+# place in the frame
+
+export
+function l $fourteen(l %p, l %n) {
+@start
+	%a0 =l loadl %p
+	%p1 =l add %p, 8
+	%a1 =l loadl %p1
+	%p2 =l add %p, 16
+	%a2 =l loadl %p2
+	%p3 =l add %p, 24
+	%a3 =l loadl %p3
+	%p4 =l add %p, 32
+	%a4 =l loadl %p4
+	%p5 =l add %p, 40
+	%a5 =l loadl %p5
+	%p6 =l add %p, 48
+	%a6 =l loadl %p6
+	%p7 =l add %p, 56
+	%a7 =l loadl %p7
+	%p8 =l add %p, 64
+	%a8 =l loadl %p8
+	%p9 =l add %p, 72
+	%a9 =l loadl %p9
+	%p10 =l add %p, 80
+	%a10 =l loadl %p10
+	%p11 =l add %p, 88
+	%a11 =l loadl %p11
+	jmp @loop
+@loop
+	%k =l phi @start %n, @loop %k1
+	%x0 =l phi @start %a0, @loop %x1
+	%x1 =l phi @start %a1, @loop %x2
+	%x2 =l phi @start %a2, @loop %x3
+	%x3 =l phi @start %a3, @loop %x4
+	%x4 =l phi @start %a4, @loop %x5
+	%x5 =l phi @start %a5, @loop %x6
+	%x6 =l phi @start %a6, @loop %x7
+	%x7 =l phi @start %a7, @loop %x8
+	%x8 =l phi @start %a8, @loop %x9
+	%x9 =l phi @start %a9, @loop %x10
+	%x10 =l phi @start %a10, @loop %x11
+	%x11 =l phi @start %a11, @loop %y
+	%y0 =l mul %x0, 3
+	%y =l add %y0, %x5
+	%k1 =l sub %k, 1
+	jnz %k1, @loop, @end
+@end
+	%r1 =l sub %x0, %x1
+	%r2 =l xor %r1, %x2
+	%r3 =l sub %r2, %x3
+	%r4 =l xor %r3, %x4
+	%r5 =l sub %r4, %x5
+	%r6 =l xor %r5, %x6
+	%r7 =l sub %r6, %x7
+	%r8 =l xor %r7, %x8
+	%r9 =l sub %r8, %x9
+	%r10 =l xor %r9, %x10
+	%r11 =l sub %r10, %x11
+	%r12 =l xor %r11, %y
+	ret %r12
+}
+
+export
+function l $calls(l %a, l %b, w %n) {
+@start
+	%s =l alloc8 24
+	storel %a, %s
+	%s8 =l add %s, 8
+	storel %b, %s8
+	jmp @loop
+@loop
+	%i =w phi @start %n, @loop %i1
+	%t =l phi @start 0, @loop %t2
+	%i0 =l extsw %i
+	%x =l call $ten(l %a, l %b, l %i0, l %t, l 5, l 6, l 7, l %a, l %i0, l %s)
+	%y =l call $ten(l %b, l %a, l %x, l 4, l %t, l 6, l 7, l 8, l %x, l %s8)
+	%t2 =l add %x, %y
+	%i1 =w sub %i, 1
+	jnz %i1, @loop, @end
+@end
+	%z =l loadl %s
+	%r =l add %t2, %z
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <string.h>
+# typedef unsigned long long l;
+# extern l fourteen(l *, l), calls(l, l, int);
+# l ten(l a, l b, l c, l d, l e, l f, l g, l h, l i, l *j) {
+# 	return a + 2*b + 3*c + 5*d + 7*e + 11*f + 13*g + 17*h + 19*i + (*j)++;
+# }
+# int main(void) {
+# 	l a[12], x[13], s[2] = {3, 4}, t = 0, u, v, r;
+# 	int i, n;
+# 	for (i=0; i<12; i++)
+# 		a[i] = i*i*1000003 + 1;
+# 	for (n=1; n<30; n+=4) {
+# 		memcpy(x, a, sizeof a);
+# 		for (i=1; ; i++) {
+# 			x[12] = x[0]*3 + x[5];
+# 			if (i == n)
+# 				break;
+# 			memmove(x, x+1, 12 * sizeof x[0]);
+# 		}
+# 		for (r=x[0], i=1; i<13; i++)
+# 			r = i % 2 ? r - x[i] : r ^ x[i];
+# 		assert(fourteen(a, n) == r);
+# 	}
+# 	for (i=5; i>0; i--) {
+# 		u = ten(3, 4, i, t, 5, 6, 7, 3, i, &s[0]);
+# 		v = ten(4, 3, u, 4, t, 6, 7, 8, u, &s[1]);
+# 		t = u + v;
+# 	}
+# 	assert(calls(3, 4, 5) == t + s[0]);
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# fourteen + %rbp
+# fourteen 0 \(%rsp
+# calls 1 ^sub .*%rsp$
+# calls 1 ^add .*%rsp$
+# <<<

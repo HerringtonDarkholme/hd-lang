@@ -28,7 +28,7 @@ use crate::node::CLibrary;
 /// Where a program that ran writes how it ended, on standard error, whose
 /// standard output is its own (`cli.json.run.program`): text lines, or with
 /// `--format json` JSON lines (`cli.json.run`), worded by `selfhost/src/diag`
-/// on the `lex` stage.
+/// on the `driver` stage.
 pub(crate) struct Reporter {
     pub(crate) json: bool,
     pub(crate) errors: usize,

@@ -71,13 +71,19 @@ pub struct Crossing:
     pub key: u32 = NONE
     ## A loan takes its object.
     pub held: bool = false
+    ## The `LoanBegin` that would activate the loan that starts here, or `NONE`.
+    ## Nothing between them can tell the difference, so the loan is exclusive
+    ## from its start, and the check is that of the activation too: a shared
+    ## loan that it finds is the activation's to report.
+    pub activation: u32 = NONE
 
 ## What a loan forbids.
 @derive(Eq, Debug)
 pub enum Kind:
     Shared
     Exclusive
-    ## Shared until its activation, then exclusive.
+    ## Shared until its activation, then exclusive: a receiver's, whose call has
+    ## arguments that may tell the difference (`pkg.own.pointer.at_once`).
     TwoPhase
     ## The loans that a call hands on with its result.
     Handed

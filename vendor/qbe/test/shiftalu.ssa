@@ -173,3 +173,18 @@ export function w $nested_latch(w %n, w %m) {
 # 	return 0;
 # }
 # <<<
+# >>> code arm64
+# bic_w 1 ^bic
+# bic_l 1 ^bic
+# bic_shl 1 ^bic .*lsl #3
+# shift_alu_w 5 , (lsl|lsr|asr)
+# shift_alu_l 3 , (lsl|lsr|asr)
+# and_shr_ubfx 1 ^ubfx
+# and_shr_ubfx 0 ^(and|lsr)
+# and_shr_ubfx_l 1 ^ubfx
+# sub_zero_w 1 ^neg
+# uxtw_load 1 ^ldr .*uxtw #2
+# paired_csel 1 ^cmp
+# paired_csel 2 ^csel .*wzr
+# nested_latch 1 ^b [0-9a-f]
+# <<<

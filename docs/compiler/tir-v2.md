@@ -9,7 +9,7 @@ TIR itself, its columns, catalog and invariants are
 ([selfhost/src/tir/body.hd](../../selfhost/src/tir/body.hd)). The
 ownership passes are hd, in `selfhost/src/own/`; the inliner
 is `selfhost/src/inline/`; the driver runs both
-(`crates/hd_driver/src/own.rs`, and `opt_stage.rs` for the hd stage).
+(`selfhost/src/driver/run.hd`, and `selfhost/src/program/` for the code stage).
 
 ## Contents
 
@@ -73,7 +73,7 @@ from types and use sites. The ownership passes keep those marks
   arithmetic's modes and the tail marks on it and returns the owned body.
   The stage asks the driver for a
   layout, signature or summary fact the first time a body needs it
-  (`crates/hd_driver/src/opt_answers.rs`) and keeps the answer. `HD_WORK`'s
+  (`selfhost/src/program/back_host.hd` over `crates/hd_driver/src/host/`) and keeps the answer. `HD_WORK`'s
   `stage_fuel` counts the instructions a stage runs, the same on every
   machine, so a test can bound its growth
   (`crates/hd_command/tests/command/tests/stage_work.hd`).
@@ -486,7 +486,7 @@ reorder a few pure reads ([Late operand reads](#late-operand-reads)).
 ### Where and when the passes run
 
 The passes run once per instance, on its substituted, folded and
-inlined body (`hd_driver/src/own.rs`), on every body the program
+inlined body (`selfhost/src/program/coordinator.hd`), on every body the program
 reaches: a decoded body, and one collection generates (a supplied or a
 `dbg` body, a function reference's call body). A std body's owned form
 in a dev build is the same in every program, so the driver stores it

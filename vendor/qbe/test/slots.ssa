@@ -245,6 +245,38 @@ function w $done(w %a, w %b) {
 	ret %x
 }
 
+# the same, read after the two meet again: nothing is left of the slot
+export
+function w $meet(w %a, w %b) {
+@start
+	%f =w frame
+	%o =l slot %f, 16
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	%p8 =l add %p, 8
+	storew %a, %p8
+	%v =l copy %p8
+	%x =w copy 0
+	jnz %b, @gone, @join
+@gone
+	%v =l add %h, 0
+@join
+	%now =w loadw %h
+	jnz %b, @end, @read
+@read
+	%x =w loadw %v
+@end
+	%moved =w sub %at, %now
+	%x =w add %x, %moved
+	storew %at, %h
+	ret %x
+}
+
 # given to a call, or put in memory, it stays
 export
 function w $kept(w %a) {
@@ -313,6 +345,7 @@ function w $read(w %r) {
 # extern unsigned near(unsigned, unsigned);
 # extern unsigned back(unsigned, unsigned);
 # extern unsigned done(unsigned, unsigned);
+# extern unsigned meet(unsigned, unsigned);
 # extern unsigned num(unsigned, unsigned);
 # extern unsigned kept(unsigned);
 # extern unsigned stored(unsigned);
@@ -339,6 +372,8 @@ function w $read(w %r) {
 # 	assert(run(back, 40, 1) == 0);
 # 	assert(run(done, 40, 1) == 47);
 # 	assert(run(done, 40, 0) == 0);
+# 	assert(run(meet, 40, 0) == 40);
+# 	assert(run(meet, 40, 1) == 0);
 # 	assert(run(num, 40, 1) == 40 + 16);
 # 	assert(run(kept, 40, 0) == 40 + 24);
 # 	assert(run(stored, 40, 0) == 40 + 24);
@@ -348,4 +383,17 @@ function w $read(w %r) {
 # #else
 # int main(void) { return 0; }
 # #endif
+# <<<
+# >>> code amd64
+# sum 0 ,\(%r15\)$
+# sum 1 \(%r15\)
+# two 3 \(%r15,%r
+# back 1 ,\(%r15\)$
+# meet 0 %rsp
+# meet 0 %rbp
+# <<<
+# >>> code arm64
+# sum 0 ^str
+# back 0 ^sub .*w28
+# meet 1 ^str
 # <<<

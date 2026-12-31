@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -118,11 +119,15 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $rt:release_known
+      end
     end
     local.get $sum
     local.get $t0
@@ -180,11 +185,15 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $items.source.0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $items.source.0
-      call $rt:release_ref
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $items.source.0
+        call $rt:release_known
+      end
     end
     ;; 41 |     sum
     local.get $sum

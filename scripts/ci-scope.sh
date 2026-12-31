@@ -9,7 +9,7 @@
 # Prints `key=value` lines:
 #   run           the Windows and macOS host jobs
 #   packages      the crate package job
-#   conformance   the eight driver conformance shards
+#   conformance   the twelve driver conformance shards
 #   driver-tests  the three driver Rust test shards
 #
 # The driver scopes follow the crate graph, as Bazel's and Buck's

@@ -41,7 +41,7 @@ use pkg.link.tiny
 use pkg.link.wide
 use pkg.link.number.{Options, settle}
 use pkg.link.write.{Linked, write}
-use pkg.opt.builds.optimizes
+use pkg.opt.builds.{optimizes, verifies}
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ends.{Calls, tidy_inlined}
 use pkg.wasm_opt.inits.init_symbols
@@ -72,16 +72,19 @@ pub fn link(input: Input) -> Result[Linked, string]:
                     l.retained.push(id)
                 _ => pass
         .None => pass
-    let hooks: Hooks? = match &runtime.checked:
-        .Some(checked) if input.audits =>
-            checked.report.clone().map(fn(r): r.hooks)
-        _ => .None
+    let hooks: Hooks? = if verifies():
+        match &runtime.checked:
+            .Some(checked) if input.audits =>
+                checked.report.clone().map(fn(r): r.hooks)
+            _ => .None
+    else:
+        .None
     match &hooks:
         .Some(hooks) =>
             for key in hooks.keys():
                 l.retained.push(l.name(&.Inst(key)))
         .None => pass
-    if l.p.tools:
+    if verifies() && l.p.tools:
         for (at, name) in replace(&mut input.settled.labels, []):
             l.labels[at] = name
         for (key, name) in replace(&mut input.settled.storage_names, []):
@@ -105,7 +108,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         compares: input.compares,
     }
     optimize(&mut l, &settings)
-    calls := if input.native:
+    let calls = if optimizes() && input.native:
         wide.types(&mut l)?
         Calls {}
     else:
@@ -118,10 +121,13 @@ pub fn link(input: Input) -> Result[Linked, string]:
     l.m.check.width = .Some(wide.WIDTH)
     instead := if input.keeps.is_some(): calls.clone() else: Calls {}
     module.verify(&mut l.m, &"the last calls in place")
-    anchors := match &hooks:
-        .Some(hooks) => audit.run(&mut l, &hooks)
-        .None => []
-    if hooks.is_some():
+    anchors := if verifies():
+        match &hooks:
+            .Some(hooks) => audit.run(&mut l, &hooks)
+            .None => []
+    else:
+        []
+    if verifies() && hooks.is_some():
         module.verify(&mut l.m, &"the count audit")
     match &input.session:
         .Some(epoch) =>
@@ -135,17 +141,24 @@ pub fn link(input: Input) -> Result[Linked, string]:
                     module.verify(&mut l.m, &"the session's imports")
                 .None => pass
         .None => pass
-    if input.native:
+    if optimizes() && input.native:
         pass
     else if optimizes() && l.p.optimized:
         module.finish(&mut l.m)
     else:
         module.jumps(&mut l.m)
-    if settings.reenters:
+    if optimizes() && settings.reenters:
         loops.run(&mut l)?
         module.verify(&mut l.m, &"loops in functions of their own")
+    # Every stage does this: it brings back the functions that stay stored.
     if settings.stays:
         l.take(module.ends(&mut l.m, calls))
+    if optimizes():
+        match replace(&mut l.m.crew, .None):
+            .Some(c) =>
+                let mut c = c
+                _ := c.run([])
+            .None => pass
     match replace(&mut l.m.check.failed, .None):
         .Some(why) => return .Err(why)
         .None => pass
@@ -381,8 +394,11 @@ fn lower(l: &mut Linker, copied: bool) -> Result[Calls, string]:
     # A frame for many locals is filled with zeros.
     bulk_operations(l)
     l.reach()
-    let mut small = if copied: tiny.small(l) else: []
-    plan := if copied && l.p.optimized: tiny.unframe_plan(l) else: tiny.UnframePlan {}
+    let mut small = if optimizes() && copied: tiny.small(l) else: []
+    plan := if optimizes() && copied && l.p.optimized:
+        tiny.unframe_plan(l)
+    else:
+        tiny.UnframePlan {}
     # The emitter made the jumps of a function that it packed, and a tool's link
     # has the instructions of the same one.
     if !l.p.optimized:
@@ -390,13 +406,13 @@ fn lower(l: &mut Linker, copied: bool) -> Result[Calls, string]:
     let mut changed: List[bool] = List::filled(l.m.funcs.len(), false)
     let mut calls = leaves.run_into(l, &mut changed)
     calls.jumps_first = !l.p.optimized
-    calls.tidy = copied && l.p.optimized
-    if copied:
+    calls.tidy = optimizes() && copied && l.p.optimized
+    if optimizes() && copied:
         if l.p.optimized:
             tiny.unframe(l, &plan, &mut small)
             module.verify(&mut l.m, &"unframed calls")
         tiny.run_marked(l, &small, &mut calls, &mut changed)
-    if calls.tidy:
+    if optimizes() && calls.tidy:
         env := module.environment(&mut l.m)
         for id in 0..l.m.funcs.len():
             if !changed[id] || l.m.is_away(id):

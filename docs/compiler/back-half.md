@@ -137,7 +137,7 @@ its providers and driver (`host/core.ts`) are written by hand.
 `Link` emits each instance from its owned body. The driver instantiates
 the instance from its item's checked body, runs the structure folds and
 the inliner at its type arguments, then the ownership passes, on that
-copy (`hd_driver/src/own.rs`; docs/compiler/tiering.md §2.2). Facts that
+copy (`selfhost/src/program/coordinator.hd`; docs/compiler/tiering.md §2.2). Facts that
 need later instructions (last uses, which values are live across a loop
 or a suspension point, where counts go) are decided over that body
 before emission. `selfhost/src/emit` then writes Wasm in one walk over it.
@@ -952,7 +952,7 @@ printed:
 
 - `hd run`, `hd test` and the playground keep the anchors in the linked
   module's `hd.lines` (§13.10). On a panic or a failing
-  test, a job of the `lex` stage looks the anchors up in the modules' current
+  test, a job of the `driver` stage looks the anchors up in the modules' current
   `check` entries (`selfhost/src/diag/frames.hd`): one says which code line
   each instruction stands on, or how many newlines below it, and the file's
   skim says which line that is. That is one pass over the program's line

@@ -24,7 +24,7 @@
 //! 7. Unreadable REPL `leaves` reports a stage bug instead of vanishing.
 //! 8. One failed front instance reports once across subsequent callers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -32,8 +32,8 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
 use hd_driver::testing::{
-    TestHost, front_op, host_op, probe_corrupt_leaves, probe_front_request, probe_session_ended_by,
-    with_front_spawn_limit, with_host_blob_bytes, with_host_call_counts,
+    TestHost, host_op, probe_session_ended_by, with_front_spawn_limit, with_host_blob_bytes,
+    with_host_call_counts,
 };
 use hd_driver::{Executor, Goal, Packages, build_packages};
 use hd_project::MemorySources;
@@ -84,13 +84,10 @@ fn parse_pub_lets(src: &str) -> PubLets<'_> {
     PubLets { u8s, u32s }
 }
 
-/// Every `pub let` constant in `selfhost/src/driver/protocol.hd`,
-/// `selfhost/src/front/protocol.hd`, `selfhost/src/graph/project.hd`, and
-/// `selfhost/src/graph/about.hd` matches `hd_driver::host::op` and
-/// `hd_driver::front::op` in name, type, value, and order.
+/// Every `pub let` constant in `selfhost/src/driver/protocol.hd` matches
+/// `hd_driver::host::op` in name, type, value, and order.
 #[test]
 fn protocol_constants_match_selfhost_protocol_hd() {
-    // 1. Unified domain-agnostic `DriverHost` protocol (`selfhost/src/driver/protocol.hd`).
     let host_src = include_str!("../../../../selfhost/src/driver/protocol.hd");
     let host_proto = parse_pub_lets(host_src);
     assert_eq!(
@@ -104,7 +101,9 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         "selfhost/src/driver/protocol.hd and hd_driver::host::op u32 constants drifted"
     );
 
-    for prefix in ["OP_", "GATHER_", "PIECE_", "SRC_", "RT_"] {
+    for prefix in [
+        "OP_", "GATHER_", "PIECE_", "MIXED_", "SLOT_", "SRC_", "RT_", "JOB_",
+    ] {
         let mut seen = BTreeSet::new();
         for &(name, val) in host_op::ALL_U8 {
             if name.starts_with(prefix) {
@@ -114,7 +113,7 @@ fn protocol_constants_match_selfhost_protocol_hd() {
                 );
                 if prefix == "OP_" {
                     assert!(
-                        val > 0 && val < b' ',
+                        val > 0 && !(b' '..0x80).contains(&val),
                         "opcode `{name}` ({val}) must stay disjoint from ASCII text commands"
                     );
                 }
@@ -122,89 +121,6 @@ fn protocol_constants_match_selfhost_protocol_hd() {
         }
         assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
     }
-
-    // 2. Front-specific wire constants (`selfhost/src/front/protocol.hd`).
-    let front_src = include_str!("../../../../selfhost/src/front/protocol.hd");
-    let front_proto = parse_pub_lets(front_src);
-    assert_eq!(
-        front_proto.u8s.as_slice(),
-        front_op::ALL_U8,
-        "selfhost/src/front/protocol.hd and hd_driver::front::op u8 constants drifted"
-    );
-    assert_eq!(
-        front_proto.u32s.as_slice(),
-        front_op::ALL_U32,
-        "selfhost/src/front/protocol.hd and hd_driver::front::op u32 constants drifted"
-    );
-
-    for prefix in ["SESS_", "FOUND_", "ORDER_", "NS_", "KIND_", "WORK_"] {
-        let mut seen = BTreeSet::new();
-        for &(name, val) in front_op::ALL_U8 {
-            if name.starts_with(prefix) {
-                assert!(
-                    seen.insert(val),
-                    "duplicate value {val} for `{name}` in `{prefix}*`"
-                );
-            }
-        }
-        assert!(!seen.is_empty(), "missing constants for prefix `{prefix}`");
-    }
-
-    let mut run_bits = BTreeSet::new();
-    for &(name, val) in front_op::ALL_U32 {
-        if name.starts_with("RUN_") {
-            assert!(
-                val.is_power_of_two(),
-                "flag `{name}` ({val}) must be a power of two"
-            );
-            assert!(run_bits.insert(val), "duplicate bit {val} for `{name}`");
-        }
-    }
-    assert!(!run_bits.is_empty(), "missing RUN_* constants");
-
-    // 3. `selfhost/src/graph/project.hd`: `Project.flags` and `ASKS_*`.
-    let project_src = include_str!("../../../../selfhost/src/graph/project.hd");
-    let (project_flags_section, _) = project_src
-        .split_once("## What is true of a module")
-        .expect("project.hd module flags marker");
-    let proj_u32: BTreeMap<&str, u32> = parse_pub_lets(project_flags_section)
-        .u32s
-        .into_iter()
-        .collect();
-    let mut proj_bits = BTreeSet::new();
-    for &(name, val) in front_op::project::ALL_U32 {
-        assert_eq!(
-            proj_u32.get(name).copied(),
-            Some(val),
-            "Project.flags `{name}` drifted between graph/project.hd and front::op::project"
-        );
-        assert!(val.is_power_of_two(), "Project flag `{name}` must be a bit");
-        assert!(proj_bits.insert(val), "duplicate Project flag bit `{name}`");
-    }
-
-    let hd_asks: Vec<(&str, u8)> = parse_pub_lets(project_src)
-        .u8s
-        .into_iter()
-        .filter(|(n, _)| n.starts_with("ASKS_"))
-        .collect();
-    assert_eq!(
-        hd_asks.as_slice(),
-        front_op::project::ALL_U8,
-        "ASKS_* drifted between graph/project.hd and front::op::project"
-    );
-
-    // 4. `selfhost/src/graph/about.hd`: `GOAL_*`.
-    let about_src = include_str!("../../../../selfhost/src/graph/about.hd");
-    let hd_goals: Vec<(&str, u8)> = parse_pub_lets(about_src)
-        .u8s
-        .into_iter()
-        .filter(|(n, _)| n.starts_with("GOAL_"))
-        .collect();
-    assert_eq!(
-        hd_goals.as_slice(),
-        front_op::goal::ALL_U8,
-        "GOAL_* drifted between graph/about.hd and front::op::goal"
-    );
 }
 
 /// Every unknown opcode, unknown sub-opcode, invalid blob id, or out-of-context
@@ -269,6 +185,7 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
     bad_pool_send.u32(0);
     bad_pool_send.str("Parse");
     bad_pool_send.str("Parse bad");
+    bad_pool_send.u8(host_op::JOB_RAW);
     bad_pool_send.blob(&[]);
 
     let mut bad_work_add = Writer::default();
@@ -312,6 +229,24 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
         (
             "coordinator-only OP_POOL_START outside coordinator",
             vec![host_op::OP_POOL_START],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_STAGE_CONFIG outside coordinator",
+            vec![host_op::OP_STAGE_CONFIG],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_STAGE_CALL outside coordinator",
+            vec![host_op::OP_STAGE_CALL, 1, host_op::RESULT_BYTES],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_STAGE_END outside coordinator",
+            vec![host_op::OP_STAGE_END],
             false,
             "coordinator-only request opcode",
         ),
@@ -382,12 +317,6 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             "empty task kind in RT_TASK_BEGIN",
         ),
         (
-            "unknown OP_EXT session sub-opcode",
-            vec![host_op::OP_EXT, 99],
-            true,
-            "unknown OP_EXT session sub-opcode 99",
-        ),
-        (
             "out-of-range OP_POOL_SEND worker index",
             bad_pool_send.bytes,
             true,
@@ -396,13 +325,17 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
     ];
 
     for (label, req, with_coord, expected) in cases {
-        let (bug, stopped) = probe_front_request(&host, req, *with_coord);
-        let msg = bug.unwrap_or_else(|| panic!("{label}: expected stage bug"));
+        let mut th = TestHost::new(&host);
+        let res = if *with_coord {
+            th.serve_coord(req)
+        } else {
+            th.serve(req)
+        };
+        let msg = res.expect_err(&format!("{label}: expected host error"));
         assert!(
             msg.contains(expected),
             "{label}: expected `{expected}` in `{msg}`"
         );
-        assert!(stopped, "{label}: OP_SRC_STATUS did not signal stop");
     }
 }
 
@@ -723,21 +656,6 @@ fn all_workers_failing_to_start_falls_back_to_serial() {
     let expected = build_multi_module(4);
     let actual = with_front_spawn_limit(0, || build_multi_module(4));
     assert_eq!(actual, expected);
-}
-
-/// An unreadable `leaves` blob from the front stage reports a stage bug
-/// instead of silently dropping the REPL session.
-#[test]
-fn unreadable_leaves_reports_a_stage_bug() {
-    let sources = MemorySources::default();
-    let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let (rendered, go_on) = probe_corrupt_leaves(&host).expect("the header decodes");
-    assert!(
-        rendered.contains("what its inputs leave does not read"),
-        "expected unreadable-leaves stage bug in `{rendered}`"
-    );
-    assert!(!go_on, "corrupt leaves must stop the run");
 }
 
 /// After a front stage instance fails, `Session::ended_by` reports the first

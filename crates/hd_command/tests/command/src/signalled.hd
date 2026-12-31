@@ -7,16 +7,17 @@
 ## which sends no signal. CHILD names a program that PROGRAM starts, or is
 ## `-`. What this program prints is one [`pkg.Ended`] as JSON.
 use pkg.Ended
-use pkg.ps.{below, ends}
+use pkg.ps.{below, ends, rests, threads}
 use std.cli.{Args, args}
 use std.encoding.json.encode
 use std.fs.{FsRead, stat}
+use std.host.Sys
 use std.io.{BufReader, read_to_string}
 use std.path.Path
 use std.process.{Command, Process, Stdio}
 use std.time.{Clock, elapsed, monotonic, ms, s, sleep}
 
-pub fn main!() -> void $ Args + Clock + Console + FsRead + Process:
+pub fn main!() -> void $ Args + Clock + Console + FsRead + Process + Sys:
     named := args()
     let (signal, when, child) = (named[0], named[1], named[2])
     command := Command::new(named[3]).args([for arg in named.iter().skip(4) => *arg])
@@ -29,8 +30,6 @@ pub fn main!() -> void $ Args + Clock + Console + FsRead + Process:
             if line != .Some("ready\n"):
                 run.terminate()
                 panic("it said ${debug(line)}, not ready: ${run.wait!().unwrap().stderr}")
-            # Past `ready`, into the wait, the computation or the child's start.
-            sleep!(300ms)
         "file" =>
             while stat!(Path("ready")).unwrap().is_none():
                 if run.try_wait!().unwrap().is_some():
@@ -38,7 +37,10 @@ pub fn main!() -> void $ Args + Clock + Console + FsRead + Process:
                 sleep!(10ms)
         _ => pass
     if child != "-":
-        started = .Some(below!(run.id(), child))
+        let (id, parent) = below!(run.id(), child)
+        started = .Some(id)
+        # Its parent now waits for it, and has noted that it runs.
+        rests!(Command::new("ps").args(threads!(parent)))
     sent := monotonic()
     if when != "never":
         _ := Command::new("kill").args(["-s", signal, "${run.id()}"]).status!().expect("kill")

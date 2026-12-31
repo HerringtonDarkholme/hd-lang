@@ -211,3 +211,8 @@ function l $slotoff(l %i) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# most 1 ^lea
+# used 0 ^add
+# scaled 1 \(%rdi,%rsi,1\)
+# <<<

@@ -1,6 +1,13 @@
 use std.cli.{Args, args}
 use std.host.{Signal, Signals}
 use std.ops.defer
+use std.task.join
+
+fn waits!(kind: Signal) -> void $ Signals:
+    $.use(Signals).wait!(kind)
+
+fn ready!() -> void $ Console:
+    println("ready")
 
 pub fn main!() -> void $ Args + Console + Signals:
     let kind: Signal = match args().get(0).unwrap_or("Interrupt"):
@@ -8,6 +15,6 @@ pub fn main!() -> void $ Args + Console + Signals:
         "Hangup" => .Hangup
         _ => .Interrupt
     defer(fn() -> void: println("cleanup"))
-    println("ready")
-    $.use(Signals).wait!(kind)
+    # `join!` starts the wait first, so a signal sent after the line finds it.
+    _ := join!(waits(kind), ready())
     println("handled")

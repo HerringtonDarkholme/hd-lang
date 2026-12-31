@@ -1,0 +1,95 @@
+# a constant that needs an instruction of its own is made once, before the
+# loop that uses it, and a loop nest makes it before the outer loop
+
+export
+function l $mix(l %p, l %n) {
+@start
+	%e =l add %p, %n
+	jmp @loop
+@loop
+	%q =l phi @start %p, @next %q1
+	%h =l phi @start 0, @next %h2
+	%c =w loadub %q
+	%w =l extuw %c
+	%o =w and %c, 1
+	jnz %o, @odd, @even
+@odd
+	%a =l xor %h, 1234605616436508552
+	jmp @next
+@even
+	%b =l add %h, 1234605616436508552
+	jmp @next
+@next
+	%h1 =l phi @odd %a, @even %b
+	%h2 =l add %h1, %w
+	%q1 =l add %q, 1
+	%z =w cultl %q1, %e
+	jnz %z, @loop, @end
+@end
+	ret %h2
+}
+
+export
+function l $nest(l %n, l %m, l %p) {
+@start
+	jmp @outer
+@outer
+	%i =l phi @start 0, @after %i1
+	%s =l phi @start 0, @after %t1
+	jmp @first
+@first
+	%j =l phi @outer 0, @first %j1
+	%s0 =l phi @outer %s, @first %s2
+	%s1 =l add %s0, %j
+	%s2 =l xor %s1, 81985529216486895
+	storel %s2, %p
+	%j1 =l add %j, 1
+	%c =w cultl %j1, %m
+	jnz %c, @first, @between
+@between
+	jmp @second
+@second
+	%k =l phi @between 0, @second %k1
+	%t =l phi @between %s1, @second %t1
+	%t0 =l xor %t, %k
+	%t1 =l add %t0, 81985529216486895
+	storel %t1, %p
+	%k1 =l add %k, 1
+	%d =w cultl %k1, %m
+	jnz %d, @second, @after
+@after
+	%i1 =l add %i, 1
+	%e =w cultl %i1, %n
+	jnz %e, @outer, @end
+@end
+	ret %n
+}
+
+# >>> driver
+# #include <assert.h>
+# typedef unsigned long long l;
+# extern l mix(unsigned char *, l), nest(l, l, l *);
+# int main(void) {
+# 	unsigned char d[] = {1, 2, 3, 200, 255};
+# 	l h = 0, s = 0, i, j;
+# 	for (i=0; i<5; i++)
+# 		h = (d[i] & 1 ? h ^ 0x1122334455667788 : h + 0x1122334455667788) + d[i];
+# 	assert(mix(d, 5) == h);
+# 	for (i=0; i<3; i++) {
+# 		for (j=0; j<4; j++)
+# 			h = s + j, s = h ^ 0x123456789abcdef;
+# 		for (s=h, j=0; j<4; j++)
+# 			s = (s ^ j) + 0x123456789abcdef;
+# 	}
+# 	assert(nest(3, 4, &h) == 3 && h == s);
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# mix 1 movabs
+# nest 1 movabs
+# <<<
+# >>> code arm64
+# mix 3 ^movk
+# nest 3 ^movk
+# <<<

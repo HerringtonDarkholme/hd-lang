@@ -1,6 +1,6 @@
-use std.time.{Clock, s, sleep}
+use std.console.{ConsoleInput, read_line}
 
-pub fn main!() -> void $ Clock + Console:
+pub fn main!() -> void $ Console + ConsoleInput:
     println("before")
-    sleep!(6s)
+    _ := read_line!()
     println("after")

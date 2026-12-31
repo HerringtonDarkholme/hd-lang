@@ -298,7 +298,7 @@ fn once!(at: Place, lines: List[string], engine: string) -> void:
 # `cli.repl.host.once`: `:reload` starts no child, connects to no server, sends
 # no request and reads no file, pipe or standard input again.
 it("reaches nothing outside again as it reloads"):
-    unix()
+    unix("a named pipe is a file only on Unix")
     for engine in engines():
         at := outside!("again-$engine")
         at.write!([("text", "first")])
@@ -333,7 +333,7 @@ it("reaches nothing outside again as it reloads"):
 # `std-http.send.cancel.close`, `std-fs.special-file`, `std-host.op.wait`: the
 # wait that loses a `race!` ends, and two that a `join!` starts go on together.
 it("ends the wait that loses a race, and joins two at a time"):
-    unix()
+    unix("a named pipe is a file only on Unix")
     for engine in engines():
         at := outside!("race-$engine")
         fifo!(&at)
@@ -364,7 +364,7 @@ it("ends the wait that loses a race, and joins two at a time"):
 # `cli.repl.cancel`, `std-process.cancel`: Ctrl-C ends an input at once that
 # waits for a child, for a connection, for an answer or for a pipe.
 it("cancels a wait on Ctrl-C, whatever it waits for"):
-    unix()
+    unix("`script` makes a Unix terminal")
     native()
     at := outside!("waits")
     # The child ignores the Ctrl-C of its terminal, so only `hd` can end it.
@@ -397,13 +397,11 @@ fn cancelled!(at: Place, port: u16, seen: *Seen) -> void:
             .enumerate()
     ):
         _ := hd.enter!("_ := (println(\"runs\"), $line)")
-        # It is compiled, and soon waits: one that still computed would be
-        # stopped. The child first says who it is.
+        # The child first says who it is.
         _ := hd.until!("runs\n")
         while !at.has!("pid"):
             sleep!(10ms)
-        sleep!(200ms)
-        hd.press!("\u{3}")
+        hd.cancel!()
         ended := hd.until!("restored\n")
         # The terminal may show the key too.
         assert(ended.contains("cancelled\nnote: repl#${at_input + 6} was"), ended)
@@ -415,7 +413,7 @@ fn cancelled!(at: Place, port: u16, seen: *Seen) -> void:
 # `cli.repl.cancel`: an input that waited loses its changes and those of its
 # `defer`, also after a checkpoint, and the inputs before it keep theirs.
 it("takes back what a cancelled input changed after a checkpoint"):
-    unix()
+    unix("`script` makes a Unix terminal")
     native()
     let mut hd = terminal!(&outside!("rollback"))
     for line in [
@@ -438,9 +436,7 @@ it("takes back what a cancelled input changed after a checkpoint"):
         _ := hd.enter!(line, prompt="...     ")
     _ := hd.enter!("nap!()")
     _ := hd.until!("runs\n")
-    # It is past its line and waits: one that still computed would be stopped.
-    sleep!(200ms)
-    hd.press!("\u{3}")
+    hd.cancel!()
     ended := hd.until!("restored\n")
     assert(ended.contains("cancelled\nnote: repl#8 was"), ended)
     _ := hd.enter!("values.push(4)")
@@ -450,7 +446,7 @@ it("takes back what a cancelled input changed after a checkpoint"):
 # A timer goes with its input, cancelled or panicked: neither wakes the sleep of
 # a later one, which would be shorter then.
 it("leaves no timer of an input that ended"):
-    unix()
+    unix("`script` makes a Unix terminal")
     native()
     let mut hd = terminal!(&outside!("timer"))
     for line in [
@@ -464,7 +460,7 @@ it("leaves no timer of an input that ended"):
         _ := hd.enter!(line, prompt="...     ")
     _ := hd.enter!("_ := (println(\"runs\"), sleep!(ms(2500)))")
     _ := hd.until!("runs\n")
-    hd.press!("\u{3}")
+    hd.cancel!()
     _ := hd.enter!("join!(sleep(ms(2500)), boom())")
     _ := hd.enter!("slept!()")
     assert_equal(hd.finish!(), "true : bool\n")
@@ -472,7 +468,7 @@ it("leaves no timer of an input that ended"):
 # `cli.repl.cancel`, `cli.repl.stop`: Ctrl-C pressed right after Enter while
 # a waiting input is still compiling is not lost; one key cancels it.
 it("cancels a waiting input when Ctrl-C arrives while it compiles"):
-    unix()
+    unix("`script` makes a Unix terminal")
     native()
     let mut hd = terminal!(&outside!("compile-cancel"))
     _ := hd.enter!("use std.time.{s, sleep}")

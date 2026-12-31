@@ -154,12 +154,60 @@ function l $number(w %n) {
 	ret %r2
 }
 
+# the inner loop's base is an address of the outer loop, which goes down
+export
+function w $rows(w %a) {
+@start
+	%h =l heap
+	%ae =l extuw %a
+	%b =l add %h, %ae
+	jmp @outer
+@outer
+	%i =w phi @start 5, @last %i1
+	%r =w phi @start 0, @last %r2
+	%i1 =w sub %i, 1
+	%e0 =l extuw %i
+	%o0 =l mul %e0, 96
+	%p0 =l add %b, %o0
+	%x =w loadw %p0
+	%e1 =l extuw %i1
+	%o1 =l mul %e1, 96
+	%p1 =l add %b, %o1
+	%y =w loadw %p1
+	%s0 =w add %r, %x
+	%s =w xor %s0, %y
+	jmp @inner
+@inner
+	%j =w phi @outer 0, @inner %j1
+	%q =w phi @outer %s, @inner %q3
+	%j1 =w add %j, 1
+	%f0 =l extuw %j
+	%g0 =l mul %f0, 12
+	%d0 =l add %p0, %g0
+	%u =w loadw %d0
+	%f1 =l extuw %j1
+	%g1 =l mul %f1, 12
+	%d1 =l add %p0, %g1
+	%t =w loadw %d1
+	%q1 =w mul %q, 5
+	%q2 =w add %q1, %u
+	%q3 =w xor %q2, %t
+	%c =w cultw %j1, 7
+	jnz %c, @inner, @last
+@last
+	%r2 =w phi @inner %q3
+	jnz %i1, @outer, @done
+@done
+	ret %r2
+}
+
 # >>> driver
 # #include <assert.h>
 # #if defined __x86_64__ || defined __aarch64__
 # extern void sort(unsigned, unsigned);
 # extern unsigned walk(unsigned, unsigned, unsigned);
 # extern unsigned wrap(unsigned, unsigned);
+# extern unsigned rows(unsigned);
 # extern unsigned long number(unsigned);
 # static unsigned m[4096];
 # static unsigned run(void *f, unsigned a, unsigned b, unsigned c) {
@@ -204,6 +252,15 @@ function l $number(w %n) {
 # 			return r;
 # 	}
 # }
+# static unsigned rows1(unsigned a) {
+# 	unsigned i, j, r = 0;
+# 	for (i = 5; i; i--) {
+# 		r = (r + at(a + i*96)) ^ at(a + i*96 - 96);
+# 		for (j = 0; j < 7; j++)
+# 			r = (r*5 + at(a + i*96 + j*12)) ^ at(a + i*96 + j*12 + 12);
+# 	}
+# 	return r;
+# }
 # static unsigned long number1(unsigned n) {
 # 	unsigned i = -2;
 # 	unsigned long r = 0;
@@ -220,6 +277,7 @@ function l $number(w %n) {
 # 	for (n = 0; n < 9; n++) {
 # 		assert(run(walk, 40, n, n & 1) == walk1(40, n, n & 1));
 # 		assert(run(wrap, 16 + 4*n, n, 0) == wrap1(16 + 4*n, n));
+# 		assert(run(rows, 16 + 4*n, 0, 0) == rows1(16 + 4*n));
 # 		assert(number(n) == number1(n));
 # 	}
 # 	run(sort, 8, 0, 0);
@@ -231,4 +289,18 @@ function l $number(w %n) {
 # #else
 # int main(void) { return 0; }
 # #endif
+# <<<
+# >>> code amd64
+# sort 1 ^lea -0xc
+# <<<
+# >>> code arm64
+# sort 1 ^sub .*#0xc$
+# <<<
+
+# >>> code amd64 8
+# rows 1 ^jb
+# <<<
+
+# >>> code arm64 8
+# rows 1 ^b\.cc
 # <<<

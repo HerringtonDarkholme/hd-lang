@@ -3,7 +3,7 @@
 ## resume replays silently and ends with the program's status, the pinned
 ## configuration holds, and each refusal exits 1 with one diagnostic. An
 ## ordinary run writes nothing under `.hd/runs`.
-use pkg.durable.{Held, STEP_END, announced, held, listed, refused, rows}
+use pkg.durable.{Held, STEP_END, announced, held, listed, opens, refused, rows, shuts}
 use pkg.{Place, exits, native, place, program, unix}
 use std.fs.{FsRead, FsWrite, list_dir}
 use std.host.{Env, Sys}
@@ -15,20 +15,20 @@ let DURABLE: List[string] = ["--engine", "native", "--durable", "main.hd"]
 
 # The program `name` as a file of its own.
 fn single!(name: string) -> Place $ Env + FsRead + FsWrite + Sys + TestRunner:
-    unix()
+    unix("a named pipe holds most of these runs")
     native()
     place!(name, [("main.hd", program!("durable_runs/$name.hd"))])
 
 # The package `shop`, whose program is `name`.
 fn shop!(name: string) -> Place $ Env + FsRead + FsWrite + Sys + TestRunner:
-    unix()
+    unix("a named pipe holds most of these runs")
     native()
     place!(
         "shop",
         [
             (
                 "hd.toml",
-                "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\nClock = true\nArgs = true\nFsRead = true\n",
+                "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\nConsoleInput = true\nArgs = true\nFsRead = true\n",
             ),
             ("src/main.hd", program!("durable_runs/$name.hd")),
         ],
@@ -43,10 +43,15 @@ fn ids!(at: &Place) -> List[string] $ FsRead:
 fn ends(ran: &ProcessOutput, stdout: string, status: i32) -> void:
     assert_equal((ran.stdout.clone(), ran.status), (stdout, status), ran.stderr)
 
-# Stops the run and resumes it by its id.
-fn resumed!(at: &Place, run: Held) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+# Stops the run, opens the pipes it was held at and resumes it by its id.
+fn resumed!(
+    at: &Place,
+    run: Held,
+    pipes: List[string] = [],
+) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
     let mut run = run
     run.stop!()
+    opens!(at, pipes)
     at.hd!(["resume", run.id])
 
 # Asserts that the only run of `at` finished with the panic `category`.
@@ -54,14 +59,17 @@ fn panicked!(at: &Place, category: string) -> void $ Env + FsRead + FsWrite + Pr
     runs := listed!(at)
     assert_equal((runs[0].status, runs[0].panic), ("finished", .Some(category)))
 
-# The numbers of rows below: a line's call and its result, then the call of the
-# wait after it. A run that is stopped then repeats no call before the wait,
-# and prints no line again.
+# A program below waits for a pipe that nobody writes to, or for a line of an
+# input that has none, so a stop always finds it there. The numbers of rows are
+# those of a journal at that wait: a resume then repeats no call before it, and
+# prints no line again.
 
 it("resumes a run after Ctrl-C silently with its own status", timeout=5minutes):
     at := single!("charge")
-    let mut run = held!(&at, DURABLE.clone(), ["charge"], rows=.Some(3))
+    shuts!(&at, ["go"])
+    let mut run = held!(&at, DURABLE.clone(), ["charge"], rows=7)
     run.stop!()
+    opens!(&at, ["go"])
     shown := at.hd!(["resume", "--list"]).stdout
     assert(shown.starts_with(run.id) && shown.contains("stopped"), shown)
     # The latest stopped run; `charge` is not printed again.
@@ -73,12 +81,14 @@ it("resumes a run after Ctrl-C silently with its own status", timeout=5minutes):
 
 it("resumes a run past its time limit with a new one", timeout=5minutes):
     at := single!("charge")
+    shuts!(&at, ["go"])
     first := at.hd!(["--time-limit", "300ms", DURABLE.clone()...])
     ends(&first, "charge\n", 3)
     id := announced(first.stderr)
     # The pinned limit stops it again; `--time-limit` gives it more
     # (`cli.resume.time-limit.replace`).
     exits(&at.hd!(["resume", id]), 3)
+    opens!(&at, ["go"])
     ends(&at.hd!(["resume", id, "--time-limit", "60s"]), "remind\n", 7)
 
 it("keeps the arguments, directory and grants of a run", timeout=5minutes):
@@ -87,10 +97,10 @@ it("keeps the arguments, directory and grants of a run", timeout=5minutes):
     src := shop.at("src")
     open := ["run", "--engine", "native", "--durable"]
     words := ["--", "x", "y"]
-    let mut free = held!(&src, [open.clone()..., words.clone()...], ["ready"], rows=.Some(3))
+    let mut free = held!(&src, [open.clone()..., words.clone()...], ["ready"], rows=3)
     free.stop!()
     narrow := ["--cap", "FsRead=${shop.root.join("other")}"]
-    let mut kept = held!(&src, [open..., narrow..., words...], ["ready"], rows=.Some(3))
+    let mut kept = held!(&src, [open..., narrow..., words...], ["ready"], rows=3)
     kept.stop!()
     # An edit applies to new runs only.
     shop.write!([("src/main.hd", program!("durable_runs/quick.hd"))])
@@ -109,7 +119,7 @@ it("refuses a failed run", timeout=5minutes):
 
 it("locks a run that runs and refuses a cancelled one", timeout=5minutes):
     at := single!("waiting")
-    let mut run = held!(&at, DURABLE.clone(), ["ready"], rows=.Some(3))
+    let mut run = held!(&at, DURABLE.clone(), ["ready"], rows=3)
     refused(&at.hd!(["resume", run.id]), "process ${run.process}")
     shown := at.hd!(["resume", "--list"]).stdout
     assert(shown.contains("running (process ${run.process})"), shown)
@@ -129,7 +139,8 @@ it("locks a run that runs and refuses a cancelled one", timeout=5minutes):
 
 it("refuses a damaged run and one of another hd", timeout=5minutes):
     at := single!("charge")
-    let mut run = held!(&at, DURABLE.clone(), ["charge"], rows=.Some(3))
+    shuts!(&at, ["go"])
+    let mut run = held!(&at, DURABLE.clone(), ["charge"], rows=7)
     run.stop!()
     config := ".hd/runs/${run.id}/run.json"
     pinned := at.read!(config)
@@ -216,16 +227,15 @@ it("ends a step and its run that exhaust the heap", timeout=3minutes):
 # start, on a resume.
 it("runs a step again that was stopped while it ran", timeout=3minutes):
     at := single!("step_slow")
-    # `before`'s call and result, then the step's start.
-    run := held!(&at, DURABLE.clone(), ["before"], rows=.Some(3))
-    ends(&resumed!(&at, run), "step start\nstep end\nafter 40\n", 0)
+    shuts!(&at, ["go"])
+    run := held!(&at, DURABLE.clone(), ["before", "step start"], rows=5)
+    ends(&resumed!(&at, run, pipes=["go"]), "step start\nstep end\nafter 40\n", 0)
 
 # `cli.resume.step.replay`: a finished step's value is replayed on a resume,
 # and the step does not run again.
 it("replays a finished step", timeout=3minutes):
     at := single!("step_done")
-    # The step's three rows, `ready 40`'s two, then the wait's call.
-    run := held!(&at, DURABLE.clone(), ["ready 40"], rows=.Some(6))
+    run := held!(&at, DURABLE.clone(), ["ready 40"], rows=7)
     ends(&resumed!(&at, run), "after\n", 0)
 
 # `std-remote.steps.run.reference`: a remote reference that a step returns
@@ -233,8 +243,7 @@ it("replays a finished step", timeout=3minutes):
 # `CrossError.Unreachable`, live and replayed from the journal.
 it("reaches nothing through a reference that a step returns", timeout=3minutes):
     at := single!("step_reference")
-    # The step's three rows, `live ...`'s two, then the wait's call.
-    run := held!(&at, DURABLE.clone(), ["live unreachable"], rows=.Some(6))
+    run := held!(&at, DURABLE.clone(), ["live unreachable"], rows=7)
     ends(&resumed!(&at, run), "after unreachable\n", 0)
 
 # The run of `name`, whose step does not start, ends with one report of
@@ -289,16 +298,22 @@ it("runs a step under the run's own provider", timeout=3minutes):
 it("resumes steps under join! in their recorded order from each stop", timeout=5minutes):
     lines := ["start", "fast 1", "slow 2", "joined 3", "order fast,slow"]
     whole := lines.join("\n") + "\n"
-    ends(&single!("step_join").hd!(DURABLE.clone()), whole, 0)
-    # Each stop comes once the program printed so many lines and its journal is
-    # quiet: both steps running; the slow one running after `fast 1`; the
-    # program sleeping after `joined 3`. The rows of a step depend on its
-    # polls, so no count of them marks these points.
-    for count in [1, 2, 4]:
-        at := single!("step_join")
+    gates := ["one", "two", "three"]
+    open := [for gate in gates => (gate, "")]
+    unstopped := single!("step_join")
+    unstopped.write!(open.clone())
+    ends(&unstopped.hd!(DURABLE.clone()), whole, 0)
+    # Each stop comes once the program printed so many lines and waits: both
+    # steps running; the slow one running after `fast 1`; the program after
+    # `joined 3`. `slow` may ask more than once whether `fast` has logged, so
+    # the last journal has at least so many rows.
+    for (count, rows, shut) in [(1, 9, ["one", "two"]), (2, 13, ["two"]), (4, 19, ["three"])]:
+        at := place!("stop-$count", [("main.hd", program!("durable_runs/step_join.hd"))])
+        at.write!(open.filter(fn(file): !shut.contains(&file._0)))
+        shuts!(&at, shut.clone())
         printed := lines.slice(0, count)
-        run := held!(&at, DURABLE.clone(), printed.clone())
-        ran := resumed!(&at, run)
+        run := held!(&at, DURABLE.clone(), printed.clone(), rows=rows)
+        ran := resumed!(&at, run, pipes=shut)
         exits(&ran, 0)
         # Console output is not recorded, so a line printed after the last
         # recorded row, here before the join's wait, may repeat once: only
@@ -312,10 +327,10 @@ it("resumes steps under join! in their recorded order from each stop", timeout=5
 # Outside a durable run's step there is none.
 it("names a step by its run and count, also after a resume", timeout=3minutes):
     at := single!("step_key")
-    # `outside`'s two rows, the first step's three, the second's start.
-    run := held!(&at, DURABLE.clone(), ["outside false"], rows=.Some(6))
+    shuts!(&at, ["go"])
+    run := held!(&at, DURABLE.clone(), ["outside false"], rows=9)
     id := run.id
-    ends(&resumed!(&at, run), "$id/charge/0\n$id/charge/1\n", 0)
+    ends(&resumed!(&at, run, pipes=["go"]), "$id/charge/0\n$id/charge/1\n", 0)
     ends(&at.hd!(["--engine", "native", "main.hd"]), "outside false\nnone\nnone\n", 0)
 
 # `annot.step.body`, `std-durable.step`: an `@step` function's every call is a
@@ -324,17 +339,18 @@ it("names a step by its run and count, also after a resume", timeout=3minutes):
 # with its parameter.
 it("replays a step function or runs it again", timeout=3minutes):
     at := single!("step_function")
-    # `charge!`'s rows and `charged`'s, then `confirm!`'s start and its wait's
-    # call.
-    run := held!(&at, DURABLE.clone(), ["charge ran"], rows=.Some(9))
+    shuts!(&at, ["go"])
+    run := held!(&at, DURABLE.clone(), ["charge ran", "charged"], rows=9)
     id := run.id
-    ends(&resumed!(&at, run), "$id/main.charge/0 1999 confirmed\n", 0)
+    ends(&resumed!(&at, run, pipes=["go"]), "$id/main.charge/0 1999 confirmed\n", 0)
 
 # `std-remote.steps.run.named`: a run of two steps ends. Each step's frame
 # bytes move into its host leaf, which frees them once; a leaf that freed bytes
 # its caller freed too broke the second step (#3126).
 it("ends a run of two step functions", timeout=3minutes):
-    ran := single!("step_function").hd!(DURABLE.clone())
+    at := single!("step_function")
+    at.write!([("go", "")])
+    ran := at.hd!(DURABLE.clone())
     id := announced(ran.stderr)
     ends(&ran, "charge ran\ncharged\n$id/main.charge/0 1999 confirmed\n", 0)
 

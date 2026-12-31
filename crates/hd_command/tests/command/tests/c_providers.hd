@@ -5,8 +5,9 @@
 ## `thread`). The libraries are the Rust sources of `programs/c_providers`,
 ## built inside the tests with what the header that `hd build` writes says
 ## (`src/library.hd`); no binary is checked in.
+use pkg.durable.held
 use pkg.library.{build, file, hash, target}
-use pkg.{Place, exits, native, place, prints, program, tested, unix}
+use pkg.{UNTRIED, Place, exits, native, place, prints, program, tested, unix}
 use std.encoding.json.{Json, encode_pretty, parse}
 use std.fs.{FsRead, FsWrite, read_bytes, read_text, rename, stat, write_bytes, write_text}
 use std.host.{Env, Sys}
@@ -304,13 +305,13 @@ it("cancels a read in a race and runs its abort slot once", timeout=10minutes):
 # finished call from the journal, and refuses a run whose pinned provider is
 # not the one the package now selects.
 it("journals a provider's calls in a durable run and pins it", timeout=10minutes):
-    unix()
+    unix(UNTRIED)
     at := package!(
         "durable",
         [
             (
                 "hd.toml",
-                "${prints("probe_app")}Clock = true\n\"pkg.probe.Probe\" = true\n\n"
+                "${prints("probe_app")}ConsoleInput = true\n\"pkg.probe.Probe\" = true\n\n"
                 + "[host]\n\"probe.Probe\" = { c = \"hd_probe\" }\n\n"
                 + "[[executable]]\nname = \"charge\"\nmodule = \"tools.charge\"\n",
             ),
@@ -319,15 +320,11 @@ it("journals a provider's calls in a durable run and pins it", timeout=10minutes
         ],
     )
     serve_probe!(&at)
-    # The provider's call and its result, the line's two rows, then the wait's
-    # call.
-    command := at.command!(["run", "--engine", "native", "--durable", "charge"])
-    given := command.args.clone()
-    command.program = "interrupted"
-    command.args = ["5", given...]
-    started := command.run!().unwrap()
-    let (id, line) = started.stdout.trim().split_once(" ").expect(started.stderr)
-    assert_equal(line, "text 303", "the program runs")
+    # The provider's call and its result, then the call that waits for a line.
+    command := ["run", "--engine", "native", "--durable", "charge"]
+    let mut run = held!(&at, command, ["text 303"], rows=5)
+    run.stop!()
+    id := run.id
     file := at.root.join(".hd/runs/$id/run.json")
     pinned := read_text!(file).unwrap()
     config := parse(pinned).unwrap()

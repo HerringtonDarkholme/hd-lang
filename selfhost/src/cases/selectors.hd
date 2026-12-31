@@ -1,4 +1,5 @@
-## The functions that a case's `@helpers` and `@helper` name for its `wat` view.
+## The functions that a case's `@helpers` and `@helper` name for its `wat` and `low`
+## views.
 ##
 ## A selector is a runtime name without `rt:` and `#k`, or an item's exact path.
 ## It never expands a call graph.

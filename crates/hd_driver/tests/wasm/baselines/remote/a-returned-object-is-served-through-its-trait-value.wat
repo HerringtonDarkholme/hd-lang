@@ -26,7 +26,7 @@
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 54 funcref))
+  (import "fixture" "table0" (table $table0 53 funcref))
   (func $answer'1 (param $frame i32) (param $home i32) (param $rooted i32) (param $frame.buffer.ptr i32) (param $frame.buffer.capacity i32) (param $frame.len i32) (result i32 i32 i32 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 39 |     handle_call!(home, rooted, frame)
     global.get $stack
@@ -658,7 +658,7 @@
           local.set $t6
         else
           i32.const 112
-          i32.const -2147483643
+          i32.const -2147483644
           call $rt:new/class-8
           local.set $t4
           local.get $t1
@@ -1442,7 +1442,7 @@
           local.set $t5
         else
           i32.const 112
-          i32.const -2147483643
+          i32.const -2147483644
           call $rt:new/class-8
           local.set $t4
           local.get $t1

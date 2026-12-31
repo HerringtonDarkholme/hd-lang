@@ -8,14 +8,18 @@
 ##   less than its access does is a loan's whose activation checks the rest;
 ## - every loan that the program keeps is taken at its `LoanBegin`, by the
 ##   crossing that it is on and as strong as it is, and no other is;
+## - a two-phase loan that is exclusive from its start has a check for any loan
+##   there, and nothing between that and its activation can tell;
 ## - a suspension ends all that it may hold (`pkg.tir.owned.loans`), so with
 ##   the body's own rule each loan ends on every way out;
 ## - what an own count has to hold fits it.
 ##
-## Cost: the rows and the loans once, a binary search each, and the walk of
-## [`held_at_waits`] in a body that has a suspension and a loan.
+## Cost: the rows and the loans once, a binary search each, the walk of
+## [`held_at_waits`] in a body that has a suspension and a loan, and a pass over
+## the body from the first such two-phase loan to the last.
 use std.collections.Set
 use std.ops.Fn
+use pkg.own.pointer.at_once.{holds_twice, is_met, is_quiet}
 use pkg.own.pointer.decide.WHOLE_STEP
 use pkg.own.pointer.enforce.{Answers, FULL}
 use pkg.tir.enforced.{Crossing, Enforced, Kind, Needs, Reach, Why}
@@ -24,7 +28,7 @@ use pkg.own.pointer.found.Found
 use pkg.own.pointer.loans.Loan as Site
 use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_RESULT, word}
 use pkg.tir.owned.loans.held_at_waits
-use pkg.tir.tag.{LOAN_BEGIN, READ, REF}
+use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, READ, REF}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 
@@ -36,6 +40,9 @@ struct Verify['t]:
     may: Map[(u32, bool), bool]
     # The crossings whose activation checks what a write needs.
     activated: Set[u32]
+    # The crossings that stand for the activation of a loan of the body, each
+    # with the loan's `LoanBegin`.
+    at_once: Map[u32, u32] = {}
     errs: List[string] = []
 
 ## The findings in `plan`, of the instance of the facts `found` in `b`.
@@ -61,6 +68,7 @@ pub fn verify_enforced(
     else:
         v.accesses(object)
         v.loans()
+        v.starts_exclusive(topo)
     if answers.returned:
         for g in &found.guards:
             if plan.loan_of(g.begin).is_none():
@@ -207,6 +215,8 @@ impl['t] Verify['t]:
                     self.err("the object that %${l.at} lends has no row")
                     continue
                 self.checked(&p.crossings[first], word(first), l.unique)
+            if l.activated && lent < end && p.crossings[lent].activation != NONE:
+                self.at_once[word(lent)] = l.begin
             let mut held: Set[u32] = Set::new()
             match p.loan_of(l.begin):
                 .Some(loan) =>
@@ -219,7 +229,7 @@ impl['t] Verify['t]:
                         strong := l.unique && c == lent
                         kind := if !strong:
                             Kind.Shared
-                        else if l.activated:
+                        else if l.activated && p.crossings[c].activation == NONE:
                             Kind.TwoPhase
                         else:
                             Kind.Exclusive
@@ -238,6 +248,61 @@ impl['t] Verify['t]:
             i := usize(l.begin)
             if self.b.tags.get(i) != .Some(LOAN_BEGIN) || self.b.b[i] & LOAN_ACTIVATE != 0:
                 self.err("%${l.begin} takes loans and is no `LoanBegin`")
+
+    # Whether each crossing that checks for an activation too may do so.
+    fn starts_exclusive(&mut self, topo: &Topology) -> void:
+        p := self.plan
+        b := self.b
+        # The activations with the crossing that stands for each, in order.
+        let mut ways: List[(u32, u32)] = []
+        let first = NONE
+        for k in 0..p.crossings.len():
+            c := &p.crossings[k]
+            if c.activation == NONE:
+                continue
+            i := usize(c.activation)
+            site := if c.reach == .Value: b.a[usize(c.at)] else: c.at
+            activates := i < b.len() && b.tags[i] == LOAN_BEGIN && b.b[i] & LOAN_ACTIVATE != 0
+            if !activates || b.a[i] != site || !self.at_once.contains_key(&word(k)):
+                self.err("%${c.at} stands for the activation of no loan of its own")
+                continue
+            if c.needs != .NoLoans:
+                self.err("%${c.at} does not check for the shared loans that its call may not meet")
+            let o = k + 1
+            while o < p.crossings.len() && p.crossings[o].at == c.at:
+                if is_met(&p.crossings[o]):
+                    self.err("%${c.at} checks another object after its receiver's")
+                o += 1
+            match p.loan_of(self.at_once[&word(k)]):
+                .Some(loan) if holds_twice(p, &loan, word(k)) =>
+                    self.err("%${c.at} may hold one object shared and exclusive")
+                _ => pass
+            ways.push((c.activation, word(k)))
+            first = if c.at < first: c.at else: first
+        ways.sort()
+        # The last two rows that can tell, since a loan's own begin tells it
+        # nothing.
+        let (last, before) = (0u32, 0u32)
+        let from = first
+        let next = p.crossings_at(first)
+        for (to, k) in &ways:
+            at := p.crossings[usize(k)].at
+            sub := topo.sub[usize(at)]
+            while from < to:
+                i := usize(from)
+                let tells = topo.sub[i] != sub || !is_quiet(b, i)
+                while next < p.crossings.len() && p.crossings[next].at <= from:
+                    tells = tells || p.crossings[next].at == from && is_met(&p.crossings[next])
+                    next += 1
+                if b.tags[i] == LOAN_CLOSE:
+                    tells = tells || p.loan_of(b.a[i]).is_some()
+                if tells || p.loan_of(from).is_some():
+                    before = last
+                    last = from
+                from += 1
+            told := if last == self.at_once[&k]: before else: last
+            if told > at || topo.blk[usize(at)] != topo.blk[usize(to)]:
+                self.err("something between %$at and its activation %$to may tell its loan")
 
     fn keys(&mut self) -> void:
         p := self.plan
@@ -283,7 +348,7 @@ fn step_of(reach: &Reach) -> u32:
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.own.pointer.cases.{OBJECT, OTHER}
-    use pkg.own.pointer.enforce_cases.{Case, exclusive, two_phase}
+    use pkg.own.pointer.enforce_cases.{Case, exclusive, nested, receiver, two_phase}
     use pkg.tir.enforced.{Hold, Loan}
     use pkg.own.pointer.loans.Guards
 
@@ -342,6 +407,28 @@ tests:
         assert_equal(none.judged(&plan).len(), 2)
         none.answers.lent = []
         assert(none.judged(&plan)[0].contains("reaches no lent type"))
+
+    it("a two-phase loan is exclusive at once only where nothing can tell"):
+        c := receiver()
+        refuses(&c, "check for the shared loans", fn(p): p.crossings[0].needs = .NoExclusive)
+        refuses(&c, "no loan of its own", fn(p): p.crossings[0].activation -= 1)
+        refuses(&c, "another loan than", fn(p): p.crossings[0].activation = NONE)
+        refuses(&c, "another loan than", fn(p): p.holds[0].kind = .TwoPhase)
+        # `(*p.1).0`, which holds `p`'s object too, of another type.
+        through := nested(false)
+        assert_equal([for h in &through.plan().holds => h.kind], [.Exclusive, .Shared])
+        refuses(&through, "shared and exclusive", fn(p): p.crossings[0].object = OTHER)
+        # `*p.1` whole, whose place is looked at after it.
+        refuses(&nested(true), "after its receiver's", fn(p): p.crossings[1].needs = .NoExclusive)
+        # The read of `q.0` between them needs a check.
+        refuses(&two_phase(true), "may tell its loan", fn(p):
+            p.crossings[0].needs = .NoLoans
+            p.crossings[0].activation = p.activations[0].at
+            p.holds[0].kind = .Exclusive
+            p.activations.clear()
+        )
+        # A place that is not a receiver's starts no such loan.
+        refuses(&exclusive(false), "no loan of its own", fn(p): p.crossings[0].activation = 1)
 
     it("a suspension ends what it may hold"):
         refuses(&exclusive(true), "does not end the loan", fn(p): p.cancels.clear())

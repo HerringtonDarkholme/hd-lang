@@ -1,5 +1,6 @@
 use std.durable.{step, step_key}
-use std.time.{Clock, ms, sleep}
+use std.fs.{FsRead, read_text}
+use std.path.Path
 
 # A step function whose result a resume replays.
 @step
@@ -7,13 +8,13 @@ fn charge!(cents: i32) -> string $ Console:
     println("charge ran")
     "${step_key().unwrap_or("none")} ${cents}"
 
-# A step function stopped while it sleeps, so a resume runs it again.
+# A step function stopped while it reads, so a resume runs it again.
 @step
-fn confirm!(receipt: string) -> string $ Clock:
-    sleep!(ms(6000))
+fn confirm!(receipt: string) -> string $ FsRead:
+    _ := read_text!(Path("go"))
     "${receipt} confirmed"
 
-pub fn main!() -> void $ Console + Clock:
+pub fn main!() -> void $ Console + FsRead:
     receipt := charge!(1999)
     println("charged")
     println(confirm!(receipt))

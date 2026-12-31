@@ -1,8 +1,8 @@
 use pkg.probe.{Probe}
-use std.time.{Clock, ms, sleep}
+use std.console.{ConsoleInput, read_line}
 
-pub fn main!() -> void $ Console + Clock + Probe:
+pub fn main!() -> void $ Console + ConsoleInput + Probe:
     probe := $.use(Probe)
     println("text ${probe.text("abc")}")
-    sleep!(ms(6000))
+    _ := read_line!()
     println("count ${probe.count()} ${probe.count()}")

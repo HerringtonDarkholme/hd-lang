@@ -2,6 +2,7 @@
 ## needs, their keys, their stored rows and their order (`pkg.graph.run`).
 pub use self.{
     about,
+    flags,
     found,
     given,
     hosts,

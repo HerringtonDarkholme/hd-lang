@@ -321,7 +321,7 @@ pub struct Lower['a]:
     deciding: List[List[u32]] = []
     # The labels where the program stops, each with its reason and the
     # instruction that stops it.
-    stops: List[(u32, string, u32)] = []
+    pub stops: List[(u32, string, u32)] = []
     # The instruction whose code is written, and the type of the value that it counts.
     pub now: u32 = NONE
     pub counted: u32 = NONE

@@ -1,6 +1,5 @@
 //! Exercise IR record transformations on bodies emitted by the checker.
 use hd_base::SliceSort;
-use hd_driver::testing::checked_bodies;
 use hd_driver::*;
 use hd_project::MemorySources;
 
@@ -38,22 +37,30 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
     assert_eq!(methods, ["handle 0", "handle 0 0", "handle 0 1", "walk"]);
 }
 
-/// What the driver reads of a body without its columns, from the bytes that
-/// the checker stored: a run that decodes no column has only this.
+/// What a stored body's header says without decoding its columns: its kind,
+/// instruction count, and poisoned bit.
 #[test]
 fn a_stored_body_says_what_the_driver_asks_of_it() {
+    let word = |bytes: &[u8], at: usize| -> u32 {
+        u32::from_le_bytes(bytes[at..at + 4].try_into().expect("u32 word"))
+    };
     let (out, module) = checked_output(include_str!("programs/stored_body.hd"));
     let mut seen = false;
     for (path, bytes) in out.bodies(module) {
-        let (_, len) = hd_driver::tir::body::outline(bytes).expect("checker body outline");
-        let stored = hd_driver::tir::body::Stored::of(bytes).expect("checker body");
-        let nodes = stored.nodes().expect("body syntax nodes");
-        assert_eq!(nodes.len(), len);
+        let block = 16 + word(bytes, 4) as usize;
+        let kind = bytes[block + 1];
+        assert!(kind < 7, "invalid body kind {kind}");
+        let len = word(bytes, block + 16) as usize;
+        let poisoned = word(bytes, block + 28) != 0;
+        assert!(
+            len > 0 || path.contains("init"),
+            "unexpected empty body {path}"
+        );
         if path.rsplit('/').next() != Some("counted") {
             continue;
         }
         seen = true;
-        assert!(!stored.poisoned);
+        assert!(!poisoned);
     }
     assert!(seen);
 }
@@ -67,8 +74,12 @@ fn a_body_of_more_statements_gives_the_driver_no_more_to_decode() {
         let step = "    total += total * 2\n";
         let source = include_str!("programs/longer_body.hd").replace(step, &step.repeat(n));
         let (out, module) = checked_output(&source);
-        let bodies = checked_bodies(&out, module).expect("checked program entry");
-        let bytes = bodies.into_iter().max_by_key(Vec::len).expect("a body");
+        let bodies = out.bodies(module);
+        let bytes = bodies
+            .into_iter()
+            .map(|(_, b)| b)
+            .max_by_key(|b| b.len())
+            .expect("a body");
         let block = u32::from_le_bytes(bytes[4..8].try_into().expect("the header"));
         (block, bytes.len())
     };

@@ -1,0 +1,801 @@
+## A function in the low-level IR as text, for tests and for who works on the
+## lowering: a line a block and an instruction, as Cranelift's `write.rs` prints
+## CLIF.
+##
+## ```text
+## function first(i32 $xs, i32 $at) -> i32
+## b0:
+##   %0 = load.i32 heap[$xs] + 8
+##   %1 = less_u.i32 $at, %0
+##   branch %1, b2, b1
+## ```
+##
+## - An operation has the type of its result, or of what it compares or writes, and
+##   its bits if it reads or writes fewer: `load8_u.i32`. A `!` starts what is known
+##   of it: `!frozen`.
+## - What costs nothing is not on a line of its own but where it is used: a number,
+##   a parameter, the address of a function or of static data, `heap[R]` for the
+##   address of reference `R`, and a number that an address is past another.
+## - `%N` is a value, by its place among those that the text names, and `$NAME` a
+##   parameter or a variable.
+## - The backend makes SSA of the variables and joins the blocks, so what goes then is
+##   not here either: a variable that is set once is its value wherever it is read, a
+##   block that only goes on to another is that other, and one that a single jump leads
+##   to follows it. Nor is a block that no way reaches, which has no machine code.
+##
+## Cost: the graph's dominators and a few passes over the instructions and their
+## operands, each linear, and one over the text.
+use pkg.low.func.{
+    COLD,
+    EXCHANGE,
+    FROZEN,
+    Func,
+    NEVER,
+    NO_VALUE,
+    Op,
+    OWN,
+    SELDOM,
+    TAIL,
+    Ty,
+    dominators,
+    within,
+}
+use pkg.low.lanes.{
+    ADD,
+    ADD_SAT_S,
+    ALL_TRUE,
+    AND,
+    ANY_TRUE,
+    BITMASK,
+    BITSELECT,
+    CONST,
+    DEMOTE_ZERO,
+    DOT_I16X8_S,
+    EQ,
+    EXTADD_PAIRWISE_U,
+    EXTEND_LOW_S,
+    EXTRACT,
+    F_ADD,
+    F_EQ,
+    F_EXTRACT,
+    F_NEG,
+    F_REPLACE,
+    F_SPLAT,
+    MIN_S,
+    MUL,
+    NARROW_S,
+    NEG,
+    NOT,
+    OR,
+    PROMOTE_LOW,
+    REPLACE,
+    SHL,
+    SHR_S,
+    SHUFFLE,
+    SPLAT,
+    SUB,
+    SUB_SAT_S,
+    SWIZZLE,
+    TRUNC_SAT_S,
+    XOR,
+}
+
+## A line of a function.
+@derive(Eq, Debug)
+pub enum Line:
+    ## Where a block starts: `b0`.
+    Block(name: string)
+    ## Instruction `at`, with those after it that are more results of a call.
+    Code(at: usize, text: string)
+    ## Instructions that the caller left out.
+    Omitted
+
+## What one of a function's names stands for.
+@derive(Debug)
+pub enum Name:
+    ## What never changes: a function, a type, a number or a static address.
+    Fixed(text: string)
+    ## A variable of the instance's.
+    Variable(text: string)
+
+## What a tool knows of a function beside its code.
+pub struct Known:
+    pub name: string
+    ## By the function's own numbers.
+    pub names: List[Name] = []
+    ## The source names of the parameters, then of the variables, as far as known.
+    pub locals: List[string?] = []
+
+pub struct Shown:
+    pub head: string
+    pub lines: List[Line]
+
+struct Show['a]:
+    f: &'a Func
+    known: &'a Known
+    # The blocks that a way reaches, each after the ones that every way to it goes
+    # through.
+    order: List[u32]
+    # The value that each reads, which is another for a variable that is set once.
+    same: List[u32]
+    # What address each is so many bytes past, and how many; itself and 0 for any
+    # other value.
+    root: List[u32]
+    past: List[i64]
+    # Whether each instruction is written where it is used, or not at all.
+    placed: List[bool]
+    # The block that a jump to each one comes to, and its number in the text.
+    target: List[u32]
+    number: List[u32]
+    # The number of each value that a line names, and the name of each parameter and
+    # variable, the variables after the parameters.
+    values: Map[u32, usize] = {}
+    locals: Map[usize, string] = {}
+    # How many have each name.
+    taken: Map[string, usize] = {}
+    unnamed: usize = 0
+
+## The function `f`, with the instructions that `keep` has, and of a block that has one
+## of them how it ends.
+pub fn show(f: &Func, known: &Known, keep: &List[bool]) -> Shown:
+    n := f.op.len()
+    let (order, _) = dominators(&f.next)
+    let mut s = Show {
+        f,
+        known,
+        order,
+        same: [for i in 0..n => u32(i)],
+        root: [for i in 0..n => u32(i)],
+        past: List::filled(n, 0),
+        placed: List::filled(n, false),
+        target: [for b in 0..f.blocks.len() => u32(b)],
+        number: List::filled(f.blocks.len(), 0),
+    }
+    s.variables()
+    s.addresses()
+    s.place()
+    s.skip()
+    params := [for k in 0..f.params.len() => "${ty(f.params[k])} ${s.local(k)}"]
+    results := f.results.map(fn(t): ty(*t))
+    gives := match results.len():
+        0 => ""
+        1 => " -> ${results[0]}"
+        _ => " -> (${results.join(", ")})"
+    let mut lines: List[Line] = []
+    for run in s.runs():
+        # The jumps inside a run lead to what follows them.
+        last := f.block_end(usize(run[run.len() - 1])) - 1
+        let mut all: List[(usize, usize)] = []
+        for b in &run:
+            for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+                if !s.placed[i] && f.op[i] != .Result && (f.op[i] != .Jump || i == last):
+                    all.push((usize(*b), i))
+        any := all.any(fn(one): keep[one._1])
+        if any:
+            lines.push(.Block("b${s.number[usize(run[0])]}"))
+        for (b, i) in all:
+            if any && (keep[i] || i == last):
+                lines.push(.Code(i, s.line(b, i)))
+            else if lines.last_ref() != .Some(&Line.Omitted):
+                lines.push(.Omitted)
+    Shown { head: "function ${known.name}(${params.join(", ")})$gives", lines }
+
+impl['a] Show['a]:
+    # Finds the reads of a variable that is set once, on every way to them. What it
+    # was set to has not been worked out again since: a way from there to the read that
+    # leaves the set out would be one from the start too.
+    fn variables(&mut self) -> void:
+        f := self.f
+        let mut sets: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+        let mut many: List[bool] = List::filled(f.vars.len(), false)
+        let mut block: List[u32] = List::filled(f.op.len(), 0)
+        for b in &self.order:
+            for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+                block[i] = *b
+                if f.op[i] == .Set:
+                    x := usize(f.imm[i])
+                    many[x] = sets[x] != NO_VALUE
+                    sets[x] = u32(i)
+        of := within(&f.next)
+        # Whether some read is of the variable itself.
+        let mut read = many.clone()
+        for b in &self.order:
+            for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+                if f.op[i] != .Get:
+                    continue
+                x := usize(f.imm[i])
+                set := sets[x]
+                if many[x] || set == NO_VALUE:
+                    read[x] = true
+                    continue
+                let ((first, last), (at, _)) = (of[usize(block[usize(set)])], of[usize(*b)])
+                before := if block[usize(set)] == *b: usize(set) < i else: first <= at && at <= last
+                if before:
+                    # The value was there before, so what it reads is known.
+                    self.same[i] = self.same[usize(f.args[usize(f.first[usize(set)])])]
+                    self.placed[i] = true
+                else:
+                    read[x] = true
+        for x in 0..sets.len():
+            if sets[x] != NO_VALUE && !read[x]:
+                self.placed[usize(sets[x])] = true
+
+    # Operand `k` of the function's.
+    fn arg(&self, k: usize) -> u32:
+        self.same[usize(self.f.args[k])]
+
+    fn addresses(&mut self) -> void:
+        f := self.f
+        for b in &self.order:
+            for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+                if f.op[i] == .Offset:
+                    let (from, _) = f.operands(i)
+                    let (a, by) = (usize(self.arg(from)), usize(self.arg(from + 1)))
+                    if f.op[by] == .Const:
+                        self.root[i] = self.root[a]
+                        self.past[i] = self.past[a].wrapping_add(i64(f.imm[by]))
+
+    # Finds what is written where it is used.
+    fn place(&mut self) -> void:
+        f := self.f
+        # The widened references of addresses, and what something else uses.
+        let mut wide: List[u32] = []
+        let mut other: List[bool] = List::filled(f.op.len(), false)
+        for b in &self.order:
+            for i in usize(f.blocks[usize(*b)])..f.block_end(usize(*b)):
+                if self.placed[i]:
+                    continue
+                let (from, to) = f.operands(i)
+                of := self.reference(i)
+                for k in from..to:
+                    if of.is_none() || k != from + 1:
+                        other[usize(self.arg(k))] = true
+                for v in of:
+                    if f.op[usize(v)] == .WidenU:
+                        wide.push(v)
+                self.placed[i] = match f.op[i]:
+                    .Const => true
+                    .Param => true
+                    .Symbol => true
+                    .Heap => true
+                    .Exchange => true
+                    .Named => self.fixed(f.imm[i])
+                    .Offset => of.is_some() || usize(self.root[i]) != i
+                    _ => false
+        for v in wide:
+            self.placed[usize(v)] = !other[usize(v)]
+
+    # Finds where a jump to a block that does nothing comes to.
+    #
+    # Cost: a step for each such block, however long the ways through them are.
+    fn skip(&mut self) -> void:
+        f := self.f
+        let mut empty: List[bool] = List::filled(f.blocks.len(), false)
+        for b in &self.order:
+            end := f.block_end(usize(*b)) - 1
+            let none = f.op[end] == .Jump
+            for i in usize(f.blocks[usize(*b)])..end:
+                none = none && self.placed[i]
+            empty[usize(*b)] = none
+        for b in self.order.clone():
+            let mut way: List[u32] = []
+            let at = b
+            # One that comes back to itself is a loop, which its first block stands for.
+            while empty[usize(at)]:
+                empty[usize(at)] = false
+                way.push(at)
+                at = f.next[usize(at)]._0
+            to := self.target[usize(at)]
+            for x in way:
+                self.target[usize(x)] = to
+
+    # The blocks of the text in their order, each with those that follow it because no
+    # other way leads to them. Numbers the first of each.
+    fn runs(&mut self) -> List[List[u32]]:
+        f := self.f
+        let mut ways: List[usize] = List::filled(f.blocks.len(), 0)
+        let mut reached: List[bool] = List::filled(f.blocks.len(), false)
+        # The first is where the function starts.
+        first := self.target[0]
+        ways[usize(first)] = 2
+        reached[usize(first)] = true
+        for b in &self.order:
+            if self.target[usize(*b)] != *b:
+                continue
+            reached[usize(*b)] = true
+            let (yes, no) = f.next[usize(*b)]
+            for to in [yes, no]:
+                if to != NO_VALUE:
+                    # A branch leads to a block that has a name.
+                    ways[usize(self.target[usize(to)])] += if no == NO_VALUE: 1 else: 2
+        let mut out: List[List[u32]] = []
+        for start in 0..f.blocks.len():
+            if !reached[start] || ways[start] == 1:
+                continue
+            self.number[start] = u32(out.len())
+            let mut run = [u32(start)]
+            let at = start
+            while f.op[f.block_end(at) - 1] == .Jump:
+                to := self.target[usize(f.next[at]._0)]
+                if ways[usize(to)] != 1:
+                    break
+                run.push(to)
+                at = usize(to)
+            out.push(run)
+        out
+
+    fn fixed(&self, name: u64) -> bool:
+        match self.known.names.get_ref(usize(name)):
+            .Some(.Variable(_)) => false
+            _ => true
+
+    # What address `i` is so far from the start of a memory: a reference, widened or
+    # not. None for any other.
+    fn reference(&self, i: usize) -> u32?:
+        f := self.f
+        if f.op[i] != .Offset || usize(self.root[i]) != i:
+            return .None
+        let (from, _) = f.operands(i)
+        start := f.op[usize(self.arg(from))]
+        if start == .Heap || start == .Exchange: .Some(self.arg(from + 1)) else: .None
+
+    # The name of parameter `k`, or of the variable that is so many past them.
+    fn local(&mut self, k: usize) -> string:
+        for name in self.locals.get(&k).copied():
+            return name
+        param := k < self.f.params.len()
+        given := self.known.locals.get(k).unwrap_or(.None)
+        name := given.unwrap_or_else(fn():
+            if param:
+                return "p$k"
+            self.unnamed += 1
+            "v${self.unnamed - 1}"
+        )
+        count := self.taken.get(&name).copied().unwrap_or(0) + 1
+        self.taken[name] = count
+        shown := if count == 1: "\$$name" else: "\$$name'$count"
+        self.locals[k] = shown
+        shown
+
+    fn value(&mut self, v: u32) -> string:
+        next := self.values.len()
+        "%${*self.values.get_or_insert(v, next)}"
+
+    fn named(&self, name: u64) -> string:
+        match self.known.names.get_ref(usize(name)):
+            .Some(.Fixed(text)) => text
+            .Some(.Variable(text)) => text
+            .None => "name$name"
+
+    # Value `v`, `more` bytes on if it is an address.
+    fn operand(&mut self, v: u32, more: u64 = 0) -> string:
+        f := self.f
+        r := usize(self.root[usize(v)])
+        at := match f.op[r]:
+            .Const => number(f.ty[r], f.imm[r])
+            .Param => self.local(usize(f.imm[r]))
+            .Symbol => "&${self.named(f.imm[r])}"
+            .Named if self.fixed(f.imm[r]) => self.named(f.imm[r])
+            .Heap => "heap"
+            .Exchange => "exchange"
+            _ =>
+                match self.reference(r):
+                    .Some(to) =>
+                        from := if f.op[usize(to)] == .WidenU:
+                            self.arg(f.operands(usize(to))._0)
+                        else:
+                            to
+                        memory := f.op[usize(self.arg(f.operands(r)._0))]
+                        name := if memory == .Heap: "heap" else: "exchange"
+                        "$name[${self.plain(from)}]"
+                    .None => self.value(u32(r))
+        by := self.past[usize(v)].wrapping_add(i64(more))
+        if by == 0: at else if by < 0: "$at - ${0i64.wrapping_sub(by)}" else: "$at + $by"
+
+    # A reference, which is no address.
+    fn plain(&mut self, v: u32) -> string:
+        f := self.f
+        match f.op[usize(v)]:
+            .Const => number(f.ty[usize(v)], f.imm[usize(v)])
+            .Param => self.local(usize(f.imm[usize(v)]))
+            .Named if self.fixed(f.imm[usize(v)]) => self.named(f.imm[usize(v)])
+            _ => self.value(v)
+
+    # The numbers of the blocks that block `b` goes to.
+    fn goes(&self, b: usize) -> (u32, u32):
+        let (yes, no) = self.f.next[b]
+        (self.numbered(yes), self.numbered(no))
+
+    fn numbered(&self, to: u32) -> u32:
+        if to == NO_VALUE: to else: self.number[usize(self.target[usize(to)])]
+
+    # Instruction `i`, of block `b`.
+    fn line(&mut self, b: usize, i: usize) -> string:
+        f := self.f
+        let (from, to) = f.operands(i)
+        imm := f.imm[i]
+        first := if to > from: f.ty[usize(f.args[from])] else: .None
+        last := if to > from: f.ty[usize(f.args[to - 1])] else: .None
+        op := f.op[i]
+        let (yes, no) = self.goes(b)
+        name := spelled(op)
+        # What an access at an address has past it is a part of that operand.
+        accesses := match op:
+            .LoadS => true
+            .LoadU => true
+            .LoadBit => true
+            .Store => true
+            _ => name.starts_with("atomic_")
+        let mut args: List[string] = []
+        for k in from..to:
+            args.push(self.operand(self.arg(k), if accesses && k == from: imm else: 0))
+        text := match op:
+            .Get => "get${of(f.ty[i])} ${self.local(f.params.len() + usize(imm))}"
+            .Set => "set${of(first)} ${self.local(f.params.len() + usize(imm))}, ${args[0]}"
+            .Named => "get${of(f.ty[i])} ${self.named(imm)}"
+            .SetNamed => "set${of(first)} ${self.named(imm)}, ${args[0]}"
+            .LoadS => "load${narrow(f.ty[i], f.size[i], "_s")}${of(f.ty[i])} ${args[0]}"
+            .LoadU => "load${narrow(f.ty[i], f.size[i], "_u")}${of(f.ty[i])} ${args[0]}"
+            .LoadBit => "load_bit${of(f.ty[i])} ${args[0]}"
+            .Store => "store${narrow(last, f.size[i], "")}${of(last)} ${args.join(", ")}"
+            .SignOf => "sign_of${8 * u32(f.size[i])}${of(f.ty[i])} ${args[0]}"
+            .Slot => "slot $imm align ${f.size[i]}"
+            .Copy => "copy ${args.join(", ")}, $imm"
+            .Data => "data ${args[0]}, piece ${imm >> 32}, ${imm & 0xFFFF_FFFF}"
+            .Vector => "${vector(u32(imm & 0xFFFF), imm >> 16)} ${args.join(", ")}"
+            .Pages =>
+                if imm == u64(EXCHANGE): "pages exchange" else: "pages heap"
+            .Grow =>
+                "grow ${(if imm == u64(EXCHANGE): "exchange" else: "heap")}, ${args[0]}"
+            .Call => "call ${self.named(imm)}(${args.join(", ")})"
+            .CallValue =>
+                "call ${args[0]}: ${self.named(imm)} (${args.slice(1, args.len()).join(", ")})"
+            .Jump => "jump b$yes"
+            .Branch => "branch ${args[0]}, b$yes, b$no"
+            _ =>
+                shown := if accesses:
+                    "$name${narrow(f.ty[i].or(last), f.size[i], "")}${of(f.ty[i].or(last))}"
+                else if ["equal", "unequal", "less_"].any(fn(start): name.starts_with(*start)):
+                    "$name${of(first)}"
+                else if name.starts_with("float_of_") || name.starts_with("int_of_"):
+                    "$name${of(f.ty[i])}${of(first)}"
+                else:
+                    "$name${of(f.ty[i])}"
+                let mut all = args
+                # An operation that this file does not know hides nothing.
+                if imm != 0 && !accesses:
+                    all.push("#$imm")
+                if all.is_empty(): shown else: "$shown ${all.join(", ")}"
+        let out = ""
+        if f.ty[i].is_some():
+            let mut given = [self.value(u32(i))]
+            let k = i + 1
+            while k < f.op.len() && f.op[k] == .Result:
+                given.push(self.value(u32(k)))
+                k += 1
+            out = "${given.join(", ")} = "
+        out = "$out$text"
+        for (bit, word) in [
+            (FROZEN, "frozen"),
+            (SELDOM, "seldom"),
+            (TAIL, "tail"),
+            (OWN, "own"),
+            (COLD, "cold"),
+            (NEVER, "never"),
+        ]:
+            if f.known[i] & bit != 0:
+                out = "$out !$word"
+        out
+
+pub fn ty(of: Ty) -> string:
+    debug(of).rsplit_once(".").map(fn(parts): parts._1).unwrap_or("").to_ascii_lowercase()
+
+fn of(t: Ty?) -> string:
+    match t:
+        .Some(t) => ".${ty(t)}"
+        .None => ""
+
+# How many bits an access has that is not as wide as its type.
+fn narrow(t: Ty?, size: u8, sign: string) -> string:
+    let whole: u8 = match t:
+        .Some(.I32) => 4
+        .Some(.F32) => 4
+        .Some(.V128) => 16
+        _ => 8
+    if size == whole || size == 0: "" else: "${8 * u32(size)}$sign"
+
+# `Op.MulHighS` as `mul_high_s`.
+fn spelled(op: Op) -> string:
+    shown := debug(op)
+    let out = ""
+    for c in shown.rsplit_once(".").map(fn(parts): parts._1).unwrap_or(shown).chars():
+        if c.is_ascii_uppercase() && !out.is_empty():
+            out = "${out}_"
+        out = "$out${c.to_ascii_lowercase()}"
+    out
+
+fn number(t: Ty?, bits: u64) -> string:
+    match t:
+        .Some(.I32) => "${i32(u32(bits & 0xFFFF_FFFF))}"
+        .Some(.I64) => "${i64(bits)}"
+        .Some(.F32) =>
+            v := f32::from_bits(u32(bits & 0xFFFF_FFFF))
+            if v.is_nan(): "nan(${bits:#x})" else: debug(v)
+        .Some(.F64) =>
+            v := f64::from_bits(bits)
+            if v.is_nan(): "nan(${bits:#x})" else: debug(v)
+        .Some(.V128) => "[${bits:#x}, ${bits:#x}]"
+        _ => "${bits:#x}"
+
+# The name of operation `code` of SIMD128, as Wasm has it, and its lane.
+fn vector(code: u32, lane: u64) -> string:
+    let whole: List[(u32, string)] = [
+        (CONST, "v128.const"),
+        (SHUFFLE, "i8x16.shuffle"),
+        (SWIZZLE, "i8x16.swizzle"),
+        (NOT, "v128.not"),
+        (AND, "v128.and"),
+        (OR, "v128.or"),
+        (XOR, "v128.xor"),
+        (BITSELECT, "v128.bitselect"),
+        (ANY_TRUE, "v128.any_true"),
+        (DEMOTE_ZERO, "f32x4.demote_f64x2_zero"),
+        (PROMOTE_LOW, "f64x2.promote_low_f32x4"),
+        (DOT_I16X8_S, "i32x4.dot_i16x8_s"),
+    ]
+    for (k, name) in whole:
+        if k == code:
+            return name
+    compares := ["eq", "ne", "lt_s", "lt_u", "gt_s", "gt_u", "le_s", "le_u", "ge_s", "ge_u"]
+    let ints: List[(&List[u32], List[string])] = [
+        (&[SPLAT, SPLAT + 1, SPLAT + 2, SPLAT + 3], ["splat"]),
+        (&EXTRACT, ["extract_lane"]),
+        (&REPLACE, ["replace_lane"]),
+        (&EQ.slice(0, 3), compares),
+        (&[0, 0, 0, EQ[3]], ["eq", "ne", "lt_s", "gt_s", "le_s", "ge_s"]),
+        (&NEG, ["neg"]),
+        (&ALL_TRUE, ["all_true"]),
+        (&BITMASK, ["bitmask"]),
+        (&NARROW_S, ["narrow_s", "narrow_u"]),
+        (&SHL, ["shl"]),
+        (&SHR_S, ["shr_s", "shr_u"]),
+        (&ADD, ["add"]),
+        (&ADD_SAT_S, ["add_sat_s", "add_sat_u"]),
+        (&SUB, ["sub"]),
+        (&SUB_SAT_S, ["sub_sat_s", "sub_sat_u"]),
+        (&MIN_S, ["min_s", "min_u", "max_s", "max_u"]),
+        (&MUL, ["mul"]),
+    ]
+    let floats: List[(&List[u32], List[string])] = [
+        (&F_SPLAT, ["splat"]),
+        (&F_EXTRACT, ["extract_lane"]),
+        (&F_REPLACE, ["replace_lane"]),
+        (&F_EQ, ["eq", "ne", "lt", "gt", "le", "ge"]),
+        (&F_NEG, ["neg"]),
+        (&F_ADD, ["add", "sub", "mul", "div", "min", "max"]),
+    ]
+    at := if lane == 0: "" else: " lane $lane"
+    wide := ["i8x16", "i16x8", "i32x4", "i64x2"]
+    for (kinds, shapes) in [(ints, wide.clone()), (floats, ["f32x4", "f64x2"])]:
+        for (starts, names) in kinds:
+            for (w, start) in starts.iter().enumerate():
+                if *start != 0 && code >= *start && usize(code - *start) < names.len():
+                    return "${shapes[w]}.${names[usize(code - *start)]}$at"
+    for (w, start) in EXTEND_LOW_S.iter().enumerate():
+        for (k, half, sign) in [
+            (0u32, "low", "s"),
+            (1, "high", "s"),
+            (2, "low", "u"),
+            (3, "high", "u"),
+        ]:
+            if code == *start + k:
+                return "${wide[w + 1]}.extend_${half}_${wide[w]}_$sign"
+    for (w, start) in EXTADD_PAIRWISE_U.iter().enumerate():
+        if code == *start:
+            return "${wide[w + 1]}.extadd_pairwise_${wide[w]}_u"
+    casts := [
+        "i32x4.trunc_sat_f32x4_s",
+        "i32x4.trunc_sat_f32x4_u",
+        "f32x4.convert_i32x4_s",
+        "f32x4.convert_i32x4_u",
+        "i32x4.trunc_sat_f64x2_s_zero",
+        "i32x4.trunc_sat_f64x2_u_zero",
+        "f64x2.convert_low_i32x4_s",
+        "f64x2.convert_low_i32x4_u",
+    ]
+    if code >= TRUNC_SAT_S && usize(code - TRUNC_SAT_S) < casts.len():
+        return casts[usize(code - TRUNC_SAT_S)]
+    "simd.${code:#x}$at"
+
+tests:
+    # `f` with every instruction.
+    fn whole(f: &Func, known: &Known) -> List[string]:
+        assert_equal(f.verify(), .None)
+        shown := show(f, known, &List::filled(f.op.len(), true))
+        let mut out = [shown.head]
+        out.extend(shown.lines.map(fn(l): text(*l)))
+        out
+
+    fn text(line: Line) -> string:
+        match line:
+            .Block(name) => "$name:"
+            .Code(_, text) => text
+            .Omitted => "..."
+
+    it("numbers, parameters and addresses are where they are used"):
+        let mut f = Func { params: [.I32, .I32], results: [.I32], vars: [.I32] }
+        _ := f.block()
+        xs := f.add(.Param, .Some(.I32), &[])
+        at := f.add(.Param, .Some(.I32), &[], imm=1)
+        heap := f.add(.Heap, .Some(.Ptr), &[])
+        wide := f.add(.WidenU, .Some(.I64), &[xs])
+        from := f.add(.Offset, .Some(.Ptr), &[heap, wide])
+        eight := f.number(.I64, 8)
+        there := f.add(.Offset, .Some(.Ptr), &[from, eight])
+        len := f.add(.LoadU, .Some(.I32), &[there], imm=4, size=4)
+        f.known[usize(len)] = FROZEN
+        byte := f.add(.LoadU, .Some(.I32), &[from], size=1)
+        _ := f.add(.Set, .None, &[byte])
+        less := f.add(.LessU, .Some(.I32), &[at, len])
+        f.branch(less, 1, 2)
+        _ := f.block()
+        now := f.add(.Get, .Some(.I32), &[])
+        minus := f.number(.I32, 0xFFFF_FFFF)
+        sum := f.add(.Add, .Some(.I32), &[now, minus])
+        _ := f.add(.Return, .None, &[sum])
+        _ := f.block()
+        _ := f.add(.Stop, .None, &[])
+        let locals: List[string?] = [.Some("xs")]
+        assert_equal(
+            whole(&f, &Known { name: "first", locals }),
+            [
+                "function first(i32 \$xs, i32 \$p1) -> i32",
+                "b0:",
+                "%0 = load.i32 heap[\$xs] + 12 !frozen",
+                "%1 = load8_u.i32 heap[\$xs]",
+                "%2 = less_u.i32 \$p1, %0",
+                "branch %2, b1, b2",
+                "b1:",
+                "%3 = add.i32 %1, -1",
+                "return %3",
+                "b2:",
+                "stop",
+            ],
+        )
+
+    it("a call has its results on its line, and names say what they stand for"):
+        let mut f = Func { params: [], results: [.I64] }
+        _ := f.block()
+        text := f.add(.Named, .Some(.I32), &[], imm=1)
+        top := f.add(.Named, .Some(.I32), &[], imm=2)
+        a := f.add(.Call, .Some(.I32), &[text, top])
+        b := f.add(.Result, .Some(.I64), &[], imm=1)
+        _ := f.add(.CallValue, .None, &[a, b], imm=3)
+        # Its other use than for an address has a line.
+        wide := f.add(.WidenU, .Some(.I64), &[a])
+        heap := f.add(.Heap, .Some(.Ptr), &[])
+        from := f.add(.Offset, .Some(.Ptr), &[heap, wide])
+        _ := f.add(.Store, .None, &[from, wide], size=8)
+        _ := f.add(.Return, .None, &[wide])
+        names := [Name.Fixed("made"), .Fixed("&\"hi\""), .Variable("@top"), .Fixed("(i64)")]
+        assert_equal(
+            whole(&f, &Known { name: "f", names }),
+            [
+                "function f() -> i64",
+                "b0:",
+                "%0 = get.i32 @top",
+                "%1, %2 = call made(&\"hi\", %0)",
+                "call %1: (i64) (%2)",
+                "%3 = widen_u.i64 %1",
+                "store.i64 heap[%1], %3",
+                "return %3",
+            ],
+        )
+
+    it("a variable that changes, or that a read may find unset, stays one"):
+        # The loop counts variable 0 and sets variable 1 on some ways only.
+        let mut f = Func { params: [.I32], results: [.I32], vars: [.I32, .I32] }
+        _ := f.block()
+        n := f.add(.Param, .Some(.I32), &[])
+        zero := f.number(.I32, 0)
+        _ := f.add(.Set, .None, &[zero])
+        f.jump(1)
+        _ := f.block()
+        at := f.add(.Get, .Some(.I32), &[])
+        less := f.add(.LessU, .Some(.I32), &[at, n])
+        f.branch(less, 2, 4)
+        _ := f.block()
+        one := f.number(.I32, 1)
+        next := f.add(.Add, .Some(.I32), &[at, one])
+        _ := f.add(.Set, .None, &[next])
+        _ := f.add(.Set, .None, &[at], imm=1)
+        f.jump(3)
+        # This one does nothing, and no way reaches the last.
+        _ := f.block()
+        f.jump(1)
+        _ := f.block()
+        last := f.add(.Get, .Some(.I32), &[], imm=1)
+        _ := f.add(.Return, .None, &[last])
+        _ := f.block()
+        _ := f.add(.Stop, .None, &[])
+        assert_equal(
+            whole(&f, &Known { name: "f" }),
+            [
+                "function f(i32 \$p0) -> i32",
+                "b0:",
+                "set.i32 \$v0, 0",
+                "jump b1",
+                "b1:",
+                "%0 = get.i32 \$v0",
+                "%1 = less_u.i32 %0, \$p0",
+                "branch %1, b2, b3",
+                "b2:",
+                "%2 = add.i32 %0, 1",
+                "set.i32 \$v0, %2",
+                "set.i32 \$v1, %0",
+                "jump b1",
+                "b3:",
+                "%3 = get.i32 \$v1",
+                "return %3",
+            ],
+        )
+
+    it("what is left out is one line, and a block that is shown says how it ends"):
+        let mut f = Func { params: [.I32] }
+        for b in 0u32..3:
+            _ := f.block()
+            p := f.add(.Param, .Some(.I32), &[])
+            for _ in 0..3:
+                _ := f.add(.Neg, .Some(.I32), &[p])
+            if b < 2:
+                f.branch(p, b + 1, 2)
+            else:
+                _ := f.add(.Return, .None, &[])
+        keep := [for i in 0..f.op.len() => i == 7]
+        assert_equal(
+            show(&f, &Known { name: "f" }, &keep).lines,
+            [
+                .Omitted,
+                .Block("b1"),
+                .Omitted,
+                .Code(7, "%0 = neg.i32 \$p0"),
+                .Omitted,
+                .Code(9, "branch \$p0, b2, b2"),
+                .Omitted,
+            ],
+        )
+
+    it("a vector's operation has the name that Wasm gives it"):
+        assert_equal(
+            [for k in [u32(0x0C), 0x16, 0x24, 0xB1, 0xD8, 0xF1, 0x48, 0x8A, 0xC7, 0x7F] => vector(
+                k,
+                0,
+            )],
+            [
+                "v128.const",
+                "i8x16.extract_lane",
+                "i8x16.ne",
+                "i32x4.sub",
+                "i64x2.lt_s",
+                "f64x2.sub",
+                "f64x2.ne",
+                "i16x8.extend_high_i8x16_u",
+                "i64x2.extend_low_i32x4_s",
+                "i32x4.extadd_pairwise_i16x8_u",
+            ],
+        )
+        assert_equal(vector(0x1B, 2), "i32x4.extract_lane lane 2")
+
+    it("a long chain of addresses costs a step each"):
+        # Each is 8 bytes past the one before: the text of each is as long as any.
+        let mut f = Func {}
+        _ := f.block()
+        let at = f.add(.Slot, .Some(.Ptr), &[], imm=16, size=8)
+        by := f.number(.I64, 8)
+        for _ in 0..20000:
+            at = f.add(.Offset, .Some(.Ptr), &[at, by])
+            _ := f.add(.Store, .None, &[at, by], size=8)
+        _ := f.add(.Return, .None, &[])
+        shown := show(&f, &Known { name: "f" }, &List::filled(f.op.len(), true))
+        assert_equal(shown.lines.len(), 20003)
+        assert_equal(shown.lines[20001], .Code(40001, "store.i64 %0 + 160000, 8"))

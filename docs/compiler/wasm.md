@@ -241,7 +241,7 @@ what the spec names as intrinsic or what only it can build.
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies (`rt:memory_copy` and `rt:memory_fill` are Wasm's alone: native code calls C's `memmove` and `memset`), the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/low/{runtime,blocks,wasm}.hd` | the runtime's functions in the low-level IR: the builder that `emit/rt` writes them with, which is that of ordinary functions (`low/build.hd`) and a unit's names, and Wasm of them for a target that is not native: blocks nested by dominance (Ramsey, ICFP 2022) and values left on the stack where one read takes them (LLVM's `WebAssemblyRegStackify`) |
 | `selfhost/src/emit/rt/{frame,state,task,waits,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
-| `hd_driver/src/link.rs` | the host of that call: the store's entries, the bodies, and the other instances of the stage |
+| `selfhost/src/link/host.hd` + `crates/hd_driver/src/host/` | the link host over `DriverHost`: `BlobArena`, `CacheStore`, `OP_PAR_MAP` emit batches, and persistent `OP_POOL_*` workers |
 | `crates/hd_driver/src/wasm` | the module as the compiler sees it: its features, what a REPL session keeps of it, its origins and its count audit |
 | code generation | `selfhost/src/emit` is the sole code generator; commands have no backend-selection flag |
 | conformance | both tiers build every case with the linear backend; `HD_CONFORMANCE_CHECKED=1` builds them in checked mode |
@@ -2272,7 +2272,7 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
 The backend avoids finding an object's block when its representation
 already supplies the payload start, eight bytes after its header.
 Interior pointers keep the page-table path: string slices, local
-references, and open values.
+references, and open trait values that no counted reference holds.
 
 - **Known counts.** The runtime's `retain_known` and `release_known`
   entries use `address - 8`. Null and static zero-count objects stay
@@ -2284,7 +2284,8 @@ references, and open values.
   suspension and collection headers, and collection buffers.
 - **Known starts.** `pkg.own.starts` marks the counts of strings and trait
   values that the body itself allocated. They take this path too, though
-  their type admits an interior address.
+  their type admits an interior address. The type of a `*dyn T` admits
+  none, so its counts need no such mark.
 - **Known leaves in shims.** A count shim marks each counted address
   whose type proves a payload start as known
   (`Address` of `pkg.layout.shims`), so the shims of struct
@@ -2296,7 +2297,11 @@ references, and open values.
   kind, `TyData::Ref { counted, .. }`, through every stage to this
   backend, whose `layout::kind` reads it as `Kind::Ref { whole }`. A thin
   counted reference is null or a payload start in every build, so it
-  counts through the known path. A local reference may point
+  counts through the known path. So does the data address of a `*dyn T` or
+  `*mut dyn T`: a counted reference became it, or a new object, a frame
+  object with its zero count word, or null for a type with no values, as
+  the pointer in a Rust `Rc<dyn T>` is one to the start of its allocation.
+  A local reference may point
   inside an object (a field, an element), so a local `&T` value keeps
   the page-table path. The checker keeps a counted reference whole
   (`selfhost/src/check`):
@@ -2956,7 +2961,7 @@ object files.
   settings; not the program's declarations), the few
   program-wide facts that any unit may read (threads, the runtime, the types
   whose objects the program writes), the instance's key and its content: its
-  body without node indices (`hd_driver::tir::body::tir_hash`), entry root, what
+  body without node indices (`pkg.tir.wire.tir_hash` / `OP_BLOB_HASH`), entry root, what
   it and its callees receive lent, and what collection found of it, which it
   hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
   stable names, the closures its types reach with what each captures, its
@@ -3014,7 +3019,7 @@ object files.
   return-loan layouts, `call_writes`, `param_fields`) and some checked
   bodies. The store records each such query with its answer, as
   `selfhost/src/program/red_green.hd` checks an owned component's
-  (`hd_driver/src/link.rs`, `selfhost/src/program/reads.hd`), and reuses a
+  (`selfhost/src/link/units.hd`, `selfhost/src/program/reads.hd`), and reuses a
   unit only while each answer is the same. What the emitter asks about a body's calls
   (`selfhost/src/emit/sites.hd`) it names in the answer, with each unit
   that is written from the body. A callee's row, which the units of many
@@ -3186,7 +3191,7 @@ stored emits nothing and starts no other instance.
 
 - **The request** (`pkg.emit.request`) holds, of the asked instances, what the
   program's file has not: the build's settings, the bodies with their IDs as rows of the
-  request's tables (`hd_driver::tir::body::Body::put`),
+  request's tables (`selfhost/src/tir/wire.hd`),
   what their calls do, and which constants an initializer writes. Beside them
   is the program's file (`pkg.mono.file`), as collection wrote it: its call
   targets and instances, each behind an index of where its rows start, then
@@ -3226,7 +3231,7 @@ stored emits nothing and starts no other instance.
   stage lists for each unit the callees that its instance's calls name, whether
   its code reads them or not, and the `Drop` hooks that a shim calls.
   The driver records what it read of other bodies itself: one recording
-  (`hd_driver/src/link.rs`) for each callee whose body it told of and for what
+  (`selfhost/src/link/units.hd`) for each callee whose body it told of and for what
   each body's calls do, which the unit takes in. A read set of what the emitter
   used would be as sound only while no use of a callee forgets to say so, and
   a missing read leaves a stale unit. rustc derives a
@@ -3262,9 +3267,8 @@ stored emits nothing and starts no other instance.
   change (`Edits`, `wasm_opt/stored.hd`) and on no other. LLVM's ThinLTO
   splits its passes the same way: it simplifies a module before it writes
   the summary and the bitcode that every link starts from.
-- **What stays in Rust**: what an
-  instance reads of other bodies, such as whose loan its result carries, which
-  its unit's key records.
+- **What an instance reads of other bodies**, such as whose loan its result
+  carries, is in its unit's key.
 
 The stage computes the range test of a checked operation with a constant
 in saturating 64-bit arithmetic. That loses nothing against exact

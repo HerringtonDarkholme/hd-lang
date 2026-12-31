@@ -1,0 +1,212 @@
+# arms of a decision that do the same, but for the number that leads there,
+# are one block, as in the `==` of an enum; arms that differ in anything else
+# stay apart
+
+export
+function w $equal(w %x, w %y, w %z) {
+@start
+	%c0 =w ceqw %x, 0
+	jnz %c0, @a0, @t1
+@t1
+	%c1 =w ceqw %x, 1
+	jnz %c1, @a1, @t2
+@t2
+	%c2 =w ceqw %x, 2
+	jnz %c2, @a2, @t3
+@t3
+	%c3 =w ceqw %x, 3
+	jnz %c3, @a3, @t4
+@t4
+	%c4 =w ceqw %x, 4
+	jnz %c4, @a4, @t5
+@t5
+	%c5 =w ceqw %x, 5
+	jnz %c5, @a5, @none
+@a0
+	%e0 =w ceqw %y, 0
+	jnz %e0, @yes, @no
+@a1
+	%e1 =w ceqw %y, 1
+	jnz %e1, @yes, @no
+@a2
+	%e2 =w ceqw %y, 2
+	jnz %e2, @yes, @no
+@a3
+	%e3 =w ceqw %y, 3
+	jnz %e3, @yes, @no
+@a4
+	%e4 =w ceqw %y, 4
+	jnz %e4, @yes, @no
+@a5
+	%e5 =w ceqw %y, 5
+	jnz %e5, @yes, @no
+@none
+	ret 9
+@yes
+	ret 1
+@no
+	ret 0
+}
+
+# another value, another comparison and another number
+export
+function w $other(w %x, w %y, w %z) {
+@start
+	%c0 =w ceqw %x, 0
+	jnz %c0, @a0, @t1
+@t1
+	%c1 =w ceqw %x, 1
+	jnz %c1, @a1, @t2
+@t2
+	%c2 =w ceqw %x, 2
+	jnz %c2, @a2, @t3
+@t3
+	%c3 =w ceqw %x, 3
+	jnz %c3, @a3, @t4
+@t4
+	%c4 =w ceqw %x, 4
+	jnz %c4, @a4, @t5
+@t5
+	%c5 =w ceqw %x, 5
+	jnz %c5, @a5, @none
+@a0
+	%e0 =w ceqw %y, 0
+	jnz %e0, @yes, @no
+@a1
+	%e1 =w ceqw %z, 1
+	jnz %e1, @yes, @no
+@a2
+	%e2 =w ceqw %y, 2
+	jnz %e2, @yes, @no
+@a3
+	%e3 =w ceqw %z, 3
+	jnz %e3, @yes, @no
+@a4
+	%e4 =w cnew %y, 4
+	jnz %e4, @yes, @no
+@a5
+	%e5 =w ceqw %y, 3
+	jnz %e5, @yes, @no
+@none
+	ret 9
+@yes
+	ret 1
+@no
+	ret 0
+}
+
+export
+function w $sums(w %x, w %y, w %z) {
+@start
+	%c0 =w ceqw %x, 0
+	jnz %c0, @a0, @t1
+@t1
+	%c1 =w ceqw %x, 1
+	jnz %c1, @a1, @t2
+@t2
+	%c2 =w ceqw %x, 2
+	jnz %c2, @a2, @t3
+@t3
+	%c3 =w ceqw %x, 3
+	jnz %c3, @a3, @t4
+@t4
+	%c4 =w ceqw %x, 4
+	jnz %c4, @a4, @none
+@a0
+	%s0 =w add %y, 0
+	ret %s0
+@a1
+	%s1 =w add %y, 1
+	ret %s1
+@a2
+	%s2 =w add %y, 2
+	ret %s2
+@a3
+	%s3 =w add %y, 3
+	ret %s3
+@a4
+	%s4 =w add %y, 4
+	ret %s4
+@none
+	ret 9
+@yes
+	ret 1
+@no
+	ret 0
+}
+
+export
+function w $others(w %x, w %y, w %z) {
+@start
+	%c0 =w ceqw %x, 0
+	jnz %c0, @a0, @t1
+@t1
+	%c1 =w ceqw %x, 1
+	jnz %c1, @a1, @t2
+@t2
+	%c2 =w ceqw %x, 2
+	jnz %c2, @a2, @t3
+@t3
+	%c3 =w ceqw %x, 3
+	jnz %c3, @a3, @t4
+@t4
+	%c4 =w ceqw %x, 4
+	jnz %c4, @a4, @t5
+@t5
+	%c5 =w ceqw %x, 5
+	jnz %c5, @a5, @none
+@a0
+	%s0 =w add %y, 0
+	ret %s0
+@a1
+	%s1 =w add %z, 1
+	ret %s1
+@a2
+	%s2 =w sub %y, 2
+	ret %s2
+@a3
+	%s3 =w add %y, 7
+	ret %s3
+@a4
+	%s4 =w add %y, 4
+	ret %s4
+@a5
+	%s5 =w add %y, 7
+	ret %s5
+@none
+	ret 9
+@yes
+	ret 1
+@no
+	ret 0
+}
+
+# >>> driver
+# #include <assert.h>
+# extern int equal(int, int, int), other(int, int, int), sums(int, int, int), others(int, int, int);
+# int main(void) {
+# 	int x, y, z, e, s;
+# 	for (x=-1; x<8; x++)
+# 	for (y=-1; y<8; y++)
+# 	for (z=-1; z<8; z++) {
+# 		assert(equal(x, y, z) == (x < 0 || x > 5 ? 9 : x == y));
+# 		e = x == 1 || x == 3 ? z == x : x == 4 ? y != 4 : x == 5 ? y == 3 : y == x;
+# 		assert(other(x, y, z) == (x < 0 || x > 5 ? 9 : e));
+# 		assert(sums(x, y, z) == (x < 0 || x > 4 ? 9 : y + x));
+# 		s = x == 1 ? z + 1 : x == 2 ? y - 2 : x == 3 || x == 5 ? y + 7 : y + x;
+# 		assert(others(x, y, z) == (x < 0 || x > 5 ? 9 : s));
+# 	}
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# equal 1 ^cmp +%
+# other 2 ^cmp +%
+# sums 1 ^lea
+# <<<
+
+# >>> code arm64
+# equal 1 ^cmp w[0-9]+, w
+# other 2 ^cmp w[0-9]+, w
+# <<<

@@ -243,6 +243,7 @@ impl UnitCache:
         w.u32(uses_row_blob)
         w.u32(uses_blobs[0])
         w.u32(broken_blob)
+        w.len(entry.blob.len())
         w.u8(if has_rows(&entry.diags): 1 else: 0)
         w.u8(if has_rows(&uses): 1 else: 0)
         w.bytes
@@ -367,6 +368,7 @@ impl UnitCache:
                                 &sec_blobs,
                                 0,
                                 0,
+                                0,
                                 &lint_rows,
                                 &uses_map,
                             ),
@@ -399,6 +401,7 @@ impl UnitCache:
                         sec_blobs.get(8).unwrap_or(0),
                         sec_blobs.get(10).unwrap_or(0),
                     )
+                items_len := secs.get(2).map_or(0usize, fn(s): s.len)
                 return (
                     write_check_hit(
                         true,
@@ -407,6 +410,7 @@ impl UnitCache:
                         diags_count,
                         content,
                         &sec_blobs,
+                        items_len,
                         row_blob,
                         row_len,
                         &lint_rows,
@@ -534,10 +538,12 @@ impl UnitCache:
             w.len(KEPT_SECTIONS.len())
             for i in &KEPT_SECTIONS:
                 w.u32(sec_blobs[*i])
+            w.u32(0)
         else:
             w.len(sec_blobs.len())
             for id in &sec_blobs:
                 w.u32(*id)
+            w.len(given.sections.get(2).map_or(0usize, fn(s): s.len()))
         w.blob(&lint_rows)
         w.blob(&uses_map)
         w.str(poison)
@@ -738,6 +744,7 @@ fn write_check_hit(
     diags_count: u32,
     content: Hash128,
     sec_blobs: &List[u32],
+    items_len: usize,
     row_blob: u32,
     row_len: usize,
     lint_rows: &List[u8],
@@ -755,6 +762,7 @@ fn write_check_hit(
     w.len(sec_blobs.len())
     for id in sec_blobs:
         w.u32(*id)
+    w.len(items_len)
     w.blob(lint_rows)
     w.blob(uses_map)
     w.bytes

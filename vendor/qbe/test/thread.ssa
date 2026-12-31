@@ -93,7 +93,8 @@ function w $truth(w %x, l %p) {
 	ret %r
 }
 
-# an address in hd's heap that is the heap's own, by a sum with 0, or another
+# an address in hd's heap that is the heap's own, by a sum with 0, or another,
+# and the answer is read after the jump too
 export
 function w $null(w %a) {
 @start
@@ -109,9 +110,11 @@ function w $null(w %a) {
 	%c =w ceql %v, %h
 	jnz %c, @yes, @not
 @yes
-	ret 10
+	%r =w add %c, 9
+	ret %r
 @not
-	ret 20
+	%r =w add %c, 20
+	ret %r
 }
 
 # >>> driver
@@ -131,4 +134,20 @@ function w $null(w %a) {
 # 	if (null(0) != 10 || null(8) != 20) return 8;
 # 	return 0;
 # }
+# <<<
+# >>> code amd64
+# both 0 ^set
+# less 1 ^ja
+# less 0 ^set
+# not 1 ^setge
+# not 1 ^setne %r
+# truth 2 ^ret
+# null 0 ^cmov
+# <<<
+# >>> code arm64
+# both 0 ^cset
+# less 1 ^b\.mi
+# not 1 ^cset .*, ge
+# truth 2 ^ret
+# null 0 ^csel
 # <<<

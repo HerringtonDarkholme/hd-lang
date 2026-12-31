@@ -6,6 +6,7 @@
 use pkg.driver.protocol.{
     CACHE_COUNT,
     CACHE_INLINE,
+    CACHE_INLINE_MASK,
     CACHE_OWE,
     CACHE_PARALLEL,
     CACHE_RAW,
@@ -14,10 +15,15 @@ use pkg.driver.protocol.{
     CLAIM_PART_LEN_BLOB,
     GATHER_BLOB,
     GATHER_BYTES,
+    JOB_BLOB,
+    JOB_HOLES,
+    JOB_RAW,
     OP_BLOB_FREE,
     OP_BLOB_GATHER,
+    OP_BLOB_HASH,
     OP_BLOB_PUT,
     OP_BLOB_READ,
+    OP_BLOB_SCAN,
     OP_BLOB_SPLIT,
     OP_CACHE_ABANDON,
     OP_CACHE_GET,
@@ -25,9 +31,12 @@ use pkg.driver.protocol.{
     OP_CLAIM,
     OP_CLAIM_EVICT,
     OP_CLAIM_FINISH,
-    OP_EXT,
+    OP_HKV_GET,
+    OP_HKV_PUT,
+    OP_KV_APPEND,
     OP_KV_GET,
     OP_KV_PUT,
+    OP_KV_SLOT,
     OP_KV_TAIL,
     OP_PAR_MAP,
     OP_POOL_END,
@@ -38,20 +47,36 @@ use pkg.driver.protocol.{
     OP_SRC_LIST,
     OP_SRC_READ,
     OP_SRC_STATUS,
+    OP_STAGE_CALL,
+    OP_STAGE_CONFIG,
+    OP_STAGE_END,
+    PAR_COORD,
     PIECE_LEN_BLOB,
+    PIECE_SLICE,
+    PUT_BATCH,
     PUT_FREE_BLOBS,
     PUT_FROM_BLOBS,
     PUT_INLINE,
     PUT_KEEP_BLOBS,
     READ_ALL,
     READ_LEN_PREFIXED,
+    RESULT_BLOBS,
+    RESULT_BYTES,
+    RT_ABORT,
+    RT_CACHE_COUNT,
+    RT_SPAN_BEGIN,
+    RT_SPAN_END,
     RT_TASK_BEGIN,
     RT_TASK_END,
     RT_WORK_ADD,
+    SLOT_GET,
+    SLOT_PUSH,
     SRC_MOD_BLOB_AND_BYTES,
     SRC_MOD_BYTES,
     SRC_MOD_META,
     SRC_SET_PATH,
+    STAGE_LEAF,
+    STAGE_POOL,
 }
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
@@ -192,6 +217,73 @@ impl DriverHost:
         res := self.split_rows(&[(rec_blob, off, len, peek_mask)])
         res.get(0).and_then(fn(x): x.clone())
 
+    ## Reads a byte range `off..off+len` of `blob_id` from the host `BlobArena`.
+    pub fn blob_read_slice(&self, blob_id: u32, off: usize, len: usize) -> List[u8]:
+        if blob_id == 0 || len == 0:
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_READ)
+        w.u32(blob_id)
+        w.len(off)
+        w.len(len)
+        self.call(&w.bytes)
+
+    ## Reads `ids` as `[len, bytes]*` in one batched `OP_BLOB_GATHER` call.
+    pub fn blob_get_batch(&self, ids: &List[u32]) -> List[u8]:
+        if ids.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_GATHER)
+        w.u8(GATHER_BYTES)
+        w.u8(0)
+        w.len(ids.len())
+        for id in ids:
+            w.u8(PIECE_LEN_BLOB)
+            w.u32(*id)
+        self.call(&w.bytes)
+
+    ## Reads byte slices `(id, off, len)` concatenated in one batched `OP_BLOB_GATHER` call.
+    pub fn blob_read_slices(&self, slices: &List[(u32, usize, usize)]) -> List[u8]:
+        if slices.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_GATHER)
+        w.u8(GATHER_BYTES)
+        w.u8(0)
+        w.len(slices.len())
+        for (id, off, len) in slices:
+            w.u8(PIECE_SLICE)
+            w.u32(id)
+            w.len(off)
+            w.len(len)
+        self.call(&w.bytes)
+
+    ## Hashes byte slices `(id, off, len)` in place in `BlobArena` (`OP_BLOB_HASH`).
+    pub fn blob_hash_batch(&self, slices: &List[(u32, usize, usize)]) -> List[Hash128]:
+        if slices.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_HASH)
+        w.len(slices.len())
+        for (id, off, len) in slices:
+            w.u32(id)
+            w.len(off)
+            w.len(len)
+        let mut r = reader(self.call(&w.bytes))
+        [for _ in 0..slices.len() => r.hash()]
+
+    ## Scans `[n: u32, (prefix: prefix_len, len: u32, payload)*]` in place (`OP_BLOB_SCAN`).
+    pub fn blob_scan_batch(&self, specs: &List[(u32, u8)]) -> List[u8]:
+        if specs.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_BLOB_SCAN)
+        w.len(specs.len())
+        for (id, pfx) in specs:
+            w.u32(id)
+            w.u8(pfx)
+        self.call(&w.bytes)
+
     ## Drops backing allocations in `BlobArena` for `ids`.
     pub fn blob_free(&self, ids: &List[u32]) -> void:
         if ids.is_empty():
@@ -217,6 +309,87 @@ impl DriverHost:
         res := self.cache_get_batch_inline(kind, &[key], owe, parallel=false, count=count)
         res.get(0).and_then(fn(x): x.clone())
 
+    ## Batch-looks up `(kind, raw_keys)` where `raw_keys` already holds `count`
+    ## packed 16-byte little-endian `Hash128` keys, returning the raw
+    ## `OP_CACHE_GET` wire reply without decoding or re-encoding keys.
+    pub fn cache_get_packed_keys_raw(
+        &self,
+        kind: u8,
+        flags: u8,
+        mask: u16,
+        count: usize,
+        raw_keys: &List[u8],
+    ) -> List[u8]:
+        if count == 0:
+            return []
+        let mut w = writer()
+        w.bytes.reserve(9 + raw_keys.len())
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(mask)
+        w.len(count)
+        w.raw(raw_keys)
+        self.call(&w.bytes)
+
+    ## Batch-looks up `(kind, keys)` in `CacheStore` returning the raw
+    ## `OP_CACHE_GET(CACHE_INLINE)` wire buffer without allocating per-section lists.
+    pub fn cache_get_batch_inline_raw(
+        &self,
+        kind: u8,
+        keys: &List[Hash128],
+        owe: bool,
+        parallel: bool = false,
+        count: bool = true,
+    ) -> List[u8]:
+        if keys.is_empty():
+            return []
+        let mut flags = CACHE_INLINE
+        if owe:
+            flags |= CACHE_OWE
+        if count:
+            flags |= CACHE_COUNT
+        if parallel && keys.len() > 1:
+            flags |= CACHE_PARALLEL
+        let mut w = writer()
+        w.bytes.reserve(9 + keys.len() * 16)
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(0)
+        w.len(keys.len())
+        for key in keys:
+            w.hash(*key)
+        self.call(&w.bytes)
+
+    ## Batch-looks up `(kind, keys)` returning ALL sections inline in the exact
+    ## `CACHE_INLINE` wire format, followed by a trailer `[kept_blob_id: u32*,
+    ## kept_count: u32]` for every section whose bit is set in `keep_mask`.
+    pub fn cache_get_inline_and_keep(
+        &self,
+        kind: u8,
+        keys: &List[Hash128],
+        keep_mask: u16,
+        parallel: bool = false,
+        count: bool = true,
+    ) -> List[u8]:
+        if keys.is_empty():
+            return []
+        let mut flags = CACHE_INLINE | CACHE_INLINE_MASK
+        if count:
+            flags |= CACHE_COUNT
+        if parallel && keys.len() > 1:
+            flags |= CACHE_PARALLEL
+        let mut w = writer()
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(keep_mask)
+        w.len(keys.len())
+        for key in keys:
+            w.hash(*key)
+        self.call(&w.bytes)
+
     ## Batch-looks up `(kind, keys)` in `CacheStore` (optionally in parallel via
     ## `CACHE_PARALLEL`), returning raw section bytes inline.
     pub fn cache_get_batch_inline(
@@ -229,22 +402,7 @@ impl DriverHost:
     ) -> List[List[List[u8]]?]:
         if keys.is_empty():
             return []
-        let mut flags = CACHE_INLINE
-        if owe:
-            flags |= CACHE_OWE
-        if count:
-            flags |= CACHE_COUNT
-        if parallel && keys.len() > 1:
-            flags |= CACHE_PARALLEL
-        let mut w = writer()
-        w.u8(OP_CACHE_GET)
-        w.u8(kind)
-        w.u8(flags)
-        w.u16(0)
-        w.len(keys.len())
-        for key in keys:
-            w.hash(*key)
-        let mut r = reader(self.call(&w.bytes))
+        let mut r = reader(self.cache_get_batch_inline_raw(kind, keys, owe, parallel, count))
         let mut out: List[List[List[u8]]?] = []
         for _ in 0..keys.len():
             if r.at_end() || r.u8() == 0:
@@ -361,6 +519,42 @@ impl DriverHost:
         w.u32(blob_id)
         self.send(&w.bytes)
 
+    ## Batch-looks up `(kind, keys)` returning bit-selected sections inline
+    ## (`CACHE_INLINE_MASK`) and remaining sections as zero-copy `(id, len)` pairs.
+    pub fn cache_get_masked(
+        &self,
+        kind: u8,
+        keys: &List[Hash128],
+        inline_mask: u16,
+        parallel: bool = false,
+        count: bool = false,
+    ) -> List[u8]:
+        if keys.is_empty():
+            return []
+        let mut flags = CACHE_INLINE_MASK
+        if count:
+            flags |= CACHE_COUNT
+        if parallel && keys.len() > 1:
+            flags |= CACHE_PARALLEL
+        let mut w = writer()
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(inline_mask)
+        w.len(keys.len())
+        for key in keys:
+            w.hash(*key)
+        self.call(&w.bytes)
+
+    ## Batch-writes cache entries (`PUT_BATCH`, optionally `PUT_MIXED` / `PUT_FROM_BLOBS`).
+    pub fn cache_put_batch(&self, kind: u8, flags: u8, body: &List[u8]) -> void:
+        let mut w = writer()
+        w.u8(OP_CACHE_PUT)
+        w.u8(kind)
+        w.u8(flags | PUT_BATCH)
+        w.raw(body)
+        self.send(&w.bytes)
+
     ## Explicitly releases a claimed cache miss for `(kind, key)`.
     pub fn cache_abandon(&self, kind: u8, key: Hash128) -> void:
         let mut w = writer()
@@ -391,6 +585,64 @@ impl DriverHost:
         w.u32(key)
         w.blob(val)
         self.send(&w.bytes)
+
+    ## Appends `bytes` to `KvBoard` log `ns`.
+    pub fn kv_append(&self, ns: u8, bytes: &List[u8]) -> void:
+        if bytes.is_empty():
+            return
+        let mut w = writer()
+        w.u8(OP_KV_APPEND)
+        w.u32(1)
+        w.u8(ns)
+        w.blob(bytes)
+        self.send(&w.bytes)
+
+    ## Batch-reads hash-keyed values from `KvBoard` namespace `ns`.
+    pub fn hkv_get(&self, ns: u8, keys: &List[Hash128]) -> List[u8]:
+        if keys.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_HKV_GET)
+        w.u8(ns)
+        w.len(keys.len())
+        for k in keys:
+            w.hash(*k)
+        self.call(&w.bytes)
+
+    ## Batch-writes hash-keyed `(key, blob)` pairs to `KvBoard` namespace `ns`.
+    pub fn hkv_put(&self, ns: u8, overwrite: bool, count: usize, body: &List[u8]) -> void:
+        if count == 0:
+            return
+        let mut w = writer()
+        w.u8(OP_HKV_PUT)
+        w.u8(ns)
+        w.u8(if overwrite: 1 else: 0)
+        w.len(count)
+        w.raw(body)
+        self.send(&w.bytes)
+
+    ## Atomically appends `val` to indexed slot table `ns`, returning its `u32` index.
+    pub fn kv_slot_push(&self, ns: u8, val: &List[u8]) -> u32:
+        let mut w = writer()
+        w.u8(OP_KV_SLOT)
+        w.u8(SLOT_PUSH)
+        w.u8(ns)
+        w.blob(val)
+        let mut r = reader(self.call(&w.bytes))
+        r.u32()
+
+    ## Batch-reads indexed slots `idxs` from `ns`.
+    pub fn kv_slot_get(&self, ns: u8, idxs: &List[u32]) -> List[u8]:
+        if idxs.is_empty():
+            return []
+        let mut w = writer()
+        w.u8(OP_KV_SLOT)
+        w.u8(SLOT_GET)
+        w.u8(ns)
+        w.len(idxs.len())
+        for i in idxs:
+            w.u32(*i)
+        self.call(&w.bytes)
 
     ## Reads bytes appended to `ns` from `byte_offset` onward.
     pub fn kv_tail(&self, ns: u8, byte_offset: usize) -> List[u8]:
@@ -515,32 +767,157 @@ impl DriverHost:
     pub fn stopped(&self) -> bool:
         !self.call_op(OP_SRC_STATUS).is_empty()
 
-    # ---- Parallel Map & Worker Pool ----
+    # ---- Stage Slots, Parallel Map & Worker Pool ----
 
-    ## Fans out `jobs` across stage instances in parallel, returning replies in
-    ## order or `.None` if aborted.
-    pub fn par_map(&self, jobs: &List[List[u8]]) -> List[List[u8]]?:
+    ## Configures opaque stage `slot` with startup `init_bytes`.
+    pub fn stage_config(&self, slot: u8, init_bytes: &List[u8]) -> void:
+        let mut w = writer()
+        w.u8(OP_STAGE_CONFIG)
+        w.u8(slot)
+        w.blob(init_bytes)
+        self.send(&w.bytes)
+
+    ## Drops idle instances of stage `slot` when a phase finishes.
+    pub fn stage_end(&self, slot: u8) -> void:
+        self.send(&[OP_STAGE_END, slot])
+
+    ## Runs a synchronous nested call on stage `slot` with a hole-spliced job
+    ## (`JOB_HOLES`), storing its output straight into `BlobArena` (`RESULT_BLOBS`).
+    pub fn stage_call_holes_blobs(
+        &self,
+        slot: u8,
+        base: &List[u8],
+        holes: &List[(u32, u32, u32, u32)],
+    ) -> (u32, usize)?:
+        let mut w = writer()
+        w.u8(OP_STAGE_CALL)
+        w.u8(slot)
+        w.u8(RESULT_BLOBS)
+        w.u8(JOB_HOLES)
+        w.blob(base)
+        w.len(holes.len())
+        for (at, bid, off, len) in holes:
+            w.u32(at)
+            w.u32(bid)
+            w.u32(off)
+            w.u32(len)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some((r.u32(), usize(r.u32())))
+
+    ## Runs a synchronous nested call on stage `slot` with raw `payload`,
+    ## storing its output straight into `BlobArena` (`RESULT_BLOBS`),
+    ## optionally running inside the host's parallel map pool (`STAGE_POOL`).
+    pub fn stage_call_blobs(
+        &self,
+        slot: u8,
+        payload: &List[u8],
+        use_pool: bool = false,
+    ) -> (u32, usize)?:
+        let mut w = writer()
+        w.u8(OP_STAGE_CALL)
+        w.u8(slot)
+        w.u8(if use_pool: RESULT_BLOBS | STAGE_POOL else: RESULT_BLOBS)
+        w.u8(JOB_RAW)
+        w.blob(payload)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some((r.u32(), usize(r.u32())))
+
+    ## Runs a synchronous leaf job on a warm instance of stage `slot`
+    ## (`RESULT_BYTES | STAGE_LEAF`), returning its raw answer bytes.
+    pub fn stage_call_leaf(&self, slot: u8, payload: &List[u8]) -> List[u8]?:
+        let mut w = writer()
+        w.u8(OP_STAGE_CALL)
+        w.u8(slot)
+        w.u8(RESULT_BYTES | STAGE_LEAF)
+        w.u8(JOB_RAW)
+        w.blob(payload)
+        reply := self.call(&w.bytes)
+        if reply.is_empty() || reply[0] == 0:
+            return .None
+        .Some(reply.slice(1, reply.len()))
+
+    ## Runs a synchronous nested call on stage `slot` from `blob_id` (`JOB_BLOB`),
+    ## storing its output straight into `BlobArena` (`RESULT_BLOBS`).
+    pub fn stage_call_blob_to_blob(&self, slot: u8, blob_id: u32) -> (u32, usize)?:
+        let mut w = writer()
+        w.u8(OP_STAGE_CALL)
+        w.u8(slot)
+        w.u8(RESULT_BLOBS)
+        w.u8(JOB_BLOB)
+        w.u32(blob_id)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some((r.u32(), usize(r.u32())))
+
+    ## Fans out `jobs` across `slot`'s stage instances in parallel, returning
+    ## inline replies in order or `.None` if aborted.
+    pub fn par_map(&self, jobs: &List[List[u8]], slot: u8 = 0) -> List[List[u8]]?:
         let mut w = writer()
         w.u8(OP_PAR_MAP)
+        w.u8(slot)
+        w.u8(RESULT_BYTES)
         w.len(jobs.len())
         for j in jobs:
+            w.u8(JOB_RAW)
             w.blob(j)
         let mut r = reader(self.call(&w.bytes))
         if r.at_end() || r.u8() == 0:
             return .None
         .Some([for _ in 0..r.count() => r.blob()])
 
-    ## Starts up to `requested` persistent worker threads; returns started count.
-    pub fn pool_start(&self, requested: usize) -> usize:
+    ## Fans out pre-encoded `[count, JobSpec*]` across `slot` in parallel,
+    ## returning inline `[len, bytes]*` directly (skipping `BlobArena`).
+    pub fn par_map_specs_bytes(&self, slot: u8, coord: bool, specs_body: &List[u8]) -> List[u8]?:
+        let mut w = writer()
+        w.u8(OP_PAR_MAP)
+        w.u8(slot)
+        w.u8(if coord: RESULT_BYTES | PAR_COORD else: RESULT_BYTES)
+        w.raw(specs_body)
+        reply := self.call(&w.bytes)
+        if reply.is_empty() || reply[0] == 0:
+            return .None
+        # Reply is `[1, count: u32, (len, bytes)*]`; strip `[1, count]` to match
+        # `blob_get_batch`'s `[len, bytes]*` wire layout.
+        if reply.len() < 5:
+            return .None
+        .Some(reply.slice(5, reply.len()))
+
+    ## Fans out pre-encoded `[count, JobSpec*]` across `slot` in parallel,
+    ## returning `(blob_id, len)` per job in `BlobArena` (`RESULT_BLOBS`).
+    pub fn par_map_specs_blobs(
+        &self,
+        slot: u8,
+        coord: bool,
+        specs_body: &List[u8],
+    ) -> List[(u32, usize)]?:
+        let mut w = writer()
+        w.u8(OP_PAR_MAP)
+        w.u8(slot)
+        w.u8(if coord: RESULT_BLOBS | PAR_COORD else: RESULT_BLOBS)
+        w.raw(specs_body)
+        let mut r = reader(self.call(&w.bytes))
+        if r.at_end() || r.u8() == 0:
+            return .None
+        .Some([for _ in 0..r.count() => (r.u32(), usize(r.u32()))])
+
+    ## Starts up to `requested` persistent worker threads on `slot`; returns
+    ## started count.
+    pub fn pool_start(&self, requested: usize, slot: u8 = 0) -> usize:
         if requested <= 1:
             return 0
         let mut w = writer()
         w.u8(OP_POOL_START)
+        w.u8(slot)
         w.len(requested)
         let mut r = reader(self.call(&w.bytes))
         if r.at_end(): 0 else: usize(r.u32())
 
-    ## Dispatches one job to persistent worker `worker`.
+    ## Dispatches one raw job to persistent worker `worker`.
     pub fn pool_send(
         &self,
         worker: usize,
@@ -555,7 +932,35 @@ impl DriverHost:
         w.len(key)
         w.str(task_kind)
         w.str(name)
+        w.u8(JOB_RAW)
         w.blob(payload)
+        self.send(&w.bytes)
+
+    ## Dispatches one hole-spliced job (`JOB_HOLES`) to persistent worker
+    ## `worker`; holes `(at, blob_id, off, len)` splice on the worker thread.
+    pub fn pool_send_holes(
+        &self,
+        worker: usize,
+        key: usize,
+        task_kind: string,
+        name: string,
+        base: &List[u8],
+        holes: &List[(u32, u32, u32, u32)],
+    ) -> void:
+        let mut w = writer()
+        w.u8(OP_POOL_SEND)
+        w.len(worker)
+        w.len(key)
+        w.str(task_kind)
+        w.str(name)
+        w.u8(JOB_HOLES)
+        w.blob(base)
+        w.len(holes.len())
+        for (at, blob_id, off, len) in holes:
+            w.u32(at)
+            w.u32(blob_id)
+            w.u32(off)
+            w.u32(len)
         self.send(&w.bytes)
 
     ## Waits for completed worker jobs; empty when stopped.
@@ -590,9 +995,38 @@ impl DriverHost:
     pub fn task_end(&self) -> bool:
         !self.call(&[OP_RUNTIME, RT_TASK_END]).is_empty()
 
-    ## Calls the domain extension (`OP_EXT`) with `sub` and empty body.
-    pub fn ext_sub(&self, sub: u8) -> List[u8]:
-        self.call(&[OP_EXT, sub])
+    ## Opens a traced `"phase"` span on the calling thread (`RT_SPAN_BEGIN`).
+    pub fn span_begin(&self, name: string) -> void:
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_SPAN_BEGIN)
+        w.str(name)
+        self.send(&w.bytes)
+
+    ## Closes the most recently opened span on the calling thread (`RT_SPAN_END`).
+    pub fn span_end(&self) -> void:
+        self.send(&[OP_RUNTIME, RT_SPAN_END])
+
+    ## Records `hits` and `misses` for `EntryKind::ALL[kind]`.
+    pub fn cache_count(&self, kind: u8, hits: u32, misses: u32) -> void:
+        if hits == 0 && misses == 0:
+            return
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_CACHE_COUNT)
+        w.u8(kind)
+        w.u32(hits)
+        w.u32(misses)
+        self.send(&w.bytes)
+
+    ## Records a fatal stage abort on the host.
+    pub fn abort(&self, stage_name: string, msg: string) -> void:
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_ABORT)
+        w.str(stage_name)
+        w.str(msg)
+        self.send(&w.bytes)
 
     ## Gathers bytes from host blobs (`OP_BLOB_GATHER` with `GATHER_BYTES`).
     pub fn gather_bytes(&self, count: usize, pieces_bytes: List[u8]) -> List[u8]:
