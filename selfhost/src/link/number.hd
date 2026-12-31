@@ -840,9 +840,6 @@ fn named_data(l: &Linker, defined: &List[u32], objects: &List[Object]) -> List[D
 ## Those that `f` names, whose code is `o`.
 pub fn named_by(f: &Func, o: &Object) -> List[DataAddr]:
     let mut out = f.data_refs.clone()
-    if f.raw.is_some():
-        for i in &f.body:
-            static_of(i, &mut out)
     for r in &o.relocs:
         static_of(&r.ins, &mut out)
     out

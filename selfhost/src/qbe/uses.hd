@@ -14,8 +14,9 @@
 ##
 ## Cost: one pass over the code of the module, for each thread that compiles.
 use std.cmp.min
+use pkg.low.program.FUNCTION
 use pkg.low.stored.weighed
-use pkg.qbe.instruction.{DIRECT, next, starts}
+use pkg.qbe.instruction.{next, starts}
 use pkg.qbe.module.Module
 use pkg.qbe.wasm.Bytes
 
@@ -93,17 +94,19 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         site += 1
         r.at = module.bodies[k].from
         end := module.bodies[k].to
+        match module.bodies[k].names:
+            .Some(names) =>
+                own := direct(&mut uses, &mut edges[k], k, imported, r, names)
+                (uses[k].cost, uses[k].with) = (own + 1, own + 1)
+                uses[k].hot = if ran > 0.0: own + 1 else: 0
+                continue
+            .None => pass
         for _ in 0..r.index():
             _ := r.index()
             _ := r.u8()
         let sum: u32 = 1
         while r.at < end:
             i := next(r)
-            if i.number == DIRECT:
-                own := direct(&mut uses, &mut edges[k], k, imported, r, i.from)
-                sum += own
-                hot = if ran > 0.0: own + 1 else: 0
-                break
             own := cost(i.number, r.at - i.from)
             sum += own
             if ran > 0.0:
@@ -168,30 +171,26 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
             uses[to].with += of.with
     Uses { uses, started, sites: site }
 
-# Notes what the function `k`, whose stored form is at `from`, calls by the
-# names at `r`'s place, up to the function's end, and gives its cost.
+# Notes what the function `k` calls by its names, whose rows are at `rows._0`,
+# `rows._1` many, and gives its cost. Its code is at `r`'s place.
 fn direct(
     uses: &mut List[Use],
     edges: &mut List[u32],
     k: usize,
     imported: usize,
     r: &mut Bytes,
-    from: usize,
+    rows: (usize, usize),
 ) -> u32:
-    after := r.at
-    r.at = from
+    let (at, count) = rows
     _ := r.number()
     let (sum, calls) = weighed(&r.bytes, r.at)
-    r.at = after
-    let mut names: List[u32] = []
-    while true:
-        i := next(r)
-        match i.number:
-            0x0B => break
-            # The sum of the two names before it is one.
-            0x6A => _ := names.pop()
-            0x10 if usize(i.a) >= imported => names.push(u32(i.a) - u32(imported))
-            _ => names.push(NOBODY)
+    r.at = at
+    let mut names: List[u32] = List::with_capacity(count)
+    for _ in 0..count:
+        let (kind, function) = (u32(r.fixed(4)), usize(r.fixed(4)))
+        _ := r.fixed(4)
+        called := kind == FUNCTION && function >= imported
+        names.push(if called: u32(function - imported) else: NOBODY)
     let mut seen: List[u32] = List::filled(names.len(), 0)
     for name in calls:
         seen[usize(name)] += 1
@@ -230,30 +229,27 @@ impl Uses:
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.low.func.{COLD, Func}
-    use pkg.low.stored.{small, stored}
+    use pkg.low.stored.closed
     use pkg.qbe.module.{Code, Module}
     use pkg.qbe.wasm.bytes_of
+    use pkg.types.bytes_out.bytes_out
 
-    fn direct_body(f: &Func, callees: &List[usize]) -> List[u8]:
-        let mut out: List[u8] = [0]
-        let mut body: List[u8] = [0]
-        body.extend(stored(f))
-        out.push(0xFF)
-        small(&mut out, u64(body.len()))
-        out.extend(body)
-        for c in callees:
-            out.push(0x10)
-            small(&mut out, u64(*c))
-        out.push(0x0B)
-        out
+    fn direct_body(f: &Func, callees: &List[usize]) -> (List[u8], List[usize]):
+        (closed(f, 0), callees.clone())
 
-    fn module_of(bodies_bytes: &List[List[u8]]) -> (Module, List[u8]):
-        let mut bytes: List[u8] = []
+    fn module_of(entries: &List[(List[u8], List[usize])]) -> (Module, List[u8]):
+        let mut out = bytes_out(0)
         let mut bodies: List[Code] = []
-        for b in bodies_bytes:
-            from := bytes.len()
-            bytes.extend(b.clone())
-            bodies.push(Code { from, to: bytes.len(), place: 0 })
+        for (code, callees) in entries:
+            from := out.written()
+            out.bytes(code, 0, code.len())
+            to := out.written()
+            names_at := out.written()
+            for c in callees:
+                out.u32(FUNCTION)
+                out.u32(u32(*c))
+                out.u32(0)
+            bodies.push(Code { from, to, place: 0, names: .Some((names_at, callees.len())) })
         (
             Module {
                 types: [],
@@ -268,7 +264,7 @@ tests:
                 imported_functions: 0,
                 imported_globals: 0,
             },
-            bytes,
+            out.done(),
         )
 
     it("folds the call cost of a tiny callee without raising MOST"):

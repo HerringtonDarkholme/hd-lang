@@ -103,7 +103,9 @@ static const Mn mns[] = {
 	{"cvttss2siq", FSseR, 0xf3, 1, 0x2c, .w=1},
 	{"cvttsd2sil", FSseR, 0xf2, 1, 0x2c},
 	{"cvttsd2siq", FSseR, 0xf2, 1, 0x2c, .w=1},
-	{"cvtsi2ss", FCvt, 0xf3, 1, 0x2a}, {"cvtsi2sd", FCvt, 0xf2, 1, 0x2a},
+	{"cvtsi2ssl", FCvt, 0xf3, 1, 0x2a}, {"cvtsi2sdl", FCvt, 0xf2, 1, 0x2a},
+	{"cvtsi2ssq", FCvt, 0xf3, 1, 0x2a, .w=1},
+	{"cvtsi2sdq", FCvt, 0xf2, 1, 0x2a, .w=1},
 	{0}
 };
 
@@ -300,9 +302,18 @@ symopd(Opd *x, Con *c)
 		x->rel = x->k == XImm || x->base != -2 ? QBE_ABS32S : QBE_PC32;
 }
 
+/* the number of a register in an address */
+static int
+addrreg(Ref r)
+{
+	must(rtype(r) == RTmp && INRANGE(r.val, RAX, RSP));
+	return regno[r.val];
+}
+
 static void
 regopd(Opd *x, int r)
 {
+	must(INRANGE(r, RAX, XMM15));
 	if (r >= XMM0) {
 		x->k = XXmm;
 		x->r = r - XMM0;
@@ -322,16 +333,16 @@ memopd(Opd *x, Mem *m, E *e)
 		x->base = regno[e->fp];
 		x->v += amd64_slot(m->base, e);
 	} else if (!req(m->base, R))
-		x->base = regno[m->base.val];
+		x->base = addrreg(m->base);
 	else if (m->offset.type == CAddr)
 		x->base = -2;
 	if (!req(m->index, R)) {
-		assert(x->base != -2);
-		x->index = regno[m->index.val];
+		must(x->base != -2);
+		x->index = addrreg(m->index);
 		x->scale = m->scale;
 		/* %rsp is no index */
 		if (x->index == 4) {
-			assert(x->scale == 1);
+			must(x->scale == 1);
 			x->index = x->base;
 			x->base = 4;
 		}
@@ -361,19 +372,18 @@ fill(Opd *x, TOpd *o, Ins *i, E *e)
 		return;
 	case '(':
 		x->k = XMem;
-		x->base = regno[i->arg[0].val];
-		x->index = regno[i->arg[1].val];
+		x->base = addrreg(i->arg[0]);
+		x->index = addrreg(i->arg[1]);
 		x->scale = 1;
-		assert(x->index != 4);
+		must(x->index != 4);
 		return;
 	}
 	r = o->arg == '=' ? i->to : i->arg[o->arg - '0'];
 	switch (rtype(r)) {
 	case RTmp:
-		assert(isreg(r));
 		if (o->mem) {
 			x->k = XMem;
-			x->base = regno[r.val];
+			x->base = addrreg(r);
 		} else
 			regopd(x, r.val);
 		break;
@@ -393,7 +403,8 @@ fill(Opd *x, TOpd *o, Ins *i, E *e)
 			if (o->mem && c->sym.type != SThr)
 				x->base = -2;
 			symopd(x, c);
-		}
+		} else
+			must(c->type == CBits);
 		break;
 	default:
 		die("unreachable");
@@ -458,7 +469,7 @@ encode(Enc *c, uint reg, Opd *x)
 	} else
 		rex |= x->r >> 3;
 	if (c->vex) {
-		assert(!c->pfx && c->map);
+		must(!c->pfx && c->map);
 		*p++ = 0xc4;
 		*p++ = (~rex & 7) << 5 | c->map;
 		*p++ = c->w << 7 | (~(c->vex - 1) & 15) << 3;
@@ -607,11 +618,69 @@ mov(Enc *c, Opd *s, Opd *d, int sz)
 		c->byte = sz == 1 ? 3 : 0;
 		encode(c, s->r, d);
 	} else {
-		assert(d->k == XReg);
 		c->opc = 0x8a + (sz > 1);
 		c->byte = sz == 1 ? 3 : 0;
 		encode(c, d->r, s);
 	}
+}
+
+enum {
+	G = 1<<XReg, X = 1<<XXmm, I = 1<<XImm, M = 1<<XMem
+};
+
+/* What each operand of a form may be, by the number of them. One of them at
+ * most is in memory. */
+static const uchar kinds[][NTOpd+1][NTOpd] = {
+	[FAlu]   = {[2] = {G|I|M, G|M}},
+	[FTest]  = {[2] = {G|I|M, G|M}},
+	[FMov]   = {[2] = {G|I|M, G|M}},
+	[FMovd]  = {[2] = {G|X|I|M, G|X|M}},
+	[FExt]   = {[2] = {G|M, G}},
+	[FRm]    = {[2] = {G|M, G}},
+	[FImul]  = {[1] = {G|M}, [2] = {G|I|M, G}, [3] = {I, G|M, G}},
+	[FUn]    = {[1] = {G|M}},
+	[FShift] = {[2] = {G|I, G|M}},
+	[FXadd]  = {[2] = {G, G|M}},
+	[FXchg]  = {[2] = {G|M, G|M}},
+	[FPush]  = {[1] = {G}},
+	[FPop]   = {[1] = {G}},
+	[FSet]   = {[1] = {G|M}},
+	[FSse]   = {[2] = {X|M, X}, [3] = {I, X|M, X}},
+	[FSseSt] = {[2] = {X|M, X|M}},
+	[FSseR]  = {[2] = {X|M, G}},
+	[FCvt]   = {[2] = {G|M, X}},
+	[FCall]  = {[1] = {G|M}},
+	[FBswap] = {[1] = {G}},
+	[FVex]   = {[3] = {G|M, G, G}},
+	[FVexUn] = {[2] = {G|M, G}},
+};
+
+/* is there an instruction of the form with these operands? */
+static int
+known(const Mn *m, int nopd, Opd *x)
+{
+	int n, mem;
+
+	if (m->form == FLit)
+		return nopd == 0;
+	mem = 0;
+	for (n=0; n<nopd; n++) {
+		if (!(kinds[m->form][nopd][n] & 1<<x[n].k))
+			return 0;
+		mem += x[n].k == XMem;
+	}
+	switch (m->form) {
+	case FRm:
+		/* lea */
+		if (m->opc == 0x8d && x[0].k != XMem)
+			return 0;
+		break;
+	case FMovd:
+		if (x[0].k == XImm && x[1].k == XXmm)
+			return 0;
+		break;
+	}
+	return nopd > 0 && mem < 2;
 }
 
 static void
@@ -626,6 +695,8 @@ encins(TIns *t, Ins *i, E *e)
 	m = t->mn;
 	for (n=0; n<t->nopd; n++)
 		fill(&x[n], &t->opd[n], i, e);
+	if (!known(m, t->nopd, x))
+		die("no machine code: %s of %s", m->name, optab[i->op].name);
 	s = &x[0];
 	d = &x[t->nopd > 0 ? t->nopd - 1 : 0];
 	c = (Enc){.pfx = m->pfx, .map = m->map, .opc = m->opc, .w = m->w};
@@ -746,7 +817,7 @@ encins(TIns *t, Ins *i, E *e)
 			c.nimm = 1;
 			c.imm = s->v;
 		} else {
-			assert(s->k == XReg && s->r == 1);
+			must(s->k == XReg && s->r == 1);
 			c.opc = 0xd3;
 		}
 		encode(&c, m->opc, d);
@@ -814,6 +885,7 @@ encins(TIns *t, Ins *i, E *e)
 		encode(&c, m->opc, s);
 		break;
 	case FBswap:
+		c.w = sz == 8;
 		p = codeneed(3);
 		if (c.w || d->r > 7)
 			*p++ = 0x40 | c.w << 3 | d->r >> 3;

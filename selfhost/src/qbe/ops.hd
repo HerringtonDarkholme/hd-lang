@@ -2,7 +2,7 @@
 ## `vendor/qbe`; QBE refuses the words of another set of operations.
 
 ## What the operations below are: a hash of their names and numbers.
-pub let OPERATIONS: u32 = 1625961334
+pub let OPERATIONS: u32 = 758883971
 ## Of no operation.
 pub let NONE: u32 = 0
 pub let ADD: u32 = 1
@@ -342,3 +342,5 @@ pub let VAARG: u32 = 334
 pub let VASTART: u32 = 335
 pub let COPY: u32 = 336
 pub let DBGLOC: u32 = 337
+pub let FRAME: u32 = 338
+pub let SLOT: u32 = 339

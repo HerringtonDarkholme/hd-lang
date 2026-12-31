@@ -29,9 +29,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.wasm_opt.alone
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
-use pkg.wasm_opt.bounds
 use pkg.wasm_opt.buried
-use pkg.wasm_opt.byte_search
 use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.constant
 use pkg.wasm_opt.constant.VTable
@@ -992,9 +990,6 @@ fn rules(f: &mut Func, shared: &Shared, vtables: &List[VTable], check: &mut Chec
     if constant.run(f, vtables, shared.double):
         clean(f, env)
     check.after(&"constants of vtables", f, env)
-    if byte_search.run(f):
-        clean(f, env)
-    check.after(&"byte searches", f, env)
     if frame_sroa.run(f, env):
         _ := buried.run(f, env)
         clean(f, env)
@@ -1004,10 +999,6 @@ fn rules(f: &mut Func, shared: &Shared, vtables: &List[VTable], check: &mut Chec
     check.after(&"shrink wrapping", f, env)
     coalesce.run(f)
     check.after(&"shared locals", f, env)
-    if bounds.run(f):
-        locals.run(f, env)
-        coalesce.run(f)
-    check.after(&"loop versions", f, env)
     # Twice: the local rules after the first turn a leaf's sets whose last
     # read went into drops, which the second takes back.
     for _ in 0..2:

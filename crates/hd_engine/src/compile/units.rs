@@ -124,6 +124,7 @@ impl Object {
         let sections = [&self.text, &self.cold, &self.rodata];
         let mut out: Vec<u32> = sections.iter().map(|bytes| count(bytes.len())).collect();
         let locs = [&self.locs, &self.cold_locs];
+        out.push(self.align);
         out.extend([self.symbols.len(), self.relocations.len()].map(count));
         out.extend(locs.map(|locs| count(locs.len())));
         for symbol in &self.symbols {
@@ -155,8 +156,16 @@ impl Object {
             let numbers = words(from.split_off(..(count as usize).checked_mul(4 * N)?)?);
             Some(numbers.as_chunks().0.iter().map(of).collect())
         }
-        let [text, cold, rodata, symbols, relocations, locs, cold_locs] =
-            *all(&mut from, 1, |head: &[u32; 7]| *head)?.first()?;
+        let [
+            text,
+            cold,
+            rodata,
+            align,
+            symbols,
+            relocations,
+            locs,
+            cold_locs,
+        ] = *all(&mut from, 1, |head: &[u32; 8]| *head)?.first()?;
         let symbols = all(&mut from, symbols, |&[id, kind, offset, frame]| Symbol {
             id,
             global: kind & 1 != 0,
@@ -178,6 +187,7 @@ impl Object {
         let mut section = |size: u32| Some(from.split_off(..size as usize)?.to_vec());
         Some(Object {
             text: section(text)?,
+            align,
             cold: section(cold)?,
             rodata: section(rodata)?,
             symbols,

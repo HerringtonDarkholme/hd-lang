@@ -1,0 +1,255 @@
+## Tests of `pkg.opt.prove.vectorize`, and of what `pkg.opt.prove.lanes` reads.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Cx
+use pkg.opt.prove.run.counted
+use pkg.tir.body.{Body, Callee, L_PARAM, Place, READ_COPY, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{
+    BREAK,
+    CALL,
+    IF,
+    LOOP,
+    P_ADD,
+    P_DIV,
+    P_EQ,
+    P_GE,
+    P_LT,
+    P_NE,
+    READ,
+    STORE,
+    VECTOR,
+    V_ANY,
+    V_FIRST_SET,
+    V_REDUCE_SUM,
+}
+use pkg.tir.topo.view
+use pkg.tir.verify.verify_structure
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, F32, U32, U8, VOID}
+
+let LIST: u32 = 9001
+let POINTER: u32 = 9003
+let SOME_INDEX: u32 = 9004
+let LANES: u32 = 9100
+let US: u32 = 8
+
+# A list of a room, a capacity and a length, and its functions.
+struct Lists:
+    checked: bool = false
+    vectors: bool = true
+
+impl Cx for Lists:
+    fn usize_bits(&self) -> u32:
+        64
+
+    fn tracked(&self, t: u32) -> bool:
+        t == LIST
+
+    fn field(&self, t: u32, k: u32) -> u32?:
+        if t == LIST: .Some(US) else: .None
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        v := view(b, w)
+        v.to - v.from == 1 && v.local().is_some() && b.extra[v.from] == room()
+
+    fn checked_arithmetic(&self, b: &Body) -> bool:
+        self.checked
+
+    fn vector_ty(&self, lane: u8, n: u32, mask: bool) -> u32:
+        if self.vectors: LANES + u32(lane) + n * 64 + (if mask: 32u32 else: 0u32) else: NONE
+
+    fn some_index_ty(&self) -> u32:
+        SOME_INDEX
+
+    fn intrinsic(&self, callee: &Callee) -> string:
+        match callee:
+            .Item(3, _) => "ptr_offset"
+            _ => ""
+
+# The projection word of field 0.
+fn room() -> u32:
+    let mut b = builder(0, 0)
+    l := b.local(LIST, 0, 0, 0)
+    w := b.place(&Place { root: .Local(l), proj: [.Field(0)] })
+    v := view(&b.body, w)
+    b.body.extra[v.from]
+
+# What the loop does with element `x = xs[i]`.
+@derive(Eq, Clone, Debug)
+enum Does:
+    # `sum += x`.
+    Adds
+    # `if x == y: sum += 1`.
+    Counts
+    # `if x == y: break`.
+    Finds
+    # `if x != y: break`, which a run of equal elements seldom does.
+    Runs
+    # `out[i] = x`, in another list, and in the same one.
+    Copies
+    # `xs[i] = xs[i + 1]`.
+    Closes
+    # `xs[i + 1] = x`, which the next trip reads.
+    Spreads
+    # `if x == y: out[i] = x`.
+    Picks
+    # `sum += x` of floats, whose order counts.
+    Floats
+    # `sum = sum / x`.
+    Divides
+    # `sum = x`, the last one.
+    Keeps
+    # A call that may do anything.
+    Calls
+    # `i += 2`.
+    Strides
+
+# `for i in from..n: ..`, `loops` times, over lists that are locals.
+fn elements(loops: usize, does: Does) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    n := b.local(US, 0, L_PARAM, 0)
+    from := b.local(US, 0, L_PARAM, 0)
+    ty := if does == .Floats: u32(F32) else: u32(U32)
+    y := b.local(ty, 0, L_PARAM, 0)
+    xs := b.local(LIST, 0, L_PARAM, 0)
+    out := b.local(LIST, 0, L_PARAM, 0)
+    sum := b.local(ty, 0, L_PARAM, 0)
+    one := b.const_value(US, 1)
+    two := b.const_value(US, 2)
+    for _ in 0..loops:
+        i := b.local(US, 0, 0, 0)
+        given := b.get(from, READ_COPY, US, 0)
+        b.set(i, given, 0)
+        label := b.open_loop()
+        block := b.open_block()
+        at := b.get(i, READ_COPY, US, 0)
+        end := b.get(n, READ_COPY, US, 0)
+        past := b.prim(P_GE, &[at, end], u32(BOOL), 0)
+        leave(&mut b, past, label)
+        next := b.prim(P_ADD, &[at, one], US, 0)
+        # A local of one trip.
+        item := b.local(ty, 0, 0, 0)
+        read := element(&mut b, xs, if does == .Closes: next else: at, ty)
+        b.set(item, read, 0)
+        x := b.get(item, READ_COPY, ty, 0)
+        needle := b.get(y, READ_COPY, ty, 0)
+        so_far := b.get(sum, READ_COPY, ty, 0)
+        if does == .Adds || does == .Floats || does == .Strides:
+            more := b.prim(P_ADD, &[so_far, x], ty, 0)
+            b.set(sum, more, 0)
+        match does:
+            .Counts =>
+                same := b.prim(P_EQ, &[x, needle], u32(BOOL), 0)
+                arm := b.open_block()
+                more := b.prim(P_ADD, &[so_far, b.const_value(ty, 1)], ty, 0)
+                b.set(sum, more, 0)
+                branch(&mut b, same, arm)
+            .Finds =>
+                same := b.prim(P_EQ, &[x, needle], u32(BOOL), 0)
+                leave(&mut b, same, label)
+            .Runs =>
+                other := b.prim(P_NE, &[x, needle], u32(BOOL), 0)
+                leave(&mut b, other, label)
+            .Copies => store(&mut b, out, at, x)
+            .Closes => store(&mut b, xs, at, x)
+            .Spreads => store(&mut b, xs, next, x)
+            .Picks =>
+                same := b.prim(P_EQ, &[x, needle], u32(BOOL), 0)
+                arm := b.open_block()
+                store(&mut b, out, at, x)
+                branch(&mut b, same, arm)
+            .Divides =>
+                less := b.prim(P_DIV, &[so_far, x], ty, 0)
+                b.set(sum, less, 0)
+            .Keeps => b.set(sum, x, 0)
+            .Calls => _ := b.call(&.Item(9, 16), &[], &.None, VOID, 0)
+            _ => pass
+        step := if does == .Strides: b.prim(P_ADD, &[at, two], US, 0) else: next
+        b.set(i, step, 0)
+        closed := b.close_block(block, NONE, VOID, 0)
+        _ := b.close_loop(label, closed, VOID, 0)
+        # What the loop leaves behind is read.
+        last := b.get(i, READ_COPY, US, 0)
+        _ := b.call(&.Item(9, 16), &[last], &.None, VOID, 0)
+    last := b.get(sum, READ_COPY, ty, 0)
+    _ := b.call(&.Item(9, 16), &[last], &.None, VOID, 0)
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[]).unwrap()
+
+fn branch(b: &mut TirBuilder, cond: u32, arm: usize) -> void:
+    then := b.close_block(arm, NONE, VOID, 0)
+    arms := b.record(&[then, NONE])
+    _ := b.emit(IF, cond, arms, VOID, 0)
+
+fn leave(b: &mut TirBuilder, cond: u32, label: u32) -> void:
+    arm := b.open_block()
+    _ := b.emit(BREAK, label, NONE, VOID, 0)
+    branch(b, cond, arm)
+
+fn slot(b: &mut TirBuilder, list: u32, at: u32) -> u32:
+    place := b.place(&Place { root: .Local(list), proj: [.Field(0)] })
+    base := b.emit(READ, place, READ_COPY, POINTER, 0)
+    pointer := b.call(&.Item(3, 16), &[base, at], &.None, POINTER, 0)
+    b.place(&Place { root: .Ptr(pointer), proj: [] })
+
+fn element(b: &mut TirBuilder, list: u32, at: u32, ty: u32) -> u32:
+    b.emit(READ, slot(b, list, at), READ_COPY, ty, 0)
+
+fn store(b: &mut TirBuilder, list: u32, at: u32, x: u32) -> void:
+    _ := b.emit(STORE, slot(b, list, at), x, VOID, 0)
+
+fn loops_of(b: &Body) -> usize:
+    [for t in &b.tags if *t == LOOP => 0].len()
+
+fn has(b: &Body, op: u32) -> bool:
+    for i in 0..b.len():
+        if b.tags[i] == VECTOR && b.a[i] == op:
+            return true
+    false
+
+fn proved(b: &mut Body, cx: Lists) -> usize:
+    work := box(0usize)
+    assert_equal(counted(b, box(cx), true, work), .Ok(()))
+    assert_equal([for e in verify_structure(b) => e.what], [])
+    *work
+
+tests:
+    it("puts a vector loop in front of one whose trips do not meet"):
+        for does in [Does.Adds, .Counts, .Finds, .Copies, .Closes]:
+            let mut b = elements(1, does.clone())
+            _ := proved(&mut b, Lists {})
+            assert_equal(loops_of(&b), 2, reason="${debug(&does)}")
+            assert_equal(has(&b, V_ANY), does == .Finds)
+            assert_equal(has(&b, V_FIRST_SET), does == .Finds)
+            assert_equal(has(&b, V_REDUCE_SUM), does == .Adds || does == .Counts)
+
+    it("a loop whose trips meet, may panic, or end soon keeps them alone"):
+        for does in [Does.Runs, .Spreads, .Picks, .Floats, .Divides, .Keeps, .Calls, .Strides]:
+            let mut b = elements(1, does.clone())
+            before := b.len()
+            _ := proved(&mut b, Lists {})
+            assert_equal(loops_of(&b), 1, reason="${debug(&does)}")
+            assert_equal(b.len(), before, reason="${debug(&does)}")
+
+    it("a sum that a build checks keeps its loop, and so does a program without vectors"):
+        for (does, cx, loops) in [
+            (Does.Adds, Lists { checked: true }, 1usize),
+            (Does.Finds, Lists { checked: true }, 2),
+            (Does.Finds, Lists { vectors: false }, 1),
+        ]:
+            let mut b = elements(1, does.clone())
+            _ := proved(&mut b, cx)
+            assert_equal(loops_of(&b), loops, reason="${debug(&does)}")
+
+    it("reads each loop in linear work, whether it gains or not"):
+        for does in [Does.Copies, .Finds, .Spreads]:
+            let previous: usize = 0
+            for k in [8usize, 16]:
+                let mut b = elements(k, does.clone())
+                before := b.len()
+                work := proved(&mut b, Lists {})
+                assert_equal(loops_of(&b), if does == .Spreads: k else: 2 * k)
+                assert(b.len() <= before + 70 * k, reason="${b.len()} $before")
+                assert(previous == 0 || work <= 2 * previous, reason="$work $previous")
+                previous = work

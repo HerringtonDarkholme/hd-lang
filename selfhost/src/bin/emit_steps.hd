@@ -9,13 +9,18 @@ use std.cli.{Args, args}
 use std.console.eprintln
 use std.process.ExitCode
 use pkg.emit.probe.run
+use pkg.link.probe.jobs
 
 pub fn main() -> ExitCode $ Args + Console:
     given := args()
     if given.len() != 3:
         eprintln("usage: emit-steps SHAPE N LEVEL")
         return ExitCode(2)
-    match run(given[0], given[1].parse::[usize]().unwrap_or(1), given[2] != "none"):
+    let (n, on) = (given[1].parse::[usize]().unwrap_or(1), given[2] != "none")
+    if given[0] == "jobs":
+        println("${jobs(n, on)}")
+        return ExitCode(0)
+    match run(given[0], n, on):
         .Ok(made) =>
             println("$made")
             ExitCode(0)

@@ -338,6 +338,7 @@ impl['a] Writer['a]:
             .Copy => READS_MEMORY << WRITES | READS_MEMORY
             .Move => READS_MEMORY << WRITES | READS_MEMORY
             .Fill => READS_MEMORY << WRITES
+            .Data => READS_MEMORY << WRITES
             .SetNamed => READS_GLOBALS << WRITES
             .Set => READS_VARS << WRITES
             .Poll => 0
@@ -891,6 +892,10 @@ impl['a] Writer['a]:
                 self.copy(f.args[from], f.args[from + 1])
             .Move => self.copy(f.args[from], f.args[from + 1])
             .Fill => self.ins(with(op.MEMORY_FILL, u64(self.memory(f.args[from]))))
+            .Data =>
+                self.constant(I32, 0, true)
+                self.constant(I32, imm & 0xFFFF_FFFF, true)
+                self.ins(Wasm { code: op.MEMORY_INIT, a: imm >> 32, b: u64(HEAP), simd: 0 })
             .Pages =>
                 self.ins(with(op.MEMORY_SIZE, imm))
                 if !self.wide || imm == u64(EXCHANGE):
@@ -1315,6 +1320,20 @@ tests:
             assert_equal(
                 code_of(b),
                 "get 0; I32Load8U 3 0 1; set 1; $to; get 0; i32 8; I32Add; i32 40; MemoryCopy 1 0; get 1",
+            )
+
+    it("static data goes to the heap from its start, after what is read there before"):
+        for memory64 in [false, true]:
+            let mut b = new_rt("f", &[WORD], &[WORD], For { memory64, retains: key(0) })
+            v := b.load(.I32, b.param(0), 4)
+            there := b.address(b.size(16))
+            _ := b.f.add(.Data, .None, &[there], imm=3 << 32 | 40)
+            b.give(&[v])
+            to := if memory64: "i64 16" else: "i32 16"
+            first := if memory64: "get 0; I64ExtendI32U" else: "get 0"
+            assert_equal(
+                code_of(b),
+                "$first; I32Load 4 2 0; set 1; $to; i32 0; i32 40; MemoryInit 3 0; get 1",
             )
 
     it("a variable is read before it changes"):

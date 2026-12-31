@@ -47,12 +47,16 @@ use pkg.tir.tag.{
     SCOPE,
     SWITCH_INT,
     SWITCH_TAG,
+    TAG_NAMES,
     TO_ARM,
     UNREACHABLE,
     WITH,
 }
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, VOID}
+
+# [`runs_blocks`] by tag, found once: passes ask it of every instruction.
+let RUNS_BLOCKS: List[bool] = [for tag in 0..TAG_NAMES.len() => is_control(u8(tag))]
 
 ## What a place starts at (`Root`).
 @derive(Eq)
@@ -164,6 +168,9 @@ pub fn halts(b: &Body, x: u32) -> bool:
 
 ## Whether `tag` runs blocks as control flow.
 pub fn runs_blocks(tag: u8) -> bool:
+    RUNS_BLOCKS[usize(tag)]
+
+fn is_control(tag: u8) -> bool:
     (
         tag == IF
         || tag == AND
@@ -220,6 +227,8 @@ pub struct Topology:
     pub loop_of: List[u32] = []
     ## Nodes the last inheritance visited: the counted tests' work.
     pub work: usize = 0
+    pub has_labels: bool = false
+    pub has_loops: bool = false
 
 pub fn topology(b: &Body) -> Topology:
     let mut t = Topology {}
@@ -246,15 +255,17 @@ impl Topology:
         refill(&mut self.blk, n, NONE)
         refill(&mut self.pos, n, 0)
         refill(&mut self.owner, n, NONE)
-        refill(&mut self.sub, n, NONE)
         refill(&mut self.is_root, n, false)
-        refill(&mut self.label_of, n, NONE)
-        refill(&mut self.loop_of, n, NONE)
-        refill(&mut self.first, n, 0)
+        if self.has_labels || !b.label_inst.is_empty() || self.label_of.len() != n:
+            refill(&mut self.label_of, n, NONE)
+        self.has_labels = !b.label_inst.is_empty()
+        if self.first.len() != n:
+            self.first = List::filled(n, 0)
         self.shared.clear()
         # Each runner of a block after its first, with that block.
         let mut again: List[(u32, u32)] = []
         let mut blocks: List[u32] = []
+        let has_loop = false
         for i in 0..n:
             let f = word(i)
             tag := b.tags[i]
@@ -267,10 +278,14 @@ impl Topology:
                         self.pos[m] = word(p)
                         if m < i:
                             f = min(f, self.first[m])
+                self.first[i] = f
+                continue
             # Few instructions run a block, and a block runs none itself.
             if !may_run(tag):
                 self.first[i] = f
                 continue
+            if tag == LOOP:
+                has_loop = true
             blocks.clear()
             for_blocks(b, i, &mut blocks)
             for x in &blocks:
@@ -292,17 +307,30 @@ impl Topology:
         for (sub, blk, _) in &b.exit_tree:
             if usize(blk) < n && usize(sub) < b.sub_root.len():
                 self.owner[usize(blk)] = b.sub_root[usize(sub)]
-        for s in 0..b.sub_root.len():
-            r := usize(b.sub_root[s])
-            if r < n:
-                self.is_root[r] = true
-                self.sub[r] = word(s)
+        if self.has_loops || has_loop || self.loop_of.len() != n:
+            refill(&mut self.loop_of, n, NONE)
+        self.has_loops = has_loop
         for l in 0..b.label_inst.len():
             x := usize(b.label_inst[l])
             if x < n:
                 self.label_of[x] = word(l)
+        for s in 0..b.sub_root.len():
+            r := usize(b.sub_root[s])
+            if r < n:
+                self.is_root[r] = true
         if !again.is_empty():
             self.meet(b, again)
+        # One sub-body and no loop: every instruction (unreachable ones included)
+        # gets sub-body 0, matching `inherit` below; keep both in sync.
+        if b.sub_root.len() <= 1 && !has_loop:
+            refill(&mut self.sub, n, 0)
+            self.work = n
+            return
+        refill(&mut self.sub, n, NONE)
+        for s in 0..b.sub_root.len():
+            r := usize(b.sub_root[s])
+            if r < n:
+                self.sub[r] = word(s)
         self.inherit(b)
 
     # Gives each block several instructions run the innermost instruction

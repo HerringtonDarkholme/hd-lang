@@ -44,6 +44,7 @@ static THREAD Insert *ilog; /* global insertion log */
 static THREAD uint nlog;    /* number of entries in the log */
 static THREAD uint *phis;   /* 1 + the last phi in the log, by block */
 static THREAD int *heaps;   /* a temporary for each word that addresses the heap */
+static THREAD int merges;   /* may a load's content be put together? */
 static THREAD uint steps;   /* left to find the content of a load */
 
 /* A load looks at no more than that many instructions and blocks before
@@ -369,7 +370,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 				if (req(r, R))
 					goto Load;
 			}
-			if (iscaddr(r) &&
+			if ((iscaddr(r) || (!merges && rtype(r) == RCon)) &&
 			    (off != 0 ||
 			     (msk1 & msk) != msk1 || off + sz < sl.sz ||
 			     (msk & ~msk1) != 0 ||
@@ -391,6 +392,8 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 			|| (op == Oshr ? sz - off : sz + off) < sl.sz)
 				mask(cls, &r, msk1 & msk, il);
 			if ((msk & ~msk1) != 0) {
+				if (!merges)
+					goto Load;
 				r1 = def(sl, msk & ~msk1, b, i, il);
 				if (req(r1, R))
 					goto Load;
@@ -445,6 +448,8 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 		return r1;
 	}
 
+	if (!merges)
+		goto Load;
 	r = newtmp("ld", sl.cls, curf);
 	p = alloc(sizeof *p);
 	vgrow(&ilog, ++nlog);
@@ -499,9 +504,12 @@ icmp(const void *pa, const void *pb)
 	return (a->num > b->num) - (a->num < b->num);
 }
 
-/* require rpo ssa alias */
+/* Without m a load takes the content of one other access or none.  To put it
+ * together of two, or in a phi of those on several ways, costs more than the
+ * load where nothing comes after to simplify it.
+ * require rpo ssa alias */
 int
-loadopt(Fn *fn)
+loadopt(Fn *fn, int m)
 {
 	Ins *i, *ib;
 	Blk *b;
@@ -510,9 +518,11 @@ loadopt(Fn *fn)
 	uint n, ni, ext, nt;
 	Insert *ist;
 	Slice sl;
+	Ref r;
 	Loc l;
 
 	curf = fn;
+	merges = m;
 	ilog = vnew(0, sizeof ilog[0], PHeap);
 	nlog = 0;
 	phis = alloc(fn->nblk * sizeof phis[0]);
@@ -580,6 +590,14 @@ loadopt(Fn *fn)
 					}
 					i->arg[0] = i->arg[1];
 					i->arg[1] = R;
+					/* isel knows no extension of a
+					 * constant, and gvn, which folds
+					 * them, may be over */
+					r = foldref(fn, i);
+					if (!req(r, R)) {
+						i->op = Ocopy;
+						i->arg[0] = r;
+					}
 				}
 			}
 			vgrow(&ib, ++nt);

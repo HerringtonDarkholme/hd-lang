@@ -25,7 +25,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 38
+pub let VERSION: u32 = 40
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -100,21 +100,23 @@ pub struct CountOrigin:
     pub reason: Reason
     pub inlined: bool
 
-## The byte that a function in the low-level IR has where Wasm's code has its
-## first instruction, which is none of Wasm's (`pkg.qbe.instruction`).
-pub let LOW: u8 = 0xFF
-
-## The code of a function that a link only patches, in Wasm's form: an object
-## file's code, whose relocations are the instructions of [`Func.body`]
-## (`pkg.wasm_opt.object`).
+## The code of a function that a link only patches: an object file's code, whose
+## relocations are the instructions of [`Func.body`] (`pkg.wasm_opt.object`).
 @derive(Eq)
-pub struct Packed:
-    ## Its entry in the code section from its locals on, without the
-    ## instructions of the body and the `end` that closes it.
-    pub bytes: List[u8]
-    ## How many of the bytes say its locals, and how many locals they say.
-    pub head: u32
-    pub locals: u32
+pub enum Packed:
+    ## Its entry in Wasm's code section from its locals on, without the
+    ## instructions of the body and the `end` that closes it; how many of the bytes
+    ## say its locals, and how many locals they say.
+    Wasm(bytes: List[u8], head: u32, locals: u32)
+    ## Its form in the low-level IR (`pkg.low.stored`), whose names are the body's
+    ## instructions.
+    Low(bytes: List[u8])
+
+impl Packed:
+    pub fn bytes(&self) -> &List[u8]:
+        match self:
+            .Wasm(bytes, _, _) => bytes
+            .Low(bytes) => bytes
 
 ## One function's code and what it records for the link and the tools.
 @derive(Eq)
@@ -145,7 +147,6 @@ pub struct Func:
     ## Why the emitter counts now: the last reason it set.
     pub reason: Reason? = .None
     pub names_counts: bool = false
-    pub raw: List[u8]? = .None
     pub at: u32? = .None
     ## The inlined frames an anchor `INLINED | k` names: entry `k` is the place
     ## of its callee's path in `frame_paths`, its instruction and its call's
@@ -164,12 +165,27 @@ pub struct Func:
     pub small: bool = false
     ## Its code, when `body` holds only the instructions that name what the link
     ## numbers, and the constant and the sum right after a table slot.
-    ## `origins[k]` is then the byte of the code before which `body[k]` comes,
+    ## In Wasm's code, `origins[k]` is then the byte before which `body[k]` comes,
     ## so that a rewrite of the body carries it along.
     pub packed: Packed? = .None
     ## What `origins` would say of each instruction of a function in the low-level
     ## IR, when a tool asks.
     pub low_origins: List[u32?] = []
+
+## One value of a constant: bits, a static address, or the address of a
+## literal that the link places only if some function still pushes it.
+@derive(Clone)
+pub enum Piece:
+    Bits(bits: u64)
+    Addr(at: DataAddr)
+    Pending(at: DataAddr)
+
+## What code reads of a binding that no code writes: each of its values, or where
+## they are in static data.
+@derive(Clone)
+pub enum Kept:
+    Parts(parts: *List[Piece])
+    At(at: DataAddr)
 
 ## A block of the unit's static data.
 @derive(Eq, Hash)
@@ -362,8 +378,8 @@ impl Func:
     ## changes what it names, and has no code to add to it.
     pub fn is_low(&self) -> bool:
         match &self.packed:
-            .Some(code) => code.bytes.get(usize(code.head)) == .Some(LOW)
-            .None => false
+            .Some(.Low(_)) => true
+            _ => false
 
     ## Keeps where each instruction is from, for tools to show the code before a
     ## pass ran.
@@ -503,7 +519,7 @@ impl Func:
         )
         self.list_tools(out)
         match &self.packed:
-            .Some(packed) => out.push("  packed ${packed.bytes.len()} bytes\n")
+            .Some(packed) => out.push("  packed ${packed.bytes().len()} bytes\n")
             .None => pass
         let mut depth: usize = 1
         for k in 0..self.body.len():
@@ -618,7 +634,9 @@ pub fn next_unit(i: &mut In, thin: bool) -> Unit?:
         f := if k < unit.defines.len(): &mut unit.defines[k]._1 else: &mut unit.main
         match &mut f.packed:
             .Some(packed) =>
-                packed.bytes = i.r.blob()
+                match packed:
+                    .Wasm(bytes, _, _) => *bytes = i.r.blob()
+                    .Low(bytes) => *bytes = i.r.blob()
                 unit.codes.push((0, 0))
                 continue
             .None => pass
@@ -631,20 +649,28 @@ pub fn next_unit(i: &mut In, thin: bool) -> Unit?:
         f.take_code(next_code(i)?)
     .Some(unit)
 
+# What a stored function's code is that is packed: Wasm's, or the low-level IR's.
+let WASM: u8 = 1
+let LOW: u8 = 2
+
 # A function without its code; `thin` says whether to read what is beside it.
 fn next_thin(i: &mut In, thin: bool) -> Func?:
     let mut f: Func = next_rest(i)?
-    if i.r.u8() != 0:
-        f.packed = .Some(Packed { bytes: [], head: read(i)?, locals: read(i)? })
-        f.locals = read(i)?
+    form := i.r.u8()
+    if form != 0:
         f.coalesced = true
-        let mut places: List[u32?] = []
-        let at: u32 = 0
-        for _ in 0..i.r.count():
-            at += u32(i.r.small() & 0xFFFF_FFFF)
-            places.push(.Some(at))
-        f.origins = .Some(places)
-        f.low_origins = read(i)?
+        if form == LOW:
+            f.packed = .Some(.Low([]))
+            f.low_origins = read(i)?
+        else:
+            f.packed = .Some(.Wasm([], read(i)?, read(i)?))
+            f.locals = read(i)?
+            let mut places: List[u32?] = []
+            let at: u32 = 0
+            for _ in 0..i.r.count():
+                at += u32(i.r.small() & 0xFFFF_FFFF)
+                places.push(.Some(at))
+            f.origins = .Some(places)
         f.origin_root = read(i)?
         f.count_origin_base = read(i)?
         f.count_origins = read(i)?
@@ -794,7 +820,7 @@ impl Func:
     fn put_code_blob(&self, o: &mut Out) -> void:
         match &self.packed:
             .Some(packed) =>
-                o.w.blob(&packed.bytes)
+                o.w.blob(packed.bytes())
                 return
             .None => pass
         at := o.w.bytes.len()
@@ -853,7 +879,6 @@ impl Func:
         self.reason.put(o)
         self.names_counts.put(o)
         self.small.put(o)
-        self.raw.put(o)
         self.at.put(o)
         self.inlined.put(o)
         self.frame_paths.put(o)
@@ -864,24 +889,27 @@ impl Func:
         o.w.close(at)
 
     # Whether it is packed, and then where each instruction of its body comes in
-    # its bytes.
+    # its bytes, or what a tool asks of one in the low-level IR.
     fn put_places(&self, o: &mut Out) -> void:
         let .Some(packed) = &self.packed else:
             o.w.u8(0)
             return
-        o.w.u8(1)
-        packed.head.put(o)
-        packed.locals.put(o)
-        self.locals.put(o)
-        places := self.origins.as_ref().unwrap_or(&[])
-        o.w.len(places.len())
-        let last: u32 = 0
-        for at in places:
-            at := at.unwrap_or(last)
-            o.w.small(u64(at - last))
-            last = at
-        # Its code has no place for what a tool asks of it.
-        self.low_origins.put(o)
+        match packed:
+            .Low(_) =>
+                o.w.u8(LOW)
+                self.low_origins.put(o)
+            .Wasm(_, head, locals) =>
+                o.w.u8(WASM)
+                head.put(o)
+                locals.put(o)
+                self.locals.put(o)
+                places := self.origins.as_ref().unwrap_or(&[])
+                o.w.len(places.len())
+                let last: u32 = 0
+                for at in places:
+                    at := at.unwrap_or(last)
+                    o.w.small(u64(at - last))
+                    last = at
         self.origin_root.put(o)
         self.count_origin_base.put(o)
         self.count_origins.put(o)
@@ -930,7 +958,6 @@ fn next_rest(i: &mut In) -> Func?:
             reason: read(i)?,
             names_counts: read(i)?,
             small: read(i)?,
-            raw: read(i)?,
             at: read(i)?,
             inlined: read(i)?,
             frame_paths: read(i)?,

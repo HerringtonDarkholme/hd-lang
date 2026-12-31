@@ -66,13 +66,14 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, NEVER, VOID}
+use pkg.types.pool.{BOOL, NEVER, STRING, VOID}
 
 ## The value of a default's body, which must hold only constants and
 ## transparent coercions, besides its parameters' exit releases, moot once
 ## no call passes them. Returning a constant after a call or a write is
 ## deliberately not enough.
 pub fn constant(b: &Body, usize_bits: u32) -> Value?:
+    let any_never = false
     for i in 0..b.len():
         tag := b.tags[i]
         let plain = tag == BLOCK || tag == RELEASE
@@ -82,8 +83,31 @@ pub fn constant(b: &Body, usize_bits: u32) -> Value?:
             plain = transparent(b, i)
         if !plain:
             return .None
+        if b.ty[i] == NEVER:
+            any_never = true
     root := b.sub_root.get(0)?
-    values(b, &Facts { usize_bits }).word(b, root)
+    if any_never:
+        return values(b, &Facts { usize_bits }).word(b, root)
+    let w = root
+    for _ in 0..=b.len():
+        if w == NONE:
+            return .None
+        if is_const(w):
+            let (t, bits) = b.consts.get(usize(w & ~CONST_BIT))?
+            return if t == u32(STRING): .None else: .Some(.Scalar(bits))
+        i := usize(w)
+        if i >= b.len():
+            return .None
+        tag := b.tags[i]
+        if tag == BLOCK:
+            w = b.b[i]
+        else if tag == COERCE:
+            w = b.a[i]
+        else if tag == NEW_VARIANT:
+            return .Some(.Variant(b.a[i]))
+        else:
+            return .None
+    .None
 
 ## The value of `b`'s root when its local `param` holds `value`, with exact
 ## integer arithmetic folded as well, for a closure the program is built

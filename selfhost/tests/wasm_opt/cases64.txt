@@ -19,26 +19,6 @@ counted-1 I II I i64 0; set 1; Block; Loop; Block; get 1; i64 5; I64GeU; BrIf 2;
 counted-2 I II I i64 0; set 1; Block; Loop; Block; get 1; i64 5; I64GeU; BrIf 2; get 1; i64 1; I64Add; tee 1; get 0; I64Eq; BrIf 2; get 2; i64 1; I64Add; set 2; get 1; call 1; End; i64 42; Drop; Br 0; End; End; get 2
 guarded III II I Block; Loop; get 3; get 2; I64GeU; BrIf 1; get 3; i64 1; I64Add; set 3; get 0; get 1; I64GeU; If; call 0; Unreachable; End; get 3; call 3; get 4; I64Add; set 4; get 0; get 1; I64GeU; If; call 0; Unreachable; End; get 4; i64 3; I64GtU; If; get 3; call 1; End; Br 0; End; End; get 4
 guarded-break III II I Block; Loop; get 3; get 2; I64GeU; BrIf 1; get 0; get 1; I64GeU; If; call 0; Unreachable; End; get 3; call 3; i64 0; I64Ne; BrIf 1; get 3; i64 1; I64Add; set 3; Br 0; End; End; get 3
-# Range checks: version-bounds
-check-1-0 II IIII I Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 1; I64Mul; i64 0; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-check-1-1 II IIII I Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 1; I64Mul; i64 1; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-check-2-1 II IIII I Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 2; I64Mul; i64 1; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-check-3-0 II IIII I Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 3; I64Mul; i64 0; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-check-16777216-5 II IIII I Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 16777216; I64Mul; i64 5; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-check-loaded II IIII I get 1; I64Load 8 3 0; set 0; Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; get 1; I64Load 8 3 0; I64GeU; If; call 0; Unreachable; End; get 3; i64 2; I64Add; get 1; I64Load 12 3 0; I64GeU; If; call 0; Unreachable; End; get 5; get 3; I64Add; set 5; Br 0; End; End; get 5
-check-break III IIII I Block; Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 3; call 3; i64 0; I64Ne; BrIf 2; get 3; i64 1; I64Add; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 2; I64Eqz; If; call 0; Unreachable; End; Br 0; End; End; i64 5; set 5; End; get 5
-check-flag III III I Block; Loop; get 3; get 0; I64GeU; BrIf 1; get 2; I64Eqz; If; call 0; Unreachable; End; get 3; get 1; I64GeU; If; call 0; Unreachable; End; get 3; call 1; get 3; i64 1; I64Add; set 3; Br 0; End; End; get 3
-unrolled III II II Block; Loop; get 0; i64 4; I64Add; get 1; I64LeU; I32Eqz; BrIf 1; get 0; i64 0; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 1; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 2; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 3; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 4; I64Add; set 0; Br 0; End; End; get 0; get 3
-# Byte searches: byte-searches
-find-one II II I Block; Loop; get 2; get 1; I64LtU; I32Eqz; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 1; I32Eq; BrIf 1; get 2; i64 1; I64Add; set 2; Br 0; End; End; get 2
-find-two II II I Block; Loop; get 2; get 1; I64LtU; I32Eqz; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 10; I32Eq; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 7; I32Eq; BrIf 1; get 2; i64 1; I64Add; set 2; Br 0; End; End; get 2
-find-span II II I Block; Loop; get 2; get 1; I64LtU; I32Eqz; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 48; I32LtU; I32Eqz; BrIf 1; get 2; i64 1; I64Add; set 2; Br 0; End; End; get 2
-find-digits II II I Block; Loop; get 2; get 1; I64LtU; I32Eqz; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 48; I32Sub; i32 10; I32LtU; BrIf 1; get 2; i64 1; I64Add; set 2; Br 0; End; End; get 2
-find-odd II II I Block; Loop; get 2; get 1; I64LtU; I32Eqz; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 201; I32Eq; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 3; I32Eq; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 75; I32Eq; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 7; I32Eq; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 9; I32Eq; BrIf 1; get 2; i64 1; I64Add; set 2; Br 0; End; End; get 2
-find-needle IIi II I Block; Loop; get 3; get 1; I64GeU; BrIf 1; get 0; get 3; I64Add; I32Load8U 0 0 0; get 2; I32Eq; BrIf 1; get 3; i64 1; I64Add; set 3; Br 0; End; End; get 3
-find-steps II II II Block; Loop; get 2; get 1; I64LtU; I32Eqz; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 1; I32Eq; BrIf 1; get 3; i64 3; I64Add; set 3; get 2; i64 1; I64Add; set 2; Br 0; End; End; get 2; get 3
-find-checked III II I Block; Loop; get 3; get 1; I64GeU; BrIf 1; get 3; get 2; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 0; get 3; I64Add; I32Load8U 0 0 0; i32 1; I32Eq; If; get 3; Return; End; get 3; i64 1; I64Add; set 3; Br 0; End; End; i64 99
-find-loaded I I I Block; Loop; get 1; get 0; I64Load 8 3 0; I64GeU; BrIf 1; get 0; I64Load 0 3 0; get 1; I64Add; I32Load8S 4 0 0; i32 0; I32LtS; BrIf 1; get 1; i64 1; I64Add; set 1; Br 0; End; End; get 1
 # A frame that one path uses: shrink-frame
 table-never-test II I I i64 5; tee 2; I64Eqz; If; call 0; Unreachable; End; Block; Block; Block; get 0; i64 3; I64And; I32WrapI64; table 0 1 2; End; get 1; set 2; Br 1; End; get 1; i64 3; I64Mul; set 2; End; get 2
 table-loop II II I Block; Loop; get 2; i64 1; I64Add; tee 2; i64 6; I64GtU; BrIf 1; Block; Block; get 0; get 2; I64ShrU; i64 3; I64And; I32WrapI64; table 0 1 2 3; End; get 3; get 1; I64Add; set 3; Br 1; End; get 3; i64 2; I64Mul; set 3; Br 0; End; End; get 3
@@ -50,14 +30,6 @@ store-sum II 0 0 get 0; get 1; i64 8; I64Add; I64Store 0 3 0; get 0; i64 4; I64A
 # Counts in one block: count-pairs, inline-counts
 pair II I I get 0; tee 2; retain 4; get 1; i64 8; I64Add; Drop; get 2; release 5; get 1; call 3
 counts II 0 I get 0; retain 4; get 0; call 1; get 0; release 5; get 1; release 5; get 1; release 5; i64 3
-# The same with small limits and lengths, so that many inputs stand at the edge:
-# version-bounds, byte-searches
-near-check-1-0 II IIII I get 0; i64 3; I64ShrU; i64 3; I64And; set 0; get 1; i64 3; I64ShrU; i64 3; I64And; set 1; Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 1; I64Mul; i64 0; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-near-check-1-1 II IIII I get 0; i64 3; I64ShrU; i64 3; I64And; set 0; get 1; i64 3; I64ShrU; i64 3; I64And; set 1; Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 1; I64Mul; i64 1; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-near-check-2-1 II IIII I get 0; i64 3; I64ShrU; i64 3; I64And; set 0; get 1; i64 3; I64ShrU; i64 7; I64And; set 1; Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 2; I64Mul; i64 1; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-near-check-3-0 II IIII I get 0; i64 3; I64ShrU; i64 3; I64And; set 0; get 1; i64 3; I64ShrU; i64 7; I64And; set 1; Block; Loop; get 2; get 0; I64GeU; BrIf 1; get 2; set 3; get 2; i64 1; I64Add; set 2; get 3; i64 3; I64Mul; i64 0; I64Add; tee 4; get 1; I64GeU; If; get 3; call 1; call 0; Unreachable; End; get 4; call 3; get 5; I64Add; set 5; Br 0; End; End; get 5
-near-unrolled III II II get 0; i64 3; I64ShrU; i64 3; I64And; set 0; get 1; i64 3; I64ShrU; i64 31; I64And; set 1; get 2; i64 3; I64ShrU; i64 31; I64And; set 2; Block; Loop; get 0; i64 4; I64Add; get 1; I64LeU; I32Eqz; BrIf 1; get 0; i64 0; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 1; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 2; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 3; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 4; I64Add; set 0; Br 0; End; End; get 0; get 3
-near-unrolled-top III II II i64 18446744073709551613; set 0; i64 18446744073709551615; set 1; i64 18446744073709551615; set 2; Block; Loop; get 0; i64 4; I64Add; get 1; I64LeU; I32Eqz; BrIf 1; get 0; i64 0; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 1; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 2; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 3; I64Add; tee 4; get 2; I64GeU; If; call 0; Unreachable; End; get 4; call 3; get 3; I64Add; set 3; get 0; i64 4; I64Add; set 0; Br 0; End; End; get 0; get 3
 # Words of a vtable: constant
 vtable-slot 0 0 ii vtable 0; I32Load 0 2 0; vtable 0; I32Load 4 2 0; I64ExtendI32U; I32Load 0 2 0
 # Tests around counts: count-tests
@@ -77,11 +49,11 @@ jump-used I 0 I get 0; jump 3; i64 1; I64Add
 jump-self II 0 I get 0; i64 15; I64And; i64 0; I64Ne; If result 1; get 0; i64 15; I64And; i64 1; I64Sub; get 1; i64 3; I64Mul; jump @jump-self; Else; get 1; End
 jump-sum I I I get 0; i64 31; I64And; tee 1; i64 0; I64Ne; If result 1; get 1; call 1; get 1; i64 1; I64Sub; jump @jump-sum; get 1; I64Add; Else; i64 7; End
 jump-local I II I get 1; i64 0; I64Ne; If; call 0; Unreachable; End; get 0; i64 7; I64And; tee 2; i64 0; I64Ne; If; i64 3; set 1; get 2; i64 1; I64Sub; jump @jump-local; Return; End; get 2; i64 5; I64Add
-# Bindings that an init stores once: optimize
+# Inits, one of which stores bindings: optimize
 init-both 0 I 0 static 3 4; set 0; global.get 4; release.any 7; get 0; global.set 4; i32 12; global.set 5
 init-kept 0 0 0 i64 1; call 1
 start I 0 i call @init-both; call @init-kept; get 0; call @helper; Drop; get 0; call 1; global.get 5
-helper I 0 I get 0; global.get 4; I32Load 0 2 0; I64ExtendI32U; I64Add; global.get 6; I64ExtendI32U; I64Add
+helper I 0 I get 0; global.get 4; I32Load 0 2 0; I64ExtendI32U; I64Add
 # Calls of what does nothing: quiet; parameters that hold only constants:
 # static-counts, optimize
 drop-nothing I I 0 get 0; set 1

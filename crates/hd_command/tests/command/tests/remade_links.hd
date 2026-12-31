@@ -3,7 +3,7 @@
 ## and a debug build patches the module of the last link where the program names what it
 ## did (`selfhost/src/link/patch.hd`) (#3384). Each module is a clean build's, whether
 ## it does or not.
-use pkg.program
+use pkg.{native, program}
 use pkg.remade.edited
 use pkg.report.verifies
 use std.testing.{assert, assert_equal, skip}
@@ -145,6 +145,29 @@ it("patches the module of the last link", timeout=20minutes):
     ]:
         wrote := at.build!([("main", with(text, from, to))]).count("linked_functions")
         assert(wrote > 1024, "`$to`: $wrote of $all functions")
+
+it("patches the program of the last link for the native engine", timeout=10minutes):
+    native()
+    text := spaced(program!("remade/links/patched.hd"), 1100)
+    given := edited!().given
+    given.at.write!([("src/main.hd", text)])
+    _ := given.runs!(["--engine", "native"])
+    let edited = text
+    for (k, (from, to)) in (
+        [
+            ("x + 40", "x + 41"),
+            ("\"too large a sum\"", "\"a sum that is much too large\""),
+            ("[\"one\", \"two\"]", "[\"one\", \"two\", \"two\", \"three\"]"),
+            ("work(5) + rare(3)", "work(5)"),
+        ].into_iter()
+            .enumerate()
+    ):
+        edited = with(edited, from, to)
+        given.at.write!([("src/main.hd", edited)])
+        printed := given.runs!(["--engine", "native"])._0
+        # A package that no build has seen is linked whole.
+        clean := given.after_std!("clean$k")
+        assert_equal(printed, clean.runs!(["--engine", "native"])._0, to)
 
 # The edits after the first do too: each patches the last whole link.
 it("writes the one edited function at any size", timeout=10minutes):

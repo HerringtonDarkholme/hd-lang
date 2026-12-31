@@ -1,0 +1,71 @@
+# @dump: wat
+# @build: release
+# A `load` or a `store` whose loop test proves `at + N <= items.len()` has no
+# bounds check: from 0 in `sum`, whatever is stored into another list in
+# `doubled`, under the second half of a test in `packed`, at a new row on each
+# trip of `rows`, and under a second loop in `twice`.
+use std.meta.inline
+use std.simd.Simd
+
+@inline(.Never)
+fn sum(items: &List[u32]) -> u32:
+    let (at, total) = (0usize, Simd::[u32, 4]::splat(0))
+    while items.len() - at >= 4:
+        total += Simd::[u32, 4]::load(items, at)
+        at += 4
+    total.reduce_sum()
+
+@inline(.Never)
+fn doubled(items: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = [for x in items => *x]
+    size := out.len()
+    let at: usize = 0
+    while size - at >= 4:
+        v := Simd::[u32, 4]::load(&out, at)
+        (v + v).store(&mut out, at)
+        at += 4
+    out
+
+@inline(.Never)
+fn packed(from: &List[u8], to: &mut List[u8]) -> usize:
+    let (a, b) = (0usize, 0usize)
+    while from.len() - a >= 16 && to.len() - b >= 16:
+        Simd::[u8, 16]::load(from, a).store(to, b)
+        a += 16
+        b += 12
+    b
+
+@inline(.Never)
+fn rows(all: &List[List[u32]]) -> u32:
+    let total: u32 = 0
+    for row in all:
+        size := row.len()
+        let at: usize = 0
+        while size - at >= 8:
+            total += Simd::[u32, 8]::load(row, at).reduce_sum()
+            at += 8
+    total
+
+@inline(.Never)
+fn twice(items: &List[u32]) -> u32:
+    size := items.len()
+    let at: usize = 0
+    let total: u32 = 0
+    while size - at >= 16:
+        total += Simd::[u32, 4]::load(items, at).reduce_sum()
+        total += Simd::[u32, 4]::load(items, at + 12).reduce_sum()
+        at += 16
+    while size - at >= 4:
+        total += Simd::[u32, 4]::load(items, at).reduce_sum()
+        at += 4
+    total
+
+pub fn main() -> void $ Console:
+    items := [for i in 0..23 => u32(i)]
+    println(sum(&items))
+    println(debug(doubled(&items)))
+    let mut to = List::[u8]::filled(40, 1)
+    println(packed(&[for i in 0..64 => u8(i)], &mut to))
+    println(debug(to))
+    println(rows(&[items.clone(), [1], items]))
+    println(twice(&[for i in 0..23 => u32(i)]))

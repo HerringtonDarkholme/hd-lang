@@ -69,30 +69,28 @@ pub let BYTE_SEARCHES: u8 = 8
 pub let SHRINK_FRAME: u8 = 9
 ## Locals shared.
 pub let COALESCE: u8 = 10
-## Loop bounds versioned.
-pub let VERSION_BOUNDS: u8 = 11
 ## Rule 15 across sets: twice, since the local rules after the first
 ## turn a leaf's sets whose last read went into drops, which the
 ## second takes back.
-pub let BURIED_DROPS: u8 = 12
+pub let BURIED_DROPS: u8 = 11
 ## Switches as lookup tables.
-pub let TABLES: u8 = 13
+pub let TABLES: u8 = 12
 ## The callee lists, from the code.
-pub let CALLEES: u8 = 14
+pub let CALLEES: u8 = 13
 ## Locals shared, where the optimized segments did not.
-pub let SHARE_LOCALS: u8 = 15
+pub let SHARE_LOCALS: u8 = 14
 ## Bulk memory operations of an unknown or small length.
-pub let BULK_LOWER: u8 = 16
+pub let BULK_LOWER: u8 = 15
 ## Wide signatures through the shadow stack, whose frames add fills.
-pub let WIDE_LOWER: u8 = 17
+pub let WIDE_LOWER: u8 = 16
 ## The wide frames' fills.
-pub let BULK_LOWER_FILL: u8 = 18
-pub let LOOP_BASES: u8 = 19
-pub let FINAL_BLOCKS: u8 = 20
-pub let ROTATE: u8 = 21
-pub let MIN_MAX: u8 = 22
+pub let BULK_LOWER_FILL: u8 = 17
+pub let LOOP_BASES: u8 = 18
+pub let FINAL_BLOCKS: u8 = 19
+pub let ROTATE: u8 = 20
+pub let MIN_MAX: u8 = 21
 ## Marked calls in tail position as `return_call`.
-pub let TAIL_CALLS: u8 = 23
+pub let TAIL_CALLS: u8 = 22
 
 pub struct PhaseInfo:
     pub name: string
@@ -150,13 +148,6 @@ pub let PHASES: List[PhaseInfo] = [
         forbids: H_COALESCED,
     },
     PhaseInfo { name: "Coalesce", segment: G_RULES, gate: [OPT], establishes: H_COALESCED },
-    PhaseInfo {
-        name: "VersionBounds",
-        segment: G_RULES,
-        gate: [OPT],
-        then: [LOCALS, BLOCKS, COALESCE],
-        requires: H_COALESCED,
-    },
     PhaseInfo {
         name: "BuriedDrops",
         segment: G_RULES,

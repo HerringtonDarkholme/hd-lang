@@ -310,12 +310,29 @@ impl Writer:
         make_room(&mut self.bytes, bytes.len())
         self.bytes.append(&mut bytes)
 
-    ## Each word's four bytes, the lowest first: a block, four words at a
-    ## time, with no length before it.
+    ## Overwrites the four bytes at `at`, which are written already.
+    pub fn set_u32(&mut self, at: usize, v: u32) -> void:
+        self.bytes[at] = u8(v & 0xFF)
+        self.bytes[at + 1] = u8((v >> 8) & 0xFF)
+        self.bytes[at + 2] = u8((v >> 16) & 0xFF)
+        self.bytes[at + 3] = u8(v >> 24)
+
+    ## Each word's four bytes, the lowest first: directly into `self.bytes`,
+    ## four words at a time, with no temporary allocation.
     pub fn words(&mut self, words: &List[u32]) -> void:
-        let mut out = bytes_out(4 * words.len())
-        out.words(words, 0, words.len())
-        self.append(out.done())
+        n := words.len()
+        if n == 0:
+            return
+        old := self.bytes.len()
+        make_room(&mut self.bytes, 4 * n)
+        self.bytes.resize(old + 4 * n, 0)
+        let k: usize = 0
+        while k + 4 <= n:
+            Simd::[u32, 4]::load(words, k).bitcast::[u8, 16]().store(&mut self.bytes, old + 4 * k)
+            k += 4
+        while k < n:
+            self.set_u32(old + 4 * k, words[k])
+            k += 1
 
     ## [`Writer.blob`] of bytes that nothing else reads: one block copy.
     pub fn take_blob(&mut self, b: List[u8]) -> void:

@@ -2,16 +2,13 @@
 ## `optimize` is all of them, as one step ([`pkg.wasm_opt.module`]).
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
-use pkg.wasm_opt.bounds
 use pkg.wasm_opt.buried
-use pkg.wasm_opt.byte_search
 use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.constant
 use pkg.wasm_opt.count_tests
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
-use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.symbol
 use pkg.wasm_opt.locals
 use pkg.wasm_opt.minmax
@@ -58,7 +55,6 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "inline-counts" => _ := counts.inline(f, env, false)
             "inline-acyclic-counts" => _ := counts.inline(f, env, true)
             "buried-drops" => _ := buried.run(f, env)
-            "byte-searches" => _ := byte_search.run(f)
             "minmax" => _ := minmax.run(f)
             "shrink-frame" => _ := shrink_wrap.run(f, env)
             "loop-bases" =>
@@ -68,7 +64,6 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "tables" => _ := tables.run(f, &mut l.records)
             "tail-calls" => _ := tail.run(f, l.syms[k], &results, env)
             "rotate" => _ := rotate.run(f)
-            "version-bounds" => _ := bounds.run(f)
             _ => panic("no pass $name")
 
 # Runs the whole optimizer on the module of `l`. A function that no other one
@@ -81,7 +76,7 @@ fn whole(l: &mut Link, settings: Settings) -> void:
         vtables: l.vtables.clone(),
         objects: [for k in 0..l.vtables.len() => u32(k)],
         records: tables.records(l.records.next),
-        inits: Inits { keys: l.inits.keys.clone(), starts: l.inits.starts.clone() },
+        inits: l.inits.clone(),
     }
     for t in &l.types():
         m.types.push(t.as_ref().map(fn(t): (t.params.clone(), t.results.clone())))
@@ -111,7 +106,6 @@ fn whole(l: &mut Link, settings: Settings) -> void:
             .None => l.dropped[k] = true
     l.fixed = [for sym in &l.syms => if usize(*sym) < m.fixed.len(): m.fixed[*sym].clone() else: []]
     l.quiet = m.quiet
-    l.folded = m.folded
     l.records = m.records
     l.jumps = true
 

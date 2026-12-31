@@ -1,0 +1,29 @@
+# @dump: stdout
+# @build: dev | release | release checked | native release
+# The init of a module changes the bindings of another that start with a constant, by
+# a call that a release copies into it. So two inits store each, and neither value is
+# the binding's for good.
+use pkg.named
+
+READY := start()
+
+fn start() -> bool:
+    named.set("somebody", 0.5)
+    true
+
+pub fn main() -> void $ Console:
+    println("${named.get()} ${named.size()} $READY")
+
+# @file: named.hd
+let name: string? = .None
+let width: f64 = 2.5
+
+pub fn set(to: string, by: f64) -> void:
+    name = .Some(to)
+    width = by
+
+pub fn get() -> string:
+    name.unwrap_or("nobody")
+
+pub fn size() -> f64:
+    width

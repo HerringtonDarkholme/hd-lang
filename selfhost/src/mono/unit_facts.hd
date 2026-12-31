@@ -205,9 +205,11 @@ impl UnitFacts:
             out[self.paths.hash(s.binding)] = h.finish()
         for (_, of) in constants:
             for c in of:
-                if c.several || written.contains(&c.binding):
-                    continue
                 key := self.paths.hash(c.binding)
+                # Code reads one of several values where the binding is, if that
+                # is in memory (`pkg.emit.request.Link.constants`).
+                if written.contains(&c.binding) || c.several && out.contains_key(&key):
+                    continue
                 let mut h = stable("value")
                 h.hash(out.get(&key).copied().unwrap_or(ZERO))
                 self.words(&mut h, c)

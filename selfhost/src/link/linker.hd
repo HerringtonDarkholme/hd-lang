@@ -301,17 +301,9 @@ impl Linker:
             .Frame(key, size) => self.p.frames[key] = size
             .FrameSpill(key, spill) => self.p.frame_spills[key] = spill
 
-    ## Gives the program the stored bindings, in key order, without those that
-    ## `folded` says hold only constants: how many of a binding's values a fold
-    ## read as constants, by its key.
-    pub fn store(&mut self, folded: &Map[Hash128, usize]) -> void:
-        let mut rows: List[(Hash128, StoredBinding)] = []
-        for (key, s) in &self.stored:
-            let gone = match folded.get(key):
-                .Some(n) => *n >= s.vals.len() && s.slot.is_none()
-                .None => false
-            if !gone:
-                rows.push((*key, s.clone()))
+    ## Gives the program the stored bindings, in key order.
+    pub fn store(&mut self) -> void:
+        let mut rows = [for (key, s) in &self.stored => (*key, s.clone())]
         rows.sort_by_key(fn(row): (row._0.hi, row._0.lo))
         self.p.stored = rows
 

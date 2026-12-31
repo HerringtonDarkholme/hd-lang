@@ -1,0 +1,301 @@
+# in an object, no jump of a loop is in two windows of 32 bytes, nor is what it
+# tests in the one before: short loops, which move for that, and long ones
+
+export
+function w $sums(l %p, w %n) {
+@start
+	jnz %n, @l0, @end
+@l0
+	%i0 =w phi @start 0, @l0 %j0
+	%s0.0 =w phi @start 0, @l0 %s0.2
+	%o0 =l extuw %i0
+	%q0 =l add %p, %o0
+	%b0 =w loadub %q0
+	%s0.1 =w add %s0.0, %b0
+	%s0.2 =w mul %s0.1, 100003
+	%j0 =w add %i0, 1
+	%c0 =w cultw %j0, %n
+	jnz %c0, @l0, @t0
+@t0
+@l1
+	%i1 =w phi @t0 0, @l1 %j1
+	%s1.0 =w phi @t0 %s0.2, @l1 %s1.3
+	%o1 =l extuw %i1
+	%q1 =l add %p, %o1
+	%b1 =w loadub %q1
+	%s1.1 =w add %s1.0, %b1
+	%s1.2 =w mul %s1.1, 100003
+	%s1.3 =w xor %s1.2, 100003
+	%j1 =w add %i1, 1
+	%c1 =w cultw %j1, %n
+	jnz %c1, @l1, @t1
+@t1
+@l2
+	%i2 =w phi @t1 0, @l2 %j2
+	%s2.0 =w phi @t1 %s1.3, @l2 %s2.4
+	%o2 =l extuw %i2
+	%q2 =l add %p, %o2
+	%b2 =w loadub %q2
+	%s2.1 =w add %s2.0, %b2
+	%s2.2 =w mul %s2.1, 100003
+	%s2.3 =w xor %s2.2, 100003
+	%s2.4 =w mul %s2.3, 100003
+	%j2 =w add %i2, 1
+	%c2 =w cultw %j2, %n
+	jnz %c2, @l2, @t2
+@t2
+@l3
+	%i3 =w phi @t2 0, @l3 %j3
+	%s3.0 =w phi @t2 %s2.4, @l3 %s3.5
+	%o3 =l extuw %i3
+	%q3 =l add %p, %o3
+	%b3 =w loadub %q3
+	%s3.1 =w add %s3.0, %b3
+	%s3.2 =w mul %s3.1, 100003
+	%s3.3 =w xor %s3.2, 100003
+	%s3.4 =w mul %s3.3, 100003
+	%s3.5 =w xor %s3.4, 100003
+	%j3 =w add %i3, 1
+	%c3 =w cultw %j3, %n
+	jnz %c3, @l3, @t3
+@t3
+@l4
+	%i4 =w phi @t3 0, @l4 %j4
+	%s4.0 =w phi @t3 %s3.5, @l4 %s4.20
+	%o4 =l extuw %i4
+	%q4 =l add %p, %o4
+	%b4 =w loadub %q4
+	%s4.1 =w add %s4.0, %b4
+	%s4.2 =w mul %s4.1, 100003
+	%s4.3 =w xor %s4.2, 100003
+	%s4.4 =w mul %s4.3, 100003
+	%s4.5 =w xor %s4.4, 100003
+	%s4.6 =w mul %s4.5, 100003
+	%s4.7 =w xor %s4.6, 100003
+	%s4.8 =w mul %s4.7, 100003
+	%s4.9 =w xor %s4.8, 100003
+	%s4.10 =w mul %s4.9, 100003
+	%s4.11 =w xor %s4.10, 100003
+	%s4.12 =w mul %s4.11, 100003
+	%s4.13 =w xor %s4.12, 100003
+	%s4.14 =w mul %s4.13, 100003
+	%s4.15 =w xor %s4.14, 100003
+	%s4.16 =w mul %s4.15, 100003
+	%s4.17 =w xor %s4.16, 100003
+	%s4.18 =w mul %s4.17, 100003
+	%s4.19 =w xor %s4.18, 100003
+	%s4.20 =w mul %s4.19, 100003
+	%j4 =w add %i4, 1
+	%c4 =w cultw %j4, %n
+	jnz %c4, @l4, @t4
+@t4
+@l5
+	%i5 =w phi @t4 0, @l5 %j5
+	%s5.0 =w phi @t4 %s4.20, @l5 %s5.21
+	%o5 =l extuw %i5
+	%q5 =l add %p, %o5
+	%b5 =w loadub %q5
+	%s5.1 =w add %s5.0, %b5
+	%s5.2 =w mul %s5.1, 100003
+	%s5.3 =w xor %s5.2, 100003
+	%s5.4 =w mul %s5.3, 100003
+	%s5.5 =w xor %s5.4, 100003
+	%s5.6 =w mul %s5.5, 100003
+	%s5.7 =w xor %s5.6, 100003
+	%s5.8 =w mul %s5.7, 100003
+	%s5.9 =w xor %s5.8, 100003
+	%s5.10 =w mul %s5.9, 100003
+	%s5.11 =w xor %s5.10, 100003
+	%s5.12 =w mul %s5.11, 100003
+	%s5.13 =w xor %s5.12, 100003
+	%s5.14 =w mul %s5.13, 100003
+	%s5.15 =w xor %s5.14, 100003
+	%s5.16 =w mul %s5.15, 100003
+	%s5.17 =w xor %s5.16, 100003
+	%s5.18 =w mul %s5.17, 100003
+	%s5.19 =w xor %s5.18, 100003
+	%s5.20 =w mul %s5.19, 100003
+	%s5.21 =w xor %s5.20, 100003
+	%j5 =w add %i5, 1
+	%c5 =w cultw %j5, %n
+	jnz %c5, @l5, @t5
+@t5
+@l6
+	%i6 =w phi @t5 0, @l6 %j6
+	%s6.0 =w phi @t5 %s5.21, @l6 %s6.22
+	%o6 =l extuw %i6
+	%q6 =l add %p, %o6
+	%b6 =w loadub %q6
+	%s6.1 =w add %s6.0, %b6
+	%s6.2 =w mul %s6.1, 100003
+	%s6.3 =w xor %s6.2, 100003
+	%s6.4 =w mul %s6.3, 100003
+	%s6.5 =w xor %s6.4, 100003
+	%s6.6 =w mul %s6.5, 100003
+	%s6.7 =w xor %s6.6, 100003
+	%s6.8 =w mul %s6.7, 100003
+	%s6.9 =w xor %s6.8, 100003
+	%s6.10 =w mul %s6.9, 100003
+	%s6.11 =w xor %s6.10, 100003
+	%s6.12 =w mul %s6.11, 100003
+	%s6.13 =w xor %s6.12, 100003
+	%s6.14 =w mul %s6.13, 100003
+	%s6.15 =w xor %s6.14, 100003
+	%s6.16 =w mul %s6.15, 100003
+	%s6.17 =w xor %s6.16, 100003
+	%s6.18 =w mul %s6.17, 100003
+	%s6.19 =w xor %s6.18, 100003
+	%s6.20 =w mul %s6.19, 100003
+	%s6.21 =w xor %s6.20, 100003
+	%s6.22 =w mul %s6.21, 100003
+	%j6 =w add %i6, 1
+	%c6 =w cultw %j6, %n
+	jnz %c6, @l6, @t6
+@t6
+@l7
+	%i7 =w phi @t6 0, @l7 %j7
+	%s7.0 =w phi @t6 %s6.22, @l7 %s7.23
+	%o7 =l extuw %i7
+	%q7 =l add %p, %o7
+	%b7 =w loadub %q7
+	%s7.1 =w add %s7.0, %b7
+	%s7.2 =w mul %s7.1, 100003
+	%s7.3 =w xor %s7.2, 100003
+	%s7.4 =w mul %s7.3, 100003
+	%s7.5 =w xor %s7.4, 100003
+	%s7.6 =w mul %s7.5, 100003
+	%s7.7 =w xor %s7.6, 100003
+	%s7.8 =w mul %s7.7, 100003
+	%s7.9 =w xor %s7.8, 100003
+	%s7.10 =w mul %s7.9, 100003
+	%s7.11 =w xor %s7.10, 100003
+	%s7.12 =w mul %s7.11, 100003
+	%s7.13 =w xor %s7.12, 100003
+	%s7.14 =w mul %s7.13, 100003
+	%s7.15 =w xor %s7.14, 100003
+	%s7.16 =w mul %s7.15, 100003
+	%s7.17 =w xor %s7.16, 100003
+	%s7.18 =w mul %s7.17, 100003
+	%s7.19 =w xor %s7.18, 100003
+	%s7.20 =w mul %s7.19, 100003
+	%s7.21 =w xor %s7.20, 100003
+	%s7.22 =w mul %s7.21, 100003
+	%s7.23 =w xor %s7.22, 100003
+	%j7 =w add %i7, 1
+	%c7 =w cultw %j7, %n
+	jnz %c7, @l7, @t7
+@t7
+@l8
+	%i8 =w phi @t7 0, @l8 %j8
+	%s8.0 =w phi @t7 %s7.23, @l8 %s8.24
+	%o8 =l extuw %i8
+	%q8 =l add %p, %o8
+	%b8 =w loadub %q8
+	%s8.1 =w add %s8.0, %b8
+	%s8.2 =w mul %s8.1, 100003
+	%s8.3 =w xor %s8.2, 100003
+	%s8.4 =w mul %s8.3, 100003
+	%s8.5 =w xor %s8.4, 100003
+	%s8.6 =w mul %s8.5, 100003
+	%s8.7 =w xor %s8.6, 100003
+	%s8.8 =w mul %s8.7, 100003
+	%s8.9 =w xor %s8.8, 100003
+	%s8.10 =w mul %s8.9, 100003
+	%s8.11 =w xor %s8.10, 100003
+	%s8.12 =w mul %s8.11, 100003
+	%s8.13 =w xor %s8.12, 100003
+	%s8.14 =w mul %s8.13, 100003
+	%s8.15 =w xor %s8.14, 100003
+	%s8.16 =w mul %s8.15, 100003
+	%s8.17 =w xor %s8.16, 100003
+	%s8.18 =w mul %s8.17, 100003
+	%s8.19 =w xor %s8.18, 100003
+	%s8.20 =w mul %s8.19, 100003
+	%s8.21 =w xor %s8.20, 100003
+	%s8.22 =w mul %s8.21, 100003
+	%s8.23 =w xor %s8.22, 100003
+	%s8.24 =w mul %s8.23, 100003
+	%j8 =w add %i8, 1
+	%c8 =w cultw %j8, %n
+	jnz %c8, @l8, @t8
+@t8
+@l9
+	%i9 =w phi @t8 0, @l9 %j9
+	%s9.0 =w phi @t8 %s8.24, @l9 %s9.25
+	%o9 =l extuw %i9
+	%q9 =l add %p, %o9
+	%b9 =w loadub %q9
+	%s9.1 =w add %s9.0, %b9
+	%s9.2 =w mul %s9.1, 100003
+	%s9.3 =w xor %s9.2, 100003
+	%s9.4 =w mul %s9.3, 100003
+	%s9.5 =w xor %s9.4, 100003
+	%s9.6 =w mul %s9.5, 100003
+	%s9.7 =w xor %s9.6, 100003
+	%s9.8 =w mul %s9.7, 100003
+	%s9.9 =w xor %s9.8, 100003
+	%s9.10 =w mul %s9.9, 100003
+	%s9.11 =w xor %s9.10, 100003
+	%s9.12 =w mul %s9.11, 100003
+	%s9.13 =w xor %s9.12, 100003
+	%s9.14 =w mul %s9.13, 100003
+	%s9.15 =w xor %s9.14, 100003
+	%s9.16 =w mul %s9.15, 100003
+	%s9.17 =w xor %s9.16, 100003
+	%s9.18 =w mul %s9.17, 100003
+	%s9.19 =w xor %s9.18, 100003
+	%s9.20 =w mul %s9.19, 100003
+	%s9.21 =w xor %s9.20, 100003
+	%s9.22 =w mul %s9.21, 100003
+	%s9.23 =w xor %s9.22, 100003
+	%s9.24 =w mul %s9.23, 100003
+	%s9.25 =w xor %s9.24, 100003
+	%j9 =w add %i9, 1
+	%c9 =w cultw %j9, %n
+	jnz %c9, @l9, @end
+@end
+	%r =w phi @start 0, @l9 %s9.25
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <stdint.h>
+# extern unsigned sums(unsigned char *, unsigned);
+# int main(void) {
+# 	static const int ops[] = {1, 2, 3, 4, 19, 20, 21, 22, 23, 24};
+# 	unsigned char d[] = {1, 2, 3, 4, 5};
+# 	unsigned s = 0, i, k;
+# 	int x;
+# 	for (k=0; k<10; k++)
+# 		for (i=0; i<5; i++) {
+# 			s += d[i];
+# 			for (x=1; x<=ops[k]; x++)
+# 				s = x % 2 ? s * 100003 : s ^ 100003;
+# 		}
+# 	assert(sums(d, 5) == s);
+# #if defined(OBJ) && defined(__x86_64__)
+# 	unsigned char *f = (unsigned char *)sums, *p;
+# 	uintptr_t a;
+# 	int n = 0;
+# 	assert((uintptr_t)f % 32 == 0);
+# 	/* cmp of two registers, and jb back to a multiple of 16 */
+# 	for (p=f; p<f+3000 && n<10; p++) {
+# 		if (p[0] != 0x39)
+# 			continue;
+# 		if (p[2] == 0x72 && p[3] >= 0x80)
+# 			a = (uintptr_t)p + 4 + (signed char)p[3];
+# 		else if (p[2] == 0x0f && p[3] == 0x82 && p[7] == 0xff)
+# 			a = (uintptr_t)p + 8 + (int)(p[4] | p[5] << 8 | 0xffff0000u);
+# 		else
+# 			continue;
+# 		if (a % 16)
+# 			continue;
+# 		n++;
+# 		assert((uintptr_t)p / 32 == ((uintptr_t)p + (p[2] == 0x72 ? 4 : 8)) / 32);
+# 	}
+# 	assert(n == 10);
+# #endif
+# 	return 0;
+# }
+# <<<

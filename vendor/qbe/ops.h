@@ -260,6 +260,10 @@ O(copy,    T5(w,l,s,d,v, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 /* Debug */
 O(dbgloc,  T(w,e,e,e, w,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 
+/* hd: what a body has on the program's stack, see slots.c */
+O(frame,   T(x,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(slot,    T(e,w,e,e, e,l,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+
 /****************************************/
 /* INTERNAL OPERATIONS (keep nop first) */
 /****************************************/

@@ -45,6 +45,16 @@ pushuse(Tmp *tmp, int ty, Blk *b)
 	return u;
 }
 
+/* what the result of an operation is an extension of, for one of class l */
+static const uchar opwidth[NOp] = {
+#define O(op, t, f) [O##op] = \
+	INRANGE(O##op, Oloadsb, Oloaduw) ? Wsb + (O##op - Oloadsb) : \
+	isext(O##op) ? Wsb + (O##op - Oextsb) : \
+	isparbh(O##op) ? Wsb + (O##op - Oparsb) : \
+	INRANGE(O##op, Ocmpw, Ocmpd1) ? Wub : WFull,
+#include "ops.h"
+};
+
 /* fill usage, width, phi, and class information
  * must not change .visit fields
  */
@@ -54,7 +64,7 @@ filluse(Fn *fn)
 	Blk *b;
 	Phi *p;
 	Ins *i;
-	int m, t, tp, w, x;
+	int m, t, tp, w;
 	uint a;
 	Tmp *tmp;
 
@@ -91,17 +101,7 @@ filluse(Fn *fn)
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
 			if (!req(i->to, R)) {
 				assert(rtype(i->to) == RTmp);
-				w = WFull;
-				if (isload(i->op)) {
-					if (i->op != Oload)
-						w = Wsb + (i->op - Oloadsb);
-				} else if (isext(i->op)) {
-					w = Wsb + (i->op - Oextsb);
-				} else if (iscmp(i->op, &x, &x)) {
-					w = Wub;
-				} else if (isparbh(i->op)) {
-					w = Wsb + (i->op - Oparsb);
-				}
+				w = opwidth[i->op];
 				if ((w == Wsw || w == Wuw) && i->cls == Kw)
 					w = WFull;
 				t = i->to.val;

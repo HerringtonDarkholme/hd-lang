@@ -78,13 +78,7 @@ pub fn keeps_calls(l: &Linker, id: u32, f: &Func) -> bool:
 
 fn leaf(l: &Linker, id: u32, f: &Func) -> Leaf?:
     n := closed(&f.body)
-    if (
-        f.raw.is_some()
-        || f.packed.is_some()
-        || !f.locals.is_empty()
-        || n != f.results.len()
-        || l.action(id).is_some()
-    ):
+    if f.packed.is_some() || !f.locals.is_empty() || n != f.results.len() || l.action(id).is_some():
         return .None
     if keeps_calls(l, id, f):
         return .None
@@ -107,13 +101,7 @@ fn forward(l: &Linker, id: u32, f: &Func, leaves: &List[Leaf?]) -> u32?:
                 .DynSlot(_, _, _, _, _, _, _, _, _, _, _, _) => true
                 _ => false
         _ => false
-    if (
-        !glue
-        || f.raw.is_some()
-        || f.packed.is_some()
-        || !f.locals.is_empty()
-        || leaves[id].is_some()
-    ):
+    if !glue || f.packed.is_some() || !f.locals.is_empty() || leaves[id].is_some():
         return .None
     n := f.params.len()
     # The arguments pushed so far, and the last call.
