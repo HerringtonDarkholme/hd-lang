@@ -6,6 +6,8 @@ use std::sync::{Arc, OnceLock};
 struct Installed {
     library: hd_driver::StandardLibrary,
     source: hd_project::deps::stdlib::StdSources,
+    listed: Vec<hd_project::SourceEntry>,
+    pkg_wire: Arc<[u8]>,
 }
 
 static STD: OnceLock<Result<Installed, String>> = OnceLock::new();
@@ -100,7 +102,31 @@ fn installed() -> Result<&'static Installed, String> {
         )?;
         let library =
             hd_driver::StandardLibrary::new(Arc::new(source.clone()), hd_driver::NATIVE_STD_HASH);
-        Ok(Installed { library, source })
+        let listed = hd_project::SourceSet::list(&library);
+        let mut w = hd_base::wire::Writer::default();
+        w.str("std");
+        w.str("std");
+        w.u8(0);
+        w.u32(0);
+        w.u32(0);
+        w.u32(0);
+        w.len_of(&listed);
+        for e in &listed {
+            w.str(&e.path);
+        }
+        for e in &listed {
+            w.hash(e.stamp);
+        }
+        w.u8(u8::from(
+            hd_project::SourceSet::identity(&library).is_some(),
+        ));
+        w.u8(0);
+        Ok(Installed {
+            library,
+            source,
+            listed,
+            pkg_wire: Arc::from(w.bytes),
+        })
     })
     .as_ref()
     .map_err(Clone::clone)
@@ -108,6 +134,14 @@ fn installed() -> Result<&'static Installed, String> {
 
 pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
     installed().map(|std| &std.library)
+}
+
+pub(crate) fn listed() -> Result<&'static [hd_project::SourceEntry], String> {
+    installed().map(|std| std.listed.as_slice())
+}
+
+pub(crate) fn pkg_wire() -> Result<Arc<[u8]>, String> {
+    installed().map(|std| Arc::clone(&std.pkg_wire))
 }
 
 pub fn errors() -> Vec<String> {

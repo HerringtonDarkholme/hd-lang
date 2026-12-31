@@ -1,5 +1,6 @@
-## What a command asks of the compiler, whose driver is still in Rust: one job
-## of a whole command, and never one for each of its parts. Its other half is
+## What a command asks of the host and the compiler: one job per build or batch,
+## routed through three generic `DriverHost` RPCs (`"driver"`, `"driver-batch"`,
+## `"driver-tool"`) plus thin OS/cache/engine helpers. Its other half is
 ## `crates/hd_command/src/asked.rs`. A job is its kind and its fields,
 ## little-endian ([`pkg.types.wire`]); an optional field is a byte that says
 ## whether it follows, and a list is its length and its elements.
@@ -7,22 +8,16 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `std` | nothing | where std is, and its identity |
-## | `doc` | nothing | the reports of the check of std, and without an error what its modules show ([`Exported`]) |
-## | `examples` | a program, whose number then names nothing, or none for std; and programs by path | the module of each, checked with it, and what its names mean |
 ## | `page-files` | nothing | the pages' templates, and the files beside them |
-## | `analyze` | a program, whose number then names nothing, and a [`Query`] of the language server | the front stage's answer ([`pkg.ide.wire`]) |
-## | `source` | a project, a module, and whether the last completion read it | that file, if there is one |
-## | `close` | a project that `analyze` needs no more | nothing |
 ## | `session`, `repl` | a REPL's ([`pkg.command.session`]) | |
-## | `reply` | the answer to what the job `repl` asked | what it says next |
 ## | `compiler` | nothing | what a kept result depends on of this toolchain ([`pkg.command.keep`]) |
 ## | `found` | places in the cache | what it has at each |
-## | `keep` | results, each with its place | nothing |
-## | `programs` | what is loaded | the number that each program gets |
-## | `single` | a file or a text, and its package's name | its number |
-## | `granted` | packages that are loaded | the reports that stop it, or what the packages of each say of their host traits (`pkg.graph.owners`) |
-## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
-## | `package` | a program | the reports of its check |
+## | `keep` | results, each with its place and source sets | nothing |
+## | `sets` | disk source sets and optional file hashes | each set's handle, optional identity, and stamps |
+## | `single` | a file or a text | its handle and optional identity |
+## | `driver` | sink, toolchain, threads, sets, and [`CmdReq`] | the sink's answer |
+## | `driver-batch` | width and a DAG of works of [`CmdReq`] roles | each role's answer |
+## | `driver-tool` | batched skim-cached module tool queries | files and payload per item |
 ## | `write`, `native` | a module and a path | nothing |
 ## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
 ## | `paths` | paths | the real path of each, as far as it exists |
@@ -31,24 +26,78 @@
 ## | `resume` | a durable run's directory, id, and providers | why not, if refused |
 ## | `sync-dir` | a directory path | nothing |
 ##
-## The compiler keeps each program and each module until the command ends, and
-## a module is written or run from there.
+## The host keeps registered source sets and built modules until the command
+## ends, and a module is written or run directly from `BlobArena` without
+## copying `.wasm` bytes across `hd.wasm`.
 ##
 ## [`pkg.command.test_jobs`] has those of `hd test`, and
 ## [`pkg.command.check_jobs`] those of `hd check` and `hd lint`.
 ##
 ## Cost: a job's bytes and its answer's, once each way.
+use pkg.cache.keys.toolchain_key
 use pkg.command.basis.{Basis, Place as Where, put_place}
 use pkg.command.engine.{Engine, by_host}
 use pkg.command.limits.Limits
 use pkg.command.material.{Exported, Std, read_exported}
-use pkg.deps.program.Loaded
-use pkg.deps.sources.Sources
 use pkg.command.providers.Consent
+use pkg.deps.program.{Files, HostPackage, Loaded, Program}
+use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports}
 use pkg.disk.std_tree.Place
+use pkg.driver.request.{
+    ASK_ANNOTATE,
+    ASK_COMPLETE,
+    ASK_REFERS,
+    ASK_USES,
+    CMD_BUILD_MODULE,
+    CMD_CHECK_PKG,
+    CMD_CHECK_ROLE,
+    CMD_HOST_OWNERS,
+    CMD_IDE_ANALYZE,
+    COMP_DEBUG,
+    COMP_TRACE,
+    COMP_VERIFY,
+    COMP_WAT,
+    CmdReq,
+    F_APPEND_STD,
+    F_C_TABLES,
+    F_DOC_SCOPES,
+    F_EMBED_POSITIONS,
+    F_HAS_CHECKED_FEAT,
+    F_HAS_GRANTS,
+    F_HAS_HOSTS,
+    F_HAS_QUERY,
+    F_MAP_INSTRUCTIONS,
+    F_METADATA_ONLY,
+    F_NATIVE_TARGET,
+    F_OPTIMIZED,
+    F_RELEASE_PROFILE,
+    F_SINGLE_FILE,
+    F_STD_AS_ROOT,
+    F_TRACE_ON,
+    F_VERIFY_HITS,
+    F_VERIFY_OWN,
+    F_VERIFY_TIR,
+    F_WANTS_CHECKED_OR_VERIFY,
+    F_WANTS_POSITIONS,
+    F_WASM64,
+    HostPkgWire,
+    HostProvWire,
+    PkgWire,
+    REQ_GOAL_ANALYZE,
+    REQ_GOAL_CHECK_TESTS,
+    REQ_GOAL_PROGRAM,
+    RegSet,
+    SINK_ARTIFACT,
+    SINK_RAW,
+    SetRef,
+    encode_cmd_req,
+    put_set_ref,
+    put_set_refs,
+}
 use pkg.durable.runs.Config
 use pkg.graph.owners.{Owners, read_owners}
+use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.host_abi.c.Table
@@ -56,17 +105,261 @@ use pkg.host_abi.module.{Fault, Said, said}
 use pkg.host_abi.schema.Contract
 use pkg.host_abi.sections.{Section, read_section}
 use pkg.lsp.server.{Ask, Query}
-use pkg.modules.paths.in_program
-use pkg.hash.stable.stable
+use pkg.modules.paths.{Role as PathRole, in_program, module_below, role_of}
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.collections.Set
 use std.fs.FsRead
 use std.path.Path
 
-fn put_number(w: &mut Writer, number: u64?) -> void:
-    w.u8(if number.is_some(): 1 else: 0)
-    for number in number:
-        w.u64(number)
+## One registered dependency of a [`DriverProgram`].
+@derive(Clone)
+pub struct DriverDep:
+    pub set_id: u64 = 0
+    pub identity: Hash128? = .None
+    pub name: string = ""
+    pub dep_identity: string = ""
+    pub fetched: bool = false
+    pub requires: List[(string, usize)] = []
+    pub files: List[(string, Hash128)] = []
+
+## Everything `hd` holds about a loaded program to build `DriverHost` requests
+## directly in hd without maintaining a duplicate `Program` table in Rust.
+@derive(Clone)
+pub struct DriverProgram:
+    pub pkg_name: string = ""
+    pub target: string = "wasm32"
+    pub single_file: bool = false
+    pub source_dir: string = "src"
+    pub std_hash: Hash128 = ZERO
+    pub toolchain: Hash128 = ZERO
+    pub compiler_flags: u8 = 0
+    pub root_set_id: u64 = 0
+    pub root_identity: Hash128? = .None
+    pub root_files: List[(string, Hash128)] = []
+    pub entries: List[string] = []
+    pub requires: List[(string, usize)] = []
+    pub dev_requires: List[(string, usize)] = []
+    pub deps: List[DriverDep] = []
+    pub host_packages: List[HostPkgWire?] = []
+    pub capabilities: List[string] = []
+    pub dev_capabilities: List[string] = []
+
+## Hashes source bytes identically to `hd_project::content_stamp`.
+pub fn content_stamp(bytes: &List[u8]) -> Hash128:
+    let mut h = stable("source-content-stamp")
+    h.bytes(bytes, 0, bytes.len())
+    h.finish()
+
+## Converts manifest `HostPackage` descriptors into wire form.
+pub fn host_wires(packages: &List[HostPackage]) -> List[HostPkgWire?]:
+    let mut out: List[HostPkgWire?] = []
+    for hp in packages:
+        let mut providers: List[HostProvWire] = []
+        let mut line: u32 = 1
+        for decl in hp.declarations.as_ref():
+            line = decl.line
+            for list in decl.providers.as_ref():
+                for entry in list:
+                    providers.push(
+                        HostProvWire { trait_path: entry.trait_path, line: entry.line, c: entry.c },
+                    )
+        out.push(
+            .Some(
+                HostPkgWire {
+                    identity: hp.identity,
+                    versioned_source: hp.versioned_source,
+                    manifest: hp.manifest,
+                    line,
+                    providers,
+                },
+            ),
+        )
+    out
+
+impl DriverProgram:
+    ## All registered source set handles backing this program (`[root, deps...]`).
+    pub fn set_ids(&self) -> List[u64]:
+        let mut ids = [self.root_set_id]
+        for dep in &self.deps:
+            ids.push(dep.set_id)
+        ids
+
+    ## Whether any package in the graph lists `[host]` providers.
+    pub fn has_hosts(&self) -> bool:
+        self.host_packages.iter()
+            .any(fn(h):
+                h.as_ref().is_some_and(fn(hp): !hp.providers.is_empty())
+            )
+
+    ## Filters and overlays root files identically to `DiskSources::with_modifications`.
+    pub fn filtered_root(
+        &self,
+        library_only: bool,
+        without: &List[string],
+        overlays: &List[(string, List[u8])],
+    ) -> (List[(string, Hash128)], bool):
+        let mut files = self.root_files.clone()
+        let mut partial = false
+        if library_only:
+            before := files.len()
+            files.retain(fn(e): role_of(e._0) == PathRole.Lib)
+            partial = partial || files.len() < before
+        if !without.is_empty():
+            let skip: Set[string] = without.iter().copied().collect()
+            before := files.len()
+            files.retain(fn(e): !skip.contains(&e._0))
+            partial = partial || files.len() < before
+        let mut added = false
+        for (path, bytes) in overlays:
+            stamp := content_stamp(bytes)
+            let mut found = false
+            for entry in &mut files:
+                if entry._0 == path:
+                    entry._1 = stamp
+                    found = true
+                    break
+            if !found && (path.ends_with(".hd") || path.starts_with("repl#")):
+                files.push((path, stamp))
+                added = true
+        if added:
+            files.sort_by_key(fn(e): e._0)
+        (files, partial)
+
+    ## Builds `PkgWire` descriptors for root + deps matching `set_refs`.
+    pub fn pkgs_wire(
+        &self,
+        library_only: bool,
+        partial_override: bool,
+        without: &List[string],
+        overlays: &List[(string, List[u8])],
+    ) -> List[PkgWire]:
+        let (root_files, root_partial) = self.filtered_root(library_only, without, overlays)
+        let mut out = [
+            PkgWire {
+                name: self.pkg_name,
+                identity: self.pkg_name,
+                library_only,
+                requires: self.requires.clone(),
+                entries: self.entries.clone(),
+                dev_requires: self.dev_requires.clone(),
+                files: root_files,
+                has_id: self.root_identity.is_some(),
+                id: self.root_identity.unwrap_or(ZERO),
+                fetched: false,
+                partial: root_partial || partial_override,
+                host: self.host_packages.get(0).and_then(fn(h): h.clone())
+            }
+        ]
+        for (idx, dep) in self.deps.iter().enumerate():
+            let mut dep_files = dep.files.clone()
+            before := dep_files.len()
+            dep_files.retain(fn(e): role_of(e._0) == PathRole.Lib)
+            dep_partial := dep_files.len() < before
+            out.push(
+                PkgWire {
+                    name: dep.name,
+                    identity: dep.dep_identity,
+                    library_only: true,
+                    requires: dep.requires.clone(),
+                    files: dep_files,
+                    has_id: dep.identity.is_some(),
+                    id: dep.identity.unwrap_or(ZERO),
+                    fetched: dep.fetched,
+                    partial: dep_partial,
+                    host: self.host_packages.get(idx + 1).and_then(fn(h): h.clone())
+                }
+            )
+        out
+
+    ## Builds `SetRef` descriptors (`[root, deps..., std?, host_decl_sources...]`).
+    pub fn set_refs(
+        &self,
+        library_only: bool,
+        partial: bool,
+        without: &List[string],
+        overlays: &List[(string, List[u8])],
+        append_std: bool,
+        include_host_sets: bool,
+        overlay_host_root: bool = false,
+    ) -> List[SetRef]:
+        let mut sets: List[SetRef] = [
+            SetRef.Registered(
+                RegSet {
+                    id: self.root_set_id,
+                    library_only,
+                    partial,
+                    without: without.clone(),
+                    overlays: overlays.clone(),
+                },
+            ),
+        ]
+        for dep in &self.deps:
+            sets.push(SetRef.Registered(RegSet { id: dep.set_id, library_only: true }))
+        if append_std:
+            sets.push(SetRef.Std)
+        if include_host_sets:
+            sets.push(
+                SetRef.Registered(
+                    RegSet {
+                        id: self.root_set_id,
+                        overlays: if overlay_host_root: overlays.clone() else: []
+                    }
+                )
+            )
+            for dep in &self.deps:
+                sets.push(SetRef.Registered(RegSet { id: dep.set_id }))
+        sets
+
+    ## Common `DriverRequest` flag bits shared across CLI modes.
+    pub fn base_flags(&self, release_profile: bool) -> u32:
+        verify := (self.compiler_flags & COMP_VERIFY) != 0
+        is_debug := (self.compiler_flags & COMP_DEBUG) != 0
+        trace := (self.compiler_flags & COMP_TRACE) != 0
+        let mut f: u32 = F_HAS_CHECKED_FEAT
+        if self.single_file:
+            f |= F_SINGLE_FILE
+        if self.target == "wasm64":
+            f |= F_WASM64
+        if release_profile:
+            f |= F_RELEASE_PROFILE
+        if is_debug || verify:
+            f |= F_VERIFY_TIR
+        if verify:
+            f |= F_VERIFY_OWN | F_VERIFY_HITS | F_WANTS_CHECKED_OR_VERIFY
+        if trace:
+            f |= F_TRACE_ON
+        if self.has_hosts():
+            f |= F_HAS_HOSTS
+        f
+
+    ## Computes the 3-slot `features_native` vector (`[default, native_host, external_host]`)
+    ## mirroring `hd_driver::Packages::wasm_features`.
+    pub fn features_for(&self, how: &How) -> List[bool] $ Launcher:
+        match how.features:
+            .Own =>
+                nat := how.engine == .Native
+                [nat, nat, nat]
+            .Portable => [false, false, false]
+            .Chosen =>
+                engines := by_host(how.engine)
+                let mut native_c = false
+                let mut external_js = false
+                for hp in &self.host_packages:
+                    for hp in hp.as_ref():
+                        for p in &hp.providers:
+                            if p.c.is_some():
+                                native_c = true
+                            else:
+                                external_js = true
+                def := engines.none == .Native
+                nat := if native_c: engines.native == .Native else: def
+                ext := if external_js: engines.script == .Native else: def
+                [def, nat, ext]
+
+    ## Grants table for `F_HAS_GRANTS` (non-single-file builds).
+    pub fn grants(&self) -> List[List[string]]:
+        if self.single_file: [] else: [self.capabilities.clone(), self.dev_capabilities.clone()]
 
 ## A job of `kind`, whose fields follow.
 pub fn job(kind: string) -> Writer:
@@ -95,6 +388,98 @@ pub fn whole[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> Result[T, string]
         return .Ok(answer)
     .Err("the compiler gave a malformed answer")
 
+## Reads `(toolchain_name, std_hash, compiler_flags)` from `"compiler"`.
+fn compiler_parts!() -> Result[(string, Hash128, u8), string] $ Launcher:
+    asked!(job("compiler"), fn(r):
+        name := r.str()
+        std := r.hash()
+        _ := r.hash()
+        _ := r.u8()
+        flags := r.u8()
+        (name, std, flags)
+    )
+
+## Runs one generic `"driver"` RPC.
+pub fn driver_one![T](
+    sink: u8,
+    sink_meta: &List[u8],
+    toolchain: Hash128,
+    threads: u32,
+    use_recent: bool,
+    sets: &List[SetRef],
+    req: &CmdReq,
+    read: fn(&mut Reader) -> T,
+) -> Result[T, string] $ Launcher:
+    let mut w = job("driver")
+    w.u8(sink)
+    w.blob(sink_meta)
+    w.hash(toolchain)
+    w.u32(threads)
+    w.u8(if use_recent: 1 else: 0)
+    put_set_refs(&mut w, sets)
+    w.blob(&encode_cmd_req(req))
+    asked!(w, read)
+
+## Runs a batched `"driver-tool"` RPC (`b'f'` file flags or `b'e'` test programs).
+pub fn driver_tool!(
+    items: &List[(SetRef, u8, string, List[u8])],
+) -> Result[List[(List[string], List[u8])], string] $ Launcher:
+    let mut w = job("driver-tool")
+    w.len(items.len())
+    for (set_ref, what, pkg_name, rest) in items:
+        put_set_ref(&mut w, set_ref)
+        w.u8(what)
+        w.str(pkg_name)
+        w.blob(rest)
+    asked!(w, fn(r): [for _ in 0..r.count() => ([for _ in 0..r.count() => r.str()], r.blob())])
+
+## Registers disk source sets via `"sets"`, returning `(set_id, identity, stamps)` per set.
+pub fn sets!(
+    builds: &Builds,
+    files: &List[Files],
+    hashes: &(List[List[Hash128]]?),
+) -> Result[List[(u64, Hash128?, List[Hash128])], string] $ Launcher:
+    let mut w = job("sets")
+    put_jobs(&mut w, builds)
+    w.len(files.len())
+    for (i, f) in files.iter().enumerate():
+        w.str(f.directory)
+        w.str(f.source_directory)
+        put_strings(&mut w, &f.files)
+        match hashes:
+            .Some(all) =>
+                w.u8(1)
+                w.len(all[i].len())
+                for h in &all[i]:
+                    w.hash(*h)
+            .None => w.u8(0)
+    want_stamps := hashes.is_none()
+    asked!(w, fn(r):
+        let mut out: List[(u64, Hash128?, List[Hash128])] = []
+        for _ in 0..r.count():
+            id := r.u64()
+            let ident: Hash128? = if r.u8() == 1: .Some(r.hash()) else: .None
+            let stamps: List[Hash128] = if want_stamps: [for _ in 0..r.count() => r.hash()] else: []
+            out.push((id, ident, stamps))
+        out
+    )
+
+## Registers a single file (or stdin) via `"single"`, returning `(set_id, identity)`.
+pub fn single!(
+    builds: &Builds,
+    path: string?,
+    bytes: &List[u8],
+) -> Result[(u64, Hash128?), string] $ Launcher:
+    let mut w = job("single")
+    put_jobs(&mut w, builds)
+    put_text(&mut w, path)
+    w.blob(bytes)
+    asked!(w, fn(r):
+        id := r.u64()
+        let ident: Hash128? = if r.u8() == 1: .Some(r.hash()) else: .None
+        (id, ident)
+    )
+
 ## Where std is, and its identity.
 pub fn std_place!() -> Result[(Place, Hash128), string] $ Launcher:
     asked!(job("std"), fn(r):
@@ -110,30 +495,119 @@ pub fn open_std!(examples: bool) -> Result[Std, string] $ FsRead + Launcher:
 ## Checks std for its documentation: its reports, and without an error what its
 ## modules show.
 pub fn std_checked!() -> Result[(List[Report], (*Exported)?), string] $ Launcher:
-    asked!(job("doc"), fn(r):
+    let (name, std_hash, comp_flags) = compiler_parts!()?
+    tc := toolchain_key(name, "wasm32", "a1=bounded;std=${std_hash.hex()}")
+    let mut flags: u32 = F_STD_AS_ROOT | F_DOC_SCOPES | F_HAS_CHECKED_FEAT
+    if (comp_flags & COMP_DEBUG) != 0 || (comp_flags & COMP_VERIFY) != 0:
+        flags |= F_VERIFY_TIR
+    if (comp_flags & COMP_VERIFY) != 0:
+        flags |= F_VERIFY_OWN | F_VERIFY_HITS | F_WANTS_CHECKED_OR_VERIFY
+    if (comp_flags & COMP_TRACE) != 0:
+        flags |= F_TRACE_ON
+    req := CmdReq {
+        mode: CMD_CHECK_ROLE,
+        toolchain: tc,
+        std_hash,
+        package: "std",
+        goal_kind: REQ_GOAL_ANALYZE,
+        flags,
+        max_workers: 0,
+        want_links: true,
+    }
+    driver_one!(SINK_RAW, &[], tc, 0, false, &[SetRef.Std], &req, fn(r):
+        _ := [for _ in 0..r.count() => r.str()]
         reports := read_reports(r)
+        _ := [for _ in 0..r.count() => r.str()]
+        for _ in 0..r.count():
+            for _ in 0..r.count():
+                _ := r.u32()
+        for _ in 0..r.count():
+            _ := (r.u32(), r.u32(), r.u32())
+        _ := read_reports(r)
+        for _ in 0..r.count():
+            _ := r.u32()
+            _ := r.blob()
         let exported: (*Exported)? = if r.u8() == 1: .Some(box(read_exported(r))) else: .None
         (reports, exported)
     )
 
 ## Checks `programs`, by path, with the library and the executables of the
 ## program `with`, or with std: the module of each, and the front stage's answer
-## about their names ([`pkg.ide.wire.read_facts`]). `with` then names nothing.
+## about their names ([`pkg.ide.wire.read_facts`]).
 pub fn examples!(
-    with: u64?,
+    with: &(DriverProgram?),
     programs: &List[(string, string)],
 ) -> Result[(List[string?], List[u8]), string] $ Launcher:
-    let mut w = job("examples")
-    put_number(&mut w, with)
-    w.len(programs.len())
-    for (path, text) in programs:
-        w.str(path)
-        w.str(text)
-    count := programs.len()
-    asked!(w, fn(r):
-        let modules: List[string?] = [for _ in 0..count => read_text(r)]
-        (modules, r.blob())
-    )
+    let (tc, sets, req) = match with:
+        .Some(prog) =>
+            without := [for (file, _) in &prog.root_files if !in_program("", file) => file]
+            overlays := [for (path, text) in programs => (path, text.to_utf8())]
+            sets := prog.set_refs(
+                false,
+                false,
+                &without,
+                &overlays,
+                true,
+                !prog.single_file,
+                overlay_host_root=true,
+            )
+            pkgs := prog.pkgs_wire(false, false, &without, &overlays)
+            req := CmdReq {
+                mode: CMD_IDE_ANALYZE,
+                toolchain: prog.toolchain,
+                std_hash: prog.std_hash,
+                package: prog.pkg_name,
+                goal_kind: REQ_GOAL_CHECK_TESTS,
+                flags: prog.base_flags(false) | F_HAS_QUERY | F_APPEND_STD,
+                max_workers: 0,
+                packages: pkgs,
+                query: .Some((ASK_ANNOTATE, 0, "tests/\$doc")),
+                source_dir: prog.source_dir,
+            }
+            (prog.toolchain, sets, req)
+        .None =>
+            let (name, std_hash, comp_flags) = compiler_parts!()?
+            tc := toolchain_key(name, "wasm32", "a1=bounded;std=${std_hash.hex()}")
+            let mut mem: List[(string, List[u8])] = [("src/lib.hd", [])]
+            for (path, text) in programs:
+                mem.push((path, text.to_utf8()))
+            let mut wire_files: List[(string, Hash128)] = [for (path, bytes) in &mem => (
+                path,
+                content_stamp(bytes),
+            )]
+            wire_files.sort_by_key(fn(e): e._0)
+            let mut flags: u32 = F_HAS_QUERY | F_APPEND_STD | F_HAS_CHECKED_FEAT
+            if (comp_flags & COMP_DEBUG) != 0 || (comp_flags & COMP_VERIFY) != 0:
+                flags |= F_VERIFY_TIR
+            if (comp_flags & COMP_VERIFY) != 0:
+                flags |= F_VERIFY_OWN | F_VERIFY_HITS | F_WANTS_CHECKED_OR_VERIFY
+            if (comp_flags & COMP_TRACE) != 0:
+                flags |= F_TRACE_ON
+            req := CmdReq {
+                mode: CMD_IDE_ANALYZE,
+                toolchain: tc,
+                std_hash,
+                package: "stddoc",
+                goal_kind: REQ_GOAL_CHECK_TESTS,
+                flags,
+                max_workers: 0,
+                packages: [PkgWire { name: "stddoc", identity: "stddoc", files: wire_files }],
+                query: .Some((ASK_ANNOTATE, 0, "tests/\$doc")),
+            }
+            (tc, [SetRef.Mem(mem), SetRef.Std], req)
+    let (editor, mod_files) = driver_one!(SINK_RAW, &[], tc, 0, false, &sets, &req, fn(r):
+        editor := r.blob()
+        let mut pairs: List[(string, string)] = []
+        for _ in 0..r.count():
+            mp := r.str()
+            pairs.push((mp, r.str()))
+        (editor, pairs)
+    )?
+    let mut by_file: Map[string, string] = {}
+    for (mp, fp) in mod_files:
+        by_file[fp] = mp
+    modules := [for (path, _) in programs => by_file.get(&path).copied()]
+    .Ok((modules, editor))
 
 ## The templates of the pages, by name, and the files beside the pages, by
 ## path below the output directory.
@@ -152,48 +626,61 @@ fn file(r: &mut Reader) -> (string, List[u8]):
     path := r.str()
     (path, r.blob())
 
-## The answer to a question about a name in `program`, which the compiler then
-## forgets.
-pub fn analyzed!(program: u64, query: &Query) -> Result[List[u8], string] $ Launcher:
-    let mut w = job("analyze")
-    w.u64(program)
-    w.str(query.root)
-    w.u8(number_of(&query.ask))
-    w.str(query.file)
-    w.u32(u32(query.offset))
-    w.len(query.open.len())
-    for (file, text) in &query.open:
-        w.str(file)
-        w.str(text)
-    asked!(w, fn(r): r.blob())
+## The answer to a question about a name in `program`: the front stage's editor
+## bytes and the `(module_path, file_path)` map for local `source!` lookups.
+pub fn analyzed!(
+    program: &DriverProgram,
+    query: &Query,
+) -> Result[(List[u8], List[(string, string)]), string] $ Launcher:
+    overlays := [for (path, text) in &query.open => (path, text.to_utf8())]
+    sets := program.set_refs(
+        false,
+        false,
+        &[],
+        &overlays,
+        true,
+        !program.single_file,
+        overlay_host_root=true,
+    )
+    pkgs := program.pkgs_wire(false, false, &[], &overlays)
+    ask_tag := ask_wire(&query.ask)
+    let check_roots: List[string]? = match &query.ask:
+        .Refers => .Some([for (f, _) in &query.open => f])
+        .Complete => .Some([for (f, _) in &query.open => f])
+        .Uses => .None
+    req := CmdReq {
+        mode: CMD_IDE_ANALYZE,
+        toolchain: program.toolchain,
+        std_hash: program.std_hash,
+        package: program.pkg_name,
+        goal_kind: REQ_GOAL_CHECK_TESTS,
+        flags: program.base_flags(false) | F_HAS_QUERY | F_APPEND_STD,
+        max_workers: 0,
+        packages: pkgs,
+        check_roots,
+        query: .Some((ask_tag, u32(query.offset), query.file)),
+        source_dir: program.source_dir,
+    }
+    driver_one!(SINK_RAW, &[], program.toolchain, 0, true, &sets, &req, fn(r):
+        editor := r.blob()
+        let mut pairs: List[(string, string)] = []
+        for _ in 0..r.count():
+            mp := r.str()
+            pairs.push((mp, r.str()))
+        (editor, pairs)
+    )
+
+pub fn ask_wire(ask: &Ask) -> u8:
+    match ask:
+        .Complete => ASK_COMPLETE
+        .Refers => ASK_REFERS
+        .Uses => ASK_USES
 
 pub fn number_of(ask: &Ask) -> u8:
     match ask:
         .Refers => 0
         .Uses => 1
         .Complete => 2
-
-## The file of the module `module` in the last run of the project `root` that
-## asked for a completion, or for something else, as the compiler lists it, and
-## its text.
-pub fn read_by!(
-    root: string,
-    module: string,
-    completed: bool,
-) -> Result[(string, string)?, string] $ Launcher:
-    let mut w = job("source")
-    w.str(root)
-    w.str(module)
-    w.u8(if completed: 1 else: 0)
-    asked!(w, fn(r):
-        let found: (string, string)? = if r.u8() == 0: .None else: .Some((r.str(), r.str()))
-        found
-    )
-
-pub fn close!(root: string) -> Result[void, string] $ Launcher:
-    let mut w = job("close")
-    w.str(root)
-    asked!(w, fn(_r): pass)
 
 ## What the command line says of every build of a command.
 @derive(Eq, Debug)
@@ -208,9 +695,9 @@ impl Builds:
     pub fn wasm(&self, manifest: string? = .None) -> string:
         if self.target.or(manifest) == .Some("wasm64"): "wasm64" else: "wasm32"
 
-## A program that the compiler has, and what its reports need.
+## A program that `hd` compiles, and what its reports need.
 pub struct Subject:
-    pub number: u64
+    pub program: DriverProgram = DriverProgram {}
     ## None when nothing is kept of it.
     pub basis: Basis? = .None
     ## What is wrong with its manifest. An error there stops a build before it
@@ -251,120 +738,87 @@ fn put_strings(w: &mut Writer, items: &List[string]) -> void:
     for item in items:
         w.str(*item)
 
-fn put_requires(w: &mut Writer, items: &List[(string, usize)]) -> void:
-    w.len(items.len())
-    for (key, at) in items:
-        w.str(key)
-        w.u32(u32(at))
+## Builds a [`DriverProgram`] from a loaded `Program` and registered set results.
+pub fn driver_program_of(
+    program: &Program,
+    all_files: &List[Files],
+    registered: &List[(u64, Hash128?, List[Hash128])],
+    target: string,
+    toolchain: Hash128,
+    std_hash: Hash128,
+    compiler_flags: u8,
+) -> DriverProgram:
+    own := &all_files[program.files]
+    let (root_set_id, root_identity, root_stamps) = &registered[program.files]
+    root_files := [for (p, h) in own.files.iter().zip(root_stamps) => (*p, *h)]
+    let mut deps: List[DriverDep] = []
+    for d in &program.dependencies:
+        df := &all_files[d.files]
+        let (sid, sident, sstamps) = &registered[d.files]
+        deps.push(
+            DriverDep {
+                set_id: sid,
+                identity: sident,
+                name: df.name,
+                dep_identity: d.identity,
+                fetched: d.fetched,
+                requires: d.requires.clone(),
+                files: [for (p, h) in df.files.iter().zip(sstamps) => (*p, *h)],
+            },
+        )
+    DriverProgram {
+        pkg_name: own.name,
+        target,
+        single_file: false,
+        source_dir: own.source_directory,
+        std_hash,
+        toolchain,
+        compiler_flags,
+        root_set_id,
+        root_identity,
+        root_files,
+        entries: program.entries.clone(),
+        requires: program.requires.clone(),
+        dev_requires: program.dev_requires.clone(),
+        deps,
+        host_packages: host_wires(&program.host_packages),
+        capabilities: [for (k, _) in &program.capabilities => k],
+        dev_capabilities: [for (k, _) in &program.dev_capabilities => k],
+    }
 
-## Encodes `loaded` (and optional per-file content hashes right after `files` so
-## the Rust side decodes programs in one pass) on the binary wire.
-pub fn put_loaded(w: &mut Writer, loaded: &Loaded, contents: List[u8]?) -> void:
-    w.len(loaded.files.len())
-    for f in &loaded.files:
-        w.str(f.directory)
-        w.str(f.name)
-        w.str(f.source_directory)
-        put_strings(w, &f.files)
-    match contents:
-        .Some(bytes) =>
-            w.u8(1)
-            w.append(bytes)
-        .None => w.u8(0)
-    w.len(loaded.programs.len())
-    for program in &loaded.programs:
-        match program:
-            .Ok(p) =>
-                w.u8(0)
-                w.u32(u32(p.files))
-                put_strings(w, &p.entries)
-                put_requires(w, &p.requires)
-                put_requires(w, &p.dev_requires)
-                w.len(p.dependencies.len())
-                for d in &p.dependencies:
-                    w.u32(u32(d.files))
-                    w.str(d.identity)
-                    w.u8(if d.fetched: 1 else: 0)
-                    put_requires(w, &d.requires)
-                w.len(p.host_packages.len())
-                for hp in &p.host_packages:
-                    w.str(hp.identity)
-                    put_text(w, hp.versioned_source)
-                    match &hp.declarations:
-                        .None => w.u8(0)
-                        .Some(decl) =>
-                            w.u8(1)
-                            w.u32(decl.line)
-                            match &decl.providers:
-                                .None => w.u8(0)
-                                .Some(list) =>
-                                    w.u8(1)
-                                    w.len(list.len())
-                                    for item in list:
-                                        w.str(item.trait_path)
-                                        put_text(w, item.path)
-                                        put_text(w, item.c)
-                                        put_text(w, item.malformed)
-                                        w.u32(item.line)
-                    w.str(hp.manifest)
-                w.len(p.capabilities.len())
-                for (key, _) in &p.capabilities:
-                    w.str(key)
-                w.len(p.dev_capabilities.len())
-                for (key, _) in &p.dev_capabilities:
-                    w.str(key)
-                put_text(w, p.target)
-            .Err(why) =>
-                w.u8(1)
-                w.str(why)
-
-## Has the compiler take the packages that `loaded` holds, whose files hold
-## `contents`, as [`pkg.command.contents.Contents`] writes it. Gives each
-## program's number, or why it has none.
-pub fn programs!(
-    builds: &Builds,
-    loaded: &Loaded,
-    contents: List[u8],
-) -> Result[List[Result[u64, string]], string] $ Launcher:
-    let mut w = job("programs")
-    put_jobs(&mut w, builds)
-    put_loaded(&mut w, loaded, .Some(contents))
-    asked!(w, fn(r): [for _ in 0..r.count() => numbered(r)])
-
-## What the packages of each program of `loaded`, as [`programs!`] has it, say of
-## their host traits, or the reports that stop the compiler before it knows.
+## What the packages of each program of `loaded` say of their host traits, or
+## the reports that stop the compiler before it knows.
 pub fn owned!(loaded: &Loaded) -> Result[Result[List[Owners], List[Report]], string] $ Launcher:
-    let mut w = job("granted")
-    put_loaded(&mut w, loaded, .None)
-    asked!(w, fn(r):
-        reports := read_reports(r)
-        let mut owned: Result[List[Owners], List[Report]] = .Err([])
-        owned = if reports.is_empty():
-            .Ok([for _ in 0..r.count() => read_owners(r.blob()).unwrap_or(Owners::none())])
-        else:
-            .Err(reports)
-        owned
-    )
-
-fn numbered(r: &mut Reader) -> Result[u64, string]:
-    if r.u8() == 0: .Ok(r.u64()) else: .Err(r.str())
-
-## Has the compiler take the file at `path`, or with none standard input, as a
-## program of its own that holds `bytes`, in a package named `package`. Gives its
-## number.
-pub fn single!(
-    builds: &Builds,
-    path: string?,
-    bytes: &List[u8],
-    package: string,
-) -> Result[u64, string] $ Launcher:
-    let mut w = job("single")
-    put_jobs(&mut w, builds)
-    w.str(builds.wasm())
-    put_text(&mut w, path)
-    w.blob(bytes)
-    w.str(package)
-    asked!(w, fn(r): r.u64())
+    let (name, std_hash, comp_flags) = compiler_parts!()?
+    reg := sets!(&Builds {}, &loaded.files, &.None)?
+    let mut owners: List[Owners] = []
+    for program in &loaded.programs:
+        program := program.clone()?
+        target := if program.target == .Some("wasm64"): "wasm64" else: "wasm32"
+        tc := toolchain_key(name, target, "a1=bounded;std=${std_hash.hex()}")
+        dp := driver_program_of(&program, &loaded.files, &reg, target, tc, std_hash, comp_flags)
+        sets := dp.set_refs(false, false, &[], &[], true, true)
+        pkgs := dp.pkgs_wire(false, false, &[], &[])
+        req := CmdReq {
+            mode: CMD_HOST_OWNERS,
+            toolchain: tc,
+            std_hash,
+            package: dp.pkg_name,
+            goal_kind: REQ_GOAL_ANALYZE,
+            flags: dp.base_flags(false) | F_METADATA_ONLY | F_APPEND_STD,
+            max_workers: 0,
+            packages: pkgs,
+            source_dir: dp.source_dir,
+        }
+        let (reports, blob) = driver_one!(SINK_RAW, &[], tc, 0, false, &sets, &req, fn(r):
+            reports := read_reports(r)
+            let blob: List[u8] = if reports.iter().any(fn(rep): rep.is_error()): [] else: r.blob()
+            (reports, blob)
+        )?
+        if reports.iter().any(fn(rep): rep.is_error()):
+            return .Ok(.Err(reports))
+        owners.push(read_owners(blob).unwrap_or(Owners::none()))
+    .Ok(.Ok(owners))
 
 ## The Wasm features that a module may use.
 @derive(Eq, Debug)
@@ -424,22 +878,6 @@ pub fn put_engine(w: &mut Writer, engine: Engine) -> void:
             .Native => 1
     )
 
-# What the driver is told of a build: whether its overflow and other checks stay,
-# whether it is optimized (`cli.profile.*`), the engine that its code is tuned
-# for, and the engine whose Wasm features it may use for each kind of host.
-fn put_settings(w: &mut Writer, how: &How) -> void $ Launcher:
-    w.u8(if how.checked || !how.release: 1 else: 0)
-    w.u8(if how.release: 1 else: 0)
-    put_engine(w, how.engine)
-    match how.features:
-        .Own => w.u8(0)
-        .Portable => w.u8(1)
-        .Chosen =>
-            w.u8(2)
-            engines := by_host(how.engine)
-            for engine in [engines.none, engines.native, engines.script]:
-                put_engine(w, engine)
-
 ## Where the cache keeps the module of [`module!`].
 ##
 ## Two builds of one program that differ only in how they spell the features of
@@ -471,23 +909,65 @@ pub fn module!(
 ) -> Result[(List[Report], Module?), string] $ Launcher:
     if program.stops():
         return .Ok((program.problems.clone(), .None))
-    let mut w = job("module")
-    w.u64(program.number)
-    put_text(&mut w, entry)
-    put_settings(&mut w, how)
-    w.u8(if how.c_tables: 1 else: 0)
+    dp := &program.program
+    features := dp.features_for(how)
+    let without: List[string] = match entry:
+        .Some(entry_file) => [for (f, _) in &dp.root_files if !in_program(entry_file, f) => f]
+        .None => []
+    entry_mod := match entry:
+        .Some(entry_file) => module_below(entry_file)
+        .None =>
+            dp.root_files.first().map_or("main", fn(e): module_below(e._0))
+    let mut sm = writer()
+    sm.u8(if program.basis.is_some(): 1 else: 0)
+    for basis in program.basis.as_ref():
+        put_place(&mut sm, &module_place(basis, entry, how))
     match &how.image:
         .Some(image) =>
-            w.u8(1)
-            w.u8(if image.epochs: 1 else: 0)
-            put_text(&mut w, image.there)
+            sm.u8(1)
+            sm.u8(if image.epochs: 1 else: 0)
+            put_text(&mut sm, image.there)
         .None =>
-            w.u8(0)
-            w.u8(0)
-    w.u8(if program.basis.is_some(): 1 else: 0)
-    for basis in program.basis.as_ref():
-        put_place(&mut w, &module_place(basis, entry, how))
-    let (reports, module) = asked!(w, fn(r):
+            sm.u8(0)
+            sm.u8(0)
+    sm.u8(if features[0]: 1 else: 0)
+    set_ids := dp.set_ids()
+    sm.len(set_ids.len())
+    for sid in &set_ids:
+        sm.u64(*sid)
+    release_profile := how.release && !how.checked
+    let mut flags = dp.base_flags(release_profile)
+    flags |= F_WANTS_POSITIONS | F_EMBED_POSITIONS | F_APPEND_STD
+    if !dp.single_file:
+        flags |= F_HAS_GRANTS
+    if how.c_tables:
+        flags |= F_C_TABLES
+    if how.engine == .Native:
+        flags |= F_NATIVE_TARGET
+    if how.release:
+        flags |= F_OPTIMIZED
+    if (dp.compiler_flags & COMP_WAT) != 0:
+        flags |= F_MAP_INSTRUCTIONS
+    sets := dp.set_refs(false, false, &without, &[], true, !dp.single_file)
+    pkgs := dp.pkgs_wire(false, false, &without, &[])
+    req := CmdReq {
+        mode: CMD_BUILD_MODULE,
+        toolchain: dp.toolchain,
+        std_hash: dp.std_hash,
+        package: dp.pkg_name,
+        goal_kind: REQ_GOAL_PROGRAM,
+        entry: entry_mod,
+        flags,
+        max_workers: 0,
+        features_native: features,
+        packages: pkgs,
+        grants: dp.grants(),
+        source_dir: dp.source_dir,
+    }
+    let (
+        reports,
+        module,
+    ) = driver_one!(SINK_ARTIFACT, &sm.bytes, dp.toolchain, 0, false, &sets, &req, fn(r):
         reports := read_reports(r)
         (reports, if r.u8() == 0: Option.None else: .Some(read_module(r)))
     )?
@@ -548,10 +1028,28 @@ pub fn package!(
 ) -> Result[(List[Report], CTables?), string] $ Launcher:
     if program.stops():
         return .Ok((program.problems.clone(), .None))
-    let mut w = job("package")
-    w.u64(program.number)
-    w.u8(if c_tables: 1 else: 0)
-    let (reports, found) = asked!(w, fn(r):
+    dp := &program.program
+    without := [for (f, _) in &dp.root_files if !in_program("", f) => f]
+    let mut flags = dp.base_flags(false) | F_APPEND_STD
+    if !dp.single_file:
+        flags |= F_HAS_GRANTS
+    if c_tables:
+        flags |= F_C_TABLES
+    sets := dp.set_refs(false, false, &without, &[], true, !dp.single_file)
+    pkgs := dp.pkgs_wire(false, false, &without, &[])
+    req := CmdReq {
+        mode: CMD_CHECK_PKG,
+        toolchain: dp.toolchain,
+        std_hash: dp.std_hash,
+        package: dp.pkg_name,
+        goal_kind: REQ_GOAL_ANALYZE,
+        flags,
+        max_workers: 0,
+        packages: pkgs,
+        grants: dp.grants(),
+        source_dir: dp.source_dir,
+    }
+    let (reports, found) = driver_one!(SINK_RAW, &[], dp.toolchain, 0, false, &sets, &req, fn(r):
         reports := read_reports(r)
         (reports, read_c_tables(r))
     )?
@@ -648,14 +1146,6 @@ pub struct Library:
     pub package: string
     pub triple: string
     pub path: string
-
-fn read_grant(r: &mut Reader) -> (string, Grant):
-    key := r.str()
-    grant := match r.u8():
-        0 => Grant.All
-        1 => Grant.Deny
-        _ => Grant.Scopes([for _ in 0..r.count() => r.str()])
-    (key, grant)
 
 ## The user's program, which runs once this one has ended.
 pub struct Start:
@@ -812,7 +1302,7 @@ pub fn sync_dir!(path: string) -> Result[void, string] $ Launcher:
 tests:
     use pkg.command.machine.FakeLauncher
     use pkg.command.testing.World
-    use pkg.diag.record.{Edit, Fix, Label, Place as At, error}
+    use pkg.diag.record.{Edit, Fix, Label, Place as At}
     use std.testing.it_each
 
     it_each("the command line's target wins over the manifest's", [
@@ -848,11 +1338,11 @@ tests:
     it_each(
         "a report names a file as it is on disk, or as the command line does",
         [
-            (Subject { number: 0 }, "src/a.hd", "src/a.hd"),
-            (Subject { number: 0, source: "code" }, "src/a.hd", "code/a.hd"),
-            (Subject { number: 0, source: "code" }, "tests/a.hd", "tests/a.hd"),
-            (Subject { number: 0, written: .Some("../x/a.hd") }, "a.hd", "../x/a.hd"),
-            (Subject { number: 0, written: .Some("../x/a.hd") }, "<std>/a.hd", "<std>/a.hd"),
+            (Subject {}, "src/a.hd", "src/a.hd"),
+            (Subject { source: "code" }, "src/a.hd", "code/a.hd"),
+            (Subject { source: "code" }, "tests/a.hd", "tests/a.hd"),
+            (Subject { written: .Some("../x/a.hd") }, "a.hd", "../x/a.hd"),
+            (Subject { written: .Some("../x/a.hd") }, "<std>/a.hd", "<std>/a.hd"),
         ],
         body=fn!(row: (Subject, string, string)):
             assert_equal(row._0.reports([of(row._1)]), [of(row._2)])
@@ -866,7 +1356,7 @@ tests:
         compiled := fn(job: List[u8]): world.compiler.answer(job)
         launcher := box(FakeLauncher { compiled })
         for (problem, jobs) in [(warning, 1), (Report { message: "e" }, 0)]:
-            subject := Subject { number: 0, problems: [problem.clone()] }
+            subject := Subject { problems: [problem.clone()] }
             $.with(Launcher=launcher):
                 let (reports, module) = module!(&subject, .Some("src/a.hd"), &how).unwrap()
                 assert_equal(&reports[0], &problem)

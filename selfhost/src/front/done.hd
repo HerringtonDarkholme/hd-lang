@@ -57,10 +57,19 @@ pub struct FrontMod:
 ## (all others are skipped in place without allocating).
 pub struct FrontWant:
     pub diags: bool = false
+    pub lints: bool = false
     pub modules: bool = false
+    pub uses: bool = false
+    pub positions: bool = false
     pub shown_roots: bool = false
     pub back: bool = false
+    pub ifaces: bool = false
+    pub check_frames: bool = false
+    pub ungranted: bool = false
+    pub case_needs: bool = false
+    pub host_owners: bool = false
     pub editor: bool = false
+    pub doc_exports: bool = false
     pub test_plan: bool = false
     pub modules_checked: bool = false
 
@@ -71,12 +80,13 @@ pub struct FrontDone:
     pub unsupported: List[FrontUnsupported] = []
     pub poison: string = ""
     # Writer uses `(diag_count, diag_rows_raw)` / `(lint_count, lint_rows_raw)`
-    # directly; reader populates `diags` when `want.diags` is true.
+    # directly; reader populates `diags` / `lints` when `want.diags` / `want.lints`.
     pub diag_count: usize = 0
     pub diag_rows_raw: List[u8] = []
     pub lint_count: usize = 0
     pub lint_rows_raw: List[u8] = []
     pub diags: List[Diag] = []
+    pub lints: List[Diag] = []
     pub roots: List[string] = []
     pub modules: List[FrontMod] = []
     pub units: List[(string, u32)] = []
@@ -369,7 +379,6 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
         for _ in 0..r.count():
             let mut rr = reader(r.blob())
             out.diags.push(read_row(&mut rr))
-        skip_diag_buf(&mut r)
     else:
         _ := read_opt_str(&mut r)
         for _ in 0..r.count():
@@ -379,6 +388,11 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
             _ := r.str()
         _ := r.str()
         skip_diag_buf(&mut r)
+    if want.lints:
+        for _ in 0..r.count():
+            let mut rr = reader(r.blob())
+            out.lints.push(read_row(&mut rr))
+    else:
         skip_diag_buf(&mut r)
 
     # Roots & modules.
@@ -388,7 +402,7 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
         skip_strs(&mut r)
 
     n_mods := r.count()
-    need_mods := want.modules || want.back
+    need_mods := want.modules || want.back || want.positions || want.uses || want.case_needs
     if need_mods:
         out.modules = List::with_capacity(n_mods)
     for _ in 0..n_mods:
@@ -396,9 +410,13 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
         path := r.str()
         package := r.u32()
         unit := r.u32()
-        _ := r.hash()
+        source := r.hash()
         flags := r.u8()
-        skip_u32s(&mut r)
+        let uses = if want.uses:
+            [for _ in 0..r.count() => r.u32()]
+        else:
+            skip_u32s(&mut r)
+            []
         let mut test_uses: List[u32] = []
         let mut deps: List[u32] = []
         if header.go_on:
@@ -408,15 +426,36 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
             else:
                 skip_u32s(&mut r)
                 skip_u32s(&mut r)
+        let mut printed = ""
+        let mut code_lines: List[u8] = []
         if header.need_pos:
-            _ := r.str()
-            r.skip_blob()
+            if want.positions:
+                printed = r.str()
+                code_lines = r.blob()
+            else:
+                _ := r.str()
+                r.skip_blob()
         if need_mods:
-            out.modules.push(FrontMod { shown, path, package, unit, flags, test_uses, deps })
+            out.modules.push(
+                FrontMod {
+                    shown,
+                    path,
+                    package,
+                    unit,
+                    source,
+                    flags,
+                    uses,
+                    test_uses,
+                    deps,
+                    printed,
+                    code_lines,
+                },
+            )
 
     # Units.
+    need_ifaces := want.back || want.ifaces || want.doc_exports
     n_units := r.count()
-    if want.back:
+    if need_ifaces:
         out.units = [for _ in 0..n_units => (r.str(), r.u32())]
     else:
         for _ in 0..n_units:
@@ -438,7 +477,7 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
     # Interfaces.
     for _ in 0..r.count():
         if r.u8() == 0:
-            if want.back:
+            if need_ifaces:
                 out.ifaces.push(.None)
                 out.iface_items_len.push(0)
         else if full_back:
@@ -447,33 +486,34 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
             blobs := [for _ in 0..8 => r.u32()]
             items_len := r.u32()
             broken_blob := r.u32()
-            if want.back:
+            if need_ifaces:
                 out.ifaces.push(.Some(FrontIfaceRef { deep, loose, blobs, broken_blob }))
                 out.iface_items_len.push(items_len)
         else:
             b0 := r.u32()
-            if want.back:
+            if need_ifaces:
                 out.ifaces.push(
                     .Some(FrontIfaceRef { deep: ZERO, loose: false, blobs: [b0], broken_blob: 0 }),
                 )
                 out.iface_items_len.push(0)
 
     # Checks.
+    need_checks := want.back || want.check_frames || want.positions
     for _ in 0..r.count():
         if r.u8() == 0:
-            if want.back:
+            if need_checks:
                 out.checks.push(.None)
                 out.check_items_len.push(0)
         else:
             whole := r.u8() != 0
             found := r.u8()
-            let blobs = if want.back:
+            let blobs = if need_checks:
                 [for _ in 0..r.count() => r.u32()]
             else:
                 skip_u32s(&mut r)
                 []
             items_len := if full_back: r.u32() else: 0u32
-            if want.back:
+            if need_checks:
                 out.checks.push(.Some(FrontCheckRef { whole, found, blobs }))
                 out.check_items_len.push(items_len)
 
@@ -513,11 +553,20 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
             _ := r.u32()
 
     # Ungranted, case_needs, host_owners.
-    r.skip_blob()
-    for _ in 0..r.count():
-        _ := r.u32()
-        skip_strs(&mut r)
-    if want.back:
+    if want.ungranted:
+        out.ungranted_bytes = r.blob()
+    else:
+        r.skip_blob()
+    if want.case_needs:
+        for _ in 0..r.count():
+            m := r.u32()
+            names := [for _ in 0..r.count() => r.str()]
+            out.case_needs.push((m, names))
+    else:
+        for _ in 0..r.count():
+            _ := r.u32()
+            skip_strs(&mut r)
+    if want.back || want.host_owners:
         out.host_owners = r.blob()
     else:
         r.skip_blob()
@@ -528,10 +577,16 @@ pub fn read_front_done(bytes: List[u8], want: FrontWant) -> FrontDone?:
             out.editor = .Some(r.blob())
         else:
             r.skip_blob()
-    skip_strs(&mut r)
-    for _ in 0..r.count():
-        _ := r.str()
-        r.skip_blob()
+    if want.doc_exports:
+        out.doc_pages = [for _ in 0..r.count() => r.str()]
+        for _ in 0..r.count():
+            path := r.str()
+            out.doc_scopes.push((path, r.blob()))
+    else:
+        skip_strs(&mut r)
+        for _ in 0..r.count():
+            _ := r.str()
+            r.skip_blob()
     if want.test_plan:
         out.test_plan_blob = r.blob()
     else:

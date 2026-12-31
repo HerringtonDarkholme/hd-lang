@@ -8,15 +8,12 @@
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod asked;
-mod check_cmd;
 mod disk;
 mod engine;
 mod launcher;
 #[cfg(all(test, feature = "native"))]
 mod lsp_job_tests;
 mod node;
-#[cfg(test)]
-mod pipeline_tests;
 mod selfhost;
 #[cfg(test)]
 mod jobs_tests {
@@ -53,7 +50,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use hd_cache::packed;
-use hd_driver::{BuildProfile, Clock, EngineTarget, Executor, Goal, Host, OptLevel, Output};
+use hd_driver::{Clock, Executor};
 
 /// `cli.exit.hd-failure`: `hd` itself failed, or rejected its command line.
 pub(crate) const HD_FAILURE: u8 = 101;
@@ -115,26 +112,6 @@ static LAST: std::sync::Mutex<Vec<packed::Store>> = std::sync::Mutex::new(Vec::n
 
 pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Runs `f` with a driver [`Host`] backed by a fresh wall clock.
-pub(crate) fn with_host<T>(
-    std: &hd_driver::StandardLibrary,
-    sources: &dyn hd_project::SourceSet,
-    store: &dyn hd_cache::CacheStore,
-    executor: Executor,
-    f: impl FnOnce(&Host<'_>) -> T,
-) -> T {
-    let clock = Wall(Instant::now());
-    let host = Host {
-        std,
-        render_tir: &[],
-        sources,
-        store,
-        clock: &clock,
-        executor,
-    };
-    f(&host)
 }
 
 /// Publishes `store`'s waiting entries on a thread of their own, so the
@@ -498,90 +475,6 @@ pub(crate) fn executor_of(threads: usize) -> Executor {
     }
 }
 
-/// The optimization level `--release` selects (`cli.profile.pipeline.one`).
-pub(crate) const fn level_of(release: bool) -> OptLevel {
-    if release {
-        OptLevel::Optimized
-    } else {
-        OptLevel::Dev
-    }
-}
-
-/// The pipeline a build runs (`docs/compiler/optimizer.md` (optimization pipelines) §5): the engine target it is
-/// tuned for and the optimization level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Pipeline {
-    pub(crate) target: EngineTarget,
-    pub(crate) level: OptLevel,
-    pub(crate) features: Option<hd_driver::HostTargets<hd_driver::WasmFeatures>>,
-}
-
-impl Pipeline {
-    /// The pipeline of a build that `engine` runs: tuned for its target,
-    /// and optimized with `--release` (`cli.profile.pipeline.one`), with
-    /// the code generator.
-    pub(crate) const fn of(engine: engine::EngineKind, release: bool) -> Self {
-        Self {
-            target: engine.target(),
-            level: level_of(release),
-            features: None,
-        }
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// The pipeline of each build this thread ran, for the tests that
-    /// check what each command builds with (`pipeline_tests.rs`).
-    static BUILT: std::cell::RefCell<Vec<Pipeline>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Notes the pipeline that built `out`, as the driver reports it.
-#[cfg(test)]
-pub(crate) fn note_built(out: &Output) {
-    BUILT.with_borrow_mut(|built| {
-        built.push(Pipeline {
-            target: out.target,
-            level: out.level,
-            features: out.features,
-        });
-    });
-}
-
-#[cfg(not(test))]
-pub(crate) const fn note_built(_: &Output) {}
-
-/// The pipelines of the builds this thread ran since the last call.
-#[cfg(test)]
-pub(crate) fn take_built() -> Vec<Pipeline> {
-    BUILT.take()
-}
-
-/// What a build of `goal` reports, and what it gives; none when one of them is
-/// an error.
-fn output_of(
-    program: &disk::Program,
-    goal: &Goal,
-    (profile, pipeline): (BuildProfile, Pipeline),
-    store: &dyn hd_cache::CacheStore,
-) -> (Vec<hd_driver::diagnostics::Diag>, Option<Output>) {
-    let packages = hd_driver::Packages {
-        build_profile: profile,
-        target: pipeline.target,
-        level: pipeline.level,
-        features: pipeline.features,
-        ..program.packages()
-    };
-    let out = with_host(program.std, &program.sources, store, executor(), |host| {
-        hd_driver::build_packages(host, &program.package, &packages, goal)
-    });
-    note_built(&out);
-    let mut diags = out.reports.clone();
-    diags.extend(out.ungranted.iter().cloned());
-    let failed = diags.iter().any(hd_driver::diagnostics::Diag::is_error);
-    (diags, (!failed).then_some(out))
-}
-
 pub(crate) use hd_stages::node::publish;
 
 #[cfg(all(test, unix))]
@@ -591,6 +484,9 @@ mod std_frame_lines;
 #[cfg(all(test, unix))]
 mod stored_artifact_tests {
     use super::*;
+    use hd_base::wire::{Reader, Writer};
+    use hd_base::{Hash128, StableHasher};
+    use hd_project::SourceSet as _;
     use hd_testkit::{CountingStore, Scratch};
 
     /// A package `shop` of `n` modules besides `src/main.hd`, whose `main`
@@ -623,28 +519,125 @@ mod stored_artifact_tests {
         (dir, files)
     }
 
-    /// What the build of `program` gives, its module, and the lookups that
-    /// took it.
-    fn built_of(
-        program: &disk::Program,
-        pipeline: Pipeline,
-        place: Option<hd_driver::CachePlace>,
+    fn compiled_via_sink(
+        sources: &disk::DiskSources,
+        pkg_name: &str,
+        entry: &str,
+        single_file: bool,
+        key: u128,
         store: &CountingStore,
-    ) -> (Vec<hd_driver::diagnostics::Diag>, Vec<u8>, usize) {
-        store.reset();
-        let settings = (BuildProfile::Checked, pipeline);
-        let (diags, artifact) =
-            asked::build::artifact(program, settings, place, store).expect("a build");
-        (diags, artifact.expect("built").wasm, store.gets())
-    }
+    ) -> (Vec<u8>, usize) {
+        let std = stdlib::library().expect("std");
+        let tc = hd_driver::toolchains_for(hd_driver::WasmTarget::Wasm32, std.hash).program;
+        let place = hd_driver::CachePlace::new(Hash128(0), Hash128(key), true);
+        let mut sm = Writer::default();
+        sm.u8(1);
+        sm.hash(Hash128(0));
+        sm.hash(place.key());
+        sm.u8(1);
+        sm.u8(0); // no native
+        sm.u8(0); // no image
+        sm.u8(0); // default_native = false
+        sm.u32(0); // check_sets
+        let sink = asked::build::ArtifactSink::read(&sm.bytes).expect("sink");
 
-    /// The module of `program`, which is kept under `key`.
-    fn compiled(program: &disk::Program, key: u128, store: &CountingStore) -> (Vec<u8>, usize) {
-        let pipeline = Pipeline::of(engine::EngineKind::default(), false);
-        let key = hd_base::Hash128(key);
-        let place = hd_driver::CachePlace::new(hd_base::Hash128(0), key, true);
-        let (diags, wasm, gets) = built_of(program, pipeline, Some(place), store);
-        assert_eq!(diags.len(), 0);
+        store.reset();
+        let ans = if let Some(hit) = sink.try_cached(store).expect("cached") {
+            hit
+        } else {
+            let mut cmd = Writer::default();
+            cmd.u8(1); // CMD_BUILD_MODULE
+            cmd.hash(tc);
+            cmd.hash(std.hash);
+            cmd.str(pkg_name);
+            cmd.u8(0); // REQ_GOAL_PROGRAM
+            cmd.str(entry);
+            let mut flags: u32 = (1 << 2) | (1 << 28) | (1 << 30); // WANTS_POS | EMBED_POS | APPEND_STD
+            if single_file {
+                flags |= 1 << 0;
+            } else {
+                flags |= 1 << 22; // HAS_GRANTS
+            }
+            cmd.u32(flags);
+            cmd.u32(1);
+            for _ in 0..3 {
+                cmd.u8(0);
+            }
+            cmd.u32(1);
+            cmd.str(&hd_project::package_ident(pkg_name));
+            if let Some(id) = sources.identity() {
+                cmd.u8(1);
+                cmd.hash(id);
+            } else {
+                cmd.u8(0);
+            }
+            let mut fb = StableHasher::new("unnamed-source-set");
+            fb.str(pkg_name);
+            cmd.hash(fb.finish());
+            cmd.u8(0);
+            cmd.u8(u8::from(sources.partial()));
+            let entries = sources.list();
+            let mut pw = Writer::default();
+            pw.str(pkg_name);
+            pw.str(pkg_name);
+            pw.u8(0);
+            pw.u32(0);
+            pw.u32(0);
+            pw.u32(0);
+            pw.len_of(&entries);
+            for e in &entries {
+                pw.str(&e.path);
+            }
+            for e in &entries {
+                pw.hash(e.stamp);
+            }
+            pw.u8(u8::from(sources.identity().is_some()));
+            pw.u8(u8::from(sources.partial()));
+            let mut hw = Writer::default();
+            hw.u8(u8::from(!single_file));
+            if !single_file {
+                hw.str(".");
+                hw.u8(0);
+                hw.str("hd.toml");
+                hw.u32(1);
+                hw.u32(0);
+            }
+            cmd.blob(&pw.bytes);
+            cmd.blob(&hw.bytes);
+            cmd.u8(0); // check_roots
+            cmd.u8(0); // test_chunks
+            if !single_file {
+                cmd.u32(0);
+                cmd.u32(0);
+            }
+            cmd.str("src");
+            cmd.u8(0);
+            cmd.u8(0);
+            cmd.u8(0);
+            let refs: Vec<&dyn hd_project::SourceSet> = vec![sources, std, sources];
+            let listed = vec![
+                entries.clone(),
+                stdlib::listed().expect("std listed").to_vec(),
+                entries,
+            ];
+            let out = asked::run_cmd_raw(&refs, listed, tc, 1, &[], false, &cmd.bytes, store)
+                .expect("run_cmd_raw");
+            sink.finish(&out, store).expect("finish")
+        };
+        let gets = store.gets();
+        let mut r = Reader::new(&ans);
+        assert_eq!(r.count(), 0, "expected clean build");
+        assert_eq!(r.u8(), 1, "expected built module");
+        let _is_native = r.u8();
+        assert_eq!(r.u8(), 1, "valid said sections");
+        for _ in 0..r.count() {
+            let _ = r.u8();
+            let _ = r.blob();
+        }
+        assert_eq!(r.u8(), 0); // no wat text
+        assert_eq!(r.u8(), 0); // no c_tables
+        let handle = usize::try_from(r.u64()).expect("handle");
+        let wasm = asked::build::kept().take(handle).expect("module").wasm;
         (wasm, gets)
     }
 
@@ -653,46 +646,6 @@ mod stored_artifact_tests {
         (selfhost::frame_lines(wasm, &trap_of(wasm)).lines())
             .map(|line| std_frame_lines::normalize_std_lines(line.trim_start()))
             .collect()
-    }
-
-    fn load(root: &Path, name: &str, files: &[String]) -> disk::Program {
-        let mut program = disk::test_package(root, name, files).expect("package");
-        program.only_program("main");
-        program
-    }
-
-    #[test]
-    fn host_selection_builds_once() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../spec/conformance/cli/widening-product-portable-host");
-        let mut program = load(&root, "host_probe", &["src/main.hd".to_owned()]);
-        program.host_packages[0].declarations = Some(hd_project::HostDeclarations {
-            line: 4,
-            providers: Some(vec![hd_project::HostProvider {
-                trait_path: "main.Server".to_owned(),
-                path: Some("provider.ts".to_owned()),
-                c: None,
-                malformed: None,
-                line: 5,
-            }]),
-        });
-        program.grants = Some([
-            vec!["Console".to_owned(), "pkg.main.Server".to_owned()],
-            Vec::new(),
-        ]);
-        let store = CountingStore::default();
-        let features = |target| hd_driver::WasmFeatures::for_target(target);
-        let pipeline = Pipeline {
-            features: Some(hd_driver::HostTargets {
-                external: features(EngineTarget::V8),
-                ..hd_driver::HostTargets::fixed(features(EngineTarget::Native))
-            }),
-            ..Pipeline::of(engine::EngineKind::Native, false)
-        };
-        take_built();
-        let (diags, _, _) = built_of(&program, pipeline, None, &store);
-        assert_eq!(take_built(), [pipeline]);
-        assert_eq!(diags.len(), 0);
     }
 
     /// A run of `wasm`'s trap frames.
@@ -736,10 +689,14 @@ mod stored_artifact_tests {
         for n in [1, 40] {
             let (dir, files) = panicking(&format!("run-stored-module-{n}"), n);
             let store = CountingStore::default();
-            let program = load(&dir, "shop", &files);
-            let (cold, gets) = compiled(&program, 1, &store);
+            let load = || {
+                let mut s = disk::DiskSources::of(&dir.to_string_lossy(), "src", &files, None);
+                s.retain(|p| hd_project::in_program("main", p));
+                s
+            };
+            let (cold, gets) = compiled_via_sink(&load(), "shop", "main", false, 1, &store);
             assert!(gets > n, "{n}: cold, {gets} lookups");
-            let (warm, gets) = compiled(&program, 1, &store);
+            let (warm, gets) = compiled_via_sink(&load(), "shop", "main", false, 1, &store);
             assert_eq!(gets, 1, "{n}: warm");
             assert_eq!(warm, cold);
             assert_eq!(
@@ -751,17 +708,14 @@ mod stored_artifact_tests {
                 ],
                 "{n}"
             );
-            // A comment moves `pick` down a line; the stored module is the
-            // same, its frames are the edited file's.
             std::fs::write(
                 dir.join("src/f0/mod.hd"),
                 include_str!("tests/programs/lib/a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines.hd"),
             )
             .expect("edit");
-            let program = load(&dir, "shop", &files);
-            let (_, gets) = compiled(&program, 2, &store);
+            let (_, gets) = compiled_via_sink(&load(), "shop", "main", false, 2, &store);
             assert!(gets > 1, "{n}: an edit builds again");
-            let (warm, gets) = compiled(&program, 2, &store);
+            let (warm, gets) = compiled_via_sink(&load(), "shop", "main", false, 2, &store);
             assert_eq!(gets, 1, "{n}: warm after the edit");
             assert_eq!(
                 panic_lines(&warm),
@@ -792,10 +746,13 @@ mod stored_artifact_tests {
         };
         std::fs::write(&file, text("")).expect("file");
         let store = CountingStore::default();
-        let program = disk::load_file(&file).expect("file");
-        let (cold, gets) = compiled(&program, 1, &store);
+        let load = || {
+            let bytes = std::fs::read(&file).expect("read");
+            disk::DiskSources::single(Some(&file), &bytes).expect("single")
+        };
+        let (cold, gets) = compiled_via_sink(&load(), "alone", "pick", true, 1, &store);
         assert!(gets > 3, "cold, {gets} lookups");
-        let (warm, gets) = compiled(&program, 1, &store);
+        let (warm, gets) = compiled_via_sink(&load(), "alone", "pick", true, 1, &store);
         assert_eq!(gets, 1, "warm");
         assert_eq!(warm, cold);
         assert_eq!(
@@ -807,10 +764,9 @@ mod stored_artifact_tests {
             ]
         );
         std::fs::write(&file, text("# Picks.\n")).expect("edit");
-        let program = disk::load_file(&file).expect("file");
-        let (_, gets) = compiled(&program, 2, &store);
+        let (_, gets) = compiled_via_sink(&load(), "alone", "pick", true, 2, &store);
         assert!(gets > 1, "an edit builds again");
-        let (warm, gets) = compiled(&program, 2, &store);
+        let (warm, gets) = compiled_via_sink(&load(), "alone", "pick", true, 2, &store);
         assert_eq!(gets, 1, "warm after the edit");
         assert_eq!(
             panic_lines(&warm),

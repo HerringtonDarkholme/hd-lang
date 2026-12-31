@@ -8,7 +8,7 @@
 ##
 ## Cost: each request's run of the compiler, which has in memory what the last
 ## one read, and the open texts of its project, once.
-use pkg.command.compile.{analyzed, close, read_by, std_place}
+use pkg.command.compile.{analyzed, std_place}
 use pkg.command.loaded.Means
 use pkg.command.report.fail
 use pkg.deps.machine.Machine
@@ -17,7 +17,7 @@ use pkg.deps.sources.Sources
 use pkg.host.Launcher
 use pkg.lsp.server.{File, Host, Query, new_server}
 use std.console.{ConsoleInput, stdin}
-use std.fs.{FsRead, FsWrite, canonicalize}
+use std.fs.{FsRead, FsWrite, canonicalize, read_text}
 use std.host.{Env, Sys}
 use std.io.{IoError, Read, Write}
 use std.path.Path
@@ -54,12 +54,21 @@ pub fn run!(
             return status
     1
 
+struct LastRun:
+    root: string
+    modules: Map[string, string]
+    open: Map[string, string]
+
 struct Client:
     out: *mut dyn Write
     means: Means
     windows: bool
     # The source root of each package that a request was about.
     roots: Map[string, string] = {}
+    # Dependency directories by `root -> dep_ident -> (dir, source_dir)`.
+    deps: Map[string, Map[string, (string, string)]] = {}
+    refers_ran: LastRun? = .None
+    completed_ran: LastRun? = .None
 
 impl Host for Client:
     fn version(&mut self) -> string:
@@ -77,38 +86,72 @@ impl Host for Client:
             located!(named)
 
     fn run!(&mut self, asked: &Query) -> Result[List[u8], string]:
-        let (number, problems) = match asked.root.strip_prefix("package:"):
+        let (driver, problems) = match asked.root.strip_prefix("package:"):
             .Some(directory) =>
                 package := self.means.load!(directory)?
                 self.roots[directory] = package.files.source_directory
-                (package.number, package.program.problems)
+                let mut dep_map: Map[string, (string, string)] = {}
+                for dep in &package.program.dependencies:
+                    df := &package.all[dep.files]
+                    dep_map[dep.identity] = (df.directory, df.source_directory)
+                self.deps[asked.root] = dep_map
+                (package.driver, package.program.problems)
             .None =>
                 file := asked.root.strip_prefix("file:").unwrap_or(asked.root)
                 alone := self.means.alone!(file)?
-                (alone.subject.number, alone.subject.problems)
+                (alone.subject.program, alone.subject.problems)
         for problem in problems.iter().find(fn(r): r.is_error()):
             return .Err(
                 match problem.place.file:
                     .Some(file) => "$file: ${problem.message}"
                     .None => problem.message
             )
-        $.with(Launcher=self.means.launcher):
-            analyzed!(number, asked)
+        let (editor, mod_files) = $.with(Launcher=self.means.launcher):
+            analyzed!(&driver, asked)?
+        let mut modules: Map[string, string] = {}
+        for (mp, fp) in mod_files:
+            modules[mp] = fp
+        let mut open: Map[string, string] = {}
+        for (fp, text) in &asked.open:
+            open[fp] = text
+        ran := LastRun { root: asked.root, modules, open }
+        if asked.ask == .Complete:
+            self.completed_ran = .Some(ran)
+        else:
+            self.refers_ran = .Some(ran)
+        .Ok(editor)
 
     fn source!(&mut self, root: string, module: string, completed: bool) -> File?:
-        $.with(Launcher=self.means.launcher):
-            let (file, text) = read_by!(root, module, completed).unwrap_or(.None)?
-            std := if file.starts_with(STD):
+        let slot = if completed: &self.completed_ran else: &self.refers_ran
+        ran := slot.as_ref().filter(fn(r): r.root == root)?
+        file := ran.modules.get(&module).copied()?
+        std := if file.starts_with(STD):
+            $.with(Launcher=self.means.launcher):
                 std_place!().ok().map(fn(found): found._0.root)
-            else:
-                .None
-            .Some(File { file, path: self.path_of(root, file, std), text })
+        else:
+            .None
+        path := self.path_of(root, file, std)
+        text := match ran.open.get(&file).copied():
+            .Some(open_text) => open_text
+            .None =>
+                disk := path.or_else(fn(): self.dep_path_of(root, file))?
+                $.with(FsRead=self.means.read):
+                    read_text!(Path(disk)).ok()?
+        .Some(File { file, path, text })
 
     fn close!(&mut self, root: string) -> void:
-        $.with(Launcher=self.means.launcher):
-            _ := close!(root)
+        if self.refers_ran.as_ref().is_some_and(fn(r): r.root == root):
+            self.refers_ran = .None
+        if self.completed_ran.as_ref().is_some_and(fn(r): r.root == root):
+            self.completed_ran = .None
 
 impl Client:
+    fn dep_path_of(&self, root: string, file: string) -> string?:
+        rest := file.strip_prefix("<")?
+        let (ident, below) = rest.split_once(">/")?
+        let (dir, src) = self.deps.get(&root)?.get(&ident).copied()?
+        full := Path(dir).join(Sources { directory: src }.display(below))
+        if full.is_absolute(): .Some("$full") else: .None
     # The absolute path of `file`, as the compiler lists it in the project
     # `root`; none for one that has none. `std` is where std is.
     fn path_of(&self, root: string, file: string, std: string?) -> string?:
@@ -185,14 +228,33 @@ tests:
         for bytes in taken(kind, &mut r):
             jobs.push(kind)
             return .Ok(bytes)
-        if kind == "analyze":
-            _ := r.u64()
-        root := r.str()
-        if kind == "analyze":
-            _ := r.u8()
-            jobs.push("$kind $root ${r.str()}")
+        if kind == "driver":
+            _ := (r.u8(), r.blob(), r.hash(), r.u32(), r.u8())
+            for _ in 0..r.count():
+                if r.u8() == 0:
+                    _ := (r.u64(), r.u8(), r.u8())
+                    for _ in 0..r.count():
+                        _ := r.str()
+                    for _ in 0..r.count():
+                        _ := (r.str(), r.blob())
+            let mut cr = reader(r.blob())
+            _ := (cr.u8(), cr.hash(), cr.hash())
+            pkg_name := cr.str()
+            _ := (cr.u8(), cr.u32(), cr.u32(), cr.u8(), cr.u8(), cr.u8())
+            for _ in 0..cr.count():
+                _ := cr.str()
+                if cr.u8() != 0:
+                    _ := cr.hash()
+                _ := (cr.hash(), cr.u8(), cr.u8())
+            _ := (cr.blob(), cr.blob())
+            if cr.u8() != 0:
+                for _ in 0..cr.count():
+                    _ := cr.str()
+            _ := (cr.u8(), cr.u32())
+            file := cr.str()
+            jobs.push("driver $pkg_name $file")
             return .Err("no answer")
-        jobs.push("$kind $root")
+        jobs.push(kind)
         .Ok(writer().bytes)
 
     fn about(method: string, id: string, uri: string) -> string:
@@ -214,13 +276,11 @@ tests:
             [
                 "compiler",
                 "found",
-                "programs",
-                "analyze package:/p src/new.hd",
-                "close package:/p",
+                "sets",
+                "driver p src/new.hd",
                 "single",
                 "compiler",
-                "analyze file:/x/b.hd b.hd",
-                "close file:/x/b.hd",
+                "driver x b.hd",
             ],
         )
 

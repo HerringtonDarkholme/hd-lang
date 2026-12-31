@@ -453,7 +453,7 @@ tests:
     use std.testing.assert_equal
 
     it("shows a frame where its source is"):
-        unit := Unit { number: 0, root: "/w/m", member: .Some("m") }
+        unit := Unit { root: "/w/m", member: .Some("m") }
         doc := Doc {
             path: "tests/\$doc0.hd",
             name: "f",

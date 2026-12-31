@@ -1,6 +1,7 @@
 use pkg.command.basis.Basis
 use pkg.command.check_jobs.{Finding, Ran}
 use pkg.command.check_plan.{Check, Target, checked}
+use pkg.command.compile.DriverProgram
 use pkg.command.loaded.Package
 use pkg.command.machine.FakeLauncher
 use pkg.command.test_jobs.Unit
@@ -26,21 +27,20 @@ fn target(
     files: List[string] = ["src/a.hd", "src/b.hd", "tasks/seed.hd", "tests/t.hd"],
 ) -> Target:
     files := Files { directory: "/w", name: "w", source_directory: "lib", files }
-    package := Package { number: 7, files, program: Program { files: 0 } }
+    driver := DriverProgram {
+        pkg_name: "w",
+        source_dir: "lib",
+        root_set_id: 7,
+        root_files: [for listed in &files.files => (*listed, ZERO)],
+    }
+    package := Package { driver: driver.clone(), files, program: Program { files: 0 } }
     basis := Basis {
         toolchain: ZERO,
         hd: ZERO,
         inputs: ZERO,
         files: [for listed in &package.files.files => (*listed, ZERO)],
     }
-    unit := Unit {
-        number: 7,
-        basis: .Some(basis),
-        root: "/w",
-        file,
-        member,
-        package: .Some(package),
-    }
+    unit := Unit { driver, basis: .Some(basis), root: "/w", file, member, package: .Some(package) }
     Target { unit, lint }
 
 fn disk!() -> *mut MemoryFs:
@@ -106,32 +106,20 @@ let LEVELS: List[(List[(string, Level)], List[string]?, List[string])] = [
 ]
 
 it_each("a check covers what the command says, and what it includes is kept", [
-    ("", "", ["", " 7(tasks/seed.hd,tests/t.hd): 0.0", " 7"]),
+    ("", "", ["", " 7(tasks/seed.hd,tests/t.hd)", " 7"]),
     (
         "tests",
         "",
-        [
-            " 7(tasks/seed.hd)",
-            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
-            " 7 7",
-        ],
+        [" 7(tasks/seed.hd)", " 7(tasks/seed.hd) tests/\$doc0.hd tests/\$doc1.hd tests", " 7 7"],
     ),
-    (
-        "all",
-        "",
-        [
-            " 7()",
-            " 7(tasks/seed.hd,tests/t.hd | ): 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
-            " 7 7",
-        ],
-    ),
-    ("", "tasks/seed.hd", ["", " 7(tests/t.hd): 0.0 roots=tasks/seed.hd", " 7"]),
+    ("all", "", [" 7()", " 7() tests/\$doc0.hd tests/\$doc1.hd tests", " 7 7"]),
+    ("", "tasks/seed.hd", ["", " 7(tests/t.hd) roots=tasks/seed.hd", " 7"]),
     (
         "tests",
         "src/a.hd",
         [
             " 7(tasks/seed.hd)",
-            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.1 tests/\$doc0.hd roots=src/a.hd,tests/\$doc0.hd tests",
+            " 7(tasks/seed.hd) tests/\$doc0.hd roots=src/a.hd,tests/\$doc0.hd tests",
             " 7 7",
         ],
     ),
@@ -141,9 +129,9 @@ it_each("a check covers what the command says, and what it includes is kept", [
     let file: string? = if row._1 == "": .None else: .Some(row._1)
     check := Check { targets: [target(file)], test_code: row._0 == "tests", all: row._0 == "all" }
     let (_, jobs) = said!(compiler, check)
-    let mut expected = ["check${row._2[1]}", "keep${row._2[2]}"]
+    let mut expected = ["driver-batch${row._2[1]}", "keep${row._2[2]}"]
     if row._2[0] != "":
-        expected = ["flags${row._2[0]}", expected...]
+        expected = ["driver-tool${row._2[0]}", expected...]
     assert_equal(jobs, expected)
 )
 
@@ -170,7 +158,7 @@ it("a check with the inputs of an earlier one asks the compiler nothing"):
     # Beside it only the role of the tests runs, when they are others.
     assert_equal(
         said!(compiler, Check { targets: [target()], all: true }, .Some(disk))._1[1],
-        "check 7(tasks/seed.hd,tests/t.hd | ): 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+        "driver-batch 7() tests/\$doc0.hd tests/\$doc1.hd tests",
     )
     # A file that the documentation includes is one of the inputs.
     $.with(FsWrite=disk):
@@ -241,10 +229,8 @@ it("lint --tests asks the compiler for one check"):
     check := Check { targets: [target()], test_code: true, levels: .Some([]) }
     let (lines, jobs) = said!(compiler, check)
     assert_equal(lines, ["lib/b.hd:2 unknown-name"])
-    checks := [for j in &jobs if j.starts_with("check ") => *j]
+    checks := [for j in &jobs if j.starts_with("driver-batch ") => *j]
     assert_equal(
         checks,
-        [
-            "check 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.1 tests/\$doc0.hd tests/\$doc1.hd tests lints texts links",
-        ],
+        ["driver-batch 7(tasks/seed.hd) tests/\$doc0.hd tests/\$doc1.hd tests lints texts links"],
     )

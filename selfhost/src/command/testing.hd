@@ -6,6 +6,31 @@ use pkg.command.test_jobs.{put_texts, texts}
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
 use pkg.diag.record.{Report, write_reports}
+use pkg.driver.request.{
+    CMD_BUILD_MODULE,
+    CMD_CHECK_PKG,
+    CMD_CHECK_ROLE,
+    CMD_HOST_OWNERS,
+    CMD_IDE_ANALYZE,
+    CMD_REPL_BUILD,
+    CMD_TEST_PROGRAM,
+    F_C_TABLES,
+    F_DOC_SCOPES,
+    F_HAS_GRANTS,
+    F_HAS_QUERY,
+    F_LINTS,
+    F_NATIVE_TARGET,
+    F_OPTIMIZED,
+    F_RELEASE_PROFILE,
+    F_WASM64,
+    REQ_GOAL_CHECK_TESTS,
+    REQ_GOAL_PROGRAM,
+    REQ_GOAL_REPL_INPUT,
+    REQ_GOAL_TESTS,
+    SET_MEM,
+    SET_REGISTERED,
+    SET_STD,
+}
 use pkg.graph.owners.{Bound, Owning, known_by, write_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.hash.stable.ZERO
@@ -339,35 +364,106 @@ fn limits(r: &mut Reader) -> string:
 fn names(r: &mut Reader) -> List[string]:
     [for _ in 0..r.count() => r.str()]
 
-## A target of `check` as a line has it: its number, and the files that each
-## of its scopes leaves out.
-fn check_target(r: &mut Reader) -> string:
-    number := r.u64()
-    let mut scopes: List[string] = []
-    for _ in 0..r.count():
-        scopes.push(names(r).join(","))
-    " $number(${scopes.join(" | ")})"
+## Parsed `SetRef` metadata for tests.
+struct SeenSet:
+    id: u64 = 0
+    without: List[string] = []
+    overlays: List[(string, string)] = []
 
-fn check_texts(r: &mut Reader) -> List[string]:
-    [for _ in 0..r.count() => " ${r.str()}:${r.str().trim_end()}"]
-
-## The roles of a work of `check`, each as a line has it.
-fn check_work(r: &mut Reader) -> List[string]:
-    target := r.u32()
+fn read_seen_set(r: &mut Reader) -> SeenSet:
+    tag := r.u8()
+    if tag == SET_REGISTERED:
+        id := r.u64()
+        _ := (r.u8(), r.u8())
+        without := names(r)
+        let mut overlays: List[(string, string)] = []
+        for _ in 0..r.count():
+            p := r.str()
+            overlays.push((p, string::from_utf8_lossy(r.blob())))
+        return SeenSet { id, without, overlays }
+    if tag == SET_STD:
+        return SeenSet {}
+    let mut overlays: List[(string, string)] = []
     for _ in 0..r.count():
-        _ := (r.u32(), r.u8())
-    [for _ in 0..r.count() => check_role(r, target)]
+        p := r.str()
+        overlays.push((p, string::from_utf8_lossy(r.blob())))
+    SeenSet { overlays }
 
-fn check_role(r: &mut Reader, target: u32) -> string:
-    let said = " $target.${r.u32()}"
+fn read_seen_sets(r: &mut Reader) -> List[SeenSet]:
+    [for _ in 0..r.count() => read_seen_set(r)]
+
+## Parsed `CmdReq` summary for test assertions.
+struct SeenCmd:
+    mode: u8
+    pkg_name: string
+    goal_kind: u8
+    entry: string
+    flags: u32
+    features_native: List[bool]
+    check_roots: List[string]?
+    query: (u8, u32, string)?
+    want_texts: bool
+    want_links: bool
+
+fn read_seen_cmd(bytes: List[u8]) -> SeenCmd:
+    let mut r = reader(bytes)
+    mode := r.u8()
+    _ := (r.hash(), r.hash())
+    pkg_name := r.str()
+    goal_kind := r.u8()
+    let mut entry = ""
+    if goal_kind == REQ_GOAL_PROGRAM:
+        entry = r.str()
+    else if goal_kind == REQ_GOAL_TESTS:
+        if r.u8() != 0:
+            _ := names(&mut r)
+        _ := text(&mut r)
+        _ := r.u8()
+    else if goal_kind == REQ_GOAL_REPL_INPUT:
+        _ := r.u32()
+        if r.u8() != 0:
+            _ := r.u32()
+        for _ in 0..r.count():
+            _ := r.u32()
+        _ := text(&mut r)
+    flags := r.u32()
+    _ := r.u32()
+    features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
     for _ in 0..r.count():
-        said += " ${r.str()}"
         _ := r.str()
-    if r.u8() == 1:
-        said += " roots=${names(r).join(",")}"
-    for name in ["tests", "lints", "texts", "links"]:
-        said += flag(r, name)
-    said
+        if r.u8() != 0:
+            _ := r.hash()
+        _ := (r.hash(), r.u8(), r.u8())
+    _ := r.blob()
+    _ := r.blob()
+    let check_roots: List[string]? = if r.u8() != 0: .Some(names(&mut r)) else: .None
+    let query: (u8, u32, string)? = if flags & F_HAS_QUERY != 0:
+        ask := r.u8()
+        off := r.u32()
+        .Some((ask, off, r.str()))
+    else:
+        .None
+    if r.u8() != 0:
+        _ := (r.u64(), r.u64())
+    if flags & F_HAS_GRANTS != 0:
+        for _ in 0..2:
+            _ := names(&mut r)
+    _ := r.str()
+    want_texts := r.u8() != 0
+    want_links := r.u8() != 0
+    _ := text(&mut r)
+    SeenCmd {
+        mode,
+        pkg_name,
+        goal_kind,
+        entry,
+        flags,
+        features_native,
+        check_roots,
+        query,
+        want_texts,
+        want_links,
+    }
 
 fn engine(r: &mut Reader) -> string:
     match r.u8():
@@ -377,57 +473,6 @@ fn engine(r: &mut Reader) -> string:
 # The target of a job, unless it is the usual one.
 fn wide(target: string) -> string:
     if target == "wasm64": " target=wasm64" else: ""
-
-## The directory, name, and whether any program targets `wasm64` from binary
-## `put_loaded` bytes (`pkg.command.compile.put_loaded`).
-fn read_programs(r: &mut Reader) -> (List[(string, string)], bool):
-    files := [for _ in 0..r.count() => read_files_meta(r)]
-    if r.u8() == 1:
-        for _ in 0..r.count():
-            for _ in 0..r.count():
-                _ := r.hash()
-    let mut found: List[(string, string)] = []
-    let mut is_wasm64 = false
-    for _ in 0..r.count():
-        if r.u8() == 0:
-            at := usize(r.u32())
-            found.push(files[at])
-            skip_strings(r)
-            skip_requires(r)
-            skip_requires(r)
-            for _ in 0..r.count():
-                _ := (r.u32(), r.str(), r.u8())
-                skip_requires(r)
-            for _ in 0..r.count():
-                _ := (r.str(), text(r))
-                if r.u8() == 1:
-                    _ := r.u32()
-                    if r.u8() == 1:
-                        for _ in 0..r.count():
-                            _ := (r.str(), text(r), text(r), text(r), r.u32())
-                _ := r.str()
-            skip_strings(r)
-            skip_strings(r)
-            if text(r) == .Some("wasm64"):
-                is_wasm64 = true
-        else:
-            _ := r.str()
-    (found, is_wasm64)
-
-fn read_files_meta(r: &mut Reader) -> (string, string):
-    dir := r.str()
-    name := r.str()
-    _ := r.str()
-    skip_strings(r)
-    (dir, name)
-
-fn skip_strings(r: &mut Reader) -> void:
-    for _ in 0..r.count():
-        _ := r.str()
-
-fn skip_requires(r: &mut Reader) -> void:
-    for _ in 0..r.count():
-        _ := (r.str(), r.u32())
 
 # The answer to `found` when the cache has `held`, by their keys.
 fn found(r: &mut Reader, held: &Map[Hash128, List[u8]]) -> List[u8]:
@@ -456,29 +501,47 @@ fn named() -> List[u8]:
     w.hash(ZERO)
     w.hash(ZERO)
     w.u8(1)
+    w.u8(0)
     w.bytes
 
-# The answer to `programs` that numbers `n` of them from 0.
-fn numbered(n: usize) -> List[u8]:
+## Decodes a `"sets"` request and builds its reply `(id = k, has_id = 0, stamps?)`.
+fn read_sets_req(r: &mut Reader) -> (u64, List[string], List[u8]):
+    jobs := r.u64()
+    count := r.count()
+    let mut dirs: List[string] = []
     let mut w = writer()
-    w.len(n)
-    for k in 0..n:
-        w.u8(0)
+    w.len(count)
+    for k in 0..count:
+        dir := r.str()
+        _ := r.str()
+        paths := names(r)
+        has_hashes := r.u8() == 1
+        if has_hashes:
+            for _ in 0..r.count():
+                _ := r.hash()
+        dirs.push(dir)
         w.u64(u64(k))
-    w.bytes
+        w.u8(0)
+        if !has_hashes:
+            w.len(paths.len())
+            for _ in &paths:
+                w.hash(ZERO)
+    (jobs, dirs, w.bytes)
 
 ## What a compiler answers to the job `kind`, whose rest is `r`, when it takes
 ## what a command loaded.
 pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
     match kind:
-        "programs" =>
-            _ := r.u64()
-            let (found, _) = read_programs(r)
-            .Some(numbered(found.len()))
+        "sets" => .Some(read_sets_req(r)._2)
         "compiler" => .Some(named())
         "found" => .Some(found(r, &{}))
         "keep" => .Some([])
-        "single" => .Some([0, 0, 0, 0, 0, 0, 0, 0])
+        "single" =>
+            _ := (r.u64(), text(r), r.blob())
+            let mut w = writer()
+            w.u64(0)
+            w.u8(0)
+            .Some(w.bytes)
         "paths" =>
             let mut w = writer()
             put_texts(&mut w, &texts(r))
@@ -522,12 +585,13 @@ impl Compiler:
             "compiler" => return .Ok(named())
             "found" => return .Ok(found(&mut r, &self.kept))
             "keep" =>
-                # A line has the results of a program, by its number.
+                # A line has the results of a program, by its root set handle.
                 let said = ""
                 for _ in 0..r.count():
                     key := place(&mut r)
-                    if r.u8() == 1:
-                        said += " ${r.u64()}"
+                    set_ids := [for _ in 0..r.count() => r.u64()]
+                    for first in set_ids.first():
+                        said += " $first"
                     self.kept[key] = r.blob()
                 if !said.is_empty():
                     self.said.push("keep$said")
@@ -541,24 +605,19 @@ impl Compiler:
                     .None => .Ok([])
             _ => ()
         said := match kind:
-            "programs" =>
-                builds := " jobs=${r.u64()}"
-                let (found, target) = read_programs(&mut r)
-                w.bytes = numbered(found.len())
-                self.names = found.map(fn(p): p._1)
-                "$builds${wide(if target: "wasm64" else: "")} ${found.map(fn(p): p._0).join(" ")}"
+            "sets" =>
+                let (jobs, dirs, reply) = read_sets_req(&mut r)
+                w.bytes = reply
+                " jobs=$jobs ${dirs.join(" ")}"
             "single" =>
-                builds := " jobs=${r.u64()}${wide(r.str())}"
+                jobs := r.u64()
                 w.u64(0)
+                w.u8(0)
                 path := shown(text(&mut r), "file")
-                "$builds$path holds=${string::from_utf8_lossy(r.blob()).trim_end()}"
-            "module" => self.module(&mut r, &mut w)
-            "package" =>
-                write_reports(&mut w, &self.reports)
-                number := r.u64()
-                c_tables := r.u8() == 1
-                self.put_c_tables(&mut w, c_tables && self.reports.is_empty())
-                " $number${(if c_tables: " c-tables" else: "")}"
+                " jobs=$jobs$path holds=${string::from_utf8_lossy(r.blob()).trim_end()}"
+            "driver" => self.driver(&mut r, &mut w)
+            "driver-tool" => self.driver_tool(&mut r, &mut w)
+            "driver-batch" => self.driver_batch(&mut r, &mut w)
             "write" => " ${r.u64()} ${r.str()}"
             "native" => " ${r.u64()}${flag(&mut r, "epochs")} ${r.str()}"
             "prebuilt" =>
@@ -583,35 +642,6 @@ impl Compiler:
                         put_sections(&mut w, sections)
                         w.u64(7)
                 " $path${(if image: " image" else: "")}"
-            "flags" =>
-                texts := check_texts(&mut r)
-                programs := [for _ in 0..r.count() => " ${r.u64()}(${names(&mut r).join(",")})"]
-                w.len(programs.len())
-                for _ in &programs:
-                    w.len(self.flags.len())
-                    for (file, flags) in &self.flags:
-                        w.str(file)
-                        w.u8(flags)
-                "${programs.join("")}${texts.join("")}"
-            "check" =>
-                texts := check_texts(&mut r)
-                # A text that a job holds has no fault.
-                self.fixed = !texts.is_empty()
-                targets := [for _ in 0..r.count() => check_target(&mut r)]
-                _ := r.u32()
-                let mut roles: List[string] = []
-                for _ in 0..r.count():
-                    roles.extend(check_work(&mut r))
-                w.len(roles.len())
-                for role in &roles:
-                    let mut found = self.found.clone()
-                    found.reports = if self.fixed: [] else: self.reports.clone()
-                    write_ran(
-                        &mut w,
-                        &found,
-                        self.exported.clone().filter(fn(_m): role.ends_with(" links"))
-                    )
-                "${targets.join("")}${texts.join("")}:${roles.join("")}"
             "resume" =>
                 run := " ${r.str()} ${r.str()}"
                 provided := match r.u8():
@@ -648,32 +678,138 @@ impl Compiler:
         self.said.push("$kind$said")
         .Ok(w.bytes)
 
-    fn module(*mut self, r: &mut Reader, w: &mut Writer) -> string:
-        entry := " ${r.u64()}${shown(text(r), "entry")}"
-        checked := r.u8() == 1
-        release := r.u8() == 1
-        # A development build has every check.
-        profile := if !release: "" else if checked: " release checked" else: " release"
-        program := "$entry$profile${engine(r)}"
-        features := match r.u8():
-            0 => " own"
-            1 => " portable"
-            _ => " by host:${engine(r)}${engine(r)}${engine(r)}"
-        c_tables := r.u8() == 1
-        image := flag(r, "image")
-        epochs := if image == "": "" else: flag(r, "epochs")
-        there := text(r)
-        # Where its result is kept.
-        if r.u8() == 1:
-            _ := place(r)
-        write_reports(w, &self.reports)
-        if !self.reports.is_empty():
-            w.u8(0)
-        else:
-            w.u8(1)
-            taken := self.there && there.is_some()
-            self.put_module(w, taken, c_tables && !taken)
-        "$program$features${(if c_tables: " c-tables" else: "")}$image$epochs${shown(there, "there")}"
+    fn driver(*mut self, r: &mut Reader, w: &mut Writer) -> string:
+        _ := r.u8()
+        sink_meta := r.blob()
+        _ := (r.hash(), r.u32(), r.u8())
+        sets := read_seen_sets(r)
+        cmd := read_seen_cmd(r.blob())
+        self.names = [cmd.pkg_name]
+        root_id := sets.first().map_or(0u64, fn(s): s.id)
+        if cmd.mode == CMD_BUILD_MODULE:
+            let mut sm = reader(sink_meta)
+            if sm.u8() == 1:
+                _ := place(&mut sm)
+            image := flag(&mut sm, "image")
+            epochs := if image == "": "" else: flag(&mut sm, "epochs")
+            there := text(&mut sm)
+            _ := sm.u8()
+            for _ in 0..sm.count():
+                _ := sm.u64()
+            release := (cmd.flags & F_OPTIMIZED) != 0
+            checked := (cmd.flags & F_RELEASE_PROFILE) == 0
+            profile := if !release: "" else if checked: " release checked" else: " release"
+            eng := if (cmd.flags & F_NATIVE_TARGET) != 0: " native" else: " node"
+            target := wide(if (cmd.flags & F_WASM64) != 0: "wasm64" else: "wasm32")
+            f0 := cmd.features_native[0]
+            f1 := cmd.features_native[1]
+            f2 := cmd.features_native[2]
+            feats := if !f0 && !f1 && !f2:
+                " portable"
+            else if f0 == f1 && f1 == f2:
+                " own"
+            else:
+                en := fn(b: bool) -> string:
+                    if b: " native" else: " node"
+                " by host:${en(f0)}${en(f1)}${en(f2)}"
+            c_tables := (cmd.flags & F_C_TABLES) != 0
+            write_reports(w, &self.reports)
+            if !self.reports.is_empty():
+                w.u8(0)
+            else:
+                w.u8(1)
+                taken := self.there && there.is_some()
+                self.put_module(w, taken, c_tables && !taken)
+            entry := if cmd.entry.is_empty(): "" else: " entry=${cmd.entry}"
+            return " module $root_id$entry$target$profile$eng$feats${(if c_tables: " c-tables" else: "")}$image$epochs${shown(there, "there")}"
+        if cmd.mode == CMD_CHECK_PKG:
+            c_tables := (cmd.flags & F_C_TABLES) != 0
+            write_reports(w, &self.reports)
+            self.put_c_tables(w, c_tables && self.reports.is_empty())
+            return " package $root_id${(if c_tables: " c-tables" else: "")}"
+        if cmd.mode == CMD_HOST_OWNERS:
+            write_reports(w, &self.reports)
+            if !self.reports.iter().any(fn(rep): rep.is_error()):
+                w.blob(&write_owners(&[], &[]))
+            return " owners $root_id"
+        if cmd.mode == CMD_IDE_ANALYZE:
+            w.blob(&[])
+            w.len(0)
+            return " ide $root_id"
+        write_ran(w, &self.found, self.exported.clone().filter(fn(_x): cmd.want_links))
+        " role $root_id"
+
+    fn driver_tool(*mut self, r: &mut Reader, w: &mut Writer) -> string:
+        count := r.count()
+        let mut said = ""
+        w.len(count)
+        for _ in 0..count:
+            seen := read_seen_set(r)
+            what := r.u8()
+            _ := (r.str(), r.blob())
+            said += " ${seen.id}(${seen.without.join(",")})"
+            for (p, t) in &seen.overlays:
+                said += " $p:${t.trim_end()}"
+            if what == u8(0x66):
+                w.len(self.flags.len())
+                for (file, _) in &self.flags:
+                    w.str(file)
+                let mut pw = writer()
+                pw.len(self.flags.len())
+                for (i, (_, bits)) in self.flags.iter().enumerate():
+                    pw.u32(u32(i))
+                    pw.u8(if (bits & 1) != 0: 1 else: 0)
+                    pw.u8(if (bits & 2) != 0: 1 else: 0)
+                    pw.u8(if (bits & 4) != 0: 1 else: 0)
+                w.blob(&pw.bytes)
+            else:
+                w.len(0)
+                w.blob(&[])
+        said
+
+    fn driver_batch(*mut self, r: &mut Reader, w: &mut Writer) -> string:
+        _ := r.u32()
+        let mut roles_out: List[(string, bool)] = []
+        let mut any_text = false
+        let mut names_seen: List[string] = []
+        for _ in 0..r.count():
+            for _ in 0..r.count():
+                _ := (r.u32(), r.u8())
+            for _ in 0..r.count():
+                _ := (r.u8(), r.hash())
+                sets := read_seen_sets(r)
+                cmd := read_seen_cmd(r.blob())
+                names_seen.push(cmd.pkg_name)
+                seen := sets.first().clone().unwrap_or(SeenSet {})
+                let mut desc = " ${seen.id}(${seen.without.join(",")})"
+                if (cmd.flags & F_WASM64) != 0:
+                    desc += " target=wasm64"
+                for (p, t) in &seen.overlays:
+                    if p.starts_with("tests/\$doc"):
+                        desc += " $p"
+                    else:
+                        any_text = true
+                        desc += " $p:${t.trim_end()}"
+                for rs in cmd.check_roots.as_ref():
+                    desc += " roots=${rs.join(",")}"
+                if cmd.goal_kind == REQ_GOAL_CHECK_TESTS:
+                    desc += " tests"
+                if (cmd.flags & F_LINTS) != 0:
+                    desc += " lints"
+                if cmd.want_texts:
+                    desc += " texts"
+                if cmd.want_links:
+                    desc += " links"
+                roles_out.push((desc, cmd.want_links))
+        self.fixed = any_text
+        if !names_seen.is_empty():
+            self.names = names_seen
+        w.len(roles_out.len())
+        for (_, want_links) in &roles_out:
+            let mut found = self.found.clone()
+            found.reports = if self.fixed: [] else: self.reports.clone()
+            write_ran(&mut *w, &found, self.exported.clone().filter(fn(_x): want_links))
+        roles_out.map(fn(r): r._0).join("")
 
     pub fn sections(&self) -> List[Section]:
         sections(&self.needs, &self.contract, &self.tables)

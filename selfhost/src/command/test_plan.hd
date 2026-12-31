@@ -54,7 +54,7 @@ pub fn plan!(
         for there in one!(plan)?.and_then(tested):
             let mut holds = hold!(&there.reads, unit.root)
             for programs in programs_place.as_ref():
-                holds = holds && taken!(unit, selection, &there.wanted, programs)?
+                holds = holds && taken!(unit, programs)?
             if holds:
                 kept = .Some(there)
     let (wanted, planned) = match kept:
@@ -62,7 +62,7 @@ pub fn plan!(
             reports.extend(kept.reports)
             (kept.wanted, kept.planned)
         .None =>
-            flags := flags!(&[(unit.number, [])], &[])?.pop().unwrap_or([])
+            flags := flags!(&[(unit.driver.clone(), [])], &[])?.pop().unwrap_or([])
             without := untested(unit, &flags)
             filter := selection.filter
             # One that must not compile is built only when the filter selects it,
@@ -77,7 +77,7 @@ pub fn plan!(
             wanted := Wanted { without, docs: documented.docs }
             let mut w = writer()
             put_wanted(&mut w, &wanted)
-            made := make!(unit, selection, &w.bytes)?
+            made := make!(unit, selection, &wanted)?
             let (found, planned) = planned(unit, &wanted.docs, &made)
             reports.extend(found.clone())
             if found.any(fn(report): report.is_error()):
@@ -94,7 +94,7 @@ pub fn plan!(
             let mut entries: List[Kept] = []
             for place in [plan_place, list]:
                 for place in place:
-                    entries.push(Kept { place, of: .Some(unit.number), bytes: out.bytes() })
+                    entries.push(Kept { place, of: unit.driver.set_ids(), bytes: out.bytes() })
             if !entries.is_empty():
                 keep!(&entries)?
             (out.wanted, out.planned)

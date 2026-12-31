@@ -14,7 +14,6 @@
 
 use std::path::Path;
 
-use hd_driver::EngineTarget;
 use hd_run::{HostSetup, Limits, RunEnd};
 
 #[cfg(feature = "native")]
@@ -69,15 +68,6 @@ impl EngineKind {
         match self {
             Self::Node => None,
             Self::Native => Some(in_process::worker_stack()),
-        }
-    }
-
-    /// The target a build that this engine runs is tuned for
-    /// (`docs/compiler/optimizer.md` (optimization pipelines) §5).
-    pub(crate) const fn target(self) -> EngineTarget {
-        match self {
-            Self::Node => EngineTarget::V8,
-            Self::Native => EngineTarget::Native,
         }
     }
 

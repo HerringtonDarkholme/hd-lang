@@ -54,11 +54,30 @@ pub fn placed(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
         _ := places.cases.get_or_insert(body, r.str())
     if !r.ok():
         panic("a module to place does not read")
-    let mut module = tables(&mut r)
+    placed_reader(what, label, &mut r, &mut places)
+
+## Like [`placed`], but takes the Wasm module bytes directly without copying
+## them behind a request header.
+pub fn placed_wasm(
+    what: u8,
+    profile: u8,
+    label: string,
+    cases: &List[(string, string)],
+    wasm: List[u8],
+    ask: fn(&List[u8]) -> List[u8],
+) -> List[u8]:
+    let mut places = Places { ask, profile }
+    for (body, name) in cases:
+        _ := places.cases.get_or_insert(body, name)
+    let mut r = reader(wasm)
+    placed_reader(what, label, &mut r, &mut places)
+
+fn placed_reader(what: u8, label: string, r: &mut Reader, places: &mut Places) -> List[u8]:
+    let mut module = tables(r)
     match what:
-        _ if what == POSITIONS => positions(&module, &mut places)
-        _ if what == CLASSES => classes(&module, &mut places)
-        _ if what == SITES => sites(take(&mut module.sites), label, &mut places)
+        _ if what == POSITIONS => positions(&module, places)
+        _ if what == CLASSES => classes(&module, places)
+        _ if what == SITES => sites(take(&mut module.sites), label, places)
         _ => panic("$what is asked of a module's places")
 
 # The tables of a linked module, as `pkg.link.write` writes them.

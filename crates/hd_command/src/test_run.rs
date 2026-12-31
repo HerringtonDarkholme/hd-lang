@@ -12,7 +12,7 @@ use hd_base::wire::{Reader, Writer};
 
 use crate::asked::{flag, whole};
 use crate::test_cmd::{Package, package};
-use crate::{lock, with_host};
+use crate::{Wall, lock};
 
 #[cfg(not(feature = "native"))]
 #[path = "test_run/absent.rs"]
@@ -144,7 +144,14 @@ fn module(package: &Package, program: usize) -> Result<&[u8], String> {
 fn property_engine(package: &Package) -> Result<Arc<[u8]>, String> {
     let none = hd_project::MemorySources::default();
     let store = crate::disk_store();
-    with_host(package.std(), &none, &store, crate::executor(), |host| {
-        hd_driver::engine_wasm(host, hd_driver::OptLevel::Optimized)
-    })
+    let clock = Wall(std::time::Instant::now());
+    let host = hd_driver::Host {
+        std: package.std(),
+        render_tir: &[],
+        sources: &none,
+        store: &store,
+        clock: &clock,
+        executor: crate::executor(),
+    };
+    hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
 }

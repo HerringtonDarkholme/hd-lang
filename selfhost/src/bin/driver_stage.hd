@@ -17,13 +17,15 @@ use pkg.diag.line_table.{RawFrame, defined_names, line_table}
 use pkg.diag.record.read_reports
 use pkg.diag.render.{Summary, Tests, lines, summary_line}
 use pkg.diag.settled.settled
+use pkg.driver.cmd.run_cmd
 use pkg.driver.run.run_driver
 use pkg.host.Compiler
 use pkg.host_abi.sections.{Section, read_section}
 use pkg.modules.job.answer_modules
 use pkg.types.wire.{Reader, reader}
 
-# The bytes `d`, `m`, `r`, `p`, `l`, `u`, `f`, `n`, `s`.
+# The bytes `c`, `d`, `m`, `r`, `p`, `l`, `u`, `f`, `n`, `s`.
+let CMD: u8 = 0x63
 let DRIVER: u8 = 0x64
 let MODULES: u8 = 0x6D
 let REPORTS: u8 = 0x72
@@ -41,6 +43,7 @@ pub fn main() -> void $ Compiler:
         ask := fn(request: &List[u8]) -> List[u8]: asked(compiler, request)
         answer := match job.pop():
             .None => return
+            .Some(what) if what == CMD => run_cmd(compiler, job)
             .Some(what) if what == DRIVER => run_driver(compiler, job)
             .Some(what) if what == MODULES =>
                 answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))

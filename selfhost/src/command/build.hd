@@ -271,7 +271,7 @@ fn library!(found: &Package, c_tables: bool) -> Result[(List[Report], CTables?),
     failed := reports.any(fn(report): report.is_error() && report.code.is_none())
     for place in place:
         if !failed:
-            keep!(&[Kept { place, of: .Some(found.number), bytes: reports_bytes(&reports) }])?
+            keep!(&[Kept { place, of: found.driver.set_ids(), bytes: reports_bytes(&reports) }])?
     .Ok((reports, tables))
 
 ## Whether the package's own `[host]` binds a trait to a C library.
@@ -350,40 +350,40 @@ tests:
         (
             "",
             [
-                "programs jobs=0 /work",
-                "module 0 entry=src/main.hd node portable",
+                "sets jobs=0 /work",
+                "driver module 0 entry=main node portable",
                 "write 7 /work/build/debug/shop.wasm",
             ],
         ),
         (
             "--release --jobs 3 --target wasm64",
             [
-                "programs jobs=3 target=wasm64 /work",
-                "module 0 entry=src/main.hd release node portable",
+                "sets jobs=3 /work",
+                "driver module 0 entry=main target=wasm64 release node portable",
                 "write 7 /work/build/release/shop.wasm",
             ],
         ),
         (
             "--release --engine native",
             [
-                "programs jobs=0 /work",
-                "module 0 entry=src/main.hd release native own image there=/work/build/release/shop.native",
+                "sets jobs=0 /work",
+                "driver module 0 entry=main release native own image there=/work/build/release/shop.native",
                 "native 7 /work/build/release/shop.native",
             ],
         ),
         (
             "--release --engine native --format wasm",
             [
-                "programs jobs=0 /work",
-                "module 0 entry=src/main.hd release native portable",
+                "sets jobs=0 /work",
+                "driver module 0 entry=main release native portable",
                 "write 7 /work/build/release/shop.wasm",
             ],
         ),
         (
             "--engine native src/a.hd",
             [
-                "programs jobs=0 /work",
-                "module 0 entry=src/a.hd native portable",
+                "sets jobs=0 /work",
+                "driver module 0 entry=a native portable",
                 "write 7 /work/build/debug/files/a.wasm",
             ],
         ),
@@ -396,10 +396,10 @@ tests:
     it("a package without an executable is checked, and one with an error writes nothing"):
         world := World::new!([("/work/hd.toml", SHOP), ("/work/src/lib.hd", "pass\n")])
         assert_equal(world.run!(run, ""), (0, "", ""))
-        assert_equal(world.compiler.lines()[1], "package 0")
+        assert_equal(world.compiler.lines()[1], "driver package 0")
         # What the first build kept is the report of the second.
         assert_equal(world.run!(run, ""), (0, "", ""))
-        assert_equal(world.compiler.lines(), ["programs jobs=0 /work"])
+        assert_equal(world.compiler.lines(), ["sets jobs=0 /work"])
         world.write!("/work/src/lib.hd", "# changed\npass\n")
         world.compiler.reports = [oops()]
         assert_equal(world.run!(run, ""), (101, "", "error: oops\n"))
@@ -453,7 +453,10 @@ tests:
             world.compiler.there = there
             assert_equal(world.run!(run, "--release --engine native"), (0, "", ""))
             jobs := world.compiler.lines()
-            assert_equal(jobs.iter().filter(fn(job): *job == "package 0 c-tables").count(), checks)
+            assert_equal(
+                jobs.iter().filter(fn(job): *job == "driver package 0 c-tables").count(),
+                checks,
+            )
             headers = [headers..., world.text!("/work/native/include/shop.h")]
         assert(headers[0].contains("Disk"), headers[0])
         assert_equal(headers[0], headers[1])

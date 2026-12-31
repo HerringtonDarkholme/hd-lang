@@ -148,7 +148,7 @@ No type checking and no cache entries. On std and every fixture,
 `selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
 comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
 
-**`hd lint`** (`selfhost/src/command/check_plan.hd`, `check_cmd.rs`) is `hd
+**`hd lint`** (`selfhost/src/command/check_plan.hd`, `asked.rs` `"driver-batch"`) is `hd
 check` with levels. The package is checked first; what has an error is not
 linted. Then:
 
@@ -239,11 +239,12 @@ public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.
 1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
 
 **What it asks of the compiler** (`asked.rs`, `asked/`,
-`selfhost/src/command/compile.hd`). A command that compiles sends the driver
-a job through `Launcher.compile!` and gets bytes back, until the command calls
-the driver itself (#3384). A job is a whole compile, such as all
-that `hd check` checks, and never one part of it: each kind of job needs a
-form of its own on both sides, and all of them go then. The
+`selfhost/src/command/compile.hd`). All CLI compiler work routes through
+three generic `DriverHost` RPCs (`"driver"`, `"driver-batch"`, `"driver-tool"`)
+backed by `selfhost/src/driver/cmd.hd` inside `driver_stage.hd`, plus thin
+source-set registration (`"sets"`, `"single"`). A job is a whole compile or
+DAG batch, and built `.wasm` bytes move straight from `BlobArena` into kept
+handles (`asked/build.rs`, `test_cmd.rs`) without crossing `hd.wasm`. The
 program reads the command line, words the report and picks the exit status.
 The compiler runs on a thread with a pool worker's stack, and the program's
 other tasks run on. Its new cache entries reach the disk when the program has
@@ -251,24 +252,23 @@ ended, so after the report (`publish_last`). A check with nothing to do takes
 5 ms longer than when the command was in Rust, the start of the program: 26 ms
 in place of 21 for a package of one file, in a development build.
 
-**What `hd check` asks** (`check_cmd.rs`,
+**What `hd check` asks** (`asked.rs` `"driver-batch"`,
 `selfhost/src/command/check_jobs.hd`). The program decides which files a check
 covers and in which roles, and one job looks for a kept report of each package.
-The next runs the roles that have none, those of three packages or more beside
-each other, and gives what the compiler found, with the texts, the findings of
-the linter and what the links of the documentation need, when the role asks for
-them. The program narrows that to FILE, applies the levels and the comments,
-moves the reports of doc tests to their sources, joins those of two roles, and
-has the last job keep the report.
+The next runs the roles that have none via `"driver-batch"` (parallelized by
+`hd_driver::sched::pool::run_pool`), and gives what the compiler found, with
+the texts, the findings of the linter and what the links of the documentation
+need, when the role asks for them. The program narrows that to FILE, applies
+the levels and the comments, moves the reports of doc tests to their sources,
+joins those of two roles, and has the last job keep the report.
 
-**What `hd test` asks** (`test_cmd.rs`,
-`selfhost/src/command/test_jobs.hd`). The program loads the packages
-(`command/loaded.hd`), which a job names by number. One for each package says
-how to build it, compiles its test programs, links them and gives what a report
-and a choice need: the programs with the host traits that each needs, the
-cases, the hashes of the sources that each record depends on. The Wasm stays
-in Rust, which holds that of the last package built: the jobs that run its cases
-and name its panics are for it.
+**What `hd test` asks** (`test_cmd.rs`, `asked.rs`,
+`selfhost/src/command/test_jobs.hd`). The program registers source sets
+(`command/loaded.hd`), discovers test programs via `"driver-tool"`, opens a
+kept-module table (`"test begin"`), and builds each program via `"driver"`
+(`SINK_TEST_PUSH`, `CMD_TEST_PROGRAM`). The Wasm stays in `test_cmd.rs`
+(deposited straight from `BlobArena`), which holds that of the last package
+built and computes panic line tables lazily (`"test frames"`).
 
 **The run of the test cases** (`test_run.rs`, `test_run/in_process.rs`,
 `selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
@@ -346,8 +346,9 @@ each edit is an anchor of its first token plus byte distances from it.
   `hd check` does; when that reports no error, write its pages, HTML and
   Markdown together (`selfhost/src/doc`). The driver does two jobs for it
   (`asked.rs`): the check, whose answer has the files, the units'
-  interfaces and the scopes, and the check of the examples. The first is a role
-  of `check` (`check_cmd.rs`), or for std the job `doc`. The page
+  interfaces and the scopes, and the check of the examples. The first is a
+  `"driver-batch"` role (`CMD_CHECK_ROLE`), or for std a `"driver"` call with
+  `F_STD_AS_ROOT`; the second is a `"driver"` call with `CMD_IDE_ANALYZE`. The page
   templates are those of `doc-ui/`, whose [DESIGN.md](doc-ui/DESIGN.md)
   specifies the pages. The program reads the sources and each included file.
 - **`hd doc NAME`:** check the package the same way, then print one item,
