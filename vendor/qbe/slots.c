@@ -26,9 +26,8 @@
  * A reference is followed through copies, sums with a constant, and variables,
  * to which it is given once or more.  A variable may be 0 as well, once what it
  * named is gone: nothing reads or writes through that, and a test for it is a
- * use that keeps the slot where it is.  An address, but no reference, may share
- * its variable with others.
- *
+ * use that keeps the slot where it is.  The address of 0 is add %heap, 0.  Any
+ * other address may share its variable with that of the slot.
  * Cost: O(I + U), as a value's uses are looked at twice at the most: for the
  * place in its slot, and once more if it has several. */
 
@@ -154,6 +153,11 @@ follow(Slots *s, Val v, Ins *l)
 			return second;
 		if (l->op == Oarg)
 			return ofmove(l);
+		if (l->op == Osub && v.kind == Place
+		&& !second && setby(fn, x, Oheap)) {
+			found(s, l->to, l->cls == Kl ? Dist : Word, v.slot, v.off);
+			return 1;
+		}
 		if (l->cls != Kl)
 			return 0;
 		if (l->op == Ocopy)
@@ -162,9 +166,6 @@ follow(Slots *s, Val v, Ins *l)
 			found(s, l->to, v.kind, v.slot, v.off + n);
 		else if (l->op == Oadd)
 			found(s, l->to, Near, v.slot, 0);
-		else if (l->op == Osub && v.kind == Place
-		&& !second && setby(fn, x, Oheap))
-			found(s, l->to, Dist, v.slot, v.off);
 		else
 			return 0;
 		return 1;
@@ -250,6 +251,10 @@ others(Slots *s)
 			v = &s->val[fn->tmp[i->to.val].visit - 1];
 			if (i->op == Ocopy && isbits(fn, i->arg[0], &n) && n == 0)
 				continue;
+			if (i->op == Oadd && v->kind == Place
+			&& setby(fn, i->arg[0], Oheap)
+			&& isbits(fn, i->arg[1], &n) && n == 0)
+				continue;
 			for (k=0; k<2; k++)
 				if (rtype(i->arg[k]) == RTmp
 				&& fn->tmp[i->arg[k].val].visit) {
@@ -307,6 +312,8 @@ byalloc(Slots *s, Val *v)
 
 	fn = s->fn;
 	t = &fn->tmp[v->t];
+	if ((l = setby(fn, TMP(v->t), Osub)))
+		*l = (Ins){.op = Onop};
 	for (u=t->use; u<&t->use[t->nuse]; u++) {
 		l = u->u.ins;
 		if (l->op == Oadd && l->cls == Kl && !isbits(fn, l->arg[0], &n)
@@ -316,6 +323,60 @@ byalloc(Slots *s, Val *v)
 		} else
 			*l = (Ins){.op = Onop};
 	}
+}
+
+/* All that takes the address v from its variable takes a value, which the start
+ * block has after the slots: SSA form would give a phi, and promote() leaves an
+ * alloc whose address goes to one in memory. */
+static void
+novar(Slots *s, Val *v, Ins **add, uint *nadd)
+{
+	Fn *fn;
+	Tmp *t;
+	Use *u;
+	Ref a, r;
+	int k;
+
+	fn = s->fn;
+	r = TMP(v->t);
+	a = newtmp("slot", Kl, fn);
+	fn->tmp[a.val].visit = 0;
+	t = &fn->tmp[v->t];
+	for (u=t->use; u<&t->use[t->nuse]; u++)
+		for (k=0; k<2; k++)
+			if (req(u->u.ins->arg[k], r))
+				u->u.ins->arg[k] = a;
+	vgrow(add, ++*nadd);
+	(*add)[*nadd-1] = (Ins){
+		.op = Oadd, .cls = Kl, .to = a,
+		.arg = {s->def[v->slot]->to, getcon(v->off, fn)},
+	};
+}
+
+static int
+isvar(Slots *s, Val *v)
+{
+	return !s->kept[v->slot] && v->kind == Place && s->fn->tmp[v->t].ndef > 1;
+}
+
+static void
+novars(Slots *s, Ins **add, uint *nadd)
+{
+	Blk *b;
+	Ins *i;
+	uint k, n;
+
+	for (b=s->fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (rtype(i->to) == RTmp) {
+				n = s->fn->tmp[i->to.val].visit;
+				if (n && n <= s->nval && s->val[n-1].t == (int)i->to.val
+				&& isvar(s, &s->val[n-1]))
+					*i = (Ins){.op = Onop};
+			}
+	for (k=0; k<s->nval; k++)
+		if (isvar(s, &s->val[k]))
+			novar(s, &s->val[k], add, nadd);
 }
 
 /* all that takes t takes the number n */
@@ -388,9 +449,9 @@ slots(Fn *fn)
 {
 	Slots s[1] = {{0}};
 	Blk *b;
-	Ins *i;
+	Ins *i, *ins, *add;
 	int64_t n, size;
-	uint k, nframe;
+	uint k, nframe, nadd;
 	int t;
 
 	b = fn->start;
@@ -446,6 +507,21 @@ slots(Fn *fn)
 				noframe(fn, i);
 			number(fn, i, n);
 		}
+	add = vnew(0, sizeof add[0], PHeap);
+	nadd = 0;
+	if (s->again)
+		novars(s, &add, &nadd);
+	if (nadd) {
+		/* they go after the last slot */
+		k = s->def[s->nslot-1] - b->ins + 1;
+		ins = vnew(b->nins + nadd, sizeof ins[0], PFn);
+		memcpy(ins, b->ins, k * sizeof ins[0]);
+		memcpy(&ins[k], add, nadd * sizeof ins[0]);
+		memcpy(&ins[k+nadd], &b->ins[k], (b->nins-k) * sizeof ins[0]);
+		b->ins = ins;
+		b->nins += nadd;
+	}
+	vfree(add);
 	vfree(s->def);
 	vfree(s->val);
 	vfree(s->work);

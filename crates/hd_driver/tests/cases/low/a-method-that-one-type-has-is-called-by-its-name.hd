@@ -1,0 +1,20 @@
+# @dump: low
+# @build: native release
+# @helpers: dyn_dispatch
+# expected: every `Shape` that the program makes is a `Square`, so nothing reads a table.
+trait Shape:
+    fn area(&self) -> f64
+
+struct Square:
+    side: f64
+
+impl Shape for Square:
+    fn area(&self) -> f64:
+        self.side * self.side
+
+fn boxed(side: f64) -> *dyn Shape:
+    box(Square { side })
+
+# subject
+fn total(shape: &dyn Shape) -> f64:
+    shape.area() + 1.0

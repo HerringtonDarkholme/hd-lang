@@ -93,9 +93,31 @@ function w $truth(w %x, l %p) {
 	ret %r
 }
 
+# an address in hd's heap that is the heap's own, by a sum with 0, or another
+export
+function w $null(w %a) {
+@start
+	%h =l heap
+	jnz %a, @some, @none
+@some
+	%e =l extuw %a
+	%v =l add %h, %e
+	jmp @join
+@none
+	%v =l add %h, 0
+@join
+	%c =w ceql %v, %h
+	jnz %c, @yes, @not
+@yes
+	ret 10
+@not
+	ret 20
+}
+
 # >>> driver
 # #include <math.h>
 # extern int both(int, int), not(long, long, double, double);
+# extern int null(int);
 # extern int less(double, double), truth(int, char *);
 # int main() {
 # 	char b[2] = {0, 1};
@@ -106,6 +128,21 @@ function w $truth(w %x, l %p) {
 # 	if (not(3, 2, NAN, 1) != 076) return 5;
 # 	if (less(1, 2) != 1 || less(2, 1) != 0 || less(NAN, 1) != 0) return 6;
 # 	if (truth(0, b) != 10 || truth(256, b+1) != 101) return 7;
+# 	if (null(0) != 10 || null(8) != 20) return 8;
 # 	return 0;
 # }
+# <<<
+# >>> code amd64
+# both 0 ^set
+# less 1 ^ja
+# less 0 ^set
+# not 1 ^setge
+# not 1 ^setne %r
+# truth 2 ^ret
+# <<<
+# >>> code arm64
+# both 0 ^cset
+# less 1 ^b\.mi
+# not 1 ^cset .*, ge
+# truth 2 ^ret
 # <<<

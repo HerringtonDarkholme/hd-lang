@@ -3,7 +3,8 @@
 
 Both write an object from the same IL.  The two may choose another
 length for a jump next to an alignment, so padding is left out, and a
-jump's target is compared by the number of the instruction it names.
+jump's target is compared by the number of the instruction it names, and
+the address of a jump table by the number of the table.
 The assembler resolves a call of a local function, and QBE leaves it to
 the linker, so those are left out as well, and so are the sections for a
 debugger, which QBE's own objects lack.  A jump to the section of cold
@@ -43,6 +44,7 @@ def instructions(obj):
             name = rels.get((sec, int(m[1], 16) + 3), (0, (sec, to - 4)))[1]
             if name[0] == '.text':
                 tables.add((name[0], name[1] + 4))
+    order = {table: n for n, table in enumerate(sorted(tables))}
     for line in lines:
         part = line.split('\t')
         if len(part) < 2:
@@ -58,6 +60,10 @@ def instructions(obj):
             continue
         at[place] = len(ins)
         text = re.sub(r'\s*#.*| +$', '', part[1])
+        m = LEA.match(line)
+        if m and (sec, int(m[2], 16)) in order:
+            # padding lies between the two
+            text = re.sub(r'0x[0-9a-f]+', f"table {order[sec, int(m[2], 16)]}", text)
         if not NOP.search(text):
             ins.append((place, text))
     return ins, at

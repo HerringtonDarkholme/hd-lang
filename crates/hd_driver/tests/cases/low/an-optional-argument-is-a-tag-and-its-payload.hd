@@ -1,0 +1,16 @@
+# @dump: low
+# @build: native release
+# expected: the number comes beside its tag, and the reference has no tag: 0 is none.
+use std.meta.inline
+
+@inline(.Never)
+fn number(x: i64?) -> i64:
+    match x:
+        .Some(x) => x
+        .None => -1
+
+@inline(.Never)
+fn length(xs: (&List[i64])?) -> usize:
+    match xs:
+        .Some(xs) => xs.len()
+        .None => 0

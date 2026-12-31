@@ -95,3 +95,11 @@ function l $loop(l %p, w %n) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# sel 1 ^je .*text\.unlikely
+# loop 0 ^neg
+# <<<
+# >>> code arm64
+# sel 1 ^b 0 .*text\.unlikely
+# sel 1 ^cbz
+# <<<

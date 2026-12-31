@@ -476,7 +476,7 @@ implementations in their required home. The directive requires only the
 
 CI keeps two shards and every selected case. Their checked-in assignments are
 `hd_driver/tests/data/conformance-shards.tsv`, generated from the complete
-Compare logs of green run 52011317000. The runtime cases and the others are
+Compare logs of green run 52964081893. The runtime cases and the others are
 assigned independently, and so is each path-hash quarter of them: a mode builds
 one quarter twice and audits it, which takes several times as long. Within one
 group each next case, by descending measured microseconds, goes to the lighter
@@ -488,8 +488,8 @@ Measured worker-time estimates from that run (not predicted CI elapsed time):
 
 | Selection | Shard 0 | Shard 1 |
 | --- | ---: | ---: |
-| All cases / Compare | 1395.5 s | 1395.6 s |
-| Runtime only / optimized | 1320.5 s | 1320.7 s |
+| All cases / Compare | 684.1 s | 684.0 s |
+| Runtime cases / the other modes | 647.2 s | 647.1 s |
 
 When timings drift or many cases are added/changed, download both **completed**
 Compare job logs from a green run and regenerate (it needs `xxhash`):

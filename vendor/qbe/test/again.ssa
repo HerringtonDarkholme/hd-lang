@@ -1,0 +1,87 @@
+# an address that is computed twice is one, and then what was loaded from it
+# is loaded once, unless a store comes between them
+
+export
+function w $once(l %p, l %i) {
+@start
+	%o =l mul %i, 24
+	%a =l add %p, %o
+	%x =w loadw %a
+	%o1 =l mul %i, 24
+	%a1 =l add %p, %o1
+	%y =w loadw %a1
+	%z =w mul %x, %y
+	ret %z
+}
+
+# in a block and on the only way to it
+export
+function w $twice(l %p, l %i) {
+@start
+	%o =l mul %i, 24
+	%a =l add %p, %o
+	%x =w loadw %a
+	jnz %x, @more, @none
+@more
+	%o1 =l mul %i, 24
+	%a1 =l add %p, %o1
+	%y =w loadw %a1
+	%z =w mul %x, %y
+	ret %z
+@none
+	ret 7
+}
+
+export
+function w $between(l %p, l %i, l %q) {
+@start
+	%o =l mul %i, 24
+	%a =l add %p, %o
+	%x =w loadw %a
+	storew 5, %q
+	%o1 =l mul %i, 24
+	%a1 =l add %p, %o1
+	%y =w loadw %a1
+	%z =w mul %x, %y
+	ret %z
+}
+
+# two sums that only their place kept apart
+export
+function l $sums(l %a, l %b, w %c) {
+@start
+	jnz %c, @one, @two
+@one
+	%x =l add %a, %b
+	%x1 =l mul %x, 11
+	%y =l add %b, %a
+	%y1 =l xor %y, %x1
+	ret %y1
+@two
+	ret %a
+}
+
+# >>> driver
+# #include <assert.h>
+# extern int once(int *, long), twice(int *, long), between(int *, long, int *);
+# extern long sums(long, long, int);
+# int main(void) {
+# 	int a[24] = {[6] = 3, [12] = 0, [18] = 9};
+# 	assert(once(a, 1) == 9 && once(a, 3) == 81);
+# 	assert(twice(a, 1) == 9 && twice(a, 2) == 7 && twice(a, 3) == 81);
+# 	assert(between(a, 1, a) == 9 && between(a, 3, a+18) == 45);
+# 	assert(sums(3, 4, 1) == (77 ^ 7) && sums(3, 4, 0) == 3);
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# once 1 ^mov \(%
+# between 2 ^mov \(%
+# sums 1 ^(add|lea)
+# <<<
+# >>> code arm64
+# once 1 ^ldr
+# between 2 ^ldr
+# sums 1 ^add
+# once 1 ^mov
+# <<<

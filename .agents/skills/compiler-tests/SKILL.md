@@ -1,6 +1,6 @@
 ---
 name: compiler-tests
-description: "Test the hd compiler with stage fixtures and benchmarks - write a focused .hd case, pick the view that shows one topic (tokens, tree, tir, own, wat, counts, layout), bless and review generated baselines, record bad emitted code with an expected note, and measure performance (perf jobs: attribute, then a ceiling experiment, then build), run the gates for a compiler change (conformance in three modes, stage tests), and report perf and size in the standard table (every bench program against JS, the default V8 tier, sizes, compile time). Use when adding or changing a compiler test, checking what a stage emits for some code, gating a compiler change, or measuring a perf change."
+description: "Test the hd compiler with stage fixtures and benchmarks - write a focused .hd case, pick the view that shows one topic (tokens, tree, tir, own, wat, low, counts, layout), bless and review generated baselines, record bad emitted code with an expected note, and measure performance (perf jobs: attribute, then a ceiling experiment, then build), run the gates for a compiler change (conformance in three modes, stage tests), and report perf and size in the standard table (every bench program against JS, the default V8 tier, sizes, compile time). Use when adding or changing a compiler test, checking what a stage emits for some code, gating a compiler change, or measuring a perf change."
 ---
 
 # Test The hd Compiler
@@ -64,7 +64,7 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
   - add `std` to `@build` to compile the case as a std test module that
     may import internal runtime code;
   - `# @helpers: enc std/hash/hash_integer` prints the named runtime
-    helper or exact ordinary function item path whole in `wat`; callees
+    helper or exact ordinary function item path whole in `wat` and `low`; callees
     remain imports unless separately selected; `# @helper:` takes one
     item path with spaces, as a method's
     (`std/collections.list/impl[T < Eq] List[T].contains`);
@@ -110,6 +110,7 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
 | `tir` | the subject's TIR instructions, locals by name, type and flags (`[param read]`), fields by name |
 | `own` | the subject's TIR after the ownership passes: read modes (`Read copy [$1]`), `Drop` statements, and the body's exit set |
 | `wat` | the Wasm instructions that came from the subject: calls by name (`rt:retain_known`, `identity[i32]`, `println`), locals by source name or field path (`bodies`, `b.vx`), temporaries `t0`, `t1`... |
+| `low` | the low-level IR that native machine code is made from, of the same functions, for `native` builds alone: `%2 = load.i32 heap[$p0] + 8`, `branch %3, b1, b2`, calls, static data and table slots by name (`call rt:retain_known(%2)`, `&"hi"`, `slot(half)`). `$p0` is a parameter, `$v0` a variable, `b1` a block |
 | `counts` | only the retains, releases and frees inside the subject, with what they count and why (`last use`, `conservative: copy read`) |
 | `layout` | a type's fields, offsets, sizes, counted parts and cycle-capable bit |
 | `diagnostics` | every diagnostic of the case's check, `severity: file:line:column: code: message`, each followed by its fix-its: `fix (exact)` or `fix (suggestion)` and the title, then each edit as `edit file:line:column lo..hi: "text"` |
@@ -119,8 +120,10 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
 | `tests` | the `tests:` blocks built as `hd test` builds them: diagnostics, the test plan, and each runnable case's result record from the shared Node host |
 
 Pick the narrowest view for the topic: `counts` for reference counting,
-`layout` for representation, `wat` only when the instructions themselves
-are the point. Never snapshot a whole module.
+`layout` for representation, `wat` or `low` only when the instructions
+themselves are the point. A case about native code dumps `low`, as native
+never runs the Wasm that `wat` shows; one about Wasm builds for `v8`. Never
+snapshot a whole module.
 
 ## Running And Blessing
 

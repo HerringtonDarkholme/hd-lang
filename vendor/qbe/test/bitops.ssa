@@ -98,3 +98,16 @@ export function w $more(l %a) {	# the flags of blsr
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# rotw 1 ^ror
+# andnw 1 ^andn
+# andnl 1 ^andn
+# sumw 1 ^blsr
+# sumw 0 ^and
+# <<<
+# >>> code arm64
+# rotw 1 ^ror
+# andnw 1 ^bic
+# andnl 1 ^bic
+# sumw 1 ^cbnz
+# <<<

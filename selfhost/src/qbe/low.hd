@@ -17,12 +17,13 @@
 use std.cmp.max
 use pkg.low.lanes.{CONST, SHUFFLE}
 use pkg.low.program.{FUNCTION, HELD, NUMBER, SIGNATURE}
-use pkg.low.func.{COLD, EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.func.{COLD, EXCHANGE, Func as Code, INSIDE, NEVER, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
 use pkg.qbe.code.{call, call_at, vector}
 use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il as q
 use pkg.qbe.il.Arg
+use pkg.qbe.inside.{Places, of as of_place, places, asks_null}
 use pkg.qbe.instruction.{Instruction, VECTOR}
 use pkg.qbe.layout.{MEMORY_GROW, MEMORY_INIT, NOTIFY, WAIT}
 use pkg.qbe.ops
@@ -73,6 +74,11 @@ struct Body['a]:
     given: List[Arg]
     # How far each address is from the heap's, 64 bits, where that is a value.
     far: List[Arg?]
+    # The references that are addresses, that of each value, and the first of the
+    # variables that hold one.
+    inside: Places
+    at_of: List[Arg?]
+    places: u32
     # The first variable, and the label of each block that code goes to.
     vars: u32
     labels: List[u32]
@@ -184,6 +190,7 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
     # if it needs no stack.
     stack := u32(f.r.number())
     code := restored(&f.r.bytes, f.r.at)
+    inside := places(&code)
     let mut b = Body {
         f: &code,
         names: read_names(&mut *f, names),
@@ -192,6 +199,9 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         values: List::with_capacity(code.op.len()),
         given: [],
         far: List::with_capacity(code.op.len()),
+        at_of: List::with_capacity(code.op.len()),
+        places: f.temporaries(usize(inside.count)),
+        inside,
         vars: f.temporaries(code.vars.len()),
         labels: List::filled(code.blocks.len(), NO_VALUE),
         frame: .Const(0),
@@ -210,7 +220,15 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         end := if k + 1 < code.blocks.len(): usize(code.blocks[k + 1]) else: code.op.len()
         for i in usize(code.blocks[k])..end:
             # Nothing reads what code gives that never runs.
-            value := if f.dead: Arg.Const(0) else: b.one(&mut *f, k, i)?
+            let at: Arg? = if f.dead: .None else: b.placed(&mut *f, i)
+            value := match at:
+                _ if f.dead => Arg.Const(0)
+                _ if b.unread(i) => .Tmp(NO_VALUE)
+                .Some(all) if code.op[i] == .Mul => f.one(q.I32, ops.COPY, all)
+                # A reference is how far its address is from the heap's.
+                .Some(all) if code.op[i] == .Add || b.alone(i) => f.two(q.I32, ops.SUB, all, f.heap)
+                _ => b.one(&mut *f, k, i)?
+            b.at_of.push(at)
             b.values.push(value)
             far := b.distance(&mut *f, i)
             b.far.push(far)
@@ -242,6 +260,52 @@ fn read_names(f: &mut Func, rows: (usize, usize)) -> List[Name]:
     out
 
 impl['a] Body['a]:
+    # The address that reference `v` is of.
+    fn place(&self, f: &mut Func, v: u32) -> Arg:
+        i := usize(v)
+        match self.at_of[i]:
+            .Some(at) => at
+            .None =>
+                match self.extended(f, v):
+                    # QBE knows a null reference by this address.
+                    .Const(0) => f.heap
+                    far => f.two(q.I64, ops.ADD, f.heap, far)
+
+    # The address of value `i`, if it is one of `inside`.
+    fn placed(&self, f: &mut Func, i: usize) -> Arg?:
+        if !self.inside.values[i]:
+            return .None
+        code := self.f
+        if code.op[i] == .Get:
+            return .Some(
+                f.one(q.I64, ops.COPY, .Tmp(self.inside.vars[usize(code.imm[i])] + self.places)),
+            )
+        let (from, _) = code.operands(i)
+        by := self.extended(f, code.args[from + 1])
+        if code.op[i] == .Mul:
+            n := self.extended(f, code.args[from])
+            return .Some(times(f, n, by))
+        start := self.place(f, code.args[from])
+        .Some(f.two(q.I64, ops.ADD, start, by))
+
+    # Whether nothing reads the number that instruction `i` gives. QBE takes no such
+    # temporary, if something does.
+    fn unread(&self, i: usize) -> bool:
+        !self.inside.read[i] && (self.inside.values[i] || self.f.op[i] == .WidenU)
+
+    # Whether instruction `i` reads or sets a variable that holds only an address.
+    fn alone(&self, i: usize) -> bool:
+        match self.f.op[i]:
+            .Get => self.inside.alone[usize(self.f.imm[i])]
+            .Set => self.inside.alone[usize(self.f.imm[i])]
+            _ => false
+
+    # The 64 bits of `v`, an `I32`, extended with zeros.
+    fn extended(&self, f: &mut Func, v: u32) -> Arg:
+        match self.at_of[usize(v)]:
+            .Some(all) if self.f.op[usize(v)] == .Mul => all
+            _ => longer(f, self.values[usize(v)])
+
     # Takes the bytes of the body's slots of the program's stack, or stops the
     # program where there are not so many.
     fn open(&mut self, f: &mut Func) -> void:
@@ -299,10 +363,11 @@ impl['a] Body['a]:
             return f.field(f.env.layout.functions[index])
         .Func(u32(index))
 
-    # How far address `i`, whose value was just written, is from the heap's.
+    # How far address `i`, whose value was just written, is from the heap's, if
+    # something reads that.
     fn distance(&mut self, f: &mut Func, i: usize) -> Arg?:
         code := self.f
-        if f.dead || code.ty[i] != .Some(.Ptr):
+        if f.dead || !self.inside.far[i]:
             return .None
         let (from, _) = code.operands(i)
         match code.op[i]:
@@ -331,7 +396,7 @@ impl['a] Body['a]:
         let (from, to) = code.operands(i)
         count := to - from
         # Its first operands, for no operation has more that QBE takes as they are.
-        a := self.operand(from, to)
+        let a = self.operand(from, to)
         b := self.operand(from + 1, to)
         c := self.operand(from + 2, to)
         op := code.op[i]
@@ -341,6 +406,14 @@ impl['a] Body['a]:
             .None => q.I64
         none := Arg.Const(0)
         of := if to > from: self.ty(code.args[from]) else: .I64
+        if count > 0 && asks_null(code, i):
+            # A reference is 0 where its address is the heap's.
+            match self.at_of[usize(code.args[from])]:
+                .Some(at) if code.op[usize(code.args[from])] != .Mul =>
+                    a = f.two(q.I32, if op == .Equal: ops.CEQL else: ops.CNEL, at, f.heap)
+                    if op == .Equal || op == .Unequal:
+                        return .Ok(a)
+                _ => pass
         value := match op:
             .Param =>
                 f.local_get(usize(imm))
@@ -365,8 +438,18 @@ impl['a] Body['a]:
             .Symbol => self.address(f, u32(imm))
             .Get => f.one(given, ops.COPY, .Tmp(self.vars + u32(imm)))
             .Set =>
-                f.il.one(self.vars + u32(imm), class(code.vars[usize(imm)]), ops.COPY, a)
+                x := self.inside.vars[usize(imm)]
+                if x == NO_VALUE || self.inside.kept[usize(imm)] && !self.alone(i):
+                    f.il.one(self.vars + u32(imm), class(code.vars[usize(imm)]), ops.COPY, a)
+                if x != NO_VALUE:
+                    match (self.at_of[usize(code.args[from])], a):
+                        # The sum says that nothing is there, as a slot may be otherwise.
+                        (.None, .Const(0)) => f.il.two(self.places + x, q.I64, ops.ADD, f.heap, a)
+                        _ =>
+                            at := self.place(f, code.args[from])
+                            f.il.one(self.places + x, q.I64, ops.COPY, at)
                 none
+            .Offset if of_place(code, i).is_some() => self.place(f, of_place(code, i).unwrap_or(0))
             .SignOf =>
                 f.one(given, if code.size[i] == 1: ops.EXTSB else: ops.EXTSH, a)
             .IntOfS =>
@@ -539,6 +622,22 @@ impl['a] Body['a]:
                 self.given.push(f.stack[v].arg)
         f.stack.truncate(height)
         self.given.first().unwrap_or(.Const(0))
+
+# The 64 bits of `a`, a number of 32, extended with zeros.
+fn longer(f: &mut Func, a: Arg) -> Arg:
+    match a:
+        .Const(k) => .Const(k & 0xFFFF_FFFF)
+        _ => f.one(q.I64, ops.EXTUW, a)
+
+# How far element `n` of `size` bytes is, 64 bits. An address of the processor takes a
+# number times 2, 4 or 8 as it is, so of any other size that part is on its own.
+fn times(f: &mut Func, n: Arg, size: Arg) -> Arg:
+    match size:
+        .Const(k) if k > 0 && k & (k - 1) != 0 && k & 1 == 0 =>
+            last := if k & 7 == 0: 8 else: k & -k
+            odd := f.two(q.I64, ops.MUL, n, .Const(k / last))
+            f.two(q.I64, ops.MUL, odd, .Const(last))
+        _ => f.two(q.I64, ops.MUL, n, size)
 
 # Asks the engine to wait at address `at`, or to wake those that do.
 fn sleep_or_wake(f: &mut Func, request: u32, at: Arg, given: List[(u8, Arg)]) -> Arg:
