@@ -5,7 +5,7 @@
 ## operand is how far back its value is, so most take a byte, as in LLVM's bitcode.
 ##
 ## Cost: two passes over the instructions to write, and one to read.
-use pkg.low.func.{Func, Op, Ty}
+use pkg.low.func.{COLD, Func, Op, Ty}
 
 # The number of an operation, its place in `OPS`.
 fn number(op: Op) -> u8:
@@ -255,7 +255,7 @@ fn weigh(out: &mut List[u8], f: &Func) -> void:
     let mut calls: List[u64] = []
     for i in 0..f.op.len():
         sum += cost(f.op[i])
-        if f.op[i] == .Call && f.op[i + 1] != .Stop:
+        if f.op[i] == .Call && f.op[i + 1] != .Stop && f.known[i] & COLD == 0:
             calls.push(f.imm[i])
     small(out, u64(sum))
     small(out, u64(calls.len()))
@@ -414,4 +414,13 @@ tests:
         _ := f.add(.Call, .None, &[], imm=7)
         _ := f.add(.Call, .None, &[], imm=8)
         _ := f.add(.Stop, .None, &[])
+        assert_equal(weighed(&stored(&f), 0), (6, [7]))
+
+    it("a cold call is none that its body replaces"):
+        let mut f = Func {}
+        _ := f.block()
+        _ := f.add(.Call, .None, &[], imm=7)
+        c := f.add(.Call, .None, &[], imm=9)
+        f.known[usize(c)] = COLD
+        _ := f.add(.Return, .None, &[])
         assert_equal(weighed(&stored(&f), 0), (6, [7]))

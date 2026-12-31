@@ -31,6 +31,7 @@ use pkg.emit.request.{
     HELD,
     HELD_ACTIVE,
     NATIVE,
+    NO_INLINE,
     OPTIMIZED,
     ORIGINS,
     READY,
@@ -440,7 +441,7 @@ impl['a] Program for Names['a]:
                 ready: to.flags & READY != 0,
             }
             return .Ok(.Cold(cold))
-        let (key, gives, params) = (to.key, to.gives_block, to.params.clone())
+        let (key, gives, params, flags) = (to.key, to.gives_block, to.params.clone(), to.flags)
         lent := c.lends | to.promoted
         owned := [for k in 0..params.len() => (
             (k >= 64 || (lent >> u64(k)) & 1 == 0)
@@ -448,7 +449,12 @@ impl['a] Program for Names['a]:
         )]
         symbol := self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))
         itself := key == self.em.key
-        .Ok(.Function(Callee { symbol, ret: c.ret, params, owned, gives, itself, first, forbids }))
+        cold := self.em.link.on(NATIVE) && flags & NO_INLINE != 0
+        .Ok(
+            .Function(
+                Callee { symbol, ret: c.ret, params, owned, gives, itself, first, forbids, cold },
+            ),
+        )
 
     fn binding(&mut self, def: u32, t: u32, lies: bool) -> Result[Binding, string]:
         h := self.em.link.paths.hash(def)

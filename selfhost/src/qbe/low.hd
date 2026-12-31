@@ -16,7 +16,7 @@
 ## Cost: O(1) an instruction, but for its operands.
 use std.cmp.max
 use pkg.low.lanes.{CONST, SHUFFLE}
-use pkg.low.func.{EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.func.{COLD, EXCHANGE, Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
 use pkg.qbe.code.{call, call_at, vector}
 use pkg.qbe.func.{Func, Value}
@@ -467,10 +467,8 @@ impl['a] Body['a]:
                 f.at = self.at[usize(imm)]
                 self.push(f, from, to)
                 height := f.stack.len() - count
-                # A panic's call is one, not its body.
-                stops := match code.op[i + 1]:
-                    .Stop => true
-                    _ => false
+                # A panic's or cold call stays a call, not its body.
+                stops := code.op[i + 1] == .Stop || code.known[i] & COLD != 0
                 last := code.known[i] & TAIL != 0 && self.slots.size == 0
                 call(f, self.function(imm), last, stops)?
                 self.take(f, height)

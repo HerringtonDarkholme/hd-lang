@@ -318,6 +318,9 @@ pub fn call(f: &mut Func, function: usize, tail: bool, stops: bool) -> Result[vo
         f.call(callee, of)
         return .Ok(())
     own := function - env.module.imported_functions
+    if stops:
+        made(f, .Func(u32(function)), of, tail)
+        return .Ok(())
     if env.uses.is_moved(own):
         return inline(f, function, of, tail)
     if !env.module.counts.is_empty():
@@ -326,7 +329,7 @@ pub fn call(f: &mut Func, function: usize, tail: bool, stops: bool) -> Result[vo
         made(f, .Func(u32(function)), of, tail)
         return .Ok(())
     cost := env.uses.cost(own)
-    if cost > MOST || stops:
+    if cost > MOST:
         made(f, .Func(u32(function)), of, tail)
         return .Ok(())
     # The outermost call has all of `MOST`, and those in its place share it.

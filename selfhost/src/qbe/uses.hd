@@ -229,7 +229,7 @@ impl Uses:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.low.func.Func
+    use pkg.low.func.{COLD, Func}
     use pkg.low.stored.{small, stored}
     use pkg.qbe.module.{Code, Module}
     use pkg.qbe.wasm.bytes_of
@@ -338,3 +338,25 @@ tests:
         uses := uses_of(&module, &mut r)
         assert_equal((uses.cost(0), uses.cost(1), uses.cost(2)), (1, 2, 2))
         assert_equal((uses.cost(3), uses.cost(4)), (4, 4))
+
+    it("does not move a single-caller target across a cold call"):
+        # fn 0: cold callee (cost 20, single caller via COLD call -> must not move)
+        let mut cold_fn = Func {}
+        _ := cold_fn.block()
+        let v = cold_fn.add(.Param, .Some(.I32), &[])
+        for _ in 0..19:
+            v = cold_fn.add(.Add, .Some(.I32), &[v, v])
+        _ := cold_fn.add(.Return, .None, &[v])
+        # fn 1: hot caller (cost 25) making a COLD call to fn 0
+        let mut caller = Func {}
+        _ := caller.block()
+        let x = caller.add(.Param, .Some(.I32), &[])
+        for _ in 0..21:
+            x = caller.add(.Add, .Some(.I32), &[x, x])
+        c := caller.add(.Call, .Some(.I32), &[x], imm=0)
+        caller.known[usize(c)] = COLD
+        _ := caller.add(.Return, .None, &[c])
+        let (module, bytes) = module_of(&[direct_body(&cold_fn, &[]), direct_body(&caller, &[0])])
+        let mut r = bytes_of(bytes)
+        uses := uses_of(&module, &mut r)
+        assert(!uses.is_moved(0))
