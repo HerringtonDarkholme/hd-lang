@@ -122,3 +122,15 @@ function w $ring2_store(w %n, w %m, l %p) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# ring1 0 \$0x64
+# ring1 0 ^sub
+# ring2 0 \$0x2a
+# ring_store 1 \$0x5,
+# <<<
+# >>> code arm64
+# ring1 0 #0x64
+# ring1 0 ^sub
+# ring2 0 #0x2a
+# ring_store 1 #0x5$
+# <<<

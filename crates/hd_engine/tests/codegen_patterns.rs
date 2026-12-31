@@ -35,6 +35,7 @@ fn build_test_module() -> Vec<u8> {
     funcs.function(1); // 1: paired_select_and_zero
     funcs.function(2); // 2: ubfx_and_neg
     funcs.function(3); // 3: ebb_mul_shift_mem
+    funcs.function(0); // 4: licm_atomic_loop
 
     let mut mems = MemorySection::new();
     mems.memory(MemoryType {
@@ -50,6 +51,7 @@ fn build_test_module() -> Vec<u8> {
     exports.export("paired_select_and_zero", ExportKind::Func, 1);
     exports.export("ubfx_and_neg", ExportKind::Func, 2);
     exports.export("ebb_mul_shift_mem", ExportKind::Func, 3);
+    exports.export("licm_atomic_loop", ExportKind::Func, 4);
 
     let mut code = CodeSection::new();
 
@@ -224,6 +226,89 @@ fn build_test_module() -> Vec<u8> {
         code.function(&f);
     }
 
+    // fn 4: licm_atomic_loop(n, init) -> sum of plain i32.load values across
+    //       i32.atomic.rmw.add + i32.atomic.store + i32.atomic.rmw.cmpxchg.
+    //       Verifies LICM never hoists plain loads across atomics in a loop.
+    {
+        let mut f = Function::new([(2, ValType::I32)]); // local 2 = i, local 3 = sum
+        let mem = MemArg {
+            offset: 0,
+            align: 2,
+            memory_index: 0,
+        };
+        // mem[2048] = init (via atomic store so there is no plain store in the loop)
+        f.instruction(&I::I32Const(2048));
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I32AtomicStore(mem));
+        f.instruction(&I::I32Const(0));
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::I32Const(0));
+        f.instruction(&I::LocalSet(3));
+
+        // Loop 1: plain load + atomic.rmw.add (+1)
+        f.instruction(&I::Block(BlockType::Empty));
+        f.instruction(&I::Loop(BlockType::Empty));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::I32GeS);
+        f.instruction(&I::BrIf(1));
+        // sum += mem[2048]
+        f.instruction(&I::LocalGet(3));
+        f.instruction(&I::I32Const(2048));
+        f.instruction(&I::I32Load(mem));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(3));
+        // atomic add 1 to mem[2048]
+        f.instruction(&I::I32Const(2048));
+        f.instruction(&I::I32Const(1));
+        f.instruction(&I::I32AtomicRmwAdd(mem));
+        f.instruction(&I::Drop);
+        // i += 1
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(1));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::Br(0));
+        f.instruction(&I::End);
+        f.instruction(&I::End);
+
+        // Loop 2: plain load + atomic.rmw.cmpxchg (+2)
+        f.instruction(&I::I32Const(0));
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::Block(BlockType::Empty));
+        f.instruction(&I::Loop(BlockType::Empty));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::I32GeS);
+        f.instruction(&I::BrIf(1));
+        // v = mem[2048]; sum += v; cmpxchg(2048, v, v + 2)
+        f.instruction(&I::I32Const(2048));
+        f.instruction(&I::I32Load(mem));
+        f.instruction(&I::LocalGet(3));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(3));
+        f.instruction(&I::I32Const(2048));
+        f.instruction(&I::I32Const(2048));
+        f.instruction(&I::I32Load(mem));
+        f.instruction(&I::I32Const(2048));
+        f.instruction(&I::I32Load(mem));
+        f.instruction(&I::I32Const(2));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::I32AtomicRmwCmpxchg(mem));
+        f.instruction(&I::Drop);
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(1));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::Br(0));
+        f.instruction(&I::End);
+        f.instruction(&I::End);
+
+        f.instruction(&I::LocalGet(3));
+        f.instruction(&I::End);
+        code.function(&f);
+    }
+
     let mut module = Module::new();
     module
         .section(&types)
@@ -280,5 +365,10 @@ fn codegen_patterns_match_reference() -> Result<()> {
             .cast_unsigned(),
         expected
     );
+
+    let licm_at = instance.get_typed_func::<(i32, i32), i32>(&mut store, "licm_atomic_loop")?;
+    // Loop 1: 1 + 2 + 3 + 4 = 10 (mem becomes 5).
+    // Loop 2: 5 + 7 + 9 + 11 = 32 (mem becomes 13). Total = 42.
+    assert_eq!(licm_at.call(&mut store, (4, 1))?, 42);
     Ok(())
 }

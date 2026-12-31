@@ -1,6 +1,9 @@
 # LICM load hoisting in GCM: loop-invariant loads with no aliasing writes
 # hoist out of natural loops (using alias.c), respecting trap safety and
 # target register-pressure bounds.
+# Atomic barrier coverage lives in licm_atomic.ssa (amd64 text mode, since
+# arm64/emit.c and rv64/emit.c do not emit text-mode atomics) and
+# crates/hd_engine/tests/codegen_patterns.rs (arm64 & amd64 object mode).
 
 # 1. Loop-invariant load in a guarded loop with no aliasing writes:
 #    hoists into a split preheader; safe even when n == 0 and p == 0.
@@ -325,4 +328,18 @@ function w $hoist_pressure(w %n, l %base, l %vals) {
 # 	if (hoist_pressure(3, arr, vals) != 270) return 13;
 # 	return 0;
 # }
+# <<<
+# >>> code amd64
+# hoist_basic 1 ; ret; mov \(%rsi\),
+# hoist_aloc_call 1 ; mov 0x4\(%rsp\),%[^;]*; xor
+# hoist_nested_both 1 ; ret; mov \(%rdx\),
+# hoist_chained 1 ; ret; mov \(%rsi\),%[^;]*; mov \(%
+# no_hoist_store 1 ; xor [^;]*; .*; mov \(%rsi\),
+# <<<
+# >>> code arm64
+# hoist_basic 1 ; ret; ldr w[0-9]+, \[x1\]
+# hoist_aloc_call 1 ; ldr w[0-9]+, \[x29, #[0-9a-fx]+\]; mov w[0-9]+, #0x0
+# hoist_nested_both 1 ; ret; ldr w[0-9]+, \[x2\]
+# hoist_chained 1 ; ret; ldr x[0-9]+, \[x1\]; ldr w[0-9]+, \[x
+# no_hoist_store 1 ; mov w[0-9]+, w[0-9]+; ldr w[0-9]+, \[x1\]
 # <<<

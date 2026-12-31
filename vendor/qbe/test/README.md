@@ -61,6 +61,8 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | What a constant jump decides (`livephis`) | `deadphi` | `deadphi` |
 | Compile-time speedups | - they change no code; hd's benchmarks measure them | the same |
 | The bounds test of a table (`jtguard`) | `cold`, `jtbl` | - x86-64's alone |
+| Aggressive dead code elimination in GCM (`earlyblk` / `schedearly`) | `adce` | `adce` |
+| Loop-invariant load hoisting in GCM (`licm_hoist_loads`) | `licm`, `licm_atomic` | `licm`, `licm_atomic` |
 
 ## What Nothing Tests
 

@@ -233,16 +233,16 @@ function l $number(w %n) {
 # #endif
 # <<<
 # >>> code amd64
-# sort 1 ^lea -0x4
+# sort 1 ^lea -0xc
 # <<<
 # >>> code arm64
-# sort 1 ^sub .*#0x4$
+# sort 1 ^sub .*#0xc$
 # <<<
 
 # >>> code amd64 3
-# rows 1 ^jb
+# walk 1 ^jb
 # <<<
 
 # >>> code arm64 3
-# rows 1 ^b\.cc
+# walk 1 ^b\.cc
 # <<<
