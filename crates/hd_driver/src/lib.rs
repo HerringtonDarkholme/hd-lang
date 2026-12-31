@@ -19,7 +19,7 @@ use hd_base::diag::{Code, DiagBuf};
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, Stage, WasmTarget};
 use hd_base::{FileId, Hash128, NodeIdx, NotImplemented, Span, StableHasher};
-use hd_cache::{CacheStore, EntryKind, toolchain_key};
+use hd_cache::{CacheStore, EntryKind};
 use hd_project::{
     MemorySources, Overlay, PackageIn, Role, Scope, ShownRoot, SourceEntry, SourceSet, role_of,
 };
@@ -29,7 +29,7 @@ pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 mod chunks;
 pub use chunks::ChunkPrice;
 pub mod diagnostics;
-mod host;
+pub mod host;
 mod host_declarations;
 pub mod ide;
 #[cfg(feature = "fixtures")]
@@ -44,12 +44,14 @@ pub mod testing;
 mod texts;
 pub mod tir;
 pub use stdlib::StandardLibrary;
+mod toolchains;
 mod values;
 pub mod wasm;
 pub use host_declarations::HostPackage;
 pub use positions::{PositionPool, Positions};
 pub use report::Counters;
 pub use texts::Texts;
+pub use toolchains::{Toolchains, compiler, toolchains_for};
 pub use values::CachePlace;
 
 /// The file of a test case, and how a manifest names a capability that it needs.
@@ -122,33 +124,11 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
     h.finish()
 }
 
-/// The compiler build id: `build.rs` hashes the compiler crates' sources,
-/// the workspace's lockfile and the build's configuration.
-const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
-
-/// What every toolchain key of this compiler with its own std holds, for
+/// What a program's toolchain key of this compiler with its own std holds, for
 /// the compilers that a cache keeps (`selfhost/src/cache/retire.hd`).
 #[must_use]
 pub fn build_identity() -> Hash128 {
     hd_base::hash128(format!("{} std={:032x}", compiler(), NATIVE_STD_HASH.0).as_bytes())
-}
-
-/// The toolchain key of a run for Wasm target `target` with `options`
-/// (`hd_cache::toolchain_key`): this compiler's. The target's name is
-/// in it, as rustc puts the target triple in every crate's hash, so no stage's
-/// output is shared between targets, and a Wasm32 key is the one it always was.
-fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
-    toolchain_key(&compiler(), target.name(), options)
-}
-
-/// What names this compiler among those that share a cache: its version, and
-/// the stages that are written in hd.
-#[must_use]
-pub fn compiler() -> String {
-    match selfhost::identity() {
-        Some(stages) => format!("{COMPILER} {stages}"),
-        None => COMPILER.to_owned(),
-    }
 }
 
 const LAYOUT: u16 = hd_cache::LAYOUT_VERSION;
@@ -562,8 +542,8 @@ pub struct Output {
     pub level: OptLevel,
     /// Whether allocation/count auditing was enabled.
     pub checked: bool,
-    /// The run's toolchain key (`crates/hd_cache/DESIGN.md` §5.3): the compiler build and the
-    /// std sources it built with.
+    /// The toolchain key of the run's program (`crates/hd_cache/DESIGN.md`
+    /// §5.3): the compiler build and the std sources it built with.
     pub toolchain: Hash128,
     /// The content key of the pipeline that built this output
     /// (`docs/compiler/optimizer.md` (optimization pipelines) §3.2), for its `target` and `level`.
@@ -922,6 +902,14 @@ impl CacheSection {
         CacheSection { bytes, range }
     }
 
+    pub(crate) fn into_arc(self) -> Arc<[u8]> {
+        if self.range == (0..self.bytes.len()) {
+            self.bytes
+        } else {
+            Arc::from(&*self)
+        }
+    }
+
     /// The `part` of `bytes` that a reader of these gave.
     fn part(bytes: &Arc<[u8]>, part: &[u8]) -> Option<CacheSection> {
         let start = part.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
@@ -996,10 +984,11 @@ pub fn engine_wasm(host: &Host<'_>, level: OptLevel) -> Result<Arc<[u8]>, String
     // The property engine is a module of its own, which talks to the
     // program under test through the host, so it is Wasm32 for programs of
     // either target.
-    let key = toolchain(
+    let key = Toolchains::of(
         WasmTarget::Wasm32,
         &format!("engine;std={:032x};{level:?}", host.std.hash.0),
-    );
+    )
+    .program;
     if let Some(wasm) = host.store.get(EntryKind::Link, &key) {
         return Ok(wasm);
     }
@@ -1157,10 +1146,12 @@ fn build_packages_inner(
     let ins = package_ins(host, package, packages, std);
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
-    let toolchain = toolchain(
+    let toolchains = Toolchains::of(
         packages.wasm_target,
         &format!("a1=bounded;std={:032x}", std_hash.0),
     );
+    let toolchain = toolchains.program;
+    host.store.runs(&toolchains.all());
     if host.std.has_read_errors() {
         let mut diags = DiagBuf::default();
         std_source_error(host.std, &mut diags);
@@ -1187,16 +1178,7 @@ fn build_packages_inner(
     let listed = listing(&ins);
 
     // One unified DriverHost for all slots (0=driver, 1=front, 2=opt, 3=code, 4=tir_view).
-    let keep = Arc::new(host::HostKeep::new(
-        selfhost::Session::holding_driver(1),
-        threads,
-    ));
-    keep.register_session(1, selfhost::Session::holding(threads));
-    keep.register_slot(
-        2,
-        Arc::new(|init, n| selfhost::Session::holding_opt(n, Arc::from(init))),
-    );
-    keep.register_slot(3, Arc::new(|_, n| selfhost::Session::holding_code(n)));
+    let keep = host::HostKeep::standard(threads);
     #[cfg(feature = "testing")]
     keep.register_session(4, selfhost::Session::holding_tir_view(threads));
 
@@ -1217,7 +1199,7 @@ fn build_packages_inner(
         &ins,
         &sets,
         &listed,
-        toolchain,
+        &toolchains,
         build_profile,
         checked,
         verify_own,
@@ -1228,7 +1210,7 @@ fn build_packages_inner(
     // which the check of `[host]` reads a module that this build leaves out.
     let mut sets = sets;
     sets.extend_from_slice(&packages.host_declaration_sources);
-    let driver = host::DriverHost::new(host, toolchain, Arc::clone(&keep), sets, listed, stage_of);
+    let driver = host::DriverHost::new(host, toolchains, Arc::clone(&keep), sets, listed, stage_of);
     let reply = driver.run_coordinator(req);
     keep.end_stages();
 
@@ -1237,7 +1219,7 @@ fn build_packages_inner(
         std_source_error(host.std, &mut diags);
         return (failed_output(diags, packages, toolchain), Vec::new());
     }
-    if let Some(why) = driver.sources.changed() {
+    if let Some(why) = driver.changed() {
         let mut diags = DiagBuf::default();
         diags.internal_error(NOWHERE, why);
         return (failed_output(diags, packages, toolchain), Vec::new());
@@ -1277,6 +1259,7 @@ fn build_packages_inner(
         return (failed_output(diags, packages, toolchain), Vec::new());
     };
     out.texts = driver
+        .root_run
         .sources
         .texts
         .get()
@@ -1329,7 +1312,7 @@ fn encode_driver_request(
     ins: &[PackageIn<'_>],
     sets: &[&dyn SourceSet],
     listed: &[Vec<SourceEntry>],
-    toolchain: Hash128,
+    toolchains: &Toolchains,
     build_profile: BuildProfile,
     checked: bool,
     verify_own: bool,
@@ -1382,7 +1365,9 @@ fn encode_driver_request(
     }
 
     let mut w = Writer::default();
-    w.hash(toolchain);
+    for key in toolchains.all() {
+        w.hash(key);
+    }
     w.hash(host.std.hash);
     w.str(package);
     w.str(&hd_project::package_ident(package));
@@ -2223,10 +2208,12 @@ fn tool_answer<T>(
     rest: &[u8],
     read: impl FnOnce(&mut Reader<'_>, &[SourceEntry]) -> Option<T>,
 ) -> Result<T, String> {
-    let tc = toolchain(
+    // The place of a source set's skims, which a run's front stage shares.
+    let tc = Toolchains::of(
         WasmTarget::Wasm32,
         &format!("a1=bounded;std={:032x}", STD_HASH.0),
-    );
+    )
+    .front;
     let alone = [PackageIn {
         name: package,
         identity: package,

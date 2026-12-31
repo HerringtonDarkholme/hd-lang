@@ -41,6 +41,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | A jump for each reason (`splitjumps`) | `splitjmp` | `splitjmp` |
 | "Is a lane not 0?" (`anylane`) | `anylane` | `anylane` |
 | Division by a constant multiplies (`arm64_legal`) | `divcon` (QBE's own way) | `divcon` |
+| Constant multiply <=2-op cost model (`arm64_legal`, `arm64/isel.c`) | - x86-64 uses `lea` / `imul` | `mulcon` |
 | Scaled-offset reassociation (`arm64_legal`) | - x86-64 folds scaled index and offset into one operand | `reassoc` |
 | Shifts of vectors by a constant | `vshift` | `vshift` |
 | Stubs behind the hot part (`relax`) | all | all |
@@ -62,6 +63,8 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | What a constant jump decides (`livephis`) | `deadphi` | `deadphi` |
 | Compile-time speedups | - they change no code; hd's benchmarks measure them | the same |
 | The bounds test of a table (`jtguard`) | `cold`, `jtbl` | - x86-64's alone |
+| Aggressive dead code elimination in GCM (`earlyblk` / `schedearly`) | `adce` | `adce` |
+| Loop-invariant load hoisting in GCM (`licm_hoist_loads`) | `licm`, `licm_atomic` | `licm`, `licm_atomic` |
 
 ## What Nothing Tests
 

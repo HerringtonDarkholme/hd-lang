@@ -1,0 +1,136 @@
+# ADCE in GCM: dead phi rings (single loop and nested loops) are dropped,
+# while a ring kept alive by a store stays.
+
+# 1. Dead ring of one phi in a single loop.
+export
+function w $ring1(w %n) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%d =w phi @start 100, @loop %d1
+	%d1 =w sub %d, 1
+	%s1 =w add %s, %i
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 2. Dead ring through two phis of nested loops.
+export
+function w $ring2(w %n, w %m) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @outer, @exit
+@outer
+	%i =w phi @start 0, @outer_end %i1
+	%s =w phi @start 0, @outer_end %s2
+	%a =w phi @start 42, @outer_end %a1
+	%cm0 =w csltw 0, %m
+	jnz %cm0, @inner, @outer_end
+@inner
+	%j =w phi @outer 0, @inner %j1
+	%s1 =w phi @outer %s, @inner %s1n
+	%b =w phi @outer %a, @inner %b1
+	%b1 =w add %b, 3
+	%s1n =w add %s1, %j
+	%j1 =w add %j, 1
+	%cm =w csltw %j1, %m
+	jnz %cm, @inner, @outer_end
+@outer_end
+	%s2 =w phi @outer %s, @inner %s1n
+	%a1 =w phi @outer %a, @inner %b1
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @outer, @done
+@done
+	ret %s2
+@exit
+	ret 0
+}
+
+# 3. Ring of one phi kept alive only by a store.
+export
+function w $ring_store(w %n, l %p) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%k =w phi @start 0, @loop %k1
+	%k1 =w add %k, 5
+	storew %k1, %p
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %i1
+@exit
+	ret 0
+}
+
+# 4. Ring through two phis of nested loops kept alive only by a store.
+export
+function w $ring2_store(w %n, w %m, l %p) {
+@start
+	%c0 =w csltw 0, %n
+	jnz %c0, @outer, @exit
+@outer
+	%i =w phi @start 0, @outer_end %i1
+	%a =w phi @start 1, @outer_end %a1
+	%cm0 =w csltw 0, %m
+	jnz %cm0, @inner, @outer_end
+@inner
+	%j =w phi @outer 0, @inner %j1
+	%b =w phi @outer %a, @inner %b1
+	%b1 =w add %b, 2
+	%j1 =w add %j, 1
+	%cm =w csltw %j1, %m
+	jnz %cm, @inner, @outer_end
+@outer_end
+	%a1 =w phi @outer %a, @inner %b1
+	storew %a1, %p
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @outer, @done
+@done
+	ret %i1
+@exit
+	ret 0
+}
+
+# >>> driver
+# extern int ring1(int);
+# extern int ring2(int, int);
+# extern int ring_store(int, int *);
+# extern int ring2_store(int, int, int *);
+# int main(void) {
+# 	int out = -1;
+# 	if (ring1(0) != 0) return 1;
+# 	if (ring1(10) != 45) return 2;
+# 	if (ring2(0, 5) != 0) return 3;
+# 	if (ring2(4, 5) != 40) return 4;
+# 	if (ring_store(6, &out) != 6 || out != 30) return 5;
+# 	out = -1;
+# 	if (ring2_store(3, 4, &out) != 3 || out != 25) return 6;
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# ring1 0 \$0x64
+# ring1 0 ^sub
+# ring2 0 \$0x2a
+# ring_store 1 \$0x5,
+# <<<
+# >>> code arm64
+# ring1 0 #0x64
+# ring1 0 ^sub
+# ring2 0 #0x2a
+# ring_store 1 #0x5$
+# <<<

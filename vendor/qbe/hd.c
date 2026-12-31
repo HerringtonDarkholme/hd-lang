@@ -494,19 +494,18 @@ typedef struct {
 	uint lo, hi;
 } Step;
 
-/* base + (v << k), or base + v * k, of such a variable or its next value */
+/* the product of such a variable, or its next value, and k */
 typedef struct {
 	uint step;
-	Ref base;
-	int op;
-	int64_t k;
+	uint64_t k;
 	int next;
 	uint blk, at;
 } Elem;
 
-/* an instruction to add at the end of b */
+/* an instruction to add to b, before the one that is at that place */
 typedef struct {
 	Blk *b;
+	uint at;
 	Ins i;
 } Init;
 
@@ -519,12 +518,6 @@ elemcmp(const void *pa, const void *pb)
 	b = pb;
 	if (a->step != b->step)
 		return a->step < b->step ? -1 : 1;
-	if (a->base.type != b->base.type)
-		return a->base.type < b->base.type ? -1 : 1;
-	if (a->base.val != b->base.val)
-		return a->base.val < b->base.val ? -1 : 1;
-	if (a->op != b->op)
-		return a->op < b->op ? -1 : 1;
 	if (a->k != b->k)
 		return a->k < b->k ? -1 : 1;
 	if (a->next != b->next)
@@ -532,6 +525,20 @@ elemcmp(const void *pa, const void *pb)
 	if (a->blk != b->blk)
 		return a->blk < b->blk ? -1 : 1;
 	return a->at < b->at ? -1 : a->at > b->at;
+}
+
+static int
+initcmp(const void *pa, const void *pb)
+{
+	const Init *a, *b;
+
+	a = pa;
+	b = pb;
+	if (a->b != b->b)
+		return a->b->id < b->b->id ? -1 : 1;
+	if (a->at != b->at)
+		return a->at < b->at ? -1 : 1;
+	return a->i.to.val < b->i.to.val ? -1 : a->i.to.val > b->i.to.val;
 }
 
 /* The blocks' places in a walk of the dominators' tree, and the sizes of the
@@ -619,46 +626,93 @@ steps(Fn *fn, Tree *t, Step **st, uint *of)
 	return n;
 }
 
+enum {
+	InHeap = 1, /* the heap's address, or it and something more */
+	Number = 2, /* read as a number of 64 bits, not only to address the heap */
+};
+
+/* Fills is[] with these. O(I) */
 static void
-drop(Fn *fn, Ref r)
+heapsums(Fn *fn, uchar *is)
 {
+	Blk *b;
+	Phi *p;
 	Ins *i;
+	int64_t k;
+	uint a, n;
+	int m, ok;
 
-	if (rtype(r) != RTmp || --fn->tmp[r.val].nuse > 0)
-		return;
-	i = fn->tmp[r.val].def;
-	if (i && (i->op == Oshl || i->op == Omul))
-		*i = (Ins){.op = Onop};
-}
-
-static void
-renamed(Ref *r, Ref *new, uint n)
-{
-	if (rtype(*r) == RTmp && r->val < n && !req(new[r->val], R))
-		*r = new[r->val];
+#define IS(r, w) (rtype(r) == RTmp && is[r.val] & (w))
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oheap || (i->op == Oadd && i->cls == Kl
+			&& (IS(i->arg[0], InHeap) || IS(i->arg[1], InHeap))))
+				is[i->to.val] |= InHeap;
+	}
+	for (n=fn->nblk; n-->0;) {
+		b = fn->rpo[n];
+		if (rtype(b->jmp.arg) == RTmp)
+			is[b->jmp.arg.val] |= Number;
+		for (i=&b->ins[b->nins]; i-->b->ins;)
+			for (m=0; m<2; m++) {
+				if (rtype(i->arg[m]) != RTmp)
+					continue;
+				switch (i->op) {
+				case Oadd:
+					ok = i->cls == Kw || IS(i->arg[!m], InHeap);
+					break;
+				case Omul:
+				case Oshl:
+					ok = i->cls == Kw || (!IS(i->to, Number)
+						&& isconbits(fn, i->arg[!m], &k));
+					break;
+				case Osub:
+				case Ocopy:
+					ok = i->cls == Kw;
+					break;
+				default:
+					ok = i->op == Oextuw;
+					break;
+				}
+				if (!ok)
+					is[i->arg[m].val] |= Number;
+			}
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				if (rtype(p->arg[a]) == RTmp)
+					is[p->arg[a].val] |= Number;
+	}
+#undef IS
 }
 
 /* A loop that computes the address of an element for its variable and for the
- * variable's next value computes the same address twice, in two trips. The
- * address is a variable of the loop too then, that goes on by the size of an
- * element. LLVM's loop strength reduction does so where it saves instructions;
- * here it saves one of two in each trip and costs no register, as the
- * address takes the place of the first one. Returns 0 if there is none.
- * O(I) and a sort of such addresses. */
+ * variable's next value multiplies by the element's size twice, in two trips.
+ * The product is a variable of the loop too then, that goes on by the size.
+ * LLVM's loop strength reduction does so where it saves instructions; here it
+ * saves one of two in each trip. A size of 1, 2, 4 or 8 is part of the
+ * processor's address and needs none.
+ *
+ * The product has 64 bits and the variable 32, which may wrap. So the new
+ * variable has 32 too, that are always right, and the product is it with
+ * zeros: hd's heap has no more than 2^32 bytes, so an address in it is that of
+ * the product. One that is not in it is never read or written.
+ *
+ * Returns 0 if there is none. O(I) and a sort of such products. */
 int
 loopaddrs(Fn *fn)
 {
 	Blk *b, *h;
-	Ins *i, *x;
+	Ins *i, *x, *ni;
 	Phi *p, *q;
 	Step *st, *s;
 	Elem *el, *e, *f, *g, *end;
-	Ref r, w, *new;
+	Ref r, w;
 	int64_t k;
 	Tree t;
-	Init *in;
-	uint *of, a, m, n, nel, nin, nt;
-	int any;
+	Init *in, *j;
+	uchar *is;
+	uint *of, a, m, n, nel, nin, nins;
 
 	m = 0;
 	for (b=fn->start; b && !m; b=b->link)
@@ -666,52 +720,46 @@ loopaddrs(Fn *fn)
 			m |= b->pred[a]->id >= b->id;
 	if (!m)
 		return 0; /* no loop */
-	nt = fn->ntmp;
-	of = alloc(nt * sizeof of[0]);
+	of = alloc(fn->ntmp * sizeof of[0]);
 	st = vnew(0, sizeof st[0], PFn);
 	filltree(fn, &t);
 	if (steps(fn, &t, &st, of) == 0)
 		return 0;
-	fillloop(fn);
 	el = vnew(0, sizeof el[0], PFn);
 	nel = 0;
 	for (n=0; n<fn->nblk; n++) {
 		b = fn->rpo[n];
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
-			if (i->op != Oadd || i->cls != Kw)
+			if ((i->op != Omul && i->op != Oshl) || i->cls != Kl
+			|| !isconbits(fn, i->arg[1], &k)
+			|| !(x = defby(fn, i->arg[0], Oextuw, Oextuw))
+			|| rtype(x->arg[0]) != RTmp || !(m = of[x->arg[0].val])
+			|| !covers(&t, st[m/2].h, b))
 				continue;
-			for (a=0; a<2; a++) {
-				x = defby(fn, i->arg[a], Oshl, Oshl);
-				if (!x)
-					x = defby(fn, i->arg[a], Omul, Omul);
-				if (!x || x->cls != Kw || rtype(x->arg[0]) != RTmp
-				|| !(m = of[x->arg[0].val])
-				|| !isconbits(fn, x->arg[1], &k))
-					continue;
-				r = i->arg[!a];
-				h = st[m/2].h;
-				if (rtype(r) != RTmp || !covers(&t, h, b)
-				|| covers(&t, h, fn->rpo[fn->tmp[r.val].bid]))
-					continue;
-				vgrow(&el, ++nel);
-				el[nel-1] = (Elem){m/2, r, x->op, k, m&1,
-					n, i - b->ins};
-				break;
-			}
+			if (i->op == Oshl)
+				k = (uint64_t)1 << (k & 63);
+			if (k == 1 || k == 2 || k == 4 || k == 8)
+				continue;
+			vgrow(&el, ++nel);
+			el[nel-1] = (Elem){m/2, k, m&1, n, i - b->ins};
 		}
 	}
 	if (nel < 2)
 		return 0;
+	is = alloc(fn->ntmp);
+	heapsums(fn, is);
+	for (m=n=0; n<nel; n++)
+		if (!(is[fn->rpo[el[n].blk]->ins[el[n].at].to.val] & Number))
+			el[m++] = el[n];
+	nel = m;
+	fillloop(fn);
 	qsort(el, nel, sizeof el[0], elemcmp);
-	any = 0;
 	nin = 0;
 	in = vnew(0, sizeof in[0], PFn);
-	new = alloc(nt * sizeof new[0]);
 	end = &el[nel];
 	for (e=el; e<end; e=g) {
 		/* [e, f) is of the variable and [f, g) of its next value */
-		for (g=e; g<end && g->step == e->step && req(g->base, e->base)
-		&& g->op == e->op && g->k == e->k; g++)
+		for (g=e; g<end && g->step == e->step && g->k == e->k; g++)
 			;
 		for (f=e; f<g && !f->next; f++)
 			;
@@ -722,7 +770,6 @@ loopaddrs(Fn *fn)
 				break;
 		if (m == (uint)(f-e))
 			continue;
-		p = s->p;
 		for (; f<g; f++) {
 			n = f->blk;
 			/* in each trip? */
@@ -731,23 +778,19 @@ loopaddrs(Fn *fn)
 		}
 		if (f == g)
 			continue;
-		b = fn->rpo[f->blk];
-		any = 1;
 		r = newtmp("elem", Kw, fn);
-		k = f->op == Oshl ? (uint64_t)s->c << (f->k & 31)
-			: (uint64_t)s->c * f->k;
+		w = newtmp("elem", Kw, fn);
+		b = fn->rpo[f->blk];
+		vgrow(&in, ++nin);
+		in[nin-1] = (Init){b, f->at, {.op = Oadd, .cls = Kw, .to = w,
+			.arg = {r, getcon((int32_t)(s->c * f->k), fn)}}};
 		i = &b->ins[f->at];
-		w = req(i->arg[0], f->base) ? i->arg[1] : i->arg[0];
-		drop(fn, w);
-		*i = (Ins){.op = Oadd, .cls = Kw, .to = i->to,
-			.arg = {r, getcon((int32_t)k, fn)}};
-		w = i->to;
-		for (; e<f && !e->next; e++) {
+		*i = (Ins){.op = Oextuw, .cls = Kl, .to = i->to, .arg = {w}};
+		for (; !e->next; e++) {
 			i = &fn->rpo[e->blk]->ins[e->at];
-			new[i->to.val] = r;
-			drop(fn, req(i->arg[0], f->base) ? i->arg[1] : i->arg[0]);
-			*i = (Ins){.op = Onop};
+			*i = (Ins){.op = Oextuw, .cls = Kl, .to = i->to, .arg = {r}};
 		}
+		p = s->p;
 		q = alloc(sizeof *q);
 		q->to = r;
 		q->cls = Kw;
@@ -756,38 +799,33 @@ loopaddrs(Fn *fn)
 		q->blk = vnew(q->narg, sizeof q->blk[0], PFn);
 		for (a=0; a<p->narg; a++) {
 			b = q->blk[a] = p->blk[a];
-			if (covers(&t, h, b)) {
-				q->arg[a] = w;
+			q->arg[a] = w;
+			if (covers(&t, h, b))
 				continue;
-			}
-			/* the base is outside the loop, thus above b */
-			r = newtmp("elem", Kw, fn);
 			q->arg[a] = newtmp("elem", Kw, fn);
-			vgrow(&in, nin+2);
-			in[nin++] = (Init){b, {.op = f->op, .cls = Kw,
-				.to = r, .arg = {p->arg[a], getcon(f->k, fn)}}};
-			in[nin++] = (Init){b, {.op = Oadd, .cls = Kw,
-				.to = q->arg[a], .arg = {f->base, r}}};
+			vgrow(&in, ++nin);
+			in[nin-1] = (Init){b, b->nins, {.op = Omul, .cls = Kw,
+				.to = q->arg[a], .arg = {p->arg[a],
+				getcon((int32_t)f->k, fn)}}};
 		}
 		q->link = h->phi;
 		h->phi = q;
 	}
-	if (!any)
+	if (nin == 0)
 		return 0;
-	for (n=0; n<nin; n++) {
-		b = in[n].b;
-		vgrow(&b->ins, ++b->nins);
-		b->ins[b->nins-1] = in[n].i;
-	}
-	for (b=fn->start; b; b=b->link) {
-		for (p=b->phi; p; p=p->link)
-			for (a=0; a<p->narg; a++)
-				renamed(&p->arg[a], new, nt);
-		for (i=b->ins; i<&b->ins[b->nins]; i++) {
-			renamed(&i->arg[0], new, nt);
-			renamed(&i->arg[1], new, nt);
+	qsort(in, nin, sizeof in[0], initcmp);
+	for (j=in; j<&in[nin];) {
+		b = j->b;
+		ni = vnew(0, sizeof ni[0], PHeap);
+		nins = 0;
+		for (n=0; n<=b->nins; n++) {
+			for (; j<&in[nin] && j->b == b && j->at == n; j++)
+				addins(&ni, &nins, &j->i);
+			if (n < b->nins)
+				addins(&ni, &nins, &b->ins[n]);
 		}
-		renamed(&b->jmp.arg, new, nt);
+		idup(b, ni, nins);
+		vfree(ni);
 	}
 	return 1;
 }
@@ -820,6 +858,135 @@ constsum(Fn *fn, Ref *r, int cls, int64_t n)
 	return sum;
 }
 
+/* The first block of the innermost loop around each block, or 0. */
+static THREAD Blk **inner;
+
+static void
+setinner(Blk *h, Blk *b)
+{
+	inner[b->id] = h; /* an inner loop starts after those around it */
+}
+
+/* An address is heap + ref + by, where heap + ref is a value of its own: one
+ * register for all elements of a list, computed once before a loop.  Where it
+ * has no such use, the sum ref + by is one: heap is a register that an
+ * operand holds as it is, and the sum is itself a reference, for all that ask
+ * for that.  LLVM's Reassociate sorts the operands of a sum by where they are
+ * computed for the same reason.
+ *
+ * The new temporaries are such sums: one is less than 2^32 wherever the address
+ * is read or written. O(I) */
+static void
+heapaddrs(Fn *fn)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i, *x, *ni;
+	Ref h, r, by;
+	int64_t k;
+	uint a, n, nins, *cnt, *at;
+	int m, any, old;
+
+	any = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			any |= i->op == Oheap;
+	if (!any)
+		return;
+	old = fn->ntmp;
+	/* how often each value is used, and the last block, in reverse
+	 * postorder, that it needs: that is where it can be computed */
+	cnt = alloc(fn->ntmp * sizeof cnt[0]);
+	at = alloc(fn->ntmp * sizeof at[0]);
+	inner = alloc(fn->nblk * sizeof inner[0]);
+	loopiter(fn, setinner);
+#define USE(r) if (rtype(r) == RTmp) cnt[(r).val]++
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (p=b->phi; p; p=p->link) {
+			at[p->to.val] = n;
+			for (a=0; a<p->narg; a++)
+				USE(p->arg[a]);
+		}
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			a = pinned_fn(fn, i) || ispar(i->op) ? n : 0;
+			for (m=0; m<2; m++) {
+				USE(i->arg[m]);
+				if (rtype(i->arg[m]) == RTmp && at[i->arg[m].val] > a)
+					a = at[i->arg[m].val];
+			}
+			if (rtype(i->to) == RTmp)
+				at[i->to.val] = a;
+		}
+		USE(b->jmp.arg);
+	}
+#undef USE
+	any = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		ni = 0;
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			h = r = by = R;
+			if (i->op == Oadd && i->cls == Kl)
+			for (m=0; m<2; m++) {
+				x = defby(fn, i->arg[m], Oadd, Oadd);
+				if (!x || cnt[x->to.val] != 1 || !req(i->arg[m], x->to)
+				|| isconbits(fn, i->arg[!m], &k))
+					continue;
+				a = !defby(fn, x->arg[0], Oheap, Oheap);
+				if (a && !defby(fn, x->arg[1], Oheap, Oheap))
+					continue;
+				h = x->arg[a];
+				r = x->arg[!a];
+				by = i->arg[!m];
+				break;
+			}
+			if (req(h, R) || rtype(r) != RTmp
+			|| (inner[n] && at[r.val] < inner[n]->id)) {
+				if (ni)
+					addins(&ni, &nins, i);
+				continue;
+			}
+			if (!ni) {
+				ni = vnew(0, sizeof ni[0], PHeap);
+				for (x=b->ins; x<i; x++)
+					addins(&ni, &nins, x);
+			}
+			x = &(Ins){.op = Oadd, .cls = Kl,
+				.to = newtmp("ref", Kl, fn), .arg = {r, by}};
+			addins(&ni, &nins, x);
+			addins(&ni, &nins, &(Ins){.op = Oadd, .cls = Kl,
+				.to = i->to, .arg = {h, x->to}});
+		}
+		if (ni) {
+			idup(b, ni, nins);
+			vfree(ni);
+			any = 1;
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (rtype(i->to) == RTmp)
+					fn->tmp[i->to.val].def = i;
+		}
+	}
+	/* how far such an address is from the heap's, and the address of that */
+	for (n=0; any && n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Osub && i->cls == Kw
+			&& defby(fn, i->arg[1], Oheap, Oheap)
+			&& (x = defby(fn, i->arg[0], Oadd, Oadd))
+			&& req(x->arg[0], i->arg[1]))
+				*i = (Ins){.op = Ocopy, .cls = Kw,
+					.to = i->to, .arg = {x->arg[1]}};
+			else if (i->op == Oadd && i->cls == Kl
+			&& defby(fn, i->arg[0], Oheap, Oheap)
+			&& (x = defby(fn, i->arg[1], Oextuw, Oextuw))
+			&& rtype(r = origin(fn, x->arg[0])) == RTmp
+			&& (int)r.val >= old)
+				i->arg[1] = r;
+	}
+}
+
 /* A load or a store of heap + extuw(x + c) + d is one of heap + extuw(x) +
  * (c + d) for a small c + d, which its operand holds, where x + c needs an
  * instruction and a register. LLVM moves an addition that it knows not to wrap
@@ -827,6 +994,8 @@ constsum(Fn *fn, Ref *r, int cls, int64_t n)
  *
  * arm64 has no operand of two registers and a constant, so there heap +
  * extuw(x) is one value for all fields of x, which gcm places.
+ *
+ * Does heapaddrs() too, whose sums need no extuw.
  *
  * Returns 0 if there is none. O(I) */
 int
@@ -837,9 +1006,12 @@ fieldaddrs(Fn *fn)
 	Ref r, w, h, to, *sum;
 	int64_t c, d;
 	uint nins;
-	int k, any;
+	int k, any, old, refs;
 
-	any = 0;
+	old = fn->ntmp;
+	heapaddrs(fn);
+	refs = fn->ntmp;
+	any = refs > old;
 	sum = 0;
 	if (T.arm64)
 		sum = alloc(fn->ntmp * sizeof sum[0]);
@@ -874,12 +1046,16 @@ fieldaddrs(Fn *fn)
 			}
 			w = sum && rtype(r) == RTmp ? sum[r.val] : R;
 			if (req(w, R)) {
-				x = &(Ins){.op = Oextuw, .cls = Kl,
-					.to = newtmp("fld", Kl, fn), .arg = {r}};
-				addins(&ni, &nins, x);
+				to = origin(fn, r);
+				if (rtype(to) != RTmp || (int)to.val < old
+				|| (int)to.val >= refs) {
+					to = newtmp("fld", Kl, fn);
+					addins(&ni, &nins, &(Ins){.op = Oextuw,
+						.cls = Kl, .to = to, .arg = {r}});
+				}
 				w = newtmp("fld", Kl, fn);
 				addins(&ni, &nins, &(Ins){.op = Oadd, .cls = Kl,
-					.to = w, .arg = {h, x->to}});
+					.to = w, .arg = {h, to}});
 				if (sum && rtype(r) == RTmp)
 					sum[r.val] = w;
 			}
@@ -945,13 +1121,15 @@ direct(Ins *i, int n)
 		return 1;
 	if (isatom(i->op) && (n == 1 || i->op <= Oatload64))
 		return 1;
-	return i->op == Oadd || i->op == Osub;
+	return i->op == Oadd || i->op == Osub || i->op == Oceql || i->op == Ocnel;
 }
 
+/* Each use of the heap's address is of its register, or of a copy next to it:
+ * a value that takes one instruction is not worth a second register. */
 static void
 heap(Fn *fn)
 {
-	Blk *b;
+	Blk *b, *s;
 	Phi *p;
 	Ins *i, *ni, t;
 	char *is;
@@ -973,20 +1151,30 @@ heap(Fn *fn)
 		return;
 	}
 	h = TMP(T.hreg);
-	x = R;
 	nsub = fn->ntmp;
 #define ISH(r) (rtype(r) == RTmp && r.val < nsub && is[r.val])
 	for (b=fn->start; b; b=b->link) {
-		for (p=b->phi; p; p=p->link)
-			for (a=0; a<p->narg; a++)
-				if (ISH(p->arg[a])) {
-					if (req(x, R))
-						x = newtmp("hp", Kl, fn);
-					p->arg[a] = x;
-				}
+		x = R;
+		for (n=0; n<2; n++) {
+			s = n ? b->s2 : b->s1;
+			for (p=s ? s->phi : 0; p; p=p->link)
+				for (a=0; a<p->narg; a++)
+					if (p->blk[a] == b && ISH(p->arg[a])) {
+						if (req(x, R))
+							x = newtmp("hp", Kl, fn);
+						p->arg[a] = x;
+					}
+		}
 		ni = vnew(0, sizeof ni[0], PHeap);
 		nins = 0;
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			/* what the jump tests stays last */
+			if (!req(x, R) && i == &b->ins[b->nins-1]
+			&& !req(i->to, R) && req(i->to, b->jmp.arg)) {
+				t = (Ins){.op = Oaddr, .cls = Kl, .to = x, .arg = {h}};
+				addins(&ni, &nins, &t);
+				x = R;
+			}
 			if (grp(i->op)) {
 				Ins *j;
 				if (i == b->ins || grp((i-1)->op) != grp(i->op))
@@ -1012,25 +1200,16 @@ heap(Fn *fn)
 					}
 			addins(&ni, &nins, i);
 		}
+		if (!req(x, R)) {
+			t = (Ins){.op = Oaddr, .cls = Kl, .to = x, .arg = {h}};
+			addins(&ni, &nins, &t);
+		}
 		if (ISH(b->jmp.arg)) {
 			t = (Ins){.op = Oaddr, .cls = Kl,
 				.to = newtmp("ha", Kl, fn), .arg = {h}};
 			b->jmp.arg = t.to;
 			addins(&ni, &nins, &t);
 		}
-		idup(b, ni, nins);
-		vfree(ni);
-	}
-	if (!req(x, R)) {
-		b = fn->start;
-		ni = vnew(0, sizeof ni[0], PHeap);
-		nins = 0;
-		for (i=b->ins; i<&b->ins[b->nins] && ispar(i->op); i++)
-			addins(&ni, &nins, i);
-		t = (Ins){.op = Oaddr, .cls = Kl, .to = x, .arg = {h}};
-		addins(&ni, &nins, &t);
-		for (; i<&b->ins[b->nins]; i++)
-			addins(&ni, &nins, i);
 		idup(b, ni, nins);
 		vfree(ni);
 	}

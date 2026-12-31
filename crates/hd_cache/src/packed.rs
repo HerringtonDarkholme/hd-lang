@@ -32,8 +32,8 @@ use std::time::Duration;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap};
-use hd_cache::{CacheStore, EntryKind};
-use hd_stages::Front;
+
+use crate::{CacheStore, EntryKind};
 
 mod machine;
 mod packs;
@@ -78,7 +78,6 @@ enum Job {
     Held,
     Discard,
     Finish,
-    #[cfg(feature = "native")]
     Due,
     Places = 11,
     Saw = 12,
@@ -86,28 +85,37 @@ enum Job {
     Lookup = 14,
 }
 
-pub(crate) type Entry = (EntryKind, Hash128);
+type Entry = (EntryKind, Hash128);
+
+/// A running `cache` stage (`selfhost/src/bin/cache_stage.hd`): it takes a job
+/// and what serves the job's questions, and gives the job's answer, or why the
+/// stage failed. The host makes one of its stage's runner.
+pub type Running =
+    Box<dyn FnMut(Vec<u8>, &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<Vec<u8>, String> + Send>;
+
+/// Starts one.
+pub type Start = fn() -> Result<Running, String>;
 
 /// How a command uses the cache.
-pub(crate) struct Settings {
-    pub(crate) root: PathBuf,
+pub struct Settings {
+    pub root: PathBuf,
     /// Its size cap, as the user wrote it, or nothing.
-    pub(crate) cap: String,
+    pub cap: String,
     /// The name of the command's run record.
-    pub(crate) record: Option<Hash128>,
+    pub record: Option<Hash128>,
     /// The path of this program, and its build, whose entries replace those
     /// of the builds before.
-    pub(crate) maker: Option<(String, Hash128)>,
+    pub maker: Option<(String, Hash128)>,
     /// How many packs may be open at once.
-    pub(crate) files: usize,
+    pub files: usize,
     /// Starts the stage.
-    pub(crate) start: fn() -> Result<Box<dyn Front>, String>,
+    pub start: Start,
     /// Whether what the command read holds, so that its entries are true.
-    pub(crate) valid: fn() -> bool,
+    pub valid: fn() -> bool,
     /// Told once why nothing is written from now on.
-    pub(crate) warn: fn(&Path, &str),
+    pub warn: fn(&Path, &str),
     /// Collects the cache elsewhere.
-    pub(crate) collect: fn(&Path),
+    pub collect: fn(&Path),
 }
 
 struct Pending {
@@ -124,27 +132,27 @@ struct Waiting {
     bytes: usize,
 }
 
-struct Running {
-    front: Box<dyn Front>,
+struct Instance {
+    stage: Running,
     machine: Machine,
 }
 
 /// The writer stage and what it works on.
 struct Stage {
     /// None once it failed.
-    running: Option<Running>,
+    running: Option<Instance>,
     failed: Option<String>,
 }
 
 /// One read-only `cache` stage instance used for concurrent index lookups.
 struct ReaderStage {
-    running: Running,
+    running: Instance,
     /// The `Store::generation` this instance's cached shard views reflect.
     generation: u64,
 }
 
 /// The cache of a command, which its drop publishes and settles.
-pub(crate) struct Store {
+pub struct Store {
     settings: Settings,
     /// Single writer stage. The lock order is `stage`, then `waiting`.
     stage: Mutex<Option<Stage>>,
@@ -168,6 +176,10 @@ pub(crate) struct Store {
     used: Mutex<Vec<Entry>>,
     /// The toolchains of the entries put.
     made: Mutex<Vec<Hash128>>,
+    /// Those that a run read and wrote under. A build of the compiler that
+    /// changes one stage writes nothing under the keys of those before it,
+    /// whose entries another build made.
+    runs: Mutex<Vec<Hash128>>,
     /// Whether the stage was told that what the command read was wrong.
     discarded: AtomicBool,
     /// Whether an entry failed to reach the disk.
@@ -206,29 +218,22 @@ fn thread() -> u64 {
     THREAD.with(|n| *n)
 }
 
-impl Running {
+impl Instance {
     fn send(&mut self, job: Job, about: &[u8]) -> Result<Vec<u8>, String> {
         let mut told = Vec::with_capacity(about.len() + 1);
         told.push(job as u8);
         told.extend_from_slice(about);
         let machine = &mut self.machine;
-        match self
-            .front
-            .run(told, &mut |question| machine.answer(question))
-        {
-            Ok([Some(answer), ..]) => Ok(answer),
-            Ok(_) => Err("the `cache` stage gave no answer".to_owned()),
-            Err(why) => Err(why),
-        }
+        (self.stage)(told, &mut |question| machine.answer(question))
     }
 }
 
 impl Stage {
     fn start(settings: &Settings, waiting: &Arc<RwLock<Waiting>>) -> Stage {
         match (settings.start)() {
-            Ok(front) => Stage {
-                running: Some(Running {
-                    front,
+            Ok(stage) => Stage {
+                running: Some(Instance {
+                    stage,
                     machine: Machine::new(Arc::clone(waiting)),
                 }),
                 failed: None,
@@ -258,9 +263,9 @@ impl Stage {
 
 impl ReaderStage {
     fn start(settings: &Settings, generation: u64) -> Option<ReaderStage> {
-        let front = (settings.start)().ok()?;
-        let mut running = Running {
-            front,
+        let stage = (settings.start)().ok()?;
+        let mut running = Instance {
+            stage,
             machine: Machine::new(Arc::default()),
         };
         let mut out = Writer::default();
@@ -285,7 +290,8 @@ enum Lookup {
 }
 
 impl Store {
-    pub(crate) fn new(settings: Settings) -> Store {
+    #[must_use]
+    pub fn new(settings: Settings) -> Store {
         let packs = PackPool::new(&settings.root, settings.files);
         Store {
             settings,
@@ -300,6 +306,7 @@ impl Store {
             packs,
             used: Mutex::default(),
             made: Mutex::default(),
+            runs: Mutex::default(),
             discarded: AtomicBool::new(false),
             broken: AtomicBool::new(false),
         }
@@ -478,7 +485,7 @@ impl Store {
         let mut out = about(entry);
         out.u8(claimed.into());
         out.u64(thread());
-        out.u32(hd_cache::task_depth());
+        out.u32(crate::task_depth());
         loop {
             let found = self.job(Job::Get, &out.bytes, |r, machine| match r.u8() {
                 0 => Found::Miss,
@@ -517,11 +524,8 @@ impl Store {
 
     fn keep(&self, entry: Entry, bytes: &Arc<[u8]>) {
         self.check_valid();
-        if let Some(toolchain) = hd_cache::entry_toolchain(bytes) {
-            let mut made = locked(&self.made);
-            if !made.contains(&toolchain) {
-                made.push(toolchain);
-            }
+        if let Some(toolchain) = crate::entry_toolchain(bytes) {
+            add_new(&mut locked(&self.made), &[toolchain]);
         }
         let mut out = about(entry);
         out.u64(bytes.len() as u64);
@@ -561,7 +565,7 @@ impl Store {
 
     /// Publishes what waits, and forgets what the disk then has. An entry put
     /// again meanwhile stays. cost: two lookups for each entry in memory.
-    pub(crate) fn publish(&self) {
+    pub fn publish(&self) {
         let _span = hd_base::trace::span("phase", || "publish".to_owned());
         let sent: Vec<(Entry, Arc<[u8]>)> = {
             let mut waiting = write_locked(&self.waiting);
@@ -632,11 +636,15 @@ impl Store {
         if let Some((path, build)) = &self.settings.maker {
             out.str(path);
             out.hash(*build);
-            let made = locked(&self.made);
-            let kept = !self.discarded.load(Ordering::Relaxed);
-            let made = if kept { &made[..] } else { &[] };
-            out.len_of(made);
-            for toolchain in made {
+            let mut made = std::mem::take(&mut *locked(&self.made));
+            if self.discarded.load(Ordering::Relaxed) {
+                made.clear();
+            }
+            if !made.is_empty() {
+                add_new(&mut made, &locked(&self.runs));
+            }
+            out.len_of(&made);
+            for toolchain in &made {
                 out.hash(*toolchain);
             }
         }
@@ -647,21 +655,15 @@ impl Store {
     }
 }
 
-#[cfg(feature = "native")]
 /// Whether a collection of the cache at `root`, which may hold `cap`, is due:
 /// the last one does not count any more.
-pub(crate) fn is_due(
-    root: &Path,
-    cap: &str,
-    start: fn() -> Result<Box<dyn Front>, String>,
-) -> Result<bool, String> {
+pub fn is_due(root: &Path, cap: &str, start: Start) -> Result<bool, String> {
     let mut out = Writer::default();
     out.u8(Job::Due as u8);
     out.str(&root.to_string_lossy());
     out.str(cap);
     let mut machine = Machine::new(Arc::default());
-    let given = start()?.run(out.bytes, &mut |question| machine.answer(question))?;
-    let answer = given[0].as_deref().unwrap_or_default();
+    let answer = start()?(out.bytes, &mut |question| machine.answer(question))?;
     // Done, no failure, and the answer.
     Ok(answer == [1, 0, 1])
 }
@@ -670,7 +672,7 @@ pub(crate) fn is_due(
 /// what a run wrote there. cost: one read and one hash of them.
 fn stored(file: &File, at: u64, len: u64) -> Option<Arc<[u8]>> {
     let bytes = machine::read_exact_at(file, usize::try_from(len).ok()?, at).ok()?;
-    hd_cache::is_whole(&bytes).then_some(bytes)
+    crate::is_whole(&bytes).then_some(bytes)
 }
 
 enum Found {
@@ -717,6 +719,19 @@ impl CacheStore for Store {
             let held = |r: &mut Reader<'_>, _: &Machine| r.u8() == 1;
             self.job(Job::Held, &about((kind, *key)).bytes, held) == Some(true)
         })
+    }
+    fn runs(&self, toolchains: &[Hash128]) {
+        add_new(&mut locked(&self.runs), toolchains);
+    }
+}
+
+/// Adds those of `more` that `to` does not have. cost: a command has a few,
+/// three for each Wasm target and set of options.
+fn add_new(to: &mut Vec<Hash128>, more: &[Hash128]) {
+    for toolchain in more {
+        if !to.contains(toolchain) {
+            to.push(*toolchain);
+        }
     }
 }
 

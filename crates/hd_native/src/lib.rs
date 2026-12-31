@@ -102,7 +102,7 @@ impl Made {
             Program::Durable
             | Program::Frames
             | Program::Driver
-            | Program::Edit
+            | Program::Page
             | Program::AbiModel
             | Program::TirView
             | Program::Cases

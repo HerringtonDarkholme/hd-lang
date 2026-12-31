@@ -31,6 +31,7 @@ use pkg.driver.session.{
     validate_leaves,
 }
 use pkg.driver.slots.{NS_OWN_TEXT, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW, matches_tir_pat}
+use pkg.front.done.{FRONT_HEADER_LEN, FrontMod, FrontWant, read_front_done, read_front_header}
 use pkg.front.protocol.{
     FOUND_DECLARATION,
     FOUND_NODE,
@@ -92,113 +93,122 @@ use pkg.types.intern.NONE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 # Top-level `DriverRequest` goal tags (mirroring `crates/hd_driver/src/lib.rs`).
-let REQ_GOAL_PROGRAM: u8 = 0
-let REQ_GOAL_TESTS: u8 = 1
-let REQ_GOAL_SCENARIO: u8 = 2
-let REQ_GOAL_FIXTURE: u8 = 3
-let REQ_GOAL_ANALYZE: u8 = 4
-let REQ_GOAL_CHECK_TESTS: u8 = 5
-let REQ_GOAL_REPL_INPUT: u8 = 6
-let REQ_GOAL_ENGINE: u8 = 7
+pub let REQ_GOAL_PROGRAM: u8 = 0
+pub let REQ_GOAL_TESTS: u8 = 1
+pub let REQ_GOAL_SCENARIO: u8 = 2
+pub let REQ_GOAL_FIXTURE: u8 = 3
+pub let REQ_GOAL_ANALYZE: u8 = 4
+pub let REQ_GOAL_CHECK_TESTS: u8 = 5
+pub let REQ_GOAL_REPL_INPUT: u8 = 6
+pub let REQ_GOAL_ENGINE: u8 = 7
 
 # `DriverRequest` flag bits.
-let F_SINGLE_FILE: u32 = 1 << 0
-let F_METADATA_ONLY: u32 = 1 << 1
-let F_WANTS_POSITIONS: u32 = 1 << 2
-let F_DOC_SCOPES: u32 = 1 << 3
-let F_C_TABLES: u32 = 1 << 4
-let F_LINTS: u32 = 1 << 5
-let F_WASM64: u32 = 1 << 6
-let F_RELEASE_PROFILE: u32 = 1 << 7
-let F_CHECKED: u32 = 1 << 8
-let F_REPORT: u32 = 1 << 9
-let F_VERIFY_TIR: u32 = 1 << 10
-let F_VERIFY_OWN: u32 = 1 << 11
-let F_VERIFY_HITS: u32 = 1 << 12
-let F_VERIFY_STORED: u32 = 1 << 13
-let F_ARM_PRICES: u32 = 1 << 14
-let F_TRACE_ON: u32 = 1 << 15
-let F_HAS_FIXTURES_FEAT: u32 = 1 << 16
-let F_HAS_CHECKED_FEAT: u32 = 1 << 17
-let F_WANTS_CHECKED_OR_VERIFY: u32 = 1 << 18
-let F_MAP_INSTRUCTIONS: u32 = 1 << 19
-let F_HAS_SESSION: u32 = 1 << 20
-let F_SESSION_LINKED: u32 = 1 << 21
-let F_HAS_GRANTS: u32 = 1 << 22
-let F_HAS_QUERY: u32 = 1 << 23
-let F_HAS_HOSTS: u32 = 1 << 24
-let F_NATIVE_TARGET: u32 = 1 << 25
-let F_OPTIMIZED: u32 = 1 << 26
-let F_RENDER_TIR: u32 = 1 << 27
-
-# `FrontDone` fixed-width fast-path header length in bytes.
-let FRONT_HEADER_LEN: usize = 63
+pub let F_SINGLE_FILE: u32 = 1 << 0
+pub let F_METADATA_ONLY: u32 = 1 << 1
+pub let F_WANTS_POSITIONS: u32 = 1 << 2
+pub let F_DOC_SCOPES: u32 = 1 << 3
+pub let F_C_TABLES: u32 = 1 << 4
+pub let F_LINTS: u32 = 1 << 5
+pub let F_WASM64: u32 = 1 << 6
+pub let F_RELEASE_PROFILE: u32 = 1 << 7
+pub let F_CHECKED: u32 = 1 << 8
+pub let F_REPORT: u32 = 1 << 9
+pub let F_VERIFY_TIR: u32 = 1 << 10
+pub let F_VERIFY_OWN: u32 = 1 << 11
+pub let F_VERIFY_HITS: u32 = 1 << 12
+pub let F_VERIFY_STORED: u32 = 1 << 13
+pub let F_ARM_PRICES: u32 = 1 << 14
+pub let F_TRACE_ON: u32 = 1 << 15
+pub let F_HAS_FIXTURES_FEAT: u32 = 1 << 16
+pub let F_HAS_CHECKED_FEAT: u32 = 1 << 17
+pub let F_WANTS_CHECKED_OR_VERIFY: u32 = 1 << 18
+pub let F_MAP_INSTRUCTIONS: u32 = 1 << 19
+pub let F_HAS_SESSION: u32 = 1 << 20
+pub let F_SESSION_LINKED: u32 = 1 << 21
+pub let F_HAS_GRANTS: u32 = 1 << 22
+pub let F_HAS_QUERY: u32 = 1 << 23
+pub let F_HAS_HOSTS: u32 = 1 << 24
+pub let F_NATIVE_TARGET: u32 = 1 << 25
+pub let F_OPTIMIZED: u32 = 1 << 26
+pub let F_RENDER_TIR: u32 = 1 << 27
 
 # `DriverDone` top-level status tags.
-let DRIVER_STOPPED: u8 = 0
-let DRIVER_OK: u8 = 1
+pub let DRIVER_STOPPED: u8 = 0
+pub let DRIVER_OK: u8 = 1
 
 # `DriverDone` back-half disposition tags.
-let BACK_NONE: u8 = 0
-let BACK_CACHED_LINK: u8 = 1
-let BACK_TIR_ONLY: u8 = 2
-let BACK_OK: u8 = 3
-let BACK_REFUSED: u8 = 4
-let BACK_STOP: u8 = 5
+pub let BACK_NONE: u8 = 0
+pub let BACK_CACHED_LINK: u8 = 1
+pub let BACK_TIR_ONLY: u8 = 2
+pub let BACK_OK: u8 = 3
+pub let BACK_REFUSED: u8 = 4
+pub let BACK_STOP: u8 = 5
 
 # `DriverDone` stop stage tags.
-let STAGE_COLLECT: u8 = 0
-let STAGE_EMIT: u8 = 1
-let STAGE_LINK: u8 = 2
-let STAGE_PACKAGE_RESULT: u8 = 3
+pub let STAGE_COLLECT: u8 = 0
+pub let STAGE_EMIT: u8 = 1
+pub let STAGE_LINK: u8 = 2
+pub let STAGE_PACKAGE_RESULT: u8 = 3
 
 # `DriverDone` stop kind tags.
-let STOP_KIND_BUG: u8 = 0
-let STOP_KIND_UNSUPPORTED: u8 = 1
-let STOP_KIND_LIMIT: u8 = 2
+pub let STOP_KIND_BUG: u8 = 0
+pub let STOP_KIND_UNSUPPORTED: u8 = 1
+pub let STOP_KIND_LIMIT: u8 = 2
 
-struct SetInfo:
-    id: Hash128?
-    fallback_id: Hash128
-    fetched: bool
-    partial: bool
+pub struct SetInfo:
+    pub id: Hash128? = .None
+    pub fallback_id: Hash128 = ZERO
+    pub fetched: bool = false
+    pub partial: bool = false
 
-struct DriverReq:
-    toolchain: Hash128
-    std_hash: Hash128
-    package: string
-    package_ident: string
-    pkg_idents: List[string]
-    goal_kind: u8
-    goal_debug: string
-    about_goal_desc: string
-    entry: string
-    test_modules: List[string]?
-    test_filter: string?
-    test_link: bool
-    scenario_hold: (string, bool)?
-    fixture_modules: List[string]
-    repl_input: u32
-    repl_from: u32?
-    repl_failed: List[u32]
-    repl_text: string?
-    flags: u32
-    forget_reads: u16
-    max_workers: u32
-    order: u8
-    order_seed: u64
-    features_native: List[bool]
-    features_bits: List[u8]
-    open_packages_wire: List[u8]
-    sets: List[SetInfo]
-    profile: List[string]?
-    body_fuel: u64?
-    check_roots: List[string]?
-    query: (u8, u32, string)?
-    render_tir: List[string]
-    test_chunks: (u64, u64)?
-    grants: List[List[string]]
-    session_deltas: List[u32]
+# What a run's keys hold of the compiler, for each stage that stores what it
+# makes: the stage and those whose results it reads, and no later one, so an
+# edit of a stage keeps what the stages before it made
+# (`crates/hd_driver/src/toolchains.rs`).
+pub struct Toolchains:
+    # Of parses, interfaces and checks.
+    pub front: Hash128 = ZERO
+    # Of bodies after the ownership passes, and of collections.
+    pub bodies: Hash128 = ZERO
+    # Of units and programs: the whole compiler.
+    pub program: Hash128 = ZERO
+
+pub struct DriverReq:
+    pub toolchains: Toolchains = Toolchains {}
+    pub std_hash: Hash128 = ZERO
+    pub package: string = ""
+    pub package_ident: string = ""
+    pub pkg_idents: List[string] = []
+    pub goal_kind: u8 = REQ_GOAL_ANALYZE
+    pub goal_debug: string = ""
+    pub about_goal_desc: string = ""
+    pub entry: string = ""
+    pub test_modules: List[string]? = .None
+    pub test_filter: string? = .None
+    pub test_link: bool = true
+    pub scenario_hold: (string, bool)? = .None
+    pub fixture_modules: List[string] = []
+    pub repl_input: u32 = 0
+    pub repl_from: u32? = .None
+    pub repl_failed: List[u32] = []
+    pub repl_text: string? = .None
+    pub flags: u32 = 0
+    pub forget_reads: u16 = 0
+    pub max_workers: u32 = 1
+    pub order: u8 = 1
+    pub order_seed: u64 = 0
+    pub features_native: List[bool] = [false, false, false]
+    pub features_bits: List[u8] = [0, 0, 0]
+    pub open_packages_wire: List[u8] = []
+    pub sets: List[SetInfo] = []
+    pub profile: List[string]? = .None
+    pub body_fuel: u64? = .None
+    pub check_roots: List[string]? = .None
+    pub query: (u8, u32, string)? = .None
+    pub render_tir: List[string] = []
+    pub test_chunks: (u64, u64)? = .None
+    pub grants: List[List[string]] = []
+    pub session_deltas: List[u32] = []
 
 impl DriverReq:
     fn has(&self, bit: u32) -> bool:
@@ -281,7 +291,7 @@ fn hash_run_settings(
     decided_settings: Hash128,
     k: &mut Stable,
 ) -> void:
-    k.hash(req.toolchain)
+    k.hash(req.toolchains.bodies)
     k.hash(gates.steps)
     k.hash(decided_pkg)
     k.hash(decided_settings)
@@ -308,7 +318,7 @@ fn encode_settings(
     program_hash := prog.finish()
 
     let mut tc = stable("stored-toolchain-v1")
-    tc.hash(req.toolchain)
+    tc.hash(req.toolchains.bodies)
     tc.hash(gates.steps)
     shared_toolchain := tc.finish()
 
@@ -366,7 +376,7 @@ fn write_u32s(w: &mut Writer, xs: &List[u32]) -> void:
 
 fn read_req(bytes: List[u8]) -> DriverReq?:
     let mut r = reader(bytes)
-    toolchain := r.hash()
+    toolchains := Toolchains { front: r.hash(), bodies: r.hash(), program: r.hash() }
     std_hash := r.hash()
     package := r.str()
     package_ident := r.str()
@@ -443,7 +453,7 @@ fn read_req(bytes: List[u8]) -> DriverReq?:
         return .None
     .Some(
         DriverReq {
-            toolchain,
+            toolchains,
             std_hash,
             package,
             package_ident,
@@ -561,7 +571,8 @@ fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
         write_strs(&mut about_w, &req.render_tir)
     else:
         about_w.len(0)
-    about_w.hash(req.toolchain)
+    about_w.hash(req.toolchains.front)
+    about_w.hash(req.toolchains.program)
     about_w.hash(features_key(&req.features_bits, gates.key))
     about_w.str(req.about_goal_desc)
     for s in &req.sets:
@@ -598,7 +609,7 @@ fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
 
     let mut w = writer()
     w.raw(&"graph run\n".to_utf8())
-    w.hash(req.toolchain)
+    w.hash(req.toolchains.front)
     w.hash(req.std_hash)
     w.len(req.sets.len())
     for s in &req.sets:
@@ -694,14 +705,6 @@ fn try_cached_link(
 
 # Parsed back-half fields from `FrontDone` (only decoded on Link cache miss or
 # when `has_tir` is true).
-struct FrontMod:
-    path: string
-    package: u32
-    unit: u32
-    flags: u8
-    test_uses: List[u32]
-    deps: List[u32]
-
 struct FrontUnit:
     modules: List[u32]
 
@@ -733,172 +736,50 @@ struct ParsedFront:
     test_cases: List[(string, string, u32)]
     tir_render: List[(usize, u32, u32, u32)]
 
-fn skip_diag_buf(r: &mut Reader) -> void:
-    for _ in 0..r.count():
-        r.skip_blob()
-
 fn read_front_for_back(bytes: List[u8]) -> ParsedFront?:
-    let mut r = reader(bytes)
-    _ := r.u8()
-    go_on := r.u8() != 0
-    need_pos := r.u8() != 0
-    _ := r.u8()
-    has_tir := r.u8() != 0
-    _ := r.u8()
-    decided_pkg := r.hash()
-    decided_settings := r.hash()
-    build_id := r.u64()
-    has_pkey := r.u8() != 0
-    raw_pkey := r.hash()
-    let pkey: Hash128? = if has_pkey: .Some(raw_pkey) else: .None
-    _ := read_opt_str(&mut r)
-    for _ in 0..r.count():
-        _ := r.u32()
-        _ := r.u32()
-        _ := r.u32()
-        _ := r.str()
-    _ := r.str()
-    skip_diag_buf(&mut r)
-    skip_diag_buf(&mut r)
-
-    roots := [for _ in 0..r.count() => r.str()]
-    n_mods := r.count()
-    let mut modules: List[FrontMod] = List::with_capacity(n_mods)
+    done := read_front_done(bytes, FrontWant { back: true, test_plan: true })?
     let mut mod_by_path: Map[string, u32] = {}
-    for m in 0..n_mods:
-        _ := r.str()
-        path := r.str()
-        package := r.u32()
-        unit := r.u32()
-        _ := r.hash()
-        flags := r.u8()
-        # Skip `uses`.
-        for _ in 0..r.count():
-            _ := r.u32()
-        let (test_uses, deps) = if go_on:
-            ([for _ in 0..r.count() => r.u32()], [for _ in 0..r.count() => r.u32()])
-        else:
-            ([], [])
-        if need_pos:
-            _ := r.str()
-            r.skip_blob()
-        if !mod_by_path.contains_key(&path):
-            mod_by_path[path] = u32(m)
-        modules.push(FrontMod { path, package, unit, flags, test_uses, deps })
-    n_units := r.count()
+    for (m, mod_info) in done.modules.iter().enumerate():
+        if !mod_by_path.contains_key(&mod_info.path):
+            mod_by_path[mod_info.path] = u32(m)
+    n_units := done.units.len()
     let mut units: List[FrontUnit] = [for _ in 0..n_units => FrontUnit { modules: [] }]
-    for _ in 0..n_units:
-        _ := r.str()
-        _ := r.u32()
-    for (m, mod_info) in modules.iter().enumerate():
+    for (m, mod_info) in done.modules.iter().enumerate():
         u := usize(mod_info.unit)
         if u >= n_units:
             return .None
         units[u].modules.push(u32(m))
-    # Skip `shown_roots`.
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.str()
-        _ := read_opt_str(&mut r)
-
-    full_back := go_on || has_tir
-    let mut ifaces: List[FrontIfaceRef?] = []
-    let mut iface_items_len: List[u32] = []
-    for _ in 0..r.count():
-        if r.u8() == 0:
-            ifaces.push(.None)
-            iface_items_len.push(0)
-        else if full_back:
-            deep := r.hash()
-            loose := r.u8() != 0
-            blobs := [for _ in 0..8 => r.u32()]
-            items_len := r.u32()
-            broken_blob := r.u32()
-            ifaces.push(.Some(FrontIfaceRef { deep, loose, blobs, broken_blob }))
-            iface_items_len.push(items_len)
-        else:
-            b0 := r.u32()
-            ifaces.push(
-                .Some(FrontIfaceRef { deep: ZERO, loose: false, blobs: [b0], broken_blob: 0 }),
-            )
-            iface_items_len.push(0)
-
-    let mut checks: List[FrontCheckRef?] = []
-    let mut check_items_len: List[u32] = []
-    for _ in 0..r.count():
-        if r.u8() == 0:
-            checks.push(.None)
-            check_items_len.push(0)
-        else:
-            whole := r.u8() != 0
-            found := r.u8()
-            blobs := [for _ in 0..r.count() => r.u32()]
-            items_len := if full_back: r.u32() else: 0u32
-            checks.push(.Some(FrontCheckRef { whole, found, blobs }))
-            check_items_len.push(items_len)
-
     let mut init_runs: List[List[List[InitRunRow]]] = [for _ in 0..n_units => []]
-    for _ in 0..r.count():
-        u := usize(r.u32())
-        runs_blob := r.blob()
+    for (u_raw, runs_blob) in done.init_runs:
+        u := usize(u_raw)
         if u < n_units:
             init_runs[u] = decode_init_runs(runs_blob)?
-
-    repl_sorted := [for _ in 0..r.count() => (r.u32(), r.u32(), r.u8() != 0)]
-    leaves_blob := r.blob()
     let mut built_map: Map[u32, BuiltInput] = {}
-    for _ in 0..r.count():
-        n := r.u32()
-        u := r.u32()
-        hb := r.u32()
-        m := r.u32()
-        built_map[n] = BuiltInput {
-            unit: if u == NONE: .None else: .Some(usize(u)),
-            header_blob: hb,
-            module: if m == NONE: .None else: .Some(usize(m))
-        }
-
-    # Skip ungranted + case_needs.
-    r.skip_blob()
-    for _ in 0..r.count():
-        _ := r.u32()
-        for _ in 0..r.count():
-            _ := r.str()
-    host_owners := r.blob()
-    if r.u8() != 0:
-        r.skip_blob()
-    for _ in 0..r.count():
-        _ := r.str()
-    for _ in 0..r.count():
-        _ := r.str()
-        r.skip_blob()
-    tp_blob := r.blob()
-    test_cases := decode_running_test_cases(&tp_blob, &modules)?
-    tir_render := [for _ in 0..r.count() => (usize(r.u32()), r.u32(), r.u32(), r.u32())]
-    if !r.ok():
-        return .None
+    for (n, b) in done.repl_built:
+        built_map[n] = b
+    test_cases := decode_running_test_cases(&done.test_plan_blob, &done.modules)?
     .Some(
         ParsedFront {
-            go_on,
-            decided_pkg,
-            decided_settings,
-            build_id,
-            pkey,
-            roots,
-            modules,
+            go_on: done.header.go_on,
+            decided_pkg: done.header.decided_pkg,
+            decided_settings: done.header.decided_settings,
+            build_id: done.header.build_id,
+            pkey: done.header.pkey,
+            roots: done.roots,
+            modules: done.modules,
             mod_by_path,
             units,
-            ifaces,
-            iface_items_len,
-            checks,
-            check_items_len,
+            ifaces: done.ifaces,
+            iface_items_len: done.iface_items_len,
+            checks: done.checks,
+            check_items_len: done.check_items_len,
             init_runs,
-            repl_sorted,
-            leaves_blob,
+            repl_sorted: done.repl_sorted,
+            leaves_blob: done.leaves_blob,
             built_map,
-            host_owners,
+            host_owners: done.host_owners,
             test_cases,
-            tir_render,
+            tir_render: done.tir_render,
         },
     )
 
@@ -1173,7 +1054,7 @@ fn encode_build_request(
     for f in &req.features_native:
         w.u8(if *f: 1 else: 0)
     w.blob(link_settings)
-    w.hash(req.toolchain)
+    w.hash(req.toolchains.program)
     w.hash(gates.steps)
     w.hash(front.decided_pkg)
     w.hash(front.decided_settings)
@@ -1331,13 +1212,17 @@ fn encode_build_request(
         w.len(0)
     w.bytes
 
-## Top-level entry point called by `driver_stage.hd` and `page_stage.hd` for
-## every `hd_driver::build_packages` / `package_hosts` run.
+## Top-level entry point called by `driver_stage.hd` for binary driver jobs.
 pub fn run_driver(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
-    host := DriverHost { compiler }
     let .Some(req) = read_req(job) else:
-        host.abort("UnitGraph", "the driver request does not read")
+        DriverHost { compiler }.abort("UnitGraph", "the driver request does not read")
         return [DRIVER_STOPPED]
+    run_request(compiler, req)
+
+## Runs a decoded [`DriverReq`] directly in-process (used by `driver_stage` and
+## `page_stage` without serializing the request through bytes).
+pub fn run_request(compiler: *mut dyn Compiler, req: DriverReq) -> List[u8]:
+    host := DriverHost { compiler }
     gates := compute_gates(&req)
     trace_on := req.has(F_TRACE_ON)
 
@@ -1355,21 +1240,14 @@ pub fn run_driver(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
 
     # Fast path: read ONLY the 63-byte fixed header of `FrontDone`.
     hdr := host.blob_read_slice(front_blob, 0, FRONT_HEADER_LEN)
-    if hdr.len() < FRONT_HEADER_LEN:
+    let .Some(fh) = read_front_header(hdr) else:
         host.abort("UnitGraph", "the front coordinator's result does not read")
         return [DRIVER_STOPPED]
-    let mut hr = reader(hdr)
-    _ := hr.u8()
-    go_on := hr.u8() != 0
-    _ := hr.u8()
-    _ := hr.u8()
-    has_tir := hr.u8() != 0
-    has_running_tests := hr.u8() != 0
-    _ := hr.hash()
-    _ := hr.hash()
-    _ := hr.u64()
-    has_pkey := hr.u8() != 0
-    pkey := hr.hash()
+    go_on := fh.go_on
+    has_tir := fh.has_tir
+    has_running_tests := fh.has_running_tests
+    has_pkey := fh.pkey.is_some()
+    pkey := fh.pkey.unwrap_or(ZERO)
 
     # Fast path A: front-only run (`hd check`, errors, query, metadata_only, empty tests).
     if !has_tir && (!go_on || (req.goal_kind == REQ_GOAL_TESTS && !has_running_tests)):

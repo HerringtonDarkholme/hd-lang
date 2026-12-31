@@ -148,6 +148,103 @@ function w $near(w %a, l %b) {
 	ret %x
 }
 
+# a reference that comes from the address
+export
+function w $back(w %a, l %b) {
+@start
+	%f =w frame
+	%o =l slot %f, 16
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	storel 0, %p
+	%p8 =l add %p, 8
+	storel 0, %p8
+	%r =w sub %p8, %h
+	%r4 =w add %r, 4
+	%w =l extuw %r4
+	%q =l add %h, %w
+	storew %a, %q
+	%i =l and %b, 3
+	%i =l shl %i, 2
+	%pi =l add %p, %i
+	%x =w loadw %pi
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%x =w add %x, %moved
+	storew %at, %h
+	ret %x
+}
+
+# that of an address at an index: it stays
+export
+function w $num(w %a, l %b) {
+@start
+	%f =w frame
+	%o =l slot %f, 16
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	storel 0, %p
+	%p8 =l add %p, 8
+	storel 0, %p8
+	%i =l and %b, 3
+	%i =l shl %i, 2
+	%pi =l add %p, %i
+	storew %a, %pi
+	%r =w sub %pi, %h
+	%w =l extuw %r
+	%q =l add %h, %w
+	%x =w loadw %q
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%x =w add %x, %moved
+	storew %at, %h
+	ret %x
+}
+
+# an address in a variable that is that of 0 once it is done with
+export
+function w $done(w %a, w %b) {
+@start
+	%f =w frame
+	%o =l slot %f, 16
+	%h =l heap
+	%at =w loadw %h
+	%n =w sub %at, %f
+	storew %n, %h
+	%s =l extuw %n
+	%base =l add %h, %s
+	%p =l add %base, %o
+	storew %a, %p
+	%p8 =l add %p, 8
+	storew 7, %p8
+	%v =l add %h, 0
+	jnz %b, @one, @end
+@one
+	%v =l copy %p8
+	%u =l copy %v
+	%x =w loadw %u
+	%m =l add %v, -8
+	%y =w loadw %m
+	%b =w add %x, %y
+	%v =l add %h, 0
+@end
+	%now =w loadw %h
+	%moved =w sub %at, %now
+	%x =w add %b, %moved
+	storew %at, %h
+	ret %x
+}
+
 # given to a call, or put in memory, it stays
 export
 function w $kept(w %a) {
@@ -214,6 +311,9 @@ function w $read(w %r) {
 # extern unsigned var(unsigned, unsigned);
 # extern unsigned two(unsigned, unsigned);
 # extern unsigned near(unsigned, unsigned);
+# extern unsigned back(unsigned, unsigned);
+# extern unsigned done(unsigned, unsigned);
+# extern unsigned num(unsigned, unsigned);
 # extern unsigned kept(unsigned);
 # extern unsigned stored(unsigned);
 # static unsigned heap[200];
@@ -235,6 +335,11 @@ function w $read(w %r) {
 # 	assert(run(near, 40, 2) == 40);
 # 	assert(run(near, 40, 1) == 0);
 # 	assert(run(near, 0, 1) == 400);
+# 	assert(run(back, 40, 3) == 40);
+# 	assert(run(back, 40, 1) == 0);
+# 	assert(run(done, 40, 1) == 47);
+# 	assert(run(done, 40, 0) == 0);
+# 	assert(run(num, 40, 1) == 40 + 16);
 # 	assert(run(kept, 40, 0) == 40 + 24);
 # 	assert(run(stored, 40, 0) == 40 + 24);
 # 	assert(heap[0] == 400);

@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use hd_base::Hash128;
-use hd_cache::{CacheStore, EntryKind, encode_entry};
 
 use super::{LOOKUPS_PER_READER, Settings, Store, WAITING_BYTES, locked, read_locked};
+use crate::{CacheStore, EntryKind, encode_entry};
 
 fn scratch(name: &str) -> hd_testkit::Scratch {
     let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/kept-tests");
@@ -24,7 +24,7 @@ fn settings(root: &Path) -> Settings {
         record: Some(Hash128(1)),
         maker: None,
         files: 64,
-        start: crate::selfhost::start_cache,
+        start: hd_stages::testing::cache,
         valid: || true,
         warn: |root, why| panic!("{}: {why}", root.display()),
         collect: |_| (),
@@ -240,6 +240,45 @@ fn a_command_keeps_the_programs_of_two_links() {
     let store = store(&dir);
     let there = |n| store.get(EntryKind::Link, &key(n)).is_some();
     assert_eq!([0, 1, 2, 3].map(there), [false, false, true, true]);
+}
+
+/// The third build of a compiler lets go of what the first one made, but not of
+/// the entries of a stage that all three share, though the first one wrote them.
+#[test]
+fn a_build_keeps_the_entries_of_the_stages_it_shares() {
+    let dir = scratch("a_build_keeps_the_entries_of_the_stages_it_shares");
+    let shared = Hash128(100);
+    let own = |build: usize| Hash128(build as u128);
+    let entry = |n, by| {
+        encode_entry(
+            EntryKind::Check,
+            1,
+            key(n),
+            by,
+            0,
+            &[(1, 1, &[7u8; 100][..])],
+        )
+    };
+    let run = |build: usize| {
+        let path = dir.to_str().expect("a path in UTF-8").to_owned();
+        let store = Store::new(Settings {
+            maker: Some((path, own(build))),
+            ..settings(&dir)
+        });
+        store.runs(&[shared, own(build)]);
+        if build == 1 {
+            store.put(EntryKind::Check, &key(0), &entry(0, shared));
+        }
+        store.put(EntryKind::Check, &key(build), &entry(build, own(build)));
+    };
+    for build in 1..=3 {
+        run(build);
+    }
+    let store = store(&dir);
+    let held: Vec<bool> = (0..=3)
+        .map(|n| store.get(EntryKind::Check, &key(n)).is_some())
+        .collect();
+    assert_eq!(held, [true, false, true, true]);
 }
 
 /// Threads put entries while others publish: the stage writes none that

@@ -178,6 +178,8 @@ load(Slice sl, bits msk, Loc *l)
 			if (a->heap == HIn) {
 				r1 = iins(Kl, Oheap, R, R, l);
 				r = iins(Kl, Oadd, r1, r, l);
+				if (a->more)
+					r = iins(Kl, Oadd, r, TMP(a->more), l);
 			}
 			off = a->offset + sl.off;
 			if (!off)
@@ -211,6 +213,8 @@ rebase(Slice *sl)
 	if (rtype(sl->ref) != RTmp)
 		return;
 	a = &curf->tmp[sl->ref.val].alias;
+	if (a->heap == HIn && a->more)
+		return;
 	if (a->heap == HIn) {
 		t = &heaps[a->base];
 		if (*t == 0)
@@ -244,7 +248,8 @@ killsl(Ref r, Slice sl)
 	default:   die("unreachable");
 	case ALoc:
 	case AEsc:
-	case AUnk: return req(TMP(a->base), r);
+	case AUnk: return req(TMP(a->base), r)
+		|| (a->more && req(TMP(a->more), r));
 	case ACon:
 	case ASym: return 0;
 	}

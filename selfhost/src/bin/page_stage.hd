@@ -3,8 +3,8 @@
 # stack, the optimizer (`opt_stage.hd`), and the emitter with the linker
 # (`code_stage.hd`), for dev builds alone, and of the `driver` stage
 # (`driver_stage.hd`) what drives a run, puts a run's reports in order, finds
-# the programs of a test run, and runs the playground's wire/editor jobs
-# (`pkg.lsp.page`).
+# the programs of a test run, and runs the playground's session coordinator
+# (`pkg.lsp.web_session`).
 # One module holds them, since the page downloads them all, and they share the
 # parser, the types, the TIR and std. The first job of an instance names the
 # one it does for the rest of its life.
@@ -18,7 +18,7 @@ use pkg.driver.run.run_driver
 use pkg.front.stage.new_front
 use pkg.host.{Compiler, Page}
 use pkg.link.host.link_chunk
-use pkg.lsp.page.answer_page
+use pkg.lsp.web_session.answer_web
 use pkg.modules.job.answer_modules
 use pkg.program.asker.Host
 use pkg.program.job.new_stage
@@ -89,7 +89,7 @@ fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
         compiler.bytes(1, &stage.run(job))
 
 # The orders and the reports of runs' diagnostics, the programs of test runs,
-# and the playground's wire/editor jobs.
+# and the playground's session coordinator.
 fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
     while true:
         let mut job = $.use(Page).next!()
@@ -100,8 +100,7 @@ fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
                 answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
             .Some(what) if what == REPORTS =>
                 settled(job, fn(request): asked(compiler, request))
-            .Some(what) if what == WEB =>
-                answer_page(job, fn(module): asked_text(compiler, module))
+            .Some(what) if what == WEB => answer_web(compiler, job)
             what => panic("the page asks for ${debug(what)} of a text")
         compiler.bytes(1, &answer)
 
@@ -110,9 +109,3 @@ fn asked(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
     if !found.is_empty():
         compiler.answer(&mut found)
     found
-
-fn asked_text(compiler: *mut dyn Compiler, module: string) -> string?:
-    reply := asked(compiler, &module.to_utf8())
-    if reply.is_empty() || reply[0] == 0:
-        return .None
-    string::from_utf8(reply.slice(1, reply.len())).ok()

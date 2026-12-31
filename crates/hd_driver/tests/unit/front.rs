@@ -251,6 +251,24 @@ fn unknown_front_requests_record_stage_bug_and_stop() {
             "coordinator-only request opcode",
         ),
         (
+            "coordinator-only OP_RUN_BEGIN outside coordinator",
+            vec![host_op::OP_RUN_BEGIN],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "coordinator-only OP_RUN_END outside coordinator",
+            vec![host_op::OP_RUN_END],
+            false,
+            "coordinator-only request opcode",
+        ),
+        (
+            "OP_RUN_END without matching OP_RUN_BEGIN",
+            vec![host_op::OP_RUN_END, 0, 0, 0, 0],
+            true,
+            "without matching OP_RUN_BEGIN",
+        ),
+        (
             "unknown OP_BLOB_GATHER mode",
             vec![host_op::OP_BLOB_GATHER, 99],
             true,
@@ -666,5 +684,182 @@ fn one_failed_front_instance_reports_once_across_callers() {
         probe_session_ended_by(3),
         Some((1, 3)),
         "expected one report and three silenced follow-up callers"
+    );
+}
+
+/// Scoped sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) give each run its own
+/// `BlobArena`, `KvBoard`, and `SourceState`, isolate claims across runs,
+/// share caller blobs zero-copy into the child, move kept blobs back to the
+/// caller on exit, and drop everything else whole. Over 100 sub-runs, live
+/// blobs grow strictly with what is kept.
+#[test]
+fn scoped_subruns_isolate_claims_and_reclaim_unkept_blobs_over_100_runs() {
+    let sources = MemorySources::default();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+
+    let begin_mem_req = |base: Option<u32>, files: &[(&str, &str)], shared: &[u32]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_RUN_BEGIN);
+        w.u32(1);
+        w.u8(host_op::RUN_SET_MEM);
+        match base {
+            Some(b) => {
+                w.u8(1);
+                w.u32(b);
+            }
+            None => w.u8(0),
+        }
+        w.len_of(files);
+        for &(p, t) in files {
+            w.str(p);
+            w.str(t);
+        }
+        w.len_of(shared);
+        for &id in shared {
+            w.u32(id);
+        }
+        w.bytes
+    };
+    let end_req = |keep: &[u32]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_RUN_END);
+        w.len_of(keep);
+        for &id in keep {
+            w.u32(id);
+        }
+        w.bytes
+    };
+    let put_blob_req = |payload: &[u8]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_BLOB_PUT);
+        w.u8(0);
+        w.u32(1);
+        w.blob(payload);
+        w.bytes
+    };
+    let read_path_req = |set_id: u32, path: &str| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_SRC_READ);
+        w.u8(host_op::SRC_SET_PATH);
+        w.u32(set_id);
+        w.str(path);
+        w.bytes
+    };
+    let claim_req = |ns: u8, key: u32| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_CLAIM);
+        w.u8(ns);
+        w.u32(key);
+        w.bytes
+    };
+    let finish_claim_req = |ns: u8, key: u32, val: &[u8]| {
+        let mut w = Writer::default();
+        w.u8(host_op::OP_CLAIM_FINISH);
+        w.u8(ns);
+        w.u32(key);
+        w.u32(1);
+        w.u8(host_op::CLAIM_PART_INLINE);
+        w.blob(val);
+        w.bytes
+    };
+    let read_u32s = |bytes: &[u8]| -> Vec<u32> {
+        let mut r = Reader::new(bytes);
+        let out: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+        assert!(r.ok() && r.at_end());
+        out
+    };
+
+    let ((), live_bytes_after, _) = with_host_blob_bytes(|| {
+        let mut th = TestHost::new(&host);
+        let shared_root = th.push_arc(Arc::from(&b"shared-session"[..]));
+        let mut kept_ids = Vec::new();
+
+        for run in 1..=100u32 {
+            let main_src = format!("x := {run}\n");
+            let helper_src = format!("y := {run}\n");
+            let child_shared = read_u32s(
+                &th.serve_coord(&begin_mem_req(
+                    None,
+                    &[("src/main.hd", &main_src), ("src/helper.hd", &helper_src)],
+                    &[shared_root],
+                ))
+                .unwrap(),
+            );
+            assert_eq!(child_shared.len(), 1);
+            assert_eq!(th.blob_bytes(child_shared[0]).unwrap(), b"shared-session");
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/main.hd")).unwrap(),
+                main_src.as_bytes()
+            );
+
+            // Nested overlay over parent set 0 overrides `src/main.hd` while reading `src/helper.hd` from parent.
+            let ov_src = format!("x := {}\n", run + 1000);
+            let _ = read_u32s(
+                &th.serve_coord(&begin_mem_req(Some(0), &[("src/main.hd", &ov_src)], &[]))
+                    .unwrap(),
+            );
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/main.hd")).unwrap(),
+                ov_src.as_bytes()
+            );
+            assert_eq!(
+                th.serve_coord(&read_path_req(0, "src/helper.hd")).unwrap(),
+                helper_src.as_bytes()
+            );
+            assert!(read_u32s(&th.serve_coord(&end_req(&[])).unwrap()).is_empty());
+
+            // Claim (ns=1, key=7) MUST win fresh in EVERY sub-run (never answered
+            // by an earlier sub-run's completed claim).
+            assert_eq!(
+                th.serve_coord(&claim_req(1, 7)).unwrap(),
+                [host_op::CLAIM_WON],
+                "sub-run {run} saw a leaked claim from an earlier sub-run"
+            );
+            th.serve_coord(&finish_claim_req(1, 7, &run.to_le_bytes()))
+                .unwrap();
+            let hit = th.serve_coord(&claim_req(1, 7)).unwrap();
+            assert_eq!(&hit[1..], &run.to_le_bytes());
+
+            // Allocate 3 temp blobs and 1 optionally-kept blob inside the child arena.
+            for k in 0..3u32 {
+                let _ = th
+                    .serve_coord(&put_blob_req(&vec![u8::try_from(k).unwrap(); 256]))
+                    .unwrap();
+            }
+
+            let keep_this_run = run % 10 == 0;
+            let mut keep_slice = Vec::new();
+            if keep_this_run {
+                let r = th
+                    .serve_coord(&put_blob_req(format!("kept-{run}").as_bytes()))
+                    .unwrap();
+                let mut pr = Reader::new(&r);
+                let _ = (pr.u32(), pr.u32(), pr.count());
+                keep_slice.push(pr.u32());
+            }
+
+            let returned = read_u32s(&th.serve_coord(&end_req(&keep_slice)).unwrap());
+            assert_eq!(returned.len(), keep_slice.len());
+            if keep_this_run {
+                kept_ids.push((run, returned[0]));
+            }
+
+            // Root live blob count equals EXACTLY `shared_root` + kept count.
+            assert_eq!(th.live_blob_count(), 1 + kept_ids.len(), "run {run}");
+        }
+
+        // Verify all 10 kept blobs survived intact in the root arena.
+        assert_eq!(kept_ids.len(), 10);
+        for &(run, kid) in &kept_ids {
+            assert_eq!(
+                th.blob_bytes(kid).unwrap(),
+                format!("kept-{run}").as_bytes()
+            );
+        }
+    });
+    assert_eq!(
+        live_bytes_after, 0,
+        "BlobArena leaked bytes after TestHost drop"
     );
 }

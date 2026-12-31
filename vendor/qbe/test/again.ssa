@@ -83,5 +83,6 @@ function l $sums(l %a, l %b, w %c) {
 # once 1 ^ldr
 # between 2 ^ldr
 # sums 1 ^add
-# once 1 ^mov
+# once 0 ^mov
+# once 1 ^mul
 # <<<

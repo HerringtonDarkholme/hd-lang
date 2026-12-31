@@ -227,8 +227,8 @@ fn pointer(l: &mut Lower, key: &string, targs: &List[u32], args: &List[u32]) -> 
         return .Err("intrinsic $key")
     let (at, n) = (l.one(args[0])?, l.one(args[1])?)
     size := l.f.number(ty, u64(m.size))
-    by := l.two(.Mul, ty, n, size)
-    .Ok(l.two(.Add, ty, at, by))
+    by := l.inside(.Mul, n, size)
+    .Ok(l.along(at, by))
 
 fn integer(l: &mut Lower, i: u32, key: &string, args: &List[u32]) -> Result[List[u32]?, string]:
     if key == "int_widening_mul":

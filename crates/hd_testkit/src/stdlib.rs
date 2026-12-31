@@ -291,7 +291,7 @@ mod tests {
     use hd_cache::{CacheStore, EntryKind, MemoryStore};
     use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
 
-    fn hello(store: &dyn CacheStore, level: OptLevel) -> Output {
+    fn hello(store: &dyn CacheStore, level: OptLevel, goal: &Goal) -> Output {
         let mut sources = hd_project::MemorySources::default();
         sources.insert(
             "main.hd",
@@ -301,10 +301,7 @@ mod tests {
             level,
             ..Packages::default()
         };
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let out = build_packages(&serial_host(&sources, store), "app", &packages, &goal);
+        let out = build_packages(&serial_host(&sources, store), "app", &packages, goal);
         assert!(out.diags.is_empty(), "{}", out.render());
         out
     }
@@ -312,14 +309,22 @@ mod tests {
     /// A build over the shared std checks the program's module alone, and
     /// gives the interfaces, the check keys and the module of a build from
     /// an empty store, whose own std entries are the shared ones, byte for
-    /// byte. So a test loses nothing by reading std from there.
+    /// byte. So a test loses nothing by reading std from there. A stage case,
+    /// whose build shows one module, reads the same entries.
     #[test]
     fn the_shared_std_is_the_one_an_empty_store_makes() {
         let shared = build_std();
-        for level in OptLevel::ALL {
+        let program = Goal::Program {
+            entry: "main".into(),
+        };
+        let fixture = Goal::Fixture {
+            modules: vec!["main".into()],
+        };
+        let [dev, optimized] = OptLevel::ALL;
+        for (level, goal) in [(dev, &program), (optimized, &program), (dev, &fixture)] {
             let empty = MemoryStore::default();
-            let cold = hello(&empty, level);
-            let warm = hello(&warm_std_store(), level);
+            let cold = hello(&empty, level, goal);
+            let warm = hello(&warm_std_store(), level, goal);
             assert!(cold.counters.modules_checked.len() > 50);
             assert_eq!(warm.counters.modules_checked, ["app.main"]);
             assert_eq!(warm.counters.ifaces_built, ["app.main"]);

@@ -1,20 +1,22 @@
-# the address of an element for a loop's variable and for its next value: a
-# variable of the loop that goes on by the size of an element
+# the size of an element times a loop's variable and times its next value: a
+# variable of the loop that goes on by the size
 
 # insertion sort, whose inner loop reads at i - 1 and writes at i
 export
-function $sort(l %h, w %a, w %n) {
+function $sort(w %a, w %n) {
 @start
+	%h =l heap
+	%ae =l extuw %a
+	%b =l add %h, %ae
 	jmp @outer
 @outer
 	%k =w phi @start 1, @put %k1
 	%c =w cultw %k, %n
 	jnz %c, @load, @done
 @load
-	%o0 =w shl %k, 2
-	%a0 =w add %a, %o0
-	%e0 =l extuw %a0
-	%p0 =l add %h, %e0
+	%k0 =l extuw %k
+	%o0 =l mul %k0, 12
+	%p0 =l add %b, %o0
 	%v =w loadw %p0
 	jmp @while
 @while
@@ -22,25 +24,22 @@ function $sort(l %h, w %a, w %n) {
 	jnz %i, @test, @put
 @test
 	%i1 =w sub %i, 1
-	%o1 =w shl %i1, 2
-	%a1 =w add %o1, %a
-	%e1 =l extuw %a1
-	%p1 =l add %h, %e1
+	%k1e =l extuw %i1
+	%o1 =l mul %k1e, 12
+	%p1 =l add %o1, %b
 	%x =w loadsw %p1
 	%g =w csgtw %x, %v
 	jnz %g, @move, @put
 @move
-	%o2 =w shl %i, 2
-	%a2 =w add %a, %o2
-	%e2 =l extuw %a2
-	%p2 =l add %h, %e2
+	%k2 =l extuw %i
+	%o2 =l mul %k2, 12
+	%p2 =l add %b, %o2
 	storew %x, %p2
 	jmp @while
 @put
-	%o3 =w shl %i, 2
-	%a3 =w add %a, %o3
-	%e3 =l extuw %a3
-	%p3 =l add %h, %e3
+	%k3 =l extuw %i
+	%o3 =l mul %k3, 12
+	%p3 =l add %b, %o3
 	storew %v, %p3
 	%k1 =w add %k, 1
 	jmp @outer
@@ -48,11 +47,14 @@ function $sort(l %h, w %a, w %n) {
 	ret
 }
 
-# elements of 12 bytes, a variable that starts from two places, and a next
-# value that not every trip has the address of
+# a variable that starts from two places, a next value that not every trip has the
+# product of, and a size in two parts, of which the last is the processor's
 export
-function w $walk(l %h, w %a, w %n, w %s) {
+function w $walk(w %a, w %n, w %s) {
 @start
+	%h =l heap
+	%ae =l extuw %a
+	%b =l add %h, %ae
 	jnz %s, @one, @two
 @one
 	jmp @loop
@@ -63,34 +65,30 @@ function w $walk(l %h, w %a, w %n, w %s) {
 	%i =w phi @one %n, @two %m, @next %i1
 	%r =w phi @one 0, @two 1, @next %r4
 	%i1 =w add %i, 3
-	%o0 =w mul %i, 12
-	%a0 =w add %a, %o0
-	%e0 =l extuw %a0
-	%p0 =l add %h, %e0
+	%e0 =l extuw %i
+	%t0 =l mul %e0, 3
+	%o0 =l shl %t0, 2
+	%p0 =l add %b, %o0
 	%x =w loadw %p0
-	%o1 =w mul %i1, 12
-	%a1 =w add %a, %o1
-	%e1 =l extuw %a1
-	%p1 =l add %h, %e1
+	%e1 =l extuw %i1
+	%t1 =l mul %e1, 3
+	%o1 =l shl %t1, 2
+	%p1 =l add %b, %o1
 	%y =w loadw %p1
 	%r1 =w mul %r, 3
 	%r2 =w add %r1, %x
-	%b =w and %y, 1
-	jnz %b, @odd, @next
+	%z =w and %y, 1
+	jnz %z, @odd, @next
 @odd
-	%o2 =w shl %i1, 2
-	%a2 =w add %a, %o2
-	%e2 =l extuw %a2
-	%p2 =l add %h, %e2
-	%z =w loadw %p2
-	%r3 =w xor %r2, %z
+	%o2 =l mul %e1, 20
+	%p2 =l add %b, %o2
+	%w2 =w loadw %p2
+	%r3 =w xor %r2, %w2
 	jmp @next
 @next
 	%r4 =w phi @loop %r2, @odd %r3
-	%o3 =w shl %i, 2
-	%a3 =w add %a, %o3
-	%e3 =l extuw %a3
-	%p3 =l add %h, %e3
+	%o3 =l mul %e0, 20
+	%p3 =l add %b, %o3
 	%w =w loadw %p3
 	%c =w cultw %i1, 60
 	jnz %c, @loop, @done
@@ -101,61 +99,88 @@ function w $walk(l %h, w %a, w %n, w %s) {
 	ret %r7
 }
 
-# the inner loop's base is an address of the outer loop, which goes down past 0
+# the variable wraps: the first trip reads at its next value alone, 0
 export
-function w $rows(l %h, w %a) {
+function w $wrap(w %a, w %n) {
 @start
-	jmp @outer
-@outer
-	%i =w phi @start 5, @last %i1
-	%r =w phi @start 0, @last %r2
-	%i1 =w sub %i, 1
-	%o0 =w shl %i, 5
-	%a0 =w add %a, %o0
-	%e0 =l extuw %a0
-	%p0 =l add %h, %e0
-	%x =w loadw %p0
-	%o1 =w shl %i1, 5
-	%a1 =w add %a, %o1
-	%e1 =l extuw %a1
-	%p1 =l add %h, %e1
-	%y =w loadw %p1
-	%s0 =w add %r, %x
-	%s =w xor %s0, %y
-	jmp @inner
-@inner
-	%j =w phi @outer 0, @inner %j1
-	%q =w phi @outer %s, @inner %q3
-	%j1 =w add %j, 1
-	%f0 =w shl %j, 2
-	%b0 =w add %a0, %f0
-	%g0 =l extuw %b0
-	%d0 =l add %h, %g0
-	%u =w loadw %d0
-	%f1 =w shl %j1, 2
-	%b1 =w add %a0, %f1
-	%g1 =l extuw %b1
-	%d1 =l add %h, %g1
-	%t =w loadw %d1
-	%q1 =w mul %q, 5
-	%q2 =w add %q1, %u
-	%q3 =w xor %q2, %t
-	%c =w cultw %j1, 7
-	jnz %c, @inner, @last
-@last
-	%r2 =w phi @inner %q3
-	%z =w cnew %i1, -3
-	jnz %z, @outer, @done
+	%h =l heap
+	%ae =l extuw %a
+	%b =l add %h, %ae
+	jmp @loop
+@loop
+	%i =w phi @start -1, @next %i1
+	%r =w phi @start 0, @next %r2
+	%i1 =w add %i, 1
+	%e1 =l extuw %i1
+	%o1 =l mul %e1, 12
+	%p1 =l add %b, %o1
+	%x =w loadw %p1
+	%r0 =w mul %r, 5
+	%r1 =w add %r0, %x
+	jnz %i1, @again, @next
+@again
+	%e0 =l extuw %i
+	%o0 =l mul %e0, 12
+	%p0 =l add %b, %o0
+	%y =w loadw %p0
+	%r3 =w xor %r1, %y
+	jmp @next
+@next
+	%r2 =w phi @loop %r1, @again %r3
+	%c =w cultw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %r2
+}
+
+# a product of 64 bits that is read as a number keeps its upper half
+export
+function l $number(w %n) {
+@start
+	jmp @loop
+@loop
+	%i =w phi @start -2, @loop %i1
+	%r =l phi @start 0, @loop %r2
+	%i1 =w add %i, 1
+	%e0 =l extuw %i
+	%o0 =l mul %e0, 12
+	%e1 =l extuw %i1
+	%o1 =l mul %e1, 12
+	%r1 =l add %r, %o0
+	%r2 =l xor %r1, %o1
+	%c =w cnew %i1, %n
+	jnz %c, @loop, @done
 @done
 	ret %r2
 }
 
 # >>> driver
 # #include <assert.h>
-# extern void sort(char *, unsigned, unsigned);
-# extern unsigned walk(char *, unsigned, unsigned, unsigned);
-# extern unsigned rows(char *, unsigned);
-# static unsigned m[1024];
+# #if defined __x86_64__ || defined __aarch64__
+# extern void sort(unsigned, unsigned);
+# extern unsigned walk(unsigned, unsigned, unsigned);
+# extern unsigned wrap(unsigned, unsigned);
+# extern unsigned long number(unsigned);
+# static unsigned m[4096];
+# static unsigned run(void *f, unsigned a, unsigned b, unsigned c) {
+# #ifdef __x86_64__
+# 	unsigned r;
+# 	__asm__ volatile("push %%r15\n\tmov %5, %%r15\n\tcall *%4\n\tpop %%r15"
+# 		: "=a"(r), "+D"(a), "+S"(b), "+d"(c)
+# 		: "b"(f), "r"((long)m)
+# 		: "rcx", "r8", "r9", "r10", "r11", "memory", "cc");
+# 	return r;
+# #else
+# 	register unsigned long x0 __asm__("x0") = a, x1 __asm__("x1") = b;
+# 	register unsigned long x2 __asm__("x2") = c;
+# 	register void *x8 __asm__("x8") = f, *x9 __asm__("x9") = m;
+# 	__asm__ volatile("mov x28, x9\n\tblr x8"
+# 		: "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x8), "+r"(x9) :
+# 		: "x3", "x4", "x5", "x6", "x7", "x10", "x11", "x12", "x13", "x14",
+# 		"x15", "x16", "x17", "x28", "x30", "memory", "cc");
+# 	return x0;
+# #endif
+# }
 # static unsigned at(unsigned a) { return *(unsigned *)((char *)m + a); }
 # static unsigned walk1(unsigned a, unsigned n, unsigned s) {
 # 	unsigned i = s ? n : 2*n, r = !s, i1, y, w;
@@ -163,49 +188,61 @@ function w $rows(l %h, w %a) {
 # 		i1 = i + 3, y = at(a + i1*12);
 # 		r = r*3 + at(a + i*12);
 # 		if (y & 1)
-# 			r ^= at(a + i1*4);
-# 		w = at(a + i*4);
+# 			r ^= at(a + i1*20);
+# 		w = at(a + i*20);
 # 		if (i1 >= 60)
 # 			return (r + y)*7 + w;
 # 	}
 # }
-# static unsigned rows1(unsigned a) {
-# 	unsigned i, j, r = 0;
-# 	for (i = 5; i != -3u; i--) {
-# 		r = (r + at(a + i*32)) ^ at(a + (i-1)*32);
-# 		for (j = 0; j < 7; j++)
-# 			r = (r*5 + at(a + i*32 + j*4)) ^ at(a + i*32 + j*4 + 4);
+# static unsigned wrap1(unsigned a, unsigned n) {
+# 	unsigned i, r = 0;
+# 	for (i = 0;; i++) {
+# 		r = r*5 + at(a + i*12);
+# 		if (i)
+# 			r ^= at(a + i*12 - 12);
+# 		if (i >= n)
+# 			return r;
 # 	}
+# }
+# static unsigned long number1(unsigned n) {
+# 	unsigned i = -2;
+# 	unsigned long r = 0;
+# 	do {
+# 		r = (r + i*12ul) ^ (i + 1u)*12ul;
+# 	} while (++i != n);
 # 	return r;
 # }
 # int main(void) {
 # 	unsigned n, x = 1;
 # 	int *v = (int *)m;
-# 	for (n = 0; n < 1024; n++)
+# 	for (n = 0; n < 4096; n++)
 # 		m[n] = x = x * 1103515245 + 12345;
 # 	for (n = 0; n < 9; n++) {
-# 		assert(walk((char *)m, 40, n, n & 1) == walk1(40, n, n & 1));
-# 		assert(rows((char *)m, 256 + 4*n) == rows1(256 + 4*n));
+# 		assert(run(walk, 40, n, n & 1) == walk1(40, n, n & 1));
+# 		assert(run(wrap, 16 + 4*n, n, 0) == wrap1(16 + 4*n, n));
+# 		assert(number(n) == number1(n));
 # 	}
-# 	sort((char *)m, 8, 0);
-# 	sort((char *)m, 8, 200);
-# 	for (n = 3; n < 202; n++)
-# 		assert(v[n-1] <= v[n]);
-# 	assert(m[0] == 1103527590 && v[1] < 0 == ((1103527590u * 1103515245 + 12345) >> 31));
+# 	run(sort, 8, 0, 0);
+# 	run(sort, 8, 200, 0);
+# 	for (n = 1; n < 200; n++)
+# 		assert(v[2 + 3*n - 3] <= v[2 + 3*n]);
 # 	return 0;
 # }
+# #else
+# int main(void) { return 0; }
+# #endif
 # <<<
 # >>> code amd64
-# sort 1 ^lea -0x4
+# sort 1 ^lea -0xc
 # <<<
 # >>> code arm64
-# sort 1 ^sub .*#0x4$
+# sort 1 ^sub .*#0xc$
 # <<<
 
 # >>> code amd64 3
-# rows 1 ^jb
+# walk 1 ^jb
 # <<<
 
 # >>> code arm64 3
-# rows 1 ^b\.cc
+# walk 1 ^b\.cc
 # <<<

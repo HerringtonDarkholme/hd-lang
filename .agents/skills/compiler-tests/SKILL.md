@@ -127,9 +127,14 @@ snapshot a whole module.
 
 ## Running And Blessing
 
-- Run: `cargo test -p hd_driver --test stages`. A mismatch prints a line
-  diff (`-` baseline, `+` actual); a missing baseline gives a blessing hint.
-- Bless: `HD_BLESS=1 cargo test -p hd_driver --test stages` overwrites the
+- Run: `HD_STAGE_ONLY=<folder/ or case.hd>,... cargo test -p hd_driver
+  --features native --test stages`. This is the fast command: it runs only
+  those cases, on the std that the last such run compiled
+  ([crates/README.md](../../../crates/README.md) says when std is compiled
+  again). Without `HD_STAGE_ONLY` it runs every case, from nothing. A
+  mismatch prints a line diff (`-` baseline, `+` actual); a missing baseline
+  gives a blessing hint.
+- Bless: the same command with `HD_BLESS=1` overwrites the
   baselines and deletes those whose case or dump is gone (a plain run
   fails on them), leaving source cases untouched. A case that lists
   several builds shows them all in each baseline, one header per build. **Read the baseline
@@ -167,7 +172,8 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
 - Focused driver conformance, naming only the cases the change touches (a
   few dozen, not hundreds), in dev mode and then in checked mode; both are
   required (#1065, Checks Before A Push):
-  `HD_CONFORMANCE_ONLY=<names> cargo test -p hd_driver --test conformance
+  `HD_CONFORMANCE_ONLY=<names> cargo test -p hd_driver --features native
+  --test conformance
   specification_conformance_passes_except_known_failures -- --exact`, then
   the same with `HD_CONFORMANCE_CHECKED=1`. Add a third run with
   `HD_CONFORMANCE_PIPELINE=optimized` when the change touches inlining or

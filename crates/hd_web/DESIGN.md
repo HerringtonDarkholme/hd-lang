@@ -114,8 +114,8 @@ interface CompileResult {
   store once its entries pass 64 MiB (`STORE_CAP_BYTES`); the next
   compile is then cold.
 
-**Wire format** (`hd_web::wire`, which documents each goal's fields and
-answers). Requests are LEB128 length-prefixed UTF-8: the file count,
+**Wire format** (`selfhost/src/lsp/web_wire.hd` and `selfhost/src/lsp/web_session.hd`,
+which decode each goal's fields and format its JSON answer). Requests are LEB128 length-prefixed UTF-8: the file count,
 then path and text pairs, then the entry, then a goal byte (0 run,
 1 check, 2 test, 4 repl start, 5 repl input, 6 repl outcome,
 7 repl rebuild input, 8 hover, 9 completion, 10 completion resolve,
@@ -134,7 +134,7 @@ While a compile runs, the page answers the front stage through three more:
 **Hover** (goal 8) takes the playground's files, the hovered file as the
 entry, then its 0-based line and UTF-16 character, and answers
 `{"hover":M}`: `hd lsp`'s hover Markdown, or `null` at no name
-(`src/lsp.rs`,
+(`selfhost/src/lsp/web_session.hd`,
 [language-server.md](../../docs/compiler/language-server.md#4-the-playground)).
 **Completion** (goal 9) takes the same fields and answers
 `{"completion":[{"label","kind","detail","key"}]}`, sorted by label.
@@ -295,9 +295,9 @@ interface while it runs. The page writes the question into the buffer that
 `hd_ask_input` gives, `hd_ask` answers it inside the call of `run_job`, and
 `hd_ask_output` is the answer's address. An answer never asks another.
 
-**The editor.** A job that begins `lsp ` is the editor's
-(`selfhost/src/lsp/page.hd`): the place of a hover or a completion in the text
-to analyze, or what to show of the run's answer.
+**The playground session.** A `TEXTS` job ending in `0x77` (`WEB`) runs
+`selfhost/src/lsp/web_session.hd`: request decoding, compilation, REPL state,
+and hover/completion/resolve directly over `DriverHost`.
 
 The module is held packed: `scripts/pack-stage.ts` drops the sections that
 say where its code came from, which no page reads, and stores the rest in a

@@ -1,0 +1,123 @@
+# skip arm64-text arm64_apple-text rv64 (arm64 writes objects for atomics)
+# LICM must not hoist loads across atomics (atadd/atstore/atcas/atload).
+# Kept separate from licm.ssa because arm64/emit.c and rv64/emit.c do not emit
+# text-mode atomics; arm64 object-mode runs here (check-obj/check-words) and
+# in crates/hd_engine/tests/codegen_patterns.rs.
+
+# 1. Plain load + atadd32 on the same address (no plain store in the loop):
+#    must NOT hoist loadsw out of @loop.
+export function w $no_hoist_atadd(w %n, l %p) {
+@start
+	%c0 =w csgtw %n, 0
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%v =w loadsw %p
+	%s1 =w add %s, %v
+	%old =w atadd32 1, %p
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 2. Plain load + atstore32 on the same address (no plain store in the loop):
+#    must NOT hoist loadsw out of @loop.
+export function w $no_hoist_atstore(w %n, l %p) {
+@start
+	%c0 =w csgtw %n, 0
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%v =w loadsw %p
+	%s1 =w add %s, %v
+	%next =w add %v, 1
+	atstore32 %next, %p
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 3. Plain load + atcas32 on the same address (no plain store in the loop):
+#    must NOT hoist loadsw out of @loop.
+export function w $no_hoist_atcas(w %n, l %p) {
+@start
+	%c0 =w csgtw %n, 0
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%v =w loadsw %p
+	%s1 =w add %s, %v
+	%next =w add %v, 1
+	%old =w atcas32 %v, %next, %p
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# 4. Atomic load in a loop + plain load: atload32 acts as a barrier so neither
+#    the atomic load nor an escaping plain load may hoist across it.
+export function w $no_hoist_atload(w %n, l %flag, l %p) {
+@start
+	%c0 =w csgtw %n, 0
+	jnz %c0, @loop, @exit
+@loop
+	%i =w phi @start 0, @loop %i1
+	%s =w phi @start 0, @loop %s1
+	%f =w atload32 %flag
+	%v =w loadsw %p
+	%t =w add %f, %v
+	%s1 =w add %s, %t
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @done
+@done
+	ret %s1
+@exit
+	ret 0
+}
+
+# >>> driver
+# extern int no_hoist_atadd(int, int *);
+# extern int no_hoist_atstore(int, int *);
+# extern int no_hoist_atcas(int, int *);
+# extern int no_hoist_atload(int, int *, int *);
+# int main(void) {
+# 	int x, flag = 2;
+# 	x = 1;
+# 	if (no_hoist_atadd(4, &x) != 10 || x != 5) return 1;
+# 	x = 1;
+# 	if (no_hoist_atstore(4, &x) != 10 || x != 5) return 2;
+# 	x = 1;
+# 	if (no_hoist_atcas(4, &x) != 10 || x != 5) return 3;
+# 	x = 5;
+# 	if (no_hoist_atload(4, &flag, &x) != 28) return 4;
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# no_hoist_atadd 1 ; xor [^;]*; .*; mov \(%rsi\),
+# no_hoist_atstore 1 ; xor [^;]*; .*; mov \(%rsi\),
+# no_hoist_atcas 1 ; xor [^;]*; .*; mov \(%rsi\),
+# no_hoist_atload 1 ; xor [^;]*; .*; mov \(%rdx\),
+# <<<
+# >>> code arm64
+# no_hoist_atadd 1 ; mov w[0-9]+, w[0-9]+; ldr w[0-9]+, \[x
+# no_hoist_atstore 1 ; mov w[0-9]+, w[0-9]+; ldr w[0-9]+, \[x
+# no_hoist_atcas 1 ; mov w[0-9]+, w[0-9]+; ldr w[0-9]+, \[x
+# no_hoist_atload 1 ; ldar w[0-9]+, \[x[0-9]+\]; ldr w[0-9]+, \[x
+# <<<

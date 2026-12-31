@@ -1,14 +1,14 @@
 ## Lets go of what the compilers wrote that a rebuilt one replaced.
 ##
-## Every key holds the compiler's build, so a rebuilt `hd` reads nothing that
-## the last build wrote, and whoever develops a compiler would leave a whole
-## cache behind for each build. The directory `compilers` has a file for each
-## path that an `hd` ran from, with the toolchains of its last [`KEPT`]
-## builds: two, so that switching back once still hits. The toolchains of the
-## build before those go, and those of a path that is gone, unless another
-## path names them, as Nix keeps what a live root reaches. A pack that a merge
-## made of the packs of two builds keeps the bytes of what goes until its next
-## merge.
+## Every key holds the stages of the compiler that made its entry, so a rebuilt
+## `hd` reads nothing that the last build of those wrote, and whoever develops a
+## compiler would leave a whole cache behind for each build. The directory
+## `compilers` has a file for each path that an `hd` ran from, with the
+## toolchains of its last [`KEPT`] builds: two, so that switching back once
+## still hits. The toolchains of the build before those go, and those of a path
+## that is gone, unless another path names them, as Nix keeps what a live root
+## reaches. A pack that a merge made of the packs of two builds keeps the bytes
+## of what goes until its next merge.
 use pkg.cache.entry.{HEADER_LEN, toolchain_of}
 use pkg.cache.files.{
     CacheError,
@@ -21,7 +21,7 @@ use pkg.cache.files.{
     write_file,
 }
 use pkg.cache.format.{FOOT_ROW, Frame, HEADER}
-use pkg.cache.key.Key
+use pkg.cache.key.{Key, Kind}
 use pkg.cache.pack.{leased, open_pack, read_footer}
 use pkg.cache.store.{FULL, Store}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
@@ -41,8 +41,10 @@ pub struct Maker:
     ## The path of the program.
     pub path: string
     pub build: Hash128
-    ## The toolchains of the entries: one for each Wasm target and set of
-    ## options.
+    ## The toolchains of the entries, and those that the command read under:
+    ## some for each Wasm target and set of options. A build that changes one
+    ## stage of the compiler shares the toolchains of the stages before it with
+    ## the last build, which wrote their entries.
     pub made: List[Hash128]
 
 # A file of `compilers`: the last builds of the `hd` at `path`, the newest
@@ -164,10 +166,11 @@ fn remove_made!(store: *mut Store, toolchains: &Set[Hash128]) -> Done $ Disk:
     .Ok(())
 
 # The keys of the entries in `pack` that `toolchains` made, and whether those
-# are all. A pack that merges no more is judged whole, by its first and its
-# last entry: one run wrote it, or a merge of a few smaller ones, where an
-# entry of another build may lie between and is compiled again. Cost: two
-# headers of entries for such a pack and one for each entry of a smaller one.
+# are all. In a pack that merges no more, the entries of a kind are judged by
+# the first and the last: one run wrote them, all under one toolchain, or a merge
+# of a few smaller packs, where an entry of another build may lie between and is
+# compiled again. Cost: two headers for each kind in such a pack, and one for
+# each entry of a smaller one.
 fn made_by!(
     store: *mut Store,
     pack: Hash128,
@@ -176,16 +179,21 @@ fn made_by!(
     frames := read_footer!(store.places, pack)?
     let (file, len) = open_pack!(store.places, pack)?
     using! file = file
-    if len >= FULL:
-        for frame in [frames.first(), frames.last()]:
-            for frame in frame:
-                if !is_made!(file, frame, toolchains)?:
-                    return .Ok(([], false))
-        return .Ok(([for f in &frames => f.key], true))
     let mut made: List[Key] = []
-    for frame in &frames:
-        if is_made!(file, *frame, toolchains)?:
-            made.push(frame.key)
+    if len >= FULL:
+        let mut ends: Map[Kind, (Frame, Frame)] = {}
+        for frame in &frames:
+            first := ends.get(&frame.key.kind).map_or(*frame, fn(e): e._0)
+            ends[frame.key.kind] = (first, *frame)
+        let mut kinds: Set[Kind] = Set::new()
+        for (kind, (first, last)) in &ends:
+            if is_made!(file, first, toolchains)? && is_made!(file, last, toolchains)?:
+                kinds.insert(*kind)
+        made.extend([for f in &frames if kinds.contains(&f.key.kind) => f.key])
+    else:
+        for frame in &frames:
+            if is_made!(file, *frame, toolchains)?:
+                made.push(frame.key)
     all := made.len() == frames.len()
     .Ok((made, all))
 
@@ -200,7 +208,9 @@ fn is_made!(
     .Ok(toolchain_of(&header, frame.key).is_some_and(fn(t): toolchains.contains(&t)))
 
 tests:
-    use pkg.cache.testing.{fresh, numbered, puts, world}
+    use pkg.cache.pack.in_memory
+    use pkg.cache.store.Put
+    use pkg.cache.testing.{content, fresh, numbered, puts, world}
 
     fn maker(path: string, build: u64) -> Maker:
         hash := Hash128 { lo: build, hi: 0 }
@@ -236,6 +246,57 @@ tests:
             assert_equal(there!(20..40), 0)
             assert_equal(there!(40..60), 20)
             assert_equal(there!(60..80), 20)
+        )
+
+    # What the build number `build` of `hd` publishes, `puts`, after a build of
+    # another stage made the entries of the compiler number `shared`, which
+    # this one reads.
+    fn next_build!(build: u64, shared: u64, puts: List[Put]) -> void $ Disk:
+        store := fresh()
+        store.put!(puts).unwrap()
+        both := [Hash128 { lo: build, hi: 0 }, Hash128 { lo: shared, hi: 0 }]
+        retire!(store, &Maker { ...maker("obj", build), made: both }).unwrap()
+        store.finish!().unwrap()
+
+    it("keeps what a build before the last two made and those still read"):
+        w := world()
+        w.run!(fn!():
+            next_build!(1, 9, [puts(0..20, 9)..., puts(20..40, 1)...])
+            for build in 2..4u64:
+                first := usize(build) * 20
+                next_build!(build, 9, puts(first..first + 20, build))
+            assert_equal(there!(0..20), 20)
+            assert_equal(there!(20..40), 0)
+            assert_equal(there!(40..80), 40)
+            # The front stage is another one now: nothing reads the shared ones.
+            next_build!(4, 10, puts(80..100, 4))
+            next_build!(5, 10, puts(100..120, 5))
+            assert_equal(there!(0..20), 0)
+        )
+
+    # Entry `n` of `kind`, of half a megabyte, of the compiler number `compiler`.
+    fn large(kind: Kind, n: usize, compiler: u64) -> Put:
+        let mut bytes = content(n, compiler)
+        bytes[4] = u8(kind.number())
+        bytes.extend(List::filled(1 << 19, u8(0)))
+        Put { key: Key { kind, hash: numbered(n).hash }, content: in_memory(box(bytes)) }
+
+    it("removes the kinds of a full pack that a replaced stage made, and no other"):
+        w := world()
+        w.run!(fn!():
+            # The first and the last entry of the pack are of the replaced one.
+            full := [for n in 0..24usize => match n / 8:
+                0 => large(.Owned, n, 1)
+                1 => large(.Check, n, 9)
+                _ => large(.Unit, n, 1)]
+            next_build!(1, 9, full)
+            for build in 2..4u64:
+                next_build!(build, 9, puts(usize(build) * 20..usize(build) * 20 + 1, build))
+            store := fresh()
+            for n in 0..24usize:
+                kind := [Kind.Owned, .Check, .Unit][n / 8]
+                found := store.get!(Key { kind, hash: numbered(n).hash }).is_some()
+                assert_equal(found, kind == .Check, "$n")
         )
 
     it("keeps what another path names, and lets go of a path that is gone"):

@@ -1,9 +1,9 @@
 ## The key of the program that a run links (`docs/compiler/back-half.md`, the
 ## program fast key): a build that finds its program under it links nothing.
 ##
-## It holds the toolchain, the build's settings and goal, what the packages'
+## It holds the whole compiler, the build's settings and goal, what the packages'
 ## `[host]` tables list, and of each module what a link reads of its check. The
-## toolchain's key holds std's text, so its modules are left out, unless it is
+## compiler's key holds std's text, so its modules are left out, unless it is
 ## what the run builds.
 ##
 ## Cost: linear in the modules.
@@ -27,7 +27,7 @@ pub struct Building:
 ## there is no program then.
 pub fn program_key(g: &Given, checked: &List[bool], contents: &List[Hash128?]) -> Hash128?:
     let mut k = tagged("prog")
-    k.hash(g.toolchain)
+    k.hash(g.compiler)
     k.hash(g.building.steps)
     k.str(g.building.goal)
     k.u8(if g.building.contract.is_some(): 1 else: 0)
