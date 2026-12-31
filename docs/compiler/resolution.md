@@ -605,9 +605,9 @@ for the jobs after it:
   interface the cache held, or another instance built, crosses in once,
   when a unit first opens it.
 
-What crosses out is what the Rust stages after it read: a file's columns
+What crosses out is what other instances and the store take: a file's columns
 ([docs/compiler/syntax.md §4.7](syntax.md#47-the-stage-frame)),
-and a unit's entry. The ported checker reads both in place, in the same
+and a unit's entry. The checker reads both in place, in the same
 program; the boundary stays per file and per unit.
 
 The driver's jobs:
@@ -676,7 +676,7 @@ resolver's tables. `goal scope` gives the names a module binds to the documentat
   the run ends, since a later check may read any interface. So an interface
   lies in each instance that opens it, and a file's tree in the driver, as
   bytes, and in the instances that work on its unit now. The files of an
-  instance are in two generations (`Files` in `selfhost/src/driver.hd`): a
+  instance are in two generations (`Files` in `selfhost/src/front/driver.hd`): a
   job's are young, and once the young ones hold 512 KiB of text, the old ones
   go and the young ones are old. The build of a unit lets go of them too, and
   takes them again when a job reads it. A file that went twice stays, so a

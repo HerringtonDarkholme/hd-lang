@@ -3267,9 +3267,8 @@ stored emits nothing and starts no other instance.
   change (`Edits`, `wasm_opt/stored.hd`) and on no other. LLVM's ThinLTO
   splits its passes the same way: it simplifies a module before it writes
   the summary and the bitcode that every link starts from.
-- **What stays in Rust**: what an
-  instance reads of other bodies, such as whose loan its result carries, which
-  its unit's key records.
+- **What an instance reads of other bodies**, such as whose loan its result
+  carries, is in its unit's key.
 
 The stage computes the range test of a checked operation with a constant
 in saturating 64-bit arithmetic. That loses nothing against exact
