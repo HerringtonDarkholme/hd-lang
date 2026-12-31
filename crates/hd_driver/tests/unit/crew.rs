@@ -398,3 +398,90 @@ fn par_map_job_spec_holes_and_result_blobs() {
     });
     assert_eq!(end_live, 0, "BlobArena leaked {end_live} bytes");
 }
+
+/// `OP_CACHE_GET` with `CACHE_INLINE | CACHE_INLINE_MASK` returns all sections
+/// inline while registering masked sections in `BlobArena` under a single lock,
+/// avoiding a second `OP_BLOB_GATHER` round-trip.
+#[test]
+fn cache_get_inline_and_keep_returns_bytes_and_blobs_in_one_rpc() {
+    let sources = MemorySources::default();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let ((), end_live, _) = with_host_blob_bytes(|| {
+        let mut th = TestHost::new(&host);
+        let key = hd_base::Hash128(0xABCD_1234);
+
+        // Store a 4-section entry (kind = 7 / EntryKind::Unit).
+        let mut put = Writer::default();
+        put.u8(host_op::OP_CACHE_PUT);
+        put.u8(7);
+        put.u8(host_op::PUT_INLINE);
+        put.hash(key);
+        put.u32(4);
+        put.blob(b"s0");
+        put.blob(b"s1");
+        put.blob(b"unit-payload");
+        put.blob(b"s3");
+        th.serve(&put.bytes).expect("OP_CACHE_PUT");
+
+        // Fetch inline AND keep section 2 (`keep_mask = 0b0100`) in BlobArena.
+        let mut get = Writer::default();
+        get.u8(host_op::OP_CACHE_GET);
+        get.u8(7);
+        get.u8(host_op::CACHE_INLINE | host_op::CACHE_INLINE_MASK);
+        get.bytes.extend_from_slice(&0b0100u16.to_le_bytes());
+        get.u32(2);
+        get.hash(key);
+        get.hash(hd_base::Hash128(0xDEAD));
+        let rep = th.serve(&get.bytes).expect("OP_CACHE_GET inline+keep");
+        let mut r = Reader::new(&rep);
+        assert_eq!(r.u8(), 1);
+        assert_eq!(r.count(), 4);
+        assert_eq!(r.blob(), b"s0");
+        assert_eq!(r.blob(), b"s1");
+        assert_eq!(r.blob(), b"unit-payload");
+        assert_eq!(r.blob(), b"s3");
+        assert_eq!(r.u8(), 0);
+        // Trailing kept blob ids + count.
+        let kept_id = r.u32();
+        assert_ne!(kept_id, 0);
+        assert_eq!(r.u32(), 1);
+        assert!(r.ok() && r.at_end());
+        assert_eq!(th.blob_bytes(kept_id).unwrap(), b"unit-payload");
+
+        let mut free = Writer::default();
+        free.u8(host_op::OP_BLOB_FREE);
+        free.u32(1);
+        free.u32(kept_id);
+        th.serve(&free.bytes).expect("OP_BLOB_FREE");
+    });
+    assert_eq!(end_live, 0, "BlobArena leaked {end_live} bytes");
+}
+
+/// `RT_SPAN_BEGIN` / `RT_SPAN_END` open and close general `"phase"` spans on
+/// the calling thread and reject malformed payloads.
+#[test]
+fn runtime_span_begin_and_end_validate_and_balance() {
+    let sources = MemorySources::default();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let mut th = TestHost::new(&host);
+
+    let mut begin = Writer::default();
+    begin.u8(host_op::OP_RUNTIME);
+    begin.u8(host_op::RT_SPAN_BEGIN);
+    begin.str("test: phase");
+    th.serve(&begin.bytes).expect("RT_SPAN_BEGIN");
+    th.serve(&[host_op::OP_RUNTIME, host_op::RT_SPAN_END])
+        .expect("RT_SPAN_END");
+    // Extra trailing bytes are rejected.
+    assert!(
+        th.serve(&[host_op::OP_RUNTIME, host_op::RT_SPAN_END, 0])
+            .is_err()
+    );
+    // Truncated RT_SPAN_BEGIN is rejected.
+    assert!(
+        th.serve(&[host_op::OP_RUNTIME, host_op::RT_SPAN_BEGIN, 5])
+            .is_err()
+    );
+}

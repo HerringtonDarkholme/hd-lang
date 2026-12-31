@@ -28,6 +28,8 @@ pub let SLOT_CODE: u8 = 1
 pub let CODE_LINK: u8 = 1
 pub let CODE_UNITS: u8 = 2
 pub let CODE_PART: u8 = 3
+## High-bit flag on a code-stage job tag enabling `HD_TRACE` spans on workers.
+pub let CODE_TRACE: u8 = 0x80
 
 ## Back-half `KvBoard` namespaces.
 pub let NS_CONFIG: u8 = 0

@@ -97,6 +97,8 @@ pub let RT_TASK_BEGIN: u8 = 1
 pub let RT_TASK_END: u8 = 2
 pub let RT_ABORT: u8 = 3
 pub let RT_CACHE_COUNT: u8 = 4
+pub let RT_SPAN_BEGIN: u8 = 5
+pub let RT_SPAN_END: u8 = 6
 
 # `JobSpec` payload encodings for `OP_STAGE_CALL`, `OP_PAR_MAP`, and `OP_POOL_SEND`.
 pub let JOB_RAW: u8 = 0

@@ -191,6 +191,8 @@ host_protocol_ops! {
         RT_TASK_END = 2,
         RT_ABORT = 3,
         RT_CACHE_COUNT = 4,
+        RT_SPAN_BEGIN = 5,
+        RT_SPAN_END = 6,
         // `JobSpec` payload encodings for `OP_STAGE_CALL`, `OP_PAR_MAP`, and `OP_POOL_SEND`.
         JOB_RAW = 0,
         JOB_BLOB = 1,
@@ -217,6 +219,7 @@ pub(crate) struct JobCtx<'s> {
     pub(crate) task_kind: String,
     pub(crate) name: String,
     _span: Option<hd_base::trace::Span>,
+    spans: Vec<hd_base::trace::Span>,
     pub(crate) started: u64,
     claims: Vec<ClaimGuard>,
     owed: Vec<Owed<'s>>,
@@ -767,7 +770,7 @@ impl<'a> DriverHost<'a> {
                 let co = coord.ok_or_else(need_coord)?;
                 self.op_stage_call(co, &mut r)
             }
-            op::OP_RUNTIME => self.op_runtime(coord, &mut r),
+            op::OP_RUNTIME => self.op_runtime(coord, job, &mut r),
             op::OP_EXT => self
                 .ext
                 .as_deref()
@@ -828,6 +831,7 @@ impl<'a> DriverHost<'a> {
     fn op_runtime<'s>(
         &'s self,
         coord: Option<&CoordCtx<'s, 'a, '_>>,
+        job: &mut JobCtx<'_>,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, String> {
         match r.u8() {
@@ -911,6 +915,22 @@ impl<'a> DriverHost<'a> {
                         *c.misses.entry(kind.as_str()).or_default() += misses;
                     }
                 }
+                Ok(Vec::new())
+            }
+            op::RT_SPAN_BEGIN => {
+                let name = r.str();
+                if !r.ok() || !r.at_end() {
+                    return Err("a malformed RT_SPAN_BEGIN request".to_owned());
+                }
+                job.spans
+                    .push(hd_base::trace::span("phase", || name.to_owned()));
+                Ok(Vec::new())
+            }
+            op::RT_SPAN_END => {
+                if !r.at_end() {
+                    return Err("a malformed RT_SPAN_END request".to_owned());
+                }
+                job.spans.pop();
                 Ok(Vec::new())
             }
             other => Err(format!("an unknown OP_RUNTIME sub-opcode {other}")),

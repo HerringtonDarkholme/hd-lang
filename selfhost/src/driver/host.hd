@@ -65,6 +65,8 @@ use pkg.driver.protocol.{
     RESULT_BYTES,
     RT_ABORT,
     RT_CACHE_COUNT,
+    RT_SPAN_BEGIN,
+    RT_SPAN_END,
     RT_TASK_BEGIN,
     RT_TASK_END,
     RT_WORK_ADD,
@@ -306,6 +308,87 @@ impl DriverHost:
         res := self.cache_get_batch_inline(kind, &[key], owe, parallel=false, count=count)
         res.get(0).and_then(fn(x): x.clone())
 
+    ## Batch-looks up `(kind, raw_keys)` where `raw_keys` already holds `count`
+    ## packed 16-byte little-endian `Hash128` keys, returning the raw
+    ## `OP_CACHE_GET` wire reply without decoding or re-encoding keys.
+    pub fn cache_get_packed_keys_raw(
+        &self,
+        kind: u8,
+        flags: u8,
+        mask: u16,
+        count: usize,
+        raw_keys: &List[u8],
+    ) -> List[u8]:
+        if count == 0:
+            return []
+        let mut w = writer()
+        w.bytes.reserve(9 + raw_keys.len())
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(mask)
+        w.len(count)
+        w.raw(raw_keys)
+        self.call(&w.bytes)
+
+    ## Batch-looks up `(kind, keys)` in `CacheStore` returning the raw
+    ## `OP_CACHE_GET(CACHE_INLINE)` wire buffer without allocating per-section lists.
+    pub fn cache_get_batch_inline_raw(
+        &self,
+        kind: u8,
+        keys: &List[Hash128],
+        owe: bool,
+        parallel: bool = false,
+        count: bool = true,
+    ) -> List[u8]:
+        if keys.is_empty():
+            return []
+        let mut flags = CACHE_INLINE
+        if owe:
+            flags |= CACHE_OWE
+        if count:
+            flags |= CACHE_COUNT
+        if parallel && keys.len() > 1:
+            flags |= CACHE_PARALLEL
+        let mut w = writer()
+        w.bytes.reserve(9 + keys.len() * 16)
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(0)
+        w.len(keys.len())
+        for key in keys:
+            w.hash(*key)
+        self.call(&w.bytes)
+
+    ## Batch-looks up `(kind, keys)` returning ALL sections inline in the exact
+    ## `CACHE_INLINE` wire format, followed by a trailer `[kept_blob_id: u32*,
+    ## kept_count: u32]` for every section whose bit is set in `keep_mask`.
+    pub fn cache_get_inline_and_keep(
+        &self,
+        kind: u8,
+        keys: &List[Hash128],
+        keep_mask: u16,
+        parallel: bool = false,
+        count: bool = true,
+    ) -> List[u8]:
+        if keys.is_empty():
+            return []
+        let mut flags = CACHE_INLINE | CACHE_INLINE_MASK
+        if count:
+            flags |= CACHE_COUNT
+        if parallel && keys.len() > 1:
+            flags |= CACHE_PARALLEL
+        let mut w = writer()
+        w.u8(OP_CACHE_GET)
+        w.u8(kind)
+        w.u8(flags)
+        w.u16(keep_mask)
+        w.len(keys.len())
+        for key in keys:
+            w.hash(*key)
+        self.call(&w.bytes)
+
     ## Batch-looks up `(kind, keys)` in `CacheStore` (optionally in parallel via
     ## `CACHE_PARALLEL`), returning raw section bytes inline.
     pub fn cache_get_batch_inline(
@@ -318,22 +401,7 @@ impl DriverHost:
     ) -> List[List[List[u8]]?]:
         if keys.is_empty():
             return []
-        let mut flags = CACHE_INLINE
-        if owe:
-            flags |= CACHE_OWE
-        if count:
-            flags |= CACHE_COUNT
-        if parallel && keys.len() > 1:
-            flags |= CACHE_PARALLEL
-        let mut w = writer()
-        w.u8(OP_CACHE_GET)
-        w.u8(kind)
-        w.u8(flags)
-        w.u16(0)
-        w.len(keys.len())
-        for key in keys:
-            w.hash(*key)
-        let mut r = reader(self.call(&w.bytes))
+        let mut r = reader(self.cache_get_batch_inline_raw(kind, keys, owe, parallel, count))
         let mut out: List[List[List[u8]]?] = []
         for _ in 0..keys.len():
             if r.at_end() || r.u8() == 0:
@@ -905,6 +973,18 @@ impl DriverHost:
     ## Ends the current serial task scope; returns false if the run must stop.
     pub fn task_end(&self) -> bool:
         !self.call(&[OP_RUNTIME, RT_TASK_END]).is_empty()
+
+    ## Opens a traced `"phase"` span on the calling thread (`RT_SPAN_BEGIN`).
+    pub fn span_begin(&self, name: string) -> void:
+        let mut w = writer()
+        w.u8(OP_RUNTIME)
+        w.u8(RT_SPAN_BEGIN)
+        w.str(name)
+        self.send(&w.bytes)
+
+    ## Closes the most recently opened span on the calling thread (`RT_SPAN_END`).
+    pub fn span_end(&self) -> void:
+        self.send(&[OP_RUNTIME, RT_SPAN_END])
 
     ## Records `hits` and `misses` for `EntryKind::ALL[kind]`.
     pub fn cache_count(&self, kind: u8, hits: u32, misses: u32) -> void:

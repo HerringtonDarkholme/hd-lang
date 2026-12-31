@@ -20,7 +20,7 @@ use pkg.lsp.page.answer_page
 use pkg.modules.job.answer_modules
 use pkg.program.asker.Host
 use pkg.program.job.new_stage
-use pkg.program.protocol.CODE_LINK
+use pkg.program.protocol.{CODE_LINK, CODE_TRACE}
 use pkg.syntax.parser.PAGE_CHAIN_LINKS
 
 ## The first byte of an instance's first job (`crates/hd_web/src/stage.rs`).
@@ -69,8 +69,9 @@ fn pop_u32_tail(job: &mut List[u8]) -> u32:
 fn code_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
     while true:
         let mut job = $.use(Page).next!()
-        let .Some(asked) = job.pop() else:
+        let .Some(raw_tag) = job.pop() else:
             return
+        asked := raw_tag & ~CODE_TRACE
         if asked != CODE_LINK:
             panic("the page asks for job $asked of a link")
         chunk_id := pop_u32_tail(&mut job)

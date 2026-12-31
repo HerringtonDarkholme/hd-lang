@@ -100,10 +100,17 @@ pub(crate) fn op_get<'s>(
     let inline_mask = flags & op::CACHE_INLINE_MASK != 0;
     let mut w = Writer::default();
     if kind_tag == op::CACHE_RAW {
+        let mut kept_ids = Vec::new();
         for key in keys {
             if let Some(sec) = CachePlace::new(toolchain, key, false).held(store) {
                 w.u8(1);
-                if inline {
+                if inline && inline_mask {
+                    w.u32(1);
+                    w.blob(&sec);
+                    if (mask & 1) != 0 {
+                        kept_ids.push(blobs.push(sec));
+                    }
+                } else if inline {
                     write_inline_sections(&mut w, &[sec]);
                 } else if inline_mask {
                     write_masked_sections(&mut w, blobs, vec![sec], mask);
@@ -113,6 +120,12 @@ pub(crate) fn op_get<'s>(
             } else {
                 w.u8(0);
             }
+        }
+        if inline && inline_mask {
+            for id in &kept_ids {
+                w.u32(*id);
+            }
+            w.len_of(&kept_ids);
         }
         return Ok(w.bytes);
     }
@@ -133,6 +146,49 @@ pub(crate) fn op_get<'s>(
         keys.iter().map(fetch).collect()
     };
 
+    // Pre-size output buffer and batch all `BlobArena` insertions under one lock.
+    let mut exact_bytes = keys.len();
+    let mut batch_blobs: Vec<Option<CacheSection>> = Vec::new();
+    for secs in results.iter().flatten() {
+        exact_bytes += 4;
+        if inline && inline_mask {
+            for (i, s) in secs.iter().enumerate() {
+                exact_bytes += 4 + s.len();
+                if i < 16 && ((mask >> i) & 1 != 0) {
+                    batch_blobs.push(Some(s.clone()));
+                }
+            }
+        } else if inline {
+            for s in secs {
+                exact_bytes += 4 + s.len();
+            }
+        } else if inline_mask {
+            for (i, s) in secs.iter().enumerate() {
+                let is_in = i < 16 && ((mask >> i) & 1 != 0);
+                if is_in {
+                    exact_bytes += 4 + s.len();
+                } else {
+                    exact_bytes += 8;
+                    batch_blobs.push(Some(s.clone()));
+                }
+            }
+        }
+    }
+    if inline && inline_mask {
+        exact_bytes += 4 + batch_blobs.len() * 4;
+    }
+    w.bytes.reserve_exact(exact_bytes);
+    let kept_ids = if batch_blobs.is_empty() {
+        Vec::new()
+    } else {
+        blobs.push_many(batch_blobs)
+    };
+    let mut mask_ids = if !inline && inline_mask {
+        kept_ids.iter().copied()
+    } else {
+        [].iter().copied()
+    };
+
     let (mut hits, mut misses) = (0usize, 0usize);
     for (key, secs) in keys.into_iter().zip(results) {
         if let Some(secs) = secs {
@@ -141,7 +197,15 @@ pub(crate) fn op_get<'s>(
             if inline {
                 write_inline_sections(&mut w, &secs);
             } else if inline_mask {
-                write_masked_sections(&mut w, blobs, secs, mask);
+                w.len_of(&secs);
+                for (i, s) in secs.iter().enumerate() {
+                    if i < 16 && ((mask >> i) & 1 != 0) {
+                        w.blob(s);
+                    } else {
+                        w.u32(mask_ids.next().unwrap_or(0));
+                        w.u32(crate::u32_of(s.len()));
+                    }
+                }
             } else {
                 write_sections(&mut w, blobs, secs, mask);
             }
@@ -154,6 +218,12 @@ pub(crate) fn op_get<'s>(
             }
             w.u8(0);
         }
+    }
+    if inline && inline_mask {
+        for &id in &kept_ids {
+            w.u32(id);
+        }
+        w.len_of(&kept_ids);
     }
     if count_lookups {
         add(Counter::EntryLookups, (hits + misses) as u64);

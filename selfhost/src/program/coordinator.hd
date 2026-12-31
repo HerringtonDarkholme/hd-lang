@@ -50,6 +50,7 @@ use pkg.program.protocol.{
     BUILD_REFUSED,
     BUILD_STOP,
     CODE_LINK,
+    CODE_TRACE,
     GOAL_FIXTURE,
     GOAL_PROGRAM,
     GOAL_SCENARIO,
@@ -1862,7 +1863,7 @@ impl Coordinator:
             file_blob := fr.u32()
             file_blobs.push(file_blob)
             let mut cmeta = writer()
-            cmeta.u8(if stores: 1 else: 0)
+            cmeta.u8((if stores: 1u8 else: 0u8) | (if req.trace_on: 2u8 else: 0u8))
             cmeta.u8(if needs_crew: 1 else: 0)
             cmeta.u32(u32(pool_cap))
             cmeta.blob(&req.link_settings)
@@ -1884,7 +1885,7 @@ impl Coordinator:
             cj.bytes.reserve(job_head.len() + 5)
             cj.append(job_head)
             cj.u32(u32(k))
-            cj.u8(CODE_LINK)
+            cj.u8(CODE_LINK | (if req.trace_on: CODE_TRACE else: 0u8))
             code_jobs.push((cj.bytes, file_at, file_blob))
 
         # Release dead `decls_bytes` and idle `opt` workers before starting `code`.

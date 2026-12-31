@@ -90,6 +90,8 @@ back_protocol_ops! {
         CODE_UNITS = 2,
         #[cfg(feature = "testing")]
         CODE_PART = 3,
+        #[cfg(feature = "testing")]
+        CODE_TRACE = 0x80,
 
         // Back-half `KvBoard` namespaces (opaque to Rust `KvBoard`; mirrored for lockstep).
         #[cfg(feature = "testing")]
@@ -659,9 +661,11 @@ fn encode_build_request(
     w.hash(pkey);
     w.u8(bits);
     #[cfg(feature = "testing")]
-    w.u8(u8::from(crate::testing::prices_armed(run)));
+    let extra_bits =
+        u8::from(crate::testing::prices_armed(run)) | (u8::from(hd_base::trace::on()) << 1);
     #[cfg(not(feature = "testing"))]
-    w.u8(0);
+    let extra_bits = u8::from(hd_base::trace::on()) << 1;
+    w.u8(extra_bits);
     for f in [
         run.features.default,
         run.features.native,
