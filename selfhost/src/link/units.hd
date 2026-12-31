@@ -230,6 +230,11 @@ impl Units:
         let mut batch = prefetch()
         for k in at:
             if i.r.u8() != 0:
+                sc := i.r.count()
+                if sc != 4:
+                    for _ in 0..sc:
+                        i.r.skip_blob()
+                    continue
                 insts := next_blob(&mut i.r)
                 types := next_blob(&mut i.r)
                 unit := next_blob(&mut i.r)
@@ -872,6 +877,7 @@ tests:
                     match self.store.get(&r.hash()):
                         .Some(held) =>
                             out.u8(1)
+                            out.u32(4)
                             for part in [&held.reads, &held.types, &held.unit, &held.calls]:
                                 out.blob(part)
                         .None => out.u8(0)

@@ -39,8 +39,6 @@ use hd_base::syntax::columns::File;
 use hd_base::work::Counter;
 use hd_base::{Hash128, hash128};
 
-use crate::unit_bytes::UnitBytes;
-
 pub use hd_stages::{Front, StageRunner, UnitColumns};
 
 /// A stage beside the front one.
@@ -50,7 +48,7 @@ pub enum Ported {
     /// implementation: an instance's body in; the body its passes make out.
     Opt,
     /// The emission and the link, which have no Rust implementation: a
-    /// collected program in (`crate::link`), its module out.
+    /// collected program in (`selfhost/src/link/program.hd`), its module out.
     Code,
 }
 
@@ -176,10 +174,16 @@ pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
 /// that asked for another job is refused, not left to wait for its own.
 ///
 /// [`Run::front_half`]: crate::Run::front_half
+#[cfg(feature = "testing")]
+pub type CustomStageMaker = Arc<dyn Fn(&[u8]) -> Result<Box<dyn Front>, String> + Send + Sync>;
+
 #[derive(Clone)]
 enum StageKind {
     Front,
     Opt(Arc<[u8]>),
+    Code,
+    #[cfg(feature = "testing")]
+    Custom(CustomStageMaker, Arc<[u8]>),
 }
 
 pub(crate) struct Session {
@@ -258,6 +262,9 @@ impl Held<'_> {
                         .ok_or_else(|| NOT_INSTALLED.to_owned())
                         .and_then(|installed| installed.runner.front()),
                     StageKind::Opt(settings) => opt().and_then(|r| r.opt(settings.to_vec())),
+                    StageKind::Code => code().and_then(StageRunner::code),
+                    #[cfg(feature = "testing")]
+                    StageKind::Custom(make, init) => make(init),
                 };
                 fresh.and_then(|front| none.insert(front).run(job, serve))
             }
@@ -269,6 +276,9 @@ impl Held<'_> {
                     hd_base::work::add(Counter::StageCalls, 1);
                     hd_base::work::add(Counter::StageOptJobs, 1);
                 }
+                StageKind::Code => hd_base::work::add(Counter::StageCalls, 1),
+                #[cfg(feature = "testing")]
+                StageKind::Custom(..) => {}
             }
         }
         ran.map_err(|why| {
@@ -312,7 +322,10 @@ impl Held<'_> {
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
         bug: impl Fn(&str) -> NotImplemented,
     ) -> Result<Vec<u8>, NotImplemented> {
-        let [answer, ..] = self.run(job, serve, &bug)?;
+        let [answer, rest @ ..] = self.run(job, serve, &bug)?;
+        if rest.iter().any(Option::is_some) {
+            return Err(bug("it gave a column that is not its answer"));
+        }
         answer.ok_or_else(|| bug(NOTHING))
     }
 
@@ -382,6 +395,27 @@ impl Session {
     pub(crate) fn holding_opt(most: usize, settings: Arc<[u8]>) -> Session {
         Session {
             kind: StageKind::Opt(settings),
+            instances: Mutex::default(),
+            freed: Condvar::new(),
+            most: most.max(1),
+        }
+    }
+
+    /// At most `most` code-stage instances.
+    pub(crate) fn holding_code(most: usize) -> Session {
+        Session {
+            kind: StageKind::Code,
+            instances: Mutex::default(),
+            freed: Condvar::new(),
+            most: most.max(1),
+        }
+    }
+
+    /// Test-only session running custom fake stage instances.
+    #[cfg(feature = "testing")]
+    pub(crate) fn holding_custom(most: usize, init: Arc<[u8]>, make: CustomStageMaker) -> Session {
+        Session {
+            kind: StageKind::Custom(make, init),
             instances: Mutex::default(),
             freed: Condvar::new(),
             most: most.max(1),
@@ -507,128 +541,10 @@ fn source(text: &str) -> Vec<u8> {
     answer
 }
 
-/// What a job asks of the code stage, its last byte
-/// (`selfhost/src/bin/code_stage.hd`).
-#[derive(Clone, Copy)]
-pub(crate) enum Asked {
-    /// The module of a program.
-    Link = 1,
-    /// Some of a link's units.
-    Units = 2,
-    /// A part of a link's functions.
-    Part = 3,
-}
-
 /// What runs the code stage.
 ///
 /// # Errors
 /// A client installed no stage.
 pub(crate) fn code() -> Result<&'static dyn StageRunner, String> {
     Ok(&*installed().ok_or(NOT_INSTALLED)?.runner)
-}
-
-/// The answer of `stage`, an instance of the code stage, to `job`; `serve`
-/// answers what it asks meanwhile.
-pub(crate) fn answer(
-    stage: &mut dyn Front,
-    asked: Asked,
-    mut job: Vec<u8>,
-    serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-) -> Result<Vec<u8>, String> {
-    // A request of 80 MB would grow to 160.
-    job.reserve_exact(1);
-    job.push(asked as u8);
-    let [answer, rest @ ..] = stage.run(job, serve)?;
-    hd_base::work::add(Counter::StageCalls, 1);
-    if rest.iter().any(Option::is_some) {
-        return Err("it gave a column that is not its answer".to_owned());
-    }
-    answer.ok_or_else(|| "it gave no answer".to_owned())
-}
-
-/// The instances of the code stage that take parts of one link's work, each on
-/// a thread of the task's (`selfhost/src/wasm_opt/parts.hd`): rustc's
-/// `CodegenContext` hands modules to its threads the same way, but an
-/// instance's heap is its own, so what crosses is written out.
-pub(crate) struct Crew<'a> {
-    runner: &'a dyn StageRunner,
-    /// Each starts at its first job.
-    members: Vec<Mutex<Option<Box<dyn Front>>>>,
-}
-
-impl<'a> Crew<'a> {
-    pub(crate) fn new(runner: &'a dyn StageRunner, members: usize) -> Self {
-        Crew {
-            runner,
-            members: (0..members).map(|_| Mutex::default()).collect(),
-        }
-    }
-
-    /// The members' answers, one after another, to `jobs`, a list of one job
-    /// for each of the first ones: its bytes, and its holes, which the units'
-    /// bytes `kept` fill.
-    ///
-    /// cost: two copies of each job and each answer. What a job takes of the
-    /// units is copied on its member's thread, as the jobs hold most of them.
-    pub(crate) fn run(&self, jobs: &[u8], kept: &UnitBytes) -> Result<Vec<u8>, String> {
-        let mut r = hd_base::wire::Reader::new(jobs);
-        let n = r.count();
-        let jobs: Vec<_> = (self.members.iter().take(n))
-            .map(|member| {
-                let job = r.blob();
-                let holes: Vec<[u32; 3]> = (0..r.count())
-                    .map(|_| [r.u32(), r.u32(), r.u32()])
-                    .collect();
-                (member, job, holes)
-            })
-            .collect();
-        let form = || "it asks for a crew in another form".to_owned();
-        if !r.ok() || jobs.len() != n {
-            return Err(form());
-        }
-        let answers = crate::sched::par_map(&jobs, |(member, job, holes)| {
-            let job = filled(job, holes, kept).ok_or_else(form)?;
-            let _span =
-                hd_base::trace::span("phase", || format!("link: a part, {} bytes", job.len()));
-            let mut member = member.lock().unwrap_or_else(PoisonError::into_inner);
-            let stage = match &mut *member {
-                Some(stage) => stage,
-                none => none.insert(self.runner.code()?),
-            };
-            answer(&mut **stage, Asked::Part, job, &mut |_| Vec::new())
-        });
-        Ok(answers.into_iter().collect::<Result<Vec<_>, _>>()?.concat())
-    }
-}
-
-/// `job` with its holes filled: at each place, so many bytes from so far on in
-/// `kept` (`Hole` of `selfhost/src/wasm_opt/stored.hd`).
-fn filled(job: &[u8], holes: &[[u32; 3]], kept: &UnitBytes) -> Option<Vec<u8>> {
-    let whole = holes.iter().map(|&[_, _, len]| len as usize).sum::<usize>();
-    let mut out = Vec::with_capacity(job.len() + whole + 1);
-    let mut done = 0;
-    for &[at, from, len] in holes {
-        let (at, from) = (at as usize, from as usize);
-        out.extend_from_slice(job.get(done..at)?);
-        out.extend_from_slice(kept.get(from, len as usize)?);
-        done = at;
-    }
-    out.extend_from_slice(job.get(done..)?);
-    Some(out)
-}
-
-/// The answers of one crew of `members` instances of `runner`'s code stage to
-/// each of `lists`, one list of jobs after another, whose holes `kept` fills.
-#[cfg(feature = "testing")]
-#[must_use]
-pub fn crew_answers(
-    runner: &dyn StageRunner,
-    members: usize,
-    kept: &[u8],
-    lists: &[Vec<u8>],
-) -> Vec<Result<Vec<u8>, String>> {
-    let crew = Crew::new(runner, members);
-    let mut units = UnitBytes::default();
-    units.made(kept.len(), kept.to_vec());
-    lists.iter().map(|jobs| crew.run(jobs, &units)).collect()
 }
