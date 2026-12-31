@@ -686,6 +686,40 @@ is_pure_int_op(Ins *i)
 	return 1;
 }
 
+/* What the constant r is, where a jump is threaded: a number, or an address,
+ * which only that of hd's heap is. A reference to nothing has that address. */
+static int
+constant(Fn *fn, Ref r, Con *c)
+{
+	Tmp *t;
+
+	if (rtype(r) == RCon && fn->con[r.val].type == CBits) {
+		*c = fn->con[r.val];
+		return 1;
+	}
+	if (rtype(r) != RTmp)
+		return 0;
+	t = &fn->tmp[r.val];
+	*c = (Con){.type = CAddr};
+	return t->ndef == 1 && t->def && t->def->op == Oheap;
+}
+
+/* i's value for the constants a and b */
+static int
+evalins(Con *c, Ins *i, Con *a, Con *b)
+{
+	if (i->op == Ocopy) {
+		*c = *a;
+		return a->type == CBits || i->cls == Kl;
+	}
+	if (a->type == CAddr && b->type == CAddr) {
+		*c = (Con){.type = CBits, .bits.i = i->op == Oceql};
+		return i->op == Oceql || i->op == Ocnel;
+	}
+	return a->type == CBits && b->type == CBits
+		&& !foldint(c, i->op, KWIDE(i->cls), a, b) && c->type == CBits;
+}
+
 static int
 thread_eval_ref(Fn *fn, Blk *b, Blk *P, Ref r, Ref *eref, Con *econ, int neval, Con *out)
 {
@@ -693,13 +727,8 @@ thread_eval_ref(Fn *fn, Blk *b, Blk *P, Ref r, Ref *eref, Con *econ, int neval, 
 	Ref a;
 	int k;
 
-	if (rtype(r) == RCon) {
-		if (fn->con[r.val].type == CBits) {
-			*out = fn->con[r.val];
-			return 1;
-		}
-		return 0;
-	}
+	if (constant(fn, r, out))
+		return 1;
 	if (rtype(r) != RTmp)
 		return 0;
 	for (k = 0; k < neval; k++)
@@ -710,11 +739,7 @@ thread_eval_ref(Fn *fn, Blk *b, Blk *P, Ref r, Ref *eref, Con *econ, int neval, 
 	for (q = b->phi; q; q = q->link)
 		if (req(q->to, r)) {
 			a = phiarg(q, P);
-			if (rtype(a) == RCon && fn->con[a.val].type == CBits) {
-				*out = fn->con[a.val];
-				return 1;
-			}
-			return 0;
+			return constant(fn, a, out);
 		}
 	return 0;
 }
@@ -740,10 +765,8 @@ typedef struct {
 static int
 knownref(Fn *fn, Known *k, Ref r, Con *c)
 {
-	if (rtype(r) == RCon && fn->con[r.val].type == CBits) {
-		*c = fn->con[r.val];
+	if (constant(fn, r, c))
 		return 1;
-	}
 	if (rtype(r) != RTmp || k->gen[r.val] != k->cur)
 		return 0;
 	*c = k->con[r.val];
@@ -764,9 +787,7 @@ knownins(Fn *fn, Known *k, Ins *i)
 	c1 = (Con){.type = CBits};
 	if (!req(i->arg[1], R) && !knownref(fn, k, i->arg[1], &c1))
 		return;
-	c = c0;
-	if (i->op != Ocopy)
-	if (foldint(&c, i->op, KWIDE(i->cls), &c0, &c1) || c.type != CBits)
+	if (!evalins(&c, i, &c0, &c1))
 		return;
 	k->gen[i->to.val] = k->cur;
 	k->con[i->to.val] = c;
@@ -870,7 +891,8 @@ threadvars(Fn *fn)
 			}
 			for (i=b->ins; i<&b->ins[b->nins]; i++)
 				knownins(fn, &k, i);
-			known = !ret && knownref(fn, &k, b->jmp.arg, &c);
+			known = !ret && knownref(fn, &k, b->jmp.arg, &c)
+				&& c.type == CBits;
 			if (!known && !ret && !own)
 				continue;
 			addbins(&p->ins, &p->nins, b);
@@ -1017,25 +1039,19 @@ threadjmp_round(Fn *fn)
 					continue;
 				if (!thread_eval_ref(fn, b, P, i->arg[0], eref, econ, neval, &c0))
 					continue;
-				if (i->op == Ocopy) {
-					res = c0;
-				} else {
-					if (!req(i->arg[1], R)) {
-						if (!thread_eval_ref(fn, b, P, i->arg[1], eref, econ, neval, &c1))
-							continue;
-					} else {
-						c1 = (Con){.type = CBits};
-					}
-					if (foldint(&res, i->op, KWIDE(i->cls), &c0, &c1) != 0
-					|| res.type != CBits)
-						continue;
-				}
+				c1 = (Con){.type = CBits};
+				if (!req(i->arg[1], R)
+				&& !thread_eval_ref(fn, b, P, i->arg[1], eref, econ, neval, &c1))
+					continue;
+				if (!evalins(&res, i, &c0, &c1))
+					continue;
 				eref[neval] = i->to;
 				econ[neval] = res;
 				neval++;
 			}
 
-			if (!thread_eval_ref(fn, b, P, b->jmp.arg, eref, econ, neval, &cjmp))
+			if (!thread_eval_ref(fn, b, P, b->jmp.arg, eref, econ, neval, &cjmp)
+			|| cjmp.type != CBits)
 				continue;
 
 			if (b->jmp.type == Jjnz) {

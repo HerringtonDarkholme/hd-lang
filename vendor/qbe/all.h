@@ -431,10 +431,12 @@ struct Alias {
 	enum {
 		HNone,
 		HBase, /* hd's heap address, which Oheap gives */
-		HPos,  /* the zero-extended word of the base */
+		HPos,  /* the zero-extended word of the base, and more if not 0 */
 		HIn,   /* the sum of the two */
 	} heap; /* what the offset is from, if not from the base */
 	int base;
+	int more;    /* what is added to a word that is an object's: an element's
+	              * index times its size, which stays within the heap */
 	int64_t offset;
 	union {
 		Sym sym;

@@ -69,11 +69,7 @@ fn reference(l: &mut Lower, a: u32, off: u32) -> u32:
     if l.f.ty[usize(a)] == .Some(.Ptr):
         there := l.past(a, off)
         return l.referred(there)
-    if off == 0:
-        return a
-    ty := l.reference()
-    by := l.f.number(ty, u64(off))
-    l.two(.Add, ty, a, by)
+    l.past(a, off)
 
 # Whether reference `i` to place `p` in memory is to a copy: a counted one, which
 # refers to a whole object, to bytes that are the function's own. One to a payload

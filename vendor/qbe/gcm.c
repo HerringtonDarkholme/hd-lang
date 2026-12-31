@@ -593,6 +593,48 @@ groupconverts(Blk *b)
 	memcpy(b->ins, sorted, dst * sizeof *sorted);
 }
 
+/* how often each value, or it and a constant, is an address in other blocks */
+static THREAD uint *nfar;
+
+static void
+countfar(Fn *fn, Blk *b, Ref r)
+{
+	Ins *i;
+	int64_t k;
+
+	if (rtype(r) != RTmp)
+		return;
+	i = fn->tmp[r.val].def;
+	if (i && i->op == Oadd && isconbits(fn, i->arg[1], &k)
+	&& rtype(i->arg[0]) == RTmp)
+		r = i->arg[0];
+	nfar[r.val] += fn->tmp[r.val].bid != b->id;
+}
+
+/* is i an address of a constant and a sum of two registers from before b,
+ * where an operand can have all three? Not from before a loop: there one
+ * register is better than two. Nor if three accesses or more in other blocks
+ * share the sum: one register for them costs one instruction, and a load from
+ * a register and a constant takes what was just stored there sooner than one
+ * from two registers. */
+static int
+threeparts(Fn *fn, Blk *b, Ins *i)
+{
+	Tmp *t;
+	int64_t k;
+
+	if (T.gpr0 != 1 || T.arm64 || i->op != Oadd || i->cls != Kl
+	|| !isconbits(fn, i->arg[1], &k) || rtype(i->arg[0]) != RTmp)
+		return 0;
+	t = &fn->tmp[i->arg[0].val];
+	if (!t->def || t->def->op != Oadd || fn->rpo[t->bid]->loop < b->loop
+	|| rtype(t->def->arg[0]) != RTmp || rtype(t->def->arg[1]) != RTmp)
+		return 0;
+	return nfar[i->arg[0].val] < 3;
+}
+
+/* LLVM's CodeGenPrepare moves all that an address has too
+ * (optimizeMemoryInst). */
 static void
 sinkref(Fn *fn, Blk *b, Ref *pr)
 {
@@ -604,10 +646,14 @@ sinkref(Fn *fn, Blk *b, Ref *pr)
 	if (rtype(cur) != RTmp)
 		return;
 	t = &fn->tmp[cur.val];
-	if (!t->def
-	|| t->bid == b->id
-	|| pinned_fn(fn, t->def)
-	|| !cheap(t->def))
+	if (!t->def || pinned_fn(fn, t->def))
+		return;
+	if (t->bid == b->id) {
+		if (threeparts(fn, b, t->def))
+			sinkref(fn, b, &t->def->arg[0]);
+		return;
+	}
+	if (!cheap(t->def))
 		return;
 
 	/* sink t->def to b */
@@ -616,7 +662,18 @@ sinkref(Fn *fn, Blk *b, Ref *pr)
 	*pr = r;
 	i.to = r;
 	fn->tmp[r.val].gcmbid = b->id;
+	if (threeparts(fn, b, &i))
+		sinkref(fn, b, &i.arg[0]);
 	emiti(i);
+}
+
+/* which operand of i is the address that it accesses, or -1 */
+static int
+addrarg(Ins *i)
+{
+	if (isload(i->op) || INRANGE(i->op, Oatload8, Oatload64))
+		return 0;
+	return isstore(i->op) || isatom(i->op) ? 1 : -1;
 }
 
 /* redistribute trivial ops to point of
@@ -628,13 +685,17 @@ sink(Fn *fn)
 {
 	Blk *b;
 	Ins *i;
+	int n;
 
+	nfar = alloc(fn->ntmp * sizeof nfar[0]);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if ((n = addrarg(i)) >= 0)
+				countfar(fn, b, i->arg[n]);
 	for (b=fn->start; b; b=b->link) {
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (isload(i->op) || INRANGE(i->op, Oatload8, Oatload64))
-				sinkref(fn, b, &i->arg[0]);
-			else if (isstore(i->op) || isatom(i->op))
-				sinkref(fn, b, &i->arg[1]);
+			if ((n = addrarg(i)) >= 0)
+				sinkref(fn, b, &i->arg[n]);
 		sinkref(fn, b, &b->jmp.arg);
 	}
 	addgcmins(fn, curi, &insb[NIns] - curi, 0);
