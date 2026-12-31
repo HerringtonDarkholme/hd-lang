@@ -1,0 +1,208 @@
+# Test canonicalization of unsigned comparisons against 0/1 to == 0 / != 0
+# for both 32-bit (w) and 64-bit (l) widths, in both operand orders.
+# arm64 emits cbz/cbnz; amd64 emits testl/testq.
+
+export function w $ult1_w(w %x) {
+@start
+	%c =w cultw %x, 1
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $ule0_w(w %x) {
+@start
+	%c =w culew %x, 0
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $uge1_w(w %x) {
+@start
+	%c =w cugew %x, 1
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $ugt0_w(w %x) {
+@start
+	%c =w cugtw %x, 0
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $gt1_w(w %x) {
+@start
+	%c =w cugtw 1, %x
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $ge0_w(w %x) {
+@start
+	%c =w cugew 0, %x
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $le1_w(w %x) {
+@start
+	%c =w culew 1, %x
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $lt0_w(w %x) {
+@start
+	%c =w cultw 0, %x
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $ult1_l(l %x) {
+@start
+	%c =w cultl %x, 1
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $ule0_l(l %x) {
+@start
+	%c =w culel %x, 0
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $uge1_l(l %x) {
+@start
+	%c =w cugel %x, 1
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $ugt0_l(l %x) {
+@start
+	%c =w cugtl %x, 0
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $gt1_l(l %x) {
+@start
+	%c =w cugtl 1, %x
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $ge0_l(l %x) {
+@start
+	%c =w cugel 0, %x
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $le1_l(l %x) {
+@start
+	%c =w culel 1, %x
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $lt0_l(l %x) {
+@start
+	%c =w cultl 0, %x
+	jnz %c, @yes, @no
+@yes
+	ret 11
+@no
+	ret 22
+}
+
+export function w $val_ult1_w(w %x) {
+@start
+	%c =w cultw %x, 1
+	ret %c
+}
+
+export function w $val_uge1_l(l %x) {
+@start
+	%c =w cugel %x, 1
+	ret %c
+}
+
+# >>> driver
+# #include <stdint.h>
+# extern int ult1_w(uint32_t), ule0_w(uint32_t), uge1_w(uint32_t), ugt0_w(uint32_t);
+# extern int gt1_w(uint32_t), ge0_w(uint32_t), le1_w(uint32_t), lt0_w(uint32_t);
+# extern int ult1_l(uint64_t), ule0_l(uint64_t), uge1_l(uint64_t), ugt0_l(uint64_t);
+# extern int gt1_l(uint64_t), ge0_l(uint64_t), le1_l(uint64_t), lt0_l(uint64_t);
+# extern int val_ult1_w(uint32_t), val_uge1_l(uint64_t);
+# int main(void) {
+# 	static const uint32_t ws[] = {0u, 1u, 2u, 0x7fffffffu, 0x80000000u, 0xffffffffu};
+# 	static const uint64_t ls[] = {
+# 		0ULL, 1ULL, 2ULL, 0x7fffffffULL, 0x80000000ULL, 0xffffffffULL,
+# 		0x100000000ULL, 0x8000000000000000ULL, 0xffffffffffffffffULL
+# 	};
+# 	for (unsigned i = 0; i < sizeof ws / sizeof ws[0]; i++) {
+# 		uint32_t x = ws[i];
+# 		int ez = x == 0 ? 11 : 22;
+# 		int nz = x != 0 ? 11 : 22;
+# 		if (ult1_w(x) != ez || ule0_w(x) != ez || gt1_w(x) != ez || ge0_w(x) != ez) return 1;
+# 		if (uge1_w(x) != nz || ugt0_w(x) != nz || le1_w(x) != nz || lt0_w(x) != nz) return 2;
+# 		if (val_ult1_w(x) != (x == 0)) return 3;
+# 	}
+# 	for (unsigned i = 0; i < sizeof ls / sizeof ls[0]; i++) {
+# 		uint64_t x = ls[i];
+# 		int ez = x == 0 ? 11 : 22;
+# 		int nz = x != 0 ? 11 : 22;
+# 		if (ult1_l(x) != ez || ule0_l(x) != ez || gt1_l(x) != ez || ge0_l(x) != ez) return 4;
+# 		if (uge1_l(x) != nz || ugt0_l(x) != nz || le1_l(x) != nz || lt0_l(x) != nz) return 5;
+# 		if (val_uge1_l(x) != (x != 0)) return 6;
+# 	}
+# 	return 0;
+# }
+# <<<

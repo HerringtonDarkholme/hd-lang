@@ -136,6 +136,8 @@ lang/requirements/requirement-rows/row-aliases/row-aliases-a-row-alias-in-a-head
 std/collections/list-parity/generic-values.hd	runtime	accept	std/collections.md#r-std-collections.list.splice-borrow
 std/collections/list-parity/basic.hd	runtime	accept	std/collections.md#list-search-and-range-helpers
 std/collections/list-parity/search.hd	runtime	accept	std/collections.md#list-search-and-range-helpers
+std/collections/list-parity/loops-in-chunks.hd	runtime	accept	std/collections.md#list-search-and-range-helpers
+std/collections/list-parity/loops-by-type.hd	runtime	accept	std/collections.md#list-search-and-range-helpers
 std/collections/list-parity/callbacks.hd	runtime	accept	std/collections.md#list-search-and-range-helpers
 std/collections/list-parity/chunks-exact.hd	runtime	accept	std/collections.md#list-search-and-range-helpers
 std/collections/list-parity/splice.hd	runtime	accept	std/collections.md#list-search-and-range-helpers

@@ -1,31 +1,54 @@
-//! A function in hd's low-level IR, whose body no Wasm has, runs only where an
-//! engine takes what hd's own link wrote.
+//! A program that hd's own link wrote, whose functions are in no Wasm, runs only
+//! where an engine takes what that link writes.
 
 use hd_base::HashMap;
-use wasm_encoder::{
-    CodeSection, ExportKind, ExportSection, Function, FunctionSection, Module, TypeSection, ValType,
-};
+use wasm_encoder::{CustomSection, ExportKind, ExportSection, Module};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-/// A module whose `run` gives 7, in the form of `pkg.emit.direct`: no locals,
-/// the mark, how many bytes follow, no bytes of the program's stack, and the
-/// function of `pkg.low.stored`, which costs nothing and calls none; its names,
-/// of which it has none, come before the end.
+/// The program (`selfhost/src/low/program.hd`) of one function that gives 7 and
+/// that is exported as `run`.
+fn program() -> Vec<u8> {
+    let words = |words: &[u32]| words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    let mut parts: [Vec<u8>; 19] = Default::default();
+    // The result's type and the name.
+    parts[10] = b"\x7Frun".to_vec();
+    // That is the signature of the function 0, which the outside knows.
+    parts[0] = words(&[0, 0, 0, 1]);
+    parts[9] = words(&[1, 3, 0, 0]);
+    parts[14] = words(&[0, 0, 1, 1]);
+    parts[15] = words(&[0]);
+    // It has no bytes of the program's stack, costs nothing, calls none, and names
+    // nothing.
+    parts[18] = vec![0, 0, 0, 0, 1, 0, 0, 1, 1, 9, 7, 76, 32, 1];
+    parts[16] = words(&[0, 14, 0, 0]);
+    let mut out = b"hdp1".to_vec();
+    out.extend(u32::MAX.to_le_bytes());
+    out.extend(1u32.to_le_bytes());
+    for part in &parts {
+        out.extend(
+            u32::try_from(part.len())
+                .expect("a small part")
+                .to_le_bytes(),
+        );
+    }
+    for part in &parts {
+        out.extend(part);
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+    out
+}
+
+/// The file of that program (`selfhost/src/link/write.hd`).
 fn module() -> Vec<u8> {
-    let mut types = TypeSection::new();
-    types.ty().function([], [ValType::I32]);
-    let mut functions = FunctionSection::new();
-    functions.function(0);
     let mut exports = ExportSection::new();
     exports.export("run", ExportKind::Func, 0);
-    let mut low = Function::new([]);
-    low.raw([0xFF, 14, 0, 0, 0, 0, 1, 0, 0, 1, 1, 9, 7, 76, 32, 1, 0x0B]);
-    let mut code = CodeSection::new();
-    code.function(&low);
     let mut module = Module::new();
-    module.section(&types).section(&functions);
-    module.section(&exports).section(&code);
+    module.section(&exports);
+    module.section(&CustomSection {
+        name: "hd.program".into(),
+        data: program().into(),
+    });
     module.finish()
 }
 
@@ -54,7 +77,7 @@ impl hd_engine::CodeStore for Kept {
 }
 
 #[test]
-fn only_an_engine_of_linked_modules_takes_a_low_level_function() -> Result<()> {
+fn only_an_engine_of_linked_modules_takes_a_linked_program() -> Result<()> {
     let wasm = module();
     let linked = hd_engine::Engine::new(hd_engine::Config::new().linked(true))?;
     let plain = hd_engine::Engine::default();
@@ -73,10 +96,10 @@ fn only_an_engine_of_linked_modules_takes_a_low_level_function() -> Result<()> {
         hd_engine::Module::with_store(&plain, &wasm, &mut kept),
     ] {
         let Err(why) = refused else {
-            panic!("such a body is no Wasm");
+            panic!("such a file has no function");
         };
         let why = why.to_string();
-        assert!(why.contains("illegal opcode: 0xff"), "{why}");
+        assert!(why.contains("unknown function 0"), "{why}");
     }
     Ok(())
 }

@@ -441,10 +441,6 @@ impl Cleaner:
         let mut values: List[Value?]? = .None
         let changed = false
         if folding:
-            # Only the final instance grows: a priced copy cannot expand again
-            # in each parent.
-            if optimizes() && gates.runs_on(UNROLL, base):
-                expanded = unroll.run(b, bits)?
             # A tag test, comparison or bounds check a dominating one decides
             # goes before the folder settles what that decides.
             if optimizes() && gates.runs_on(KNOWN_VARIANT, base):
@@ -453,8 +449,25 @@ impl Cleaner:
                 writes := fn(c: &Callee) -> bool: ask.declared_write(c)
                 access := fn(c: &Callee) -> Check?: check(&cx, c)
                 known = known_variant.run(b, writes, access, bits)
-            known = known || expanded
             changed = self.fold(b, known, &mut values)
+            # Only the final instance grows: a priced copy cannot expand again
+            # in each parent. Running after the first fold lets constant
+            # iterator decisions (e.g. `RangeIter`'s `inclusive` flag) collapse
+            # before trip-count analysis, and only re-folds bodies that unroll.
+            if optimizes() && gates.runs_on(UNROLL, base):
+                cx := self.cx.clone()
+                intrinsic := fn(def: u32) -> bool: cx.env.intrinsic(def).is_some()
+                expanded = unroll.run_with(b, bits, intrinsic)?
+                if expanded:
+                    values = .None
+                    if gates.runs_on(KNOWN_VARIANT, base):
+                        ask := self.ask
+                        cx := self.cx.clone()
+                        writes := fn(c: &Callee) -> bool: ask.declared_write(c)
+                        access := fn(c: &Callee) -> Check?: check(&cx, c)
+                        known = known_variant.run(b, writes, access, bits) || known
+                    changed = self.fold(b, true, &mut values) || changed
+            known = known || expanded
         else if gates.runs_on(SPECIALIZE, base):
             made := specialize(b, &[], self.cx.env.usize_bits())
             changed = replace(b, made)

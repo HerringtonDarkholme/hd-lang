@@ -273,7 +273,7 @@ impl Held<'_> {
                 format!("the front stage failed on {path}: {why}"),
             )
         };
-        let [columns, ..] = self.run(job, &mut |_| source(text, Wanted::No), bug)?;
+        let [columns, ..] = self.run(job, &mut |_| source(text), bug)?;
         File::of(
             crate::u32_of(text.len()),
             columns.ok_or_else(|| bug(NOTHING))?,
@@ -439,30 +439,12 @@ pub fn file(text: &str) -> Result<File, String> {
     held.file(text, "a text").map_err(|stop| stop.what)
 }
 
-/// Whether other instances want the parse an instance makes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Wanted {
-    No,
-    Yes,
-}
-
-/// The answer to the front stage's `source` request when it is to parse
-/// `text`, which happens once a run. Where the parse is `wanted`, the stage
-/// tells it back (`parsed`).
-pub(crate) fn source(text: &str, wanted: Wanted) -> Vec<u8> {
+/// The answer to the standalone front stage's `source` request (`syntax KEY`).
+fn source(text: &str) -> Vec<u8> {
     hd_base::work::add(Counter::StageParses, 1);
     let mut answer = Vec::with_capacity(text.len() + 1);
     answer.extend_from_slice(text.as_bytes());
-    answer.push(u8::from(wanted == Wanted::Yes));
-    answer
-}
-
-/// The answer to `source` that holds a parse another instance made, which
-/// `write` adds (`hd_base::syntax::columns::File::write`).
-pub(crate) fn parsed(write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
-    let mut answer = Vec::new();
-    write(&mut answer);
-    answer.push(2);
+    answer.push(0);
     answer
 }
 

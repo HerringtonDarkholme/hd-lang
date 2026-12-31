@@ -14,12 +14,11 @@
     local.get $b
     i32x4.lt_u
   )
-  (func $halves_i32 (param $a v128) (param $b v128) (result v128) (local $t0 v128) (local $t1 i32) (local $t2 i64) (local $t3 i64) (local $t4 v128)
+  (func $halves_i32 (param $a v128) (param $b v128) (result v128) (local $t0 v128) (local $t1 i32) (local $t2 i64)
     ;; 54 |     a / b
-    v128.const i32x4 0xffffffff 0xffffffff 0x00000000 0x00000000
-    local.set $t0
+    local.get $a
     local.get $b
-    local.get $t0
+    v128.const i32x4 0xffffffff 0xffffffff 0x00000000 0x00000000
     i32x4.eq
     local.set $t0
     v128.const i32x4 0x00000001 0x00000001 0x00000000 0x00000000
@@ -27,23 +26,20 @@
     local.get $t0
     v128.bitselect
     local.set $b
-    local.get $a
     i32x4.extract_lane 0
-    local.set $t1
     local.get $b
     i32x4.extract_lane 0
+    local.set $t1
+    i64.extend_i32_s
     local.get $t1
     i64.extend_i32_s
-    local.set $t2
-    i64.extend_i32_s
-    local.tee $t3
+    local.tee $t2
     i64.eqz
     if
       call $rt:panic'1
       unreachable
     end
     local.get $t2
-    local.get $t3
     i64.div_s
     local.tee $t2
     i64.const 2147483647
@@ -60,24 +56,21 @@
     local.get $t2
     i32.wrap_i64
     i32x4.replace_lane 0
-    local.set $t4
     local.get $a
     i32x4.extract_lane 1
-    local.set $t1
     local.get $b
     i32x4.extract_lane 1
+    local.set $t1
+    i64.extend_i32_s
     local.get $t1
     i64.extend_i32_s
-    local.set $t2
-    i64.extend_i32_s
-    local.tee $t3
+    local.tee $t2
     i64.eqz
     if
       call $rt:panic'1
       unreachable
     end
     local.get $t2
-    local.get $t3
     i64.div_s
     local.tee $t2
     i64.const 2147483647
@@ -90,7 +83,6 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $t4
     local.get $t2
     i32.wrap_i64
     i32x4.replace_lane 1
@@ -122,51 +114,27 @@
     local.get $count
     i8x16.shl
   )
-  (func $least_lane (param $a v128) (result i32) (local $t0 v128) (local $t1 v128)
+  (func $least_lane (param $a v128) (result i32)
     ;; 78 |     a.reduce_min()
     local.get $a
-    local.set $t0
+    local.get $a
     v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
-    local.set $t1
-    local.get $t0
-    local.get $t1
     i8x16.swizzle
-    local.set $t0
-    local.get $a
-    local.get $t0
     i8x16.min_u
     local.tee $a
-    local.set $t0
+    local.get $a
     v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
-    local.set $t1
-    local.get $t0
-    local.get $t1
     i8x16.swizzle
-    local.set $t0
-    local.get $a
-    local.get $t0
     i8x16.min_u
     local.tee $a
-    local.set $t0
+    local.get $a
     v128.const i32x4 0x05040302 0x09080706 0x0d0c0b0a 0x11100f0e
-    local.set $t1
-    local.get $t0
-    local.get $t1
     i8x16.swizzle
-    local.set $t0
-    local.get $a
-    local.get $t0
     i8x16.min_u
     local.tee $a
-    local.set $t0
-    v128.const i32x4 0x04030201 0x08070605 0x0c0b0a09 0x100f0e0d
-    local.set $t1
-    local.get $t0
-    local.get $t1
-    i8x16.swizzle
-    local.set $t0
     local.get $a
-    local.get $t0
+    v128.const i32x4 0x04030201 0x08070605 0x0c0b0a09 0x100f0e0d
+    i8x16.swizzle
     i8x16.min_u
     i8x16.extract_lane_u 0
   )
@@ -176,20 +144,15 @@
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.narrow_i16x8_s
   )
-  (func $least_u64 (param $a v128) (param $b v128) (result v128) (local $t0 v128) (local $t1 v128)
+  (func $least_u64 (param $a v128) (param $b v128) (result v128) (local $t0 v128)
     ;; 39 |     a.simd_min(b)
-    v128.const i32x4 0x00000000 0x80000000 0x00000000 0x80000000
-    local.set $t0
     local.get $a
-    local.get $t0
+    v128.const i32x4 0x00000000 0x80000000 0x00000000 0x80000000
+    local.tee $t0
     v128.xor
-    local.set $t1
     local.get $b
     local.get $t0
     v128.xor
-    local.set $t0
-    local.get $t1
-    local.get $t0
     i64x2.lt_s
     local.set $t0
     local.get $a
@@ -215,7 +178,7 @@
     local.get $count
     i32x4.shr_u
   )
-  (func $times_u8 (param $a v128) (param $b v128) (result v128) (local $t0 v128) (local $t1 v128)
+  (func $times_u8 (param $a v128) (param $b v128) (result v128) (local $t0 v128)
     ;; 48 |     a * b
     v128.const i32x4 0x00ff00ff 0x00ff00ff 0x00ff00ff 0x00ff00ff
     local.set $t0
@@ -224,24 +187,14 @@
     i16x8.mul
     local.get $t0
     v128.and
-    local.set $t1
     local.get $a
     i32.const 8
     i16x8.shr_u
-    local.set $a
+    local.get $b
     local.get $t0
     v128.not
-    local.set $t0
-    local.get $b
-    local.get $t0
     v128.and
-    local.set $b
-    local.get $a
-    local.get $b
     i16x8.mul
-    local.set $a
-    local.get $t1
-    local.get $a
     v128.or
   )
   (func $narrow_u16 (param $a.0 v128) (param $a.1 v128) (result v128)
@@ -275,13 +228,9 @@
     local.get $a
     local.get $t0
     v128.xor
-    local.set $a
     local.get $b
     local.get $t0
     v128.xor
-    local.set $b
-    local.get $a
-    local.get $b
     i64x2.lt_s
   )
   (func $add_u8 (param $a v128) (param $b v128) (result v128)
@@ -296,7 +245,7 @@
     local.get $b
     i8x16.add_sat_u
   )
-  (func $held_i32 (param $a v128) (param $b v128) (result v128) (local $t0 v128) (local $t1 v128)
+  (func $held_i32 (param $a v128) (param $b v128) (result v128) (local $t0 v128)
     ;; 45 |     a.saturating_add(b)
     local.get $a
     local.get $b
@@ -305,13 +254,9 @@
     local.get $b
     local.get $t0
     v128.xor
-    local.set $b
     local.get $a
     local.get $t0
     v128.xor
-    local.set $t1
-    local.get $b
-    local.get $t1
     v128.and
     i32.const 31
     i32x4.shr_s
@@ -319,11 +264,7 @@
     local.get $a
     i32.const 31
     i32x4.shr_s
-    local.set $a
     v128.const i32x4 0x7fffffff 0x7fffffff 0x7fffffff 0x7fffffff
-    local.set $t1
-    local.get $a
-    local.get $t1
     v128.xor
     local.get $t0
     local.get $b
@@ -342,34 +283,21 @@
     local.get $m
     i16x8.extend_high_i8x16_s
   )
-  (func $pick_u32 (param $a v128) (param $at v128) (result v128) (local $t0 v128)
+  (func $pick_u32 (param $a v128) (param $at v128) (result v128)
     ;; 66 |     a.swizzle_dyn(at)
+    local.get $a
+    local.get $at
     v128.const i32x4 0x00000000 0x01010101 0x02020202 0x03030303
-    local.set $t0
-    local.get $at
-    local.get $t0
     i8x16.swizzle
-    local.set $at
+    local.tee $a
+    local.get $a
     v128.const i32x4 0x03030303 0x03030303 0x03030303 0x03030303
-    local.set $t0
-    local.get $at
-    local.get $t0
     i8x16.gt_u
-    local.set $t0
-    local.get $at
-    local.get $t0
     v128.or
     i32.const 2
     i8x16.shl
-    local.set $at
     v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-    local.set $t0
-    local.get $at
-    local.get $t0
     i8x16.add
-    local.set $at
-    local.get $a
-    local.get $at
     i8x16.swizzle
   )
 )

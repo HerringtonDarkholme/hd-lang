@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $repeat_after_callback (param $xs i32) (param $rounds i32) (param $tick i32) (result i32) (local $total i32) (local $t0 i32) (local $value'1 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $value'2 i32)
+  (func $repeat_after_callback (param $xs i32) (param $rounds i32) (param $tick i32) (result i32) (local $total i32) (local $t0 i32) (local $value'1 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $value'2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 v128)
     ;; 8 |     for round in 0..rounds:
     block
       loop
@@ -26,18 +26,104 @@
         i32.add
         local.set $total
     ;; 10 |         for i in 0..xs.len():
+        i32.const 0
         local.get $xs
         i32.load $heap offset=8
         local.set $t1
-        i32.const 0
-        local.set $t2
+        local.tee $t2
         local.get $xs
         i32.load $heap offset=8
-        local.set $t3
+        local.tee $t3
         local.get $xs
         i32.load $heap
         local.tee $t4
+        local.tee $value'2
         local.set $t5
+        local.set $t6
+        local.tee $t7
+        local.get $t1
+        i32.lt_u
+        local.set $t8
+        local.get $t1
+        local.get $t7
+        local.get $t8
+        select
+        local.get $t7
+        i32.sub
+        local.tee $t8
+        i32.const 16
+        i32.ge_u
+        if
+          i32.const 128
+          local.get $t7
+          i32.sub
+          local.tee $t9
+          i32.const 16
+          i32.ge_u
+          if
+            local.get $t9
+            local.get $t8
+            i32.lt_u
+            local.set $t10
+            local.get $t9
+            local.get $t8
+            local.get $t10
+            select
+            local.set $t8
+            local.get $t7
+            local.get $t6
+            i32.lt_u
+            local.set $t9
+            local.get $t6
+            local.get $t7
+            local.get $t9
+            select
+            local.get $t7
+            i32.sub
+            local.tee $t6
+            i32.const 16
+            i32.ge_u
+            if
+              local.get $t6
+              local.get $t8
+              i32.lt_u
+              local.set $t7
+              local.get $t6
+              local.get $t8
+              local.get $t7
+              select
+              local.set $t6
+              local.get $value'1
+              i32x4.splat
+              local.set $t11
+              block
+                loop
+                  local.get $value'2
+                  local.get $t2
+                  i32.const 4
+                  i32.mul
+                  i32.add
+                  local.get $t11
+                  v128.store $heap
+                  local.get $t2
+                  i32.const 4
+                  i32.add
+                  local.set $t2
+                  local.get $t6
+                  i32.const 4
+                  i32.sub
+                  local.tee $t7
+                  local.set $t6
+                  local.get $t7
+                  i32.const 4
+                  i32.lt_u
+                  br_if 1
+                  br 0
+                end
+              end
+            end
+          end
+        end
         block
           loop
             local.get $t2

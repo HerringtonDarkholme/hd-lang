@@ -1,0 +1,79 @@
+# @dump: wat
+# @build: release
+# Each access keeps its check: the start may be past the end, where the
+# difference wraps (`from_any`, `given`); the list may lose items in the loop
+# (`shrinks`, `cleared`); `at` keeps its place from a longer row (`carried`); a
+# step may pass the end (`leaps`); and more lanes are read than the test finds
+# (`wide`).
+use std.meta.inline
+use std.simd.Simd
+
+@inline(.Never)
+fn from_any(items: &List[u32], from: usize) -> u32:
+    let (at, total) = (from, 0u32)
+    while items.len() - at >= 4:
+        total += Simd::[u32, 4]::load(items, at).lane(0)
+        at += 4
+    total
+
+@inline(.Never)
+fn given(items: &List[u32], at: usize) -> u32:
+    while items.len() - at >= 4:
+        return Simd::[u32, 4]::load(items, at).lane(0)
+    0
+
+@inline(.Never)
+fn shrinks(items: &mut List[u32]) -> u32:
+    size := items.len()
+    let (at, total) = (0usize, 0u32)
+    while size - at >= 4:
+        total += Simd::[u32, 4]::load(items, at).lane(0)
+        _ := items.pop()
+        at += 4
+    total
+
+@inline(.Never)
+fn cleared(times: usize) -> u32:
+    let mut items = [for i in 0..64 => u32(i)]
+    let (at, total) = (0usize, 0u32)
+    for _ in 0..times:
+        while items.len() - at >= 4:
+            total += Simd::[u32, 4]::load(&items, at).lane(0)
+            at += 4
+        items.clear()
+    total
+
+@inline(.Never)
+fn carried(all: &List[List[u32]]) -> u32:
+    let (at, total) = (0usize, 0u32)
+    for row in all:
+        while row.len() - at >= 4:
+            total += Simd::[u32, 4]::load(row, at).lane(0)
+            at += 4
+    total
+
+@inline(.Never)
+fn leaps(items: &List[u32]) -> u32:
+    let (at, total) = (0usize, 0u32)
+    while items.len() - at >= 4:
+        total += Simd::[u32, 4]::load(items, at).lane(0)
+        at += 5
+    total
+
+@inline(.Never)
+fn wide(items: &List[u32]) -> u32:
+    let (at, total) = (0usize, 0u32)
+    while items.len() - at >= 4:
+        total += Simd::[u32, 4]::load(items, at + 1).lane(0)
+        at += 4
+    total
+
+pub fn main() -> void $ Console:
+    items := [for i in 0..22 => u32(i)]
+    println(from_any(&items, 2))
+    println(given(&items, 3))
+    println(shrinks(&mut [for i in 0..64 => u32(i)]))
+    println(cleared(1))
+    println(leaps(&[for i in 0..24 => u32(i)]))
+    println(wide(&[for i in 0..23 => u32(i)]))
+    println(carried(&[items, [1, 2, 3, 4]]))

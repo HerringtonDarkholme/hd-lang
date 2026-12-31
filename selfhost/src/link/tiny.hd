@@ -249,7 +249,7 @@ pub fn run_marked(
                         .Some(f) =>
                             if copies.apply(f, (0, 0), wrapper, false) && usize(id) < changed.len():
                                 changed[id] = true
-                            if !optimized && f.raw.is_none() && !f.cleaned:
+                            if !optimized && !f.cleaned:
                                 tidy(f, &env)
                             if fits(f, optimized):
                                 copies.of[id] = prepared(f, action)
@@ -264,7 +264,7 @@ pub fn run_marked(
                 had := (u32(f.inlined.len()), u32(f.frame_paths.len()))
                 if had != (0, 0):
                     calls.frames[id] = .Some(had)
-            .Some(f) if !seen[id] && f.raw.is_none() =>
+            .Some(f) if !seen[id] =>
                 if copies.apply(f, (0, 0), wrapper, jumped) && id < changed.len():
                     changed[id] = true
             _ => pass
@@ -282,7 +282,7 @@ fn tidy(f: &mut Func, env: &Env) -> void:
 # panic starts: it hardly runs, and its caller is better without it.
 fn fits(f: &Func, optimized: bool) -> bool:
     n := closed(&f.body)
-    if !is_small(f, optimized) || f.raw.is_some():
+    if !is_small(f, optimized):
         return false
     if n > 0 && code(&f.body[n - 1]) == op.UNREACHABLE:
         return false

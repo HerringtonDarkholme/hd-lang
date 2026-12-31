@@ -1,0 +1,3 @@
+use pkg.count.main as count
+
+println("${count()}")

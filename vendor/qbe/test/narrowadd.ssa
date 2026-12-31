@@ -1,0 +1,163 @@
+# Test general narrow add/sub stored and compared in bitopt (fold.c):
+# - u8/u16 inc/dec + storeb/storeh + eq/ne/jnz drops redundant uxtb/uxth
+#   and tests the pre-add value directly.
+# - wrap-around boundaries (255 + 1 == 0, 0 - 1 == 255, reverse sub)
+# - out-of-range constant (K = 256) and non-zero-extended input must NOT miscompile
+
+export function w $u8_inc_ne1(l %p) {
+@start
+	%x =w loadub %p
+	%s =w add %x, 1
+	%m =w and %s, 255
+	storeb %m, %p
+	%c =w cnew %m, 1
+	jnz %c, @skip, @work
+@work
+	ret 42
+@skip
+	ret 7
+}
+
+export function w $u8_inc_extub_ne1(l %p) {
+@start
+	%x =w loadub %p
+	%s =w add %x, 1
+	%m =w extub %s
+	storeb %m, %p
+	%c =w cnew %m, 1
+	jnz %c, @skip, @work
+@work
+	ret 42
+@skip
+	ret 7
+}
+
+export function w $u8_dec_jnz(l %p) {
+@start
+	%x =w loadub %p
+	%s =w sub %x, 1
+	%m =w and %s, 255
+	storeb %m, %p
+	%c =w cnew %m, 0
+	jnz %c, @skip, @work
+@work
+	ret 99
+@skip
+	ret 5
+}
+
+export function w $u8_wrap_inc_eq0(l %p) {
+@start
+	%x =w loadub %p
+	%s =w add %x, 1
+	%m =w and %s, 255
+	storeb %m, %p
+	%c =w ceqw %m, 0
+	ret %c
+}
+
+export function w $u8_wrap_dec_eq255(l %p) {
+@start
+	%x =w loadub %p
+	%s =w sub %x, 1
+	%m =w and %s, 255
+	storeb %m, %p
+	%c =w ceqw %m, 255
+	ret %c
+}
+
+export function w $u8_revsub(l %p) {
+@start
+	%x =w loadub %p
+	%s =w sub 2, %x
+	%m =w and %s, 255
+	storeb %m, %p
+	%c =w ceqw %m, 5
+	ret %c
+}
+
+export function w $u16_inc_ne1(l %p) {
+@start
+	%x =w loaduh %p
+	%s =w add %x, 1
+	%m =w and %s, 65535
+	storeh %m, %p
+	%c =w cnew %m, 1
+	jnz %c, @skip, @work
+@work
+	ret 100
+@skip
+	ret 200
+}
+
+export function w $u8_oob_const(l %p) {
+@start
+	%x =w loadub %p
+	%s =w add %x, 1
+	%m =w and %s, 255
+	storeb %m, %p
+	%c =w ceqw %m, 256
+	ret %c
+}
+
+export function w $non_zext_input(w %x, l %p) {
+@start
+	%s =w add %x, 1
+	%m =w and %s, 255
+	storeb %m, %p
+	%c =w ceqw %m, 1
+	ret %c
+}
+
+export function w $u8_dec_also_ret(l %p) {
+@start
+	%x =w loadub %p
+	%s =w sub %x, 1
+	%m =w and %s, 255
+	storeb %m, %p
+	%c =w cnew %m, 0
+	jnz %c, @nz, @z
+@nz
+	ret %m
+@z
+	ret 777
+}
+
+# >>> driver
+# #include <stdint.h>
+# extern int u8_inc_ne1(uint8_t *), u8_inc_extub_ne1(uint8_t *);
+# extern int u8_dec_jnz(uint8_t *), u8_wrap_inc_eq0(uint8_t *);
+# extern int u8_wrap_dec_eq255(uint8_t *), u8_revsub(uint8_t *);
+# extern int u16_inc_ne1(uint16_t *), u8_oob_const(uint8_t *);
+# extern int non_zext_input(uint32_t, uint8_t *), u8_dec_also_ret(uint8_t *);
+# int main(void) {
+# 	for (unsigned v = 0; v < 256; v++) {
+# 		uint8_t b = (uint8_t)v;
+# 		if (u8_inc_ne1(&b) != (v == 0 ? 42 : 7) || b != (uint8_t)(v + 1)) return 1;
+# 		b = (uint8_t)v;
+# 		if (u8_inc_extub_ne1(&b) != (v == 0 ? 42 : 7) || b != (uint8_t)(v + 1)) return 2;
+# 		b = (uint8_t)v;
+# 		if (u8_dec_jnz(&b) != (v == 1 ? 99 : 5) || b != (uint8_t)(v - 1)) return 3;
+# 		b = (uint8_t)v;
+# 		if (u8_wrap_inc_eq0(&b) != (v == 255) || b != (uint8_t)(v + 1)) return 4;
+# 		b = (uint8_t)v;
+# 		if (u8_wrap_dec_eq255(&b) != (v == 0) || b != (uint8_t)(v - 1)) return 5;
+# 		b = (uint8_t)v;
+# 		if (u8_revsub(&b) != (v == 253) || b != (uint8_t)(2 - v)) return 6;
+# 		b = (uint8_t)v;
+# 		if (u8_oob_const(&b) != 0 || b != (uint8_t)(v + 1)) return 7;
+# 		b = (uint8_t)v;
+# 		int exp_ret = ((uint8_t)(v - 1) == 0) ? 777 : (int)(uint8_t)(v - 1);
+# 		if (u8_dec_also_ret(&b) != exp_ret || b != (uint8_t)(v - 1)) return 8;
+# 	}
+# 	static const uint16_t hs[] = {0, 1, 2, 255, 256, 65534, 65535};
+# 	for (unsigned i = 0; i < sizeof hs / sizeof hs[0]; i++) {
+# 		uint16_t h = hs[i];
+# 		if (u16_inc_ne1(&h) != (hs[i] == 0 ? 100 : 200) || h != (uint16_t)(hs[i] + 1)) return 9;
+# 	}
+# 	uint8_t b = 0;
+# 	if (non_zext_input(0x100u, &b) != 1 || b != 1) return 10;
+# 	if (non_zext_input(0x101u, &b) != 0 || b != 2) return 11;
+# 	return 0;
+# }
+# <<<

@@ -2,10 +2,12 @@
 ## elaborated: a port of `hd_driver::tir::repeat`. As LLVM's `cloneBasicBlock` and
 ## `RemapInstruction`, every copied instruction has a destination before
 ## an operand is mapped. A region is a list of instructions in evaluation
-## order. A copy shares each local's storage but of those it is given another
-## for; a label defined inside the region is private to each copy, and an exit
-## to an outer label keeps its destination. A region holds no point where the
-## body suspends, whose cancel block it would share.
+## order. Local storage is shared by the copies unless `locals` maps a
+## region-private local to a fresh copy; a label defined inside the region is
+## private to each copy, and an exit to an outer label keeps its destination. A
+## region holds no point where the body suspends, whose cancel block it would
+## share.
+use std.ops.FnMut
 use pkg.tir.body.{Body, ELABORATED, is_const, word}
 use pkg.tir.copy.{Remap, SideRows, copy_rows, grow, side_groups}
 use pkg.tir.topo.{Topology, is_await}
@@ -68,6 +70,20 @@ impl Regions:
             n += 1 + s.path.len()
         n
 
+    ## Calls `f` with each local a side row attached to instruction `row`
+    ## names: a borrowed parameter or a panic-fallback local.
+    pub fn side_locals(&self, row: u32, mut f: impl FnMut(u32) -> void) -> void:
+        g := usize(self.group[usize(row)])
+        if g == 0:
+            return
+        side := &self.side[g]
+        for (parameter, _) in &side.borrowed:
+            if parameter != NONE:
+                f(parameter)
+        for (_, l) in &side.fallback:
+            if l != 0:
+                f(l - 1)
+
     ## Appends one copy of `rows` to `out`, which began as a copy of
     ## `source` and still agrees with it on the old numbers, constants,
     ## locals and labels; only the live records may differ. `locals` gives a
@@ -88,7 +104,7 @@ impl Regions:
         if out.len() < source.len():
             return .Err("region output must retain the source instruction prefix")
         start := out.len()
-        let mut map = RegionMap { locals: locals.clone() }
+        let mut map = RegionMap { locals }
         let mut copies: List[(u32, u32)] = List::with_capacity(rows.len())
         for k in 0..rows.len():
             row := rows[k]
@@ -127,16 +143,16 @@ impl Regions:
                 .None => pass
         .Ok(())
 
-struct RegionMap:
-    locals: Map[u32, u32]
+struct RegionMap['a]:
     rows: Map[u32, u32] = {}
     labels: Map[u32, u32] = {}
+    locals: &'a Map[u32, u32]
 
-impl RegionMap:
+impl['a] RegionMap['a]:
     fn row(&self, w: u32) -> u32:
         self.rows.get(&w).copied().unwrap_or(w)
 
-impl Remap for RegionMap:
+impl['a] Remap for RegionMap['a]:
     fn inst(&self, w: u32) -> u32?:
         .Some(self.row(w))
 
@@ -144,7 +160,7 @@ impl Remap for RegionMap:
         .Some(c)
 
     fn local(&self, l: u32) -> u32?:
-        .Some(self.locals.get(&l).copied().unwrap_or(l))
+        if self.locals.is_empty(): .Some(l) else: .Some(self.locals.get(&l).copied().unwrap_or(l))
 
     fn label(&mut self, _out: &mut Body, l: u32) -> u32?:
         .Some(self.labels.get(&l).copied().unwrap_or(l))

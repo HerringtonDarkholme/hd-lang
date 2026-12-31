@@ -237,8 +237,9 @@ fn by_entry(marks: &mut List[(u32, u32)]) -> void:
     marks.sort_by_key(fn(m: &(u32, u32)) -> u32: m._0)
 
 ## Reads the body's invariant loads before their loops and decides its
-## guards. An error is a malformed body, whose splice fails.
-pub fn run(p: &mut Facts) -> Result[bool, string]:
+## guards. Whether that changed the body, and whether a loop has a guard, decided
+## or not. An error is a malformed body, whose splice fails.
+pub fn run(p: &mut Facts) -> Result[(bool, bool), string]:
     n := p.b.len()
     let mut c = Census {
         defs: defs(&p.b),
@@ -324,7 +325,7 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
             found.renumber(&new_of)
     if !peels.is_empty():
         peel.apply(&mut p.b, &peels, p.cx.load_name())?
-    .Ok(changed)
+    .Ok((changed, !guards.is_empty()))
 
 # The first instruction of the outermost loop around `at` that loop `l` is
 # outside of, or `at`: where a value read at `at` may last have been read

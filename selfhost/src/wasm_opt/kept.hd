@@ -256,10 +256,6 @@ impl Places:
         facts.twins()
         edits.drained.put(&mut facts.o)
         # What a fact brings is no name of the code, so no edit is of it.
-        for k in 0..facts.by.of.globals.len():
-            match edits.values.get(&facts.by.of.globals[k]):
-                .Some(constant) => facts.code(&[*constant])
-                .None => facts.o.w.len(0)
         for k in 0..facts.by.of.names.len():
             name := facts.by.of.names[k]
             edits.masks.get(&name).copied().put(&mut facts.o)

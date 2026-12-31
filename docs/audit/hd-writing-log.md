@@ -3077,3 +3077,7 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-29 | the engine `native` alone (#3384) | syntax | `"native" \| "wasmtime" => ..`, two patterns in one arm. | `syntax-error`: match patterns do not use '\|'; write a separate arm for each pattern | Yes | An arm for each. | Opus 5.6 |
 | 2026-12-29 | the engine `native` alone (#3384) | syntax | `[...a, ...b]` for the values of two lists. | `syntax-error`: a spread is written after its value: write 'value...' | Yes | `[a..., b...]`. | Opus 5.6 |
 | 2026-12-29 | the engine `native` alone (#3384) | names | A second `ran :=` in one block. | `duplicate-binding` | Yes | Another name. | Opus 5.6 |
+| 2026-12-30 | the constants of module inits (#3384) | syntax | `(one, two) := (a, b)`. | `missing-let`: ':=' binds one name; a pattern before it needs 'let' | Yes | `let (one, two) = (a, b)`. | Opus 5.6 |
+| 2026-12-30 | the constants of module inits (#3384) | syntax | `body.any(fn(i): match i:` with the arms on the next lines. | `syntax-error`: a same-line suite cannot contain 'match'; put the body on an indented line | Yes | A function of its own. | Opus 5.6 |
+| 2026-12-30 | the constants of module inits (#3384) | syntax | `fn(_): .None`. | `syntax-error`: expected a closure parameter name, found '_' | Yes | `fn(k): .None`. | Opus 5.6 |
+| 2026-12-30 | the constants of module inits (#3384) | syntax | `let INT: u32 = u32(I32)` in a `tests:` block. | `invalid-test-statement`: a `tests:` block holds only test registrations | Yes | `u32(I32)` at each use. | Opus 5.6 |

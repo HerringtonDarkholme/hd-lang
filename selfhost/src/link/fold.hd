@@ -115,7 +115,6 @@ fn key(id: u32, f: &Func, o: &Object, keys: &List[Hash128?]) -> Hash128:
     f.memory64.put(&mut out)
     f.params.put(&mut out)
     f.results.put(&mut out)
-    f.raw.put(&mut out)
     out.w.blob(&o.bytes)
     let anchored = false
     for r in &o.relocs:

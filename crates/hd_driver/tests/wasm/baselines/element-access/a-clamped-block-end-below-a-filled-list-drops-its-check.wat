@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $alignment i32) (local $t2 i32) (local $found i32) (local $t1 i32) (local $value i32)
+  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $alignment i32) (local $t3 i32) (local $found i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t10 v128) (local $t9 v128) (local $t8 v128) (local $t7 v128) (local $t12 v128) (local $t11 v128)
     ;; ...
     block
       loop
@@ -16,63 +16,190 @@
                 local.get $t0
                 local.set $t1
                 local.get $capacity
-                local.get $t2
-                i32.le_u
+                local.tee $t2
+                local.get $t3
+                i32.ge_u
                 if
-                  block
-                    loop
-                      local.get $t1
-                      local.get $capacity
-                      i32.ge_u
-                      br_if 1
-                      local.get $t1
-                      local.tee $value
-                      i32.const 1
-                      i32.add
-                      local.set $t1
-    ;; 23 |                 found += usize(counts[x])
-                      local.get $found
-                      local.get $alignment
-                      local.get $value
-                      i32.add
-                      i32.load8_u $heap
-                      i32.add
-                      local.set $found
-    ;; 22 |             for x in j..e:
-                      br 0
-                    end
-                  end
-                else
-                  block
-                    loop
-                      local.get $t1
-                      local.get $capacity
-                      i32.ge_u
-                      br_if 1
-                      local.get $t1
-                      local.tee $value
-                      i32.const 1
-                      i32.add
-                      local.set $t1
-    ;; 23 |                 found += usize(counts[x])
-                      local.get $value
-                      local.get $t2
-                      i32.ge_u
-                      if
-                        call $rt:panic
-                        unreachable
+                  local.get $t3
+                  local.set $t2
+                end
+                local.get $t1
+                local.get $capacity
+                i32.lt_u
+                local.set $t4
+                local.get $capacity
+                local.get $t1
+                local.get $t4
+                select
+                local.get $t1
+                i32.sub
+                local.tee $t4
+                i32.const 16
+                i32.ge_u
+                if
+                  local.get $t1
+                  local.get $t2
+                  i32.lt_u
+                  local.set $t5
+                  local.get $t2
+                  local.get $t1
+                  local.get $t5
+                  select
+                  local.get $t1
+                  i32.sub
+                  local.tee $t5
+                  i32.const 16
+                  i32.ge_u
+                  if
+                    local.get $t5
+                    local.get $t4
+                    i32.lt_u
+                    local.set $t6
+                    local.get $t5
+                    local.get $t4
+                    local.get $t6
+                    select
+                    local.set $t4
+                    local.get $t1
+                    local.get $t3
+                    i32.lt_u
+                    local.set $t5
+                    local.get $t3
+                    local.get $t1
+                    local.get $t5
+                    select
+                    local.get $t1
+                    i32.sub
+                    local.tee $t5
+                    i32.const 16
+                    i32.ge_u
+                    if
+                      local.get $t5
+                      local.get $t4
+                      i32.lt_u
+                      local.set $t6
+                      local.get $t5
+                      local.get $t4
+                      local.get $t6
+                      select
+                      local.set $t4
+                      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+                      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+                      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+                      v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+                      local.set $t7
+                      local.set $t8
+                      local.set $t9
+                      local.set $t10
+                      block
+                        loop
+                          local.get $t10
+                          local.get $alignment
+                          local.get $t1
+                          i32.add
+                          v128.load $heap
+                          local.tee $t10
+                          i16x8.extend_low_i8x16_u
+                          i32x4.extend_low_i16x8_u
+                          local.get $t10
+                          i16x8.extend_low_i8x16_u
+                          i32x4.extend_high_i16x8_u
+                          local.get $t10
+                          i16x8.extend_high_i8x16_u
+                          i32x4.extend_low_i16x8_u
+                          local.get $t10
+                          i16x8.extend_high_i8x16_u
+                          i32x4.extend_high_i16x8_u
+                          local.set $t10
+                          local.set $t11
+                          local.set $t12
+                          local.get $t1
+                          i32.const 16
+                          i32.add
+                          local.set $t1
+                          i32x4.add
+                          local.get $t9
+                          local.get $t12
+                          i32x4.add
+                          local.get $t8
+                          local.get $t11
+                          i32x4.add
+                          local.get $t7
+                          local.get $t10
+                          i32x4.add
+                          local.set $t7
+                          local.set $t8
+                          local.set $t9
+                          local.set $t10
+                          local.get $t4
+                          i32.const 16
+                          i32.sub
+                          local.tee $t5
+                          local.set $t4
+                          local.get $t5
+                          i32.const 16
+                          i32.lt_u
+                          br_if 1
+                          br 0
+                        end
                       end
+                      local.get $t10
+                      local.get $t8
+                      i32x4.add
+                      local.get $t9
+                      local.get $t7
+                      i32x4.add
+                      i32x4.add
+                      local.tee $t7
+                      local.get $t7
+                      v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
+                      i8x16.swizzle
+                      i32x4.add
+                      local.tee $t7
+                      local.set $t8
                       local.get $found
-                      local.get $alignment
-                      local.get $value
-                      i32.add
-                      i32.load8_u $heap
+                      local.get $t7
+                      local.get $t8
+                      v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
+                      i8x16.swizzle
+                      i32x4.add
+                      i32x4.extract_lane 0
                       i32.add
                       local.set $found
-    ;; 22 |             for x in j..e:
-                      br 0
                     end
                   end
+                end
+                block
+                  loop
+                    local.get $t1
+                    local.get $t2
+                    i32.ge_u
+                    br_if 1
+                    local.get $t1
+                    local.tee $t4
+                    i32.const 1
+                    i32.add
+                    local.set $t1
+    ;; 23 |                 found += usize(counts[x])
+                    local.get $found
+                    local.get $alignment
+                    local.get $t4
+                    i32.add
+                    i32.load8_u $heap
+                    i32.add
+                    local.set $found
+    ;; 22 |             for x in j..e:
+                    br 0
+                  end
+                end
+                local.get $t1
+                local.get $capacity
+                i32.lt_u
+                if
+    ;; 23 |                 found += usize(counts[x])
+                  call $rt:panic
+                  unreachable
+    ;; 22 |             for x in j..e:
                 end
                 ;; ...
               end

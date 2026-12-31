@@ -1,0 +1,294 @@
+## What a body leaves as it is between two of its instructions: a scalar in one
+## of its locals, or in what a reference of it refers to. `pkg.opt.prove.narrow`
+## and the proofs of `pkg.opt.prove.rooms` ask it of the length of a list.
+##
+## Cost: one census of the stores, and one of what writes reach for a body whose
+## answer needs it. A question takes two binary searches, a step for each word
+## of its place, and one for each move out of its local in between.
+use pkg.opt.prove.facts.{Facts, read_local}
+use pkg.opt.prove.memory.writes_memory
+use pkg.opt.prove.places.{Defs, defs}
+use pkg.opt.prove.writes.{
+    Written,
+    between,
+    class_of,
+    fields_from,
+    raw_pointer,
+    rooms_apart,
+    written,
+}
+use pkg.tir.body.{
+    Body,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    is_const,
+    word,
+}
+use pkg.tir.copy.local_words
+use pkg.tir.tag.{NEW_STRUCT, READ, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## Where a body changes what its locals and references hold.
+pub struct Kept:
+    ## The stores that name each field of each local, in their order, and those
+    ## that may reach more than one of its fields.
+    pub of: Map[(u32, u32), List[u32]] = {}
+    # What the writes reach, for a body that asks.
+    ways: Ways? = .None
+    # What the reads that a question went through are copies of.
+    origins: Map[u32, (u32, bool)] = {}
+    # Per local, its first and last mention.
+    mentions: List[(u32, u32)] = []
+
+struct Ways:
+    defs: Defs
+    written: Written
+    # How many instructions before each one may store into a local through a
+    # reference to it.
+    far: List[u32]
+
+## The field of local `l` that place word `w` names, or all of it (`NONE`).
+pub fn key_of(b: &Body, w: u32) -> (u32, u32)?:
+    v := view(b, w)
+    l := v.local()?
+    if v.from == v.to:
+        return .Some((l, NONE))
+    if v.to - v.from == 1 && b.extra[v.from] & PROJ_KIND == PROJ_FIELD:
+        return .Some((l, b.extra[v.from]))
+    .None
+
+pub fn kept(b: &Body) -> Kept:
+    let mut out = Kept {}
+    for i in 0..b.len():
+        if b.tags[i] != STORE:
+            continue
+        v := view(b, b.a[i])
+        let .Some(k) = v.local() else:
+            continue
+        step := if v.from < v.to: b.extra[v.from] else: NONE
+        key := if step & PROJ_KIND == PROJ_FIELD: step else: NONE
+        out.of.get_or_insert((k, key), []).push(word(i))
+    out
+
+# The last of the sorted instructions `rows` before `at`.
+fn before(rows: (&List[u32])?, at: u32) -> u32?:
+    rows?.get(rows?.partition_point(fn(x): *x < at).checked_sub(1)?)
+
+# What a raw write changes in the room of a buffer is no part of a local
+# (`pkg.opt.prove.writes`).
+fn census(p: &Facts) -> Ways:
+    b := &p.b
+    n := b.len()
+    p.scan(n)
+    let mut d = defs(b)
+    let mut w = written()
+    let mut far: List[u32] = List::with_capacity(n + 1)
+    let count: u32 = 0
+    far.push(0)
+    for i in 0..n:
+        x := word(i)
+        writes := writes_memory(p, x)
+        w.add(p, &mut d, x, writes)
+        if writes && (w.reaches(x) || (b.tags[i] == STORE && raw_pointer(p, x) == NONE)):
+            v := view(b, b.a[i])
+            named := b.tags[i] == STORE && v.local().is_some() && !v.has_deref(b)
+            if !named:
+                count += 1
+        far.push(count)
+    Ways { defs: d, written: w, far }
+
+impl Kept:
+    fn ways(&mut self, p: &Facts) -> &mut Ways:
+        self.ways.get_or_insert_with(fn(): census(p))
+
+    ## Whether place `w` of a scalar is a field of a local, or all of it, that
+    ## no instruction from `lo` to `hi` changes.
+    pub fn keeps(&mut self, p: &Facts, w: u32, lo: u32, hi: u32) -> bool:
+        b := &p.b
+        v := view(b, w)
+        match v.local():
+            .Some(k) if fields_from(b, v.from, v.to) =>
+                self.local_keeps(p, k, &b.extra.slice(v.from, v.to), lo, hi)
+            _ => false
+
+    # [`keeps`] for the field that `steps` lead to from local `k`.
+    fn local_keeps(&mut self, p: &Facts, k: u32, steps: &List[u32], lo: u32, hi: u32) -> bool:
+        b := &p.b
+        l := usize(k)
+        # A local that lives in this body's memory changes as one that is
+        # referred to; another body's changes at any time.
+        stored := p.cell(lo, l)
+        if b.local_flags[l] & (L_CAPTURED | L_CAPTURED_ASSIGNED) != 0 && !stored:
+            return false
+        step := steps.get(0).unwrap_or(NONE)
+        if between(self.of.get(&(k, NONE)), lo, hi) + between(self.of.get(&(k, step)), lo, hi) != 0:
+            return false
+        if p.sets.empty_count(l) != 0 && p.sets.emptied(b, l, lo, hi, steps):
+            return false
+        if !p.sets.referenced[l] && !stored:
+            return true
+        ways := self.ways(p)
+        ways.far[usize(lo)] == ways.far[usize(hi) + 1]
+
+    ## The last store before `at` of all of local `l` or, for a field `step`, of
+    ## that; and whether it stores all of the local where a field is asked.
+    pub fn last(&self, l: u32, step: u32, at: u32) -> (u32, bool)?:
+        whole := before(self.of.get(&(l, NONE)), at)
+        if step == NONE:
+            return .Some((whole?, false))
+        part := before(self.of.get(&(l, step)), at)
+        if part.is_some() && part.unwrap_or(0) > whole.unwrap_or(0):
+            return .Some((part?, false))
+        .Some((whole?, true))
+
+    ## The first and the last instruction that name local `l`; one that lives in
+    ## memory, or that the body drops at its end, is named from end to end.
+    pub fn named(&mut self, p: &Facts, l: u32) -> (u32, u32):
+        if self.mentions.is_empty():
+            b := &p.b
+            p.scan(b.len())
+            let mut out = List::[(u32, u32)]::filled(b.local_ty.len(), (NONE, 0))
+            for i in 0..b.len():
+                x := word(i)
+                local_words(b, i, fn(k: u32):
+                    let (first, last) = out[usize(k)]
+                    out[usize(k)] = (if x < first: x else: first, if x > last: x else: last)
+                )
+            for (_, k, _) in &b.storage:
+                out[usize(k)] = (0, NONE)
+            for (_, k) in &b.exit_drops:
+                out[usize(k)] = (0, NONE)
+            self.mentions = out
+        self.mentions[usize(l)]
+
+    ## What place `key` holds at instruction `at`, or `NONE`: the last store in
+    ## front of it, or the field of what that made. Where a loop starts at `at`,
+    ## `end` is its own instruction.
+    pub fn front(&self, p: &Facts, key: (u32, u32), at: u32, end: u32) -> u32:
+        b := &p.b
+        let (l, step) = key
+        let .Some((set, whole)) = self.last(l, step, at) else:
+            return NONE
+        # A store behind it may be the last one of a loop around it.
+        if (
+            !p.dominates(set, end)
+            || self.stored_after(l, step, end)
+            || p.sets.referenced[usize(l)]
+            || p.cell(at, usize(l))
+            || b.local_flags[usize(l)] & (L_CAPTURED | L_CAPTURED_ASSIGNED) != 0
+        ):
+            return NONE
+        value := b.b[usize(set)]
+        if !whole:
+            return value
+        made := p.source(value)
+        if is_const(made) || b.tags[usize(made)] != NEW_STRUCT:
+            return NONE
+        b.record_get(b.b[usize(made)], usize(step & ~PROJ_KIND)).unwrap_or(NONE)
+
+    ## The value that `v` is a copy of: an instruction, or the parameter that it
+    ## reads (`true`).
+    pub fn origin(&mut self, p: &Facts, v: u32) -> (u32, bool):
+        b := &p.b
+        let from = p.source(v)
+        # The reads on the way, which have the same origin.
+        let mut way: List[u32] = []
+        let known: (u32, bool)? = .None
+        while known.is_none() && !is_const(from) && b.tags[usize(from)] == READ:
+            known = self.origins.get(&from).copied()
+            if known.is_some():
+                break
+            way.push(from)
+            let .Some((l, step)) = key_of(b, b.a[usize(from)]) else:
+                break
+            held := self.front(p, (l, step), from, from)
+            if held == NONE:
+                if step == NONE && p.fixed(from, usize(l)):
+                    known = .Some((l, true))
+                break
+            from = p.source(held)
+        out := known.unwrap_or((from, false))
+        for r in way:
+            self.origins[r] = out
+        out
+
+    # Whether an instruction after `at` stores all of local `l`, or its field
+    # `step`.
+    fn stored_after(&self, l: u32, step: u32, at: u32) -> bool:
+        for s in [NONE, step]:
+            match self.of.get(&(l, s)):
+                .Some(rows) =>
+                    if rows[rows.len() - 1] > at:
+                        return true
+                .None => pass
+        false
+
+    ## The key of what holds the buffer whose room pointer `from` is offset from,
+    ## when that is the same buffer up to instruction `at`.
+    pub fn room(&mut self, p: &Facts, from: u32, at: u32) -> u32?:
+        b := &p.b
+        let v = p.source(from)
+        while !is_const(v) && p.intrinsic(v) == "ptr_offset":
+            p.scan(1)
+            v = p.source(b.call_args(usize(v)).get(0)?)
+        if (
+            is_const(v)
+            || v >= at
+            || b.tags[usize(v)] != READ
+            || !p.cx.room_pointer(b, b.a[usize(v)])
+        ):
+            return .None
+        place := view(b, b.a[usize(v)])
+        if place.to == place.from:
+            return .None
+        member := b.extra[place.to - 1] & PROJ_INDEX
+        key := self.holder(p, v, member)?
+        if self.holds(p, key, member, v, at): .Some(key) else: .None
+
+    ## Whether the rooms of the buffers that `x` and `y` name share no byte
+    ## ([`rooms_apart`]).
+    pub fn apart(&mut self, p: &Facts, x: u32, y: u32, at: u32) -> bool:
+        rooms_apart(p, &self.ways(p).defs, x, y, at)
+
+    ## What reference value `v` refers to, by its key, when no memory is read on
+    ## the way to it.
+    pub fn referent(&mut self, p: &Facts, v: u32) -> u32?:
+        def := self.ways(p).defs.referent(p, v)?
+        if def.mem_at == NONE: .Some(def.key) else: .None
+
+    ## The key of what holds field `member` that read `r` reads.
+    pub fn holder(&mut self, p: &Facts, r: u32, member: u32) -> u32?:
+        b := &p.b
+        if is_const(r) || b.tags[usize(r)] != READ || read_local(b, r).is_some():
+            return .None
+        d := &mut self.ways(p).defs
+        def := d.place(p, &view(b, b.a[usize(r)]), r)?
+        let (from, step) = d.last_step(def.key)
+        if def.mem_at == NONE && step == PROJ_FIELD | member: .Some(from) else: .None
+
+    ## Whether field `member` of what `key` names is the same scalar of the same
+    ## holder at each instruction from `lo` to `hi`.
+    pub fn holds(&mut self, p: &Facts, key: u32, member: u32, lo: u32, hi: u32) -> bool:
+        ways := self.ways(p)
+        root := ways.defs.root_of(key)
+        depth := ways.defs.deref_count(key)
+        if depth == 0:
+            let mut steps = ways.defs.proj(key)
+            steps.push(PROJ_FIELD | member)
+            return self.local_keeps(p, root, &steps, lo, hi)
+        if depth != 1:
+            return false
+        place := ways.defs.child(key, PROJ_FIELD | member)
+        let .Some(class) = class_of(p, &ways.defs, place) else:
+            return false
+        if p.fixed(hi, usize(root)):
+            return !ways.written.kills(p, root, class, lo, hi)
+        # What a local refers to may be any place that a write reaches.
+        l := usize(root)
+        match p.sets.stores.only(l):
+            .Some((set, _)) => set < lo && p.plain_index_local(hi, l) && !ways.written.any(lo, hi)
+            .None => false

@@ -296,10 +296,10 @@ let TRAP: u8 = 0
 # packed function is in its code.
 fn traps_after(f: &Func, body: &List[Ins], k: usize) -> bool:
     match (&f.packed, &f.origins):
-        (.Some(packed), .Some(places)) =>
+        (.Some(.Wasm(code, _, _)), .Some(places)) =>
             at := usize(places[k].unwrap_or(0))
             alone := k + 1 == body.len() || places[k + 1] != places[k]
-            alone && at < packed.bytes.len() && packed.bytes[at] == TRAP
+            alone && at < code.len() && code[at] == TRAP
         _ => code_at(body, k + 1) == op.UNREACHABLE
 
 # The frames that the copies in one function made.

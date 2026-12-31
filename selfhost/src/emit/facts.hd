@@ -332,7 +332,7 @@ pub fn whole_local(b: &Body, i: usize) -> u32:
 pub fn parts(b: &Body, i: usize) -> (u32, u32):
     t := b.tags[i]
     if t != tag.READ && t != tag.REF && t != tag.DROP && t != tag.LOAN_END:
-        if t == tag.SWITCH_TAG:
+        if t == tag.SWITCH_TAG || t == tag.CELL_OF:
             return (b.a[i], b.a[i])
         if t == tag.INTRINSIC && b.a[i] == tag.I_TAG_MAP:
             return (NONE, b.extra[usize(b.b[i]) + 1])

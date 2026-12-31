@@ -52,6 +52,7 @@ use pkg.tir.body.{
     Place,
     Proj,
     READ_BY_TAG,
+    READ_COPY,
     READ_IN_PLACE,
     READ_MOVE,
     RETURN_CANCELLED,
@@ -923,7 +924,10 @@ impl['a] Lower['a]:
                 .EndBlock(blk, dest) => self.end_block(blk, dest)?
                 .Decided =>
                     _ := self.deciding.pop()
-                    self.open = false
+                    # A way through that chooses no arm is of a value that never is.
+                    if self.open:
+                        self.stop()
+                        self.note(self.f.op.len() - 1, NEVER)
                 .Test(blk, yes, no) =>
                     if self.open:
                         on := self.one(blk)?
@@ -1118,6 +1122,12 @@ impl['a] Lower['a]:
             return self.new_variant(i, 1, &[a])
         if t == tag.SWITCH_TAG || t == tag.SWITCH_INT:
             return self.switch(i, a, &self.b.record(w), t == tag.SWITCH_TAG)
+        if t == tag.CELL_OF:
+            flat := self.flat(self.b.value_ty(a).unwrap_or(NONE))?
+            let .Cell(d) = &flat.disc else:
+                return .Err("the cell of an enum with none")
+            self.vals[i] = [self.cell_of(a, &d)?]
+            return .Ok(())
         if t == tag.VECTOR:
             self.vals[i] = vector.operate(self, i, a, &self.b.record(w))?
             return .Ok(())
@@ -1405,13 +1415,21 @@ impl['a] Lower['a]:
         variant.values(&mut self.f, &*flat, usize(v), given).ok_or("a vector over other values")
 
     # Switch `i` on `a`, whose cases are values and blocks in turn, then the
-    # block of any other value or none.
+    # block of any other value or none. Several values may name one block, which
+    # is lowered once.
     #
     # Cost: O(n log n) for n cases, O(log n) when it runs.
     fn switch(&mut self, i: u32, a: u32, cases: &List[u32], tags: bool) -> Result[void, string]:
         n := cases.len() / 2
         after := self.label()
         let mut to: List[(u64, u32)] = []
+        # Each block that a case names, and its label.
+        let mut arms: List[(u32, u32)] = []
+        let mut label_of: Map[u32, u32] = {}
+        let other: u32? = if cases.len() % 2 == 1 && cases[2 * n] != NONE:
+            .Some(self.arm(cases[2 * n], &mut arms, &mut label_of))
+        else:
+            .None
         long := !tags && self.num(self.b.value_ty(a).unwrap_or(NONE))?.bits == 64
         for k in 0..n:
             at := if tags:
@@ -1420,26 +1438,20 @@ impl['a] Lower['a]:
                 self.b.int_case(cases[2 * k])
             else:
                 self.b.int_case(cases[2 * k]) & 0xFFFF_FFFF
-            to.push((at, self.label()))
-        let other: u32? = if cases.len() % 2 == 1 && cases[2 * n] != NONE:
-            .Some(self.label())
-        else:
-            .None
+            to.push((at, self.arm(cases[2 * k + 1], &mut arms, &mut label_of)))
         self.work.push(.Place(after))
-        match other:
-            .Some(label) =>
-                self.work.push(.Jump(after))
-                self.work.push(.Block(cases[2 * n], i))
-                self.work.push(.Place(label))
-            .None => pass
-        for k in 0..n:
+        for (block, label) in &arms:
             self.work.push(.Jump(after))
-            self.work.push(.Block(cases[2 * k + 1], i))
-            self.work.push(.Place(to[k]._1))
+            self.work.push(.Block(block, i))
+            self.work.push(.Place(label))
         to.sort_by_key(fn(c): c._0)
         if !tags:
             v := self.one(a)?
-            self.pick(v, &to, 0, n, other, 0, .None)
+            # With no other value, a block runs from its first value to the next
+            # block's.
+            if other.is_none():
+                to.dedup_by_key(fn(c): c._1)
+            self.pick(v, &to, 0, to.len(), other, 0, .None)
             return .Ok(())
         flat := self.flat(self.b.value_ty(a).unwrap_or(NONE))?
         match &flat.disc:
@@ -1463,6 +1475,16 @@ impl['a] Lower['a]:
                     self.at_most(v, count)
                 self.pick(v, &to, 0, n, other, 0, .Some(count))
         .Ok(())
+
+    # The label of the case that runs `block`, a new one for its first.
+    fn arm(&mut self, block: u32, arms: &mut List[(u32, u32)], of: &mut Map[u32, u32]) -> u32:
+        match of.get(&block).copied():
+            .Some(label) => return label
+            .None => pass
+        label := self.label()
+        of[block] = label
+        arms.push((block, label))
+        label
 
     # Says that `v` is less than `count`: another number goes to a block that no
     # way leads to, as `llvm.assume` has it, so that a backend may give the
@@ -1508,8 +1530,10 @@ impl['a] Lower['a]:
                 _ => self.jump(to[from]._1)
             return
         half := (from + end) / 2
-        at := self.f.number(ty, to[half]._0)
-        below := self.two(.LessU, .I32, v, at)
+        # Only 0 is less than 1, and a comparison with it needs no number.
+        zero := to[half]._0 == 1
+        at := self.f.number(ty, if zero: 0 else: to[half]._0)
+        below := self.two(if zero: .Equal else: .LessU, .I32, v, at)
         let (yes, no) = (self.label(), self.label())
         self.branch(below, yes, no)
         self.place(yes)
@@ -2064,8 +2088,9 @@ impl['a] Lower['a]:
 
 tests:
     use pkg.emit.facts.facts
-    use pkg.emit.layout.{new_cx, new_env}
-    use pkg.tir.body.Callee
+    use pkg.emit.layout.{ENUM, new_cx, new_env}
+    use pkg.memory.shared_cell
+    use pkg.tir.body.{Callee, L_PARAM}
     use pkg.tir.builder.{TirBuilder, builder}
     use pkg.types.pool.new_pool
 
@@ -2220,12 +2245,24 @@ tests:
     # The function that `make` writes the root block of, with the value it
     # gives, and the strings it asks for.
     fn lowered(result: u32, make: fn(&mut TirBuilder) -> u32) -> (Func, List[string]):
+        lowered_in(new_cx(new_pool(), new_env(), false), result, make)
+
+    fn lowered_in(
+        layouts: Cx,
+        result: u32,
+        make: fn(&mut TirBuilder) -> u32,
+    ) -> (Func, List[string]):
         let mut b = builder(1, 0)
         block := b.open_block()
         v := make(&mut b)
         root := b.close_block(block, v, result, 0)
-        body := box(b.close(root, &[]))
-        let mut program = Texts { asked: [], layouts: new_cx(new_pool(), new_env(), false) }
+        let mut made = b.close(root, &[])
+        let mut layouts = layouts
+        # As the link leaves it.
+        read := facts(&made)
+        _ := shared_cell.run(&mut layouts, &mut made, &read).unwrap()
+        body := box(made)
+        let mut program = Texts { asked: [], layouts }
         rows := box(facts(&*body))
         shape := Shape { params: rows.params.clone(), result }
         f := lower(body, rows, &mut program, false, &shape).unwrap()
@@ -2301,8 +2338,120 @@ tests:
         )
         count := fn(op: Op) -> usize:
             f.op.iter().filter(fn(o): *o == op).count()
-        # Less than 1, less than 2, and 2 or more than that.
-        assert_equal((count(.LessU), count(.Equal)), (2, 1))
+        # Equal to 0, less than 2, and 2 or more than that.
+        assert_equal((count(.LessU), count(.Equal)), (1, 2))
+
+    # A switch on the cell of an enum of four variants. Each value
+    # gives its row of `gives`, from one block for each number.
+    fn on_cell(gives: List[u32]) -> Func:
+        let mut layouts = new_cx(new_pool(), new_env(), false)
+        four := layouts.pool.intern_ty(&.Adt(.Declared(5), pool.EMPTY_LIST))
+        layouts.env.add(four, four, ENUM, [[], [], [], []], [])
+        let (f, _) = lowered_in(layouts, u32(pool.I32), fn(b):
+            t := u32(pool.U32)
+            p := b.local(four, NONE, L_PARAM, 0)
+            of := b.emit(tag.CELL_OF, b.get(p, READ_COPY, four, 0), 0, t, 0)
+            let mut blocks: Map[u32, u32] = {}
+            let mut cases: List[u32] = []
+            for (value, n) in gives.iter().enumerate():
+                if !blocks.contains_key(n):
+                    open := b.open_block()
+                    v := b.const_value(u32(pool.I32), u64(*n))
+                    blocks[*n] = b.close_block(open, v, u32(pool.I32), 0)
+                cases.push(b.const_value(t, u64(value)))
+                cases.push(blocks[n])
+            b.emit(tag.SWITCH_INT, of, b.record(&cases), u32(pool.I32), 0)
+        )
+        f
+
+    # Which variant of the plain enum, `depth` options deep, a parameter holds,
+    # asked by a switch on each enum. Each gives its row of `gives`, and an
+    # option without a value `none`.
+    fn nested(depth: usize, gives: List[u32], none: u32) -> Func:
+        let mut layouts = new_cx(new_pool(), new_env(), false)
+        let mut enums: List[u32] = []
+        for k in 0..depth + 1:
+            e := layouts.pool.intern_ty(&.Adt(.Declared(5 + u32(k)), pool.EMPTY_LIST))
+            let rows: List[List[u32]] = if k == 0: [[], [], []] else: [[], [enums[k - 1]]]
+            layouts.env.add(e, e, ENUM, rows, [])
+            enums.push(e)
+        let (f, _) = lowered_in(layouts, u32(pool.I32), fn(b):
+            t := u32(pool.I32)
+            give := fn(b: &mut TirBuilder, n: u32) -> u32:
+                open := b.open_block()
+                v := b.const_value(t, u64(n))
+                b.close_block(open, v, t, 0)
+            l := b.local(enums[depth], NONE, L_PARAM, 0)
+            let v = b.get(l, READ_COPY, enums[depth], 0)
+            # The open block of each option's value, and the block of none.
+            let mut open: List[(u32, u32, usize)] = []
+            for k in 0..depth:
+                gone := give(b, none)
+                open.push((v, gone, b.open_block()))
+                v = b.payload(v, 1, 0, READ_COPY, enums[depth - 1 - k], 0)
+            let mut cases: List[u32] = []
+            for (k, n) in gives.iter().enumerate():
+                cases.push(u32(k))
+                cases.push(give(b, *n))
+            let on = b.emit(tag.SWITCH_TAG, v, b.record(&cases), t, 0)
+            while true:
+                let .Some((of, gone, at)) = open.pop() else:
+                    break
+                some := b.close_block(at, on, t, 0)
+                on = b.emit(tag.SWITCH_TAG, of, b.record(&[0, gone, 1, some]), t, 0)
+            on
+        )
+        f
+
+    # A match on parameter `n`, whose decision goes to its arm for 7 and to
+    # nothing for another number, which the program never gives.
+    fn undecided() -> Func:
+        let (f, _) = lowered(u32(pool.VOID), fn(b):
+            t := u32(pool.I32)
+            of := b.get(b.local(t, NONE, L_PARAM, 0), READ_COPY, t, 0)
+            decision := b.open_block()
+            chosen := b.open_block()
+            _ := b.emit(tag.TO_ARM, 0, NONE, u32(pool.NEVER), 0)
+            yes := b.close_block(chosen, NONE, u32(pool.NEVER), 0)
+            rest := b.open_block()
+            no := b.close_block(rest, NONE, u32(pool.VOID), 0)
+            cases := b.record(&[b.const_value(t, 7), yes, no])
+            _ := b.emit(tag.SWITCH_INT, of, cases, u32(pool.VOID), 0)
+            first := b.close_block(decision, NONE, u32(pool.VOID), 0)
+            arm := b.open_block()
+            ran := b.close_block(arm, NONE, u32(pool.VOID), 0)
+            b.emit(tag.MATCH, 0, b.record(&[first, ran]), u32(pool.VOID), 0)
+        )
+        f
+
+    it("a decision that chooses no arm ends the program"):
+        assert_equal(undecided().op.iter().filter(fn(o): *o == .Stop).count(), 1)
+
+    it("a match on enums in each other is one branch where one tells the arms apart"):
+        branches := fn(f: Func) -> usize:
+            f.op.iter().filter(fn(o): *o == .Branch).count()
+        for depth in [1usize, 2]:
+            assert_equal(branches(nested(depth, [1, 0, 0], 0)), 1)
+            # One for each arm but the last: options without a value share one.
+            assert_equal(branches(nested(depth, [1, 2, 3], 4)), 3)
+
+    it("a block that several values name is lowered once, with a test where it starts"):
+        for (gives, asked) in [
+            ([10u32, 11, 12, 13], 3usize),
+            ([10, 10, 11, 11], 1),
+            ([10, 11, 11, 10], 2),
+            ([10, 10, 10, 10], 0),
+        ]:
+            f := on_cell(gives.clone())
+            count := fn(op: Op) -> usize:
+                f.op.iter().filter(fn(o): *o == op).count()
+            assert_equal(count(.LessU) + count(.Equal), asked)
+            for n in &gives:
+                let made: usize = 0
+                for i in 0..f.op.len():
+                    if f.op[i] == .Const && f.imm[i] == u64(*n):
+                        made += 1
+                assert_equal(made, 1)
 
     it("nothing runs after a call that reaches nothing"):
         let (f, _) = lowered(u32(pool.I32), fn(b):
