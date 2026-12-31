@@ -133,3 +133,9 @@ function w $kinds(l %p, w %n) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# pick 1 ^jmp \*%rcx
+# <<<
+# >>> code arm64
+# pick 1 ^br
+# <<<

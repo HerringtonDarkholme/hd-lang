@@ -1,3 +1,4 @@
+# skip arm64-text (hd writes objects there, and only those have it)
 # scalar constants that GVN finds for the operations that vectors do
 
 export

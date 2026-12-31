@@ -1,0 +1,576 @@
+## Tests QBE on random functions, against the same functions in C. From
+## vendor/qbe, after `make`:
+##
+##     hd --release tools/progtest.hd [-- [--target arm64] [--seed N] [--only K] [--keep DIR]]
+##
+## The other tests have a function for each rewrite. Here loops, branches,
+## tables, calls and accesses to memory meet in ways that nobody wrote down, as
+## in Csmith and Cranelift's `fuzzgen`. Equal seeds give equal functions, so CI
+## runs the same ones each time. Half of them have random weights of blocks.
+## QBE writes objects, as for hd. As text it would write a shift by more than
+## the bits of its operand as it is, which no assembler takes.
+use std.cli.{Args, Cli}
+use std.console.{Console, eprintln}
+use std.fs.{FsRead, FsWrite, copy, temp_dir, write_text}
+use std.path.Path
+use std.process.{Command, ExitCode, Process}
+use std.random.Rng
+use std.task.join
+use std.text.StringBuilder
+
+## Test QBE on random functions against C
+@derive(Cli)
+struct Options:
+    ## the QBE program to test
+    qbe: Path = Path("./qbe")
+    ## qbe's -t name; arm64 runs in qemu
+    target: string?
+    ## another set of functions
+    seed: u64 = 1
+    ## how many functions
+    count: usize = 400
+    ## only the function of this number
+    only: usize?
+    ## a directory to copy the generated files to
+    keep: Path?
+
+# The functions are in so many files, each a process of its own. The second
+# half gets random weights.
+PARTS := 4
+
+## The variables of each class: $w0 to $w4 and $l0 to $l4 are 32 and 64 bits
+## wide, and $d0 and $d1 are floats.
+let VARIABLES: usize = 5
+
+## The elements of 8 bytes that a function can reach, in the caller's memory and
+## in its own.
+let SLOTS: usize = 16
+
+INTERESTING := [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "7",
+    "8",
+    "10",
+    "24",
+    "31",
+    "32",
+    "63",
+    "100",
+    "127",
+    "128",
+    "255",
+    "256",
+    "4095",
+    "4096",
+    "65535",
+    "65536",
+    "1000003",
+    "2147483647",
+    "2147483648",
+    "4294967295",
+]
+
+LONG := ["4294967296", "81985529216486895", "9223372036854775807", "-1", "-2", "-8", "-4096"]
+
+## One function, in QBE's language and in C at once.
+struct Writer:
+    random: *mut Rng
+    il: *mut StringBuilder
+    c: *mut StringBuilder
+    ## Statements that are still to write.
+    fuel: usize
+    ## The next number of a label or a temporary.
+    next: usize = 0
+    ## The labels that `break` and `continue` go to, outermost first, and the
+    ## counters of those loops.
+    loops: List[(usize, usize)] = []
+
+impl Writer:
+    fn fresh(&mut self) -> usize:
+        self.next += 1
+        self.next
+
+    fn both(&mut self, il: string, c: string) -> void:
+        self.il.push("\t$il\n")
+        self.c.push("$c\n")
+
+    fn chance(&mut self, of: usize) -> bool:
+        self.random.int(0..of) == 0
+
+    fn variable(&mut self, class: string) -> string:
+        "$class${self.random.int(0..VARIABLES)}"
+
+    ## An operand of class `w` or `l`, in both languages.
+    fn operand(&mut self, class: string) -> (string, string):
+        if self.chance(4):
+            let value = self.random.choose(INTERESTING.clone()).unwrap_or("1")
+            if class == "l" && self.chance(3):
+                value = self.random.choose(LONG.clone()).unwrap_or("1")
+            return (value, "(${unsigned(class)})(${value}LL)")
+        if !self.loops.is_empty() && self.chance(4):
+            let (_, counter) = self.loops[self.random.int(0..self.loops.len())]
+            if class == "w":
+                return ("%k$counter", "k$counter")
+        # A long goes where a word is wanted.
+        name := self.variable(if class == "w" && self.chance(6): "l" else: class)
+        ("%$name", "(${unsigned(class)})$name")
+
+    ## Sets a variable to a simple expression.
+    fn assign(&mut self) -> void:
+        class := if self.random.bool(): "w" else: "l"
+        signed := if class == "w": "int32_t" else: "int64_t"
+        let bits: usize = if class == "w": 32 else: 64
+        to := self.variable(class)
+        let (a, x) = self.operand(class)
+        match self.random.int(0..14):
+            0..=4 =>
+                let (op, sign) = self.random.choose(
+                    [
+                        ("add", "+"),
+                        ("add", "+"),
+                        ("sub", "-"),
+                        ("mul", "*"),
+                        ("and", "&"),
+                        ("or", "|"),
+                        ("xor", "^"),
+                    ],
+                )
+                    .unwrap_or(("add", "+"))
+                let (b, y) = self.operand(class)
+                self.both("%$to =$class $op $a, $b", "$to = $x $sign $y;")
+            5..=6 =>
+                # The count is taken modulo the width.
+                let (b, y) = self.operand("w")
+                let (op, value) = self.random.choose(
+                    [
+                        ("shl", "$x << ($y % $bits)"),
+                        ("shr", "$x >> ($y % $bits)"),
+                        ("sar", "($signed)$x >> ($y % $bits)"),
+                    ],
+                )
+                    .unwrap_or(("shl", x))
+                self.both("%$to =$class $op $a, $b", "$to = $value;")
+            7 =>
+                # Neither 0 nor -1 divides, which would trap.
+                let (op, kind) = self.random.choose(
+                    [
+                        ("div", signed),
+                        ("rem", signed),
+                        ("udiv", unsigned(class)),
+                        ("urem", unsigned(class)),
+                    ],
+                )
+                    .unwrap_or(("div", signed))
+                sign := if op.ends_with("div"): "/" else: "%"
+                if self.random.bool():
+                    by := self.random.choose(["1", "2", "3", "7", "8", "10", "641", "65536"])
+                        .unwrap_or("3")
+                    self.both("%$to =$class $op $a, $by", "$to = ($kind)$x $sign $by;")
+                else:
+                    let (b, y) = self.operand(class)
+                    by := self.fresh()
+                    self.both("%y$by =$class and $b, 1023", "${unsigned(class)} y$by = $y & 1023;")
+                    self.both("%y$by =$class or %y$by, 1", "y$by |= 1;")
+                    self.both("%$to =$class $op $a, %y$by", "$to = ($kind)$x $sign ($kind)y$by;")
+            8..=9 =>
+                let (condition, value) = self.condition()
+                word := self.variable("w")
+                self.both("%$word =w $condition", "$word = $value;")
+            10..=11 =>
+                let (op, kind) = self.random.choose(
+                    [
+                        ("extsb", "int8_t"),
+                        ("extub", "uint8_t"),
+                        ("extsh", "int16_t"),
+                        ("extuh", "uint16_t"),
+                    ],
+                )
+                    .unwrap_or(("extub", "uint8_t"))
+                let (b, y) = self.operand("w")
+                self.both("%$to =$class $op $b", "$to = ($kind)$y;")
+            12 =>
+                let (op, kind) = if self.random.bool():
+                    ("extsw", "int32_t")
+                else:
+                    ("extuw", "uint32_t")
+                let (b, y) = self.operand("w")
+                long := self.variable("l")
+                self.both("%$long =l $op $b", "$long = ($kind)$y;")
+            _ =>
+                let (b, y) = self.operand(class)
+                self.both("%$to =$class neg $b", "$to = -$y;")
+
+    ## An instruction that compares, and its value in C.
+    fn condition(&mut self) -> (string, string):
+        if self.chance(8):
+            let (op, sign) = self.random.choose(
+                [
+                    ("ceqd", "=="),
+                    ("cned", "!="),
+                    ("cltd", "<"),
+                    ("cled", "<="),
+                    ("cgtd", ">"),
+                    ("cged", ">="),
+                ],
+            )
+                .unwrap_or(("ceqd", "=="))
+            return ("$op %d0, %d1", "d0 $sign d1")
+        class := if self.random.bool(): "w" else: "l"
+        signed := if class == "w": "(int32_t)" else: "(int64_t)"
+        let (op, sign, cast) = self.random.choose(
+            [
+                ("ceq", "==", ""),
+                ("cne", "!=", ""),
+                ("cslt", "<", signed),
+                ("csle", "<=", signed),
+                ("csgt", ">", signed),
+                ("csge", ">=", signed),
+                ("cult", "<", ""),
+                ("cule", "<=", ""),
+                ("cugt", ">", ""),
+                ("cuge", ">=", ""),
+            ],
+        )
+            .unwrap_or(("ceq", "==", ""))
+        let (a, x) = self.operand(class)
+        let (b, y) = self.operand(class)
+        ("$op$class $a, $b", "$cast$x $sign $cast$y")
+
+    ## The address of an element of 8 bytes, or of a part of one: at a constant
+    ## place, at a variable's, or beside a loop's counter.
+    fn address(&mut self, size: usize) -> (string, string):
+        at := self.fresh()
+        let (base, c) = if self.random.bool(): ("p", "p") else: ("s", "s")
+        if self.random.bool():
+            offset := self.random.int(0..SLOTS * 8 / size) * size
+            self.both("%a$at =l add %$base, $offset", "char *a$at = (char *)$c + $offset;")
+            return ("%a$at", "a$at")
+        let (b, y) = self.operand("w")
+        plus := self.random.int(0..3)
+        mask := SLOTS * 8 / size - 1
+        self.both("%i$at =w add $b, $plus", "uint32_t i$at = $y + $plus;")
+        self.both("%i$at =w and %i$at, $mask", "i$at &= $mask;")
+        self.both("%j$at =l extuw %i$at", "")
+        self.both("%j$at =l mul %j$at, $size", "")
+        self.both("%a$at =l add %$base, %j$at", "char *a$at = (char *)$c + (uint64_t)i$at * $size;")
+        ("%a$at", "a$at")
+
+    fn memory(&mut self) -> void:
+        class := if self.random.bool(): "w" else: "l"
+        if self.random.bool():
+            to := self.variable(class)
+            let (op, kind, size) = self.random.choose(
+                [
+                    ("loadub", "uint8_t", 1),
+                    ("loadsb", "int8_t", 1),
+                    ("loaduh", "uint16_t", 2),
+                    ("loadsh", "int16_t", 2),
+                    ("loaduw", "uint32_t", 4),
+                    ("loadsw", "int32_t", 4),
+                    ("load$class", unsigned(class), if class == "w": 4 else: 8)
+                ]
+            )
+                .unwrap_or(("loadub", "uint8_t", 1))
+            let (at, c) = self.address(size)
+            self.both("%$to =$class $op $at", "$to = AT($kind, $c);")
+        else:
+            let (op, of, kind, size) = self.random.choose(
+                [
+                    ("storeb", "w", "uint8_t", 1),
+                    ("storeh", "w", "uint16_t", 2),
+                    ("storew", "w", "uint32_t", 4),
+                    ("storel", "l", "uint64_t", 8),
+                ],
+            )
+                .unwrap_or(("storeb", "w", "uint8_t", 1))
+            let (value, x) = self.operand(of)
+            let (at, c) = self.address(size)
+            self.both("$op $value, $at", "AT($kind, $c) = $x;")
+
+    ## Floats stay small and whole, so that they are exact.
+    fn float(&mut self) -> void:
+        to := "d${self.random.int(0..2)}"
+        from := "d${self.random.int(0..2)}"
+        if self.random.bool():
+            let (a, x) = self.operand("w")
+            at := self.fresh()
+            self.both("%y$at =w and $a, 4095", "uint32_t y$at = $x & 4095;")
+            self.both("%$to =d swtof %y$at", "$to = y$at;")
+        else if self.random.bool():
+            word := self.variable("w")
+            self.both("%$word =w dtosi %$from", "$word = (int32_t)$from;")
+        else:
+            op := self.random.choose([("add", "+"), ("sub", "-")]).unwrap_or(("add", "+"))
+            other := "d${self.random.int(0..2)}"
+            at := self.fresh()
+            # Halved, so that a loop does not make it large.
+            self.both("%h$at =d ${op._0} %$from, %$other", "double h$at = $from ${op._1} $other;")
+            self.both("%h$at =d mul %h$at, d_0.5", "h$at *= 0.5;")
+            self.both("%h$at =d ftrunc %h$at", "h$at = ftrunc(h$at);")
+            self.both("%$to =d copy %h$at", "$to = h$at;")
+
+    fn branch(&mut self) -> void:
+        at := self.fresh()
+        let (condition, value) = self.condition()
+        self.both("%c$at =w $condition", "if ($value) {")
+        self.il.push("\tjnz %c$at, @then$at, @else$at\n@then$at\n")
+        self.block()
+        self.il.push("\tjmp @end$at\n@else$at\n")
+        if self.random.bool():
+            self.c.push("} else {\n")
+            self.block()
+        self.c.push("}\n")
+        self.il.push("@end$at\n")
+
+    ## A jump for each value of an operand: a table, or tests one after the
+    ## other, which become one.
+    fn switch(&mut self) -> void:
+        at := self.fresh()
+        arms := self.random.int(2..8)
+        let (a, x) = self.operand("w")
+        self.both("%v$at =w and $a, 7", "switch ($x & 7) {")
+        if self.random.bool():
+            labels := [for arm in 0..arms => "@arm$at.$arm"].join(", ")
+            self.il.push("\tjtbl %v$at, @other$at, $labels\n")
+        else:
+            for arm in 0..arms:
+                self.il.push("\t%c$at =w ceqw %v$at, $arm\n")
+                self.il.push("\tjnz %c$at, @arm$at.$arm, @not$at.$arm\n@not$at.$arm\n")
+            self.il.push("\tjmp @other$at\n")
+        for arm in 0..arms:
+            self.il.push("@arm$at.$arm\n")
+            self.c.push("case $arm: {\n")
+            self.statement()
+            # Some go on in the next arm.
+            if self.chance(4) && arm + 1 < arms:
+                self.c.push("}\n")
+            else:
+                self.il.push("\tjmp @end$at\n")
+                self.c.push("} goto end$at;\n")
+        self.il.push("@other$at\n")
+        self.c.push("default: {\n")
+        self.statement()
+        self.c.push("} }\nend$at:;\n")
+        self.il.push("@end$at\n")
+
+    ## A loop that runs at most 7 times, with its test first or last.
+    fn repeat(&mut self) -> void:
+        at := self.fresh()
+        let (a, x) = self.operand("w")
+        first := self.random.bool()
+        self.both("%n$at =w and $a, 7", "uint32_t n$at = $x & 7, k$at = 0;")
+        self.both("%k$at =w copy 0", "")
+        self.il.push("@head$at\n")
+        if first:
+            self.both("%c$at =w cultw %k$at, %n$at", "for (; k$at < n$at; k$at++) {")
+            self.il.push("\tjnz %c$at, @body$at, @out$at\n@body$at\n")
+        else:
+            self.c.push("do {\n")
+        self.loops.push((at, at))
+        self.block()
+        _ := self.loops.pop()
+        self.il.push("@next$at\n\t%k$at =w add %k$at, 1\n")
+        if first:
+            self.il.push("\tjmp @head$at\n")
+            self.c.push("next$at:; }\n")
+        else:
+            self.il.push("\t%c$at =w cultw %k$at, %n$at\n\tjnz %c$at, @head$at, @out$at\n")
+            self.c.push("next$at:; } while (++k$at < n$at);\n")
+        self.il.push("@out$at\n")
+        self.c.push("out$at:;\n")
+
+    ## `break`, `continue` or a return, under a condition.
+    fn leave(&mut self) -> void:
+        at := self.fresh()
+        let (condition, value) = self.condition()
+        let (il, c) = if self.loops.is_empty() || self.chance(8):
+            let (a, x) = self.operand("l")
+            self.both("%q$at =l copy $a", "uint64_t q$at = $x;")
+            self.both("%q$at =l add %q$at, $at", "q$at += $at;")
+            self.both("%c$at =w $condition", "if ($value) return q$at;")
+            self.il.push("\tjnz %c$at, @leave$at, @stay$at\n@leave$at\n\tret %q$at\n@stay$at\n")
+            return
+        else:
+            let (loop, _) = self.loops[self.random.int(0..self.loops.len())]
+            if self.random.bool(): ("@out$loop", "out$loop") else: ("@next$loop", "next$loop")
+        self.both("%c$at =w $condition", "if ($value) goto $c;")
+        self.il.push("\tjnz %c$at, $il, @stay$at\n@stay$at\n")
+
+    fn call(&mut self) -> void:
+        let (a, x) = self.operand("w")
+        let (b, y) = self.operand("l")
+        to := self.variable("l")
+        self.both("%$to =l call \$note(w $a, l $b)", "$to = note($x, $y);")
+
+    fn statement(&mut self) -> void:
+        if self.fuel == 0:
+            return self.assign()
+        self.fuel -= 1
+        deep := self.loops.len() >= 3
+        match self.random.int(0..24):
+            0..=9 => self.assign()
+            10..=14 => self.memory()
+            15 => self.float()
+            16..=18 => self.branch()
+            19 => self.switch()
+            20..=21 if !deep => self.repeat()
+            22 => self.leave()
+            23 => self.call()
+            _ => self.assign()
+
+    fn block(&mut self) -> void:
+        for _ in 0..self.random.int(1..6):
+            self.statement()
+
+fn unsigned(class: string) -> string:
+    if class == "w": "uint32_t" else: "uint64_t"
+
+## Writes the function `number` in both languages.
+fn function(seed: u64, number: usize, il: *mut StringBuilder, c: *mut StringBuilder) -> void:
+    random := Rng::new(seed * 1000003 + u64(number))
+    let mut writer = Writer { random, il, c, fuel: random.int(4..40) }
+    il.push("export function l \$f$number(l %p, w %w0, l %l0) {\n@start\n")
+    c.push("static uint64_t c$number(uint64_t *p, uint32_t w0, uint64_t l0) {\n")
+    c.push("uint64_t s[$SLOTS];\ndouble d0 = 0, d1 = 1;\n")
+    il.push("\t%s =l alloc16 ${SLOTS * 8}\n\t%d0 =d copy 0\n\t%d1 =d copy d_1\n")
+    for at in 0..SLOTS:
+        il.push("\t%z$at =l add %s, ${at * 8}\n\tstorel $at, %z$at\n")
+        c.push("s[$at] = $at;\n")
+    for class in ["w", "l"]:
+        for at in 1..VARIABLES:
+            writer.both(
+                "%$class$at =$class add %${class}0, ${at * at * 5}",
+                "${unsigned(class)} $class$at = ${class}0 + ${at * at * 5};",
+            )
+    while writer.fuel > 0:
+        writer.statement()
+    # Every variable counts, and so does the function's own memory.
+    writer.both("%h =l copy 0", "uint64_t h = 0;")
+    for at in 0..VARIABLES:
+        writer.both("%h =l mul %h, 31", "h *= 31;")
+        writer.both("%h =l add %h, %l$at", "h += l$at;")
+        writer.both("%x =l extuw %w$at", "")
+        writer.both("%h =l mul %h, 31", "h *= 31;")
+        writer.both("%h =l add %h, %x", "h += w$at;")
+    for name in ["d0", "d1"]:
+        writer.both("%x =l dtosi %$name", "")
+        writer.both("%h =l xor %h, %x", "h ^= (int64_t)$name;")
+    for at in 0..SLOTS:
+        writer.both("%x =l loadl %z$at", "")
+        writer.both("%h =l mul %h, 31", "h *= 31;")
+        writer.both("%h =l add %h, %x", "h += s[$at];")
+    il.push("\tret %h\n}\n")
+    c.push("return h;\n}\n")
+
+PRELUDE := """#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define ftrunc(x) ((double)(int64_t)(x))
+#define AT(t, p) (*(t __attribute__((may_alias)) *)(p))
+static uint64_t seen;
+uint64_t note(uint32_t a, uint64_t b) {
+    seen = seen * 31 + a;
+    seen = seen * 31 + b;
+    return seen >> (a & 31);
+}
+static void fill(uint64_t *p, uint64_t x) {
+    for (int i=0; i<16; i++) p[i] = x ? (x = x * 6364136223846793005 + 1442695040888963407) >> (x & 48) : 0;
+}
+static int run(int number, uint64_t (*f)(uint64_t *, uint32_t, uint64_t), uint64_t (*c)(uint64_t *, uint32_t, uint64_t)) {
+    static const uint64_t in[][2] = {{0, 0}, {1, 2}, {7, 5}, {-1, -1}, {0x80000000, 1ull << 63}, {100, 1000003}, {13, 0xfffffffe}, {6, -7}};
+    for (int i=0; i<8; i++) {
+        uint64_t p[16], q[16], x, y, log;
+        fill(p, i), fill(q, i);
+        seen = i, y = c(q, in[i][0], in[i][1]), log = seen;
+        seen = i, x = f(p, in[i][0], in[i][1]);
+        if (x != y || log != seen || memcmp(p, q, sizeof p)) {
+            printf("function %d, input %d: %llx, and C gives %llx%s%s\\n", number, i, (unsigned long long)x, (unsigned long long)y,
+                log != seen ? "; other calls" : "", memcmp(p, q, sizeof p) ? "; other memory" : "");
+            return 1;
+        }
+    }
+    return 0;
+}
+"""
+
+struct Part:
+    qbe: string
+    c: string
+
+fn generate(options: &Options, part: usize) -> Part:
+    il := StringBuilder::new()
+    c := StringBuilder::new()
+    calls := StringBuilder::new()
+    c.push(PRELUDE)
+    for number in 0..options.count:
+        if number % PARTS != part || options.only.unwrap_or(number) != number:
+            continue
+        c.push("extern uint64_t f$number(uint64_t *, uint32_t, uint64_t);\n")
+        function(options.seed, number, il, c)
+        calls.push("bad += run($number, f$number, c$number);\n")
+    c.push("int main(void) {\nint bad = 0;\n${calls.build()}return bad != 0;\n}\n")
+    Part { qbe: il.build(), c: c.build() }
+
+## Runs one part, and returns what it printed when it failed.
+fn check!(
+    options: Options,
+    part: usize,
+    dir: Path,
+) -> Result[void, string] $ Process + FsRead + FsWrite:
+    text := generate(&options, part)
+    file := fn(extension: string) -> Path: dir.join("p$part$extension")
+    write_text!(file(".ssa"), text.qbe).map_err(fn(e): "$e")?
+    write_text!(file(".c"), text.c).map_err(fn(e): "$e")?
+    match options.keep:
+        .Some(keep) =>
+            for extension in [".ssa", ".c"]:
+                copy!(file(extension), keep.join("p$part$extension")).map_err(fn(e): "$e")?
+        .None => pass
+    arm := options.target == .Some("arm64")
+    let mut qbe = ["${options.qbe}"]
+    match options.target:
+        .Some(target) => qbe.extend(["-t", target])
+        .None => pass
+    qbe.push("-c")
+    if part >= PARTS / 2:
+        qbe.extend(["-r", "$part"])
+    link := if arm: ["aarch64-linux-gnu-gcc", "-static"] else: ["cc"]
+    run := if arm: ["qemu-aarch64"] else: []
+    for command in [
+        [qbe..., "-o", "${file(".o")}", "${file(".ssa")}"],
+        [link..., "-w", "-O0", "-fwrapv", "-o", "${file("")}", "${file(".c")}", "${file(".o")}"],
+        [run..., "${file("")}"],
+    ]:
+        # cost: a child for each of QBE, the C compiler and the test.
+        out := Command::new("timeout").arg("100").args(command.clone()).run!().map_err(fn(e): "$e")?
+        if out.status != 0:
+            return .Err("${command.join(" ")}: status ${out.status}\n${out.stdout}${out.stderr}")
+    .Ok(())
+
+fn run!(options: Options) -> Result[void, string] $ Console + Process + FsRead + FsWrite:
+    using! dir = temp_dir!("progtest").map_err(fn(e): "$e")?
+    # A part takes one processor, most of it in the C compiler.
+    checks := [for part in 0..PARTS => check(options, part, dir.path)]
+    let mut failed: List[string] = []
+    for result in join!(checks...):
+        match result:
+            .Ok(_) => pass
+            .Err(error) => failed.push(error)
+    if !failed.is_empty():
+        return .Err("seed ${options.seed}: ${failed.join("\n")}")
+    println("${options.count} random functions of seed ${options.seed}: ok")
+    .Ok(())
+
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + FsWrite:
+    options := match Options::parse_args():
+        .Ok(options) => options
+        .Err(error) => return error.exit()
+    match run!(options):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("progtest: $error")
+            ExitCode(1)

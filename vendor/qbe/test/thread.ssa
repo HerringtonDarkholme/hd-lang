@@ -109,3 +109,17 @@ function w $truth(w %x, l %p) {
 # 	return 0;
 # }
 # <<<
+# >>> code amd64
+# both 0 ^set
+# less 1 ^ja
+# less 0 ^set
+# not 1 ^setge
+# not 1 ^setne %r
+# truth 2 ^ret
+# <<<
+# >>> code arm64
+# both 0 ^cset
+# less 1 ^b\.mi
+# not 1 ^cset .*, ge
+# truth 2 ^ret
+# <<<
